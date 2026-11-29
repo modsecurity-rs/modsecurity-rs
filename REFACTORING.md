@@ -1928,3 +1928,20 @@ one file, gave the same results on 40 random sequences of 300 operations
 (store, expire, delete, add, look up one key, every key, by regex) for
 each backend.
 
+
+## The response body types, decided once
+
+Whether a response body is kept and inspected depends on
+`SecResponseBodyMimeType` and `SecResponseBodyMimeTypesClear`, and two
+places decided it with conditions of their own:
+`process_response_body` skipped the phase when the content type was not
+listed and the list was set; `append_response_body` dropped the body
+when it was not listed and the list was not empty. Each lowercased the
+content type into a new `String` on every call, so every appended piece
+allocated twice. `Transaction::response_type` now says once what the
+types say of the response (no directive, listed, not listed, cleared),
+without allocating, and both places read their decision from it: a
+cleared list still keeps the body (for the audit log) and inspects none,
+as in C++. A test pins what each case keeps and inspects, and passes
+with the old code too.
+

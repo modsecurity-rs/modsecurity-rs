@@ -6,6 +6,19 @@ use crate::phases::Phases;
 use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::split;
 
+/// What the configured types say of a response's content type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResponseType {
+    /// No `SecResponseBodyMimeType*` directive: every type is inspected.
+    Any,
+    /// One of the listed types.
+    Listed,
+    /// Not one of the listed types.
+    NotListed,
+    /// The list was cleared and nothing listed after.
+    Cleared,
+}
+
 impl Transaction<'_> {
     /// Phase 3: records the response status and protocol and runs the
     /// response headers rules.
@@ -38,10 +51,29 @@ impl Transaction<'_> {
         }
     }
 
-    fn response_type_is_inspected(&self) -> bool {
-        let bi = &self.rules.properties.response_body_type_to_be_inspected.value;
-        let ct = String::from_utf8_lossy(&self.vars.response_content_type.value().to_ascii_lowercase()).into_owned();
-        bi.contains(&ct)
+    /// What `SecResponseBodyMimeType` and `SecResponseBodyMimeTypesClear`
+    /// say of the response's content type.
+    fn response_type(&self) -> ResponseType {
+        let types = &self.rules.properties.response_body_type_to_be_inspected;
+        let content_type = self.vars.response_content_type.value();
+        // The listed types are in lower case.
+        if types.value.iter().any(|t| t.as_bytes().eq_ignore_ascii_case(content_type)) {
+            ResponseType::Listed
+        } else if !types.value.is_empty() {
+            ResponseType::NotListed
+        } else if types.set {
+            ResponseType::Cleared
+        } else {
+            ResponseType::Any
+        }
+    }
+
+    /// Whether the response body is kept when it is appended: unless its
+    /// content type is not one of those listed. (After
+    /// `SecResponseBodyMimeTypesClear` the body is kept, for the audit
+    /// log, but not inspected, as in C++.)
+    pub(crate) fn response_body_kept(&self) -> bool {
+        self.response_type() != ResponseType::NotListed
     }
 
     /// Phase 4: runs the response body rules, when the response body is
@@ -64,7 +96,7 @@ impl Transaction<'_> {
             return;
         }
 
-        if !self.response_type_is_inspected() && props.response_body_type_to_be_inspected.set {
+        if matches!(self.response_type(), ResponseType::NotListed | ResponseType::Cleared) {
             crate::ms_dbg!(
                 self,
                 5,
@@ -97,8 +129,7 @@ impl Transaction<'_> {
     /// `append_body` for the limit actions.
     pub fn append_response_body(&mut self, buf: &[u8]) -> bool {
         let props = &self.rules.properties;
-        let bi = &props.response_body_type_to_be_inspected.value;
-        if !self.response_type_is_inspected() && !bi.is_empty() {
+        if !self.response_body_kept() {
             crate::ms_dbg!(
                 self,
                 4,
@@ -151,6 +182,12 @@ mod tests {
     /// Whether a `text/plain` response body is inspected under `types`, the
     /// `SecResponseBodyMimeType*` directives of each load, in order.
     fn inspected(loads: &[&str]) -> bool {
+        kept_and_inspected(loads).1
+    }
+
+    /// Whether the body of a `text/plain` response is kept, and whether it
+    /// is inspected, under `loads`.
+    fn kept_and_inspected(loads: &[&str]) -> (bool, bool) {
         let ms = ModSecurity::new();
         let mut rules = RulesSet::new();
         rules
@@ -169,8 +206,20 @@ mod tests {
         t.add_response_header(b"Content-Type", b"text/plain");
         t.process_response_headers(200, "HTTP 1.1");
         t.append_response_body(b"a secret");
+        let kept = !t.response_body().is_empty();
         t.process_response_body();
-        t.intervention().is_some_and(|i| i.status == 403)
+        (kept, t.intervention().is_some_and(|i| i.status == 403))
+    }
+
+    #[test]
+    fn what_is_kept_and_what_is_inspected() {
+        // No directive: every type.
+        assert_eq!(kept_and_inspected(&[]), (true, true));
+        assert_eq!(kept_and_inspected(&["SecResponseBodyMimeType TEXT/Plain"]), (true, true));
+        assert_eq!(kept_and_inspected(&["SecResponseBodyMimeType text/html"]), (false, false));
+        // A cleared list keeps the body (for the audit log) but inspects
+        // none.
+        assert_eq!(kept_and_inspected(&["SecResponseBodyMimeTypesClear"]), (true, false));
     }
 
     #[test]
