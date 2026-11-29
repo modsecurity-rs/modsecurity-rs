@@ -1,5 +1,6 @@
 //! The SecLang operators: `@rx`, `@pm`, `@contains`, `@detectSQLi`,
-//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (37 of them).
+//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (33 of them;
+//! [`seclang`] has the table).
 //!
 //! An [`Operator`] is built from its [`Param`] by [`instantiate`], which
 //! compiles or loads what the parameter names (files and URLs through
@@ -30,7 +31,6 @@ pub mod eq;
 pub mod fuzzy_hash;
 pub mod ge;
 pub mod geo_lookup;
-pub mod gsblookup;
 pub mod gt;
 pub mod ip_match;
 pub mod ip_match_from_file;
@@ -43,7 +43,6 @@ pub mod no_match;
 pub mod pm;
 pub mod pm_from_file;
 pub mod rbl;
-pub mod rsub;
 pub mod rx;
 pub mod seclang;
 pub mod str_eq;
@@ -51,7 +50,6 @@ pub mod str_match;
 pub mod unconditional_match;
 pub mod validate_byte_range;
 pub mod validate_dtd;
-pub mod validate_hash;
 pub mod validate_schema;
 pub mod validate_url_encoding;
 pub mod validate_utf8_encoding;
@@ -227,61 +225,20 @@ pub fn match_message(name: &str, param: &[u8], key: &[u8], value: &[u8]) -> Vec<
 /// with the parameter `param`, compiling or loading what the parameter
 /// names; `file` is the configuration file of the rule. `None` when it is
 /// not one of this crate's, `Some(Err(message))` when it cannot be built.
+/// Besides the SecLang operators ([`seclang::seclang_operator`]) it
+/// builds `noMatch`, which the unit suite of the original ModSecurity
+/// tests.
 pub fn instantiate(
     name: &str,
     param: Param,
     file: &str,
     resources: &dyn Resources,
 ) -> Option<Result<Box<dyn Operator>, String>> {
-    /// An operator that cannot fail to be built.
-    fn ready(op: impl Operator + 'static) -> Result<Box<dyn Operator>, String> {
-        Ok(Box::new(op))
+    let name = name.to_ascii_lowercase();
+    if name == "nomatch" {
+        return Some(Ok(Box::new(no_match::NoMatch::new())));
     }
-    /// An operator that compiles or loads something to be built.
-    fn built(op: Result<impl Operator + 'static, String>) -> Result<Box<dyn Operator>, String> {
-        op.map(|op| Box::new(op) as Box<dyn Operator>)
-    }
-    Some(match name.to_ascii_lowercase().as_str() {
-        "beginswith" => ready(begins_with::BeginsWith::new(param)),
-        "contains" => ready(contains::Contains::new(param)),
-        "containsword" => ready(contains_word::ContainsWord::new(param)),
-        "detectsqli" => ready(detect_sqli::DetectSQLi::new()),
-        "detectxss" => ready(detect_xss::DetectXSS::new()),
-        "endswith" => ready(ends_with::EndsWith::new(param)),
-        "eq" => ready(eq::Eq::new(param)),
-        "fuzzyhash" => built(fuzzy_hash::FuzzyHash::new(param, file, resources)),
-        "ge" => ready(ge::Ge::new(param)),
-        "geolookup" => ready(geo_lookup::GeoLookup::new()),
-        "gsblookup" => ready(gsblookup::GsbLookup::new(param)),
-        "gt" => ready(gt::Gt::new(param)),
-        "ipmatch" => built(ip_match::IpMatch::new(param)),
-        "ipmatchf" | "ipmatchfromfile" => built(ip_match_from_file::IpMatchFromFile::new(param, file, resources)),
-        "le" => ready(le::Le::new(param)),
-        "lt" => ready(lt::Lt::new(param)),
-        "nomatch" => ready(no_match::NoMatch::new()),
-        "pm" => built(pm::Pm::new(param)),
-        "pmf" => built(pm_from_file::PmFromFile::with_name("PmFromF", param, file, resources)),
-        "pmfromfile" => built(pm_from_file::PmFromFile::new(param, file, resources)),
-        "rbl" => ready(rbl::Rbl::new(param)),
-        "rsub" => ready(rsub::Rsub::new(param)),
-        "rx" => built(rx::Rx::new(param)),
-        "rxglobal" => built(rx::Rx::global(param)),
-        "streq" => ready(str_eq::StrEq::new(param)),
-        "strmatch" => ready(str_match::StrMatch::new(param)),
-        "unconditionalmatch" => ready(unconditional_match::UnconditionalMatch::new()),
-        "validatebyterange" => built(validate_byte_range::ValidateByteRange::new(param)),
-        "validatedtd" => built(validate_dtd::ValidateDTD::new(param, file, resources)),
-        "validatehash" => ready(validate_hash::ValidateHash::new(param)),
-        "validateschema" => built(validate_schema::ValidateSchema::new(param, file, resources)),
-        "validateurlencoding" => ready(validate_url_encoding::ValidateUrlEncoding::new()),
-        "validateutf8encoding" => ready(validate_utf8_encoding::ValidateUtf8Encoding::new()),
-        "verifycc" => built(verify_cc::VerifyCC::new(param)),
-        "verifycpf" => built(verify_cpf::VerifyCPF::new(param)),
-        "verifyssn" => built(verify_ssn::VerifySSN::new(param)),
-        "verifysvnr" => built(verify_svnr::VerifySVNR::new(param)),
-        "within" => ready(within::Within::new(param)),
-        _ => return None,
-    })
+    seclang::find(&name)?.build(param, file, resources)
 }
 
 /// Evaluating operators in tests, against a context that records nothing.

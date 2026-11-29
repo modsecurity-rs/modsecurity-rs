@@ -29,7 +29,7 @@ use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
 use crate::variables::variable::Variable;
 use crate::variables::{VariableError, VariableSelector, new_variable};
-use modsecurity_operators::seclang_operator;
+use modsecurity_operators::{SecLangOperator, seclang_operator};
 
 /// The load stopped: the error is in `driver.rules.properties.parser_error`.
 #[derive(Debug)]
@@ -338,20 +338,20 @@ impl Builder<'_, '_> {
             Some(None) => {
                 return self.fail(&format!("Unknown operator: @{}", string(o.name.unwrap_or(""))));
             }
-            Some(Some(op)) if !op.takes_param && !blank_param(o) => {
+            Some(Some(SecLangOperator::NotSupported(name))) => {
+                return self.fail(&format!("Operator: {} is not yet supported.", name));
+            }
+            Some(Some(SecLangOperator::Supported(op))) if !op.takes_param && !blank_param(o) => {
                 return self.fail(&format!("The operator @{} takes no parameter.", op.name));
             }
-            Some(Some(op)) => {
-                if let Some(not_supported) = op.not_supported {
-                    return self.fail(&format!("Operator: {} is not yet supported.", not_supported));
-                }
-                if op.name == "geoLookup" && !cfg!(feature = "maxmind") {
-                    return self.fail("This version of ModSecurity was not compiled with GeoIP or MaxMind support.");
+            Some(Some(SecLangOperator::Supported(op))) => {
+                if let Some(unavailable) = op.unavailable {
+                    return self.fail(unavailable);
                 }
                 if op.takes_param && o.param.is_empty() {
                     return self.fail(&format!("The operator {} needs a parameter.", op.name));
                 }
-                let param = if op.name.starts_with("rx") {
+                let param = if op.regex_param {
                     // PCRE already reads `\"` as `"`; the parameter is
                     // kept as written (it is shown in the logs).
                     self.run_time_string(&o.param)?

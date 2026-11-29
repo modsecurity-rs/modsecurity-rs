@@ -1886,3 +1886,29 @@ test's configuration, with the old code and the new: identical
 (transformation path, targets, default, block and update actions, and
 the rule).
 
+
+## One operator table
+
+The operators had two tables in `modsecurity-operators`: `seclang.rs`
+mapped a SecLang name to the name to build it by, and `instantiate`
+matched that name again to build it, with a test to keep the two in
+step. An operator the library does not support was `name: ""` with
+`not_supported: Some(..)`, and the engine decided by name:
+`op.name == "geoLookup"` (MaxMind), `op.name.starts_with("rx")` (the
+parameter kept as written). Now one table of `OperatorSpec`s has, for
+each operator, its names, whether it takes a parameter, whether that is
+a regular expression, why this build cannot run it (`@geoLookup` without
+MaxMind) and how to build it; `seclang_operator` gives
+`Supported(&OperatorSpec)` or `NotSupported(name)`, and `instantiate`
+builds from the same table (and `noMatch`, which only the unit suite
+uses). `@rsub`, `@gsbLookup` and `@validateHash` had operator types that
+nothing could build (SecLang refuses them as not yet supported): they
+are gone. So is `@pmf` named `PmFromF` when built by name: SecLang built
+it as `pmFromFile`, and nothing built it by that name.
+
+Every operator name (in three cases, the unsupported and unknown ones
+too) with nine parameters, in rules and built by name, with and without
+the default features, with the old code and the new: the same rules and
+errors; built by name, the same operators except the three removed and
+`pmf`.
+

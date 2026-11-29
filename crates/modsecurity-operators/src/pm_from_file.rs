@@ -15,16 +15,6 @@ impl PmFromFile {
     /// Reads the phrases of the files and URLs `param` names; `config` is
     /// the configuration file of the rule.
     pub fn new(param: Param, config: &str, resources: &dyn Resources) -> Result<Self, String> {
-        Self::with_name("PmFromFile", param, config, resources)
-    }
-
-    /// An operator named `name` in messages (`PmFromF` for `@pmf`).
-    pub fn with_name(
-        name: &'static str,
-        param: Param,
-        config: &str,
-        resources: &dyn Resources,
-    ) -> Result<Self, String> {
         let mut contents: Vec<Vec<u8>> = Vec::new();
 
         for token in split(&param.literal, b' ') {
@@ -46,7 +36,7 @@ impl PmFromFile {
         }
 
         let p = Matcher::new(contents.iter().flat_map(|content| Self::phrases(content)));
-        Ok(PmFromFile { pm: Pm::with_matcher(name, param, p) })
+        Ok(PmFromFile { pm: Pm::with_matcher("PmFromFile", param, p) })
     }
 
     /// Whether a line is a comment: empty lines and lines whose first non

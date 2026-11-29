@@ -1,136 +1,195 @@
-//! The operators as SecLang names them (`@rx`, `@pmFromFile`, ...): the
-//! table the configuration parser consults.
+//! The operators by their SecLang names (`@rx`, `@pmFromFile`, ...): one
+//! table that the configuration parser consults and [`instantiate`]
+//! builds from.
 //!
-//! It differs from [`instantiate`](crate::instantiate), which looks an
-//! operator up by its own name: here `@pmf` is `@pmFromFile` (which
-//! `instantiate` builds for `pmf` too, but named `PmFromF` in messages),
-//! `@noMatch` is not a SecLang operator, and `@validateHash`, `@gsbLookup`
-//! and `@rsub` are recognised but rejected.
-//! It also names the operator the engine implements (`@inspectFile`).
+//! `@pmf` is another name of `@pmFromFile`, and `@ipMatchF` of
+//! `@ipMatchFromFile`. `@validateHash`, `@gsbLookup` and `@rsub` are
+//! recognised but not supported. `@inspectFile` is listed here but built
+//! by the engine (it runs Lua with the transaction).
 
-/// An operator of the SecLang grammar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SecLangOperator {
-    /// The name to build it by (`instantiate`), also shown in error
-    /// messages; empty for the ones not supported.
+use crate::{Operator, Param, Resources};
+
+/// What SecLang knows of an operator name.
+#[derive(Debug, Clone, Copy)]
+pub enum SecLangOperator {
+    /// One the engine can build.
+    Supported(&'static OperatorSpec),
+    /// One SecLang recognises but this library does not support: its name
+    /// in the "not yet supported" error.
+    NotSupported(&'static str),
+}
+
+/// How an operator is built from its parameter, the configuration file of
+/// its rule and the resources.
+type Build = fn(Param, &str, &dyn Resources) -> Result<Box<dyn Operator>, String>;
+
+/// An operator of SecLang.
+pub struct OperatorSpec {
+    /// Its name in error messages (`rx`, `pmFromFile`, ...).
     pub name: &'static str,
+    /// The other names it is written as, in lower case (`pmf`).
+    aliases: &'static [&'static str],
     /// Whether it takes a parameter.
     pub takes_param: bool,
-    /// For an operator the grammar recognises but the library does not
-    /// support: its name in the "not yet supported" error.
-    pub not_supported: Option<&'static str>,
+    /// Whether its parameter is a regular expression: it is kept as
+    /// written, since PCRE reads `\"` as `"` itself.
+    pub regex_param: bool,
+    /// Why this build cannot run it, when it cannot (`@geoLookup` without
+    /// MaxMind).
+    pub unavailable: Option<&'static str>,
+    /// How it is built; `None` for the one the engine builds
+    /// (`@inspectFile`).
+    build: Option<Build>,
+}
+
+impl std::fmt::Debug for OperatorSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperatorSpec").field("name", &self.name).finish_non_exhaustive()
+    }
+}
+
+impl OperatorSpec {
+    /// Builds the operator; `None` when the engine builds it.
+    pub fn build(
+        &self,
+        param: Param,
+        file: &str,
+        resources: &dyn Resources,
+    ) -> Option<Result<Box<dyn Operator>, String>> {
+        self.build.map(|build| build(param, file, resources))
+    }
+
+    /// Whether `name` (lower case) is one of its names.
+    fn is(&self, name: &str) -> bool {
+        self.name.eq_ignore_ascii_case(name) || self.aliases.contains(&name)
+    }
 }
 
 /// The operator `@name` (`name` without the `@`, case insensitive), or
 /// `None` when SecLang has no such operator.
 pub fn seclang_operator(name: &str) -> Option<SecLangOperator> {
-    let op = |name, takes_param| Some(SecLangOperator { name, takes_param, not_supported: None });
-    let unsupported = |n| Some(SecLangOperator { name: "", takes_param: true, not_supported: Some(n) });
-    match name.to_ascii_lowercase().as_str() {
-        "unconditionalmatch" => op("unconditionalMatch", false),
-        "detectsqli" => op("detectSQLi", false),
-        "detectxss" => op("detectXSS", false),
-        "validateurlencoding" => op("validateUrlEncoding", false),
-        "validateutf8encoding" => op("validateUtf8Encoding", false),
-        "geolookup" => op("geoLookup", false),
-        "inspectfile" => op("inspectFile", true),
-        "fuzzyhash" => op("fuzzyHash", true),
-        "validatebyterange" => op("validateByteRange", true),
-        "validatedtd" => op("validateDTD", true),
-        "validatehash" => unsupported("ValidateHash"),
-        "validateschema" => op("validateSchema", true),
-        "verifycc" => op("verifyCC", true),
-        "verifycpf" => op("verifyCPF", true),
-        "verifyssn" => op("verifySSN", true),
-        "verifysvnr" => op("verifySVNR", true),
-        "gsblookup" => unsupported("GsbLookup"),
-        "rsub" => unsupported("Rsub"),
-        "within" => op("within", true),
-        "containsword" => op("containsWord", true),
-        "contains" => op("contains", true),
-        "endswith" => op("endsWith", true),
-        "eq" => op("eq", true),
-        "ge" => op("ge", true),
-        "gt" => op("gt", true),
-        // `@ipMatchF` is an alias of `@ipMatchFromFile`.
-        "ipmatchf" | "ipmatchfromfile" => op("ipMatchF", true),
-        "ipmatch" => op("ipMatch", true),
-        "le" => op("le", true),
-        "lt" => op("lt", true),
-        // Both `@pmf` and `@pmFromFile` build a `PmFromFile`.
-        "pmf" | "pmfromfile" => op("pmFromFile", true),
-        "pm" => op("pm", true),
-        "rbl" => op("rbl", true),
-        "rx" => op("rx", true),
-        "rxglobal" => op("rxGlobal", true),
-        "streq" => op("streq", true),
-        "strmatch" => op("strmatch", true),
-        "beginswith" => op("beginsWith", true),
-        _ => None,
+    let name = name.to_ascii_lowercase();
+    if let Some(&(_, shown)) = NOT_SUPPORTED.iter().find(|(n, _)| *n == name) {
+        return Some(SecLangOperator::NotSupported(shown));
     }
+    find(&name).map(SecLangOperator::Supported)
 }
+
+/// The operator one of whose names is `name` (lower case).
+pub(crate) fn find(name: &str) -> Option<&'static OperatorSpec> {
+    OPERATORS.iter().find(|op| op.is(name))
+}
+
+/// The operators SecLang recognises but this library does not support:
+/// (name in lower case, name in the error).
+const NOT_SUPPORTED: &[(&str, &str)] =
+    &[("gsblookup", "GsbLookup"), ("rsub", "Rsub"), ("validatehash", "ValidateHash")];
+
+const GEO_UNAVAILABLE: Option<&str> = if cfg!(feature = "maxmind") {
+    None
+} else {
+    Some("This version of ModSecurity was not compiled with GeoIP or MaxMind support.")
+};
+
+/// An operator without a parameter.
+const fn plain(name: &'static str, build: Build) -> OperatorSpec {
+    OperatorSpec { name, aliases: &[], takes_param: false, regex_param: false, unavailable: None, build: Some(build) }
+}
+
+/// An operator with a parameter.
+const fn with_param(name: &'static str, build: Build) -> OperatorSpec {
+    OperatorSpec { name, aliases: &[], takes_param: true, regex_param: false, unavailable: None, build: Some(build) }
+}
+
+/// An operator that cannot fail to be built.
+fn ready(op: impl Operator + 'static) -> Result<Box<dyn Operator>, String> {
+    Ok(Box::new(op))
+}
+
+/// An operator that compiles or loads something to be built.
+fn built(op: Result<impl Operator + 'static, String>) -> Result<Box<dyn Operator>, String> {
+    op.map(|op| Box::new(op) as Box<dyn Operator>)
+}
+
+use crate::*;
+
+static OPERATORS: &[OperatorSpec] = &[
+    with_param("beginsWith", |p, _, _| ready(begins_with::BeginsWith::new(p))),
+    with_param("contains", |p, _, _| ready(contains::Contains::new(p))),
+    with_param("containsWord", |p, _, _| ready(contains_word::ContainsWord::new(p))),
+    plain("detectSQLi", |_, _, _| ready(detect_sqli::DetectSQLi::new())),
+    plain("detectXSS", |_, _, _| ready(detect_xss::DetectXSS::new())),
+    with_param("endsWith", |p, _, _| ready(ends_with::EndsWith::new(p))),
+    with_param("eq", |p, _, _| ready(eq::Eq::new(p))),
+    with_param("fuzzyHash", |p, file, r| built(fuzzy_hash::FuzzyHash::new(p, file, r))),
+    with_param("ge", |p, _, _| ready(ge::Ge::new(p))),
+    OperatorSpec { unavailable: GEO_UNAVAILABLE, ..plain("geoLookup", |_, _, _| ready(geo_lookup::GeoLookup::new())) },
+    with_param("gt", |p, _, _| ready(gt::Gt::new(p))),
+    OperatorSpec { build: None, ..with_param("inspectFile", |_, _, _| unreachable!()) },
+    with_param("ipMatch", |p, _, _| built(ip_match::IpMatch::new(p))),
+    OperatorSpec {
+        aliases: &["ipmatchfromfile"],
+        ..with_param("ipMatchF", |p, file, r| built(ip_match_from_file::IpMatchFromFile::new(p, file, r)))
+    },
+    with_param("le", |p, _, _| ready(le::Le::new(p))),
+    with_param("lt", |p, _, _| ready(lt::Lt::new(p))),
+    with_param("pm", |p, _, _| built(pm::Pm::new(p))),
+    OperatorSpec {
+        aliases: &["pmf"],
+        ..with_param("pmFromFile", |p, file, r| built(pm_from_file::PmFromFile::new(p, file, r)))
+    },
+    with_param("rbl", |p, _, _| ready(rbl::Rbl::new(p))),
+    OperatorSpec { regex_param: true, ..with_param("rx", |p, _, _| built(rx::Rx::new(p))) },
+    OperatorSpec { regex_param: true, ..with_param("rxGlobal", |p, _, _| built(rx::Rx::global(p))) },
+    with_param("streq", |p, _, _| ready(str_eq::StrEq::new(p))),
+    with_param("strmatch", |p, _, _| ready(str_match::StrMatch::new(p))),
+    plain("unconditionalMatch", |_, _, _| ready(unconditional_match::UnconditionalMatch::new())),
+    with_param("validateByteRange", |p, _, _| built(validate_byte_range::ValidateByteRange::new(p))),
+    with_param("validateDTD", |p, file, r| built(validate_dtd::ValidateDTD::new(p, file, r))),
+    with_param("validateSchema", |p, file, r| built(validate_schema::ValidateSchema::new(p, file, r))),
+    plain("validateUrlEncoding", |_, _, _| ready(validate_url_encoding::ValidateUrlEncoding::new())),
+    plain("validateUtf8Encoding", |_, _, _| ready(validate_utf8_encoding::ValidateUtf8Encoding::new())),
+    with_param("verifyCC", |p, _, _| built(verify_cc::VerifyCC::new(p))),
+    with_param("verifyCPF", |p, _, _| built(verify_cpf::VerifyCPF::new(p))),
+    with_param("verifySSN", |p, _, _| built(verify_ssn::VerifySSN::new(p))),
+    with_param("verifySVNR", |p, _, _| built(verify_svnr::VerifySVNR::new(p))),
+    with_param("within", |p, _, _| ready(within::Within::new(p))),
+];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Every operator the grammar accepts can be built, by this crate or
-    /// (`@inspectFile`) by the engine.
-    #[test]
-    fn grammar_operators_are_built_by_instantiate() {
-        let names = [
-            "unconditionalMatch",
-            "detectSQLi",
-            "detectXSS",
-            "validateUrlEncoding",
-            "validateUtf8Encoding",
-            "geoLookup",
-            "inspectFile",
-            "fuzzyHash",
-            "validateByteRange",
-            "validateDTD",
-            "validateHash",
-            "validateSchema",
-            "verifyCC",
-            "verifyCPF",
-            "verifySSN",
-            "verifySVNR",
-            "gsbLookup",
-            "rsub",
-            "within",
-            "containsWord",
-            "contains",
-            "endsWith",
-            "eq",
-            "ge",
-            "gt",
-            "ipMatchF",
-            "ipMatchFromFile",
-            "ipMatch",
-            "le",
-            "lt",
-            "pmf",
-            "pmFromFile",
-            "pm",
-            "rbl",
-            "rx",
-            "rxGlobal",
-            "streq",
-            "strmatch",
-            "beginsWith",
-        ];
-        for n in names {
-            let op = seclang_operator(n).unwrap_or_else(|| panic!("{n}"));
-            assert_eq!(seclang_operator(&n.to_ascii_uppercase()), Some(op));
-            if op.not_supported.is_some() || op.name == "inspectFile" {
-                continue;
-            }
-            let param = crate::Param::from_text("1");
-            assert!(crate::instantiate(op.name, param, "", &crate::test_support::LocalFiles).is_some(), "{n}");
+    fn supported(name: &str) -> &'static OperatorSpec {
+        match seclang_operator(name) {
+            Some(SecLangOperator::Supported(op)) => op,
+            other => panic!("{name}: {other:?}"),
         }
-        assert_eq!(seclang_operator("pmf").unwrap().name, "pmFromFile");
-        assert_eq!(seclang_operator("validateHash").unwrap().not_supported, Some("ValidateHash"));
-        assert_eq!(seclang_operator("noMatch"), None);
-        assert_eq!(seclang_operator("nosuch"), None);
+    }
+
+    #[test]
+    fn names_are_case_insensitive_and_have_aliases() {
+        for op in OPERATORS {
+            assert!(std::ptr::eq(supported(op.name), op));
+            assert!(std::ptr::eq(supported(&op.name.to_ascii_uppercase()), op));
+        }
+        assert_eq!(supported("pmf").name, "pmFromFile");
+        assert_eq!(supported("PMF").name, "pmFromFile");
+        assert_eq!(supported("ipMatchFromFile").name, "ipMatchF");
+        assert!(supported("rx").regex_param && supported("rxGlobal").regex_param && !supported("pm").regex_param);
+        assert!(!supported("detectSQLi").takes_param && supported("pm").takes_param);
+        assert!(matches!(seclang_operator("validateHash"), Some(SecLangOperator::NotSupported("ValidateHash"))));
+        assert!(matches!(seclang_operator("RSUB"), Some(SecLangOperator::NotSupported("Rsub"))));
+        assert!(seclang_operator("noMatch").is_none());
+        assert!(seclang_operator("nosuch").is_none());
+    }
+
+    /// Every operator but `@inspectFile` is built here.
+    #[test]
+    fn every_operator_is_built() {
+        for op in OPERATORS {
+            let built = op.build(Param::from_text("1"), "", &crate::test_support::LocalFiles);
+            assert_eq!(built.is_none(), op.name == "inspectFile", "{}", op.name);
+        }
     }
 }
