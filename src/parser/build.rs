@@ -10,6 +10,7 @@
 //! the table of each family; the directives that are a keyword and a value
 //! are in `settings.rs`.
 
+use crate::actions::ctl::Change;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::seclang::{ParsedAction, other, split_actions};
 use crate::actions::{self};
@@ -385,8 +386,8 @@ impl Builder<'_, '_> {
                     let built = actions::seclang::plain(name, &string(text));
                     // The audit log must be set up even when `SecAuditEngine`
                     // is off.
-                    if let Ok(ParsedAction::Action(RuleAction::CtlAuditEngine(a))) = &built
-                        && a.status() != AuditLogStatus::Off
+                    if let Ok(ParsedAction::Action(RuleAction::Ctl(c))) = &built
+                        && matches!(c.change(), Change::AuditEngine(status) if *status != AuditLogStatus::Off)
                     {
                         self.driver.rules.properties.audit_log.set_ctl_audit_engine_active();
                     }

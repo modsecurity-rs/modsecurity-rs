@@ -9,10 +9,7 @@ use crate::actions::action::{InertAction, name_and_payload};
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::{Transformation, TransformationKind};
 use crate::actions::{self, ctl, data, disruptive};
-use crate::audit_log::AuditLogStatus;
-use crate::parser::syntax::value::is_audit_part;
 use crate::rule::RuleProperty;
-use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
 use crate::run_time_string::RunTimeString;
 
 /// An action of a rule as the parser builds it: a property of the rule
@@ -221,89 +218,15 @@ pub(crate) fn plain(name: &str, text: &str) -> Result<ParsedAction, String> {
             let kind = value.and_then(TransformationKind::from_name).ok_or_else(invalid)?;
             Ok(ParsedAction::Transformation(Transformation::new(kind, written)))
         }
-        "ctl" => ctl_action(written, payload, value.unwrap_or("")).ok_or_else(invalid)?,
+        "ctl" => match ctl::parse(written, value.unwrap_or("")).ok_or_else(invalid)?? {
+            ctl::Parsed::Ctl(c) => Ok(other(c)),
+            ctl::Parsed::Inert => Ok(other(InertAction::new(written))),
+        },
         _ => match PLAIN.iter().find(|(n, ..)| *n == name) {
             Some((_, accepts, build)) if accepts(value) => build(written, payload),
             _ => Err(invalid()),
         },
     }
-}
-
-/// Whether `c` may appear in the value of a `ctl:ruleRemoveById`,
-/// `ctl:ruleRemoveByTag`, `ctl:ruleRemoveTargetById` or
-/// `ctl:ruleRemoveTargetByTag` action.
-fn is_remove_rule_by(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || b"_-.*/:;$@=()[]'".contains(&c)
-}
-
-/// `ctl:<option>`, where `option` is `<name>=<value>`; `None` when the
-/// name is not a `ctl` option or does not take the value. `ctl` is the
-/// action name as written, `payload` the option as the actions read it.
-fn ctl_action(ctl: &str, payload: &str, option: &str) -> Option<Result<ParsedAction, String>> {
-    let (name, value) = option.split_once('=')?;
-    let is = |v: &str| value.eq_ignore_ascii_case(v);
-    let on_off = || is("on") || is("off");
-    let a = match name.to_ascii_lowercase().as_str() {
-        "auditengine" => other(ctl::audit_engine::AuditEngine::new(if is("on") {
-            AuditLogStatus::On
-        } else if is("off") {
-            AuditLogStatus::Off
-        } else if is("relevantonly") {
-            AuditLogStatus::RelevantOnly
-        } else {
-            return None;
-        })),
-        "auditlogparts"
-            if value.len() >= 2
-                && matches!(value.as_bytes()[0], b'+' | b'|' | b'-')
-                && value[1..].bytes().all(is_audit_part) =>
-        {
-            other(ctl::audit_log_parts::AuditLogParts::new(ctl, payload))
-        }
-        "requestbodyprocessor" if is("json") => {
-            other(ctl::request_body_processor_json::RequestBodyProcessorJSON::new(ctl))
-        }
-        "requestbodyprocessor" if is("xml") => {
-            other(ctl::request_body_processor_xml::RequestBodyProcessorXML::new(ctl))
-        }
-        "requestbodyprocessor" if is("urlencoded") => {
-            other(ctl::request_body_processor_urlencoded::RequestBodyProcessorURLENCODED::new(ctl))
-        }
-        "forcerequestbodyvariable" if on_off() => other(InertAction::new(ctl)),
-        "parsexmlintoargs" => other(ctl::parse_xml_into_args::ParseXmlIntoArgs::new(if is("on") {
-            ParseXmlIntoArgs::On
-        } else if is("off") {
-            ParseXmlIntoArgs::Off
-        } else if is("onlyargs") {
-            ParseXmlIntoArgs::OnlyArgs
-        } else {
-            return None;
-        })),
-        "requestbodyaccess" if on_off() => other(ctl::request_body_access::RequestBodyAccess::new(ctl, is("on"))),
-        "ruleengine" => other(ctl::rule_engine::RuleEngine::new(if is("on") {
-            RuleEngine::Enabled
-        } else if is("off") {
-            RuleEngine::Disabled
-        } else if is("detectiononly") {
-            RuleEngine::DetectionOnly
-        } else {
-            return None;
-        })),
-        by @ ("ruleremovebyid" | "ruleremovebytag" | "ruleremovetargetbyid" | "ruleremovetargetbytag")
-            if !value.is_empty() && value.bytes().all(is_remove_rule_by) =>
-        {
-            return Some(match by {
-                "ruleremovebyid" => ctl::rule_remove_by_id::RuleRemoveById::new(ctl, payload).map(other),
-                "ruleremovebytag" => ctl::rule_remove_by_tag::RuleRemoveByTag::new(ctl, payload).map(other),
-                "ruleremovetargetbyid" => {
-                    ctl::rule_remove_target_by_id::RuleRemoveTargetById::new(ctl, payload).map(other)
-                }
-                _ => ctl::rule_remove_target_by_tag::RuleRemoveTargetByTag::new(ctl, payload).map(other),
-            });
-        }
-        _ => return None,
-    };
-    Some(Ok(a))
 }
 
 #[cfg(test)]

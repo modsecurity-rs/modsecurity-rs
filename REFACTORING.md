@@ -1843,3 +1843,23 @@ outputs are identical.
   last one stays; `/a/..` becomes empty). Every path over `/`, `\`, `.`
   and a letter up to 12 bytes, in both modes, plus random ones: 25
   million inputs per mode.
+
+
+## `ctl:` is one action
+
+The `ctl:` options were twelve action types in `src/actions/ctl/`, each a
+variant of `RuleAction`. The parser checked an option's value
+(`ctl_action` in `src/actions/seclang.rs`), then each type parsed the
+payload again: `auditLogParts` by fixed byte offsets (the sign at 14,
+the length of `auditLogParts=`), the removals by splitting on `=` again,
+with errors that the first check made unreachable. Now `ctl::parse`
+reads the option once into a `Change` (`RuleEngine`, `AuditLogParts`,
+`RemoveTargetById`, ...), and one `Ctl` action applies it; `RuleAction`
+has one `Ctl` variant. The debug log keeps its names: `ctl` for
+`ruleEngine`, `auditEngine` and `parseXmlIntoArgs`, the name as written
+for the others, as in C++. Every option name (in three cases) with 52
+values, plain, quoted and without a value, as `ctl` and `CTL` (11,232
+actions), built and run with the old code and the new: the same names,
+the same changes to the transaction, the same debug log lines and the
+same errors.
+
