@@ -78,6 +78,9 @@ pub trait Collection: Send + Sync {
 
     fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
 
+    /// Appends to `l` the live values of every key, or of the key `var`
+    /// when it is not empty, last first (in reverse store order), skipping
+    /// the keys `ke` excludes.
     fn resolve_multi_matches(
         &self,
         var: &[u8],
@@ -85,8 +88,9 @@ pub trait Collection: Send + Sync {
         ke: &KeyExclusions,
     ) -> Result<(), StorageError>;
 
-    /// The values whose key is `prefix` (a compartment, see
-    /// [`compartment_key`]) followed by a name that matches `r`.
+    /// Appends to `l` the values whose key is `prefix` (a compartment, see
+    /// [`compartment_key`]) followed by a name that matches `r`, last
+    /// first, as [`Self::resolve_multi_matches`].
     fn resolve_regex(
         &self,
         prefix: &[u8],

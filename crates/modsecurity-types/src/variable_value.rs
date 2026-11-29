@@ -7,21 +7,6 @@ use std::sync::Arc;
 
 use crate::variable_origin::VariableOrigin;
 
-/// Moves the values pushed onto `l` from index `start` on to its front, in
-/// reverse order: the result of inserting each of them at the front in
-/// turn, i.e. the new values reversed, followed by the previous contents of
-/// `l`.
-///
-/// It is done in one pass to stay linear: inserting the values at the front
-/// one by one is quadratic, and resolving `ARGS` with hundreds of arguments
-/// for every rule then dominates the evaluation time. Callers push straight
-/// onto `l` and call this once, which needs no temporary list.
-pub fn move_to_front_reversed(l: &mut [VariableValue], start: usize) {
-    let added = l.len() - start;
-    l[start..].reverse();
-    l.rotate_right(added);
-}
-
 /// Where a value came from. Almost every value has one origin, which is
 /// kept inline.
 pub type Origins = smallvec::SmallVec<[VariableOrigin; 1]>;
@@ -121,26 +106,6 @@ impl VariableValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn move_to_front_reversed_matches_repeated_front_insertion() {
-        let v = |s: &str| VariableValue::new(s.as_bytes(), b"");
-        for existing in [vec![], vec![v("x"), v("y")]] {
-            let items = vec![v("a"), v("b"), v("c")];
-            let mut expected = existing.clone();
-            for it in items.clone() {
-                expected.insert(0, it);
-            }
-            let mut got = existing.clone();
-            let start = got.len();
-            got.extend(items);
-            move_to_front_reversed(&mut got, start);
-            assert_eq!(got, expected);
-        }
-        let mut none = vec![v("x")];
-        move_to_front_reversed(&mut none, 1);
-        assert_eq!(none, vec![v("x")]);
-    }
 
     #[test]
     fn accessors_and_copy_on_write() {

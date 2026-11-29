@@ -11,7 +11,7 @@ use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
-use modsecurity_types::variable_value::{VariableValue, move_to_front_reversed};
+use modsecurity_types::variable_value::VariableValue;
 
 /// A sorted key-value file: what a backend does with it.
 pub trait Store: Send + Sync {
@@ -151,7 +151,7 @@ impl<S: Store> Collection for Stored<S> {
             |k| (var.is_empty() || k == var) && !ke.to_omit(k),
             |k, d| l.push(VariableValue::with_collection(name, k, d)),
         )?;
-        move_to_front_reversed(l, start);
+        l[start..].reverse();
         Ok(())
     }
 
@@ -166,7 +166,7 @@ impl<S: Store> Collection for Stored<S> {
         let start = l.len();
         let selected = |k: &[u8]| r.is_match(&k[prefix.len()..]) && !ke.to_omit(k);
         self.walk(prefix, selected, |k, d| l.push(VariableValue::with_collection(name, k, d)))?;
-        move_to_front_reversed(l, start);
+        l[start..].reverse();
         Ok(())
     }
 }

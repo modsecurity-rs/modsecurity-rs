@@ -17,7 +17,7 @@ use crate::{Collection, StorageError};
 use modsecurity_compat::unordered_multimap::UnorderedMultimap;
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
-use modsecurity_types::variable_value::{VariableValue, move_to_front_reversed};
+use modsecurity_types::variable_value::VariableValue;
 
 /// The number of entries at which the first sweep runs.
 const FIRST_SWEEP: usize = 1024;
@@ -197,7 +197,7 @@ impl Collection for InMemoryPerProcess {
                 }
             }
         }
-        move_to_front_reversed(l, start);
+        l[start..].reverse();
         self.purge(expired);
         Ok(())
     }
@@ -229,7 +229,7 @@ impl Collection for InMemoryPerProcess {
                 }
             }
         }
-        move_to_front_reversed(l, start);
+        l[start..].reverse();
         self.purge(expired);
         Ok(())
     }
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(collection.resolve_first(b"key").unwrap(), Some(b"older".to_vec()));
         let mut values = vec![VariableValue::new(b"existing", b"value")];
         collection.resolve_multi_matches(b"key", &mut values, &KeyExclusions::default()).unwrap();
-        assert_eq!(values.iter().map(VariableValue::value).collect::<Vec<_>>(), [b"older", b"newer", b"value"]);
+        assert_eq!(values.iter().map(VariableValue::value).collect::<Vec<_>>(), [b"value", b"older", b"newer"]);
 
         // Expiring the first equivalent removes the whole group, but the
         // current resolution still returns the other live value it visited.

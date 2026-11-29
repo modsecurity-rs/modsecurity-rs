@@ -8,7 +8,7 @@
 use modsecurity_compat::unordered_multimap::UnorderedMultimap;
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
-use modsecurity_types::variable_value::{VariableValue, move_to_front_reversed};
+use modsecurity_types::variable_value::VariableValue;
 
 pub struct TransactionVariables {
     values: UnorderedMultimap<Vec<u8>>,
@@ -39,6 +39,9 @@ impl TransactionVariables {
         self.values.erase(key);
     }
 
+    /// Appends the values of every key, or of `key` when it is not empty,
+    /// last first (in reverse container order), as the persistent
+    /// collections do.
     pub fn resolve_multi_matches(&self, key: &[u8], out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
         let start = out.len();
         if key.is_empty() {
@@ -54,9 +57,10 @@ impl TransactionVariables {
             // whole-collection and regex resolutions use the stored spelling.
             out.push(VariableValue::with_collection(b"TX", key, value));
         }
-        move_to_front_reversed(out, start);
+        out[start..].reverse();
     }
 
+    /// Appends the values whose key matches `regex`, last first.
     pub fn resolve_regex(&self, regex: &Regex, out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
         let start = out.len();
         for (key, value) in self.values.iter() {
@@ -64,7 +68,7 @@ impl TransactionVariables {
                 out.push(VariableValue::with_collection(b"TX", key, value));
             }
         }
-        move_to_front_reversed(out, start);
+        out[start..].reverse();
     }
 }
 

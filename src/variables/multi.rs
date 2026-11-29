@@ -9,7 +9,7 @@
 use crate::transaction::Transaction;
 use crate::variables::variable::KeyExclusions;
 use crate::variables::variable_origin::VariableOrigin;
-use crate::variables::variable_value::{VariableValue, move_to_front_reversed};
+use crate::variables::variable_value::VariableValue;
 use modsecurity_compat::unordered_multimap::UnorderedMultimap;
 use modsecurity_native::regex::Regex;
 
@@ -105,8 +105,10 @@ impl MultiVariable {
         self.insert(key, var);
     }
 
-    /// Adds every value to `l`. The values are inserted at the front of
-    /// `l`, so they come out in reverse container order.
+    /// Appends every value to `l`, last first: in reverse container order,
+    /// the order rules see them in (the first one is the value of a macro
+    /// such as `%{ARGS}`). A keyed resolution ([`Self::resolve_key`])
+    /// appends in container order instead.
     pub fn resolve(&self, l: &mut Vec<VariableValue>) {
         self.resolve_pick(Pick::Value, l)
     }
@@ -114,7 +116,7 @@ impl MultiVariable {
     fn resolve_pick(&self, pick: Pick, l: &mut Vec<VariableValue>) {
         let start = l.len();
         l.extend(self.map.iter().map(|(_, e)| e.get(pick).clone()));
-        move_to_front_reversed(l, start);
+        l[start..].reverse();
     }
 
     /// [`Self::resolve`], skipping the keys excluded by `ke`.
@@ -137,10 +139,10 @@ impl MultiVariable {
                 crate::ms_dbg_opt!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
             }
         }
-        move_to_front_reversed(l, start);
+        l[start..].reverse();
     }
 
-    /// Appends the values stored under `key` to `l`.
+    /// Appends the values stored under `key` to `l`, in container order.
     pub fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) {
         self.resolve_key_pick(Pick::Value, key, l)
     }
@@ -187,7 +189,7 @@ impl MultiVariable {
                 crate::ms_dbg_opt!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
             }
         }
-        move_to_front_reversed(l, start);
+        l[start..].reverse();
     }
 }
 
@@ -271,6 +273,35 @@ mod tests {
             run(&|l| names.resolve_regular_expression_with_exclusions(&r, l, &ke, None)),
             translated(run(&|l| args.resolve_regular_expression_with_exclusions(&r, l, &ke, None)))
         );
+    }
+
+    /// The resolutions append: what `l` held stays first, then the values,
+    /// last first (a keyed resolution in container order).
+    #[test]
+    fn resolutions_append_last_first() {
+        let mut args = MultiVariable::new("ARGS");
+        for (k, v) in [(&b"a"[..], &b"1"[..]), (b"b", b"2"), (b"a", b"3")] {
+            args.set(k, v, 0);
+        }
+        let in_order: Vec<_> = args.iter().map(|(_, v)| v.clone()).collect();
+        let a_in_order: Vec<_> = in_order.iter().filter(|v| v.key() == b"a").cloned().collect();
+        let existing = VariableValue::new(b"existing", b"x");
+        let ke = KeyExclusions::default();
+        let all = Regex::new(".").unwrap();
+        let check = |resolve: &dyn Fn(&mut Vec<VariableValue>)| {
+            let mut l = vec![existing.clone()];
+            resolve(&mut l);
+            assert_eq!(l[0], existing);
+            assert!(l[1..].iter().eq(in_order.iter().rev()));
+        };
+        check(&|l| args.resolve(l));
+        check(&|l| args.resolve_with_exclusions(l, &ke, None));
+        check(&|l| args.resolve_regular_expression_with_exclusions(&all, l, &ke, None));
+        let mut l = vec![existing.clone()];
+        args.resolve_key(b"A", &mut l);
+        assert_eq!(l[0], existing);
+        assert_eq!(l[1..], a_in_order[..]);
+        assert_eq!(a_in_order.len(), 2);
     }
 
     #[test]
