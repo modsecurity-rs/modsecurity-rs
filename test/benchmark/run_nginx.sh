@@ -12,8 +12,9 @@
 #
 # Scenarios (SecRuleEngine On, CRS PL1): a benign GET of a static page, an
 # SQLi GET blocked with 403, and a 1 KB urlencoded POST (answered 405 by the
-# static handler after ModSecurity inspected the body). DUR per run, REPS
-# rounds (default 5) that run every variant in turn. A variant without
+# static handler after ModSecurity inspected the body); SCENARIOS picks
+# some of them (default: the three). DUR per run, REPS rounds (default 5)
+# that run every variant in turn. A variant without
 # ModSecurity gives the nginx baseline. Every response is checked: the GET
 # must answer 200, the SQLi GET 403 and the POST 405; a run with any other
 # status is reported and makes summarize.py fail.
@@ -107,7 +108,7 @@ done
 for rep in $(seq 1 "$REPS"); do
   for v in $variants; do
     "$NGINX_BIN" -p "$W/ng-$v" -c conf/nginx.conf; sleep 1
-    for s in get attack post; do
+    for s in ${SCENARIOS:-get attack post}; do
       taskset -c 4-6 wrk -t1 -c4 -d2s "http://127.0.0.1:18080/index.html" > /dev/null
       # Without ModSecurity nothing blocks the attack.
       if [ "$v" = none ]; then attack_status=200; else attack_status=403; fi

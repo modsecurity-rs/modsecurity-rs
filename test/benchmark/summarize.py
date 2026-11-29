@@ -57,6 +57,8 @@ def nginx(path):
     modules = [v for v in order if v != "none"]
     base_v = modules[0] if modules else order[0]
     for s in ("get", "attack", "post"):
+        if not rows[(s, base_v)]:
+            continue
         base = st.median(r[0] for r in rows[(s, base_v)])
         print(s)
         for v in order:
