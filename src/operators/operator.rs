@@ -17,6 +17,7 @@ use crate::transaction::Transaction;
 /// for this transaction, record what it matched, and write to the debug
 /// log. Matchers see the transaction only through this. (`@inspectFile`
 /// is given the transaction.)
+/// What it can do is [`Context`].
 pub struct MatchContext<'c, 't, 'm> {
     t: &'c mut Transaction<'t>,
     rule: &'c Rule,
@@ -33,91 +34,6 @@ impl<'c, 't, 'm> MatchContext<'c, 't, 'm> {
     /// The context of an operator whose parameter is `param`.
     pub fn with_param(self, param: Option<&'c RunTimeString>) -> Self {
         MatchContext { param, ..self }
-    }
-
-    /// `param` with its macros expanded for this transaction, borrowed
-    /// when it has none.
-    pub fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
-        match self.param {
-            Some(string) if param.contains_macro() => Cow::Owned(string.expand(self.t, None).into_owned()),
-            _ => Cow::Borrowed(&param.literal),
-        }
-    }
-
-    /// Whether the rule has the `capture` action.
-    pub fn captures(&self) -> bool {
-        self.rule.has_capture_action()
-    }
-
-    /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
-    /// rules that capture ([`Self::captures`]).
-    pub fn set_capture(&mut self, group: &[u8], value: Vec<u8>) {
-        self.t.collections.tx.set(group, value);
-    }
-
-    /// Records text the operator matched (what `capture` and the logs
-    /// refer to).
-    pub fn matched(&mut self, value: Vec<u8>) {
-        self.t.eval.matched.push(value);
-    }
-
-    /// Records the position of a match in the input (`o<offset>,<length>`
-    /// in the reference of the rule message).
-    pub fn offset(&mut self, offset: usize, len: usize) {
-        self.rm.reference.extend_from_slice(format!("o{},{}", offset, len).as_bytes());
-    }
-
-    /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own).
-    pub fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
-        self.t.rules.properties.settings.pcre_match_limit.and_then(std::num::NonZeroU32::new)
-    }
-
-    /// Reports a regular expression that failed to compile: logs it and
-    /// sets `MSC_PCRE_ERROR` and `TX.MSC_PCRE_ERROR`.
-    pub fn regex_compile_error(&mut self, pattern: &str) {
-        let t = &mut *self.t;
-        crate::ms_dbg!(t, 1, "Error with regular expression: \"{}\"", pattern);
-        let off = t.vars.offset;
-        t.vars.msc_pcre_error.set(b"1", off);
-        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
-        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
-    }
-
-    /// Reports a failed regular expression search by `op_name`: sets
-    /// `MSC_PCRE_ERROR` (and `MSC_PCRE_LIMITS_EXCEEDED` when the match
-    /// limit was hit), in TX too, and logs the error.
-    pub fn regex_search_error(&mut self, pattern: &str, match_limit: bool, op_name: &str) {
-        let t = &mut *self.t;
-        let off = t.vars.offset;
-        t.vars.msc_pcre_error.set(b"1", off);
-        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
-        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
-        if match_limit {
-            t.vars.msc_pcre_limits_exceeded.set(b"1", off);
-            t.collections.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1".to_vec());
-            crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_LIMITS_EXCEEDED to 1");
-        }
-        crate::ms_dbg!(
-            t,
-            1,
-            "{}: regex error '{}' for pattern '{}'",
-            op_name,
-            if match_limit { "MATCH_LIMIT" } else { "OTHER" },
-            pattern
-        );
-    }
-
-    /// `SecHttpBlKey` (empty when not set), for `@rbl`.
-    pub fn httpbl_key(&self) -> &[u8] {
-        self.t.rules.properties.settings.httpbl_key.as_deref().unwrap_or_default().as_bytes()
-    }
-
-    /// The document the XML request body processor parsed and its
-    /// well-formedness flag (1 when well formed), for `@validateDTD` and
-    /// `@validateSchema`; `None` without a document.
-    #[cfg(feature = "libxml2")]
-    pub fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
-        self.t.body.xml.as_ref().and_then(|x| Some((x.document()?, x.well_formed())))
     }
 }
 
@@ -254,42 +170,97 @@ impl crate::DebugSink for MatchContext<'_, '_, '_> {
 }
 
 impl Context for MatchContext<'_, '_, '_> {
+    /// `param` with its macros expanded for this transaction, borrowed
+    /// when it has none.
     fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
-        MatchContext::param(self, param)
+        match self.param {
+            Some(string) if param.contains_macro() => Cow::Owned(string.expand(self.t, None).into_owned()),
+            _ => Cow::Borrowed(&param.literal),
+        }
     }
+
+    /// Whether the rule has the `capture` action.
     fn captures(&self) -> bool {
-        MatchContext::captures(self)
+        self.rule.has_capture_action()
     }
+
+    /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
+    /// rules that capture ([`Self::captures`]).
     fn set_capture(&mut self, group: &[u8], value: Vec<u8>) {
-        MatchContext::set_capture(self, group, value)
+        self.t.collections.tx.set(group, value);
     }
+
+    /// Records text the operator matched (what `capture` and the logs
+    /// refer to).
     fn matched(&mut self, value: Vec<u8>) {
-        MatchContext::matched(self, value)
+        self.t.eval.matched.push(value);
     }
+
+    /// Records the position of a match in the input (`o<offset>,<length>`
+    /// in the reference of the rule message).
     fn offset(&mut self, offset: usize, len: usize) {
-        MatchContext::offset(self, offset, len)
+        self.rm.reference.extend_from_slice(format!("o{},{}", offset, len).as_bytes());
     }
+
     fn geo_db(&self) -> Option<std::sync::Arc<modsecurity_operators::geo_lookup::GeoDb>> {
         self.t.rules.properties.settings.geo_db.clone()
     }
+
     fn set_geo(&mut self, name: &[u8], value: &[u8]) {
         self.t.vars.geo.set(name, value, 0);
     }
+
+    /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own).
     fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
-        MatchContext::pcre_match_limit(self)
+        self.t.rules.properties.settings.pcre_match_limit.and_then(std::num::NonZeroU32::new)
     }
+
+    /// Reports a regular expression that failed to compile: logs it and
+    /// sets `MSC_PCRE_ERROR` and `TX.MSC_PCRE_ERROR`.
     fn regex_compile_error(&mut self, pattern: &str) {
-        MatchContext::regex_compile_error(self, pattern)
+        let t = &mut *self.t;
+        crate::ms_dbg!(t, 1, "Error with regular expression: \"{}\"", pattern);
+        let off = t.vars.offset;
+        t.vars.msc_pcre_error.set(b"1", off);
+        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
+        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
     }
+
+    /// Reports a failed regular expression search by `op_name`: sets
+    /// `MSC_PCRE_ERROR` (and `MSC_PCRE_LIMITS_EXCEEDED` when the match
+    /// limit was hit), in TX too, and logs the error.
     fn regex_search_error(&mut self, pattern: &str, match_limit: bool, op_name: &str) {
-        MatchContext::regex_search_error(self, pattern, match_limit, op_name)
+        let t = &mut *self.t;
+        let off = t.vars.offset;
+        t.vars.msc_pcre_error.set(b"1", off);
+        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
+        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
+        if match_limit {
+            t.vars.msc_pcre_limits_exceeded.set(b"1", off);
+            t.collections.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1".to_vec());
+            crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_LIMITS_EXCEEDED to 1");
+        }
+        crate::ms_dbg!(
+            t,
+            1,
+            "{}: regex error '{}' for pattern '{}'",
+            op_name,
+            if match_limit { "MATCH_LIMIT" } else { "OTHER" },
+            pattern
+        );
     }
+
+    /// `SecHttpBlKey` (empty when not set), for `@rbl`.
     fn httpbl_key(&self) -> &[u8] {
-        MatchContext::httpbl_key(self)
+        self.t.rules.properties.settings.httpbl_key.as_deref().unwrap_or_default().as_bytes()
     }
+
+    /// The document the XML request body processor parsed and its
+    /// well-formedness flag (1 when well formed), for `@validateDTD` and
+    /// `@validateSchema`; `None` without a document.
     #[cfg(feature = "libxml2")]
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
-        MatchContext::xml_document(self)
+        self.t.body.xml.as_ref().and_then(|x| Some((x.document()?, x.well_formed())))
     }
 }
 
