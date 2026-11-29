@@ -2019,3 +2019,31 @@ million inputs for `escapeSeqDecode`, 50 million for `cssDecode` and for
 `removeCommentsChar`, 8.7 million for the URL decoder each way, with its
 count of invalid escapes: identical.
 
+
+## Small cleanups
+
+- `@eq`, `@gt`, `@ge`, `@lt` and `@le` were five structs differing by one
+  comparison: one `Compare` with a `Comparison` (`@eq` still shows its
+  parameter unexpanded in the match message, as in C++).
+- `@verifySSN`, `@verifyCPF` and `@verifySVNR` were three copies of one
+  operator with a different check: one `VerifyNumber` with a `Kind`; the
+  checks are free functions of their modules, unchanged.
+- `MatchContext` wrote each method twice: once as its own, once to
+  forward the `Context` method to it. It implements `Context` directly.
+- A plan `Step` held an `Arc<Entry>` whatever the entry was, and the
+  phase walker skipped a step whose entry was not of the kind it
+  expected. A marker step holds the marker's name; a rule step a
+  `RuleEntry`, which only a rule makes.
+- `initcol`: the grammar parses the collection name, and the syntax
+  tree now gives it (`ActionKind::InitCol { name, collection, value }`)
+  instead of the text the engine split again, with two errors the
+  grammar made impossible.
+- The unit suite passed when its runner exited with 11 failures in a
+  file whose summary line was not green. The runner knows which tests
+  are expected to fail (the `phpArgsNames` tests that expect a change:
+  the transformation does not exist in libmodsecurity) and exits with
+  the number of other results; `test/suites.rs` asks for 0.
+- `modsec-rules-check` read its arguments as UTF-8 (invalid bytes
+  replaced): a Latin-1 file name or rule was another one. It reads them
+  as bytes, like the engine and the C API.
+
