@@ -175,7 +175,7 @@ impl Builder<'_, '_> {
                     line,
                     RuleKind::SecAction,
                 );
-                self.driver.add_sec_action(rule);
+                self.driver.add_rule(rule);
             }
             Directive::Script { path, actions } => {
                 if !path.quoted && !syntax::bytes(path.text).iter().all(|&c| syntax::value::is_path(c)) {
@@ -194,9 +194,7 @@ impl Builder<'_, '_> {
                 {
                     return self.fail(&format!("Failed to load script: {}", err));
                 }
-                if !self.driver.add_sec_rule_script(r) {
-                    return self.failed();
-                }
+                self.driver.add_rule(r);
             }
             Directive::DefaultAction(list) => {
                 let list = self.actions(&list)?;

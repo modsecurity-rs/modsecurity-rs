@@ -88,16 +88,10 @@ impl Driver {
         }
     }
 
-    /// Adds a `SecAction` rule.
-    pub fn add_sec_action(&mut self, rule: Rule) -> bool {
+    /// Adds a `SecAction` or `SecRuleScript` rule (a `SecRule` is added by
+    /// [`Self::add_sec_rule`], which also chains it).
+    pub fn add_rule(&mut self, rule: Rule) {
         self.rules.rules_set_phases.insert(Arc::new(Entry::Rule(rule)));
-        true
-    }
-
-    /// Adds a `SecRuleScript` rule.
-    pub fn add_sec_rule_script(&mut self, rule: Rule) -> bool {
-        self.rules.rules_set_phases.insert(Arc::new(Entry::Rule(rule)));
-        true
     }
 
     /// The rule `last_rule` points to.

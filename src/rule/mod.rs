@@ -196,13 +196,6 @@ impl Rule {
         }
     }
 
-    pub fn as_rule_script(&self) -> Option<&Script> {
-        match &self.kind {
-            RuleKind::SecRuleScript(s) => Some(s),
-            _ => None,
-        }
-    }
-
     pub fn as_rule_script_mut(&mut self) -> Option<&mut Script> {
         match &mut self.kind {
             RuleKind::SecRuleScript(s) => Some(s),
@@ -274,11 +267,6 @@ impl Rule {
     /// Whether one of the rule's `tag`s expands to `name`.
     pub fn contains_tag(&self, name: &str, t: &Transaction<'_>) -> bool {
         self.actions.tags().any(|tag| *tag.string.expand(t, None) == *name.as_bytes())
-    }
-
-    /// Whether the rule's `msg` expands to `name`.
-    pub fn contains_msg(&self, name: &str, t: &Transaction<'_>) -> bool {
-        self.actions.msg().is_some_and(|m| *m.string.expand(t, None) == *name.as_bytes())
     }
 
     /// The `(prefix, href)` of the rule's `xmlns` actions, including the
