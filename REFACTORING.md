@@ -2001,3 +2001,21 @@ still removed first), `msc_rules_error_cleanup` calls `free`, one
 `bytes` reads the strings callers pass (it was written twice), and the
 log callback's line is made in one allocation instead of two.
 
+
+## More decoders on the shared loop
+
+`in_place::decode` (see "Decoders without C-style indices") now has a
+variant for escapes that decode to nothing (`decode_or_drop`), and takes
+an `FnMut` (to count). On it: `t:escapeSeqDecode`, `t:urlDecodeUni`,
+`t:cssDecode`, `t:removeCommentsChar` and the URL decoder of the
+arguments and of multipart (`urldecode_nonstrict_inplace_ext`, which
+counts the invalid escapes); `uri_decode` is that decoder on a copy.
+Each says which escape starts at a position, with slice patterns instead
+of index arithmetic (`removeCommentsChar` had six `s + 1 < e && ...`
+chains). Compared with the old code on every string up to 7 to 9 bytes
+over a small alphabet of each decoder, plus 2 million random ones: 41
+million inputs for `escapeSeqDecode`, 50 million for `cssDecode` and for
+`urlDecodeUni` (without and with a unicode map), 155 million for
+`removeCommentsChar`, 8.7 million for the URL decoder each way, with its
+count of invalid escapes: identical.
+

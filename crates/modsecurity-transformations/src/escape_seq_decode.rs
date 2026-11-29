@@ -2,6 +2,7 @@
 //! sequences (`\n`, `\x41`, `\101`, ...).
 
 use crate::chars::{hex_pair, isodigit};
+use crate::in_place;
 
 /// The byte the escape sequence at the start of `seq` (just after its
 /// backslash) decodes to, and the length of the sequence; `None` when it
@@ -29,36 +30,20 @@ fn decode_escape(seq: &[u8]) -> Option<(u8, usize)> {
     Some((byte, 1))
 }
 
-fn ansi_c_sequences_decode_inplace(input: &mut Vec<u8>) {
-    let mut d = 0usize;
-    let mut i = 0usize;
-
-    while i < input.len() {
-        if input[i] == b'\\' && i + 1 < input.len() {
-            match decode_escape(&input[i + 1..]) {
-                Some((byte, len)) => {
-                    input[d] = byte;
-                    i += 1 + len;
-                }
-                None => {
-                    // Not an escape sequence: the byte after the backslash.
-                    input[d] = input[i + 1];
-                    i += 2;
-                }
-            }
-        } else {
-            input[d] = input[i];
-            i += 1;
-        }
-        d += 1;
-    }
-
-    input.truncate(d);
+/// The escape `s` starts with: the byte it decodes to and its length. A
+/// backslash before anything but an escape sequence is dropped (the byte
+/// after it is kept); a backslash at the end is kept.
+fn escape(s: &[u8]) -> Option<(u8, usize)> {
+    let [b'\\', rest @ ..] = s else {
+        return None;
+    };
+    let first = *rest.first()?;
+    Some(decode_escape(rest).map_or((first, 2), |(byte, len)| (byte, 1 + len)))
 }
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    ansi_c_sequences_decode_inplace(value);
+    in_place::decode(value, |c| c == b'\\', escape);
 }
 
 #[cfg(test)]
@@ -67,7 +52,7 @@ mod tests {
 
     fn run(input: &[u8]) -> Vec<u8> {
         let mut v = input.to_vec();
-        ansi_c_sequences_decode_inplace(&mut v);
+        transform(&mut v);
         v
     }
 

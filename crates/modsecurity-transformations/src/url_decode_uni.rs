@@ -4,58 +4,32 @@
 
 use crate::UnicodeMap;
 use crate::chars::hex_pair;
+use crate::in_place;
 use crate::js_decode::low_byte_of_code_point;
 
-fn inplace(input: &mut Vec<u8>, map: Option<&UnicodeMap>) {
-    let mut d = 0usize;
-    let mut i = 0usize;
-    // The byte of the two hex digits at `k`.
-    let hex_at = |input: &[u8], k: usize| input.get(k..).and_then(hex_pair);
-
-    while i < input.len() {
-        let c = input[i];
-        if c == b'%' && matches!(input.get(i + 1), Some(b'u' | b'U')) {
-            // IIS-specific %uHHHH encoding.
-            if let Some(high) = hex_at(input, i + 2)
-                && let Some(low) = hex_at(input, i + 4)
-            {
-                // The byte the map gives for the code point, or its low
-                // byte.
-                input[d] = map
-                    .and_then(|map| map.get(u16::from_be_bytes([high, low])))
-                    .unwrap_or_else(|| low_byte_of_code_point(high, low));
-                d += 1;
-                i += 6;
-            } else {
-                // Not four hex digits: `%u` is kept as it is.
-                input[d] = c;
-                input[d + 1] = input[i + 1];
-                d += 2;
-                i += 2;
-            }
-        } else if c == b'%' {
-            // Standard URL encoding, decoded only if it is valid.
-            if let Some(byte) = hex_at(input, i + 1) {
-                input[d] = byte;
-                i += 3;
-            } else {
-                input[d] = c;
-                i += 1;
-            }
-            d += 1;
-        } else {
-            input[d] = if c == b'+' { b' ' } else { c };
-            d += 1;
-            i += 1;
+/// The escape `s` starts with: the byte it decodes to and its length.
+/// `%uHHHH` (IIS) is the byte the map gives for the code point, or its
+/// low byte; `%HH` its byte; `+` a space. Anything else, `%u` without four
+/// hex digits too, is kept as it is.
+fn escape(s: &[u8], map: Option<&UnicodeMap>) -> Option<(u8, usize)> {
+    match s {
+        [b'%', b'u' | b'U', digits @ ..] => {
+            let high = hex_pair(digits)?;
+            let low = hex_pair(digits.get(2..)?)?;
+            let byte = map
+                .and_then(|map| map.get(u16::from_be_bytes([high, low])))
+                .unwrap_or_else(|| low_byte_of_code_point(high, low));
+            Some((byte, 6))
         }
+        [b'%', digits @ ..] => hex_pair(digits).map(|byte| (byte, 3)),
+        [b'+', ..] => Some((b' ', 1)),
+        _ => None,
     }
-
-    input.truncate(d);
 }
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>, map: Option<&UnicodeMap>) {
-    inplace(value, map);
+    in_place::decode(value, |c| c == b'%' || c == b'+', |s| escape(s, map));
 }
 
 #[cfg(test)]
@@ -64,7 +38,7 @@ mod tests {
 
     fn run(input: &[u8]) -> Vec<u8> {
         let mut v = input.to_vec();
-        inplace(&mut v, None);
+        transform(&mut v, None);
         v
     }
 
@@ -82,13 +56,13 @@ mod tests {
         let mut table = UnicodeMap::default();
         table.set(0x0391, b'A');
         let mut v = b"%u0391%u00e9%uff21".to_vec();
-        inplace(&mut v, Some(&table));
+        transform(&mut v, Some(&table));
         // mapped, unmapped (lower byte), unmapped full width (+0x20)
         assert_eq!(v, b"A\xe9A");
 
         // Without a map.
         let mut v = b"%u0391".to_vec();
-        inplace(&mut v, None);
+        transform(&mut v, None);
         assert_eq!(v, b"\x91");
     }
 
