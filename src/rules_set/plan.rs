@@ -35,14 +35,24 @@ pub(crate) struct Plan {
 /// An entry of a phase.
 #[derive(Debug)]
 pub(crate) enum Step {
-    /// A `SecMarker`.
-    Marker(Arc<Entry>),
+    /// A `SecMarker`, by its name.
+    Marker { name: String },
     /// A rule that runs, with the plan of each rule of its chain (itself
     /// first).
-    Rule { rule: Arc<Entry>, chain: Vec<Link> },
+    Rule { rule: RuleEntry, chain: Vec<Link> },
     /// A rule that a directive removed. It keeps its place: `skip` counts
     /// it.
-    Removed { rule: Arc<Entry>, by: RemovedBy },
+    Removed { rule: RuleEntry, by: RemovedBy },
+}
+
+/// An entry of the rule set that is a rule (not a marker).
+#[derive(Debug)]
+pub(crate) struct RuleEntry(Arc<Entry>);
+
+impl RuleEntry {
+    pub(crate) fn rule(&self) -> &Rule {
+        self.0.as_rule().expect("made from a rule (Step::compile)")
+    }
 }
 
 /// The directive that removed a rule.
@@ -106,8 +116,9 @@ impl Plan {
 
 impl Step {
     fn compile(entry: &Arc<Entry>, rules: &RulesSet) -> Step {
-        let Some(rule) = entry.as_rule() else {
-            return Step::Marker(entry.clone());
+        let rule = match &**entry {
+            Entry::Marker(marker) => return Step::Marker { name: marker.name.clone() },
+            Entry::Rule(rule) => rule,
         };
         let ex = &rules.properties.exceptions;
         let by = if ex.contains(rule.rule_id) {
@@ -120,11 +131,11 @@ impl Step {
             None
         };
         if let Some(by) = by {
-            return Step::Removed { rule: entry.clone(), by };
+            return Step::Removed { rule: RuleEntry(entry.clone()), by };
         }
         let chain =
             std::iter::successors(Some(rule), |r| r.chain.next.as_deref()).map(|r| Link::compile(r, rules)).collect();
-        Step::Rule { rule: entry.clone(), chain }
+        Step::Rule { rule: RuleEntry(entry.clone()), chain }
     }
 }
 
@@ -230,10 +241,10 @@ mod tests {
             .for_phase(Phases::RequestHeaders)
             .iter()
             .map(|step| match step {
-                Step::Marker(_) => "marker".to_string(),
+                Step::Marker { .. } => "marker".to_string(),
                 Step::Removed { by, .. } => format!("removed by {}", by.directive()),
                 Step::Rule { rule, chain } => {
-                    let links = std::iter::successors(rule.as_rule(), |r| r.chain.next.as_deref());
+                    let links = std::iter::successors(Some(rule.rule()), |r| r.chain.next.as_deref());
                     links.zip(chain).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
                 }
             })

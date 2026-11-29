@@ -31,20 +31,17 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a
 
     for step in rules.plan().for_phase(phase) {
         let (rule, chain, removed) = match step {
-            Step::Marker(marker) => {
+            Step::Marker { name } => {
                 // The marker the transaction is skipping to ends the skip
                 // (not written to the debug log).
-                if let Some(m) = marker.as_marker()
-                    && t.eval.marker.as_deref() == Some(m.name.as_str())
-                {
+                if t.eval.marker.as_deref() == Some(name.as_str()) {
                     t.eval.marker = None;
                 }
                 continue;
             }
-            Step::Rule { rule, chain } => (rule, chain.as_slice(), None),
-            Step::Removed { rule, by } => (rule, &[][..], Some(*by)),
+            Step::Rule { rule, chain } => (rule.rule(), chain.as_slice(), None),
+            Step::Removed { rule, by } => (rule.rule(), &[][..], Some(*by)),
         };
-        let Some(r) = rule.as_rule() else { continue };
 
         if let Some(marker) = &t.eval.marker {
             crate::ms_dbg!(t, 9, "Skipped rule id '{}' due to a SecMarker: {}", rule.reference(), marker);
@@ -68,10 +65,10 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a
             );
         } else if let Some(by) = removed {
             crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Removed by {} directive.", rule.reference(), by.directive());
-        } else if t.ctl.removes_rule_by_tag(r, t) {
-            crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Skipped due to a ruleRemoveByTag action.", r.reference());
+        } else if t.ctl.removes_rule_by_tag(rule, t) {
+            crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Skipped due to a ruleRemoveByTag action.", rule.reference());
         } else {
-            super::rule::run(r, chain, t);
+            super::rule::run(rule, chain, t);
             crate::ms_dbg!(t, 9, "Matched vars cleaned.");
             t.vars.clear_matches();
 
@@ -92,7 +89,7 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a
             .plan()
             .for_phase(phase)
             .iter()
-            .any(|step| matches!(step, Step::Marker(m) if m.as_marker().is_some_and(|m| m.name == *name)));
+            .any(|step| matches!(step, Step::Marker { name: marker } if *marker == *name));
         if !known {
             crate::ms_dbg!(t, 9, "No SecMarker named '{}': the skip ends with this phase.", name);
             t.eval.marker = None;

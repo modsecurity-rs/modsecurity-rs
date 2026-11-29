@@ -33,6 +33,7 @@ impl Entry {
     }
 
     /// The marker, unless this is a rule.
+    #[cfg(test)]
     pub fn as_marker(&self) -> Option<&Marker> {
         match self {
             Entry::Marker(m) => Some(m),
