@@ -8,6 +8,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+mod cstr;
 pub mod intervention;
 pub mod modsecurity;
 pub mod rules_set;

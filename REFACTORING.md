@@ -1984,3 +1984,20 @@ widened to `u64` and narrowed back.
   and location configurations, a parameter `add_header` ignored, and
   `ngx_str_to_bytes`, whose `None` every caller turned into empty.
 
+
+## C API strings come from `malloc`
+
+The C API handed strings to C callers two ways: the interventions and
+the response body were `malloc`ed copies cut at the first NUL
+(`intervention::strdup`), the load errors were Rust `CString`s with the
+NUL bytes removed, released by `msc_rules_error_cleanup` with
+`CString::from_raw`. The C++ library makes the error with `strdup` and
+releases it with `free`, and a C caller may do the same: with Rust's
+allocator that was only right while it happened to be `malloc` (a
+`libmodsecurity.a` in a program with its own global allocator broke it).
+`cstr.rs` now has the C strings of the crate: `strdup` (malloc, cut at a
+NUL) for every string handed out, the error included (its NUL bytes
+still removed first), `msc_rules_error_cleanup` calls `free`, one
+`bytes` reads the strings callers pass (it was written twice), and the
+log callback's line is made in one allocation instead of two.
+

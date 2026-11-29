@@ -1,12 +1,13 @@
 //! The libmodsecurity C API for transactions (`msc_new_transaction`, ...).
 
 use crate::catch_panic;
-use crate::intervention::{self, ModSecurityIntervention};
+use crate::cstr::{self, bytes};
+use crate::intervention::ModSecurityIntervention;
 use crate::modsecurity::CLogData;
 use engine::ModSecurity;
 use engine::RulesSet;
 use engine::Transaction;
-use std::ffi::{CStr, c_char, c_int, c_uchar, c_void};
+use std::ffi::{c_char, c_int, c_uchar, c_void};
 use std::ptr;
 
 /// A transaction of the C API. It has no lifetime: the caller keeps the
@@ -45,18 +46,6 @@ fn read<R: Copy>(t: Option<&CTransaction>, none: R, f: impl FnOnce(&Transaction<
         Some(ct) if !ct.failed => catch_panic(none, || f(&ct.t)),
         _ => none,
     }
-}
-
-/// The bytes of a C string (empty for NULL).
-///
-/// # Safety
-/// `p` must be null or a NUL terminated string that outlives `'a`.
-unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        return b"";
-    }
-    // SAFETY: C API contract: NUL terminated strings.
-    unsafe { CStr::from_ptr(p) }.to_bytes()
 }
 
 /// The `len` bytes at `p` (empty for NULL).
@@ -383,7 +372,7 @@ pub unsafe extern "C" fn msc_get_response_body(t: *const CTransaction) -> *const
     // SAFETY: the C API contract: null or a live transaction pointer.
     read(unsafe { t.as_ref() }, ptr::null(), |t| {
         // A C string: the raw bytes of the body up to the first NUL byte.
-        intervention::strdup(t.response_body())
+        cstr::strdup(t.response_body())
     })
 }
 

@@ -6,6 +6,7 @@
 use std::ffi::{c_char, c_int};
 use std::ptr;
 
+use crate::cstr;
 use engine::Intervention;
 
 /// `ModSecurityIntervention` of the C API.
@@ -32,11 +33,11 @@ impl ModSecurityIntervention {
     /// and the caller's `disruptive` field is what the C API returns.
     pub(crate) fn fill_from(&mut self, it: &Intervention) {
         if let Some(url) = &it.url {
-            self.url = strdup(url);
+            self.url = cstr::strdup(url);
         }
         self.disruptive = 1;
         self.status = it.status.into();
-        self.log = strdup(it.log.as_bytes());
+        self.log = cstr::strdup(it.log.as_bytes());
     }
 
     /// Fills the caller's struct for a transaction that failed (a call on
@@ -45,14 +46,14 @@ impl ModSecurityIntervention {
     pub(crate) fn fill_internal_error(&mut self) {
         self.status = 500;
         self.disruptive = 1;
-        self.log = strdup(b"ModSecurity: internal error: the transaction cannot be inspected further");
+        self.log = cstr::strdup(b"ModSecurity: internal error: the transaction cannot be inspected further");
     }
 
     /// Releases the strings and resets the struct to a cleaned intervention.
     ///
     /// # Safety
     /// `url` and `log` are null or `malloc`ed strings not released yet, as
-    /// [`Self::fill_from`] and [`strdup`] make them: the C caller sets these
+    /// [`Self::fill_from`] and [`cstr::strdup`] make them: the C caller sets these
     /// fields, so only the C API contract makes them so.
     pub(crate) unsafe fn free_and_clean(&mut self) {
         for p in [&mut self.url, &mut self.log] {
@@ -63,24 +64,6 @@ impl ModSecurityIntervention {
             }
         }
         *self = ModSecurityIntervention::default();
-    }
-}
-
-/// `strdup` for a byte slice: copies `s` up to its first NUL byte into a
-/// `malloc`ed, NUL terminated string that C callers release with `free(3)`.
-/// Returns null if the allocation fails.
-pub(crate) fn strdup(s: &[u8]) -> *mut c_char {
-    let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
-    // SAFETY: `p` has room for `end + 1` bytes; `end` bytes are copied from
-    // `s` (which has at least `end` bytes) and the NUL is written after them.
-    unsafe {
-        let p = libc::malloc(end + 1).cast::<u8>();
-        if p.is_null() {
-            return ptr::null_mut();
-        }
-        ptr::copy_nonoverlapping(s.as_ptr(), p, end);
-        *p.add(end) = 0;
-        p.cast()
     }
 }
 
@@ -113,7 +96,7 @@ mod tests {
     #[test]
     fn fill_keeps_the_caller_url_when_absent() {
         // url is only overwritten when the intervention has one.
-        let mut c = ModSecurityIntervention { url: strdup(b"caller"), ..Default::default() };
+        let mut c = ModSecurityIntervention { url: crate::cstr::strdup(b"caller"), ..Default::default() };
         c.fill_from(&Intervention { status: 403, url: None, log: "denied".into() });
         // SAFETY: allocated above.
         assert_eq!(unsafe { CStr::from_ptr(c.url) }.to_bytes(), b"caller");

@@ -1,19 +1,20 @@
 //! The libmodsecurity C API for rule sets (`msc_create_rules_set`, ...).
 
 use crate::catch_panic;
+use crate::cstr::{self, strdup};
 use engine::{LoadError, RulesSet};
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{c_char, c_int};
 
 /// Where the C caller wants the message of a failed load: `*error`, when
 /// `error` is not null. Made from the raw pointer once, at the entry point.
 type ErrorOut<'a> = Option<&'a mut *const c_char>;
 
-/// Hands `msg` to the caller through `error` (released with
-/// `msc_rules_error_cleanup`).
+/// Hands `msg`, without the NUL bytes it may have, to the caller through
+/// `error`: a `malloc`ed string, released with `msc_rules_error_cleanup`
+/// (or `free(3)`, as with the C++ library).
 fn set_error(error: &mut ErrorOut<'_>, msg: &str) {
     if let Some(error) = error {
-        let c = CString::new(msg.replace('\0', "")).unwrap_or_default();
-        **error = c.into_raw();
+        **error = strdup(cstr::without_nuls(msg).as_bytes());
     }
 }
 
@@ -34,19 +35,6 @@ fn load(mut error: ErrorOut<'_>, load: impl FnOnce() -> Option<Result<usize, Loa
             -1
         }
     }
-}
-
-/// The bytes of a C string (empty for NULL). Rules are bytes: they need not
-/// be UTF-8.
-///
-/// # Safety
-/// `p` is null or a NUL terminated string that outlives `'a`.
-unsafe fn cbytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        return b"";
-    }
-    // SAFETY: the C API contract: NUL terminated strings.
-    unsafe { CStr::from_ptr(p) }.to_bytes()
 }
 
 /// A file name as the C caller gave it: any bytes but NUL on unix.
@@ -120,7 +108,7 @@ pub unsafe extern "C" fn msc_rules_add_remote(
     load(error, || {
         // SAFETY: `rules` is null or comes from `msc_create_rules_set`, the
         // strings are C strings or null (caller contract).
-        let (rules, key, uri) = unsafe { (rules.as_mut(), cbytes(key), cbytes(uri)) };
+        let (rules, key, uri) = unsafe { (rules.as_mut(), cstr::bytes(key), cstr::bytes(uri)) };
         let r = rules?;
         // The key and the URL are text; the rules downloaded are bytes.
         Some(r.load_remote(&String::from_utf8_lossy(key), &String::from_utf8_lossy(uri)))
@@ -140,7 +128,7 @@ pub unsafe extern "C" fn msc_rules_add_file(
     load(error, || {
         // SAFETY: `rules` is null or comes from `msc_create_rules_set`,
         // `file` is a C string or null (caller contract).
-        let (rules, file) = unsafe { (rules.as_mut(), cbytes(file)) };
+        let (rules, file) = unsafe { (rules.as_mut(), cstr::bytes(file)) };
         let r = rules?;
         Some(r.load_file(&path(file)))
     })
@@ -160,7 +148,7 @@ pub unsafe extern "C" fn msc_rules_add(
     load(error, || {
         // SAFETY: `rules` is null or comes from `msc_create_rules_set`,
         // `plain_rules` is a C string or null (caller contract).
-        let (rules, plain_rules) = unsafe { (rules.as_mut(), cbytes(plain_rules)) };
+        let (rules, plain_rules) = unsafe { (rules.as_mut(), cstr::bytes(plain_rules)) };
         let r = rules?;
         Some(r.load_bytes(plain_rules, ""))
     })
@@ -171,11 +159,10 @@ pub unsafe extern "C" fn msc_rules_add(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_rules_error_cleanup(error: *const c_char) {
     catch_panic((), || {
-        if !error.is_null() {
-            // SAFETY: `error` is a string `set_error` made with
-            // CString::into_raw, released once (caller contract).
-            drop(unsafe { CString::from_raw(error as *mut c_char) });
-        }
+        // SAFETY: `error` is null or a string `set_error` made with
+        // `malloc`, released once (caller contract); free(NULL) does
+        // nothing.
+        unsafe { libc::free(error.cast_mut().cast()) };
     })
 }
 
@@ -215,6 +202,34 @@ mod tests {
             e
         });
         (n, error)
+    }
+
+    /// The error of a load is a `malloc`ed string: a C caller may release
+    /// it with `free(3)`, as with the C++ library, or with
+    /// `msc_rules_error_cleanup` (null is fine for both).
+    #[test]
+    fn the_error_is_released_with_free() {
+        let rules = msc_create_rules_set();
+        let text = CString::new("SecRuleEngine Bogus").unwrap();
+        fn free(error: *const c_char) {
+            // SAFETY: an error of `msc_rules_add`, or null, released once.
+            unsafe { libc::free(error.cast_mut().cast()) }
+        }
+        fn cleanup(error: *const c_char) {
+            // SAFETY: as above.
+            unsafe { msc_rules_error_cleanup(error) }
+        }
+        for release in [free as fn(*const c_char), cleanup] {
+            let mut error: *const c_char = std::ptr::null();
+            // SAFETY: valid rule set, string and out-pointer.
+            assert_eq!(unsafe { msc_rules_add(rules, text.as_ptr(), &mut error) }, -1);
+            // SAFETY: set by msc_rules_add.
+            assert!(unsafe { CStr::from_ptr(error) }.to_string_lossy().contains("Bogus"));
+            release(error);
+            release(std::ptr::null());
+        }
+        // SAFETY: made above, released once.
+        unsafe { msc_rules_cleanup(rules) };
     }
 
     /// A rule set made of Latin-1 bytes (not UTF-8): `@rx \xe9`.
