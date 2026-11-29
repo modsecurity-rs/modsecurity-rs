@@ -85,9 +85,9 @@ pub unsafe extern "C" fn msc_rules_merge(
             return Some(Ok(0));
         }
         // SAFETY: both are null or come from `msc_create_rules_set`
-        // (caller contract), and they are not the same rule set, so the two
-        // mutable references do not alias.
-        let (Some(dst), Some(from)) = (unsafe { (rules_dst.as_mut(), rules_from.as_mut()) }) else {
+        // (caller contract), and they are not the same rule set, so the
+        // mutable reference to the destination does not alias the source.
+        let (Some(dst), Some(from)) = (unsafe { (rules_dst.as_mut(), rules_from.as_ref()) }) else {
             return None;
         };
         Some(dst.merge(from))

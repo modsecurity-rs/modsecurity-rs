@@ -93,7 +93,7 @@ impl RulesSet {
             self.properties.parser_error.push_str(&driver.rules.properties.parser_error);
             return self.failed();
         }
-        self.merge(&mut driver.rules)
+        self.merge(&driver.rules)
     }
 
     /// Loads the rules of the file at `path`, which need not be UTF-8 (the
@@ -128,7 +128,7 @@ impl RulesSet {
             self.properties.parser_error.push_str(&driver.rules.properties.parser_error);
             return self.failed();
         }
-        self.merge(&mut driver.rules).or_else(|_| {
+        self.merge(&driver.rules).or_else(|_| {
             // The parser errors of the driver are added to the merge error.
             self.properties.parser_error.push_str(&driver.rules.properties.parser_error);
             self.failed()
@@ -167,7 +167,7 @@ impl RulesSet {
     /// number of rules appended. The properties are merged even when the
     /// rules could not be (a duplicated id), and a failure to merge them is
     /// only recorded in the parser errors.
-    pub fn merge(&mut self, from: &mut RulesSet) -> Result<usize, LoadError> {
+    pub fn merge(&mut self, from: &RulesSet) -> Result<usize, LoadError> {
         // The rules change: so does the plan.
         self.plan = OnceLock::new();
         let appended = self.rules_set_phases.append(&from.rules_set_phases);
@@ -311,7 +311,7 @@ mod tests {
         child.load(&format!("SecDefaultAction \"phase:2,log,deny,status:403\"\n{rule}")).unwrap();
         let mut parent = RulesSet::new();
         parent.load("SecDefaultAction \"phase:2,log,pass\"\n").unwrap();
-        child.merge(&mut parent).unwrap();
+        child.merge(&parent).unwrap();
         assert_eq!(status_of(&child), Some(403));
         assert_eq!(child.properties.default_actions[Phases::RequestBody.index()].actions.len(), 3, "log, deny, status");
 
@@ -320,7 +320,7 @@ mod tests {
         child.load(rule).unwrap();
         let mut parent = RulesSet::new();
         parent.load("SecDefaultAction \"phase:2,log,deny,status:401\"\n").unwrap();
-        child.merge(&mut parent).unwrap();
+        child.merge(&parent).unwrap();
         assert_eq!(status_of(&child), Some(401));
     }
 

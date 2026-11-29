@@ -478,11 +478,11 @@ unsafe extern "C" fn ngx_http_modsecurity_merge_conf(
 /// `cf` must be a valid configuration, `parent` and `child` two distinct
 /// location configurations of this module.
 unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_void) -> *mut c_char {
-    let p = parent as *mut LocConf;
+    let p = parent as *const LocConf;
     let c = child as *mut LocConf;
     // SAFETY: nginx passes two distinct location configurations of ours.
     unsafe {
-        let (p, c) = (&mut *p, &mut *c);
+        let (p, c) = (&*p, &mut *c);
         merge_value(&mut c.enable, p.enable, 0);
         // ngx_conf_merge_ptr_value(c->transaction_id, p->transaction_id, NULL)
         if c.transaction_id == NGX_CONF_UNSET_PTR {
@@ -496,7 +496,7 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
             c.rules_set.dump();
         }
 
-        if let Err(error) = c.rules_set.merge(&mut p.rules_set) {
+        if let Err(error) = c.rules_set.merge(&p.rules_set) {
             return pool_cstr((*cf).pool, error.message());
         }
 

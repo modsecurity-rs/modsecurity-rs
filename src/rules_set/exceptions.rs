@@ -191,9 +191,9 @@ mod tests {
         two.load(rule).unwrap();
         two.load(updates).unwrap();
         let mut outer = crate::RulesSet::new();
-        outer.merge(&mut two).unwrap();
+        outer.merge(&two).unwrap();
         let mut inner = crate::RulesSet::new();
-        inner.merge(&mut outer).unwrap();
+        inner.merge(&outer).unwrap();
         for rules in [&one, &two, &outer, &inner] {
             assert_eq!(describe(rules), ("first,second,third".to_string(), "REQUEST_URI|REQUEST_METHOD".to_string()));
         }

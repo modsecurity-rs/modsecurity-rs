@@ -545,7 +545,7 @@ mod geo_lookup_db_tests {
         parent.load(&format!("SecGeoLookupDb {}\n", db())).unwrap();
         let mut child = RulesSet::new();
         child.load(RULE).unwrap();
-        child.merge(&mut parent).unwrap();
+        child.merge(&parent).unwrap();
         assert!(std::sync::Arc::ptr_eq(
             child.properties.settings.geo_db.as_ref().unwrap(),
             parent.properties.settings.geo_db.as_ref().unwrap()
