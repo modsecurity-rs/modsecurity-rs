@@ -20,7 +20,7 @@ pub mod xml;
 /// The resolved values and their origin (the `modsecurity-types` crate).
 pub(crate) use modsecurity_types::{variable_origin, variable_value};
 
-use modsecurity_native::regex::Regex;
+use modsecurity_native::regex::{Case, Lines, Regex};
 use variable::{CollectionKey, Source, Variable, regex_name};
 
 /// How a variable is selected in a rule target: `ARGS`, `ARGS:foo`,
@@ -58,7 +58,8 @@ impl std::error::Error for VariableError {}
 /// Compiles the regex of a `COLLECTION:/regex/` selector: case
 /// insensitive, multi-line.
 pub(crate) fn selector_regex(pattern: &str) -> Result<Regex, VariableError> {
-    Regex::compile(pattern.as_bytes(), true, true).map_err(|_| VariableError::InvalidRegex(pattern.to_string()))
+    Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi)
+        .map_err(|_| VariableError::InvalidRegex(pattern.to_string()))
 }
 
 /// Creates the variable named `name` with the given selector. Fails with

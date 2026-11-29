@@ -3,13 +3,13 @@
 //! numbered consecutively in `TX`.
 
 use crate::{Context, Operator, Param};
-use modsecurity_native::regex::{MatchError, Regex, SMatchCapture};
+use modsecurity_native::regex::{Case, Lines, MatchError, Regex, SMatchCapture};
 
 /// Whether patterns are multi-line (`^` and `$` also match at line
 /// breaks). With the cargo feature `regex-dollar-endonly` (C++:
 /// `MODSEC_REGEX_DOLLAR_ENDONLY`) they are not, and `$` only matches at the
 /// very end of the subject.
-const MULTI_LINE: bool = !cfg!(feature = "regex-dollar-endonly");
+const LINES: Lines = if cfg!(feature = "regex-dollar-endonly") { Lines::EndOnly } else { Lines::Multi };
 
 /// The regular expression of the parameter.
 #[derive(Debug)]
@@ -45,7 +45,7 @@ impl Rx {
         let pattern = if param.contains_macro() {
             Pattern::Expanded
         } else {
-            let re = Regex::compile(&param.literal, false, MULTI_LINE)
+            let re = Regex::compile(&param.literal, Case::Sensitive, LINES)
                 .map_err(|_| format!("Invalid regular expression: {}", String::from_utf8_lossy(&param.literal)))?;
             Pattern::Compiled(re)
         };
@@ -63,7 +63,7 @@ impl Rx {
             Pattern::Compiled(re) => re,
             Pattern::Expanded => {
                 let eparam = cx.param(&self.param);
-                re_owned = Regex::compile(&eparam, false, MULTI_LINE);
+                re_owned = Regex::compile(&eparam, Case::Sensitive, LINES);
                 match &re_owned {
                     Ok(re) => re,
                     Err(e) => {

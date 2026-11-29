@@ -10,7 +10,8 @@
 use pcre2_sys::*;
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::ptr;
+use std::num::NonZeroU32;
+use std::ptr::{self, NonNull};
 
 /// Why a search failed (neither a match nor a mismatch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,23 @@ pub enum MatchError {
 pub struct CompileError {
     /// The pattern, as text (invalid UTF-8 replaced).
     pub pattern: String,
+}
+
+/// Whether a pattern ignores case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Case {
+    Sensitive,
+    Insensitive,
+}
+
+/// Where `^` and `$` match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lines {
+    /// At line breaks too (`PCRE2_MULTILINE`).
+    Multi,
+    /// `^` at the start and `$` at the very end only
+    /// (`PCRE2_DOLLAR_ENDONLY`).
+    EndOnly,
 }
 
 /// A (sub)match: the matched bytes and their offset.
@@ -122,8 +140,8 @@ struct MatchData(*mut pcre2_match_data_8);
 
 impl MatchData {
     fn new(code: *const pcre2_code_8) -> Self {
-        // SAFETY: `code` is a valid compiled pattern (callers check
-        // `has_error()` first); a null general context selects malloc.
+        // SAFETY: `code` is a valid compiled pattern; a null general
+        // context selects malloc.
         MatchData(unsafe { pcre2_match_data_create_from_pattern_8(code, ptr::null_mut()) })
     }
     /// Match data with room for `pairs` (start, end) pairs, usable with any
@@ -156,12 +174,14 @@ impl MatchContext {
         MatchContext(unsafe { pcre2_match_context_create_8(ptr::null_mut()) })
     }
 
-    fn new(match_limit: u64) -> Self {
+    fn new(match_limit: Option<NonZeroU32>) -> Self {
         // SAFETY: a null general context selects the default allocator.
         let ctx = unsafe { pcre2_match_context_create_8(ptr::null_mut()) };
-        if match_limit > 0 && !ctx.is_null() {
+        if let Some(limit) = match_limit
+            && !ctx.is_null()
+        {
             // SAFETY: ctx is a valid match context.
-            unsafe { pcre2_set_match_limit_8(ctx, match_limit as u32) };
+            unsafe { pcre2_set_match_limit_8(ctx, limit.get()) };
         }
         MatchContext(ctx)
     }
@@ -183,9 +203,9 @@ struct Scratch {
     md: MatchData,
     pairs: u32,
     ctx: MatchContext,
-    /// The match limit set on `ctx` (0: none yet): set again only when it
-    /// changes, not for every search.
-    limit: u64,
+    /// The match limit set on `ctx` (`None`: none yet): set again only
+    /// when it changes, not for every search.
+    limit: Option<NonZeroU32>,
 }
 
 /// Initial size of the per-thread match data, in (start, end) pairs.
@@ -198,8 +218,9 @@ thread_local! {
 /// A compiled PCRE2 pattern.
 pub struct Regex {
     pub pattern: String,
-    pc: *mut pcre2_code_8,
-    pcje: i32,
+    pc: NonNull<pcre2_code_8>,
+    /// Whether PCRE2 compiled JIT code for it.
+    jit: bool,
     /// Capture groups + 1: the ovector pairs a match can fill.
     pairs: u32,
 }
@@ -220,42 +241,21 @@ impl std::fmt::Debug for Regex {
 
 impl Drop for Regex {
     fn drop(&mut self) {
-        if !self.pc.is_null() {
-            // SAFETY: compiled by pcre2_compile_8 and freed once.
-            unsafe { pcre2_code_free_8(self.pc) }
-        }
+        // SAFETY: compiled by pcre2_compile_8 and freed once.
+        unsafe { pcre2_code_free_8(self.pc.as_ptr()) }
     }
 }
 
-/// Compiling: [`Regex::compile`] reports a pattern PCRE2 rejects; the
-/// other constructors are for patterns whose errors are not reported, and
-/// give a regex that never matches.
 impl Regex {
-    /// Compiles `pattern` (`.*` when empty) with the given options; `.`
-    /// always matches newlines.
-    pub fn compile(pattern: &[u8], ignore_case: bool, multi_line: bool) -> Result<Regex, CompileError> {
-        let mut re = Self::with_options(pattern, ignore_case, multi_line);
-        if re.has_error() { Err(CompileError { pattern: std::mem::take(&mut re.pattern) }) } else { Ok(re) }
-    }
-
-    /// Compiles `pattern`, case sensitive, in multi-line mode (an invalid
-    /// pattern never matches).
-    pub fn new(pattern: &str) -> Self {
-        Self::with_options(pattern.as_bytes(), false, true)
-    }
-
-    /// Compiles `pattern` in multi-line mode, ignoring case if
-    /// `ignore_case` (an invalid pattern never matches).
-    pub fn new_case(pattern: &str, ignore_case: bool) -> Self {
-        Self::with_options(pattern.as_bytes(), ignore_case, true)
-    }
-
-    /// [`Regex::compile`], except that an invalid pattern gives a regex
-    /// that never matches.
-    pub fn with_options(pattern: &[u8], ignore_case: bool, multi_line: bool) -> Self {
+    /// Compiles `pattern` (`.*` when empty); `.` always matches newlines.
+    pub fn compile(pattern: &[u8], case: Case, lines: Lines) -> Result<Regex, CompileError> {
         let pattern: Vec<u8> = if pattern.is_empty() { b".*".to_vec() } else { pattern.to_vec() };
-        let mut options = PCRE2_DOTALL | if multi_line { PCRE2_MULTILINE } else { PCRE2_DOLLAR_ENDONLY };
-        if ignore_case {
+        let mut options = PCRE2_DOTALL
+            | match lines {
+                Lines::Multi => PCRE2_MULTILINE,
+                Lines::EndOnly => PCRE2_DOLLAR_ENDONLY,
+            };
+        if case == Case::Insensitive {
             options |= PCRE2_CASELESS;
         }
         let mut errornumber: i32 = 0;
@@ -272,22 +272,21 @@ impl Regex {
                 ptr::null_mut(),
             )
         };
-        let pcje = if pc.is_null() {
-            -1
-        } else {
-            // SAFETY: pc is a valid compiled pattern.
-            unsafe { pcre2_jit_compile_8(pc, PCRE2_JIT_COMPLETE) }
+        let pattern = String::from_utf8_lossy(&pattern).into_owned();
+        let Some(pc) = NonNull::new(pc) else {
+            return Err(CompileError { pattern });
         };
+        // SAFETY: pc is a valid compiled pattern.
+        let jit = unsafe { pcre2_jit_compile_8(pc.as_ptr(), PCRE2_JIT_COMPLETE) } == 0;
         let mut captures: u32 = 0;
-        if !pc.is_null() {
-            // SAFETY: pc is valid; PCRE2_INFO_CAPTURECOUNT writes a uint32_t.
-            unsafe { pcre2_pattern_info_8(pc, PCRE2_INFO_CAPTURECOUNT, &mut captures as *mut u32 as *mut _) };
-        }
-        Regex { pattern: String::from_utf8_lossy(&pattern).into_owned(), pc, pcje, pairs: captures + 1 }
+        // SAFETY: pc is valid; PCRE2_INFO_CAPTURECOUNT writes a uint32_t.
+        unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_CAPTURECOUNT, &mut captures as *mut u32 as *mut _) };
+        Ok(Regex { pattern, pc, jit, pairs: captures + 1 })
     }
 
-    fn has_error(&self) -> bool {
-        self.pc.is_null()
+    /// Compiles `pattern`, case sensitive, in multi-line mode.
+    pub fn new(pattern: &str) -> Result<Regex, CompileError> {
+        Self::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi)
     }
 
     /// Runs one match attempt, JIT first and interpreter on JIT stack
@@ -302,24 +301,29 @@ impl Regex {
         use_jit: bool,
     ) -> i32 {
         let mut rc = 0;
-        if use_jit && self.pcje == 0 {
-            // SAFETY: pc is valid (callers check has_error), `s` is readable
-            // for its length and READ_AHEAD bytes more, md has room for all
-            // of this pattern's groups.
-            rc = unsafe { pcre2_jit_match_8(self.pc, s.as_ptr(), s.len, offset, options, md.0, ctx) };
+        let pc = self.pc.as_ptr();
+        if use_jit && self.jit {
+            // SAFETY: pc is a valid compiled pattern, `s` is readable for
+            // its length and READ_AHEAD bytes more, md has room for all of
+            // this pattern's groups.
+            rc = unsafe { pcre2_jit_match_8(pc, s.as_ptr(), s.len, offset, options, md.0, ctx) };
         }
-        if !use_jit || self.pcje != 0 || rc == PCRE2_ERROR_JIT_STACKLIMIT {
+        if !use_jit || !self.jit || rc == PCRE2_ERROR_JIT_STACKLIMIT {
             // SAFETY: as above.
-            rc = unsafe { pcre2_match_8(self.pc, s.as_ptr(), s.len, offset, options | PCRE2_NO_JIT, md.0, ctx) };
+            rc = unsafe { pcre2_match_8(pc, s.as_ptr(), s.len, offset, options | PCRE2_NO_JIT, md.0, ctx) };
         }
         rc
     }
 
     /// Runs `f` with match data large enough for this pattern and the match
-    /// context for `match_limit` (null, i.e. PCRE2's defaults, for 0). Uses
+    /// context for `match_limit` (null, i.e. PCRE2's defaults, for none). Uses
     /// the per-thread [`Scratch`]; falls back to fresh ones, freed after the
     /// call, if it is unavailable.
-    fn with_match_data<R>(&self, match_limit: u64, f: impl FnOnce(&MatchData, *mut pcre2_match_context_8) -> R) -> R {
+    fn with_match_data<R>(
+        &self,
+        match_limit: Option<NonZeroU32>,
+        f: impl FnOnce(&MatchData, *mut pcre2_match_context_8) -> R,
+    ) -> R {
         let mut f = Some(f);
         let r = SCRATCH
             .try_with(|cell| {
@@ -330,14 +334,17 @@ impl Regex {
                     if md.0.is_null() {
                         return None;
                     }
-                    let (ctx, limit) = slot.take().map_or_else(|| (MatchContext::create(), 0), |sc| (sc.ctx, sc.limit));
+                    let (ctx, limit) =
+                        slot.take().map_or_else(|| (MatchContext::create(), None), |sc| (sc.ctx, sc.limit));
                     *slot = Some(Scratch { md, pairs, ctx, limit });
                 }
                 let sc = slot.as_mut()?;
-                let ctx = if match_limit > 0 && !sc.ctx.0.is_null() {
+                let ctx = if let Some(limit) = match_limit
+                    && !sc.ctx.0.is_null()
+                {
                     if sc.limit != match_limit {
                         // SAFETY: ctx is a valid match context.
-                        unsafe { pcre2_set_match_limit_8(sc.ctx.0, match_limit as u32) };
+                        unsafe { pcre2_set_match_limit_8(sc.ctx.0, limit.get()) };
                         sc.limit = match_limit;
                     }
                     sc.ctx.0
@@ -351,7 +358,7 @@ impl Regex {
         match r {
             Some(r) => r,
             None => {
-                let md = MatchData::new(self.pc);
+                let md = MatchData::new(self.pc.as_ptr());
                 let ctx = MatchContext::new(match_limit);
                 (f.take().expect("not called"))(&md, ctx.0)
             }
@@ -376,11 +383,8 @@ impl Regex {
         // Last first: pushed in match order and reversed at the end (front
         // insertion into a Vec would be quadratic).
         let mut ret: Vec<SMatch> = Vec::new();
-        if self.has_error() {
-            return ret;
-        }
         let subject = Subject::new(s);
-        self.with_match_data(0, |md, _| {
+        self.with_match_data(None, |md, _| {
             let mut offset = 0usize;
             loop {
                 let rc = self.exec(&subject, offset, 0, md, ptr::null_mut(), true);
@@ -413,16 +417,13 @@ impl Regex {
     }
 
     /// Appends the groups of the first match in `s` to `captures` (group 0
-    /// is the whole match), with `match_limit` (0 for PCRE2's default).
+    /// is the whole match), with `match_limit` (`None` for PCRE2's default).
     pub fn search_one_match(
         &self,
         s: &[u8],
         captures: &mut Vec<SMatchCapture>,
-        match_limit: u64,
+        match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
-        if self.has_error() {
-            return Err(MatchError::Other);
-        }
         let subject = Subject::new(s);
         self.with_match_data(match_limit, |md, ctx| {
             let rc = self.exec(&subject, 0, 0, md, ctx, true);
@@ -438,18 +439,15 @@ impl Regex {
     }
 
     /// Appends the groups of every match in `s` to `captures`, numbered
-    /// across matches, with `match_limit` (0 for PCRE2's default). After an
+    /// across matches, with `match_limit` (`None` for PCRE2's default). After an
     /// empty match the search moves on by one character (two over a CRLF
     /// when it is a newline).
     pub fn search_global(
         &self,
         s: &[u8],
         captures: &mut Vec<SMatchCapture>,
-        match_limit: u64,
+        match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
-        if self.has_error() {
-            return Err(MatchError::Other);
-        }
         self.with_match_data(match_limit, |md, ctx| self.search_global_with(s, captures, md, ctx))
     }
 
@@ -468,7 +466,8 @@ impl Regex {
             // pcre2_match, not `exec`: PCRE2 still uses the JIT code itself
             // unless the options require the interpreter.
             // SAFETY: as in `exec`.
-            let rc = unsafe { pcre2_match_8(self.pc, subject.as_ptr(), s.len(), start_offset, options, md.0, ctx) };
+            let rc =
+                unsafe { pcre2_match_8(self.pc.as_ptr(), subject.as_ptr(), s.len(), start_offset, options, md.0, ctx) };
             Self::to_result(rc)?;
             if rc > 0 {
                 let first_group = captures.len();
@@ -511,10 +510,7 @@ impl Regex {
     /// a match limit; `None` when there is none or matching failed. (It
     /// takes a [`Subject`] because callers try many offsets of one.)
     pub fn find_at(&self, s: &Subject<'_>, offset: usize) -> Option<(usize, usize)> {
-        if self.has_error() {
-            return None;
-        }
-        self.with_match_data(0, |md, _| {
+        self.with_match_data(None, |md, _| {
             let rc = self.exec(s, offset, 0, md, ptr::null_mut(), true);
             (rc > 0).then(|| Self::ovec(md, 0))
         })
@@ -522,11 +518,8 @@ impl Regex {
 
     /// Whether `s` matches (a failed search does not).
     pub fn is_match(&self, s: &[u8]) -> bool {
-        if self.has_error() {
-            return false;
-        }
         let subject = Subject::new(s);
-        self.with_match_data(0, |md, _| self.exec(&subject, 0, 0, md, ptr::null_mut(), true) > 0)
+        self.with_match_data(None, |md, _| self.exec(&subject, 0, 0, md, ptr::null_mut(), true) > 0)
     }
 
     fn to_result(rc: i32) -> Result<(), MatchError> {
@@ -546,7 +539,7 @@ mod tests {
 
     #[test]
     fn basic_search() {
-        let r = Regex::new("b+");
+        let r = Regex::new("b+").unwrap();
         assert!(r.is_match(b"abbbc"));
         assert!(!r.is_match(b"ac"));
         let all = r.search_all(b"abxbb");
@@ -560,7 +553,7 @@ mod tests {
     #[test]
     fn search_all_resumes_after_the_last_group() {
         let found: Vec<(Vec<u8>, usize)> =
-            Regex::new("(a)a").search_all(b"aaaa").iter().map(|m| (m.str().to_vec(), m.offset())).collect();
+            Regex::new("(a)a").unwrap().search_all(b"aaaa").iter().map(|m| (m.str().to_vec(), m.offset())).collect();
         let expected = [("a", 2), ("aa", 2), ("a", 1), ("aa", 1), ("a", 0), ("aa", 0)];
         assert_eq!(found, expected.map(|(m, o)| (m.as_bytes().to_vec(), o)));
     }
@@ -571,20 +564,20 @@ mod tests {
     #[test]
     fn search_all_always_moves_forward() {
         let found: Vec<(Vec<u8>, usize)> =
-            Regex::new("(?<=(a))b").search_all(b"ab").iter().map(|m| (m.str().to_vec(), m.offset())).collect();
+            Regex::new("(?<=(a))b").unwrap().search_all(b"ab").iter().map(|m| (m.str().to_vec(), m.offset())).collect();
         let expected = [("a", 0), ("b", 1), ("a", 0), ("b", 1)];
         assert_eq!(found, expected.map(|(m, o)| (m.as_bytes().to_vec(), o)));
-        assert_eq!(Regex::new("(?<=(a))b").search_all(b"xabab").len(), 8);
+        assert_eq!(Regex::new("(?<=(a))b").unwrap().search_all(b"xabab").len(), 8);
     }
 
     #[test]
     fn captures_and_global() {
-        let r = Regex::new("(a)(b)?");
+        let r = Regex::new("(a)(b)?").unwrap();
         let mut c = Vec::new();
-        assert_eq!(r.search_one_match(b"xab", &mut c, 0), Ok(()));
+        assert_eq!(r.search_one_match(b"xab", &mut c, None), Ok(()));
         assert_eq!(c.len(), 3);
         let mut g = Vec::new();
-        assert_eq!(r.search_global(b"aab", &mut g, 0), Ok(()));
+        assert_eq!(r.search_global(b"aab", &mut g, None), Ok(()));
         assert_eq!(g[0].offset, 0);
     }
 
@@ -592,48 +585,59 @@ mod tests {
     /// with its length, not up to its first NUL.
     #[test]
     fn nul_byte_in_a_pattern() {
-        let r = Regex::new("a\0b");
+        let r = Regex::new("a\0b").unwrap();
         assert!(r.is_match(b"xa\0bx"));
         assert!(!r.is_match(b"a"));
     }
 
     #[test]
     fn empty_subject() {
-        assert!(Regex::new("^$").is_match(b""));
-        assert!(!Regex::new("a").is_match(&Vec::new()));
+        assert!(Regex::new("^$").unwrap().is_match(b""));
+        assert!(!Regex::new("a").unwrap().is_match(&Vec::new()));
         let mut c = Vec::new();
-        assert_eq!(Regex::new("x*").search_global(b"", &mut c, 0), Ok(()));
+        assert_eq!(Regex::new("x*").unwrap().search_global(b"", &mut c, None), Ok(()));
     }
 
     /// The per-thread match data grows for patterns with more groups than
     /// it has room for, and a match limit does not stick to later matches.
     #[test]
     fn shared_match_data() {
-        let small = Regex::new("(a)");
+        let small = Regex::new("(a)").unwrap();
         let mut c = Vec::new();
-        assert_eq!(small.search_one_match(b"a", &mut c, 0), Ok(()));
+        assert_eq!(small.search_one_match(b"a", &mut c, None), Ok(()));
         assert_eq!(c.len(), 2);
 
         let pattern: String = (0..40).map(|_| "(x)").collect();
-        let big = Regex::new(&pattern);
+        let big = Regex::new(&pattern).unwrap();
         let subject = vec![b'x'; 40];
         let mut c = Vec::new();
-        assert_eq!(big.search_one_match(&subject, &mut c, 0), Ok(()));
+        assert_eq!(big.search_one_match(&subject, &mut c, None), Ok(()));
         assert_eq!(c.len(), 41);
         assert_eq!(c[40], SMatchCapture::new(40, 39, 1));
         assert_eq!(big.search_all(&subject).len(), 41);
 
-        let slow = Regex::new("(a+)+$");
+        let slow = Regex::new("(a+)+$").unwrap();
         let input = [&[b'a'; 30][..], b"b"].concat();
-        assert_eq!(slow.search_one_match(&input, &mut Vec::new(), 10), Err(MatchError::MatchLimit));
-        assert_eq!(small.search_one_match(b"a", &mut Vec::new(), 0), Ok(()));
+        assert_eq!(slow.search_one_match(&input, &mut Vec::new(), NonZeroU32::new(10)), Err(MatchError::MatchLimit));
+        assert_eq!(small.search_one_match(b"a", &mut Vec::new(), None), Ok(()));
     }
 
     #[test]
     fn invalid_pattern() {
-        let r = Regex::new("(");
-        assert!(r.has_error());
-        assert_eq!(Regex::compile(b"(", false, true).unwrap_err().pattern, "(");
-        assert!(!r.is_match(b"("));
+        assert_eq!(Regex::new("(").unwrap_err().pattern, "(");
+        assert_eq!(Regex::compile(b"(", Case::Insensitive, Lines::EndOnly).unwrap_err().pattern, "(");
+    }
+
+    #[test]
+    fn options() {
+        let compile = |p: &str, case, lines| Regex::compile(p.as_bytes(), case, lines).unwrap();
+        assert!(compile("^b$", Case::Sensitive, Lines::Multi).is_match(b"a\nb\nc"));
+        assert!(!compile("^b$", Case::Sensitive, Lines::EndOnly).is_match(b"a\nb\nc"));
+        assert!(!compile("a$", Case::Sensitive, Lines::EndOnly).is_match(b"a\n"));
+        assert!(compile("A", Case::Insensitive, Lines::Multi).is_match(b"a"));
+        assert!(!compile("A", Case::Sensitive, Lines::Multi).is_match(b"a"));
+        // `.` matches newlines; an empty pattern is `.*`.
+        assert!(compile("a.b", Case::Sensitive, Lines::Multi).is_match(b"a\nb"));
+        assert_eq!(compile("", Case::Sensitive, Lines::Multi).pattern, ".*");
     }
 }

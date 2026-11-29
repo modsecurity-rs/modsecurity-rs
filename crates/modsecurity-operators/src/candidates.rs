@@ -4,12 +4,12 @@
 //! valid number.
 
 use crate::Param;
-use modsecurity_native::regex::{Regex, Subject};
+use modsecurity_native::regex::{Case, Lines, Regex, Subject};
 
 /// The regular expression of the parameter (case sensitive, multi-line);
 /// a pattern that does not compile fails with the message of `@rx`.
 pub(crate) fn compile(param: &Param) -> Result<Regex, String> {
-    Regex::compile(&param.literal, false, true)
+    Regex::compile(&param.literal, Case::Sensitive, Lines::Multi)
         .map_err(|_| format!("Invalid regular expression: {}", String::from_utf8_lossy(&param.literal)))
 }
 
@@ -80,7 +80,7 @@ mod tests {
         for pattern in
             [r"\d{3}-?\d{2}-?\d{4}", r"[0-9]{3}\.?[0-9]{3}", r"\d{4,6}", r"^\d{3}", r"\d\d$", r"(\d{2})\.(\d{2})"]
         {
-            let re = Regex::new(pattern);
+            let re = Regex::new(pattern).unwrap();
             for _ in 0..20_000 {
                 let input: Vec<u8> = (0..rng.random_range(0..14))
                     .flat_map(|_| PIECES[rng.random_range(0..PIECES.len())].to_vec())
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn where_the_candidate_is() {
-        let re = Regex::new(r"\d{3}");
+        let re = Regex::new(r"\d{3}").unwrap();
         let ends_in_nine = |m: &[u8]| m.ends_with(b"9");
         // 123 and 234 are not accepted; 349 overlaps both.
         assert_eq!(first_verified(&re, b"a12349", ends_in_nine), Some((3, &b"349"[..])));
@@ -111,20 +111,20 @@ mod tests {
     /// the middle of a value, and the position is the one in the value.
     #[test]
     fn suffixes() {
-        let re = Regex::new(r"^\d{3}$");
+        let re = Regex::new(r"^\d{3}$").unwrap();
         let any = |_: &[u8]| true;
         assert_eq!(first_verified(&re, b"ab123", any), None);
         assert_eq!(first_verified_in_a_suffix(&re, b"ab123", any), Some((2, b"123".to_vec())));
         assert_eq!(first_verified_in_a_suffix(&re, b"ab12", any), None);
         // The last byte alone is not searched.
-        assert_eq!(first_verified_in_a_suffix(&Regex::new(r"^\d$"), b"ab1", any), None);
+        assert_eq!(first_verified_in_a_suffix(&Regex::new(r"^\d$").unwrap(), b"ab1", any), None);
     }
 
     /// A group that ends before the match (in a lookbehind) does not keep
     /// the search of a suffix at the same place.
     #[test]
     fn a_group_in_a_lookbehind() {
-        let re = Regex::new(r"(?<=(a))b");
+        let re = Regex::new(r"(?<=(a))b").unwrap();
         assert_eq!(first_verified_in_a_suffix(&re, b"xab", |_| false), None);
         assert_eq!(first_verified_in_a_suffix(&re, b"xab", |m| m == b"b"), Some((2, b"b".to_vec())));
     }

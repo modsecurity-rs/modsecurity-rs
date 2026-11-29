@@ -104,7 +104,7 @@ impl Store for LmdbStore {
 pub(crate) mod tests {
     use super::*;
     use crate::Collection;
-    use modsecurity_native::regex::Regex;
+    use modsecurity_native::regex::{Case, Lines, Regex};
     use modsecurity_types::KeyExclusions;
     use modsecurity_types::variable_value::VariableValue;
 
@@ -184,7 +184,13 @@ pub(crate) mod tests {
         // regular expression (case insensitive), in reverse key order
         let mut l = Vec::new();
         let prefix = format!("{p}::");
-        c.resolve_regex(prefix.as_bytes(), &Regex::new_case("^A", true), &mut l, &KeyExclusions::default()).unwrap();
+        c.resolve_regex(
+            prefix.as_bytes(),
+            &Regex::compile("^A".as_bytes(), Case::Insensitive, Lines::Multi).unwrap(),
+            &mut l,
+            &KeyExclusions::default(),
+        )
+        .unwrap();
         assert_eq!(keys(&l), vec![k("ab"), k("a")]);
         assert_eq!(l[0].key_with_collection(), [b"IP:".as_slice(), &k("ab")].concat());
 

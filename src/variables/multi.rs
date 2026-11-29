@@ -249,7 +249,7 @@ mod tests {
             args.set(k, v, off);
         }
         let names = args.names();
-        let r = Regex::new("^a");
+        let r = Regex::new("^a").unwrap();
         let ke = KeyExclusions::default();
         let run = |f: &dyn Fn(&mut Vec<VariableValue>)| {
             let mut l = Vec::new();

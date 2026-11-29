@@ -152,9 +152,8 @@ impl CustomDebugLog {
 
     /// `contains(pattern)`: regex search over the whole log.
     pub fn contains(&self, pattern: &str) -> bool {
-        let re = modsecurity::internal::Regex::new(pattern);
         let s = self.log.lock().unwrap();
-        re.is_match(s.as_bytes())
+        modsecurity::internal::Regex::new(pattern).is_ok_and(|re| re.is_match(s.as_bytes()))
     }
 }
 

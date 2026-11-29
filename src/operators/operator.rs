@@ -67,9 +67,9 @@ impl<'c, 't, 'm> MatchContext<'c, 't, 'm> {
         self.rm.reference.extend_from_slice(format!("o{},{}", offset, len).as_bytes());
     }
 
-    /// `SecPcreMatchLimit` (0 when not set).
-    pub fn pcre_match_limit(&self) -> u64 {
-        self.t.rules.properties.settings.pcre_match_limit.map_or(0, u64::from)
+    /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own).
+    pub fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
+        self.t.rules.properties.settings.pcre_match_limit.and_then(std::num::NonZeroU32::new)
     }
 
     /// Reports a regular expression that failed to compile: logs it and
@@ -275,7 +275,7 @@ impl Context for MatchContext<'_, '_, '_> {
     fn set_geo(&mut self, name: &[u8], value: &[u8]) {
         self.t.vars.geo.set(name, value, 0);
     }
-    fn pcre_match_limit(&self) -> u64 {
+    fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
         MatchContext::pcre_match_limit(self)
     }
     fn regex_compile_error(&mut self, pattern: &str) {

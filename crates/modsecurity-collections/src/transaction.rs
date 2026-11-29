@@ -73,6 +73,7 @@ mod tests {
     use super::*;
     use crate::Collection;
     use crate::backend::in_memory_per_process::InMemoryPerProcess;
+    use modsecurity_native::regex::{Case, Lines};
     use modsecurity_types::KeyExclusion;
 
     #[test]
@@ -126,7 +127,7 @@ mod tests {
                 assert_eq!(actual, expected);
             }
             for pattern in [".", "^KEY-[123]", "absent"] {
-                let regex = Regex::new_case(pattern, true);
+                let regex = Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).unwrap();
                 let mut actual = vec![VariableValue::new(b"existing", b"tail")];
                 let mut expected = actual.clone();
                 tx.resolve_regex(&regex, &mut actual, exclusions);

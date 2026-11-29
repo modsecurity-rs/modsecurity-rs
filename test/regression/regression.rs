@@ -152,7 +152,7 @@ impl RegressionTest {
 }
 
 fn contains(s: &str, pattern: &str) -> bool {
-    Regex::new(pattern).is_match(s.as_bytes())
+    Regex::new(pattern).is_ok_and(|re| re.is_match(s.as_bytes()))
 }
 
 /// Whether the parser error `s` is the expected one.

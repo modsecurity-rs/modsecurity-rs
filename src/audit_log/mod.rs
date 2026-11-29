@@ -6,7 +6,7 @@ pub mod writer;
 
 use crate::audit_log::writer::Writer;
 use crate::transaction::Transaction;
-use modsecurity_native::regex::Regex;
+use modsecurity_native::regex::{Case, Lines, Regex};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +51,7 @@ impl RelevantStatus {
         if pattern.is_empty() {
             return Ok(None);
         }
-        let re = Regex::compile(pattern.as_bytes(), false, true)
+        let re = Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi)
             .map_err(|_| format!("Invalid regular expression: {pattern}"))?;
         Ok(Some(RelevantStatus { pattern: pattern.to_string(), re: Arc::new(re) }))
     }

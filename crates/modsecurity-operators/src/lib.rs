@@ -135,8 +135,8 @@ pub trait Context: DebugSink {
     /// Sets `GEO:<name>`, for `@geoLookup`.
     fn set_geo(&mut self, name: &[u8], value: &[u8]);
 
-    /// `SecPcreMatchLimit` (0 when not set).
-    fn pcre_match_limit(&self) -> u64;
+    /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own).
+    fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32>;
 
     /// Reports a regular expression that failed to compile.
     fn regex_compile_error(&mut self, pattern: &str);
@@ -287,8 +287,8 @@ pub(crate) mod test_support {
         fn set_geo(&mut self, name: &[u8], value: &[u8]) {
             self.geo.push((name.to_vec(), value.to_vec()));
         }
-        fn pcre_match_limit(&self) -> u64 {
-            0
+        fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
+            None
         }
         fn regex_compile_error(&mut self, _pattern: &str) {}
         fn regex_search_error(&mut self, _pattern: &str, _match_limit: bool, _op_name: &str) {}

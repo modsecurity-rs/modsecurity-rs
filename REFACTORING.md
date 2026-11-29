@@ -1945,3 +1945,19 @@ cleared list still keeps the body (for the audit log) and inspects none,
 as in C++. A test pins what each case keeps and inspects, and passes
 with the old code too.
 
+
+## A `Regex` is a compiled pattern
+
+`modsecurity_native::regex::Regex` could hold a pattern PCRE2 had
+refused: `new`, `new_case` and `with_options` gave a regex with a null
+code pointer that never matched, so every search checked `has_error()`
+first, and `search_one_match` and `search_global` kept an error for it.
+Only tests and the test harnesses used those constructors. Now
+`Regex::compile` is the only way to one (`Regex::new` is its fallible
+shorthand), the code is a `NonNull`, and the searches have no invalid
+case. The options are named (`Case::Insensitive`, `Lines::EndOnly`)
+instead of two booleans, the JIT flag is a `bool` instead of PCRE2's
+return code, and `SecPcreMatchLimit` reaches PCRE2 as an
+`Option<NonZeroU32>` (unset and 0 alike: PCRE2's own) instead of being
+widened to `u64` and narrowed back.
+

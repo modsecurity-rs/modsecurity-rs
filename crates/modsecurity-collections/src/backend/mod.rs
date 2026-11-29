@@ -11,7 +11,7 @@ pub mod stored;
 #[cfg(test)]
 mod contract {
     use crate::Collection;
-    use modsecurity_native::regex::Regex;
+    use modsecurity_native::regex::{Case, Lines, Regex};
     use modsecurity_types::variable_value::VariableValue;
     use modsecurity_types::{KeyExclusion, KeyExclusions};
 
@@ -71,10 +71,22 @@ mod contract {
         // The names of one compartment that match an expression.
         let prefix = format!("{p}one::app::");
         let mut l = Vec::new();
-        c.resolve_regex(prefix.as_bytes(), &Regex::new_case("^a", true), &mut l, &none).unwrap();
+        c.resolve_regex(
+            prefix.as_bytes(),
+            &Regex::compile("^a".as_bytes(), Case::Insensitive, Lines::Multi).unwrap(),
+            &mut l,
+            &none,
+        )
+        .unwrap();
         assert_eq!(pairs(l), [(shown("one", "a"), "1".to_string()), (shown("one", "ab"), "2".to_string())]);
         let mut l = Vec::new();
-        c.resolve_regex(prefix.as_bytes(), &Regex::new_case(".", true), &mut l, &excluded).unwrap();
+        c.resolve_regex(
+            prefix.as_bytes(),
+            &Regex::compile(".".as_bytes(), Case::Insensitive, Lines::Multi).unwrap(),
+            &mut l,
+            &excluded,
+        )
+        .unwrap();
         assert_eq!(pairs(l), [(shown("one", "ab"), "2".to_string()), (shown("one", "b"), "3".to_string())]);
 
         // Updates from the current value.

@@ -1,6 +1,6 @@
 //! The keys excluded from a variable (`!ARGS:foo`, `!ARGS:/regex/`).
 
-use modsecurity_native::regex::{CompileError, Regex};
+use modsecurity_native::regex::{Case, CompileError, Lines, Regex};
 
 /// Whether `a` and `b` name the same target or key: `ARGS:password`,
 /// `args:Password` and `ARGS:PASSWORD` are one (keys are looked up
@@ -24,7 +24,7 @@ impl KeyExclusion {
     /// The keys `re` matches, ignoring case; fails when `re` does not
     /// compile.
     pub fn regex(re: &str) -> Result<Self, CompileError> {
-        Ok(KeyExclusion::Regex(Regex::compile(re.as_bytes(), true, true)?))
+        Ok(KeyExclusion::Regex(Regex::compile(re.as_bytes(), Case::Insensitive, Lines::Multi)?))
     }
 
     pub fn string(a: &str) -> Self {
