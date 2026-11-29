@@ -227,7 +227,9 @@ impl<F: FnMut(&[u8], &[u8]) -> bool> JsonHandler for JsonParser<'_, F> {
     /// A key of an object: the last part of the name of the value that
     /// follows.
     fn map_key(&mut self, key: &[u8]) -> bool {
-        self.json.current_key = key.to_vec();
+        // The buffer is kept: its bytes are moved into the path, not it.
+        self.json.current_key.clear();
+        self.json.current_key.extend_from_slice(key);
         true
     }
 

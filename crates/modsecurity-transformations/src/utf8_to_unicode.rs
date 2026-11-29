@@ -4,7 +4,9 @@
 /// Appends `%u` followed by the code point in lowercase hex, zero padded to
 /// (at least) four digits.
 fn push_code_point(data: &mut Vec<u8>, d: u32) {
-    data.extend_from_slice(format!("%u{d:04x}").as_bytes());
+    use std::io::Write;
+    // Writing to a Vec cannot fail.
+    let _ = write!(data, "%u{d:04x}");
 }
 
 /// The code point of the `len` byte UTF-8 sequence (2 to 4 bytes, by its

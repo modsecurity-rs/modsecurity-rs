@@ -53,14 +53,18 @@ impl Operator for ValidateUrlEncoding {
         if input.is_empty() {
             return false;
         }
-        let input_s = String::from_utf8_lossy(input);
         match Self::validate_url_encoding(input) {
             Ok(()) => {
-                crate::ms_dbg!(cx, 7, "Valid URL Encoding at '{}'", input_s);
+                crate::ms_dbg!(cx, 7, "Valid URL Encoding at '{}'", String::from_utf8_lossy(input));
                 false
             }
             Err(UrlEncodingError::NotHex(offset)) => {
-                crate::ms_dbg!(cx, 7, "Invalid URL Encoding: Non-hexadecimal digits used at '{}'", input_s);
+                crate::ms_dbg!(
+                    cx,
+                    7,
+                    "Invalid URL Encoding: Non-hexadecimal digits used at '{}'",
+                    String::from_utf8_lossy(input)
+                );
                 cx.offset(offset, input.len());
                 true
             }
@@ -69,7 +73,7 @@ impl Operator for ValidateUrlEncoding {
                     cx,
                     7,
                     "Invalid URL Encoding: Not enough characters at the end of input at '{}'",
-                    input_s
+                    String::from_utf8_lossy(input)
                 );
                 cx.offset(offset, input.len());
                 true
