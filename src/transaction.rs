@@ -224,7 +224,7 @@ impl<'a> Transaction<'a> {
                 request_body_type: None,
                 request_body_processor: None,
                 #[cfg(feature = "libxml2")]
-                xml: Some(Box::new(Xml::new())),
+                xml: None,
                 json: Json::new(),
                 multipart_part_tmp_files: Vec::new(),
             },
