@@ -18,28 +18,34 @@ const JSON_DEPTH_LIMIT_DEFAULT: u32 = 10000;
 const JSON_DEPTH_LIMIT_EXCEEDED_MSG: &str = ". Parsing depth limit exceeded";
 const JSON_NAMES_LIMIT_EXCEEDED_MSG: &str = ". Argument names too long";
 
-/// An open array or object, named after the key it was found under.
+/// An open array or object.
 #[derive(Debug)]
 enum JsonContainer {
-    /// An array: its name and the number of elements seen so far.
-    Array { name: Vec<u8>, element_counter: usize },
-    /// An object: its name.
-    Map { name: Vec<u8> },
+    /// An array: where its part of the path starts, where its element
+    /// number starts (after `.array_`), and the number of elements seen.
+    Array { start: usize, number: usize, element_counter: usize },
+    /// An object: where its part of the path starts.
+    Map { start: usize },
 }
 
 impl JsonContainer {
-    fn name(&self) -> &[u8] {
+    fn start(&self) -> usize {
         match self {
-            JsonContainer::Array { name, .. } | JsonContainer::Map { name } => name,
+            JsonContainer::Array { start, .. } | JsonContainer::Map { start } => *start,
         }
     }
 }
 
-/// The state of the JSON body processor: the open containers, the current
-/// key and the depth limit.
+/// The state of the JSON body processor: the open containers, the path
+/// they make, the current key and the depth limit.
 #[derive(Debug)]
 pub struct Json {
     containers: Vec<JsonContainer>,
+    /// The name of the open containers, outermost first: for each, the
+    /// key it was found under, then `.array_<element>` for an array or `.`
+    /// for an object (`json.a.array_0.`). The name of a value is this,
+    /// followed by its key in an object.
+    path: Vec<u8>,
     current_key: Vec<u8>,
     max_depth: u32,
     depth_limit_exceeded: bool,
@@ -49,6 +55,7 @@ impl Default for Json {
     fn default() -> Self {
         Json {
             containers: Vec::new(),
+            path: Vec::new(),
             current_key: Vec::new(),
             max_depth: JSON_DEPTH_LIMIT_DEFAULT,
             depth_limit_exceeded: false,
@@ -91,37 +98,44 @@ impl Json {
         matches!(self.containers.last(), Some(JsonContainer::Array { .. }))
     }
 
-    /// Takes the current key: `json` outside any container, empty inside an
-    /// array, and `empty-key` for an empty key in an object.
-    fn current_key(&mut self) -> Vec<u8> {
+    /// Takes the current key onto the path: `json` outside any container,
+    /// nothing inside an array, and `empty-key` for an empty key in an
+    /// object.
+    fn push_current_key(&mut self) {
         if self.containers.is_empty() {
-            return b"json".to_vec();
-        }
-        if self.current_key.is_empty() {
-            if self.is_previous_array() {
-                return Vec::new();
+            self.path.extend_from_slice(b"json");
+        } else if self.current_key.is_empty() {
+            if !self.is_previous_array() {
+                self.path.extend_from_slice(b"empty-key");
             }
-            return b"empty-key".to_vec();
+        } else {
+            self.path.append(&mut self.current_key);
         }
-        std::mem::take(&mut self.current_key)
     }
 
-    /// Increments the element counter of the innermost container if it is
-    /// an array.
+    /// Counts an element of the innermost container if it is an array:
+    /// the number in the path is the next element's.
     fn count_array_element(&mut self) {
-        if let Some(JsonContainer::Array { element_counter, .. }) = self.containers.last_mut() {
+        if let Some(JsonContainer::Array { number, element_counter, .. }) = self.containers.last_mut() {
             *element_counter += 1;
+            self.path.truncate(*number);
+            write_number(&mut self.path, *element_counter);
         }
     }
 
     /// Opens an object or an array, named after the current key; `false`
     /// past the depth limit.
     fn start_container(&mut self, array: bool) -> bool {
-        let name = self.current_key();
+        let start = self.path.len();
+        self.push_current_key();
         self.containers.push(if array {
-            JsonContainer::Array { name, element_counter: 0 }
+            self.path.extend_from_slice(b".array_");
+            let number = self.path.len();
+            self.path.push(b'0');
+            JsonContainer::Array { start, number, element_counter: 0 }
         } else {
-            JsonContainer::Map { name }
+            self.path.push(b'.');
+            JsonContainer::Map { start }
         });
         if self.containers.len() > self.max_depth as usize {
             self.depth_limit_exceeded = true;
@@ -132,10 +146,18 @@ impl Json {
 
     /// Closes the innermost object or array.
     fn end_container(&mut self) -> bool {
-        self.containers.pop();
+        if let Some(container) = self.containers.pop() {
+            self.path.truncate(container.start());
+        }
         self.count_array_element();
         true
     }
+}
+
+/// Appends `n` in decimal.
+fn write_number(out: &mut Vec<u8>, n: usize) {
+    use std::io::Write;
+    let _ = write!(out, "{n}");
 }
 
 /// A parse in progress: the processor's state and the caller's callback.
@@ -154,31 +176,27 @@ impl<F: FnMut(&[u8], &[u8]) -> bool> JsonParser<'_, F> {
     /// left of the allowance of names).
     fn add_argument(&mut self, value: &[u8]) -> bool {
         let json = &mut *self.json;
-        let mut path: Vec<u8> = Vec::new();
-        for c in &json.containers {
-            path.extend_from_slice(c.name());
-            match c {
-                JsonContainer::Array { element_counter, .. } => {
-                    path.extend_from_slice(b".array_");
-                    path.extend_from_slice(element_counter.to_string().as_bytes());
-                }
-                JsonContainer::Map { .. } => path.push(b'.'),
-            }
-        }
-
+        let containers_path = json.path.len();
         if json.is_previous_array() {
+            // The element's name is the array's path, with its number.
+            let name_len = containers_path;
+            if !self.names.take(name_len) {
+                json.count_array_element();
+                self.names_too_long = true;
+                return false;
+            }
+            let accepted = (self.on_argument)(&json.path, value);
             json.count_array_element();
-        } else {
-            let data = json.current_key();
-            path.extend_from_slice(&data);
+            return accepted;
         }
-
-        if !self.names.take(path.len()) {
+        json.push_current_key();
+        let fits = self.names.take(json.path.len());
+        let accepted = fits && (self.on_argument)(&json.path, value);
+        json.path.truncate(containers_path);
+        if !fits {
             self.names_too_long = true;
-            return false;
         }
-
-        (self.on_argument)(&path, value)
+        accepted
     }
 }
 

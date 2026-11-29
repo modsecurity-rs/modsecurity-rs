@@ -2047,3 +2047,20 @@ count of invalid escapes: identical.
   replaced): a Latin-1 file name or rule was another one. It reads them
   as bytes, like the engine and the C API.
 
+
+## JSON argument names from a running path
+
+The JSON body processor named each value after its path, and built that
+name again for every value: the name of every open container, its
+`.array_<n>`, each `n` formatted again, `json` and `empty-key` allocated
+each time. The containers keep their part of the name in one buffer now:
+opening one appends its part, closing it truncates the buffer, the next
+element of an array rewrites only that array's number, and a value in an
+object appends its key for the time of the callback. Compared with the
+previous code on 300,000 random documents (nested up to six deep, empty,
+dotted and other keys, truncated and corrupted, small depth limits,
+callbacks that stop the parse) and the documents past the allowance of
+names: the same arguments, in the same order, and the same results.
+Parsing a flat array of 200,000 numbers takes 61% less time, five arrays
+deep 84% less.
+
