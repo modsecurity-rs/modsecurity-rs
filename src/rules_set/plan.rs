@@ -186,14 +186,25 @@ impl Link {
     }
 
     /// Whether a `!TARGET` of a `SecRuleUpdateTarget...` directive
-    /// excludes the value `v`: by regex for `COLLECTION:/regex/`, by full
-    /// name otherwise (ignoring case, see [`same_name`]).
+    /// excludes the value `v`: for `COLLECTION:/regex/`, a value of that
+    /// collection, or of its names (`ARGS_NAMES` for `ARGS`), whose key the
+    /// regex matches; otherwise by full name (ignoring case, see
+    /// [`same_name`]).
     pub(crate) fn excludes_value(&self, v: &VariableValue) -> bool {
         self.excluded_targets.iter().filter_map(|e| e.exclusion_base()).any(|e| match e.regex() {
-            Some(r) => r.is_match(v.key()),
+            Some(r) => in_collection(v.collection(), e.collection_name()) && r.is_match(v.key()),
             None => same_name(v.key_with_collection(), e.full_name().as_bytes()),
         })
     }
+}
+
+/// Whether a value of `collection` is one of `excluded`, or the name of
+/// one (`ARGS_NAMES` for `ARGS`: the regression test
+/// `config-update-target-by-id.json` excludes argument names with
+/// `!ARGS:/regex/`), ignoring case.
+fn in_collection(collection: &[u8], excluded: &str) -> bool {
+    let names = collection.strip_suffix(b"_NAMES").or_else(|| collection.strip_suffix(b"_names"));
+    same_name(collection, excluded.as_bytes()) || names.is_some_and(|c| same_name(c, excluded.as_bytes()))
 }
 
 #[cfg(test)]
@@ -395,5 +406,61 @@ mod tests {
         assert_eq!(phase1(&rules), ["[] ARGS"]);
         rules.load("SecRuleRemoveById 1\nSecRule ARGS \"@rx x\" \"id:2,phase:1,pass,t:trim\"").unwrap();
         assert_eq!(phase1(&rules), ["removed by an SecRuleRemove", "[t:trim] ARGS"]);
+    }
+}
+
+#[cfg(test)]
+mod exclusion_tests {
+    use crate::instance::ModSecurity;
+    use crate::rules_set::RulesSet;
+    use crate::transaction::Transaction;
+
+    /// The status of a request for `uri` with the cookie `cookie` under
+    /// a rule that denies any argument or cookie, with `update` after it.
+    fn status(update: &str, uri: &str, cookie: &str) -> Option<u16> {
+        status_of("ARGS|REQUEST_COOKIES|REQUEST_HEADERS:X-Id", update, uri, cookie)
+    }
+
+    /// The same with the targets `targets`.
+    fn status_of(targets: &str, update: &str, uri: &str, cookie: &str) -> Option<u16> {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules
+            .load(&format!(
+                "SecRuleEngine On\n\
+                 SecRule {targets} \"@rx .\" \"id:1,phase:1,deny,status:403\"\n{update}"
+            ))
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(uri.as_bytes(), b"GET", b"1.1");
+        if !cookie.is_empty() {
+            t.add_request_header(b"Cookie", cookie.as_bytes());
+        }
+        t.process_request_headers();
+        t.intervention().map(|i| i.status)
+    }
+
+    #[test]
+    fn a_regex_exclusion_excludes_its_collection_only() {
+        let update = "SecRuleUpdateTargetById 1 \"!ARGS:/^id$/\"";
+        assert_eq!(status(update, "/?id=1", ""), None);
+        assert_eq!(status(update, "/?ID=1", ""), None);
+        // A cookie with the same name is still inspected.
+        assert_eq!(status(update, "/", "id=1"), Some(403));
+        let update = "SecRuleUpdateTargetById 1 \"!REQUEST_COOKIES:/^id$/\"";
+        assert_eq!(status(update, "/", "id=1"), None);
+        assert_eq!(status(update, "/?id=1", ""), Some(403));
+        // The collection name is compared ignoring case, as a plain
+        // exclusion's.
+        assert_eq!(status("SecRuleUpdateTargetById 1 \"!args:/^id$/\"", "/?id=1", ""), None);
+        assert_eq!(status("SecRuleUpdateTargetById 1 \"!ARGS:id\"", "/", "id=1"), Some(403));
+
+        // The names of the excluded collection are excluded too, not those
+        // of another one.
+        let names = "ARGS_NAMES|REQUEST_COOKIES_NAMES";
+        let update = "SecRuleUpdateTargetById 1 \"!ARGS:/^id$/\"";
+        assert_eq!(status_of(names, update, "/?id=1", ""), None);
+        assert_eq!(status_of(names, update, "/", "id=1"), Some(403));
+        assert_eq!(status_of("ARGS_GET", update, "/?id=1", ""), Some(403));
     }
 }

@@ -1045,6 +1045,21 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   Regression test:
   `transaction::response::tests::the_types_listed_after_a_clear_are_inspected`.
 
+- **A regex exclusion of `SecRuleUpdateTarget*` excludes its collection
+  only.** *C++:* `SecRuleUpdateTargetById 1 "!ARGS:/^id$/"` ran the
+  regular expression against the key of every value the rule inspected,
+  whatever its collection: a cookie, a header or a `TX` variable named
+  `id` was excluded too. A plain exclusion (`!ARGS:id`) already excluded
+  `ARGS:id` only. *Here:* a value is excluded when it belongs to the
+  collection of the exclusion, or to its names (`ARGS_NAMES` for `ARGS`,
+  which the regression test `config-update-target-by-id.json` expects),
+  compared ignoring case, and the regex matches its key. Other
+  collections, `ARGS_GET` included, are not excluded, as with a plain
+  exclusion. *Why:* the exclusion names one collection, and hiding the
+  same names in the others hid values rules should see. Regression
+  test:
+  `rules_set::plan::exclusion_tests::a_regex_exclusion_excludes_its_collection_only`.
+
 Faithfully *kept* C++ quirks are documented at their site (e.g.
 `SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`
 semantics).
