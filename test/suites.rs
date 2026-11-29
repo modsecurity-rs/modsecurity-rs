@@ -25,18 +25,13 @@ fn regression_suite() {
 }
 
 /// Operator and transformation unit tests. The C++ reference build fails
-/// exactly 11 of them, all in `phpArgsNames.json` (a transformation that does
-/// not exist in libmodsecurity, so the value is returned unchanged); the
-/// engine must fail the same set and nothing else.
+/// 11 of them, the tests of `phpArgsNames.json` that expect a change (a
+/// transformation that does not exist in libmodsecurity, so the value is
+/// returned unchanged); the runner expects exactly those to fail, and
+/// exits with the number of other results.
 #[test]
 fn unit_suite() {
     let (code, out) = run(env!("CARGO_BIN_EXE_unit_tests"), &[]);
-    let failing_files: Vec<&str> =
-        out.lines().filter(|l| l.contains("tests failed.") && !l.contains("\x1B[32m0 tests failed.")).collect();
-    assert_eq!(code, 11, "unit failures: {:?}\n{}", failing_files, out);
-    assert!(
-        failing_files.len() == 1 && failing_files[0].contains("phpArgsNames.json"),
-        "unexpected failing files: {:?}",
-        failing_files
-    );
+    let summary = out.lines().rev().find(|l| l.contains("Unexpected results")).unwrap_or("").to_string();
+    assert_eq!(code, 0, "{}\n{}", summary, out);
 }
