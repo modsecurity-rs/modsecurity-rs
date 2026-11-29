@@ -3,7 +3,8 @@
 //! Persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`)
 //! stored in an LMDB file shared by every process using the library:
 //! `./modsec-shared-collections` (relative to the working directory).
-//! Values are stored as `CollectionData::serialize` (value + expiry).
+//! Values are stored as `CollectionData::serialize` (value + expiry); the
+//! collection logic is [`Stored`].
 //!
 //! The LMDB calls go through `modsecurity_native::lmdb`; the environment
 //! and its database live for the whole process.
@@ -13,11 +14,8 @@ use std::ffi::CStr;
 
 use modsecurity_native::lmdb::{Code, Environment, MDB_NOTFOUND, Txn};
 
-use crate::backend::collection_data::CollectionData;
-use crate::{Collection, StorageError};
-use modsecurity_native::regex::Regex;
-use modsecurity_types::KeyExclusions;
-use modsecurity_types::variable_value::{VariableValue, move_to_front_reversed};
+use crate::StorageError;
+use crate::backend::stored::{Store, Stored};
 
 /// The location of the shared collections file.
 const SHARED_COLLECTIONS_PATH: &CStr = c"./modsec-shared-collections";
@@ -26,102 +24,18 @@ const SHARED_COLLECTIONS_PATH: &CStr = c"./modsec-shared-collections";
 const NO_ENVIRONMENT: Code = -1;
 
 /// A collection stored in the shared LMDB database.
-pub struct Lmdb {
-    name: String,
-}
+pub type Lmdb = Stored<LmdbStore>;
 
-impl Lmdb {
-    pub fn new(name: &str) -> Self {
-        Lmdb { name: name.to_string() }
-    }
+/// The shared LMDB database, as a [`Store`].
+#[derive(Default)]
+pub struct LmdbStore;
 
-    /// Begins an LMDB transaction, opening the shared environment on first
-    /// use; fails with the code [`NO_ENVIRONMENT`] when it could not be
-    /// opened.
-    fn txn_begin(&self, read_only: bool) -> Result<Txn<'static>, StorageError> {
-        let environment = Environment::shared(SHARED_COLLECTIONS_PATH).ok_or(failed("open")(NO_ENVIRONMENT))?;
-        environment.begin(read_only).map_err(failed("begin"))
-    }
-
-    /// Writes `key` with the value computed from its previous data (if any)
-    /// in one write transaction: the shared body of `store_or_update_first`,
-    /// `update_first` and `set_expiry`. A failure of LMDB leaves the key as
-    /// it was.
-    fn replace(&self, key: &[u8], build: impl FnOnce(CollectionData) -> CollectionData) -> Result<(), StorageError> {
-        let mut txn = self.txn_begin(false)?;
-        let mut previous_data = CollectionData::default();
-        if let Some(previous) = found(txn.get(key).map(<[u8]>::to_vec))? {
-            previous_data = CollectionData::from_bytes(&previous);
-            // Deletes the pair just read.
-            txn.del(key, &previous).map_err(failed("del"))?;
-        }
-        txn.put(key, &build(previous_data).serialize()).map_err(failed("put"))?;
-        txn.commit().map_err(failed("commit"))
-    }
-
-    /// Deletes `key` if its value has expired. Cleaning up is best
-    /// effort: an entry that could not be deleted is found expired again.
-    fn del_if_expired(&self, key: &[u8]) {
-        let _ = self.delete(key, true);
-    }
-
-    /// Deletes the first value of `key` (only when it has expired with
-    /// `expired_only`), in its own write transaction. A key that is not
-    /// there is not an error.
-    fn delete(&self, key: &[u8], expired_only: bool) -> Result<(), StorageError> {
-        let mut txn = self.txn_begin(false)?;
-        let Some(value) = found(txn.get(key).map(<[u8]>::to_vec))? else {
-            return Ok(());
-        };
-        if !expired_only || CollectionData::from_bytes(&value).is_expired() {
-            // Deletes the pair just read.
-            txn.del(key, &value).map_err(failed("del"))?;
-        }
-        txn.commit().map_err(failed("commit"))
-    }
-
-    /// Calls `f(key, data)` for the entries whose key `selected` accepts,
-    /// among those that start with `prefix` (keys are sorted: the walk
-    /// begins at the first of them and ends after the last). Entries that
-    /// have expired are left out and deleted afterwards
-    /// ([`Self::del_if_expired`]); so are entries without a value.
-    fn walk(
-        &self,
-        prefix: &[u8],
-        selected: impl Fn(&[u8]) -> bool,
-        mut f: impl FnMut(&[u8], &[u8]),
-    ) -> Result<(), StorageError> {
-        let mut expired_vars: Vec<Vec<u8>> = Vec::new();
-
-        let txn = self.txn_begin(true)?;
-        let mut cursor = txn.cursor().map_err(failed("cursor"))?;
-        let mut first = true;
-        loop {
-            let entry =
-                if std::mem::take(&mut first) && !prefix.is_empty() { cursor.seek(prefix) } else { cursor.next() };
-            // The end of the database (or an entry that cannot be read).
-            let Ok((key, data)) = entry else { break };
-            if !key.starts_with(prefix) {
-                break;
-            }
-            if !selected(key) {
-                continue;
-            }
-            let record = CollectionData::from_bytes(data);
-            if record.is_expired() {
-                expired_vars.push(key.to_vec());
-            } else if let Some(value) = &record.value {
-                f(key, value);
-            }
-        }
-        drop(cursor);
-        drop(txn); // mdb_txn_abort
-
-        for expired_var in &expired_vars {
-            self.del_if_expired(expired_var);
-        }
-        Ok(())
-    }
+/// Begins an LMDB transaction, opening the shared environment on first
+/// use; fails with the code [`NO_ENVIRONMENT`] when it could not be
+/// opened.
+fn txn_begin(read_only: bool) -> Result<Txn<'static>, StorageError> {
+    let environment = Environment::shared(SHARED_COLLECTIONS_PATH).ok_or(failed("open")(NO_ENVIRONMENT))?;
+    environment.begin(read_only).map_err(failed("begin"))
 }
 
 /// An error of LMDB in `operation`.
@@ -138,90 +52,50 @@ fn found<T>(looked_up: Result<T, Code>) -> Result<Option<T>, StorageError> {
     }
 }
 
-impl Collection for Lmdb {
-    fn store_or_update_first(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
-        self.replace(key, |mut record| {
-            record.set_value(value);
-            record
-        })
+impl Store for LmdbStore {
+    fn get<T>(&self, key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StorageError> {
+        let txn = txn_begin(true)?;
+        found(txn.get(key).map(read))
+        // The transaction is aborted when it is dropped (mdb_txn_abort).
     }
 
-    fn update_first(
-        &self,
-        key: &[u8],
-        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
-    ) -> Result<Vec<u8>, StorageError> {
-        // One write transaction: LMDB lets one process write at a time.
-        let mut stored = Vec::new();
-        self.replace(key, |mut record| {
-            if record.is_expired() {
-                record = CollectionData::default();
-            }
-            stored = compute(record.value.as_deref());
-            record.set_value(&stored);
-            record
-        })?;
-        Ok(stored)
-    }
-
-    fn del(&self, key: &[u8]) -> Result<(), StorageError> {
-        self.delete(key, false)
-    }
-
-    fn set_expiry(&self, key: &[u8], expiry_seconds: u64) -> Result<(), StorageError> {
-        self.replace(key, |mut record| {
-            record.set_expiry(expiry_seconds);
-            record
-        })
-    }
-
-    fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
-        let txn = self.txn_begin(true)?;
-        let record = found(txn.get(var))?.map(CollectionData::from_bytes);
-        drop(txn); // mdb_txn_abort
-
-        // The read-only transaction is complete: an expired item can be
-        // deleted now.
-        match record {
-            Some(record) if record.is_expired() => {
-                self.del_if_expired(var);
-                Ok(None)
-            }
-            Some(record) => Ok(record.value),
-            None => Ok(None),
+    fn replace(&self, key: &[u8], build: impl FnOnce(Option<&[u8]>) -> Vec<u8>) -> Result<(), StorageError> {
+        let mut txn = txn_begin(false)?;
+        let previous = found(txn.get(key).map(<[u8]>::to_vec))?;
+        if let Some(previous) = &previous {
+            // Deletes the pair just read.
+            txn.del(key, previous).map_err(failed("del"))?;
         }
+        txn.put(key, &build(previous.as_deref())).map_err(failed("put"))?;
+        txn.commit().map_err(failed("commit"))
     }
 
-    fn resolve_multi_matches(
-        &self,
-        var: &[u8],
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError> {
-        let name = self.name.as_bytes();
-        let start = l.len();
-        // Every key, or the key `var` alone.
-        self.walk(
-            var,
-            |k| (var.is_empty() || k == var) && !ke.to_omit(k),
-            |k, d| l.push(VariableValue::with_collection(name, k, d)),
-        )?;
-        move_to_front_reversed(l, start);
-        Ok(())
+    fn delete(&self, key: &[u8], when: impl FnOnce(&[u8]) -> bool) -> Result<(), StorageError> {
+        let mut txn = txn_begin(false)?;
+        let Some(value) = found(txn.get(key).map(<[u8]>::to_vec))? else {
+            return Ok(());
+        };
+        if when(&value) {
+            // Deletes the pair just read.
+            txn.del(key, &value).map_err(failed("del"))?;
+        }
+        txn.commit().map_err(failed("commit"))
     }
 
-    fn resolve_regex(
-        &self,
-        prefix: &[u8],
-        r: &Regex,
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError> {
-        let name = self.name.as_bytes();
-        let start = l.len();
-        let selected = |k: &[u8]| r.is_match(&k[prefix.len()..]) && !ke.to_omit(k);
-        self.walk(prefix, selected, |k, d| l.push(VariableValue::with_collection(name, k, d)))?;
-        move_to_front_reversed(l, start);
+    fn walk(&self, prefix: &[u8], mut f: impl FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
+        let txn = txn_begin(true)?;
+        let mut cursor = txn.cursor().map_err(failed("cursor"))?;
+        let mut first = true;
+        loop {
+            let entry =
+                if std::mem::take(&mut first) && !prefix.is_empty() { cursor.seek(prefix) } else { cursor.next() };
+            // The end of the database (or an entry that cannot be read).
+            let Ok((key, data)) = entry else { break };
+            if !key.starts_with(prefix) {
+                break;
+            }
+            f(key, data);
+        }
         Ok(())
     }
 }
@@ -229,6 +103,10 @@ impl Collection for Lmdb {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::Collection;
+    use modsecurity_native::regex::Regex;
+    use modsecurity_types::KeyExclusions;
+    use modsecurity_types::variable_value::VariableValue;
 
     pub(in crate::backend) fn provider_in_temp_dir() {
         let dir = std::env::temp_dir().join(format!("msrs-lmdb-test-{}", std::process::id()));

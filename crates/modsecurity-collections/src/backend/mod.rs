@@ -5,6 +5,7 @@ pub mod collection_data;
 pub mod in_memory_per_process;
 pub mod lmdb;
 pub mod redb;
+pub mod stored;
 
 /// What every backend does, checked for each of them with the same code.
 #[cfg(test)]

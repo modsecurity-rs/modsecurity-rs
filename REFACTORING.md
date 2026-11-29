@@ -1912,3 +1912,19 @@ the default features, with the old code and the new: the same rules and
 errors; built by name, the same operators except the three removed and
 `pmf`.
 
+
+## One collection over LMDB or redb
+
+The LMDB and redb backends implemented `Collection` twice, almost line
+for line: expiry, values, key exclusions, regular expressions and the
+order of the results were the same code in both, and only reading and
+writing the file differed. A `Store` trait
+(`modsecurity-collections/src/backend/stored.rs`) now has what differs:
+`get`, `replace`, `delete` and `walk`, each in one transaction, with the
+backend's own error texts. `Stored<S: Store>` implements `Collection`
+once; `Lmdb` and `Redb` are `Stored<LmdbStore>` and `Stored<RedbStore>`
+(static dispatch, as before). The old and new backends, side by side in
+one file, gave the same results on 40 random sequences of 300 operations
+(store, expire, delete, add, look up one key, every key, by regex) for
+each backend.
+

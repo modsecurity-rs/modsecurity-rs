@@ -6,7 +6,8 @@
 //! directory). The file is opened in redb's multi-writer mode: any number
 //! of processes (nginx workers) read and write it, one write transaction
 //! at a time. Values are stored as `CollectionData::serialize` (value +
-//! expiry), as with LMDB, in one table of byte keys.
+//! expiry), as with LMDB, in one table of byte keys; the collection logic
+//! is [`Stored`].
 //!
 //! The database is opened on first use and kept for the whole process.
 #![cfg(feature = "redb")]
@@ -17,11 +18,8 @@ use redb::{
     Builder, ConcurrencyMode, Database, ReadableDatabase, ReadableTable, TableDefinition, TableError, WriteTransaction,
 };
 
-use crate::backend::collection_data::CollectionData;
-use crate::{Collection, StorageError};
-use modsecurity_native::regex::Regex;
-use modsecurity_types::KeyExclusions;
-use modsecurity_types::variable_value::{VariableValue, move_to_front_reversed};
+use crate::StorageError;
+use crate::backend::stored::{Store, Stored};
 
 /// The location of the shared collections file.
 const SHARED_COLLECTIONS_PATH: &str = "./modsec-shared-collections.redb";
@@ -41,99 +39,22 @@ fn shared(path: &str) -> Result<&'static Database, StorageError> {
 }
 
 /// A collection stored in the shared redb database.
-pub struct Redb {
-    name: String,
+pub type Redb = Stored<RedbStore>;
+
+/// The shared redb database, as a [`Store`].
+#[derive(Default)]
+pub struct RedbStore;
+
+fn database() -> Result<&'static Database, StorageError> {
+    shared(SHARED_COLLECTIONS_PATH)
 }
 
-impl Redb {
-    pub fn new(name: &str) -> Self {
-        Redb { name: name.to_string() }
-    }
-
-    fn database(&self) -> Result<&'static Database, StorageError> {
-        shared(SHARED_COLLECTIONS_PATH)
-    }
-
-    /// Runs `f` in a write transaction and commits it. A failure leaves
-    /// the database as it was.
-    fn write(&self, f: impl FnOnce(&WriteTransaction) -> Result<(), StorageError>) -> Result<(), StorageError> {
-        let txn = self.database()?.begin_write().map_err(failed("begin"))?;
-        f(&txn)?;
-        txn.commit().map_err(failed("commit"))
-    }
-
-    /// Writes `key` with the value computed from its previous data (if any)
-    /// in one write transaction: the shared body of `store_or_update_first`,
-    /// `update_first` and `set_expiry`.
-    fn replace(&self, key: &[u8], build: impl FnOnce(CollectionData) -> CollectionData) -> Result<(), StorageError> {
-        self.write(|txn| {
-            let mut table = txn.open_table(TABLE).map_err(failed("open table"))?;
-            let previous = table.get(key).map_err(failed("get"))?.map(|v| CollectionData::from_bytes(v.value()));
-            let data = build(previous.unwrap_or_default()).serialize();
-            table.insert(key, data.as_slice()).map_err(failed("put"))?;
-            Ok(())
-        })
-    }
-
-    /// Deletes `key` (only when it has expired with `expired_only`), in its
-    /// own write transaction. A key that is not there is not an error.
-    fn delete(&self, key: &[u8], expired_only: bool) -> Result<(), StorageError> {
-        self.write(|txn| {
-            let mut table = txn.open_table(TABLE).map_err(failed("open table"))?;
-            let expired = match table.get(key).map_err(failed("get"))? {
-                None => return Ok(()),
-                Some(v) => CollectionData::from_bytes(v.value()).is_expired(),
-            };
-            if !expired_only || expired {
-                table.remove(key).map_err(failed("del"))?;
-            }
-            Ok(())
-        })
-    }
-
-    /// Calls `f(key, value)` for the entries whose key `selected` accepts,
-    /// among those that start with `prefix` (keys are sorted: the walk
-    /// begins at the first of them and ends after the last). Entries that
-    /// have expired are left out and deleted afterwards (best effort); so
-    /// are entries without a value.
-    fn walk(
-        &self,
-        prefix: &[u8],
-        selected: impl Fn(&[u8]) -> bool,
-        mut f: impl FnMut(&[u8], &[u8]),
-    ) -> Result<(), StorageError> {
-        let mut expired = Vec::new();
-        {
-            let txn = self.database()?.begin_read().map_err(failed("begin"))?;
-            let table = match txn.open_table(TABLE) {
-                Ok(table) => table,
-                // Nothing was ever stored.
-                Err(TableError::TableDoesNotExist(_)) => return Ok(()),
-                Err(e) => return Err(failed("open table")(e)),
-            };
-            for entry in table.range(prefix..).map_err(failed("cursor"))? {
-                // An entry that cannot be read ends the walk, as with LMDB.
-                let Ok((key, data)) = entry else { break };
-                let key = key.value();
-                if !key.starts_with(prefix) {
-                    break;
-                }
-                if !selected(key) {
-                    continue;
-                }
-                let record = CollectionData::from_bytes(data.value());
-                if record.is_expired() {
-                    expired.push(key.to_vec());
-                } else if let Some(value) = &record.value {
-                    f(key, value);
-                }
-            }
-        }
-        for key in &expired {
-            let _ = self.delete(key, true);
-        }
-        Ok(())
-    }
+/// Runs `f` in a write transaction and commits it. A failure leaves the
+/// database as it was.
+fn write(f: impl FnOnce(&WriteTransaction) -> Result<(), StorageError>) -> Result<(), StorageError> {
+    let txn = database()?.begin_write().map_err(failed("begin"))?;
+    f(&txn)?;
+    txn.commit().map_err(failed("commit"))
 }
 
 /// A failure of redb in `operation`.
@@ -141,93 +62,58 @@ fn failed<E: std::fmt::Display>(operation: &'static str) -> impl Fn(E) -> Storag
     move |e| StorageError::new(operation, e.to_string())
 }
 
-impl Collection for Redb {
-    fn store_or_update_first(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
-        self.replace(key, |mut record| {
-            record.set_value(value);
-            record
-        })
-    }
-
-    fn update_first(
-        &self,
-        key: &[u8],
-        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
-    ) -> Result<Vec<u8>, StorageError> {
-        // One write transaction: redb lets one process write at a time.
-        let mut stored = Vec::new();
-        self.replace(key, |mut record| {
-            if record.is_expired() {
-                record = CollectionData::default();
-            }
-            stored = compute(record.value.as_deref());
-            record.set_value(&stored);
-            record
-        })?;
-        Ok(stored)
-    }
-
-    fn del(&self, key: &[u8]) -> Result<(), StorageError> {
-        self.delete(key, false)
-    }
-
-    fn set_expiry(&self, key: &[u8], expiry_seconds: u64) -> Result<(), StorageError> {
-        self.replace(key, |mut record| {
-            record.set_expiry(expiry_seconds);
-            record
-        })
-    }
-
-    fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
-        let record = {
-            let txn = self.database()?.begin_read().map_err(failed("begin"))?;
-            let table = match txn.open_table(TABLE) {
-                Ok(table) => table,
-                Err(TableError::TableDoesNotExist(_)) => return Ok(None),
-                Err(e) => return Err(failed("open table")(e)),
-            };
-            table.get(var).map_err(failed("get"))?.map(|v| CollectionData::from_bytes(v.value()))
+impl Store for RedbStore {
+    fn get<T>(&self, key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StorageError> {
+        let txn = database()?.begin_read().map_err(failed("begin"))?;
+        let table = match txn.open_table(TABLE) {
+            Ok(table) => table,
+            // Nothing was ever stored.
+            Err(TableError::TableDoesNotExist(_)) => return Ok(None),
+            Err(e) => return Err(failed("open table")(e)),
         };
-        match record {
-            Some(record) if record.is_expired() => {
-                let _ = self.delete(var, true);
-                Ok(None)
+        Ok(table.get(key).map_err(failed("get"))?.map(|v| read(v.value())))
+    }
+
+    fn replace(&self, key: &[u8], build: impl FnOnce(Option<&[u8]>) -> Vec<u8>) -> Result<(), StorageError> {
+        write(|txn| {
+            let mut table = txn.open_table(TABLE).map_err(failed("open table"))?;
+            let previous = table.get(key).map_err(failed("get"))?.map(|v| v.value().to_vec());
+            let data = build(previous.as_deref());
+            table.insert(key, data.as_slice()).map_err(failed("put"))?;
+            Ok(())
+        })
+    }
+
+    fn delete(&self, key: &[u8], when: impl FnOnce(&[u8]) -> bool) -> Result<(), StorageError> {
+        write(|txn| {
+            let mut table = txn.open_table(TABLE).map_err(failed("open table"))?;
+            let delete = match table.get(key).map_err(failed("get"))? {
+                None => return Ok(()),
+                Some(v) => when(v.value()),
+            };
+            if delete {
+                table.remove(key).map_err(failed("del"))?;
             }
-            Some(record) => Ok(record.value),
-            None => Ok(None),
+            Ok(())
+        })
+    }
+
+    fn walk(&self, prefix: &[u8], mut f: impl FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
+        let txn = database()?.begin_read().map_err(failed("begin"))?;
+        let table = match txn.open_table(TABLE) {
+            Ok(table) => table,
+            // Nothing was ever stored.
+            Err(TableError::TableDoesNotExist(_)) => return Ok(()),
+            Err(e) => return Err(failed("open table")(e)),
+        };
+        for entry in table.range(prefix..).map_err(failed("cursor"))? {
+            // An entry that cannot be read ends the walk, as with LMDB.
+            let Ok((key, data)) = entry else { break };
+            if !key.value().starts_with(prefix) {
+                break;
+            }
+            f(key.value(), data.value());
         }
-    }
-
-    fn resolve_multi_matches(
-        &self,
-        var: &[u8],
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError> {
-        let name = self.name.as_bytes();
-        let start = l.len();
-        // Every key, or the key `var` alone.
-        self.walk(
-            var,
-            |k| (var.is_empty() || k == var) && !ke.to_omit(k),
-            |k, d| l.push(VariableValue::with_collection(name, k, d)),
-        )?;
-        move_to_front_reversed(l, start);
-        Ok(())
-    }
-
-    fn resolve_regex(
-        &self,
-        prefix: &[u8],
-        r: &Regex,
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError> {
-        let name = self.name.as_bytes();
-        let start = l.len();
-        let selected = |k: &[u8]| r.is_match(&k[prefix.len()..]) && !ke.to_omit(k);
-        self.walk(prefix, selected, |k, d| l.push(VariableValue::with_collection(name, k, d)))?;
-        move_to_front_reversed(l, start);
         Ok(())
     }
 }
