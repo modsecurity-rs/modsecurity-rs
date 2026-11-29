@@ -88,7 +88,7 @@ pub enum Quotes {
 
 /// A value read from the rest of a directive's line.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Value<'a> {
+pub struct ReadValue<'a> {
     pub text: &'a [u8],
     /// Which of the forms matched.
     pub form: usize,
@@ -107,7 +107,7 @@ pub enum Refused<'a> {
 
 /// Reads the value of a directive from the `rest` of its line, written in
 /// one of `forms`.
-pub fn read<'a>(rest: &'a [u8], forms: &[(Pattern, Quotes)]) -> Result<Value<'a>, Refused<'a>> {
+pub fn read<'a>(rest: &'a [u8], forms: &[(Pattern, Quotes)]) -> Result<ReadValue<'a>, Refused<'a>> {
     let Some((m, quotes, form)) = longest(rest, forms) else {
         return Err(Refused::NotAValue(rest.trim_ascii_start()));
     };
@@ -119,7 +119,7 @@ pub fn read<'a>(rest: &'a [u8], forms: &[(Pattern, Quotes)]) -> Result<Value<'a>
         (Quotes::DoubleAndSingle, [b'\'', inner @ .., b'\'']) => inner,
         _ => text,
     };
-    Ok(Value { text, form })
+    Ok(ReadValue { text, form })
 }
 
 /// Reads one of `words` (in any case) from the `rest` of a directive's
