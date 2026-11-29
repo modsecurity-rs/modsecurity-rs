@@ -15,7 +15,7 @@ use crate::rules_set::properties::{
     parse_config_number, parse_octal_mode,
 };
 use crate::utils::https_client::HttpsClient;
-use crate::utils::string::{parse_digits, ssplit};
+use crate::utils::string::{getline_split, parse_digits};
 use crate::utils::system::{expand_env, find_resource};
 
 /// The value of a setting directive, as its effect gets it.
@@ -416,7 +416,7 @@ impl Builder<'_, '_> {
     /// `SecUnicodeMapFile <file> <code page>`
     fn unicode_map_file(&mut self, v: &str) -> Res<()> {
         let mut param: Vec<String> =
-            ssplit(v.as_bytes(), b' ').into_iter().map(|p| String::from_utf8_lossy(&p).into_owned()).collect();
+            getline_split(v.as_bytes(), b' ').map(|p| String::from_utf8_lossy(p).into_owned()).collect();
         if param.len() <= 1 {
             return self.fail(&format!("Failed to process unicode map, missing parameter: {} ", v));
         }

@@ -2,7 +2,7 @@
 
 use crate::pm::{Matcher, Pm};
 use crate::{Context, Operator, Param, Resources};
-use modsecurity_compat::chars::{is_space, split};
+use modsecurity_compat::chars::{getline_split, is_space};
 
 /// `@pmFromFile`: like `@pm`, with the patterns read (one per line) from
 /// local files or `https://` resources.
@@ -17,11 +17,11 @@ impl PmFromFile {
     pub fn new(param: Param, config: &str, resources: &dyn Resources) -> Result<Self, String> {
         let mut contents: Vec<Vec<u8>> = Vec::new();
 
-        for token in split(&param.literal, b' ') {
+        for token in getline_split(&param.literal, b' ') {
             if token.is_empty() {
                 continue;
             }
-            let token = String::from_utf8_lossy(&token).into_owned();
+            let token = String::from_utf8_lossy(token).into_owned();
 
             if token.starts_with("https://") {
                 contents.push(resources.download(&token)?);
@@ -54,11 +54,7 @@ impl PmFromFile {
     /// The non comment lines of `content` (split at `\n`; a final newline
     /// does not start another line).
     fn phrases(content: &[u8]) -> impl Iterator<Item = &[u8]> {
-        let mut lines: Vec<&[u8]> = content.split(|&c| c == b'\n').collect();
-        if content.is_empty() || content.ends_with(b"\n") {
-            lines.pop();
-        }
-        lines.into_iter().filter(|line| !Self::is_comment(line))
+        getline_split(content, b'\n').filter(|line| !Self::is_comment(line))
     }
 }
 

@@ -5,7 +5,7 @@
 //! have `&str` conveniences.
 
 pub use modsecurity_compat::chars::{
-    find_from, is_space, limit_to, split, ssplit, ssplit_pair, string_to_hex, to_hex_if_needed,
+    find_from, getline_split, is_space, limit_to, split, ssplit_pair, string_to_hex, to_hex_if_needed,
 };
 
 /// The bytes of `s`, or `-` when it is missing or empty.
@@ -18,7 +18,7 @@ pub fn dash_if_empty(s: Option<&[u8]>) -> Vec<u8> {
 
 /// [`split`] for configuration strings.
 pub fn split_str(s: &str, delimiter: char) -> Vec<String> {
-    split(s.as_bytes(), delimiter as u8).into_iter().map(|v| String::from_utf8_lossy(&v).into_owned()).collect()
+    split(s.as_bytes(), delimiter as u8).map(|v| String::from_utf8_lossy(v).into_owned()).collect()
 }
 
 /// The number written as `text` in decimal digits only (no sign, no white
@@ -51,11 +51,14 @@ mod tests {
     }
 
     #[test]
-    fn ssplit_matches_getline() {
-        assert_eq!(ssplit(b"a&b&", b'&'), vec![b"a".to_vec(), b"b".to_vec()]);
-        assert_eq!(ssplit(b"&a", b'&'), vec![b"".to_vec(), b"a".to_vec()]);
-        assert!(ssplit(b"", b'&').is_empty());
-        assert_eq!(ssplit(b"&&", b'&'), vec![b"".to_vec(), b"".to_vec()]);
+    fn getline_split_matches_getline() {
+        let split = |s: &'static [u8]| getline_split(s, b'&').collect::<Vec<_>>();
+        assert_eq!(split(b"a&b&"), [&b"a"[..], b"b"]);
+        assert_eq!(split(b"&a"), [&b""[..], b"a"]);
+        assert!(split(b"").is_empty());
+        assert_eq!(split(b"&"), [&b""[..]]);
+        assert_eq!(split(b"&&"), [&b""[..], b""]);
+        assert_eq!(split(b"a"), [&b"a"[..]]);
     }
 
     #[test]

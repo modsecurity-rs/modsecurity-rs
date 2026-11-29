@@ -15,6 +15,7 @@
 use std::net::IpAddr;
 
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
+use modsecurity_compat::chars::getline_split;
 
 /// The addresses and networks of an `@ipMatch` list.
 #[derive(Debug, Default)]
@@ -35,11 +36,7 @@ impl IpSet {
     /// error that names it.
     pub fn add_from_buffer(&mut self, buffer: &[u8]) -> Result<(), String> {
         // A trailing newline does not produce an extra (empty) line.
-        let mut lines: Vec<&[u8]> = buffer.split(|&c| c == b'\n').collect();
-        if buffer.is_empty() || buffer.ends_with(b"\n") {
-            lines.pop();
-        }
-        lines.into_iter().try_for_each(|line| {
+        getline_split(buffer, b'\n').try_for_each(|line| {
             let line = match line.iter().position(|&c| c == b'#') {
                 Some(p) => &line[..p],
                 None => line,

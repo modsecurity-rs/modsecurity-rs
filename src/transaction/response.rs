@@ -44,8 +44,7 @@ impl Transaction<'_> {
         self.vars.response_headers.set(key, value, off);
         if key.eq_ignore_ascii_case(b"content-type") {
             // The media type, without its parameters (`; charset=...`).
-            let val = split(value, b';');
-            if let Some(v) = val.first() {
+            if let Some(v) = split(value, b';').next() {
                 self.vars.response_content_type.set(v, 0);
             }
         }

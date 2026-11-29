@@ -5,7 +5,7 @@ use super::arguments::ArgumentOrigin;
 use super::{BodyDirection, RequestBodyType, Transaction};
 use crate::phases::Phases;
 use crate::rules_set::properties::RuleEngine;
-use crate::utils::string::{is_space, split, ssplit};
+use crate::utils::string::{getline_split, is_space, split};
 use modsecurity_transformations::url::uri_decode;
 
 impl Transaction<'_> {
@@ -152,42 +152,40 @@ impl Transaction<'_> {
 
         let is = |name: &[u8]| key.eq_ignore_ascii_case(name);
         if is(b"authorization") {
-            let ty = split(value, b' ');
-            self.vars.auth_type.set(&ty[0], off);
+            let ty = split(value, b' ').next().unwrap_or_default();
+            self.vars.auth_type.set(ty, off);
         }
 
         if is(b"cookie") {
             let mut local_offset = off;
-            let mut cookies = ssplit(value, b';');
-            if let Some(final_cookie_pair) = cookies.last_mut() {
-                // Whitespace after the last cookie is dropped.
-                while final_cookie_pair.last().is_some_and(|&c| is_space(c)) {
-                    final_cookie_pair.pop();
+            let mut cookies = getline_split(value, b';').peekable();
+            while let Some(mut c) = cookies.next() {
+                if cookies.peek().is_none() {
+                    // Whitespace after the last cookie is dropped.
+                    let end = c.iter().rposition(|&ch| !is_space(ch)).map_or(0, |p| p + 1);
+                    c = &c[..end];
                 }
-            }
-            for c in &cookies {
                 // An empty pair, as in `Cookie: ;;foo=bar`, is skipped.
                 if c.is_empty() {
                     local_offset += 1;
                     continue;
                 }
-                let (mut ckey, cval) = match c.iter().position(|&x| x == b'=') {
-                    None => (c.clone(), Vec::new()),
-                    Some(p) => (c[..p].to_vec(), c[p + 1..].to_vec()),
+                let (ckey, cval) = match c.iter().position(|&x| x == b'=') {
+                    None => (c, &b""[..]),
+                    Some(p) => (&c[..p], &c[p + 1..]),
                 };
                 // Leading whitespace is trimmed from the key, as ModSecurity v2
                 // does.
-                while !ckey.is_empty() && is_space(ckey[0]) {
-                    ckey.remove(0);
-                    local_offset += 1;
-                }
+                let blanks = ckey.iter().take_while(|&&ch| is_space(ch)).count();
+                let ckey = &ckey[blanks..];
+                local_offset += blanks;
                 if ckey.is_empty() {
                     local_offset = local_offset + c.len() + 1;
                     continue;
                 }
-                self.vars.request_cookies_names.set(&ckey, &ckey, local_offset);
+                self.vars.request_cookies_names.set(ckey, ckey, local_offset);
                 local_offset = local_offset + ckey.len() + 1;
-                self.vars.request_cookies.set(&ckey, &cval, local_offset);
+                self.vars.request_cookies.set(ckey, cval, local_offset);
                 local_offset = local_offset + cval.len() + 1;
             }
         }
@@ -205,8 +203,8 @@ impl Transaction<'_> {
         }
 
         if is(b"host") {
-            let host = split(value, b':');
-            self.vars.server_name.set(&host[0], off);
+            let host = split(value, b':').next().unwrap_or_default();
+            self.vars.server_name.set(host, off);
         }
         self.vars.offset = off + value.len() + 1;
     }

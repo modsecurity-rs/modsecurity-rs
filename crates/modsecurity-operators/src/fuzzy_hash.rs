@@ -6,6 +6,8 @@
 //! built.
 
 use crate::{Context, Operator, Param, Resources};
+#[cfg(feature = "ssdeep")]
+use modsecurity_compat::chars::getline_split;
 
 #[derive(Debug)]
 pub struct FuzzyHash {
@@ -42,13 +44,8 @@ impl FuzzyHash {
             ));
         };
 
-        let mut lines: Vec<&[u8]> = content.split(|&c| c == b'\n').collect();
-        if content.is_empty() || content.ends_with(b"\n") {
-            lines.pop();
-        }
         // A hash is a C string for ssdeep: the line up to its first NUL byte.
-        let chunks = lines
-            .into_iter()
+        let chunks = getline_split(&content, b'\n')
             .map(|line| std::ffi::CString::new(modsecurity_compat::chars::c_str(line)).unwrap_or_default())
             .collect();
 

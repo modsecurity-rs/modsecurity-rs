@@ -88,19 +88,9 @@ pub fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Splits `s` at every `delimiter` as `std::getline` does: a trailing
 /// delimiter does not produce an empty trailing element, and an empty input
 /// produces nothing.
-pub fn ssplit(s: &[u8], delimiter: u8) -> Vec<Vec<u8>> {
-    let mut internal = Vec::new();
-    if s.is_empty() {
-        return internal;
-    }
-    let mut parts: Vec<&[u8]> = s.split(|&c| c == delimiter).collect();
-    if s.last() == Some(&delimiter) {
-        parts.pop();
-    }
-    for p in parts {
-        internal.push(p.to_vec());
-    }
-    internal
+pub fn getline_split(s: &[u8], delimiter: u8) -> impl Iterator<Item = &[u8]> {
+    let s = if s.is_empty() { None } else { Some(s.strip_suffix(&[delimiter]).unwrap_or(s)) };
+    s.into_iter().flat_map(move |s| s.split(move |&c| c == delimiter))
 }
 
 /// Splits `s` at its first `delimiter`; the second half is empty when
@@ -112,14 +102,9 @@ pub fn ssplit_pair(s: &[u8], delimiter: u8) -> (Vec<u8>, Vec<u8>) {
     }
 }
 
-/// Like [`ssplit`], but an input that produces nothing gives one element:
-/// the input itself.
-pub fn split(s: &[u8], delimiter: u8) -> Vec<Vec<u8>> {
-    let mut internal = ssplit(s, delimiter);
-    if internal.is_empty() {
-        internal.push(s.to_vec());
-    }
-    internal
+/// Like [`getline_split`], but an empty input gives one (empty) element.
+pub fn split(s: &[u8], delimiter: u8) -> impl Iterator<Item = &[u8]> {
+    getline_split(s, delimiter).chain(s.is_empty().then_some(s))
 }
 
 /// `s` as C code sees it through a `const char *`: up to its first NUL
