@@ -120,19 +120,19 @@ static OPERATORS: &[OperatorSpec] = &[
     plain("detectSQLi", |_, _, _| ready(detect_sqli::DetectSQLi::new())),
     plain("detectXSS", |_, _, _| ready(detect_xss::DetectXSS::new())),
     with_param("endsWith", |p, _, _| ready(ends_with::EndsWith::new(p))),
-    with_param("eq", |p, _, _| ready(eq::Eq::new(p))),
+    with_param("eq", |p, _, _| ready(compare::Compare::new(compare::Comparison::Eq, p))),
     with_param("fuzzyHash", |p, file, r| built(fuzzy_hash::FuzzyHash::new(p, file, r))),
-    with_param("ge", |p, _, _| ready(ge::Ge::new(p))),
+    with_param("ge", |p, _, _| ready(compare::Compare::new(compare::Comparison::Ge, p))),
     OperatorSpec { unavailable: GEO_UNAVAILABLE, ..plain("geoLookup", |_, _, _| ready(geo_lookup::GeoLookup::new())) },
-    with_param("gt", |p, _, _| ready(gt::Gt::new(p))),
+    with_param("gt", |p, _, _| ready(compare::Compare::new(compare::Comparison::Gt, p))),
     OperatorSpec { build: None, ..with_param("inspectFile", |_, _, _| unreachable!()) },
     with_param("ipMatch", |p, _, _| built(ip_match::IpMatch::new(p))),
     OperatorSpec {
         aliases: &["ipmatchfromfile"],
         ..with_param("ipMatchF", |p, file, r| built(ip_match_from_file::IpMatchFromFile::new(p, file, r)))
     },
-    with_param("le", |p, _, _| ready(le::Le::new(p))),
-    with_param("lt", |p, _, _| ready(lt::Lt::new(p))),
+    with_param("le", |p, _, _| ready(compare::Compare::new(compare::Comparison::Le, p))),
+    with_param("lt", |p, _, _| ready(compare::Compare::new(compare::Comparison::Lt, p))),
     with_param("pm", |p, _, _| built(pm::Pm::new(p))),
     OperatorSpec {
         aliases: &["pmf"],
@@ -150,9 +150,9 @@ static OPERATORS: &[OperatorSpec] = &[
     plain("validateUrlEncoding", |_, _, _| ready(validate_url_encoding::ValidateUrlEncoding::new())),
     plain("validateUtf8Encoding", |_, _, _| ready(validate_utf8_encoding::ValidateUtf8Encoding::new())),
     with_param("verifyCC", |p, _, _| built(verify_cc::VerifyCC::new(p))),
-    with_param("verifyCPF", |p, _, _| built(verify_cpf::VerifyCPF::new(p))),
-    with_param("verifySSN", |p, _, _| built(verify_ssn::VerifySSN::new(p))),
-    with_param("verifySVNR", |p, _, _| built(verify_svnr::VerifySVNR::new(p))),
+    with_param("verifyCPF", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Cpf, p))),
+    with_param("verifySSN", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Ssn, p))),
+    with_param("verifySVNR", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Svnr, p))),
     with_param("within", |p, _, _| ready(within::Within::new(p))),
 ];
 
