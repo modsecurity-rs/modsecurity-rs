@@ -223,15 +223,17 @@ pub struct ResponseBody<'a>(Exchange<'a>);
 stage!(ResponseBody);
 
 impl<'a> ResponseBody<'a> {
-    /// Whether the rules look at the response body
-    /// (`SecResponseBodyAccess On`, and a rule engine that is not off):
-    /// when they do not, the body need not be given to [`Self::write`]
-    /// and can be sent as it comes.
+    /// Whether the response body is wanted (`SecResponseBodyAccess On`, a
+    /// rule engine that is not off, and a content type that
+    /// `SecResponseBodyMimeType` does not leave out): when it is not, the
+    /// body need not be given to [`Self::write`] and can be sent as it
+    /// comes.
     pub fn is_inspected(&self) -> bool {
         use crate::rules_set::properties::RuleEngine;
         let t = self.transaction();
         t.rules.properties.settings.sec_response_body_access == Some(true)
             && t.rule_engine_state() != Some(RuleEngine::Disabled)
+            && t.response_body_kept()
     }
 
     /// A piece of the response body.
@@ -326,6 +328,25 @@ mod tests {
         }
         // A body over a limit that rejects is refused as it is written.
         assert_eq!(run(&rules("SecRequestBodyLimit 10\nSecRequestBodyLimitAction Reject")), Err(("request body", 403)));
+    }
+
+    /// A response whose content type `SecResponseBodyMimeType` leaves out
+    /// is not wanted: the transaction would not keep it.
+    #[test]
+    fn a_response_type_that_is_not_listed_is_not_wanted() {
+        let wanted = |conf: &str, content_type: &str| {
+            let engine = ModSecurity::new();
+            let rules = rules(conf);
+            let address = ADDRESS.parse().unwrap();
+            let head = Inspection::new(&engine, &rules).connection(address, address).unwrap();
+            let body = head.request_head(b"GET", b"/", b"1.1", [("Host", "example.com")]).unwrap();
+            let response = body.finish().unwrap();
+            response.response_head(200, "HTTP 1.1", [("Content-Type", content_type)]).unwrap().is_inspected()
+        };
+        assert!(wanted("", "text/html"));
+        assert!(wanted("SecResponseBodyMimeType text/plain", "text/plain; charset=utf-8"));
+        assert!(!wanted("SecResponseBodyMimeType text/plain", "text/html"));
+        assert!(!wanted("SecResponseBodyAccess Off\nSecResponseBodyMimeType text/plain", "text/plain"));
     }
 
     /// The logging phase runs once, wherever the exchange ends: the audit

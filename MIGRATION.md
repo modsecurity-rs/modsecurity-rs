@@ -1060,6 +1060,18 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   test:
   `rules_set::plan::exclusion_tests::a_regex_exclusion_excludes_its_collection_only`.
 
+- **The Rust inspection API does not ask for response bodies of types
+  that are not listed.** *Before (Rust API only, no C++ counterpart):*
+  `inspection::ResponseBody::is_inspected` looked at
+  `SecResponseBodyAccess` and the rule engine only, so the tower
+  middleware read a response body of a type `SecResponseBodyMimeType`
+  does not list, up to the body limit, before sending it, and the
+  transaction then dropped it. *Here:* such a body is not wanted, and
+  the middleware streams it through. The rules see the same bodies as
+  before. *Why:* reading a body nobody inspects only holds the response
+  back. Regression test:
+  `inspection::tests::a_response_type_that_is_not_listed_is_not_wanted`.
+
 Faithfully *kept* C++ quirks are documented at their site (e.g.
 `SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`
 semantics).
