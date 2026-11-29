@@ -4,6 +4,10 @@
 //! command line) into one rules set and reports how many rules each one
 //! added, or the parser error.
 
+use std::ffi::OsStr;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::Path;
+
 use modsecurity::RulesSet;
 use modsecurity::internal::take_parser_error;
 
@@ -13,25 +17,30 @@ fn print_help(name: &str) {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    // The arguments as bytes: a file name or a rule need not be UTF-8.
+    let args: Vec<Vec<u8>> = std::env::args_os().map(|a| a.into_vec()).collect();
     let mut rules = RulesSet::new();
     let mut ret = 0;
 
     if args.len() < 2 {
-        print_help(args.first().map(String::as_str).unwrap_or("modsec-rules-check"));
+        let name = args.first().map(|a| String::from_utf8_lossy(a).into_owned());
+        print_help(name.as_deref().unwrap_or("modsec-rules-check"));
         return;
     }
 
     for arg in &args[1..] {
         // strip arg from leading and trailing '"' chars
-        let arg = arg.trim_end_matches('"').trim_start_matches('"');
+        let start = arg.iter().position(|&c| c != b'"').unwrap_or(arg.len());
+        let end = arg.iter().rposition(|&c| c != b'"').map_or(start, |last| last + 1);
+        let arg = &arg[start..end];
 
         if arg.is_empty() {
             continue;
         }
 
-        print!(" : {}  --  ", arg);
-        let r = if std::fs::metadata(arg).is_ok() { rules.load_from_uri(arg) } else { rules.load(arg) };
+        print!(" : {}  --  ", String::from_utf8_lossy(arg));
+        let path = Path::new(OsStr::from_bytes(arg));
+        let r = if std::fs::metadata(path).is_ok() { rules.load_file(path) } else { rules.load_bytes(arg, "") };
 
         let mut err = String::new();
         let loaded = match r {
