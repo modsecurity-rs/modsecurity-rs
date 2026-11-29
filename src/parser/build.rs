@@ -521,30 +521,21 @@ fn is_collection(name: &str) -> bool {
 
 /// Removes the excluded variables (`!ARGS:foo`) from the list, recording their
 /// keys as exclusions of the variables of the same collection.
-fn exclusions(mut original_list: Vec<Variable>) -> Result<Vec<Variable>, VariableError> {
-    let mut new_list: Vec<Variable> = Vec::new();
-    let mut new_new_list: Vec<Variable> = Vec::new();
-    let mut exclusion_vars: Vec<Variable> = Vec::new();
-    while let Some(var) = original_list.pop() {
-        if var.exclusion_base().is_some() {
-            exclusion_vars.push(var);
-        } else {
-            new_list.push(var);
-        }
-    }
-    while let Some(mut var) = new_list.pop() {
-        let mut do_not_add = false;
-        for i in &exclusion_vars {
-            if var.same_as(i) {
-                do_not_add = true;
-            }
-            if i.belongs_to_collection(&var) {
-                var.adds_key_exclusion(i)?;
+fn exclusions(list: Vec<Variable>) -> Result<Vec<Variable>, VariableError> {
+    let (exclusions, variables): (Vec<_>, Vec<_>) = list.into_iter().partition(|v| v.exclusion_base().is_some());
+    let mut kept = Vec::with_capacity(variables.len());
+    for mut var in variables {
+        let mut excluded = false;
+        // The last exclusion written first.
+        for e in exclusions.iter().rev() {
+            excluded |= var.same_as(e);
+            if e.belongs_to_collection(&var) {
+                var.adds_key_exclusion(e)?;
             }
         }
-        if !do_not_add {
-            new_new_list.push(var);
+        if !excluded {
+            kept.push(var);
         }
     }
-    Ok(new_new_list)
+    Ok(kept)
 }
