@@ -204,7 +204,7 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
 
 /// The usual match message of an operator called `name`.
 pub fn match_message(name: &str, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
-    use modsecurity_compat::chars::{limit_to, to_hex_if_needed};
+    use modsecurity_compat::chars::{limit_to, to_hex_if_needed, to_hex_limited};
     let mut ret = Vec::new();
     ret.extend_from_slice(b"Matched \"Operator `");
     ret.extend_from_slice(name.as_bytes());
@@ -213,7 +213,7 @@ pub fn match_message(name: &str, param: &[u8], key: &[u8], value: &[u8]) -> Vec<
     ret.extend_from_slice(b"' against variable `");
     ret.extend_from_slice(to_hex_if_needed(key, false).as_bytes());
     ret.extend_from_slice(b"' (Value: `");
-    ret.extend_from_slice(&limit_to(100, to_hex_if_needed(value, false).as_bytes()));
+    ret.extend_from_slice(to_hex_limited(100, value, false).as_bytes());
     ret.extend_from_slice(b"' )");
     ret
 }

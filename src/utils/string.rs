@@ -5,7 +5,7 @@
 //! have `&str` conveniences.
 
 pub use modsecurity_compat::chars::{
-    find_from, getline_split, is_space, limit_to, split, ssplit_pair, string_to_hex, to_hex_if_needed,
+    find_from, getline_split, is_space, limit_to, split, ssplit_pair, string_to_hex, to_hex_if_needed, to_hex_limited,
 };
 
 /// The bytes of `s`, or `-` when it is missing or empty.

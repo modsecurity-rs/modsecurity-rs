@@ -64,8 +64,7 @@ pub fn detect_xss(input: &[u8]) -> Detection {
 /// The input as shown in the libinjection debug messages: hex escaped and
 /// limited to 80 characters. Only built when such a message is logged.
 pub(crate) fn loggable_input(input: &[u8]) -> String {
-    use modsecurity_compat::chars::{limit_to, to_hex_if_needed};
-    String::from_utf8_lossy(&limit_to(80, to_hex_if_needed(input, false).as_bytes())).into_owned()
+    modsecurity_compat::chars::to_hex_limited(80, input, false)
 }
 
 /// Replacing the detectors of the current thread, for the tests (the unit

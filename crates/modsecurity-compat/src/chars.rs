@@ -57,13 +57,17 @@ pub fn limit_to(amount: usize, s: &[u8]) -> Vec<u8> {
     s.to_vec()
 }
 
-/// Escapes non printable bytes as `\xHH` (and, with
-/// `escape_spec`, also `"` and `\`). The result is always ASCII.
-pub fn to_hex_if_needed(s: &[u8], escape_spec: bool) -> String {
+/// Whether [`to_hex_if_needed`] escapes `c`.
+#[inline]
+fn needs_hex(c: u8, escape_spec: bool) -> bool {
+    !(32..=126).contains(&c) || (escape_spec && (c == b'"' || c == b'\\'))
+}
+
+/// Appends `s` to `res` as [`to_hex_if_needed`] writes it.
+fn push_hex_if_needed(res: &mut String, s: &[u8], escape_spec: bool) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut res = String::with_capacity(s.len());
     for &c in s {
-        if !(32..=126).contains(&c) || (escape_spec && (c == 34 || c == 92)) {
+        if needs_hex(c, escape_spec) {
             res.push_str("\\x");
             res.push(HEX[usize::from(c >> 4)] as char);
             res.push(HEX[usize::from(c & 15)] as char);
@@ -71,6 +75,37 @@ pub fn to_hex_if_needed(s: &[u8], escape_spec: bool) -> String {
             res.push(c as char);
         }
     }
+}
+
+/// Escapes non printable bytes as `\xHH` (and, with
+/// `escape_spec`, also `"` and `\`). The result is always ASCII.
+pub fn to_hex_if_needed(s: &[u8], escape_spec: bool) -> String {
+    let mut res = String::with_capacity(s.len());
+    push_hex_if_needed(&mut res, s, escape_spec);
+    res
+}
+
+/// `limit_to(amount, to_hex_if_needed(s, escape_spec))`, escaping only the
+/// bytes that are kept: what the logs show of a value, which can be a
+/// whole request body.
+pub fn to_hex_limited(amount: usize, s: &[u8], escape_spec: bool) -> String {
+    let width = |c: u8| if needs_hex(c, escape_spec) { 4 } else { 1 };
+    let escaped_len: usize = s.iter().map(|&c| width(c)).sum();
+    if escaped_len <= amount {
+        return to_hex_if_needed(s, escape_spec);
+    }
+    // The bytes whose escapes reach `amount`.
+    let mut kept = 0;
+    let mut len = 0;
+    while len < amount {
+        len += width(s[kept]);
+        kept += 1;
+    }
+    let mut res = String::with_capacity(len + 32);
+    push_hex_if_needed(&mut res, &s[..kept], escape_spec);
+    // An escape cut in the middle, as `limit_to` cuts it.
+    res.truncate(amount);
+    res.push_str(&format!(" ({} characters omitted)", escaped_len - amount));
     res
 }
 
@@ -121,6 +156,30 @@ pub fn c_str(s: &[u8]) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `to_hex_limited` is `limit_to` of `to_hex_if_needed`, escapes cut
+    /// in the middle included: every value of up to 6 bytes over printable,
+    /// non printable and specially escaped bytes, at every limit.
+    #[test]
+    fn to_hex_limited_is_limit_to_of_to_hex() {
+        let alphabet = [b'a', 0, b'"', b'\\', 0xff];
+        for len in 0..=6u32 {
+            for code in 0..5usize.pow(len) {
+                let mut s = Vec::new();
+                let mut c = code;
+                for _ in 0..len {
+                    s.push(alphabet[c % 5]);
+                    c /= 5;
+                }
+                for amount in 0..=26 {
+                    for spec in [false, true] {
+                        let expected = limit_to(amount, to_hex_if_needed(&s, spec).as_bytes());
+                        assert_eq!(to_hex_limited(amount, &s, spec).into_bytes(), expected, "{s:?} {amount}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn hex_digits() {

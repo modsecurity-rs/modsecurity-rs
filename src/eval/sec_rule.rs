@@ -6,7 +6,7 @@ use super::rule::RuleRun;
 use crate::rule::message::Matched;
 use crate::rule::sec_rule::SecRule;
 use crate::rule::{LogPoint, TransformationPath};
-use crate::utils::string::{limit_to, to_hex_if_needed};
+use crate::utils::string::to_hex_limited;
 use crate::variables::variable::{Variable, variables_to_string};
 
 impl<'a> RuleRun<'_, 'a> {
@@ -53,7 +53,7 @@ impl<'a> RuleRun<'_, 'a> {
                         self.t,
                         9,
                         "Target value: \"{}\" (Variable: {})",
-                        String::from_utf8_lossy(&limit_to(80, to_hex_if_needed(value_after_trans, false).as_bytes())),
+                        to_hex_limited(80, value_after_trans, false),
                         String::from_utf8_lossy(key)
                     );
                     if sec_rule.operator.evaluate(self.t, rule, value_after_trans, self.rm) {
