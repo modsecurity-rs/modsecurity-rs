@@ -1863,3 +1863,26 @@ actions), built and run with the old code and the new: the same names,
 the same changes to the transaction, the same debug log lines and the
 same errors.
 
+
+## Transformations are not actions
+
+The parser builds a transformation (`t:...`) apart from the other
+actions, but `SecDefaultAction` and `SecRuleUpdateActionById` wrapped
+them back into a `RuleAction::Transformation`, stored them with the
+actions, and the plan filtered them out again (`is_transformation`,
+`as_transformation`); `Rule::new` also took them from either list. Now:
+
+- a phase's `SecDefaultAction` is a `PhaseDefaults { transformations,
+  actions }`, sorted when it is parsed;
+- `SecRuleUpdateActionById` fills `update_transformations_by_id` and
+  `update_actions_by_id`. They were `action_pre_update_target_by_id` and
+  `action_pos_update_target_by_id`, C++ names that said "target" for
+  actions;
+- `RuleAction` has no transformation variant, and `Rule::new` takes its
+  properties, actions and transformations as three lists.
+
+The plan of every rule of CRS (paranoia level 4) and of every regression
+test's configuration, with the old code and the new: identical
+(transformation path, targets, default, block and update actions, and
+the rule).
+

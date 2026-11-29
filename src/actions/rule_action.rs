@@ -83,27 +83,5 @@ rule_actions! {
     SkipAfter(actions::skip_after::SkipAfter),
     Status(data::status::Status),
     Tag(actions::tag::Tag),
-    Transformation(actions::transformation::Transformation),
     XmlNs(actions::xmlns::XmlNS),
-}
-
-impl RuleAction {
-    /// The transformation, if this action is one.
-    pub fn as_transformation(&self) -> Option<&actions::transformation::Transformation> {
-        match self {
-            RuleAction::Transformation(t) => Some(t),
-            _ => None,
-        }
-    }
-
-    /// Whether this is a transformation: it rewrites a target value before
-    /// the operator runs, where every other action runs on a match.
-    pub fn is_transformation(&self) -> bool {
-        matches!(self, RuleAction::Transformation(_))
-    }
-
-    /// Whether this is `t:none`.
-    pub fn is_transformation_none(&self) -> bool {
-        self.as_transformation().is_some_and(actions::transformation::Transformation::is_none)
-    }
 }

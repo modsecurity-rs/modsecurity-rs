@@ -1082,7 +1082,7 @@ fn rule_properties_outside_of_a_rule() {
     // `phase` says which phase the default actions are for.
     let mut d = Driver::new();
     assert!(d.parse("SecDefaultAction \"phase:3,log,deny,status:403\"\n", "t"), "{}", d.rules.properties.parser_error);
-    assert_eq!(d.rules.properties.default_actions[crate::phases::Phases::ResponseHeaders.index()].len(), 3);
+    assert_eq!(d.rules.properties.default_actions[crate::phases::Phases::ResponseHeaders.index()].actions.len(), 3);
 }
 
 /// The settings declared with a choice of words, `On`/`Off`, a limit or a

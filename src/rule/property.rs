@@ -109,7 +109,7 @@ mod tests {
 
     /// A `SecAction` with these properties.
     fn rule(properties: Vec<RuleProperty>) -> Rule {
-        Rule::new(properties, None, None, "test.conf", 1, RuleKind::SecAction)
+        Rule::new(properties, Vec::new(), Vec::new(), "test.conf", 1, RuleKind::SecAction)
     }
 
     /// The property of `action` (`name:payload`), as `build` makes it.

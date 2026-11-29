@@ -9,6 +9,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::actions::rule_action::RuleAction;
+use crate::actions::transformation::Transformation;
 use crate::rule::Id;
 use crate::variables::variable::Variable;
 
@@ -50,8 +51,11 @@ pub struct RulesExceptions {
     pub variable_update_target_by_tag: Vec<(Arc<String>, Arc<Variable>)>,
     pub variable_update_target_by_msg: Vec<(Arc<String>, Arc<Variable>)>,
     pub variable_update_target_by_id: IdMultimap<Arc<Variable>>,
-    pub action_pre_update_target_by_id: IdMultimap<Arc<RuleAction>>,
-    pub action_pos_update_target_by_id: IdMultimap<Arc<RuleAction>>,
+    /// `SecRuleUpdateActionById`: the transformations it adds to a rule.
+    pub update_transformations_by_id: IdMultimap<Transformation>,
+    /// `SecRuleUpdateActionById`: the actions it adds to a rule, run on a
+    /// match.
+    pub update_actions_by_id: IdMultimap<Arc<RuleAction>>,
     pub remove_rule_by_msg: Vec<String>,
     pub remove_rule_by_tag: Vec<String>,
     /// The ids of `SecRuleRemoveById`: ranges, of one id for a single one.
@@ -63,15 +67,14 @@ impl RulesExceptions {
         Self::default()
     }
 
-    /// `SecRuleUpdateActionById`: adds the actions to the rule `id`: the
-    /// transformations to run before the operator, the others on a match.
-    pub fn load_update_action_by_id(&mut self, id: Id, actions: Vec<RuleAction>) {
+    /// `SecRuleUpdateActionById`: adds the actions and transformations to
+    /// the rule `id`.
+    pub fn load_update_action_by_id(&mut self, id: Id, actions: Vec<RuleAction>, transformations: Vec<Transformation>) {
         for a in actions {
-            if a.is_transformation() {
-                self.action_pre_update_target_by_id.emplace(id, Arc::new(a));
-            } else {
-                self.action_pos_update_target_by_id.emplace(id, Arc::new(a));
-            }
+            self.update_actions_by_id.emplace(id, Arc::new(a));
+        }
+        for t in transformations {
+            self.update_transformations_by_id.emplace(id, t);
         }
     }
 
@@ -130,8 +133,8 @@ impl RulesExceptions {
             self.variable_update_target_by_msg.push(p.clone());
         }
         self.variable_update_target_by_id.merge_from(&from.variable_update_target_by_id);
-        self.action_pos_update_target_by_id.merge_from(&from.action_pos_update_target_by_id);
-        self.action_pre_update_target_by_id.merge_from(&from.action_pre_update_target_by_id);
+        self.update_actions_by_id.merge_from(&from.update_actions_by_id);
+        self.update_transformations_by_id.merge_from(&from.update_transformations_by_id);
         self.remove_rule_by_msg.extend(from.remove_rule_by_msg.iter().cloned());
         self.remove_rule_by_tag.extend(from.remove_rule_by_tag.iter().cloned());
     }
@@ -168,7 +171,7 @@ mod tests {
         let describe = |rules: &crate::RulesSet| {
             let ex = &rules.properties.exceptions;
             let tags: Vec<String> = ex
-                .action_pos_update_target_by_id
+                .update_actions_by_id
                 .for_rule(1)
                 .iter()
                 .filter_map(|a| match &**a {

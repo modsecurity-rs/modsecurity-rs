@@ -147,9 +147,8 @@ impl Link {
         let targets = (0..own.len()).filter(|&i| !excluded(&own[i])).collect();
 
         let defaults = &rules.properties.default_actions[rule.phase().index()];
-        let on_match = defaults.iter().filter(|a| !a.is_transformation());
-        let (block_actions, default_actions) = on_match.cloned().partition(|a| a.is_disruptive());
-        let update_actions = ex.action_pos_update_target_by_id.for_rule(rule.rule_id).to_vec();
+        let (block_actions, default_actions) = defaults.actions.iter().cloned().partition(|a| a.is_disruptive());
+        let update_actions = ex.update_actions_by_id.for_rule(rule.rule_id).to_vec();
 
         Link {
             transformations,
@@ -170,7 +169,7 @@ impl Link {
         // The ones of SecDefaultAction, unless the rule has a `t:none`.
         if !own.iter().any(Transformation::is_none) {
             let defaults = &rules.properties.default_actions[rule.phase().index()];
-            list.extend(defaults.iter().filter_map(|a| a.as_transformation()).cloned());
+            list.extend(defaults.transformations.iter().cloned());
         }
 
         // The rule's own, then the ones of SecRuleUpdateActionById: of
@@ -180,8 +179,8 @@ impl Link {
             all.into_iter().skip(start).cloned().collect::<Vec<_>>()
         };
         list.extend(after_last_none(own.iter().collect()));
-        let updates = rules.properties.exceptions.action_pre_update_target_by_id.for_rule(rule.rule_id);
-        list.extend(after_last_none(updates.iter().filter_map(|a| a.as_transformation()).collect()));
+        let updates = rules.properties.exceptions.update_transformations_by_id.for_rule(rule.rule_id);
+        list.extend(after_last_none(updates.iter().collect()));
         list
     }
 

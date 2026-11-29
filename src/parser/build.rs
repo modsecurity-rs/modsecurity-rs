@@ -25,6 +25,7 @@ use crate::phases::Phases;
 use crate::rule::sec_rule::SecRule;
 use crate::rule::sec_rule_script::Script;
 use crate::rule::{Property, Rule, RuleKind, RuleProperty};
+use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
 use crate::variables::variable::Variable;
 use crate::variables::{VariableError, VariableSelector, new_variable};
@@ -152,16 +153,13 @@ impl Builder<'_, '_> {
                     Err(e) => return self.fail(&e.to_string()),
                 };
                 let op = self.operator(&operator)?;
-                let (p, a, t) = match actions {
-                    Some(list) => {
-                        let parsed = split_actions(self.actions(&list)?);
-                        (parsed.properties, Some(parsed.actions), Some(parsed.transformations))
-                    }
-                    None => (Vec::new(), None, None),
+                let parsed = match actions {
+                    Some(list) => split_actions(self.actions(&list)?),
+                    None => Default::default(),
                 };
                 let file = self.file_name();
                 let kind = RuleKind::SecRule(SecRule::new(op, vars));
-                let rule = Rule::new(p, a, t, &file, line, kind);
+                let rule = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, kind);
                 if !self.driver.add_sec_rule(rule) {
                     return self.failed();
                 }
@@ -169,8 +167,14 @@ impl Builder<'_, '_> {
             Directive::Action(list) => {
                 let parsed = split_actions(self.actions(&list)?);
                 let file = self.file_name();
-                let (p, a, t) = (parsed.properties, Some(parsed.actions), Some(parsed.transformations));
-                let rule = Rule::new(p, a, t, &file, line, RuleKind::SecAction);
+                let rule = Rule::new(
+                    parsed.properties,
+                    parsed.actions,
+                    parsed.transformations,
+                    &file,
+                    line,
+                    RuleKind::SecAction,
+                );
                 self.driver.add_sec_action(rule);
             }
             Directive::Script { path, actions } => {
@@ -184,8 +188,7 @@ impl Builder<'_, '_> {
                 let parsed = split_actions(self.actions(&list)?);
                 let file = self.file_name();
                 let kind = RuleKind::SecRuleScript(Script::new(&script));
-                let (p, a, t) = (parsed.properties, Some(parsed.actions), Some(parsed.transformations));
-                let mut r = Rule::new(p, a, t, &file, line, kind);
+                let mut r = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, kind);
                 if let Some(s) = r.as_rule_script_mut()
                     && let Err(err) = s.init()
                 {
@@ -227,20 +230,15 @@ impl Builder<'_, '_> {
                 };
                 // The properties make a rule what it is (`id`, `phase`,
                 // `chain`, `rev`, ...): a loaded rule cannot be given another.
-                let mut acts = Vec::new();
-                for parsed in self.actions(&actions)? {
-                    match parsed {
-                        ParsedAction::Property(p) => {
-                            return self.fail(&format!(
-                                "SecRuleUpdateActionById: the action `{}' of a rule cannot be updated. ",
-                                p.name
-                            ));
-                        }
-                        ParsedAction::Action(a) => acts.push(a),
-                        ParsedAction::Transformation(t) => acts.push(RuleAction::Transformation(t)),
-                    }
+                let parsed = split_actions(self.actions(&actions)?);
+                if let Some(p) = parsed.properties.first() {
+                    return self.fail(&format!(
+                        "SecRuleUpdateActionById: the action `{}' of a rule cannot be updated. ",
+                        p.name
+                    ));
                 }
-                self.driver.rules.properties.exceptions.load_update_action_by_id(rule_id, acts);
+                let exceptions = &mut self.driver.rules.properties.exceptions;
+                exceptions.load_update_action_by_id(rule_id, parsed.actions, parsed.transformations);
             }
             Directive::Setting { keyword, rest } => self.setting(keyword, rest)?,
         }
@@ -444,29 +442,27 @@ impl Builder<'_, '_> {
     /// `SecDefaultAction`
     fn sec_default_action(&mut self, list: Vec<ParsedAction>) -> Res<()> {
         let mut has_disruptive = false;
-        let mut checked_actions: Vec<RuleAction> = Vec::new();
+        let mut defaults = PhaseDefaults::default();
         let mut phase = Phases::RequestHeaders;
         for parsed in list {
-            let a = match parsed {
+            match parsed {
                 // The phase it is for; no other property of a rule.
-                ParsedAction::Property(RuleProperty { property: Property::Phase(defined), .. }) => {
-                    phase = defined;
-                    continue;
-                }
+                ParsedAction::Property(RuleProperty { property: Property::Phase(defined), .. }) => phase = defined,
                 ParsedAction::Property(p) => {
                     let msg = format!("The action '{}' is not suitable to be part of the SecDefaultActions", p.name);
                     return self.fail(&msg);
                 }
-                ParsedAction::Action(a) => a,
-                ParsedAction::Transformation(t) => RuleAction::Transformation(t),
-            };
-            if a.is_disruptive() && !matches!(a, RuleAction::Block(_)) {
-                has_disruptive = true;
+                ParsedAction::Transformation(t) if t.is_none() => {
+                    return self.fail("The transformation none is not suitable to be part of the SecDefaultActions");
+                }
+                ParsedAction::Transformation(t) => defaults.transformations.push(t),
+                ParsedAction::Action(a) => {
+                    if a.is_disruptive() && !matches!(a, RuleAction::Block(_)) {
+                        has_disruptive = true;
+                    }
+                    defaults.actions.push(std::sync::Arc::new(a));
+                }
             }
-            if a.is_transformation_none() {
-                return self.fail("The transformation none is not suitable to be part of the SecDefaultActions");
-            }
-            checked_actions.push(a);
         }
         if !has_disruptive {
             return self.fail("SecDefaultAction must specify a disruptive action.");
@@ -479,8 +475,9 @@ impl Builder<'_, '_> {
             );
             return self.fail(&msg);
         }
-        self.driver.rules.properties.default_actions[index]
-            .extend(checked_actions.into_iter().map(std::sync::Arc::new));
+        let phase_defaults = &mut self.driver.rules.properties.default_actions[index];
+        phase_defaults.transformations.extend(defaults.transformations);
+        phase_defaults.actions.extend(defaults.actions);
         Ok(())
     }
 }

@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::actions::rule_action::RuleAction;
+use crate::actions::transformation::Transformation;
 use crate::audit_log::{AuditLog, SetupError};
 use crate::debug_log::{DebugLog, DefaultDebugLog};
 use crate::phases::NUMBER_OF_PHASES;
@@ -181,7 +182,25 @@ pub fn config_xml_parse_xml_into_args_string(i: Option<ParseXmlIntoArgs>) -> &'s
 
 /// Default actions (`SecDefaultAction`) per phase; shared between the
 /// driver and every rule set they are merged into.
-pub type DefaultActions = [Vec<Arc<RuleAction>>; NUMBER_OF_PHASES];
+pub type DefaultActions = [PhaseDefaults; NUMBER_OF_PHASES];
+
+/// The `SecDefaultAction` of one phase.
+#[derive(Debug, Clone, Default)]
+pub struct PhaseDefaults {
+    /// The transformations the rules of the phase run before their own
+    /// (unless they have a `t:none`).
+    pub transformations: Vec<Transformation>,
+    /// The actions they run on a match; one of them is disruptive, and is
+    /// what `block` does.
+    pub actions: Vec<Arc<RuleAction>>,
+}
+
+impl PhaseDefaults {
+    /// Whether the phase has no `SecDefaultAction`.
+    pub fn is_empty(&self) -> bool {
+        self.transformations.is_empty() && self.actions.is_empty()
+    }
+}
 
 /// Declares [`Settings`]: its fields and, from the same list, the merge of
 /// two of them, so that a setting cannot be added without being merged.

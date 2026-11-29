@@ -51,7 +51,7 @@ pub(crate) mod test_support {
 
     /// A `SecAction` with these actions.
     pub fn rule(actions: Vec<RuleAction>) -> Rule {
-        Rule::new(Vec::new(), Some(actions), None, "test.conf", 1, RuleKind::SecAction)
+        Rule::new(Vec::new(), actions, Vec::new(), "test.conf", 1, RuleKind::SecAction)
     }
 
     pub fn rts(s: &str) -> RunTimeString {

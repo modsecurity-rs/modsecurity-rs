@@ -126,8 +126,8 @@ impl Rule {
     /// actions are its `Actions`.
     pub fn new(
         properties: Vec<RuleProperty>,
-        actions: Option<Vec<RuleAction>>,
-        transformations: Option<Vec<Transformation>>,
+        actions: Vec<RuleAction>,
+        transformations: Vec<Transformation>,
         file_name: &str,
         line_number: usize,
         kind: RuleKind,
@@ -140,7 +140,7 @@ impl Rule {
             metadata: Metadata::default(),
             chain: Chain::default(),
             actions: Actions::default(),
-            transformations: transformations.unwrap_or_default(),
+            transformations,
             contains_capture_action: false,
             contains_multi_match_action: false,
             contains_static_block_action: false,
@@ -149,7 +149,7 @@ impl Rule {
         for p in &properties {
             p.apply(&mut r);
         }
-        for a in actions.into_iter().flatten() {
+        for a in actions {
             match a {
                 RuleAction::Capture(_) => r.contains_capture_action = true,
                 RuleAction::MultiMatch(_) => r.contains_multi_match_action = true,
@@ -157,8 +157,6 @@ impl Rule {
                     r.contains_static_block_action = true;
                     r.actions.add(a);
                 }
-                // A transformation given with the actions.
-                RuleAction::Transformation(t) => r.transformations.push(t),
                 a => r.actions.add(a),
             }
         }
@@ -288,7 +286,7 @@ impl Rule {
     /// the added ones.
     pub fn xml_namespaces<'s>(&'s self, t: &'s Transaction<'_>) -> Vec<(&'s str, &'s str)> {
         let ex = &t.rules.properties.exceptions;
-        let updates = ex.action_pos_update_target_by_id.for_rule(self.rule_id).iter().map(|a| a.as_ref());
+        let updates = ex.update_actions_by_id.for_rule(self.rule_id).iter().map(|a| a.as_ref());
         self.actions
             .after_tags()
             .iter()

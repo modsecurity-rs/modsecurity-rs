@@ -313,7 +313,7 @@ mod tests {
         parent.load("SecDefaultAction \"phase:2,log,pass\"\n").unwrap();
         child.merge(&mut parent).unwrap();
         assert_eq!(status_of(&child), Some(403));
-        assert_eq!(child.properties.default_actions[Phases::RequestBody.index()].len(), 3, "log, deny, status");
+        assert_eq!(child.properties.default_actions[Phases::RequestBody.index()].actions.len(), 3, "log, deny, status");
 
         // Without one of its own, the child takes the parent's.
         let mut child = RulesSet::new();
