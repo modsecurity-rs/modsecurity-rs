@@ -18,8 +18,25 @@
 //! on some targets (x86_64) and unsigned on others (aarch64 Linux), the
 //! hash of non-ASCII keys follows the target's `c_char`, as it does in a
 //! C++ program built for that target.
+//!
+//! Keys that are permutations of each other, or that differ in a digit,
+//! have the same or neighbouring sums, so a request can fill a bucket with
+//! thousands of keys; looking a key up by walking its bucket, as libstdc++
+//! does, then makes every insertion cost the size of the bucket. So the
+//! first insertion that walks more than [`LONG_BUCKET`] elements builds an
+//! index, which the container keeps up from then on: a hash table with a
+//! seeded hash of the lowercased key, which maps each key to the first of
+//! its equivalents, and the list's links back, so that the element before
+//! a key's is known without a walk. Insertions, lookups and removals then
+//! take constant time whatever the keys, and the containers of ordinary
+//! requests, whose buckets are short, do not pay for hashing twice nor for
+//! keeping links back. The order is decided by the buckets alone.
 
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::os::raw::c_char;
+use std::sync::LazyLock;
+
+use hashbrown::HashTable;
 
 /// libstdc++ `std::__detail::__prime_list` (64-bit), extracted from the
 /// system libstdc++.
@@ -415,6 +432,52 @@ fn my_equal(a: &[u8], b: &[u8]) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
+/// A bucket walk longer than this builds the index (see the module
+/// documentation).
+const LONG_BUCKET: usize = 8;
+
+/// The key of the index's hash, random for each process, so that a client
+/// cannot choose keys that collide.
+static INDEX_SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+
+/// The hash of a key in the index: that of the lowercased key, consistent
+/// with [`my_equal`].
+fn index_hash(key: &[u8]) -> u64 {
+    let mut hasher = INDEX_SEED.build_hasher();
+    let mut buf = [0u8; 64];
+    for chunk in key.chunks(buf.len()) {
+        let lowercased = &mut buf[..chunk.len()];
+        lowercased.copy_from_slice(chunk);
+        lowercased.make_ascii_lowercase();
+        hasher.write(lowercased);
+    }
+    hasher.finish()
+}
+
+/// The key of node `i` of `nodes`.
+fn key_of<V>(nodes: &[Option<Node<V>>], i: usize) -> &[u8] {
+    &nodes[i].as_ref().expect("live node").key
+}
+
+/// What a container whose buckets have been long keeps to find a key
+/// without a walk (see the module documentation).
+#[derive(Debug, Clone)]
+struct Index {
+    /// The first element of each group of equivalent keys, by
+    /// [`index_hash`].
+    first: HashTable<usize>,
+    /// The element before each node in the list (the list's links back),
+    /// by node number.
+    prev: Vec<Before>,
+}
+
+impl Index {
+    /// The first element equivalent to `key`.
+    fn find<V>(&self, nodes: &[Option<Node<V>>], key: &[u8]) -> Option<usize> {
+        self.first.find(index_hash(key), |&i| my_equal(key, key_of(nodes, i))).copied()
+    }
+}
+
 /// See the module documentation.
 #[derive(Debug, Clone)]
 pub struct UnorderedMultimap<V> {
@@ -428,6 +491,8 @@ pub struct UnorderedMultimap<V> {
     /// The `reserve` of [`Self::with_reserve`], done with the first
     /// insertion.
     reserved: usize,
+    /// The index, once a bucket has been long.
+    index: Option<Index>,
 }
 
 impl<V> Default for UnorderedMultimap<V> {
@@ -452,6 +517,7 @@ impl<V> UnorderedMultimap<V> {
             element_count: 0,
             policy: PrimeRehashPolicy::default(),
             reserved: 0,
+            index: None,
         }
     }
 
@@ -501,11 +567,36 @@ impl<V> UnorderedMultimap<V> {
         }
     }
 
+    /// Makes `next` follow `b` (and `b` precede `next`, with an index).
     fn set_next(&mut self, b: Before, next: Option<usize>) {
         match b {
             Before::BeforeBegin => self.head = next,
             Before::Node(i) => self.node_mut(i).next = next,
         }
+        if let (Some(index), Some(n)) = (&mut self.index, next) {
+            index.prev[n] = b;
+        }
+    }
+
+    /// The element before each node in the list, by node number.
+    fn links_back(&self) -> Vec<Before> {
+        let mut prev = vec![Before::BeforeBegin; self.nodes.len()];
+        let mut before = Before::BeforeBegin;
+        let mut p = self.head;
+        while let Some(i) = p {
+            prev[i] = before;
+            before = Before::Node(i);
+            p = self.node(i).next;
+        }
+        prev
+    }
+
+    /// Links node `idx` right after `b`.
+    #[inline]
+    fn link_after(&mut self, b: Before, idx: usize) {
+        let next = self.next_of(b);
+        self.set_next(Before::Node(idx), next);
+        self.set_next(b, Some(idx));
     }
 
     pub fn len(&self) -> usize {
@@ -597,11 +688,20 @@ impl<V> UnorderedMultimap<V> {
             }
         }
         self.buckets = new_buckets;
+        // The relinking above sets the forward links only.
+        if self.index.is_some() {
+            let prev = self.links_back();
+            if let Some(index) = &mut self.index {
+                index.prev = prev;
+            }
+        }
     }
 
     /// The node before the first element equivalent to `key` in bucket
-    /// `bkt`, or `None` when the bucket holds none.
-    fn find_before_node(&self, bkt: usize, key: &[u8], hash: usize) -> Option<Before> {
+    /// `bkt`, or `None` when the bucket holds none, found by walking the
+    /// bucket; `walked` counts the elements passed.
+    #[inline]
+    fn find_before_node(&self, bkt: usize, key: &[u8], hash: usize, walked: &mut usize) -> Option<Before> {
         let mut prev = self.buckets[bkt]?;
         let mut p = self.next_of(prev)?;
         loop {
@@ -613,11 +713,38 @@ impl<V> UnorderedMultimap<V> {
                 Some(nx) if self.bucket_index(self.node(nx).hash) == bkt => {
                     prev = Before::Node(p);
                     p = nx;
+                    *walked += 1;
                 }
                 _ => break,
             }
         }
         None
+    }
+
+    /// The node before the first element equivalent to `key` (whose
+    /// [`my_hash`] is `hash`), or `None` when there is none.
+    fn find_before(&self, key: &[u8], hash: usize) -> Option<Before> {
+        match &self.index {
+            Some(index) => index.find(&self.nodes, key).map(|i| index.prev[i]),
+            None => self.find_before_node(self.bucket_index(hash), key, hash, &mut 0),
+        }
+    }
+
+    /// Builds the index of the elements (see the module documentation).
+    fn build_index(&mut self) {
+        let mut first = HashTable::with_capacity(self.element_count);
+        let mut prev: Option<usize> = None;
+        let mut p = self.head;
+        while let Some(i) = p {
+            let n = self.node(i);
+            // The first of a group of equivalents.
+            if prev.is_none_or(|pi| !my_equal(&self.node(pi).key, &n.key)) {
+                first.insert_unique(index_hash(&n.key), i, |&i| index_hash(key_of(&self.nodes, i)));
+            }
+            prev = Some(i);
+            p = n.next;
+        }
+        self.index = Some(Index { first, prev: self.links_back() });
     }
 
     /// Inserts `value` under `key` where libstdc++'s `emplace` puts it: in
@@ -641,31 +768,44 @@ impl<V> UnorderedMultimap<V> {
         }
         let bkt = self.bucket_index(hash);
         let key = std::mem::take(&mut self.node_mut(idx).key);
-        let prev = self.find_before_node(bkt, &key, hash);
+        let mut walked = 0;
+        let (prev, indexed_hash) = match &mut self.index {
+            Some(index) => {
+                index.prev.resize(self.nodes.len(), Before::BeforeBegin);
+                (index.find(&self.nodes, &key).map(|i| index.prev[i]), Some(index_hash(&key)))
+            }
+            None => (self.find_before_node(bkt, &key, hash, &mut walked), None),
+        };
         self.node_mut(idx).key = key;
         match prev {
-            Some(prev) => {
-                let nx = self.next_of(prev);
-                self.node_mut(idx).next = nx;
-                self.set_next(prev, Some(idx));
-            }
+            Some(prev) => self.link_after(prev, idx),
             None => self.insert_bucket_begin(bkt, idx),
         }
         self.element_count += 1;
+        if let (Some(index), Some(ih)) = (&mut self.index, indexed_hash) {
+            match prev {
+                // The new element is the first of its equivalents now.
+                Some(_) => {
+                    let first = self.nodes[idx].as_ref().and_then(|n| n.next).expect("an equivalent");
+                    *index.first.find_mut(ih, |&i| i == first).expect("indexed") = idx;
+                }
+                None => {
+                    let nodes = &self.nodes;
+                    index.first.insert_unique(ih, idx, |&i| index_hash(key_of(nodes, i)));
+                }
+            }
+        } else if walked > LONG_BUCKET {
+            self.build_index();
+        }
     }
 
     /// Links node `idx` at the start of bucket `bkt`; an empty bucket gets
     /// the node at the front of the list.
     fn insert_bucket_begin(&mut self, bkt: usize, idx: usize) {
         match self.buckets[bkt] {
-            Some(b) => {
-                let nx = self.next_of(b);
-                self.node_mut(idx).next = nx;
-                self.set_next(b, Some(idx));
-            }
+            Some(b) => self.link_after(b, idx),
             None => {
-                self.node_mut(idx).next = self.head;
-                self.head = Some(idx);
+                self.link_after(Before::BeforeBegin, idx);
                 if let Some(nx) = self.node(idx).next {
                     let nb = self.bucket_index(self.node(nx).hash);
                     self.buckets[nb] = Some(Before::Node(idx));
@@ -679,9 +819,11 @@ impl<V> UnorderedMultimap<V> {
         if self.element_count == 0 {
             return None;
         }
+        if let Some(index) = &self.index {
+            return index.find(&self.nodes, key);
+        }
         let hash = my_hash(key);
-        let bkt = self.bucket_index(hash);
-        let prev = self.find_before_node(bkt, key, hash)?;
+        let prev = self.find_before_node(self.bucket_index(hash), key, hash, &mut 0)?;
         self.next_of(prev)
     }
 
@@ -740,16 +882,18 @@ impl<V> UnorderedMultimap<V> {
         }
         let hash = my_hash(key);
         let bkt = self.bucket_index(hash);
-        let Some(prev) = self.find_before_node(bkt, key, hash) else {
+        let Some(prev) = self.find_before(key, hash) else {
             return 0;
         };
         let first = self.next_of(prev).expect("found node");
-        let first_key = self.node(first).key.clone();
+        if let Some(index) = &mut self.index {
+            index.first.find_entry(index_hash(key), |&i| i == first).expect("indexed").remove();
+        }
         let mut n = Some(first);
         let mut removed = 0;
         while let Some(i) = n {
             let node = self.node(i);
-            if node.hash != hash || !my_equal(&first_key, &node.key) {
+            if node.hash != hash || !my_equal(key, &node.key) {
                 break;
             }
             n = node.next;
@@ -798,6 +942,32 @@ impl<V> UnorderedMultimap<V> {
         }
     }
 
+    /// Checks the links back and the index against the list: every
+    /// element's `prev` is the one before it, and the index holds the
+    /// first element of each group of equivalents, and nothing else.
+    #[cfg(test)]
+    fn check_links_and_index(&self) {
+        let Some(index) = &self.index else { return };
+        let mut prev = Before::BeforeBegin;
+        let mut p = self.head;
+        let mut groups = 0;
+        while let Some(i) = p {
+            let n = self.node(i);
+            assert_eq!(index.prev[i], prev);
+            let starts_group = match prev {
+                Before::BeforeBegin => true,
+                Before::Node(pi) => !my_equal(&self.node(pi).key, &n.key),
+            };
+            if starts_group {
+                groups += 1;
+                assert_eq!(index.find(&self.nodes, &n.key), Some(i));
+            }
+            prev = Before::Node(i);
+            p = n.next;
+        }
+        assert_eq!(index.first.len(), groups);
+    }
+
     /// Removes every element, keeping the bucket count.
     pub fn clear(&mut self) {
         self.nodes.clear();
@@ -807,6 +977,7 @@ impl<V> UnorderedMultimap<V> {
             *b = None;
         }
         self.element_count = 0;
+        self.index = None;
     }
 }
 
@@ -911,8 +1082,67 @@ mod tests {
                 recomputed.rebuild_buckets();
                 assert_eq!(m.buckets, recomputed.buckets, "step {step}");
                 assert_eq!(m.iter().count(), m.len());
+                m.check_links_and_index();
             }
         }
+    }
+
+    /// Keys whose hashes collide (permutations, case variants, a key and
+    /// its extension by a NUL) are found, grouped and removed by the index
+    /// as by a walk of their bucket, through rehashes and removals.
+    #[test]
+    fn colliding_keys() {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(5);
+        let keys: Vec<Vec<u8>> =
+            [&b"abc"[..], b"bca", b"CAB", b"cba", b"abc\0", b"", b"\0", b"b\xe1", b"B\xc1", b"aBc"]
+                .iter()
+                .map(|k| k.to_vec())
+                .collect();
+        for reserve in [0, 3, 1000] {
+            let mut m: UnorderedMultimap<u32> = UnorderedMultimap::with_reserve(reserve);
+            let (mut walked, mut indexed) = (false, false);
+            for step in 0..3000 {
+                walked |= m.index.is_none() && m.len() > 3;
+                indexed |= m.index.is_some();
+                let key = &keys[rng.random_range(0..keys.len())];
+                match rng.random_range(0..5) {
+                    0 => {
+                        let expected = m.iter().filter(|(k, _)| my_equal(k, key)).count();
+                        assert_eq!(m.erase(key), expected);
+                    }
+                    1 if step % 50 == 0 => m.clear(),
+                    _ => m.insert(key.clone(), step),
+                }
+                m.check_links_and_index();
+                for key in &keys {
+                    // The first equivalent in the list, and all of them,
+                    // consecutive.
+                    let walk: Vec<u32> = m.iter().filter(|(k, _)| my_equal(k, key)).map(|(_, v)| *v).collect();
+                    let range: Vec<u32> = m.equal_range(key).map(|(_, v)| *v).collect();
+                    assert_eq!(range, walk, "step {step}");
+                    assert_eq!(m.find(key).map(|(_, v)| *v), walk.first().copied());
+                }
+            }
+            // Both ways of finding a key were used.
+            assert!(walked && indexed);
+        }
+    }
+
+    /// The containers of ordinary keys have short buckets, and no index.
+    #[test]
+    fn no_index_for_short_buckets() {
+        let mut m = UnorderedMultimap::with_reserve(10);
+        for key in ["id", "name", "email", "page", "q", "sort", "Id", "lang"] {
+            m.insert(key.as_bytes().to_vec(), 0);
+        }
+        assert!(m.index.is_none());
+        // Numbered keys have few sums: 1,000 of them fall in 30 buckets.
+        let mut m = UnorderedMultimap::with_reserve(10);
+        for n in 0..1000 {
+            m.insert(format!("{n}").into_bytes(), 0);
+        }
+        assert!(m.index.is_some());
     }
 
     /// A container allocates nothing until the first insertion, and then

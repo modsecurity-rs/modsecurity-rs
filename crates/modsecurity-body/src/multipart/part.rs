@@ -1,6 +1,7 @@
 //! A part of the body, and what the parser does with the lines of one:
 //! its headers, then its data.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use modsecurity_compat::chars::is_space;
@@ -34,8 +35,19 @@ pub(super) enum PartState {
     Data,
 }
 
-/// Part headers: name -> (offset, value); names compare case insensitively.
-type PartHeaders = Vec<(Vec<u8>, (usize, Vec<u8>))>;
+/// A part header: its name as written, and where its value starts and the
+/// value.
+#[derive(Debug)]
+struct PartHeader {
+    name: Vec<u8>,
+    offset: usize,
+    value: Vec<u8>,
+}
+
+/// The part headers by lowercased name (names compare case insensitively).
+/// A map, not a list: each header line looks for an earlier one of the
+/// same name, and a part can have thousands.
+type PartHeaders = HashMap<Vec<u8>, PartHeader>;
 
 /// A part of the body: a form field or a file.
 #[derive(Debug)]
@@ -68,7 +80,8 @@ pub(super) struct MultipartPart {
     pub(super) filename_language: Vec<u8>,
     pub(super) filename_language_offset: usize,
 
-    /// The header a folded line continues (empty when there is none).
+    /// The lowercased name of the header a folded line continues (empty
+    /// when there is none).
     last_header_name: Vec<u8>,
     headers: PartHeaders,
     /// The header line being read, with the lines folded into it.
@@ -99,20 +112,12 @@ impl MultipartPart {
             filename_language: Vec::new(),
             filename_language_offset: 0,
             last_header_name: Vec::new(),
-            headers: Vec::new(),
+            headers: HashMap::new(),
             last_header_line: Vec::new(),
             header_lines: Vec::new(),
             offset: 0,
             length: 0,
         }
-    }
-
-    fn header(&self, name: &[u8]) -> Option<&(usize, Vec<u8>)> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v)
-    }
-
-    fn header_mut(&mut self, name: &[u8]) -> Option<&mut (usize, Vec<u8>)> {
-        self.headers.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v)
     }
 
     /// Moves the header line being read to the complete ones; `offset` is
@@ -181,9 +186,10 @@ impl Multipart {
     fn end_of_part_headers(&mut self, cx: &mut dyn Context, mpp: &mut MultipartPart, offset: usize) {
         mpp.finish_header_line(offset);
 
-        let Some((cd_offset, header_value)) = mpp.header(b"Content-Disposition").cloned() else {
+        let Some(header) = mpp.headers.get(&b"content-disposition"[..]) else {
             return self.fail(cx, 1, "Multipart: Part missing Content-Disposition header.");
         };
+        let (cd_offset, header_value) = (header.offset, header.value.clone());
 
         if let Err(rc) = self.parse_content_disposition(cx, mpp, &header_value, cd_offset) {
             return self.fail(
@@ -252,25 +258,27 @@ impl Multipart {
         chomp(&mut continuation);
 
         // update the header value in the table
-        let name = mpp.last_header_name.clone();
-        let value = &mut mpp.header_mut(&name).expect("header being built").1;
-        value.push(b' ');
-        value.extend_from_slice(&continuation);
-        let value = value.clone();
+        let header = mpp.headers.get_mut(&mpp.last_header_name).expect("header being built");
+        header.value.push(b' ');
+        header.value.extend_from_slice(&continuation);
 
         ms_dbg!(
             cx,
             9,
             "Multipart: Continued folder header \"{}\" with \"{}\"",
-            String::from_utf8_lossy(&name),
+            String::from_utf8_lossy(&header.name),
             String::from_utf8_lossy(&line[data..])
         );
 
-        if value.len() > MULTIPART_BUF_SIZE {
+        // The line is rebuilt only while the value is short: a value too
+        // long goes on growing with every folded line (as in C++), and
+        // copying it each time would make the lines cost the square of
+        // their number.
+        if header.value.len() > MULTIPART_BUF_SIZE {
             return self.fail(cx, 1, "Multipart: Part header too long.");
         }
 
-        mpp.last_header_line = [&name[..], b": ", &value].concat();
+        mpp.last_header_line = [&header.name[..], b": ", &header.value].concat();
     }
 
     /// A header line: `name: value`.
@@ -304,13 +312,14 @@ impl Multipart {
         chomp(&mut value);
 
         // A repeated header is flagged and ignored.
-        if mpp.header(name).is_some() {
+        let key = name.to_ascii_lowercase();
+        if mpp.headers.contains_key(&key) {
             self.flags.duplicate_part_header = true;
             ms_dbg!(cx, 1, "Multipart: Duplicate part header: {}.", String::from_utf8_lossy(name));
             return;
         }
 
-        mpp.last_header_name = name.to_vec();
+        mpp.last_header_name.clone_from(&key);
 
         ms_dbg!(
             cx,
@@ -319,7 +328,9 @@ impl Multipart {
             String::from_utf8_lossy(name),
             String::from_utf8_lossy(&value)
         );
-        mpp.headers.push((name.to_vec(), (offset.wrapping_sub(line.len()).wrapping_add(data), value)));
+        let header =
+            PartHeader { name: name.to_vec(), offset: offset.wrapping_sub(line.len()).wrapping_add(data), value };
+        mpp.headers.insert(key, header);
 
         // The line without its line break.
         let end = line.len() - if line.ends_with(b"\r\n") { 2 } else { 1 };

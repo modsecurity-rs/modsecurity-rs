@@ -2064,3 +2064,43 @@ names: the same arguments, in the same order, and the same results.
 Parsing a flat array of 200,000 numbers takes 61% less time, five arrays
 deep 84% less.
 
+
+
+## Lookups in constant time, whatever the keys
+
+Two structures that a request fills cost the square of their size.
+
+- **The multimap** (`ARGS` & co., `TX`, the in-memory collections) found
+  a key the way libstdc++ does, by walking the key's bucket, and its
+  hash, which decides the order, is the sum of the key's bytes: keys
+  that are permutations of each other, or numbered keys, fall into a few
+  buckets. A urlencoded body of 40,000 permuted names (520 KB) took
+  18.5 s to parse, with no rules, and 40,000 numbered names 3.2 s. The
+  buckets still place the elements, so the order is the same, but the
+  first insertion that walks more than 8 elements of a bucket builds an
+  index, kept up from then on: a `hashbrown::HashTable` of the first
+  element of each key, with a SipHash of the lowercased key under a key
+  random for each process, and the list's links back, so that the
+  element before a key's is known without a walk. The same bodies take
+  63 ms and 56 ms. The index is built only then because an index from
+  the start (hashing every key twice, keeping links back) cost ordinary
+  requests, whose buckets are short, 3 to 8% more instructions
+  (upstream 2,452,276 -> 2,639,006 per request, `corpus_pl4` 5,247,321 ->
+  5,414,878). Without an index, insertions, lookups and removals run the
+  previous code, plus the test for an index and a counter: about 1% more
+  instructions (upstream 2,451,150 -> 2,474,940), within the noise of the
+  wall clock (20 interleaved rounds: median throughput 1.009x upstream,
+  1.002x `corpus_pl1`, with master against itself 0.996x and 0.969x).
+- **Multipart part headers** were a list, searched for an earlier header
+  of the same name on every header line (25,000 headers, 314 KB: 584 ms),
+  and each folded line copied the whole value before checking its length
+  (200,000 folded lines, 400 KB: 343 ms). The headers are a map by
+  lowercased name, and a folded value is copied only while it is under
+  the limit: 16 ms and 9 ms.
+
+Tests: the multimap keeps matching the libstdc++ fixtures, and a test of
+colliding keys (permutations, case variants, trailing NULs, non-ASCII
+bytes) checks after every insertion, removal and clear that the links
+back, the index and the lookups agree with the list. The multipart test
+of header names in any case, duplicates, folding and an over-long folded
+header passes on the previous parser too.

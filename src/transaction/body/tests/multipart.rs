@@ -178,6 +178,44 @@ y\r\n\
         assert!(headers.contains(&"Content-Disposition: form-data; name=\"b\\\"c\"".to_string()), "{:?}", headers);
     }
 
+    /// Part header names compare in any case: a duplicate in another case
+    /// is flagged and ignored (the first value stays), folded lines extend
+    /// the header they follow, and a folded header that grows too long is
+    /// an error, its line staying as it was before the limit.
+    #[test]
+    fn part_headers_by_name_in_any_case() {
+        let ms = ModSecurity::new();
+        let rules = new_rules();
+        let ct = ct("0000");
+        let long = "y".repeat(3000);
+        let body = format!(
+            "--0000\r\n\
+content-disposition: form-data; name=\"a\"\r\n\
+CONTENT-DISPOSITION: form-data; name=\"b\"\r\n\
+X-Folded: one\r\n\
+\ttwo\r\n\
+X-Long: x\r\n\
+\x20{long}\r\n\
+\x20{long}\r\n\
+\x20z\r\n\
+\r\n\
+v\r\n\
+--0000--\r\n"
+        );
+        let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body.as_bytes(), None);
+        let l = log(&rules);
+        assert_eq!(t.vars.args.resolve_first(b"a").unwrap(), b"v", "{l:?}");
+        assert_eq!(t.vars.args.resolve_first(b"b"), None);
+        assert_eq!(t.vars.multipart_strict_error.value(), b"1");
+        assert!(l.iter().any(|m| m == "Multipart: Duplicate part header: CONTENT-DISPOSITION."));
+        assert_eq!(l.iter().filter(|m| *m == "Multipart: Part header too long.").count(), 2);
+        let mut headers = Vec::new();
+        t.vars.multipart_part_headers.resolve(&mut headers);
+        let headers: Vec<_> = headers.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect();
+        assert!(headers.contains(&"X-Folded: one two".to_string()), "{headers:?}");
+        assert!(headers.contains(&format!("X-Long: x {long}")), "{headers:?}");
+    }
+
     #[test]
     fn header_errors_do_not_stop_parsing() {
         // An error in a part header is not fatal: it is recorded and

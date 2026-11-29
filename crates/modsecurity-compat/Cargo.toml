@@ -11,6 +11,9 @@ publish = false
 # comparison that is quadratic on adversarial input (@contains, @within,
 # @strmatch, the multipart parser).
 memchr = "2"
+# The index of the multimap (`HashTable`: hashed and compared through
+# closures, so it holds the element numbers alone, not a copy of the keys).
+hashbrown = { version = "0.17", default-features = false }
 
 [dev-dependencies]
 # inet_pton, which the address parsers are compared with.
