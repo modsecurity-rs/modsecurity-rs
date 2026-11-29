@@ -7,21 +7,12 @@ use core::ptr;
 use modsecurity::ModSecurity;
 use modsecurity::RulesSet;
 use modsecurity::Transaction;
-use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_pool_t, ngx_uint_t};
+use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
 
 use crate::module::ngx_http_modsecurity_module;
 use crate::nginx::Request;
 
-// The version of the C module this connector stands in for. TAG_NUM is the
-// release stage: 001 alpha, 002 beta, 010 dev, 051 rc1, 052 rc2, ..., 100
-// release.
-pub const MODSECURITY_NGINX_MAJOR: &str = "1";
-pub const MODSECURITY_NGINX_MINOR: &str = "0";
-pub const MODSECURITY_NGINX_PATCHLEVEL: &str = "4";
-pub const MODSECURITY_NGINX_TAG: &str = "";
-pub const MODSECURITY_NGINX_TAG_NUM: &str = "100";
-pub const MODSECURITY_NGINX_VERSION: &str = "1.0.4";
-pub const MODSECURITY_NGINX_VERSION_NUM: &str = "104100";
+/// The connector this module stands in for, as ModSecurity reports it.
 pub const MODSECURITY_NGINX_WHOAMI: &str = "ModSecurity-nginx v1.0.4";
 
 /// `ngx_http_modsecurity_header_t` (sanity checks): a header sent to
@@ -44,17 +35,33 @@ pub struct Ctx {
     /// one read them, so ModSecurity may have inspected only part of them.
     #[cfg(feature = "sanity-checks")]
     pub sanity_headers_out: Vec<Header>,
-    pub waiting_more_body: bool,
-    pub body_requested: bool,
+    pub body: RequestBody,
+    /// The response headers were given to ModSecurity.
     pub processed: bool,
+    /// The transaction was logged (early, on an intervention).
     pub logged: bool,
+    /// An intervention ended the access phase: ModSecurity is not asked
+    /// about the rest of the request and response.
     pub intervention_triggered: bool,
-    pub request_body_processed: bool,
+}
+
+/// Where the request body is (`body_requested`, `waiting_more_body` and
+/// `request_body_processed` of the C module).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestBody {
+    /// Not asked for yet.
+    NotRequested,
+    /// Asked for, and read: ModSecurity can have it.
+    Read,
+    /// nginx is still reading it; the access handler runs again when it
+    /// has.
+    Reading,
+    /// Given to ModSecurity, and its request body phase run.
+    Inspected,
 }
 
 /// `ngx_http_modsecurity_main_conf_t`
 pub struct MainConf {
-    pub pool: *mut ngx_pool_t,
     pub modsec: ModSecurity,
     pub rules_inline: ngx_uint_t,
     pub rules_file: ngx_uint_t,
@@ -65,7 +72,6 @@ pub struct MainConf {
 /// `ngx_flag_t` so that nginx's `ngx_conf_set_flag_slot` sets them (and
 /// reports errors) exactly as for the C module.
 pub struct LocConf {
-    pub pool: *mut ngx_pool_t,
     pub rules_set: RulesSet,
     pub enable: ngx_flag_t,
     pub use_error_log: ngx_flag_t,
@@ -84,6 +90,13 @@ fn main_conf<'r>(request: &Request<'r>) -> Option<&'r MainConf> {
     // SAFETY: the main configuration of this module is a `MainConf`
     // (`ngx_http_modsecurity_create_main_conf`).
     unsafe { request.main_conf(ptr::addr_of!(ngx_http_modsecurity_module)) }
+}
+
+/// `ngx_http_filter_finalize_request(r, &ngx_http_modsecurity_module, rc)`:
+/// ends the request from one of this module's filters, with `rc`.
+pub fn finalize_from_filter(request: &Request<'_>, rc: ngx_int_t) -> ngx_int_t {
+    // SAFETY: the callers are this module's filters.
+    unsafe { request.finalize_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), rc) }
 }
 
 /// Request pool cleanup releasing the context, and with it the
@@ -106,6 +119,14 @@ pub unsafe extern "C" fn ngx_http_modsecurity_cleanup(data: *mut c_void) {
 static CLEANUP_HANDLER: unsafe extern "C" fn(*mut c_void) = ngx_http_modsecurity_cleanup;
 
 impl Ctx {
+    /// The status `intervention` ends the access phase with, if any,
+    /// recording that it did.
+    pub fn triggered(&mut self, intervention: crate::intervention::Intervention) -> Option<ngx_int_t> {
+        let status = intervention.status()?;
+        self.intervention_triggered = true;
+        Some(status)
+    }
+
     /// Creates the context of `request`, with its transaction, and gives
     /// it to the request's pool to release (`ngx_http_modsecurity_create_ctx`).
     /// Null when the location has no configuration of this module, when
@@ -140,12 +161,10 @@ impl Ctx {
             modsec_transaction: transaction,
             #[cfg(feature = "sanity-checks")]
             sanity_headers_out: Vec::with_capacity(12),
-            waiting_more_body: false,
-            body_requested: false,
+            body: RequestBody::NotRequested,
             processed: false,
             logged: false,
             intervention_triggered: false,
-            request_body_processed: false,
         }));
 
         if !request.add_cleanup(CLEANUP_HANDLER, ctx as *mut c_void) {

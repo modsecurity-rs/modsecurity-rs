@@ -1961,3 +1961,26 @@ return code, and `SecPcreMatchLimit` reaches PCRE2 as an
 `Option<NonZeroU32>` (unset and 0 alike: PCRE2's own) instead of being
 widened to `u64` and narrowed back.
 
+
+## The nginx connector: its state as types
+
+- `process_intervention` answered with an integer: a status (> 0), 0
+  for nothing, -1 when the headers were already sent, which one caller
+  decoded by hand. It answers with an `Intervention` (`None`,
+  `Status(rc)`, `HeadersSent`).
+- The request body was three flags of the context (`body_requested`,
+  `waiting_more_body`, `request_body_processed`), which admitted states
+  that never happen. It is a `RequestBody` (`NotRequested`, `Read`,
+  `Reading`, `Inspected`), with the transitions of the flags.
+- The access handler set `intervention_triggered` in three copies of
+  the same block; `Ctx::triggered` does it.
+- The filters ended requests with `unsafe` calls naming the module;
+  `context::finalize_from_filter` does it once, safely.
+- The getters of `nginx.rs` (`unparsed_uri`, `method_name`,
+  `client_addr`, `host_name`, `http_version`, `server_header`,
+  `content_type`) copied into a `Vec`, and every request header was
+  copied on its way to ModSecurity; they borrow the request's memory.
+- Gone: seven unused version constants, the unused `pool` of the main
+  and location configurations, a parameter `add_header` ignored, and
+  `ngx_str_to_bytes`, whose `None` every caller turned into empty.
+

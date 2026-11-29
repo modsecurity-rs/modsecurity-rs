@@ -1,26 +1,22 @@
 //! The header filter, which feeds the response status line and headers to
 //! ModSecurity.
 
-use core::ptr;
-
 use nginx_sys::{
     NGX_HTTP_INTERNAL_SERVER_ERROR, ngx_http_output_header_filter_pt, ngx_http_request_t, ngx_http_top_header_filter,
     ngx_int_t,
 };
 
-use crate::context::Ctx;
+use crate::context::{Ctx, finalize_from_filter};
 use crate::intervention::process_intervention;
-use crate::module::ngx_http_modsecurity_module;
 use crate::nginx::{Request, catch_panic};
 
 static mut NGX_HTTP_NEXT_HEADER_FILTER: ngx_http_output_header_filter_pt = None;
 
 /// Sends one response header to ModSecurity (recording it for the sanity
 /// checks when they are compiled in).
-fn add_header(request: &Request<'_>, ctx: &mut Ctx, name: &[u8], value: &[u8]) {
+fn add_header(ctx: &mut Ctx, name: &[u8], value: &[u8]) {
     #[cfg(feature = "sanity-checks")]
     store_header(ctx, name, value);
-    let _ = request;
     ctx.modsec_transaction.add_response_header(name, value);
 }
 
@@ -34,35 +30,35 @@ pub fn store_header(ctx: &mut Ctx, name: &[u8], value: &[u8]) {
 /// Sends the headers nginx keeps outside of the list of response headers
 /// (`ngx_http_modsecurity_headers_out`), in the order of the C module.
 fn add_headers_nginx_generates(request: &Request<'_>, ctx: &mut Ctx) {
-    add_header(request, ctx, b"Server", &request.server_header());
-    add_header(request, ctx, b"Date", &request.date_header());
+    add_header(ctx, b"Server", request.server_header());
+    add_header(ctx, b"Date", &request.date_header());
     if let Some(length) = request.content_length() {
-        add_header(request, ctx, b"Content-Length", length.to_string().as_bytes());
+        add_header(ctx, b"Content-Length", length.to_string().as_bytes());
     }
     if let Some(content_type) = request.content_type() {
-        add_header(request, ctx, b"Content-Type", &content_type);
+        add_header(ctx, b"Content-Type", content_type);
     }
     if let Some(last_modified) = request.last_modified_header() {
-        add_header(request, ctx, b"Last-Modified", &last_modified);
+        add_header(ctx, b"Last-Modified", &last_modified);
     }
 
     let connection: &[u8] = if request.is_upgrade() {
         b"upgrade"
     } else if request.keepalive() {
         if let Some(timeout) = request.keepalive_header_timeout() {
-            add_header(request, ctx, b"Keep-Alive", format!("timeout={}", timeout).as_bytes());
+            add_header(ctx, b"Keep-Alive", format!("timeout={}", timeout).as_bytes());
         }
         b"keep-alive"
     } else {
         b"close"
     };
-    add_header(request, ctx, b"Connection", connection);
+    add_header(ctx, b"Connection", connection);
 
     if request.chunked() {
-        add_header(request, ctx, b"Transfer-Encoding", b"chunked");
+        add_header(ctx, b"Transfer-Encoding", b"chunked");
     }
     if request.gzip_vary() {
-        add_header(request, ctx, b"Vary", b"Accept-Encoding");
+        add_header(ctx, b"Vary", b"Accept-Encoding");
     }
 }
 
@@ -104,17 +100,17 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     // Those are worked out as nginx will send them; then the list is read,
     // which other modules in the chain may have added to.
     add_headers_nginx_generates(request, ctx);
-    request.for_each_header_out(|name, value| add_header(request, ctx, name, value));
+    request.for_each_header_out(|name, value| add_header(ctx, name, value));
 
     // nginx answers with HTTP/1.1, unless the request came over HTTP/2.
     let version = if request.is_http2() { "HTTP 2.0" } else { "HTTP 1.1" };
 
     ctx.modsec_transaction.process_response_headers(u16::try_from(request.response_status()).unwrap_or(0), version);
-    let ret = process_intervention(ctx, request, false);
+    let intervention = process_intervention(ctx, request, false);
     if request.error_page() {
         return None;
     }
-    (ret > 0).then_some(ret)
+    intervention.status()
 }
 
 /// The header filter.
@@ -129,13 +125,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_header_filter(r: *mut ngx_http_req
     catch_panic(
         request.log(),
         "the header filter",
-        // SAFETY: this filter belongs to this module.
-        || unsafe {
-            request.finalize_from_filter(
-                ptr::addr_of_mut!(ngx_http_modsecurity_module),
-                NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t,
-            )
-        },
+        || finalize_from_filter(&request, NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
         || header_filter(&request),
     )
 }
@@ -155,8 +145,7 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
     };
 
     if let Some(status) = inspect_headers(request, ctx) {
-        // SAFETY: this filter belongs to this module.
-        return unsafe { request.finalize_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), status) };
+        return finalize_from_filter(request, status);
     }
 
     // The content length is left as it is, so the response body cannot be

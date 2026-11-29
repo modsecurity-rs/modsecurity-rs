@@ -1,15 +1,12 @@
 //! The body filter, which feeds the response body to ModSecurity.
 
-use core::ptr;
-
 use nginx_sys::{
     NGX_HTTP_INTERNAL_SERVER_ERROR, ngx_chain_t, ngx_http_output_body_filter_pt, ngx_http_request_t,
     ngx_http_top_body_filter, ngx_int_t,
 };
 
-use crate::context::Ctx;
-use crate::intervention::process_intervention;
-use crate::module::ngx_http_modsecurity_module;
+use crate::context::{Ctx, finalize_from_filter};
+use crate::intervention::{Intervention, process_intervention};
 use crate::nginx::{Buffers, Request, catch_panic};
 
 static mut NGX_HTTP_NEXT_BODY_FILTER: ngx_http_output_body_filter_pt = None;
@@ -61,9 +58,8 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
 
     for buffer in buffers {
         ctx.modsec_transaction.append_response_body(buffer.data);
-        let ret = process_intervention(ctx, request, false);
-        if ret > 0 {
-            return Outcome::Finalize(ret);
+        if let Some(status) = process_intervention(ctx, request, false).status() {
+            return Outcome::Finalize(status);
         }
 
         // Only `last_buf` ends the body: `last_in_chain` ends the output of
@@ -74,11 +70,12 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
             // The body is passed on as nginx produced it: it is not replaced
             // with ModSecurity's copy (nor its length adjusted, as
             // `xslt_body_filter()` would do).
-            let ret = process_intervention(ctx, request, false);
-            if ret > 0 {
-                return Outcome::Return(ret);
-            } else if ret < 0 {
-                return Outcome::Finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
+            match process_intervention(ctx, request, false) {
+                Intervention::Status(status) => return Outcome::Return(status),
+                Intervention::HeadersSent => {
+                    return Outcome::Finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
+                }
+                Intervention::None => {}
             }
         }
     }
@@ -100,13 +97,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_body_filter(
     catch_panic(
         request.log(),
         "the body filter",
-        // SAFETY: this filter belongs to this module.
-        || unsafe {
-            request.finalize_from_filter(
-                ptr::addr_of_mut!(ngx_http_modsecurity_module),
-                NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t,
-            )
-        },
+        || finalize_from_filter(&request, NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
         // SAFETY: the chain nginx called the filter with.
         || unsafe { body_filter(&request, input) },
     )
@@ -142,9 +133,6 @@ unsafe fn body_filter(request: &Request<'_>, input: *mut ngx_chain_t) -> ngx_int
     match inspect_body(request, ctx, buffers) {
         Outcome::Pass => next(),
         Outcome::Return(rc) => rc,
-        // SAFETY: this filter belongs to this module.
-        Outcome::Finalize(rc) => unsafe {
-            request.finalize_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), rc)
-        },
+        Outcome::Finalize(rc) => finalize_from_filter(request, rc),
     }
 }

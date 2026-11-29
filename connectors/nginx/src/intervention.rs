@@ -2,25 +2,45 @@
 
 use nginx_sys::{NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_LOG_ERR, ngx_int_t, ngx_uint_t};
 
+/// What a pending intervention of ModSecurity asks of the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Intervention {
+    /// Nothing to do.
+    None,
+    /// End the request with this HTTP status.
+    Status(ngx_int_t),
+    /// A status or a redirection, too late: the response headers were
+    /// already sent.
+    HeadersSent,
+}
+
+impl Intervention {
+    /// The status to end the request with, if any.
+    pub fn status(self) -> Option<ngx_int_t> {
+        match self {
+            Intervention::Status(status) => Some(status),
+            _ => None,
+        }
+    }
+}
+
 use crate::context::{Ctx, loc_conf};
 use crate::log::process_logging;
 use crate::nginx::Request;
 
 /// Applies a pending intervention to the request
-/// (`ngx_http_modsecurity_process_intervention`). Returns the HTTP status
-/// to finalize with (> 0), 0 when there is nothing to do, or -1 when the
-/// response headers were already sent.
+/// (`ngx_http_modsecurity_process_intervention`).
 ///
 /// With `early_log`, the transaction is logged right away when the
 /// intervention has a status other than 200 and no redirection: nginx may
 /// not reach the log phase for it.
-pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> ngx_int_t {
+pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Intervention {
     let Some(it) = ctx.modsec_transaction.intervention() else {
-        return 0;
+        return Intervention::None;
     };
 
     let Some(conf) = loc_conf(request) else {
-        return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
+        return Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
     };
 
     // `modsecurity_use_error_log off` keeps the intervention out of the
@@ -36,14 +56,14 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
 
     if let Some(url) = url {
         if request.header_sent() {
-            return -1;
+            return Intervention::HeadersSent;
         }
         let Some(_location) = request.set_location(url) else {
-            return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
+            return Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
         };
         #[cfg(feature = "sanity-checks")]
         crate::header_filter::store_header(ctx, _location.0, _location.1);
-        return status as ngx_int_t;
+        return Intervention::Status(status as ngx_int_t);
     }
 
     if status != 200 {
@@ -58,9 +78,9 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
         }
 
         if request.header_sent() {
-            return -1;
+            return Intervention::HeadersSent;
         }
-        return status as ngx_int_t;
+        return Intervention::Status(status as ngx_int_t);
     }
-    0
+    Intervention::None
 }

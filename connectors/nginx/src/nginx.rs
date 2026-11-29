@@ -41,8 +41,8 @@ pub fn c_str(s: &[u8]) -> &[u8] {
 }
 
 /// The bytes of an `ngx_str_t` (empty for a null one).
-fn bytes(s: &ngx_str_t) -> Vec<u8> {
-    if s.len == 0 || s.data.is_null() { Vec::new() } else { s.as_bytes().to_vec() }
+pub fn bytes(s: &ngx_str_t) -> &[u8] {
+    if s.len == 0 || s.data.is_null() { &[] } else { s.as_bytes() }
 }
 
 /// An nginx log (`r->connection->log`), or none.
@@ -288,8 +288,9 @@ impl<'r> Request<'r> {
     }
 
     /// The address of the client, as text.
-    pub fn client_addr(&self) -> Vec<u8> {
-        // SAFETY: a request has a connection.
+    pub fn client_addr(&self) -> &'r [u8] {
+        // SAFETY: a request has a connection, whose address text outlives
+        // the request.
         unsafe { bytes(&(*(*self.as_ptr()).connection).addr_text) }
     }
 
@@ -312,7 +313,7 @@ impl<'r> Request<'r> {
         if unsafe { ngx_connection_local_sockaddr((*self.as_ptr()).connection, &mut s, 0) } != NGX_OK as ngx_int_t {
             return None;
         }
-        Some(bytes(&s))
+        Some(bytes(&s).to_vec())
     }
 
     // --- The request -----------------------------------------------------
@@ -320,52 +321,53 @@ impl<'r> Request<'r> {
     /// The host of the request: its `Host` header when nginx found a usable
     /// one, or else the `server_name` of the server (`_` in the default
     /// configuration); `None` when both are empty.
-    pub fn host_name(&self) -> Option<Vec<u8>> {
-        // SAFETY: srv_conf has an entry for the core module.
+    pub fn host_name(&self) -> Option<&'r [u8]> {
+        // SAFETY: srv_conf has an entry for the core module. The request's
+        // headers and the server's configuration outlive the request.
         unsafe {
             let r = self.as_ptr();
             if (*r).headers_in.server.len > 0 {
-                return Some((*r).headers_in.server.as_bytes().to_vec());
+                return Some(bytes(&(*r).headers_in.server));
             }
             let cscf =
                 *(*r).srv_conf.add((*ptr::addr_of!(ngx_http_core_module)).ctx_index) as *mut ngx_http_core_srv_conf_t;
-            ((*cscf).server_name.len > 0).then(|| (*cscf).server_name.as_bytes().to_vec())
+            ((*cscf).server_name.len > 0).then(|| bytes(&(*cscf).server_name))
         }
     }
 
     /// The HTTP version as ModSecurity takes it (`1.1`).
-    pub fn http_version(&self) -> Vec<u8> {
-        // SAFETY: reads of a valid request.
+    pub fn http_version(&self) -> &'r [u8] {
+        // SAFETY: reads of a valid request, whose request line outlives it.
         unsafe {
             let r = self.as_ptr();
             match (*r).http_version as u32 {
-                NGX_HTTP_VERSION_9 => b"0.9".to_vec(),
-                NGX_HTTP_VERSION_10 => b"1.0".to_vec(),
-                NGX_HTTP_VERSION_11 => b"1.1".to_vec(),
-                NGX_HTTP_VERSION_20 => b"2.0".to_vec(),
+                NGX_HTTP_VERSION_9 => b"0.9",
+                NGX_HTTP_VERSION_10 => b"1.0",
+                NGX_HTTP_VERSION_11 => b"1.1",
+                NGX_HTTP_VERSION_20 => b"2.0",
                 _ => {
                     let p = bytes(&(*r).http_protocol);
-                    if p.len() > 5 && p.starts_with(b"HTTP/") { p[5..].to_vec() } else { b"1.0".to_vec() }
+                    if p.len() > 5 && p.starts_with(b"HTTP/") { &p[5..] } else { b"1.0" }
                 }
             }
         }
     }
 
     /// The request target as the client sent it.
-    pub fn unparsed_uri(&self) -> Vec<u8> {
-        // SAFETY: a read of a valid request.
+    pub fn unparsed_uri(&self) -> &'r [u8] {
+        // SAFETY: a read of a valid request, whose request line outlives it.
         unsafe { bytes(&(*self.as_ptr()).unparsed_uri) }
     }
 
-    pub fn method_name(&self) -> Vec<u8> {
-        // SAFETY: a read of a valid request.
+    pub fn method_name(&self) -> &'r [u8] {
+        // SAFETY: as above.
         unsafe { bytes(&(*self.as_ptr()).method_name) }
     }
 
     /// Calls `f` with the name and value of each request header.
     pub fn for_each_header_in(&self, mut f: impl FnMut(&[u8], &[u8])) {
         // SAFETY: the request's list of headers.
-        unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |name, value| f(name, &bytes(value))) };
+        unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |name, value| f(name, bytes(value))) };
     }
 
     /// Whether the request is a subrequest (of `auth_request`, SSI,
@@ -435,7 +437,7 @@ impl<'r> Request<'r> {
             if rb.is_null() || (*rb).temp_file.is_null() {
                 return None;
             }
-            Some(bytes(&(*(*rb).temp_file).file.name))
+            Some(bytes(&(*(*rb).temp_file).file.name).to_vec())
         }
     }
 
@@ -534,14 +536,15 @@ impl<'r> Request<'r> {
     }
 
     /// The `Server` header nginx will send.
-    pub fn server_header(&self) -> Vec<u8> {
-        // SAFETY: reads of a valid request and its core configuration.
+    pub fn server_header(&self) -> &'r [u8] {
+        // SAFETY: reads of a valid request, whose headers outlive it, and
+        // of its core configuration.
         unsafe {
             let r = self.as_ptr();
             if !(*r).headers_out.server.is_null() {
-                return (*(*r).headers_out.server).value.as_bytes().to_vec();
+                return bytes(&(*(*r).headers_out.server).value);
             }
-            if (*self.core_loc_conf()).server_tokens != 0 { NGINX_VER.to_bytes().to_vec() } else { b"nginx".to_vec() }
+            if (*self.core_loc_conf()).server_tokens != 0 { NGINX_VER.to_bytes() } else { b"nginx" }
         }
     }
 
@@ -569,11 +572,11 @@ impl<'r> Request<'r> {
     }
 
     /// The `Content-Type` of the response, when it has one.
-    pub fn content_type(&self) -> Option<Vec<u8>> {
-        // SAFETY: a read of a valid request.
+    pub fn content_type(&self) -> Option<&'r [u8]> {
+        // SAFETY: a read of a valid request, whose headers outlive it.
         unsafe {
             let r = self.as_ptr();
-            ((*r).headers_out.content_type.len > 0).then(|| (*r).headers_out.content_type.as_bytes().to_vec())
+            ((*r).headers_out.content_type.len > 0).then(|| bytes(&(*r).headers_out.content_type))
         }
     }
 

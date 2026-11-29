@@ -26,7 +26,7 @@ use crate::body_filter::ngx_http_modsecurity_body_filter_init;
 use crate::context::{LocConf, MODSECURITY_NGINX_WHOAMI, MainConf};
 use crate::header_filter::ngx_http_modsecurity_header_filter_init;
 use crate::log::ngx_http_modsecurity_log_handler;
-use crate::nginx::{Log, catch_panic};
+use crate::nginx::{Log, bytes, catch_panic};
 
 /// `NGX_CONF_UNSET_PTR`
 const NGX_CONF_UNSET_PTR: *mut ngx_http_complex_value_t = usize::MAX as *mut ngx_http_complex_value_t;
@@ -53,13 +53,6 @@ unsafe fn conf_main_conf(cf: *mut ngx_conf_t, module: *const ngx_module_t) -> *m
 
 /// `ngx_str_to_char`, returning an owned copy; the C helper returns NULL
 /// for an empty string.
-fn ngx_str_to_bytes(a: &ngx_str_t) -> Option<Vec<u8>> {
-    if a.len == 0 {
-        return None;
-    }
-    Some(a.as_bytes().to_vec())
-}
-
 /// Copies `s` into `pool` as a NUL terminated string (directive error
 /// messages returned to nginx; the C code returns a `strdup`ed string).
 ///
@@ -170,8 +163,8 @@ unsafe extern "C" fn ngx_conf_set_rules(
     // SAFETY: nginx calls setters with a valid configuration and our conf.
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules", NGX_CONF_ERROR, || {
-            let rules = ngx_str_to_bytes(&arg(cf, 1)).unwrap_or_default();
-            let res = (*mcf).rules_set.load_bytes(&rules, "");
+            let rules = arg(cf, 1);
+            let res = (*mcf).rules_set.load_bytes(bytes(&rules), "");
             rules_result(cf, res, |m| &mut m.rules_inline)
         })
     }
@@ -187,8 +180,8 @@ unsafe extern "C" fn ngx_conf_set_rules_file(
     // SAFETY: as above.
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules_file", NGX_CONF_ERROR, || {
-            let file = ngx_str_to_bytes(&arg(cf, 1)).unwrap_or_default();
-            let res = (*mcf).rules_set.load_file(Path::new(OsStr::from_bytes(&file)));
+            let file = arg(cf, 1);
+            let res = (*mcf).rules_set.load_file(Path::new(OsStr::from_bytes(bytes(&file))));
             rules_result(cf, res, |m| &mut m.rules_file)
         })
     }
@@ -204,10 +197,11 @@ unsafe extern "C" fn ngx_conf_set_rules_remote(
     // SAFETY: as above.
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules_remote", NGX_CONF_ERROR, || {
-            let key = ngx_str_to_bytes(&arg(cf, 1)).unwrap_or_default();
-            let server = ngx_str_to_bytes(&arg(cf, 2)).unwrap_or_default();
+            let (key, server) = (arg(cf, 1), arg(cf, 2));
             // The key and the URL are text; the rules downloaded are bytes.
-            let res = (*mcf).rules_set.load_remote(&String::from_utf8_lossy(&key), &String::from_utf8_lossy(&server));
+            let res = (*mcf)
+                .rules_set
+                .load_remote(&String::from_utf8_lossy(bytes(&key)), &String::from_utf8_lossy(bytes(&server)));
             rules_result(cf, res, |m| &mut m.rules_remote)
         })
     }
@@ -396,7 +390,7 @@ unsafe fn create_main_conf(cf: *mut ngx_conf_t) -> *mut c_void {
             log.error(NGX_LOG_INFO as ngx_uint_t, msg.as_bytes());
         }
     }));
-    let conf = MainConf { pool, modsec, rules_inline: 0, rules_file: 0, rules_remote: 0 };
+    let conf = MainConf { modsec, rules_inline: 0, rules_file: 0, rules_remote: 0 };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }
 }
@@ -451,7 +445,6 @@ unsafe fn create_conf(cf: *mut ngx_conf_t) -> *mut c_void {
     // SAFETY: called by nginx with a valid configuration.
     let pool = unsafe { (*cf).pool };
     let conf = LocConf {
-        pool,
         rules_set: RulesSet::new(),
         enable: NGX_CONF_UNSET as ngx_flag_t,
         use_error_log: NGX_CONF_UNSET as ngx_flag_t,

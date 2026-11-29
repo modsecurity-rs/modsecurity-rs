@@ -6,7 +6,7 @@ use nginx_sys::{
     ngx_http_request_t, ngx_int_t,
 };
 
-use crate::context::{Ctx, loc_conf};
+use crate::context::{Ctx, RequestBody, loc_conf};
 use crate::intervention::process_intervention;
 use crate::nginx::{Request, catch_panic};
 
@@ -37,8 +37,8 @@ fn request_read(request: &Request<'_>) {
     // reference to it is held here: the access handler may be the caller
     // (when the body was already read), and it is the next one to run.
     unsafe {
-        if !ctx.is_null() && (*ctx).waiting_more_body {
-            (*ctx).waiting_more_body = false;
+        if !ctx.is_null() && (*ctx).body == RequestBody::Reading {
+            (*ctx).body = RequestBody::Read;
             request.run_phases_on_write();
             request.run_phases();
         }
@@ -51,51 +51,45 @@ fn request_read(request: &Request<'_>) {
 fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     let client_port = request.client_port();
     let server_port = request.server_port();
-    let client_addr = String::from_utf8_lossy(&request.client_addr()).into_owned();
+    let client_addr = String::from_utf8_lossy(request.client_addr());
 
     if let Some(hostname) = request.host_name() {
-        ctx.modsec_transaction.set_request_host_name(&String::from_utf8_lossy(&hostname));
+        ctx.modsec_transaction.set_request_host_name(&String::from_utf8_lossy(hostname));
     }
 
     let Some(server_addr) = request.server_addr() else {
         return Some(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
     };
-    let server_addr = String::from_utf8_lossy(&server_addr).into_owned();
 
-    ctx.modsec_transaction.process_connection(&client_addr, client_port, &server_addr, server_port);
-
-    let ret = process_intervention(ctx, request, true);
-    if ret > 0 {
-        ctx.intervention_triggered = true;
-        return Some(ret);
+    ctx.modsec_transaction.process_connection(
+        &client_addr,
+        client_port,
+        &String::from_utf8_lossy(&server_addr),
+        server_port,
+    );
+    let intervention = process_intervention(ctx, request, true);
+    if let Some(status) = ctx.triggered(intervention) {
+        return Some(status);
     }
 
-    let http_version = request.http_version();
     let uri = request.unparsed_uri();
-    let method = request.method_name();
     if uri.is_empty() {
         return Some(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
     }
-
-    ctx.modsec_transaction.process_uri(&uri, &method, &http_version);
-    let ret = process_intervention(ctx, request, true);
-    if ret > 0 {
-        ctx.intervention_triggered = true;
-        return Some(ret);
+    ctx.modsec_transaction.process_uri(uri, request.method_name(), request.http_version());
+    let intervention = process_intervention(ctx, request, true);
+    if let Some(status) = ctx.triggered(intervention) {
+        return Some(status);
     }
 
     request.for_each_header_in(|name, value| ctx.modsec_transaction.add_request_header(name, value));
 
     ctx.modsec_transaction.process_request_headers();
-    let ret = process_intervention(ctx, request, true);
+    let intervention = process_intervention(ctx, request, true);
     if request.error_page() {
         return Some(NGX_DECLINED as ngx_int_t);
     }
-    if ret > 0 {
-        ctx.intervention_triggered = true;
-        return Some(ret);
-    }
-    None
+    ctx.triggered(intervention)
 }
 
 /// What the access handler does next for a request.
@@ -108,20 +102,16 @@ enum Next {
 }
 
 fn next_step(ctx: &mut Ctx) -> Next {
-    if ctx.request_body_processed {
-        return Next::Return(NGX_DECLINED as ngx_int_t);
+    match ctx.body {
+        RequestBody::Inspected => Next::Return(NGX_DECLINED as ngx_int_t),
+        _ if ctx.intervention_triggered => Next::Return(NGX_DECLINED as ngx_int_t),
+        RequestBody::Reading => Next::Return(NGX_DONE as ngx_int_t),
+        RequestBody::Read => Next::InspectBody,
+        RequestBody::NotRequested => {
+            ctx.body = RequestBody::Read;
+            Next::ReadBody
+        }
     }
-    if ctx.intervention_triggered {
-        return Next::Return(NGX_DECLINED as ngx_int_t);
-    }
-    if ctx.waiting_more_body {
-        return Next::Return(NGX_DONE as ngx_int_t);
-    }
-    if ctx.body_requested {
-        return Next::InspectBody;
-    }
-    ctx.body_requested = true;
-    Next::ReadBody
 }
 
 /// Gives the request body to ModSecurity and runs its request body phase.
@@ -146,24 +136,20 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
 
             // ModSecurity may inspect this buffer as it arrives and ask for
             // an intervention.
-            let ret = process_intervention(ctx, request, false);
-            if ret > 0 {
-                return ret;
+            if let Some(status) = process_intervention(ctx, request, false).status() {
+                return status;
             }
         }
     }
 
     ctx.modsec_transaction.process_request_body();
-    ctx.request_body_processed = true;
+    ctx.body = RequestBody::Inspected;
 
-    let ret = process_intervention(ctx, request, false);
+    let intervention = process_intervention(ctx, request, false);
     if request.error_page() {
         return NGX_DECLINED as ngx_int_t;
     }
-    if ret > 0 {
-        return ret;
-    }
-    NGX_DECLINED as ngx_int_t
+    intervention.status().unwrap_or(NGX_DECLINED as ngx_int_t)
 }
 
 /// The access phase handler.
@@ -212,7 +198,7 @@ fn access_handler(request: &Request<'_>) -> ngx_int_t {
             }
             if rc == NGX_AGAIN as ngx_int_t {
                 // SAFETY: as above; nginx is done with the call.
-                unsafe { (*ctx).waiting_more_body = true };
+                unsafe { (*ctx).body = RequestBody::Reading };
                 return NGX_DONE as ngx_int_t;
             }
         }
