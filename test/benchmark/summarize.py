@@ -17,7 +17,7 @@ def library(path):
         if lib not in order:
             order.append(lib)
         rows[(sc, lib)].append({k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", rest)})
-    for sc in ("upstream", "corpus_pl1", "corpus_pl4"):
+    for sc in ("upstream", "corpus_pl1", "corpus_pl2", "corpus_pl3", "corpus_pl4"):
         if not any(k[0] == sc for k in rows):
             continue
         base = st.median(x["tx_per_s"] for x in rows[(sc, order[0])])
