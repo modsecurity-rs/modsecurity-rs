@@ -174,7 +174,7 @@ impl RulesSet {
         if let Err(e) = &appended {
             self.properties.parser_error.push_str(e);
         }
-        if let Err(e) = RulesSetProperties::merge_properties(&mut from.properties, &mut self.properties) {
+        if let Err(e) = RulesSetProperties::merge_properties(&from.properties, &mut self.properties) {
             self.properties.parser_error.push_str(&e);
         }
         appended.or_else(|_| self.failed())

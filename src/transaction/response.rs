@@ -141,3 +141,59 @@ impl Transaction<'_> {
         self.vars.response_status.set(code.to_string().as_bytes(), off);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::instance::ModSecurity;
+    use crate::rules_set::RulesSet;
+    use crate::transaction::Transaction;
+
+    /// Whether a `text/plain` response body is inspected under `types`, the
+    /// `SecResponseBodyMimeType*` directives of each load, in order.
+    fn inspected(loads: &[&str]) -> bool {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules
+            .load(
+                "SecRuleEngine On\nSecResponseBodyAccess On\n\
+                 SecRule RESPONSE_BODY \"@contains secret\" \"id:1,phase:4,deny,status:403\"",
+            )
+            .unwrap();
+        for types in loads {
+            rules.load(types).unwrap();
+        }
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        t.process_request_body();
+        t.add_response_header(b"Content-Type", b"text/plain");
+        t.process_response_headers(200, "HTTP 1.1");
+        t.append_response_body(b"a secret");
+        t.process_response_body();
+        t.intervention().is_some_and(|i| i.status == 403)
+    }
+
+    #[test]
+    fn the_types_listed_after_a_clear_are_inspected() {
+        assert!(inspected(&["SecResponseBodyMimeType text/plain"]));
+        assert!(!inspected(&["SecResponseBodyMimeType text/html"]));
+        // In one load: the types after the clear are the list.
+        assert!(inspected(&["SecResponseBodyMimeTypesClear\nSecResponseBodyMimeType text/plain"]));
+        assert!(!inspected(&["SecResponseBodyMimeType text/plain\nSecResponseBodyMimeTypesClear"]));
+        assert!(!inspected(&[
+            "SecResponseBodyMimeType text/plain\nSecResponseBodyMimeTypesClear\nSecResponseBodyMimeType text/html"
+        ]));
+        // Across loads: a clear replaces what earlier loads listed, other
+        // types add to it.
+        assert!(!inspected(&[
+            "SecResponseBodyMimeType text/plain",
+            "SecResponseBodyMimeTypesClear\nSecResponseBodyMimeType text/html"
+        ]));
+        assert!(inspected(&[
+            "SecResponseBodyMimeType text/html",
+            "SecResponseBodyMimeTypesClear\nSecResponseBodyMimeType text/plain"
+        ]));
+        assert!(inspected(&["SecResponseBodyMimeType text/html", "SecResponseBodyMimeType text/plain"]));
+        assert!(!inspected(&["SecResponseBodyMimeType text/plain", "SecResponseBodyMimeTypesClear"]));
+    }
+}

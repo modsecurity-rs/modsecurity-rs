@@ -306,7 +306,7 @@ impl RulesSetProperties {
     /// from one configuration: `to`'s when it has some for that phase,
     /// `from`'s otherwise. A failure (audit log or debug log file) stops the
     /// merge of the remaining logging properties.
-    pub fn merge_properties(from: &mut RulesSetProperties, to: &mut RulesSetProperties) -> Result<(), String> {
+    pub fn merge_properties(from: &RulesSetProperties, to: &mut RulesSetProperties) -> Result<(), String> {
         to.settings.merge_unset(&from.settings);
         to.unicode_map_table.merge(&from.unicode_map_table);
         to.exceptions.merge(&from.exceptions);
@@ -314,8 +314,10 @@ impl RulesSetProperties {
 
         if from.response_body_type_to_be_inspected.set {
             if from.response_body_type_to_be_inspected.clear {
-                to.response_body_type_to_be_inspected.value.clear();
-                from.response_body_type_to_be_inspected.value.clear();
+                // `SecResponseBodyMimeTypesClear` emptied the list of `from`
+                // where it was written: what `from` lists now came after
+                // it, and replaces the list of `to`.
+                to.response_body_type_to_be_inspected.value = from.response_body_type_to_be_inspected.value.clone();
             } else {
                 for v in from.response_body_type_to_be_inspected.value.iter() {
                     to.response_body_type_to_be_inspected.value.insert(v.clone());
@@ -410,7 +412,7 @@ mod tests {
         from.settings.request_body_limit = Some(10);
         from.settings.sec_web_app_id = Some("a".into());
         to.settings.request_body_limit = Some(20);
-        RulesSetProperties::merge_properties(&mut from, &mut to).unwrap();
+        RulesSetProperties::merge_properties(&from, &mut to).unwrap();
         assert_eq!(to.settings.sec_rule_engine, Some(RuleEngine::Enabled));
         assert_eq!(to.settings.request_body_limit, Some(20));
         assert_eq!(to.web_app_id(), b"a");
@@ -426,7 +428,7 @@ mod tests {
         let mut from = RulesSetProperties::new();
         from.remote_rules_action_on_failed = Some(OnFailedRemoteRulesAction::Warn);
         let mut to = RulesSetProperties::new();
-        RulesSetProperties::merge_properties(&mut from, &mut to).unwrap();
+        RulesSetProperties::merge_properties(&from, &mut to).unwrap();
         assert!(to.remote_rules_action_on_failed.is_none());
     }
 

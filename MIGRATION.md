@@ -1031,6 +1031,20 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   nothing. Regression test:
   `parser::tests::a_key_in_single_quotes_is_inside_them`.
 
+- **The types listed after `SecResponseBodyMimeTypesClear` are
+  inspected.** *C++:* a configuration that cleared the list and then set
+  its own (`SecResponseBodyMimeTypesClear`, then `SecResponseBodyMimeType
+  text/plain`) ended with no type at all: the merge into the rule set
+  applied the clear after the types, and emptied the list of the
+  configuration merged too. No response body was inspected, without an
+  error. *Here:* a clear empties the list where it is written; the types
+  after it are the list, and they replace the types of the configurations
+  loaded before. A configuration whose last directive is the clear still
+  ends with none, and types without a clear still add to the list.
+  *Why:* the configuration asked for these types to be inspected.
+  Regression test:
+  `transaction::response::tests::the_types_listed_after_a_clear_are_inspected`.
+
 Faithfully *kept* C++ quirks are documented at their site (e.g.
 `SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`
 semantics).
