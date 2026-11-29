@@ -395,11 +395,9 @@ impl Builder<'_, '_> {
                     let z = self.run_time_string(value)?;
                     Ok(actions::seclang::with_macros(name, z))
                 }
-                ActionKind::InitCol { text, value } => {
+                ActionKind::InitCol { name, collection, value } => {
                     let z = self.run_time_string(value)?;
-                    let text = string(text);
-                    let (name, payload) = actions::action::name_and_payload(&text);
-                    actions::init_col::InitCol::with_rts(name, payload, z).map(other)
+                    actions::init_col::InitCol::new(name, collection, z).map(other)
                 }
                 ActionKind::SetVar { unset, collection, key, op } => self.setvar(*unset, collection, key, op)?,
             };

@@ -14,17 +14,11 @@ pub struct InitCol {
 }
 
 impl InitCol {
-    /// `payload` is `<collection>=<value>`; `z` is the value, the key to
-    /// select.
-    pub fn with_rts(name: &str, payload: &str, z: RunTimeString) -> Result<Self, String> {
-        if payload.len() < 2 {
-            return Err("Something wrong with initcol format: too small".to_string());
-        }
-        let Some((collection_key, _)) = payload.split_once('=') else {
-            return Err("Something wrong with initcol format: missing equals sign".to_string());
-        };
+    /// `initcol:<collection>=<z>`, `name` being `initcol` as written; `z`
+    /// is the key to select.
+    pub fn new(name: &str, collection: &str, z: RunTimeString) -> Result<Self, String> {
         // SESSION and USER are initialised by `setsid` and `setuid`.
-        let collection = match Persistent::parse(collection_key.as_bytes()) {
+        let collection = match Persistent::parse(collection.as_bytes()) {
             Some(c @ (Persistent::Ip | Persistent::Global | Persistent::Resource)) => c,
             _ => {
                 return Err("Something wrong with initcol: collection must be `ip', `global' or `resource'".to_string());
@@ -61,15 +55,11 @@ mod tests {
     #[test]
     fn collection_names_ignore_case() {
         let z = || RunTimeString::from_text("x");
-        for (payload, collection) in [("ip=", Persistent::Ip), ("IP=", Persistent::Ip), ("Global=", Persistent::Global)]
-        {
-            assert_eq!(InitCol::with_rts("initcol", payload, z()).unwrap().collection, collection, "{payload}");
+        for (name, collection) in [("ip", Persistent::Ip), ("IP", Persistent::Ip), ("Global", Persistent::Global)] {
+            assert_eq!(InitCol::new("initcol", name, z()).unwrap().collection, collection, "{name}");
         }
-        for payload in ["session=", "USER=", "tx="] {
-            assert!(
-                InitCol::with_rts("initcol", payload, z()).unwrap_err().contains("collection must be"),
-                "{payload}"
-            );
+        for name in ["session", "USER", "tx"] {
+            assert!(InitCol::new("initcol", name, z()).unwrap_err().contains("collection must be"), "{name}");
         }
     }
 }
