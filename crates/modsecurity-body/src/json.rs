@@ -10,6 +10,8 @@
 //! The names of the arguments of one body have a limit on their total size
 //! (`crate::names`); past it, parsing stops with an error.
 
+use std::ops::Range;
+
 use modsecurity_compat::json::{JsonHandler, parse};
 
 use crate::names::NameBudget;
@@ -77,9 +79,24 @@ impl Json {
     /// in document order; `on_argument` returns `false` to stop parsing.
     /// Parsing also stops with an error when the names of the arguments of
     /// `body` exceed their allowance.
-    pub fn parse(&mut self, body: &[u8], on_argument: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), String> {
-        let mut parser =
-            JsonParser { json: self, on_argument, names: NameBudget::for_body(body.len()), names_too_long: false };
+    pub fn parse(&mut self, body: &[u8], mut on_argument: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), String> {
+        self.parse_with_spans(body, |name, value, _| on_argument(name, value))
+    }
+
+    /// [`Self::parse`], with where each value is in `body` (its text as
+    /// written: a string with its quotes and escapes).
+    pub fn parse_with_spans(
+        &mut self,
+        body: &[u8],
+        on_argument: impl FnMut(&[u8], &[u8], Range<usize>) -> bool,
+    ) -> Result<(), String> {
+        let mut parser = JsonParser {
+            json: self,
+            on_argument,
+            names: NameBudget::for_body(body.len()),
+            names_too_long: false,
+            value_at: 0..0,
+        };
         let result = parse(body, &mut parser);
         let names_too_long = parser.names_too_long;
         result.map_err(|mut error| {
@@ -168,9 +185,11 @@ struct JsonParser<'j, F> {
     names: NameBudget,
     /// Parsing stopped because the names exceeded their allowance.
     names_too_long: bool,
+    /// Where the value being given is in the body.
+    value_at: Range<usize>,
 }
 
-impl<F: FnMut(&[u8], &[u8]) -> bool> JsonParser<'_, F> {
+impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonParser<'_, F> {
     /// Passes a scalar to the sink, named after its path; `false` cancels
     /// the parse (the sink refused it, or the name does not fit in what is
     /// left of the allowance of names).
@@ -185,13 +204,13 @@ impl<F: FnMut(&[u8], &[u8]) -> bool> JsonParser<'_, F> {
                 self.names_too_long = true;
                 return false;
             }
-            let accepted = (self.on_argument)(&json.path, value);
+            let accepted = (self.on_argument)(&json.path, value, self.value_at.clone());
             json.count_array_element();
             return accepted;
         }
         json.push_current_key();
         let fits = self.names.take(json.path.len());
-        let accepted = fits && (self.on_argument)(&json.path, value);
+        let accepted = fits && (self.on_argument)(&json.path, value, self.value_at.clone());
         json.path.truncate(containers_path);
         if !fits {
             self.names_too_long = true;
@@ -200,7 +219,11 @@ impl<F: FnMut(&[u8], &[u8]) -> bool> JsonParser<'_, F> {
     }
 }
 
-impl<F: FnMut(&[u8], &[u8]) -> bool> JsonHandler for JsonParser<'_, F> {
+impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonHandler for JsonParser<'_, F> {
+    fn value_at(&mut self, span: Range<usize>) {
+        self.value_at = span;
+    }
+
     /// `null`: an argument with an empty value.
     fn null(&mut self) -> bool {
         self.add_argument(b"")
@@ -270,6 +293,29 @@ mod tests {
     fn document(key: &str, depth: usize, values: usize) -> Vec<u8> {
         let values = vec!["1"; values].join(",");
         format!("{{\"{key}\":{}{values}{}}}", "[".repeat(depth), "]".repeat(depth)).into_bytes()
+    }
+
+    /// Each argument comes with its text in the body.
+    #[test]
+    fn arguments_with_where_their_values_are() {
+        let body = br#"{"a":{"b":"x\u0041"},"c":[1,null],"d":true}"#;
+        let mut got = Vec::new();
+        Json::new()
+            .parse_with_spans(body, |name, value, span| {
+                got.push((name.to_vec(), value.to_vec(), body[span].to_vec()));
+                true
+            })
+            .unwrap();
+        let expected: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = [
+            ("json.a.b", "xA", r#""x\u0041""#),
+            ("json.c.array_0", "1", "1"),
+            ("json.c.array_1", "", "null"),
+            ("json.d", "true", "true"),
+        ]
+        .iter()
+        .map(|(n, v, t)| (n.as_bytes().to_vec(), v.as_bytes().to_vec(), t.as_bytes().to_vec()))
+        .collect();
+        assert_eq!(got, expected);
     }
 
     /// A long key over many values is repeated in the name of each: the

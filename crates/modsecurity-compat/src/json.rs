@@ -155,6 +155,10 @@ pub trait JsonHandler {
     fn end_map(&mut self) -> bool;
     fn start_array(&mut self) -> bool;
     fn end_array(&mut self) -> bool;
+    /// Where the scalar given by the next callback (`null`, `boolean`,
+    /// `number` or `string`) is in the input: its text as written, a
+    /// string with its quotes.
+    fn value_at(&mut self, _span: std::ops::Range<usize>) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,9 +209,9 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// `Ok(None)` at the end of the input.
+    /// The token at `pos` (white space is skipped before), `Ok(None)` at
+    /// the end of the input.
     fn next(&mut self) -> Result<Option<Tok>, String> {
-        self.skip_ws();
         let Some(&c) = self.s.get(self.pos) else {
             return Ok(None);
         };
@@ -481,6 +485,8 @@ pub fn parse<H: JsonHandler>(input: &[u8], h: &mut H) -> Result<(), String> {
             }
             return Ok(());
         }
+        lx.skip_ws();
+        let start = lx.pos;
         let tok = lx.next()?;
         let Some(tok) = tok else {
             return Err(parse_error("premature EOF"));
@@ -502,6 +508,9 @@ pub fn parse<H: JsonHandler>(input: &[u8], h: &mut H) -> Result<(), String> {
                     State::MapNeedVal => State::MapGotVal,
                     _ => State::ArrayGotVal,
                 };
+                if matches!(tok, Tok::Str(_) | Tok::Num(_) | Tok::True | Tok::False | Tok::Null) {
+                    h.value_at(start..lx.pos);
+                }
                 match tok {
                     Tok::Str(s) => {
                         if !h.string(&s) {
@@ -729,6 +738,61 @@ mod tests {
         assert_eq!(parse_tree(b"{a}").unwrap_err(), "lexical error: invalid char in json text.\n");
         assert_eq!(parse_tree(b"\"\xff\"").unwrap_err(), "lexical error: invalid bytes in UTF8 string.\n");
         assert_eq!(parse_tree(br#""\u00e9""#).unwrap(), JsonValue::String(vec![0xc3, 0xa9]));
+    }
+
+    /// Each scalar is announced with its text as written: a string with
+    /// its quotes and escapes, a number, `true`, `null`. Keys and
+    /// containers are not.
+    #[test]
+    fn scalars_are_given_with_where_they_are() {
+        #[derive(Default)]
+        struct Spans(Vec<std::ops::Range<usize>>, usize);
+        impl JsonHandler for Spans {
+            fn null(&mut self) -> bool {
+                self.1 += 1;
+                true
+            }
+            fn boolean(&mut self, _: bool) -> bool {
+                self.1 += 1;
+                true
+            }
+            fn number(&mut self, _: &[u8]) -> bool {
+                self.1 += 1;
+                true
+            }
+            fn string(&mut self, _: &[u8]) -> bool {
+                self.1 += 1;
+                true
+            }
+            fn start_map(&mut self) -> bool {
+                true
+            }
+            fn map_key(&mut self, _: &[u8]) -> bool {
+                true
+            }
+            fn end_map(&mut self) -> bool {
+                true
+            }
+            fn start_array(&mut self) -> bool {
+                true
+            }
+            fn end_array(&mut self) -> bool {
+                true
+            }
+            fn value_at(&mut self, span: std::ops::Range<usize>) {
+                self.0.push(span);
+            }
+        }
+        let input = br#" { "k" : "a\"b" , "n":[ -1.5e3,true, null ,false],"o":{"e":""}} "#;
+        let mut spans = Spans::default();
+        parse(input, &mut spans).unwrap();
+        let texts: Vec<&[u8]> = spans.0.iter().map(|r| &input[r.clone()]).collect();
+        assert_eq!(texts, [&br#""a\"b""#[..], b"-1.5e3", b"true", b"null", b"false", br#""""#]);
+        assert_eq!(spans.1, spans.0.len());
+        // A document that is only a scalar.
+        let mut spans = Spans::default();
+        parse(b"\t42\n", &mut spans).unwrap();
+        assert_eq!(spans.0, vec![std::ops::Range { start: 1, end: 3 }]);
     }
 
     #[test]
