@@ -3,6 +3,50 @@
 //! writer. Built on `ureq` with rustls (the `https-client` feature), which
 //! trusts the certificates the platform trusts, as libcurl does.
 
+/// The connections of HTTPS requests: its TLS configuration (the
+/// platform's trust store, loaded once) and the connections it keeps open
+/// between requests. A writer that sends many requests keeps one (the HTTPS
+/// audit log); [`HttpsClient::download`] makes one for a single request.
+///
+/// It opens no connection until the first request, so one made before a
+/// process forks (nginx loads its configuration, then starts its workers)
+/// shares no connection with the children.
+#[derive(Debug)]
+pub struct HttpsAgent {
+    #[cfg(feature = "https-client")]
+    agent: ureq::Agent,
+}
+
+impl HttpsAgent {
+    #[cfg(feature = "https-client")]
+    pub fn new() -> Self {
+        use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+
+        // rustls speaks TLS 1.2 and 1.3 only; certificates are checked
+        // against the platform's trust store. A proxy is taken from the
+        // environment (`https_proxy`, ...), as libcurl takes it.
+        let tls = TlsConfig::builder().provider(TlsProvider::Rustls).root_certs(RootCerts::PlatformVerifier).build();
+        let agent = ureq::Agent::config_builder()
+            .tls_config(tls)
+            .user_agent("ModSecurity3")
+            .http_status_as_error(true)
+            .build()
+            .new_agent();
+        HttpsAgent { agent }
+    }
+
+    #[cfg(not(feature = "https-client"))]
+    pub fn new() -> Self {
+        HttpsAgent {}
+    }
+}
+
+impl Default for HttpsAgent {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct HttpsClient {
     /// The downloaded body.
@@ -24,8 +68,8 @@ impl HttpsClient {
         self.key = key.to_string();
     }
 
-    pub fn set_request_body(&mut self, request_body: &[u8]) {
-        self.request_body = request_body.to_vec();
+    pub fn set_request_body(&mut self, request_body: Vec<u8>) {
+        self.request_body = request_body;
     }
 
     pub fn set_request_type(&mut self, request_type: &str) {
@@ -34,9 +78,14 @@ impl HttpsClient {
 
     /// Fetches `uri` (POSTing the request body, if any) into `content`.
     /// An HTTP error status fails it too. On failure `error` says why.
-    #[cfg(feature = "https-client")]
     pub fn download(&mut self, uri: &str) -> bool {
-        match self.perform(uri) {
+        self.download_with(&HttpsAgent::new(), uri)
+    }
+
+    /// [`Self::download`] with the connections of `agent`.
+    #[cfg(feature = "https-client")]
+    pub fn download_with(&mut self, agent: &HttpsAgent, uri: &str) -> bool {
+        match self.perform(&agent.agent, uri) {
             Ok(content) => {
                 self.content = content;
                 true
@@ -49,20 +98,7 @@ impl HttpsClient {
     }
 
     #[cfg(feature = "https-client")]
-    fn perform(&self, uri: &str) -> Result<Vec<u8>, ureq::Error> {
-        use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-
-        // rustls speaks TLS 1.2 and 1.3 only; certificates are checked
-        // against the platform's trust store. A proxy is taken from the
-        // environment (`https_proxy`, ...), as libcurl takes it.
-        let tls = TlsConfig::builder().provider(TlsProvider::Rustls).root_certs(RootCerts::PlatformVerifier).build();
-        let agent = ureq::Agent::config_builder()
-            .tls_config(tls)
-            .user_agent("ModSecurity3")
-            .http_status_as_error(true)
-            .build()
-            .new_agent();
-
+    fn perform(&self, agent: &ureq::Agent, uri: &str) -> Result<Vec<u8>, ureq::Error> {
         let server_id = crate::server_id::server_id();
         let status = crate::instance::MODSECURITY_VERSION_NUM.to_string();
         let mut response = if self.request_body.is_empty() {
@@ -95,7 +131,7 @@ impl HttpsClient {
 
     /// Without the HTTPS client nothing can be downloaded.
     #[cfg(not(feature = "https-client"))]
-    pub fn download(&mut self, _uri: &str) -> bool {
+    pub fn download_with(&mut self, _agent: &HttpsAgent, _uri: &str) -> bool {
         self.error = "Not compiled with HTTPS client support".to_string();
         false
     }
@@ -111,7 +147,7 @@ mod tests {
         c.set_key("abc");
         assert_eq!(c.key, "abc");
         c.set_request_type("application/json");
-        c.set_request_body(b"{}");
+        c.set_request_body(b"{}".to_vec());
         assert_eq!(c.request_body, b"{}");
     }
 
@@ -177,6 +213,49 @@ mod tests {
         }
     }
 
+    /// The requests made with one agent share its connection: the server
+    /// accepts one connection and answers two posts on it.
+    #[cfg(feature = "https-client")]
+    #[test]
+    fn an_agent_keeps_its_connection() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/log", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            drop(listener);
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut bodies = Vec::new();
+            for _ in 0..2 {
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                bodies.push(body);
+                writer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").unwrap();
+            }
+            bodies
+        });
+        let agent = HttpsAgent::new();
+        for entry in [&b"first"[..], b"second"] {
+            let mut c = HttpsClient::new();
+            c.set_request_type("application/json");
+            c.set_request_body(entry.to_vec());
+            assert!(c.download_with(&agent, &url), "{}", c.error);
+        }
+        assert_eq!(server.join().unwrap(), [b"first".to_vec(), b"second".to_vec()]);
+    }
+
     /// A request body is POSTed with its type, without `Expect:
     /// 100-continue`.
     #[cfg(feature = "https-client")]
@@ -185,7 +264,7 @@ mod tests {
         let (url, server) = serve_once("200 OK", b"ok".to_vec());
         let mut c = HttpsClient::new();
         c.set_request_type("application/json");
-        c.set_request_body(b"{\"a\":1}");
+        c.set_request_body(b"{\"a\":1}".to_vec());
         assert!(c.download(&url), "{}", c.error);
         let request = String::from_utf8(server.join().unwrap()).unwrap();
         let lower = request.to_ascii_lowercase();
