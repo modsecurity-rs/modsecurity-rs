@@ -2104,3 +2104,44 @@ bytes) checks after every insertion, removal and clear that the links
 back, the index and the lookups agree with the list. The multipart test
 of header names in any case, duplicates, folding and an over-long folded
 header passes on the previous parser too.
+
+
+## Cleanups after the second survey
+
+Each is its own commit, without a change of behavior (the differential
+is identical, the CRS suite passes):
+
+- `Rule::contains_msg` and `Rule::as_rule_script` had no callers; the
+  driver's `add_sec_action` and `add_sec_rule_script` were one function
+  returning a `bool` that was always `true`: `add_rule`.
+- `exclusions()` in the parser built three lists and reversed twice: one
+  partition.
+- The split at a delimiter as `std::getline` does it was written four
+  times, one returning a `Vec<Vec<u8>>` for every Cookie header:
+  `getline_split` returns slices, and `split` is built on it. The Cookie
+  header is parsed on slices (a key's leading whitespace was removed one
+  byte at a time from a copy). Compared with the previous code on every
+  string of up to 6 bytes and on 200,000 random Cookie headers.
+- A match message, the "Target value" debug line and libinjection's
+  debug input escaped a whole value before keeping its first 100 or 80
+  bytes: `to_hex_limited` escapes only what is kept (equal to `limit_to`
+  of `to_hex_if_needed` on every value of up to 6 bytes, at every limit).
+- `@validateUrlEncoding` made a lossy copy of each value for debug
+  messages that are formatted only when logged; the JSON processor
+  allocated a buffer per object key; `t:utf8toUnicode` formatted a
+  `String` per character.
+- Every transaction allocated the XML parser state; it is made when an
+  XML body is parsed.
+- `RulesSet::merge` takes the rule set it merges by shared reference.
+- `modsecurity-seclang` had two public `Value` types: `value::read`
+  returns a `ReadValue`.
+- The serial and parallel audit log writers each chose the format:
+  `format::entry`.
+- `ArgumentWriter` is a `DebugSink` and logs with `ms_dbg!`.
+
+Instructions per request (callgrind, before -> after): upstream
+2,474,975 -> 2,469,060 (-0.24%), `corpus_pl1` 3,191,702 -> 3,177,773 to
+3,189,455, `corpus_pl4` 5,280,142 to 5,297,019 -> 5,283,571 to 5,283,708;
+rule load +0.12%. A first version of `to_hex_limited` called a helper per
+byte that was not inlined: `corpus_pl4` +1.2%, as `to_hex_if_needed`
+runs for the key of every match; the loop is in one function again.
