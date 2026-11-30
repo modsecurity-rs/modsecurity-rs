@@ -267,3 +267,26 @@ fn getvars_lists_values() {
     let s = log.text().clone();
     assert!(s.contains("[\"name\"] = QUERY_STRING,") && s.contains("[\"value\"] = a=1&b=2,"), "{}", s);
 }
+
+/// A matching `SecRuleScript` writes its message (`msg`, `logdata`) as a
+/// matching `SecRule` does; one that does not match writes none. (A
+/// script rule wrote no message at all.)
+#[test]
+fn a_matching_script_rule_writes_its_message() {
+    let ms = ModSecurity::new();
+    let mut rules = crate::rules_set::RulesSet::new();
+    let no_match = temp_script("no-match.lua", "function main()\n    return nil\nend\n");
+    rules
+        .load(&format!(
+            "SecRuleEngine On\n\
+             SecRuleScript {DATA}/match.lua \"id:1,phase:1,pass,log,msg:'script matched',logdata:'some data'\"\n\
+             SecRuleScript {no_match} \"id:2,phase:1,pass,log,msg:'not matched'\"\n"
+        ))
+        .unwrap();
+    let mut t = Transaction::new(&ms, &rules, None);
+    t.process_uri(b"/", b"GET", b"1.1");
+    t.process_request_headers();
+    let messages: Vec<_> = t.rule_messages().iter().map(|m| (m.rule_id(), m.message().to_vec())).collect();
+    assert_eq!(messages, [(Some(1), b"script matched".to_vec())]);
+    assert_eq!(t.rule_messages()[0].data(), b"some data");
+}

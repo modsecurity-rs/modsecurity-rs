@@ -67,6 +67,8 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         let ret = script.lua.run(self.t, b"");
         if ret {
             self.run_actions_on_chain_match();
+            // Its message, as a matching `SecRule` writes it.
+            self.log(LogPoint::RuleEnd);
         }
         ret
     }

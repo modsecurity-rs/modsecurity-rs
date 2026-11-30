@@ -1127,6 +1127,14 @@ semantics).
   written to). *Why:* a leftover upload holds request data nobody asked to
   keep. Regression test:
   `multipart::tmp_file::tests::a_file_without_its_permissions_is_deleted`.
+- **A matching `SecRuleScript` writes its message.** *C++:* a script rule
+  that matched ran its actions but never wrote its message: a `log` rule
+  with `msg` and `logdata` left nothing in the error log, the audit log's
+  H part or `msc_get_rules_messages` (a `deny` still blocked, with the
+  intervention's own log line). *Here:* it writes its message as a
+  matching `SecRule` does. *Why:* a rule that logs should log, whichever
+  directive it is written with. Regression test:
+  `lua::tests::a_matching_script_rule_writes_its_message`.
 
 ## Verification
 
