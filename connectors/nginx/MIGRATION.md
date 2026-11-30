@@ -69,6 +69,14 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   after the request body phase is recorded too. Checked by
   `test/nginx/smoke.sh` ("a request body rejected part way gets its
   error_page").
+- A response body rejected part way (`SecResponseBodyLimit` with
+  `Reject`, crossed before the last buffer) ends the request: the headers
+  are out by then, so nginx closes the connection, as after the last
+  buffer. The C module ignored an intervention in the middle of the body
+  once the headers were sent: the client got the whole response, with the
+  reject logged for every buffer that followed. Checked by
+  `test/nginx/smoke.sh` ("a response body over SecResponseBodyLimit is not
+  sent on").
 
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`

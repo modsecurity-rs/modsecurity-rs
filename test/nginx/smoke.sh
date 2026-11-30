@@ -2,8 +2,8 @@
 # A smoke test of the nginx connector with SecRuleEngine On, for what the
 # CRS run (test/crs/run.sh: DetectionOnly behind a proxy) does not reach:
 # interventions in each phase, static files, headers added by other
-# modules, subrequests, a spooled request body, and a request body rejected
-# part way with an error_page.
+# modules, subrequests, a spooled request body, a request body rejected
+# part way with an error_page, and a response body rejected part way.
 #
 # It builds nothing. Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
@@ -24,7 +24,7 @@ PORT=${PORT:-18209}
 work=${WORK_DIR:-$root/target/nginx-smoke}
 rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
-    "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage"
+    "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage" "$work/html/bigresp"
 work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 
@@ -36,6 +36,7 @@ printf 'server\n' > "$work/html/server/index.txt"
 printf 'upload\n' > "$work/html/upload/index.txt"
 printf 'errbody\n' > "$work/html/errbody/index.txt"
 printf 'the error page\n' > "$work/html/errpage/err.txt"
+head -c 200000 /dev/zero | tr '\0' b > "$work/html/bigresp/big.txt"
 
 cat > "$work/rules.conf" <<'RULES'
 SecRuleEngine On
@@ -86,6 +87,13 @@ http {
         location /upload/ { error_page 405 =200 \$uri; }
         # A body in memory, in several buffers (one per chunk).
         location /errbody/ { client_body_buffer_size 16k; error_page 403 /errpage/err.txt; }
+        # The response read in several buffers, over its limit.
+        location /bigresp/ {
+            sendfile off;
+            output_buffers 2 4k;
+            modsecurity_rules 'SecResponseBodyLimit 2000
+SecResponseBodyLimitAction Reject';
+        }
     }
 }
 NGX
@@ -156,6 +164,15 @@ got=$( (printf %s "$chunk"; sleep 0.3; printf %s "$chunk"; sleep 0.3; printf %s 
 if [ "$got" = 403 ] && grep -q 'the error page' "$work/body"; then
     pass "a request body rejected part way gets its error_page"
 else fail "a request body rejected part way gets its error_page" "status $got, body $(head -c 60 "$work/body")"; fi
+
+# The response body limit is crossed in the middle of the body: the
+# request ends (the headers may be out, so the connection is closed), and
+# the rest of the body does not reach the client.
+curl -s -o "$work/body" "$base/bigresp/big.txt" || true
+received=$(wc -c < "$work/body" 2>/dev/null || echo 0)
+if [ "$received" -lt 200000 ] && grep -q 'Response body limit is marked to reject' "$work/logs/error.log"; then
+    pass "a response body over SecResponseBodyLimit is not sent on"
+else fail "a response body over SecResponseBodyLimit is not sent on" "received $received of 200000 bytes"; fi
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)

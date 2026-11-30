@@ -58,8 +58,13 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
 
     for buffer in buffers {
         ctx.modsec_transaction.append_response_body(buffer.data);
-        if let Some(status) = process_intervention(ctx, request, false).status() {
-            return Outcome::Finalize(status);
+        // An intervention while the body goes out (the body limit) ends the
+        // request; once the headers are sent, nginx closes the connection,
+        // as for one after the last buffer below.
+        match process_intervention(ctx, request, false) {
+            Intervention::Status(status) => return Outcome::Finalize(status),
+            Intervention::HeadersSent => return Outcome::Finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+            Intervention::None => {}
         }
 
         // Only `last_buf` ends the body: `last_in_chain` ends the output of
