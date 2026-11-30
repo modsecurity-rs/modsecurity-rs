@@ -58,6 +58,17 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
 - The redirect `Location` value is copied into the request pool (C hands
   nginx the `malloc`ed string from libmodsecurity and never frees it), and
   the pushed header element is zero-initialised.
+- A request body rejected part way (`SecRequestBodyLimit` with `Reject`,
+  crossed before the last buffer of a body nginx holds in memory) records
+  the intervention, as the earlier phases do. The C module returned the
+  status without recording it: with an `error_page` for that status, the
+  redirected request found the context still waiting for its body, gave
+  ModSecurity the body again, was rejected again, and nginx answered with
+  its own error page instead of the configured one; the error page's
+  response was also inspected as if it were the request's. The intervention
+  after the request body phase is recorded too. Checked by
+  `test/nginx/smoke.sh` ("a request body rejected part way gets its
+  error_page").
 
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`

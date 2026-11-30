@@ -135,8 +135,11 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
             }
 
             // ModSecurity may inspect this buffer as it arrives and ask for
-            // an intervention.
-            if let Some(status) = process_intervention(ctx, request, false).status() {
+            // an intervention (the body limit). It is recorded, so that the
+            // `error_page` request that may follow is not given the body
+            // again and its response is not inspected.
+            let intervention = process_intervention(ctx, request, false);
+            if let Some(status) = ctx.triggered(intervention) {
                 return status;
             }
         }
@@ -149,7 +152,7 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
     if request.error_page() {
         return NGX_DECLINED as ngx_int_t;
     }
-    intervention.status().unwrap_or(NGX_DECLINED as ngx_int_t)
+    ctx.triggered(intervention).unwrap_or(NGX_DECLINED as ngx_int_t)
 }
 
 /// The access phase handler.

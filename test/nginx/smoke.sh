@@ -2,7 +2,8 @@
 # A smoke test of the nginx connector with SecRuleEngine On, for what the
 # CRS run (test/crs/run.sh: DetectionOnly behind a proxy) does not reach:
 # interventions in each phase, static files, headers added by other
-# modules, subrequests and a spooled request body.
+# modules, subrequests, a spooled request body, and a request body rejected
+# part way with an error_page.
 #
 # It builds nothing. Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
@@ -23,7 +24,7 @@ PORT=${PORT:-18209}
 work=${WORK_DIR:-$root/target/nginx-smoke}
 rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
-    "$work/html/server" "$work/html/upload"
+    "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage"
 work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 
@@ -33,6 +34,8 @@ printf 'added\n' > "$work/html/added/index.txt"
 printf 'protected\n' > "$work/html/protected/index.txt"
 printf 'server\n' > "$work/html/server/index.txt"
 printf 'upload\n' > "$work/html/upload/index.txt"
+printf 'errbody\n' > "$work/html/errbody/index.txt"
+printf 'the error page\n' > "$work/html/errpage/err.txt"
 
 cat > "$work/rules.conf" <<'RULES'
 SecRuleEngine On
@@ -81,6 +84,8 @@ http {
         location /protected/ { auth_request /auth; }
         location = /auth { internal; return 204; }
         location /upload/ { error_page 405 =200 \$uri; }
+        # A body in memory, in several buffers (one per chunk).
+        location /errbody/ { client_body_buffer_size 16k; error_page 403 /errpage/err.txt; }
     }
 }
 NGX
@@ -140,6 +145,17 @@ check "a request body over SecRequestBodyLimit is rejected" 403 \
 
 check "a request body under SecRequestBodyLimit is accepted" 200 \
     -H 'Content-Type: text/plain' --data-binary 'small body' "$base/upload/index.txt"
+
+# The limit is crossed by the second of three chunks, in memory: the
+# error page is served, not given the body again (which would reject it
+# too, and nginx would answer with its own 403 page).
+chunk=$(head -c 700 /dev/zero | tr '\0' a)
+got=$( (printf %s "$chunk"; sleep 0.3; printf %s "$chunk"; sleep 0.3; printf %s "$chunk") |
+    curl -s -o "$work/body" -w '%{http_code}' -X POST -H 'Content-Type: text/plain' \
+        -H 'Transfer-Encoding: chunked' -T - "$base/errbody/index.txt") || true
+if [ "$got" = 403 ] && grep -q 'the error page' "$work/body"; then
+    pass "a request body rejected part way gets its error_page"
+else fail "a request body rejected part way gets its error_page" "status $got, body $(head -c 60 "$work/body")"; fi
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)
