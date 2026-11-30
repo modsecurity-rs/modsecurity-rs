@@ -11,8 +11,8 @@ use crate::utils::hash::md5_hex;
 
 use std::sync::Arc;
 
-use crate::audit_log::writer::{Writer, generate_boundary};
-use crate::audit_log::{AuditLog, AuditLogFormat, Parts, SetupError};
+use crate::audit_log::writer::Writer;
+use crate::audit_log::{AuditLog, Parts, SetupError};
 use crate::transaction::Transaction;
 use crate::utils::shared_files::SharedFile;
 use crate::utils::system::{create_dir, strerror, strftime_local};
@@ -69,23 +69,14 @@ pub(super) fn write(
     transaction: &Transaction<'_>,
     parts: Parts,
 ) -> Result<(), String> {
-    let ts = transaction.time_stamp;
-    let paths = entry_paths(ts);
-
-    // The format comes from the transaction's rule set.
-    let log = if transaction.rules.properties.audit_log.format == Some(AuditLogFormat::Json) {
-        format::json(transaction, parts)
-    } else {
-        let boundary = generate_boundary();
-        format::native(transaction, parts, &format!("-{}--", boundary), &audit.prefix)
-    };
-
     let log_path = &audit.storage_dir;
-    let file_name = format!("{}{}-{}", log_path, paths.second, transaction.id);
-
     if log_path.is_empty() {
         return Err("Log path is not valid.".to_string());
     }
+
+    let paths = entry_paths(transaction.time_stamp);
+    let file_name = format!("{}{}-{}", log_path, paths.second, transaction.id);
+    let log = format::entry(audit, transaction, parts);
 
     let dir_mode = audit.directory_permission();
     // (Writing only needs to know that it failed.)

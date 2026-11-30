@@ -4,8 +4,8 @@
 use crate::audit_log::format;
 use std::sync::Arc;
 
-use crate::audit_log::writer::{Writer, generate_boundary};
-use crate::audit_log::{AuditLog, AuditLogFormat, Parts, SetupError};
+use crate::audit_log::writer::Writer;
+use crate::audit_log::{AuditLog, Parts, SetupError};
 use crate::transaction::Transaction;
 use crate::utils::shared_files::SharedFile;
 
@@ -19,13 +19,5 @@ pub(super) fn write(
     transaction: &Transaction<'_>,
     parts: Parts,
 ) -> Result<(), String> {
-    // The format comes from the transaction's rule set.
-    let msg = if transaction.rules.properties.audit_log.format == Some(AuditLogFormat::Json) {
-        format::json(transaction, parts)
-    } else {
-        let boundary = generate_boundary();
-        format::native(transaction, parts, &format!("-{}--", boundary), &audit.prefix)
-    };
-
-    log.write(&msg)
+    log.write(&format::entry(audit, transaction, parts))
 }

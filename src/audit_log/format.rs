@@ -2,13 +2,23 @@
 //! (sections `--<boundary>-A--` ... `Z`), its index line for concurrent
 //! logs, and the JSON format.
 
-use crate::audit_log::Parts;
+use crate::audit_log::writer::generate_boundary;
+use crate::audit_log::{AuditLog, AuditLogFormat, Parts};
 use crate::rule::message::LogParts;
 use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::string::{dash_if_empty, to_hex_if_needed};
 use crate::utils::system::strftime_local;
 use modsecurity_compat::json::JsonGen;
+
+/// The entry of `t` with `parts`, in the format of `audit`
+/// (`SecAuditLogFormat`): JSON, or else native with a new boundary.
+pub(crate) fn entry(audit: &AuditLog, t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
+    match audit.format {
+        Some(AuditLogFormat::Json) => json(t, parts),
+        _ => native(t, parts, &format!("-{}--", generate_boundary()), &audit.prefix),
+    }
+}
 
 /// The index line of the native audit log format for an entry stored
 /// in its own file (`SecAuditLogType Concurrent`).
