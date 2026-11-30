@@ -150,6 +150,12 @@ impl ModSecurity {
         self.set_server_log_cb_with_properties(cb, LogProperties::TEXT);
     }
 
+    /// Removes the server log callback: rule messages are only in the audit
+    /// log and in [`Transaction::rule_messages`] from then on.
+    pub fn remove_server_log_cb(&mut self) {
+        self.log_cb = None;
+    }
+
     /// Sets the server log callback and what it receives: with
     /// [`LogProperties::TEXT`] the text of each entry, otherwise with
     /// [`LogProperties::RULE_MESSAGE`] the rule message.

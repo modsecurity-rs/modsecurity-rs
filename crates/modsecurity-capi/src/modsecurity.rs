@@ -49,6 +49,9 @@ pub unsafe extern "C" fn msc_set_connector_info(msc: *mut ModSecurity, connector
     })
 }
 
+/// Sets the server log callback; a null one removes it, as in
+/// libmodsecurity.
+///
 /// # Safety
 /// `msc` must come from `msc_init`.
 #[unsafe(no_mangle)]
@@ -59,6 +62,7 @@ pub unsafe extern "C" fn msc_set_log_cb(msc: *mut ModSecurity, cb: CModSecLogCb)
             return;
         };
         let Some(cb) = cb else {
+            m.remove_server_log_cb();
             return;
         };
         m.set_server_log_cb(Box::new(move |data, entry| {
@@ -89,6 +93,45 @@ pub unsafe extern "C" fn msc_cleanup(msc: *mut ModSecurity) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules_set::{msc_create_rules_set, msc_rules_add, msc_rules_cleanup};
+    use crate::transaction::{
+        msc_new_transaction, msc_process_request_headers, msc_process_uri, msc_transaction_cleanup,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static LOGGED: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "C" fn count_log_entries(_data: *mut c_void, _entry: *const c_void) {
+        LOGGED.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// A null callback removes the one set before: the rule messages no
+    /// longer reach it. (It was ignored, and the old callback kept.)
+    #[test]
+    fn a_null_log_callback_removes_the_callback() {
+        // SAFETY: valid pointers and C strings; what is created is released.
+        unsafe {
+            let ms = msc_init();
+            let rules = msc_create_rules_set();
+            let mut error = std::ptr::null();
+            let text = c"SecRuleEngine On\nSecAction \"id:1,phase:1,pass,log,msg:'logged'\"\n";
+            assert_eq!(msc_rules_add(rules, text.as_ptr(), &mut error), 1);
+            let run = || {
+                let t = msc_new_transaction(ms, rules, std::ptr::null_mut());
+                msc_process_uri(t, c"/".as_ptr(), c"GET".as_ptr(), c"1.1".as_ptr());
+                msc_process_request_headers(t);
+                msc_transaction_cleanup(t);
+            };
+            msc_set_log_cb(ms, Some(count_log_entries));
+            run();
+            assert_eq!(LOGGED.load(Ordering::Relaxed), 1);
+            msc_set_log_cb(ms, None);
+            run();
+            assert_eq!(LOGGED.load(Ordering::Relaxed), 1);
+            msc_rules_cleanup(rules);
+            msc_cleanup(ms);
+        }
+    }
 
     #[test]
     fn who_am_i_belongs_to_the_instance() {

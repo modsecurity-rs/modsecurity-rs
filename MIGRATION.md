@@ -1135,6 +1135,13 @@ semantics).
   matching `SecRule` does. *Why:* a rule that logs should log, whichever
   directive it is written with. Regression test:
   `lua::tests::a_matching_script_rule_writes_its_message`.
+- **`msc_set_log_cb(msc, NULL)` removes the callback.** *Before:* a null
+  callback was ignored and the one set before kept receiving the rule
+  messages; libmodsecurity stores the null callback, which stops them.
+  *Here:* as in libmodsecurity (the C API's signatures are unchanged; the
+  Rust API has `ModSecurity::remove_server_log_cb`). *Why:* the C API
+  behaves as the library it replaces. Regression test (modsecurity-capi):
+  `modsecurity::tests::a_null_log_callback_removes_the_callback`.
 
 ## Verification
 
