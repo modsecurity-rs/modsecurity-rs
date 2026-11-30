@@ -78,14 +78,26 @@ impl RunTimeString {
 
     /// The string in the transaction `t`: the literal text and, for each
     /// macro, the first value of its variable (nothing when it has none).
-    /// The variables see `rule` only when it is a `SecRule`. A string
-    /// without a macro is borrowed.
-    pub fn expand(&self, t: &Transaction<'_>, rule: Option<&Rule>) -> Cow<'_, [u8]> {
+    /// A string without a macro is borrowed. The macros of `RULE` give
+    /// nothing: no rule is being evaluated (see [`Self::expand_in_rule`]).
+    pub fn expand(&self, t: &Transaction<'_>) -> Cow<'_, [u8]> {
+        self.expand_with(t, None)
+    }
+
+    /// [`Self::expand`] for an action of `rule`, where the macros of `RULE`
+    /// (`%{rule.id}`, ...) give the rule's properties when it is a
+    /// `SecRule` (nothing for the other kinds). `setvar` is the action that
+    /// expands its name and value so, as in C++; the others use
+    /// [`Self::expand`].
+    pub fn expand_in_rule(&self, t: &Transaction<'_>, rule: &Rule) -> Cow<'_, [u8]> {
+        self.expand_with(t, Some(rule).filter(|r| r.is_sec_rule()))
+    }
+
+    fn expand_with(&self, t: &Transaction<'_>, rule: Option<&Rule>) -> Cow<'_, [u8]> {
         let elements = match &self.content {
             Content::Literal(text) => return Cow::Borrowed(text),
             Content::Interpolated(elements) => elements,
         };
-        let rule = rule.filter(|r| r.is_sec_rule());
         let mut s = Vec::new();
         for element in elements {
             match element {
@@ -147,7 +159,7 @@ mod tests {
         assert!(matches!(string.text(), Cow::Borrowed(b"a\0\xffz")));
         let (ms, rules) = (ModSecurity::new(), RulesSet::new());
         let transaction = Transaction::new(&ms, &rules, None);
-        assert!(matches!(string.expand(&transaction, None), Cow::Borrowed(b"a\0\xffz")));
+        assert!(matches!(string.expand(&transaction), Cow::Borrowed(b"a\0\xffz")));
     }
 
     #[test]
@@ -165,7 +177,7 @@ mod tests {
         string.append_bytes(b"\xff");
         assert!(string.contains_macro());
         assert_eq!(*string.text(), *b"[]\xff");
-        assert_eq!(*string.expand(&transaction, None), *b"[second]\xff");
+        assert_eq!(*string.expand(&transaction), *b"[second]\xff");
 
         let mut only_variable = RunTimeString::new();
         only_variable.append_var(variable("ARGS", "missing"));
@@ -189,7 +201,8 @@ mod tests {
         let mut string = RunTimeString::new();
         string.append_var(variable("RULE", "id"));
         let phase = rules.rules_set_phases.for_phase(Phases::RequestHeaders);
-        assert_eq!(*string.expand(&transaction, phase[0].as_rule()), *b"");
-        assert_eq!(*string.expand(&transaction, phase[1].as_rule()), *b"20");
+        assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"");
+        assert_eq!(*string.expand_in_rule(&transaction, phase[1].as_rule().unwrap()), *b"20");
+        assert_eq!(*string.expand(&transaction), *b"");
     }
 }

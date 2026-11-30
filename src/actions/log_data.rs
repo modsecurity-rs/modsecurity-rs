@@ -17,7 +17,7 @@ impl LogData {
     }
 
     pub fn data(&self, t: &Transaction<'_>) -> Vec<u8> {
-        self.string.expand(t, None).into_owned()
+        self.string.expand(t).into_owned()
     }
 }
 

@@ -266,7 +266,7 @@ impl Rule {
 
     /// Whether one of the rule's `tag`s expands to `name`.
     pub fn contains_tag(&self, name: &str, t: &Transaction<'_>) -> bool {
-        self.actions.tags().any(|tag| *tag.string.expand(t, None) == *name.as_bytes())
+        self.actions.tags().any(|tag| *tag.string.expand(t) == *name.as_bytes())
     }
 
     /// The `(prefix, href)` of the rule's `xmlns` actions, including the

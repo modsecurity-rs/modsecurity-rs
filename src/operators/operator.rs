@@ -118,7 +118,7 @@ impl RuleOperator {
     /// the literal, depending on the operator.
     pub fn message_param(&self, t: &Transaction<'_>) -> Cow<'_, [u8]> {
         match (self.op.param(), &self.param) {
-            (Some(param), Some(string)) if param.is_expanded_in_message() => string.expand(t, None),
+            (Some(param), Some(string)) if param.is_expanded_in_message() => string.expand(t),
             (Some(param), _) => Cow::Borrowed(&param.literal),
             (None, _) => Cow::Borrowed(b""),
         }
@@ -174,7 +174,7 @@ impl Context for MatchContext<'_, '_, '_> {
     /// when it has none.
     fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
         match self.param {
-            Some(string) if param.contains_macro() => Cow::Owned(string.expand(self.t, None).into_owned()),
+            Some(string) if param.contains_macro() => Cow::Owned(string.expand(self.t).into_owned()),
             _ => Cow::Borrowed(&param.literal),
         }
     }

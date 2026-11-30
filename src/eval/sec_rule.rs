@@ -112,7 +112,7 @@ impl<'a> RuleRun<'_, 'a> {
             if crate::DebugSink::debug_enabled(t, 4) {
                 // `"expanded"`, and `Was: "as written"` after it for a
                 // parameter with macros.
-                let mut eparam = [&b"\""[..], &s.expand(t, None), b"\""].concat();
+                let mut eparam = [&b"\""[..], &s.expand(t), b"\""].concat();
                 if s.contains_macro() {
                     eparam.extend_from_slice(b" Was: \"");
                     eparam.extend_from_slice(&s.text());
