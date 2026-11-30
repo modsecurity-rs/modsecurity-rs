@@ -1166,6 +1166,13 @@ semantics).
   `run_time_string::tests::rule_macros_receive_every_kind_of_rule`,
   `variables::rule::tests::rule_macros_in_the_strings_of_a_rule`,
   `lua::tests::rule_macros_in_a_script_rule`.
+- **`@verifyCC` says where it matched.** *C++:* `@verifyCPF`, `@verifySSN`
+  and `@verifySVNR` add the place of the number they matched to the
+  reference of the rule message (`o<offset>,<length>`), `@verifyCC` does
+  not. *Here:* `@verifyCC` adds it too. *Why:* nothing explains the
+  difference, and `sanitizeMatchedBytes` reads what an operator matched
+  from that place (a card number is its main use). Regression test:
+  `verify_cc::tests::verify_cc` (modsecurity-operators).
 
 ## Verification
 

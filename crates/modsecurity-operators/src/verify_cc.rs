@@ -64,6 +64,7 @@ impl Operator for VerifyCC {
         let Some((offset, m)) = crate::candidates::first_verified(&self.re, i, Self::luhn_verify) else {
             return false;
         };
+        cx.offset(offset, m.len());
         if cx.captures() {
             cx.set_capture(b"0", m.to_vec());
             crate::ms_dbg!(cx, 7, "Added VerifyCC match TX.0: {}", String::from_utf8_lossy(m));
@@ -98,6 +99,10 @@ mod tests {
     fn verify_cc() {
         let op = VerifyCC::new(Param::from_text("\\d{13,16}")).unwrap();
         assert!(eval(&op, b"cc: 4111111111111111 x"));
+        // Where the number is, as the other `@verify*` operators say.
+        let mut cx = crate::test_support::TestContext::default();
+        assert!(op.evaluate(&mut cx, b"cc: 4111111111111111 x"));
+        assert_eq!(cx.offsets, [(4, 16)]);
         assert!(!eval(&op, b"cc: 4111111111112 x"));
         assert_eq!(VerifyCC::new(Param::from_text("((")).unwrap_err(), "Invalid regular expression: ((");
     }
