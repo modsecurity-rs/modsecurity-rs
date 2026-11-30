@@ -50,31 +50,18 @@ pub(super) struct ArgumentWriter<'a> {
 
 impl ArgumentWriter<'_> {
     pub fn add(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], mut offset: usize) -> bool {
-        let log = &self.rules.properties.debug_log;
-        if log.enabled(4) {
-            log.write_ctx(
-                4,
-                self.id,
-                &String::from_utf8_lossy(self.uri),
-                &format!(
-                    "Adding request argument ({}): name \"{}\", value \"{}\"",
-                    origin.name(),
-                    String::from_utf8_lossy(key),
-                    String::from_utf8_lossy(value)
-                ),
-            );
-        }
+        crate::ms_dbg!(
+            self,
+            4,
+            "Adding request argument ({}): name \"{}\", value \"{}\"",
+            origin.name(),
+            String::from_utf8_lossy(key),
+            String::from_utf8_lossy(value)
+        );
         if let Some(limit) = self.rules.properties.settings.arguments_limit
             && self.vars.args.len() >= limit as usize
         {
-            if log.enabled(4) {
-                log.write_ctx(
-                    4,
-                    self.id,
-                    &String::from_utf8_lossy(self.uri),
-                    &format!("Skipping request argument, over limit ({})", limit),
-                );
-            }
+            crate::ms_dbg!(self, 4, "Skipping request argument, over limit ({})", limit);
             return false;
         }
         offset = offset + key.len() + 1;
@@ -120,6 +107,17 @@ impl ArgumentWriter<'_> {
             self.add(origin, &key, &value, offset);
             offset = offset + part.len() + 1;
         }
+    }
+}
+
+/// The debug log of the transaction whose arguments are written.
+impl crate::DebugSink for ArgumentWriter<'_> {
+    fn debug_enabled(&self, level: u8) -> bool {
+        self.rules.properties.debug_log.enabled(level)
+    }
+
+    fn debug(&self, level: u8, message: &str) {
+        self.rules.debug(level, self.id, &String::from_utf8_lossy(self.uri), message);
     }
 }
 
