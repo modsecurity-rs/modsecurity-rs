@@ -91,11 +91,9 @@ impl Action for SetVar {
                     return;
                 }
 
-                let mut l = Vec::new();
-                // The variable sees the rule only when it is a `SecRule`.
-                let rr = Some(rule).filter(|r| r.is_sec_rule());
-                self.variable.evaluate(t, rr, &mut l);
-                let value = l.first().map(|v| atoll(v.value())).unwrap_or(0);
+                // The value of the key it writes, as for a persistent
+                // collection above.
+                let value = t.collections.tx.get(&variable_name_expanded).map_or(0, atoll);
                 apply(value).to_string().into_bytes()
             }
         };
@@ -219,6 +217,33 @@ mod tests {
         {
             assert_eq!(t.collections.tx.get(key), expected);
         }
+    }
+
+    /// `=+` and `=-` read the key they write, also when it is named with a
+    /// macro of the rule (`%{rule.id}`, which a `SecRule` expands) or with
+    /// a macro that expands to nothing.
+    #[test]
+    fn arithmetic_reads_the_key_it_writes() {
+        let ms = ModSecurity::new();
+        let mut rules = crate::rules_set::RulesSet::new();
+        rules
+            .load(
+                r#"
+            SecRuleEngine On
+            SecAction "id:1,phase:1,pass,nolog,setvar:tx.5_n=10,setvar:tx.6_n=20,setvar:tx.other=7"
+            SecRule REQUEST_METHOD "@rx ." "id:5,phase:1,pass,nolog,setvar:tx.%{rule.id}_n=+1"
+            SecRule REQUEST_METHOD "@rx ." "id:6,phase:1,pass,nolog,setvar:tx.%{rule.id}_n=-1"
+            SecAction "id:7,phase:1,pass,nolog,setvar:tx.%{tx.missing}=+1"
+        "#,
+            )
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        assert_eq!(t.collections.tx.get(b"5_n"), Some(&b"11"[..]));
+        assert_eq!(t.collections.tx.get(b"6_n"), Some(&b"19"[..]));
+        // A key that expands to nothing is the empty key, not every one.
+        assert_eq!(t.collections.tx.get(b""), Some(&b"1"[..]));
     }
 
     /// Transactions on several threads add to one value of a persistent

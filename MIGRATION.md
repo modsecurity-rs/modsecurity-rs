@@ -1095,6 +1095,17 @@ semantics).
   Rust's UTF-8 validation on every string of one and two bytes, three and
   four byte sequences over the edges of the ranges, and random strings),
   `validate_utf8_encoding::tests::detect`.
+- **`setvar:tx.KEY=+N` (and `-N`) reads the key it writes.** *C++:* the
+  key written was expanded with the rule (`%{rule.id}` and the other
+  `RULE` macros give the rule's properties), the key read without it:
+  `setvar:tx.%{rule.id}_hits=+1` in a `SecRule` read `tx._hits` and so
+  stored 1 every time; and a key that expanded to nothing (`%{rule.id}`
+  alone, `%{tx.missing}`) read every TX variable and started from the
+  first one's value. *Here:* the value read is the one of the key
+  written, as for the persistent collections. *Why:* counters named
+  after the rule did not count, and an empty key added to an unrelated
+  value. Regression test:
+  `actions::set_var::tests::arithmetic_reads_the_key_it_writes`.
 
 ## Verification
 
