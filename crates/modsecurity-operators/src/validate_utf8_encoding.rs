@@ -92,8 +92,9 @@ impl ValidateUtf8Encoding {
             return Err(InvalidEncoding);
         }
 
-        // Surrogates are not characters (RFC 3629).
-        if (0xD800..=0xDFFF).contains(&d) {
+        // Surrogates are not characters, nor is anything above U+10FFFF
+        // (RFC 3629): a lead byte F4 followed by 90 to BF.
+        if (0xD800..=0xDFFF).contains(&d) || d > 0x10FFFF {
             return Err(RestrictedCharacter);
         }
 
@@ -162,7 +163,55 @@ mod tests {
         assert_eq!(detect(b"\xC0\x80"), Err(OverlongCharacter));
         assert_eq!(detect(b"\xED\xA0\x80"), Err(RestrictedCharacter));
         assert_eq!(detect(b"\xF5\x80\x80\x80"), Err(RestrictedCharacter));
+        assert_eq!(detect(b"\xF4\x8F\xBF\xBF"), Ok(4));
+        assert_eq!(detect(b"\xF4\x90\x80\x80"), Err(RestrictedCharacter));
         assert_eq!(detect(b"\xFF"), Err(InvalidEncoding));
         assert_eq!(detect(b""), Err(CharactersMissing));
+    }
+
+    /// Whether every character of `input` is valid, as the operator walks
+    /// it.
+    fn valid(input: &[u8]) -> bool {
+        let mut i = 0;
+        while i < input.len() {
+            match ValidateUtf8Encoding::detect_utf8_character(&input[i..]) {
+                Ok(len) => i += len,
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
+    /// Valid is what RFC 3629 (and Rust's `str`) calls UTF-8: every string
+    /// of one and two bytes, every three and four byte sequence over the
+    /// bytes at the edges of the ranges, and random strings.
+    #[test]
+    fn valid_is_rfc_3629() {
+        use rand::{Rng, SeedableRng};
+        let check = |s: &[u8]| assert_eq!(valid(s), std::str::from_utf8(s).is_ok(), "{s:x?}");
+        for a in 0..=255u8 {
+            check(&[a]);
+            for b in 0..=255u8 {
+                check(&[a, b]);
+            }
+        }
+        let edges = [0x00, 0x41, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xC2, 0xDF, 0xE0, 0xED, 0xEF];
+        let leads = [0xE0, 0xE1, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF3, 0xF4, 0xF5, 0xF7, 0xF8, 0xFF];
+        for &a in &leads {
+            for b in 0..=255u8 {
+                for &c in &edges {
+                    check(&[a, b, c]);
+                    for &d in &edges {
+                        check(&[a, b, c, d]);
+                    }
+                }
+            }
+        }
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
+        let bytes = [0x41, 0x80, 0x8F, 0x90, 0xBF, 0xC2, 0xDF, 0xE0, 0xED, 0xEF, 0xF0, 0xF4, 0xF5];
+        for _ in 0..200_000 {
+            let s: Vec<u8> = (0..rng.random_range(0..10)).map(|_| bytes[rng.random_range(0..bytes.len())]).collect();
+            check(&s);
+        }
     }
 }

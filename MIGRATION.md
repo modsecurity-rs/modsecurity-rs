@@ -1084,6 +1084,17 @@ semantics).
   already ends. *Why:* rules of a phase cannot know how many rules follow
   them, and the next phase's rules were turned off by accident.
   Regression test: `rules_set::tests::a_skip_ends_with_its_phase`.
+- **`@validateUtf8Encoding` refuses code points above U+10FFFF.** *C++:*
+  a four byte sequence with the lead byte F4 followed by 90 to BF (U+110000
+  to U+13FFFF) was accepted as valid UTF-8; only lead bytes from F5 on
+  were refused. *Here:* it matches, as a restricted character, like a
+  surrogate. *Why:* RFC 3629 ends UTF-8 at U+10FFFF, and the operator's
+  own "restricted character" check was meant to refuse these: what it
+  accepts is now exactly valid UTF-8. Regression tests:
+  `validate_utf8_encoding::tests::valid_is_rfc_3629` (compared with
+  Rust's UTF-8 validation on every string of one and two bytes, three and
+  four byte sequences over the edges of the ranges, and random strings),
+  `validate_utf8_encoding::tests::detect`.
 
 ## Verification
 
