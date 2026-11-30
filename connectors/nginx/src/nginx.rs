@@ -64,11 +64,17 @@ impl Log {
         Log(log)
     }
 
+    /// Whether messages of `level` are written (the log's level is at least
+    /// as verbose).
+    pub fn enabled(self, level: ngx_uint_t) -> bool {
+        // SAFETY: a valid log, by the contract of `new`.
+        !self.0.is_null() && level <= unsafe { (*self.0).log_level }
+    }
+
     /// `ngx_log_error(level, log, 0, "%s", msg)`: logs a byte string
     /// (truncated at the first NUL, like the C string it replaces).
     pub fn error(self, level: ngx_uint_t, msg: &[u8]) {
-        // SAFETY: a valid log, by the contract of `new`.
-        if self.0.is_null() || level > unsafe { (*self.0).log_level } {
+        if !self.enabled(level) {
             return;
         }
         let mut c = c_str(msg).to_vec();

@@ -9,7 +9,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use modsecurity::{
-    LoadError, MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, ModSecurity, RulesSet, ServerLogEntry,
+    LoadError, LogParts, LogProperties, MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, ModSecurity,
+    RulesSet, ServerLogEntry,
 };
 use nginx_sys::{
     NGX_CONF_1MORE, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF,
@@ -382,14 +383,20 @@ unsafe fn create_main_conf(cf: *mut ngx_conf_t) -> *mut c_void {
     let pool = unsafe { (*cf).pool };
     let mut modsec = ModSecurity::new();
     modsec.set_connector_information(MODSECURITY_NGINX_WHOAMI);
-    modsec.set_server_log_cb(Box::new(|data, entry| {
-        // The rule message goes to the error log of the request being
-        // processed, at `info` level.
+    // The rule message goes to the error log of the request being
+    // processed, at `info` level. The callback takes the message itself and
+    // writes its text only when the error log keeps `info` messages: below
+    // that level (`error`, nginx's default) every matching rule's line would
+    // be formatted for nothing.
+    let log_rule_message = |data: Option<&(dyn std::any::Any + Send)>, entry: ServerLogEntry<'_, '_>| {
         let log = data.and_then(|d| d.downcast_ref::<Log>());
-        if let (Some(log), ServerLogEntry::Text(msg)) = (log, entry) {
-            log.error(NGX_LOG_INFO as ngx_uint_t, msg.as_bytes());
+        if let (Some(log), ServerLogEntry::RuleMessage(rm, t)) = (log, entry)
+            && log.enabled(NGX_LOG_INFO as ngx_uint_t)
+        {
+            log.error(NGX_LOG_INFO as ngx_uint_t, rm.log(t, LogParts::empty(), None).as_bytes());
         }
-    }));
+    };
+    modsec.set_server_log_cb_with_properties(Box::new(log_rule_message), LogProperties::RULE_MESSAGE);
     let conf = MainConf { modsec, rules_inline: 0, rules_file: 0, rules_remote: 0 };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }
