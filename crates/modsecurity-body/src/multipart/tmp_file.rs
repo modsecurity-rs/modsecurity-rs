@@ -35,27 +35,35 @@ impl MultipartPartTmpFile {
     /// Creates and opens the file in `SecUploadDir`, named after the current
     /// time and the transaction id ([`Context::upload_file_prefix`]).
     pub(super) fn open(cx: &dyn Context) -> Self {
+        let mode = cx.uploads().file_mode;
+        Self::open_with(cx, |f| {
+            use std::os::unix::fs::PermissionsExt;
+            if mode == 0 { Ok(()) } else { f.set_permissions(std::fs::Permissions::from_mode(mode)) }
+        })
+    }
+
+    /// [`Self::open`], giving the file its permissions with `chmod`.
+    fn open_with(cx: &dyn Context, chmod: impl FnOnce(&File) -> std::io::Result<()>) -> Self {
         let mut path = cx.upload_file_prefix();
         path.push_str("-file-XXXXXX");
 
         let (path, mut file) = modsecurity_native::posix::mkstemp(&path);
         ms_dbg!(cx, 4, "MultipartPartTmpFile: Create filename= {}", path);
+        // Whether there is a file on disk, to delete when done: also when
+        // it cannot be given its permissions below.
+        let created = file.is_some();
 
-        let mode = cx.uploads().file_mode;
-        if mode != 0
-            && let Some(f) = &file
+        if let Some(f) = &file
+            && chmod(f).is_err()
         {
-            use std::os::unix::fs::PermissionsExt;
-            if f.set_permissions(std::fs::Permissions::from_mode(mode)).is_err() {
-                // The file is closed and counts as not opened: writing to
-                // it fails.
-                file = None;
-            }
+            // The file is closed and counts as not opened: writing to it
+            // fails.
+            file = None;
         }
 
         MultipartPartTmpFile {
             tmp_file_name: path,
-            created: file.is_some(),
+            created,
             file: Mutex::new(file),
             keep: AtomicBool::new(false),
             released: AtomicBool::new(false),
@@ -130,5 +138,67 @@ impl MultipartPartTmpFile {
 impl Drop for MultipartPartTmpFile {
     fn drop(&mut self) {
         self.release(None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::multipart::{Entries, Flag, Uploads};
+    use modsecurity_types::DebugSink;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    /// A context whose uploads go to a directory.
+    struct UploadDir(String);
+
+    impl DebugSink for UploadDir {
+        fn debug_enabled(&self, _level: u8) -> bool {
+            false
+        }
+        fn debug(&self, _level: u8, _message: &str) {}
+    }
+
+    impl Context for UploadDir {
+        fn offset(&self) -> usize {
+            0
+        }
+        fn set(&mut self, _flag: Flag, _value: &[u8], _offset: usize) {}
+        fn set_with_len(&mut self, _flag: Flag, _value: &[u8], _offset: usize, _len: usize) {}
+        fn add(&mut self, _entries: Entries, _key: &[u8], _value: &[u8], _offset: usize) {}
+        fn add_with_len(&mut self, _entries: Entries, _key: &[u8], _value: &[u8], _offset: usize, _len: usize) {}
+        fn uploads(&self) -> Uploads {
+            Uploads::default()
+        }
+        fn upload_file_prefix(&self) -> String {
+            self.0.clone()
+        }
+        fn keep_tmp_file(&mut self, _file: Arc<MultipartPartTmpFile>) {}
+    }
+
+    /// A file that was created but could not be given its permissions
+    /// (`SecUploadFileMode`) is not written to, and is deleted when the
+    /// transaction is done, like any other. (It was left on disk.)
+    #[test]
+    fn a_file_without_its_permissions_is_deleted() {
+        let dir = std::env::temp_dir().join(format!("msrs-tmp-file-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cx = UploadDir(dir.join("upload").to_str().unwrap().to_string());
+
+        let denied = MultipartPartTmpFile::open_with(&cx, |_| Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert!(!denied.is_open());
+        assert!(!denied.write(b"data"));
+        let path = denied.filename().to_string();
+        assert!(Path::new(&path).exists());
+        denied.release(None);
+        assert!(!Path::new(&path).exists());
+
+        let allowed = MultipartPartTmpFile::open_with(&cx, |_| Ok(()));
+        assert!(allowed.write(b"data"));
+        let path = allowed.filename().to_string();
+        drop(allowed);
+        assert!(!Path::new(&path).exists());
+
+        std::fs::remove_dir(&dir).unwrap();
     }
 }

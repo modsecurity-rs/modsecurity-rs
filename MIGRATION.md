@@ -1119,6 +1119,14 @@ semantics).
   cleaned.". *Why:* a removal must not make a rule block, and the
   directive and the action should name the same rules. Regression test:
   `rules_set::tests::ctl_rule_remove_by_id_removes_what_sec_rule_remove_by_id_removes`.
+- **An upload file that cannot be given its permissions is deleted.**
+  *Before:* when `SecUploadFileMode` could not be applied to a file part's
+  temporary file, the file was closed and counted as never created, so it
+  was not deleted when the transaction ended: it stayed in `SecUploadDir`.
+  *Here:* it is deleted like any other temporary file (it is still not
+  written to). *Why:* a leftover upload holds request data nobody asked to
+  keep. Regression test:
+  `multipart::tmp_file::tests::a_file_without_its_permissions_is_deleted`.
 
 ## Verification
 
