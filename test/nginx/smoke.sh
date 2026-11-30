@@ -5,7 +5,7 @@
 # modules, subrequests, a spooled request body, a request body rejected
 # part way with an error_page, a response body rejected part way, and a
 # request body nginx cannot read (an invalid chunked body) with an
-# error_page.
+# error_page, and the QUERY method (a body with GET's meaning).
 #
 # It builds nothing; it needs curl and bash. Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
@@ -26,7 +26,8 @@ PORT=${PORT:-18209}
 work=${WORK_DIR:-$root/target/nginx-smoke}
 rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
-    "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage" "$work/html/bigresp"
+    "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage" "$work/html/bigresp" \
+    "$work/html/query"
 work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 
@@ -37,6 +38,7 @@ printf 'protected\n' > "$work/html/protected/index.txt"
 printf 'server\n' > "$work/html/server/index.txt"
 printf 'upload\n' > "$work/html/upload/index.txt"
 printf 'errbody\n' > "$work/html/errbody/index.txt"
+printf 'query\n' > "$work/html/query/index.txt"
 printf 'the error page\n' > "$work/html/errpage/err.txt"
 head -c 200000 /dev/zero | tr '\0' b > "$work/html/bigresp/big.txt"
 
@@ -59,6 +61,11 @@ SecRule REQUEST_URI "@beginsWith /server/" "id:1005,phase:3,deny,status:403,chai
     SecRule RESPONSE_HEADERS:Server "@streq nginx"
 # phase 4: the body of a static file
 SecRule RESPONSE_BODY "@contains smoke-secret-body" "id:1006,phase:4,deny,status:403"
+# The QUERY method: its JSON body is parsed and inspected
+SecRule REQUEST_URI "@beginsWith /query/" "id:1007,phase:1,pass,nolog,chain"
+    SecRule REQUEST_HEADERS:Content-Type "^application/json" "ctl:requestBodyProcessor=JSON"
+SecRule REQUEST_METHOD "@streq QUERY" "id:1008,phase:2,deny,status:403,chain"
+    SecRule ARGS:json.q "@contains smoke-query-secret"
 RULES
 
 cat > "$work/nginx.conf" <<NGX
@@ -88,6 +95,9 @@ http {
         location = /auth { internal; return 204; }
         location /upload/ { error_page 405 =200 \$uri; }
         location /badbody/ { error_page 400 /errpage/err.txt; }
+        # The static handler answers QUERY with 405: a request ModSecurity
+        # let through gets the file.
+        location /query/ { error_page 405 =200 \$uri; }
         # A body in memory, in several buffers (one per chunk).
         location /errbody/ { client_body_buffer_size 16k; error_page 403 /errpage/err.txt; }
         # The response read in several buffers, over its limit.
@@ -192,6 +202,13 @@ for pause in 0.5 0; do
     *) fail "an unreadable request body gets its error_page (pause $pause)" "got '$(printf %s "$got" | head -c 80)'" ;;
     esac
 done
+
+# QUERY (draft-ietf-httpbis-safe-method-w-body): nginx takes the method,
+# ModSecurity sees it and inspects the body.
+check "a QUERY request no rule matches is served" 200 -X QUERY -H 'Content-Type: application/json' \
+    --data-binary '{"q":"hello"}' "$base/query/index.txt"
+check "the body of a QUERY request is inspected" 403 -X QUERY -H 'Content-Type: application/json' \
+    --data-binary '{"q":"a smoke-query-secret"}' "$base/query/index.txt"
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)
