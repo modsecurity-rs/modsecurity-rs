@@ -285,6 +285,33 @@ mod tests {
         assert_eq!(status_of(&rules), Some(403));
     }
 
+    /// `ctl:ruleRemoveById` removes rules as `SecRuleRemoveById` does: the
+    /// first rule of a chain with the chain, any kind of rule. The id of a
+    /// rule inside a chain removes nothing (it made the chain match).
+    #[test]
+    fn ctl_rule_remove_by_id_removes_what_sec_rule_remove_by_id_removes() {
+        let load = |rules_text: &str| {
+            let mut rules = RulesSet::new();
+            rules.load(&format!("SecRuleEngine On\n{rules_text}")).unwrap();
+            status_of(&rules)
+        };
+        let chain = "SecRule ARGS \"@rx x\" \"id:10,phase:2,deny,status:403,chain\"\n\
+                     SecRule ARGS \"@rx nomatch\" \"id:11\"\n";
+        assert_eq!(load(&format!("SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveById=11\"\n{chain}")), None);
+        let chain_matches = chain.replace("nomatch", "x");
+        assert_eq!(
+            load(&format!("SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveById=11\"\n{chain_matches}")),
+            Some(403)
+        );
+        assert_eq!(
+            load(&format!("SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveById=10\"\n{chain_matches}")),
+            None
+        );
+        let action = "SecAction \"id:2,phase:1,deny,status:403\"\n";
+        assert_eq!(load(action), Some(403));
+        assert_eq!(load(&format!("SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveById=2\"\n{action}")), None);
+    }
+
     /// A `skip` that goes beyond the end of its phase does not skip rules
     /// of the next phase.
     #[test]

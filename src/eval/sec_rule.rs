@@ -12,19 +12,13 @@ use crate::variables::variable::{Variable, variables_to_string};
 impl<'a> RuleRun<'_, 'a> {
     /// Evaluates a `SecRule`: runs the operator on every transformed
     /// target value, then the chained rule and the actions. Returns whether
-    /// the rule (with its chain) matched; `true` also for a rule removed by
-    /// `ctl:ruleRemoveById`.
+    /// the rule (with its chain) matched.
     pub(super) fn sec_rule(&mut self, sec_rule: &'a SecRule) -> bool {
         let rule = self.rule;
         let link = self.link;
         let mut global_ret = false;
 
         self.clear_matched();
-
-        if self.t.ctl.removes_rule_id(rule.rule_id) {
-            crate::ms_dbg!(self.t, 9, "Rule id: {} was skipped due to a ruleRemoveById action...", rule.logged_id());
-            return true;
-        }
 
         self.log_operator(sec_rule);
 

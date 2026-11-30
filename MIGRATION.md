@@ -1106,6 +1106,19 @@ semantics).
   after the rule did not count, and an empty key added to an unrelated
   value. Regression test:
   `actions::set_var::tests::arithmetic_reads_the_key_it_writes`.
+- **`ctl:ruleRemoveById` removes what `SecRuleRemoveById` removes.**
+  *C++:* the check was made when a `SecRule` was evaluated, and a removed
+  rule counted as matched: a rule inside a chain whose id was removed made
+  its chain match, so the first rule's `deny` ran although that rule had
+  not matched; and `SecAction` and `SecRuleScript` rules could not be
+  removed this way. *Here:* the removal is checked where the phase skips
+  rules, as for `SecRuleRemoveById` and `ctl:ruleRemoveByTag`: any kind of
+  rule is removed, a chain with its first rule, and the id of a rule
+  inside a chain removes nothing (as with `SecRuleRemoveById`). The debug
+  message is the same; a removed rule is not followed by "Matched vars
+  cleaned.". *Why:* a removal must not make a rule block, and the
+  directive and the action should name the same rules. Regression test:
+  `rules_set::tests::ctl_rule_remove_by_id_removes_what_sec_rule_remove_by_id_removes`.
 
 ## Verification
 
