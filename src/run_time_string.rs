@@ -79,16 +79,16 @@ impl RunTimeString {
     /// The string in the transaction `t`: the literal text and, for each
     /// macro, the first value of its variable (nothing when it has none).
     /// A string without a macro is borrowed. The macros of `RULE` give
-    /// nothing: no rule is being evaluated (see [`Self::expand_in_rule`]).
+    /// nothing: no rule is being evaluated (the strings of a rule are
+    /// expanded with [`Self::expand_in_rule`]).
     pub fn expand(&self, t: &Transaction<'_>) -> Cow<'_, [u8]> {
         self.expand_with(t, None)
     }
 
-    /// [`Self::expand`] for an action of `rule`, where the macros of `RULE`
+    /// [`Self::expand`] for a string of `rule` (an action's argument, a
+    /// target's key, the operator's parameter), where the macros of `RULE`
     /// (`%{rule.id}`, ...) give the rule's properties when it is a
-    /// `SecRule` (nothing for the other kinds). `setvar` is the action that
-    /// expands its name and value so, as in C++; the others use
-    /// [`Self::expand`].
+    /// `SecRule` (nothing for the other kinds, as in C++).
     pub fn expand_in_rule(&self, t: &Transaction<'_>, rule: &Rule) -> Cow<'_, [u8]> {
         self.expand_with(t, Some(rule).filter(|r| r.is_sec_rule()))
     }

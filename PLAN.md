@@ -53,10 +53,6 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   server takes, as libcurl without `CURLOPT_TIMEOUT` does in C++: an audit
   log server that hangs holds the request. A timeout needs a value (and,
   for the audit log, a decision on what a timed out entry is).
-- **`%{rule.*}` expands in `setvar` only.** In `msg`, `logdata`, `tag`,
-  a target key (`TX:%{rule.id}`) or an operator's parameter the `RULE`
-  macros give nothing (as in C++). Expanding them everywhere would need a
-  guard against `msg:'%{rule.msg}'` expanding itself.
 - **`FULL_REQUEST` is built for every request** (the request headers and
   a copy of the body), though CRS does not read it. Building it when it is
   read would save a copy of the body per request; it means taking it out

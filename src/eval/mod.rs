@@ -31,6 +31,10 @@ pub(crate) struct EvalState<'a> {
     pub(crate) chained_rule_parents: Vec<&'a Rule>,
     /// Matched strings, used by the `capture` action.
     pub(crate) matched: Vec<Vec<u8>>,
+    /// Set while a rule's `msg` or `logdata` is expanded as the value of
+    /// `RULE:msg` or `RULE:logdata`: inside it, those two give nothing, so
+    /// that `msg:'%{rule.msg}'` does not expand itself without end.
+    pub(crate) expanding_rule_text: std::cell::Cell<bool>,
     /// Buffers reused by rule evaluation.
     pub(crate) scratch: EvalScratch<'a>,
 }

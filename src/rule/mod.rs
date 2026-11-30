@@ -229,12 +229,12 @@ impl Rule {
 
     /// The expanded `logdata` of the rule (empty without one).
     pub fn log_data(&self, t: &Transaction<'_>) -> Vec<u8> {
-        self.actions.log_data().map(|l| l.data(t)).unwrap_or_default()
+        self.actions.log_data().map(|l| l.data(t, self)).unwrap_or_default()
     }
 
     /// The expanded `msg` of the rule (empty without one).
     pub fn msg(&self, t: &Transaction<'_>) -> Vec<u8> {
-        self.actions.msg().map(|m| m.data(t)).unwrap_or_default()
+        self.actions.msg().map(|m| m.data(t, self)).unwrap_or_default()
     }
 
     /// The `severity` of the rule.
@@ -266,7 +266,7 @@ impl Rule {
 
     /// Whether one of the rule's `tag`s expands to `name`.
     pub fn contains_tag(&self, name: &str, t: &Transaction<'_>) -> bool {
-        self.actions.tags().any(|tag| *tag.string.expand(t) == *name.as_bytes())
+        self.actions.tags().any(|tag| *tag.string.expand_in_rule(t, self) == *name.as_bytes())
     }
 
     /// The `(prefix, href)` of the rule's `xmlns` actions, including the

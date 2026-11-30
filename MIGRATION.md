@@ -1142,6 +1142,19 @@ semantics).
   Rust API has `ModSecurity::remove_server_log_cb`). *Why:* the C API
   behaves as the library it replaces. Regression test (modsecurity-capi):
   `modsecurity::tests::a_null_log_callback_removes_the_callback`.
+- **`%{rule.*}` expands in every string of a `SecRule`.** *C++:* the
+  macros of `RULE` (`%{rule.id}`, `%{rule.msg}`, `%{rule.logdata}`,
+  `%{rule.rev}`, `%{rule.severity}`) gave the rule's properties in
+  `setvar` only; in `msg`, `logdata`, `tag`, the operator's parameter and
+  the other actions (`initcol`, `setuid`, `redirect`, ...) they gave
+  nothing. *Here:* they give the rule's properties wherever a rule's
+  string is expanded (still not in `SecAction` and `SecRuleScript`
+  rules, as in C++). Inside the expansion of `RULE:msg` or
+  `RULE:logdata`, those two give nothing, so a `msg` that names its own
+  `%{rule.msg}` is expanded once instead of without end. *Why:* approved
+  by the owner; a message or tag naming its rule's id is a common need.
+  Regression test:
+  `variables::rule::tests::rule_macros_in_the_strings_of_a_rule`.
 
 ## Verification
 

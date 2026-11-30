@@ -36,9 +36,10 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
 
     // --- text ----------------------------------------------------------
 
-    /// `string` with its macros expanded for this transaction.
+    /// `string` with its macros expanded for this transaction, as a string
+    /// of the rule (`%{rule.id}` is its id).
     pub fn expand(&self, string: &RunTimeString) -> Vec<u8> {
-        string.expand(self.t).into_owned()
+        string.expand_in_rule(self.t, self.rule).into_owned()
     }
 
     // --- rule message --------------------------------------------------

@@ -211,7 +211,7 @@ impl Variable {
                     // The key is the name, which is empty for `TX`.
                     CollectionKey::All | CollectionKey::Key => tx.resolve_multi_matches(self.name().as_bytes(), l, ke),
                     CollectionKey::Regex(r) => tx.resolve_regex(r, l, ke),
-                    CollectionKey::Dynamic(string) => tx.resolve_multi_matches(&string.expand(t), l, ke),
+                    CollectionKey::Dynamic(string) => tx.resolve_multi_matches(&key_of(string, t, rule), l, ke),
                 }
             }
             Source::Persistent(collection, key) => {
@@ -222,7 +222,7 @@ impl Variable {
                         t.stored(binding.resolve(self.name().as_bytes(), app, l, ke))
                     }
                     CollectionKey::Regex(regex) => t.stored(binding.resolve_regex(regex, app, l, ke)),
-                    CollectionKey::Dynamic(string) => t.stored(binding.resolve(&string.expand(t), app, l, ke)),
+                    CollectionKey::Dynamic(string) => t.stored(binding.resolve(&key_of(string, t, rule), app, l, ke)),
                 }
             }
             Source::Rule(selector) => rule::evaluate(selector, t, rule, l),
@@ -463,4 +463,13 @@ pub fn string_match_resolve(t: &Transaction<'_>, variable: &str) -> Result<Vec<u
         }
     };
     Ok(vv.unwrap_or_default())
+}
+
+/// A key written with macros (`TX:%{tx.name}`), expanded for `t`: as a
+/// string of `rule` when there is one (`%{rule.id}` is its id).
+fn key_of<'s>(key: &'s RunTimeString, t: &Transaction<'_>, rule: Option<&Rule>) -> std::borrow::Cow<'s, [u8]> {
+    match rule {
+        Some(rule) => key.expand_in_rule(t, rule),
+        None => key.expand(t),
+    }
 }

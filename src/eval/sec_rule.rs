@@ -52,7 +52,7 @@ impl<'a> RuleRun<'_, 'a> {
                     );
                     if sec_rule.operator.evaluate(self.t, rule, value_after_trans, self.rm) {
                         let operator = &sec_rule.operator.op;
-                        let param = sec_rule.operator.message_param(self.t);
+                        let param = sec_rule.operator.message_param(self.t, rule);
                         self.rm.matched = Some(Matched { operator, param, value: v.clone() });
                         for i in v.origin() {
                             self.rm.reference.extend_from_slice(i.to_text().as_bytes());
@@ -112,7 +112,7 @@ impl<'a> RuleRun<'_, 'a> {
             if crate::DebugSink::debug_enabled(t, 4) {
                 // `"expanded"`, and `Was: "as written"` after it for a
                 // parameter with macros.
-                let mut eparam = [&b"\""[..], &s.expand(t), b"\""].concat();
+                let mut eparam = [&b"\""[..], &s.expand_in_rule(t, rule), b"\""].concat();
                 if s.contains_macro() {
                     eparam.extend_from_slice(b" Was: \"");
                     eparam.extend_from_slice(&s.text());

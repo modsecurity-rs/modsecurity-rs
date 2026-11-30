@@ -83,17 +83,33 @@ fn severity(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>
 /// `RULE:logdata`: the expanded `logdata` of the rule or of the nearest
 /// chain parent with one.
 fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
-    if let Some(r) = find_in_chain(t, rule, |r| r.has_log_data()) {
-        add_variable_origin(RULE_LOGDATA, &r.log_data(t), l);
+    if let Some(r) = find_in_chain(t, rule, |r| r.has_log_data())
+        && let Some(text) = expand_rule_text(t, || r.log_data(t))
+    {
+        add_variable_origin(RULE_LOGDATA, &text, l);
     }
 }
 
 /// `RULE:msg`: the expanded `msg` of the rule or of the nearest chain
 /// parent with one.
 fn msg(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
-    if let Some(r) = find_in_chain(t, rule, |r| r.has_msg()) {
-        add_variable_origin(RULE_MSG, &r.msg(t), l);
+    if let Some(r) = find_in_chain(t, rule, |r| r.has_msg())
+        && let Some(text) = expand_rule_text(t, || r.msg(t))
+    {
+        add_variable_origin(RULE_MSG, &text, l);
     }
+}
+
+/// `expand()`, a rule's `msg` or `logdata` expanded, unless one of them is
+/// being expanded already: their macros may name `RULE:msg` and
+/// `RULE:logdata`, which are expanded once, and give nothing inside.
+fn expand_rule_text(t: &Transaction<'_>, expand: impl FnOnce() -> Vec<u8>) -> Option<Vec<u8>> {
+    if t.eval.expanding_rule_text.replace(true) {
+        return None;
+    }
+    let text = expand();
+    t.eval.expanding_rule_text.set(false);
+    Some(text)
 }
 
 /// The properties in the order `RULE` lists them.
@@ -125,5 +141,55 @@ pub(crate) fn evaluate(selector: &Selector, t: &Transaction<'_>, rule: Option<&R
                 property(t, rule, l);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::instance::ModSecurity;
+    use crate::rules_set::RulesSet;
+    use crate::transaction::Transaction;
+
+    /// The macros of `RULE` give the rule's properties in every string of
+    /// a `SecRule`: `msg`, `logdata`, `tag`, the operator's parameter.
+    /// (They gave nothing but in `setvar`.) A `msg` that names `RULE:msg` (or a
+    /// `logdata` that names it back) is expanded once: inside, `RULE:msg`
+    /// and `RULE:logdata` give nothing.
+    #[test]
+    fn rule_macros_in_the_strings_of_a_rule() {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules
+            .load(
+                r#"
+            SecRuleEngine On
+            SecAction "id:1,phase:1,pass,nolog,setvar:tx.20=seen-20"
+            SecRule TX:20 "@streq seen-%{rule.id}" "id:20,phase:1,pass,log,msg:'rule %{rule.id}',logdata:'%{rule.msg}!',tag:'id-%{rule.id}'"
+            SecRule REQUEST_METHOD "@rx ." "id:30,phase:1,pass,log,msg:'m %{rule.msg} %{rule.logdata}',logdata:'d %{rule.msg}'"
+        "#,
+            )
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        let messages: Vec<_> = t
+            .rule_messages()
+            .iter()
+            .map(|m| {
+                let tags: Vec<_> = m.tags().map(<[u8]>::to_vec).collect();
+                (m.message().to_vec(), m.data().to_vec(), tags)
+            })
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                (b"rule 20".to_vec(), b"rule 20!".to_vec(), vec![b"id-20".to_vec()]),
+                // Inside the expansion of RULE:msg, RULE:msg and
+                // RULE:logdata give nothing: RULE:msg is "m  ", RULE:logdata
+                // "d ". The msg is "m " + "m  " + " " + "d ", the logdata
+                // "d " + "m  ".
+                (b"m m   d ".to_vec(), b"d m  ".to_vec(), vec![]),
+            ]
+        );
     }
 }

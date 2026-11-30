@@ -10,6 +10,7 @@
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
+use crate::rule::Rule;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 
@@ -23,9 +24,9 @@ impl Tag {
         Tag { string: z }
     }
 
-    /// The tag, with its macros expanded for `t`.
-    pub fn tag(&self, t: &Transaction<'_>) -> Vec<u8> {
-        self.string.expand(t).into_owned()
+    /// The tag, with its macros expanded for `t` as a string of `rule`.
+    pub fn tag(&self, t: &Transaction<'_>, rule: &Rule) -> Vec<u8> {
+        self.string.expand_in_rule(t, rule).into_owned()
     }
 }
 
