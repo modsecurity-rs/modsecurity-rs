@@ -95,4 +95,11 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a
             t.eval.marker = None;
         }
     }
+
+    // `skip` counts the rules of its phase: what it did not use up ends
+    // here, instead of skipping the first rules of the next phase.
+    if t.eval.skip_next > 0 {
+        crate::ms_dbg!(t, 9, "The skip of {} more rule(s) ends with this phase.", t.eval.skip_next);
+        t.eval.skip_next = 0;
+    }
 }

@@ -1075,6 +1075,15 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
 Faithfully *kept* C++ quirks are documented at their site (e.g.
 `SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`
 semantics).
+- **A `skip` ends with its phase.** *C++:* the rules `skip:N` had not
+  skipped by the end of its phase were skipped at the start of the next
+  one: a phase 1 `skip:5` with two rules after it also skipped the first
+  three rules of phase 2, `deny` rules included. *Here:* the skip ends
+  with its phase (the debug log says so at level 9), as the ModSecurity
+  reference describes `skip` and as a `skipAfter` without its marker
+  already ends. *Why:* rules of a phase cannot know how many rules follow
+  them, and the next phase's rules were turned off by accident.
+  Regression test: `rules_set::tests::a_skip_ends_with_its_phase`.
 
 ## Verification
 

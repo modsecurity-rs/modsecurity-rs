@@ -285,6 +285,23 @@ mod tests {
         assert_eq!(status_of(&rules), Some(403));
     }
 
+    /// A `skip` that goes beyond the end of its phase does not skip rules
+    /// of the next phase.
+    #[test]
+    fn a_skip_ends_with_its_phase() {
+        let mut rules = RulesSet::new();
+        rules
+            .load(
+                "SecRuleEngine On\n\
+                 SecAction \"id:1,phase:1,pass,nolog,skip:5\"\n\
+                 SecRule ARGS \"@rx x\" \"id:2,phase:1,deny,status:401\"\n\
+                 SecRule ARGS \"@rx x\" \"id:3,phase:2,deny,status:403\"\n",
+            )
+            .unwrap();
+        // Rule 2 is skipped; rule 3, in the next phase, is not.
+        assert_eq!(status_of(&rules), Some(403));
+    }
+
     #[test]
     fn a_skip_after_goes_on_to_its_marker_in_a_later_phase() {
         // The marker is before the skipping rule: in phase 2 it comes after
