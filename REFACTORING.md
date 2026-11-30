@@ -2145,3 +2145,29 @@ Instructions per request (callgrind, before -> after): upstream
 rule load +0.12%. A first version of `to_hex_limited` called a helper per
 byte that was not inlined: `corpus_pl4` +1.2%, as `to_hex_if_needed`
 runs for the key of every match; the loop is in one function again.
+
+
+## Design items after the second survey
+
+- **nginx formats a rule message only when the error log keeps it.** The
+  module's server log callback took the text of each message, which the
+  engine formatted for every matching rule that logs, and nginx dropped it
+  below `info` (the default level is `error`). The callback takes the
+  message (`LogProperties::RULE_MESSAGE`) and formats it only when the
+  request's log keeps `info`. nginx with CRS PL1 and `error_log warn`, a
+  blocked SQLi GET: 1,535,400 -> 1,447,550 instructions per request
+  (-5.7%).
+- **The HTTPS audit log writer keeps its connection.** Each entry made a
+  new `ureq` agent (loading the platform's trust store) and a new TLS
+  connection. `HttpsAgent` holds them; the writer makes one when it is
+  opened, before nginx forks, and it opens nothing until the first entry.
+- **`RunTimeString::expand(t)` and `expand_in_rule(t, rule)`.** `expand`
+  took an optional rule that only `setvar` passed, and that counted only
+  for a `SecRule`: the two functions say so.
+
+Looked at and left (see PLAN.md for the questions they raise): the copies
+of the request and response bodies (`REQUEST_BODY`, `FULL_REQUEST`,
+`RESPONSE_BODY`) cost no measurable time, and only `FULL_REQUEST`, which
+CRS does not read, could be built when read without copying the body for
+each rule that reads it; `capture` and `multiMatch` given by
+`SecRuleUpdateActionById` or `SecDefaultAction` stay without effect.

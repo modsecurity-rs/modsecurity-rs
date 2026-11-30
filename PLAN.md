@@ -43,6 +43,26 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   (`setvar:tx.a=a\"b`) and a space in a `ctl:ruleRemoveTarget*` key are
   refused, as in C++.
 
+- **`capture` and `multiMatch` added by `SecRuleUpdateActionById` or
+  `SecDefaultAction`** are accepted and have no effect (as in C++): the
+  rule's flags are set from its own actions only. Applying them would
+  make such rules capture or match each value; refusing them would refuse
+  configurations that load today.
+- **No timeout for HTTPS requests.** The HTTPS audit log writer (and
+  `SecRemoteRules`, the remote files of operators) waits as long as the
+  server takes, as libcurl without `CURLOPT_TIMEOUT` does in C++: an audit
+  log server that hangs holds the request. A timeout needs a value (and,
+  for the audit log, a decision on what a timed out entry is).
+- **`%{rule.*}` expands in `setvar` only.** In `msg`, `logdata`, `tag`,
+  a target key (`TX:%{rule.id}`) or an operator's parameter the `RULE`
+  macros give nothing (as in C++). Expanding them everywhere would need a
+  guard against `msg:'%{rule.msg}'` expanding itself.
+- **`FULL_REQUEST` is built for every request** (the request headers and
+  a copy of the body), though CRS does not read it. Building it when it is
+  read would save a copy of the body per request; it means taking it out
+  of the variable table (which Lua resolves through) for a computed
+  variable that remembers its offset.
+
 ## On hold
 
 Raised and set aside by the owner; not to be started without asking.
