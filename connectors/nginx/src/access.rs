@@ -99,12 +99,22 @@ enum Next {
     ReadBody,
     /// The body is read: give it to ModSecurity.
     InspectBody,
+    /// nginx could not read the body, and ended the request with the error
+    /// whose `error_page` this is.
+    ReadFailed,
 }
 
-fn next_step(ctx: &mut Ctx) -> Next {
+fn next_step(ctx: &mut Ctx, error_page: bool) -> Next {
     match ctx.body {
-        RequestBody::Inspected => Next::Return(NGX_DECLINED as ngx_int_t),
+        RequestBody::Inspected | RequestBody::Failed => Next::Return(NGX_DECLINED as ngx_int_t),
         _ if ctx.intervention_triggered => Next::Return(NGX_DECLINED as ngx_int_t),
+        // The error page of a request whose body nginx was reading: the
+        // read failed, and nginx ended the request with the error. (Waiting
+        // for the body, which will not come, left the request hanging.)
+        RequestBody::Reading if error_page => {
+            ctx.body = RequestBody::Failed;
+            Next::ReadFailed
+        }
         RequestBody::Reading => Next::Return(NGX_DONE as ngx_int_t),
         RequestBody::Read => Next::InspectBody,
         RequestBody::NotRequested => {
@@ -192,11 +202,15 @@ fn access_handler(request: &Request<'_>) -> ngx_int_t {
     // SAFETY: the context lives until the request pool is destroyed. Each
     // reference to it below ends before nginx is asked for the body: that
     // can call `ngx_http_modsecurity_request_read`, which reads the context.
-    match next_step(unsafe { &mut *ctx }) {
+    match next_step(unsafe { &mut *ctx }, request.error_page()) {
         Next::Return(rc) => return rc,
         Next::ReadBody => {
             let rc = request.read_body(Some(ngx_http_modsecurity_request_read));
             if rc == NGX_ERROR as ngx_int_t || rc >= NGX_HTTP_SPECIAL_RESPONSE as ngx_int_t {
+                // Not a body to inspect, also when the error page of `rc`
+                // runs this handler again.
+                // SAFETY: as above; nginx is done with the call.
+                unsafe { (*ctx).body = RequestBody::Failed };
                 return rc;
             }
             if rc == NGX_AGAIN as ngx_int_t {
@@ -206,6 +220,14 @@ fn access_handler(request: &Request<'_>) -> ngx_int_t {
             }
         }
         Next::InspectBody => {}
+        Next::ReadFailed => {
+            // The reference to the request that reading the body took is
+            // released by `ngx_http_modsecurity_request_read`, which nginx
+            // does not call when the read fails: it is released here, or the
+            // request is never freed.
+            request.release_body_reference();
+            return NGX_DECLINED as ngx_int_t;
+        }
     }
 
     // SAFETY: as above.

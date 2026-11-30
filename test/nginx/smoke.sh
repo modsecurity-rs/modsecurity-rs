@@ -3,9 +3,11 @@
 # CRS run (test/crs/run.sh: DetectionOnly behind a proxy) does not reach:
 # interventions in each phase, static files, headers added by other
 # modules, subrequests, a spooled request body, a request body rejected
-# part way with an error_page, and a response body rejected part way.
+# part way with an error_page, a response body rejected part way, and a
+# request body nginx cannot read (an invalid chunked body) with an
+# error_page.
 #
-# It builds nothing. Required environment:
+# It builds nothing; it needs curl and bash. Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
 #              --with-http_auth_request_module (test/crs/run.sh builds one at
 #              target/crs-<name>/nginx/sbin/nginx)
@@ -85,6 +87,7 @@ http {
         location /protected/ { auth_request /auth; }
         location = /auth { internal; return 204; }
         location /upload/ { error_page 405 =200 \$uri; }
+        location /badbody/ { error_page 400 /errpage/err.txt; }
         # A body in memory, in several buffers (one per chunk).
         location /errbody/ { client_body_buffer_size 16k; error_page 403 /errpage/err.txt; }
         # The response read in several buffers, over its limit.
@@ -173,6 +176,22 @@ received=$(wc -c < "$work/body" 2>/dev/null || echo 0)
 if [ "$received" -lt 200000 ] && grep -q 'Response body limit is marked to reject' "$work/logs/error.log"; then
     pass "a response body over SecResponseBodyLimit is not sent on"
 else fail "a response body over SecResponseBodyLimit is not sent on" "received $received of 200000 bytes"; fi
+
+# An invalid chunked body, after a valid chunk: nginx ends the request with
+# 400 while ModSecurity waits for the body (pause 0.5), or before it does
+# (pause 0). The error page is served, and the request ends.
+for pause in 0.5 0; do
+    got=$(bash -c '
+        exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1
+        printf "POST /badbody/index.txt HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n" >&3
+        sleep "$2"
+        printf "zz-not-a-chunk-size\r\n\r\n" >&3
+        timeout 3 cat <&3 | tr -d "\r" | tr "\n" " "' sh "$PORT" "$pause") || true
+    case "$got" in
+    "HTTP/1.1 400 "*"the error page"*) pass "an unreadable request body gets its error_page (pause $pause)" ;;
+    *) fail "an unreadable request body gets its error_page (pause $pause)" "got '$(printf %s "$got" | head -c 80)'" ;;
+    esac
+done
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)

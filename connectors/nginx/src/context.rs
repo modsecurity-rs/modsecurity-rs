@@ -58,6 +58,10 @@ pub enum RequestBody {
     Reading,
     /// Given to ModSecurity, and its request body phase run.
     Inspected,
+    /// nginx could not read it (an invalid chunked body, a client that
+    /// went away): an error ended the request, and there is nothing to
+    /// give ModSecurity, also not for its `error_page`.
+    Failed,
 }
 
 /// `ngx_http_modsecurity_main_conf_t`

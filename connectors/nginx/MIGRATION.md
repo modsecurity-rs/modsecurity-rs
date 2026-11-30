@@ -77,6 +77,17 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   reject logged for every buffer that followed. Checked by
   `test/nginx/smoke.sh` ("a response body over SecResponseBodyLimit is not
   sent on").
+- A request body nginx cannot read (an invalid chunked body, for one)
+  ends the request with nginx's error and its `error_page`, as without
+  ModSecurity. The C module marked the body as read before asking nginx
+  for it, and when nginx failed while reading it later, the context still
+  said it was being read: the error page's request either inspected the
+  partial body, or waited for a body that would not come and kept the
+  reference to the request that reading it had taken. The client got no
+  answer, or nginx's own error page instead of the configured one, and the
+  connection was not closed until nginx stopped ("open socket left").
+  Checked by `test/nginx/smoke.sh` ("an unreadable request body gets its
+  error_page", with nginx failing before and while ModSecurity waits).
 
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`
