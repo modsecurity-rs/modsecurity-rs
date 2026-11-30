@@ -99,6 +99,10 @@ pub struct Link {
     pub(crate) block_actions: Vec<Arc<RuleAction>>,
     /// The actions that `SecRuleUpdateActionById` adds to the rule.
     pub(crate) update_actions: Vec<Arc<RuleAction>>,
+    /// Whether the actions of the chain (the ones its first rule runs)
+    /// have a `sanitizeMatchedBytes`: its rules keep what their operators
+    /// match.
+    pub(crate) keeps_matched_bytes: bool,
 }
 
 impl Plan {
@@ -133,8 +137,17 @@ impl Step {
         if let Some(by) = by {
             return Step::Removed { rule: RuleEntry(entry.clone()), by };
         }
-        let chain =
+        let mut chain: Vec<Link> =
             std::iter::successors(Some(rule), |r| r.chain.next.as_deref()).map(|r| Link::compile(r, rules)).collect();
+        let first = &chain[0];
+        let own = rule.actions().after_tags().iter();
+        let keeps_matched_bytes = own
+            .chain(first.default_actions.iter().map(|a| &**a))
+            .chain(first.update_actions.iter().map(|a| &**a))
+            .any(|a| matches!(a, RuleAction::Sanitize(s) if s.keeps_matched_bytes()));
+        for link in &mut chain {
+            link.keeps_matched_bytes = keeps_matched_bytes;
+        }
         Step::Rule { rule: RuleEntry(entry.clone()), chain }
     }
 }
@@ -170,6 +183,7 @@ impl Link {
             default_actions,
             block_actions,
             update_actions,
+            keeps_matched_bytes: false,
         }
     }
 

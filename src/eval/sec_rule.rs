@@ -27,6 +27,15 @@ impl<'a> RuleRun<'_, 'a> {
         let EvalScratch { mut vars, mut e, mut values } = std::mem::take(&mut self.t.eval.scratch);
         vars.clear();
         self.targets(sec_rule, &mut vars);
+        // Only the rules of a chain with `sanitizeMatchedBytes` keep what
+        // their operators match: the others do nothing more per value.
+        let keeps_matched_bytes = link.keeps_matched_bytes;
+        if keeps_matched_bytes {
+            if !rule.chain.is_continuation {
+                self.t.eval.matched_bytes.clear();
+            }
+            self.t.eval.match_ranges = Some(Vec::new());
+        }
 
         for &var in &vars {
             e.clear();
@@ -50,6 +59,9 @@ impl<'a> RuleRun<'_, 'a> {
                         to_hex_limited(80, value_after_trans, false),
                         String::from_utf8_lossy(key)
                     );
+                    if keeps_matched_bytes && let Some(ranges) = &mut self.t.eval.match_ranges {
+                        ranges.clear();
+                    }
                     if sec_rule.operator.evaluate(self.t, rule, value_after_trans, self.rm) {
                         let operator = &sec_rule.operator.op;
                         let param = sec_rule.operator.message_param(self.t, rule);
@@ -65,6 +77,9 @@ impl<'a> RuleRun<'_, 'a> {
                         }
                         crate::ms_dbg!(self.t, 9, "Matched vars updated.");
                         self.t.vars.record_match(key, value_after_trans);
+                        if keeps_matched_bytes {
+                            self.keep_matched_bytes(key, value_after_trans);
+                        }
                         self.run_actions_on_match();
                         self.log(LogPoint::EachMatch);
                         global_ret = true;
@@ -74,6 +89,9 @@ impl<'a> RuleRun<'_, 'a> {
         }
         vars.clear();
         self.t.eval.scratch = EvalScratch { vars, e, values };
+        if keeps_matched_bytes {
+            self.t.eval.match_ranges = None;
+        }
 
         if !global_ret {
             crate::ms_dbg!(self.t, 4, "Rule returned 0.");
@@ -101,6 +119,16 @@ impl<'a> RuleRun<'_, 'a> {
         // message (see `log`).
         self.log(LogPoint::RuleEnd);
         true
+    }
+
+    /// Keeps the bytes of `value` (of the variable `key`) the operator
+    /// matched, for `sanitizeMatchedBytes`.
+    fn keep_matched_bytes(&mut self, key: &[u8], value: &[u8]) {
+        let eval = &mut self.t.eval;
+        if let Some(ranges) = &eval.match_ranges {
+            let matched = ranges.iter().filter_map(|r| value.get(r.clone()));
+            eval.matched_bytes.extend(matched.map(|bytes| (key.to_vec(), bytes.to_vec())));
+        }
     }
 
     /// Writes the operator, its parameter and the targets to the debug log.

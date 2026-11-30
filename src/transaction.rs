@@ -32,8 +32,10 @@ mod body;
 mod ctl;
 mod request;
 mod response;
+mod sanitize;
 
 pub(crate) use ctl::CtlOverrides;
+pub(crate) use sanitize::{Extent, Place, Sanitize};
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -112,6 +114,8 @@ pub(crate) struct BodyProcessing {
     pub(crate) xml: Option<Box<Xml>>,
     pub(crate) json: Json,
     pub(crate) multipart_part_tmp_files: Vec<Arc<MultipartPartTmpFile>>,
+    /// How the request body was parsed (`None`: it was not).
+    pub(crate) parsed: Option<sanitize::ParsedBody>,
 }
 
 /// What the rules decided and reported: the intervention, the messages
@@ -128,6 +132,8 @@ pub(crate) struct Outcome<'a> {
     /// The highest severity (the lowest number) of the rules that matched
     /// so far, set by the `severity` action; see [`Outcome::highest_severity_value`].
     pub(crate) highest_severity: Option<u8>,
+    /// What the `sanitize*` actions hide in the audit log.
+    pub(crate) sanitize: Sanitize,
 }
 
 impl Outcome<'_> {
@@ -227,6 +233,7 @@ impl<'a> Transaction<'a> {
                 xml: None,
                 json: Json::new(),
                 multipart_part_tmp_files: Vec::new(),
+                parsed: None,
             },
             ctl: CtlOverrides::new(rules),
             eval: EvalState::default(),
@@ -235,6 +242,7 @@ impl<'a> Transaction<'a> {
                 intervention: PendingIntervention::default(),
                 is_interrupted: false,
                 highest_severity: None,
+                sanitize: Sanitize::default(),
             },
             log_cb_data,
         };

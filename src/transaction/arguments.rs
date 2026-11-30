@@ -83,14 +83,7 @@ impl ArgumentWriter<'_> {
     }
 
     pub fn extract(&mut self, origin: ArgumentOrigin, body: &[u8], mut offset: usize) {
-        let separator = self
-            .rules
-            .properties
-            .settings
-            .sec_argument_separator
-            .as_ref()
-            .and_then(|s| s.as_bytes().first().copied())
-            .unwrap_or(b'&');
+        let separator = argument_separator(self.rules);
         // An empty input or a trailing separator produces no extra
         // argument. Each part is borrowed from the input; only its name and
         // value are copied, to be decoded.
@@ -108,6 +101,13 @@ impl ArgumentWriter<'_> {
             offset = offset + part.len() + 1;
         }
     }
+}
+
+/// The separator of the arguments of a query string or a URL-encoded body
+/// (`SecArgumentSeparator`).
+pub(crate) fn argument_separator(rules: &RulesSet) -> u8 {
+    let separator = rules.properties.settings.sec_argument_separator.as_ref();
+    separator.and_then(|s| s.as_bytes().first().copied()).unwrap_or(b'&')
 }
 
 /// The debug log of the transaction whose arguments are written.

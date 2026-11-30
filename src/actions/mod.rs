@@ -20,6 +20,7 @@ pub mod multi_match;
 pub mod no_audit_log;
 pub mod no_log;
 pub mod rule_action;
+pub mod sanitize;
 pub mod seclang;
 pub mod set_env;
 pub mod set_rsc;

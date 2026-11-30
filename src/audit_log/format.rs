@@ -25,8 +25,11 @@ pub(crate) fn entry(audit: &AuditLog, t: &Transaction<'_>, parts: Parts) -> Vec<
 pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize, md5: &str) -> Vec<u8> {
     let tstr = crate::utils::system::strftime_local(t.time_stamp, "[%d/%b/%Y:%H:%M:%S %z]");
     let mut ss: Vec<u8> = Vec::new();
-    let rh = &t.vars.request_headers;
-    ss.extend_from_slice(&dash_if_empty(rh.resolve_first(b"Host").as_deref()));
+    let header = |name: &[u8]| {
+        let value = t.vars.request_headers.resolve_first(name)?;
+        Some(t.logged_request_header(name, &value).into_owned())
+    };
+    ss.extend_from_slice(&dash_if_empty(header(b"Host").as_deref()));
     ss.push(b' ');
     ss.extend_from_slice(&dash_if_empty(Some(t.http.client_ip_address.as_bytes())));
     ss.push(b' ');
@@ -38,20 +41,20 @@ pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize
     ss.push(b'"');
     ss.extend_from_slice(&dash_if_empty(Some(t.vars.request_method.value())));
     ss.push(b' ');
-    ss.extend_from_slice(&t.http.uri);
+    ss.extend_from_slice(&t.logged_uri());
     ss.push(b' ');
     ss.extend_from_slice(b"HTTP/");
     ss.extend_from_slice(t.http.http_version.as_bytes());
     ss.extend_from_slice(b"\" ");
     ss.extend_from_slice(format!("{} {} ", t.http.http_code_returned, t.http.response_body.len()).as_bytes());
-    ss.extend_from_slice(&dash_if_empty(rh.resolve_first(b"REFERER").as_deref()));
+    ss.extend_from_slice(&dash_if_empty(header(b"REFERER").as_deref()));
     ss.push(b' ');
     ss.push(b'"');
-    ss.extend_from_slice(&dash_if_empty(rh.resolve_first(b"User-Agent").as_deref()));
+    ss.extend_from_slice(&dash_if_empty(header(b"User-Agent").as_deref()));
     ss.extend_from_slice(b"\" ");
     ss.extend_from_slice(t.id.as_bytes());
     ss.push(b' ');
-    ss.extend_from_slice(&dash_if_empty(rh.resolve_first(b"REFERER").as_deref()));
+    ss.extend_from_slice(&dash_if_empty(header(b"REFERER").as_deref()));
     ss.push(b' ');
     ss.extend_from_slice(filename.as_bytes());
     ss.push(b' ');
@@ -93,7 +96,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         a.extend_from_slice(p);
         a.extend_from_slice(&dash_if_empty(Some(t.vars.request_method.value())));
         a.push(b' ');
-        a.extend_from_slice(&t.http.uri);
+        a.extend_from_slice(&t.logged_uri());
         a.extend_from_slice(b" HTTP/");
         line(&mut a, t.http.http_version.as_bytes());
         let mut l = Vec::new();
@@ -103,14 +106,14 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
             a.extend_from_slice(p);
             a.extend_from_slice(&h.key_with_collection()[pos.min(h.key_with_collection().len())..]);
             a.extend_from_slice(b": ");
-            line(&mut a, h.value());
+            line(&mut a, &t.logged_request_header(h.key(), h.value()));
         }
         line(&mut a, p);
     }
     if parts.contains(Parts::C) && !t.http.request_body.is_empty() {
         section(&mut a, "C");
         a.extend_from_slice(p);
-        line(&mut a, &t.http.request_body);
+        line(&mut a, &t.logged_request_body());
         line(&mut a, p);
     }
     if parts.contains(Parts::D) {
@@ -137,7 +140,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
             a.extend_from_slice(p);
             a.extend_from_slice(h.key());
             a.extend_from_slice(b": ");
-            line(&mut a, h.value());
+            line(&mut a, &t.logged_response_header(h.key(), h.value()));
         }
     }
     line(&mut a, p);
@@ -199,9 +202,9 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     g.add("method", &dash_if_empty(Some(t.vars.request_method.value())));
     g.add("http_version", t.http.http_version.as_bytes());
     g.add("hostname", t.http.request_host_name.as_bytes());
-    g.add("uri", &t.http.uri);
+    g.add("uri", &t.logged_uri());
     if parts.contains(Parts::C) {
-        g.add("body", to_hex_if_needed(&t.http.request_body, false).as_bytes());
+        g.add("body", to_hex_if_needed(&t.logged_request_body(), false).as_bytes());
     }
     if parts.contains(Parts::B) {
         g.string(b"headers");
@@ -210,7 +213,7 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         t.vars.request_headers.resolve(&mut l);
         for h in &l {
             g.string(to_hex_if_needed(h.key(), false).as_bytes());
-            g.string(to_hex_if_needed(h.value(), false).as_bytes());
+            g.string(to_hex_if_needed(&t.logged_request_header(h.key(), h.value()), false).as_bytes());
         }
         g.map_close();
     }
@@ -230,7 +233,7 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         t.vars.response_headers.resolve(&mut l);
         for h in &l {
             g.string(h.key());
-            g.string(h.value());
+            g.string(&t.logged_response_header(h.key(), h.value()));
         }
         g.map_close();
     }

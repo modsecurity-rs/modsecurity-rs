@@ -73,6 +73,7 @@ rule_actions! {
     NoLog(actions::no_log::NoLog),
     Pass(disruptive::pass::Pass),
     Redirect(disruptive::redirect::Redirect),
+    Sanitize(actions::sanitize::Sanitize),
     SetEnv(actions::set_env::SetENV),
     SetRsc(actions::set_rsc::SetRSC),
     SetSid(actions::set_sid::SetSID),

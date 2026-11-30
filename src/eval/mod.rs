@@ -31,6 +31,13 @@ pub(crate) struct EvalState<'a> {
     pub(crate) chained_rule_parents: Vec<&'a Rule>,
     /// Matched strings, used by the `capture` action.
     pub(crate) matched: Vec<Vec<u8>>,
+    /// While a rule of a chain with `sanitizeMatchedBytes` runs: where its
+    /// operator matched in the value it was given, as the operator
+    /// reported it.
+    pub(crate) match_ranges: Option<Vec<std::ops::Range<usize>>>,
+    /// What the rules of such a chain matched: the bytes, by variable
+    /// (`ARGS:a`). Emptied when the next such chain starts.
+    pub(crate) matched_bytes: Vec<(Vec<u8>, Vec<u8>)>,
     /// Set while a rule's `msg` or `logdata` is expanded as the value of
     /// `RULE:msg` or `RULE:logdata`: inside it, those two give nothing, so
     /// that `msg:'%{rule.msg}'` does not expand itself without end.

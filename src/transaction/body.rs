@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use crate::transaction::arguments::{ArgumentOrigin, ArgumentWriter};
+use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{RequestBodyProcessor, RequestBodyType, Transaction};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_body::multipart::{self, Entries, Flag, Multipart, MultipartPartTmpFile, Uploads};
@@ -49,11 +50,13 @@ impl Transaction<'_> {
             Processor::Xml if over_limit => {}
             #[cfg(feature = "libxml2")]
             Processor::Xml => {
+                self.body.parsed = Some(ParsedBody::Xml);
                 let result = self.parse_xml_body();
                 self.set_reqbody_result("XML parsing error: ", result);
             }
             Processor::Json if over_limit => {}
             Processor::Json => {
+                self.body.parsed = Some(ParsedBody::Json);
                 // An empty body is not an error.
                 let result =
                     self.parse_json_body().or_else(|e| if self.http.request_body.is_empty() { Ok(()) } else { Err(e) });
@@ -63,6 +66,7 @@ impl Transaction<'_> {
             Processor::UrlEncoded => {
                 self.vars.offset += 1;
                 if !over_limit {
+                    self.body.parsed = Some(ParsedBody::UrlEncoded);
                     let off = self.vars.offset;
                     ArgumentWriter {
                         vars: &mut self.vars,
@@ -169,6 +173,8 @@ impl Transaction<'_> {
             }
             no_files_length = m.reqbody_no_files_length as u64;
             m.multipart_complete(self);
+            // The parts are reported with their offsets after this.
+            self.body.parsed = Some(ParsedBody::Multipart { base: self.vars.offset + 1 });
             error = m.error().map(str::to_owned);
             self.http.request_body = body;
         }

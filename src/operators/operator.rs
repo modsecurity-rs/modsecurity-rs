@@ -200,6 +200,9 @@ impl Context for MatchContext<'_, '_, '_> {
     /// in the reference of the rule message).
     fn offset(&mut self, offset: usize, len: usize) {
         self.rm.reference.extend_from_slice(format!("o{},{}", offset, len).as_bytes());
+        if let Some(ranges) = &mut self.t.eval.match_ranges {
+            ranges.push(offset..offset.saturating_add(len));
+        }
     }
 
     fn geo_db(&self) -> Option<std::sync::Arc<modsecurity_operators::geo_lookup::GeoDb>> {

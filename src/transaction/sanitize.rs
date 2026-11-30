@@ -1,0 +1,365 @@
+//! The `sanitize*` actions: what they ask the audit log to hide
+//! ([`Sanitize`]), and the request and response as the audit log writes
+//! them, with that hidden.
+//!
+//! Nothing is changed in the transaction: rules see every value as it was
+//! sent. A value is hidden where the audit log writes it, when the entry
+//! is written: the text the log writes (the query string of the URI, a
+//! header, the request body) is read again as the engine read it when it
+//! made the variable, and each byte to hide is written `*`. A name marked
+//! in phase 1 also hides an argument of the body, parsed later.
+
+use std::borrow::Cow;
+use std::ops::Range;
+
+use modsecurity_body::json::Json;
+use modsecurity_compat::chars::{find_from, getline_split, is_space};
+use modsecurity_transformations::url::urldecode_nonstrict_inplace;
+
+use super::Transaction;
+use super::arguments::argument_separator;
+use crate::variables::variable_value::VariableValue;
+
+/// Where a value to hide is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// An argument (`ARGS`): in the query string and in the request body.
+    Argument,
+    /// A request header (`REQUEST_HEADERS`).
+    RequestHeader,
+    /// A response header (`RESPONSE_HEADERS`).
+    ResponseHeader,
+    /// A cookie (`REQUEST_COOKIES`): its value in the `Cookie` headers.
+    Cookie,
+}
+
+impl Place {
+    /// The place of the values of the variable `collection` (`ARGS`,
+    /// `REQUEST_HEADERS_NAMES`, ...); `None` for a variable whose values
+    /// cannot be hidden. The names of a variable stand for their values.
+    pub(crate) fn of_collection(collection: &[u8]) -> Option<Place> {
+        let collection = collection.to_ascii_uppercase();
+        let values = collection.strip_suffix(b"_NAMES").unwrap_or(&collection);
+        match values {
+            b"ARGS" | b"ARGS_GET" | b"ARGS_POST" => Some(Place::Argument),
+            b"REQUEST_HEADERS" => Some(Place::RequestHeader),
+            b"RESPONSE_HEADERS" => Some(Place::ResponseHeader),
+            b"REQUEST_COOKIES" => Some(Place::Cookie),
+            _ => None,
+        }
+    }
+
+    /// What the debug log calls it.
+    pub(crate) fn describe(self) -> &'static str {
+        match self {
+            Place::Argument => "argument",
+            Place::RequestHeader => "request header",
+            Place::ResponseHeader => "response header",
+            Place::Cookie => "cookie",
+        }
+    }
+}
+
+/// How much of a value is hidden.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Extent {
+    /// All of it.
+    Whole,
+    /// Where the value has `bytes` (what an operator matched), those bytes
+    /// but the first `keep_start` and the last `keep_end` of them. All of
+    /// the value when it does not have them as they are (they were
+    /// matched after a transformation, or they are encoded in the text
+    /// the log writes).
+    Bytes { bytes: Vec<u8>, keep_start: usize, keep_end: usize },
+}
+
+/// A value to hide: the values named `name` (in any case) at `place`.
+#[derive(Debug)]
+struct Mark {
+    place: Place,
+    name: Vec<u8>,
+    extent: Extent,
+}
+
+/// What the `sanitize*` actions of a transaction asked the audit log to
+/// hide.
+#[derive(Debug, Default)]
+pub(crate) struct Sanitize {
+    marks: Vec<Mark>,
+}
+
+impl Sanitize {
+    /// Hides `extent` of the values named `name` at `place`.
+    pub(crate) fn hide(&mut self, place: Place, name: &[u8], extent: Extent) {
+        let known =
+            self.marks.iter().any(|m| m.place == place && m.extent == extent && m.name.eq_ignore_ascii_case(name));
+        if !known {
+            self.marks.push(Mark { place, name: name.to_vec(), extent });
+        }
+    }
+
+    /// Whether something is hidden at `place`.
+    fn hides_at(&self, place: Place) -> bool {
+        self.marks.iter().any(|m| m.place == place)
+    }
+
+    /// Whether something is hidden of the values named `name` at `place`.
+    fn hides(&self, place: Place, name: &[u8]) -> bool {
+        self.extents(place, name).next().is_some()
+    }
+
+    fn extents<'s>(&'s self, place: Place, name: &'s [u8]) -> impl Iterator<Item = &'s Extent> {
+        self.marks.iter().filter(move |m| m.place == place && m.name.eq_ignore_ascii_case(name)).map(|m| &m.extent)
+    }
+
+    /// Hides in `value` (its text as the log writes it) what is marked of
+    /// the values named `name` at `place`. Returns whether it hid
+    /// something.
+    fn apply(&self, place: Place, name: &[u8], value: &mut [u8]) -> bool {
+        let mut whole = false;
+        let mut parts = Vec::new();
+        let mut marked = false;
+        for extent in self.extents(place, name) {
+            marked = true;
+            match extent {
+                Extent::Whole => whole = true,
+                Extent::Bytes { bytes, keep_start, keep_end } => {
+                    let found = occurrences(value, bytes);
+                    whole |= found.is_empty();
+                    for at in found {
+                        let start = at.start + keep_start;
+                        let end = at.end.saturating_sub(*keep_end);
+                        if start < end {
+                            parts.push(start..end);
+                        }
+                    }
+                }
+            }
+        }
+        if whole {
+            value.fill(b'*');
+        } else {
+            for part in parts {
+                value[part].fill(b'*');
+            }
+        }
+        marked && !value.is_empty()
+    }
+
+    /// Hides the values of the arguments of `form` (a query string or a
+    /// URL-encoded body) whose name is marked, its pairs separated by
+    /// `separator` as [`Transaction::extract_arguments`] reads them.
+    /// Returns whether it hid something.
+    fn apply_to_form(&self, form: &mut [u8], separator: u8) -> bool {
+        let mut hid = false;
+        let mut start = 0;
+        while start < form.len() {
+            let end = form[start..].iter().position(|&c| c == separator).map_or(form.len(), |p| start + p);
+            if let Some(eq) = form[start..end].iter().position(|&c| c == b'=') {
+                let mut name = form[start..start + eq].to_vec();
+                urldecode_nonstrict_inplace(&mut name);
+                hid |= self.apply(Place::Argument, &name, &mut form[start + eq + 1..end]);
+            }
+            start = end + 1;
+        }
+        hid
+    }
+
+    /// Hides the values of the cookies of a `Cookie` header whose name
+    /// is marked. Returns whether it hid something.
+    fn apply_to_cookies(&self, header: &mut [u8]) -> bool {
+        let mut hid = false;
+        for (name, value) in cookies(header) {
+            let name = header[name].to_vec();
+            hid |= self.apply(Place::Cookie, &name, &mut header[value]);
+        }
+        hid
+    }
+
+    /// Hides, everywhere in `text`, `value` (an argument named `name`, as
+    /// it was read) with what is marked for that argument. For a body
+    /// whose text of a value is not known.
+    fn apply_to_occurrences(&self, text: &mut [u8], name: &[u8], value: &[u8]) -> bool {
+        let mut hid = false;
+        for at in occurrences(text, value) {
+            hid |= self.apply(Place::Argument, name, &mut text[at]);
+        }
+        hid
+    }
+}
+
+/// Where `needle` is in `haystack`, without overlaps; nowhere when it is
+/// empty.
+fn occurrences(haystack: &[u8], needle: &[u8]) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    if needle.is_empty() {
+        return found;
+    }
+    let mut from = 0;
+    while let Some(start) = find_from(haystack, needle, from) {
+        found.push(start..start + needle.len());
+        from = start + needle.len();
+    }
+    found
+}
+
+/// The cookies of a `Cookie` header as `add_request_header` reads them:
+/// where the name and the value of each are in `header`.
+fn cookies(header: &[u8]) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut pieces = getline_split(header, b';').peekable();
+    while let Some(piece) = pieces.next() {
+        let mut len = piece.len();
+        let next = start + len + 1;
+        if pieces.peek().is_none() {
+            // Whitespace after the last cookie is dropped.
+            len = piece.iter().rposition(|&ch| !is_space(ch)).map_or(0, |p| p + 1);
+        }
+        let piece = &piece[..len];
+        let (name, value) = match piece.iter().position(|&c| c == b'=') {
+            None => (0..len, len..len),
+            Some(p) => (0..p, p + 1..len),
+        };
+        // Leading whitespace is trimmed from the name.
+        let blanks = piece[name.clone()].iter().take_while(|&&ch| is_space(ch)).count();
+        if name.len() > blanks {
+            found.push((start + blanks..start + name.end, start + value.start..start + value.end));
+        }
+        start = next;
+    }
+    found
+}
+
+/// How a request body was parsed, for the audit log to find its
+/// arguments in it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParsedBody {
+    UrlEncoded,
+    /// The origins of the `ARGS_POST` values are their place in the body
+    /// after `base`.
+    Multipart {
+        base: usize,
+    },
+    Json,
+    #[cfg(feature = "libxml2")]
+    Xml,
+}
+
+/// The request and response as the audit log writes them.
+impl Transaction<'_> {
+    /// The URI, the values of its query string's hidden arguments hidden.
+    pub(crate) fn logged_uri(&self) -> Cow<'_, [u8]> {
+        let uri = &self.http.uri;
+        let sanitize = &self.outcome.sanitize;
+        let Some(query) = uri.iter().position(|&c| c == b'?').filter(|_| sanitize.hides_at(Place::Argument)) else {
+            return Cow::Borrowed(uri);
+        };
+        let mut logged = uri.clone();
+        if sanitize.apply_to_form(&mut logged[query + 1..], argument_separator(self.rules)) {
+            Cow::Owned(logged)
+        } else {
+            Cow::Borrowed(uri)
+        }
+    }
+
+    /// The value of the request header `name`, hidden when it is, and
+    /// for a `Cookie` header with the values of its hidden cookies
+    /// hidden.
+    pub(crate) fn logged_request_header<'v>(&self, name: &[u8], value: &'v [u8]) -> Cow<'v, [u8]> {
+        let sanitize = &self.outcome.sanitize;
+        if sanitize.marks.is_empty() {
+            return Cow::Borrowed(value);
+        }
+        let mut logged = value.to_vec();
+        let mut hid = sanitize.apply(Place::RequestHeader, name, &mut logged);
+        if name.eq_ignore_ascii_case(b"cookie") && sanitize.hides_at(Place::Cookie) {
+            hid |= sanitize.apply_to_cookies(&mut logged);
+        }
+        if hid { Cow::Owned(logged) } else { Cow::Borrowed(value) }
+    }
+
+    /// The value of the response header `name`, hidden when it is.
+    pub(crate) fn logged_response_header<'v>(&self, name: &[u8], value: &'v [u8]) -> Cow<'v, [u8]> {
+        let sanitize = &self.outcome.sanitize;
+        if !sanitize.hides(Place::ResponseHeader, name) {
+            return Cow::Borrowed(value);
+        }
+        let mut logged = value.to_vec();
+        sanitize.apply(Place::ResponseHeader, name, &mut logged);
+        Cow::Owned(logged)
+    }
+
+    /// The request body, the values of its hidden arguments hidden: found
+    /// as its processor found them (a URL-encoded or JSON body), at the
+    /// place the processor reported (multipart), or wherever their value
+    /// is (XML, or a multipart value not at its place).
+    pub(crate) fn logged_request_body(&self) -> Cow<'_, [u8]> {
+        let body = &self.http.request_body;
+        let sanitize = &self.outcome.sanitize;
+        let Some(parsed) = self.body.parsed.filter(|_| sanitize.hides_at(Place::Argument) && !body.is_empty()) else {
+            return Cow::Borrowed(body);
+        };
+        let mut logged = body.clone();
+        let hid = match parsed {
+            ParsedBody::UrlEncoded => sanitize.apply_to_form(&mut logged, argument_separator(self.rules)),
+            ParsedBody::Multipart { base } => {
+                let mut hid = false;
+                for v in self.hidden_arguments(|t, l| t.vars.args_post.resolve(l)) {
+                    let (name, value) = (v.key(), v.value());
+                    let at = v.origin().first().map(|o| o.offset.wrapping_sub(base));
+                    match at.and_then(|at| Some(at..at.checked_add(value.len())?)) {
+                        Some(at) if !value.is_empty() && body.get(at.clone()) == Some(value) => {
+                            hid |= sanitize.apply(Place::Argument, name, &mut logged[at]);
+                        }
+                        _ => hid |= sanitize.apply_to_occurrences(&mut logged, name, value),
+                    }
+                }
+                hid
+            }
+            ParsedBody::Json => {
+                let mut found = Vec::new();
+                let mut json = Json::new();
+                if let Some(depth) = self.rules.properties.settings.request_body_json_depth_limit {
+                    json.set_max_depth(depth);
+                }
+                // What was parsed before an error is all the arguments
+                // there are.
+                let _ = json.parse_with_spans(body, |name, _, mut at| {
+                    if sanitize.hides(Place::Argument, name) {
+                        if body[at.clone()].starts_with(b"\"") {
+                            at = at.start + 1..at.end - 1;
+                        }
+                        found.push((name.to_vec(), at));
+                    }
+                    true
+                });
+                let mut hid = false;
+                for (name, at) in found {
+                    hid |= sanitize.apply(Place::Argument, &name, &mut logged[at]);
+                }
+                hid
+            }
+            #[cfg(feature = "libxml2")]
+            ParsedBody::Xml => {
+                let mut hid = false;
+                for v in self.hidden_arguments(|t, l| t.vars.args.resolve(l)) {
+                    hid |= sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());
+                }
+                hid
+            }
+        };
+        if hid { Cow::Owned(logged) } else { Cow::Borrowed(body) }
+    }
+
+    /// The arguments `resolve` gives whose name is hidden.
+    fn hidden_arguments(&self, resolve: impl Fn(&Self, &mut Vec<VariableValue>)) -> Vec<VariableValue> {
+        let mut l = Vec::new();
+        resolve(self, &mut l);
+        l.retain(|v| self.outcome.sanitize.hides(Place::Argument, v.key()));
+        l
+    }
+}
+
+#[cfg(test)]
+mod tests;

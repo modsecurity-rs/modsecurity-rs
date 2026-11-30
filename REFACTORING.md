@@ -2171,3 +2171,47 @@ of the request and response bodies (`REQUEST_BODY`, `FULL_REQUEST`,
 CRS does not read, could be built when read without copying the body for
 each rule that reads it; `capture` and `multiMatch` given by
 `SecRuleUpdateActionById` or `SecDefaultAction` stay without effect.
+
+## The sanitize actions
+
+`sanitiseArg`, `sanitiseMatched`, `sanitiseMatchedBytes`,
+`sanitiseRequestHeader` and `sanitiseResponseHeader` (ModSecurity v2; C++
+v3 refused them) hide values in the logs. MIGRATION.md has what they do
+and where they differ from v2; this is how.
+
+- **Nothing in the transaction changes.** The actions (`actions::sanitize`)
+  record marks in `Outcome::sanitize` (`transaction::sanitize::Sanitize`):
+  a place (argument, request or response header, cookie), a name, and an
+  extent (all of the value, or matched bytes with what to keep). Rules
+  keep seeing every value.
+- **The logs ask the transaction for what they write.**
+  `Transaction::logged_uri`, `logged_request_header`,
+  `logged_response_header`, `logged_request_body` and `logged_text` (for
+  the parts of a rule message) return the text borrowed when nothing is
+  hidden, which is what a transaction without a mark always gets.
+- **Each text is read again as the engine read it.** The query string and
+  a URL-encoded body are split with `SecArgumentSeparator` and their names
+  decoded (`argument_separator` is shared with the argument parser); a
+  `Cookie` header is split as `add_request_header` splits it (both
+  compared with the engine's own `ARGS` and `REQUEST_COOKIES` on
+  generated input). A JSON body is parsed again with the place of each
+  value (`Json::parse_with_spans`, from the parser's `value_at`). A
+  multipart value is at the offset the parser reported, relative to
+  `ParsedBody::Multipart { base }`; the offsets of the other variables
+  are those of C++ (decoded lengths), not places in the text, so nothing
+  else uses them. An XML value, and a multipart value not at its place,
+  is hidden wherever it is.
+- **Matched bytes.** Operators report where they matched
+  (`Context::offset`, the `o<offset>,<length>` of the reference).
+  `MatchContext::offset` also keeps the place while a rule of a chain with
+  `sanitizeMatchedBytes` runs (`EvalState::match_ranges`; the plan works
+  out `Link::keeps_matched_bytes` for the whole chain, with
+  `SecDefaultAction` and `SecRuleUpdateActionById`), and `sec_rule` keeps
+  the bytes of each match (`EvalState::matched_bytes`). Other rules only
+  test the flag of their link. `@verifyCC` now reports where it matched,
+  as the rest of the `@verify*` family did.
+
+Cost (callgrind, instructions per request, master -> branch): upstream
+2,456,277 -> 2,460,855 (+0.19%), corpus PL4 5,233,069 -> 5,244,665
+(+0.22%), corpus PL1 within the run-to-run spread (3,158,135 /
+3,170,427 -> 3,163,767 / 3,163,094); rule load (PL4) +0.08%.

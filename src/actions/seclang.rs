@@ -7,10 +7,12 @@
 
 use crate::actions::action::{InertAction, name_and_payload};
 use crate::actions::rule_action::RuleAction;
+use crate::actions::sanitize::Sanitize;
 use crate::actions::transformation::{Transformation, TransformationKind};
 use crate::actions::{self, ctl, data, disruptive};
 use crate::rule::RuleProperty;
 use crate::run_time_string::RunTimeString;
+use crate::transaction::Place;
 
 /// An action of a rule as the parser builds it: a property of the rule
 /// (`id`, `phase`, ...), a transformation, or any other action.
@@ -135,6 +137,11 @@ fn word(value: Option<&str>) -> bool {
     value.is_some_and(|v| !v.is_empty() && !v.starts_with('\''))
 }
 
+/// Nothing, or `start/end` (`sanitizeMatchedBytes`), quoted or not.
+fn keep_counts(value: Option<&str>) -> bool {
+    value.is_none_or(|v| crate::actions::sanitize::keep_counts(unquoted(v)).is_some())
+}
+
 /// A number or one of `names`, quoted or not.
 fn number_or_name(value: Option<&str>, names: &[&str]) -> bool {
     value.is_some_and(|v| {
@@ -185,11 +192,16 @@ const PLAIN: &[(&str, Accepts, Build)] = &[
         |v| text(v) && !v.is_some_and(|v| unquoted(v).contains([',', '\''])),
         |n, p| Ok(ParsedAction::Property(RuleProperty::rev(n, p))),
     ),
-    ("sanitisearg", bare, |_, _| unsupported("SanitiseArg")),
-    ("sanitisematched", bare, |_, _| unsupported("SanitiseMatched")),
-    ("sanitisematchedbytes", bare, |_, _| unsupported("SanitiseMatchedBytes")),
-    ("sanitiserequestheader", bare, |_, _| unsupported("SanitiseRequestHeader")),
-    ("sanitiseresponseheader", bare, |_, _| unsupported("SanitiseResponseHeader")),
+    ("sanitisearg", text, |n, p| Ok(other(Sanitize::named(n, Place::Argument, p)))),
+    ("sanitisematched", bare, |n, _| Ok(other(Sanitize::matched(n)))),
+    ("sanitisematchedbytes", keep_counts, |n, p| Sanitize::matched_bytes(n, p).map(other)),
+    ("sanitiserequestheader", text, |n, p| Ok(other(Sanitize::named(n, Place::RequestHeader, p)))),
+    ("sanitiseresponseheader", text, |n, p| Ok(other(Sanitize::named(n, Place::ResponseHeader, p)))),
+    ("sanitizearg", text, |n, p| Ok(other(Sanitize::named(n, Place::Argument, p)))),
+    ("sanitizematched", bare, |n, _| Ok(other(Sanitize::matched(n)))),
+    ("sanitizematchedbytes", keep_counts, |n, p| Sanitize::matched_bytes(n, p).map(other)),
+    ("sanitizerequestheader", text, |n, p| Ok(other(Sanitize::named(n, Place::RequestHeader, p)))),
+    ("sanitizeresponseheader", text, |n, p| Ok(other(Sanitize::named(n, Place::ResponseHeader, p)))),
     (
         "severity",
         |v| number_or_name(v, &["EMERGENCY", "ALERT", "CRITICAL", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG"]),

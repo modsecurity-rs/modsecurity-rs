@@ -8,7 +8,7 @@ use crate::rule::Rule;
 use crate::rule::message::{LogParts, RuleMessage};
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
 use crate::run_time_string::RunTimeString;
-use crate::transaction::{RequestBodyProcessor, RequestBodyType, Transaction};
+use crate::transaction::{Extent, Place, RequestBodyProcessor, RequestBodyType, Transaction};
 
 /// What an action may do while it runs: write to the debug log, expand
 /// its text, fill in the rule message, decide the intervention, steer
@@ -232,6 +232,28 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     /// `setenv`: `name` in the transaction's `ENV`.
     pub fn set_env(&mut self, name: Vec<u8>, value: Vec<u8>) {
         self.t.variable_envs.insert(name, value);
+    }
+    // --- audit log -----------------------------------------------------
+
+    /// `sanitize*`: the audit log hides `extent` of the values named
+    /// `name` at `place`.
+    pub(crate) fn hide_in_audit_log(&mut self, place: Place, name: &[u8], extent: Extent) {
+        self.t.outcome.sanitize.hide(place, name, extent);
+    }
+
+    /// The variables the rule (with the rules of its chain) matched, as
+    /// `MATCHED_VARS_NAMES` has them (`ARGS:a`).
+    pub fn matched_variables(&self) -> Vec<Vec<u8>> {
+        let mut l = Vec::new();
+        self.t.vars.matched_vars_names.resolve(&mut l);
+        l.into_iter().map(|v| v.value().to_vec()).collect()
+    }
+
+    /// What the operators of the chain matched in the variable `key`
+    /// (`ARGS:a`), when its rules keep it (`sanitizeMatchedBytes`).
+    pub fn matched_bytes(&self, key: &[u8]) -> Vec<Vec<u8>> {
+        let matched = self.t.eval.matched_bytes.iter();
+        matched.filter(|(k, _)| k == key).map(|(_, bytes)| bytes.clone()).collect()
     }
 }
 

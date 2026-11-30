@@ -1173,6 +1173,26 @@ semantics).
   difference, and `sanitizeMatchedBytes` reads what an operator matched
   from that place (a card number is its main use). Regression test:
   `verify_cc::tests::verify_cc` (modsecurity-operators).
+- **The `sanitise*` actions hide values in the audit log.** *C++:*
+  `sanitiseArg`, `sanitiseMatched`, `sanitiseMatchedBytes`,
+  `sanitiseRequestHeader` and `sanitiseResponseHeader` were refused
+  ("Action: SanitiseArg is not yet supported."): a rule set with one did
+  not load. *Here:* they work as in ModSecurity v2, spelled `sanitise*` or
+  `sanitize*`. The audit log writes `*` for each byte of a hidden value as
+  it was sent: in the request line and the request headers (part B, the
+  JSON format and the index line of a concurrent log), the request body
+  (part C: URL-encoded, multipart and JSON bodies; in an XML body,
+  wherever the value is) and the response headers (part F). Rules see
+  every value. Where they differ from v2: an argument name is looked for
+  when the entry is written, so a rule of phase 1 also hides an argument
+  of the body (v2: only the arguments parsed so far); `sanitiseMatched`
+  hides every variable the rule and its chain matched (v2: the last one),
+  also `ARGS_GET`, `ARGS_POST` and cookies (the cookie's value in the
+  `Cookie` header); `sanitiseMatchedBytes:start/end` takes any numbers
+  (v2: one digit each), hides what any operator that says where it
+  matched found, and hides the whole value when that is not in the value
+  as it was sent (after a transformation). *Why:* requested by the owner.
+  Regression tests: `transaction::sanitize::tests`.
 
 ## Verification
 
