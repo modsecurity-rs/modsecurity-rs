@@ -14,6 +14,8 @@
 //!   operator matched, but its first `start` and last `end` bytes (none
 //!   when not given); the whole variable when the operator does not say
 //!   what it matched.
+//!
+//! The messages of the rules the logs write hide the same values.
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
@@ -83,7 +85,7 @@ impl Action for Sanitize {
         match &self.hides {
             Hides::Named(place, name) => hide(cx, *place, name, Extent::Whole),
             Hides::Matched | Hides::MatchedBytes { .. } => {
-                for key in cx.matched_variables() {
+                for (key, value) in cx.matched_variables() {
                     let (collection, name) = key.split_at(key.iter().position(|&c| c == b':').unwrap_or(key.len()));
                     let name = name.get(1..).unwrap_or_default();
                     let Some(place) = Place::of_collection(collection) else {
@@ -98,12 +100,14 @@ impl Action for Sanitize {
                     };
                     let Hides::MatchedBytes { keep_start, keep_end } = self.hides else {
                         hide(cx, place, name, Extent::Whole);
+                        cx.hide_in_messages(&value);
                         continue;
                     };
                     let matched = cx.matched_bytes(&key);
                     if matched.is_empty() {
                         // The operator did not say what it matched.
                         hide(cx, place, name, Extent::Whole);
+                        cx.hide_in_messages(&value);
                     }
                     for bytes in matched {
                         hide(cx, place, name, Extent::Bytes { bytes, keep_start, keep_end });

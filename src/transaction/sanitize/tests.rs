@@ -451,3 +451,66 @@ fn parsing() {
         }
     }
 }
+
+/// The messages of the rules hide the hidden values wherever they show
+/// them: in `msg`, `logdata`, a tag and the match, as the rules saw them
+/// (after a transformation too), in the audit log (text and JSON), the
+/// error log and the log of an intervention. A message the error log got
+/// before the value was hidden is not changed; the audit log, written
+/// last, hides it.
+#[test]
+fn messages() {
+    use std::sync::{Arc, Mutex};
+    let conf = r#"
+        SecRuleEngine On
+        SecRule ARGS:pin "@rx ." "id:1,phase:1,pass,log,msg:'early %{ARGS.pin}'"
+        SecRule ARGS:Pin "@rx \d" "id:2,phase:1,pass,log,t:lowercase,t:removeWhitespace,sanitizeMatched,msg:'pin %{MATCHED_VAR}',logdata:'%{ARGS.pin} %{MATCHED_VAR}',tag:'t-%{ARGS.pin}'"
+        SecRule REQUEST_HEADERS:X-Token "@rx ." "id:3,phase:1,deny,status:403,sanitizeRequestHeader:x-token,logdata:'%{REQUEST_HEADERS.x-token}'"
+    "#;
+    let ms_lines = Arc::new(Mutex::new(Vec::new()));
+    let mut ms = ModSecurity::new();
+    let sink = ms_lines.clone();
+    ms.set_server_log_cb(Box::new(move |_, entry| {
+        if let crate::instance::ServerLogEntry::Text(line) = entry {
+            sink.lock().unwrap().push(line.to_string());
+        }
+    }));
+    let mut rules = new_rules();
+    rules.load(conf).unwrap();
+    let mut t = Transaction::with_id(&ms, &rules, "ID", None);
+    t.process_uri(b"/?pin=12+AB", b"GET", b"1.1");
+    t.add_request_header(b"X-Token", b"tok-123");
+    t.process_request_headers();
+    let intervention = t.intervention().unwrap();
+    t.process_logging();
+
+    // (The message of the rule that denies is the intervention's log.)
+    let errors = ms_lines.lock().unwrap().clone();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    // Before rule 2 hid the argument.
+    assert!(errors[0].contains("[msg \"early 12 AB\"]"), "{}", errors[0]);
+    for line in &errors[1..] {
+        for value in ["12 AB", "12ab", "tok-123"] {
+            assert!(!line.contains(value), "{value} in {line}");
+        }
+    }
+    assert!(errors[1].contains("[msg \"pin ****\"]"), "{}", errors[1]);
+    assert!(errors[1].contains("[data \"***** ****\"]"), "{}", errors[1]);
+    assert!(errors[1].contains("[tag \"t-*****\"]"), "{}", errors[1]);
+    assert!(errors[1].contains("against variable `ARGS:pin' (Value: `*****' )"), "{}", errors[1]);
+    assert!(intervention.log.contains("[data \"*******\"]"), "{}", intervention.log);
+    assert!(!intervention.log.contains("tok-123"), "{}", intervention.log);
+
+    let parts = Parts::from_letters("ABHZ");
+    let native = String::from_utf8(format::native(&t, parts, "X", "")).unwrap();
+    let json = String::from_utf8(format::json(&t, parts)).unwrap();
+    for log in [&native, &json] {
+        for value in ["12 AB", "12+AB", "12ab", "tok-123"] {
+            assert!(!log.contains(value), "{value} in {log}");
+        }
+    }
+    assert!(native.contains("[msg \"early *****\"]"), "{native}");
+    assert!(json.contains(r#""message":"pin ****""#), "{json}");
+    assert!(json.contains(r#""data":"***** ****""#), "{json}");
+    assert!(json.contains(r#""tags":["t-*****"]"#), "{json}");
+}

@@ -1193,6 +1193,20 @@ semantics).
   matched found, and hides the whole value when that is not in the value
   as it was sent (after a transformation). *Why:* requested by the owner.
   Regression tests: `transaction::sanitize::tests`.
+- **The rule messages hide what the `sanitise*` actions hide.** *v2:* the
+  messages of the audit log (part H) and of the error log kept the hidden
+  values: a `logdata:'%{MATCHED_VAR}'` showed the value `sanitiseMatched`
+  hid. *Here:* the messages the logs write (part H, `messages` of the
+  JSON format, the error log, the log of an intervention) write `*` for
+  each byte of a hidden value in `msg`, `logdata`, the tags and the match:
+  the values of the hidden variables, and what the rules that hid what
+  they matched saw, after their transformations. A message the error log
+  got before the value was hidden (from an earlier rule) is not changed.
+  The messages a Rust embedder reads (`RuleMessage::message`, ...) are as
+  the rules wrote them. A short hidden value hides each of its
+  occurrences in a message. *Why:* approved by the owner; a value hidden
+  in the request should not be in the message next to it. Regression
+  test: `transaction::sanitize::tests::messages`.
 
 ## Verification
 

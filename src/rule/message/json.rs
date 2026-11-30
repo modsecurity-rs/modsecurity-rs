@@ -3,21 +3,23 @@
 use modsecurity_compat::json::JsonGen;
 
 use super::RuleMessage;
+use crate::transaction::Transaction;
 use crate::utils::string::to_hex_if_needed;
 
 impl RuleMessage<'_> {
-    /// Writes the message as a JSON object: `message` and `details`.
-    pub(crate) fn write_json(&self, g: &mut JsonGen) {
+    /// Writes the message of `t` as a JSON object: `message` and
+    /// `details`, the values the `sanitize*` actions hide hidden.
+    pub(crate) fn write_json(&self, t: &Transaction<'_>, g: &mut JsonGen) {
         g.map_open();
-        g.add("message", &self.message);
+        g.add("message", &t.logged_text(&self.message));
         g.string(b"details");
         g.map_open();
-        g.add("match", &self.match_message());
+        g.add("match", &t.logged_text(&self.match_message()));
         g.add("reference", &self.reference);
         g.add("ruleId", self.rule.logged_id().to_string().as_bytes());
         g.add("file", self.rule.file_name.as_bytes());
         g.add("lineNumber", self.rule.line_number.to_string().as_bytes());
-        g.add("data", to_hex_if_needed(&self.data, false).as_bytes());
+        g.add("data", to_hex_if_needed(&t.logged_text(&self.data), false).as_bytes());
         // 0 without a severity.
         g.add("severity", self.severity.unwrap_or(0).to_string().as_bytes());
         g.add("ver", self.rule.metadata.ver.as_bytes());
@@ -25,7 +27,7 @@ impl RuleMessage<'_> {
         g.string(b"tags");
         g.array_open();
         for tag in &self.tags {
-            g.string(tag);
+            g.string(&t.logged_text(tag));
         }
         g.array_close();
         g.add("maturity", self.rule.metadata.maturity.to_string().as_bytes());

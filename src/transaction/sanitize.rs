@@ -8,6 +8,14 @@
 //! header, the request body) is read again as the engine read it when it
 //! made the variable, and each byte to hide is written `*`. A name marked
 //! in phase 1 also hides an argument of the body, parsed later.
+//!
+//! The rule messages the logs write (the audit log's, the error log's,
+//! the log of an intervention) hide the same values wherever they show
+//! them (`msg`, `logdata`, the tags, the match): the values of the hidden
+//! variables as the rules see them, and as the rules that hid what they
+//! matched saw them, after their transformations. A message written
+//! before a value was hidden (to the error log, by an earlier rule) is
+//! not.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -86,6 +94,9 @@ struct Mark {
 #[derive(Debug, Default)]
 pub(crate) struct Sanitize {
     marks: Vec<Mark>,
+    /// Values the messages hide as well: what the rules that hid what
+    /// they matched (`sanitizeMatched`) saw, after their transformations.
+    matched_values: Vec<Vec<u8>>,
 }
 
 impl Sanitize {
@@ -95,6 +106,13 @@ impl Sanitize {
             self.marks.iter().any(|m| m.place == place && m.extent == extent && m.name.eq_ignore_ascii_case(name));
         if !known {
             self.marks.push(Mark { place, name: name.to_vec(), extent });
+        }
+    }
+
+    /// Hides in the messages `value`, a hidden variable as a rule saw it.
+    pub(crate) fn hide_in_messages(&mut self, value: &[u8]) {
+        if !value.is_empty() && !self.matched_values.iter().any(|v| v == value) {
+            self.matched_values.push(value.to_vec());
         }
     }
 
@@ -124,15 +142,7 @@ impl Sanitize {
             match extent {
                 Extent::Whole => whole = true,
                 Extent::Bytes { bytes, keep_start, keep_end } => {
-                    let found = occurrences(value, bytes);
-                    whole |= found.is_empty();
-                    for at in found {
-                        let start = at.start + keep_start;
-                        let end = at.end.saturating_sub(*keep_end);
-                        if start < end {
-                            parts.push(start..end);
-                        }
-                    }
+                    whole |= !bytes_to_hide(value, bytes, *keep_start, *keep_end, &mut parts);
                 }
             }
         }
@@ -186,6 +196,27 @@ impl Sanitize {
         }
         hid
     }
+}
+
+/// Adds to `parts` where `bytes` are in `value`, but their first
+/// `keep_start` and last `keep_end` bytes. Returns whether `value` has
+/// them.
+fn bytes_to_hide(
+    value: &[u8],
+    bytes: &[u8],
+    keep_start: usize,
+    keep_end: usize,
+    parts: &mut Vec<Range<usize>>,
+) -> bool {
+    let found = occurrences(value, bytes);
+    for at in &found {
+        let start = at.start + keep_start;
+        let end = at.end.saturating_sub(keep_end);
+        if start < end {
+            parts.push(start..end);
+        }
+    }
+    !found.is_empty()
 }
 
 /// Where `needle` is in `haystack`, without overlaps; nowhere when it is
@@ -350,6 +381,48 @@ impl Transaction<'_> {
             }
         };
         if hid { Cow::Owned(logged) } else { Cow::Borrowed(body) }
+    }
+
+    /// `text` (a part of a rule message: `msg`, `logdata`, a tag, the
+    /// match) as the logs write it: the hidden values in it hidden.
+    pub(crate) fn logged_text<'x>(&self, text: &'x [u8]) -> Cow<'x, [u8]> {
+        let sanitize = &self.outcome.sanitize;
+        if sanitize.marks.is_empty() || text.is_empty() {
+            return Cow::Borrowed(text);
+        }
+        let mut parts = Vec::new();
+        let mut values = Vec::new();
+        for mark in &sanitize.marks {
+            match &mark.extent {
+                Extent::Whole => {
+                    let variable = match mark.place {
+                        Place::Argument => &self.vars.args,
+                        Place::RequestHeader => &self.vars.request_headers,
+                        Place::ResponseHeader => &self.vars.response_headers,
+                        Place::Cookie => &self.vars.request_cookies,
+                    };
+                    values.clear();
+                    variable.resolve(&mut values);
+                    for v in values.iter().filter(|v| v.key().eq_ignore_ascii_case(&mark.name)) {
+                        bytes_to_hide(text, v.value(), 0, 0, &mut parts);
+                    }
+                }
+                Extent::Bytes { bytes, keep_start, keep_end } => {
+                    bytes_to_hide(text, bytes, *keep_start, *keep_end, &mut parts);
+                }
+            }
+        }
+        for value in &sanitize.matched_values {
+            bytes_to_hide(text, value, 0, 0, &mut parts);
+        }
+        if parts.is_empty() {
+            return Cow::Borrowed(text);
+        }
+        let mut logged = text.to_vec();
+        for part in parts {
+            logged[part].fill(b'*');
+        }
+        Cow::Owned(logged)
     }
 
     /// The arguments `resolve` gives whose name is hidden.

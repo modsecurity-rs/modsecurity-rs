@@ -241,12 +241,18 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
         self.t.outcome.sanitize.hide(place, name, extent);
     }
 
+    /// `sanitize*`: the messages of the rules hide `value` as well.
+    pub(crate) fn hide_in_messages(&mut self, value: &[u8]) {
+        self.t.outcome.sanitize.hide_in_messages(value);
+    }
+
     /// The variables the rule (with the rules of its chain) matched, as
-    /// `MATCHED_VARS_NAMES` has them (`ARGS:a`).
-    pub fn matched_variables(&self) -> Vec<Vec<u8>> {
+    /// `MATCHED_VARS` has them: the variable (`ARGS:a`) and its value
+    /// after the transformations.
+    pub fn matched_variables(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         let mut l = Vec::new();
-        self.t.vars.matched_vars_names.resolve(&mut l);
-        l.into_iter().map(|v| v.value().to_vec()).collect()
+        self.t.vars.matched_vars.resolve(&mut l);
+        l.into_iter().map(|v| (v.key().to_vec(), v.value().to_vec())).collect()
     }
 
     /// What the operators of the chain matched in the variable `key`

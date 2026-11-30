@@ -258,7 +258,7 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         g.string(b"messages");
         g.array_open();
         for message in &t.outcome.rules_messages {
-            message.write_json(&mut g);
+            message.write_json(t, &mut g);
         }
         g.array_close();
     }

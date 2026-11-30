@@ -1,5 +1,6 @@
 //! A rule message as text: the error log line, and the lines of the `H`
-//! part of the native audit log.
+//! part of the native audit log. The values the `sanitize*` actions hide
+//! are hidden (see `Transaction::logged_text`).
 
 use super::{LogParts, RuleMessage};
 use crate::transaction::Transaction;
@@ -35,7 +36,7 @@ impl RuleMessage<'_> {
         } else {
             before.extend_from_slice(b"ModSecurity: Warning. ");
         }
-        after.extend_from_slice(&self.match_message());
+        after.extend_from_slice(&t.logged_text(&self.match_message()));
         after.extend_from_slice(&Self::details(self, t));
         if parts.contains(LogParts::ERROR_LOG_TAIL) {
             after.push(b' ');
@@ -62,16 +63,17 @@ impl RuleMessage<'_> {
         push(format!(" [id \"{}\"]", r.logged_id()).as_bytes());
         push(format!(" [rev \"{}\"]", to_hex_if_needed(r.metadata.rev.as_bytes(), true)).as_bytes());
         push(b" [msg \"");
-        push(&rm.message);
+        push(&t.logged_text(&rm.message));
         push(b"\"]");
-        push(format!(" [data \"{}\"]", to_hex_if_needed(&limit_to(200, &rm.data), true)).as_bytes());
+        let data = t.logged_text(&rm.data);
+        push(format!(" [data \"{}\"]", to_hex_if_needed(&limit_to(200, &data), true)).as_bytes());
         // 0 without a severity.
         push(format!(" [severity \"{}\"]", rm.severity.unwrap_or(0)).as_bytes());
         push(format!(" [ver \"{}\"]", to_hex_if_needed(r.metadata.ver.as_bytes(), true)).as_bytes());
         push(format!(" [maturity \"{}\"]", r.metadata.maturity).as_bytes());
         push(format!(" [accuracy \"{}\"]", r.metadata.accuracy).as_bytes());
         for a in &rm.tags {
-            push(format!(" [tag \"{}\"]", to_hex_if_needed(a, true)).as_bytes());
+            push(format!(" [tag \"{}\"]", to_hex_if_needed(&t.logged_text(a), true)).as_bytes());
         }
         push(b" [hostname \"");
         push(t.http.request_host_name.as_bytes());
