@@ -87,10 +87,10 @@ impl RunTimeString {
 
     /// [`Self::expand`] for a string of `rule` (an action's argument, a
     /// target's key, the operator's parameter), where the macros of `RULE`
-    /// (`%{rule.id}`, ...) give the rule's properties when it is a
-    /// `SecRule` (nothing for the other kinds, as in C++).
+    /// (`%{rule.id}`, ...) give the rule's properties, whatever kind of
+    /// rule it is.
     pub fn expand_in_rule(&self, t: &Transaction<'_>, rule: &Rule) -> Cow<'_, [u8]> {
-        self.expand_with(t, Some(rule).filter(|r| r.is_sec_rule()))
+        self.expand_with(t, Some(rule))
     }
 
     fn expand_with(&self, t: &Transaction<'_>, rule: Option<&Rule>) -> Cow<'_, [u8]> {
@@ -186,7 +186,10 @@ mod tests {
     }
 
     #[test]
-    fn rule_macros_only_receive_operator_rules() {
+    /// `RULE` gives the properties of any kind of rule: a `SecAction` as a
+    /// `SecRule`. (C++ gives them for a `SecRule` only: issue
+    /// owasp-modsecurity/ModSecurity#3733.)
+    fn rule_macros_receive_every_kind_of_rule() {
         let ms = ModSecurity::new();
         let mut rules = RulesSet::new();
         rules
@@ -201,7 +204,7 @@ mod tests {
         let mut string = RunTimeString::new();
         string.append_var(variable("RULE", "id"));
         let phase = rules.rules_set_phases.for_phase(Phases::RequestHeaders);
-        assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"");
+        assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"10");
         assert_eq!(*string.expand_in_rule(&transaction, phase[1].as_rule().unwrap()), *b"20");
         assert_eq!(*string.expand(&transaction), *b"");
     }

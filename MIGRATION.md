@@ -1148,13 +1148,24 @@ semantics).
   `setvar` only; in `msg`, `logdata`, `tag`, the operator's parameter and
   the other actions (`initcol`, `setuid`, `redirect`, ...) they gave
   nothing. *Here:* they give the rule's properties wherever a rule's
-  string is expanded (still not in `SecAction` and `SecRuleScript`
-  rules, as in C++). Inside the expansion of `RULE:msg` or
+  string is expanded (and in every kind of rule, see the next entry).
+  Inside the expansion of `RULE:msg` or
   `RULE:logdata`, those two give nothing, so a `msg` that names its own
   `%{rule.msg}` is expanded once instead of without end. *Why:* approved
   by the owner; a message or tag naming its rule's id is a common need.
   Regression test:
   `variables::rule::tests::rule_macros_in_the_strings_of_a_rule`.
+- **`%{rule.*}` in `SecAction` and `SecRuleScript` rules.** *C++:* the
+  macros of `RULE` gave nothing in these rules, also in `setvar`:
+  `RunTimeString::evaluate` casts the rule to `RuleWithOperator`, which a
+  `SecAction` (`RuleUnconditional`) and a `SecRuleScript` (`RuleScript`)
+  are not (owasp-modsecurity/ModSecurity#3733, open). *Here:* they give
+  the rule's properties in any kind of rule. *Why:* approved by the
+  owner; the cast is a leftover of a C++ refactoring, and `%{RULE.id}` in
+  a `SecAction` is the rule's id. Regression tests:
+  `run_time_string::tests::rule_macros_receive_every_kind_of_rule`,
+  `variables::rule::tests::rule_macros_in_the_strings_of_a_rule`,
+  `lua::tests::rule_macros_in_a_script_rule`.
 
 ## Verification
 

@@ -290,3 +290,21 @@ fn a_matching_script_rule_writes_its_message() {
     assert_eq!(messages, [(Some(1), b"script matched".to_vec())]);
     assert_eq!(t.rule_messages()[0].data(), b"some data");
 }
+
+/// `%{RULE.id}` in an action of a `SecRuleScript` is the rule's id, as in a
+/// `SecRule`. (It was empty, as in C++: owasp-modsecurity/ModSecurity#3733.)
+#[test]
+fn rule_macros_in_a_script_rule() {
+    let ms = ModSecurity::new();
+    let mut rules = crate::rules_set::RulesSet::new();
+    rules
+        .load(&format!(
+            "SecRuleEngine On\n\
+             SecRuleScript {DATA}/match.lua \"id:107,phase:1,pass,setvar:tx.rule_id=%{{RULE.id}}\"\n"
+        ))
+        .unwrap();
+    let mut t = Transaction::new(&ms, &rules, None);
+    t.process_uri(b"/", b"GET", b"1.1");
+    t.process_request_headers();
+    assert_eq!(t.collections.tx.get(b"rule_id"), Some(&b"107"[..]));
+}

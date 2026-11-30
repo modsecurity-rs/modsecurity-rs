@@ -151,8 +151,10 @@ mod tests {
     use crate::transaction::Transaction;
 
     /// The macros of `RULE` give the rule's properties in every string of
-    /// a `SecRule`: `msg`, `logdata`, `tag`, the operator's parameter.
-    /// (They gave nothing but in `setvar`.) A `msg` that names `RULE:msg` (or a
+    /// a rule: `msg`, `logdata`, `tag`, the operator's parameter, in a
+    /// `SecRule` and in a `SecAction` (`setvar` in a `SecAction` is the
+    /// case of owasp-modsecurity/ModSecurity#3733). (They gave nothing but
+    /// in the `setvar` of a `SecRule`.) A `msg` that names `RULE:msg` (or a
     /// `logdata` that names it back) is expanded once: inside, `RULE:msg`
     /// and `RULE:logdata` give nothing.
     #[test]
@@ -166,6 +168,7 @@ mod tests {
             SecAction "id:1,phase:1,pass,nolog,setvar:tx.20=seen-20"
             SecRule TX:20 "@streq seen-%{rule.id}" "id:20,phase:1,pass,log,msg:'rule %{rule.id}',logdata:'%{rule.msg}!',tag:'id-%{rule.id}'"
             SecRule REQUEST_METHOD "@rx ." "id:30,phase:1,pass,log,msg:'m %{rule.msg} %{rule.logdata}',logdata:'d %{rule.msg}'"
+            SecAction "id:108,phase:1,pass,log,msg:'action %{rule.id}',setvar:tx.rule_id=%{RULE.id}"
         "#,
             )
             .unwrap();
@@ -189,7 +192,9 @@ mod tests {
                 // "d ". The msg is "m " + "m  " + " " + "d ", the logdata
                 // "d " + "m  ".
                 (b"m m   d ".to_vec(), b"d m  ".to_vec(), vec![]),
+                (b"action 108".to_vec(), vec![], vec![]),
             ]
         );
+        assert_eq!(t.collections.tx.get(b"rule_id"), Some(&b"108"[..]));
     }
 }
