@@ -506,13 +506,19 @@ impl Regex {
         Ok(())
     }
 
-    /// The bounds of the first match starting at or after `offset`, without
-    /// a match limit; `None` when there is none or matching failed. (It
-    /// takes a [`Subject`] because callers try many offsets of one.)
-    pub fn find_at(&self, s: &Subject<'_>, offset: usize) -> Option<(usize, usize)> {
-        self.with_match_data(None, |md, _| {
-            let rc = self.exec(s, offset, 0, md, ptr::null_mut(), true);
-            (rc > 0).then(|| Self::ovec(md, 0))
+    /// The bounds of the first match starting at or after `offset`, with
+    /// `match_limit` (`None` for PCRE2's default); `None` when there is
+    /// none. (It takes a [`Subject`] because callers try many offsets of
+    /// one.)
+    pub fn find_at(
+        &self,
+        s: &Subject<'_>,
+        offset: usize,
+        match_limit: Option<NonZeroU32>,
+    ) -> Result<Option<(usize, usize)>, MatchError> {
+        self.with_match_data(match_limit, |md, ctx| {
+            let rc = self.exec(s, offset, 0, md, ctx, true);
+            if rc > 0 { Ok(Some(Self::ovec(md, 0))) } else { Self::to_result(rc).map(|()| None) }
         })
     }
 

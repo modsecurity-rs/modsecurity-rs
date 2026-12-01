@@ -1338,6 +1338,17 @@ semantics).
   error. *Why:* approved by the owner (a detection change: it removes a
   false error). Regression test:
   `transaction::body::tests::multipart::tests::upload_file_limit`.
+- **`@verifyCC` searches with `SecPcreMatchLimit`.** *C++:* the search of
+  `@verifyCC` (and of `@verifySSN`, `@verifyCPF`, `@verifySVNR`) ignored
+  `SecPcreMatchLimit` and used PCRE2's default limit, and a search that
+  failed was taken for no match, with nothing reported. *Here:* it has
+  the limit, as `@rx`; a search that hits it, or fails otherwise, is
+  reported as for `@rx` (`MSC_PCRE_ERROR`, `MSC_PCRE_LIMITS_EXCEEDED`,
+  `TX:` too, a level-1 debug line) and the operator does not match.
+  *Why:* the directive bounds the cost of every regular expression a
+  request can make run; a configuration that sets it gets it. Regression
+  tests: `operators::operator::tests::the_verify_operators_have_the_match_limit`,
+  `candidates::tests::the_match_limit` (modsecurity-operators).
 
 ## Verification
 

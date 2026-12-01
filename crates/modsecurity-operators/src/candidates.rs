@@ -3,8 +3,10 @@
 //! their regular expression matches, each of which may or may not be a
 //! valid number.
 
+use std::num::NonZeroU32;
+
 use crate::Param;
-use modsecurity_native::regex::{Case, Lines, Regex, Subject};
+use modsecurity_native::regex::{Case, Lines, MatchError, Regex, Subject};
 
 /// The regular expression of the parameter (case sensitive, multi-line);
 /// a pattern that does not compile fails with the message of `@rx`.
@@ -15,23 +17,25 @@ pub(crate) fn compile(param: &Param) -> Result<Regex, String> {
 
 /// The first match of `re` in `input` that `verify` accepts, with where it
 /// starts. Matches may overlap: after a match that is not accepted, the
-/// search goes on one byte after its start.
+/// search goes on one byte after its start. Each search has `match_limit`
+/// (`SecPcreMatchLimit`); a search that fails ends the scan with its error.
 pub(crate) fn first_verified<'a>(
     re: &Regex,
     input: &'a [u8],
+    match_limit: Option<NonZeroU32>,
     verify: impl Fn(&[u8]) -> bool,
-) -> Option<(usize, &'a [u8])> {
+) -> Result<Option<(usize, &'a [u8])>, MatchError> {
     let subject = Subject::new(input);
     let mut from = 0;
     while from < input.len() {
-        let (start, end) = re.find_at(&subject, from)?;
-        let candidate = input.get(start..end)?;
+        let Some((start, end)) = re.find_at(&subject, from, match_limit)? else { break };
+        let Some(candidate) = input.get(start..end) else { break };
         if verify(candidate) {
-            return Some((start, candidate));
+            return Ok(Some((start, candidate)));
         }
         from = start + 1;
     }
-    None
+    Ok(None)
 }
 
 /// The first candidate that `verify` accepts when every suffix of `input`
@@ -64,7 +68,7 @@ mod tests {
     fn any_from_any_offset(re: &Regex, input: &[u8], verify: impl Fn(&[u8]) -> bool) -> bool {
         let subject = Subject::new(input);
         (0..input.len())
-            .map_while(|offset| re.find_at(&subject, offset))
+            .map_while(|offset| re.find_at(&subject, offset, None).unwrap())
             .any(|(start, end)| input.get(start..end).is_some_and(&verify))
     }
 
@@ -85,7 +89,7 @@ mod tests {
                 let input: Vec<u8> = (0..rng.random_range(0..14))
                     .flat_map(|_| PIECES[rng.random_range(0..PIECES.len())].to_vec())
                     .collect();
-                let new = first_verified(&re, &input, digits_sum_to_multiple_of_five).is_some();
+                let new = first_verified(&re, &input, None, digits_sum_to_multiple_of_five).unwrap().is_some();
                 found += usize::from(new);
                 assert_eq!(
                     new,
@@ -102,9 +106,18 @@ mod tests {
         let re = Regex::new(r"\d{3}").unwrap();
         let ends_in_nine = |m: &[u8]| m.ends_with(b"9");
         // 123 and 234 are not accepted; 349 overlaps both.
-        assert_eq!(first_verified(&re, b"a12349", ends_in_nine), Some((3, &b"349"[..])));
-        assert_eq!(first_verified(&re, b"a1234", ends_in_nine), None);
-        assert_eq!(first_verified(&re, b"", ends_in_nine), None);
+        assert_eq!(first_verified(&re, b"a12349", None, ends_in_nine), Ok(Some((3, &b"349"[..]))));
+        assert_eq!(first_verified(&re, b"a1234", None, ends_in_nine), Ok(None));
+        assert_eq!(first_verified(&re, b"", None, ends_in_nine), Ok(None));
+    }
+
+    /// A search that hits the match limit ends the scan with the error.
+    #[test]
+    fn the_match_limit() {
+        let re = Regex::new(r"(w+)+$").unwrap();
+        let input = b"wwwwwwwwwwwwwwwwwwwwwowwwwwwwwwww";
+        assert_eq!(first_verified(&re, input, NonZeroU32::new(2), |_| true), Err(MatchError::MatchLimit));
+        assert_eq!(first_verified(&re, input, None, |_| true), Ok(Some((22, &b"wwwwwwwwwww"[..]))));
     }
 
     /// In a suffix of its own, an anchored expression finds a number in
@@ -113,7 +126,7 @@ mod tests {
     fn suffixes() {
         let re = Regex::new(r"^\d{3}$").unwrap();
         let any = |_: &[u8]| true;
-        assert_eq!(first_verified(&re, b"ab123", any), None);
+        assert_eq!(first_verified(&re, b"ab123", None, any), Ok(None));
         assert_eq!(first_verified_in_a_suffix(&re, b"ab123", any), Some((2, b"123".to_vec())));
         assert_eq!(first_verified_in_a_suffix(&re, b"ab12", any), None);
         // The last byte alone is not searched.

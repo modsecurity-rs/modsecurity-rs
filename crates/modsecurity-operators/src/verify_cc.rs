@@ -3,7 +3,7 @@
 //! check.
 
 use crate::{Context, Operator, Param};
-use modsecurity_native::regex::Regex;
+use modsecurity_native::regex::{MatchError, Regex};
 
 #[derive(Debug)]
 pub struct VerifyCC {
@@ -61,8 +61,15 @@ impl Operator for VerifyCC {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, i: &[u8]) -> bool {
-        let Some((offset, m)) = crate::candidates::first_verified(&self.re, i, Self::luhn_verify) else {
-            return false;
+        let (offset, m) = match crate::candidates::first_verified(&self.re, i, cx.pcre_match_limit(), Self::luhn_verify)
+        {
+            Ok(Some(found)) => found,
+            Ok(None) => return false,
+            Err(e) => {
+                let pattern = String::from_utf8_lossy(&self.param.literal);
+                cx.regex_search_error(&pattern, e == MatchError::MatchLimit, "verifyCC");
+                return false;
+            }
         };
         cx.offset(offset, m.len());
         if cx.captures() {

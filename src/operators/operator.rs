@@ -292,3 +292,31 @@ pub(crate) mod test_support {
         op.evaluate(&mut super::MatchContext::new(t, &rule, &mut rm), input)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{ModSecurity, RulesSet, Transaction};
+
+    /// The operators that verify a number search with `SecPcreMatchLimit`,
+    /// and a search that hits it is reported as `@rx` reports it. (They
+    /// searched without a limit.)
+    #[test]
+    fn the_verify_operators_have_the_match_limit() {
+        let ms = ModSecurity::new();
+        {
+            let operator = "verifyCC";
+            let mut rules = RulesSet::new();
+            rules
+                .load(&format!(
+                    "SecRuleEngine On\nSecPcreMatchLimit 2\n\
+                     SecRule ARGS:v \"@{operator} (w+)+$\" \"id:1,phase:1,pass\"\n\
+                     SecRule TX:MSC_PCRE_LIMITS_EXCEEDED \"@eq 1\" \"id:2,phase:1,deny,status:403\"\n"
+                ))
+                .unwrap();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/?v=wwwwwwwwwwwwwwwwwwwwwowwwwwwwwwww", b"GET", b"1.1");
+            t.process_request_headers();
+            assert_eq!(t.intervention().map(|it| it.status), Some(403), "{operator}");
+        }
+    }
+}
