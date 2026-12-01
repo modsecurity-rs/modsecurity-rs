@@ -69,12 +69,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** one `enum BodyProcessor { UrlEncoded, Multipart, Json, Xml }` with `name()`; `BodyProcessing { from_content_type, chosen }` with one `set_chosen(p)` that also writes the variable; effective = `chosen.or(from_content_type)`.
 - **Size:** M. **Behavior:** only the JSON-then-URLENCODED case.
 
-### E4. Variable selection: four selector enums, the key kept in a formatted name, `SetVar` holding a read target
-- **Where:** `src/variables/mod.rs:29-35`, `src/variables/variable.rs:29-46,116-134,212,221,265-273`, `src/variables/persistent.rs:28-40`, `src/actions/set_var.rs:42-113`, `src/parser/build.rs:265-271,422`.
-- **What:** callers format `"{}:{}"` and `Variable::new` re-splits it with `name.find(':').or_else(|| name.find('.'))`. `CollectionKey::Key` carries no key, and `All | Key` are the same arm in both places they are matched. A dynamic key gets the fake name `"TX:dynamic"`. `SetVar` stores a `Variable` only to call `write_target()` (an `Option`); the parser only ever builds it with `VariableSelector::Dynamic`, yet `evaluate` handles the impossible case twice (`set_var.rs:50-53,59,110`).
-- **Change:** `Variable { collection, key: Key }` with `enum Key { All, Literal(String), Regex(Regex), Dynamic(RunTimeString) }`; `SetVar { target: WriteTarget { collection: Tx | Persistent(p), key: RunTimeString }, operation }` built by the parser. `write_target`, the `:dynamic` names and the dead branches go.
-- **Size:** M-L. **Behavior:** none (check the `RESOURCE::regex(..)` naming quirk, `persistent.rs:19-24`, against the tests).
-
 ### E5. Parser errors travel through a field of the settings struct
 - **Where:** `src/rules_set/properties.rs:285` (`parser_error`), `src/parser/driver.rs:111-156,166-170,186-210`, `src/parser/build.rs:35-38,131-141,163-165`, `src/rules_set/mod.rs:78-135`.
 - **What:** `RulesSetProperties::parser_error: String` is both the driver's error channel and the rule set's accumulated error text, among the values that get merged. `parse_bytes` / `parse_file` / `add_sec_rule` return `bool` with the message pushed as a side effect; `build::Failed` is a unit struct documented as "the error is in `driver.rules.properties.parser_error`"; callers copy strings between the two `parser_error`s by hand (`rules_set/mod.rs:93,128,133`). Messages end inconsistently (one without `\n`, `driver.rs:121`).

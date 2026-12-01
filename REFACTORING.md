@@ -2379,3 +2379,17 @@ stay public. `Multipart::no_files_length()` replaces a public field, and
 
 None of these is in the public API or the C API; no behavior, log text or
 error message changes.
+
+
+## Variables: one selector, and a write target for `setvar`
+
+`setvar` kept a `Variable` built with a `Dynamic` selector only to ask it
+for a `WriteTarget`; it holds `set_var::Collection` (TX or a persistent
+collection) and the key's macro string, and the dynamic selector,
+`WriteTarget` and `Variable::write_target` are gone. The keys of a
+variable are one `Selector { All, Key, Regex }` for the multi valued
+variables, `RULE`, TX and the persistent collections (`CollectionKey`,
+whose `Key` held no key, is gone). `Variable::new(collection, name,
+source)` takes the two parts of the name; callers no longer format
+`"COLLECTION:name"` for it to split again, and `new_variable` builds its
+cases with two helpers (`plain`, `keyed`).

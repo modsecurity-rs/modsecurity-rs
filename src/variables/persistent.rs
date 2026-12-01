@@ -5,36 +5,23 @@
 //!
 //! The collection is a value ([`Persistent`]) and the variables of all
 //! five are built by [`variable`]. The `RESOURCE` regex naming quirk is
-//! kept (`regex_name`). C++'s `SESSION` deletion quirk is not: a value is
+//! kept. C++'s `SESSION` deletion quirk is not: a value is
 //! removed where it was stored (`MIGRATION.md`).
 
-use crate::variables::variable::{CollectionKey, Source, Variable};
-use crate::variables::{VariableError, VariableSelector, selector_regex};
+use crate::variables::variable::{Selector, Source, Variable};
+use crate::variables::{VariableError, VariableSelector};
 
 pub use crate::collection::Persistent;
 
-/// The name given to `COL:/regex/` variables. Sic: the `RESOURCE` one
-/// is named `RESOURCE:` (so it shows as `RESOURCE::regex(..)`).
-fn regex_name(collection: Persistent) -> &'static str {
-    match collection {
-        Persistent::Resource => "RESOURCE:",
-        _ => collection.name(),
-    }
-}
-
-/// The variable of `collection` with `selector`: `COL`, `COL:key`,
-/// `COL:/regex/` or `COL:%{macro}`.
+/// The variable of `collection` with `selector`: `COL`, `COL:key` or
+/// `COL:/regex/`.
 pub fn variable(collection: Persistent, selector: VariableSelector) -> Result<Variable, VariableError> {
-    let name = collection.name();
-    let (name, key) = match selector {
-        VariableSelector::None => (name.to_string(), CollectionKey::All),
-        VariableSelector::DictElement(e) => (format!("{}:{}", name, e), CollectionKey::Key),
-        VariableSelector::Regexp(r) => (
-            crate::variables::variable::regex_name(regex_name(collection), &r),
-            CollectionKey::Regex(selector_regex(&r)?),
-        ),
-    };
-    Ok(Variable::new(&name, Source::Persistent(collection, key)))
+    let (mut name, selector) = Selector::new(selector)?;
+    // Sic: the regex variable of RESOURCE is named `RESOURCE::regex(..)`.
+    if collection == Persistent::Resource && matches!(selector, Selector::Regex(_)) {
+        name = name.map(|name| format!(":{name}"));
+    }
+    Ok(Variable::new(collection.name(), name.as_deref(), Source::Persistent(collection, selector)))
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ pub mod xml;
 pub(crate) use modsecurity_types::{variable_origin, variable_value};
 
 use modsecurity_native::regex::{Case, Lines, Regex};
-use variable::{CollectionKey, Source, Variable, regex_name};
+use variable::{Selector, Source, Variable};
 
 /// How a variable is selected in a rule target: `ARGS`, `ARGS:foo` or
 /// `ARGS:/regex/`.
@@ -87,60 +87,50 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
     use computed::Computed as C;
     use persistent::Persistent;
 
-    // A computed variable, named after the text as written in the rule.
-    let computed = |selector: VariableSelector, c: C| match selector {
-        S::None => Ok(Variable::new(name, Source::Computed(c))),
+    // A variable without keys, called `name`.
+    let plain = |name: &str, selector: VariableSelector, source: Source| match selector {
+        S::None => Ok(Variable::new(name, None, source)),
         _ => Err(VariableError::Unknown),
     };
+    // A variable with keys.
+    let keyed = |collection: &str, selector: VariableSelector, source: fn(Selector) -> Source| {
+        let (key, selector) = Selector::new(selector)?;
+        Ok(Variable::new(collection, key.as_deref(), source(selector)))
+    };
+    // A computed variable, named after the text as written in the rule.
+    let computed = |selector: VariableSelector, c: C| plain(name, selector, Source::Computed(c));
 
     let token = name.to_ascii_uppercase();
     // The variables of the transaction (the shared table).
     if let Some(v) = table::MULTI.iter().find(|v| v.token == token) {
-        let (name, selector) = Variable::selected(v.token, selector)?;
-        return Ok(Variable::new(&name, Source::Multi(v.get, selector)));
+        let (key, selector) = Selector::new(selector)?;
+        return Ok(Variable::new(v.token, key.as_deref(), Source::Multi(v.get, selector)));
     }
     if let Some(v) = table::names_of(|names| names == token) {
-        let (name, selector) = Variable::selected(&token, selector)?;
-        return Ok(Variable::new(&name, Source::Names(v.get, selector)));
+        let (key, selector) = Selector::new(selector)?;
+        return Ok(Variable::new(&token, key.as_deref(), Source::Names(v.get, selector)));
     }
     if let Some(v) = table::SINGLE.iter().find(|v| v.seclang && v.token == token) {
-        return match selector {
-            S::None => Ok(Variable::new(v.name, Source::Single(v.get))),
-            _ => Err(VariableError::Unknown),
-        };
+        return plain(v.name, selector, Source::Single(v.get));
     }
     if let Some(collection) = Persistent::parse(token.as_bytes()) {
         return persistent::variable(collection, selector);
     }
     match token.as_str() {
-        "RULE" => {
-            let (name, selector) = Variable::selected(rule::RULE, selector)?;
-            Ok(Variable::new(&name, Source::Rule(selector)))
-        }
-
-        "TX" => {
-            let (name, key) = match selector {
-                S::None => ("TX".to_string(), CollectionKey::All),
-                S::DictElement(e) => (format!("TX:{}", e), CollectionKey::Key),
-                S::Regexp(r) => (regex_name("TX", &r), CollectionKey::Regex(selector_regex(&r)?)),
-            };
-            Ok(Variable::new(&name, Source::Tx(key)))
-        }
+        "RULE" => keyed(rule::RULE, selector, Source::Rule),
+        "TX" => keyed("TX", selector, Source::Tx),
 
         // `ENV` and `XML`: a regex selector is taken as a key.
         "ENV" => match selector {
-            S::None => Ok(Variable::new("ENV", Source::Env)),
-            S::DictElement(e) | S::Regexp(e) => Ok(Variable::new(&format!("ENV:{}", e), Source::Env)),
+            S::None => Ok(Variable::new("ENV", None, Source::Env)),
+            S::DictElement(e) | S::Regexp(e) => Ok(Variable::new("ENV", Some(&e), Source::Env)),
         },
         "XML" => match selector {
-            S::None => Ok(Variable::new("XML", Source::XmlDocument)),
-            S::DictElement(e) | S::Regexp(e) => Ok(Variable::new(&format!("XML:{}", e), Source::XmlPath)),
+            S::None => Ok(Variable::new("XML", None, Source::XmlDocument)),
+            S::DictElement(e) | S::Regexp(e) => Ok(Variable::new("XML", Some(&e), Source::XmlPath)),
         },
 
-        "WEBAPPID" => match selector {
-            S::None => Ok(Variable::new("WEBAPPID", Source::Computed(C::WebAppId))),
-            _ => Err(VariableError::Unknown),
-        },
+        "WEBAPPID" => plain("WEBAPPID", selector, Source::Computed(C::WebAppId)),
 
         "DURATION" => computed(selector, C::Duration),
         "MODSEC_BUILD" => computed(selector, C::ModsecBuild),

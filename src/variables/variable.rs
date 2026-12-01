@@ -22,8 +22,9 @@ pub use modsecurity_types::key_exclusions::{KeyExclusion, KeyExclusions};
 
 type Vars = TransactionVariables;
 
-/// Which entries of a multi valued variable are selected: `ARGS`,
-/// `ARGS:key` or `ARGS:/regex/`.
+/// Which entries of a variable with keys are selected: `ARGS`, `ARGS:key`
+/// or `ARGS:/regex/` (and the same for `TX`, the persistent collections
+/// and `RULE`).
 #[derive(Debug)]
 pub(crate) enum Selector {
     All,
@@ -31,14 +32,16 @@ pub(crate) enum Selector {
     Regex(Regex),
 }
 
-/// Which entries of a collection (`TX`, `IP`, ...) are selected. With
-/// `Key`, the key is the variable's name (`foo` of `TX:foo`).
-#[derive(Debug)]
-pub(crate) enum CollectionKey {
-    All,
-    Key,
-    /// The compiled regex and its text as written.
-    Regex(Regex),
+impl Selector {
+    /// The selector a rule wrote, and the name it gives the variable after
+    /// its collection: none, the key, or `regex(<expression>)`.
+    pub(crate) fn new(selector: VariableSelector) -> Result<(Option<String>, Selector), VariableError> {
+        Ok(match selector {
+            VariableSelector::None => (None, Selector::All),
+            VariableSelector::DictElement(key) => (Some(key.clone()), Selector::Key(key)),
+            VariableSelector::Regexp(r) => (Some(format!("regex({r})")), Selector::Regex(selector_regex(&r)?)),
+        })
+    }
 }
 
 /// Where the values of a variable come from.
@@ -52,9 +55,9 @@ pub(crate) enum Source {
     /// gives the variable (`ARGS`).
     Names(fn(&Vars) -> &MultiVariable, Selector),
     /// The `TX` collection.
-    Tx(CollectionKey),
+    Tx(Selector),
     /// A persistent collection (`IP`, `GLOBAL`, ...).
-    Persistent(Persistent, CollectionKey),
+    Persistent(Persistent, Selector),
     /// Properties of the rule being evaluated (`RULE:id`).
     Rule(Selector),
     /// The environment (`ENV`, `ENV:name`).
@@ -84,25 +87,14 @@ pub struct Variable {
 }
 
 impl Variable {
-    /// A variable called `name`: `COLLECTION:name` (or `COLLECTION.name`)
-    /// is split, anything else is a collection without a name.
-    pub(crate) fn new(name: &str, source: Source) -> Self {
-        let (full_name, collection_len) = match name.find(':').or_else(|| name.find('.')) {
-            // The collection in upper case, and `:` as the separator.
-            Some(a) => (format!("{}:{}", name[..a].to_ascii_uppercase(), &name[a + 1..]), a),
-            None => (name.to_string(), name.len()),
+    /// The variable `collection` (`ARGS`), or `collection:name` when it has
+    /// a name (`ARGS:foo`).
+    pub(crate) fn new(collection: &str, name: Option<&str>, source: Source) -> Self {
+        let full_name = match name {
+            Some(name) => format!("{collection}:{name}"),
+            None => collection.to_string(),
         };
-        Variable { full_name, collection_len, key_exclusion: KeyExclusions::new(), source }
-    }
-
-    /// The multi valued variable `name` (`ARGS`), narrowed by `selector`.
-    /// Returns the name the variable gets and the selector.
-    pub(crate) fn selected(name: &str, selector: VariableSelector) -> Result<(String, Selector), VariableError> {
-        match selector {
-            VariableSelector::None => Ok((name.to_string(), Selector::All)),
-            VariableSelector::DictElement(e) => Ok((format!("{}:{}", name, e), Selector::Key(e))),
-            VariableSelector::Regexp(r) => Ok((regex_name(name, &r), Selector::Regex(selector_regex(&r)?))),
-        }
+        Variable { full_name, collection_len: collection.len(), key_exclusion: KeyExclusions::new(), source }
     }
 
     /// `!var`, named like `var`.
@@ -168,9 +160,9 @@ impl Variable {
             Source::Tx(key) => {
                 let tx = &t.collections.tx;
                 match key {
-                    // The key is the name, which is empty for `TX`.
-                    CollectionKey::All | CollectionKey::Key => tx.resolve_multi_matches(self.name().as_bytes(), l, ke),
-                    CollectionKey::Regex(r) => tx.resolve_regex(r, l, ke),
+                    Selector::All => tx.resolve_multi_matches(b"", l, ke),
+                    Selector::Key(key) => tx.resolve_multi_matches(key.as_bytes(), l, ke),
+                    Selector::Regex(r) => tx.resolve_regex(r, l, ke),
                 }
             }
             Source::Persistent(collection, key) => {
@@ -178,9 +170,9 @@ impl Variable {
                 let app = t.rules.properties.web_app_id();
                 match key {
                     // Every variable of the record (`IP`, `&IP`).
-                    CollectionKey::All => t.stored(binding.resolve_names(None, app, l, ke)),
-                    CollectionKey::Key => t.stored(binding.resolve(self.name().as_bytes(), app, l, ke)),
-                    CollectionKey::Regex(regex) => t.stored(binding.resolve_names(Some(regex), app, l, ke)),
+                    Selector::All => t.stored(binding.resolve_names(None, app, l, ke)),
+                    Selector::Key(key) => t.stored(binding.resolve(key.as_bytes(), app, l, ke)),
+                    Selector::Regex(regex) => t.stored(binding.resolve_names(Some(regex), app, l, ke)),
                 }
             }
             Source::Rule(selector) => rule::evaluate(selector, t, rule, l),
@@ -203,8 +195,9 @@ impl Variable {
         match &self.source {
             Source::Multi(_, Selector::Regex(r))
             | Source::Names(_, Selector::Regex(r))
-            | Source::Rule(Selector::Regex(r)) => Some(r),
-            Source::Tx(CollectionKey::Regex(r)) | Source::Persistent(_, CollectionKey::Regex(r)) => Some(r),
+            | Source::Rule(Selector::Regex(r))
+            | Source::Tx(Selector::Regex(r))
+            | Source::Persistent(_, Selector::Regex(r)) => Some(r),
             _ => None,
         }
     }
@@ -249,11 +242,6 @@ impl Variable {
     pub(crate) fn exclude(&mut self, key: KeyExclusion) {
         self.key_exclusion.push(key);
     }
-}
-
-/// The name of a `COLLECTION:/regex/` variable.
-pub(crate) fn regex_name(collection: &str, regex: &str) -> String {
-    format!("{}:regex({})", collection, regex)
 }
 
 /// The full names of `vars` joined by `|`.
