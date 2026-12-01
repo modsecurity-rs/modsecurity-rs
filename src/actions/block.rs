@@ -22,52 +22,10 @@ impl Action for Block {
     }
 }
 
-/// Shared helpers for the unit tests of the actions: a rule set whose debug
-/// log is captured in memory, rule construction, and a `TX:` variable with
-/// the dynamic-element hooks used by `setvar`.
-#[cfg(test)]
-pub(crate) mod test_support {
-    pub use crate::actions::rule_action::RuleAction;
-    use crate::debug_log::test_support::CaptureLog;
-    use crate::rule::{Rule, RuleKind};
-    use crate::rules_set::RulesSet;
-    use crate::run_time_string::RunTimeString;
-    use crate::transaction::Transaction;
-    use crate::variables::variable::Variable;
-    use crate::variables::{VariableSelector, new_variable};
-
-    pub fn rules() -> RulesSet {
-        RulesSet::with_debug_log(Box::new(CaptureLog::default()))
-    }
-
-    /// The debug messages logged so far.
-    pub fn logs(t: &Transaction<'_>) -> Vec<String> {
-        CaptureLog::lines_of(t.rules.properties.debug_log.as_ref())
-    }
-
-    pub fn has_log(t: &Transaction<'_>, msg: &str) -> bool {
-        logs(t).iter().any(|l| l == msg)
-    }
-
-    /// A `SecAction` with these actions.
-    pub fn rule(actions: Vec<RuleAction>) -> Rule {
-        Rule::new(Vec::new(), actions, Vec::new(), "test.conf", 1, RuleKind::SecAction)
-    }
-
-    pub fn rts(s: &str) -> RunTimeString {
-        RunTimeString::from_text(s)
-    }
-
-    /// `TX:<name>` as a `setvar` target (the key is a macro string).
-    pub fn tx(name: &str) -> Variable {
-        new_variable("TX", VariableSelector::Dynamic(rts(name))).expect("TX is a variable")
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::test_support::*;
     use crate::instance::ModSecurity;
+    use crate::test_support::*;
     use crate::transaction::Transaction;
 
     /// `block` runs the disruptive action of the phase's

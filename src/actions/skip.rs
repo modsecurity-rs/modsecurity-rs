@@ -32,10 +32,10 @@ impl Action for Skip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::block::test_support::*;
     use crate::actions::skip_after::SkipAfter;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
+    use crate::test_support::*;
     use crate::transaction::Transaction;
 
     #[test]

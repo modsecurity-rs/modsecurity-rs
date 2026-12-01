@@ -129,10 +129,9 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** the trait keeps `write` / `write_ctx`; `SecDebugLog` / `SecDebugLogLevel` become settings and the stock file sink is built from them.
 - **Size:** M. **Behavior:** none (Rust trait only).
 
-### E17. Test helpers live in an action's module, twice over
-- **Where:** `src/actions/block.rs:25-66` (`test_support`), `src/debug_log.rs:96`, `src/operators/operator.rs:269`, `src/transaction/body/tests/multipart.rs:3`.
-- **What:** `crate::actions::block::test_support` is imported by the tests of eleven other actions and `transaction.rs`; two overlapping ways to capture the debug log; the same "load rules, run a request, status" helper rebuilt in `ctl.rs:86-101`, `rules_set/mod.rs:224-235`, `plan.rs` (three times), `block.rs` (twice).
-- **Change:** one `#[cfg(test)] mod test_support` at the crate root with the capture log and `status_of(conf, request)`.
+### E17. The same "load rules, run a request, read the status" helper in several test modules
+- **Where:** `src/actions/ctl.rs` (tests), `src/rules_set/mod.rs` (tests), `src/rules_set/plan.rs` (three times), `src/actions/block.rs` (twice).
+- **Change:** one `status_of(conf, request)` in `crate::test_support`.
 - **Size:** S.
 
 ### E18. Smaller items

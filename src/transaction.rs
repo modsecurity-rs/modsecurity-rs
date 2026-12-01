@@ -507,7 +507,7 @@ mod tests {
     /// Why the response body is not inspected, in words.
     #[test]
     fn response_body_disabled() {
-        use crate::actions::block::test_support::{has_log, rules};
+        use crate::test_support::{has_log, rules};
         for (access, said) in
             [("SecResponseBodyAccess Off\n", "SecResponseBodyAccess Off"), ("", "no SecResponseBodyAccess")]
         {

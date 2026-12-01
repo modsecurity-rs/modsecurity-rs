@@ -30,12 +30,12 @@ impl Action for SetSID {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::block::test_support::*;
     use crate::actions::init_col::InitCol;
     use crate::actions::set_rsc::SetRSC;
     use crate::actions::set_uid::SetUID;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
+    use crate::test_support::*;
     use crate::transaction::Transaction;
 
     /// setsid, setuid, setrsc, initcol.

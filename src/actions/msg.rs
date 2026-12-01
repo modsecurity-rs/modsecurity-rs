@@ -47,7 +47,6 @@ impl Action for Msg {
 mod tests {
     use super::*;
     use crate::actions::audit_log::AuditLog;
-    use crate::actions::block::test_support::*;
     use crate::actions::log::Log;
     use crate::actions::log_data::LogData;
     use crate::actions::no_audit_log::NoAuditLog;
@@ -55,6 +54,7 @@ mod tests {
     use crate::actions::tag::Tag;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
+    use crate::test_support::*;
 
     /// msg, logdata, tag, log, nolog, auditlog, noauditlog.
     #[test]

@@ -1,10 +1,10 @@
 /// Helpers shared by the request body processor tests: a transaction set up
 /// as the regression test harness does, with a debug log kept in memory.
 pub(crate) mod test_support {
-    pub use crate::debug_log::test_support::CaptureLog;
     use crate::instance::ModSecurity;
     use crate::rules_set::RulesSet;
     use crate::rules_set::properties::RulesSetProperties;
+    pub use crate::test_support::CaptureLog;
     use crate::transaction::{RequestBodyProcessor, Transaction};
 
     /// A rule set with an in-memory debug log at level 9.

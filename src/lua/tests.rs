@@ -1,6 +1,6 @@
 use super::Lua;
-use crate::debug_log::test_support::rules_with_log;
 use crate::instance::ModSecurity;
+use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 
 const DATA: &str = "test/test-cases/data";

@@ -171,11 +171,11 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
 mod tests {
     use super::variable::{KeyExclusion, Variable};
     use super::*;
-    use crate::debug_log::test_support::rules_with_log;
     use crate::instance::ModSecurity;
     use crate::rule::{Rule, RuleKind};
     use crate::rules_set::RulesSet;
     use crate::run_time_string::RunTimeString;
+    use crate::test_support::rules_with_log;
     use crate::transaction::Transaction;
     use crate::variables::variable_value::VariableValue;
 

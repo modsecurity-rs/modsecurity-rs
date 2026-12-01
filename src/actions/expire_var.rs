@@ -119,9 +119,9 @@ impl Action for ExpireVar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::block::test_support::*;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
+    use crate::test_support::*;
     use crate::transaction::Transaction;
 
     #[test]
