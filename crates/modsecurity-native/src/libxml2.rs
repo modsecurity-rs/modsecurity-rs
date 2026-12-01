@@ -800,5 +800,5 @@ pub enum SchemaError {
 /// A NUL terminated copy of `s`, cut at its first NUL byte (libxml2 takes
 /// C strings, which cannot hold one).
 fn c_string(s: &[u8]) -> CString {
-    CString::new(crate::c_str(s)).expect("no NUL byte")
+    CString::new(s.split(|&c| c == 0).next().unwrap_or_default()).expect("no NUL byte")
 }

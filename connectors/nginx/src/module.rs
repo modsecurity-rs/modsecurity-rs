@@ -60,7 +60,7 @@ unsafe fn conf_main_conf(cf: *mut ngx_conf_t, module: *const ngx_module_t) -> *m
 /// # Safety
 /// `pool` must be a valid pool.
 unsafe fn pool_cstr(pool: *mut nginx_sys::ngx_pool_t, s: &str) -> *mut c_char {
-    let bytes = crate::nginx::c_str(s.as_bytes());
+    let bytes = modsecurity_compat::chars::c_str(s.as_bytes());
     let end = bytes.len();
     // SAFETY: allocates end + 1 bytes from the pool and fills them.
     unsafe {

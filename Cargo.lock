@@ -1053,6 +1053,7 @@ name = "modsecurity-nginx"
 version = "1.0.4"
 dependencies = [
  "modsecurity",
+ "modsecurity-compat",
  "nginx-sys",
 ]
 
