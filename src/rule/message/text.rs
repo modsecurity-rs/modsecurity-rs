@@ -40,7 +40,7 @@ impl RuleMessage<'_> {
             before.extend_from_slice(b"ModSecurity: Warning. ");
         }
         after.extend_from_slice(&self.logged_match_message(t));
-        after.extend_from_slice(&Self::details(self, t));
+        after.extend_from_slice(&self.details(t));
         if parts.contains(LogParts::ERROR_LOG_TAIL) {
             after.push(b' ');
             after.extend_from_slice(&Self::error_log_tail(t));
@@ -71,25 +71,25 @@ impl RuleMessage<'_> {
     }
 
     /// The details of the log line: ` [file "..."] [line "..."] ...`.
-    pub(crate) fn details(rm: &RuleMessage<'_>, t: &Transaction<'_>) -> Vec<u8> {
-        let r = rm.rule;
+    fn details(&self, t: &Transaction<'_>) -> Vec<u8> {
+        let r = self.rule;
         let mut msg: Vec<u8> = Vec::new();
         let mut push = |s: &[u8]| msg.extend_from_slice(s);
-        push(format!(" [file \"{}\"]", r.file_name).as_bytes());
-        push(format!(" [line \"{}\"]", r.line_number).as_bytes());
+        push(format!(" [file \"{}\"]", r.file_name()).as_bytes());
+        push(format!(" [line \"{}\"]", r.line_number()).as_bytes());
         push(format!(" [id \"{}\"]", r.logged_id()).as_bytes());
-        push(format!(" [rev \"{}\"]", to_hex_if_needed(r.metadata.rev.as_bytes(), true)).as_bytes());
+        push(format!(" [rev \"{}\"]", to_hex_if_needed(r.metadata().rev.as_bytes(), true)).as_bytes());
         push(b" [msg \"");
-        push(&escape_quotes_in(&t.logged_text(&rm.message), &rm.message_expanded));
+        push(&escape_quotes_in(&t.logged_text(&self.message), &self.message_expanded));
         push(b"\"]");
-        let data = t.logged_text(&rm.data);
+        let data = t.logged_text(&self.data);
         push(format!(" [data \"{}\"]", to_hex_if_needed(&limit_to(200, &data), true)).as_bytes());
         // 0 without a severity.
-        push(format!(" [severity \"{}\"]", rm.severity.unwrap_or(0)).as_bytes());
-        push(format!(" [ver \"{}\"]", to_hex_if_needed(r.metadata.ver.as_bytes(), true)).as_bytes());
-        push(format!(" [maturity \"{}\"]", r.metadata.maturity).as_bytes());
-        push(format!(" [accuracy \"{}\"]", r.metadata.accuracy).as_bytes());
-        for a in &rm.tags {
+        push(format!(" [severity \"{}\"]", self.severity.unwrap_or(0)).as_bytes());
+        push(format!(" [ver \"{}\"]", to_hex_if_needed(r.metadata().ver.as_bytes(), true)).as_bytes());
+        push(format!(" [maturity \"{}\"]", r.metadata().maturity).as_bytes());
+        push(format!(" [accuracy \"{}\"]", r.metadata().accuracy).as_bytes());
+        for a in &self.tags {
             push(format!(" [tag \"{}\"]", to_hex_if_needed(&t.logged_text(a), true)).as_bytes());
         }
         // The host name and the uri come from the request: their quotes
@@ -102,7 +102,7 @@ impl RuleMessage<'_> {
         push(b"\"]");
         push(format!(" [unique_id \"{}\"]", t.id).as_bytes());
         push(b" [ref \"");
-        push(&limit_to(200, &rm.reference));
+        push(&limit_to(200, &self.reference));
         push(b"\"]");
         msg
     }

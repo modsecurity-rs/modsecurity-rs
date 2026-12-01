@@ -164,7 +164,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         }
         if point == LogPoint::EachMatch {
             // The next match of the rule starts a message of its own.
-            self.rm.reset(false);
+            self.rm.start_next_match();
         }
     }
 }

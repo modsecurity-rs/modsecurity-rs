@@ -70,7 +70,7 @@ pub struct RuleMessage<'r> {
 
 impl<'r> RuleMessage<'r> {
     pub(crate) fn new(rule: &'r Rule) -> Self {
-        let mut rm = RuleMessage {
+        RuleMessage {
             rule,
             data: Vec::new(),
             is_disruptive: false,
@@ -82,12 +82,12 @@ impl<'r> RuleMessage<'r> {
             save_message: true,
             severity: None,
             tags: Vec::new(),
-        };
-        rm.reset(true);
-        rm
+        }
     }
 
-    pub(crate) fn reset(&mut self, reset_save_message: bool) {
+    /// Empties the message for the next match of its rule. Whether it is
+    /// to be saved (`log`, `nolog`) stays as the rule's actions set it.
+    pub(crate) fn start_next_match(&mut self) {
         self.data.clear();
         self.is_disruptive = false;
         self.matched = None;
@@ -95,9 +95,6 @@ impl<'r> RuleMessage<'r> {
         self.message_expanded.clear();
         self.no_audit_log = false;
         self.reference.clear();
-        if reset_save_message {
-            self.save_message = true;
-        }
         self.severity = None;
         self.tags.clear();
     }
@@ -114,32 +111,32 @@ impl<'r> RuleMessage<'r> {
 
     /// The `id` of the rule.
     pub fn rule_id(&self) -> Option<crate::rule::Id> {
-        self.rule.rule_id
+        self.rule.id()
     }
 
     /// The file the rule was read from, and its line there.
     pub fn rule_location(&self) -> (&'r str, usize) {
-        (&self.rule.file_name, self.rule.line_number)
+        (self.rule.file_name(), self.rule.line_number())
     }
 
     /// The `rev` of the rule.
     pub fn rev(&self) -> &'r str {
-        &self.rule.metadata.rev
+        &self.rule.metadata().rev
     }
 
     /// The `ver` of the rule.
     pub fn ver(&self) -> &'r str {
-        &self.rule.metadata.ver
+        &self.rule.metadata().ver
     }
 
     /// The `maturity` of the rule.
     pub fn maturity(&self) -> u8 {
-        self.rule.metadata.maturity
+        self.rule.metadata().maturity
     }
 
     /// The `accuracy` of the rule.
     pub fn accuracy(&self) -> u8 {
-        self.rule.metadata.accuracy
+        self.rule.metadata().accuracy
     }
 
     // --- what the rule says about the match ---
