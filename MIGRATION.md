@@ -1293,6 +1293,19 @@ semantics).
   the owner; one rule for every backend, and session ids are case
   sensitive. Regression test:
   `variables::persistent::tests::names_ignore_case_records_do_not`.
+- **Each persistent collection has keys of its own in LMDB's and redb's
+  file.** *C++:* the five collections shared the LMDB file's keys:
+  `<record>::<SecWebAppId>::<name>`, without the collection, so `SESSION`
+  with the id `1.2.3.4` and `IP` `1.2.3.4` were one record (a client that
+  chooses its session id could change another address's counters).
+  *Here:* the keys of the file start with the collection's name
+  (`IP::1.2.3.4::app::score`); logs and rule messages name the variables
+  as before. Records an existing file holds under the old keys are no
+  longer found: they are swept once expired. A C++ libmodsecurity sharing
+  the file does not find what this library stores, nor this library what
+  it stores. *Why:* approved by the owner. Regression tests:
+  `variables::persistent::tests::collections_do_not_share_records`,
+  `backend::contract` (modsecurity-collections).
 
 ## Verification
 

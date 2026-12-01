@@ -111,6 +111,24 @@ mod contract {
         }
     }
 
+    /// Two collections of a backend do not share their keys: what `ip`
+    /// holds under a key, `session` does not (they may share a file).
+    fn check_keyspaces(ip: &dyn Collection, session: &dyn Collection, p: &str) {
+        let key = format!("{p}1.2.3.4::app::score").into_bytes();
+        ip.store_or_update_first(&key, b"ip").unwrap();
+        assert_eq!(session.resolve_first(&key).unwrap(), None);
+        session.store_or_update_first(&key, b"session").unwrap();
+        assert_eq!(ip.resolve_first(&key).unwrap(), Some(b"ip".to_vec()));
+        let mut l = Vec::new();
+        session
+            .resolve_names(format!("{p}1.2.3.4::app::").as_bytes(), None, &mut l, &KeyExclusions::default())
+            .unwrap();
+        assert_eq!(pairs(l), [(format!("SESSION:{p}1.2.3.4::app::score"), "session".to_string())]);
+        session.del(&key).unwrap();
+        assert_eq!(ip.resolve_first(&key).unwrap(), Some(b"ip".to_vec()));
+        ip.del(&key).unwrap();
+    }
+
     fn run_id() -> String {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         format!("contract-{}-{now}-", std::process::id())
@@ -118,7 +136,9 @@ mod contract {
 
     #[test]
     fn in_memory() {
-        check(&super::in_memory_per_process::InMemoryPerProcess::new("IP"), &run_id());
+        use super::in_memory_per_process::InMemoryPerProcess;
+        check(&InMemoryPerProcess::new("IP"), &run_id());
+        check_keyspaces(&InMemoryPerProcess::new("IP"), &InMemoryPerProcess::new("SESSION"), &run_id());
     }
 
     // The multi-process tests, for the backends whose file processes share.
@@ -217,6 +237,7 @@ mod contract {
     fn redb() {
         super::redb::tests::database_in_temp_dir();
         check(&super::redb::Redb::new("IP"), &run_id());
+        check_keyspaces(&super::redb::Redb::new("IP"), &super::redb::Redb::new("SESSION"), &run_id());
     }
 
     #[cfg(feature = "lmdb")]
@@ -224,5 +245,6 @@ mod contract {
     fn lmdb() {
         super::lmdb::tests::provider_in_temp_dir();
         check(&super::lmdb::Lmdb::new("IP"), &run_id());
+        check_keyspaces(&super::lmdb::Lmdb::new("IP"), &super::lmdb::Lmdb::new("SESSION"), &run_id());
     }
 }

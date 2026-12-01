@@ -87,23 +87,37 @@ fn expired(data: &[u8]) -> bool {
 /// A collection called `name` in the file of `S`.
 pub struct Stored<S> {
     name: String,
+    /// What the keys of this collection start with in the file: its name
+    /// and `::`. The five collections share the file, each in a keyspace
+    /// of its own (`SESSION` 1.2.3.4 is not `IP` 1.2.3.4). The keys the
+    /// collection is given and gives are without it.
+    space: Vec<u8>,
     store: S,
 }
 
 impl<S: Store + Default> Stored<S> {
     pub fn new(name: &str) -> Self {
-        Stored { name: name.to_string(), store: S::default() }
+        Stored { name: name.to_string(), space: format!("{name}::").into_bytes(), store: S::default() }
     }
 }
 
 impl<S: Store> Stored<S> {
+    /// The key of the file for the collection's `key`.
+    fn in_space(&self, key: &[u8]) -> Vec<u8> {
+        let mut stored = Vec::with_capacity(self.space.len() + key.len());
+        stored.extend_from_slice(&self.space);
+        stored.extend_from_slice(key);
+        stored
+    }
+
     /// Writes `key` with the record `build` makes of its previous one,
     /// sweeping the file first when it is time to. When the file is full,
     /// a sweep that deleted records makes room for one more try.
     fn replace(&self, key: &[u8], mut build: impl FnMut(CollectionData) -> CollectionData) -> Result<(), StorageError> {
         self.sweep_if_due(false);
+        let key = self.in_space(key);
         let mut write = || {
-            self.store.replace(key, |previous| {
+            self.store.replace(&key, |previous| {
                 build(previous.map(CollectionData::from_bytes).unwrap_or_default()).serialize()
             })
         };
@@ -126,7 +140,7 @@ impl<S: Store> Stored<S> {
     /// Deletes `key` if its value has expired. Cleaning up is best
     /// effort: an entry that could not be deleted is found expired again.
     fn del_if_expired(&self, key: &[u8]) {
-        let _ = self.store.delete(key, |data| CollectionData::from_bytes(data).is_expired());
+        let _ = self.store.delete(&self.in_space(key), |data| CollectionData::from_bytes(data).is_expired());
     }
 
     /// Calls `f(key, value)` for the entries whose key `selected` accepts,
@@ -140,7 +154,9 @@ impl<S: Store> Stored<S> {
         mut f: impl FnMut(&[u8], &[u8]),
     ) -> Result<(), StorageError> {
         let mut found_expired = false;
-        self.store.walk(prefix, |key, data| {
+        let prefix = self.in_space(prefix);
+        self.store.walk(&prefix, |key, data| {
+            let key = &key[self.space.len()..];
             if !selected(key) {
                 return;
             }
@@ -153,7 +169,7 @@ impl<S: Store> Stored<S> {
         })?;
         if found_expired {
             // Cleaning up is best effort, as in `del_if_expired`.
-            let _ = self.store.delete_where(prefix, expired);
+            let _ = self.store.delete_where(&prefix, expired);
         }
         Ok(())
     }
@@ -186,7 +202,7 @@ impl<S: Store> Collection for Stored<S> {
     }
 
     fn del(&self, key: &[u8]) -> Result<(), StorageError> {
-        self.store.delete(key, |_| true)
+        self.store.delete(&self.in_space(key), |_| true)
     }
 
     fn set_expiry(&self, key: &[u8], expiry_seconds: u64) -> Result<(), StorageError> {
@@ -199,7 +215,7 @@ impl<S: Store> Collection for Stored<S> {
     fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
         // The read transaction is over once `get` returns: an expired item
         // can be deleted then.
-        match self.store.get(var, CollectionData::from_bytes)? {
+        match self.store.get(&self.in_space(var), CollectionData::from_bytes)? {
             Some(record) if record.is_expired() => {
                 self.del_if_expired(var);
                 Ok(None)
@@ -266,8 +282,11 @@ pub(crate) mod tests {
             Small { data: Mutex::default(), capacity, sweeps: Mutex::default(), writes: AtomicUsize::new(0) }
         }
 
+        /// The keys of the file, which are all in the space of `IP`,
+        /// without it.
         fn keys(&self) -> Vec<Vec<u8>> {
-            self.data.lock().unwrap().keys().cloned().collect()
+            let data = self.data.lock().unwrap();
+            data.keys().map(|k| k.strip_prefix(b"IP::").expect("in the space of IP").to_vec()).collect()
         }
 
         /// As if the last sweep was `seconds` ago.
@@ -349,7 +368,7 @@ pub(crate) mod tests {
     }
 
     fn stored(capacity: usize) -> Stored<Small> {
-        Stored { name: "IP".to_string(), store: Small::new(capacity) }
+        Stored { name: "IP".to_string(), space: b"IP::".to_vec(), store: Small::new(capacity) }
     }
 
     /// A write sweeps the expired records of the whole file when a sweep is

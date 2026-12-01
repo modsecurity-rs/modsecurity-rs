@@ -186,4 +186,32 @@ mod tests {
         assert_eq!(status(&record, "", "&IP \"@eq 1"), Some(403), "one variable");
         assert_eq!(status(&record.to_lowercase(), "", "&IP \"@eq 0"), Some(403), "another record");
     }
+
+    /// The collections do not share their records: a session whose id is
+    /// a client's address is not that client's `IP` record. (LMDB and redb
+    /// kept the five collections in one keyspace.)
+    #[test]
+    fn collections_do_not_share_records() {
+        let ms = ModSecurity::new();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let id = format!("10.{}.{now}", std::process::id());
+        let status = |actions: &str, rule: &str| {
+            let mut rules = RulesSet::new();
+            rules
+                .load(&format!(
+                    "SecRuleEngine On\n\
+                     SecAction \"id:1,phase:1,pass,nolog,initcol:ip={id},setsid:{id}\"\n\
+                     SecAction \"id:3,phase:1,pass,nolog{actions}\"\n\
+                     SecRule {rule}\" \"id:2,phase:1,deny,status:403\"\n"
+                ))
+                .unwrap();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/", b"GET", b"1.1");
+            t.process_request_headers();
+            t.intervention().map(|it| it.status)
+        };
+        assert_eq!(status(",setvar:ip.score=5", "IP:score \"@eq 5"), Some(403));
+        assert_eq!(status(",setvar:session.score=1", "SESSION:score \"@eq 1"), Some(403));
+        assert_eq!(status("", "IP:score \"@eq 5"), Some(403), "the session did not write the client's score");
+    }
 }

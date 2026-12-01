@@ -259,8 +259,10 @@ pub(crate) mod tests {
         let error = c.store_or_update_first(&k("a"), &long).unwrap_err();
         assert_eq!(error.operation, "put");
         let record = 600 + br#"{"__expire_":0000000000,"__value_":""}"#.len();
-        let expected =
-            format!("a record of {record} bytes for a key of {}: longer than the 511 bytes LMDB takes", k("a").len());
+        let expected = format!(
+            "a record of {record} bytes for a key of {}: longer than the 511 bytes LMDB takes",
+            "IP::".len() + k("a").len()
+        );
         assert_eq!(error.cause, expected);
         assert_eq!(c.resolve_first(&k("a")).unwrap(), Some(b"3".to_vec()));
 
