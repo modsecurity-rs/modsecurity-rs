@@ -13,9 +13,11 @@ libxml2 = ["modsecurity-native/libxml2"]
 [dependencies]
 # The debug log interface (DebugSink, ms_dbg).
 modsecurity-types = { path = "../modsecurity-types" }
-# libxml2 (the XML processor) and mkstemp (uploaded files).
+# libxml2 (the XML processor).
 modsecurity-native = { path = "../modsecurity-native" }
 # The yajl-compatible JSON reader and the byte helpers.
 modsecurity-compat = { path = "../modsecurity-compat" }
 # URL decoding (multipart `filename*`).
 modsecurity-transformations = { path = "../modsecurity-transformations" }
+# The files of uploads: created with a name nobody else has, as mkstemp does.
+tempfile = "3"

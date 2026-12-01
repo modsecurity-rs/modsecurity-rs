@@ -215,13 +215,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - `KeyExclusions(pub Vec<..>)` with `to_omit`.
 - **Size:** S.
 
-### C15. Hand-written code where a dependency or std does it
-- `crates/modsecurity-native/src/posix.rs:8-23` + `multipart/tmp_file.rs`: unsafe `mkstemp` with a hand-kept `created` / `keep` / `released` state machine; the `tempfile` crate gives the same name shape and delete-on-drop.
-- `posix.rs:25-66`: `wordexp_t` declared by hand ("glibc layout"); check whether the `libc` crate declares it for the targets.
-- `crates/modsecurity-operators/src/geo_lookup.rs:99-119`: an address is parsed with `getaddrinfo(AI_NUMERICHOST)` to reproduce a debug-log text that is no longer required; `IpAddr::from_str` would do (changes inputs such as `1.2.3` or `fe80::1%eth0`).
-- Three copies of `c_str`: `modsecurity-compat/src/chars.rs:149`, `modsecurity-native/src/lib.rs:26`, `connectors/nginx/src/nginx.rs:36`.
-- **Size:** M in total.
-
 ### C16. Pub surface larger than its users
 - `crates/modsecurity-operators/src/lib.rs`: 34 `pub mod`; the engine uses `instantiate`, `Param`, `Context`, `Resources`, `Operator`, `match_message`, `seclang_operator`, `geo_lookup::GeoDb`, `libinjection_adapter`.
 - `CollectionBinding::key` (`collections.rs:18`), `Multipart::reqbody_no_files_length` (`multipart/mod.rs:184`), `CollectionData`'s fields.

@@ -19,16 +19,14 @@ pub struct MultipartPartTmpFile {
     /// The open file; `None` once closed, or when the file could not be
     /// created.
     file: Mutex<Option<File>>,
-    /// Whether the file was created: there is one to delete.
-    created: bool,
+    /// Whether there is a file on disk whose fate is still open: it was
+    /// created, and [`MultipartPartTmpFile::release`] has not handled it.
+    on_disk: AtomicBool,
     /// Whether the file stays on disk when the transaction is done
     /// (`SecUploadKeepFiles`). It does not unless this is asked for, so
     /// that a file nobody decided about (an upload that was cut short) is
     /// not left behind.
     keep: AtomicBool,
-    /// Set once the deletion was handled through
-    /// [`MultipartPartTmpFile::release`].
-    released: AtomicBool,
 }
 
 impl MultipartPartTmpFile {
@@ -44,14 +42,28 @@ impl MultipartPartTmpFile {
 
     /// [`Self::open`], giving the file its permissions with `chmod`.
     fn open_with(cx: &dyn Context, chmod: impl FnOnce(&File) -> std::io::Result<()>) -> Self {
-        let mut path = cx.upload_file_prefix();
-        path.push_str("-file-XXXXXX");
-
-        let (path, mut file) = modsecurity_native::posix::mkstemp(&path);
+        // `<directory>/<time>-<id>-file-<six random characters>`, readable
+        // and writable by its owner only.
+        let prefix = cx.upload_file_prefix();
+        let name_at = prefix.rfind('/').map_or(0, |slash| slash + 1);
+        let (directory, name) = prefix.split_at(name_at);
+        let created = tempfile::Builder::new()
+            .prefix(&format!("{name}-file-"))
+            .rand_bytes(6)
+            .tempfile_in(if directory.is_empty() { "." } else { directory })
+            // The file outlives this handle: `release` decides about it.
+            .and_then(|file| file.keep().map_err(|e| e.error));
+        let (path, mut file) = match created {
+            Ok((file, path)) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                (format!("{directory}{name}"), Some(file))
+            }
+            Err(_) => (format!("{prefix}-file-XXXXXX"), None),
+        };
         ms_dbg!(cx, 4, "MultipartPartTmpFile: Create filename= {}", path);
         // Whether there is a file on disk, to delete when done: also when
         // it cannot be given its permissions below.
-        let created = file.is_some();
+        let on_disk = file.is_some();
 
         if let Some(f) = &file
             && chmod(f).is_err()
@@ -63,10 +75,9 @@ impl MultipartPartTmpFile {
 
         MultipartPartTmpFile {
             tmp_file_name: path,
-            created,
+            on_disk: AtomicBool::new(on_disk),
             file: Mutex::new(file),
             keep: AtomicBool::new(false),
-            released: AtomicBool::new(false),
         }
     }
 
@@ -107,10 +118,7 @@ impl MultipartPartTmpFile {
     /// done with its temporary files; otherwise the deletion happens
     /// (without the debug messages) when the last reference is dropped.
     pub fn release(&self, cx: Option<&dyn Context>) {
-        if self.released.swap(true, Ordering::Relaxed) {
-            return;
-        }
-        if !self.created || self.keep.load(Ordering::Relaxed) {
+        if !self.on_disk.swap(false, Ordering::Relaxed) || self.keep.load(Ordering::Relaxed) {
             return;
         }
         // make sure it is closed first
@@ -196,6 +204,11 @@ mod tests {
         let allowed = MultipartPartTmpFile::open_with(&cx, |_| Ok(()));
         assert!(allowed.write(b"data"));
         let path = allowed.filename().to_string();
+        // `<prefix>-file-` and six random characters, for its owner only.
+        let random = path.strip_prefix(&format!("{}-file-", cx.0)).expect("the prefix");
+        assert!(random.len() == 6 && random.bytes().all(|c| c.is_ascii_alphanumeric()), "{random}");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         drop(allowed);
         assert!(!Path::new(&path).exists());
 

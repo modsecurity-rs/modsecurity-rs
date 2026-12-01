@@ -2301,3 +2301,14 @@ TX and the five persistent collections written twice (with and without a
 key), behind eight `#[cfg(feature = "lua")]`. It is `lua::lookup` now
 (`first_value`, `values`), and the collections are found with
 `Persistent::parse`, like everywhere else.
+
+
+## Upload files are made by `tempfile`
+
+`modsecurity_native::posix::mkstemp` (an unsafe call and a descriptor
+turned into a `File`) is gone: `MultipartPartTmpFile` creates its file
+with `tempfile::Builder` (the same name shape, `<prefix>-file-` and six
+random characters, mode 0600) and keeps it, since `release` decides
+whether the file is deleted. Its `created` and `released` flags are one
+`on_disk` flag. `wordexp` stays hand-declared: the `libc` crate does not
+have it.

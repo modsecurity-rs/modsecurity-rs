@@ -1,28 +1,9 @@
-//! libc calls with no safe equivalent in std: `mkstemp` and `wordexp`.
+//! A libc call with no safe equivalent in std: `wordexp`.
 
 use std::ffi::{CStr, CString, c_char, c_int};
 
-/// `mkstemp(3)`: creates and opens a new file named `template` with its
-/// final `XXXXXX` replaced. Returns the name and the file (`None` when it
-/// could not be created, or when `template` contains a NUL).
-pub fn mkstemp(template: &str) -> (String, Option<std::fs::File>) {
-    use std::os::fd::FromRawFd;
-    let mut buf = template.as_bytes().to_vec();
-    if buf.contains(&0) {
-        return (template.to_string(), None);
-    }
-    buf.push(0);
-    // SAFETY: `buf` is a writable, NUL terminated buffer; mkstemp only
-    // rewrites its last six characters before the NUL ("XXXXXX").
-    let fd = unsafe { libc::mkstemp(buf.as_mut_ptr().cast::<c_char>()) };
-    buf.pop();
-    let name = String::from_utf8_lossy(&buf).into_owned();
-    // SAFETY: mkstemp returned a freshly opened descriptor nothing else owns.
-    let file = (fd >= 0).then(|| unsafe { std::fs::File::from_raw_fd(fd) });
-    (name, file)
-}
-
-/// `wordexp(3)` bindings (glibc layout; not exposed by the `libc` crate).
+/// `wordexp_t` of `wordexp(3)`, which the `libc` crate does not declare.
+/// (glibc, musl and macOS agree on these three members.)
 #[repr(C)]
 struct WordExpT {
     we_wordc: usize,
@@ -69,18 +50,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn expansion_and_temp_files() {
+    fn expansion() {
         let dir = std::env::temp_dir().join(format!("msrs-native-posix-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (name, file) = mkstemp(dir.join("f-XXXXXX").to_str().unwrap());
-        assert!(file.is_some());
-        assert!(!name.ends_with("XXXXXX"));
+        let name = dir.join("f-1").to_str().unwrap().to_string();
+        std::fs::write(&name, b"").unwrap();
         let words = word_expansion(&format!("{}/f-*", dir.to_str().unwrap()), WRDE_NOCMD);
         assert_eq!(words, vec![name.clone()]);
         assert!(word_expansion("$(echo no)", WRDE_NOCMD).is_empty());
         assert!(word_expansion("a\0b", 0).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
-
-        assert_eq!(mkstemp("a\0b").1.map(|_| ()), None);
     }
 }
