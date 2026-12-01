@@ -480,7 +480,7 @@ upstream suites or CRS.
 - **#3297 Id ranges for `SecRuleUpdateActionById`; #2508 chain offsets for `SecRuleUpdateTargetById`.** Size S each.
 - **#3701 `\u` / `\U` in `t:escapeSeqDecode`.** Size S.
 - **#3465 `@rbl` captures the DNS answer.** Size S.
-- **#1898 `sanitise*` actions (PCI users), #1944 `deprecatevar` (rate limiting):** both "not yet supported" (`src/actions/seclang.rs:165,188-192`). Size L / M.
+- **#1944 `deprecatevar` (rate limiting):** "not yet supported" (`src/actions/seclang.rs:172`). Size M.
 - **#3501 The `ARGS_RAW` family.** Size M; depends on CRS adopting it.
 - **#2054 The JSON audit log lacks the "Access denied" description; #3569 chained rules in the match message; #2281 a load-time warning for `@eq` with a non-number.** Size S-M.
 - Not worth it here: #3347 (GBK JSON), #2645 (gRPC), #2506 (journald), #2167, #1996 (RE2), #2590 (WASM), #828 (`@rsub`).
