@@ -132,11 +132,11 @@ impl Step {
             Entry::Rule(rule) => rule,
         };
         let ex = &rules.properties.exceptions;
-        let by = if ex.contains(rule.id()) {
+        let by = if ex.removes_id(rule.id()) {
             Some(RemovedBy::Id)
-        } else if ex.remove_rule_by_msg.iter().any(|msg| rule.msg_is(msg)) {
+        } else if ex.removed_msgs().iter().any(|msg| rule.msg_is(msg)) {
             Some(RemovedBy::Msg)
-        } else if ex.remove_rule_by_tag.iter().any(|tag| rule.has_tag_as_written(tag)) {
+        } else if ex.removed_tags().iter().any(|tag| rule.has_tag_as_written(tag)) {
             Some(RemovedBy::Tag)
         } else {
             None
@@ -167,10 +167,9 @@ impl Link {
         // SecRuleUpdateTargetByTag, ...ByMsg and ...ById, in this order:
         // a `!TARGET` excludes, anything else is added.
         let ex = &rules.properties.exceptions;
-        let by_tag =
-            ex.variable_update_target_by_tag.iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, v)| v);
-        let by_msg = ex.variable_update_target_by_msg.iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, v)| v);
-        let by_id = ex.variable_update_target_by_id.for_rule(rule.id()).iter();
+        let by_tag = ex.target_updates_by_tag().iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, v)| v);
+        let by_msg = ex.target_updates_by_msg().iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, v)| v);
+        let by_id = ex.target_updates_by_id(rule.id()).iter();
         let (excluded_targets, added_targets): (Vec<_>, Vec<_>) =
             by_tag.chain(by_msg).chain(by_id).cloned().partition(|v| v.exclusion_base().is_some());
 
@@ -184,8 +183,7 @@ impl Link {
         // A `setvar` runs on every match, as the rule's own do.
         let is_set_var = |a: &Arc<RuleAction>| matches!(**a, RuleAction::SetVar(_));
         let (default_set_vars, default_actions) = default_actions.into_iter().partition(is_set_var);
-        let (update_set_vars, update_actions) =
-            ex.update_actions_by_id.for_rule(rule.id()).iter().cloned().partition(is_set_var);
+        let (update_set_vars, update_actions) = ex.added_actions(rule.id()).iter().cloned().partition(is_set_var);
 
         Link {
             transformations,
@@ -219,7 +217,7 @@ impl Link {
             all.into_iter().skip(start).cloned().collect::<Vec<_>>()
         };
         list.extend(after_last_none(own.iter().collect()));
-        let updates = rules.properties.exceptions.update_transformations_by_id.for_rule(rule.id());
+        let updates = rules.properties.exceptions.added_transformations(rule.id());
         list.extend(after_last_none(updates.iter().collect()));
         list
     }

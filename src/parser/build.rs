@@ -209,8 +209,8 @@ impl Builder<'_, '_> {
                 let vars = self.targets(&variables)?;
                 let ex = &mut self.driver.rules.properties.exceptions;
                 match by {
-                    UpdateBy::Tag => ex.load_update_target_by_tag(&v, vars),
-                    UpdateBy::Msg => ex.load_update_target_by_msg(&v, vars),
+                    UpdateBy::Tag => ex.update_targets_by_tag(&v, vars),
+                    UpdateBy::Msg => ex.update_targets_by_msg(&v, vars),
                     UpdateBy::Id => {
                         let Some(rule_id) = crate::rule::id::parse(&v) else {
                             return self.fail(&format!(
@@ -218,7 +218,7 @@ impl Builder<'_, '_> {
                                 v
                             ));
                         };
-                        ex.load_update_target_by_id(rule_id, vars);
+                        ex.update_targets_by_id(rule_id, vars);
                     }
                 }
             }
@@ -240,7 +240,7 @@ impl Builder<'_, '_> {
                     ));
                 }
                 let exceptions = &mut self.driver.rules.properties.exceptions;
-                exceptions.load_update_action_by_id(rule_id, parsed.actions, parsed.transformations);
+                exceptions.update_actions_by_id(rule_id, parsed.actions, parsed.transformations);
             }
             Directive::Setting { keyword, rest } => self.setting(keyword, rest)?,
         }

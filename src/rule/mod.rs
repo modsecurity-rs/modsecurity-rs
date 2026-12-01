@@ -328,7 +328,7 @@ impl Rule {
     /// the added ones.
     pub fn xml_namespaces<'s>(&'s self, t: &'s Transaction<'_>) -> Vec<(&'s str, &'s str)> {
         let ex = &t.rules.properties.exceptions;
-        let updates = ex.update_actions_by_id.for_rule(self.rule_id).iter().map(|a| a.as_ref());
+        let updates = ex.added_actions(self.rule_id).iter().map(|a| a.as_ref());
         self.actions
             .after_tags()
             .iter()

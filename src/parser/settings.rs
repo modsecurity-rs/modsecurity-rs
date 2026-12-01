@@ -308,13 +308,13 @@ fn directive(keyword: &str) -> Option<Directive> {
             Ok(())
         }),
         "secruleremovebyid" => value(&[(Sep(FreeTextNewLine), DoubleAndSingle)], |b, v| {
-            match b.driver.rules.properties.exceptions.load(&v.text) {
+            match b.driver.rules.properties.exceptions.remove_by_id(&v.text) {
                 Ok(()) => Ok(()),
                 Err(error) => b.fail(&format!("SecRuleRemoveById: failed to load:{}. {}", v.text, error)),
             }
         }),
-        "secruleremovebymsg" => text(FREE_TEXT_LINE_UNQUOTED, |p, msg| p.exceptions.load_remove_rule_by_msg(&msg)),
-        "secruleremovebytag" => text(FREE_TEXT_LINE_UNQUOTED, |p, tag| p.exceptions.load_remove_rule_by_tag(&tag)),
+        "secruleremovebymsg" => text(FREE_TEXT_LINE_UNQUOTED, |p, msg| p.exceptions.remove_by_msg(&msg)),
+        "secruleremovebytag" => text(FREE_TEXT_LINE_UNQUOTED, |p, tag| p.exceptions.remove_by_tag(&tag)),
         "include" => value(&[(Sep(Path), Double), (SepQuoted(Path), Double)], |b, v| b.include(&v.text)),
         "secremoterules" => value(&[(Remote, Double)], |b, v| b.remote_rules(&v.text)),
         "secremoterulesfailaction" => {

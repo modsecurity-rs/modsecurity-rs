@@ -338,19 +338,19 @@ fn values_without_what_surrounds_them() {
         .collect();
     assert_eq!(markers, ["END", "QUOTED", "SINGLE", "BOTH", "SPACED"]);
     let p = &d.rules.properties;
-    let removed: Vec<u64> = (0..10).filter(|&id| p.exceptions.contains(id)).collect();
+    let removed: Vec<u64> = (0..10).filter(|&id| p.exceptions.removes_id(id)).collect();
     assert_eq!(removed, [1, 2, 4, 5, 7, 8]);
-    assert_eq!(p.exceptions.remove_rule_by_tag, ["a b"]);
-    assert_eq!(p.exceptions.remove_rule_by_msg, [" m "]);
+    assert_eq!(p.exceptions.removed_tags(), ["a b"]);
+    assert_eq!(p.exceptions.removed_msgs(), [" m "]);
     assert_eq!(p.settings.sec_web_app_id.as_deref(), Some("my app"));
     assert_eq!(p.components, ["sig/1"]);
     assert_eq!(p.settings.upload_directory.as_deref(), Some("/tmp/a b"));
-    let by_tag: Vec<&str> = p.exceptions.variable_update_target_by_tag.iter().map(|(t, _)| t.as_str()).collect();
+    let by_tag: Vec<&str> = p.exceptions.target_updates_by_tag().iter().map(|(t, _)| &**t).collect();
     assert_eq!(by_tag, [" t "]);
-    let by_msg: Vec<&str> = p.exceptions.variable_update_target_by_msg.iter().map(|(m, _)| m.as_str()).collect();
+    let by_msg: Vec<&str> = p.exceptions.target_updates_by_msg().iter().map(|(m, _)| &**m).collect();
     assert_eq!(by_msg, ["m"]);
     assert_eq!(p.debug_log.level(), Some(3));
-    assert_eq!(p.exceptions.variable_update_target_by_id.for_rule(10).len(), 1);
+    assert_eq!(p.exceptions.target_updates_by_id(Some(10)).len(), 1);
 
     // A double quote ends the list of `SecRuleRemoveById`.
     let (n, err) = load("SecRuleRemoveById \"1 2  4-5\"\n", "t");

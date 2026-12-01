@@ -16,7 +16,7 @@ use crate::variables::variable::Variable;
 /// What `SecRuleUpdate...ById` directives give to rules: per rule id, in
 /// the order of the configuration.
 #[derive(Debug)]
-pub struct IdMultimap<V> {
+struct IdMultimap<V> {
     by_id: HashMap<Id, Vec<V>>,
 }
 
@@ -27,37 +27,42 @@ impl<V> Default for IdMultimap<V> {
 }
 
 impl<V: Clone> IdMultimap<V> {
-    pub fn emplace(&mut self, id: Id, value: V) {
+    fn push(&mut self, id: Id, value: V) {
         self.by_id.entry(id).or_default().push(value);
     }
 
     /// The entries for the rule with id `rule_id`, in order (none for a
     /// rule without an id).
-    pub fn for_rule(&self, rule_id: impl Into<Option<Id>>) -> &[V] {
-        rule_id.into().and_then(|id| self.by_id.get(&id)).map_or(&[], Vec::as_slice)
+    fn for_rule(&self, rule_id: Option<Id>) -> &[V] {
+        rule_id.and_then(|id| self.by_id.get(&id)).map_or(&[], Vec::as_slice)
     }
 
     /// Adds the entries of `from` (a configuration loaded later) after
     /// the ones already here.
-    pub fn merge_from(&mut self, from: &IdMultimap<V>) {
+    fn merge_from(&mut self, from: &IdMultimap<V>) {
         for (&key, values) in &from.by_id {
             self.by_id.entry(key).or_default().extend(values.iter().cloned());
         }
     }
 }
 
+/// A target that `SecRuleUpdateTargetByTag` or `...ByMsg` gives to the
+/// rules with a tag or message: the tag or message (one allocation for
+/// all the targets of a directive) and the target.
+pub type TargetUpdate = (Arc<str>, Arc<Variable>);
+
 #[derive(Debug, Default)]
 pub struct RulesExceptions {
-    pub variable_update_target_by_tag: Vec<(Arc<String>, Arc<Variable>)>,
-    pub variable_update_target_by_msg: Vec<(Arc<String>, Arc<Variable>)>,
-    pub variable_update_target_by_id: IdMultimap<Arc<Variable>>,
+    target_updates_by_tag: Vec<TargetUpdate>,
+    target_updates_by_msg: Vec<TargetUpdate>,
+    target_updates_by_id: IdMultimap<Arc<Variable>>,
     /// `SecRuleUpdateActionById`: the transformations it adds to a rule.
-    pub update_transformations_by_id: IdMultimap<Transformation>,
+    added_transformations: IdMultimap<Transformation>,
     /// `SecRuleUpdateActionById`: the actions it adds to a rule, run on a
     /// match.
-    pub update_actions_by_id: IdMultimap<Arc<RuleAction>>,
-    pub remove_rule_by_msg: Vec<String>,
-    pub remove_rule_by_tag: Vec<String>,
+    added_actions: IdMultimap<Arc<RuleAction>>,
+    removed_msgs: Vec<String>,
+    removed_tags: Vec<String>,
     /// The ids of `SecRuleRemoveById`: ranges, of one id for a single one.
     removed_ids: Vec<RangeInclusive<Id>>,
 }
@@ -69,74 +74,106 @@ impl RulesExceptions {
 
     /// `SecRuleUpdateActionById`: adds the actions and transformations to
     /// the rule `id`.
-    pub fn load_update_action_by_id(&mut self, id: Id, actions: Vec<RuleAction>, transformations: Vec<Transformation>) {
+    pub fn update_actions_by_id(&mut self, id: Id, actions: Vec<RuleAction>, transformations: Vec<Transformation>) {
         for a in actions {
-            self.update_actions_by_id.emplace(id, Arc::new(a));
+            self.added_actions.push(id, Arc::new(a));
         }
         for t in transformations {
-            self.update_transformations_by_id.emplace(id, t);
+            self.added_transformations.push(id, t);
         }
     }
 
     /// `SecRuleRemoveByMsg`: removes the rules whose `msg` is `msg`.
-    pub fn load_remove_rule_by_msg(&mut self, msg: &str) {
-        self.remove_rule_by_msg.push(msg.to_string());
+    pub fn remove_by_msg(&mut self, msg: &str) {
+        self.removed_msgs.push(msg.to_string());
     }
 
     /// `SecRuleRemoveByTag`: removes the rules with the `tag` `tag`.
-    pub fn load_remove_rule_by_tag(&mut self, tag: &str) {
-        self.remove_rule_by_tag.push(tag.to_string());
+    pub fn remove_by_tag(&mut self, tag: &str) {
+        self.removed_tags.push(tag.to_string());
     }
 
     /// `SecRuleUpdateTargetByMsg`: changes the targets of the rules whose
     /// `msg` is `msg`.
-    pub fn load_update_target_by_msg(&mut self, msg: &str, vars: Vec<Variable>) {
-        for v in vars {
-            self.variable_update_target_by_msg.push((Arc::new(msg.to_string()), Arc::from(v)));
-        }
+    pub fn update_targets_by_msg(&mut self, msg: &str, vars: Vec<Variable>) {
+        let msg: Arc<str> = Arc::from(msg);
+        self.target_updates_by_msg.extend(vars.into_iter().map(|v| (Arc::clone(&msg), Arc::new(v))));
     }
 
     /// `SecRuleUpdateTargetByTag`: changes the targets of the rules with
     /// the `tag` `tag`.
-    pub fn load_update_target_by_tag(&mut self, tag: &str, vars: Vec<Variable>) {
-        for v in vars {
-            self.variable_update_target_by_tag.push((Arc::new(tag.to_string()), Arc::from(v)));
-        }
+    pub fn update_targets_by_tag(&mut self, tag: &str, vars: Vec<Variable>) {
+        let tag: Arc<str> = Arc::from(tag);
+        self.target_updates_by_tag.extend(vars.into_iter().map(|v| (Arc::clone(&tag), Arc::new(v))));
     }
 
     /// `SecRuleUpdateTargetById`: changes the targets of the rule `id`.
-    pub fn load_update_target_by_id(&mut self, id: Id, vars: Vec<Variable>) {
+    pub fn update_targets_by_id(&mut self, id: Id, vars: Vec<Variable>) {
         for v in vars {
-            self.variable_update_target_by_id.emplace(id, Arc::from(v));
+            self.target_updates_by_id.push(id, Arc::new(v));
         }
     }
 
-    /// `SecRuleRemoveById`: the ids and ranges of ids (`first-last`) of
-    /// `list`, separated by spaces.
-    pub fn load(&mut self, list: &str) -> Result<(), String> {
+    /// `SecRuleRemoveById`: removes the rules with the ids and in the
+    /// ranges of ids (`first-last`) of `list`, separated by spaces.
+    pub fn remove_by_id(&mut self, list: &str) -> Result<(), String> {
         self.removed_ids.extend(crate::rule::id::parse_list(list)?);
         Ok(())
     }
 
-    /// Whether `SecRuleRemoveById` removes the rule `id`.
-    pub fn contains(&self, id: impl Into<Option<Id>>) -> bool {
+    /// Whether `SecRuleRemoveById` removes the rule `id` (never a rule
+    /// without an id).
+    pub fn removes_id(&self, id: impl Into<Option<Id>>) -> bool {
         id.into().is_some_and(|id| self.removed_ids.iter().any(|range| range.contains(&id)))
+    }
+
+    /// The messages of `SecRuleRemoveByMsg`.
+    pub fn removed_msgs(&self) -> &[String] {
+        &self.removed_msgs
+    }
+
+    /// The tags of `SecRuleRemoveByTag`.
+    pub fn removed_tags(&self) -> &[String] {
+        &self.removed_tags
+    }
+
+    /// The targets of `SecRuleUpdateTargetByTag`, each with its tag.
+    pub fn target_updates_by_tag(&self) -> &[TargetUpdate] {
+        &self.target_updates_by_tag
+    }
+
+    /// The targets of `SecRuleUpdateTargetByMsg`, each with its message.
+    pub fn target_updates_by_msg(&self) -> &[TargetUpdate] {
+        &self.target_updates_by_msg
+    }
+
+    /// The targets `SecRuleUpdateTargetById` gives the rule `id` (none
+    /// for a rule without an id).
+    pub fn target_updates_by_id(&self, id: Option<Id>) -> &[Arc<Variable>] {
+        self.target_updates_by_id.for_rule(id)
+    }
+
+    /// The actions `SecRuleUpdateActionById` adds to the rule `id`.
+    pub fn added_actions(&self, id: Option<Id>) -> &[Arc<RuleAction>] {
+        self.added_actions.for_rule(id)
+    }
+
+    /// The transformations `SecRuleUpdateActionById` adds to the rule
+    /// `id`.
+    pub fn added_transformations(&self, id: Option<Id>) -> &[Transformation] {
+        self.added_transformations.for_rule(id)
     }
 
     /// Adds the exceptions of `from` (of a merged rule set) to these.
     pub fn merge(&mut self, from: &RulesExceptions) {
         self.removed_ids.extend(from.removed_ids.iter().cloned());
-        for p in &from.variable_update_target_by_tag {
-            self.variable_update_target_by_tag.push(p.clone());
-        }
-        for p in &from.variable_update_target_by_msg {
-            self.variable_update_target_by_msg.push(p.clone());
-        }
-        self.variable_update_target_by_id.merge_from(&from.variable_update_target_by_id);
-        self.update_actions_by_id.merge_from(&from.update_actions_by_id);
-        self.update_transformations_by_id.merge_from(&from.update_transformations_by_id);
-        self.remove_rule_by_msg.extend(from.remove_rule_by_msg.iter().cloned());
-        self.remove_rule_by_tag.extend(from.remove_rule_by_tag.iter().cloned());
+        self.target_updates_by_tag.extend(from.target_updates_by_tag.iter().cloned());
+        self.target_updates_by_msg.extend(from.target_updates_by_msg.iter().cloned());
+        self.target_updates_by_id.merge_from(&from.target_updates_by_id);
+        self.added_actions.merge_from(&from.added_actions);
+        self.added_transformations.merge_from(&from.added_transformations);
+        self.removed_msgs.extend(from.removed_msgs.iter().cloned());
+        self.removed_tags.extend(from.removed_tags.iter().cloned());
     }
 }
 
@@ -147,16 +184,16 @@ mod tests {
     #[test]
     fn id_multimap_keeps_the_order() {
         let mut m = IdMultimap::default();
-        m.emplace(1, "a");
-        m.emplace(2, "x");
-        m.emplace(1, "b");
-        assert_eq!(m.for_rule(1), ["a", "b"]);
-        assert_eq!(m.for_rule(2), ["x"]);
-        assert!(m.for_rule(3).is_empty());
+        m.push(1, "a");
+        m.push(2, "x");
+        m.push(1, "b");
+        assert_eq!(m.for_rule(Some(1)), ["a", "b"]);
+        assert_eq!(m.for_rule(Some(2)), ["x"]);
+        assert!(m.for_rule(Some(3)).is_empty());
         let mut n = IdMultimap::default();
-        n.emplace(1, "c");
+        n.push(1, "c");
         n.merge_from(&m);
-        assert_eq!(n.for_rule(1), ["c", "a", "b"]);
+        assert_eq!(n.for_rule(Some(1)), ["c", "a", "b"]);
     }
 
     /// The actions and targets that `SecRuleUpdate...ById` directives
@@ -171,16 +208,14 @@ mod tests {
         let describe = |rules: &crate::RulesSet| {
             let ex = &rules.properties.exceptions;
             let tags: Vec<String> = ex
-                .update_actions_by_id
-                .for_rule(1)
+                .added_actions(Some(1))
                 .iter()
                 .filter_map(|a| match &**a {
                     RuleAction::Tag(tag) => Some(String::from_utf8_lossy(&tag.string.text()).into_owned()),
                     _ => None,
                 })
                 .collect();
-            let targets: Vec<&str> =
-                ex.variable_update_target_by_id.for_rule(1).iter().map(|v| v.full_name()).collect();
+            let targets: Vec<&str> = ex.target_updates_by_id(Some(1)).iter().map(|v| v.full_name()).collect();
             (tags.join(","), targets.join("|"))
         };
         // In one load, in two, and merged into another rule set twice
@@ -205,14 +240,14 @@ mod tests {
     /// far as its digits go; and kept ids as 32 bit integers, so that
     /// removing rule 1 also removed rule 4294967297.)
     #[test]
-    fn load_ids() {
+    fn remove_by_id_reads_ids_and_ranges() {
         let id = |n: Id| n;
         let mut e = RulesExceptions::new();
-        assert!(e.load("1 5-9").is_ok());
-        assert!(e.contains(id(1)) && e.contains(id(5)) && e.contains(id(9)));
-        assert!(!e.contains(id(2)) && !e.contains(id(10)) && !e.contains(id(4294967297)));
-        assert!(e.load("5-10 4294967297 \"20\"").is_ok());
-        assert!(e.contains(id(10)) && e.contains(id(4294967297)) && e.contains(id(20)));
+        assert!(e.remove_by_id("1 5-9").is_ok());
+        assert!(e.removes_id(id(1)) && e.removes_id(id(5)) && e.removes_id(id(9)));
+        assert!(!e.removes_id(id(2)) && !e.removes_id(id(10)) && !e.removes_id(id(4294967297)));
+        assert!(e.remove_by_id("5-10 4294967297 \"20\"").is_ok());
+        assert!(e.removes_id(id(10)) && e.removes_id(id(4294967297)) && e.removes_id(id(20)));
         for (list, error) in [
             ("10-5", "Invalid range: 10-5"),
             ("x", "Not a number or range: x"),
@@ -222,10 +257,10 @@ mod tests {
             ("", "Not a number or range: "),
             ("  ", "Not a number or range:   "),
         ] {
-            assert_eq!(e.load(list).unwrap_err(), error, "{list:?}");
+            assert_eq!(e.remove_by_id(list).unwrap_err(), error, "{list:?}");
         }
         // A list with an error adds nothing.
-        assert!(e.load("30 x").is_err() && !e.contains(id(30)));
+        assert!(e.remove_by_id("30 x").is_err() && !e.removes_id(id(30)));
     }
 
     /// `SecRuleUpdateActionById` cannot give a rule another id, phase or
