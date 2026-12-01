@@ -210,7 +210,10 @@ impl Transaction<'_> {
     }
 
     /// Phase 2: parses the request body with its body processor and runs
-    /// the request body rules.
+    /// the request body rules. Without access to the body
+    /// (`SecRequestBodyAccess Off`) the rules of the phase still run, on
+    /// everything but the body: it is not parsed, and the audit log does
+    /// not write it.
     pub fn process_request_body(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase REQUEST_BODY. (SecRules 2)");
 
@@ -223,12 +226,12 @@ impl Transaction<'_> {
             self.vars.inbound_data_error.set(b"0", 0);
         }
 
-        // The body is parsed even when the rules are not given it.
-        self.parse_request_body();
-        if !self.request_body_access() {
-            return;
+        if self.request_body_access() {
+            self.parse_request_body();
+            self.set_request_body_variables();
+        } else {
+            self.body.withheld = true;
         }
-        self.set_request_body_variables();
 
         self.evaluate_phase(Phases::RequestBody);
     }

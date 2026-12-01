@@ -1207,6 +1207,24 @@ semantics).
   occurrences in a message. *Why:* approved by the owner; a value hidden
   in the request should not be in the message next to it. Regression
   test: `transaction::sanitize::tests::messages`.
+- **The rules of phases 2 and 4 run without access to the body.** *C++:*
+  with `SecRequestBodyAccess Off` (or `ctl:requestBodyAccess=Off`) phase 2
+  returned before its rules, so a phase 2 rule on the URI or the headers
+  never ran (owasp-modsecurity/ModSecurity#2465, published as a CRS
+  bypass); the body was parsed anyway, and its arguments (`ARGS_POST`,
+  `FILES`, the JSON and XML values) were given to the rules of phases 3
+  to 5, and the audit log wrote it (part C). Phase 4 returned before its
+  rules likewise when `SecResponseBodyAccess` was not `On` or the
+  response's content type was not one of `SecResponseBodyMimeType`, so
+  CRS's outbound anomaly evaluation (phase 4) did not run. *Here:* the
+  rules of both phases always run, on everything but the body they cannot
+  see. A request body without access is not parsed: no `ARGS_POST`,
+  `FILES`, `XML`, `REQBODY_ERROR`, ... in any phase, and the audit log
+  does not write it (as ModSecurity v2, which does not keep it). *Why:*
+  `Off` is documented as "do not buffer or process the body", not "skip
+  the phase"; approved by the owner, including that the body's arguments
+  are no longer seen by the rules of phases 3 to 5. Regression test:
+  `transaction::tests::the_rules_of_a_body_phase_run_without_the_body`.
 
 ## Verification
 

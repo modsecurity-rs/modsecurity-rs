@@ -110,11 +110,14 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         }
         line(&mut a, p);
     }
-    if parts.contains(Parts::C) && !t.http.request_body.is_empty() {
-        section(&mut a, "C");
-        a.extend_from_slice(p);
-        line(&mut a, &t.logged_request_body());
-        line(&mut a, p);
+    if parts.contains(Parts::C) {
+        let body = t.logged_request_body();
+        if !body.is_empty() {
+            section(&mut a, "C");
+            a.extend_from_slice(p);
+            line(&mut a, &body);
+            line(&mut a, p);
+        }
     }
     if parts.contains(Parts::D) {
         section(&mut a, "D");

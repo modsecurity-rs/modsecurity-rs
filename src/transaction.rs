@@ -116,6 +116,9 @@ pub(crate) struct BodyProcessing {
     pub(crate) multipart_part_tmp_files: Vec<Arc<MultipartPartTmpFile>>,
     /// How the request body was parsed (`None`: it was not).
     pub(crate) parsed: Option<sanitize::ParsedBody>,
+    /// The request body was not given to the rules
+    /// (`SecRequestBodyAccess Off`): it is not logged either.
+    pub(crate) withheld: bool,
 }
 
 /// What the rules decided and reported: the intervention, the messages
@@ -234,6 +237,7 @@ impl<'a> Transaction<'a> {
                 json: Json::new(),
                 multipart_part_tmp_files: Vec::new(),
                 parsed: None,
+                withheld: false,
             },
             ctl: CtlOverrides::new(rules),
             eval: EvalState::default(),
@@ -507,8 +511,59 @@ mod tests {
             rules.load(&format!("SecRuleEngine On\n{access}")).unwrap();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_response_body();
-            assert!(has_log(&t, &format!("Response body is disabled ({said}), returning...")), "{said}");
+            assert!(has_log(&t, &format!("Response body is disabled ({said}): not inspected")), "{said}");
         }
+    }
+
+    /// The rules that logged when a form is posted with `config`, the
+    /// status of the intervention, and the body the audit log writes.
+    fn run_without_bodies(config: &str) -> (Vec<crate::rule::Id>, Option<u16>, Vec<u8>) {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules
+            .load(&format!(
+                "SecRuleEngine On\n{config}\n\
+                 SecRule ARGS_POST|REQUEST_BODY \"@contains secret\" \"id:1,phase:2,pass,log\"\n\
+                 SecRule ARGS_POST \"@contains secret\" \"id:2,phase:5,pass,log\"\n\
+                 SecRule RESPONSE_BODY \"@contains leak\" \"id:3,phase:4,pass,log\"\n\
+                 SecRule REQUEST_URI \"@contains evil\" \"id:4,phase:2,pass,log\"\n\
+                 SecRule RESPONSE_STATUS \"@eq 500\" \"id:5,phase:4,deny,status:403\"\n"
+            ))
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/evil", b"POST", b"1.1");
+        t.add_request_header(b"Content-Type", b"application/x-www-form-urlencoded");
+        t.process_request_headers();
+        t.append_request_body(b"a=secret");
+        t.process_request_body();
+        t.add_response_header(b"Content-Type", b"text/html");
+        t.process_response_headers(500, "HTTP 1.1");
+        t.append_response_body(b"leak");
+        t.process_response_body();
+        let status = t.intervention().map(|it| it.status);
+        t.process_logging();
+        let logged = t.logged_request_body().into_owned();
+        (t.rule_messages().iter().filter_map(|m| m.rule_id()).collect(), status, logged)
+    }
+
+    /// Without access to a body the rules of its phase still run on the
+    /// rest of the transaction; the request body is not parsed (no
+    /// `ARGS_POST` in any phase) and the audit log does not write it.
+    #[test]
+    fn the_rules_of_a_body_phase_run_without_the_body() {
+        let both = "SecRequestBodyAccess On\nSecResponseBodyAccess On";
+        assert_eq!(run_without_bodies(both), (vec![1, 4, 3, 5, 2], Some(403), b"a=secret".to_vec()));
+        for config in [
+            "SecRequestBodyAccess Off\nSecResponseBodyAccess Off",
+            // Response bodies are not inspected unless said so.
+            "SecRequestBodyAccess Off",
+            "SecRequestBodyAccess On\nSecAction \"id:9,phase:1,nolog,ctl:requestBodyAccess=Off\"",
+        ] {
+            assert_eq!(run_without_bodies(config), (vec![4, 5], Some(403), Vec::new()), "{config}");
+        }
+        // A response content type that is not inspected.
+        let listed = format!("{both}\nSecResponseBodyMimeType application/json");
+        assert_eq!(run_without_bodies(&listed), (vec![1, 4, 5, 2], Some(403), b"a=secret".to_vec()));
     }
 
     /// With `Reject` and an engine that only detects, the rules see the

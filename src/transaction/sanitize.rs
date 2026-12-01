@@ -324,9 +324,13 @@ impl Transaction<'_> {
     /// The request body, the values of its hidden arguments hidden: found
     /// as its processor found them (a URL-encoded or JSON body), at the
     /// place the processor reported (multipart), or wherever their value
-    /// is (XML, or a multipart value not at its place).
+    /// is (XML, or a multipart value not at its place). Nothing when the
+    /// rules were not given the body.
     pub(crate) fn logged_request_body(&self) -> Cow<'_, [u8]> {
         let body = &self.http.request_body;
+        if self.body.withheld {
+            return Cow::Borrowed(&[]);
+        }
         let sanitize = &self.outcome.sanitize;
         let Some(parsed) = self.body.parsed.filter(|_| sanitize.hides_at(Place::Argument) && !body.is_empty()) else {
             return Cow::Borrowed(body);

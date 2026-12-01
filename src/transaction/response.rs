@@ -75,8 +75,9 @@ impl Transaction<'_> {
         self.response_type() != ResponseType::NotListed
     }
 
-    /// Phase 4: runs the response body rules, when the response body is
-    /// inspected.
+    /// Phase 4: runs the response body rules, with the response body when
+    /// it is inspected (`SecResponseBodyAccess On` and a content type of
+    /// `SecResponseBodyMimeType`). The rules run without it otherwise.
     pub fn process_response_body(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase RESPONSE_BODY. (SecRules 4)");
 
@@ -85,14 +86,28 @@ impl Transaction<'_> {
             return;
         }
 
+        if self.response_body_inspected() {
+            if self.vars.outbound_data_error.value().is_empty() {
+                let off = self.vars.offset;
+                self.vars.outbound_data_error.set(b"0", off);
+            }
+            let off = self.vars.offset;
+            self.vars.response_body.set(&self.http.response_body, off);
+            self.vars.response_content_length.set(self.http.response_body.len().to_string().as_bytes(), off);
+        }
+        self.evaluate_phase(Phases::ResponseBody);
+    }
+
+    /// Whether the rules are given the response body; says why not.
+    fn response_body_inspected(&self) -> bool {
         let props = &self.rules.properties;
         if props.settings.sec_response_body_access != Some(true) {
             let setting = match props.settings.sec_response_body_access {
                 Some(_) => "SecResponseBodyAccess Off",
                 None => "no SecResponseBodyAccess",
             };
-            crate::ms_dbg!(self, 4, "Response body is disabled ({}), returning...", setting);
-            return;
+            crate::ms_dbg!(self, 4, "Response body is disabled ({}): not inspected", setting);
+            return false;
         }
 
         if matches!(self.response_type(), ResponseType::NotListed | ResponseType::Cleared) {
@@ -108,17 +123,9 @@ impl Transaction<'_> {
                 valid.push(' ');
             }
             crate::ms_dbg!(self, 8, "Content-Type(s) marked to be inspected: {}", valid);
-            return;
+            return false;
         }
-        if self.vars.outbound_data_error.value().is_empty() {
-            let off = self.vars.offset;
-            self.vars.outbound_data_error.set(b"0", off);
-        }
-
-        let off = self.vars.offset;
-        self.vars.response_body.set(&self.http.response_body, off);
-        self.vars.response_content_length.set(self.http.response_body.len().to_string().as_bytes(), off);
-        self.evaluate_phase(Phases::ResponseBody);
+        true
     }
 
     /// Adds `buf` to the response body, within `SecResponseBodyLimit`,

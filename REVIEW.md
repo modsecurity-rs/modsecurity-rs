@@ -17,14 +17,13 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Bugs that affect what is inspected or stored**
 
-1. **`SecRequestBodyAccess Off` skips every phase 2 rule** (U1, #2465; a known CRS bypass upstream). Small fix; same shape on the response side.
-2. **LMDB/redb collections stop storing without a visible error** once the file is full; no map size is set, expired records are never swept, values over 511 bytes are refused (C1).
-3. **A whole-collection target (`SecRule IP ...`, `&IP`) matches nothing**, and the storage backends disagree on key case and on the keyspace (C3).
-4. **The last allowed upload is truncated** and sets `MULTIPART_STRICT_ERROR`; `FILES_TMP_CONTENT` loses its line breaks (C4).
-5. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
-6. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
-7. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
-8. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
+1. **LMDB/redb collections stop storing without a visible error** once the file is full; no map size is set, expired records are never swept, values over 511 bytes are refused (C1).
+2. **A whole-collection target (`SecRule IP ...`, `&IP`) matches nothing**, and the storage backends disagree on key case and on the keyspace (C3).
+3. **The last allowed upload is truncated** and sets `MULTIPART_STRICT_ERROR`; `FILES_TMP_CONTENT` loses its line breaks (C4).
+4. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
+5. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
+6. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
+7. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
 
 **Design, by what it would simplify most**
 
@@ -433,7 +432,6 @@ upstream suites or CRS.
 
 **Detection gaps (fixing strengthens detection)**
 
-- **#2465 `SecRequestBodyAccess Off` skips the phase 2 rules** (published by CRS as a bypass in 2021). Tested: with it Off, `SecRule REQUEST_URI "@contains evil" "id:1,phase:2,deny"` answers 200. `src/transaction/request.rs:227-230` returns before `evaluate_phase(Phases::RequestBody)`. Fix: skip only the body variables, always evaluate phase 2. Size S. The response side has the same shape: `src/transaction/response.rs:89-96` returns before the phase 4 rules when `SecResponseBodyAccess` is not On. **The most valuable item of this section.**
 - **#3766 `SecDefaultAction` also applies to rules of its phase defined before it.** Tested. `Link::compile` reads the phase's final default actions for every rule (`src/rules_set/plan.rs:161-162`, transformations at `:180-183`). Fix: snapshot the defaults on the rule at load. Size M. Changes behavior both ways (an earlier `block` stops taking a later `deny`): owner's decision.
 - **#3765, #3707 `setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` runs once per rule, not per match.** Tested. `link.default_actions` and `link.update_actions` run only in `run_actions_on_chain_match` (`src/eval/actions.rs:43-54`), while the rule's own `setvar`s run per match. Size S-M. Anomaly counters in defaults and updates would count every match.
 - **#2928 `SecRuleUpdateActionById` cannot replace `msg` / `logdata` / `severity`.** Tested: the rule's own value overwrites the update (`src/eval/actions.rs:52-65`). Size S-M.
@@ -463,7 +461,7 @@ upstream suites or CRS.
 
 **Resources and storage**
 
-- **#3022, #2273, nginx-343 With `SecRequestBodyAccess Off` the body is still read, kept and parsed** (`src/transaction/request.rs:226,263-272`, `connectors/nginx/src/access.rs:131-158`). Size M.
+- **#3022, #2273, nginx-343 With `SecRequestBodyAccess Off` the body is still read and kept** (no longer parsed or logged; `src/transaction.rs:263`, `connectors/nginx/src/access.rs:131-158`). Size M.
 - **#2354, #3394 The collections file is created in the working directory; `SecDataDir` is ignored** (`backend/lmdb.rs:21`, `backend/redb.rs:25`, `src/parser/settings.rs:330`). Size S-M. (See C1.)
 - **#3325 `t:hexDecode` accepts bad input:** kept, because the unit suite expects `0z` -> `#`.
 
