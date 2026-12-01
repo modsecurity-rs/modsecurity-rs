@@ -56,8 +56,18 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     }
 
     /// `msg`.
-    pub fn set_message(&mut self, message: Vec<u8>) {
+    /// `msg`; `expanded` is where in it the macros' values are (see
+    /// [`RunTimeString::expand_marked`]).
+    pub fn set_message(&mut self, message: Vec<u8>, expanded: Vec<std::ops::Range<usize>>) {
         self.rm.message = message;
+        self.rm.message_expanded = expanded;
+    }
+
+    /// `string` expanded for this rule, with where the macros' values are.
+    pub fn expand_marked(&self, string: &RunTimeString) -> (Vec<u8>, Vec<std::ops::Range<usize>>) {
+        let mut expanded = Vec::new();
+        let text = string.expand_marked(self.t, self.rule, &mut expanded);
+        (text, expanded)
     }
 
     /// `logdata`.

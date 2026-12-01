@@ -1392,6 +1392,25 @@ semantics).
   script does not match. *Why:* approved by the owner (a detection
   change). Regression test:
   `lua::tests::the_setvars_of_a_script_run_when_it_matches`.
+- **A quote from the request cannot close a field of a log line.** *C++:*
+  the text log lines of a rule message (error log, part H of the native
+  audit log, the server log) wrote request data as it came in
+  `[msg "..."]` (the values of its macros), `[hostname "..."]`,
+  `[uri "..."]` and the match message (``Value: `...'``, the variable's
+  name), so a request whose URI was `/a"] [id "1` added an `[id "1"]` to
+  the line (log forging, owasp-modsecurity/ModSecurity#3601). *Here:*
+  those values write their quotes and backslashes `\x22` and `\x5c`, as
+  `[data "..."]` and `[tag "..."]` already did. The text of the rule
+  itself in `msg` is written as it is (a regression case expects a `\"`
+  of the rule as written). A long value in the match message is cut at
+  200 bytes of its escaped form, so it shows fewer of its own bytes when
+  it has quotes. The JSON audit log and the Rust API's
+  `RuleMessage::message` are unchanged: JSON escapes the quotes itself.
+  The `sanitise*` actions hide values in each part of the match message
+  rather than in the whole of it, so a short hidden value no longer hides
+  letters of the message's own words. *Why:* a log line must say what
+  the rule set wrote, not what the request wrote. Regression test:
+  `rule::message::tests::a_quote_from_the_request_does_not_close_a_field`.
 
 ## Verification
 

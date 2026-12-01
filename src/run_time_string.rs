@@ -1,6 +1,7 @@
 //! A string with `%{VAR}` macros, expanded per transaction.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use crate::rule::Rule;
 use crate::transaction::Transaction;
@@ -82,7 +83,7 @@ impl RunTimeString {
     /// nothing: no rule is being evaluated (the strings of a rule are
     /// expanded with [`Self::expand_in_rule`]).
     pub fn expand(&self, t: &Transaction<'_>) -> Cow<'_, [u8]> {
-        self.expand_with(t, None)
+        self.expand_with(t, None, None)
     }
 
     /// [`Self::expand`] for a string of `rule` (an action's argument, a
@@ -90,10 +91,23 @@ impl RunTimeString {
     /// (`%{rule.id}`, ...) give the rule's properties, whatever kind of
     /// rule it is.
     pub fn expand_in_rule(&self, t: &Transaction<'_>, rule: &Rule) -> Cow<'_, [u8]> {
-        self.expand_with(t, Some(rule))
+        self.expand_with(t, Some(rule), None)
     }
 
-    fn expand_with(&self, t: &Transaction<'_>, rule: Option<&Rule>) -> Cow<'_, [u8]> {
+    /// [`Self::expand_in_rule`], with where in the result the values of
+    /// its macros that have a quote or a backslash are added to
+    /// `expanded`: the parts that come from the transaction and that a
+    /// text log must escape (the others need nothing, and are not listed).
+    pub fn expand_marked(&self, t: &Transaction<'_>, rule: &Rule, expanded: &mut Vec<Range<usize>>) -> Vec<u8> {
+        self.expand_with(t, Some(rule), Some(expanded)).into_owned()
+    }
+
+    fn expand_with(
+        &self,
+        t: &Transaction<'_>,
+        rule: Option<&Rule>,
+        mut expanded: Option<&mut Vec<Range<usize>>>,
+    ) -> Cow<'_, [u8]> {
         let elements = match &self.content {
             Content::Literal(text) => return Cow::Borrowed(text),
             Content::Interpolated(elements) => elements,
@@ -106,7 +120,13 @@ impl RunTimeString {
                     let mut values = Vec::new();
                     variable.evaluate(t, rule, &mut values);
                     if let Some(first) = values.first() {
+                        let start = s.len();
                         s.extend_from_slice(first.value());
+                        if let Some(expanded) = expanded.as_deref_mut()
+                            && s[start..].iter().any(|&c| c == b'"' || c == b'\\')
+                        {
+                            expanded.push(start..s.len());
+                        }
                     }
                 }
             }

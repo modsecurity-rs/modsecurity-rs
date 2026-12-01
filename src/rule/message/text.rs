@@ -2,6 +2,9 @@
 //! part of the native audit log. The values the `sanitize*` actions hide
 //! are hidden (see `Transaction::logged_text`).
 
+use std::borrow::Cow;
+use std::ops::Range;
+
 use super::{LogParts, RuleMessage};
 use crate::transaction::Transaction;
 use crate::utils::string::{limit_to, to_hex_if_needed};
@@ -36,7 +39,7 @@ impl RuleMessage<'_> {
         } else {
             before.extend_from_slice(b"ModSecurity: Warning. ");
         }
-        after.extend_from_slice(&t.logged_text(&self.match_message()));
+        after.extend_from_slice(&self.logged_match_message(t));
         after.extend_from_slice(&Self::details(self, t));
         if parts.contains(LogParts::ERROR_LOG_TAIL) {
             after.push(b' ');
@@ -53,6 +56,20 @@ impl RuleMessage<'_> {
         self.log(t, LogParts::CLIENT | LogParts::ERROR_LOG_TAIL, None)
     }
 
+    /// The match message as the text logs write it: the hidden values
+    /// hidden in each of its parts, and the quotes of the variable's name
+    /// and value, which come from the request, escaped (see
+    /// [`push_escaping_quotes`]). The JSON audit log writes the message as
+    /// it is, in a JSON string.
+    fn logged_match_message(&self, t: &Transaction<'_>) -> Vec<u8> {
+        self.matched.as_ref().map_or_else(Vec::new, |m| {
+            let param = t.logged_text(&m.param);
+            let key = t.logged_text(m.value.key_with_collection());
+            let value = t.logged_text(m.value.value());
+            m.operator.resolve_match_message(&param, &escape_quotes(&key), &escape_quotes(&value))
+        })
+    }
+
     /// The details of the log line: ` [file "..."] [line "..."] ...`.
     pub(crate) fn details(rm: &RuleMessage<'_>, t: &Transaction<'_>) -> Vec<u8> {
         let r = rm.rule;
@@ -63,7 +80,7 @@ impl RuleMessage<'_> {
         push(format!(" [id \"{}\"]", r.logged_id()).as_bytes());
         push(format!(" [rev \"{}\"]", to_hex_if_needed(r.metadata.rev.as_bytes(), true)).as_bytes());
         push(b" [msg \"");
-        push(&t.logged_text(&rm.message));
+        push(&escape_quotes_in(&t.logged_text(&rm.message), &rm.message_expanded));
         push(b"\"]");
         let data = t.logged_text(&rm.data);
         push(format!(" [data \"{}\"]", to_hex_if_needed(&limit_to(200, &data), true)).as_bytes());
@@ -75,11 +92,13 @@ impl RuleMessage<'_> {
         for a in &rm.tags {
             push(format!(" [tag \"{}\"]", to_hex_if_needed(&t.logged_text(a), true)).as_bytes());
         }
+        // The host name and the uri come from the request: their quotes
+        // would close the field.
         push(b" [hostname \"");
-        push(t.http.request_host_name.as_bytes());
+        push(&escape_quotes(t.http.request_host_name.as_bytes()));
         push(b"\"]");
         push(b" [uri \"");
-        push(&limit_to(200, &t.http.uri_no_query_string_decoded));
+        push(&escape_quotes(&limit_to(200, &t.http.uri_no_query_string_decoded)));
         push(b"\"]");
         push(format!(" [unique_id \"{}\"]", t.id).as_bytes());
         push(b" [ref \"");
@@ -92,11 +111,58 @@ impl RuleMessage<'_> {
     /// the uri and the unique id.
     pub(crate) fn error_log_tail(t: &Transaction<'_>) -> Vec<u8> {
         let mut msg: Vec<u8> = Vec::new();
-        msg.extend_from_slice(format!("[hostname \"{}\"]", t.http.server_ip_address).as_bytes());
-        msg.extend_from_slice(b" [uri \"");
-        msg.extend_from_slice(&limit_to(200, &t.http.uri_no_query_string_decoded));
+        msg.extend_from_slice(b"[hostname \"");
+        msg.extend_from_slice(&escape_quotes(t.http.server_ip_address.as_bytes()));
+        msg.extend_from_slice(b"\"] [uri \"");
+        msg.extend_from_slice(&escape_quotes(&limit_to(200, &t.http.uri_no_query_string_decoded)));
         msg.extend_from_slice(b"\"]");
         msg.extend_from_slice(format!(" [unique_id \"{}\"]", t.id).as_bytes());
         msg
     }
+}
+
+/// Writes `value` to `out` with its quotes and backslashes written `\x22`
+/// and `\x5c`, as `data` writes them: a value of the request cannot close
+/// the field it is in (log forging).
+fn push_escaping_quotes(out: &mut Vec<u8>, value: &[u8]) {
+    for &c in value {
+        match c {
+            b'"' => out.extend_from_slice(b"\\x22"),
+            b'\\' => out.extend_from_slice(b"\\x5c"),
+            c => out.push(c),
+        }
+    }
+}
+
+fn has_quotes(value: &[u8]) -> bool {
+    value.iter().any(|&c| c == b'"' || c == b'\\')
+}
+
+/// `value` with its quotes and backslashes escaped (see
+/// [`push_escaping_quotes`]).
+pub(crate) fn escape_quotes(value: &[u8]) -> Cow<'_, [u8]> {
+    if !has_quotes(value) {
+        return Cow::Borrowed(value);
+    }
+    let mut escaped = Vec::with_capacity(value.len() + 8);
+    push_escaping_quotes(&mut escaped, value);
+    Cow::Owned(escaped)
+}
+
+/// `text` with the quotes and backslashes inside `ranges` escaped (see
+/// [`push_escaping_quotes`]); the rest, the rule's own text, as written.
+fn escape_quotes_in<'t>(text: &'t [u8], ranges: &[Range<usize>]) -> Cow<'t, [u8]> {
+    if !ranges.iter().any(|r| text.get(r.clone()).is_some_and(has_quotes)) {
+        return Cow::Borrowed(text);
+    }
+    let mut escaped = Vec::with_capacity(text.len() + 8);
+    let mut at = 0;
+    for r in ranges {
+        let Some(value) = text.get(r.clone()) else { continue };
+        escaped.extend_from_slice(&text[at..r.start]);
+        push_escaping_quotes(&mut escaped, value);
+        at = r.end;
+    }
+    escaped.extend_from_slice(&text[at..]);
+    Cow::Owned(escaped)
 }

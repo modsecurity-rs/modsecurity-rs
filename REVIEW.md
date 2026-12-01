@@ -17,8 +17,7 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Bugs that affect what is inspected or stored**
 
-1. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
-2. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
+1. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
 
 **Design, by what it would simplify most**
 
@@ -407,7 +406,6 @@ upstream suites or CRS.
 
 **Logging**
 
-- **#3601 Log forging through an unescaped quote.** Tested: the URI `/a"] [x "y` in `msg:'m %{REQUEST_URI}'` gives `[msg "m /a"] [x "y"]`. `src/rule/message/text.rs:64-66,76-84`: only `rev` / `data` / `ver` / `tag` are escaped. Size S (check `misc-escaped-quote-after-macro-expansion.json`).
 - **#2672 `chain` + `multiMatch` logs matches of a chain that fails.** Tested (`src/eval/rule.rs:127-153`, the `EachMatch` branch). Size S-M.
 - **#3204, #2512 Only the last matching target of a rule is logged**, while scores add per target (`src/eval/sec_rule.rs:56-72`). Size M; high value for CRS tuning.
 - **#3180, #2698 `log,noauditlog` writes nothing; `nolog,noauditlog` still logs a deny.** Tested. One `save_message` flag serves both (`src/actions/no_audit_log.rs:25`, `src/actions/log.rs:24`); the intervention is logged regardless (`connectors/nginx/src/intervention.rs:50`). Size S-M.

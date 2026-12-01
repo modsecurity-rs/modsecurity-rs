@@ -58,6 +58,9 @@ pub struct RuleMessage<'r> {
     /// [`RuleMessage::match_message`]).
     pub(crate) matched: Option<Matched<'r>>,
     pub(crate) message: Vec<u8>,
+    /// Where in `message` the values of its macros are: what comes from
+    /// the transaction. The text logs escape the quotes there.
+    pub(crate) message_expanded: Vec<std::ops::Range<usize>>,
     pub(crate) no_audit_log: bool,
     pub(crate) reference: Vec<u8>,
     pub(crate) save_message: bool,
@@ -73,6 +76,7 @@ impl<'r> RuleMessage<'r> {
             is_disruptive: false,
             matched: None,
             message: Vec::new(),
+            message_expanded: Vec::new(),
             no_audit_log: false,
             reference: Vec::new(),
             save_message: true,
@@ -88,6 +92,7 @@ impl<'r> RuleMessage<'r> {
         self.is_disruptive = false;
         self.matched = None;
         self.message.clear();
+        self.message_expanded.clear();
         self.no_audit_log = false;
         self.reference.clear();
         if reset_save_message {
@@ -402,5 +407,37 @@ mod tests {
         };
         assert_eq!(chain("0"), None);
         assert_eq!(chain("0-2"), None);
+    }
+
+    /// A quote from the request cannot close a field of the log line (log
+    /// forging, owasp-modsecurity/ModSecurity#3601): in `msg` the values
+    /// of its macros, and the host name and the uri, write their quotes
+    /// and backslashes `\x22` and `\x5c`, as `data` does. The rule's own
+    /// text is as written, and the message the other outputs read is the
+    /// value as it came. (A URI `/a"] [id "1` added a field.)
+    #[test]
+    fn a_quote_from_the_request_does_not_close_a_field() {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules
+            .load(
+                "SecRuleEngine On\n\
+                 SecRule REQUEST_URI \"@contains /a\" \"id:7,phase:1,pass,msg:'seen \\\"%{REQUEST_URI}\\\" in %{REQUEST_HEADERS.Host}'\"\n",
+            )
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
+        t.set_request_host_name("h\"] [id \"2");
+        t.process_uri(b"/a\"]%20[id%20\"1\\", b"GET", b"1.1");
+        t.add_request_header(b"Host", b"x\"y");
+        t.process_request_headers();
+        let rm = &t.rule_messages()[0];
+        let line = rm.error_log(&t);
+        assert!(line.contains(r#"[msg "seen \"/a\x22] [id \x221\x5c\" in x\x22y"]"#), "{line}");
+        assert!(line.contains(r#"[hostname "h\x22] [id \x222"]"#), "{line}");
+        assert!(line.contains(r#"[uri "/a\x22] [id \x221\x5c"]"#), "{line}");
+        assert!(line.contains(r#"against variable `REQUEST_URI' (Value: `/a\x22] [id \x221\x5c' )"#), "{line}");
+        assert_eq!(line.matches("[id \"").count(), 1, "{line}");
+        assert_eq!(rm.message(), br#"seen \"/a"] [id "1\\" in x"y"#);
     }
 }

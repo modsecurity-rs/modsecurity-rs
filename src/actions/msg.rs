@@ -37,9 +37,9 @@ impl Action for Msg {
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        let msg = cx.expand(&self.string);
+        let (msg, expanded) = cx.expand_marked(&self.string);
         crate::ms_dbg!(cx, 9, "Saving msg: {}", String::from_utf8_lossy(&msg));
-        cx.set_message(msg);
+        cx.set_message(msg, expanded);
     }
 }
 
