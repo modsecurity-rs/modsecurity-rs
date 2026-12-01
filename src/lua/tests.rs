@@ -308,3 +308,45 @@ fn rule_macros_in_a_script_rule() {
     t.process_request_headers();
     assert_eq!(t.collections.tx.get(b"rule_id"), Some(&b"107"[..]));
 }
+
+/// A `SecRuleScript` is a rule of a chain as a `SecRule` is: after a rule
+/// with `chain` it continues that chain, and with `chain` it starts one.
+/// Its id is checked as a `SecRule`'s. (It was added as a rule of its own:
+/// the script ran whatever the rule before it found, that rule was left
+/// waiting for a continuation and never matched, and a script could reuse
+/// an id.)
+#[test]
+fn a_script_in_a_chain() {
+    let script = temp_script("chain.lua", "function main() m.setvar('tx.ran', '1') return 'matched' end");
+    let ms = ModSecurity::new();
+    let load = |text: &str| {
+        let mut rules = crate::RulesSet::new();
+        rules.load(&format!("SecRuleEngine On\n{text}")).map(|_| rules)
+    };
+    let run = |text: &str, a: &str| {
+        let rules = load(text).unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(format!("/?a={a}").as_bytes(), b"GET", b"1.1");
+        t.process_request_headers();
+        (t.intervention().map(|it| it.status), t.collections.tx.get(b"ran").is_some())
+    };
+    let after = format!(
+        "SecRule ARGS:a \"@streq x\" \"id:1,phase:1,deny,status:403,chain\"\nSecRuleScript {script} \"t:none\"\n"
+    );
+    assert_eq!(run(&after, "x"), (Some(403), true));
+    assert_eq!(run(&after, "y"), (None, false), "the script does not run");
+    let before = format!(
+        "SecRuleScript {script} \"id:1,phase:1,deny,status:403,chain\"\nSecRule ARGS:a \"@streq x\" \"t:none\"\n"
+    );
+    assert_eq!(run(&before, "x"), (Some(403), true));
+    assert_eq!(run(&before, "y"), (None, true), "the script runs, the chain does not match");
+
+    let duplicate =
+        format!("SecRule ARGS \"@rx x\" \"id:1,phase:1,pass\"\nSecRuleScript {script} \"id:1,phase:1,pass\"\n");
+    assert!(load(&duplicate).err().unwrap().to_string().contains("Rule id: 1 is duplicated"));
+    let duplicate =
+        format!("SecRuleScript {script} \"id:1,phase:1,pass\"\nSecRule ARGS \"@rx x\" \"id:1,phase:1,pass\"\n");
+    assert!(load(&duplicate).err().unwrap().to_string().contains("Rule id: 1 is duplicated"));
+    let without_id = format!("SecRuleScript {script} \"phase:1,pass\"\n");
+    assert!(load(&without_id).err().unwrap().to_string().contains("Rules must have an ID"));
+}

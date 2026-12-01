@@ -56,10 +56,12 @@ impl Entry {
         }
     }
 
-    /// The id of a `SecRule`; `None` for any other rule.
-    pub fn sec_rule_id(&self) -> Option<crate::rule::Id> {
+    /// The id of a `SecRule` or `SecRuleScript`, which no other of these
+    /// may have; `None` for a `SecAction` (whose id is not checked, as in
+    /// C++) and a marker.
+    pub fn unique_id(&self) -> Option<crate::rule::Id> {
         match self {
-            Entry::Rule(r) if r.is_sec_rule() => r.rule_id,
+            Entry::Rule(r) if !matches!(r.kind, crate::rule::RuleKind::SecAction) => r.rule_id,
             _ => None,
         }
     }

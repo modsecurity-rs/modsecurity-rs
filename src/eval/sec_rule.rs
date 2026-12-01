@@ -99,6 +99,9 @@ impl<'a> RuleRun<'_, 'a> {
         }
         crate::ms_dbg!(self.t, 4, "Rule returned 1.");
 
+        // What `run_chained` does, written out: called from here, the
+        // compiler keeps it out of line, which cost 0.4% of the
+        // instructions of a request (callgrind, upstream scenario).
         if rule.chain.continued {
             let Some(child) = rule.chain.next.as_deref() else {
                 // A rule marked as chained without a rule after it does not match.

@@ -88,7 +88,7 @@ impl Driver {
         }
     }
 
-    /// Adds a `SecAction` or `SecRuleScript` rule (a `SecRule` is added by
+    /// Adds a `SecAction` rule (a `SecRule` or `SecRuleScript` is added by
     /// [`Self::add_sec_rule`], which also chains it).
     pub fn add_rule(&mut self, rule: Rule) {
         self.rules.rules_set_phases.insert(Arc::new(Entry::Rule(rule)));
@@ -106,8 +106,8 @@ impl Driver {
         Some(r)
     }
 
-    /// Adds a `SecRule`, or chains it to the previous one
-    /// when that one has the `chain` action.
+    /// Adds a `SecRule` or `SecRuleScript`, or chains it to the previous
+    /// one when that one has the `chain` action.
     pub fn add_sec_rule(&mut self, mut r: Rule) -> bool {
         // A rule after one with the `chain` action continues that chain.
         if let Some(last) = self.last_rule_mut()
@@ -141,7 +141,7 @@ impl Driver {
         for phase in Phases::ALL {
             let rules = self.rules.rules_set_phases.for_phase(phase);
             for lr in rules {
-                if lr.sec_rule_id() == Some(id) {
+                if lr.unique_id() == Some(id) {
                     self.rules.properties.parser_error.push_str(&format!("Rule id: {} is duplicated\n", id));
                     return false;
                 }

@@ -59,18 +59,42 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     }
 
     /// A `SecRuleScript`: it matches when the script's `main` returns a
-    /// non empty string (or number). (It keeps the matched values of the
-    /// rule before it.)
+    /// non empty string (or number), and the rules chained to it match,
+    /// as a `SecRule`. (It keeps the matched values of the rule before
+    /// it.)
     fn script(&mut self, script: &Script) -> bool {
         crate::ms_dbg!(self.t, 4, " Executing script: {}.", script.name);
         self.run_actions_on_match();
-        let ret = script.lua.run(self.t, b"");
-        if ret {
-            self.run_actions_on_chain_match();
-            // Its message, as a matching `SecRule` writes it.
-            self.log(LogPoint::RuleEnd);
+        if !script.lua.run(self.t, b"") {
+            return false;
         }
-        ret
+        if !self.run_chained() {
+            return false;
+        }
+        self.run_actions_on_chain_match();
+        // Its message, as a matching `SecRule` writes it.
+        self.log(LogPoint::RuleEnd);
+        true
+    }
+
+    /// When the rule has the `chain` action, evaluates the rule chained to
+    /// it (and so the rest of the chain); whether it matched. A rule with
+    /// nothing chained matches. (`sec_rule` has the same steps inline.)
+    pub(super) fn run_chained(&mut self) -> bool {
+        let rule = self.rule;
+        if !rule.chain.continued {
+            return true;
+        }
+        let Some(child) = rule.chain.next.as_deref() else {
+            // A rule marked as chained without a rule after it does not match.
+            crate::ms_dbg!(self.t, 4, "Rule is marked as chained but there isn't a subsequent rule.");
+            return false;
+        };
+        crate::ms_dbg!(self.t, 4, "Executing chained rule.");
+        self.t.eval.chained_rule_parents.push(rule);
+        let matched = RuleRun::new(child, self.chained, self.t, self.rm).run();
+        self.t.eval.chained_rule_parents.pop();
+        matched
     }
 
     /// Clears the values the operator matched (for `capture`) at the

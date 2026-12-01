@@ -194,7 +194,11 @@ impl Builder<'_, '_> {
                 {
                     return self.fail(&format!("Failed to load script: {}", err));
                 }
-                self.driver.add_rule(r);
+                // A rule as a `SecRule` is: it continues an open chain (or
+                // starts one), and needs an id of its own.
+                if !self.driver.add_sec_rule(r) {
+                    return self.failed();
+                }
             }
             Directive::DefaultAction(list) => {
                 let list = self.actions(&list)?;

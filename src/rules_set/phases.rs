@@ -19,17 +19,17 @@ impl RulesSetPhases {
     }
 
     /// Merges `from` into `self` phase by phase, refusing duplicated
-    /// `SecRule` ids. Returns the number of appended rules. On a duplicate
+    /// ids (see [`Entry::unique_id`]). Returns the number of appended rules. On a duplicate
     /// the phases before it stay appended.
     pub fn append(&mut self, from: &RulesSetPhases) -> Result<usize, String> {
-        let mut ids: Vec<u64> = self.rules_at_phase.iter().flatten().filter_map(|r| r.sec_rule_id()).collect();
+        let mut ids: Vec<u64> = self.rules_at_phase.iter().flatten().filter_map(|r| r.unique_id()).collect();
         ids.sort();
         let mut amount_of_rules = 0;
         for (to, from) in self.rules_at_phase.iter_mut().zip(&from.rules_at_phase) {
             // Check the entire phase before appending any of it. Keep the
             // original destination ids throughout the merge: source ids are
             // not added to this list as earlier phases are appended.
-            if let Some(id) = from.iter().filter_map(|r| r.sec_rule_id()).find(|id| ids.binary_search(id).is_ok()) {
+            if let Some(id) = from.iter().filter_map(|r| r.unique_id()).find(|id| ids.binary_search(id).is_ok()) {
                 return Err(format!("Rule id: {} is duplicated\n", id));
             }
             to.extend(from.iter().cloned());
@@ -74,7 +74,7 @@ mod tests {
     }
 
     fn ids(phases: &RulesSetPhases, phase: Phases) -> Vec<u64> {
-        phases.for_phase(phase).iter().filter_map(|r| r.sec_rule_id()).collect()
+        phases.for_phase(phase).iter().filter_map(|r| r.unique_id()).collect()
     }
 
     #[test]

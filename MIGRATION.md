@@ -1368,6 +1368,21 @@ semantics).
   `verify_number::tests::a_long_value_is_searched_once`
   (modsecurity-operators),
   `operators::operator::tests::the_verify_operators_have_the_match_limit`.
+- **A `SecRuleScript` is a rule of a chain, with an id of its own.**
+  *C++:* a `SecRuleScript` was added as a rule of its own, whatever came
+  before it (ModSecurity-nginx#213, owasp-modsecurity/ModSecurity#3108):
+  after a rule with `chain` the script ran whatever that rule found, and
+  that rule was left waiting for a continuation, so it never matched;
+  `chain` on a script started nothing (the next `SecRule` continued the
+  rule before the script); and its id was not checked. *Here:* it is
+  added as a `SecRule` is: after a rule with `chain` it continues that
+  chain (it runs only when the rules before it matched, and the chain
+  matches when the script does), with `chain` it starts one, and it needs
+  an id that no `SecRule` or `SecRuleScript` has (`SecAction` ids are
+  still not checked). *Why:* chains are documented for `SecRuleScript`,
+  as in ModSecurity v2; a rule set that relied on the old behaviour had a
+  starter that never matched. Regression test:
+  `lua::tests::a_script_in_a_chain`.
 
 ## Verification
 
