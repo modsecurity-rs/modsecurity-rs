@@ -4,8 +4,9 @@
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
+use crate::collection::Persistent;
 use crate::run_time_string::RunTimeString;
-use crate::variables::variable::{Variable, WriteTarget};
+use crate::transaction::Transaction;
 use modsecurity_compat::cnum::atoll;
 
 /// What a `setvar` does to its variable, with the operand it needs:
@@ -19,15 +20,62 @@ pub enum SetVarOperation {
     Unset,
 }
 
+/// The collection a `setvar` writes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Collection {
+    Tx,
+    Persistent(Persistent),
+}
+
+impl Collection {
+    /// The collection named `name` (`tx`, `ip`, ..., in any case).
+    pub fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("TX") {
+            return Some(Collection::Tx);
+        }
+        Persistent::parse(name.as_bytes()).map(Collection::Persistent)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Collection::Tx => "TX",
+            Collection::Persistent(collection) => collection.name(),
+        }
+    }
+
+    pub(crate) fn store(self, t: &mut Transaction<'_>, key: &[u8], value: Vec<u8>) {
+        match self {
+            Collection::Tx => t.collections.tx.set(key, value),
+            Collection::Persistent(collection) => {
+                let stored = t.collections.persistent(collection).set(key, t.rules.properties.web_app_id(), &value);
+                t.stored(stored);
+            }
+        }
+    }
+
+    pub(crate) fn remove(self, t: &mut Transaction<'_>, key: &[u8]) {
+        match self {
+            Collection::Tx => t.collections.tx.remove(key),
+            Collection::Persistent(collection) => {
+                let removed = t.collections.persistent(collection).remove(key, t.rules.properties.web_app_id());
+                t.stored(removed);
+            }
+        }
+    }
+}
+
+/// `setvar`: the collection, the key (which may hold macros) and what is
+/// done to its value.
 #[derive(Debug)]
 pub struct SetVar {
-    variable: Variable,
+    collection: Collection,
+    key: RunTimeString,
     operation: SetVarOperation,
 }
 
 impl SetVar {
-    pub fn new(variable: Variable, operation: SetVarOperation) -> Self {
-        Self { variable, operation }
+    pub fn new(collection: Collection, key: RunTimeString, operation: SetVarOperation) -> Self {
+        Self { collection, key, operation }
     }
 }
 
@@ -45,20 +93,13 @@ impl Action for SetVar {
             }
             SetVarOperation::SetToOne | SetVarOperation::Unset => Vec::new(),
         };
+        let key = self.key.expand_in_rule(t, rule).into_owned();
 
-        let target = self.variable.write_target();
-        let key = match &target {
-            Some(target) => target.name().expand_in_rule(t, rule).into_owned(),
-            None => self.variable.name().as_bytes().to_vec(),
-        };
-
-        let target_value: Vec<u8> = match &self.operation {
+        let value: Vec<u8> = match &self.operation {
             SetVarOperation::Set(_) => operand,
             SetVarOperation::SetToOne => b"1".to_vec(),
             SetVarOperation::Unset => {
-                if let Some(target) = target {
-                    target.remove(t, &key);
-                }
+                self.collection.remove(t, &key);
                 return;
             }
             SetVarOperation::Add(_) | SetVarOperation::Subtract(_) => {
@@ -69,46 +110,40 @@ impl Action for SetVar {
                 let add = matches!(self.operation, SetVarOperation::Add(_));
                 let apply = |value: i64| if add { value.saturating_add(amount) } else { value.saturating_sub(amount) };
 
-                // A persistent collection is shared with the other
-                // transactions, threads and processes: it reads and writes
-                // the value in one step, so that no other one's change in
-                // between is lost.
-                if let Some(WriteTarget::Persistent { collection, .. }) = &target {
-                    let app = t.rules.properties.web_app_id();
-                    let mut compute = |v: Option<&[u8]>| apply(v.map_or(0, atoll)).to_string().into_bytes();
-                    let updated = t.collections.persistent(*collection).update(&key, app, &mut compute);
-                    if let Some(value) = t.stored(updated.map(Some)) {
-                        crate::ms_dbg!(
-                            t,
-                            8,
-                            "Saving variable: {}:{} with value: {}",
-                            self.variable.collection_name(),
-                            String::from_utf8_lossy(&key),
-                            String::from_utf8_lossy(&value)
-                        );
+                match self.collection {
+                    Collection::Tx => apply(t.collections.tx.get(&key).map_or(0, atoll)).to_string().into_bytes(),
+                    // A persistent collection is shared with the other
+                    // transactions, threads and processes: it reads and
+                    // writes the value in one step, so that no other
+                    // one's change in between is lost.
+                    Collection::Persistent(collection) => {
+                        let app = t.rules.properties.web_app_id();
+                        let mut compute = |v: Option<&[u8]>| apply(v.map_or(0, atoll)).to_string().into_bytes();
+                        let updated = t.collections.persistent(collection).update(&key, app, &mut compute);
+                        if let Some(value) = t.stored(updated.map(Some)) {
+                            self.log_saved(t, &key, &value);
+                        }
+                        return;
                     }
-                    return;
                 }
-
-                // The value of the key it writes, as for a persistent
-                // collection above.
-                let value = t.collections.tx.get(&key).map_or(0, atoll);
-                apply(value).to_string().into_bytes()
             }
         };
 
+        self.log_saved(t, &key, &value);
+        self.collection.store(t, &key, value);
+    }
+}
+
+impl SetVar {
+    fn log_saved(&self, t: &Transaction<'_>, key: &[u8], value: &[u8]) {
         crate::ms_dbg!(
             t,
             8,
             "Saving variable: {}:{} with value: {}",
-            self.variable.collection_name(),
-            String::from_utf8_lossy(&key),
-            String::from_utf8_lossy(&target_value)
+            self.collection.name(),
+            String::from_utf8_lossy(key),
+            String::from_utf8_lossy(value)
         );
-
-        if let Some(target) = target {
-            target.store(t, &key, target_value);
-        }
     }
 }
 
@@ -123,7 +158,7 @@ mod tests {
     use SetVarOperation::{Add, Set, SetToOne, Subtract, Unset};
 
     fn setvar(name: &str, operation: SetVarOperation) -> SetVar {
-        SetVar::new(tx(name), operation)
+        SetVar::new(Collection::Tx, rts(name), operation)
     }
 
     #[test]

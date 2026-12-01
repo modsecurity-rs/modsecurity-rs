@@ -1,6 +1,5 @@
 //! The variables of the persistent collections (`GLOBAL`, `IP`,
-//! `RESOURCE`, `SESSION`, `USER`): `COL`, `COL:key`, `COL:/regex/` and
-//! `COL:%{macro}` (the form `setvar`, `expirevar`, ... write to). Keys are
+//! `RESOURCE`, `SESSION`, `USER`): `COL`, `COL:key` and `COL:/regex/`. Keys are
 //! compartmentalised with the collection key set by
 //! `initcol`/`setsid`/`setuid` and the `SecWebAppId`.
 //!
@@ -34,7 +33,6 @@ pub fn variable(collection: Persistent, selector: VariableSelector) -> Result<Va
             crate::variables::variable::regex_name(regex_name(collection), &r),
             CollectionKey::Regex(selector_regex(&r)?),
         ),
-        VariableSelector::Dynamic(m) => (format!("{}:dynamic", name), CollectionKey::Dynamic(m)),
     };
     Ok(Variable::new(&name, Source::Persistent(collection, key)))
 }

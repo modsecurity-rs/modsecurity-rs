@@ -8,8 +8,6 @@ use crate::rule::{Rule, RuleKind};
 use crate::rules_set::RulesSet;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
-use crate::variables::variable::Variable;
-use crate::variables::{VariableSelector, new_variable};
 use std::sync::{Arc, Mutex};
 
 /// A debug log for tests: keeps every message (level 9) with its level.
@@ -89,9 +87,4 @@ pub fn rule(actions: Vec<RuleAction>) -> Rule {
 
 pub fn rts(s: &str) -> RunTimeString {
     RunTimeString::from_text(s)
-}
-
-/// `TX:<name>` as a `setvar` target (the key is a macro string).
-pub fn tx(name: &str) -> Variable {
-    new_variable("TX", VariableSelector::Dynamic(rts(name))).expect("TX is a variable")
 }

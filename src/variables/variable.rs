@@ -5,7 +5,6 @@
 //! exclusions and a [`Source`] saying where the values come from.
 
 use crate::rule::Rule;
-use crate::run_time_string::RunTimeString;
 use crate::transaction::{Transaction, TransactionVariables};
 use crate::variables::computed::Computed;
 use crate::variables::multi::MultiVariable;
@@ -33,16 +32,13 @@ pub(crate) enum Selector {
 }
 
 /// Which entries of a collection (`TX`, `IP`, ...) are selected. With
-/// `Key`, the key is the variable's name (`foo` of `TX:foo`); `Dynamic` is
-/// a key built from macros (`TX:%{...}`), which is also what `setvar` & co.
-/// write to.
+/// `Key`, the key is the variable's name (`foo` of `TX:foo`).
 #[derive(Debug)]
 pub(crate) enum CollectionKey {
     All,
     Key,
     /// The compiled regex and its text as written.
     Regex(Regex),
-    Dynamic(RunTimeString),
 }
 
 /// Where the values of a variable come from.
@@ -73,41 +69,6 @@ pub(crate) enum Source {
     Exclusion(Box<Variable>),
     /// `&VAR`: the number of values of `VAR`.
     Count(Box<Variable>),
-}
-
-/// Where `setvar` (and the other actions that write to a collection) store
-/// and remove values: the collection, and the macro text of the key.
-pub(crate) enum WriteTarget<'v> {
-    Transaction(&'v RunTimeString),
-    Persistent { collection: Persistent, name: &'v RunTimeString },
-}
-
-impl WriteTarget<'_> {
-    pub(crate) fn name(&self) -> &RunTimeString {
-        match self {
-            Self::Transaction(name) | Self::Persistent { name, .. } => name,
-        }
-    }
-
-    pub(crate) fn store(&self, t: &mut Transaction<'_>, key: &[u8], value: Vec<u8>) {
-        match self {
-            Self::Transaction(_) => t.collections.tx.set(key, value),
-            Self::Persistent { collection, .. } => {
-                let stored = t.collections.persistent(*collection).set(key, t.rules.properties.web_app_id(), &value);
-                t.stored(stored);
-            }
-        }
-    }
-
-    pub(crate) fn remove(&self, t: &mut Transaction<'_>, key: &[u8]) {
-        match self {
-            Self::Transaction(_) => t.collections.tx.remove(key),
-            Self::Persistent { collection, .. } => {
-                let removed = t.collections.persistent(*collection).remove(key, t.rules.properties.web_app_id());
-                t.stored(removed);
-            }
-        }
-    }
 }
 
 /// A SecRule target: its name, the keys excluded from it and where its
@@ -141,7 +102,6 @@ impl Variable {
             VariableSelector::None => Ok((name.to_string(), Selector::All)),
             VariableSelector::DictElement(e) => Ok((format!("{}:{}", name, e), Selector::Key(e))),
             VariableSelector::Regexp(r) => Ok((regex_name(name, &r), Selector::Regex(selector_regex(&r)?))),
-            VariableSelector::Dynamic(_) => Err(VariableError::Unknown),
         }
     }
 
@@ -211,7 +171,6 @@ impl Variable {
                     // The key is the name, which is empty for `TX`.
                     CollectionKey::All | CollectionKey::Key => tx.resolve_multi_matches(self.name().as_bytes(), l, ke),
                     CollectionKey::Regex(r) => tx.resolve_regex(r, l, ke),
-                    CollectionKey::Dynamic(string) => tx.resolve_multi_matches(&key_of(string, t, rule), l, ke),
                 }
             }
             Source::Persistent(collection, key) => {
@@ -222,7 +181,6 @@ impl Variable {
                     CollectionKey::All => t.stored(binding.resolve_names(None, app, l, ke)),
                     CollectionKey::Key => t.stored(binding.resolve(self.name().as_bytes(), app, l, ke)),
                     CollectionKey::Regex(regex) => t.stored(binding.resolve_names(Some(regex), app, l, ke)),
-                    CollectionKey::Dynamic(string) => t.stored(binding.resolve(&key_of(string, t, rule), app, l, ke)),
                 }
             }
             Source::Rule(selector) => rule::evaluate(selector, t, rule, l),
@@ -255,19 +213,6 @@ impl Variable {
     pub fn exclusion_base(&self) -> Option<&Variable> {
         match &self.source {
             Source::Exclusion(var) => Some(var),
-            _ => None,
-        }
-    }
-
-    /// Where values can be written through this variable: only a collection
-    /// with a dynamic key (`TX:%{...}`) has a [`WriteTarget`]. Other targets,
-    /// a literal `TX:foo` included, are read only.
-    pub(crate) fn write_target(&self) -> Option<WriteTarget<'_>> {
-        match &self.source {
-            Source::Tx(CollectionKey::Dynamic(name)) => Some(WriteTarget::Transaction(name)),
-            Source::Persistent(collection, CollectionKey::Dynamic(name)) => {
-                Some(WriteTarget::Persistent { collection: *collection, name })
-            }
             _ => None,
         }
     }
@@ -324,13 +269,4 @@ where
         joined.push_str(v.full_name());
     }
     joined
-}
-
-/// A key written with macros (`TX:%{tx.name}`), expanded for `t`: as a
-/// string of `rule` when there is one (`%{rule.id}` is its id).
-fn key_of<'s>(key: &'s RunTimeString, t: &Transaction<'_>, rule: Option<&Rule>) -> std::borrow::Cow<'s, [u8]> {
-    match rule {
-        Some(rule) => key.expand_in_rule(t, rule),
-        None => key.expand(t),
-    }
 }

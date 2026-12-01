@@ -23,15 +23,13 @@ pub(crate) use modsecurity_types::{variable_origin, variable_value};
 use modsecurity_native::regex::{Case, Lines, Regex};
 use variable::{CollectionKey, Source, Variable, regex_name};
 
-/// How a variable is selected in a rule target: `ARGS`, `ARGS:foo`,
-/// `ARGS:/regex/` or, for the collections that accept it, a key built from
-/// macros (`TX:%{...}`).
+/// How a variable is selected in a rule target: `ARGS`, `ARGS:foo` or
+/// `ARGS:/regex/`.
 #[derive(Debug)]
 pub enum VariableSelector {
     None,
     DictElement(String),
     Regexp(String),
-    Dynamic(crate::run_time_string::RunTimeString),
 }
 
 /// Why [`new_variable`] gives no variable.
@@ -64,7 +62,7 @@ pub(crate) fn selector_regex(pattern: &str) -> Result<Regex, VariableError> {
 
 /// Creates the variable named `name` with the given selector. Fails with
 /// [`VariableError::Unknown`] for unknown names, for selectors a variable
-/// does not accept (e.g. `REQUEST_METHOD:foo`, `ARGS:%{...}`) and for
+/// does not accept (e.g. `REQUEST_METHOD:foo`) and for
 /// `WEBSERVER_ERROR_LOG`, and with [`VariableError::InvalidRegex`] for a
 /// regex selector that does not compile; the parser reports these as
 /// errors. The `!` / `&` modifiers are applied by the caller.
@@ -74,13 +72,13 @@ pub(crate) fn selector_regex(pattern: &str) -> Result<Regex, VariableError> {
 /// are named with the text as written in the rule, so `name` is used
 /// verbatim for those.
 ///
-/// | token(s) | `None` | `DictElement(e)` | `Regexp(r)` | `Dynamic(m)` |
-/// |---|---|---|---|---|
-/// | the multi valued variables (`ARGS`, `REQUEST_HEADERS`, `FILES`, ..., and their `*_NAMES`), `RULE` | all entries | one key | keys matching | - |
-/// | `TX`, `IP`, `GLOBAL`, `SESSION`, `USER`, `RESOURCE` | all entries | one key | keys matching | key from macros |
-/// | `ENV` | all | `ENV:e` | `ENV:r` | - |
-/// | `XML` | the document | `XML:e` (XPath) | `XML:r` (XPath) | - |
-/// | every single valued variable (`REQUEST_METHOD`, `TIME`, `DURATION`, ...) | the value | - | - | - |
+/// | token(s) | `None` | `DictElement(e)` | `Regexp(r)` |
+/// |---|---|---|---|
+/// | the multi valued variables (`ARGS`, `REQUEST_HEADERS`, `FILES`, ..., and their `*_NAMES`), `RULE` | all entries | one key | keys matching |
+/// | `TX`, `IP`, `GLOBAL`, `SESSION`, `USER`, `RESOURCE` | all entries | one key | keys matching |
+/// | `ENV` | all | `ENV:e` | `ENV:r` |
+/// | `XML` | the document | `XML:e` (XPath) | `XML:r` (XPath) |
+/// | every single valued variable (`REQUEST_METHOD`, `TIME`, `DURATION`, ...) | the value | - | - |
 ///
 /// (The `ENV:/regex/` and `XML:/regex/` forms are not regular
 /// expressions: the text between the slashes is used as the key.)
@@ -125,7 +123,6 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
                 S::None => ("TX".to_string(), CollectionKey::All),
                 S::DictElement(e) => (format!("TX:{}", e), CollectionKey::Key),
                 S::Regexp(r) => (regex_name("TX", &r), CollectionKey::Regex(selector_regex(&r)?)),
-                S::Dynamic(m) => ("TX:dynamic".to_string(), CollectionKey::Dynamic(m)),
             };
             Ok(Variable::new(&name, Source::Tx(key)))
         }
@@ -134,12 +131,10 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
         "ENV" => match selector {
             S::None => Ok(Variable::new("ENV", Source::Env)),
             S::DictElement(e) | S::Regexp(e) => Ok(Variable::new(&format!("ENV:{}", e), Source::Env)),
-            S::Dynamic(_) => Err(VariableError::Unknown),
         },
         "XML" => match selector {
             S::None => Ok(Variable::new("XML", Source::XmlDocument)),
             S::DictElement(e) | S::Regexp(e) => Ok(Variable::new(&format!("XML:{}", e), Source::XmlPath)),
-            S::Dynamic(_) => Err(VariableError::Unknown),
         },
 
         "WEBAPPID" => match selector {
@@ -171,10 +166,10 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
 mod tests {
     use super::variable::{KeyExclusion, Variable};
     use super::*;
+    use crate::actions::set_var::Collection;
     use crate::instance::ModSecurity;
     use crate::rule::{Rule, RuleKind};
     use crate::rules_set::RulesSet;
-    use crate::run_time_string::RunTimeString;
     use crate::test_support::rules_with_log;
     use crate::transaction::Transaction;
     use crate::variables::variable_value::VariableValue;
@@ -206,10 +201,6 @@ mod tests {
 
     fn sel_re(k: &str) -> VariableSelector {
         VariableSelector::Regexp(k.to_string())
-    }
-
-    fn sel_dyn(k: &str) -> VariableSelector {
-        VariableSelector::Dynamic(RunTimeString::from_text(k))
     }
 
     const DICTS: &[&str] = &[
@@ -332,7 +323,6 @@ mod tests {
             let v = var(n, sel_re("^f"));
             assert_eq!(v.full_name(), format!("{}:regex(^f)", n));
             assert_eq!(v.regex().map(|r| r.pattern()), Some("^f"));
-            assert!(new_variable(n, sel_dyn("x")).is_err(), "{}", n);
             // Case insensitive token.
             assert!(new_variable(&n.to_lowercase(), sel_none()).is_ok());
         }
@@ -343,16 +333,12 @@ mod tests {
         for &n in COLLECTIONS {
             let v = var(n, sel_none());
             assert_eq!(v.full_name(), n);
-            assert!(v.write_target().is_none());
             let v = var(n, sel_key("foo"));
             assert_eq!(v.full_name(), format!("{}:foo", n));
             let v = var(n, sel_re("^f"));
             assert_eq!(v.regex().map(|r| r.pattern()), Some("^f"));
             let expected = if n == "RESOURCE" { "RESOURCE::regex(^f)".to_string() } else { format!("{}:regex(^f)", n) };
             assert_eq!(v.full_name(), expected);
-            let v = var(n, sel_dyn("x"));
-            assert_eq!(v.full_name(), format!("{}:dynamic", n));
-            assert!(v.write_target().is_some());
         }
     }
 
@@ -363,7 +349,6 @@ mod tests {
             assert_eq!(v.full_name(), name, "{}", token);
             assert!(new_variable(token, sel_key("x")).is_err(), "{}", token);
             assert!(new_variable(token, sel_re("x")).is_err(), "{}", token);
-            assert!(new_variable(token, sel_dyn("x")).is_err(), "{}", token);
         }
         // The computed variables: named after the text as written.
         assert_eq!(var("time_hour", sel_none()).full_name(), "time_hour");
@@ -371,10 +356,8 @@ mod tests {
         assert_eq!(var("ENV", sel_none()).full_name(), "ENV");
         assert_eq!(var("ENV", sel_key("PATH")).full_name(), "ENV:PATH");
         assert_eq!(var("ENV", sel_re("PA")).full_name(), "ENV:PA");
-        assert!(new_variable("ENV", sel_dyn("x")).is_err());
         assert_eq!(var("XML", sel_none()).full_name(), "XML");
         assert_eq!(var("XML", sel_key("/a/b")).full_name(), "XML:/a/b");
-        assert!(new_variable("XML", sel_dyn("x")).is_err());
         // Unknown / unsupported.
         assert!(new_variable("WEBSERVER_ERROR_LOG", sel_none()).is_err());
         assert!(new_variable("NOT_A_VARIABLE", sel_none()).is_err());
@@ -438,20 +421,18 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = RulesSet::new();
         let mut t = Transaction::new(&ms, &rules, None);
-        let dynamic = var("TX", sel_dyn("score"));
-        dynamic.write_target().unwrap().store(&mut t, b"score", b"5".to_vec());
-        dynamic.write_target().unwrap().store(&mut t, b"other", b"7".to_vec());
+        t.collections.tx.set(b"score", b"5".to_vec());
+        t.collections.tx.set(b"other", b"7".to_vec());
 
         assert_eq!(eval(&var("TX", sel_key("score")), &t, None), vec![("TX:score".into(), "5".into())]);
         // The backend names the value with the requested key.
         assert_eq!(eval(&var("TX", sel_key("SCORE")), &t, None), vec![("TX:SCORE".into(), "5".into())]);
-        assert_eq!(eval(&dynamic, &t, None), vec![("TX:score".into(), "5".into())]);
         assert_eq!(eval(&var("TX", sel_re("^oth")), &t, None), vec![("TX:other".into(), "7".into())]);
         let mut all = eval(&var("TX", sel_none()), &t, None);
         all.sort();
         assert_eq!(all, vec![("TX:other".into(), "7".into()), ("TX:score".into(), "5".into())]);
 
-        dynamic.write_target().unwrap().remove(&mut t, b"score");
+        t.collections.tx.remove(b"score");
         assert!(eval(&var("TX", sel_key("score")), &t, None).is_empty());
     }
 
@@ -476,12 +457,11 @@ mod tests {
         t.collections.resource.set_key(format!("res-{}", nonce).into_bytes());
 
         for c in ["IP", "GLOBAL", "SESSION", "USER", "RESOURCE"] {
-            let d = var(c, sel_dyn("zz"));
-            d.write_target().unwrap().store(&mut t, b"key1", b"v1".to_vec());
+            let collection = Collection::parse(c).unwrap();
+            collection.store(&mut t, b"key1", b"v1".to_vec());
             let got = eval(&var(c, sel_key("key1")), &t, None);
             assert_eq!(got.len(), 1, "{}", c);
             assert_eq!(got[0].1, "v1", "{}", c);
-            assert_eq!(eval(&d, &t, None).len(), 0, "{} (dynamic name `zz`)", c);
         }
         // The stored key carries the collection key and the web app id.
         assert_eq!(
@@ -490,11 +470,11 @@ mod tests {
         );
 
         // IP del uses the same compartments.
-        var("IP", sel_dyn("key1")).write_target().unwrap().remove(&mut t, b"key1");
+        Collection::parse("IP").unwrap().remove(&mut t, b"key1");
         assert!(eval(&var("IP", sel_key("key1")), &t, None).is_empty());
         // SESSION too. (C++ deletes under the key of the IP collection
         // instead of the web application's, which removes nothing.)
-        var("SESSION", sel_dyn("key1")).write_target().unwrap().remove(&mut t, b"key1");
+        Collection::parse("SESSION").unwrap().remove(&mut t, b"key1");
         assert!(eval(&var("SESSION", sel_key("key1")), &t, None).is_empty());
     }
 
