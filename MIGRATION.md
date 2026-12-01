@@ -1225,6 +1225,20 @@ semantics).
   the phase"; approved by the owner, including that the body's arguments
   are no longer seen by the rules of phases 3 to 5. Regression test:
   `transaction::tests::the_rules_of_a_body_phase_run_without_the_body`.
+- **A storage failure of the persistent collections is in the server
+  log.** *C++:* when the storage of `IP`, `SESSION`, `USER`, `GLOBAL` or
+  `RESOURCE` failed (LMDB's file full or not writable, ...), the debug log
+  said so at level 1 and the rules went on as if nothing were stored:
+  counters stopped counting with nothing in the error log. *Here:* the
+  failure is also written to the server log callback, when it takes text
+  (`ModSecurity: Warning. The persistent collections cannot be used: put
+  failed (...)`): the first one, then at most one a minute per engine
+  instance, saying how many were not reported. The rules still go on
+  without the storage. A Rust callback that takes rule messages
+  (`LogProperties::RULE_MESSAGE`) gets it as text (`ServerLogEntry::Text`),
+  and the nginx connector writes it to the error log at `warn`. *Why:* a failing storage disables rate limiting and the other
+  uses of the collections, and nobody looks at the debug log in
+  production. Regression tests: `instance::tests`.
 
 ## Verification
 

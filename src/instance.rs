@@ -3,9 +3,10 @@
 
 use std::any::Any;
 use std::ffi::{CStr, CString};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
-use crate::collection::Collection;
+use crate::collection::{Collection, StorageError};
 use crate::rule::message::{LogParts, RuleMessage};
 use crate::transaction::Transaction;
 
@@ -56,6 +57,32 @@ pub struct ModSecurity {
     whoami: OnceLock<CString>,
     log_cb: Option<ModSecLogCb>,
     log_properties: LogProperties,
+    storage_failures: Mutex<FailureReports>,
+}
+
+/// When the failures of the persistent collections' storage are reported:
+/// the first one, then at most one per [`FailureReports::INTERVAL`] (a
+/// storage that fails, fails for every request), saying how many were not
+/// reported in between.
+#[derive(Debug, Default)]
+struct FailureReports {
+    last_report: Option<Instant>,
+    not_reported: u64,
+}
+
+impl FailureReports {
+    const INTERVAL: Duration = Duration::from_secs(60);
+
+    /// Whether the failure that happened at `now` is reported, and if so
+    /// how many before it were not.
+    fn report_at(&mut self, now: Instant) -> Option<u64> {
+        if self.last_report.is_some_and(|last| now.saturating_duration_since(last) < Self::INTERVAL) {
+            self.not_reported += 1;
+            return None;
+        }
+        self.last_report = Some(now);
+        Some(std::mem::take(&mut self.not_reported))
+    }
 }
 
 impl Default for ModSecurity {
@@ -98,6 +125,7 @@ impl ModSecurity {
             whoami: OnceLock::new(),
             log_cb: None,
             log_properties: LogProperties::empty(),
+            storage_failures: Mutex::default(),
         }
     }
 
@@ -158,7 +186,9 @@ impl ModSecurity {
 
     /// Sets the server log callback and what it receives: with
     /// [`LogProperties::TEXT`] the text of each entry, otherwise with
-    /// [`LogProperties::RULE_MESSAGE`] the rule message.
+    /// [`LogProperties::RULE_MESSAGE`] the rule message. Entries that are
+    /// no rule's message (a failure of the persistent collections'
+    /// storage) are text in either case.
     pub fn set_server_log_cb_with_properties(&mut self, cb: ModSecLogCb, properties: LogProperties) {
         self.log_cb = Some(cb);
         self.log_properties = properties;
@@ -168,6 +198,24 @@ impl ModSecurity {
     /// message itself depending on the log properties. Without a callback
     /// there is no server log: the message is in the audit log and in
     /// [`Transaction::rule_messages`].
+    /// Reports a failure of the persistent collections' storage to the
+    /// server log: nothing was stored or found, and the rules went on
+    /// without it. At most one a minute, see [`FailureReports`]. It is
+    /// text whatever the log properties: it is no rule's message.
+    pub(crate) fn report_storage_failure(&self, data: Option<&(dyn Any + Send)>, error: &StorageError) {
+        let Some(cb) = &self.log_cb else { return };
+        let Some(not_reported) =
+            self.storage_failures.lock().unwrap_or_else(|e| e.into_inner()).report_at(Instant::now())
+        else {
+            return;
+        };
+        let mut line = format!("ModSecurity: Warning. The persistent collections cannot be used: {error}");
+        if not_reported > 0 {
+            line.push_str(&format!(" ({not_reported} more failures since the last report)"));
+        }
+        cb(data, ServerLogEntry::Text(&line));
+    }
+
     pub(crate) fn server_log(&self, data: Option<&(dyn Any + Send)>, rm: &RuleMessage<'_>, t: &Transaction<'_>) {
         let Some(cb) = &self.log_cb else { return };
         if self.log_properties.contains(LogProperties::TEXT) {
@@ -177,6 +225,111 @@ impl ModSecurity {
         }
         if self.log_properties.contains(LogProperties::RULE_MESSAGE) {
             cb(data, ServerLogEntry::RuleMessage(rm, t));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RulesSet;
+    use modsecurity_native::regex::Regex;
+    use modsecurity_types::KeyExclusions;
+    use modsecurity_types::variable_value::VariableValue;
+    use std::sync::Arc;
+
+    /// The first failure is reported, then one a minute at most, with the
+    /// number of those that were not.
+    #[test]
+    fn storage_failures_are_reported_once_a_minute() {
+        let mut reports = FailureReports::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        assert_eq!(reports.report_at(at(0)), Some(0));
+        assert_eq!(reports.report_at(at(1)), None);
+        assert_eq!(reports.report_at(at(59)), None);
+        assert_eq!(reports.report_at(at(60)), Some(2));
+        assert_eq!(reports.report_at(at(200)), Some(0));
+        // A clock that goes back reports nothing until a minute after the
+        // last report.
+        assert_eq!(reports.report_at(at(100)), None);
+        assert_eq!(reports.report_at(at(260)), Some(1));
+    }
+
+    /// A storage that fails whatever is asked of it.
+    struct Broken;
+
+    impl Collection for Broken {
+        fn store_or_update_first(&self, _: &[u8], _: &[u8]) -> Result<(), StorageError> {
+            Err(StorageError::new("put", "the disk is full"))
+        }
+        fn update_first(&self, _: &[u8], _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
+            Err(StorageError::new("put", "the disk is full"))
+        }
+        fn del(&self, _: &[u8]) -> Result<(), StorageError> {
+            Err(StorageError::new("del", "the disk is full"))
+        }
+        fn set_expiry(&self, _: &[u8], _: u64) -> Result<(), StorageError> {
+            Err(StorageError::new("put", "the disk is full"))
+        }
+        fn resolve_first(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+            Err(StorageError::new("get", "the disk is full"))
+        }
+        fn resolve_multi_matches(
+            &self,
+            _: &[u8],
+            _: &mut Vec<VariableValue>,
+            _: &KeyExclusions,
+        ) -> Result<(), StorageError> {
+            Err(StorageError::new("cursor", "the disk is full"))
+        }
+        fn resolve_regex(
+            &self,
+            _: &[u8],
+            _: &Regex,
+            _: &mut Vec<VariableValue>,
+            _: &KeyExclusions,
+        ) -> Result<(), StorageError> {
+            Err(StorageError::new("cursor", "the disk is full"))
+        }
+    }
+
+    /// A storage that fails is reported in the server log (as text, once
+    /// a minute, whatever the callback takes), and the rules go on without
+    /// what it holds.
+    #[test]
+    fn a_storage_that_fails_is_in_the_server_log() {
+        for properties in [LogProperties::TEXT, LogProperties::RULE_MESSAGE] {
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let mut ms = ModSecurity::new();
+            ms.ip_collection = Box::new(Broken);
+            let sink = seen.clone();
+            ms.set_server_log_cb_with_properties(
+                Box::new(move |_, entry| {
+                    if let ServerLogEntry::Text(text) = entry {
+                        sink.lock().unwrap().push(text.to_string());
+                    }
+                }),
+                properties,
+            );
+            let mut rules = RulesSet::new();
+            rules
+                .load(
+                    "SecRuleEngine On\n\
+                     SecAction \"id:1,phase:1,nolog,pass,initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1\"\n\
+                     SecRule &IP:hits \"@eq 0\" \"id:2,phase:1,deny,status:403\"\n",
+                )
+                .unwrap();
+            for _ in 0..3 {
+                let mut t = Transaction::new(&ms, &rules, None);
+                t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
+                t.process_uri(b"/", b"GET", b"1.1");
+                t.process_request_headers();
+                assert_eq!(t.intervention().map(|it| it.status), Some(403));
+            }
+            let expected =
+                ["ModSecurity: Warning. The persistent collections cannot be used: put failed (the disk is full)"];
+            assert_eq!(*seen.lock().unwrap(), expected, "{properties:?}");
         }
     }
 }

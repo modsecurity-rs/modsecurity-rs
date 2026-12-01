@@ -370,11 +370,13 @@ impl<'a> Transaction<'a> {
     }
 
     /// What a persistent collection answered. When its storage failed,
-    /// that is written to the debug log and the answer is the empty one:
-    /// nothing found, nothing stored.
+    /// that is written to the debug log and the server log (see
+    /// [`ModSecurity::report_storage_failure`]), and the answer is the
+    /// empty one: nothing found, nothing stored.
     pub(crate) fn stored<T: Default>(&self, answer: Result<T, crate::collection::StorageError>) -> T {
         answer.unwrap_or_else(|error| {
             crate::ms_dbg!(self, 1, "Persistent collection: {}", error);
+            self.ms.report_storage_failure(self.log_cb_data.as_deref(), &error);
             T::default()
         })
     }

@@ -15,7 +15,7 @@ use modsecurity::{
 use nginx_sys::{
     NGX_CONF_1MORE, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF,
     NGX_HTTP_LOC_CONF_OFFSET, NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF, NGX_LOG_INFO, NGX_LOG_NOTICE,
-    NGX_OK, ngx_array_push, ngx_command_t, ngx_conf_set_flag_slot, ngx_conf_t, ngx_flag_t,
+    NGX_LOG_WARN, NGX_OK, ngx_array_push, ngx_command_t, ngx_conf_set_flag_slot, ngx_conf_t, ngx_flag_t,
     ngx_http_compile_complex_value, ngx_http_compile_complex_value_t, ngx_http_complex_value_t, ngx_http_conf_ctx_t,
     ngx_http_core_main_conf_t, ngx_http_core_module, ngx_http_handler_pt, ngx_http_module_t,
     ngx_http_phases_NGX_HTTP_ACCESS_PHASE, ngx_http_phases_NGX_HTTP_LOG_PHASE, ngx_int_t, ngx_module_t, ngx_palloc,
@@ -388,12 +388,16 @@ unsafe fn create_main_conf(cf: *mut ngx_conf_t) -> *mut c_void {
     // writes its text only when the error log keeps `info` messages: below
     // that level (`error`, nginx's default) every matching rule's line would
     // be formatted for nothing.
+    // An entry that is no rule's message (a failure of the persistent
+    // collections' storage) comes as text, and is a warning.
     let log_rule_message = |data: Option<&(dyn std::any::Any + Send)>, entry: ServerLogEntry<'_, '_>| {
-        let log = data.and_then(|d| d.downcast_ref::<Log>());
-        if let (Some(log), ServerLogEntry::RuleMessage(rm, t)) = (log, entry)
-            && log.enabled(NGX_LOG_INFO as ngx_uint_t)
-        {
-            log.error(NGX_LOG_INFO as ngx_uint_t, rm.log(t, LogParts::empty(), None).as_bytes());
+        let Some(log) = data.and_then(|d| d.downcast_ref::<Log>()) else { return };
+        match entry {
+            ServerLogEntry::RuleMessage(rm, t) if log.enabled(NGX_LOG_INFO as ngx_uint_t) => {
+                log.error(NGX_LOG_INFO as ngx_uint_t, rm.log(t, LogParts::empty(), None).as_bytes());
+            }
+            ServerLogEntry::RuleMessage(..) => {}
+            ServerLogEntry::Text(text) => log.error(NGX_LOG_WARN as ngx_uint_t, text.as_bytes()),
         }
     };
     modsec.set_server_log_cb_with_properties(Box::new(log_rule_message), LogProperties::RULE_MESSAGE);
