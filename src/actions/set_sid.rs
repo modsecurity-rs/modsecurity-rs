@@ -48,20 +48,20 @@ mod tests {
         let mut rm = RuleMessage::new(&r);
 
         SetSID::with_rts(rts("s1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(t.collections.session.key, b"s1");
+        assert_eq!(t.collections.session.key(), b"s1");
         assert!(has_log(&t, "Session ID initiated with value: 's1'."));
         SetUID::with_rts(rts("u1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(t.collections.user.key, b"u1");
+        assert_eq!(t.collections.user.key(), b"u1");
         assert!(has_log(&t, "User collection initiated with value: 'u1'."));
         SetRSC::with_rts(rts("r1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(t.collections.resource.key, b"r1");
+        assert_eq!(t.collections.resource.key(), b"r1");
         assert!(has_log(&t, "RESOURCE initiated with value: 'r1'."));
 
         for (col, field) in [("ip", 0), ("global", 1), ("resource", 2)] {
             let a = InitCol::new("initcol", col, rts("k")).unwrap();
             a.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
             let c = &t.collections;
-            let key = [&c.ip.key, &c.global.key, &c.resource.key][field];
+            let key = [c.ip.key(), c.global.key(), c.resource.key()][field];
             assert_eq!(key, b"k");
             assert!(has_log(&t, &format!("Collection `{}' initialized with value: k", col)));
         }

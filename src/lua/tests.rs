@@ -159,7 +159,7 @@ fn setvar_and_getvar() {
     let mut t = Transaction::new(&ms, &rules, None);
     // The persistent collections may live on disk (LMDB).
     let ip_key = format!("lua-test-{}", std::process::id());
-    t.collections.ip.key = ip_key.as_bytes().to_vec();
+    t.collections.ip.set_key(ip_key.as_bytes().to_vec());
 
     assert!(!loaded("setvar.lua").run(&mut t, b""));
     assert_eq!(t.collections.tx.get(b"lua_set_var"), Some(&b"2"[..]));

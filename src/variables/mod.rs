@@ -469,11 +469,11 @@ mod tests {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         );
         let ip_key = format!("ip-{}", nonce);
-        t.collections.ip.key = ip_key.as_bytes().to_vec();
-        t.collections.global.key = format!("global-{}", nonce).into_bytes();
-        t.collections.session.key = format!("sess-{}", nonce).into_bytes();
-        t.collections.user.key = format!("user-{}", nonce).into_bytes();
-        t.collections.resource.key = format!("res-{}", nonce).into_bytes();
+        t.collections.ip.set_key(ip_key.as_bytes().to_vec());
+        t.collections.global.set_key(format!("global-{}", nonce).into_bytes());
+        t.collections.session.set_key(format!("sess-{}", nonce).into_bytes());
+        t.collections.user.set_key(format!("user-{}", nonce).into_bytes());
+        t.collections.resource.set_key(format!("res-{}", nonce).into_bytes());
 
         for c in ["IP", "GLOBAL", "SESSION", "USER", "RESOURCE"] {
             let d = var(c, sel_dyn("zz"));

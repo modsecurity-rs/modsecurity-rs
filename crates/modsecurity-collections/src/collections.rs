@@ -15,12 +15,24 @@ use modsecurity_types::variable_value::VariableValue;
 /// by the rule set.
 pub struct CollectionBinding<'a> {
     backend: &'a dyn Collection,
-    pub key: Vec<u8>,
+    /// The record of the transaction in the collection: what `initcol`,
+    /// `setsid`, `setuid` or `setrsc` named (empty until then).
+    key: Vec<u8>,
 }
 
 impl<'a> CollectionBinding<'a> {
     fn new(backend: &'a dyn Collection) -> Self {
         Self { backend, key: Vec::new() }
+    }
+
+    /// The record of the transaction in the collection.
+    pub fn key(&self) -> &[u8] {
+        &self.key
+    }
+
+    /// Names the record of the transaction in the collection.
+    pub fn set_key(&mut self, key: Vec<u8>) {
+        self.key = key;
     }
 
     pub fn get(&self, name: &[u8], app: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {

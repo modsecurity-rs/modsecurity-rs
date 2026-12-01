@@ -131,7 +131,7 @@ mod tests {
         let r = rule(vec![]);
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
-        t.collections.ip.key = b"1.2.3.4".to_vec();
+        t.collections.ip.set_key(b"1.2.3.4".to_vec());
         let app = t.rules.properties.settings.sec_web_app_id.clone().unwrap_or_default();
         t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
         assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_some());
@@ -173,7 +173,7 @@ mod tests {
             let mut t = Transaction::new(&ms, &rules, None);
             let mut rm = RuleMessage::new(&r);
             t.collections.tx.set(b"name", b"foo".to_vec());
-            t.collections.ip.key = b"192.0.2.7".to_vec();
+            t.collections.ip.set_key(b"192.0.2.7".to_vec());
             t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
             let action = ExpireVar::with_rts(z);
             assert_eq!(action.parsed.is_some(), static_text);

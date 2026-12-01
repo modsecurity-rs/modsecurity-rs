@@ -205,31 +205,31 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     pub fn set_resource(&mut self, key: Vec<u8>) {
         let offset = self.t.vars.offset;
         self.t.vars.resource.set(&key, offset);
-        self.t.collections.resource.key = key;
+        self.t.collections.resource.set_key(key);
     }
 
     /// `setsid`: `SESSIONID` and the key of the session collection.
     pub fn set_session_id(&mut self, key: Vec<u8>) {
         let offset = self.t.vars.offset;
         self.t.vars.session_id.set(&key, offset);
-        self.t.collections.session.key = key;
+        self.t.collections.session.set_key(key);
     }
 
     /// `setuid`: `USERID` and the key of the user collection.
     pub fn set_user_id(&mut self, key: Vec<u8>) {
         let offset = self.t.vars.offset;
         self.t.vars.user_id.set(&key, offset);
-        self.t.collections.user.key = key;
+        self.t.collections.user.set_key(key);
     }
 
     /// `initcol`: the key of a persistent collection.
     pub fn init_collection(&mut self, collection: Persistent, key: Vec<u8>) {
-        self.t.collections.persistent_mut(collection).key = key;
+        self.t.collections.persistent_mut(collection).set_key(key);
     }
 
     /// The key of a persistent collection.
     pub fn collection_key(&self, collection: Persistent) -> &[u8] {
-        &self.t.collections.persistent(collection).key
+        self.t.collections.persistent(collection).key()
     }
 
     /// `expirevar`: `name` of `collection` expires in `seconds`.
