@@ -1349,6 +1349,25 @@ semantics).
   request can make run; a configuration that sets it gets it. Regression
   tests: `operators::operator::tests::the_verify_operators_have_the_match_limit`,
   `candidates::tests::the_match_limit` (modsecurity-operators).
+- **`@verifySSN`, `@verifyCPF` and `@verifySVNR` search as `@verifyCC`.**
+  *C++:* they searched every suffix of the value as a value of its own,
+  one search per byte, and verified each capture group of every match of
+  each suffix: time quadratic in the value (seconds of CPU for an
+  argument of a few hundred kilobytes), without `SecPcreMatchLimit`. An
+  expression anchored at a line start (`^...$`) held at the start of each
+  suffix, so it found a number in the middle of other text. *Here:* the
+  expression is searched once through the value, from one candidate to
+  the next, and the whole match is verified, as `@verifyCC` does and as
+  ModSecurity v2 did; with `SecPcreMatchLimit` (reported as for `@rx`).
+  An expression anchored with `^` finds a number at the start of a line
+  (or of the value), not in the middle of other text, and a capture group
+  is not verified apart from its match. *Why:* approved by the owner (a
+  detection change for anchored expressions and groups); the time is
+  linear. Regression tests:
+  `verify_number::tests::searched_as_verify_cc_searches`,
+  `verify_number::tests::a_long_value_is_searched_once`
+  (modsecurity-operators),
+  `operators::operator::tests::the_verify_operators_have_the_match_limit`.
 
 ## Verification
 

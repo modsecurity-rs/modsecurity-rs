@@ -1,9 +1,10 @@
 //! `@verifySSN`, `@verifyCPF` and `@verifySVNR`: the first number the
-//! parameter's expression finds whose digits pass the check of its kind
-//! (see [`first_verified_in_a_suffix`](crate::candidates)).
+//! parameter's expression finds whose digits pass the check of its kind,
+//! searched as `@verifyCC` searches (see
+//! [`first_verified`](crate::candidates::first_verified)).
 
 use crate::{Context, Operator, Param};
-use modsecurity_native::regex::Regex;
+use modsecurity_native::regex::{MatchError, Regex};
 
 /// The kind of number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,15 +65,21 @@ impl Operator for VerifyNumber {
         if self.param.literal.is_empty() {
             return false;
         }
-        let Some((offset, number)) =
-            crate::candidates::first_verified_in_a_suffix(&self.re, input, |m| self.kind.is_valid(m))
-        else {
-            return false;
+        let found =
+            crate::candidates::first_verified(&self.re, input, cx.pcre_match_limit(), |m| self.kind.is_valid(m));
+        let (offset, number) = match found {
+            Ok(Some(found)) => found,
+            Ok(None) => return false,
+            Err(e) => {
+                let pattern = String::from_utf8_lossy(&self.param.literal);
+                cx.regex_search_error(&pattern, e == MatchError::MatchLimit, self.kind.name());
+                return false;
+            }
         };
         cx.offset(offset, number.len());
         if cx.captures() {
-            crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(&number));
-            cx.set_capture(b"0", number);
+            crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
+            cx.set_capture(b"0", number.to_vec());
         }
         true
     }
@@ -96,5 +103,38 @@ mod tests {
         assert_eq!(op.name(), "VerifySVNR");
         assert!(!crate::test_support::eval(&op, b"svnr: 8888888888"));
         assert!(crate::test_support::eval(&op, b"svnr: 1237 010180"));
+    }
+
+    /// Where the number was found, if one was.
+    fn found(op: &VerifyNumber, input: &[u8]) -> Option<(usize, usize)> {
+        let mut cx = crate::test_support::TestContext::default();
+        op.evaluate(&mut cx, input).then(|| cx.offsets[0])
+    }
+
+    /// The expression is searched in the value as `@verifyCC` searches it:
+    /// a number in the middle of the value is found where it is; an
+    /// expression anchored at a line start finds one at the start of a
+    /// line, not in the middle of other text. (Each suffix of the value
+    /// was searched as a value of its own, so `^` held anywhere.)
+    #[test]
+    fn searched_as_verify_cc_searches() {
+        let ssn = VerifyNumber::new(Kind::Ssn, Param::from_text(r"\d{3}-?\d{2}-?\d{4}")).unwrap();
+        assert_eq!(found(&ssn, b"ssn: 123-45-6789 or 078-05-1120."), Some((20, 11)));
+        let anchored = VerifyNumber::new(Kind::Ssn, Param::from_text(r"^\d{3}-\d{2}-\d{4}$")).unwrap();
+        assert_eq!(found(&anchored, b"078-05-1120"), Some((0, 11)));
+        assert_eq!(found(&anchored, b"ssn\n078-05-1120"), Some((4, 11)));
+        assert_eq!(found(&anchored, b"ssn: 078-05-1120"), None);
+    }
+
+    /// The search is linear in the value: a megabyte of digits with no
+    /// valid number takes one pass. (It was one search per byte, over
+    /// the rest of the value.)
+    #[test]
+    fn a_long_value_is_searched_once() {
+        let ssn = VerifyNumber::new(Kind::Ssn, Param::from_text(r"\d{3}-?\d{2}-?\d{4}")).unwrap();
+        let value = b"111-11-1111 ".repeat(1 << 16);
+        let start = std::time::Instant::now();
+        assert_eq!(found(&ssn, &value), None);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
     }
 }

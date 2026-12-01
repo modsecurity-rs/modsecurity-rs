@@ -38,27 +38,6 @@ pub(crate) fn first_verified<'a>(
     Ok(None)
 }
 
-/// The first candidate that `verify` accepts when every suffix of `input`
-/// longer than one byte is searched as a value of its own, with where it
-/// starts in `input`.
-/// The candidates of a suffix are the groups of its successive matches,
-/// last first.
-///
-/// This is how `@verifySSN`, `@verifyCPF` and `@verifySVNR` read their
-/// expression: an anchor such as `^` holds at the start of every suffix,
-/// so a number in the middle of a value is found by an expression written
-/// `^...$`. The price is one search per byte of the value.
-pub(crate) fn first_verified_in_a_suffix(
-    re: &Regex,
-    input: &[u8],
-    verify: impl Fn(&[u8]) -> bool,
-) -> Option<(usize, Vec<u8>)> {
-    (0..input.len().saturating_sub(1)).find_map(|from| {
-        let found = re.search_all(&input[from..]).into_iter().find(|m| verify(m.str()))?;
-        Some((from + found.offset(), found.str().to_vec()))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,27 +97,5 @@ mod tests {
         let input = b"wwwwwwwwwwwwwwwwwwwwwowwwwwwwwwww";
         assert_eq!(first_verified(&re, input, NonZeroU32::new(2), |_| true), Err(MatchError::MatchLimit));
         assert_eq!(first_verified(&re, input, None, |_| true), Ok(Some((22, &b"wwwwwwwwwww"[..]))));
-    }
-
-    /// In a suffix of its own, an anchored expression finds a number in
-    /// the middle of a value, and the position is the one in the value.
-    #[test]
-    fn suffixes() {
-        let re = Regex::new(r"^\d{3}$").unwrap();
-        let any = |_: &[u8]| true;
-        assert_eq!(first_verified(&re, b"ab123", None, any), Ok(None));
-        assert_eq!(first_verified_in_a_suffix(&re, b"ab123", any), Some((2, b"123".to_vec())));
-        assert_eq!(first_verified_in_a_suffix(&re, b"ab12", any), None);
-        // The last byte alone is not searched.
-        assert_eq!(first_verified_in_a_suffix(&Regex::new(r"^\d$").unwrap(), b"ab1", any), None);
-    }
-
-    /// A group that ends before the match (in a lookbehind) does not keep
-    /// the search of a suffix at the same place.
-    #[test]
-    fn a_group_in_a_lookbehind() {
-        let re = Regex::new(r"(?<=(a))b").unwrap();
-        assert_eq!(first_verified_in_a_suffix(&re, b"xab", |_| false), None);
-        assert_eq!(first_verified_in_a_suffix(&re, b"xab", |m| m == b"b"), Some((2, b"b".to_vec())));
     }
 }

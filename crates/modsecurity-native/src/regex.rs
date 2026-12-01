@@ -46,25 +46,6 @@ pub enum Lines {
     EndOnly,
 }
 
-/// A (sub)match: the matched bytes and their offset.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SMatch {
-    m_match: Vec<u8>,
-    m_offset: usize,
-}
-
-impl SMatch {
-    pub fn new(m: &[u8], offset: usize) -> Self {
-        SMatch { m_match: m.to_vec(), m_offset: offset }
-    }
-    pub fn str(&self) -> &[u8] {
-        &self.m_match
-    }
-    pub fn offset(&self) -> usize {
-        self.m_offset
-    }
-}
-
 /// A capture group of a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SMatchCapture {
@@ -374,48 +355,6 @@ impl Regex {
         }
     }
 
-    /// The groups of the successive matches in `s`, last first. Each search
-    /// resumes after the last group of the previous match, or after the
-    /// whole match when that group does not end past where the previous
-    /// search started (a group in a lookbehind, as in `(?<=(a))b`, would
-    /// otherwise find the same match forever). An empty group ends it.
-    pub fn search_all(&self, s: &[u8]) -> Vec<SMatch> {
-        // Last first: pushed in match order and reversed at the end (front
-        // insertion into a Vec would be quadratic).
-        let mut ret: Vec<SMatch> = Vec::new();
-        let subject = Subject::new(s);
-        self.with_match_data(None, |md, _| {
-            let mut offset = 0usize;
-            loop {
-                let rc = self.exec(&subject, offset, 0, md, ptr::null_mut(), true);
-                let mut resume = None;
-                for i in 0..rc.max(0) as usize {
-                    let (start, end) = Self::ovec(md, i);
-                    if end > s.len() || start > end {
-                        return;
-                    }
-                    ret.push(SMatch::new(&s[start..end], start));
-                    if start == end {
-                        return;
-                    }
-                    resume = Some(end);
-                }
-                let Some(last_group_end) = resume else {
-                    return;
-                };
-                // Group 0 is not empty (an empty group ended the search) and
-                // starts at or after `offset`, so this always moves forward.
-                let next = if last_group_end > offset { last_group_end } else { Self::ovec(md, 0).1 };
-                if next <= offset {
-                    return;
-                }
-                offset = next;
-            }
-        });
-        ret.reverse();
-        ret
-    }
-
     /// Appends the groups of the first match in `s` to `captures` (group 0
     /// is the whole match), with `match_limit` (`None` for PCRE2's default).
     pub fn search_one_match(
@@ -548,32 +487,6 @@ mod tests {
         let r = Regex::new("b+").unwrap();
         assert!(r.is_match(b"abbbc"));
         assert!(!r.is_match(b"ac"));
-        let all = r.search_all(b"abxbb");
-        assert_eq!(all.len(), 2);
-        assert_eq!(all[0].str(), b"bb");
-        assert_eq!(all[1].str(), b"b");
-    }
-
-    /// A search resumes after the last group of the previous match, so
-    /// matches can overlap.
-    #[test]
-    fn search_all_resumes_after_the_last_group() {
-        let found: Vec<(Vec<u8>, usize)> =
-            Regex::new("(a)a").unwrap().search_all(b"aaaa").iter().map(|m| (m.str().to_vec(), m.offset())).collect();
-        let expected = [("a", 2), ("aa", 2), ("a", 1), ("aa", 1), ("a", 0), ("aa", 0)];
-        assert_eq!(found, expected.map(|(m, o)| (m.as_bytes().to_vec(), o)));
-    }
-
-    /// A group that ends where the previous search started (here, in a
-    /// lookbehind) does not make the next search start at the same place
-    /// again: it goes on after the whole match.
-    #[test]
-    fn search_all_always_moves_forward() {
-        let found: Vec<(Vec<u8>, usize)> =
-            Regex::new("(?<=(a))b").unwrap().search_all(b"ab").iter().map(|m| (m.str().to_vec(), m.offset())).collect();
-        let expected = [("a", 0), ("b", 1), ("a", 0), ("b", 1)];
-        assert_eq!(found, expected.map(|(m, o)| (m.as_bytes().to_vec(), o)));
-        assert_eq!(Regex::new("(?<=(a))b").unwrap().search_all(b"xabab").len(), 8);
     }
 
     #[test]
@@ -620,7 +533,6 @@ mod tests {
         assert_eq!(big.search_one_match(&subject, &mut c, None), Ok(()));
         assert_eq!(c.len(), 41);
         assert_eq!(c[40], SMatchCapture::new(40, 39, 1));
-        assert_eq!(big.search_all(&subject).len(), 41);
 
         let slow = Regex::new("(a+)+$").unwrap();
         let input = [&[b'a'; 30][..], b"b"].concat();

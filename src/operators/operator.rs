@@ -303,8 +303,7 @@ mod tests {
     #[test]
     fn the_verify_operators_have_the_match_limit() {
         let ms = ModSecurity::new();
-        {
-            let operator = "verifyCC";
+        for operator in ["verifyCC", "verifySSN", "verifyCPF", "verifySVNR"] {
             let mut rules = RulesSet::new();
             rules
                 .load(&format!(

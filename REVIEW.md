@@ -17,10 +17,9 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Bugs that affect what is inspected or stored**
 
-1. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
-2. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
-3. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
-4. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
+1. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
+2. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
+3. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
 
 **Design, by what it would simplify most**
 
@@ -173,12 +172,6 @@ Read from the code; none of these was checked against the test suites, so
 ## Crates, connector, tests and CI
 
 Read from the code; nothing was built or run, and the DoS costs are estimates.
-
-### C2. `@verifySSN`, `@verifyCPF`, `@verifySVNR` are quadratic in the value, with no match limit
-- **Where:** `crates/modsecurity-operators/src/candidates.rs:47-56`, `crates/modsecurity-native/src/regex.rs:382-420`.
-- **What:** `first_verified_in_a_suffix` calls `re.search_all(&input[from..])` for every byte offset; each call finds and copies every match of the suffix, with `None` as the match limit, so `SecPcreMatchLimit` does not apply. A 128 KB argument with no valid number costs about 128,000 searches over 64 KB on average (estimate: seconds of CPU per request).
-- **Change:** stop a suffix at its first verified candidate without allocating per match; apply the match limit; preferably the linear scan `@verifyCC` uses (`first_verified`, `candidates.rs:17`), after deciding what `^`-anchored patterns should match.
-- **Size:** M. **Behavior:** none for the lazy version.
 
 ### C5. The "safe layer" over nginx has safe methods that can invalidate the request
 - **Where:** `connectors/nginx/src/nginx.rs:244,398,417,433,646`.
