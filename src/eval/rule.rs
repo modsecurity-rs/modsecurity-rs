@@ -50,7 +50,6 @@ impl<'r, 'a> RuleRun<'r, 'a> {
 
     /// A `SecAction`: runs its actions and logs it. It always matches.
     fn sec_action(&mut self) -> bool {
-        self.clear_matched();
         crate::ms_dbg!(self.t, 4, "(Rule: {}) Executing unconditional rule...", self.rule.logged_id());
         self.run_actions_on_match();
         self.run_actions_on_chain_match();
@@ -96,12 +95,6 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         let matched = RuleRun::new(child, self.chained, self.t, self.rm).run();
         self.t.eval.chained_rule_parents.pop();
         matched
-    }
-
-    /// Clears the values the operator matched (for `capture`) at the
-    /// start of a `SecRule` or `SecAction`.
-    pub(super) fn clear_matched(&mut self) {
-        self.t.eval.matched.clear();
     }
 
     /// Applies `chain` (the transformations of the rule's [`Link`]) to

@@ -119,9 +119,6 @@ pub trait Context: DebugSink {
     /// rules that capture ([`Self::captures`]).
     fn set_capture(&mut self, group: &[u8], value: Vec<u8>);
 
-    /// Records text the operator matched.
-    fn matched(&mut self, value: Vec<u8>);
-
     /// Records the position of a match in the input.
     fn offset(&mut self, offset: usize, len: usize);
 
@@ -247,7 +244,6 @@ pub(crate) mod test_support {
     #[derive(Default)]
     pub struct TestContext {
         pub captures: Vec<(Vec<u8>, Vec<u8>)>,
-        pub matched: Vec<Vec<u8>>,
         pub offsets: Vec<(usize, usize)>,
         pub httpbl_key: Vec<u8>,
         pub geo_db: Option<std::sync::Arc<geo_lookup::GeoDb>>,
@@ -271,9 +267,6 @@ pub(crate) mod test_support {
         }
         fn set_capture(&mut self, group: &[u8], value: Vec<u8>) {
             self.captures.push((group.to_vec(), value));
-        }
-        fn matched(&mut self, value: Vec<u8>) {
-            self.matched.push(value);
         }
         fn offset(&mut self, offset: usize, len: usize) {
             self.offsets.push((offset, len));

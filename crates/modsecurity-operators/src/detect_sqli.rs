@@ -44,7 +44,6 @@ impl Operator for DetectSQLi {
                     cx.set_capture(b"0", fingerprint.clone());
                     crate::ms_dbg!(cx, 7, "Added DetectSQLi match TX.0: {}", String::from_utf8_lossy(&fingerprint));
                 }
-                cx.matched(fingerprint);
             }
             Detection::ParserError => {
                 crate::ms_dbg!(

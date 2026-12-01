@@ -190,12 +190,6 @@ impl Context for MatchContext<'_, '_, '_> {
         self.t.collections.tx.set(group, value);
     }
 
-    /// Records text the operator matched (what `capture` and the logs
-    /// refer to).
-    fn matched(&mut self, value: Vec<u8>) {
-        self.t.eval.matched.push(value);
-    }
-
     /// Records the position of a match in the input (`o<offset>,<length>`
     /// in the reference of the rule message).
     fn offset(&mut self, offset: usize, len: usize) {

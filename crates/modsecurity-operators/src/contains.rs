@@ -32,7 +32,6 @@ impl Operator for Contains {
 
         if let Some(offset) = offset {
             cx.offset(offset, p.len());
-            cx.matched(p.into_owned());
         }
 
         contains

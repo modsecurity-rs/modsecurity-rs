@@ -29,8 +29,6 @@ pub(crate) struct EvalState<'a> {
     /// Chain ancestors of the rule being evaluated, innermost last (a
     /// rule has no pointer to its parent).
     pub(crate) chained_rule_parents: Vec<&'a Rule>,
-    /// Matched strings, used by the `capture` action.
-    pub(crate) matched: Vec<Vec<u8>>,
     /// While a rule of a chain with `sanitizeMatchedBytes` runs: where its
     /// operator matched in the value it was given, as the operator
     /// reported it.

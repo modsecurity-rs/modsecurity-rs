@@ -111,12 +111,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** `let emit = match point { .. };` plus one `fn emit`; state the `SecAction` rule in a comment or align it with `SecRule`.
 - **Size:** S. **Behavior:** none for the restructure.
 
-### E11. `EvalState::matched` is written and never read
-- **Where:** `src/eval/mod.rs:32-33`, `src/operators/operator.rs:193-197`, `src/eval/rule.rs:76-80`; feeders `rx.rs:107`, `pm.rs:128`, `contains.rs:35`, `detect_sqli.rs:47` in the operators crate.
-- **What:** documented as "used by the `capture` action", but capture goes through `set_capture` -> `TX`. Operators allocate a `Vec` per match to feed a list nothing reads.
-- **Change:** remove the field, `clear_matched` and (or default) `Context::matched`.
-- **Size:** S. **Behavior:** none.
-
 ### E12. Audit log results as `bool` / `Option<String>`, with a misleading success
 - **Where:** `src/audit_log/mod.rs:290-334`, `src/transaction.rs:345-348`, `src/utils/system.rs:62-77`, `src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.
 - **What:** `save_if_relevant -> bool` returns `true` when the engine is off or the writer is missing, so `process_logging` logs "Request was relevant to be saved" for a transaction with the audit engine off. `create_dir -> Result<(), Option<String>>` can yield "Cannot save the audit log: " with an empty reason. `parallel::write` ignores a failed write of the entry and still writes the index line.

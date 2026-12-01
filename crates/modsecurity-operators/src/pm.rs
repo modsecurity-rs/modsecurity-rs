@@ -118,14 +118,13 @@ impl Pm {
     }
 
     /// Searches `input` for the first phrase; a match is recorded with its
-    /// position, added to the matched values and, with `capture`, stored in
+    /// position and, with `capture`, stored in
     /// `TX.0`. Shared by the `@pm` family.
     pub(crate) fn evaluate_pm(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let rc = self.p.find(input);
 
         if let Some((offset, m)) = rc {
             cx.offset((offset + 1).saturating_sub(m.len()), m.len());
-            cx.matched(m.to_vec());
 
             if cx.captures() {
                 cx.set_capture(b"0", m.to_vec());

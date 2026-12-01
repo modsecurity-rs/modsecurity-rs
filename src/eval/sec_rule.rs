@@ -18,8 +18,6 @@ impl<'a> RuleRun<'_, 'a> {
         let link = self.link;
         let mut global_ret = false;
 
-        self.clear_matched();
-
         self.log_operator(sec_rule);
 
         // The transaction's buffers, reused by every rule (a chained rule

@@ -104,7 +104,6 @@ impl Rx {
                     capture.group,
                     String::from_utf8_lossy(capture_substring)
                 );
-                cx.matched(capture_substring.to_vec());
             }
         }
 
@@ -161,13 +160,13 @@ mod tests {
     /// `@rx` records the first match, `@rxGlobal` every match.
     #[test]
     fn first_match_or_every_match() {
-        let matched = |op: Rx| {
+        let offsets = |op: Rx| {
             let mut cx = TestContext::default();
             assert!(op.evaluate(&mut cx, b"a1 a2"));
-            cx.matched
+            cx.offsets
         };
-        assert_eq!(matched(Rx::new(Param::from_text("a\\d")).unwrap()), [b"a1".to_vec()]);
-        assert_eq!(matched(Rx::global(Param::from_text("a\\d")).unwrap()), [b"a1".to_vec(), b"a2".to_vec()]);
+        assert_eq!(offsets(Rx::new(Param::from_text("a\\d")).unwrap()), [(0, 2)]);
+        assert_eq!(offsets(Rx::global(Param::from_text("a\\d")).unwrap()), [(0, 2), (3, 2)]);
     }
 
     /// With a macro nothing is compiled when the operator is built, and an

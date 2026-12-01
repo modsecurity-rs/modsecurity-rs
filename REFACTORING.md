@@ -2282,3 +2282,11 @@ every build, and a request about 0.4% (upstream) to 0.6% (PL1) less.
 The variance left in the counts comes from the allocator (where earlier
 allocations left the heap) and from real changes in what the compiler
 inlines.
+
+
+## Operators do not report what they matched twice
+
+`Context::matched` fed a list in the transaction (`EvalState::matched`)
+that nothing read: `capture` goes through `Context::set_capture`, and the
+position of a match through `Context::offset`. The method, the list and
+the copy of the matched bytes each operator made for it are gone.
