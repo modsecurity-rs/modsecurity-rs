@@ -5,9 +5,9 @@ use mlua::{MultiValue, Table, Value};
 
 use super::engine::ScriptTransaction;
 use super::lauxlib::{check_number, check_string, lossy, lua_type};
+use super::lookup;
 use crate::actions::transformation;
 use crate::utils::string::to_hex_if_needed;
-use crate::variables::variable::{string_match_resolve, string_match_resolve_multi};
 
 /// `m.log(level, text)`: writes `text` to the debug log at `level`.
 pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<()> {
@@ -23,7 +23,7 @@ pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiVal
 pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<MultiValue> {
     let varname = check_string(lua, args.front(), 1)?;
 
-    let mut var = match string_match_resolve(&t.borrow(), &lossy(&varname)) {
+    let mut var = match lookup::first_value(&t.borrow(), &lossy(&varname)) {
         Ok(v) => v,
         Err(_) => {
             crate::ms_dbg!(
@@ -49,11 +49,10 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
 pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<Table> {
     let varname = check_string(lua, args.front(), 1)?;
 
-    let mut l = Vec::new();
-    if string_match_resolve_multi(&t.borrow(), &lossy(&varname), &mut l).is_err() {
+    let Ok(l) = lookup::values(&t.borrow(), &lossy(&varname)) else {
         crate::ms_dbg!(&**t.borrow(), 2, "Lua: m.getvars(): unknown variable: {}.", to_hex_if_needed(&varname, false));
         return lua.create_table();
-    }
+    };
 
     let list = lua.create_table()?;
     for (idx, i) in l.iter().enumerate() {

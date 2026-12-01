@@ -2290,3 +2290,14 @@ inlines.
 that nothing read: `capture` goes through `Context::set_capture`, and the
 position of a match through `Context::offset`. The method, the list and
 the copy of the matched bytes each operator made for it are gone.
+
+
+## Lua's lookup of a variable by name is in `lua::lookup`
+
+`m.getvar` and `m.getvars` find a variable by its name with rules of their
+own. That lookup was in `variables/variable.rs` as
+`string_match_resolve` / `string_match_resolve_multi`: an `if` chain over
+TX and the five persistent collections written twice (with and without a
+key), behind eight `#[cfg(feature = "lua")]`. It is `lua::lookup` now
+(`first_value`, `values`), and the collections are found with
+`Persistent::parse`, like everywhere else.

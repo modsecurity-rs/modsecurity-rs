@@ -117,12 +117,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** a `bool` per direction; `SingleVariable::set_flag(bool, offset)`; an enum for what `append_body` did (the C API maps it); one `Transaction::response_body_inspected()`; one `ArgumentWriter` constructor.
 - **Size:** S-M. **Behavior:** none.
 
-### E14. Lua's lookup by name is a second, hand-written variable resolver
-- **Where:** `src/variables/variable.rs:333-466`.
-- **What:** `string_match_resolve` / `string_match_resolve_multi` are `if comp(..) else if ..` chains over TX/USER/SESSION/IP/GLOBAL/RESOURCE, written twice; `comp` duplicates `belongs_to_collection`; needless `to_string()`s; eight `#[cfg(feature = "lua")]`.
-- **Change:** move to `src/lua/`, use `Persistent::parse` + the collection lookup, rename.
-- **Size:** S. **Behavior:** none.
-
 ### E15. Two places bypass the plan or redo work per evaluation
 - **Where:** `src/rule/mod.rs:275-287`, `src/variables/xml.rs:29-36`, `src/variables/env.rs:14-38`.
 - **What:** `Rule::xml_namespaces` reads `exceptions.update_actions_by_id` itself although the rule's `Link` holds `update_actions`; each pair is copied twice. `env::evaluate` clones the `setenv` map and merges the whole process environment on every evaluation, also for `ENV:name`.

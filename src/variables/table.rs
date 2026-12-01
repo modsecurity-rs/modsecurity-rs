@@ -2,7 +2,7 @@
 //! makes the [`TransactionVariables`] struct (one field per variable), its
 //! constructor, and the rows that SecLang targets
 //! ([`new_variable`](super::new_variable)) and the Lua engine's lookup by
-//! name (`m.getvar`, `variable::string_match_resolve*`) read.
+//! name (`m.getvar`, `crate::lua::lookup`) read.
 //!
 //! The two lookups reach different subsets: Lua does not know six of the
 //! `MULTIPART_*` flags nor the SecLang aliases (`STATUS`, ...), and its
@@ -270,9 +270,9 @@ fn names_are_unique() {
 #[cfg(all(test, feature = "lua"))]
 mod tests {
     use crate::instance::ModSecurity;
+    use crate::lua::lookup::{first_value, values};
     use crate::rules_set::RulesSet;
     use crate::transaction::Transaction;
-    use crate::variables::variable::{string_match_resolve, string_match_resolve_multi};
     use crate::variables::{VariableSelector, new_variable};
 
     #[test]
@@ -290,28 +290,24 @@ mod tests {
         // RESOURCE: the persistent collection in SecLang, `setrsc`'s value
         // in Lua.
         assert_eq!(seclang("RESOURCE").as_deref(), Some("RESOURCE"));
-        assert_eq!(string_match_resolve(&t, "RESOURCE").unwrap(), b"setrsc-value");
+        assert_eq!(first_value(&t, "RESOURCE").unwrap(), b"setrsc-value");
         // Six MULTIPART_* flags and STATUS are SecLang only.
         assert_eq!(seclang("multipart_lf_line").as_deref(), Some("MULTIPART_LF_LINE"));
-        assert!(string_match_resolve(&t, "MULTIPART_LF_LINE").is_err());
+        assert!(first_value(&t, "MULTIPART_LF_LINE").is_err());
         assert_eq!(seclang("STATUS_LINE").as_deref(), Some("STATUS"));
-        assert!(string_match_resolve(&t, "STATUS").is_err());
+        assert!(first_value(&t, "STATUS").is_err());
         // Names that differ from the token (sic).
         assert_eq!(seclang("UNIQUE_ID").as_deref(), Some("UNIQUEID"));
         assert_eq!(seclang("REQBODY_PROCESSOR_ERROR_MSG").as_deref(), Some("PROCESSOR_ERROR_MSG"));
-        assert_eq!(string_match_resolve(&t, "unique_id").unwrap(), b"uid");
+        assert_eq!(first_value(&t, "unique_id").unwrap(), b"uid");
         // Lua compares REQUEST_HEADERS_NAMES with the whole name, key
         // included: found without a key only.
-        let mut l = Vec::new();
-        assert!(string_match_resolve_multi(&t, "REQUEST_HEADERS_NAMES", &mut l).is_ok());
-        assert_eq!(l.len(), 1);
-        assert!(string_match_resolve_multi(&t, "REQUEST_HEADERS_NAMES:k", &mut Vec::new()).is_err());
+        assert_eq!(values(&t, "REQUEST_HEADERS_NAMES").unwrap().len(), 1);
+        assert!(values(&t, "REQUEST_HEADERS_NAMES:k").is_err());
         // ARGS_NAMES: found with a key by the multi-value lookup, never by
         // the single-value one.
-        let mut l = Vec::new();
-        assert!(string_match_resolve_multi(&t, "ARGS_NAMES:k", &mut l).is_ok());
-        assert_eq!(l[0].value(), b"k");
-        assert!(string_match_resolve(&t, "ARGS_NAMES:k").is_err());
-        assert!(string_match_resolve(&t, "ARGS_NAMES").is_err());
+        assert_eq!(values(&t, "ARGS_NAMES:k").unwrap()[0].value(), b"k");
+        assert!(first_value(&t, "ARGS_NAMES:k").is_err());
+        assert!(first_value(&t, "ARGS_NAMES").is_err());
     }
 }

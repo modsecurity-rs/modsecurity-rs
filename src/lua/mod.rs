@@ -14,6 +14,7 @@
 //! enabled."
 //!
 //! `engine.rs` loads and runs a script; `api.rs` has the `m.*` functions;
+//! `lookup.rs` finds the variable a script names;
 //! `lauxlib.rs` reproduces the argument checks and the messages of Lua's C
 //! API (`luaL_check*`, `luaL_argerror`, `lua_tostring`, ...).
 
@@ -25,6 +26,8 @@ mod disabled;
 mod engine;
 #[cfg(feature = "lua")]
 mod lauxlib;
+#[cfg(feature = "lua")]
+pub(crate) mod lookup;
 #[cfg(all(test, feature = "lua"))]
 mod tests;
 
