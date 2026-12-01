@@ -225,10 +225,10 @@ impl<S: Store> Collection for Stored<S> {
         }
     }
 
-    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>, ke: &KeyExclusions) -> Result<(), StorageError> {
+    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) -> Result<(), StorageError> {
         let name = self.name.as_bytes();
         // The keys that start with `key`: `key` alone.
-        self.walk(key, |k| k == key && !ke.to_omit(k), |k, d| l.push(VariableValue::with_collection(name, k, d)))
+        self.walk(key, |k| k == key, |k, d| l.push(VariableValue::with_collection(name, k, d)))
     }
 
     fn resolve_names(
@@ -240,7 +240,10 @@ impl<S: Store> Collection for Stored<S> {
     ) -> Result<(), StorageError> {
         let name = self.name.as_bytes();
         let start = l.len();
-        let selected = |k: &[u8]| names.is_none_or(|r| r.is_match(&k[prefix.len()..])) && !ke.to_omit(k);
+        let selected = |k: &[u8]| {
+            let name = &k[prefix.len()..];
+            names.is_none_or(|r| r.is_match(name)) && !ke.to_omit(name)
+        };
         self.walk(prefix, selected, |k, d| l.push(VariableValue::with_collection(name, k, d)))?;
         l[start..].reverse();
         Ok(())
@@ -420,7 +423,7 @@ pub(crate) mod tests {
         c.set_expiry(b"p::b", 1000).unwrap();
         let writes = c.store.writes();
         let mut l = Vec::new();
-        c.resolve_key(b"p::", &mut l, &KeyExclusions::default()).unwrap();
+        c.resolve_key(b"p::", &mut l).unwrap();
         assert!(l.is_empty(), "p:: is a prefix, not a key");
         let selected = Regex::compile(b".", Case::Sensitive, Lines::Multi).unwrap();
         c.resolve_names(b"p::", Some(&selected), &mut l, &KeyExclusions::default()).unwrap();

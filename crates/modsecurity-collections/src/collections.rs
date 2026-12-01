@@ -50,7 +50,8 @@ impl<'a> CollectionBinding<'a> {
         self.backend.set_expiry(&compartment_key(name, &self.key, Some(app)), seconds)
     }
 
-    /// The value of `name` in this compartment.
+    /// The value of `name` in this compartment, unless `exclusions`
+    /// excludes the name.
     pub fn resolve(
         &self,
         name: &[u8],
@@ -58,7 +59,10 @@ impl<'a> CollectionBinding<'a> {
         out: &mut Vec<VariableValue>,
         exclusions: &KeyExclusions,
     ) -> Result<(), StorageError> {
-        self.backend.resolve_key(&compartment_key(name, &self.key, Some(app)), out, exclusions)
+        if exclusions.to_omit(name) {
+            return Ok(());
+        }
+        self.backend.resolve_key(&compartment_key(name, &self.key, Some(app)), out)
     }
 
     /// The values of this compartment whose name matches `regex`, or all

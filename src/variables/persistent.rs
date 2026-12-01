@@ -214,4 +214,35 @@ mod tests {
         assert_eq!(status(",setvar:session.score=1", "SESSION:score \"@eq 1"), Some(403));
         assert_eq!(status("", "IP:score \"@eq 5"), Some(403), "the session did not write the client's score");
     }
+
+    /// An exclusion names a variable of the record: `!IP:a` leaves `a` out
+    /// of `IP`, `IP:/regex/` and `IP:a`. (It was compared with the stored
+    /// key, `<record>::<app>::a`, and excluded nothing.)
+    #[test]
+    fn exclusions_name_variables() {
+        let ms = ModSecurity::new();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let record = format!("excluded-{}-{now}", std::process::id());
+        let denied = |target: &str| {
+            let mut rules = RulesSet::new();
+            rules
+                .load(&format!(
+                    "SecRuleEngine On\n\
+                     SecAction \"id:1,phase:1,pass,nolog,initcol:ip={record}\"\n\
+                     SecAction \"id:3,phase:1,pass,nolog,setvar:ip.a=1,setvar:ip.ab=2\"\n\
+                     SecRule {target} \"@eq 1\" \"id:2,phase:1,deny,status:403\"\n"
+                ))
+                .unwrap();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/", b"GET", b"1.1");
+            t.process_request_headers();
+            t.intervention().is_some_and(|it| it.status == 403)
+        };
+        for target in ["IP", "IP:/^a/", "IP:a", "IP|!IP:ab", "IP|!IP:/b$/"] {
+            assert!(denied(target), "{target}");
+        }
+        for target in ["IP|!IP:a", "IP|!IP:A", "IP:/^a/|!IP:a", "IP:a|!IP:a", "IP|!IP:/^a$/"] {
+            assert!(!denied(target), "{target}");
+        }
+    }
 }

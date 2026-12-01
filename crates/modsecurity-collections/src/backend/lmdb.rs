@@ -232,7 +232,7 @@ pub(crate) mod tests {
         // multi matches: the key alone, with the collection name
         c.store_or_update_first(&k("ab"), b"4").unwrap();
         let mut l = Vec::new();
-        c.resolve_key(&k("a"), &mut l, &KeyExclusions::default()).unwrap();
+        c.resolve_key(&k("a"), &mut l).unwrap();
         assert_eq!(keys(&l), vec![k("a")]);
         assert_eq!(l[0].key_with_collection(), [b"IP:".as_slice(), &k("a")].concat());
         assert_eq!(l[0].value(), b"3");

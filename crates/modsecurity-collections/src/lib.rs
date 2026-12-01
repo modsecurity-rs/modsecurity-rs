@@ -115,13 +115,13 @@ pub trait Collection: Send + Sync {
 
     fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
 
-    /// Appends to `l` the live value of `key`, unless `ke` excludes it.
-    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>, ke: &KeyExclusions) -> Result<(), StorageError>;
+    /// Appends to `l` the live value of `key`.
+    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) -> Result<(), StorageError>;
 
     /// Appends to `l` the live values whose key is `prefix` (a compartment,
     /// see [`compartment_key`]) followed by a name that `names` matches
-    /// (any name without one), last first (in reverse store order),
-    /// skipping the keys `ke` excludes.
+    /// (any name without one) and `ke` does not exclude, last first (in
+    /// reverse store order).
     fn resolve_names(
         &self,
         prefix: &[u8],

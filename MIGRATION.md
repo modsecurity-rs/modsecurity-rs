@@ -1306,6 +1306,15 @@ semantics).
   it stores. *Why:* approved by the owner. Regression tests:
   `variables::persistent::tests::collections_do_not_share_records`,
   `backend::contract` (modsecurity-collections).
+- **An exclusion from a persistent collection takes effect.** *C++:* an
+  exclusion such as `IP:/^score/|!IP:score_x` or `IP|!IP:a` was compared
+  with the stored key (`<record>::<SecWebAppId>::a`), which no excluded
+  name is, so it excluded nothing. *Here:* it is compared with the name of
+  the variable, as for `ARGS` or `TX`: `!IP:a` (and `!IP:/regex/`) leaves
+  `a` out of `IP`, `IP:/regex/` and `IP:a`. A rule with such an exclusion
+  no longer matches the variable it excludes. *Why:* approved by the
+  owner (a detection change: the rule writer's exclusion is honoured).
+  Regression test: `variables::persistent::tests::exclusions_name_variables`.
 
 ## Verification
 

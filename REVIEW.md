@@ -17,19 +17,18 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Bugs that affect what is inspected or stored**
 
-1. **A whole-collection target (`SecRule IP ...`, `&IP`) matches nothing**, and the storage backends disagree on key case and on the keyspace (C3).
-2. **The last allowed upload is truncated** and sets `MULTIPART_STRICT_ERROR`; `FILES_TMP_CONTENT` loses its line breaks (C4).
-3. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
-4. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
-5. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
-6. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
+1. **The last allowed upload is truncated** and sets `MULTIPART_STRICT_ERROR`; `FILES_TMP_CONTENT` loses its line breaks (C4).
+2. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
+3. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
+4. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
+5. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
 
 **Design, by what it would simplify most**
 
 1. Settings resolved once, with their defaults in one place (E1).
 2. One body-processor type; one variable-key type; `SetVar` with a write target (E3, E4).
 3. Parser errors as return values (E5); rule storage that holds `Arc<Rule>` (E8).
-4. The hash multimap that reproduces libstdc++'s order: needed by one of its three users, 1,189 lines (C6).
+4. The hash multimap that reproduces libstdc++'s order: needed by one of its two users, 1,189 lines (C6).
 5. Test hooks out of production code (C8, C7); CI gates for the fuzz regressions and the C ABI (C11).
 
 **Performance** (estimates; nothing was implemented)
@@ -45,7 +44,7 @@ reads (P2, 5-6% and a quarter of the allocations), cheaper TX lookups
 **Decisions for the owner** (behavior or detection changes): E2 (which
 configuration wins for the audit log in a merge), U1 #3766 (a
 `SecDefaultAction` applying to earlier rules), #3610 and #3782 (multipart
-strictness), C3 (collection key case and file format), C4 (upload limit),
+strictness), C4 (upload limit),
 C6 (the order in which a collection is visited).
 
 ## Engine design and readability (`src/`)
@@ -183,15 +182,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** stop a suffix at its first verified candidate without allocating per match; apply the match limit; preferably the linear scan `@verifyCC` uses (`first_verified`, `candidates.rs:17`), after deciding what `^`-anchored patterns should match.
 - **Size:** M. **Behavior:** none for the lazy version.
 
-### C3. Persistent collections: a whole-collection target matches nothing, and the backends disagree
-- **Where:** `crates/modsecurity-collections/src/collections.rs:53-61`, `backend/in_memory_per_process.rs:176-200`, `backend/stored.rs:140-156`, `src/variables/variable.rs:219-223`.
-- **What:**
-  - For `SecRule IP "@rx ..."` or `&IP` the engine calls `binding.resolve(b"", app, ..)`; `compartment_key` makes that `<record>::<app>::`, never empty, so both backends do an exact lookup and find nothing. The "every key" branch is reachable only from tests (and would return every client's records).
-  - Keys ignore case in memory but are exact bytes in LMDB/redb: `setvar:ip.Score` then `IP:score` works in one backend only. The contract test has no case test.
-  - All five collections share one keyspace in the stored backends (the name is only for display): `SESSION` with id X and `IP` with key X are the same record.
-- **Change:** `CollectionBinding::resolve_all` as a prefix walk; one case rule enforced in `compartment_key`; stored keys prefixed with the collection name; `contract::check` extended with all three.
-- **Size:** M. **Behavior:** yes (whole-collection targets start matching; the file format changes).
-
 ### C4. Multipart: the last allowed upload is truncated, and `FILES_TMP_CONTENT` loses its line breaks
 - **Where:** `crates/modsecurity-body/src/multipart/part.rs:409-483`.
 - **What:**
@@ -206,10 +196,10 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** `finalize` / `run_phases` consume `self`; `release_body_reference`, `add_cleanup`, `read_body` become `unsafe fn` with a stated contract; one null-safe accessor everywhere.
 - **Size:** M. **Behavior:** none.
 
-### C6. `unordered_multimap.rs` (1,189 lines): one real user; the other two never hold duplicates
-- **Where:** `crates/modsecurity-compat/src/unordered_multimap.rs`; users `src/variables/multi.rs:44`, `crates/modsecurity-collections/src/transaction.rs:14`, `backend/in_memory_per_process.rs:29`.
-- **What:** `TransactionVariables::set` and every writer of `InMemoryPerProcess` do `find_mut` before `insert`, so keys are unique there; only a `#[cfg(test)] store` makes duplicates, and the `equal_range` loops serve a state production cannot reach. Only `MultiVariable` (`ARGS` and the like) needs a multimap. The file reproduces libstdc++'s bucket order (prime table, rehash policy, before-pointers) and then adds a second, seeded index to undo the quadratic cost of that layout. CLAUDE.md allows the visiting order to change.
-- **Change:** (a) TX and the in-memory backend on a plain case-insensitive map; (b) as its own step, an insertion-ordered multimap (entries in a `Vec`, an index on the lowercased key), about 150 lines.
+### C6. `unordered_multimap.rs` (1,189 lines): one real user; the other never holds duplicates
+- **Where:** `crates/modsecurity-compat/src/unordered_multimap.rs`; users `src/variables/multi.rs:44`, `crates/modsecurity-collections/src/transaction.rs:14` (the in-memory backend moved to a `BTreeMap`, see REFACTORING.md).
+- **What:** `TransactionVariables::set` does `find_mut` before `insert`, so keys are unique there. Only `MultiVariable` (`ARGS` and the like) needs a multimap. The file reproduces libstdc++'s bucket order (prime table, rehash policy, before-pointers) and then adds a second, seeded index to undo the quadratic cost of that layout. CLAUDE.md allows the visiting order to change.
+- **Change:** (a) TX on a plain case-insensitive map; (b) as its own step, an insertion-ordered multimap (entries in a `Vec`, an index on the lowercased key), about 150 lines.
 - **Size:** (a) S, (b) L. **Behavior:** the order in which a whole collection is visited (the suites and the differential would show what depends on it).
 
 ### C7. `json.rs` in compat: parser and writer are used; the tree is test-only

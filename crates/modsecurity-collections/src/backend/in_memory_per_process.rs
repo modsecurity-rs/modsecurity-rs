@@ -127,10 +127,7 @@ impl Collection for InMemoryPerProcess {
         }
     }
 
-    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>, ke: &KeyExclusions) -> Result<(), StorageError> {
-        if ke.to_omit(key) {
-            return Ok(());
-        }
+    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) -> Result<(), StorageError> {
         let found = self.read().get(key).cloned();
         match found {
             Some(d) if d.is_expired() => self.purge(vec![key.to_vec()]),
@@ -154,7 +151,8 @@ impl Collection for InMemoryPerProcess {
         {
             let m = self.read();
             for (k, d) in m.range(prefix.to_vec()..).take_while(|(k, _)| k.starts_with(prefix)) {
-                if names.is_some_and(|r| !r.is_match(&k[prefix.len()..])) || ke.to_omit(k) {
+                let name = &k[prefix.len()..];
+                if names.is_some_and(|r| !r.is_match(name)) || ke.to_omit(name) {
                     continue;
                 }
                 if d.is_expired() {

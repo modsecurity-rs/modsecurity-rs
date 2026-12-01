@@ -275,7 +275,7 @@ mod tests {
         fn resolve_first(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
             Err(StorageError::new("get", "the disk is full"))
         }
-        fn resolve_key(&self, _: &[u8], _: &mut Vec<VariableValue>, _: &KeyExclusions) -> Result<(), StorageError> {
+        fn resolve_key(&self, _: &[u8], _: &mut Vec<VariableValue>) -> Result<(), StorageError> {
             Err(StorageError::new("cursor", "the disk is full"))
         }
         fn resolve_names(

@@ -47,15 +47,12 @@ mod contract {
 
         // The entries of one key: that key alone, not the keys it begins.
         let mut l = Vec::new();
-        c.resolve_key(&k("one", "a"), &mut l, &none).unwrap();
+        c.resolve_key(&k("one", "a"), &mut l).unwrap();
         assert_eq!(pairs(l), [(shown("one", "a"), "1".to_string())]);
-        let mut l = Vec::new();
-        let excluded = KeyExclusions(vec![KeyExclusion::string(&String::from_utf8(k("one", "a")).unwrap())]);
-        c.resolve_key(&k("one", "a"), &mut l, &excluded).unwrap();
-        assert!(l.is_empty(), "an excluded key");
 
         // Every live entry of one compartment (`SecRule IP`): not those of
-        // another, nor an excluded one.
+        // another, nor one whose name (not key) is excluded.
+        let excluded = KeyExclusions(vec![KeyExclusion::string("A")]);
         let mut l = Vec::new();
         c.resolve_names(format!("{p}one::app::").as_bytes(), None, &mut l, &excluded).unwrap();
         assert_eq!(pairs(l), [(shown("one", "ab"), "2".to_string()), (shown("one", "b"), "3".to_string())]);
