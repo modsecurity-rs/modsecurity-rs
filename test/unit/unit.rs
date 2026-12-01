@@ -85,9 +85,14 @@ fn eval_operator(t: &UnitTest, transaction: &mut Transaction<'_>) -> (i64, Vec<u
 }
 
 fn eval_transformation(t: &UnitTest, transaction: &Transaction<'_>) -> (i64, Vec<u8>) {
-    let tfn = Transformation::from_name(&format!("t:{}", t.name));
+    // The suite's own spelling of `cmdLine`.
+    let name = if t.name == "cmd_line" { "cmdLine" } else { &t.name };
     let mut ret = t.input.clone();
-    tfn.transform(&mut ret, Some(transaction));
+    // A transformation the engine does not have (`phpArgsNames`) leaves
+    // the input as it is.
+    if let Some(tfn) = Transformation::named(name) {
+        tfn.transform(&mut ret, Some(transaction));
+    }
     (1, ret)
 }
 

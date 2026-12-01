@@ -97,6 +97,18 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     Ok(())
 }
 
+/// Applies the transformation `name` to `var`. A name that is not a
+/// transformation's changes nothing and is reported in the debug log.
+fn transform(t: &ScriptTransaction<'_, '_>, name: &[u8], var: &mut Vec<u8>) {
+    let t = t.borrow();
+    match transformation::Transformation::named(&lossy(name)) {
+        Some(transformation) => transformation.transform(var, Some(&t)),
+        None => {
+            crate::ms_dbg!(&**t, 2, "Lua: m.getvar(): unknown transformation: {}.", to_hex_if_needed(name, false));
+        }
+    }
+}
+
 /// Applies the second argument of `m.getvar` to `var`: a
 /// transformation name or a list of them.
 pub(super) fn apply_transformations(
@@ -121,17 +133,13 @@ pub(super) fn apply_transformations(
                     continue;
                 }
 
-                // An unknown transformation name is not an error: it
-                // does nothing (see `Transformation::from_name`).
-                let tfn = transformation::Transformation::from_name(&format!("t:{}", lossy(&name)));
-                tfn.transform(var, Some(&t.borrow()));
+                transform(t, &name, var);
             }
             Ok(())
         }
         Some(v @ (Value::String(_) | Value::Integer(_) | Value::Number(_))) => {
             let name = check_string(lua, Some(v), 2)?;
-            let tfn = transformation::Transformation::from_name(&format!("t:{}", lossy(&name)));
-            tfn.transform(var, Some(&t.borrow()));
+            transform(t, &name, var);
             Ok(())
         }
         other => {

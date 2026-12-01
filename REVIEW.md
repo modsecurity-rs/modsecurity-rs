@@ -169,12 +169,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** move the tree to `test/common` or behind a `testing` feature.
 - **Size:** S. **Behavior:** none.
 
-### C8. Test hooks living in production code
-- `crates/modsecurity-operators/src/libinjection_adapter.rs:22,44,55,74`: `Detection::ParserError` and the thread-local overrides exist only for the unit suite; every `@detectSQLi` / `@detectXSS` evaluation reads a thread-local. Inject the detector from the unit runner instead.
-- `crates/modsecurity-transformations/src/lib.rs:131,181-238`: a second name table (`PREFIX_NAMES`), `from_name_prefix` and the `Identity` variant; it matches by case-sensitive prefix and an unknown name silently does nothing. Lua goes through it (`src/lua/api.rs:127,134`), so a misspelt transformation in a Lua script is silently skipped.
-- `in_memory_per_process.rs:81`: the test-only `store`.
-- **Size:** M. **Behavior:** only Lua scripts with misspelt names (they get an error).
-
 ### C9. C API: `&mut` made from shared pointers without an exclusivity argument; strings overwritten
 - **Where:** `crates/modsecurity-capi/src/modsecurity.rs:45,61`, `rules_set.rs:90,111,131,151`, `transaction.rs:336-346`, `intervention.rs:36-49`.
 - **What:** `msc_set_log_cb`, `msc_set_connector_info`, `msc_rules_add*` / `merge` make `&mut ModSecurity` / `&mut RulesSet` while every live `CTransaction` holds `&'static` to the same objects; no SAFETY comment states that no transaction may be alive. `fill_from` / `fill_internal_error` assign `url` / `log` without freeing what the caller's struct held: after a failed transaction every `msc_intervention` call allocates a new log string over the old pointer.

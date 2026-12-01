@@ -1081,6 +1081,17 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   the address a connector reports is in those forms, and reading `1.2.3`
   as an address served no rule. Regression test:
   `geo_lookup::tests::addresses`.
+- **Lua: transformation names.** *C++:* `m.getvar(name, transformations)`
+  finds a transformation by the first name of a fixed list that the text
+  *starts with*, case sensitively: `trimLeftX` is `trimLeft`, `LOWERCASE`
+  is nothing, `cmd_line` and `compress_whitespace` are names, and a name
+  that is none silently does nothing. *Here:* a name is a transformation's
+  name as in a rule (`t:` without the `t:`), in any case; any other text
+  changes nothing and is reported ("Lua: m.getvar(): unknown
+  transformation: ..." at debug level 2). *Why:* one set of names for
+  rules and scripts, and a misspelt name that silently skips a decoding
+  step hides what the script inspects. Regression test:
+  `lua::tests::transformation_names`.
 
 Faithfully *kept* C++ quirks are documented at their site (e.g.
 `SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`

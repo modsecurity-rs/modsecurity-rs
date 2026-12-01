@@ -22,12 +22,10 @@ impl Transformation {
         Transformation { name: name.to_string(), kind }
     }
 
-    /// The transformation named `a` (`t:<name>`), looked up with
-    /// [`TransformationKind::from_name_prefix`] on the text after the
-    /// first two characters; unknown names do nothing.
-    pub fn from_name(a: &str) -> Self {
-        let kind = TransformationKind::from_name_prefix(a.as_bytes().get(2..).unwrap_or_default());
-        Transformation::new(kind, a)
+    /// The transformation `name` (`lowercase`, `urlDecodeUni`, ..., in any
+    /// case), as `t:<name>`; `None` when there is none of that name.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(Transformation::new(TransformationKind::from_name(name)?, &format!("t:{name}")))
     }
 
     pub fn is_none(&self) -> bool {
@@ -63,12 +61,13 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(Transformation::from_name("t:trimLeft").name(), "t:trimLeft");
-        assert_eq!(Transformation::from_name("t:trimLeftX").kind, TransformationKind::TrimLeft);
-        assert_eq!(Transformation::from_name("t:nosuch").kind, TransformationKind::Identity);
-        assert!(Transformation::from_name("t:none").is_none());
+        let named = |name| Transformation::named(name).unwrap();
+        assert_eq!(named("trimLeft").name(), "t:trimLeft");
+        assert_eq!(named("TRIMLEFT").kind, TransformationKind::TrimLeft);
+        assert!(Transformation::named("trimLeftX").is_none());
+        assert!(named("none").is_none());
         let mut v = b"aB".to_vec();
-        Transformation::from_name("t:uppercase").transform(&mut v, None);
+        named("uppercase").transform(&mut v, None);
         assert_eq!(v, b"AB");
     }
 
@@ -82,7 +81,7 @@ mod tests {
         config.set = true;
         config.unicode_code_page = 20127;
         config.unicode_map_table = Some(Arc::new(table));
-        let tfn = Transformation::from_name("t:urlDecodeUni");
+        let tfn = Transformation::named("urlDecodeUni").unwrap();
         {
             let t = Transaction::new(&ms, &rules, None);
             let mut v = b"%u0391".to_vec();

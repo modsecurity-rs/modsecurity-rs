@@ -126,9 +126,6 @@ pub enum Transformation {
     UrlDecodeUni,
     UrlEncode,
     Utf8ToUnicode,
-    /// The transformation of an unknown name in
-    /// [`Transformation::from_name_prefix`]: leaves the value as it is.
-    Identity,
 }
 
 use Transformation as T;
@@ -175,52 +172,6 @@ const NAMES: &[(&str, Transformation)] = &[
     ("utf8tounicode", T::Utf8ToUnicode),
 ];
 
-/// The names of [`Transformation::from_name_prefix`], in the order they
-/// are tried (a longer name before its prefixes), with the spellings of
-/// that lookup (`cmd_line`, `compress_whitespace`, `transformation`).
-const PREFIX_NAMES: &[(&str, Transformation)] = &[
-    ("base64DecodeExt", T::Base64DecodeExt),
-    ("base64Decode", T::Base64Decode),
-    ("base64Encode", T::Base64Encode),
-    ("cmd_line", T::CmdLine),
-    ("compress_whitespace", T::CompressWhitespace),
-    ("cssDecode", T::CssDecode),
-    ("escapeSeqDecode", T::EscapeSeqDecode),
-    ("hexDecode", T::HexDecode),
-    ("hexEncode", T::HexEncode),
-    ("htmlEntityDecode", T::HtmlEntityDecode),
-    ("jsDecode", T::JsDecode),
-    ("length", T::Length),
-    ("lowercase", T::LowerCase),
-    ("md5", T::Md5),
-    ("none", T::None),
-    ("normalizePathWin", T::NormalisePathWin),
-    ("normalisePathWin", T::NormalisePathWin),
-    ("normalizePath", T::NormalisePath),
-    ("normalisePath", T::NormalisePath),
-    ("parityEven7bit", T::ParityEven7bit),
-    ("parityOdd7bit", T::ParityOdd7bit),
-    ("parityZero7bit", T::ParityZero7bit),
-    ("removeCommentsChar", T::RemoveCommentsChar),
-    ("removeComments", T::RemoveComments),
-    ("removeNulls", T::RemoveNulls),
-    ("removeWhitespace", T::RemoveWhitespace),
-    ("compressWhitespace", T::CompressWhitespace),
-    ("replaceComments", T::ReplaceComments),
-    ("replaceNulls", T::ReplaceNulls),
-    ("sha1", T::Sha1),
-    ("sqlHexDecode", T::SqlHexDecode),
-    ("transformation", T::Identity),
-    ("trimLeft", T::TrimLeft),
-    ("trimRight", T::TrimRight),
-    ("trim", T::Trim),
-    ("uppercase", T::UpperCase),
-    ("urlDecodeUni", T::UrlDecodeUni),
-    ("urlDecode", T::UrlDecode),
-    ("urlEncode", T::UrlEncode),
-    ("utf8toUnicode", T::Utf8ToUnicode),
-];
-
 impl Transformation {
     /// The transformation a rule names after `t:` (`lowercase`,
     /// `urlDecodeUni`, ...), whatever its case; `None` for an unknown
@@ -228,15 +179,6 @@ impl Transformation {
     pub fn from_name(name: &str) -> Option<Transformation> {
         let name = name.to_ascii_lowercase();
         NAMES.iter().find(|(n, _)| *n == name).map(|&(_, t)| t)
-    }
-
-    /// The lookup by prefix, which the engine uses where the name does not
-    /// come from the SecLang parser (Lua's `m.getvar`, the unit tests): the
-    /// first name of its list that `text` starts with, case sensitively (so
-    /// `trimLeftX` is `trimLeft`, and `LOWERCASE` is unknown);
-    /// [`Transformation::Identity`] for an unknown name.
-    pub fn from_name_prefix(text: &[u8]) -> Transformation {
-        PREFIX_NAMES.iter().find(|(name, _)| text.starts_with(name.as_bytes())).map_or(T::Identity, |&(_, t)| t)
     }
 
     /// Transforms `value` in place.
@@ -279,7 +221,7 @@ impl Transformation {
             T::UrlDecodeUni => url_decode_uni::transform(value, context.unicode_map),
             T::UrlEncode => url_encode::transform(value),
             T::Utf8ToUnicode => utf8_to_unicode::transform(value),
-            T::None | T::Identity => {}
+            T::None => {}
         }
     }
 }
@@ -301,22 +243,9 @@ mod tests {
         assert_eq!(Transformation::from_name("cmdLine"), Some(T::CmdLine));
         assert_eq!(Transformation::from_name("trimLeftX"), None);
         assert_eq!(Transformation::from_name("transformation"), None);
-        // Every transformation but Identity has a name, and names are unique.
+        // Names are unique, and in lower case.
         let mut seen = std::collections::HashSet::new();
         assert!(NAMES.iter().all(|(n, _)| seen.insert(*n) && *n == n.to_ascii_lowercase()));
-    }
-
-    #[test]
-    fn names_by_prefix_in_cxx_order() {
-        let kind = |n: &str| Transformation::from_name_prefix(n.as_bytes());
-        assert_eq!(kind("base64DecodeExt"), T::Base64DecodeExt);
-        assert_eq!(kind("base64Decode"), T::Base64Decode);
-        assert_eq!(kind("trimLeft"), T::TrimLeft);
-        assert_eq!(kind("trimX"), T::Trim);
-        assert_eq!(kind("normalizePathWin"), T::NormalisePathWin);
-        assert_eq!(kind("LOWERCASE"), T::Identity);
-        assert_eq!(kind("nosuch"), T::Identity);
-        assert_eq!(kind("none"), T::None);
     }
 
     #[test]
@@ -331,9 +260,6 @@ mod tests {
         assert_eq!(chars::string_to_hex(&apply("sha1", b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
         assert_eq!(apply("none", b"x"), b"x");
         assert_eq!(apply("normalizePathWin", b"a\\b"), b"a/b");
-        let mut v = b"x".to_vec();
-        T::Identity.apply(&mut v, &Context::default());
-        assert_eq!(v, b"x");
     }
 
     /// No transformation panics, whatever the value: empty, every byte

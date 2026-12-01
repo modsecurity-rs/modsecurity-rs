@@ -2323,3 +2323,14 @@ for "the match limit"). In `modsecurity_native::regex`, `SMatchCapture`
 is `Capture`, `Regex::pattern` is a method, and the match context has one
 constructor. `KeyExclusions` keeps its list private; `to_omit` is
 `excludes`.
+
+
+## No test hooks in the operators and transformations
+
+`@detectSQLi` and `@detectXSS` hold their detector (`with_detector`), so
+the unit suite's forced parser errors need no thread-local override in
+the detection path. `Transformation::from_name_prefix`, its second name
+table and the `Identity` variant existed for the unit runner and for
+Lua's `m.getvar`; both use `Transformation::from_name` now (the engine's
+`actions::Transformation::named`), and the runner maps the suite's
+`cmd_line` itself.

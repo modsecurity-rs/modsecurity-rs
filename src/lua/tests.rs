@@ -371,3 +371,31 @@ fn the_setvars_of_a_script_run_when_it_matches() {
     assert_eq!(set("match", "'matched'"), Some(b"5".to_vec()));
     assert_eq!(set("nil", "nil"), None);
 }
+
+/// A transformation is named as in a rule: in any case, and by its whole
+/// name. A name that is not one changes nothing and is logged.
+#[test]
+fn transformation_names() {
+    let ms = ModSecurity::new();
+    let (rules, log) = rules_with_log();
+    let mut t = Transaction::new(&ms, &rules, None);
+    t.collections.tx.set(b"v", b"aB".to_vec());
+    let path = temp_script(
+        "transformation-names.lua",
+        r#"
+        function main()
+            m.setvar("tx.upper", m.getvar("tx.v", "UPPERCASE"))
+            m.setvar("tx.longer", m.getvar("tx.v", "uppercaseX"))
+            m.setvar("tx.list", m.getvar("tx.v", {"nosuch", "lowercase"}))
+            return nil
+        end
+        "#,
+    );
+    Lua::from_script(&path).unwrap().run(&mut t, b"");
+    assert_eq!(t.collections.tx.get(b"upper"), Some(&b"AB"[..]));
+    assert_eq!(t.collections.tx.get(b"longer"), Some(&b"aB"[..]));
+    assert_eq!(t.collections.tx.get(b"list"), Some(&b"ab"[..]));
+    let log = log.text();
+    assert!(log.contains("[2] Lua: m.getvar(): unknown transformation: uppercaseX.\n"), "{log}");
+    assert!(log.contains("[2] Lua: m.getvar(): unknown transformation: nosuch.\n"), "{log}");
+}
