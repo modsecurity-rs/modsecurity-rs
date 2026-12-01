@@ -277,4 +277,34 @@ mod tests {
         // The 401st addition.
         assert_eq!(request(), Some(403));
     }
+
+    /// A `setvar` of `SecDefaultAction` or of `SecRuleUpdateActionById`
+    /// runs on every match of the rule, as the rule's own do: three
+    /// matching arguments count three. (They ran once, when the rule's
+    /// chain matched, owasp-modsecurity/ModSecurity#3765, #3707.)
+    #[test]
+    fn default_and_update_setvars_count_every_match() {
+        let ms = ModSecurity::new();
+        let mut rules = crate::rules_set::RulesSet::new();
+        rules
+            .load(
+                "SecRuleEngine On\n\
+                 SecDefaultAction \"phase:1,log,pass,setvar:tx.default=+1\"\n\
+                 SecRule ARGS \"@rx x\" \"id:1,phase:1,pass,setvar:tx.own=+1\"\n\
+                 SecRuleUpdateActionById 1 \"setvar:tx.updated=+1\"\n\
+                 SecRule ARGS:a \"@rx x\" \"id:2,phase:1,pass,chain\"\n\
+                 SecRule ARGS:none \"@rx x\" \"setvar:tx.chained=+1\"\n",
+            )
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/?a=x&b=x&c=x", b"GET", b"1.1");
+        t.process_request_headers();
+        let tx = |name: &str| t.collections.tx.get(name.as_bytes()).map(<[u8]>::to_vec);
+        assert_eq!(tx("own"), Some(b"3".to_vec()));
+        // Rule 1's three matches, and rule 2's one: its chain does not
+        // match, but its own match counts, as its own setvars would.
+        assert_eq!(tx("default"), Some(b"4".to_vec()));
+        assert_eq!(tx("updated"), Some(b"3".to_vec()));
+        assert_eq!(tx("chained"), None);
+    }
 }

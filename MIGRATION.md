@@ -1411,6 +1411,18 @@ semantics).
   letters of the message's own words. *Why:* a log line must say what
   the rule set wrote, not what the request wrote. Regression test:
   `rule::message::tests::a_quote_from_the_request_does_not_close_a_field`.
+- **A `setvar` of `SecDefaultAction` or `SecRuleUpdateActionById` runs on
+  every match.** *C++:* the `setvar`s a rule got from `SecDefaultAction`
+  or `SecRuleUpdateActionById` ran with its other actions, once, when its
+  chain matched, while its own `setvar`s ran on each match (each variable
+  that matched) and whether its chain then matched or not
+  (owasp-modsecurity/ModSecurity#3765, #3707). *Here:* they run as the
+  rule's own: on each match, the default ones before the rule's own and
+  the updated ones after them. An anomaly score added by
+  `SecDefaultAction` or `SecRuleUpdateActionById` counts every match, as
+  in ModSecurity v2. *Why:* a `setvar` should count the same wherever it
+  is written; the change adds to counts and removes none. Regression
+  test: `actions::set_var::tests::default_and_update_setvars_count_every_match`.
 
 ## Verification
 

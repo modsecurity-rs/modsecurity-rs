@@ -14,11 +14,21 @@ impl<'a> RuleRun<'_, 'a> {
     }
 
     /// Runs the actions that do not depend on the result of the chain, on
-    /// every match of the rule: `setvar` and, for a `multiMatch` rule that
-    /// is not a chain child, `severity`, `logdata`, `msg` and `tag`.
+    /// every match of the rule: `setvar` (those of `SecDefaultAction`, the
+    /// rule's own, then those of `SecRuleUpdateActionById`) and, for a
+    /// `multiMatch` rule that is not a chain child, `severity`, `logdata`,
+    /// `msg` and `tag`.
     pub(super) fn run_actions_on_match(&mut self) {
-        let (rule, actions) = (self.rule, self.rule.actions());
+        let (rule, actions, link) = (self.rule, self.rule.actions(), self.link);
+        for a in &link.default_set_vars {
+            crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
+            a.evaluate(&mut self.context());
+        }
         for a in actions.set_vars() {
+            crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
+            a.evaluate(&mut self.context());
+        }
+        for a in &link.update_set_vars {
             crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
             a.evaluate(&mut self.context());
         }

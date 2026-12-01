@@ -92,13 +92,20 @@ pub struct Link {
     /// The `!TARGET`s of `SecRuleUpdateTarget...` directives.
     excluded_targets: Vec<Arc<Variable>>,
     /// The actions of the phase's `SecDefaultAction` that run when the
-    /// rule matches: all but the disruptive one.
+    /// rule matches: all but the disruptive one and the `setvar`s.
     pub(crate) default_actions: Vec<Arc<RuleAction>>,
+    /// The `setvar`s of the phase's `SecDefaultAction`: they run on every
+    /// match of the rule, before the rule's own.
+    pub(crate) default_set_vars: Vec<Arc<RuleAction>>,
     /// What `block` does: the disruptive action of the phase's
     /// `SecDefaultAction`.
     pub(crate) block_actions: Vec<Arc<RuleAction>>,
-    /// The actions that `SecRuleUpdateActionById` adds to the rule.
+    /// The actions that `SecRuleUpdateActionById` adds to the rule, but
+    /// the `setvar`s.
     pub(crate) update_actions: Vec<Arc<RuleAction>>,
+    /// The `setvar`s that `SecRuleUpdateActionById` adds: they run on every
+    /// match of the rule, after the rule's own.
+    pub(crate) update_set_vars: Vec<Arc<RuleAction>>,
     /// Whether the actions of the chain (the ones its first rule runs)
     /// have a `sanitizeMatchedBytes`: its rules keep what their operators
     /// match.
@@ -171,8 +178,13 @@ impl Link {
         let targets = (0..own.len()).filter(|&i| !excluded(&own[i])).collect();
 
         let defaults = &rules.properties.default_actions[rule.phase().index()];
-        let (block_actions, default_actions) = defaults.actions.iter().cloned().partition(|a| a.is_disruptive());
-        let update_actions = ex.update_actions_by_id.for_rule(rule.rule_id).to_vec();
+        let (block_actions, default_actions): (Vec<_>, Vec<_>) =
+            defaults.actions.iter().cloned().partition(|a| a.is_disruptive());
+        // A `setvar` runs on every match, as the rule's own do.
+        let is_set_var = |a: &Arc<RuleAction>| matches!(**a, RuleAction::SetVar(_));
+        let (default_set_vars, default_actions) = default_actions.into_iter().partition(is_set_var);
+        let (update_set_vars, update_actions) =
+            ex.update_actions_by_id.for_rule(rule.rule_id).iter().cloned().partition(is_set_var);
 
         Link {
             transformations,
@@ -181,8 +193,10 @@ impl Link {
             added_targets,
             excluded_targets,
             default_actions,
+            default_set_vars,
             block_actions,
             update_actions,
+            update_set_vars,
             keeps_matched_bytes: false,
         }
     }
@@ -349,10 +363,10 @@ mod tests {
     fn actions_of_the_rule_set() {
         let rules = rules(
             r#"
-            SecDefaultAction "phase:1,log,auditlog,deny,status:403,t:lowercase"
+            SecDefaultAction "phase:1,log,auditlog,deny,status:403,t:lowercase,setvar:tx.a=+1"
             SecRule ARGS "@rx x" "id:1,phase:1,block"
             SecRule ARGS "@rx x" "id:2,phase:2,block"
-            SecRuleUpdateActionById 1 "pass,tag:'updated',t:trim"
+            SecRuleUpdateActionById 1 "pass,tag:'updated',t:trim,setvar:tx.b=+1"
             "#,
         );
         let names = |list: &[Arc<RuleAction>]| list.iter().map(|a| a.name().to_string()).collect::<Vec<_>>();
@@ -365,10 +379,14 @@ mod tests {
         assert_eq!(names(&one.block_actions), ["deny"]);
         // The transformation is with the transformations.
         assert_eq!(names(&one.update_actions), ["pass", "tag"]);
+        // The setvars run on every match, apart.
+        assert_eq!(names(&one.default_set_vars), ["setvar"]);
+        assert_eq!(names(&one.update_set_vars), ["setvar"]);
         assert_eq!(one.transformation_path, "t:lowercase,t:trim");
         // Phase 2 has no SecDefaultAction.
         let two = link(Phases::RequestBody);
         assert!(two.default_actions.is_empty() && two.block_actions.is_empty() && two.update_actions.is_empty());
+        assert!(two.default_set_vars.is_empty() && two.update_set_vars.is_empty());
     }
 
     /// `SecRuleUpdateActionById` replaces the rule's disruptive action
