@@ -105,12 +105,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** `Lua::compile(path) -> Result<Lua, String>` as the only constructor; `Script` built before `Rule::new`; `run(t, arg: Option<&[u8]>)`; `enum InspectFile { Script(Lua), Program(String) }`.
 - **Size:** S-M. **Behavior:** none.
 
-### E10. `RuleRun::log`: one decision as nested branches with the body repeated three times
-- **Where:** `src/eval/rule.rs:127-157`, `src/rule/mod.rs:46-58`.
-- **What:** `push(rm.clone()); if !rm.is_disruptive { server_log }` three times inside nested `if`s. The actual rule: EachMatch: `multimatch && save`; RuleEnd: `save && !continuation && !multimatch`; UnconditionalEnd: `!multimatch && (has_block || (save && !message.is_empty()))`. Written that way the asymmetry shows: a `SecAction` with `block` is logged even under `nolog`, and one with `log` but no `msg` is not.
-- **Change:** `let emit = match point { .. };` plus one `fn emit`; state the `SecAction` rule in a comment or align it with `SecRule`.
-- **Size:** S. **Behavior:** none for the restructure.
-
 ### E12. Audit log results as `bool` / `Option<String>`, with a misleading success
 - **Where:** `src/audit_log/mod.rs:290-334`, `src/transaction.rs:345-348`, `src/utils/system.rs:62-77`, `src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.
 - **What:** `save_if_relevant -> bool` returns `true` when the engine is off or the writer is missing, so `process_logging` logs "Request was relevant to be saved" for a transaction with the audit engine off. `create_dir -> Result<(), Option<String>>` can yield "Cannot save the audit log: " with an empty reason. `parallel::write` ignores a failed write of the entry and still writes the index line.
