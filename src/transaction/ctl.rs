@@ -57,7 +57,7 @@ impl CtlOverrides {
     /// Whether `ctl:ruleRemoveByTag` removed `rule`: one of its tags
     /// expands, in `t`, to a removed tag.
     pub(crate) fn removes_rule_by_tag(&self, rule: &Rule, t: &Transaction<'_>) -> bool {
-        self.rule_remove_by_tag.iter().any(|tag| rule.contains_tag(tag, t))
+        self.rule_remove_by_tag.iter().any(|tag| rule.has_expanded_tag(tag, t))
     }
 
     /// Whether `ctl:ruleRemoveTargetById` or `...ByTag` removed the target
@@ -66,11 +66,11 @@ impl CtlOverrides {
     pub(crate) fn removes_target(&self, rule: &Rule, name: &[u8], t: &Transaction<'_>) -> bool {
         self.rule_remove_target_by_id
             .iter()
-            .any(|(id, target)| rule.rule_id == Some(*id) && same_name(target.as_bytes(), name))
+            .any(|(id, target)| rule.id() == Some(*id) && same_name(target.as_bytes(), name))
             || self
                 .rule_remove_target_by_tag
                 .iter()
-                .any(|(tag, target)| same_name(target.as_bytes(), name) && rule.contains_tag(tag, t))
+                .any(|(tag, target)| same_name(target.as_bytes(), name) && rule.has_expanded_tag(tag, t))
     }
 }
 

@@ -101,7 +101,7 @@ impl Driver {
         // While parsing, the driver holds the only reference to its rules.
         let mut r = Arc::get_mut(arc)?.as_rule_mut()?;
         for _ in 0..lr.depth {
-            r = r.chain.next.as_deref_mut()?;
+            r = r.next_in_chain_mut()?;
         }
         Some(r)
     }
@@ -111,7 +111,7 @@ impl Driver {
     pub fn add_sec_rule(&mut self, mut r: Rule) -> bool {
         // A rule after one with the `chain` action continues that chain.
         if let Some(last) = self.last_rule_mut()
-            && last.chain.continued
+            && last.has_chain_action()
         {
             r.set_phase(last.phase());
             if r.has_disruptive_action() {
@@ -121,8 +121,7 @@ impl Driver {
                     .push_str("Disruptive actions can only be specified by chain starter rules.");
                 return false;
             }
-            r.chain.is_continuation = true;
-            last.chain.next = Some(Box::new(r));
+            last.chain_to(r);
             if let Some(lr) = self.last_rule.as_mut() {
                 lr.depth += 1;
             }
@@ -130,11 +129,12 @@ impl Driver {
         }
 
         // The rule must have an id (0 is one), used by no other rule.
-        let Some(id) = r.rule_id else {
-            self.rules
-                .properties
-                .parser_error
-                .push_str(&format!("Rules must have an ID. File: {} at line: {}\n", r.file_name, r.line_number));
+        let Some(id) = r.id() else {
+            self.rules.properties.parser_error.push_str(&format!(
+                "Rules must have an ID. File: {} at line: {}\n",
+                r.file_name(),
+                r.line_number()
+            ));
             return false;
         };
 

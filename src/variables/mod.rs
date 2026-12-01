@@ -502,11 +502,11 @@ mod tests {
     fn rule_variable_walks_the_chain() {
         let ms = ModSecurity::new();
         let rules = RulesSet::new();
-        let mut parent = Rule::new(Vec::new(), Vec::new(), Vec::new(), "f", 1, RuleKind::SecAction);
-        parent.rule_id = Some(10);
-        parent.metadata.rev = "3".to_string();
+        use crate::rule::RuleProperty;
+        let properties = vec![RuleProperty::id("id", "10").unwrap(), RuleProperty::rev("rev", "3")];
+        let mut parent = Rule::new(properties, Vec::new(), Vec::new(), "f", 1, RuleKind::SecAction);
         let sev = crate::actions::severity::Severity::new("severity", "2").unwrap();
-        let mut child = Rule::new(
+        let child = Rule::new(
             Vec::new(),
             vec![crate::actions::rule_action::RuleAction::Severity(sev)],
             Vec::new(),
@@ -514,9 +514,8 @@ mod tests {
             2,
             RuleKind::SecAction,
         );
-        child.rule_id = None;
-        parent.chain.next = Some(Box::new(child));
-        let child = parent.chain.next.as_deref().unwrap();
+        parent.chain_to(child);
+        let child = parent.next_in_chain().unwrap();
 
         let mut t = Transaction::new(&ms, &rules, None);
         // Outside of the chain evaluation the child has no parent.

@@ -41,7 +41,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
 
     /// Evaluates the rule according to its kind.
     pub(super) fn run(&mut self) -> bool {
-        match &self.rule.kind {
+        match self.rule.kind() {
             RuleKind::SecRule(r) => self.sec_rule(r),
             RuleKind::SecAction => self.sec_action(),
             RuleKind::SecRuleScript(s) => self.script(s),
@@ -82,10 +82,10 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     /// nothing chained matches. (`sec_rule` has the same steps inline.)
     pub(super) fn run_chained(&mut self) -> bool {
         let rule = self.rule;
-        if !rule.chain.continued {
+        if !rule.has_chain_action() {
             return true;
         }
-        let Some(child) = rule.chain.next.as_deref() else {
+        let Some(child) = rule.next_in_chain() else {
             // A rule marked as chained without a rule after it does not match.
             crate::ms_dbg!(self.t, 4, "Rule is marked as chained but there isn't a subsequent rule.");
             return false;
@@ -148,7 +148,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         let save = self.rm.save_message;
         let logged_here = match point {
             LogPoint::EachMatch => multi_match && save,
-            LogPoint::RuleEnd => !multi_match && save && !rule.chain.is_continuation,
+            LogPoint::RuleEnd => !multi_match && save && !rule.continues_chain(),
             // A `SecAction` is logged for its `block` whatever `nolog`
             // says, and otherwise only when it has a message.
             LogPoint::UnconditionalEnd => {

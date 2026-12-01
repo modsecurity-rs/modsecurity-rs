@@ -3,10 +3,10 @@
 //!
 //! What the three have in common is [`Rule`]; what differs is its
 //! [`RuleKind`]. The first rule of a chain owns the next one
-//! ([`Chain::next`]); a rule is not linked back to the one before it
-//! ([`Chain::is_continuation`] says there is one), and the transaction keeps
-//! the stack of chain ancestors during evaluation (the `RULE` variable walks
-//! it).
+//! ([`Rule::next_in_chain`]); a rule is not linked back to the one before
+//! it ([`Rule::continues_chain`] says there is one), and the transaction
+//! keeps the stack of chain ancestors during evaluation (the `RULE`
+//! variable walks it).
 
 mod actions;
 pub mod id;
@@ -85,28 +85,28 @@ pub struct Metadata {
 /// next in the configuration continues it; the first rule of a chain owns
 /// the others.
 #[derive(Debug, Default)]
-pub struct Chain {
+struct Chain {
     /// The rule has the `chain` action.
-    pub continued: bool,
+    continued: bool,
     /// The rule that continues it: `None` until the parser reads it, and
     /// for good when the configuration ends first (the chain then does not
     /// match).
-    pub next: Option<Box<Rule>>,
+    next: Option<Box<Rule>>,
     /// The rule continues another one (it is not the first of its chain).
-    pub is_continuation: bool,
+    is_continuation: bool,
 }
 
 /// A rule of a configuration.
 #[derive(Debug)]
 pub struct Rule {
     /// Where the rule was read.
-    pub file_name: String,
-    pub line_number: usize,
+    file_name: String,
+    line_number: usize,
     phase: Phases,
     /// `id:N`: every `SecRule` that starts a chain has one.
-    pub rule_id: Option<Id>,
-    pub metadata: Metadata,
-    pub chain: Chain,
+    rule_id: Option<Id>,
+    metadata: Metadata,
+    chain: Chain,
 
     actions: Actions,
     transformations: Vec<Transformation>,
@@ -117,7 +117,7 @@ pub struct Rule {
     contains_multi_match_action: bool,
     contains_static_block_action: bool,
 
-    pub kind: RuleKind,
+    kind: RuleKind,
 }
 
 impl Rule {
@@ -161,6 +161,60 @@ impl Rule {
             }
         }
         r
+    }
+
+    /// The file the rule was read from.
+    pub fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
+    /// The line of [`Self::file_name`] the rule was read at.
+    pub fn line_number(&self) -> usize {
+        self.line_number
+    }
+
+    /// `id:N`, when the rule has one.
+    pub fn id(&self) -> Option<Id> {
+        self.rule_id
+    }
+
+    /// `rev`, `ver`, `accuracy` and `maturity`.
+    pub fn metadata(&self) -> &Metadata {
+        &self.metadata
+    }
+
+    /// Which directive the rule is.
+    pub fn kind(&self) -> &RuleKind {
+        &self.kind
+    }
+
+    /// Whether the rule has the `chain` action: the rule that comes next
+    /// in the configuration continues it.
+    pub fn has_chain_action(&self) -> bool {
+        self.chain.continued
+    }
+
+    /// The rule that continues this one. `None` for a rule without the
+    /// `chain` action, and for one with it that the configuration ended
+    /// after (the chain then does not match).
+    pub fn next_in_chain(&self) -> Option<&Rule> {
+        self.chain.next.as_deref()
+    }
+
+    pub(crate) fn next_in_chain_mut(&mut self) -> Option<&mut Rule> {
+        self.chain.next.as_deref_mut()
+    }
+
+    /// Whether the rule continues another one (it is not the first of its
+    /// chain).
+    pub fn continues_chain(&self) -> bool {
+        self.chain.is_continuation
+    }
+
+    /// Makes `next` the rule that continues this one.
+    pub(crate) fn chain_to(&mut self, mut next: Rule) {
+        next.chain.is_continuation = true;
+        self.chain.next = Some(Box::new(next));
     }
 
     /// The phase the rule runs in.
@@ -254,18 +308,18 @@ impl Rule {
     /// Whether the rule has the tag `name`, as written: a macro in a tag
     /// expands to nothing here (this is asked of a rule set, outside of
     /// any transaction).
-    pub fn has_tag(&self, name: &str) -> bool {
+    pub fn has_tag_as_written(&self, name: &str) -> bool {
         self.actions.tags().any(|tag| *tag.string.text() == *name.as_bytes())
     }
 
     /// Whether the rule's `msg` is `name`, as written (see
-    /// [`Self::has_tag`]).
+    /// [`Self::has_tag_as_written`]).
     pub fn msg_is(&self, name: &str) -> bool {
         self.actions.msg().is_some_and(|m| *m.string.text() == *name.as_bytes())
     }
 
     /// Whether one of the rule's `tag`s expands to `name`.
-    pub fn contains_tag(&self, name: &str, t: &Transaction<'_>) -> bool {
+    pub fn has_expanded_tag(&self, name: &str, t: &Transaction<'_>) -> bool {
         self.actions.tags().any(|tag| *tag.string.expand_in_rule(t, self) == *name.as_bytes())
     }
 

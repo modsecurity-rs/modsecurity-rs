@@ -132,11 +132,11 @@ impl Step {
             Entry::Rule(rule) => rule,
         };
         let ex = &rules.properties.exceptions;
-        let by = if ex.contains(rule.rule_id) {
+        let by = if ex.contains(rule.id()) {
             Some(RemovedBy::Id)
         } else if ex.remove_rule_by_msg.iter().any(|msg| rule.msg_is(msg)) {
             Some(RemovedBy::Msg)
-        } else if ex.remove_rule_by_tag.iter().any(|tag| rule.has_tag(tag)) {
+        } else if ex.remove_rule_by_tag.iter().any(|tag| rule.has_tag_as_written(tag)) {
             Some(RemovedBy::Tag)
         } else {
             None
@@ -145,7 +145,7 @@ impl Step {
             return Step::Removed { rule: RuleEntry(entry.clone()), by };
         }
         let mut chain: Vec<Link> =
-            std::iter::successors(Some(rule), |r| r.chain.next.as_deref()).map(|r| Link::compile(r, rules)).collect();
+            std::iter::successors(Some(rule), |r| r.next_in_chain()).map(|r| Link::compile(r, rules)).collect();
         let first = &chain[0];
         let own = rule.actions().after_tags().iter();
         let keeps_matched_bytes = own
@@ -167,9 +167,10 @@ impl Link {
         // SecRuleUpdateTargetByTag, ...ByMsg and ...ById, in this order:
         // a `!TARGET` excludes, anything else is added.
         let ex = &rules.properties.exceptions;
-        let by_tag = ex.variable_update_target_by_tag.iter().filter(|(tag, _)| rule.has_tag(tag)).map(|(_, v)| v);
+        let by_tag =
+            ex.variable_update_target_by_tag.iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, v)| v);
         let by_msg = ex.variable_update_target_by_msg.iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, v)| v);
-        let by_id = ex.variable_update_target_by_id.for_rule(rule.rule_id).iter();
+        let by_id = ex.variable_update_target_by_id.for_rule(rule.id()).iter();
         let (excluded_targets, added_targets): (Vec<_>, Vec<_>) =
             by_tag.chain(by_msg).chain(by_id).cloned().partition(|v| v.exclusion_base().is_some());
 
@@ -184,7 +185,7 @@ impl Link {
         let is_set_var = |a: &Arc<RuleAction>| matches!(**a, RuleAction::SetVar(_));
         let (default_set_vars, default_actions) = default_actions.into_iter().partition(is_set_var);
         let (update_set_vars, update_actions) =
-            ex.update_actions_by_id.for_rule(rule.rule_id).iter().cloned().partition(is_set_var);
+            ex.update_actions_by_id.for_rule(rule.id()).iter().cloned().partition(is_set_var);
 
         Link {
             transformations,
@@ -218,7 +219,7 @@ impl Link {
             all.into_iter().skip(start).cloned().collect::<Vec<_>>()
         };
         list.extend(after_last_none(own.iter().collect()));
-        let updates = rules.properties.exceptions.update_transformations_by_id.for_rule(rule.rule_id);
+        let updates = rules.properties.exceptions.update_transformations_by_id.for_rule(rule.id());
         list.extend(after_last_none(updates.iter().collect()));
         list
     }
@@ -272,7 +273,7 @@ mod tests {
                 Step::Marker { .. } => "marker".to_string(),
                 Step::Removed { by, .. } => format!("removed by {}", by.directive()),
                 Step::Rule { rule, chain } => {
-                    let links = std::iter::successors(Some(rule.rule()), |r| r.chain.next.as_deref());
+                    let links = std::iter::successors(Some(rule.rule()), |r| r.next_in_chain());
                     links.zip(chain).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
                 }
             })

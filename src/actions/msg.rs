@@ -65,7 +65,7 @@ mod tests {
         assert!(r.has_msg());
         let mut t = Transaction::new(&ms, &rules, None);
         assert_eq!(r.msg(&t), b"hello");
-        assert!(r.contains_tag("a/b", &t));
+        assert!(r.has_expanded_tag("a/b", &t));
 
         let mut rm = RuleMessage::new(&r);
         Msg::with_rts(rts("m1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));

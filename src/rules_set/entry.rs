@@ -61,7 +61,7 @@ impl Entry {
     /// C++) and a marker.
     pub fn unique_id(&self) -> Option<crate::rule::Id> {
         match self {
-            Entry::Rule(r) if !matches!(r.kind, crate::rule::RuleKind::SecAction) => r.rule_id,
+            Entry::Rule(r) if !matches!(r.kind(), crate::rule::RuleKind::SecAction) => r.id(),
             _ => None,
         }
     }

@@ -67,7 +67,7 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a
             crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Removed by {} directive.", rule.reference(), by.directive());
         } else if t.ctl.removes_rule_by_tag(rule, t) {
             crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Skipped due to a ruleRemoveByTag action.", rule.reference());
-        } else if t.ctl.removes_rule_id(rule.rule_id) {
+        } else if t.ctl.removes_rule_id(rule.id()) {
             // A rule of any kind, as `SecRuleRemoveById` removes them; the
             // rules of a chain go with its first one.
             crate::ms_dbg!(t, 9, "Rule id: {} was skipped due to a ruleRemoveById action...", rule.logged_id());

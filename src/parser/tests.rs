@@ -396,9 +396,9 @@ fn chains_and_duplicates() {
     let phase = d.rules.rules_set_phases.for_phase(Phases::RequestBody);
     assert_eq!(phase.len(), 2);
     let r = phase[0].as_rule().unwrap();
-    let child = r.chain.next.as_ref().unwrap();
-    assert!(child.chain.is_continuation);
-    assert!(child.chain.next.is_some());
+    let child = r.next_in_chain().unwrap();
+    assert!(child.continues_chain());
+    assert!(child.next_in_chain().is_some());
     assert_eq!(child.phase(), Phases::RequestBody);
     let (n, err) = load("SecRule ARGS \"@rx a\" \"id:40\"\nSecRule ARGS \"@rx a\" \"id:40\"\n", "t");
     assert_eq!(n, -1);
@@ -412,7 +412,7 @@ fn rule_lines(rules: &str) -> Vec<(u64, usize)> {
     let mut out: Vec<(u64, usize)> = crate::phases::Phases::ALL
         .iter()
         .flat_map(|&p| d.rules.rules_set_phases.for_phase(p).iter())
-        .filter_map(|r| r.as_rule().map(|r| (r.logged_id(), r.line_number)))
+        .filter_map(|r| r.as_rule().map(|r| (r.logged_id(), r.line_number())))
         .collect();
     out.sort();
     out.dedup();

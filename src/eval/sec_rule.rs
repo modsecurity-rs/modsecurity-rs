@@ -29,7 +29,7 @@ impl<'a> RuleRun<'_, 'a> {
         // their operators match: the others do nothing more per value.
         let keeps_matched_bytes = link.keeps_matched_bytes;
         if keeps_matched_bytes {
-            if !rule.chain.is_continuation {
+            if !rule.continues_chain() {
                 self.t.eval.matched_bytes.clear();
             }
             self.t.eval.match_ranges = Some(Vec::new());
@@ -100,8 +100,8 @@ impl<'a> RuleRun<'_, 'a> {
         // What `run_chained` does, written out: called from here, the
         // compiler keeps it out of line, which cost 0.4% of the
         // instructions of a request (callgrind, upstream scenario).
-        if rule.chain.continued {
-            let Some(child) = rule.chain.next.as_deref() else {
+        if rule.has_chain_action() {
+            let Some(child) = rule.next_in_chain() else {
                 // A rule marked as chained without a rule after it does not match.
                 crate::ms_dbg!(self.t, 4, "Rule is marked as chained but there isn't a subsequent rule.");
                 return false;
