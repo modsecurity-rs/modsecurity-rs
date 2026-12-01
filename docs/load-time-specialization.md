@@ -1,7 +1,7 @@
 # Design note: specializing the rule plan at load time
 
-Status: proposal, 2026-12-02. Nothing here is implemented or measured;
-step 0 below is the measurement that decides whether to go on.
+Status: 2026-12-02. Step 0 (the measurement) is done and says to go on:
+see "Step 0: result". Nothing of the pass is implemented yet.
 
 ## The idea
 
@@ -156,7 +156,7 @@ The folded plan and the full plan must be indistinguishable:
 
 ## Steps
 
-0. **Measure first.** Count, from the plan and one debug log per
+0. **Measure first** (done, see the result below). Count, from the plan and one debug log per
    paranoia level, how many rule evaluations and skipped steps the rules
    above would remove for CRS, and time a hand-specialized CRS (the
    paranoia checks deleted from the files, the 901 defaults written as
@@ -169,6 +169,30 @@ The folded plan and the full plan must be indistinguishable:
    The comparison harness of the verification section.
 3. Macro parameters with known keys, chains, `skip:N`.
 4. Record the numbers and the limits in `REFACTORING.md`.
+
+## Step 0: result
+
+A script rewrote a copy of CRS 4.8 as the pass would (the paranoia
+checks deleted, with the rules they always skip; the 20 defaults of
+REQUEST-901 as `SecAction`s). At paranoia level 1 that leaves 501 of 798
+rules, at level 4 621 of 799. On the 60 requests of the differential
+corpus the stock and the rewritten rule set give the same interventions
+and the same log lines at both levels (apart from the files' paths and
+line numbers).
+
+The same library with both rule sets, five interleaved rounds, median
+transactions per second (the control is the stock rule set again):
+
+| Scenario | stock | rewritten | gain | control |
+|---|---|---|---|---|
+| upstream, PL1 | 5562 | 6601 | +18.7% | -0.6% |
+| corpus, PL1 | 4730 | 5390 | +14.0% | -0.7% |
+| corpus, PL4 | 2841 | 3091 | +8.8% | -0.4% |
+
+The pass should do a little better than the rewrite on the defaults (an
+assignment instead of a `SecAction`), and will not have the rewrite's
+lower load time and memory: it still parses the rules it then leaves out
+of the plan.
 
 ## Open questions
 
