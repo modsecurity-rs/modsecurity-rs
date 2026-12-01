@@ -2244,3 +2244,21 @@ process sweeps, which cleans the file after a restart. A sweep holds the
 write lock for one scan of the file (nginx workers' writes wait for it);
 one a few minutes per worker is the cost. Rules see no difference:
 expired records were already invisible.
+
+
+## The in-memory collections on a sorted map
+
+`InMemoryPerProcess` (the persistent collections of a build without LMDB
+or redb) kept its entries in `UnorderedMultimap`, the container that
+reproduces libstdc++'s iteration order with a case-insensitive hash and
+equality. Neither property helped it: it never holds two entries for a
+key (`store_or_update_first` updates the first), its order showed only
+in which order `IP:/regex/` reports values, and ignoring case in the
+whole key merged records that differ in case. It is now a
+`BTreeMap<Vec<u8>, CollectionData>` with exact keys: the case rule is
+`compartment_key`'s (names lower case, compartments as given), the
+values of a compartment come in the order of LMDB's and redb's files
+(reverse key order), and a compartment's names are a range of the map
+instead of a scan of all of it. The sweep and the deletion of expired
+entries by readers are unchanged. The test that compared `TX` with this
+backend went with it: they no longer share a container.

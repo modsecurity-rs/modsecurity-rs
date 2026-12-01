@@ -1280,6 +1280,19 @@ semantics).
   are documented, and found nothing because of how the C++ code built the
   key; the change adds matches and removes none. Regression test:
   `variables::persistent::tests::every_variable_of_a_record`.
+- **Persistent collections: names ignore case, records do not, in every
+  backend.** *C++:* the in-memory backend compared whole keys ignoring
+  case, the record included (`setsid` with `AbC` and with `abc` was one
+  session); LMDB compared keys exactly (`setvar:ip.Score` then `IP:score`
+  found nothing). *Here:* the name of a variable ignores case
+  (`setvar:ip.Score` is `IP:score`), as in ModSecurity v2, and the record
+  (`initcol`, `setsid`, `setuid`, `setrsc`) and the `SecWebAppId` do not,
+  in every backend: names are stored in lower case, and keys are compared
+  exactly. A value an existing LMDB or redb file holds under a name with
+  capitals is no longer found (it expires or is swept). *Why:* approved by
+  the owner; one rule for every backend, and session ids are case
+  sensitive. Regression test:
+  `variables::persistent::tests::names_ignore_case_records_do_not`.
 
 ## Verification
 

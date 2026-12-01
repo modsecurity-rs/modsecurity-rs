@@ -75,10 +75,6 @@ impl TransactionVariables {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Collection;
-    use crate::backend::in_memory_per_process::InMemoryPerProcess;
-    use modsecurity_native::regex::{Case, Lines};
-    use modsecurity_types::KeyExclusion;
 
     #[test]
     fn empty_binary_and_case_insensitive_values() {
@@ -96,52 +92,5 @@ mod tests {
         assert_eq!(tx.get(b"Name"), None);
         tx.set(b"", b"empty key".to_vec());
         assert_eq!(tx.get(b""), Some(&b"empty key"[..]));
-    }
-
-    #[test]
-    fn resolution_matches_previous_backend_across_rehash_and_removal() {
-        let mut tx = TransactionVariables::default();
-        let previous = InMemoryPerProcess::new("TX");
-        // Exceed the original reserve, include hash collisions, case aliases,
-        // embedded NULs and non-ASCII keys, then delete and reinsert entries.
-        let mut keys: Vec<Vec<u8>> = (0..1400).map(|i| format!("key-{i}").into_bytes()).collect();
-        keys.extend([b"".to_vec(), b"ab".to_vec(), b"ba".to_vec(), b"\xff\0x".to_vec()]);
-        for (i, key) in keys.iter().enumerate() {
-            let value = i.to_string();
-            tx.set(key, value.as_bytes().to_vec());
-            previous.store_or_update_first(key, value.as_bytes()).unwrap();
-        }
-        for (i, key) in keys.iter().enumerate() {
-            if i % 3 == 0 {
-                tx.remove(key);
-                previous.del(key).unwrap();
-            }
-            let uppercase = key.to_ascii_uppercase();
-            tx.set(&uppercase, b"updated".to_vec());
-            previous.store_or_update_first(&uppercase, b"updated").unwrap();
-            assert_eq!(tx.get(key), previous.resolve_first(key).unwrap().as_deref());
-        }
-        let exclusions = KeyExclusions(vec![KeyExclusion::string("KEY-1"), KeyExclusion::regex("^key-2").unwrap()]);
-        for exclusions in [&KeyExclusions::default(), &exclusions] {
-            for key in [&b""[..], b"key-1", b"KEY-3", b"absent", b"\xff\0x"] {
-                let mut actual = vec![VariableValue::new(b"existing", b"tail")];
-                let mut expected = actual.clone();
-                tx.resolve_multi_matches(key, &mut actual, exclusions);
-                // For TX the empty key is every key.
-                match key {
-                    b"" => previous.resolve_names(b"", None, &mut expected, exclusions).unwrap(),
-                    key => previous.resolve_key(key, &mut expected, exclusions).unwrap(),
-                }
-                assert_eq!(actual, expected);
-            }
-            for pattern in [".", "^KEY-[123]", "absent"] {
-                let regex = Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).unwrap();
-                let mut actual = vec![VariableValue::new(b"existing", b"tail")];
-                let mut expected = actual.clone();
-                tx.resolve_regex(&regex, &mut actual, exclusions);
-                previous.resolve_names(b"", Some(&regex), &mut expected, exclusions).unwrap();
-                assert_eq!(actual, expected);
-            }
-        }
     }
 }

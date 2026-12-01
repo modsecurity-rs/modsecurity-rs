@@ -45,6 +45,12 @@ pub(crate) fn data_file(name: &str) -> PathBuf {
 
 /// Builds the key of a value stored in one or two compartments:
 /// `compartment::key` or `compartment::compartment2::key`.
+///
+/// The name of a variable ignores case, as in ModSecurity v2
+/// (`setvar:ip.Score` is `IP:score`): it is stored in lower case. The
+/// compartments (the record, `initcol:ip=...`, and the `SecWebAppId`) are
+/// kept as they are: two session ids that differ in case are two
+/// sessions. Every backend compares keys exactly.
 pub fn compartment_key(key: &[u8], compartment: &[u8], compartment2: Option<&[u8]>) -> Vec<u8> {
     let mut nkey = compartment.to_vec();
     nkey.extend_from_slice(b"::");
@@ -52,7 +58,7 @@ pub fn compartment_key(key: &[u8], compartment: &[u8], compartment2: Option<&[u8
         nkey.extend_from_slice(c2);
         nkey.extend_from_slice(b"::");
     }
-    nkey.extend_from_slice(key);
+    nkey.extend(key.iter().map(u8::to_ascii_lowercase));
     nkey
 }
 

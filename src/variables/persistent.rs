@@ -156,4 +156,34 @@ mod tests {
         // storage (an empty record had none) are not counted.
         assert_eq!(status(",setvar:ip.c=3", "&IP \"@eq 3").0, Some(403));
     }
+
+    /// The name of a variable ignores case, in every backend
+    /// (`setvar:ip.Score` is `IP:score`); a record's does not: two session
+    /// ids that differ in case are two sessions. (LMDB and redb compared
+    /// names exactly, and memory compared records ignoring case.)
+    #[test]
+    fn names_ignore_case_records_do_not() {
+        let ms = ModSecurity::new();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let record = format!("Case-{}-{now}", std::process::id());
+        let status = |record: &str, set: &str, rule: &str| {
+            let mut rules = RulesSet::new();
+            rules
+                .load(&format!(
+                    "SecRuleEngine On\n\
+                     SecAction \"id:1,phase:1,pass,nolog,initcol:ip={record}\"\n\
+                     SecAction \"id:3,phase:1,pass,nolog{set}\"\n\
+                     SecRule {rule}\" \"id:2,phase:1,deny,status:403\"\n"
+                ))
+                .unwrap();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/", b"GET", b"1.1");
+            t.process_request_headers();
+            t.intervention().map(|it| it.status)
+        };
+        assert_eq!(status(&record, ",setvar:ip.Score=5", "IP:sCORE \"@eq 5"), Some(403));
+        assert_eq!(status(&record, ",setvar:ip.SCORE=+1", "IP:score \"@eq 6"), Some(403));
+        assert_eq!(status(&record, "", "&IP \"@eq 1"), Some(403), "one variable");
+        assert_eq!(status(&record.to_lowercase(), "", "&IP \"@eq 0"), Some(403), "another record");
+    }
 }
