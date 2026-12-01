@@ -6,8 +6,8 @@
 //! libinjection's fingerprinting; its XSS detector is a different
 //! (blocklist based) design, so `@detectXSS` verdicts can differ from the C
 //! library on some inputs. The Rust detectors never report a parser error;
-//! [`Detection::ParserError`] only comes from the overrides of the
-//! [`testing`] module.
+//! [`Detection::ParserError`] is for a detector that can (an operator is
+//! built with its detector: `DetectSQLi::with_detector`).
 
 /// What a detector says about an input.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,9 +41,6 @@ impl<F> Detection<F> {
 
 /// Checks `input` for SQL injection.
 pub fn detect_sqli(input: &[u8]) -> Detection<Vec<u8>> {
-    if let Some(f) = testing::SQLI_OVERRIDE.get() {
-        return f(input);
-    }
     match ::libinjection::detect_sqli(input) {
         Some(finding) => Detection::Attack(finding.fingerprint.as_bytes().to_vec()),
         None => Detection::Clean,
@@ -52,9 +49,6 @@ pub fn detect_sqli(input: &[u8]) -> Detection<Vec<u8>> {
 
 /// Checks `input` for cross-site scripting.
 pub fn detect_xss(input: &[u8]) -> Detection {
-    if let Some(f) = testing::XSS_OVERRIDE.get() {
-        return f(input);
-    }
     match ::libinjection::detect_xss(input) {
         Some(_) => Detection::Attack(()),
         None => Detection::Clean,
@@ -67,40 +61,10 @@ pub(crate) fn loggable_input(input: &[u8]) -> String {
     modsecurity_compat::chars::to_hex_limited(80, input, false)
 }
 
-/// Replacing the detectors of the current thread, for the tests (the unit
-/// suite forces parser errors with them: `operator-libinjection-error`).
-/// Not part of the API.
-#[doc(hidden)]
-pub mod testing {
-    use super::Detection;
-    use std::cell::Cell;
-
-    /// An SQLi detector.
-    pub type DetectSQLiFn = fn(&[u8]) -> Detection<Vec<u8>>;
-    /// An XSS detector.
-    pub type DetectXSSFn = fn(&[u8]) -> Detection;
-
-    thread_local! {
-        pub(super) static SQLI_OVERRIDE: Cell<Option<DetectSQLiFn>> = const { Cell::new(None) };
-        pub(super) static XSS_OVERRIDE: Cell<Option<DetectXSSFn>> = const { Cell::new(None) };
-    }
-
-    /// `@detectSQLi` uses `f` on this thread until [`clear_overrides`].
-    pub fn override_sqli(f: DetectSQLiFn) {
-        SQLI_OVERRIDE.set(Some(f));
-    }
-
-    /// `@detectXSS` uses `f` on this thread until [`clear_overrides`].
-    pub fn override_xss(f: DetectXSSFn) {
-        XSS_OVERRIDE.set(Some(f));
-    }
-
-    /// Both operators use libinjection again on this thread.
-    pub fn clear_overrides() {
-        SQLI_OVERRIDE.set(None);
-        XSS_OVERRIDE.set(None);
-    }
-}
+/// An SQLi detector: what `@detectSQLi` asks.
+pub type SqliDetector = fn(&[u8]) -> Detection<Vec<u8>>;
+/// An XSS detector: what `@detectXSS` asks.
+pub type XssDetector = fn(&[u8]) -> Detection;
 
 #[cfg(test)]
 mod tests {
@@ -109,16 +73,14 @@ mod tests {
     use crate::{detect_sqli::DetectSQLi, detect_xss::DetectXSS};
 
     #[test]
-    fn detectors_and_overrides() {
+    fn detectors() {
         assert_eq!(detect_sqli(b"1' OR '1'='1"), Detection::Attack(b"s&sos".to_vec()));
         assert_eq!(detect_sqli(b"hello"), Detection::Clean);
         assert!(detect_xss(b"<script>alert(1)</script>").is_malicious());
 
-        testing::override_sqli(|_| Detection::ParserError);
-        testing::override_xss(|_| Detection::ParserError);
-        assert!(eval(&DetectSQLi::new(), b"hello"));
-        assert!(eval(&DetectXSS::new(), b"hello"));
-        testing::clear_overrides();
+        // A detector whose parser fails: the operators match, to fail safe.
+        assert!(eval(&DetectSQLi::with_detector(|_| Detection::ParserError), b"hello"));
+        assert!(eval(&DetectXSS::with_detector(|_| Detection::ParserError), b"hello"));
         assert!(!eval(&DetectSQLi::new(), b"hello"));
         assert!(!eval(&DetectXSS::new(), b"hello"));
     }

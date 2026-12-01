@@ -11,8 +11,8 @@ mod common;
 
 use common::*;
 use modsecurity::internal::{
-    Capture, Detection, JsonValue, Rule, RuleAction, RuleKind, Transformation, evaluate_operator, instantiate_operator,
-    libinjection_testing, new_rule_message, to_hex_if_needed, tx_value,
+    Capture, JsonValue, Rule, RuleAction, RuleKind, Transformation, evaluate_operator, instantiate_operator,
+    new_rule_message, operator_with_a_failing_detector, to_hex_if_needed, tx_value,
 };
 use modsecurity::{ModSecurity, RulesSet, Transaction};
 
@@ -52,18 +52,6 @@ impl UnitTest {
     }
 }
 
-fn configure_libinjection_override(t: &UnitTest) {
-    libinjection_testing::clear_overrides();
-    if t.libinjection_override != "error" {
-        return;
-    }
-    match t.name.to_ascii_lowercase().as_str() {
-        "detectsqli" => libinjection_testing::override_sqli(|_| Detection::ParserError),
-        "detectxss" => libinjection_testing::override_xss(|_| Detection::ParserError),
-        _ => {}
-    }
-}
-
 /// What the suite expects of an operator whose parameter is not valid, which
 /// is not built: nothing matches, except for `@validateByteRange`, where no
 /// byte is in a range that is not valid, so that any byte of the input
@@ -74,11 +62,15 @@ fn unbuilt_operator_result(t: &UnitTest) -> i64 {
 
 /// Returns (ret, output).
 fn eval_operator(t: &UnitTest, transaction: &mut Transaction<'_>) -> (i64, Vec<u8>) {
-    let op = match instantiate_operator(&t.name, &t.param, &t.filename).expect("operator exists") {
+    // `libinjection_override: error`: the detector's parser fails.
+    let failing = if t.libinjection_override == "error" { operator_with_a_failing_detector(&t.name) } else { None };
+    let op = match failing
+        .map(Ok)
+        .unwrap_or_else(|| instantiate_operator(&t.name, &t.param, &t.filename).expect("operator exists"))
+    {
         Ok(op) => op,
         Err(_) => return (unbuilt_operator_result(t), Vec::new()),
     };
-    configure_libinjection_override(t);
     let actions = if t.capture != 0 { vec![RuleAction::Capture(Capture::new("capture"))] } else { Vec::new() };
     let rule = Rule::new(Vec::new(), actions, Vec::new(), "dummy.conf", 0, RuleKind::SecAction);
     let mut rm = new_rule_message(&rule);
@@ -89,7 +81,6 @@ fn eval_operator(t: &UnitTest, transaction: &mut Transaction<'_>) -> (i64, Vec<u
     {
         output = tx0.to_vec();
     }
-    libinjection_testing::clear_overrides();
     (matched as i64, output)
 }
 

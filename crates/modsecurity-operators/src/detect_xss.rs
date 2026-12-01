@@ -1,11 +1,13 @@
 //! The `@detectXSS` operator: detects cross-site scripting with
 //! libinjection.
 
-use crate::libinjection_adapter::{Detection, detect_xss, loggable_input};
+use crate::libinjection_adapter::{Detection, XssDetector, detect_xss, loggable_input};
 use crate::{Context, Operator};
 
 #[derive(Debug)]
-pub struct DetectXSS;
+pub struct DetectXSS {
+    detect: XssDetector,
+}
 
 impl Default for DetectXSS {
     fn default() -> Self {
@@ -14,8 +16,14 @@ impl Default for DetectXSS {
 }
 
 impl DetectXSS {
+    /// The operator, detecting with libinjection.
     pub fn new() -> Self {
-        DetectXSS
+        Self::with_detector(detect_xss)
+    }
+
+    /// The operator, detecting with `detect`.
+    pub fn with_detector(detect: XssDetector) -> Self {
+        DetectXSS { detect }
     }
 }
 
@@ -28,7 +36,7 @@ impl Operator for DetectXSS {
         b"detected XSS using libinjection.".to_vec()
     }
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let detection = detect_xss(input);
+        let detection = (self.detect)(input);
 
         match detection {
             Detection::Attack(()) => {

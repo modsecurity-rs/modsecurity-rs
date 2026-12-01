@@ -1,10 +1,12 @@
 //! The `@detectSQLi` operator: detects SQL injection with libinjection.
 
-use crate::libinjection_adapter::{Detection, detect_sqli, loggable_input};
+use crate::libinjection_adapter::{Detection, SqliDetector, detect_sqli, loggable_input};
 use crate::{Context, Operator};
 
 #[derive(Debug)]
-pub struct DetectSQLi;
+pub struct DetectSQLi {
+    detect: SqliDetector,
+}
 
 impl Default for DetectSQLi {
     fn default() -> Self {
@@ -13,8 +15,14 @@ impl Default for DetectSQLi {
 }
 
 impl DetectSQLi {
+    /// The operator, detecting with libinjection.
     pub fn new() -> Self {
-        DetectSQLi
+        Self::with_detector(detect_sqli)
+    }
+
+    /// The operator, detecting with `detect`.
+    pub fn with_detector(detect: SqliDetector) -> Self {
+        DetectSQLi { detect }
     }
 }
 
@@ -27,7 +35,7 @@ impl Operator for DetectSQLi {
         b"detected SQLi using libinjection.".to_vec()
     }
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let detection = detect_sqli(input);
+        let detection = (self.detect)(input);
         let (malicious, result) = (detection.is_malicious(), detection.as_str());
 
         match detection {

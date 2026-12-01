@@ -86,9 +86,22 @@ pub mod internal {
     pub use crate::utils::string::to_hex_if_needed;
     pub use modsecurity_compat::json::{JsonValue, parse_tree};
     pub use modsecurity_native::regex::Regex;
-    pub use modsecurity_operators::libinjection_adapter::{Detection, testing as libinjection_testing};
+    pub use modsecurity_operators::libinjection_adapter::Detection;
 
     use crate::{DebugLog, RuleMessage, RulesSet, Transaction};
+
+    /// `@detectSQLi` and `@detectXSS` with a detector whose parser fails on
+    /// every input (the unit suite's `libinjection_override: error`);
+    /// `None` for another operator.
+    pub fn operator_with_a_failing_detector(name: &str) -> Option<Operator> {
+        use modsecurity_operators::{detect_sqli::DetectSQLi, detect_xss::DetectXSS};
+        let matcher: Box<dyn modsecurity_operators::Operator> = match name.to_ascii_lowercase().as_str() {
+            "detectsqli" => Box::new(DetectSQLi::with_detector(|_| Detection::ParserError)),
+            "detectxss" => Box::new(DetectXSS::with_detector(|_| Detection::ParserError)),
+            _ => return None,
+        };
+        Some(Operator::Matcher(matcher))
+    }
 
     /// Whether `op` matches `input`, evaluated alone for `rule` in `t`.
     pub fn evaluate_operator(
