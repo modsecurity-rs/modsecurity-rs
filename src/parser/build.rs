@@ -10,6 +10,8 @@
 //! the table of each family; the directives that are a keyword and a value
 //! are in `settings.rs`.
 
+use std::borrow::Cow;
+
 use crate::actions::ctl::Change;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::seclang::{ParsedAction, other, split_actions};
@@ -289,27 +291,24 @@ impl Builder<'_, '_> {
     /// Between double quotes, `\"` is a quote (the C++ scanner kept the
     /// backslash, upstream issue 3750).
     fn param(&mut self, o: &syntax::Operator<'_>, pieces: &[Piece<'_>]) -> Res<RunTimeString> {
-        if !o.quoted {
-            return self.run_time_string(pieces);
+        if o.quoted {
+            self.string_of(pieces, |text| Cow::Owned(unescape_quotes(text)))
+        } else {
+            self.run_time_string(pieces)
         }
-        let mut r = RunTimeString::new();
-        for p in pieces {
-            match p {
-                Piece::Text(t) => r.append_bytes(&unescape_quotes(&syntax::bytes(t))),
-                Piece::Macro(v) => {
-                    let var = self.var(v)?;
-                    r.append_var(var);
-                }
-            }
-        }
-        Ok(r)
     }
 
     fn run_time_string(&mut self, pieces: &[Piece<'_>]) -> Res<RunTimeString> {
+        self.string_of(pieces, |text| Cow::Borrowed(text))
+    }
+
+    /// The string of `pieces`: their macros, and their text as `text`
+    /// reads it.
+    fn string_of(&mut self, pieces: &[Piece<'_>], text: fn(&[u8]) -> Cow<'_, [u8]>) -> Res<RunTimeString> {
         let mut r = RunTimeString::new();
         for p in pieces {
             match p {
-                Piece::Text(t) => r.append_bytes(&syntax::bytes(t)),
+                Piece::Text(t) => r.append_bytes(&text(&syntax::bytes(t))),
                 Piece::Macro(v) => {
                     let var = self.var(v)?;
                     r.append_var(var);
@@ -368,9 +367,7 @@ impl Builder<'_, '_> {
             Some(Err(error)) => return self.fail(&error),
             Some(Ok(o2)) => o2,
         };
-        let mut op = RuleOperator::new(o2, param);
-        op.negated = o.negated;
-        Ok(op)
+        Ok(RuleOperator::new(o2, param, o.negated))
     }
 
     // -----------------------------------------------------------------------
@@ -401,7 +398,7 @@ impl Builder<'_, '_> {
                     let z = self.run_time_string(value)?;
                     actions::init_col::InitCol::new(name, collection, z).map(other)
                 }
-                ActionKind::SetVar { unset, collection, key, op } => self.setvar(*unset, collection, key, op)?,
+                ActionKind::SetVar { unset, collection, key, op } => Ok(self.setvar(*unset, collection, key, op)?),
             };
             match built {
                 Ok(a) => out.push(a),
@@ -417,7 +414,7 @@ impl Builder<'_, '_> {
         collection: &str,
         key: &[Piece<'_>],
         op: &Option<(SetVarOp, Vec<Piece<'_>>)>,
-    ) -> Res<Result<ParsedAction, String>> {
+    ) -> Res<ParsedAction> {
         use crate::actions::set_var::{SetVar, SetVarOperation};
         if !is_collection(collection) {
             return self.fail(&format!("Expecting a variable, got: {}", collection));
@@ -436,7 +433,7 @@ impl Builder<'_, '_> {
                 }
             }
         };
-        Ok(Ok(ParsedAction::Action(RuleAction::SetVar(SetVar::new(var, operation)))))
+        Ok(ParsedAction::Action(RuleAction::SetVar(SetVar::new(var, operation))))
     }
 
     /// `SecDefaultAction`

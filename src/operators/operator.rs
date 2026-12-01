@@ -101,13 +101,15 @@ pub struct RuleOperator {
     pub op: Operator,
     /// The parameter as written, for operators that take one.
     pub param: Option<RunTimeString>,
-    pub negated: bool,
+    negated: bool,
 }
 
 impl RuleOperator {
-    pub fn new(op: Operator, param: RunTimeString) -> Self {
+    /// The operator `op` of a rule, whose parameter is written `param`;
+    /// `negated` for `!@op`.
+    pub fn new(op: Operator, param: RunTimeString, negated: bool) -> Self {
         let param = op.param().is_some().then_some(param);
-        RuleOperator { op, param, negated: false }
+        RuleOperator { op, param, negated }
     }
 
     pub fn evaluate(&self, t: &mut Transaction<'_>, rule: &Rule, input: &[u8], rm: &mut RuleMessage<'_>) -> bool {
