@@ -16,7 +16,8 @@ use crate::variables::variable_value::VariableValue;
 pub(crate) use phase::run as run_phase;
 
 /// Where rule evaluation is: skips, markers, `allow`, the chain being
-/// evaluated, captures, and buffers reused from rule to rule.
+/// evaluated, what a chain with `sanitizeMatchedBytes` matched, and
+/// buffers reused from rule to rule.
 #[derive(Default)]
 pub(crate) struct EvalState<'a> {
     /// Rules still to be skipped because of a `skip` action.

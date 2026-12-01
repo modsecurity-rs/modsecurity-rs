@@ -7,8 +7,8 @@ pub use modsecurity_transformations::Transformation as TransformationKind;
 use crate::actions::action::Action;
 use crate::transaction::Transaction;
 
-/// A transformation (`t:xxx`): an action of kind
-/// `Kind::RunTimeBeforeMatchAttempt` that rewrites the target value.
+/// A transformation (`t:xxx`) of a rule: it rewrites the value of a
+/// target before the operator is given it.
 #[derive(Debug, Clone)]
 pub struct Transformation {
     /// The name as written in the rule (e.g. `t:lowerCase`), which the
@@ -32,8 +32,8 @@ impl Transformation {
         self.kind == TransformationKind::None
     }
 
-    /// Transforms `value` in place. Only
-    /// `urlDecodeUni` uses the transaction: for the map of
+    /// Transforms `value` in place. Only `urlDecodeUni` uses the
+    /// transaction: for the map of
     /// `SecUnicodeMapFile`, when one is set with a code page (without a
     /// transaction no map is used).
     pub fn transform(&self, value: &mut Vec<u8>, t: Option<&Transaction<'_>>) {

@@ -99,7 +99,8 @@ pub(crate) struct HttpData {
     pub(crate) response_body: Vec<u8>,
     /// Combined size of all arguments (`ARGS_COMBINED_SIZE`).
     pub(crate) args_combined_size: usize,
-    /// The HTTP status code, when known.
+    /// The status of the response: 200 until the response headers (or
+    /// `update_status_code`) give it.
     pub(crate) http_code_returned: u16,
 }
 

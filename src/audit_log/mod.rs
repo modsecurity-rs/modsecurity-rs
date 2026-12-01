@@ -287,9 +287,12 @@ impl AuditLog {
         Ok(())
     }
 
-    /// Writes the `parts` of the transaction to the audit log if the engine
-    /// is on, or if it is relevant. Returns `false` when nothing was saved
-    /// because the transaction is not relevant or writing failed.
+    /// Writes the `parts` of the transaction to the audit log: always
+    /// when the engine is on; with `RelevantOnly`, when the response
+    /// status is relevant or a rule message is to be audit logged.
+    /// Returns `false` when such a transaction was not relevant or
+    /// writing failed, and `true` otherwise: also when the engine is off
+    /// and when there is no writer, which save nothing.
     pub fn save_if_relevant(&self, t: &Transaction<'_>, parts: Parts) -> bool {
         // A `ctl:auditEngine` of the transaction overrides the configuration.
         let status = t.ctl.audit_engine.or(self.status);
