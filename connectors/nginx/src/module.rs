@@ -52,8 +52,6 @@ unsafe fn conf_main_conf(cf: *mut ngx_conf_t, module: *const ngx_module_t) -> *m
     }
 }
 
-/// `ngx_str_to_char`, returning an owned copy; the C helper returns NULL
-/// for an empty string.
 /// Copies `s` into `pool` as a NUL terminated string (directive error
 /// messages returned to nginx; the C code returns a `strdup`ed string).
 ///
@@ -260,7 +258,8 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 7] = [
         type_: (ANY_CONF | NGX_CONF_TAKE1) as ngx_uint_t,
         set: Some(ngx_conf_set_rules),
         conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        offset: offset_of!(LocConf, enable) as ngx_uint_t,
+        // The setter reads the whole configuration, not one field.
+        offset: 0,
         post: ptr::null_mut(),
     },
     ngx_command_t {
@@ -268,7 +267,8 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 7] = [
         type_: (ANY_CONF | NGX_CONF_TAKE1) as ngx_uint_t,
         set: Some(ngx_conf_set_rules_file),
         conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        offset: offset_of!(LocConf, enable) as ngx_uint_t,
+        // The setter reads the whole configuration, not one field.
+        offset: 0,
         post: ptr::null_mut(),
     },
     ngx_command_t {
@@ -276,7 +276,8 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 7] = [
         type_: (ANY_CONF | NGX_CONF_TAKE2) as ngx_uint_t,
         set: Some(ngx_conf_set_rules_remote),
         conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        offset: offset_of!(LocConf, enable) as ngx_uint_t,
+        // The setter reads the whole configuration, not one field.
+        offset: 0,
         post: ptr::null_mut(),
     },
     ngx_command_t {

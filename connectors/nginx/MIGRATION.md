@@ -88,6 +88,11 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   connection was not closed until nginx stopped ("open socket left").
   Checked by `test/nginx/smoke.sh` ("an unreadable request body gets its
   error_page", with nginx failing before and while ModSecurity waits).
+- **The protocol of an HTTP/3 response.** *C module:* the response is
+  given to ModSecurity as "HTTP 2.0" over HTTP/2 and as "HTTP 1.1"
+  otherwise, so also over HTTP/3. *Port:* "HTTP 3.0" for a request that
+  came over HTTP/3 (`RESPONSE_PROTOCOL`, and the status line of the audit
+  log). Not run: the nginx used for the tests is built without HTTP/3.
 
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`

@@ -117,10 +117,7 @@ fn next_step(ctx: &mut Ctx, error_page: bool) -> Next {
         }
         RequestBody::Reading => Next::Return(NGX_DONE as ngx_int_t),
         RequestBody::Read => Next::InspectBody,
-        RequestBody::NotRequested => {
-            ctx.body = RequestBody::Read;
-            Next::ReadBody
-        }
+        RequestBody::NotRequested => Next::ReadBody,
     }
 }
 
@@ -218,6 +215,9 @@ fn access_handler(request: &Request<'_>) -> ngx_int_t {
                 unsafe { (*ctx).body = RequestBody::Reading };
                 return NGX_DONE as ngx_int_t;
             }
+            // nginx has the whole body.
+            // SAFETY: as above; nginx is done with the call.
+            unsafe { (*ctx).body = RequestBody::Read };
         }
         Next::InspectBody => {}
         Next::ReadFailed => {

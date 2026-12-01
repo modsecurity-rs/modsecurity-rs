@@ -102,8 +102,15 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     add_headers_nginx_generates(request, ctx);
     request.for_each_header_out(|name, value| add_header(ctx, name, value));
 
-    // nginx answers with HTTP/1.1, unless the request came over HTTP/2.
-    let version = if request.is_http2() { "HTTP 2.0" } else { "HTTP 1.1" };
+    // nginx answers with HTTP/1.1, unless the request came over HTTP/2 or
+    // HTTP/3.
+    let version = if request.is_http2() {
+        "HTTP 2.0"
+    } else if request.http_version() == b"3.0" {
+        "HTTP 3.0"
+    } else {
+        "HTTP 1.1"
+    };
 
     ctx.modsec_transaction.process_response_headers(u16::try_from(request.response_status()).unwrap_or(0), version);
     let intervention = process_intervention(ctx, request, false);

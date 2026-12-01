@@ -207,12 +207,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - `CollectionBinding::key` (`collections.rs:18`), `Multipart::reqbody_no_files_length` (`multipart/mod.rs:184`), `CollectionData`'s fields.
 - **Size:** S.
 
-### C17. nginx module: small items
-- `module.rs:55-58`: two doc comments glued onto `pool_cstr`; the first describes a removed function.
-- `module.rs:255,263,271,279`: the three `modsecurity_rules*` commands carry an `offset_of!` their setters ignore.
-- `header_filter.rs:106`: the response protocol is "HTTP 2.0" or else "HTTP 1.1": an HTTP/3 response is reported as 1.1.
-- `access.rs:124-127`: the state is `RequestBody::Read` before nginx is asked to read.
-
 ### C18. Lower-value notes
 - `crates/modsecurity-seclang/src/value.rs`: a second, hand-written longest-match engine emulating the flex patterns of the setting directives, beside the pest grammar (L).
 - `crates/modsecurity-operators/src/rx.rs:63-73`: an `@rx` with a macro compiles its pattern, with JIT, for every value it is applied to; once per rule evaluation would do.
