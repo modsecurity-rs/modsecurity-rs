@@ -117,11 +117,11 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** a `bool` per direction; `SingleVariable::set_flag(bool, offset)`; an enum for what `append_body` did (the C API maps it); one `Transaction::response_body_inspected()`; one `ArgumentWriter` constructor.
 - **Size:** S-M. **Behavior:** none.
 
-### E15. Two places bypass the plan or redo work per evaluation
-- **Where:** `src/rule/mod.rs:275-287`, `src/variables/xml.rs:29-36`, `src/variables/env.rs:14-38`.
-- **What:** `Rule::xml_namespaces` reads `exceptions.update_actions_by_id` itself although the rule's `Link` holds `update_actions`; each pair is copied twice. `env::evaluate` clones the `setenv` map and merges the whole process environment on every evaluation, also for `ENV:name`.
-- **Change:** compile the namespaces into `Link`; for `ENV:name` look up the map, then `std::env::var_os`.
-- **Size:** S. **Behavior:** none.
+### E15. `XML:/xpath` reads the rule's `xmlns` actions around the plan
+- **Where:** `src/rule/mod.rs:275-287`, `src/variables/xml.rs`.
+- **What:** `Rule::xml_namespaces` reads `exceptions.update_actions_by_id` itself although the rule's `Link` holds `update_actions`, on every evaluation of an `XML:/xpath` target. `Variable::evaluate` gets the rule, not its link.
+- **Change:** compile the namespaces into `Link` and pass them (or the link) to `evaluate_xpath`.
+- **Size:** S-M. **Behavior:** none.
 
 ### E16. `DebugLog` (public trait) mixes the sink with its configuration
 - **Where:** `src/debug_log.rs:13-35`, `src/rules_set/properties.rs:362-368`.

@@ -3,6 +3,7 @@
 //! (`Transaction::variable_envs`).
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::transaction::Transaction;
@@ -12,10 +13,22 @@ use crate::variables::variable_value::VariableValue;
 /// `ENV` (every variable) or `ENV:<name>`: the process environment plus
 /// what `setenv` set in the transaction.
 pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<VariableValue>) {
-    // The process environment is merged into the variables set by
-    // `setenv`, which win over an entry of the same name, and the result is
-    // walked in key order. The transaction is shared here, so the merge is
-    // done on a copy.
+    let collection = var.collection_name().as_bytes();
+    let name = var.name().as_bytes();
+    if !name.is_empty() {
+        // One variable: what `setenv` set wins over the process's.
+        let of_process = || std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec());
+        let value = t.variable_envs.get(name).cloned().or_else(of_process);
+        if let Some(value) = value
+            && !var.key_exclusion().to_omit(name)
+        {
+            l.push(VariableValue::with_collection(collection, name, &value));
+        }
+        return;
+    }
+
+    // Every variable, in the order of the names: the process environment
+    // merged into a copy of what `setenv` set, which wins.
     // (`std::env::vars_os` splits each entry at the first `=` after the
     // first character, so the name of an entry starting with `=` keeps
     // that `=`.)
@@ -23,16 +36,44 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<Variable
     for (k, v) in std::env::vars_os() {
         envs.entry(k.as_bytes().to_vec()).or_insert_with(|| v.as_bytes().to_vec());
     }
-
-    let name = var.name().as_bytes();
-    let has_name = !name.is_empty();
     for (k, v) in &envs {
-        if has_name && k.as_slice() != name {
-            continue;
+        if !var.key_exclusion().to_omit(k) {
+            l.push(VariableValue::with_collection(collection, k, v));
         }
-        let key: &[u8] = if has_name { name } else { k };
-        if !var.key_exclusion().to_omit(key) {
-            l.push(VariableValue::with_collection(var.collection_name().as_bytes(), key, v));
-        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::instance::ModSecurity;
+    use crate::rules_set::RulesSet;
+    use crate::transaction::Transaction;
+    use crate::variables::{VariableSelector, new_variable};
+
+    #[test]
+    fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
+        let ms = ModSecurity::new();
+        let rules = RulesSet::new();
+        let mut t = Transaction::new(&ms, &rules, None);
+        let value = |t: &Transaction<'_>, name: &str| {
+            let mut l = Vec::new();
+            new_variable("ENV", VariableSelector::DictElement(name.into())).unwrap().evaluate(t, None, &mut l);
+            l.into_iter().map(|v| (v.key_with_collection().to_vec(), v.value().to_vec())).collect::<Vec<_>>()
+        };
+        // PATH is set in the environment of every test run.
+        let path = std::env::var("PATH").unwrap().into_bytes();
+        assert_eq!(value(&t, "PATH"), [(b"ENV:PATH".to_vec(), path)]);
+        assert_eq!(value(&t, "MSRS_NO_SUCH_VARIABLE"), []);
+        t.variable_envs.insert(b"PATH".to_vec(), b"set".to_vec());
+        t.variable_envs.insert(b"MSRS_SET".to_vec(), b"1".to_vec());
+        assert_eq!(value(&t, "PATH"), [(b"ENV:PATH".to_vec(), b"set".to_vec())]);
+        assert_eq!(value(&t, "MSRS_SET"), [(b"ENV:MSRS_SET".to_vec(), b"1".to_vec())]);
+
+        // Without a name: every variable once, in the order of the names.
+        let mut all = Vec::new();
+        new_variable("ENV", VariableSelector::None).unwrap().evaluate(&t, None, &mut all);
+        let names: Vec<Vec<u8>> = all.iter().map(|v| v.key().to_vec()).collect();
+        assert!(names.is_sorted() && names.iter().filter(|n| *n == b"PATH").count() == 1);
+        assert!(names.contains(&b"MSRS_SET".to_vec()));
     }
 }

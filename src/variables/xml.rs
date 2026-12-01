@@ -27,12 +27,7 @@ pub(crate) fn evaluate_xpath(var: &Variable, t: &Transaction<'_>, rule: Option<&
     };
 
     // The namespaces of the rule's `xmlns` actions.
-    let mut namespaces: Vec<(String, String)> = Vec::new();
-    if let Some(rule) = rule {
-        for (prefix, href) in rule.xml_namespaces(t) {
-            namespaces.push((prefix.to_string(), href.to_string()));
-        }
-    }
+    let namespaces: Vec<(&str, &str)> = rule.map(|rule| rule.xml_namespaces(t)).unwrap_or_default();
     let ns: Vec<(&[u8], &[u8])> = namespaces.iter().map(|(p, h)| (p.as_bytes(), h.as_bytes())).collect();
 
     // What was logged once the XPath context existed: the first `n`
