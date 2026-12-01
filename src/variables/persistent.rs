@@ -119,4 +119,41 @@ mod tests {
         t.process_request_headers();
         assert!(t.intervention().is_none(), "another compartment");
     }
+
+    /// `IP` is every variable of the transaction's record, `&IP` how many
+    /// there are. (Both used to find nothing, as in C++: the record's
+    /// compartment was looked up as one key.)
+    #[test]
+    fn every_variable_of_a_record() {
+        let ms = ModSecurity::new();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        // A record of its own: the storage may keep those of earlier runs.
+        let record = format!("whole-{}-{now}", std::process::id());
+        let status = |set: &str, rule: &str| {
+            let mut rules = RulesSet::new();
+            rules
+                .load(&format!(
+                    "SecRuleEngine On\n\
+                     SecAction \"id:1,phase:1,pass,nolog,initcol:ip={record}\"\n\
+                     SecAction \"id:3,phase:1,pass,nolog{set}\"\n\
+                     SecRule {rule}\" \"id:2,phase:1,deny,status:403,msg:'%{{MATCHED_VAR_NAME}}'\"\n"
+                ))
+                .unwrap();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/", b"GET", b"1.1");
+            t.process_request_headers();
+            let status = t.intervention().map(|it| it.status);
+            (
+                status,
+                t.rule_messages().iter().map(|m| String::from_utf8_lossy(&m.message).into_owned()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(status("", "&IP \"@eq 0"), (Some(403), vec!["IP".to_string()]), "an empty record");
+        let set = ",setvar:ip.a=1,setvar:ip.b=2";
+        assert_eq!(status(set, "&IP \"@eq 2"), (Some(403), vec!["IP".to_string()]));
+        assert_eq!(status(set, "IP \"@streq 2"), (Some(403), vec![format!("IP:{record}::::b")]));
+        // What earlier requests stored stays; the other records of the
+        // storage (an empty record had none) are not counted.
+        assert_eq!(status(",setvar:ip.c=3", "&IP \"@eq 3").0, Some(403));
+    }
 }

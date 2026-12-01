@@ -50,6 +50,7 @@ impl<'a> CollectionBinding<'a> {
         self.backend.set_expiry(&compartment_key(name, &self.key, Some(app)), seconds)
     }
 
+    /// The value of `name` in this compartment.
     pub fn resolve(
         &self,
         name: &[u8],
@@ -57,18 +58,19 @@ impl<'a> CollectionBinding<'a> {
         out: &mut Vec<VariableValue>,
         exclusions: &KeyExclusions,
     ) -> Result<(), StorageError> {
-        self.backend.resolve_multi_matches(&compartment_key(name, &self.key, Some(app)), out, exclusions)
+        self.backend.resolve_key(&compartment_key(name, &self.key, Some(app)), out, exclusions)
     }
 
-    /// The values of this compartment whose name matches `regex`.
-    pub fn resolve_regex(
+    /// The values of this compartment whose name matches `regex`, or all
+    /// of them without one (`SecRule IP`, `&IP`).
+    pub fn resolve_names(
         &self,
-        regex: &Regex,
+        regex: Option<&Regex>,
         app: &[u8],
         out: &mut Vec<VariableValue>,
         exclusions: &KeyExclusions,
     ) -> Result<(), StorageError> {
-        self.backend.resolve_regex(&compartment_key(b"", &self.key, Some(app)), regex, out, exclusions)
+        self.backend.resolve_names(&compartment_key(b"", &self.key, Some(app)), regex, out, exclusions)
     }
 }
 

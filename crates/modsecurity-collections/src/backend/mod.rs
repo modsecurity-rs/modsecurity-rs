@@ -47,42 +47,34 @@ mod contract {
 
         // The entries of one key: that key alone, not the keys it begins.
         let mut l = Vec::new();
-        c.resolve_multi_matches(&k("one", "a"), &mut l, &none).unwrap();
+        c.resolve_key(&k("one", "a"), &mut l, &none).unwrap();
         assert_eq!(pairs(l), [(shown("one", "a"), "1".to_string())]);
         let mut l = Vec::new();
         let excluded = KeyExclusions(vec![KeyExclusion::string(&String::from_utf8(k("one", "a")).unwrap())]);
-        c.resolve_multi_matches(&k("one", "a"), &mut l, &excluded).unwrap();
+        c.resolve_key(&k("one", "a"), &mut l, &excluded).unwrap();
         assert!(l.is_empty(), "an excluded key");
 
-        // Every entry: the live ones of this run are among them.
+        // Every live entry of one compartment (`SecRule IP`): not those of
+        // another, nor an excluded one.
         let mut l = Vec::new();
-        c.resolve_multi_matches(b"", &mut l, &excluded).unwrap();
-        let all = pairs(l);
-        let mine: Vec<_> = all.iter().filter(|(key, _)| key.starts_with(&format!("IP:{p}"))).cloned().collect();
-        assert_eq!(
-            mine,
-            [
-                (shown("one", "ab"), "2".to_string()),
-                (shown("one", "b"), "3".to_string()),
-                (shown("two", "a"), "4".to_string())
-            ]
-        );
+        c.resolve_names(format!("{p}one::app::").as_bytes(), None, &mut l, &excluded).unwrap();
+        assert_eq!(pairs(l), [(shown("one", "ab"), "2".to_string()), (shown("one", "b"), "3".to_string())]);
 
         // The names of one compartment that match an expression.
         let prefix = format!("{p}one::app::");
         let mut l = Vec::new();
-        c.resolve_regex(
+        c.resolve_names(
             prefix.as_bytes(),
-            &Regex::compile("^a".as_bytes(), Case::Insensitive, Lines::Multi).unwrap(),
+            Some(&Regex::compile("^a".as_bytes(), Case::Insensitive, Lines::Multi).unwrap()),
             &mut l,
             &none,
         )
         .unwrap();
         assert_eq!(pairs(l), [(shown("one", "a"), "1".to_string()), (shown("one", "ab"), "2".to_string())]);
         let mut l = Vec::new();
-        c.resolve_regex(
+        c.resolve_names(
             prefix.as_bytes(),
-            &Regex::compile(".".as_bytes(), Case::Insensitive, Lines::Multi).unwrap(),
+            Some(&Regex::compile(".".as_bytes(), Case::Insensitive, Lines::Multi).unwrap()),
             &mut l,
             &excluded,
         )
@@ -166,7 +158,7 @@ mod contract {
         let counter = format!("{run}counter").into_bytes();
         if me == "check" {
             let mut l = Vec::new();
-            c.resolve_multi_matches(b"", &mut l, &KeyExclusions::default()).unwrap();
+            c.resolve_names(run.as_bytes(), None, &mut l, &KeyExclusions::default()).unwrap();
             let written = l.iter().filter(|v| v.key().starts_with(format!("{run}w").as_bytes())).count();
             assert_eq!(written, 4 * WRITES_PER_WORKER);
             let total = (4 * WRITES_PER_WORKER).to_string().into_bytes();

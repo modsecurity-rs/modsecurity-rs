@@ -218,10 +218,10 @@ impl Variable {
                 let binding = t.collections.persistent(*collection);
                 let app = t.rules.properties.web_app_id();
                 match key {
-                    CollectionKey::All | CollectionKey::Key => {
-                        t.stored(binding.resolve(self.name().as_bytes(), app, l, ke))
-                    }
-                    CollectionKey::Regex(regex) => t.stored(binding.resolve_regex(regex, app, l, ke)),
+                    // Every variable of the record (`IP`, `&IP`).
+                    CollectionKey::All => t.stored(binding.resolve_names(None, app, l, ke)),
+                    CollectionKey::Key => t.stored(binding.resolve(self.name().as_bytes(), app, l, ke)),
+                    CollectionKey::Regex(regex) => t.stored(binding.resolve_names(Some(regex), app, l, ke)),
                     CollectionKey::Dynamic(string) => t.stored(binding.resolve(&key_of(string, t, rule), app, l, ke)),
                 }
             }

@@ -163,37 +163,19 @@ impl Collection for InMemoryPerProcess {
         Ok(ret)
     }
 
-    fn resolve_multi_matches(
-        &self,
-        var: &[u8],
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError> {
+    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>, ke: &KeyExclusions) -> Result<(), StorageError> {
         let mut expired = Vec::new();
         let start = l.len();
         {
             let m = self.read();
-            if var.is_empty() {
-                for (k, d) in m.iter() {
-                    if ke.to_omit(k) {
-                        continue;
-                    }
-                    if d.is_expired() {
-                        expired.push(k.to_vec());
-                    } else if let Some(value) = &d.value {
-                        l.push(VariableValue::with_collection(self.name.as_bytes(), k, value));
-                    }
+            for (k, d) in m.equal_range(key) {
+                if ke.to_omit(key) {
+                    continue;
                 }
-            } else {
-                for (k, d) in m.equal_range(var) {
-                    if ke.to_omit(var) {
-                        continue;
-                    }
-                    if d.is_expired() {
-                        expired.push(k.to_vec());
-                    } else if let Some(value) = &d.value {
-                        l.push(VariableValue::with_collection(self.name.as_bytes(), var, value));
-                    }
+                if d.is_expired() {
+                    expired.push(k.to_vec());
+                } else if let Some(value) = &d.value {
+                    l.push(VariableValue::with_collection(self.name.as_bytes(), key, value));
                 }
             }
         }
@@ -202,10 +184,10 @@ impl Collection for InMemoryPerProcess {
         Ok(())
     }
 
-    fn resolve_regex(
+    fn resolve_names(
         &self,
         prefix: &[u8],
-        r: &Regex,
+        names: Option<&Regex>,
         l: &mut Vec<VariableValue>,
         ke: &KeyExclusions,
     ) -> Result<(), StorageError> {
@@ -216,7 +198,7 @@ impl Collection for InMemoryPerProcess {
             for (k, d) in m.iter() {
                 // Keys ignore case, so the compartment does too.
                 let named = k.split_at_checked(prefix.len()).filter(|(p, _)| p.eq_ignore_ascii_case(prefix));
-                if !named.is_some_and(|(_, name)| r.is_match(name)) {
+                if !named.is_some_and(|(_, name)| names.is_none_or(|r| r.is_match(name))) {
                     continue;
                 }
                 if ke.to_omit(k) {
@@ -290,7 +272,7 @@ mod tests {
         // resolve_first walks all equivalents, returning the last live one.
         assert_eq!(collection.resolve_first(b"key").unwrap(), Some(b"older".to_vec()));
         let mut values = vec![VariableValue::new(b"existing", b"value")];
-        collection.resolve_multi_matches(b"key", &mut values, &KeyExclusions::default()).unwrap();
+        collection.resolve_key(b"key", &mut values, &KeyExclusions::default()).unwrap();
         assert_eq!(values.iter().map(VariableValue::value).collect::<Vec<_>>(), [b"value", b"older", b"newer"]);
 
         // Expiring the first equivalent removes the whole group, but the

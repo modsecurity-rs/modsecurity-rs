@@ -1269,6 +1269,17 @@ semantics).
   the directive is documented for this, and the recommended configuration
   sets it. Regression test:
   `instance::tests::the_collections_file_is_in_sec_data_dir`.
+- **`SecRule IP` and `&IP` see the variables of the record.** *C++:* a
+  persistent collection without a key as a target (`IP`, `SESSION`,
+  `USER`, `GLOBAL`, `RESOURCE`, and their counts `&IP`, ...) found
+  nothing: its record (`initcol`, `setsid`, ...) was looked up as one key,
+  `<record>::<SecWebAppId>::`, which no variable has. `&IP` was always 0.
+  *Here:* the target is every live variable of the transaction's record,
+  as `TX` is every variable of the transaction (and as in ModSecurity v2);
+  the variables are named as `IP:/regex/` names them. *Why:* the targets
+  are documented, and found nothing because of how the C++ code built the
+  key; the change adds matches and removes none. Regression test:
+  `variables::persistent::tests::every_variable_of_a_record`.
 
 ## Verification
 

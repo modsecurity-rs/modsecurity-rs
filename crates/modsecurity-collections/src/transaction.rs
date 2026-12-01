@@ -127,7 +127,11 @@ mod tests {
                 let mut actual = vec![VariableValue::new(b"existing", b"tail")];
                 let mut expected = actual.clone();
                 tx.resolve_multi_matches(key, &mut actual, exclusions);
-                previous.resolve_multi_matches(key, &mut expected, exclusions).unwrap();
+                // For TX the empty key is every key.
+                match key {
+                    b"" => previous.resolve_names(b"", None, &mut expected, exclusions).unwrap(),
+                    key => previous.resolve_key(key, &mut expected, exclusions).unwrap(),
+                }
                 assert_eq!(actual, expected);
             }
             for pattern in [".", "^KEY-[123]", "absent"] {
@@ -135,7 +139,7 @@ mod tests {
                 let mut actual = vec![VariableValue::new(b"existing", b"tail")];
                 let mut expected = actual.clone();
                 tx.resolve_regex(&regex, &mut actual, exclusions);
-                previous.resolve_regex(b"", &regex, &mut expected, exclusions).unwrap();
+                previous.resolve_names(b"", Some(&regex), &mut expected, exclusions).unwrap();
                 assert_eq!(actual, expected);
             }
         }

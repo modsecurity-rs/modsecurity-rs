@@ -232,21 +232,21 @@ pub(crate) mod tests {
         // multi matches: the key alone, with the collection name
         c.store_or_update_first(&k("ab"), b"4").unwrap();
         let mut l = Vec::new();
-        c.resolve_multi_matches(&k("a"), &mut l, &KeyExclusions::default()).unwrap();
+        c.resolve_key(&k("a"), &mut l, &KeyExclusions::default()).unwrap();
         assert_eq!(keys(&l), vec![k("a")]);
         assert_eq!(l[0].key_with_collection(), [b"IP:".as_slice(), &k("a")].concat());
         assert_eq!(l[0].value(), b"3");
 
         let mut l = Vec::new();
-        c.resolve_multi_matches(b"", &mut l, &KeyExclusions::default()).unwrap();
-        assert!(keys(&l).contains(&k("ab")));
+        c.resolve_names(format!("{p}::").as_bytes(), None, &mut l, &KeyExclusions::default()).unwrap();
+        assert_eq!(keys(&l), vec![k("ab"), k("a")], "every name of the compartment");
 
         // regular expression (case insensitive), in reverse key order
         let mut l = Vec::new();
         let prefix = format!("{p}::");
-        c.resolve_regex(
+        c.resolve_names(
             prefix.as_bytes(),
-            &Regex::compile("^A".as_bytes(), Case::Insensitive, Lines::Multi).unwrap(),
+            Some(&Regex::compile("^A".as_bytes(), Case::Insensitive, Lines::Multi).unwrap()),
             &mut l,
             &KeyExclusions::default(),
         )
