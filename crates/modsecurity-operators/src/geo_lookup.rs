@@ -92,42 +92,20 @@ fn mmdb_open_strerror(e: &maxminddb::MaxMindDbError) -> &'static str {
     }
 }
 
-/// `MMDB_lookup_string`'s address parsing: `getaddrinfo` with
-/// `AI_NUMERICHOST`. Returns the address or the `gai_strerror` message
-/// (which `dns_lookup`'s error carries, after a prefix of its own).
+/// The address `target` is: an IPv4 address in dotted decimal or an IPv6
+/// address, and nothing else.
 #[cfg(feature = "maxmind")]
-fn parse_numeric_host(target: &[u8]) -> Result<std::net::IpAddr, String> {
-    use dns_lookup::{AddrInfoHints, SockType, getaddrinfo};
-
-    // A name that is not text cannot be a numeric address.
-    let host = std::str::from_utf8(target).unwrap_or("\u{fffd}");
-    let hints = AddrInfoHints {
-        flags: libc::AI_NUMERICHOST,
-        address: libc::AF_UNSPEC,
-        socktype: SockType::Stream.into(),
-        protocol: 0,
-    };
-    let mut entries = getaddrinfo(Some(host), None, Some(hints)).map_err(|e| {
-        let text = e.to_string();
-        text.strip_prefix("failed to lookup address information: ").map_or(text.clone(), str::to_string)
-    })?;
-    match entries.next() {
-        Some(Ok(info)) => Ok(info.sockaddr.ip()),
-        // libmaxminddb rejects other families as an invalid lookup.
-        _ => Err("ai_family not supported".to_string()),
-    }
+fn parse_address(target: &[u8]) -> Option<std::net::IpAddr> {
+    std::str::from_utf8(target).ok()?.parse().ok()
 }
 
 #[cfg(feature = "maxmind")]
 fn maxmind_lookup(reader: &maxminddb::Reader<Vec<u8>>, target: &[u8], cx: &mut dyn Context) -> bool {
     use maxminddb::PathElement::Key;
 
-    let ip = match parse_numeric_host(target) {
-        Ok(ip) => ip,
-        Err(msg) => {
-            ms_dbg!(cx, 4, "MaxMind: Error from getaddrinfo for: {}. {}", String::from_utf8_lossy(target), msg);
-            return false;
-        }
+    let Some(ip) = parse_address(target) else {
+        ms_dbg!(cx, 4, "MaxMind: not an IP address: {}", String::from_utf8_lossy(target));
+        return false;
     };
 
     if ip.is_ipv6() && reader.metadata().ip_version == 4 {
@@ -228,22 +206,17 @@ mod tests {
         }
     }
 
+    /// An address is what `IpAddr` parses: the forms `inet_aton` also
+    /// reads (`1.2.3`, `0x7f.1`, a leading zero) and a zone are not one.
     #[cfg(feature = "maxmind")]
     #[test]
-    fn numeric_host_parsing() {
-        assert_eq!(parse_numeric_host(b"127.0.0.1").unwrap(), "127.0.0.1".parse::<std::net::IpAddr>().unwrap());
-        assert_eq!(parse_numeric_host(b"::1").unwrap(), "::1".parse::<std::net::IpAddr>().unwrap());
-        assert!(parse_numeric_host(b"www.modsecurity.org").is_err());
-    }
-
-    /// The message of an address `getaddrinfo` rejects is `gai_strerror`'s,
-    /// without the prefix `dns_lookup` puts before it.
-    #[cfg(feature = "maxmind")]
-    #[test]
-    fn address_errors_are_the_gai_strerror_text() {
-        let expected = modsecurity_native::testing::gai_strerror(libc::EAI_NONAME);
-        assert_eq!(parse_numeric_host(b"www.modsecurity.org"), Err(expected.clone()));
-        assert_eq!(parse_numeric_host(b"1.2.3.4.5"), Err(expected));
-        assert_eq!(parse_numeric_host(b"::1"), Ok("::1".parse().unwrap()));
+    fn addresses() {
+        assert_eq!(parse_address(b"127.0.0.1"), Some("127.0.0.1".parse().unwrap()));
+        assert_eq!(parse_address(b"::1"), Some("::1".parse().unwrap()));
+        for not_one in
+            [&b"www.modsecurity.org"[..], b"1.2.3.4.5", b"1.2.3", b"0x7f.1", b"fe80::1%lo", b"1.2.3.4\xff", b""]
+        {
+            assert_eq!(parse_address(not_one), None, "{not_one:?}");
+        }
     }
 }

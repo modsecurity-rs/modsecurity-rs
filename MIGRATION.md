@@ -1071,6 +1071,16 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   before. *Why:* reading a body nobody inspects only holds the response
   back. Regression test:
   `inspection::tests::a_response_type_that_is_not_listed_is_not_wanted`.
+- **`@geoLookup` reads an address as an address.** *C++:* libmaxminddb
+  parses the value with `getaddrinfo(AI_NUMERICHOST)`, which also accepts
+  the forms of `inet_aton` (`1.2.3` is 1.2.0.3, `0x7f.1`, octal with a
+  leading zero) and an IPv6 zone (`fe80::1%eth0`), and the debug log
+  carries `gai_strerror`'s text for the rest. *Here:* the value is an IPv4
+  address in dotted decimal or an IPv6 address; anything else is not
+  looked up ("MaxMind: not an IP address: ..." at debug level 4). *Why:*
+  the address a connector reports is in those forms, and reading `1.2.3`
+  as an address served no rule. Regression test:
+  `geo_lookup::tests::addresses`.
 
 Faithfully *kept* C++ quirks are documented at their site (e.g.
 `SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`
