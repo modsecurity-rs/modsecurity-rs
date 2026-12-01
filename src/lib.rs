@@ -86,7 +86,6 @@ pub mod internal {
     pub use crate::utils::string::to_hex_if_needed;
     pub use modsecurity_compat::json::{JsonValue, parse_tree};
     pub use modsecurity_native::regex::Regex;
-    pub use modsecurity_operators::libinjection_adapter::Detection;
 
     use crate::{DebugLog, RuleMessage, RulesSet, Transaction};
 
@@ -94,6 +93,7 @@ pub mod internal {
     /// every input (the unit suite's `libinjection_override: error`);
     /// `None` for another operator.
     pub fn operator_with_a_failing_detector(name: &str) -> Option<Operator> {
+        use modsecurity_operators::libinjection_adapter::Detection;
         use modsecurity_operators::{detect_sqli::DetectSQLi, detect_xss::DetectXSS};
         let matcher: Box<dyn modsecurity_operators::Operator> = match name.to_ascii_lowercase().as_str() {
             "detectsqli" => Box::new(DetectSQLi::with_detector(|_| Detection::ParserError)),

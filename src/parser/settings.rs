@@ -446,7 +446,7 @@ impl Builder<'_, '_> {
             self.driver.error(at, "", &format!("{}: Not able to open file. {}", file, lookup.looked_at));
             return Err(Failed);
         };
-        for s in expand_env(&fi, 0) {
+        for s in expand_env(&fi) {
             let lookup = find_resource(&s, &current);
             let f = lookup.path.unwrap_or_default();
             let Ok(data) = std::fs::read(&f) else {

@@ -32,7 +32,7 @@ pub fn find_resource(resource: &str, config: &str) -> ResourceLookup {
     let attempts = [(resource, false), (resource, true), (relative.as_str(), false), (relative.as_str(), true)];
     let mut looked_at = "Looking at: ".to_string();
     for (i, &(candidate, expand)) in attempts.iter().enumerate() {
-        let found = if expand { !expand_env(candidate, 0).is_empty() } else { std::fs::File::open(candidate).is_ok() };
+        let found = if expand { !expand_env(candidate).is_empty() } else { std::fs::File::open(candidate).is_ok() };
         if found {
             return ResourceLookup { path: Some(candidate.to_string()), looked_at };
         }
@@ -54,9 +54,8 @@ pub fn parent_dir(file: &str) -> String {
 
 /// The `wordexp(3)` expansion (no command substitution) of `var`, keeping
 /// only the results that can be opened.
-pub fn expand_env(var: &str, flags: i32) -> Vec<String> {
-    use modsecurity_native::posix::{WRDE_NOCMD, word_expansion};
-    word_expansion(var, flags | WRDE_NOCMD).into_iter().filter(|w| std::fs::File::open(w).is_ok()).collect()
+pub fn expand_env(var: &str) -> Vec<String> {
+    modsecurity_native::posix::word_expansion(var).into_iter().filter(|w| std::fs::File::open(w).is_ok()).collect()
 }
 
 /// Creates the directory `dir` (`mkdir(dir, mode)`), accepting an existing

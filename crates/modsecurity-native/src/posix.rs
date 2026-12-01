@@ -12,16 +12,17 @@ struct WordExpT {
 }
 
 /// `WRDE_NOCMD`: no command substitution.
-pub const WRDE_NOCMD: c_int = 1 << 2;
+const WRDE_NOCMD: c_int = 1 << 2;
 
 unsafe extern "C" {
     fn wordexp(words: *const c_char, pwordexp: *mut WordExpT, flags: c_int) -> c_int;
     fn wordfree(pwordexp: *mut WordExpT);
 }
 
-/// The words of the shell expansion of `words` (`wordexp(3)` with
-/// `flags`): empty when the expansion fails or `words` contains a NUL.
-pub fn word_expansion(words: &str, flags: c_int) -> Vec<String> {
+/// The words of the shell expansion of `words` (`wordexp(3)`), without
+/// command substitution: empty when the expansion fails, asks for a
+/// command, or `words` contains a NUL.
+pub fn word_expansion(words: &str) -> Vec<String> {
     let mut out = Vec::new();
     let Ok(c) = CString::new(words) else {
         return out;
@@ -31,7 +32,7 @@ pub fn word_expansion(words: &str, flags: c_int) -> Vec<String> {
     // fills `we_wordv` with `we_wordc` NUL terminated strings (followed by
     // a null pointer), which are copied before wordfree releases them.
     unsafe {
-        if wordexp(c.as_ptr(), &mut p, flags) == 0 {
+        if wordexp(c.as_ptr(), &mut p, WRDE_NOCMD) == 0 {
             for i in 0..p.we_wordc {
                 let w = *p.we_wordv.add(i);
                 if w.is_null() {
@@ -55,10 +56,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let name = dir.join("f-1").to_str().unwrap().to_string();
         std::fs::write(&name, b"").unwrap();
-        let words = word_expansion(&format!("{}/f-*", dir.to_str().unwrap()), WRDE_NOCMD);
+        let words = word_expansion(&format!("{}/f-*", dir.to_str().unwrap()));
         assert_eq!(words, vec![name.clone()]);
-        assert!(word_expansion("$(echo no)", WRDE_NOCMD).is_empty());
-        assert!(word_expansion("a\0b", 0).is_empty());
+        assert!(word_expansion("$(echo no)").is_empty());
+        assert!(word_expansion("a\0b").is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

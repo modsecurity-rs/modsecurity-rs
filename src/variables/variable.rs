@@ -210,12 +210,9 @@ impl Variable {
         }
     }
 
-    /// Whether `var` is in the same collection: this variable's collection
-    /// name, upper-cased, equals the one of `var`.
+    /// Whether `var` is in the same collection (names ignore case).
     pub fn belongs_to_collection(&self, var: &Variable) -> bool {
-        let a = self.collection_name().as_bytes();
-        let b = var.collection_name().as_bytes();
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_ascii_uppercase() == *y)
+        self.collection_name().eq_ignore_ascii_case(var.collection_name())
     }
 
     /// If `v` is an exclusion (`!ARGS:foo`), records its key (or regex) as
