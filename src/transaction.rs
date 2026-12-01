@@ -44,7 +44,7 @@ use crate::collection::collections::Collections;
 use crate::eval::EvalState;
 use crate::instance::ModSecurity;
 use crate::intervention::{Intervention, InterventionLog, PendingIntervention};
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rule::message::RuleMessage;
 use crate::rules_set::RulesSet;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
@@ -261,7 +261,7 @@ impl<'a> Transaction<'a> {
         t
     }
 
-    fn evaluate_phase(&mut self, phase: Phases) {
+    fn evaluate_phase(&mut self, phase: Phase) {
         crate::eval::run_phase(self.rules, phase, self);
     }
 
@@ -344,7 +344,7 @@ impl<'a> Transaction<'a> {
             return;
         }
 
-        self.evaluate_phase(Phases::Logging);
+        self.evaluate_phase(Phase::Logging);
 
         let audit = &self.rules.properties.audit_log;
         let mut parts = audit.parts();

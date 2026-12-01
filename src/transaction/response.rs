@@ -2,7 +2,7 @@
 //! the body, each step followed by the rules of its phase.
 
 use super::{BodyDirection, Transaction};
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::split;
 
@@ -33,7 +33,7 @@ impl Transaction<'_> {
             crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
             return;
         }
-        self.evaluate_phase(Phases::ResponseHeaders);
+        self.evaluate_phase(Phase::ResponseHeaders);
     }
 
     /// Adds a response header (`RESPONSE_HEADERS`,
@@ -95,7 +95,7 @@ impl Transaction<'_> {
             self.vars.response_body.set(&self.http.response_body, off);
             self.vars.response_content_length.set(self.http.response_body.len().to_string().as_bytes(), off);
         }
-        self.evaluate_phase(Phases::ResponseBody);
+        self.evaluate_phase(Phase::ResponseBody);
     }
 
     /// Whether the rules are given the response body; says why not.

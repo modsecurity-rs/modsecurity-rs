@@ -4,7 +4,7 @@
 //! `SecDefaultAction` accepts `phase` alone of them, and
 //! `SecRuleUpdateActionById` none.
 
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rule::{Id, Rule};
 use crate::utils::string::parse_digits;
 
@@ -14,7 +14,7 @@ pub enum Property {
     /// `id:N`.
     Id(Id),
     /// `phase:N` (or `request`, `response`, `logging`).
-    Phase(Phases),
+    Phase(Phase),
     /// `rev:'...'`.
     Rev(String),
     /// `ver:'...'`.
@@ -53,12 +53,12 @@ impl RuleProperty {
     /// `logging`.
     pub fn phase(name: &str, payload: &str) -> Result<Self, String> {
         let phase = match payload.to_ascii_lowercase().as_str() {
-            "0" => Phases::Connection,
-            "1" => Phases::RequestHeaders,
-            "2" | "request" => Phases::RequestBody,
-            "3" => Phases::ResponseHeaders,
-            "4" | "response" => Phases::ResponseBody,
-            "5" | "logging" => Phases::Logging,
+            "0" => Phase::Connection,
+            "1" => Phase::RequestHeaders,
+            "2" | "request" => Phase::RequestBody,
+            "3" => Phase::ResponseHeaders,
+            "4" | "response" => Phase::ResponseBody,
+            "5" | "logging" => Phase::Logging,
             _ => return Err(format!("Unknown phase: {}", payload)),
         };
         Ok(Self::new(name, Property::Phase(phase)))
@@ -123,7 +123,7 @@ mod tests {
         Ok(rule(vec![p]).rule_id)
     }
 
-    fn phase(p: &str) -> Result<Phases, String> {
+    fn phase(p: &str) -> Result<Phase, String> {
         let p = parsed(&format!("phase:{p}"), RuleProperty::phase)?;
         Ok(rule(vec![p]).phase())
     }
@@ -146,16 +146,16 @@ mod tests {
 
     #[test]
     fn phases() {
-        assert_eq!(phase("0"), Ok(Phases::Connection));
-        assert_eq!(phase("1"), Ok(Phases::RequestHeaders));
-        assert_eq!(phase("2"), Ok(Phases::RequestBody));
-        assert_eq!(phase("3"), Ok(Phases::ResponseHeaders));
-        assert_eq!(phase("4"), Ok(Phases::ResponseBody));
-        assert_eq!(phase("5"), Ok(Phases::Logging));
-        assert_eq!(phase("REQUEST"), Ok(Phases::RequestBody));
-        assert_eq!(phase("response"), Ok(Phases::ResponseBody));
-        assert_eq!(phase("logging"), Ok(Phases::Logging));
-        assert_eq!([Phases::Connection, Phases::RequestHeaders, Phases::Logging].map(Phases::number), [0, 1, 5]);
+        assert_eq!(phase("0"), Ok(Phase::Connection));
+        assert_eq!(phase("1"), Ok(Phase::RequestHeaders));
+        assert_eq!(phase("2"), Ok(Phase::RequestBody));
+        assert_eq!(phase("3"), Ok(Phase::ResponseHeaders));
+        assert_eq!(phase("4"), Ok(Phase::ResponseBody));
+        assert_eq!(phase("5"), Ok(Phase::Logging));
+        assert_eq!(phase("REQUEST"), Ok(Phase::RequestBody));
+        assert_eq!(phase("response"), Ok(Phase::ResponseBody));
+        assert_eq!(phase("logging"), Ok(Phase::Logging));
+        assert_eq!([Phase::Connection, Phase::RequestHeaders, Phase::Logging].map(Phase::number), [0, 1, 5]);
         // Anything else is refused. (An unknown name used to be accepted:
         // the rule was in no phase and never ran. C++ does the same, and
         // crashes on a number beyond `int`.)

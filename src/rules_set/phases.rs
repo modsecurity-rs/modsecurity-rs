@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::phases::{NUMBER_OF_PHASES, Phases};
+use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rules_set::entry::Entry;
 
 #[derive(Debug, Default, Clone)]
@@ -53,11 +53,11 @@ impl RulesByPhase {
         &self.rules_at_phase[phase]
     }
 
-    pub fn for_phase(&self, phase: Phases) -> &[Arc<Entry>] {
+    pub fn for_phase(&self, phase: Phase) -> &[Arc<Entry>] {
         &self.rules_at_phase[phase.index()]
     }
 
-    pub fn for_phase_mut(&mut self, phase: Phases) -> &mut [Arc<Entry>] {
+    pub fn for_phase_mut(&mut self, phase: Phase) -> &mut [Arc<Entry>] {
         &mut self.rules_at_phase[phase.index()]
     }
 }
@@ -73,7 +73,7 @@ mod tests {
         driver.rules.by_phase
     }
 
-    fn ids(phases: &RulesByPhase, phase: Phases) -> Vec<u64> {
+    fn ids(phases: &RulesByPhase, phase: Phase) -> Vec<u64> {
         phases.for_phase(phase).iter().filter_map(|r| r.unique_id()).collect()
     }
 
@@ -89,11 +89,11 @@ mod tests {
         "#,
         );
         assert_eq!(to.append(&from), Err("Rule id: 2 is duplicated\n".into()));
-        assert_eq!(ids(&to, Phases::RequestHeaders), [1]);
-        assert_eq!(ids(&to, Phases::RequestBody), [2]);
-        assert!(ids(&to, Phases::ResponseHeaders).is_empty());
-        assert_eq!(ids(&from, Phases::RequestBody), [3, 2]);
-        assert!(Arc::ptr_eq(&to.for_phase(Phases::RequestHeaders)[0], &from.for_phase(Phases::RequestHeaders)[0]));
+        assert_eq!(ids(&to, Phase::RequestHeaders), [1]);
+        assert_eq!(ids(&to, Phase::RequestBody), [2]);
+        assert!(ids(&to, Phase::ResponseHeaders).is_empty());
+        assert_eq!(ids(&from, Phase::RequestBody), [3, 2]);
+        assert!(Arc::ptr_eq(&to.for_phase(Phase::RequestHeaders)[0], &from.for_phase(Phase::RequestHeaders)[0]));
     }
 
     #[test]
@@ -107,9 +107,9 @@ mod tests {
         "#,
         );
         assert_eq!(to.append(&from), Ok(3));
-        assert_eq!(ids(&to, Phases::RequestHeaders), [1, 2, 3]);
+        assert_eq!(ids(&to, Phase::RequestHeaders), [1, 2, 3]);
         for (appended, original) in
-            to.for_phase(Phases::RequestHeaders)[1..].iter().zip(from.for_phase(Phases::RequestHeaders))
+            to.for_phase(Phase::RequestHeaders)[1..].iter().zip(from.for_phase(Phase::RequestHeaders))
         {
             assert!(Arc::ptr_eq(appended, original));
         }

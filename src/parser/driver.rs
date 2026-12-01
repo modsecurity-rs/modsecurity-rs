@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::phases::{NUMBER_OF_PHASES, Phases};
+use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::Rule;
 use crate::rules_set::RulesSet;
 use crate::rules_set::entry::Entry;
@@ -23,7 +23,7 @@ pub struct Position {
 /// followed `depth` times through its chained children.
 #[derive(Debug, Clone, Copy)]
 struct LastRule {
-    phase: Phases,
+    phase: Phase,
     index: usize,
     depth: usize,
 }
@@ -81,7 +81,7 @@ impl Driver {
 
     /// Adds a `SecMarker` to every phase.
     pub fn add_sec_marker(&mut self, marker: &str, file_name: &str, line_number: usize) {
-        for phase in Phases::ALL {
+        for phase in Phase::ALL {
             let mut rule = Marker::new(marker, file_name, line_number);
             rule.phase = phase;
             self.rules.by_phase.insert(Arc::new(Entry::Marker(rule)));
@@ -138,7 +138,7 @@ impl Driver {
             return false;
         };
 
-        for phase in Phases::ALL {
+        for phase in Phase::ALL {
             let rules = self.rules.by_phase.for_phase(phase);
             for lr in rules {
                 if lr.unique_id() == Some(id) {

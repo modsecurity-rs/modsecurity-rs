@@ -1,10 +1,10 @@
-//! The phases of a transaction ([`Phases`]), in which rules run.
+//! The phases of a transaction ([`Phase`]), in which rules run.
 
-/// The stages of an HTTP exchange at which the rules inspect what is known
+/// A stage of an HTTP exchange at which the rules inspect what is known
 /// so far. A connector must go through every phase, even when its server
 /// does not tell some of them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Phases {
+pub enum Phase {
     /// The very first information that ModSecurity can inspect, right
     /// after a connection is established.
     Connection = 0,
@@ -22,16 +22,16 @@ pub enum Phases {
     Logging = 6,
 }
 
-impl Phases {
+impl Phase {
     /// Every phase, in order.
-    pub const ALL: [Phases; NUMBER_OF_PHASES] = [
-        Phases::Connection,
-        Phases::Uri,
-        Phases::RequestHeaders,
-        Phases::RequestBody,
-        Phases::ResponseHeaders,
-        Phases::ResponseBody,
-        Phases::Logging,
+    pub const ALL: [Phase; NUMBER_OF_PHASES] = [
+        Phase::Connection,
+        Phase::Uri,
+        Phase::RequestHeaders,
+        Phase::RequestBody,
+        Phase::ResponseHeaders,
+        Phase::ResponseBody,
+        Phase::Logging,
     ];
 
     /// The position of the phase in per-phase tables.
@@ -43,15 +43,15 @@ impl Phases {
     /// two that precede the request headers.
     pub fn number(self) -> u8 {
         match self {
-            Phases::Connection | Phases::Uri => 0,
-            Phases::RequestHeaders => 1,
-            Phases::RequestBody => 2,
-            Phases::ResponseHeaders => 3,
-            Phases::ResponseBody => 4,
-            Phases::Logging => 5,
+            Phase::Connection | Phase::Uri => 0,
+            Phase::RequestHeaders => 1,
+            Phase::RequestBody => 2,
+            Phase::ResponseHeaders => 3,
+            Phase::ResponseBody => 4,
+            Phase::Logging => 5,
         }
     }
 }
 
-/// The number of [`Phases`].
+/// The number of phases ([`Phase::ALL`]).
 pub const NUMBER_OF_PHASES: usize = 7;

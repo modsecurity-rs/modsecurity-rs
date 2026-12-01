@@ -1,7 +1,7 @@
 //! An entry of a rule set: a rule, or a `SecMarker` (a position in the
 //! list that `skipAfter` jumps to).
 
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rule::Rule;
 use crate::rules_set::marker::Marker;
 
@@ -16,7 +16,7 @@ pub enum Entry {
 
 impl Entry {
     /// The phase the entry is in.
-    pub fn phase(&self) -> Phases {
+    pub fn phase(&self) -> Phase {
         match self {
             Entry::Marker(m) => m.phase,
             Entry::Rule(r) => r.phase(),

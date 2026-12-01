@@ -307,7 +307,7 @@ fn crlf_line_ends() {
 /// around a value are not part of it.
 #[test]
 fn values_without_what_surrounds_them() {
-    use crate::phases::Phases;
+    use crate::phases::Phase;
     let conf = concat!(
         "SecMarker END\n",
         "SecMarker \"QUOTED\"\n",
@@ -332,7 +332,7 @@ fn values_without_what_surrounds_them() {
     let markers: Vec<&str> = d
         .rules
         .by_phase
-        .for_phase(Phases::RequestHeaders)
+        .for_phase(Phase::RequestHeaders)
         .iter()
         .filter_map(|e| e.as_marker().map(|m| m.name.as_str()))
         .collect();
@@ -389,17 +389,17 @@ fn empty_and_comments() {
 
 #[test]
 fn chains_and_duplicates() {
-    use crate::phases::Phases;
+    use crate::phases::Phase;
     let rules = "SecRule ARGS \"@rx a\" \"id:1,phase:2,chain,deny\"\nSecRule ARGS \"@rx b\" \"chain\"\nSecRule ARGS \"@rx c\" \"t:none\"\nSecRule ARGS \"@rx d\" \"id:2,phase:2,pass\"\n";
     let mut d = Driver::new();
     assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
-    let phase = d.rules.by_phase.for_phase(Phases::RequestBody);
+    let phase = d.rules.by_phase.for_phase(Phase::RequestBody);
     assert_eq!(phase.len(), 2);
     let r = phase[0].as_rule().unwrap();
     let child = r.next_in_chain().unwrap();
     assert!(child.continues_chain());
     assert!(child.next_in_chain().is_some());
-    assert_eq!(child.phase(), Phases::RequestBody);
+    assert_eq!(child.phase(), Phase::RequestBody);
     let (n, err) = load("SecRule ARGS \"@rx a\" \"id:40\"\nSecRule ARGS \"@rx a\" \"id:40\"\n", "t");
     assert_eq!(n, -1);
     assert_eq!(err, "Rule id: 40 is duplicated\n");
@@ -409,7 +409,7 @@ fn chains_and_duplicates() {
 fn rule_lines(rules: &str) -> Vec<(u64, usize)> {
     let mut d = Driver::new();
     assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
-    let mut out: Vec<(u64, usize)> = crate::phases::Phases::ALL
+    let mut out: Vec<(u64, usize)> = crate::phases::Phase::ALL
         .iter()
         .flat_map(|&p| d.rules.by_phase.for_phase(p).iter())
         .filter_map(|r| r.as_rule().map(|r| (r.logged_id(), r.line_number())))
@@ -546,11 +546,11 @@ fn unknown_operators() {
 /// scanner's `allow` rule also matches `phase:'request'` and comes first).
 #[test]
 fn quoted_phase_name() {
-    use crate::phases::Phases;
+    use crate::phases::Phase;
     let mut d = Driver::new();
     assert!(d.parse("SecAction \"id:1,phase:'request',pass\"\n", "t"), "{}", d.rules.properties.parser_error);
-    let rule = d.rules.by_phase.for_phase(Phases::RequestBody)[0].as_rule().unwrap();
-    assert_eq!(rule.phase(), Phases::RequestBody);
+    let rule = d.rules.by_phase.for_phase(Phase::RequestBody)[0].as_rule().unwrap();
+    assert_eq!(rule.phase(), Phase::RequestBody);
     assert!(!format!("{rule:?}").contains("Allow"), "{rule:?}");
     assert_eq!(load("SecAction \"id:1,phase:'phase',pass\"\n", "t").0, -1);
 }
@@ -1082,7 +1082,7 @@ fn rule_properties_outside_of_a_rule() {
     // `phase` says which phase the default actions are for.
     let mut d = Driver::new();
     assert!(d.parse("SecDefaultAction \"phase:3,log,deny,status:403\"\n", "t"), "{}", d.rules.properties.parser_error);
-    assert_eq!(d.rules.properties.default_actions[crate::phases::Phases::ResponseHeaders.index()].actions.len(), 3);
+    assert_eq!(d.rules.properties.default_actions[crate::phases::Phase::ResponseHeaders.index()].actions.len(), 3);
 }
 
 /// The settings declared with a choice of words, `On`/`Off`, a limit or a

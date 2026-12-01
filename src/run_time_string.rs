@@ -159,7 +159,7 @@ impl RunTimeString {
 mod tests {
     use super::*;
     use crate::instance::ModSecurity;
-    use crate::phases::Phases;
+    use crate::phases::Phase;
     use crate::rules_set::RulesSet;
     use crate::variables::{VariableSelector, new_variable};
 
@@ -223,7 +223,7 @@ mod tests {
         let transaction = Transaction::new(&ms, &rules, None);
         let mut string = RunTimeString::new();
         string.append_var(variable("RULE", "id"));
-        let phase = rules.by_phase.for_phase(Phases::RequestHeaders);
+        let phase = rules.by_phase.for_phase(Phase::RequestHeaders);
         assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"10");
         assert_eq!(*string.expand_in_rule(&transaction, phase[1].as_rule().unwrap()), *b"20");
         assert_eq!(*string.expand(&transaction), *b"");

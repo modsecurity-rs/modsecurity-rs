@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::actions::action::Action;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
-use crate::phases::{NUMBER_OF_PHASES, Phases};
+use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::Rule;
 use crate::rules_set::RulesSet;
 use crate::rules_set::entry::Entry;
@@ -120,7 +120,7 @@ impl Plan {
         Plan { phases }
     }
 
-    pub(crate) fn for_phase(&self, phase: Phases) -> &[Step] {
+    pub(crate) fn for_phase(&self, phase: Phase) -> &[Step] {
         &self.phases[phase.index()]
     }
 }
@@ -265,7 +265,7 @@ mod tests {
         };
         rules
             .plan()
-            .for_phase(Phases::RequestHeaders)
+            .for_phase(Phase::RequestHeaders)
             .iter()
             .map(|step| match step {
                 Step::Marker { .. } => "marker".to_string(),
@@ -373,7 +373,7 @@ mod tests {
             Step::Rule { chain, .. } => &chain[0],
             _ => panic!("a rule"),
         };
-        let one = link(Phases::RequestHeaders);
+        let one = link(Phase::RequestHeaders);
         assert_eq!(names(&one.default_actions), ["log", "auditlog", "status"]);
         assert_eq!(names(&one.block_actions), ["deny"]);
         // The transformation is with the transformations.
@@ -383,7 +383,7 @@ mod tests {
         assert_eq!(names(&one.update_set_vars), ["setvar"]);
         assert_eq!(one.transformation_path, "t:lowercase,t:trim");
         // Phase 2 has no SecDefaultAction.
-        let two = link(Phases::RequestBody);
+        let two = link(Phase::RequestBody);
         assert!(two.default_actions.is_empty() && two.block_actions.is_empty() && two.update_actions.is_empty());
         assert!(two.default_set_vars.is_empty() && two.update_set_vars.is_empty());
     }

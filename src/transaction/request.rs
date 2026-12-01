@@ -3,7 +3,7 @@
 
 use super::arguments::ArgumentOrigin;
 use super::{BodyDirection, RequestBodyType, Transaction};
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::{getline_split, is_space, split};
 use modsecurity_transformations::url::uri_decode;
@@ -36,7 +36,7 @@ impl Transaction<'_> {
         self.vars.server_addr.set(self.http.server_ip_address.as_bytes(), off);
         self.vars.server_port.set(self.http.server_port.to_string().as_bytes(), off);
         self.vars.remote_port.set(self.http.client_port.to_string().as_bytes(), off);
-        self.evaluate_phase(Phases::Connection);
+        self.evaluate_phase(Phase::Connection);
     }
 
     /// Records the request line (URI, method, HTTP version) and fills the
@@ -139,7 +139,7 @@ impl Transaction<'_> {
             crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
             return;
         }
-        self.evaluate_phase(Phases::RequestHeaders);
+        self.evaluate_phase(Phase::RequestHeaders);
     }
 
     /// Adds a request header (`REQUEST_HEADERS`, `AUTH_TYPE`).
@@ -233,7 +233,7 @@ impl Transaction<'_> {
             self.body.withheld = true;
         }
 
-        self.evaluate_phase(Phases::RequestBody);
+        self.evaluate_phase(Phase::RequestBody);
     }
 
     /// [`Self::append_request_body`] with the content of a file.

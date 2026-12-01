@@ -22,7 +22,7 @@ pub use property::{Property, RuleProperty};
 
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
 use crate::rule::sec_rule_script::Script;
 use crate::transaction::Transaction;
@@ -102,7 +102,7 @@ pub struct Rule {
     /// Where the rule was read.
     file_name: String,
     line_number: usize,
-    phase: Phases,
+    phase: Phase,
     /// `id:N`: every `SecRule` that starts a chain has one.
     rule_id: Option<Id>,
     metadata: Metadata,
@@ -135,7 +135,7 @@ impl Rule {
         let mut r = Rule {
             file_name: file_name.to_string(),
             line_number,
-            phase: Phases::RequestHeaders,
+            phase: Phase::RequestHeaders,
             rule_id: None,
             metadata: Metadata::default(),
             chain: Chain::default(),
@@ -218,11 +218,11 @@ impl Rule {
     }
 
     /// The phase the rule runs in.
-    pub fn phase(&self) -> Phases {
+    pub fn phase(&self) -> Phase {
         self.phase
     }
 
-    pub fn set_phase(&mut self, phase: Phases) {
+    pub fn set_phase(&mut self, phase: Phase) {
         self.phase = phase;
     }
 

@@ -1,17 +1,17 @@
 //! The rules of one phase: which run, and what stops them.
 
 use crate::actions::disruptive::allow::AllowType;
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rules_set::RulesSet;
 use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
 
 /// Runs the rules of `phase`, honouring `allow`, `skip`, `skipAfter`,
 /// the rule removals and a disruptive intervention.
-pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a>) {
+pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, t: &mut Transaction<'a>) {
     crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
 
-    if t.eval.allow_type == Some(AllowType::FromNowOn) && phase != Phases::Logging {
+    if t.eval.allow_type == Some(AllowType::FromNowOn) && phase != Phase::Logging {
         crate::ms_dbg!(
             t,
             9,
@@ -19,7 +19,7 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a
         );
         return;
     }
-    if t.eval.allow_type == Some(AllowType::Request) && phase <= Phases::RequestBody {
+    if t.eval.allow_type == Some(AllowType::Request) && phase <= Phase::RequestBody {
         crate::ms_dbg!(
             t,
             9,

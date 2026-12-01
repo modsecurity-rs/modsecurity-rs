@@ -23,7 +23,7 @@ use crate::parser::driver::Position;
 use crate::parser::syntax::{
     self, ActionKind, Directive, Modifier, Piece, Selector, SetVarOp, Target, UpdateBy, VarRef,
 };
-use crate::phases::Phases;
+use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
 use crate::rule::sec_rule_script::Script;
 use crate::rule::{Property, Rule, RuleKind, RuleProperty};
@@ -440,7 +440,7 @@ impl Builder<'_, '_> {
     fn sec_default_action(&mut self, list: Vec<ParsedAction>) -> Res<()> {
         let mut has_disruptive = false;
         let mut defaults = PhaseDefaults::default();
-        let mut phase = Phases::RequestHeaders;
+        let mut phase = Phase::RequestHeaders;
         for parsed in list {
             match parsed {
                 // The phase it is for; no other property of a rule.
