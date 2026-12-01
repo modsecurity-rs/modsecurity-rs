@@ -301,6 +301,33 @@ v\r\n\
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// `FILES_TMP_CONTENT` is the file as it is saved, line breaks
+    /// included. (The line break held back at the end of each line, in
+    /// case the boundary followed, was written to the file but left out
+    /// of the variable.)
+    #[test]
+    fn files_tmp_content_is_the_file() {
+        let dir = std::env::temp_dir().join(format!("msrs-multipart-content-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ms = ModSecurity::new();
+        let mut rules = new_rules();
+        rules.properties.settings.tmp_save_uploaded_files = Some(true);
+        rules.properties.settings.upload_directory = Some(dir.to_string_lossy().into_owned());
+        let ct = ct("0000");
+        let body = b"--0000\r\n\
+Content-Disposition: form-data; name=\"f\"; filename=\"f.txt\"\r\n\r\n\
+first line\r\nsecond\nthird\r\n\r\n\
+--0000--\r\n";
+        let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
+        let name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
+        let saved = std::fs::read(&name).unwrap();
+        assert_eq!(saved, b"first line\r\nsecond\nthird\r\n");
+        assert_eq!(t.vars.files_tmp_content.resolve_first(b"f").unwrap(), saved);
+        assert_eq!(t.vars.files_sizes.resolve_first(b"f").unwrap(), saved.len().to_string().as_bytes());
+        drop(t);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn upload_file_limit() {
         let dir = std::env::temp_dir().join(format!("msrs-multipart-limit-{}", std::process::id()));

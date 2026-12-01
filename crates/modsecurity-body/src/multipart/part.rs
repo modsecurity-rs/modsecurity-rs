@@ -461,12 +461,15 @@ impl Multipart {
         }
         let tmp = Arc::clone(file.tmp_file.as_ref().expect("temporary file"));
 
-        // write the reserve first
+        // write the reserve first: the line break held back from the last
+        // buffer, which was not the boundary's (`FILES_TMP_CONTENT` is
+        // the file, line breaks included)
         if !self.reserve.is_empty() {
             if !tmp.write(self.reserve) {
                 self.fail(cx, 1, format!("Multipart: writing to \"{}\" failed", tmp.filename()));
                 return false;
             }
+            mpp.value.extend_from_slice(self.reserve);
             mpp.grow_file(self.reserve.len(), offset);
         }
 

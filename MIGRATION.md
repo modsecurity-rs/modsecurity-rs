@@ -1315,6 +1315,16 @@ semantics).
   no longer matches the variable it excludes. *Why:* approved by the
   owner (a detection change: the rule writer's exclusion is honoured).
   Regression test: `variables::persistent::tests::exclusions_name_variables`.
+- **`FILES_TMP_CONTENT` keeps the file's line breaks.** *C++:* the
+  multipart parser holds back the line break at the end of each line of a
+  part, in case the boundary follows, and adds it before the next data:
+  it was written to the temporary file but not added to the variable, so
+  `FILES_TMP_CONTENT` was the file without its line breaks (`line one`
+  and `line two` gave `line oneline two`). *Here:* the variable is the
+  file as it is saved. *Why:* rules see what was uploaded (a pattern
+  anchored at a line, or spanning two, matches as in the file).
+  Regression test:
+  `transaction::body::tests::multipart::tests::files_tmp_content_is_the_file`.
 
 ## Verification
 
