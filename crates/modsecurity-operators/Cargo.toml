@@ -24,7 +24,7 @@ modsecurity-native = { path = "../modsecurity-native" }
 # The byte helpers and the C number conversions.
 modsecurity-compat = { path = "../modsecurity-compat" }
 # @detectSQLi and @detectXSS.
-libinjection = { path = "../../others/libinjection" }
+libinjection = { path = "../libinjection" }
 # @pm, @pmFromFile and @pmf: the phrase matcher, in place of the C++ ACMP,
 # which misses matches and reports phrases that are not in the list.
 aho-corasick = "1"

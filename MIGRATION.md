@@ -23,7 +23,7 @@ since (`REFACTORING.md` has each step); this is where the C++ code is now:
 | `src/parser/seclang-scanner.ll`, `seclang-parser.yy` | `crates/modsecurity-seclang` (a `pest` grammar, and the shapes of directive values) and `src/parser/` (`build.rs`, `settings.rs`: what the directives mean) |
 | `src/parser/driver.cc` | `src/parser/driver.rs` |
 | `src/utils/` | `src/utils/` (files, the HTTPS client, digests); the GeoIP database with `@geoLookup` in `crates/modsecurity-operators`; string and number helpers, ACMP and the IP tree in `crates/modsecurity-compat`; PCRE2 in `crates/modsecurity-native` |
-| `others/libinjection` (C submodule) | `others/libinjection` (pure Rust crate) |
+| `others/libinjection` (C submodule) | `crates/libinjection` (pure Rust crate) |
 | `others/mbedtls` | `md-5` / `sha1` crates; base64 in `crates/modsecurity-transformations` |
 | `test/regression`, `test/unit`, `test/common` | `test/regression`, `test/unit`, `test/common` (+ `test/suites.rs` for `cargo test`) |
 | `tools/rules-check` | `tools/rules-check` |

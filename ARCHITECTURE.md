@@ -20,7 +20,7 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2, libxml2, LMDB, ssdeep, Lua helpers, libc. With `modsecurity-capi` and the nginx connector, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
 | `modsecurity-nginx` | `connectors/nginx` | The nginx module. It uses the engine's Rust API directly, not the C API. |
-| `libinjection` | `others/libinjection` | SQL injection and XSS detection, in Rust, used by `@detectSQLi` and `@detectXSS`. |
+| `libinjection` | `crates/libinjection` | SQL injection and XSS detection, in Rust, used by `@detectSQLi` and `@detectXSS`. |
 | example | `examples/axum` | An axum server behind the tower middleware. |
 
 Dependencies point one way. `native` is at the bottom; `compat` and

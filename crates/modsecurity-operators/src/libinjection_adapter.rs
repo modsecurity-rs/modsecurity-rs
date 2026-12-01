@@ -2,7 +2,7 @@
 //! `@detectXSS` run them.
 //!
 //! libinjection is provided by the pure Rust `libinjection` crate
-//! (vendored under `others/libinjection`). Its SQLi detector follows
+//! (`crates/libinjection`). Its SQLi detector follows
 //! libinjection's fingerprinting; its XSS detector is a different
 //! (blocklist based) design, so `@detectXSS` verdicts can differ from the C
 //! library on some inputs. The Rust detectors never report a parser error;

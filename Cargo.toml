@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
     ".",
-    "others/libinjection",
+    "crates/libinjection",
     "crates/modsecurity-native",
     "crates/modsecurity-transformations",
     "crates/modsecurity-seclang",
@@ -22,7 +22,7 @@ members = [
 # modsecurity-axum-example`.
 default-members = [
     ".",
-    "others/libinjection",
+    "crates/libinjection",
     "crates/modsecurity-native",
     "crates/modsecurity-transformations",
     "crates/modsecurity-seclang",
