@@ -84,20 +84,20 @@ impl Driver {
         for phase in Phases::ALL {
             let mut rule = Marker::new(marker, file_name, line_number);
             rule.phase = phase;
-            self.rules.rules_set_phases.insert(Arc::new(Entry::Marker(rule)));
+            self.rules.by_phase.insert(Arc::new(Entry::Marker(rule)));
         }
     }
 
     /// Adds a `SecAction` rule (a `SecRule` or `SecRuleScript` is added by
     /// [`Self::add_sec_rule`], which also chains it).
     pub fn add_rule(&mut self, rule: Rule) {
-        self.rules.rules_set_phases.insert(Arc::new(Entry::Rule(rule)));
+        self.rules.by_phase.insert(Arc::new(Entry::Rule(rule)));
     }
 
     /// The rule `last_rule` points to.
     fn last_rule_mut(&mut self) -> Option<&mut Rule> {
         let lr = self.last_rule?;
-        let arc = self.rules.rules_set_phases.for_phase_mut(lr.phase).get_mut(lr.index)?;
+        let arc = self.rules.by_phase.for_phase_mut(lr.phase).get_mut(lr.index)?;
         // While parsing, the driver holds the only reference to its rules.
         let mut r = Arc::get_mut(arc)?.as_rule_mut()?;
         for _ in 0..lr.depth {
@@ -139,7 +139,7 @@ impl Driver {
         };
 
         for phase in Phases::ALL {
-            let rules = self.rules.rules_set_phases.for_phase(phase);
+            let rules = self.rules.by_phase.for_phase(phase);
             for lr in rules {
                 if lr.unique_id() == Some(id) {
                     self.rules.properties.parser_error.push_str(&format!("Rule id: {} is duplicated\n", id));
@@ -149,8 +149,8 @@ impl Driver {
         }
 
         let phase = r.phase();
-        self.rules.rules_set_phases.insert(Arc::new(Entry::Rule(r)));
-        let index = self.rules.rules_set_phases.for_phase(phase).len() - 1;
+        self.rules.by_phase.insert(Arc::new(Entry::Rule(r)));
+        let index = self.rules.by_phase.for_phase(phase).len() - 1;
         self.last_rule = Some(LastRule { phase, index, depth: 0 });
         true
     }

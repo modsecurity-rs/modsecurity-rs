@@ -1,7 +1,7 @@
 #[cfg(feature = "libxml2")]
 mod tests {
     use crate::actions::rule_action::RuleAction;
-    use crate::actions::xmlns::XmlNS;
+    use crate::actions::xmlns::XmlNs;
     use crate::instance::ModSecurity;
     use crate::operators::operator::Operator;
     use crate::rule::{Rule, RuleKind};
@@ -23,7 +23,7 @@ mod tests {
             let x = {
                 let text = format!("xmlns:{}={}", scope, href);
                 let (name, payload) = crate::actions::action::name_and_payload(&text);
-                XmlNS::new(name, payload)
+                XmlNs::new(name, payload)
             }
             .unwrap();
             acts.push(RuleAction::from(x));
@@ -81,7 +81,7 @@ mod tests {
         for mode in [Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
             let ms = ModSecurity::new();
             let mut rules = new_rules();
-            rules.properties.settings.sec_xml_parse_xml_into_args = mode;
+            rules.properties.settings.parse_xml_into_args = mode;
             let t = xml(&ms, &rules, body);
             let mut l = Vec::new();
             t.vars.args.resolve(&mut l);
@@ -109,7 +109,7 @@ mod tests {
         // SecArgumentsLimit stops the SAX parser
         let ms = ModSecurity::new();
         let mut rules = new_rules();
-        rules.properties.settings.sec_xml_parse_xml_into_args = Some(ParseXmlIntoArgs::On);
+        rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::On);
         rules.properties.settings.arguments_limit = Some(2);
         let t = xml(&ms, &rules, b"<a><b>1</b><b>2</b><b>3</b><b>4</b></a>");
         assert_eq!(t.vars.args.len(), 2);
@@ -125,7 +125,7 @@ mod tests {
         let body = format!("<{a}><{b}>{}</{b}></{a}>", "<v/>".repeat(10_000));
         let ms = ModSecurity::new();
         let mut rules = new_rules();
-        rules.properties.settings.sec_xml_parse_xml_into_args = Some(ParseXmlIntoArgs::OnlyArgs);
+        rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::OnlyArgs);
         let t = xml(&ms, &rules, body.as_bytes());
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
@@ -145,7 +145,7 @@ mod tests {
         for mode in [Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
             let ms = ModSecurity::new();
             let mut rules = new_rules();
-            rules.properties.settings.sec_xml_parse_xml_into_args = mode;
+            rules.properties.settings.parse_xml_into_args = mode;
             // (The SAX handler that parses into ARGS has no entity
             // callbacks, so the document fails there.)
             let t = xml(&ms, &rules, body);
@@ -154,7 +154,7 @@ mod tests {
         // Abandoned: the transaction ends before the body is complete.
         let ms = ModSecurity::new();
         let mut rules = new_rules();
-        rules.properties.settings.sec_xml_parse_xml_into_args = Some(ParseXmlIntoArgs::On);
+        rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::On);
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("200.249.12.31", 123, "200.249.12.31", 80);
         t.process_uri(b"/", b"POST", b"1.1");
@@ -187,7 +187,7 @@ mod tests {
 <Envelope><Body><getInput><id type="string">12123</id></getInput></Body></Envelope>"#;
         let ms = ModSecurity::new();
         let mut rules = new_rules();
-        rules.properties.settings.sec_xml_external_entity = Some(true);
+        rules.properties.settings.xml_external_entity = Some(true);
         let dtd_path = format!("{}SoapEnvelope.dtd", DATA);
         let dtd = dtd_op(&dtd_path).unwrap();
         let bad_dtd = dtd_op(&format!("{}SoapEnvelope-bad.dtd", DATA)).unwrap();
@@ -248,7 +248,7 @@ mod tests {
         let body = br#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE author [<!ELEMENT book ANY><!ENTITY js SYSTEM "/etc/hostname">]><bookstore><book>&js;</book></bookstore>"#;
         let ms = ModSecurity::new();
         let mut rules = new_rules();
-        rules.properties.settings.sec_xml_external_entity = Some(false);
+        rules.properties.settings.xml_external_entity = Some(false);
         let dtd = dtd_op(&format!("{}SoapEnvelope.dtd", DATA)).unwrap();
         let mut t = xml(&ms, &rules, body);
         // the DTD cannot be loaded either: the loader is libxml2-wide
@@ -276,9 +276,9 @@ mod tests {
 
         let ms = ModSecurity::new();
         let mut on = new_rules();
-        on.properties.settings.sec_xml_external_entity = Some(true);
+        on.properties.settings.xml_external_entity = Some(true);
         let mut off = new_rules();
-        off.properties.settings.sec_xml_external_entity = Some(false);
+        off.properties.settings.xml_external_entity = Some(false);
 
         let mut t = xml(&ms, &on, soap);
         assert!(!validate(&xsd, &mut t), "{:?}", log(&on));

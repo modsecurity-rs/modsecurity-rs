@@ -16,13 +16,13 @@ impl<'a> RuleRun<'_, 'a> {
     pub(super) fn sec_rule(&mut self, sec_rule: &'a SecRule) -> bool {
         let rule = self.rule;
         let link = self.link;
-        let mut global_ret = false;
+        let mut matched = false;
 
         self.log_operator(sec_rule);
 
         // The transaction's buffers, reused by every rule (a chained rule
         // evaluated below gets fresh ones); given back after the loop.
-        let EvalScratch { mut vars, mut e, mut values } = std::mem::take(&mut self.t.eval.scratch);
+        let EvalScratch { mut vars, mut values, mut transformed } = std::mem::take(&mut self.t.eval.scratch);
         vars.clear();
         self.targets(sec_rule, &mut vars);
         // Only the rules of a chain with `sanitizeMatchedBytes` keep what
@@ -36,9 +36,9 @@ impl<'a> RuleRun<'_, 'a> {
         }
 
         for &var in &vars {
-            e.clear();
-            var.evaluate(self.t, Some(rule), &mut e);
-            for v in e.drain(..) {
+            values.clear();
+            var.evaluate(self.t, Some(rule), &mut values);
+            for v in values.drain(..) {
                 let value = v.value();
                 let key = v.key_with_collection();
 
@@ -47,9 +47,9 @@ impl<'a> RuleRun<'_, 'a> {
                     continue;
                 }
 
-                self.transform(&link.transformations, value, &mut values);
+                self.transform(&link.transformations, value, &mut transformed);
 
-                for (value_after_trans, path) in &values {
+                for (value_after_trans, path) in &transformed {
                     crate::ms_dbg!(
                         self.t,
                         9,
@@ -80,18 +80,18 @@ impl<'a> RuleRun<'_, 'a> {
                         }
                         self.run_actions_on_match();
                         self.log(LogPoint::EachMatch);
-                        global_ret = true;
+                        matched = true;
                     }
                 }
             }
         }
         vars.clear();
-        self.t.eval.scratch = EvalScratch { vars, e, values };
+        self.t.eval.scratch = EvalScratch { vars, values, transformed };
         if keeps_matched_bytes {
             self.t.eval.match_ranges = None;
         }
 
-        if !global_ret {
+        if !matched {
             crate::ms_dbg!(self.t, 4, "Rule returned 0.");
             return false;
         }
@@ -108,9 +108,9 @@ impl<'a> RuleRun<'_, 'a> {
             };
             crate::ms_dbg!(self.t, 4, "Executing chained rule.");
             self.t.eval.chained_rule_parents.push(rule);
-            let recursive_global_ret = RuleRun::new(child, self.chained, self.t, self.rm).run();
+            let chain_matched = RuleRun::new(child, self.chained, self.t, self.rm).run();
             self.t.eval.chained_rule_parents.pop();
-            if !recursive_global_ret {
+            if !chain_matched {
                 return false;
             }
         }

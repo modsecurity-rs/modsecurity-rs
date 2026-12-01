@@ -36,7 +36,7 @@ impl Computed {
         // variable in the rule.
         let (key, value): (&str, String) = match self {
             // Seconds with six decimals.
-            Computed::Duration => ("DURATION", format!("{:.6}", cpu_seconds() - t.creation_time_stamp)),
+            Computed::Duration => ("DURATION", format!("{:.6}", cpu_seconds() - t.cpu_time_at_creation)),
             // Each part is zero padded to two digits.
             Computed::ModsecBuild => (
                 "MODSEC_BUILD",

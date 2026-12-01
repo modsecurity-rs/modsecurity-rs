@@ -71,10 +71,10 @@ pub(crate) fn with_macros(name: &str, z: RunTimeString) -> ParsedAction {
         "logdata" => RuleAction::LogData(actions::log_data::LogData::with_rts(z)),
         "msg" => RuleAction::Msg(actions::msg::Msg::with_rts(z)),
         "redirect" => disruptive::redirect::Redirect::with_rts(z).into(),
-        "setenv" => actions::set_env::SetENV::with_rts(z).into(),
-        "setrsc" => actions::set_rsc::SetRSC::with_rts(z).into(),
-        "setsid" => actions::set_sid::SetSID::with_rts(z).into(),
-        "setuid" => actions::set_uid::SetUID::with_rts(z).into(),
+        "setenv" => actions::set_env::SetEnv::with_rts(z).into(),
+        "setrsc" => actions::set_rsc::SetRsc::with_rts(z).into(),
+        "setsid" => actions::set_sid::SetSid::with_rts(z).into(),
+        "setuid" => actions::set_uid::SetUid::with_rts(z).into(),
         _ => RuleAction::Tag(actions::tag::Tag::with_rts(z)),
     };
     ParsedAction::Action(a)
@@ -211,7 +211,7 @@ const PLAIN: &[(&str, Accepts, Build)] = &[
     ("skipafter", word, |n, p| Ok(other(actions::skip_after::SkipAfter::new(n, p)))),
     ("status", number, |n, p| data::status::Status::new(n, p).map(other)),
     ("ver", quoted_text, |n, p| Ok(ParsedAction::Property(RuleProperty::ver(n, p)))),
-    ("xmlns", word, |n, p| actions::xmlns::XmlNS::new(n, p).map(other)),
+    ("xmlns", word, |n, p| actions::xmlns::XmlNs::new(n, p).map(other)),
 ];
 
 /// An action other than `setvar`, `initcol` and the actions with macros:

@@ -158,7 +158,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         if !logged_here {
             return;
         }
-        self.t.outcome.rules_messages.push(self.rm.clone());
+        self.t.outcome.rule_messages.push(self.rm.clone());
         if !self.rm.is_disruptive {
             self.t.server_log(self.rm);
         }

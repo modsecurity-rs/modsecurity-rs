@@ -21,12 +21,12 @@ pub struct InspectFile {
 }
 
 impl InspectFile {
-    /// Finds the program or script `param` names; `param2` is the
+    /// Finds the program or script `param` names; `config_file` is the
     /// configuration file of the rule.
-    pub fn new(param: Param, param2: &str) -> Result<Self, String> {
+    pub fn new(param: Param, config_file: &str) -> Result<Self, String> {
         let name = param.literal_lossy();
 
-        let lookup = find_resource(&name, param2);
+        let lookup = find_resource(&name, config_file);
         let file = lookup.path.unwrap_or_default();
         if std::fs::File::open(&file).is_err() {
             return Err(format!("Failed to open file: {}. {}", name, lookup.looked_at));

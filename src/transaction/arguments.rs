@@ -106,7 +106,7 @@ impl ArgumentWriter<'_> {
 /// The separator of the arguments of a query string or a URL-encoded body
 /// (`SecArgumentSeparator`).
 pub(crate) fn argument_separator(rules: &RulesSet) -> u8 {
-    let separator = rules.properties.settings.sec_argument_separator.as_ref();
+    let separator = rules.properties.settings.argument_separator.as_ref();
     separator.and_then(|s| s.as_bytes().first().copied()).unwrap_or(b'&')
 }
 
@@ -159,7 +159,7 @@ mod tests {
     fn form_decoding_preserves_bytes_offsets_and_limit_logging() {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
-        rules.properties.settings.sec_argument_separator = Some(";".into());
+        rules.properties.settings.argument_separator = Some(";".into());
         rules.properties.settings.arguments_limit = Some(2);
         let mut t = Transaction::new(&ms, &rules, None);
         t.vars.offset = 77;

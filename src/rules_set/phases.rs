@@ -6,13 +6,13 @@ use crate::phases::{NUMBER_OF_PHASES, Phases};
 use crate::rules_set::entry::Entry;
 
 #[derive(Debug, Default, Clone)]
-pub struct RulesSetPhases {
+pub struct RulesByPhase {
     /// One list per phase, plus an eighth that stays empty (`dump` prints
     /// it too).
     rules_at_phase: [Vec<Arc<Entry>>; NUMBER_OF_PHASES + 1],
 }
 
-impl RulesSetPhases {
+impl RulesByPhase {
     /// Adds the rule to its phase.
     pub fn insert(&mut self, rule: Arc<Entry>) {
         self.rules_at_phase[rule.phase().index()].push(rule);
@@ -21,7 +21,7 @@ impl RulesSetPhases {
     /// Merges `from` into `self` phase by phase, refusing duplicated
     /// ids (see [`Entry::unique_id`]). Returns the number of appended rules. On a duplicate
     /// the phases before it stay appended.
-    pub fn append(&mut self, from: &RulesSetPhases) -> Result<usize, String> {
+    pub fn append(&mut self, from: &RulesByPhase) -> Result<usize, String> {
         let mut ids: Vec<u64> = self.rules_at_phase.iter().flatten().filter_map(|r| r.unique_id()).collect();
         ids.sort();
         let mut amount_of_rules = 0;
@@ -67,13 +67,13 @@ mod tests {
     use super::*;
     use crate::parser::driver::Driver;
 
-    fn parse(text: &str) -> RulesSetPhases {
+    fn parse(text: &str) -> RulesByPhase {
         let mut driver = Driver::new();
         assert!(driver.parse(text, "merge-test"), "{}", driver.rules.properties.parser_error);
-        driver.rules.rules_set_phases
+        driver.rules.by_phase
     }
 
-    fn ids(phases: &RulesSetPhases, phase: Phases) -> Vec<u64> {
+    fn ids(phases: &RulesByPhase, phase: Phases) -> Vec<u64> {
         phases.for_phase(phase).iter().filter_map(|r| r.unique_id()).collect()
     }
 

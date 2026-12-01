@@ -188,7 +188,7 @@ impl Transaction<'_> {
     /// Whether the rules are given the request body: `SecRequestBodyAccess`,
     /// unless a rule changed it with `ctl:requestBodyAccess`.
     pub(super) fn request_body_access(&self) -> bool {
-        if self.rules.properties.settings.sec_request_body_access == Some(false) {
+        if self.rules.properties.settings.request_body_access == Some(false) {
             if self.ctl.request_body_access != Some(true) {
                 crate::ms_dbg!(self, 4, "Request body processing is disabled");
                 return false;
@@ -333,7 +333,7 @@ impl Transaction<'_> {
 #[cfg(feature = "libxml2")]
 impl modsecurity_body::xml::Context for Transaction<'_> {
     fn external_entities(&self) -> bool {
-        self.rules.properties.settings.sec_xml_external_entity == Some(true)
+        self.rules.properties.settings.xml_external_entity == Some(true)
     }
 
     fn args_mode(&self) -> modsecurity_body::xml::IntoArgs {

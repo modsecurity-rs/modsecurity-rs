@@ -5,25 +5,25 @@ use crate::actions::context::ActionContext;
 use crate::run_time_string::RunTimeString;
 
 #[derive(Debug)]
-pub struct SetSID {
+pub struct SetSid {
     pub string: RunTimeString,
 }
 
-impl SetSID {
+impl SetSid {
     pub fn with_rts(z: RunTimeString) -> Self {
-        SetSID { string: z }
+        SetSid { string: z }
     }
 }
 
-impl Action for SetSID {
+impl Action for SetSid {
     fn name(&self) -> &str {
         "setsid"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        let col_name_expanded = cx.expand(&self.string);
-        crate::ms_dbg!(cx, 8, "Session ID initiated with value: '{}'.", String::from_utf8_lossy(&col_name_expanded));
-        cx.set_session_id(col_name_expanded);
+        let session_id = cx.expand(&self.string);
+        crate::ms_dbg!(cx, 8, "Session ID initiated with value: '{}'.", String::from_utf8_lossy(&session_id));
+        cx.set_session_id(session_id);
     }
 }
 
@@ -31,8 +31,8 @@ impl Action for SetSID {
 mod tests {
     use super::*;
     use crate::actions::init_col::InitCol;
-    use crate::actions::set_rsc::SetRSC;
-    use crate::actions::set_uid::SetUID;
+    use crate::actions::set_rsc::SetRsc;
+    use crate::actions::set_uid::SetUid;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
     use crate::test_support::*;
@@ -47,13 +47,13 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
 
-        SetSID::with_rts(rts("s1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetSid::with_rts(rts("s1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.session.key(), b"s1");
         assert!(has_log(&t, "Session ID initiated with value: 's1'."));
-        SetUID::with_rts(rts("u1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetUid::with_rts(rts("u1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.user.key(), b"u1");
         assert!(has_log(&t, "User collection initiated with value: 'u1'."));
-        SetRSC::with_rts(rts("r1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetRsc::with_rts(rts("r1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.resource.key(), b"r1");
         assert!(has_log(&t, "RESOURCE initiated with value: 'r1'."));
 

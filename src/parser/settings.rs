@@ -215,10 +215,10 @@ fn directive(keyword: &str) -> Option<Directive> {
         // --- The engine and what it inspects -------------------------------
         "secruleengine" => choice(
             &[("Off", RuleEngine::Disabled), ("On", RuleEngine::Enabled), ("DetectionOnly", RuleEngine::DetectionOnly)],
-            |p, e| p.settings.sec_rule_engine = Some(e),
+            |p, e| p.settings.rule_engine = Some(e),
         ),
-        "secrequestbodyaccess" => on_off(|p, on| p.settings.sec_request_body_access = Some(on)),
-        "secresponsebodyaccess" => on_off(|p, on| p.settings.sec_response_body_access = Some(on)),
+        "secrequestbodyaccess" => on_off(|p, on| p.settings.request_body_access = Some(on)),
+        "secresponsebodyaccess" => on_off(|p, on| p.settings.response_body_access = Some(on)),
         "secresponsebodymimetype" => value(FREE_TEXT_LINE, |b, v| {
             let tokens: std::collections::BTreeSet<&str> = v.text.split_ascii_whitespace().collect();
             let t = &mut b.driver.rules.properties.response_body_type_to_be_inspected;
@@ -235,10 +235,10 @@ fn directive(keyword: &str) -> Option<Directive> {
             t.value.clear();
             Ok(())
         }),
-        "secxmlexternalentity" => on_off(|p, on| p.settings.sec_xml_external_entity = Some(on)),
+        "secxmlexternalentity" => on_off(|p, on| p.settings.xml_external_entity = Some(on)),
         "secparsexmlintoargs" => choice(
             &[("OnlyArgs", ParseXmlIntoArgs::OnlyArgs), ("Off", ParseXmlIntoArgs::Off), ("On", ParseXmlIntoArgs::On)],
-            |p, x| p.settings.sec_xml_parse_xml_into_args = Some(x),
+            |p, x| p.settings.parse_xml_into_args = Some(x),
         ),
         // The third form (free text up to the end of the line), which is
         // accepted and ignored, wins when it is longer: with more text
@@ -252,7 +252,7 @@ fn directive(keyword: &str) -> Option<Directive> {
                 if v.text.len() != 1 {
                     return b.fail("Argument separator should be set to a single character.");
                 }
-                b.driver.rules.properties.settings.sec_argument_separator = Some(v.text.clone());
+                b.driver.rules.properties.settings.argument_separator = Some(v.text.clone());
                 Ok(())
             },
         ),
@@ -264,7 +264,7 @@ fn directive(keyword: &str) -> Option<Directive> {
         "sechttpblkey" => text(FREE_TEXT_LINE, |p, key| p.settings.httpbl_key = Some(key)),
         "secwebappid" => {
             text(&[(SepQuoted(FreeText), DoubleAndSingle), (Sep(FreeTextNewLine), DoubleAndSingle)], |p, id| {
-                p.settings.sec_web_app_id = Some(id)
+                p.settings.web_app_id = Some(id)
             })
         }
         "seccomponentsignature" => text(QUOTED_TEXT, |p, signature| p.components.push(signature)),

@@ -21,9 +21,9 @@ pub struct FuzzyHash {
 
 impl FuzzyHash {
     /// Reads the hashes of the file `param` names (`file threshold`);
-    /// `param2` is the configuration file of the rule.
+    /// `config_file` is the configuration file of the rule.
     #[cfg(feature = "ssdeep")]
-    pub fn new(param: Param, param2: &str, resources: &dyn Resources) -> Result<Self, String> {
+    pub fn new(param: Param, config_file: &str, resources: &dyn Resources) -> Result<Self, String> {
         let Some(pos) = param.literal.iter().rposition(|&c| c == b' ') else {
             return Err("Please use @fuzzyHash with filename and value".to_string());
         };
@@ -34,7 +34,7 @@ impl FuzzyHash {
             return Err(format!("Expecting a digit, got: {}", String::from_utf8_lossy(digit)));
         };
 
-        let lookup = resources.find(&file, param2);
+        let lookup = resources.find(&file, config_file);
         // A file that cannot be read completely is not used at all.
         let Ok(content) = std::fs::read(lookup.path.unwrap_or_default()) else {
             return Err(format!(
@@ -54,7 +54,7 @@ impl FuzzyHash {
 
     /// Without ssdeep there is no such operator.
     #[cfg(not(feature = "ssdeep"))]
-    pub fn new(_param: Param, _param2: &str, _resources: &dyn Resources) -> Result<Self, String> {
+    pub fn new(_param: Param, _config_file: &str, _resources: &dyn Resources) -> Result<Self, String> {
         Err("@fuzzyHash: SSDEEP support was not enabled during the compilation.".to_string())
     }
 }

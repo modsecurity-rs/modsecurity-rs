@@ -39,7 +39,7 @@ impl CtlOverrides {
         CtlOverrides {
             rule_engine: None,
             request_body_access: None,
-            parse_xml_into_args: rules.properties.settings.sec_xml_parse_xml_into_args,
+            parse_xml_into_args: rules.properties.settings.parse_xml_into_args,
             audit_engine: None,
             audit_log_modifier: Vec::new(),
             rule_remove_by_id: Vec::new(),

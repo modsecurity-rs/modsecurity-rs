@@ -101,8 +101,8 @@ impl Transaction<'_> {
     /// Whether the rules are given the response body; says why not.
     fn response_body_inspected(&self) -> bool {
         let props = &self.rules.properties;
-        if props.settings.sec_response_body_access != Some(true) {
-            let setting = match props.settings.sec_response_body_access {
+        if props.settings.response_body_access != Some(true) {
+            let setting = match props.settings.response_body_access {
                 Some(_) => "SecResponseBodyAccess Off",
                 None => "no SecResponseBodyAccess",
             };

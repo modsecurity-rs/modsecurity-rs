@@ -119,7 +119,7 @@ mod tests {
     fn on_match(conf: &str) -> (Vec<String>, Vec<String>) {
         let mut rules = RulesSet::new();
         rules.load(conf).unwrap();
-        let entry = &rules.rules_set_phases.for_phase(crate::phases::Phases::RequestHeaders)[0];
+        let entry = &rules.by_phase.for_phase(crate::phases::Phases::RequestHeaders)[0];
         let actions = entry.as_rule().unwrap().actions();
         let tags = actions.tags().map(|t| crate::actions::action::Action::name(t).to_string());
         let rest = actions.after_tags().iter().map(|a| a.name().to_string());
@@ -145,7 +145,7 @@ mod tests {
         rules
             .load("SecRule ARGS \"@rx x\" \"id:1,phase:1,deny,msg:'first',severity:2,pass,msg:'second',severity:5\"")
             .unwrap();
-        let entry = &rules.rules_set_phases.for_phase(crate::phases::Phases::RequestHeaders)[0];
+        let entry = &rules.by_phase.for_phase(crate::phases::Phases::RequestHeaders)[0];
         let rule = entry.as_rule().unwrap();
         let actions = rule.actions();
         assert_eq!(actions.after_tags().len(), 3);

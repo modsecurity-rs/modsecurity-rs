@@ -6,24 +6,24 @@ use crate::run_time_string::RunTimeString;
 use crate::utils::string::ssplit_pair;
 
 #[derive(Debug)]
-pub struct SetENV {
+pub struct SetEnv {
     pub string: RunTimeString,
 }
 
-impl SetENV {
+impl SetEnv {
     pub fn with_rts(z: RunTimeString) -> Self {
-        SetENV { string: z }
+        SetEnv { string: z }
     }
 }
 
-impl Action for SetENV {
+impl Action for SetEnv {
     fn name(&self) -> &str {
         "setenv"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        let col_name_expanded = cx.expand(&self.string);
-        let (name, value) = ssplit_pair(&col_name_expanded, b'=');
+        let assignment = cx.expand(&self.string);
+        let (name, value) = ssplit_pair(&assignment, b'=');
         crate::ms_dbg!(
             cx,
             8,
@@ -54,7 +54,7 @@ mod tests {
         let r = rule(vec![]);
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
-        SetENV::with_rts(rts("MSRS_ACTIONS_TEST=a=b")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetEnv::with_rts(rts("MSRS_ACTIONS_TEST=a=b")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert!(has_log(&t, "Setting environment variable: MSRS_ACTIONS_TEST to a=b"));
         assert_eq!(t.variable_envs.get(b"MSRS_ACTIONS_TEST".as_slice()), Some(&b"a=b".to_vec()));
         // The process and other transactions do not see it.

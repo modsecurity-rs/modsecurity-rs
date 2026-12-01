@@ -9,7 +9,7 @@ pub mod properties;
 
 use crate::debug_log::DebugLog;
 use crate::parser::driver::Driver;
-use crate::rules_set::phases::RulesSetPhases;
+use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::Plan;
 use crate::rules_set::properties::RulesSetProperties;
 use crate::utils::https_client::HttpsClient;
@@ -44,7 +44,7 @@ impl std::error::Error for LoadError {}
 /// properties.
 pub struct RulesSet {
     pub(crate) properties: RulesSetProperties,
-    pub(crate) rules_set_phases: RulesSetPhases,
+    pub(crate) by_phase: RulesByPhase,
     /// See [`RulesSet::plan`].
     plan: OnceLock<Plan>,
 }
@@ -57,18 +57,14 @@ impl Default for RulesSet {
 
 impl RulesSet {
     pub fn new() -> Self {
-        RulesSet {
-            properties: RulesSetProperties::new(),
-            rules_set_phases: RulesSetPhases::default(),
-            plan: OnceLock::new(),
-        }
+        RulesSet { properties: RulesSetProperties::new(), by_phase: RulesByPhase::default(), plan: OnceLock::new() }
     }
 
     /// An empty rule set that writes its debug log to `custom_log`.
     pub fn with_debug_log(custom_log: Box<dyn DebugLog>) -> Self {
         RulesSet {
             properties: RulesSetProperties::with_debug_log(custom_log),
-            rules_set_phases: RulesSetPhases::default(),
+            by_phase: RulesByPhase::default(),
             plan: OnceLock::new(),
         }
     }
@@ -170,7 +166,7 @@ impl RulesSet {
     pub fn merge(&mut self, from: &RulesSet) -> Result<usize, LoadError> {
         // The rules change: so does the plan.
         self.plan = OnceLock::new();
-        let appended = self.rules_set_phases.append(&from.rules_set_phases);
+        let appended = self.by_phase.append(&from.by_phase);
         if let Err(e) = &appended {
             self.properties.parser_error.push_str(e);
         }
@@ -187,7 +183,7 @@ impl RulesSet {
     }
 
     pub fn dump(&self) {
-        self.rules_set_phases.dump();
+        self.by_phase.dump();
     }
 }
 

@@ -39,7 +39,7 @@ impl Action for SetVar {
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
         // Part of the engine: resolves and writes any variable.
         let (t, rule) = cx.engine();
-        let resolved_pre = match &self.operation {
+        let operand = match &self.operation {
             SetVarOperation::Set(s) | SetVarOperation::Add(s) | SetVarOperation::Subtract(s) => {
                 s.expand_in_rule(t, rule).into_owned()
             }
@@ -47,27 +47,27 @@ impl Action for SetVar {
         };
 
         let target = self.variable.write_target();
-        let variable_name_expanded = match &target {
+        let key = match &target {
             Some(target) => target.name().expand_in_rule(t, rule).into_owned(),
             None => self.variable.name().as_bytes().to_vec(),
         };
 
         let target_value: Vec<u8> = match &self.operation {
-            SetVarOperation::Set(_) => resolved_pre,
+            SetVarOperation::Set(_) => operand,
             SetVarOperation::SetToOne => b"1".to_vec(),
             SetVarOperation::Unset => {
                 if let Some(target) = target {
-                    target.remove(t, &variable_name_expanded);
+                    target.remove(t, &key);
                 }
                 return;
             }
             SetVarOperation::Add(_) | SetVarOperation::Subtract(_) => {
                 // A value counts as the integer it starts with, 0 when it
                 // starts with none.
-                let pre = atoll(&resolved_pre);
+                let amount = atoll(&operand);
                 // The result stops at the ends of the 64 bit range.
                 let add = matches!(self.operation, SetVarOperation::Add(_));
-                let apply = |value: i64| if add { value.saturating_add(pre) } else { value.saturating_sub(pre) };
+                let apply = |value: i64| if add { value.saturating_add(amount) } else { value.saturating_sub(amount) };
 
                 // A persistent collection is shared with the other
                 // transactions, threads and processes: it reads and writes
@@ -76,15 +76,14 @@ impl Action for SetVar {
                 if let Some(WriteTarget::Persistent { collection, .. }) = &target {
                     let app = t.rules.properties.web_app_id();
                     let mut compute = |v: Option<&[u8]>| apply(v.map_or(0, atoll)).to_string().into_bytes();
-                    let updated =
-                        t.collections.persistent(*collection).update(&variable_name_expanded, app, &mut compute);
+                    let updated = t.collections.persistent(*collection).update(&key, app, &mut compute);
                     if let Some(value) = t.stored(updated.map(Some)) {
                         crate::ms_dbg!(
                             t,
                             8,
                             "Saving variable: {}:{} with value: {}",
                             self.variable.collection_name(),
-                            String::from_utf8_lossy(&variable_name_expanded),
+                            String::from_utf8_lossy(&key),
                             String::from_utf8_lossy(&value)
                         );
                     }
@@ -93,7 +92,7 @@ impl Action for SetVar {
 
                 // The value of the key it writes, as for a persistent
                 // collection above.
-                let value = t.collections.tx.get(&variable_name_expanded).map_or(0, atoll);
+                let value = t.collections.tx.get(&key).map_or(0, atoll);
                 apply(value).to_string().into_bytes()
             }
         };
@@ -103,12 +102,12 @@ impl Action for SetVar {
             8,
             "Saving variable: {}:{} with value: {}",
             self.variable.collection_name(),
-            String::from_utf8_lossy(&variable_name_expanded),
+            String::from_utf8_lossy(&key),
             String::from_utf8_lossy(&target_value)
         );
 
         if let Some(target) = target {
-            target.store(t, &variable_name_expanded, target_value);
+            target.store(t, &key, target_value);
         }
     }
 }

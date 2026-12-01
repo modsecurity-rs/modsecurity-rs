@@ -42,17 +42,17 @@ pub(crate) struct EvalState<'a> {
     /// that `msg:'%{rule.msg}'` does not expand itself without end.
     pub(crate) expanding_rule_text: std::cell::Cell<bool>,
     /// Buffers reused by rule evaluation.
-    pub(crate) scratch: EvalScratch<'a>,
+    scratch: EvalScratch<'a>,
 }
 
 /// Buffers of the evaluation of a `SecRule` (`RuleRun::sec_rule`), kept in
 /// the transaction so that evaluating a rule does not allocate them again.
 #[derive(Default)]
-pub struct EvalScratch<'a> {
+struct EvalScratch<'a> {
     /// The rule's final list of variables.
-    pub vars: Vec<&'a Variable>,
+    vars: Vec<&'a Variable>,
     /// The values of one variable.
-    pub e: Vec<VariableValue>,
+    values: Vec<VariableValue>,
     /// The transformation results of one value.
-    pub values: TransformationResults,
+    transformed: TransformationResults,
 }

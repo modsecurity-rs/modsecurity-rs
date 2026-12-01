@@ -227,15 +227,15 @@ macro_rules! settings {
 
 settings! {
     /// `SecRuleEngine`.
-    sec_rule_engine: RuleEngine,
+    rule_engine: RuleEngine,
     /// `SecRequestBodyAccess`.
-    sec_request_body_access: bool,
+    request_body_access: bool,
     /// `SecResponseBodyAccess`.
-    sec_response_body_access: bool,
+    response_body_access: bool,
     /// `SecXmlExternalEntity`.
-    sec_xml_external_entity: bool,
+    xml_external_entity: bool,
     /// `SecParseXmlIntoArgs`.
-    sec_xml_parse_xml_into_args: ParseXmlIntoArgs,
+    parse_xml_into_args: ParseXmlIntoArgs,
     /// `SecUploadKeepFiles`.
     upload_keep_files: bool,
     /// `SecTmpSaveUploadedFiles`.
@@ -268,9 +268,9 @@ settings! {
     /// collections (see `modsecurity_collections::use_data_dir`).
     data_directory: String,
     /// `SecArgumentSeparator`.
-    sec_argument_separator: String,
+    argument_separator: String,
     /// `SecWebAppId`.
-    sec_web_app_id: String,
+    web_app_id: String,
     /// `SecHttpBlKey`.
     httpbl_key: String,
     /// `SecGeoLookupDb`: shared with the rule sets this one is merged into.
@@ -320,7 +320,7 @@ impl RulesSetProperties {
 
     /// `SecWebAppId` (empty when not set).
     pub fn web_app_id(&self) -> &[u8] {
-        self.settings.sec_web_app_id.as_deref().unwrap_or_default().as_bytes()
+        self.settings.web_app_id.as_deref().unwrap_or_default().as_bytes()
     }
 
     /// Merges `from` into `to`: values set in `to` win, lists (exceptions,
@@ -430,12 +430,12 @@ mod tests {
     fn merge_keeps_values_set_in_to() {
         let mut from = RulesSetProperties::new();
         let mut to = RulesSetProperties::new();
-        from.settings.sec_rule_engine = Some(RuleEngine::Enabled);
+        from.settings.rule_engine = Some(RuleEngine::Enabled);
         from.settings.request_body_limit = Some(10);
-        from.settings.sec_web_app_id = Some("a".into());
+        from.settings.web_app_id = Some("a".into());
         to.settings.request_body_limit = Some(20);
         RulesSetProperties::merge_properties(&from, &mut to).unwrap();
-        assert_eq!(to.settings.sec_rule_engine, Some(RuleEngine::Enabled));
+        assert_eq!(to.settings.rule_engine, Some(RuleEngine::Enabled));
         assert_eq!(to.settings.request_body_limit, Some(20));
         assert_eq!(to.web_app_id(), b"a");
         assert_eq!(RulesSetProperties::new().web_app_id(), b"");
@@ -443,7 +443,7 @@ mod tests {
         // Every setting is merged (they are declared once, with the merge).
         let mut all = Settings::default();
         all.merge_unset(&from.settings);
-        assert_eq!(all.sec_rule_engine, Some(RuleEngine::Enabled));
+        assert_eq!(all.rule_engine, Some(RuleEngine::Enabled));
         assert_eq!(all.request_body_limit, Some(10));
         // `SecRemoteRulesFailAction` is not one of them: it is not merged,
         // and the value of `to` stays.

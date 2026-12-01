@@ -9,7 +9,7 @@ use crate::transaction::Transaction;
 /// Runs the rules of `phase`, honouring `allow`, `skip`, `skipAfter`,
 /// the rule removals and a disruptive intervention.
 pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phases, t: &mut Transaction<'a>) {
-    crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.rules_set_phases.for_phase(phase).len());
+    crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
 
     if t.eval.allow_type == Some(AllowType::FromNowOn) && phase != Phases::Logging {
         crate::ms_dbg!(

@@ -155,7 +155,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
     if parts.contains(Parts::H) {
         section(&mut a, "H");
         let code = Some(t.http.http_code_returned);
-        for m in &t.outcome.rules_messages {
+        for m in &t.outcome.rule_messages {
             a.extend_from_slice(p);
             line(&mut a, m.log(t, LogParts::empty(), code).as_bytes());
         }
@@ -260,7 +260,7 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         // messages
         g.string(b"messages");
         g.array_open();
-        for message in &t.outcome.rules_messages {
+        for message in &t.outcome.rule_messages {
             message.write_json(t, &mut g);
         }
         g.array_close();

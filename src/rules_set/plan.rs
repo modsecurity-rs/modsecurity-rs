@@ -115,7 +115,7 @@ pub struct Link {
 impl Plan {
     pub(crate) fn compile(rules: &RulesSet) -> Plan {
         let phases = std::array::from_fn(|phase| {
-            rules.rules_set_phases.at_index(phase).iter().map(|entry| Step::compile(entry, rules)).collect()
+            rules.by_phase.at_index(phase).iter().map(|entry| Step::compile(entry, rules)).collect()
         });
         Plan { phases }
     }

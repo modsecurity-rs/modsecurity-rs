@@ -304,7 +304,7 @@ impl AuditLog {
             }
         };
 
-        let save_anyway = t.outcome.rules_messages.iter().any(|i| !i.no_audit_log);
+        let save_anyway = t.outcome.rule_messages.iter().any(|i| !i.no_audit_log);
 
         if transaction_audit_log_status == AuditLogStatus::RelevantOnly
             && !self.is_relevant(t.http.http_code_returned)
@@ -418,7 +418,7 @@ mod tests {
 
     fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> RulesSet {
         let mut rules = RulesSet::new();
-        rules.properties.settings.sec_rule_engine = Some(RuleEngine::Enabled);
+        rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
         let mut from = AuditLog::new();
         from.set_status(AuditLogStatus::On);
         from.set_parts("ABFHZ");
@@ -551,13 +551,13 @@ mod tests {
         // A rule message without noauditlog forces the entry.
         let rule: &'static Rule =
             Box::leak(Box::new(Rule::new(Vec::new(), Vec::new(), Vec::new(), "file", 1, RuleKind::SecAction)));
-        run(&rules, "forced", |t| t.outcome.rules_messages.push(RuleMessage::new(rule)));
+        run(&rules, "forced", |t| t.outcome.rule_messages.push(RuleMessage::new(rule)));
         assert!(std::fs::read_to_string(&log).unwrap().contains(" forced 1.2.3.4 "));
         // ... unless it is marked noauditlog.
         run(&rules, "noaudit", |t| {
             let mut m = RuleMessage::new(rule);
             m.no_audit_log = true;
-            t.outcome.rules_messages.push(m);
+            t.outcome.rule_messages.push(m);
         });
         assert!(!std::fs::read_to_string(&log).unwrap().contains("noaudit"));
         // A relevant status code.

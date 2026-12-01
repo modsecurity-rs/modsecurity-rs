@@ -4,13 +4,13 @@
 use crate::actions::action::Action;
 
 #[derive(Debug)]
-pub struct XmlNS {
+pub struct XmlNs {
     name: String,
     scope: String,
     href: String,
 }
 
-impl XmlNS {
+impl XmlNs {
     /// The payload is `<prefix>=<href>`.
     pub fn new(name: &str, payload: &str) -> Result<Self, String> {
         let Some((scope, href)) = payload.split_once('=') else {
@@ -27,17 +27,17 @@ impl XmlNS {
         if !href.starts_with("http://") {
             return Err(format!("XMLS: Missing xmlns href for prefix: `{}'.", href));
         }
-        Ok(XmlNS { name: name.to_string(), scope: scope.to_string(), href })
+        Ok(XmlNs { name: name.to_string(), scope: scope.to_string(), href })
     }
 }
 
-impl Action for XmlNS {
+impl Action for XmlNs {
     fn name(&self) -> &str {
         &self.name
     }
 }
 
-impl XmlNS {
+impl XmlNs {
     /// The `(prefix, href)` the `XML` variable registers.
     pub fn namespace(&self) -> (&str, &str) {
         (&self.scope, &self.href)
@@ -52,7 +52,7 @@ mod tests {
         {
             let text = format!("xmlns:{}", p);
             let (name, payload) = crate::actions::action::name_and_payload(&text);
-            XmlNS::new(name, payload)
+            XmlNs::new(name, payload)
         }
         .map(|a| (a.scope, a.href))
     }

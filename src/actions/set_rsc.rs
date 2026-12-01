@@ -5,24 +5,24 @@ use crate::actions::context::ActionContext;
 use crate::run_time_string::RunTimeString;
 
 #[derive(Debug)]
-pub struct SetRSC {
+pub struct SetRsc {
     pub string: RunTimeString,
 }
 
-impl SetRSC {
+impl SetRsc {
     pub fn with_rts(z: RunTimeString) -> Self {
-        SetRSC { string: z }
+        SetRsc { string: z }
     }
 }
 
-impl Action for SetRSC {
+impl Action for SetRsc {
     fn name(&self) -> &str {
         "setrsc"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        let col_name_expanded = cx.expand(&self.string);
-        crate::ms_dbg!(cx, 8, "RESOURCE initiated with value: '{}'.", String::from_utf8_lossy(&col_name_expanded));
-        cx.set_resource(col_name_expanded);
+        let resource = cx.expand(&self.string);
+        crate::ms_dbg!(cx, 8, "RESOURCE initiated with value: '{}'.", String::from_utf8_lossy(&resource));
+        cx.set_resource(resource);
     }
 }

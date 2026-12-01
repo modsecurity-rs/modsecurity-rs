@@ -431,9 +431,9 @@ mod regression_dump {
                 "secuploaddir" => p.settings.upload_directory = Some(v.clone()),
                 "secuploadkeepfiles" => p.settings.upload_keep_files = b(&v),
                 "sectmpsaveuploadedfiles" => p.settings.tmp_save_uploaded_files = b(&v),
-                "secxmlexternalentity" => p.settings.sec_xml_external_entity = b(&v),
+                "secxmlexternalentity" => p.settings.xml_external_entity = b(&v),
                 "secparsexmlintoargs" => {
-                    p.settings.sec_xml_parse_xml_into_args = match v.to_ascii_lowercase().as_str() {
+                    p.settings.parse_xml_into_args = match v.to_ascii_lowercase().as_str() {
                         "on" => Some(ParseXmlIntoArgs::On),
                         "onlyargs" => Some(ParseXmlIntoArgs::OnlyArgs),
                         _ => Some(ParseXmlIntoArgs::Off),
@@ -463,7 +463,7 @@ mod regression_dump {
     /// the rule's `xmlns` actions) and the validation operators.
     #[cfg(feature = "libxml2")]
     fn xml_rules(t: &mut Transaction<'_>, lines: &[String]) {
-        use crate::actions::xmlns::XmlNS;
+        use crate::actions::xmlns::XmlNs;
         use crate::operators::operator::Operator;
         use crate::rule::{Rule, RuleKind};
 
@@ -479,7 +479,7 @@ mod regression_dump {
             for a in actions.split(',') {
                 if a.starts_with("xmlns:") {
                     let (name, payload) = crate::actions::action::name_and_payload(a);
-                    let x = XmlNS::new(name, payload).unwrap();
+                    let x = XmlNs::new(name, payload).unwrap();
                     acts.push(crate::actions::rule_action::RuleAction::from(x));
                 }
             }

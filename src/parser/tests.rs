@@ -23,7 +23,7 @@ enum Outcome {
 fn dump(d: &Driver) -> String {
     let p = &d.rules.properties;
     let mut s = String::new();
-    let _ = writeln!(s, "rules: {:#?}", d.rules.rules_set_phases);
+    let _ = writeln!(s, "rules: {:#?}", d.rules.by_phase);
     let _ = writeln!(s, "audit_log: {:#?}", p.audit_log);
     let _ = writeln!(
         s,
@@ -42,14 +42,14 @@ fn dump(d: &Driver) -> String {
     let _ = writeln!(
         s,
         "switches: {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
-        p.settings.sec_request_body_access,
-        p.settings.sec_response_body_access,
-        p.settings.sec_xml_external_entity,
-        p.settings.sec_xml_parse_xml_into_args,
+        p.settings.request_body_access,
+        p.settings.response_body_access,
+        p.settings.xml_external_entity,
+        p.settings.parse_xml_into_args,
         p.settings.tmp_save_uploaded_files,
         p.settings.upload_keep_files,
         p.remote_rules_action_on_failed,
-        p.settings.sec_rule_engine,
+        p.settings.rule_engine,
         p.debug_log.level()
     );
     let _ = writeln!(s, "debug_log file: {:?}", p.debug_log.file());
@@ -62,8 +62,8 @@ fn dump(d: &Driver) -> String {
         p.settings.httpbl_key,
         p.settings.upload_directory,
         p.settings.upload_tmp_directory,
-        p.settings.sec_argument_separator,
-        p.settings.sec_web_app_id
+        p.settings.argument_separator,
+        p.settings.web_app_id
     );
     let _ = writeln!(s, "default actions: {:#?}", p.default_actions);
     let _ = writeln!(
@@ -331,7 +331,7 @@ fn values_without_what_surrounds_them() {
     assert!(d.parse(conf, "t"), "{}", d.rules.properties.parser_error);
     let markers: Vec<&str> = d
         .rules
-        .rules_set_phases
+        .by_phase
         .for_phase(Phases::RequestHeaders)
         .iter()
         .filter_map(|e| e.as_marker().map(|m| m.name.as_str()))
@@ -342,7 +342,7 @@ fn values_without_what_surrounds_them() {
     assert_eq!(removed, [1, 2, 4, 5, 7, 8]);
     assert_eq!(p.exceptions.removed_tags(), ["a b"]);
     assert_eq!(p.exceptions.removed_msgs(), [" m "]);
-    assert_eq!(p.settings.sec_web_app_id.as_deref(), Some("my app"));
+    assert_eq!(p.settings.web_app_id.as_deref(), Some("my app"));
     assert_eq!(p.components, ["sig/1"]);
     assert_eq!(p.settings.upload_directory.as_deref(), Some("/tmp/a b"));
     let by_tag: Vec<&str> = p.exceptions.target_updates_by_tag().iter().map(|(t, _)| &**t).collect();
@@ -393,7 +393,7 @@ fn chains_and_duplicates() {
     let rules = "SecRule ARGS \"@rx a\" \"id:1,phase:2,chain,deny\"\nSecRule ARGS \"@rx b\" \"chain\"\nSecRule ARGS \"@rx c\" \"t:none\"\nSecRule ARGS \"@rx d\" \"id:2,phase:2,pass\"\n";
     let mut d = Driver::new();
     assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
-    let phase = d.rules.rules_set_phases.for_phase(Phases::RequestBody);
+    let phase = d.rules.by_phase.for_phase(Phases::RequestBody);
     assert_eq!(phase.len(), 2);
     let r = phase[0].as_rule().unwrap();
     let child = r.next_in_chain().unwrap();
@@ -411,7 +411,7 @@ fn rule_lines(rules: &str) -> Vec<(u64, usize)> {
     assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
     let mut out: Vec<(u64, usize)> = crate::phases::Phases::ALL
         .iter()
-        .flat_map(|&p| d.rules.rules_set_phases.for_phase(p).iter())
+        .flat_map(|&p| d.rules.by_phase.for_phase(p).iter())
         .filter_map(|r| r.as_rule().map(|r| (r.logged_id(), r.line_number())))
         .collect();
     out.sort();
@@ -473,7 +473,7 @@ fn whole_collection_followed_by_text() {
     let mut d = Driver::new();
     let rules = "SecRule TX \"foo\" \"id:1,phase:2,pass,msg:'%{tx}x'\"\n";
     assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
-    let dump = format!("{:#?}", d.rules.rules_set_phases);
+    let dump = format!("{:#?}", d.rules.by_phase);
     assert!(dump.contains("Rx {"), "{dump}");
     assert!(!dump.contains("dynamic"), "{dump}");
     assert_eq!(dump.matches("full_name: \"TX\"").count(), 2, "{dump}");
@@ -489,7 +489,7 @@ fn percent_is_text() {
                  SecRule ARGS @contains b% \"id:2,phase:2,pass,msg:'%{tx.a}%'\"\n";
     assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
     // Literals are printed as byte lists.
-    let dump = format!("{:?}", d.rules.rules_set_phases);
+    let dump = format!("{:?}", d.rules.by_phase);
     let bytes = |s: &str| format!("{:?}", s.as_bytes().to_vec());
     for literal in ["5%", "100%", "a%", "b%"] {
         assert!(dump.contains(&bytes(literal)), "{literal} in {dump}");
@@ -509,7 +509,7 @@ SecRule ARGS "@streq c\\d" "id:3,phase:2,pass"
 SecRule ARGS @streq e\"f "id:4,phase:2,pass"
 "#;
     assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
-    let dump = format!("{:?}", d.rules.rules_set_phases);
+    let dump = format!("{:?}", d.rules.by_phase);
     let bytes = |s: &str| format!("{:?}", s.as_bytes().to_vec());
     for param in [r#"test()"quote""#, r#"a\\"b"#, r#"c\\d"#, r#"e\"f"#] {
         assert!(dump.contains(&bytes(param)), "{param} in {dump}");
@@ -549,7 +549,7 @@ fn quoted_phase_name() {
     use crate::phases::Phases;
     let mut d = Driver::new();
     assert!(d.parse("SecAction \"id:1,phase:'request',pass\"\n", "t"), "{}", d.rules.properties.parser_error);
-    let rule = d.rules.rules_set_phases.for_phase(Phases::RequestBody)[0].as_rule().unwrap();
+    let rule = d.rules.by_phase.for_phase(Phases::RequestBody)[0].as_rule().unwrap();
     assert_eq!(rule.phase(), Phases::RequestBody);
     assert!(!format!("{rule:?}").contains("Allow"), "{rule:?}");
     assert_eq!(load("SecAction \"id:1,phase:'phase',pass\"\n", "t").0, -1);
@@ -1099,8 +1099,8 @@ fn setting_helpers() {
     // A word in any case gives its value; two words can give the same one.
     let (ok, d) = parsed("SecRuleEngine detectiononly\nSecRequestBodyAccess ON\n");
     assert!(ok, "{}", d.rules.properties.parser_error);
-    assert_eq!(d.rules.properties.settings.sec_rule_engine, Some(RuleEngine::DetectionOnly));
-    assert_eq!(d.rules.properties.settings.sec_request_body_access, Some(true));
+    assert_eq!(d.rules.properties.settings.rule_engine, Some(RuleEngine::DetectionOnly));
+    assert_eq!(d.rules.properties.settings.request_body_access, Some(true));
     for (word, expected) in [("Serial", AuditLogType::Serial), ("Concurrent", AuditLogType::Parallel)] {
         let (ok, d) = parsed(&format!("SecAuditLogType {word}\n"));
         assert!(ok);

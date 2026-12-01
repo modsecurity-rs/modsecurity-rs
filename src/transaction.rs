@@ -126,7 +126,7 @@ pub(crate) struct BodyProcessing {
 /// for the logs, the highest severity.
 pub(crate) struct Outcome<'a> {
     /// Messages saved by `log`/`msg`/... for the audit log.
-    pub(crate) rules_messages: Vec<RuleMessage<'a>>,
+    pub(crate) rule_messages: Vec<RuleMessage<'a>>,
     /// The pending disruptive action, handed out by
     /// [`Transaction::intervention`].
     pub(crate) intervention: PendingIntervention,
@@ -156,7 +156,7 @@ pub struct Transaction<'a> {
     /// Creation time, in seconds since the epoch.
     pub(crate) time_stamp: i64,
     /// CPU time at creation, base of the `DURATION` variable.
-    pub(crate) creation_time_stamp: f64,
+    pub(crate) cpu_time_at_creation: f64,
     pub(crate) http: HttpData,
     pub(crate) vars: TransactionVariables,
     pub(crate) collections: Collections<'a>,
@@ -208,7 +208,7 @@ impl<'a> Transaction<'a> {
             rules,
             id: transaction_id(id, timestamp),
             time_stamp: timestamp,
-            creation_time_stamp: crate::utils::system::cpu_seconds(),
+            cpu_time_at_creation: crate::utils::system::cpu_seconds(),
             http: HttpData {
                 client_ip_address: String::new(),
                 client_port: 0,
@@ -246,7 +246,7 @@ impl<'a> Transaction<'a> {
             ctl: CtlOverrides::new(rules),
             eval: EvalState::default(),
             outcome: Outcome {
-                rules_messages: Vec::new(),
+                rule_messages: Vec::new(),
                 intervention: PendingIntervention::default(),
                 is_interrupted: false,
                 highest_severity: None,
@@ -331,7 +331,7 @@ impl<'a> Transaction<'a> {
 
     /// The messages of the rules that matched so far, in order.
     pub fn rule_messages(&self) -> &[RuleMessage<'a>] {
-        &self.outcome.rules_messages
+        &self.outcome.rule_messages
     }
 
     /// Phase 5: runs the logging rules, then writes the audit log entry
@@ -393,7 +393,7 @@ impl<'a> Transaction<'a> {
     /// The rule engine state: this transaction's `ctl:ruleEngine`, else
     /// `SecRuleEngine`.
     pub(crate) fn rule_engine_state(&self) -> Option<RuleEngine> {
-        self.ctl.rule_engine.or(self.rules.properties.settings.sec_rule_engine)
+        self.ctl.rule_engine.or(self.rules.properties.settings.rule_engine)
     }
 }
 

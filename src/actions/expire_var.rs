@@ -132,7 +132,7 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
         t.collections.ip.set_key(b"1.2.3.4".to_vec());
-        let app = t.rules.properties.settings.sec_web_app_id.clone().unwrap_or_default();
+        let app = t.rules.properties.settings.web_app_id.clone().unwrap_or_default();
         t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
         assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_some());
 
@@ -162,7 +162,7 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
-        let app = rules.properties.settings.sec_web_app_id.clone().unwrap_or_default();
+        let app = rules.properties.settings.web_app_id.clone().unwrap_or_default();
         let with_macro = || {
             let mut z = rts("IP.");
             z.append_var(new_variable("TX", VariableSelector::DictElement("name".into())).unwrap());
