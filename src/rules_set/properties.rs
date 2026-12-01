@@ -264,6 +264,9 @@ settings! {
     upload_directory: String,
     /// `SecTmpDir`.
     upload_tmp_directory: String,
+    /// `SecDataDir`: the directory of the file of the persistent
+    /// collections (see `modsecurity_collections::use_data_dir`).
+    data_directory: String,
     /// `SecArgumentSeparator`.
     sec_argument_separator: String,
     /// `SecWebAppId`.

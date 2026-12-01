@@ -2,8 +2,8 @@
 //!
 //! Persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`)
 //! stored in a redb file shared by every process using the library:
-//! `./modsec-shared-collections.redb` (relative to the working
-//! directory). The file is opened in redb's multi-writer mode: any number
+//! `modsec-shared-collections.redb` in the directory of `SecDataDir`, else
+//! in the working directory (see [`crate::use_data_dir`]). The file is opened in redb's multi-writer mode: any number
 //! of processes (nginx workers) read and write it, one write transaction
 //! at a time. Values are stored as `CollectionData::serialize` (value +
 //! expiry), as with LMDB, in one table of byte keys; the collection logic
@@ -12,6 +12,7 @@
 //! The database is opened on first use and kept for the whole process.
 #![cfg(feature = "redb")]
 
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use redb::{
@@ -21,19 +22,21 @@ use redb::{
 use crate::StorageError;
 use crate::backend::stored::{Store, Stored, Sweeps};
 
-/// The location of the shared collections file.
-const SHARED_COLLECTIONS_PATH: &str = "./modsec-shared-collections.redb";
+/// The name of the shared collections file.
+const FILE_NAME: &str = "modsec-shared-collections.redb";
 
 /// The one table: key -> `CollectionData::serialize`.
 const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("collections");
 
 static SHARED: OnceLock<Result<Database, String>> = OnceLock::new();
 
-/// The database of the process, opened at `path` on first use (later calls
-/// get that one, whatever their path).
-fn shared(path: &str) -> Result<&'static Database, StorageError> {
+/// The database of the process, opened on first use at the path `path`
+/// makes (later calls get that one, and do not call `path`).
+fn shared(path: impl FnOnce() -> PathBuf) -> Result<&'static Database, StorageError> {
     let opened = SHARED.get_or_init(|| {
-        Builder::new().set_concurrency_mode(ConcurrencyMode::MultiWriter).create(path).map_err(|e| e.to_string())
+        let path = path();
+        let database = Builder::new().set_concurrency_mode(ConcurrencyMode::MultiWriter).create(&path);
+        database.map_err(|e| format!("{}: {e}", path.display()))
     });
     opened.as_ref().map_err(|e| StorageError::new("open", e.clone()))
 }
@@ -46,7 +49,7 @@ pub type Redb = Stored<RedbStore>;
 pub struct RedbStore;
 
 fn database() -> Result<&'static Database, StorageError> {
-    shared(SHARED_COLLECTIONS_PATH)
+    shared(|| crate::data_file(FILE_NAME))
 }
 
 /// Runs `f` in a write transaction and commits it. A failure leaves the
@@ -165,12 +168,12 @@ pub(crate) mod tests {
 
     /// Opens the database of the tests of this process (if none is open).
     pub(in crate::backend) fn database_in_temp_dir() {
-        shared(&temp_path()).unwrap();
+        shared(|| temp_path().into()).unwrap();
     }
 
     /// Opens the database of this process at `path` (if none is open).
     pub(in crate::backend) fn open_at(path: &str) {
-        shared(path).unwrap();
+        shared(|| path.into()).unwrap();
     }
 
     #[test]

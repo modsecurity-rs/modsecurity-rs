@@ -1253,6 +1253,22 @@ semantics).
   (a value of about 470). *Why:* records are stored that were refused.
   Regression tests: `lmdb::tests::the_file_holds_more_than_lmdbs_default`
   (modsecurity-native), `backend::lmdb::tests` (modsecurity-collections).
+- **`SecDataDir` is the directory of the persistent collections' file.**
+  *C++:* `SecDataDir` was accepted and ignored: the LMDB file was
+  `./modsec-shared-collections`, in the working directory, which under
+  nginx is often `/`, where workers may not write (then nothing was
+  stored). *Here:* the file (`modsec-shared-collections`, or
+  `modsec-shared-collections.redb` with redb) is in the directory of
+  `SecDataDir`, as in ModSecurity v2; without it, in the working
+  directory as before. The directory must exist and be writable by the
+  processes that serve requests; when it is not, the server log says so
+  with the path and the reason. The file is opened once per process, by
+  the first request that uses a collection, in the directory of the
+  first rule set that a request was made with and that names one (a
+  reloaded nginx starts new workers, which take the new value). *Why:*
+  the directive is documented for this, and the recommended configuration
+  sets it. Regression test:
+  `instance::tests::the_collections_file_is_in_sec_data_dir`.
 
 ## Verification
 

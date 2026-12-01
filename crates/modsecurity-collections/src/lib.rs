@@ -14,9 +14,34 @@ pub mod backend;
 pub mod collections;
 pub mod transaction;
 
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
 use modsecurity_types::variable_value::VariableValue;
+
+/// The directory of the file of the stored collections, once one is given.
+static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Makes `dir` (`SecDataDir`) the directory of the file the stored
+/// collections (LMDB, redb) share in this process, unless one was given
+/// already: the file is opened once per process, on first use, so the
+/// first directory given is the one. Without one the file is in the
+/// working directory. A process with rule sets that name different
+/// directories uses one of them.
+pub fn use_data_dir(dir: &str) {
+    if DATA_DIR.get().is_none() {
+        let _ = DATA_DIR.set(PathBuf::from(dir));
+    }
+}
+
+/// Where the file `name` of the stored collections is: in the directory
+/// given to [`use_data_dir`], else in the working directory.
+#[cfg_attr(not(any(feature = "lmdb", feature = "redb")), allow(dead_code))] // Used by the file backends.
+pub(crate) fn data_file(name: &str) -> PathBuf {
+    DATA_DIR.get().map_or_else(|| PathBuf::from("."), Clone::clone).join(name)
+}
 
 /// Builds the key of a value stored in one or two compartments:
 /// `compartment::key` or `compartment::compartment2::key`.

@@ -17,13 +17,12 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Bugs that affect what is inspected or stored**
 
-1. **LMDB/redb collections stop storing without a visible error** once the file is full; no map size is set, expired records are never swept, values over 511 bytes are refused (C1).
-2. **A whole-collection target (`SecRule IP ...`, `&IP`) matches nothing**, and the storage backends disagree on key case and on the keyspace (C3).
-3. **The last allowed upload is truncated** and sets `MULTIPART_STRICT_ERROR`; `FILES_TMP_CONTENT` loses its line breaks (C4).
-4. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
-5. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
-6. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
-7. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
+1. **A whole-collection target (`SecRule IP ...`, `&IP`) matches nothing**, and the storage backends disagree on key case and on the keyspace (C3).
+2. **The last allowed upload is truncated** and sets `MULTIPART_STRICT_ERROR`; `FILES_TMP_CONTENT` loses its line breaks (C4).
+3. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
+4. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
+5. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
+6. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
 
 **Design, by what it would simplify most**
 
@@ -177,18 +176,6 @@ Read from the code; none of these was checked against the test suites, so
 ## Crates, connector, tests and CI
 
 Read from the code; nothing was built or run, and the DoS costs are estimates.
-
-### C1. LMDB/redb collections fill up and then fail silently
-- **Where:** `crates/modsecurity-native/src/lmdb.rs:50-88`, `crates/modsecurity-collections/src/backend/stored.rs:57-88`, `backend/lmdb.rs:21`, `backend/redb.rs:25`; consumer `src/transaction.rs:363`.
-- **What:**
-  - `Environment::open` never calls `mdb_env_set_mapsize`, so the file is capped at LMDB's default size (1 MiB by LMDB's documentation; not measured). `lmdb` is a default feature and wins over the in-memory backend.
-  - `Stored` deletes an expired record only when that key is read again; the in-memory backend got a sweep for this, the stored ones did not. With `initcol:ip=%{REMOTE_ADDR}` and `expirevar`, clients seen once fill the file.
-  - The database is opened `MDB_DUPSORT` (`lmdb.rs:74`) though `replace` never stores a duplicate; DUPSORT limits a value to the maximum key size (511 bytes), so longer values are refused.
-  - Every failure becomes one level-1 debug line and "nothing stored" (`src/transaction.rs:363`): counters stop counting with no visible error.
-  - The path is `./modsec-shared-collections`, relative to the working directory; `SecDataDir` is ignored.
-  - Each expired key found in a walk is deleted in its own write transaction (`stored.rs:84-86`).
-- **Change:** set a (configurable) map size; sweep expired records from writes, in one transaction; drop `MDB_DUPSORT` for new files or refuse oversize values with a clear error; report storage failures in the server log; honour `SecDataDir`.
-- **Size:** M. **Behavior:** yes (records are stored that are refused today).
 
 ### C2. `@verifySSN`, `@verifyCPF`, `@verifySVNR` are quadratic in the value, with no match limit
 - **Where:** `crates/modsecurity-operators/src/candidates.rs:47-56`, `crates/modsecurity-native/src/regex.rs:382-420`.
@@ -462,7 +449,6 @@ upstream suites or CRS.
 **Resources and storage**
 
 - **#3022, #2273, nginx-343 With `SecRequestBodyAccess Off` the body is still read and kept** (no longer parsed or logged; `src/transaction.rs:263`, `connectors/nginx/src/access.rs:131-158`). Size M.
-- **#2354, #3394 The collections file is created in the working directory; `SecDataDir` is ignored** (`backend/lmdb.rs:21`, `backend/redb.rs:25`, `src/parser/settings.rs:330`). Size S-M. (See C1.)
 - **#3325 `t:hexDecode` accepts bad input:** kept, because the unit suite expects `0z` -> `#`.
 
 ### U2. Open upstream, already fixed here

@@ -332,4 +332,77 @@ mod tests {
             assert_eq!(*seen.lock().unwrap(), expected, "{properties:?}");
         }
     }
+
+    /// The worker of [`the_collections_file_is_in_sec_data_dir`], in a
+    /// process of its own (the directory is chosen once per process): with
+    /// `SecDataDir` from the environment, a counter is stored and read
+    /// back, or the server log says why not.
+    #[cfg(any(feature = "lmdb", feature = "redb"))]
+    #[test]
+    #[ignore = "a worker process of the_collections_file_is_in_sec_data_dir"]
+    fn data_dir_worker() {
+        let Ok(dir) = std::env::var("MSRS_DATA_DIR") else { return };
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut ms = ModSecurity::new();
+        let sink = seen.clone();
+        ms.set_server_log_cb(Box::new(move |_, entry| {
+            if let ServerLogEntry::Text(text) = entry {
+                sink.lock().unwrap().push(text.to_string());
+            }
+        }));
+        let mut rules = RulesSet::new();
+        rules
+            .load(&format!(
+                "SecRuleEngine On\nSecDataDir {dir}\n\
+                 SecAction \"id:1,phase:1,nolog,pass,initcol:ip=%{{REMOTE_ADDR}}\"\n\
+                 SecAction \"id:3,phase:1,nolog,pass,setvar:ip.hits=+1\"\n\
+                 SecRule IP:hits \"@ge 2\" \"id:2,phase:1,deny,status:403\"\n"
+            ))
+            .unwrap();
+        let statuses: Vec<_> = (0..2)
+            .map(|_| {
+                let mut t = Transaction::new(&ms, &rules, None);
+                t.process_connection(&format!("192.0.2.{}", std::process::id() % 250), 1, "127.0.0.1", 80);
+                t.process_uri(b"/", b"GET", b"1.1");
+                t.process_request_headers();
+                t.intervention().map(|it| it.status)
+            })
+            .collect();
+        println!("{statuses:?} {:?}", seen.lock().unwrap());
+        if std::env::var("MSRS_DATA_DIR_EXPECT").as_deref() == Ok("stored") {
+            assert_eq!(statuses, [None, Some(403)]);
+            assert_eq!(*seen.lock().unwrap(), Vec::<String>::new());
+        } else {
+            assert_eq!(statuses, [None, None]);
+            let name =
+                if cfg!(feature = "redb") { "modsec-shared-collections.redb" } else { "modsec-shared-collections" };
+            let logged = seen.lock().unwrap().clone();
+            assert_eq!(logged.len(), 1, "{logged:?}");
+            let expected = format!("The persistent collections cannot be used: open failed ({dir}/{name}: ");
+            assert!(logged[0].contains(&expected), "{logged:?}");
+        }
+    }
+
+    /// The file of the persistent collections is in the directory of
+    /// `SecDataDir`; one that cannot be made there is in the server log.
+    #[cfg(any(feature = "lmdb", feature = "redb"))]
+    #[test]
+    fn the_collections_file_is_in_sec_data_dir() {
+        let dir = std::env::temp_dir().join(format!("msrs-data-dir-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing");
+        for (data_dir, expect) in [(&dir, "stored"), (&missing, "error")] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "instance::tests::data_dir_worker", "--ignored", "--nocapture"])
+                .env("MSRS_DATA_DIR", data_dir)
+                .env("MSRS_DATA_DIR_EXPECT", expect)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{expect}: {}", String::from_utf8_lossy(&output.stdout));
+        }
+        let name = if cfg!(feature = "redb") { "modsec-shared-collections.redb" } else { "modsec-shared-collections" };
+        assert!(dir.join(name).exists());
+        assert!(!missing.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

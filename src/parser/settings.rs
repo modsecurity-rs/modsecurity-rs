@@ -327,7 +327,8 @@ fn directive(keyword: &str) -> Option<Directive> {
         // (`SecPcreMatchLimitRecursion` so that modsecurity.conf-recommended
         // loads.)
         "secpcrematchlimitrecursion" | "seccollectiontimeout" => ignored(NUMBER),
-        "sectmpdir" | "secdatadir" => ignored(PATH),
+        "sectmpdir" => ignored(PATH),
+        "secdatadir" => text(PATH, |p, dir| p.settings.data_directory = Some(dir)),
         "secstatusengine" => ignored(FREE_TEXT_LINE),
 
         // --- Switches that can only be off -------------------------------

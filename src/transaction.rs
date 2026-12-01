@@ -199,6 +199,9 @@ impl<'a> Transaction<'a> {
         log_cb_data: Option<Box<dyn Any + Send>>,
         timestamp: i64,
     ) -> Self {
+        if let Some(dir) = &rules.properties.settings.data_directory {
+            crate::collection::use_data_dir(dir);
+        }
         let mut t = Transaction {
             ms,
             rules,

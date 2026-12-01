@@ -2,7 +2,8 @@
 //!
 //! Persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`)
 //! stored in an LMDB file shared by every process using the library:
-//! `./modsec-shared-collections` (relative to the working directory).
+//! `modsec-shared-collections` in the directory of `SecDataDir`, else in
+//! the working directory (see [`crate::use_data_dir`]).
 //! Values are stored as `CollectionData::serialize` (value + expiry); the
 //! collection logic is [`Stored`].
 //!
@@ -10,15 +11,17 @@
 //! and its database live for the whole process.
 #![cfg(feature = "lmdb")]
 
-use std::ffi::CStr;
+use std::ffi::CString;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use modsecurity_native::lmdb::{Code, Environment, MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND, Txn, error_text};
 
 use crate::StorageError;
 use crate::backend::stored::{Store, Stored, Sweeps};
 
-/// The location of the shared collections file.
-const SHARED_COLLECTIONS_PATH: &CStr = c"./modsec-shared-collections";
+/// The name of the shared collections file.
+const FILE_NAME: &str = "modsec-shared-collections";
 
 /// A collection stored in the shared LMDB database.
 pub type Lmdb = Stored<LmdbStore>;
@@ -27,12 +30,15 @@ pub type Lmdb = Stored<LmdbStore>;
 #[derive(Default)]
 pub struct LmdbStore;
 
+/// Where the file is, decided when it is first opened.
+static PATH: OnceLock<PathBuf> = OnceLock::new();
+
 /// The shared environment, opened on first use.
 fn environment() -> Result<&'static Environment, StorageError> {
-    Environment::shared(SHARED_COLLECTIONS_PATH).map_err(|code| {
-        let path = SHARED_COLLECTIONS_PATH.to_string_lossy();
-        StorageError::new("open", format!("{path}: {}", error_text(code)))
-    })
+    let path = PATH.get_or_init(|| crate::data_file(FILE_NAME));
+    // A path with a NUL byte cannot be opened: the empty one fails too.
+    Environment::shared(|| CString::new(path.as_os_str().as_encoded_bytes()).unwrap_or_default())
+        .map_err(|code| StorageError::new("open", format!("{}: {}", path.display(), error_text(code))))
 }
 
 /// Begins an LMDB transaction.
@@ -162,12 +168,12 @@ pub(crate) mod tests {
         let path = std::ffi::CString::new(dir.join("modsec-shared-collections").to_str().unwrap()).unwrap();
         // If another test already opened the default file, that one is
         // used; the keys below are unique to this test run.
-        assert!(Environment::shared(&path).is_ok());
+        assert!(Environment::shared(|| path).is_ok());
     }
 
     /// Opens the environment of this process at `path` (if none is open).
     pub(in crate::backend) fn open_at(path: &str) {
-        assert!(Environment::shared(&std::ffi::CString::new(path).unwrap()).is_ok());
+        assert!(Environment::shared(|| std::ffi::CString::new(path).unwrap()).is_ok());
     }
 
     /// A key that is not there is nothing found; any other code of LMDB

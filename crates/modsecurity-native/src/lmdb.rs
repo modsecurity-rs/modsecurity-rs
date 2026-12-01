@@ -8,7 +8,7 @@
 //! handles when dropped; values borrowed from a transaction cannot outlive
 //! it or a later write to it (the borrow checker enforces both).
 
-use std::ffi::{CStr, c_int, c_uint};
+use std::ffi::{CStr, CString, c_int, c_uint};
 use std::marker::PhantomData;
 use std::ptr;
 use std::sync::OnceLock;
@@ -52,11 +52,11 @@ unsafe impl Sync for Environment {}
 static SHARED: OnceLock<Result<Environment, Code>> = OnceLock::new();
 
 impl Environment {
-    /// The environment of the process, opened at `path` on first use (later
-    /// calls get that one, whatever their path); the code of LMDB when it
-    /// could not be opened.
-    pub fn shared(path: &CStr) -> Result<&'static Environment, Code> {
-        SHARED.get_or_init(|| Environment::open(path, MAP_SIZE)).as_ref().map_err(|&code| code)
+    /// The environment of the process, opened on first use at the path
+    /// `path` makes (later calls get that one, and do not call `path`);
+    /// the code of LMDB when it could not be opened.
+    pub fn shared(path: impl FnOnce() -> CString) -> Result<&'static Environment, Code> {
+        SHARED.get_or_init(|| Environment::open(&path(), MAP_SIZE)).as_ref().map_err(|&code| code)
     }
 
     /// The longest key, and the longest value (`MDB_DUPSORT` stores values
@@ -283,7 +283,6 @@ impl Drop for Cursor<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::CString;
 
     /// Writes `count` records of 400 bytes in transactions of a thousand;
     /// the code of the first failure.
