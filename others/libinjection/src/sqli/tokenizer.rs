@@ -24,9 +24,28 @@ pub enum Dialect {
 }
 
 /// Bytes that end a bare word.
-const WORD_END: &[u8] = b" []{}<>:\\?=@!#~+-*/&|^%(),';\t\n\x0b\x0c\r\"\xa0\0";
+const WORD_END_BYTES: &[u8] = b" []{}<>:\\?=@!#~+-*/&|^%(),';\t\n\x0b\x0c\r\"\xa0\0";
 /// Bytes that end a variable name.
-const VARIABLE_END: &[u8] = b" <>:\\?=@!#~+-*/&|^%(),';\t\n\x0b\x0c\r'`\"";
+const VARIABLE_END_BYTES: &[u8] = b" <>:\\?=@!#~+-*/&|^%(),';\t\n\x0b\x0c\r'`\"";
+
+/// The two sets as tables indexed by the byte: one load per byte of a
+/// word. (A search of the list, `<[u8]>::contains`, reads it a byte at a
+/// time up to an aligned address, then a word at a time: its cost
+/// depended on where the linker put the list, which moved with unrelated
+/// changes to the library.)
+static WORD_END: [bool; 256] = byte_set(WORD_END_BYTES);
+static VARIABLE_END: [bool; 256] = byte_set(VARIABLE_END_BYTES);
+
+/// The table of the bytes of `bytes`.
+const fn byte_set(bytes: &[u8]) -> [bool; 256] {
+    let mut set = [false; 256];
+    let mut i = 0;
+    while i < bytes.len() {
+        set[bytes[i] as usize] = true;
+        i += 1;
+    }
+    set
+}
 
 pub struct Tokenizer<'a> {
     input: &'a [u8],
@@ -319,7 +338,7 @@ impl<'a> Tokenizer<'a> {
 
     fn word(&mut self) -> Token {
         let pos = self.pos;
-        let len = self.span_of(pos, |b| !WORD_END.contains(&b));
+        let len = self.span_of(pos, |b| !WORD_END[usize::from(b)]);
         let word = &self.input[pos..pos + len];
         let mut token = Token::new(Kind::Bareword, pos, word);
         // `SELECT.1` and `SELECT\`x\``: a keyword glued to what follows.
@@ -366,7 +385,7 @@ impl<'a> Tokenizer<'a> {
                 self.string()
             }
             _ => {
-                let len = self.span_of(pos, |b| !VARIABLE_END.contains(&b));
+                let len = self.span_of(pos, |b| !VARIABLE_END[usize::from(b)]);
                 self.produce(Kind::Variable, pos, pos + len)
             }
         };
@@ -493,4 +512,18 @@ pub(crate) fn lookup_phrase(a: &[u8], b: &[u8]) -> Option<Kind> {
 
 fn lookup_by(compare: impl Fn(&[u8]) -> std::cmp::Ordering) -> Option<Kind> {
     KEYWORDS.binary_search_by(|(key, _)| compare(key)).ok().map(|i| KEYWORDS[i].1)
+}
+
+#[cfg(test)]
+mod byte_set_tests {
+    use super::*;
+
+    /// The tables hold the bytes of their lists, and no others.
+    #[test]
+    fn the_tables_are_the_lists() {
+        for b in 0..=255u8 {
+            assert_eq!(WORD_END[usize::from(b)], WORD_END_BYTES.contains(&b), "{b}");
+            assert_eq!(VARIABLE_END[usize::from(b)], VARIABLE_END_BYTES.contains(&b), "{b}");
+        }
+    }
 }

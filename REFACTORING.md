@@ -2262,3 +2262,23 @@ values of a compartment come in the order of LMDB's and redb's files
 instead of a scan of all of it. The sweep and the deletion of expired
 entries by readers are unchanged. The test that compared `TX` with this
 backend went with it: they no longer share a container.
+
+
+## libinjection's byte sets as tables
+
+The SQL tokenizer ends a word or a variable name at a byte of a set
+(`WORD_END`, `VARIABLE_END`), and tested each byte with
+`<[u8]>::contains` on the list of the set. That search reads the list a
+byte at a time up to an address aligned to eight, then eight at a time,
+so its cost depended on where the linker put the list: an unrelated
+change to the library moved it, and the instructions of a request moved
+with it, by up to 0.4% upstream (`Tokenizer::word` cost 1.42M or 2.30M
+instructions in the profile of the same requests, with the same code and
+the same inputs). Benchmarks of unrelated changes showed it as their
+cost. The sets are now `[bool; 256]` tables built at compile time from
+the same lists (a test checks that they are the lists): one load per
+byte. `Tokenizer::word` costs 359K instructions in that profile, in
+every build, and a request about 0.4% (upstream) to 0.6% (PL1) less.
+The variance left in the counts comes from the allocator (where earlier
+allocations left the heap) and from real changes in what the compiler
+inlines.
