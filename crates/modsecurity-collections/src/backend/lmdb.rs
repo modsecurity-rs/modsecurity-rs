@@ -12,16 +12,13 @@
 
 use std::ffi::CStr;
 
-use modsecurity_native::lmdb::{Code, Environment, MDB_NOTFOUND, Txn};
+use modsecurity_native::lmdb::{Code, Environment, MDB_BAD_VALSIZE, MDB_NOTFOUND, Txn, error_text};
 
 use crate::StorageError;
 use crate::backend::stored::{Store, Stored};
 
 /// The location of the shared collections file.
 const SHARED_COLLECTIONS_PATH: &CStr = c"./modsec-shared-collections";
-
-/// The code of a failure to open the environment.
-const NO_ENVIRONMENT: Code = -1;
 
 /// A collection stored in the shared LMDB database.
 pub type Lmdb = Stored<LmdbStore>;
@@ -30,17 +27,22 @@ pub type Lmdb = Stored<LmdbStore>;
 #[derive(Default)]
 pub struct LmdbStore;
 
-/// Begins an LMDB transaction, opening the shared environment on first
-/// use; fails with the code [`NO_ENVIRONMENT`] when it could not be
-/// opened.
-fn txn_begin(read_only: bool) -> Result<Txn<'static>, StorageError> {
-    let environment = Environment::shared(SHARED_COLLECTIONS_PATH).ok_or(failed("open")(NO_ENVIRONMENT))?;
-    environment.begin(read_only).map_err(failed("begin"))
+/// The shared environment, opened on first use.
+fn environment() -> Result<&'static Environment, StorageError> {
+    Environment::shared(SHARED_COLLECTIONS_PATH).map_err(|code| {
+        let path = SHARED_COLLECTIONS_PATH.to_string_lossy();
+        StorageError::new("open", format!("{path}: {}", error_text(code)))
+    })
 }
 
-/// An error of LMDB in `operation`.
+/// Begins an LMDB transaction.
+fn txn_begin(read_only: bool) -> Result<Txn<'static>, StorageError> {
+    environment()?.begin(read_only).map_err(failed("begin"))
+}
+
+/// An error of LMDB in `operation`, in LMDB's words.
 fn failed(operation: &'static str) -> impl Fn(Code) -> StorageError {
-    move |code| StorageError::new(operation, format!("code {code}"))
+    move |code| StorageError::new(operation, error_text(code))
 }
 
 /// What a lookup found: a key that is not there is `None`, not an error.
@@ -66,7 +68,21 @@ impl Store for LmdbStore {
             // Deletes the pair just read.
             txn.del(key, previous).map_err(failed("del"))?;
         }
-        txn.put(key, &build(previous.as_deref())).map_err(failed("put"))?;
+        let record = build(previous.as_deref());
+        txn.put(key, &record).map_err(|code| match code {
+            // The file is opened `MDB_DUPSORT`, as libmodsecurity opens it,
+            // which limits a record to the size of a key.
+            MDB_BAD_VALSIZE => StorageError::new(
+                "put",
+                format!(
+                    "a record of {} bytes for a key of {}: longer than the {} bytes LMDB takes",
+                    record.len(),
+                    key.len(),
+                    environment().map_or(0, Environment::max_key_size)
+                ),
+            ),
+            code => failed("put")(code),
+        })?;
         txn.commit().map_err(failed("commit"))
     }
 
@@ -114,12 +130,12 @@ pub(crate) mod tests {
         let path = std::ffi::CString::new(dir.join("modsec-shared-collections").to_str().unwrap()).unwrap();
         // If another test already opened the default file, that one is
         // used; the keys below are unique to this test run.
-        assert!(Environment::shared(&path).is_some());
+        assert!(Environment::shared(&path).is_ok());
     }
 
     /// Opens the environment of this process at `path` (if none is open).
     pub(in crate::backend) fn open_at(path: &str) {
-        assert!(Environment::shared(&std::ffi::CString::new(path).unwrap()).is_some());
+        assert!(Environment::shared(&std::ffi::CString::new(path).unwrap()).is_ok());
     }
 
     /// A key that is not there is nothing found; any other code of LMDB
@@ -129,8 +145,8 @@ pub(crate) mod tests {
         assert_eq!(found(Ok(1)), Ok(Some(1)));
         assert_eq!(found::<u8>(Err(MDB_NOTFOUND)), Ok(None));
         let error = found::<u8>(Err(-30796)).unwrap_err();
-        assert_eq!(error, StorageError::new("get", "code -30796"));
-        assert_eq!(error.to_string(), "get failed (code -30796)");
+        assert_eq!(error, StorageError::new("get", "MDB_CORRUPTED: Located page was wrong type"));
+        assert_eq!(error.to_string(), "get failed (MDB_CORRUPTED: Located page was wrong type)");
     }
 
     fn keys(l: &[VariableValue]) -> Vec<Vec<u8>> {
@@ -193,6 +209,16 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(keys(&l), vec![k("ab"), k("a")]);
         assert_eq!(l[0].key_with_collection(), [b"IP:".as_slice(), &k("ab")].concat());
+
+        // a value longer than a record can be (the key is left as it was)
+        let long = vec![b'x'; 600];
+        let error = c.store_or_update_first(&k("a"), &long).unwrap_err();
+        assert_eq!(error.operation, "put");
+        let record = 600 + br#"{"__expire_":0000000000,"__value_":""}"#.len();
+        let expected =
+            format!("a record of {record} bytes for a key of {}: longer than the 511 bytes LMDB takes", k("a").len());
+        assert_eq!(error.cause, expected);
+        assert_eq!(c.resolve_first(&k("a")).unwrap(), Some(b"3".to_vec()));
 
         // delete
         c.del(&k("a")).unwrap();

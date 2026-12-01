@@ -1,7 +1,8 @@
 //! LMDB: the environment of the persistent collections, its transactions
 //! and cursors.
 //!
-//! The environment holds one unnamed database (`MDB_DUPSORT`). It is a
+//! The environment holds one unnamed database (`MDB_DUPSORT`, as
+//! libmodsecurity opens it: the two can share a file). It is a
 //! process singleton because LMDB requires it: an environment must not be
 //! opened twice in one process. Transactions and cursors release their
 //! handles when dropped; values borrowed from a transaction cannot outlive
@@ -18,7 +19,21 @@ use lmdb_master_sys::{MDB_dbi, MDB_env, MDB_txn, MDB_val};
 /// An LMDB return code (0 for success, an `MDB_*` code or an errno).
 pub type Code = c_int;
 
-pub use lmdb_master_sys::{MDB_MAP_RESIZED, MDB_NOTFOUND, MDB_PANIC, MDB_READERS_FULL};
+pub use lmdb_master_sys::{MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_MAP_RESIZED, MDB_NOTFOUND, MDB_PANIC, MDB_READERS_FULL};
+
+/// The size of the memory map, which is the largest the file can grow to:
+/// 1 GiB (256 MiB where addresses have 32 bits). LMDB's default, 10 MiB,
+/// fills up with a few tens of thousands of records. The file is sparse:
+/// only the pages written take disk space.
+const MAP_SIZE: usize = if usize::BITS >= 64 { 1 << 30 } else { 256 << 20 };
+
+/// What LMDB says of a return code (`mdb_strerror`), e.g.
+/// `MDB_MAP_FULL: Environment mapsize limit reached`.
+pub fn error_text(code: Code) -> String {
+    // SAFETY: mdb_strerror returns a static NUL-terminated string for any
+    // code (LMDB's own, or strerror's for an errno).
+    unsafe { CStr::from_ptr(ffi::mdb_strerror(code)) }.to_string_lossy().into_owned()
+}
 
 /// The open environment and its database.
 pub struct Environment {
@@ -34,34 +49,49 @@ unsafe impl Send for Environment {}
 // SAFETY: see above.
 unsafe impl Sync for Environment {}
 
-static SHARED: OnceLock<Option<Environment>> = OnceLock::new();
+static SHARED: OnceLock<Result<Environment, Code>> = OnceLock::new();
 
 impl Environment {
     /// The environment of the process, opened at `path` on first use (later
-    /// calls get that one, whatever their path); `None` when it could not
-    /// be opened.
-    pub fn shared(path: &CStr) -> Option<&'static Environment> {
-        SHARED.get_or_init(|| Environment::open(path)).as_ref()
+    /// calls get that one, whatever their path); the code of LMDB when it
+    /// could not be opened.
+    pub fn shared(path: &CStr) -> Result<&'static Environment, Code> {
+        SHARED.get_or_init(|| Environment::open(path, MAP_SIZE)).as_ref().map_err(|&code| code)
+    }
+
+    /// The longest key, and the longest value (`MDB_DUPSORT` stores values
+    /// as keys), the database takes (`mdb_env_get_maxkeysize`).
+    pub fn max_key_size(&self) -> usize {
+        // SAFETY: the environment is open.
+        usize::try_from(unsafe { ffi::mdb_env_get_maxkeysize(self.env) }).unwrap_or(0)
     }
 
     /// Opens the environment at `path` (one file, `MDB_NOSUBDIR`) and its
-    /// database. The environment is never closed: it lives as long as the
-    /// process, and `mdb_env_close` is not called at exit.
-    fn open(path: &CStr) -> Option<Environment> {
+    /// database, with a map of `map_size` bytes (a file already larger
+    /// keeps its size). The environment is never closed: it lives as long
+    /// as the process, and `mdb_env_close` is not called at exit.
+    fn open(path: &CStr, map_size: usize) -> Result<Environment, Code> {
         let mut env: *mut MDB_env = ptr::null_mut();
         let mut dbi: MDB_dbi = 0;
 
         // SAFETY: `env` is a valid out pointer.
-        if unsafe { ffi::mdb_env_create(&mut env) } != 0 {
-            return None;
+        let rc = unsafe { ffi::mdb_env_create(&mut env) };
+        if rc != 0 {
+            return Err(rc);
         }
-        // SAFETY: `env` was just created and `path` is NUL terminated.
-        let rc = unsafe { ffi::mdb_env_open(env, path.as_ptr(), ffi::MDB_NOSUBDIR, 0o664) };
+        // SAFETY: `env` was just created and is not open yet, which is
+        // when the map size may be set; `path` is NUL terminated.
+        let rc = unsafe {
+            match ffi::mdb_env_set_mapsize(env, map_size) {
+                0 => ffi::mdb_env_open(env, path.as_ptr(), ffi::MDB_NOSUBDIR, 0o664),
+                rc => rc,
+            }
+        };
         if rc != 0 {
             // A failed open must be discarded with mdb_env_close.
             // SAFETY: `env` was created above and is not used afterwards.
             unsafe { ffi::mdb_env_close(env) };
-            return None;
+            return Err(rc);
         }
         let mut txn: *mut MDB_txn = ptr::null_mut();
         // The database is opened in a transaction that is committed right
@@ -69,22 +99,24 @@ impl Environment {
         // SAFETY: `env` is open; `txn` and `dbi` are valid out pointers. A
         // txn that began is ended exactly once: committed (which frees
         // it), or aborted when the database could not be opened.
-        let opened = unsafe {
-            ffi::mdb_txn_begin(env, ptr::null_mut(), 0, &mut txn) == 0 && {
-                if ffi::mdb_dbi_open(txn, ptr::null(), ffi::MDB_CREATE | ffi::MDB_DUPSORT, &mut dbi) == 0 {
-                    ffi::mdb_txn_commit(txn) == 0
-                } else {
-                    ffi::mdb_txn_abort(txn);
-                    false
-                }
+        let rc = unsafe {
+            match ffi::mdb_txn_begin(env, ptr::null_mut(), 0, &mut txn) {
+                0 => match ffi::mdb_dbi_open(txn, ptr::null(), ffi::MDB_CREATE | ffi::MDB_DUPSORT, &mut dbi) {
+                    0 => ffi::mdb_txn_commit(txn),
+                    rc => {
+                        ffi::mdb_txn_abort(txn);
+                        rc
+                    }
+                },
+                rc => rc,
             }
         };
-        if !opened {
+        if rc != 0 {
             // SAFETY: `env` was opened above and is not used afterwards.
             unsafe { ffi::mdb_env_close(env) };
-            return None;
+            return Err(rc);
         }
-        Some(Environment { env, dbi })
+        Ok(Environment { env, dbi })
     }
 
     /// Begins a transaction (`mdb_txn_begin`), read-only or read-write.
@@ -245,5 +277,51 @@ impl Drop for Cursor<'_> {
         // SAFETY: successfully opened, uniquely owned, and the borrowed
         // transaction is still open.
         unsafe { ffi::mdb_cursor_close(self.ptr) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+
+    /// Writes `count` records of 400 bytes in transactions of a thousand;
+    /// the code of the first failure.
+    fn fill(env: &Environment, count: usize) -> Result<(), Code> {
+        let record = [b'x'; 400];
+        for batch in 0..count.div_ceil(1000) {
+            let mut txn = env.begin(false)?;
+            for i in 0..1000.min(count - batch * 1000) {
+                txn.put(format!("{batch}-{i}").as_bytes(), &record)?;
+            }
+            txn.commit()?;
+        }
+        Ok(())
+    }
+
+    /// The file holds more than LMDB's default map size of 10 MiB, which a
+    /// few tens of thousands of records fill.
+    #[test]
+    fn the_file_holds_more_than_lmdbs_default() {
+        let dir = std::env::temp_dir().join(format!("msrs-lmdb-native-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| CString::new(dir.join(name).to_str().unwrap()).unwrap();
+
+        let env = Environment::open(&path("large"), MAP_SIZE).unwrap();
+        assert_eq!(fill(&env, 40_000), Ok(()));
+        assert_eq!(env.begin(true).unwrap().get(b"39-999").unwrap(), &[b'x'; 400][..]);
+
+        let env = Environment::open(&path("default"), 10 << 20).unwrap();
+        assert_eq!(fill(&env, 40_000), Err(MDB_MAP_FULL));
+        assert_eq!(error_text(MDB_MAP_FULL), "MDB_MAP_FULL: Environment mapsize limit reached");
+
+        // As libmodsecurity opens it (`MDB_DUPSORT`), a value is no longer
+        // than a key.
+        assert_eq!(env.max_key_size(), 511);
+        let mut txn = env.begin(false).unwrap();
+        assert_eq!(txn.put(b"k", &[b'x'; 511]), Ok(()));
+        assert_eq!(txn.put(b"l", &[b'x'; 512]), Err(MDB_BAD_VALSIZE));
+        drop(txn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

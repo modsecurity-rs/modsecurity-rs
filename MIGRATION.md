@@ -1239,6 +1239,20 @@ semantics).
   and the nginx connector writes it to the error log at `warn`. *Why:* a failing storage disables rate limiting and the other
   uses of the collections, and nobody looks at the debug log in
   production. Regression tests: `instance::tests`.
+- **LMDB's file holds 1 GiB.** *C++:* the LMDB environment of the
+  persistent collections was opened with LMDB's default map size, 10 MiB,
+  which is also the largest the file can grow to: a few tens of thousands
+  of records (one per client with `initcol:ip=%{REMOTE_ADDR}`) filled it,
+  and then nothing more was stored. *Here:* the map is 1 GiB (256 MiB on
+  32-bit platforms); the file is sparse, so only the pages written take
+  disk space. The errors of LMDB are reported in its words
+  (`MDB_MAP_FULL: Environment mapsize limit reached`, the reason the file
+  could not be opened) instead of `code -30792`, and a record too long
+  for the file says so. The file stays `MDB_DUPSORT`, as libmodsecurity
+  opens it, so the two can share it; this limits a record to 511 bytes
+  (a value of about 470). *Why:* records are stored that were refused.
+  Regression tests: `lmdb::tests::the_file_holds_more_than_lmdbs_default`
+  (modsecurity-native), `backend::lmdb::tests` (modsecurity-collections).
 
 ## Verification
 
