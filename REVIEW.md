@@ -169,12 +169,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** move the tree to `test/common` or behind a `testing` feature.
 - **Size:** S. **Behavior:** none.
 
-### C9. C API: `&mut` made from shared pointers without an exclusivity argument; strings overwritten
-- **Where:** `crates/modsecurity-capi/src/modsecurity.rs:45,61`, `rules_set.rs:90,111,131,151`, `transaction.rs:336-346`, `intervention.rs:36-49`.
-- **What:** `msc_set_log_cb`, `msc_set_connector_info`, `msc_rules_add*` / `merge` make `&mut ModSecurity` / `&mut RulesSet` while every live `CTransaction` holds `&'static` to the same objects; no SAFETY comment states that no transaction may be alive. `fill_from` / `fill_internal_error` assign `url` / `log` without freeing what the caller's struct held: after a failed transaction every `msc_intervention` call allocates a new log string over the old pointer.
-- **Change:** state the exclusivity contract (or keep the callback behind interior mutability); free before overwrite, or fill the 500 once.
-- **Size:** S. **Behavior:** none.
-
 ### C10. libxml2: hand-declared struct layouts and an unchecked minimum version
 - **Where:** `crates/modsecurity-native/src/libxml2.rs:79-112,146-158,193-194,372,384`; `crates/modsecurity-native/build.rs`.
 - **What:** `xmlParserCtxt` (leading members), `xmlError`, `xmlNodeSet`, `xmlXPathObject` and all of `xmlSAXHandler` are transcribed by hand and read/written through. The code needs libxml2 2.14 (`xmlCtxtGetOptions`), but `build.rs` emits a bare `rustc-link-lib=xml2` with no version probe: an older system library fails at link time.

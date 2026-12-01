@@ -31,6 +31,9 @@ impl ModSecurityIntervention {
     /// Fills the caller's struct for `msc_intervention` with a disruptive
     /// intervention: `log` is always written, `url` only when there is one,
     /// and the caller's `disruptive` field is what the C API returns.
+    /// What `url` and `log` held is not released (the struct may come
+    /// from C without having been set): as with libmodsecurity, the caller
+    /// cleans the struct between two calls.
     pub(crate) fn fill_from(&mut self, it: &Intervention) {
         if let Some(url) = &it.url {
             self.url = cstr::strdup(url);

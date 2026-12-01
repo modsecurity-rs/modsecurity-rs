@@ -72,6 +72,8 @@ pub unsafe extern "C" fn msc_rules_dump(rules: *const RulesSet) {
 ///
 /// # Safety
 /// Both pointers must come from `msc_create_rules_set`.
+/// No transaction of the rule set that is changed may be alive, and no
+/// other thread may use it during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_rules_merge(
     rules_dst: *mut RulesSet,
@@ -84,9 +86,10 @@ pub unsafe extern "C" fn msc_rules_merge(
         if rules_dst == rules_from && !rules_dst.is_null() {
             return Some(Ok(0));
         }
-        // SAFETY: both are null or come from `msc_create_rules_set`
-        // (caller contract), and they are not the same rule set, so the
-        // mutable reference to the destination does not alias the source.
+        // SAFETY: both are null or come from `msc_create_rules_set`, and
+        // nothing else uses the destination during the call (caller
+        // contract). They are not the same rule set, so the mutable
+        // reference to the destination does not alias the source.
         let (Some(dst), Some(from)) = (unsafe { (rules_dst.as_mut(), rules_from.as_ref()) }) else {
             return None;
         };
@@ -96,6 +99,8 @@ pub unsafe extern "C" fn msc_rules_merge(
 
 /// # Safety
 /// `rules` must come from `msc_create_rules_set`; strings are C strings.
+/// No transaction of the rule set that is changed may be alive, and no
+/// other thread may use it during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_rules_add_remote(
     rules: *mut RulesSet,
@@ -106,8 +111,9 @@ pub unsafe extern "C" fn msc_rules_add_remote(
     // SAFETY: `error` is null or a valid out-pointer (caller contract).
     let error = unsafe { error.as_mut() };
     load(error, || {
-        // SAFETY: `rules` is null or comes from `msc_create_rules_set`, the
-        // strings are C strings or null (caller contract).
+        // SAFETY: `rules` is null or comes from `msc_create_rules_set` and
+        // nothing else uses it during the call; the strings are C strings
+        // or null (caller contract).
         let (rules, key, uri) = unsafe { (rules.as_mut(), cstr::bytes(key), cstr::bytes(uri)) };
         let r = rules?;
         // The key and the URL are text; the rules downloaded are bytes.
@@ -117,6 +123,8 @@ pub unsafe extern "C" fn msc_rules_add_remote(
 
 /// # Safety
 /// `rules` must come from `msc_create_rules_set`; `file` is a C string.
+/// No transaction of the rule set that is changed may be alive, and no
+/// other thread may use it during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_rules_add_file(
     rules: *mut RulesSet,
@@ -126,8 +134,9 @@ pub unsafe extern "C" fn msc_rules_add_file(
     // SAFETY: `error` is null or a valid out-pointer (caller contract).
     let error = unsafe { error.as_mut() };
     load(error, || {
-        // SAFETY: `rules` is null or comes from `msc_create_rules_set`,
-        // `file` is a C string or null (caller contract).
+        // SAFETY: `rules` is null or comes from `msc_create_rules_set` and
+        // nothing else uses it during the call; `file` is a C string or
+        // null (caller contract).
         let (rules, file) = unsafe { (rules.as_mut(), cstr::bytes(file)) };
         let r = rules?;
         Some(r.load_file(&path(file)))
@@ -137,6 +146,8 @@ pub unsafe extern "C" fn msc_rules_add_file(
 /// # Safety
 /// `rules` must come from `msc_create_rules_set`; `plain_rules` is a C
 /// string.
+/// No transaction of the rule set that is changed may be alive, and no
+/// other thread may use it during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_rules_add(
     rules: *mut RulesSet,
@@ -146,8 +157,9 @@ pub unsafe extern "C" fn msc_rules_add(
     // SAFETY: `error` is null or a valid out-pointer (caller contract).
     let error = unsafe { error.as_mut() };
     load(error, || {
-        // SAFETY: `rules` is null or comes from `msc_create_rules_set`,
-        // `plain_rules` is a C string or null (caller contract).
+        // SAFETY: `rules` is null or comes from `msc_create_rules_set` and
+        // nothing else uses it during the call; `plain_rules` is a C string
+        // or null (caller contract).
         let (rules, plain_rules) = unsafe { (rules.as_mut(), cstr::bytes(plain_rules)) };
         let r = rules?;
         Some(r.load_bytes(plain_rules, ""))

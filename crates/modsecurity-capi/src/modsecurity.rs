@@ -34,14 +34,17 @@ pub unsafe extern "C" fn msc_who_am_i(msc: *mut ModSecurity) -> *const c_char {
 
 /// # Safety
 /// `msc` must come from `msc_init`; `connector` is a C string.
+/// No transaction of `msc` may be alive, and no other thread may use `msc`
+/// during the call: the function changes the instance transactions read.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_set_connector_info(msc: *mut ModSecurity, connector: *const c_char) {
     catch_panic((), || {
         if connector.is_null() {
             return;
         }
-        // SAFETY: `msc` is null or comes from `msc_init`, and `connector` is
-        // a C string (caller contract).
+        // SAFETY: `msc` is null or comes from `msc_init` and nothing else
+        // uses it during the call, and `connector` is a C string (caller
+        // contract).
         let (m, connector) = unsafe { (msc.as_mut(), CStr::from_ptr(connector)) };
         if let Some(m) = m {
             m.set_connector_information(&connector.to_string_lossy());
@@ -54,10 +57,13 @@ pub unsafe extern "C" fn msc_set_connector_info(msc: *mut ModSecurity, connector
 ///
 /// # Safety
 /// `msc` must come from `msc_init`.
+/// No transaction of `msc` may be alive, and no other thread may use `msc`
+/// during the call: the function changes the instance transactions read.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_set_log_cb(msc: *mut ModSecurity, cb: CModSecLogCb) {
     catch_panic((), || {
-        // SAFETY: `msc` is null or comes from `msc_init` (caller contract).
+        // SAFETY: `msc` is null or comes from `msc_init`, and nothing else
+        // uses it during the call (caller contract).
         let Some(m) = (unsafe { msc.as_mut() }) else {
             return;
         };
