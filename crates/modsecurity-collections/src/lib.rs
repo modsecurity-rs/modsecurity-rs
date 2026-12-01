@@ -32,17 +32,23 @@ pub fn compartment_key(key: &[u8], compartment: &[u8], compartment2: Option<&[u8
 }
 
 /// The storage behind a persistent collection failed: the operation that
-/// did, and what the storage said (for LMDB, `code N`; for redb, its error
-/// message).
+/// did, and what the storage said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorageError {
     pub operation: &'static str,
     pub cause: String,
+    /// The storage is full: deleting records may make room.
+    pub full: bool,
 }
 
 impl StorageError {
     pub fn new(operation: &'static str, cause: impl Into<String>) -> Self {
-        StorageError { operation, cause: cause.into() }
+        StorageError { operation, cause: cause.into(), full: false }
+    }
+
+    /// A failure because the storage is full.
+    pub fn full(operation: &'static str, cause: impl Into<String>) -> Self {
+        StorageError { full: true, ..Self::new(operation, cause) }
     }
 }
 

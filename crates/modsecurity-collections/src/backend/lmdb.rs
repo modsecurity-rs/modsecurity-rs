@@ -12,10 +12,10 @@
 
 use std::ffi::CStr;
 
-use modsecurity_native::lmdb::{Code, Environment, MDB_BAD_VALSIZE, MDB_NOTFOUND, Txn, error_text};
+use modsecurity_native::lmdb::{Code, Environment, MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND, Txn, error_text};
 
 use crate::StorageError;
-use crate::backend::stored::{Store, Stored};
+use crate::backend::stored::{Store, Stored, Sweeps};
 
 /// The location of the shared collections file.
 const SHARED_COLLECTIONS_PATH: &CStr = c"./modsec-shared-collections";
@@ -42,7 +42,27 @@ fn txn_begin(read_only: bool) -> Result<Txn<'static>, StorageError> {
 
 /// An error of LMDB in `operation`, in LMDB's words.
 fn failed(operation: &'static str) -> impl Fn(Code) -> StorageError {
-    move |code| StorageError::new(operation, error_text(code))
+    move |code| match code {
+        MDB_MAP_FULL => StorageError::full(operation, error_text(code)),
+        code => StorageError::new(operation, error_text(code)),
+    }
+}
+
+/// Calls `f(key, data)` for the keys of `txn` that start with `prefix`, in
+/// order. The end of the database, or an entry that cannot be read, ends
+/// the walk.
+fn each(txn: &Txn<'_>, prefix: &[u8], mut f: impl FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
+    let mut cursor = txn.cursor().map_err(failed("cursor"))?;
+    let mut first = true;
+    loop {
+        let entry = if std::mem::take(&mut first) && !prefix.is_empty() { cursor.seek(prefix) } else { cursor.next() };
+        let Ok((key, data)) = entry else { break };
+        if !key.starts_with(prefix) {
+            break;
+        }
+        f(key, data);
+    }
+    Ok(())
 }
 
 /// What a lookup found: a key that is not there is `None`, not an error.
@@ -53,6 +73,9 @@ fn found<T>(looked_up: Result<T, Code>) -> Result<Option<T>, StorageError> {
         Err(code) => Err(failed("get")(code)),
     }
 }
+
+/// When this process sweeps the file.
+static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
 impl Store for LmdbStore {
     fn get<T>(&self, key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StorageError> {
@@ -98,21 +121,30 @@ impl Store for LmdbStore {
         txn.commit().map_err(failed("commit"))
     }
 
-    fn walk(&self, prefix: &[u8], mut f: impl FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
-        let txn = txn_begin(true)?;
-        let mut cursor = txn.cursor().map_err(failed("cursor"))?;
-        let mut first = true;
-        loop {
-            let entry =
-                if std::mem::take(&mut first) && !prefix.is_empty() { cursor.seek(prefix) } else { cursor.next() };
-            // The end of the database (or an entry that cannot be read).
-            let Ok((key, data)) = entry else { break };
-            if !key.starts_with(prefix) {
-                break;
+    fn sweeps(&self) -> &std::sync::Mutex<Sweeps> {
+        &SWEEPS
+    }
+
+    fn walk(&self, prefix: &[u8], f: impl FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
+        each(&txn_begin(true)?, prefix, f)
+    }
+
+    fn delete_where(&self, prefix: &[u8], mut doomed: impl FnMut(&[u8]) -> bool) -> Result<usize, StorageError> {
+        let mut txn = txn_begin(false)?;
+        // The pairs are read first: a cursor cannot outlive a write.
+        let mut pairs = Vec::new();
+        each(&txn, prefix, |key, data| {
+            if doomed(data) {
+                pairs.push((key.to_vec(), data.to_vec()));
             }
-            f(key, data);
+        })?;
+        for (key, data) in &pairs {
+            txn.del(key, data).map_err(failed("del"))?;
         }
-        Ok(())
+        if !pairs.is_empty() {
+            txn.commit().map_err(failed("commit"))?;
+        }
+        Ok(pairs.len())
     }
 }
 
@@ -147,6 +179,12 @@ pub(crate) mod tests {
         let error = found::<u8>(Err(-30796)).unwrap_err();
         assert_eq!(error, StorageError::new("get", "MDB_CORRUPTED: Located page was wrong type"));
         assert_eq!(error.to_string(), "get failed (MDB_CORRUPTED: Located page was wrong type)");
+    }
+
+    #[test]
+    fn delete_where() {
+        provider_in_temp_dir();
+        crate::backend::stored::tests::check_delete_where(&LmdbStore, &format!("dw{}-", std::process::id()));
     }
 
     fn keys(l: &[VariableValue]) -> Vec<Vec<u8>> {

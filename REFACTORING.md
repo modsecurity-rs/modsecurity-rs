@@ -2215,3 +2215,32 @@ Cost (callgrind, instructions per request, master -> branch): upstream
 2,456,277 -> 2,460,855 (+0.19%), corpus PL4 5,233,069 -> 5,244,665
 (+0.22%), corpus PL1 within the run-to-run spread (3,158,135 /
 3,170,427 -> 3,163,767 / 3,163,094); rule load (PL4) +0.08%.
+
+
+## Stored collections sweep their file
+
+The LMDB and redb files kept every record until a reader met it expired:
+with `initcol:ip=%{REMOTE_ADDR}` and `expirevar`, a client seen once
+stayed for good, and LMDB's file filled up. A walk that met expired
+records also deleted them one write transaction each.
+
+`Store` has one more operation, `delete_where(prefix, doomed)`: delete,
+in one write transaction, the records under a key prefix whose data the
+test accepts (LMDB reads the pairs with a cursor, then deletes them;
+redb uses `retain_in` over the prefix's range). `Stored` uses it twice:
+
+- a sweep of the whole file for expired records, run by a write when
+  this process has not swept for five minutes; a write that fails because
+  the file is full (`StorageError::full`, LMDB's `MDB_MAP_FULL`) sweeps
+  when the last sweep is ten seconds old or more, and writes again if the
+  sweep deleted something;
+- a walk that met expired records deletes those of its prefix in one
+  transaction.
+
+The schedule belongs to the file (`Store::sweeps`, one per backend for
+the process), so that the five collections sharing it do not sweep five
+times. Each process sweeps on its own schedule; the first write of a
+process sweeps, which cleans the file after a restart. A sweep holds the
+write lock for one scan of the file (nginx workers' writes wait for it);
+one a few minutes per worker is the cost. Rules see no difference:
+expired records were already invisible.

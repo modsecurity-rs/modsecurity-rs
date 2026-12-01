@@ -19,7 +19,7 @@ use redb::{
 };
 
 use crate::StorageError;
-use crate::backend::stored::{Store, Stored};
+use crate::backend::stored::{Store, Stored, Sweeps};
 
 /// The location of the shared collections file.
 const SHARED_COLLECTIONS_PATH: &str = "./modsec-shared-collections.redb";
@@ -57,10 +57,22 @@ fn write(f: impl FnOnce(&WriteTransaction) -> Result<(), StorageError>) -> Resul
     txn.commit().map_err(failed("commit"))
 }
 
+/// The first key after those that start with `prefix` (`None`: there is
+/// none, every key from `prefix` on starts with it).
+fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
+    let last = prefix.iter().rposition(|&b| b != 0xff)?;
+    let mut end = prefix[..=last].to_vec();
+    end[last] += 1;
+    Some(end)
+}
+
 /// A failure of redb in `operation`.
 fn failed<E: std::fmt::Display>(operation: &'static str) -> impl Fn(E) -> StorageError {
     move |e| StorageError::new(operation, e.to_string())
 }
+
+/// When this process sweeps the file.
+static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
 impl Store for RedbStore {
     fn get<T>(&self, key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StorageError> {
@@ -96,6 +108,28 @@ impl Store for RedbStore {
             }
             Ok(())
         })
+    }
+
+    fn delete_where(&self, prefix: &[u8], mut doomed: impl FnMut(&[u8]) -> bool) -> Result<usize, StorageError> {
+        let mut deleted = 0;
+        write(|txn| {
+            let mut table = txn.open_table(TABLE).map_err(failed("open table"))?;
+            let mut keep = |key: &[u8], data: &[u8]| {
+                let delete = key.starts_with(prefix) && doomed(data);
+                deleted += usize::from(delete);
+                !delete
+            };
+            match prefix_end(prefix) {
+                Some(end) => table.retain_in(prefix..end.as_slice(), &mut keep),
+                None => table.retain_in(prefix.., &mut keep),
+            }
+            .map_err(failed("del"))
+        })?;
+        Ok(deleted)
+    }
+
+    fn sweeps(&self) -> &std::sync::Mutex<Sweeps> {
+        &SWEEPS
     }
 
     fn walk(&self, prefix: &[u8], mut f: impl FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
@@ -137,6 +171,21 @@ pub(crate) mod tests {
     /// Opens the database of this process at `path` (if none is open).
     pub(in crate::backend) fn open_at(path: &str) {
         shared(path).unwrap();
+    }
+
+    #[test]
+    fn delete_where() {
+        database_in_temp_dir();
+        crate::backend::stored::tests::check_delete_where(&RedbStore, &format!("dw{}-", std::process::id()));
+    }
+
+    /// The keys that start with a prefix end before this one.
+    #[test]
+    fn the_end_of_a_prefix() {
+        assert_eq!(prefix_end(b"ab"), Some(b"ac".to_vec()));
+        assert_eq!(prefix_end(b"a\xff\xff"), Some(b"b".to_vec()));
+        assert_eq!(prefix_end(b"\xff"), None);
+        assert_eq!(prefix_end(b""), None);
     }
 
     /// The errors of redb are reported with what redb said.
