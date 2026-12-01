@@ -11,7 +11,11 @@ When a step here is done, move its record to `REFACTORING.md` (or
 
 ## Next
 
-Nothing is planned; the open questions below come first.
+- **Specializing the rule plan at load time**: a proposal, in
+  `docs/load-time-specialization.md`. Its step 0 is a measurement that
+  decides whether to go on.
+
+The open questions below are behavior decisions, independent of that.
 
 ## Open questions
 

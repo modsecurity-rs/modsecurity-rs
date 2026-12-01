@@ -1,0 +1,181 @@
+# Design note: specializing the rule plan at load time
+
+Status: proposal, 2026-12-02. Nothing here is implemented or measured;
+step 0 below is the measurement that decides whether to go on.
+
+## The idea
+
+A rule set is known before the first request, and part of what it does
+for every request has an answer that never changes. OWASP CRS is the
+clearest case. Its paranoia level is a TX variable that the configuration
+sets once; then 176 rules of the form
+
+    SecRule TX:DETECTION_PARANOIA_LEVEL "@lt 2" "id:942013,phase:1,pass,nolog,skipAfter:END-REQUEST-942-..."
+
+ask, on every request and in every phase, whether the rules up to a
+marker apply. Before them, 21 rules of REQUEST-901 give a default to each
+setting the configuration left out (`SecRule &TX:x "@eq 0" ...
+setvar:tx.x=...`).
+
+In the profile of one benign request at paranoia level 1 (REVIEW.md), 44
+of the 85 rules that match are such checks, 236 further rules are stepped
+over one at a time because of them, and reads of TX are about 8% of the
+time. The engine interprets the same decisions again for each request.
+
+The plan (`rules_set::plan`) is already compiled once per rule set. The
+proposal is a pass after that compilation that works out what is constant
+and leaves a plan without the work whose outcome is known:
+
+- a rule that can never match is removed;
+- a rule that always matches and only assigns TX variables or skips
+  becomes the assignment (no operator, no macro expansion, no message),
+  and the rules it always skips are removed;
+- everything else stays as it is.
+
+This is not a cache: nothing is stored or looked up per request. The
+rules are not in the plan.
+
+## What may be folded
+
+The pass walks the plan in the order of evaluation (phase 1 to 5, each
+in file order) with an abstract state of the TX collection: for each key,
+*absent*, *the value v*, or *unknown*. At the start every key is absent.
+
+**A rule is decidable** when all of these hold:
+
+1. Its targets are only `TX:key` and `&TX:key` with literal keys, and
+   every one of those keys is known (absent or a value) in the state.
+2. Its operator is one whose result depends only on the value and the
+   parameter, and the parameter is a literal or has only `%{tx.key}`
+   macros of known keys. Start with `@eq`, `@lt`, `@le`, `@gt`, `@ge`,
+   `@streq`, `@within`, `@rx`; the pass runs the real operator on the
+   known value, so there is no second implementation of any of them.
+3. Every rule of its chain is decidable.
+4. Its actions are from a closed list: `pass`, `nolog` / `noauditlog`,
+   `setvar` on TX with a literal key and a foldable value, `skipAfter`,
+   `skip`, and the ones that describe the rule (`id`, `phase`, `tag`,
+   `ver`, `rev`, `severity`, `msg`, `t:`). The actions that
+   `SecDefaultAction` and `SecRuleUpdateActionById` give it count too
+   (they are in its `Link`). A rule that logs, disrupts, captures, or
+   touches anything but TX is never folded.
+5. No `ctl:ruleRemoveById`, `ctl:ruleRemoveByTag` (or a rule's
+   `SecRuleScript` / `exec`) anywhere in the rule set could remove or
+   precede it in a way the pass cannot see: see "What stops the pass".
+
+**A decidable rule that does not match** is removed.
+
+**A decidable rule that matches** is replaced by its effect: a new plan
+step `Step::Assign` with the TX writes (values already computed), in the
+rule's place, so that every other rule sees the value at the same moment
+as today. The state takes the writes. If it has `skipAfter:M` (or
+`skip:N`), the steps up to the marker are removed and the state does not
+take their effects.
+
+**Any other rule** stays. The state loses what it may write:
+
+- a `setvar` on TX with a literal key makes that key unknown;
+- a `setvar` whose key has macros makes every key that starts with the
+  key's literal prefix unknown (`tx.header_name_920450_%{tx.0}` only
+  touches keys with that prefix; a key that starts with a macro touches
+  all);
+- `capture` makes `0` to `9` unknown; an operator that can fail makes
+  `MSC_PCRE_ERROR` and `MSC_PCRE_LIMITS_EXCEEDED` unknown (simplest:
+  those keys are never known).
+
+A kept rule with `skipAfter` or `skip` may or may not skip. The rules up
+to its marker stay, analysed with the state of "it did not skip"; at the
+marker the state is the join of both paths (a key is known only if both
+agree). `allow` ends the walk of the phases it covers in the same way: the
+rules after it stay, and nothing they write is known later.
+
+At the end of each phase the state carries to the next: TX lives as long
+as the transaction.
+
+## What stops the pass
+
+The pass must be sound: if it cannot prove an answer, the rule stays.
+These make it give up, for a part or for all of the rule set:
+
+- **Lua** (`SecRuleScript`, `exec`, `@inspectFile` with a script): a
+  script can write any TX key (`m.setvar`). From the first one in
+  evaluation order, every key is unknown.
+- **`ctl:ruleRemoveById`, `ctl:ruleRemoveByTag`**: a rule they can name
+  may be removed for one request, so it has no fixed outcome. The ids,
+  ranges and tags named by every such action in the rule set (any, if a
+  macro is involved) are excluded from folding. In CRS these are the
+  application exclusion rules; none names the paranoia checks.
+- **Conditional writes**: `SecRule REQUEST_URI "@beginsWith /admin"
+  "setvar:tx.blocking_paranoia_level=3"` is a kept rule, so the key is
+  unknown after it and nothing that reads it is folded. That is the
+  correct outcome, and it is the price of a per-request paranoia level.
+- **The C API and the Rust API cannot write TX** from outside the rules
+  (checked: the writers are `setvar`, `capture`, the regex error flags
+  and Lua), so there is no hidden writer.
+
+A merged rule set (an nginx location) has its own plan, compiled after
+the merge, so the pass sees the rules a request will actually run.
+
+## What changes for a user
+
+Nothing in the outputs: interventions, the audit log, the rule messages
+and the values rules see are the same, because the folded rules log
+nothing and the TX values are assigned at the same points.
+
+The debug log changes: a folded rule leaves no lines. So the pass applies
+only when the debug log would not show those lines anyway (a level below
+4; at 4 and above the plan is the full one). That keeps the debug log a
+description of what a rule set does, at the cost of a slower engine while
+debugging.
+
+## The same analysis as a linter
+
+The state the pass computes answers questions a rule author has, at no
+extra cost, for `tools/rules-check` and for a load-time report:
+
+- rules that can never run (after an unconditional `skipAfter`, or with
+  a condition that is always false);
+- a `TX:key` that is read and never written anywhere;
+- a `skipAfter` whose marker does not exist (today: a run-time message);
+- a chain that is opened and never continued.
+
+## Verification
+
+The folded plan and the full plan must be indistinguishable:
+
+1. **A switch for tests** (not a directive) that compiles the full plan.
+   A test harness runs the same requests through both and compares the
+   interventions, the rule messages, the audit log entry and the final
+   TX collection, key by key.
+2. Run it on the differential corpus at paranoia levels 1 to 4, on the
+   CRS regression requests, and as a fuzz target (the transaction target
+   with both plans).
+3. The upstream regression and unit suites, and CRS through nginx, with
+   the pass on.
+4. A property test on generated rule sets made only of TX rules,
+   `setvar`, `skipAfter` and markers, where the full plan is the oracle.
+
+## Steps
+
+0. **Measure first.** Count, from the plan and one debug log per
+   paranoia level, how many rule evaluations and skipped steps the rules
+   above would remove for CRS, and time a hand-specialized CRS (the
+   paranoia checks deleted from the files, the 901 defaults written as
+   plain `SecAction`s) against the stock one with the interleaved
+   benchmark. If the gain is under about 3%, stop here and keep only the
+   linter.
+1. The abstract state and the walk, reporting only (no change to the
+   plan): this is the linter, and it shows what would be folded.
+2. `Step::Assign`, removal of never-matching rules, static `skipAfter`.
+   The comparison harness of the verification section.
+3. Macro parameters with known keys, chains, `skip:N`.
+4. Record the numbers and the limits in `REFACTORING.md`.
+
+## Open questions
+
+- The debug-level rule above (full plan from level 4): or always fold
+  and write one line per folded rule when the rules are loaded?
+- Should a rule set that the pass could not fold at all say so at load
+  (for example "a Lua script makes TX unknown from rule 1000")?
+- `SecRuleUpdateTargetById` and friends are applied before the plan is
+  compiled, so they need nothing here; `ctl:ruleRemoveTargetBy*` only
+  removes targets of rules that are kept. To confirm when implementing.
