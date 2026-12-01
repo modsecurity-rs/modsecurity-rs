@@ -2346,3 +2346,36 @@ private; `geo_lookup` (the database type), `libinjection_adapter` and the
 two detector operators (built with another detector by the unit runner)
 stay public. `Multipart::no_files_length()` replaces a public field, and
 `CollectionData` is private to the collection backends.
+
+
+## Small items of the design review (E18)
+
+- `Rule`: its fields are private (`file_name()`, `line_number()`, `id()`,
+  `metadata()`, `kind()`); the chain is read with `has_chain_action()`,
+  `next_in_chain()`, `continues_chain()` and built with `chain_to(next)`;
+  `Chain` is private. `has_tag` / `contains_tag` are `has_tag_as_written`
+  / `has_expanded_tag`. A rule with `chain` and no next rule stays
+  representable (the parser's state between two rules of a chain).
+- `RuleMessage::new` is the struct literal; `reset(bool)` is
+  `start_next_match()`; `details` is a method.
+- `RulesExceptions`: the tables are private; a directive is recorded with
+  `remove_by_id` / `_by_msg` / `_by_tag`, `update_targets_by_id` /
+  `_by_msg` / `_by_tag`, `update_actions_by_id`, and read with
+  `removes_id`, `removed_msgs`, `removed_tags`, `target_updates_by_*`,
+  `added_actions`, `added_transformations`. The targets of one directive
+  share one `Arc<str>`.
+- Parser: `setvar` returns `Res<ParsedAction>`; `param` and
+  `run_time_string` share `string_of`; `RuleOperator::new` takes
+  `negated`.
+- Names: `Phases` is `Phase`; the settings have no `sec_` prefix
+  (`rule_engine`, `request_body_access`, `response_body_access`,
+  `xml_external_entity`, `parse_xml_into_args`, `argument_separator`,
+  `web_app_id`); `rules_set_phases: RulesSetPhases` is `by_phase:
+  RulesByPhase`; `Outcome::rules_messages` is `rule_messages`;
+  `creation_time_stamp` is `cpu_time_at_creation`; `SetENV` / `SetRSC` /
+  `SetSID` / `SetUID` / `XmlNS` are `SetEnv` / `SetRsc` / `SetSid` /
+  `SetUid` / `XmlNs`. Earlier sections of this file use the old names.
+- `EvalScratch` and `EvalState::scratch` are private to `eval`.
+
+None of these is in the public API or the C API; no behavior, log text or
+error message changes.

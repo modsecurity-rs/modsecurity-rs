@@ -74,7 +74,7 @@ Raised and set aside by the owner; not to be started without asking.
   move to a crate, as the operators did. What it would take: the macro
   strings of 11 actions (`RunTimeString`, which resolves engine variables)
   behind an opaque type the context expands, and the engine enums they
-  use (`Phases`, `Persistent`, `RequestBodyType`, `AuditLogStatus`, ...)
+  use (`Phase`, `Persistent`, `RequestBodyType`, `AuditLogStatus`, ...)
   in `modsecurity-types`. `setvar` and `exec` (which use
   `ActionContext::engine()`) stay in the engine regardless. Most actions
   are a few lines, so the gain is small next to the work.

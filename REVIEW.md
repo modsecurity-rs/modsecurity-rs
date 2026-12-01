@@ -134,16 +134,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** one `status_of(conf, request)` in `crate::test_support`.
 - **Size:** S.
 
-### E18. Smaller items
-- **`Rule` fields** (`src/rule/mod.rs:101-121`): six `pub` fields next to private ones with accessors. `Chain { continued, next, is_continuation }` allows `continued && next.is_none()`, handled at run time (`eval/sec_rule.rs:84-88`).
-- **Tag queries** (`src/rule/mod.rs:257-270`): `has_tag` (as written) vs `contains_tag` (expanded): the names do not say the difference.
-- **`RuleMessage`** (`src/rule/message/mod.rs:69-98`): `new` builds the reset state then calls `reset(true)`; `details(rm, t)` is an associated fn called as `Self::details(self, t)`.
-- **`RulesExceptions`** (`src/rules_set/exceptions.rs:49-141`): `load` means `SecRuleRemoveById`, `contains` means "removed by id"; `emplace`; one `Arc<String>` per variable for the same tag.
-- **Parser** (`src/parser/build.rs`): `setvar` returns `Res<Result<..>>` and is always `Ok(Ok(..))` (`:410-436`); `param` and `run_time_string` are the same loop but for `unescape_quotes` (`:287-316`); `RuleOperator::new(..)` then `op.negated = ..` on a pub field.
-- **Stale comments:** `actions/transformation.rs:10-11` (a `Kind` that no longer exists); `eval/mod.rs:32`; `audit_log/mod.rs:290-292`; `transaction.rs:100` ("when known" for a field that starts at 200); `transaction.rs:148-149` (`creation_time_stamp` is CPU seconds).
-- **C++ names left:** `Phases` for one phase; the `sec_` prefix on five settings; `rules_set_phases`, `rules_messages`; `global_ret`, `recursive_global_ret`; `resolved_pre`, `col_name_expanded`; `param2`; `SetENV` / `SetRSC` / `SetSID` / `SetUID` / `XmlNS`.
-- **Visibility:** `EvalScratch` is `pub` with pub fields inside a `pub(crate)` state (`eval/mod.rs:45-52`).
-
 ### Checked and found fine
 `inspection.rs` (typestate stages), `middleware.rs`, `intervention.rs` (`PendingIntervention`), `rules_set/plan.rs`, `rule/actions.rs`, `eval/phase.rs`, `actions/context.rs` and `MatchContext`, `run_time_string.rs`, `variables/table.rs`, `rule/id.rs`, `rule/property.rs`, `audit_log::Parts` and the `Writer` enum, `expire_var.rs`, and the typed errors `LoadError`, `SetupError`, `VariableError`.
 

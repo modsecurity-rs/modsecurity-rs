@@ -68,7 +68,7 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
     audit log `Writer` are enums.
 - **Sentinels and codes.** "Not set" is `Option` (configuration values,
   audit log settings, a rule's phase after an unknown `phase:<name>`);
-  phases are the `Phases` enum; fallible operations return `Result`. The C
+  phases are the `Phase` enum; fallible operations return `Result`. The C
   API keeps its integer codes. Numbers that C++ prints are kept as numbers
   (`AuditLogStatus`, the multipart Content-Disposition error codes).
 - **Macros.** `ms_dbg_a` became `ms_dbg!` (`modsecurity_types::ms_dbg`).
