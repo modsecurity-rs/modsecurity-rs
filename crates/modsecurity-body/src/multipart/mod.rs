@@ -181,7 +181,8 @@ fn bit(on: bool) -> &'static [u8] {
 /// The state of the multipart parser for one request body.
 #[derive(Debug)]
 pub struct Multipart {
-    pub reqbody_no_files_length: usize,
+    /// The size of the body without the content of its files.
+    reqbody_no_files_length: usize,
     /// The most recent parsing error (`MULTIPART_*` failures and the
     /// upload file limit), reported as `REQBODY_ERROR_MSG`. A later error
     /// replaces an earlier one.
@@ -238,6 +239,12 @@ pub struct Multipart {
 }
 
 impl Multipart {
+    /// The size of the body without the content of its files: what
+    /// `SecRequestBodyNoFilesLimit` limits.
+    pub fn no_files_length(&self) -> usize {
+        self.reqbody_no_files_length
+    }
+
     /// A parser for a body with the Content-Type `header`.
     pub fn new(header: &[u8]) -> Self {
         Multipart {

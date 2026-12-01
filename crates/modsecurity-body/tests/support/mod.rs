@@ -163,7 +163,7 @@ macro_rules! recorder_for {
             let ok = parser.multipart_complete(&mut cx);
             cx.push(format!("complete -> {ok}"));
             cx.push(format!("error: {:?}", parser.error()));
-            cx.push(format!("no files length: {}", parser.reqbody_no_files_length));
+            cx.push(format!("no files length: {}", parser.no_files_length()));
             drop(parser);
             for file in std::mem::take(&mut cx.files) {
                 match std::fs::read(file.filename()) {

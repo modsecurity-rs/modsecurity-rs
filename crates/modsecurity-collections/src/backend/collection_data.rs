@@ -12,8 +12,8 @@ const LAST_EXPIRY: u64 = 9_999_999_999;
 
 #[derive(Debug, Clone, Default)]
 pub struct CollectionData {
-    pub value: Option<Vec<u8>>,
-    pub expiry: Option<SystemTime>,
+    pub(super) value: Option<Vec<u8>>,
+    pub(super) expiry: Option<SystemTime>,
 }
 
 impl CollectionData {

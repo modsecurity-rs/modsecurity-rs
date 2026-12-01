@@ -1,6 +1,6 @@
 //! The SecLang operators: `@rx`, `@pm`, `@contains`, `@detectSQLi`,
 //! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (33 of them;
-//! [`seclang`] has the table).
+//! `seclang.rs` has the table).
 //!
 //! An [`Operator`] is built from its [`Param`] by [`instantiate`], which
 //! compiles or loads what the parameter names (files and URLs through
@@ -20,41 +20,41 @@ use std::borrow::Cow;
 pub use modsecurity_types::DebugSink;
 pub(crate) use modsecurity_types::ms_dbg;
 
-pub mod begins_with;
+mod begins_with;
 mod candidates;
-pub mod compare;
-pub mod contains;
-pub mod contains_word;
+mod compare;
+mod contains;
+mod contains_word;
 pub mod detect_sqli;
 pub mod detect_xss;
-pub mod ends_with;
-pub mod fuzzy_hash;
+mod ends_with;
+mod fuzzy_hash;
 pub mod geo_lookup;
-pub mod ip_match;
-pub mod ip_match_from_file;
-pub mod ip_set;
+mod ip_match;
+mod ip_match_from_file;
+mod ip_set;
 pub mod libinjection_adapter;
 mod needle;
-pub mod no_match;
-pub mod pm;
-pub mod pm_from_file;
-pub mod rbl;
-pub mod rx;
-pub mod seclang;
-pub mod str_eq;
-pub mod str_match;
-pub mod unconditional_match;
-pub mod validate_byte_range;
-pub mod validate_dtd;
-pub mod validate_schema;
-pub mod validate_url_encoding;
-pub mod validate_utf8_encoding;
-pub mod verify_cc;
-pub mod verify_cpf;
-pub mod verify_number;
-pub mod verify_ssn;
-pub mod verify_svnr;
-pub mod within;
+mod no_match;
+mod pm;
+mod pm_from_file;
+mod rbl;
+mod rx;
+mod seclang;
+mod str_eq;
+mod str_match;
+mod unconditional_match;
+mod validate_byte_range;
+mod validate_dtd;
+mod validate_schema;
+mod validate_url_encoding;
+mod validate_utf8_encoding;
+mod verify_cc;
+mod verify_cpf;
+mod verify_number;
+mod verify_ssn;
+mod verify_svnr;
+mod within;
 
 /// The parameter of an operator (`@op parameter`), as the operator keeps
 /// it: the text without its macros, and whether it has any. When it does

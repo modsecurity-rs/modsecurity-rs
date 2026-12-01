@@ -202,9 +202,9 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** `Option` / enum for each; build `Multipart` and `Xml` from the header or mode so "not initialized" cannot exist; JSON as a function with local state.
 - **Size:** M. **Behavior:** none.
 
-### C16. Pub surface larger than its users
-- `crates/modsecurity-operators/src/lib.rs`: 34 `pub mod`; the engine uses `instantiate`, `Param`, `Context`, `Resources`, `Operator`, `match_message`, `seclang_operator`, `geo_lookup::GeoDb`, `libinjection_adapter`.
-- `CollectionBinding::key` (`collections.rs:18`), `Multipart::reqbody_no_files_length` (`multipart/mod.rs:184`), `CollectionData`'s fields.
+### C16. `CollectionBinding::key` is a public field
+- **Where:** `crates/modsecurity-collections/src/collections.rs:18`; written by `setsid` / `setuid` / `setrsc` / `initcol` and by tests.
+- **Change:** private, with `key()` and `set_key()`.
 - **Size:** S.
 
 ### C18. Lower-value notes

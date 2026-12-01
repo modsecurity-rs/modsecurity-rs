@@ -2334,3 +2334,15 @@ table and the `Identity` variant existed for the unit runner and for
 Lua's `m.getvar`; both use `Transformation::from_name` now (the engine's
 `actions::Transformation::named`), and the runner maps the suite's
 `cmd_line` itself.
+
+
+## The operators crate exports its interface, not its modules
+
+`modsecurity-operators` had 34 public modules, one per operator, with
+their helpers (`Rbl::map_ip_to_address`, `VerifyCC::luhn_verify`, ...)
+public through them. The engine builds operators with `instantiate` and
+uses them through the `Operator` and `Context` traits, so the modules are
+private; `geo_lookup` (the database type), `libinjection_adapter` and the
+two detector operators (built with another detector by the unit runner)
+stay public. `Multipart::no_files_length()` replaces a public field, and
+`CollectionData` is private to the collection backends.

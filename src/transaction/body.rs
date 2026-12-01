@@ -171,7 +171,7 @@ impl Transaction<'_> {
                 let off = self.vars.offset;
                 m.process(self, &body, off);
             }
-            no_files_length = m.reqbody_no_files_length as u64;
+            no_files_length = m.no_files_length() as u64;
             m.multipart_complete(self);
             // The parts are reported with their offsets after this.
             self.body.parsed = Some(ParsedBody::Multipart { base: self.vars.offset + 1 });
