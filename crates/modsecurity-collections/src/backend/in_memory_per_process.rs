@@ -152,7 +152,7 @@ impl Collection for InMemoryPerProcess {
             let m = self.read();
             for (k, d) in m.range(prefix.to_vec()..).take_while(|(k, _)| k.starts_with(prefix)) {
                 let name = &k[prefix.len()..];
-                if names.is_some_and(|r| !r.is_match(name)) || ke.to_omit(name) {
+                if names.is_some_and(|r| !r.is_match(name)) || ke.excludes(name) {
                     continue;
                 }
                 if d.is_expired() {

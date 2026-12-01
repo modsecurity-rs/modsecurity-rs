@@ -111,7 +111,7 @@ fn the_byte_after_the_subject_is_not_used() {
                     let r1 = re.search_one_match(subject, &mut one, None);
                     let mut all = Vec::new();
                     let r2 = re.search_global(subject, &mut all, None);
-                    let groups = |c: &[modsecurity_native::regex::SMatchCapture]| {
+                    let groups = |c: &[modsecurity_native::regex::Capture]| {
                         c.iter().map(|c| (c.group, c.offset, c.length)).collect::<Vec<_>>()
                     };
                     results.push((r1, groups(&one), r2, groups(&all), re.is_match(subject)));

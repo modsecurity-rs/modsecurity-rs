@@ -242,7 +242,7 @@ impl<S: Store> Collection for Stored<S> {
         let start = l.len();
         let selected = |k: &[u8]| {
             let name = &k[prefix.len()..];
-            names.is_none_or(|r| r.is_match(name)) && !ke.to_omit(name)
+            names.is_none_or(|r| r.is_match(name)) && !ke.excludes(name)
         };
         self.walk(prefix, selected, |k, d| l.push(VariableValue::with_collection(name, k, d)))?;
         l[start..].reverse();

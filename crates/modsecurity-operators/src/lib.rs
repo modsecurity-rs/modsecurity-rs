@@ -117,7 +117,7 @@ pub trait Context: DebugSink {
 
     /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
     /// rules that capture ([`Self::captures`]).
-    fn set_capture(&mut self, group: &[u8], value: Vec<u8>);
+    fn set_capture(&mut self, group: usize, value: Vec<u8>);
 
     /// Records the position of a match in the input.
     fn offset(&mut self, offset: usize, len: usize);
@@ -137,7 +137,7 @@ pub trait Context: DebugSink {
 
     /// Reports a failed regular expression search by `op_name`
     /// (`match_limit`: it hit the match limit).
-    fn regex_search_error(&mut self, pattern: &str, match_limit: bool, op_name: &str);
+    fn regex_search_error(&mut self, pattern: &str, error: modsecurity_native::regex::MatchError, op_name: &str);
 
     /// `SecHttpBlKey` (empty when not set), for `@rbl`.
     fn httpbl_key(&self) -> &[u8];
@@ -243,7 +243,7 @@ pub(crate) mod test_support {
     /// A context for a rule that captures, without macros or debug log.
     #[derive(Default)]
     pub struct TestContext {
-        pub captures: Vec<(Vec<u8>, Vec<u8>)>,
+        pub captures: Vec<(usize, Vec<u8>)>,
         pub offsets: Vec<(usize, usize)>,
         pub httpbl_key: Vec<u8>,
         pub geo_db: Option<std::sync::Arc<geo_lookup::GeoDb>>,
@@ -265,8 +265,8 @@ pub(crate) mod test_support {
         fn captures(&self) -> bool {
             true
         }
-        fn set_capture(&mut self, group: &[u8], value: Vec<u8>) {
-            self.captures.push((group.to_vec(), value));
+        fn set_capture(&mut self, group: usize, value: Vec<u8>) {
+            self.captures.push((group, value));
         }
         fn offset(&mut self, offset: usize, len: usize) {
             self.offsets.push((offset, len));
@@ -281,7 +281,13 @@ pub(crate) mod test_support {
             None
         }
         fn regex_compile_error(&mut self, _pattern: &str) {}
-        fn regex_search_error(&mut self, _pattern: &str, _match_limit: bool, _op_name: &str) {}
+        fn regex_search_error(
+            &mut self,
+            _pattern: &str,
+            _error: modsecurity_native::regex::MatchError,
+            _op_name: &str,
+        ) {
+        }
         fn httpbl_key(&self) -> &[u8] {
             &self.httpbl_key
         }

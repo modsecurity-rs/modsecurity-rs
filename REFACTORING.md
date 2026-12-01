@@ -2312,3 +2312,14 @@ random characters, mode 0600) and keeps it, since `release` decides
 whether the file is deleted. Its `created` and `released` flags are one
 `on_disk` flag. `wordexp` stays hand-declared: the `libc` crate does not
 have it.
+
+
+## Typed arguments in the operator and regex interfaces
+
+`Context::set_capture` takes the group as a number (it took its decimal
+text, which `@rx` formatted and the other operators wrote as `b"0"`), and
+`Context::regex_search_error` takes the `MatchError` (it took a `bool`
+for "the match limit"). In `modsecurity_native::regex`, `SMatchCapture`
+is `Capture`, `Regex::pattern` is a method, and the match context has one
+constructor. `KeyExclusions` keeps its list private; `to_omit` is
+`excludes`.

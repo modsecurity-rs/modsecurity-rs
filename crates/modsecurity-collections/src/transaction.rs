@@ -46,11 +46,11 @@ impl TransactionVariables {
         let start = out.len();
         if key.is_empty() {
             for (key, value) in self.values.iter() {
-                if !exclusions.to_omit(key) {
+                if !exclusions.excludes(key) {
                     out.push(VariableValue::with_collection(b"TX", key, value));
                 }
             }
-        } else if !exclusions.to_omit(key)
+        } else if !exclusions.excludes(key)
             && let Some(value) = self.get(key)
         {
             // A keyed resolution reports the requested spelling, whereas
@@ -64,7 +64,7 @@ impl TransactionVariables {
     pub fn resolve_regex(&self, regex: &Regex, out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
         let start = out.len();
         for (key, value) in self.values.iter() {
-            if regex.is_match(key) && !exclusions.to_omit(key) {
+            if regex.is_match(key) && !exclusions.excludes(key) {
                 out.push(VariableValue::with_collection(b"TX", key, value));
             }
         }

@@ -52,7 +52,7 @@ mod contract {
 
         // Every live entry of one compartment (`SecRule IP`): not those of
         // another, nor one whose name (not key) is excluded.
-        let excluded = KeyExclusions(vec![KeyExclusion::string("A")]);
+        let excluded = KeyExclusions::from_iter([KeyExclusion::string("A")]);
         let mut l = Vec::new();
         c.resolve_names(format!("{p}one::app::").as_bytes(), None, &mut l, &excluded).unwrap();
         assert_eq!(pairs(l), [(shown("one", "ab"), "2".to_string()), (shown("one", "b"), "3".to_string())]);

@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 
+use modsecurity_native::regex::MatchError;
 pub use modsecurity_operators::Param;
 use modsecurity_operators::{Context, ResourceLookup, Resources};
 
@@ -186,8 +187,8 @@ impl Context for MatchContext<'_, '_, '_> {
 
     /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
     /// rules that capture ([`Self::captures`]).
-    fn set_capture(&mut self, group: &[u8], value: Vec<u8>) {
-        self.t.collections.tx.set(group, value);
+    fn set_capture(&mut self, group: usize, value: Vec<u8>) {
+        self.t.collections.tx.set(group.to_string().as_bytes(), value);
     }
 
     /// Records the position of a match in the input (`o<offset>,<length>`
@@ -226,7 +227,8 @@ impl Context for MatchContext<'_, '_, '_> {
     /// Reports a failed regular expression search by `op_name`: sets
     /// `MSC_PCRE_ERROR` (and `MSC_PCRE_LIMITS_EXCEEDED` when the match
     /// limit was hit), in TX too, and logs the error.
-    fn regex_search_error(&mut self, pattern: &str, match_limit: bool, op_name: &str) {
+    fn regex_search_error(&mut self, pattern: &str, error: MatchError, op_name: &str) {
+        let match_limit = error == MatchError::MatchLimit;
         let t = &mut *self.t;
         let off = t.vars.offset;
         t.vars.msc_pcre_error.set(b"1", off);

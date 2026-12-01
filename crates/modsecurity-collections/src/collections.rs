@@ -59,7 +59,7 @@ impl<'a> CollectionBinding<'a> {
         out: &mut Vec<VariableValue>,
         exclusions: &KeyExclusions,
     ) -> Result<(), StorageError> {
-        if exclusions.to_omit(name) {
+        if exclusions.excludes(name) {
             return Ok(());
         }
         self.backend.resolve_key(&compartment_key(name, &self.key, Some(app)), out)

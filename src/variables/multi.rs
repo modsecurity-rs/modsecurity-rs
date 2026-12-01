@@ -133,7 +133,7 @@ impl MultiVariable {
     ) {
         let start = l.len();
         for (k, e) in self.map.iter() {
-            if !ke.to_omit(k) {
+            if !ke.excludes(k) {
                 l.push(e.get(pick).clone());
             } else {
                 crate::ms_dbg_opt!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
@@ -183,7 +183,7 @@ impl MultiVariable {
             if !r.is_match(k) {
                 continue;
             }
-            if !ke.to_omit(k) {
+            if !ke.excludes(k) {
                 l.push(e.get(pick).clone());
             } else {
                 crate::ms_dbg_opt!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));

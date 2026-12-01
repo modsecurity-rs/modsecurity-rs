@@ -331,7 +331,7 @@ mod tests {
             assert!(v.regex().is_none());
             let v = var(n, sel_re("^f"));
             assert_eq!(v.full_name(), format!("{}:regex(^f)", n));
-            assert_eq!(v.regex().map(|r| r.pattern.as_str()), Some("^f"));
+            assert_eq!(v.regex().map(|r| r.pattern()), Some("^f"));
             assert!(new_variable(n, sel_dyn("x")).is_err(), "{}", n);
             // Case insensitive token.
             assert!(new_variable(&n.to_lowercase(), sel_none()).is_ok());
@@ -347,7 +347,7 @@ mod tests {
             let v = var(n, sel_key("foo"));
             assert_eq!(v.full_name(), format!("{}:foo", n));
             let v = var(n, sel_re("^f"));
-            assert_eq!(v.regex().map(|r| r.pattern.as_str()), Some("^f"));
+            assert_eq!(v.regex().map(|r| r.pattern()), Some("^f"));
             let expected = if n == "RESOURCE" { "RESOURCE::regex(^f)".to_string() } else { format!("{}:regex(^f)", n) };
             assert_eq!(v.full_name(), expected);
             let v = var(n, sel_dyn("x"));

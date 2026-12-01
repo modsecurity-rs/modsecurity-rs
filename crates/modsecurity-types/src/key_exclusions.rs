@@ -41,7 +41,7 @@ impl KeyExclusion {
 
 /// The keys excluded from a variable.
 #[derive(Debug, Default)]
-pub struct KeyExclusions(pub Vec<KeyExclusion>);
+pub struct KeyExclusions(Vec<KeyExclusion>);
 
 impl KeyExclusions {
     pub fn new() -> Self {
@@ -49,7 +49,7 @@ impl KeyExclusions {
     }
 
     /// Whether the key `a` is excluded.
-    pub fn to_omit(&self, a: &[u8]) -> bool {
+    pub fn excludes(&self, a: &[u8]) -> bool {
         self.0.iter().any(|z| z.matches(a))
     }
 
@@ -62,6 +62,12 @@ impl KeyExclusions {
     }
 }
 
+impl FromIterator<KeyExclusion> for KeyExclusions {
+    fn from_iter<I: IntoIterator<Item = KeyExclusion>>(keys: I) -> Self {
+        KeyExclusions(keys.into_iter().collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,14 +76,14 @@ mod tests {
     fn keys_and_regexes_are_case_insensitive() {
         let mut ke = KeyExclusions::new();
         assert!(ke.is_empty());
-        assert!(!ke.to_omit(b"id"));
+        assert!(!ke.excludes(b"id"));
         ke.push(KeyExclusion::string("Id"));
         ke.push(KeyExclusion::regex("^pass").unwrap());
-        assert!(ke.to_omit(b"id"));
-        assert!(ke.to_omit(b"ID"));
-        assert!(!ke.to_omit(b"idx"));
-        assert!(ke.to_omit(b"PASSWORD"));
-        assert!(!ke.to_omit(b"xpass"));
+        assert!(ke.excludes(b"id"));
+        assert!(ke.excludes(b"ID"));
+        assert!(!ke.excludes(b"idx"));
+        assert!(ke.excludes(b"PASSWORD"));
+        assert!(!ke.excludes(b"xpass"));
         assert_eq!(KeyExclusion::regex("(").unwrap_err().pattern, "(");
     }
 }

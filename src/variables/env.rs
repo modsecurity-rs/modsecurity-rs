@@ -20,7 +20,7 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<Variable
         let of_process = || std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec());
         let value = t.variable_envs.get(name).cloned().or_else(of_process);
         if let Some(value) = value
-            && !var.key_exclusion().to_omit(name)
+            && !var.key_exclusion().excludes(name)
         {
             l.push(VariableValue::with_collection(collection, name, &value));
         }
@@ -37,7 +37,7 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<Variable
         envs.entry(k.as_bytes().to_vec()).or_insert_with(|| v.as_bytes().to_vec());
     }
     for (k, v) in &envs {
-        if !var.key_exclusion().to_omit(k) {
+        if !var.key_exclusion().excludes(k) {
             l.push(VariableValue::with_collection(collection, k, v));
         }
     }

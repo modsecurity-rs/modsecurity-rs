@@ -208,13 +208,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** `Option` / enum for each; build `Multipart` and `Xml` from the header or mode so "not initialized" cannot exist; JSON as a function with local state.
 - **Size:** M. **Behavior:** none.
 
-### C14. Stringly-typed interfaces and C++ names in crate APIs
-- `Context::set_capture(group: &[u8], ..)`: `@rx` formats the number to text and eight callers pass `b"0"`; take a `usize` (`crates/modsecurity-operators/src/lib.rs:120,143`).
-- `regex_search_error(pattern, match_limit: bool, op_name: &str)`: pass the `MatchError` and the operator.
-- `SMatch { m_match, m_offset }` with `str()`, `SMatchCapture`, `pub pattern: String`, `MatchContext::create()` duplicating `new(None)` (`crates/modsecurity-native/src/regex.rs:29,50-66,185-200`).
-- `KeyExclusions(pub Vec<..>)` with `to_omit`.
-- **Size:** S.
-
 ### C16. Pub surface larger than its users
 - `crates/modsecurity-operators/src/lib.rs`: 34 `pub mod`; the engine uses `instantiate`, `Param`, `Context`, `Resources`, `Operator`, `match_message`, `seclang_operator`, `geo_lookup::GeoDb`, `libinjection_adapter`.
 - `CollectionBinding::key` (`collections.rs:18`), `Multipart::reqbody_no_files_length` (`multipart/mod.rs:184`), `CollectionData`'s fields.

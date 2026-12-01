@@ -55,7 +55,7 @@ pub(crate) fn evaluate_xpath(var: &Variable, t: &Transaction<'_>, rule: Option<&
             registered(namespaces.len());
             // One variable for each node in the result.
             let full_name = var.full_name().as_bytes();
-            if !var.key_exclusion().to_omit(full_name) {
+            if !var.key_exclusion().excludes(full_name) {
                 for content in contents {
                     l.push(VariableValue::new(full_name, &content));
                 }

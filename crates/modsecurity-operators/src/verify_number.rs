@@ -4,7 +4,7 @@
 //! [`first_verified`](crate::candidates::first_verified)).
 
 use crate::{Context, Operator, Param};
-use modsecurity_native::regex::{MatchError, Regex};
+use modsecurity_native::regex::Regex;
 
 /// The kind of number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,14 +72,14 @@ impl Operator for VerifyNumber {
             Ok(None) => return false,
             Err(e) => {
                 let pattern = String::from_utf8_lossy(&self.param.literal);
-                cx.regex_search_error(&pattern, e == MatchError::MatchLimit, self.kind.name());
+                cx.regex_search_error(&pattern, e, self.kind.name());
                 return false;
             }
         };
         cx.offset(offset, number.len());
         if cx.captures() {
             crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
-            cx.set_capture(b"0", number.to_vec());
+            cx.set_capture(0, number.to_vec());
         }
         true
     }

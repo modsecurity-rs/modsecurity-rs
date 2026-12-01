@@ -48,7 +48,7 @@ pub enum Lines {
 
 /// A capture group of a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SMatchCapture {
+pub struct Capture {
     /// E.g. 0 = full match; 6 = capture group 6.
     pub group: usize,
     /// Offset of the match within the analyzed string.
@@ -56,9 +56,9 @@ pub struct SMatchCapture {
     pub length: usize,
 }
 
-impl SMatchCapture {
+impl Capture {
     pub fn new(group: usize, offset: usize, length: usize) -> Self {
-        SMatchCapture { group, offset, length }
+        Capture { group, offset, length }
     }
 }
 
@@ -150,11 +150,6 @@ impl Drop for MatchData {
 struct MatchContext(*mut pcre2_match_context_8);
 
 impl MatchContext {
-    fn create() -> Self {
-        // SAFETY: a null general context selects the default allocator.
-        MatchContext(unsafe { pcre2_match_context_create_8(ptr::null_mut()) })
-    }
-
     fn new(match_limit: Option<NonZeroU32>) -> Self {
         // SAFETY: a null general context selects the default allocator.
         let ctx = unsafe { pcre2_match_context_create_8(ptr::null_mut()) };
@@ -198,7 +193,7 @@ thread_local! {
 
 /// A compiled PCRE2 pattern.
 pub struct Regex {
-    pub pattern: String,
+    pattern: String,
     pc: NonNull<pcre2_code_8>,
     /// Whether PCRE2 compiled JIT code for it.
     jit: bool,
@@ -228,6 +223,11 @@ impl Drop for Regex {
 }
 
 impl Regex {
+    /// The pattern as written, as text (`.*` for an empty one).
+    pub fn pattern(&self) -> &str {
+        &self.pattern
+    }
+
     /// Compiles `pattern` (`.*` when empty); `.` always matches newlines.
     pub fn compile(pattern: &[u8], case: Case, lines: Lines) -> Result<Regex, CompileError> {
         let pattern: Vec<u8> = if pattern.is_empty() { b".*".to_vec() } else { pattern.to_vec() };
@@ -316,7 +316,7 @@ impl Regex {
                         return None;
                     }
                     let (ctx, limit) =
-                        slot.take().map_or_else(|| (MatchContext::create(), None), |sc| (sc.ctx, sc.limit));
+                        slot.take().map_or_else(|| (MatchContext::new(None), None), |sc| (sc.ctx, sc.limit));
                     *slot = Some(Scratch { md, pairs, ctx, limit });
                 }
                 let sc = slot.as_mut()?;
@@ -360,7 +360,7 @@ impl Regex {
     pub fn search_one_match(
         &self,
         s: &[u8],
-        captures: &mut Vec<SMatchCapture>,
+        captures: &mut Vec<Capture>,
         match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
         let subject = Subject::new(s);
@@ -371,7 +371,7 @@ impl Regex {
                 if end > s.len() || start > end {
                     continue;
                 }
-                captures.push(SMatchCapture::new(i as usize, start, end - start));
+                captures.push(Capture::new(i as usize, start, end - start));
             }
             Self::to_result(rc)
         })
@@ -384,7 +384,7 @@ impl Regex {
     pub fn search_global(
         &self,
         s: &[u8],
-        captures: &mut Vec<SMatchCapture>,
+        captures: &mut Vec<Capture>,
         match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
         self.with_match_data(match_limit, |md, ctx| self.search_global_with(s, captures, md, ctx))
@@ -393,7 +393,7 @@ impl Regex {
     fn search_global_with(
         &self,
         s: &[u8],
-        captures: &mut Vec<SMatchCapture>,
+        captures: &mut Vec<Capture>,
         md: &MatchData,
         ctx: *mut pcre2_match_context_8,
     ) -> Result<(), MatchError> {
@@ -416,7 +416,7 @@ impl Regex {
                         continue;
                     }
                     let len = end - start;
-                    captures.push(SMatchCapture::new(first_group + i as usize, start, len));
+                    captures.push(Capture::new(first_group + i as usize, start, len));
                     if i == 0 {
                         if len > 0 {
                             start_offset = end;
@@ -532,7 +532,7 @@ mod tests {
         let mut c = Vec::new();
         assert_eq!(big.search_one_match(&subject, &mut c, None), Ok(()));
         assert_eq!(c.len(), 41);
-        assert_eq!(c[40], SMatchCapture::new(40, 39, 1));
+        assert_eq!(c[40], Capture::new(40, 39, 1));
 
         let slow = Regex::new("(a+)+$").unwrap();
         let input = [&[b'a'; 30][..], b"b"].concat();
@@ -556,6 +556,6 @@ mod tests {
         assert!(!compile("A", Case::Sensitive, Lines::Multi).is_match(b"a"));
         // `.` matches newlines; an empty pattern is `.*`.
         assert!(compile("a.b", Case::Sensitive, Lines::Multi).is_match(b"a\nb"));
-        assert_eq!(compile("", Case::Sensitive, Lines::Multi).pattern, ".*");
+        assert_eq!(compile("", Case::Sensitive, Lines::Multi).pattern(), ".*");
     }
 }

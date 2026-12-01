@@ -288,7 +288,7 @@ impl Variable {
         };
         let r = match base.regex() {
             None => KeyExclusion::string(v.name()),
-            Some(re) => KeyExclusion::regex(&re.pattern).map_err(|e| VariableError::InvalidRegex(e.pattern))?,
+            Some(re) => KeyExclusion::regex(re.pattern()).map_err(|e| VariableError::InvalidRegex(e.pattern))?,
         };
         self.key_exclusion.push(r);
         Ok(())

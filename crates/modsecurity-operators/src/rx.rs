@@ -3,7 +3,7 @@
 //! numbered consecutively in `TX`.
 
 use crate::{Context, Operator, Param};
-use modsecurity_native::regex::{Case, Lines, MatchError, Regex, SMatchCapture};
+use modsecurity_native::regex::{Capture, Case, Lines, Regex};
 
 /// Whether patterns are multi-line (`^` and `$` also match at line
 /// breaks). With the cargo feature `regex-dollar-endonly` (C++:
@@ -75,7 +75,7 @@ impl Rx {
         };
 
         let subject: &[u8] = input;
-        let mut captures: Vec<SMatchCapture> = Vec::new();
+        let mut captures: Vec<Capture> = Vec::new();
         let match_limit = cx.pcre_match_limit();
         let searched = if self.global {
             re.search_global(subject, &mut captures, match_limit)
@@ -84,7 +84,7 @@ impl Rx {
         };
         if let Err(e) = searched {
             let op_name = if self.global { "rxGlobal" } else { "rx" };
-            cx.regex_search_error(&re.pattern, e == MatchError::MatchLimit, op_name);
+            cx.regex_search_error(re.pattern(), e, op_name);
             return None;
         }
 
@@ -95,8 +95,7 @@ impl Rx {
         if cx.captures() {
             for capture in &captures {
                 let capture_substring = &input[capture.offset..capture.offset + capture.length];
-                let key = capture.group.to_string();
-                cx.set_capture(key.as_bytes(), capture_substring.to_vec());
+                cx.set_capture(capture.group, capture_substring.to_vec());
                 crate::ms_dbg!(
                     cx,
                     7,
