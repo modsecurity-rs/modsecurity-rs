@@ -1325,6 +1325,19 @@ semantics).
   anchored at a line, or spanning two, matches as in the file).
   Regression test:
   `transaction::body::tests::multipart::tests::files_tmp_content_is_the_file`.
+- **`SecUploadFileLimit` counts files, and the last one allowed is kept
+  whole.** *C++ (and v2):* the limit was checked for every piece of a
+  file's data, against the number of files created so far, so the last
+  file allowed (the N-th of `SecUploadFileLimit N`) stopped being written
+  after its first line, and a request with exactly N files set the error
+  (`REQBODY_ERROR`, `MULTIPART_STRICT_ERROR`), which the recommended
+  configuration denies. *Here:* the limit is checked when a part needs a
+  file: N files are written whole and nothing is wrong; the (N+1)-th is
+  counted but not written, and sets the error, as before. A request with
+  exactly N files of several lines is no longer blocked by the strict
+  error. *Why:* approved by the owner (a detection change: it removes a
+  false error). Regression test:
+  `transaction::body::tests::multipart::tests::upload_file_limit`.
 
 ## Verification
 

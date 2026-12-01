@@ -17,11 +17,10 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Bugs that affect what is inspected or stored**
 
-1. **The last allowed upload is truncated** and sets `MULTIPART_STRICT_ERROR`; `FILES_TMP_CONTENT` loses its line breaks (C4).
-2. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
-3. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
-4. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
-5. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
+1. **`@verifySSN` / `@verifyCPF` / `@verifySVNR` are quadratic** in the value, with no match limit (C2).
+2. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
+3. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
+4. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
 
 **Design, by what it would simplify most**
 
@@ -44,8 +43,7 @@ reads (P2, 5-6% and a quarter of the allocations), cheaper TX lookups
 **Decisions for the owner** (behavior or detection changes): E2 (which
 configuration wins for the audit log in a merge), U1 #3766 (a
 `SecDefaultAction` applying to earlier rules), #3610 and #3782 (multipart
-strictness), C4 (upload limit),
-C6 (the order in which a collection is visited).
+strictness), C6 (the order in which a collection is visited).
 
 ## Engine design and readability (`src/`)
 
@@ -182,14 +180,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** stop a suffix at its first verified candidate without allocating per match; apply the match limit; preferably the linear scan `@verifyCC` uses (`first_verified`, `candidates.rs:17`), after deciding what `^`-anchored patterns should match.
 - **Size:** M. **Behavior:** none for the lazy version.
 
-### C4. Multipart: the last allowed upload is truncated, and `FILES_TMP_CONTENT` loses its line breaks
-- **Where:** `crates/modsecurity-body/src/multipart/part.rs:409-483`.
-- **What:**
-  - The check `extract && limit != 0 && self.nfiles >= limit` (line 415) runs for every data buffer, but `nfiles` is incremented when a part's file is created. With `SecUploadFileLimit N`, the N-th file is "over the limit" from its second line: the rest is dropped and `MULTIPART_STRICT_ERROR` is set for a request with exactly N files. The one regression case uses single-line files.
-  - The held-back line break is written to the temporary file (line 466) but not to `mpp.value` (line 479): `FILES_TMP_CONTENT` is the file without its CR/LF.
-- **Change:** check the limit only when a part needs a new file; append the reserve to `mpp.value` too.
-- **Size:** S. **Behavior:** yes (a request with exactly N files no longer sets the strict error: owner's approval; rules see more content).
-
 ### C5. The "safe layer" over nginx has safe methods that can invalidate the request
 - **Where:** `connectors/nginx/src/nginx.rs:244,398,417,433,646`.
 - **What:** `Request::finalize(&self)`, `run_phases(&self)` and `release_body_reference(&self)` can free the request pool while the same `Request<'r>` and its `&'r [u8]` slices stay usable; `add_cleanup` is a safe fn that registers an `unsafe extern "C" fn` with a raw pointer. Soundness rests on call order. `bytes()` guards null `ngx_str_t`s, but `for_each_header`, `complex_value` and `date_header` call `as_bytes()` directly (lines 174, 281, 546-549).
@@ -230,7 +220,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - `fuzz/regressions/` is replayed only by hand: make each target's body a function and add a stable `#[test]` over the regression files.
 - Nothing checks the exported `msc_*` symbols or the SONAME: a capi test comparing the cdylib's symbols with a checked-in list makes the ABI contract a gate.
 - `examples/axum/tests/server.rs` is only linted; the connector has `test = false`, so its pure logic has no unit tests; `test/nginx/smoke.sh` is manual.
-- The `body` fuzz target never sets `SecTmpSaveUploadedFiles` / `SecUploadKeepFiles` (the path of C4 is unfuzzed); the fuzz crate builds with default features and so uses LMDB (`fuzz/modsec-shared-collections`).
+- The `body` fuzz target never sets `SecTmpSaveUploadedFiles` / `SecUploadKeepFiles` (the path of the upload limit is unfuzzed); the fuzz crate builds with default features and so uses LMDB (`fuzz/modsec-shared-collections`).
 - **Size:** M.
 
 ### C12. The regression runner accepts more than it says
@@ -443,7 +433,7 @@ upstream suites or CRS.
 
 ### U2. Open upstream, already fixed here
 
-#3772, #3609 (exclusions case sensitive); #3750, #3252 (`\"` in operator parameters); #3742, #3733, #3735 (`%{RULE.*}`); #3741 (misspelled operator read as a prefix); #3740 part 2 (`t:lowercasefoo`); #3731, #3737 part 1 (Lua return value, Lua stack crash); #3708 (a pointer printed for an action name); #3695 (multipart data after the final boundary in a later chunk); #3563 (libxml2 writing to stderr); #3588, #2192, #3584 (`@ipMatch` lists); #3402 (audit log after a merge); #3053 (`ctl:ruleRemoveById` and SecAction); #3039 (regex keys of persistent collections); #2306 (non-atomic counters); #2145 (a bare `%`); #2041 (GeoIP after reload); #2400 ("Rule id: 0 is duplicated"); #2932 (a removed target is still transformed); #2766 (`SecUploadFileLimit` exclusive; tested with single-line files, see C4 for longer ones); #3138, #3054, #3215 (thread safety of the parser and the in-memory collections); #3308 (YAJL); #731 (GeoIP IPv6); #1509 (`htmlEntityDecode`); #1139 (another storage backend: redb); #3295 (`@rx` flags: the `regex-dollar-endonly` feature); nginx-365 (the quote in the component signature); nginx-409 (SIGSEGV with `error_page 413`); nginx-363 (`auth_request`).
+#3772, #3609 (exclusions case sensitive); #3750, #3252 (`\"` in operator parameters); #3742, #3733, #3735 (`%{RULE.*}`); #3741 (misspelled operator read as a prefix); #3740 part 2 (`t:lowercasefoo`); #3731, #3737 part 1 (Lua return value, Lua stack crash); #3708 (a pointer printed for an action name); #3695 (multipart data after the final boundary in a later chunk); #3563 (libxml2 writing to stderr); #3588, #2192, #3584 (`@ipMatch` lists); #3402 (audit log after a merge); #3053 (`ctl:ruleRemoveById` and SecAction); #3039 (regex keys of persistent collections); #2306 (non-atomic counters); #2145 (a bare `%`); #2041 (GeoIP after reload); #2400 ("Rule id: 0 is duplicated"); #2932 (a removed target is still transformed); #2766 (`SecUploadFileLimit` exclusive); #3138, #3054, #3215 (thread safety of the parser and the in-memory collections); #3308 (YAJL); #731 (GeoIP IPv6); #1509 (`htmlEntityDecode`); #1139 (another storage backend: redb); #3295 (`@rx` flags: the `regex-dollar-endonly` feature); nginx-365 (the quote in the component signature); nginx-409 (SIGSEGV with `error_page 413`); nginx-363 (`auth_request`).
 
 ### U3. Feature requests worth considering
 

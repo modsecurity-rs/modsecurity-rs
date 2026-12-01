@@ -410,9 +410,13 @@ impl Multipart {
         let uploads = cx.uploads();
         let mut extract = uploads.keep_files == Some(true) || uploads.tmp_save_files == Some(true);
 
-        // check if the file limit has been reached
+        // Check the file limit when the part needs a file: it counts the
+        // files created, so the last one allowed is written whole. (It was
+        // checked for every buffer: the last file allowed stopped being
+        // written after its first line, and set the error.)
         let limit = uploads.file_limit;
-        if extract && limit != 0 && self.nfiles >= limit {
+        let needs_file = matches!(&mpp.kind, PartKind::File(file) if file.tmp_file.is_none());
+        if extract && needs_file && limit != 0 && self.nfiles >= limit {
             if !self.flags.file_limit_exceeded {
                 self.fail(
                     cx,

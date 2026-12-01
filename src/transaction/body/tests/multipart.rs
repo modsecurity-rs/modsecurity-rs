@@ -338,18 +338,37 @@ first line\r\nsecond\nthird\r\n\r\n\
         rules.properties.settings.upload_directory = Some(dir.to_string_lossy().into_owned());
         rules.properties.settings.upload_file_limit = Some(1);
         let ct = ct("0000");
-        let body = b"--0000\r\n\
-Content-Disposition: form-data; name=\"f1\"; filename=\"1.txt\"\r\n\r\none\r\n\
---0000\r\n\
-Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\n\
+        // Files of several lines: each line is a buffer of the parser.
+        let one = b"--0000\r\n\
+Content-Disposition: form-data; name=\"f1\"; filename=\"1.txt\"\r\n\r\none\r\nand more\r\n\
 --0000--\r\n";
-        let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
+        let two = b"--0000\r\n\
+Content-Disposition: form-data; name=\"f1\"; filename=\"1.txt\"\r\n\r\none\r\nand more\r\n\
+--0000\r\n\
+Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\nagain\r\n\
+--0000--\r\n";
+
+        // As many files as the limit: each is written whole, and nothing
+        // is wrong. (The last file allowed used to stop after its first
+        // line, with the error.)
+        let t = run(&ms, &rules, &[(b"Content-Type", &ct)], one, None);
+        assert_eq!(t.vars.reqbody_error.value(), b"0");
+        assert_eq!(t.vars.multipart_strict_error.value(), b"0");
+        let name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
+        assert_eq!(std::fs::read(&name).unwrap(), b"one\r\nand more");
+        assert_eq!(t.vars.files_tmp_content.resolve_first(b"f1").unwrap(), b"one\r\nand more");
+        drop(t);
+
+        // One more: it is counted, not written, and it is an error.
+        let t = run(&ms, &rules, &[(b"Content-Type", &ct)], two, None);
         assert_eq!(
             t.vars.reqbody_error_msg.value(),
             b"Multipart parsing error: Multipart: Upload file limit exceeded 1. Use SecUploadFileLimit to change the limit."
         );
-        assert_eq!(t.vars.files_sizes.resolve_first(b"f2").unwrap(), b"4");
+        assert_eq!(t.vars.files_sizes.resolve_first(b"f1").unwrap(), b"13");
+        assert_eq!(t.vars.files_sizes.resolve_first(b"f2").unwrap(), b"11");
         assert_eq!(t.vars.files_tmp_names.len(), 1);
+        assert_eq!(t.vars.files_tmp_content.resolve_first(b"f1").unwrap(), b"one\r\nand more");
         assert_eq!(t.vars.multipart_strict_error.value(), b"1");
         drop(t);
         std::fs::remove_dir_all(&dir).unwrap();
