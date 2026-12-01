@@ -1383,6 +1383,15 @@ semantics).
   as in ModSecurity v2; a rule set that relied on the old behaviour had a
   starter that never matched. Regression test:
   `lua::tests::a_script_in_a_chain`.
+- **The `setvar`s of a `SecRuleScript` run when its script matches.**
+  *C++:* a `SecRuleScript` ran its `setvar`s (and, with `multiMatch`, its
+  `msg`, `logdata` and tags) before the script, whatever the script
+  returned. *Here:* they run when the script matches, as a `SecRule`'s run
+  when its operator matches (and as in ModSecurity v2). A script rule that
+  adds to a score in `setvar` no longer adds to it for a request its
+  script does not match. *Why:* approved by the owner (a detection
+  change). Regression test:
+  `lua::tests::the_setvars_of_a_script_run_when_it_matches`.
 
 ## Verification
 

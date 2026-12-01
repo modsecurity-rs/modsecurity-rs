@@ -17,9 +17,8 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Bugs that affect what is inspected or stored**
 
-1. **A `SecRuleScript` after a chain starter runs outside the chain**, and the starter never matches (U1, nginx-213).
-2. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
-3. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
+1. **Log forging**: a quote in request data closes the `[msg "..."]` field (U1, #3601).
+2. **`setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` counts once per rule, not per match** (U1, #3765, #3707).
 
 **Design, by what it would simplify most**
 
@@ -395,7 +394,6 @@ upstream suites or CRS.
 - **#3766 `SecDefaultAction` also applies to rules of its phase defined before it.** Tested. `Link::compile` reads the phase's final default actions for every rule (`src/rules_set/plan.rs:161-162`, transformations at `:180-183`). Fix: snapshot the defaults on the rule at load. Size M. Changes behavior both ways (an earlier `block` stops taking a later `deny`): owner's decision.
 - **#3765, #3707 `setvar` from `SecDefaultAction` / `SecRuleUpdateActionById` runs once per rule, not per match.** Tested. `link.default_actions` and `link.update_actions` run only in `run_actions_on_chain_match` (`src/eval/actions.rs:43-54`), while the rule's own `setvar`s run per match. Size S-M. Anomaly counters in defaults and updates would count every match.
 - **#2928 `SecRuleUpdateActionById` cannot replace `msg` / `logdata` / `severity`.** Tested: the rule's own value overwrites the update (`src/eval/actions.rs:52-65`). Size S-M.
-- **nginx-213, #3108 `SecRuleScript` in a chain.** Tested: after a chain starter that does not match, the script still runs, and the starter is left without its continuation and never matches. `src/parser/build.rs:196` calls `Driver::add_rule` (`src/parser/driver.rs:93-95`), which never chains, does not check ids and does not reset `last_rule`. Also `src/eval/rule.rs:64-66` runs the script rule's `setvar`s before the script decides. Size M.
 - **#2970 `@verifySSN` refuses area numbers above 740.** Tested: 750-12-3456 is not matched (`crates/modsecurity-operators/src/verify_ssn.rs:49`). Only 000, 666 and 900-999 are invalid today. Size S.
 - **#2358 `xmlns` accepts only `http://` URIs.** Tested: `xmlns:foo=urn:example:ns` is a load error (`src/actions/xmlns.rs:27`; a unit test pins `https://` as refused). Size S.
 - **#2210, #3131 `@rbl` is IPv4 only** (`crates/modsecurity-operators/src/rbl.rs:34,160-180`; `::1` is looked up as a domain). Size S-M.

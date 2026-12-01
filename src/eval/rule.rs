@@ -60,14 +60,15 @@ impl<'r, 'a> RuleRun<'r, 'a> {
 
     /// A `SecRuleScript`: it matches when the script's `main` returns a
     /// non empty string (or number), and the rules chained to it match,
-    /// as a `SecRule`. (It keeps the matched values of the rule before
-    /// it.)
+    /// as a `SecRule`. Its `setvar`s run when the script matched, as a
+    /// `SecRule`'s run when its operator does. (It keeps the matched
+    /// values of the rule before it.)
     fn script(&mut self, script: &Script) -> bool {
         crate::ms_dbg!(self.t, 4, " Executing script: {}.", script.name);
-        self.run_actions_on_match();
         if !script.lua.run(self.t, b"") {
             return false;
         }
+        self.run_actions_on_match();
         if !self.run_chained() {
             return false;
         }

@@ -350,3 +350,24 @@ fn a_script_in_a_chain() {
     let without_id = format!("SecRuleScript {script} \"phase:1,pass\"\n");
     assert!(load(&without_id).err().unwrap().to_string().contains("Rules must have an ID"));
 }
+
+/// The `setvar`s of a `SecRuleScript` run when its script matches, as a
+/// `SecRule`'s run when its operator matches. (They ran before the
+/// script, whatever it returned.)
+#[test]
+fn the_setvars_of_a_script_run_when_it_matches() {
+    let ms = ModSecurity::new();
+    let set = |name: &str, returns: &str| {
+        let script = temp_script(&format!("returns-{name}.lua"), &format!("function main() return {returns} end"));
+        let mut rules = crate::RulesSet::new();
+        rules
+            .load(&format!("SecRuleEngine On\nSecRuleScript {script} \"id:1,phase:1,pass,setvar:tx.score=+5\"\n"))
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        t.collections.tx.get(b"score").map(<[u8]>::to_vec)
+    };
+    assert_eq!(set("match", "'matched'"), Some(b"5".to_vec()));
+    assert_eq!(set("nil", "nil"), None);
+}
