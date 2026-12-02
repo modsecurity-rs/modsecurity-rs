@@ -6,6 +6,16 @@
 //! `regression_tests [automake] [path[:N]]` — `path` is a directory or a
 //! single JSON file, `:N` selects the N-th file. Exit status: number of
 //! failed tests.
+//!
+//! The tests log at level 9, and a rule set that logs its rules has no
+//! folded plan (`rules_set::plan`). With `REGRESSION_FOLDING=always` in the
+//! environment the plans are folded all the same, to run the tests through
+//! the folded steps too. The debug log then lacks the lines of the folded
+//! rules, which some tests look for. So a test whose plan is folded is run
+//! with the plan that is not folded too: its debug log must be that one
+//! with lines left out, none added or changed, and when everything else is
+//! as expected it passes without the lines it looks for. The tests are
+//! listed at the end, with their lines with `REGRESSION_FOLDING=show`.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -13,7 +23,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use modsecurity::internal::{JsonValue, Regex, audit_log_path, debug_log};
+use modsecurity::internal::{Folding, JsonValue, Regex, audit_log_path, debug_log, plan_is_folded, set_folding};
 use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesSet, ServerLogEntry, Transaction};
 
 const DEFAULT_TEST_PATH: &str = "test-cases/regression";
@@ -210,10 +220,39 @@ struct Outcome {
     skipped: bool,
     disabled: bool,
     reason: String,
+    /// The debug log of the transaction.
+    debug_log: String,
+    /// The plan of the rules has folded steps.
+    is_folded: bool,
+    /// With a folded plan: the debug log is all that is not as expected.
+    /// (`passed` is not set.)
+    debug_log_alone: bool,
 }
 
-fn run_one(t: &RegressionTest, resources: &[&str]) -> Outcome {
-    let mut out = Outcome { passed: false, skipped: false, disabled: false, reason: String::new() };
+/// The lines of a debug log without the transaction id they start with.
+fn debug_lines(log: &str) -> Vec<&str> {
+    log.lines().map(|line| line.split_once("] ").map_or(line, |(_id, rest)| rest)).collect()
+}
+
+/// The lines of `all` that are not in `some`, when `some` is `all` with
+/// lines left out; `None` when it has other lines.
+fn lines_left_out<'a>(all: &[&'a str], some: &[&str]) -> Option<Vec<&'a str>> {
+    let mut some = some.iter().peekable();
+    let left_out = all.iter().filter(|&line| some.next_if_eq(&line).is_none()).copied().collect();
+    some.next().is_none().then_some(left_out)
+}
+
+/// Runs a test, with a folded plan whatever the debug log when `folded`.
+fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
+    let mut out = Outcome {
+        passed: false,
+        skipped: false,
+        disabled: false,
+        reason: String::new(),
+        debug_log: String::new(),
+        is_folded: false,
+        debug_log_alone: false,
+    };
     if t.enabled == 0 {
         out.disabled = true;
         out.reason = "JSON disabled".to_string();
@@ -248,6 +287,9 @@ fn run_one(t: &RegressionTest, resources: &[&str]) -> Outcome {
         }));
     }
     let mut rules = RulesSet::with_debug_log(Box::new(CustomDebugLog::new()));
+    if folded {
+        set_folding(&mut rules, Folding::Always);
+    }
 
     rules.load("SecDebugLogLevel 9").expect("valid directive");
     let filename =
@@ -272,6 +314,8 @@ fn run_one(t: &RegressionTest, resources: &[&str]) -> Outcome {
         out.reason = format!("Expected a parser error.\nExpected: {}\n", t.parser_error);
         return out;
     }
+
+    out.is_folded = plan_is_folded(&rules);
 
     let mut r = Status { status: 200, location: String::new() };
     let audit_path = audit_log_path(&rules).to_string();
@@ -315,7 +359,9 @@ fn run_one(t: &RegressionTest, resources: &[&str]) -> Outcome {
     let d: &dyn std::any::Any = debug_log(&rules);
     let d = d.downcast_ref::<CustomDebugLog>().expect("custom debug log");
     let server_log_s = server_log.lock().unwrap().clone();
-    if !d.contains(&t.debug_log) {
+    out.debug_log = d.log_messages();
+    let debug_log_matches = d.contains(&t.debug_log);
+    if !debug_log_matches && !out.is_folded {
         out.reason =
             format!("Debug log was not matching the expected results.\n{}Expecting: {}{}", KWHT, RESET, t.debug_log);
     } else if r.status != t.http_code {
@@ -326,10 +372,12 @@ fn run_one(t: &RegressionTest, resources: &[&str]) -> Outcome {
     } else if !t.audit_log.is_empty() && !contains(&get_audit_log_content(&audit_path), &t.audit_log) {
         out.reason =
             format!("Audit log was not matching the expected results.\n{}Expecting: {}{}", KWHT, RESET, t.audit_log);
+    } else if !debug_log_matches {
+        out.debug_log_alone = true;
     } else {
         out.passed = true;
     }
-    if !out.passed {
+    if !out.passed && !out.debug_log_alone {
         out.reason.push_str(&format!(
             "\n{}Debug log:{}\n{}\n{}Error log:{}\n{}\n{}Audit log:{}\n{}\n",
             KWHT,
@@ -364,6 +412,11 @@ fn main() {
         target.truncate(pos);
     }
 
+    let folding = std::env::var("REGRESSION_FOLDING").ok();
+    let (folded, shows_lines) = (folding.is_some(), folding.as_deref() == Some("show"));
+    let mut left_out = String::new();
+    let (mut with_folded_plans, mut debug_log_alone) = (0, 0);
+
     let resources = resources();
     let mut files = load_tests(&target);
     files.sort_by(|a, b| a.0.cmp(&b.0));
@@ -385,7 +438,33 @@ fn main() {
         for node in tests {
             counter += 1;
             let t = RegressionTest::from_json(path, node);
-            let o = run_one(&t, &resources);
+            let mut o = run_one(&t, &resources, folded);
+            with_folded_plans += usize::from(o.is_folded);
+            if o.is_folded && (o.passed || o.debug_log_alone) {
+                // The same test with a plan that is not folded: it passes,
+                // and has the lines the test looks for.
+                let unfolded = run_one(&t, &resources, false);
+                let (all, log) = (&unfolded.debug_log, &o.debug_log);
+                match lines_left_out(&debug_lines(all), &debug_lines(log)).filter(|_| unfolded.passed) {
+                    Some(lines) => {
+                        debug_log_alone += usize::from(o.debug_log_alone);
+                        let looked_for = if o.debug_log_alone { ", which the test looks for" } else { "" };
+                        o.passed = true;
+                        left_out.push_str(&format!("{}: {} ({} lines{looked_for})\n", t.filename, t.name, lines.len()));
+                        if shows_lines {
+                            lines.iter().for_each(|line| left_out.push_str(&format!("    {line}\n")));
+                        }
+                    }
+                    None => {
+                        o.passed = false;
+                        o.reason = format!(
+                            "With a folded plan, the debug log is not the one of the plan that is not folded with \
+                             lines left out.\n{}Folded:{}\n{}\n{}Not folded:{}\n{}\n",
+                            KWHT, RESET, log, KWHT, RESET, all
+                        );
+                    }
+                }
+            }
             let label = if o.disabled {
                 disabled += 1;
                 format!("{}disabled{}", KCYN, RESET)
@@ -418,6 +497,13 @@ fn main() {
         }
     }
     println!();
+    if folded {
+        println!(
+            "{} test(s) have folded plans: their debug logs lack lines of the folded rules, and nothing else \
+             differs. {} of them look for those lines.\n{}",
+            with_folded_plans, debug_log_alone, left_out
+        );
+    }
     if !automake {
         print!("{}", failures);
         print!("Ran a total of: {} regression tests - ", failed + passed);

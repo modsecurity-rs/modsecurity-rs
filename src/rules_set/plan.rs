@@ -12,6 +12,24 @@
 //! What a transaction changes while it runs (`ctl:ruleRemoveById`,
 //! `ctl:ruleRemoveTargetById`, ...) is still looked at during the
 //! evaluation.
+//!
+//! # The folded steps
+//!
+//! Part of what the rules do is the same for every transaction too: a
+//! rule that compares a `TX` variable the configuration set once, and the
+//! rules it always skips. [`analysis`] finds them, and a plan has, next to
+//! the steps of each phase, its *folded* steps ([`Plan::folded`]): the same
+//! without the rules that never match or are never evaluated, and with a
+//! [`Step::Assign`] for each rule that always matches. A transaction that
+//! evaluates the folded steps of a phase ends it as one that evaluates all
+//! its steps: with the same `TX`, the same skip pending, the same messages
+//! and the same intervention. Only the debug log differs, by the lines of
+//! the folded rules, so a rule set whose debug log would show them is not
+//! folded ([`Folding`]).
+//!
+//! The analysis holds for a transaction that evaluates the phases in
+//! order, so the folded steps of a phase are for such a transaction only:
+//! `Transaction::evaluate_phase` decides, phase by phase.
 
 use std::sync::Arc;
 
@@ -21,6 +39,7 @@ use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::Rule;
 use crate::rules_set::RulesSet;
+use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
@@ -30,23 +49,57 @@ use modsecurity_types::key_exclusions::same_name;
 #[derive(Debug)]
 pub(crate) struct Plan {
     phases: [Vec<Step>; NUMBER_OF_PHASES + 1],
+    /// The folded steps of each phase that has some (see the module).
+    folded: [Option<Vec<Step>>; NUMBER_OF_PHASES + 1],
+}
+
+/// When the plan of a rule set has folded steps (see the module).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Folding {
+    /// When the debug log would not show the rules that are folded: the
+    /// rule set has none, or its level is below 4 (the lines of a rule
+    /// being evaluated are of the levels 4 to 9). The log is asked when
+    /// the plan is compiled: `SecDebugLogLevel` changes with a load or a
+    /// merge, which make a new plan.
+    #[default]
+    Unlogged,
+    /// Never: what the tests compare a folded plan with.
+    Never,
+    /// Whatever the debug log, which then lacks the lines of the folded
+    /// rules: for the tests whose rule sets log everything.
+    Always,
 }
 
 /// An entry of a phase.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) enum Step {
     /// A `SecMarker`, by its name.
     Marker { name: String },
     /// A rule that runs, with the plan of each rule of its chain (itself
     /// first).
-    Rule { rule: RuleEntry, chain: Vec<Link> },
+    Rule { rule: RuleEntry, chain: Arc<[Link]> },
     /// A rule that a directive removed. It keeps its place: `skip` counts
     /// it.
     Removed { rule: RuleEntry, by: RemovedBy },
+    /// Among the folded steps only: what is left of a rule that always
+    /// matches ([`Outcome::AlwaysMatches`]). It runs when the rule would
+    /// (the transaction may be skipping it, or have removed it), and does
+    /// what the rule does without evaluating it.
+    Assign {
+        rule: RuleEntry,
+        /// Its writes to `TX`, in order.
+        writes: Vec<Write>,
+        /// The marker of its `skipAfter`.
+        skip_after: Option<String>,
+        /// How many of the folded steps its `skip` skips.
+        skip: usize,
+        /// It has a `pass`.
+        pass: bool,
+    },
 }
 
 /// An entry of the rule set that is a rule (not a marker).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct RuleEntry(Arc<Entry>);
 
 impl RuleEntry {
@@ -117,12 +170,103 @@ impl Plan {
         let phases = std::array::from_fn(|phase| {
             rules.by_phase.at_index(phase).iter().map(|entry| Step::compile(entry, rules)).collect()
         });
-        Plan { phases }
+        let mut plan = Plan { phases, folded: Default::default() };
+        let folds = match rules.folding {
+            Folding::Unlogged => !rules.properties.debug_log.enabled(4),
+            Folding::Never => false,
+            Folding::Always => true,
+        };
+        if folds {
+            for report in analysis::analyze_plan(&plan, rules).phases {
+                plan.folded[report.phase.index()] = fold(plan.for_phase(report.phase), &report.rules);
+            }
+        }
+        plan
     }
 
+    /// All the steps of `phase`.
     pub(crate) fn for_phase(&self, phase: Phase) -> &[Step] {
         &self.phases[phase.index()]
     }
+
+    /// The folded steps of `phase`, when it has some.
+    pub(crate) fn folded(&self, phase: Phase) -> Option<&[Step]> {
+        self.folded[phase.index()].as_deref()
+    }
+
+    /// Whether a phase has folded steps.
+    pub(crate) fn is_folded(&self) -> bool {
+        self.folded.iter().any(Option::is_some)
+    }
+
+    /// How many steps the phases have, and how many a transaction that
+    /// evaluates the phases in order follows: the folded steps of the
+    /// phases that have some, all the steps of the others.
+    #[cfg(test)]
+    fn step_counts(&self) -> (usize, usize) {
+        let all = |phase: &Phase| self.for_phase(*phase).len();
+        let followed = |phase: &Phase| self.folded(*phase).map_or(all(phase), <[Step]>::len);
+        (Phase::EVALUATED.iter().map(all).sum(), Phase::EVALUATED.iter().map(followed).sum())
+    }
+
+    /// Whether `phase` has a rule that runs.
+    pub(crate) fn has_rules(&self, phase: Phase) -> bool {
+        self.for_phase(phase).iter().any(|step| matches!(step, Step::Rule { .. }))
+    }
+}
+
+/// The folded steps of a phase with the steps `steps`, whose rules that run
+/// the analysis reports as `reports`: `None` when the phase is not folded.
+fn fold(steps: &[Step], reports: &[RuleReport]) -> Option<Vec<Step>> {
+    let mut reports = reports.iter();
+    // What the analysis says of each step that is a rule that runs.
+    let outcomes: Vec<Option<&Outcome>> = steps
+        .iter()
+        .map(|step| matches!(step, Step::Rule { .. }).then(|| &reports.next().expect("a report of each rule").outcome))
+        .collect();
+    if outcomes.iter().flatten().all(|outcome| **outcome == Outcome::Kept) {
+        return None;
+    }
+    // The `skip` of a rule that is evaluated counts steps as it runs, the
+    // ones that are left out here too: a phase with one is not folded.
+    let skips =
+        |step: &Step| matches!(step, Step::Rule { rule, chain } if analysis::skip_count(rule.rule(), chain) > 0);
+    if steps.iter().zip(&outcomes).any(|(step, outcome)| *outcome == Some(&Outcome::Kept) && skips(step)) {
+        return None;
+    }
+
+    // A rule that never matches does nothing, evaluated or not, and one
+    // that is never evaluated is skipped or removed whenever a transaction
+    // comes to it, which does nothing either: both are left out.
+    let stays = |at: usize| !matches!(outcomes[at], Some(Outcome::NeverMatches | Outcome::Skipped));
+    // How many of the steps that stay a `skip:count` of the step `at`
+    // skips, as `eval::phase` counts: the rules after it (after the marker
+    // of its `skipAfter`, when it has one too), removed by a directive or
+    // not, to the end of the phase.
+    let skipped = |at: usize, marker: &Option<String>, count: usize| {
+        let after = match marker {
+            None => Some(at),
+            Some(name) => (at + 1..steps.len()).find(|&i| matches!(&steps[i], Step::Marker { name: m } if m == name)),
+        };
+        // Without its marker in the rest of the phase, the skip to the
+        // marker lasts to the end of the phase, where the count ends.
+        let counted = after.into_iter().flat_map(|after| after + 1..steps.len());
+        counted.filter(|&i| !matches!(steps[i], Step::Marker { .. })).take(count).filter(|&i| stays(i)).count()
+    };
+
+    let folded = (0..steps.len()).filter(|&at| stays(at)).map(|at| match (&steps[at], outcomes[at]) {
+        (Step::Rule { rule, .. }, Some(Outcome::AlwaysMatches { writes, skips_to, skips_next, pass })) => {
+            Step::Assign {
+                rule: rule.clone(),
+                writes: writes.clone(),
+                skip_after: skips_to.clone(),
+                skip: skipped(at, skips_to, *skips_next),
+                pass: *pass,
+            }
+        }
+        (step, _) => step.clone(),
+    });
+    Some(folded.collect())
 }
 
 impl Step {
@@ -155,7 +299,7 @@ impl Step {
         for link in &mut chain {
             link.keeps_matched_bytes = keeps_matched_bytes;
         }
-        Step::Rule { rule: RuleEntry(entry.clone()), chain }
+        Step::Rule { rule: RuleEntry(entry.clone()), chain: chain.into() }
     }
 }
 
@@ -251,6 +395,9 @@ fn in_collection(collection: &[u8], excluded: &str) -> bool {
 }
 
 #[cfg(test)]
+mod folding_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -275,10 +422,11 @@ mod tests {
             .iter()
             .map(|step| match step {
                 Step::Marker { .. } => "marker".to_string(),
+                Step::Assign { .. } => "assign".to_string(),
                 Step::Removed { by, .. } => format!("removed by {}", by.directive()),
                 Step::Rule { rule, chain } => {
                     let links = std::iter::successors(Some(rule.rule()), |r| r.next_in_chain());
-                    links.zip(chain).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
+                    links.zip(chain.iter()).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
                 }
             })
             .collect()

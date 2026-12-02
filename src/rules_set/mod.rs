@@ -11,7 +11,7 @@ pub mod properties;
 use crate::debug_log::DebugLog;
 use crate::parser::driver::Driver;
 use crate::rules_set::phases::RulesByPhase;
-use crate::rules_set::plan::Plan;
+use crate::rules_set::plan::{Folding, Plan};
 use crate::rules_set::properties::RulesSetProperties;
 use crate::utils::https_client::HttpsClient;
 use std::sync::OnceLock;
@@ -48,6 +48,8 @@ pub struct RulesSet {
     pub(crate) by_phase: RulesByPhase,
     /// See [`RulesSet::plan`].
     plan: OnceLock<Plan>,
+    /// When the plan has folded steps.
+    folding: Folding,
 }
 
 impl Default for RulesSet {
@@ -58,16 +60,23 @@ impl Default for RulesSet {
 
 impl RulesSet {
     pub fn new() -> Self {
-        RulesSet { properties: RulesSetProperties::new(), by_phase: RulesByPhase::default(), plan: OnceLock::new() }
+        Self::with_properties(RulesSetProperties::new())
     }
 
     /// An empty rule set that writes its debug log to `custom_log`.
     pub fn with_debug_log(custom_log: Box<dyn DebugLog>) -> Self {
-        RulesSet {
-            properties: RulesSetProperties::with_debug_log(custom_log),
-            by_phase: RulesByPhase::default(),
-            plan: OnceLock::new(),
-        }
+        Self::with_properties(RulesSetProperties::with_debug_log(custom_log))
+    }
+
+    fn with_properties(properties: RulesSetProperties) -> Self {
+        RulesSet { properties, by_phase: RulesByPhase::default(), plan: OnceLock::new(), folding: Folding::default() }
+    }
+
+    /// Sets when the plan has folded steps: for the tests, which compare
+    /// the evaluation with and without them.
+    pub(crate) fn set_folding(&mut self, folding: Folding) {
+        self.folding = folding;
+        self.plan = OnceLock::new();
     }
 
     /// The error of a failed load or merge: all the parser errors collected

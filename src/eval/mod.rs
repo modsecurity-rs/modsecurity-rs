@@ -9,7 +9,9 @@ mod rule;
 mod sec_rule;
 
 use crate::actions::disruptive::allow::AllowType;
+use crate::phases::Phase;
 use crate::rule::{Rule, TransformationResults};
+use crate::rules_set::plan::Plan;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 
@@ -41,8 +43,28 @@ pub(crate) struct EvalState<'a> {
     /// `RULE:msg` or `RULE:logdata`: inside it, those two give nothing, so
     /// that `msg:'%{rule.msg}'` does not expand itself without end.
     pub(crate) expanding_rule_text: std::cell::Cell<bool>,
+    /// How many phases were evaluated.
+    phases_evaluated: usize,
+    /// They were not the first ones of [`Phase::EVALUATED`], each once.
+    out_of_order: bool,
     /// Buffers reused by rule evaluation.
     scratch: EvalScratch<'a>,
+}
+
+impl EvalState<'_> {
+    /// Counts `phase` as evaluated. Whether the transaction evaluates the
+    /// phases in order so far, each once and none left out, `phase` being
+    /// the last: what the folded steps of `plan` are for
+    /// (`rules_set::plan`). The connection phase may be left out when it
+    /// has no rule: its markers end no skip, as none is pending before it.
+    pub(crate) fn evaluates_in_order(&mut self, phase: Phase, plan: &Plan) -> bool {
+        let leaves_out_connection =
+            self.phases_evaluated == 0 && phase != Phase::Connection && !plan.has_rules(Phase::Connection);
+        let at = self.phases_evaluated + usize::from(leaves_out_connection);
+        self.out_of_order |= Phase::EVALUATED.get(at) != Some(&phase);
+        self.phases_evaluated = at + 1;
+        !self.out_of_order
+    }
 }
 
 /// Buffers of the evaluation of a `SecRule` (`RuleRun::sec_rule`), kept in

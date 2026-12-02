@@ -5,8 +5,35 @@ use super::rule::RuleRun;
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::actions::rule_action::RuleAction;
+use crate::actions::set_var::Collection;
 use crate::rule::{Stage, stage};
+use crate::rules_set::analysis::Write;
 use crate::rules_set::properties::RuleEngine;
+use crate::transaction::Transaction;
+
+/// Whether the disruptive actions of a rule (and `block`) run: only when
+/// the rule engine is `On`.
+fn disruptive_actions_run(t: &Transaction<'_>) -> bool {
+    t.rule_engine_state() == Some(RuleEngine::Enabled)
+}
+
+/// What a rule that always matches does (`Step::Assign` of the plan),
+/// without evaluating it: the writes of its `setvar`s to `TX`, its
+/// `skipAfter` and its `skip` (`skip` steps), and with `pass`, what `pass`
+/// does. The transaction is skipping nothing: the rule would run.
+pub(super) fn assign(t: &mut Transaction<'_>, writes: &[Write], skip_after: Option<&str>, skip: usize, pass: bool) {
+    for write in writes {
+        match &write.value {
+            Some(value) => Collection::Tx.store(t, &write.key, value.clone()),
+            None => Collection::Tx.remove(t, &write.key),
+        }
+    }
+    t.eval.marker = skip_after.map(str::to_string);
+    t.eval.skip_next = skip;
+    if pass && disruptive_actions_run(t) {
+        t.outcome.intervention.reset();
+    }
+}
 
 impl<'a> RuleRun<'_, 'a> {
     fn context(&mut self) -> ActionContext<'_, 'a, 'a> {
@@ -87,7 +114,7 @@ impl<'a> RuleRun<'_, 'a> {
         } else if default_context && !self.rule.has_block_action() {
             crate::ms_dbg!(t, 4, "Ignoring action: {} (rule does not contain block)", a.name());
             return;
-        } else if t.rule_engine_state() == Some(RuleEngine::Enabled) {
+        } else if disruptive_actions_run(t) {
             crate::ms_dbg!(t, 4, "Running (disruptive)     action: {}.", a.name());
         } else {
             crate::ms_dbg!(

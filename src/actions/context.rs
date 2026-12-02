@@ -3,7 +3,7 @@
 use crate::actions::disruptive::allow::AllowType;
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::collection::Persistent;
-use crate::intervention::{InterventionLog, PendingIntervention};
+use crate::intervention::InterventionLog;
 use crate::rule::Rule;
 use crate::rule::message::{LogParts, RuleMessage};
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
@@ -109,7 +109,7 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
 
     /// Drops the pending intervention (`pass`): status, URL and log.
     pub fn reset_intervention(&mut self) {
-        self.t.outcome.intervention = PendingIntervention::default();
+        self.t.outcome.intervention.reset();
     }
 
     /// `HIGHEST_SEVERITY`: the highest severity (the lowest number) so

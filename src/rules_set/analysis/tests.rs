@@ -928,15 +928,15 @@ fn the_state_joins() {
 
 /// A small generator of numbers (a linear congruential one): the rule
 /// sets of a seed are always the same.
-struct Random(u64);
+pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((self.0 >> 33) as usize) % n
     }
 
-    fn chance(&mut self, percent: usize) -> bool {
+    pub(crate) fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
     }
 
@@ -953,8 +953,8 @@ const MARKERS: [&str; 3] = ["M1", "M2", "M3"];
 
 /// A generated rule set, with the id of each rule and how many `SecRule`s
 /// its chain has (0 for a `SecAction`).
-struct Generated {
-    conf: String,
+pub(crate) struct Generated {
+    pub(crate) conf: String,
     rules: Vec<(Id, usize)>,
 }
 
@@ -1019,7 +1019,7 @@ fn condition(random: &mut Random, of_request: bool) -> String {
     format!("{targets} \"{}\" \"{transformation}", operator(random))
 }
 
-fn generate(seed: u64) -> Generated {
+pub(crate) fn generate(seed: u64) -> Generated {
     let mut random = Random(seed);
     let random = &mut random;
     let mut conf = "SecRuleEngine On\n".to_string();
@@ -1040,7 +1040,9 @@ fn generate(seed: u64) -> Generated {
         let of_request = random.chance(10);
         let mut actions = format!("id:{id},phase:{phase}");
         actions += match (of_request, random.below(20)) {
-            (true, 0..=3) => ",deny,status:403,nolog",
+            (true, 0..=2) => ",deny,status:403,nolog",
+            // The status is the one a `status` action left pending.
+            (true, 3) => ",deny,nolog",
             (true, 4) => ",allow,nolog",
             (true, 5) => ",allow:phase,nolog",
             (true, 6) => ",allow:request,nolog",
@@ -1050,6 +1052,11 @@ fn generate(seed: u64) -> Generated {
                 2 => ",deny,status:403,nolog",
                 _ => ",block,nolog",
             },
+            // A status stays pending, until a `pass` drops it (the rule's
+            // own would).
+            (_, 7) => ",nolog,status:404",
+            // Without `pass`, a pending status stays.
+            (false, 8) => ",nolog",
             _ => ",pass,nolog",
         };
         for _ in 0..random.below(3) {
@@ -1064,15 +1071,17 @@ fn generate(seed: u64) -> Generated {
         if random.chance(15) {
             actions += ",tag:'t1'";
         }
-        match random.below(80) {
+        match random.below(60) {
             0 => actions += &format!(",ctl:ruleRemoveById={}", 100 + random.below(count)),
             1 => actions += &format!(",ctl:ruleRemoveById={}-{}", 100 + random.below(count), 100 + count),
-            2 => actions += ",ctl:ruleRemoveByTag=t1",
+            2 | 6 => actions += ",ctl:ruleRemoveByTag=t1",
             3 => {
                 actions += &format!(",ctl:ruleRemoveTargetById={};TX:{}", 100 + random.below(count), random.pick(&KEYS))
             }
             4 => actions += ",capture",
             5 => actions += ",severity:5",
+            7 => actions += ",ctl:ruleEngine=DetectionOnly",
+            8 => actions += ",ctl:ruleEngine=On",
             _ => {}
         }
         if !of_request && random.chance(25) {
@@ -1104,6 +1113,19 @@ fn generate(seed: u64) -> Generated {
         conf += &format!("SecRuleUpdateActionById {} \"{}\"\n", 100 + random.below(count), set_var(random));
     }
     Generated { conf, rules }
+}
+
+/// The seeds of the generated rule sets of a test: `default` of them, or
+/// the ones of `GENERATED_SEEDS=first..last`, to run more than the suite
+/// does.
+pub(crate) fn seeds(default: u64) -> std::ops::Range<u64> {
+    match std::env::var("GENERATED_SEEDS") {
+        Ok(range) => {
+            let (first, last) = range.split_once("..").expect("GENERATED_SEEDS=first..last");
+            first.parse().expect("a number")..last.parse().expect("a number")
+        }
+        Err(_) => 0..default,
+    }
 }
 
 /// What a transaction did with the rules of a generated rule set: the ones
@@ -1172,7 +1194,7 @@ fn run(generated: &Generated, uri: &str, takes_interventions: bool) -> Run {
 #[test]
 fn the_analysis_agrees_with_the_evaluation() {
     let (mut always, mut always_evaluated, mut never, mut skipped, mut kept, mut known) = (0, 0, 0, 0, 0, 0);
-    for seed in 0..2000 {
+    for seed in seeds(2000) {
         let generated = generate(seed);
         let conf = &generated.conf;
         let report = analyze(&rules(conf));

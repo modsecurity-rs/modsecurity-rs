@@ -1,5 +1,5 @@
 //! What a rule set does for every transaction: an analysis of its
-//! [`Plan`], reporting only.
+//! [`Plan`].
 //!
 //! Part of what a rule set does has an answer that no request changes: a
 //! rule that compares a `TX` variable the configuration set once (the
@@ -8,10 +8,11 @@
 //! (the phases in order, the steps of each in order) with what is known of
 //! the `TX` collection at each point, and says of every rule whether it
 //! always matches, never matches, is never evaluated, or depends on the
-//! transaction ([`Outcome`]). It changes nothing: the evaluation does not
-//! call it. `tools/rules-check --analyze` prints its [`Report`], and
-//! `docs/load-time-specialization.md` is the design this is the first step
-//! of.
+//! transaction ([`Outcome`]). `tools/rules-check --analyze` prints its
+//! [`Report`], and a plan is folded with it (`rules_set::plan`): the rules
+//! that never match or are never evaluated are left out, and the ones that
+//! always match are not evaluated. `docs/load-time-specialization.md` is
+//! the design.
 //!
 //! # The abstract state
 //!
@@ -127,16 +128,24 @@
 //!
 //! # What is assumed
 //!
-//! - **The phases run in order and none is left out before a later one
-//!   runs.** A server that skips the request body phase and runs the
-//!   response phases (nginx when a `return` answers the request) would
-//!   find `TX` without what the skipped phase wrote. A plan specialized
-//!   with this analysis has to check that when a transaction runs.
+//! - **The phases run in order, each once, and none is left out before a
+//!   later one runs.** A server that skips the request body phase and runs
+//!   the response phases (nginx when a `return` answers the request) would
+//!   find `TX` without what the skipped phase wrote.
+//!   `Transaction::evaluate_phase` checks it before it follows the folded
+//!   steps of a plan.
+//! - **No intervention is pending when a phase starts**, for the claim
+//!   that evaluating a rule that never matches changes nothing. With one
+//!   pending, the phase ends after the first rule it evaluates, matching
+//!   or not: without that rule it is the next one. The folded steps of a
+//!   plan are not followed in such a phase
+//!   (`Transaction::evaluate_phase`).
 //! - **`pass` is not followed.** It drops a pending intervention when the
 //!   rule engine is `On` (`actions::disruptive::pass`), which changes no
 //!   claim made here. An always matching rule says whether it has one
 //!   (`Outcome::AlwaysMatches::pass`), for a plan that folds it.
-//! - **The debug log** of a decided rule is not kept.
+//! - **The debug log** of a decided rule is not kept: a rule set whose
+//!   debug log shows the rules being evaluated is not folded.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -161,7 +170,7 @@ use crate::run_time_string::{Part, RunTimeString};
 use crate::variables::variable::{TxRead, Variable};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The operators a rule is decided with: their result depends on the value
 /// and the parameter only (by [`Operator::name`]).
@@ -599,6 +608,12 @@ impl Removal {
     }
 }
 
+/// The count of the `skip` of `rule` (0 without one), whose chain has the
+/// plan `chain`.
+pub(crate) fn skip_count(rule: &Rule, chain: &[Link]) -> usize {
+    Effects::of(&links(rule, chain)).skip
+}
+
 /// What a rule may do to the evaluation when its chain matches.
 struct Effects<'a> {
     /// It may run Lua.
@@ -913,6 +928,8 @@ impl Walk {
                 }
                 Step::Rule { rule, chain } => (rule.rule(), Some(chain)),
                 Step::Removed { rule, .. } => (rule.rule(), None),
+                // Among the folded steps only, which are made from this walk.
+                Step::Assign { .. } => continue,
             };
             // A `skip` counts the rule, removed by a directive or not.
             for path in self.skipping.iter_mut().filter(|path| path.marker.is_none()) {

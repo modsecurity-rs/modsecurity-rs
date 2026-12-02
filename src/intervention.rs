@@ -74,6 +74,12 @@ impl PendingIntervention {
         *self = PendingIntervention::Disruptive { status, url, log };
     }
 
+    /// `pass`: nothing is pending any more, the status of a `status`
+    /// action neither.
+    pub(crate) fn reset(&mut self) {
+        *self = PendingIntervention::None;
+    }
+
     pub(crate) fn is_disruptive(&self) -> bool {
         matches!(self, PendingIntervention::Disruptive { .. })
     }

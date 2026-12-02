@@ -7,8 +7,10 @@ use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
 
 /// Runs the rules of `phase`, honouring `allow`, `skip`, `skipAfter`,
-/// the rule removals and a disruptive intervention.
-pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, t: &mut Transaction<'a>) {
+/// the rule removals and a disruptive intervention. With `folded`, it
+/// follows the folded steps of the phase, when the plan has some (the
+/// caller says when it may: `Transaction::evaluate_phase`).
+pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, folded: bool, t: &mut Transaction<'a>) {
     crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
 
     if t.eval.allow_type == Some(AllowType::FromNowOn) && phase != Phase::Logging {
@@ -29,7 +31,9 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, t: &mut Transaction<'a>
     }
     t.eval.allow_type = None;
 
-    for step in rules.plan().for_phase(phase) {
+    let plan = rules.plan();
+    let folded = if folded { plan.folded(phase) } else { None };
+    for step in folded.unwrap_or(plan.for_phase(phase)) {
         let (rule, chain, removed) = match step {
             Step::Marker { name } => {
                 // The marker the transaction is skipping to ends the skip
@@ -39,8 +43,9 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, t: &mut Transaction<'a>
                 }
                 continue;
             }
-            Step::Rule { rule, chain } => (rule.rule(), chain.as_slice(), None),
+            Step::Rule { rule, chain } => (rule.rule(), &chain[..], None),
             Step::Removed { rule, by } => (rule.rule(), &[][..], Some(*by)),
+            Step::Assign { rule, .. } => (rule.rule(), &[][..], None),
         };
 
         if let Some(marker) = &t.eval.marker {
@@ -71,6 +76,11 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, t: &mut Transaction<'a>
             // A rule of any kind, as `SecRuleRemoveById` removes them; the
             // rules of a chain go with its first one.
             crate::ms_dbg!(t, 9, "Rule id: {} was skipped due to a ruleRemoveById action...", rule.logged_id());
+        } else if let Step::Assign { writes, skip_after, skip, pass, .. } = step {
+            // The rule would run here, and it always matches. (The folded
+            // steps are followed in a phase that started without an
+            // intervention, and this makes none: the phase goes on.)
+            super::actions::assign(t, writes, skip_after.as_deref(), *skip, *pass);
         } else {
             super::rule::run(rule, chain, t);
             crate::ms_dbg!(t, 9, "Matched vars cleaned.");
@@ -89,11 +99,8 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, t: &mut Transaction<'a>
     // location before merging those of the server, where the marker
     // may be.
     if let Some(name) = t.eval.marker.clone() {
-        let known = rules
-            .plan()
-            .for_phase(phase)
-            .iter()
-            .any(|step| matches!(step, Step::Marker { name: marker } if *marker == *name));
+        let known =
+            plan.for_phase(phase).iter().any(|step| matches!(step, Step::Marker { name: marker } if *marker == *name));
         if !known {
             crate::ms_dbg!(t, 9, "No SecMarker named '{}': the skip ends with this phase.", name);
             t.eval.marker = None;
