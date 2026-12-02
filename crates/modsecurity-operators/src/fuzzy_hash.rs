@@ -1,9 +1,8 @@
 //! The `@fuzzyHash` operator: matches when the ssdeep hash of the input is
 //! similar enough to one of the hashes listed in a file.
 //!
-//! ssdeep (libfuzzy) is called through `modsecurity_native::ssdeep` when
-//! the `ssdeep` feature is enabled. Without it the operator cannot be
-//! built.
+//! The hashes are ssdeep's (`crate::ssdeep`), with the `ssdeep` feature.
+//! Without it the operator cannot be built.
 
 use crate::{Context, Operator, Param, Resources};
 #[cfg(feature = "ssdeep")]
@@ -14,9 +13,10 @@ pub struct FuzzyHash {
     param: Param,
     #[cfg(feature = "ssdeep")]
     threshold: i32,
-    /// The hashes of the file, one per line.
+    /// The hashes of the file, one per line (each up to its first NUL
+    /// byte, as the C string libfuzzy read).
     #[cfg(feature = "ssdeep")]
-    chunks: Vec<std::ffi::CString>,
+    chunks: Vec<Vec<u8>>,
 }
 
 impl FuzzyHash {
@@ -44,10 +44,10 @@ impl FuzzyHash {
             ));
         };
 
-        // A hash is a C string for ssdeep: the line up to its first NUL byte.
-        let chunks = getline_split(&content, b'\n')
-            .map(|line| std::ffi::CString::new(modsecurity_compat::chars::c_str(line)).unwrap_or_default())
-            .collect();
+        // A hash is the line up to its first NUL byte (a C string for
+        // libfuzzy, whose answers the Rust ssdeep gives).
+        let chunks =
+            getline_split(&content, b'\n').map(|line| modsecurity_compat::chars::c_str(line).to_vec()).collect();
 
         Ok(FuzzyHash { param, threshold, chunks })
     }
@@ -70,13 +70,9 @@ impl Operator for FuzzyHash {
 
     #[cfg(feature = "ssdeep")]
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let Some(result) = modsecurity_native::ssdeep::hash(input) else {
-            crate::ms_dbg!(cx, 4, "Problems generating fuzzy hash");
-            return false;
-        };
-
+        let result = crate::ssdeep::hash(input);
         for chunk in &self.chunks {
-            let i = modsecurity_native::ssdeep::compare(chunk, &result);
+            let i = crate::ssdeep::compare(chunk, &result);
             if i >= self.threshold {
                 crate::ms_dbg!(cx, 4, "Fuzzy hash: matched with score: {}.", i);
                 return true;

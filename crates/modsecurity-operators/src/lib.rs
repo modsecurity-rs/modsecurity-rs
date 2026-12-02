@@ -41,6 +41,8 @@ mod pm_from_file;
 mod rbl;
 mod rx;
 mod seclang;
+#[cfg(feature = "ssdeep")]
+mod ssdeep;
 mod str_eq;
 mod str_match;
 mod unconditional_match;

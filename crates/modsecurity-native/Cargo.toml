@@ -2,7 +2,7 @@
 name = "modsecurity-native"
 version.workspace = true
 edition.workspace = true
-description = "Safe wrappers of the C libraries the ModSecurity engine uses (PCRE2, libxml2, LMDB, ssdeep, Lua, libc)"
+description = "Safe wrappers of the C libraries the ModSecurity engine uses (PCRE2, libxml2, LMDB, Lua, libc)"
 license.workspace = true
 build = "build.rs"
 publish = false
@@ -12,9 +12,11 @@ publish = false
 libxml2 = []
 lua = ["dep:mlua"]
 lmdb = ["dep:lmdb-master-sys"]
-ssdeep = []
 # The C functions the engine's tests compare with (`testing` module).
 testing = []
+# libfuzzy (ssdeep), in `testing`: the Rust ssdeep of the operators is
+# compared with it. Only their tests link it.
+libfuzzy = ["testing"]
 
 [dependencies]
 # PCRE2 is used through its C API (as the C++ code does) so that match

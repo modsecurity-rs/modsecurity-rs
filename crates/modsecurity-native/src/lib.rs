@@ -13,8 +13,6 @@ pub mod libxml2;
 pub mod lmdb;
 #[cfg(feature = "lua")]
 pub mod lua;
-#[cfg(feature = "ssdeep")]
-pub mod ssdeep;
 
 #[cfg(feature = "testing")]
 pub mod testing;

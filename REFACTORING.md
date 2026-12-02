@@ -2436,3 +2436,38 @@ are for the test tools. The tests compare both plans on generated rule
 sets (`GENERATED_SEEDS=first..last` for more) and on CRS (`CRS_DIR`), and
 the upstream regression suite runs a second time with folding forced
 (`REGRESSION_FOLDING=always`).
+
+
+## ssdeep in Rust
+
+`@fuzzyHash` called libfuzzy (ssdeep 2.14's C library) for two functions,
+`fuzzy_hash_buf` and `fuzzy_compare`. They are now Rust
+(`modsecurity-operators/src/ssdeep.rs`), written from the published
+description of the algorithm (Kornblum, DFRWS 2006, and ssdeep's
+documentation), not from ssdeep's GPL sources: where the description
+leaves a detail open, libfuzzy's behaviour was found by comparing outputs
+(which pieces count toward halving the block size, how loosely a hash is
+read: a block size read as `strtoul` reads it, digests not checked,
+block sizes compared before the digests are read). ffuzzy, the Rust
+ssdeep of libfuzzy's author, was considered and left out for its
+GPL-2.0-or-later licence, which would make the library and the nginx
+module GPL.
+
+The module's tests compare it with libfuzzy (through
+`modsecurity_native::testing`, the `libfuzzy` feature, which only they
+enable): the hashes of values of every length to 2000 bytes and of
+generated values to 400 KB, the scores of similar, re-sized and unrelated
+values and of hash file lines (`hash,"file"`, `\r`), and the answers to
+40,000 generated malformed hashes. A wider run of the same comparison
+(six seeds, 1.4 million comparisons, 90,000 hashes) found no difference.
+
+Speed against libfuzzy (release, one core): a hash of 256 bytes takes
+0.6 times its time, of 4 KB 1.1, of 64 KB 1.1 to 1.3 (two block sizes
+are made in one pass; the boundary test is a multiply and a bit count
+instead of a division); a comparison of similar hashes 0.7, of unrelated
+ones 0.15 (the edit distance is the bit-parallel longest common
+subsequence of digests of at most 64 bytes).
+
+The engine and the nginx module no longer link libfuzzy, the native
+crate has no `ssdeep` module, and the image does not install it. The
+`ssdeep` feature remains: it builds `@fuzzyHash`, and needs no C library.

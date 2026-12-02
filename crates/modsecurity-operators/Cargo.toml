@@ -11,7 +11,8 @@ publish = false
 # @validateDTD and @validateSchema (without it they log that they are not
 # implemented and match, as in C++).
 libxml2 = ["modsecurity-native/libxml2"]
-ssdeep = ["modsecurity-native/ssdeep"]
+# @fuzzyHash (ssdeep, in Rust: the `ssdeep` module).
+ssdeep = []
 regex-dollar-endonly = []
 # @geoLookup with MaxMind databases (without it no database opens).
 maxmind = ["dep:maxminddb"]
@@ -19,7 +20,7 @@ maxmind = ["dep:maxminddb"]
 [dependencies]
 # The debug log interface (DebugSink, ms_dbg).
 modsecurity-types = { path = "../modsecurity-types" }
-# PCRE2 (@rx, @verifyCC, ...) and ssdeep (@fuzzyHash).
+# PCRE2 (@rx, @verifyCC, ...).
 modsecurity-native = { path = "../modsecurity-native" }
 # The byte helpers and the C number conversions.
 modsecurity-compat = { path = "../modsecurity-compat" }
@@ -41,8 +42,9 @@ ipnet = "2"
 maxminddb = { version = "0.32", optional = true }
 
 [dev-dependencies]
-# inet_pton, which the address parsers of @ipMatch are compared with.
-modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
+# inet_pton, which the address parsers of @ipMatch are compared with, and
+# libfuzzy, which the ssdeep module is compared with.
+modsecurity-native = { path = "../modsecurity-native", features = ["testing", "libfuzzy"] }
 # The address families of inet_pton.
 libc = "0.2"
 rand = "0.9"

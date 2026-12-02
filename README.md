@@ -75,9 +75,10 @@ cargo build --release
 ```
 
 You need Rust (stable) and a C compiler. With the default features, also
-the libxml2 (2.14 or newer) and ssdeep (`libfuzzy`) development packages;
-Lua and LMDB are built from bundled sources, and PCRE2 too when it is not
-installed. This
+the libxml2 (2.14 or newer) development package; Lua and LMDB are built
+from bundled sources, and PCRE2 too when it is not installed. ssdeep
+(`@fuzzyHash`) is in Rust; the tests compare it with libfuzzy, so running
+them needs the ssdeep (`libfuzzy`) development package. This
 builds `target/release/libmodsecurity.so` (the C library) and the
 `modsecurity` Rust crate.
 

@@ -37,9 +37,10 @@ jobs:
     name: test ${{ matrix.features || '(default features)' }}
     steps:
       - uses: actions/checkout@v4
-      # The system libraries of the optional features: libxml2 and ssdeep.
-      # PCRE2 too (pcre2-sys builds its own copy without it). Lua and LMDB
-      # are vendored by their crates; the HTTPS client is Rust (ureq).
+      # The system libraries of the optional features: libxml2. PCRE2 too
+      # (pcre2-sys builds its own copy without it). Lua and LMDB are vendored
+      # by their crates; the HTTPS client and ssdeep are Rust (libfuzzy is
+      # what the tests compare ssdeep with).
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \

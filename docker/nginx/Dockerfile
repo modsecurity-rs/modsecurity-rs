@@ -26,13 +26,13 @@ FROM nginx:${NGINX_VERSION} AS build
 ARG NGINX_VERSION
 ARG LIBXML2_VERSION
 ARG LIBXML2_SHA256
-# The engine's system libraries (PCRE2, ssdeep; libxml2 below; Lua and LMDB
-# are vendored by their crates), libclang for ngx-rust's bindgen, and what
-# nginx's ./configure needs (PCRE2, zlib).
+# The engine's system libraries (PCRE2; libxml2 below; Lua and LMDB are
+# vendored by their crates, ssdeep is in Rust), libclang for ngx-rust's
+# bindgen, and what nginx's ./configure needs (PCRE2, zlib).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates curl xz-utils build-essential pkg-config libclang-dev \
-        libpcre2-dev libfuzzy-dev zlib1g-dev \
+        libpcre2-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 # libxml2, checked against the checksum GNOME publishes, into /usr/local.
 RUN curl -fsSL -o /tmp/libxml2.tar.xz \
@@ -63,11 +63,7 @@ FROM nginx:${NGINX_VERSION}
 ARG NGINX_VERSION
 LABEL org.opencontainers.image.description="nginx ${NGINX_VERSION} with the ModSecurity module of modsecurity-rs (a Rust implementation of libmodsecurity v3)"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
-# PCRE2 comes with the image; ssdeep does not; libxml2 2.14 is the one built
-# above.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libfuzzy2 \
-    && rm -rf /var/lib/apt/lists/*
+# PCRE2 comes with the image; libxml2 2.14 is the one built above.
 COPY --from=build /usr/local/lib/libxml2.so.16* /usr/local/lib/
 RUN ldconfig
 COPY --from=build /ngx_http_modsecurity_module.so /usr/lib/nginx/modules/

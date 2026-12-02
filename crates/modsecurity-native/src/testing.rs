@@ -62,3 +62,38 @@ pub fn c_strtol(s: &[u8], base: c_int) -> Option<(i64, bool)> {
         Some((v, *libc::__errno_location() == libc::ERANGE))
     }
 }
+
+#[cfg(feature = "libfuzzy")]
+mod libfuzzy {
+    use std::ffi::c_char;
+
+    // libfuzzy (fuzzy.h)
+    unsafe extern "C" {
+        pub fn fuzzy_hash_buf(buf: *const u8, buf_len: u32, result: *mut c_char) -> i32;
+        pub fn fuzzy_compare(sig1: *const c_char, sig2: *const c_char) -> i32;
+    }
+}
+
+/// libfuzzy's `fuzzy_hash_buf`: the ssdeep hash of `buf` (at most 4 GB),
+/// `None` when it fails.
+#[cfg(feature = "libfuzzy")]
+pub fn fuzzy_hash_buf(buf: &[u8]) -> Option<Vec<u8>> {
+    let len = u32::try_from(buf.len()).ok()?;
+    // FUZZY_MAX_RESULT: 2 * SPAMSUM_LENGTH + 20.
+    let mut result = [0 as c_char; 2 * 64 + 20];
+    // SAFETY: `buf` is readable for `len` bytes and `result` has room for
+    // FUZZY_MAX_RESULT bytes, as fuzzy_hash_buf requires.
+    let rc = unsafe { libfuzzy::fuzzy_hash_buf(buf.as_ptr(), len, result.as_mut_ptr()) };
+    // SAFETY: on success fuzzy_hash_buf NUL terminates its result within the
+    // buffer.
+    (rc == 0).then(|| unsafe { CStr::from_ptr(result.as_ptr()) }.to_bytes().to_vec())
+}
+
+/// libfuzzy's `fuzzy_compare` of two hashes (without NUL bytes): 0 to 100,
+/// -1 when one cannot be read.
+#[cfg(feature = "libfuzzy")]
+pub fn fuzzy_compare(sig1: &[u8], sig2: &[u8]) -> i32 {
+    let (sig1, sig2) = (CString::new(sig1).expect("no NUL"), CString::new(sig2).expect("no NUL"));
+    // SAFETY: both arguments are NUL terminated strings.
+    unsafe { libfuzzy::fuzzy_compare(sig1.as_ptr(), sig2.as_ptr()) }
+}

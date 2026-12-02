@@ -80,7 +80,7 @@ libxml2 = ["modsecurity-native/libxml2", "modsecurity-body/libxml2", "modsecurit
 lua = ["dep:mlua", "modsecurity-native/lua"]
 maxmind = ["modsecurity-operators/maxmind"]
 lmdb = ["modsecurity-native/lmdb", "modsecurity-collections/lmdb"]
-ssdeep = ["modsecurity-native/ssdeep", "modsecurity-operators/ssdeep"]
+ssdeep = ["modsecurity-operators/ssdeep"]
 # The HTTPS client (SecRemoteRules, the HTTPS audit log writer, remote
 # @pmFromFile/@ipMatchFromFile lists); `curl` is its former name.
 https-client = ["dep:ureq"]
