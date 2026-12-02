@@ -1,0 +1,81 @@
+# syntax=docker/dockerfile:1
+#
+# nginx with the ModSecurity module of this repository (the Rust port of
+# ModSecurity-nginx, with the engine linked in: one .so, no
+# libmodsecurity.so.3), on the official nginx image.
+#
+# A dynamic module must be built against the nginx source of the version
+# that loads it, configured --with-compat as the official image's nginx is.
+# The build stage is that same image, so the module links the system
+# libraries it finds at run time.
+#
+#   docker build -f docker/nginx/Dockerfile -t nginx-modsecurity .
+#   docker build -f docker/nginx/Dockerfile --build-arg NGINX_VERSION=1.28.0 .
+#
+# The module is loaded, and ModSecurity is off until a server or location
+# turns it on (see docker/nginx/README.md).
+
+ARG NGINX_VERSION=1.28.0
+# The engine uses libxml2 2.14 API (xmlCtxtGetOptions); Debian's is 2.9 (12)
+# or 2.12 (13). This one is built here and shipped as libxml2.so.16, which
+# does not clash with the system's libxml2.so.2 (nginx's XSLT module).
+ARG LIBXML2_VERSION=2.14.6
+ARG LIBXML2_SHA256=7ce458a0affeb83f0b55f1f4f9e0e55735dbfc1a9de124ee86fb4a66b597203a
+
+FROM nginx:${NGINX_VERSION} AS build
+ARG NGINX_VERSION
+ARG LIBXML2_VERSION
+ARG LIBXML2_SHA256
+# The engine's system libraries (PCRE2, ssdeep; libxml2 below; Lua and LMDB
+# are vendored by their crates), libclang for ngx-rust's bindgen, and what
+# nginx's ./configure needs (PCRE2, zlib).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl xz-utils build-essential pkg-config libclang-dev \
+        libpcre2-dev libfuzzy-dev zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+# libxml2, checked against the checksum GNOME publishes, into /usr/local.
+RUN curl -fsSL -o /tmp/libxml2.tar.xz \
+        "https://download.gnome.org/sources/libxml2/${LIBXML2_VERSION%.*}/libxml2-${LIBXML2_VERSION}.tar.xz" \
+    && echo "${LIBXML2_SHA256}  /tmp/libxml2.tar.xz" | sha256sum -c - \
+    && tar xJf /tmp/libxml2.tar.xz -C /usr/src \
+    && cd "/usr/src/libxml2-${LIBXML2_VERSION}" \
+    && ./configure --prefix=/usr/local --without-python --disable-static > /dev/null \
+    && make -j"$(nproc)" > /dev/null \
+    && make install > /dev/null
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+ENV PATH=/root/.cargo/bin:$PATH
+# The nginx tree the module binds to: the image's version, --with-compat.
+RUN curl -fsSL "https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz" | tar xz -C /usr/src \
+    && cd "/usr/src/nginx-${NGINX_VERSION}" \
+    && ./configure --with-compat > /dev/null
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/src/target \
+    NGINX_SOURCE_DIR="/usr/src/nginx-${NGINX_VERSION}" \
+    NGINX_BUILD_DIR="/usr/src/nginx-${NGINX_VERSION}/objs" \
+    RUSTFLAGS="-L native=/usr/local/lib" \
+    cargo build --release --locked -p modsecurity-nginx \
+    && cp target/release/libngx_http_modsecurity_module.so /ngx_http_modsecurity_module.so
+
+FROM nginx:${NGINX_VERSION}
+ARG NGINX_VERSION
+LABEL org.opencontainers.image.description="nginx ${NGINX_VERSION} with the ModSecurity module of modsecurity-rs (a Rust implementation of libmodsecurity v3)"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+# PCRE2 comes with the image; ssdeep does not; libxml2 2.14 is the one built
+# above.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libfuzzy2 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /usr/local/lib/libxml2.so.16* /usr/local/lib/
+RUN ldconfig
+COPY --from=build /ngx_http_modsecurity_module.so /usr/lib/nginx/modules/
+# A base configuration to include (DetectionOnly), with the unicode map it
+# names.
+COPY modsecurity.conf-recommended /etc/nginx/modsecurity/modsecurity.conf
+COPY unicode.mapping /etc/nginx/modsecurity/unicode.mapping
+# Loaded for every configuration; checked here, so that an image whose
+# module nginx refuses is never built.
+RUN sed -i '1i load_module modules/ngx_http_modsecurity_module.so;' /etc/nginx/nginx.conf \
+    && nginx -t

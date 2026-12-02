@@ -1,0 +1,100 @@
+# Builds the nginx image with the ModSecurity module
+# (docker/nginx/Dockerfile), checks that nginx loads it and that it blocks
+# (docker/nginx/smoke-test.sh), and pushes it to the GitHub Container
+# Registry as ghcr.io/<owner>/nginx-modsecurity:
+#   - master: `latest`, `nginx-<nginx version>` and `sha-<commit>`;
+#   - a tag v1.2.3: `1.2.3` too;
+#   - a pull request: built and checked, not pushed;
+#   - by hand (Actions > nginx image > Run workflow), with another nginx
+#     version if wanted.
+name: nginx image
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/nginx-image.yml"
+      - "docker/**"
+      - "connectors/nginx/**"
+      - "src/**"
+      - "crates/**"
+      - "others/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "modsecurity.conf-recommended"
+  workflow_dispatch:
+    inputs:
+      nginx_version:
+        description: "nginx version (an official nginx image tag)"
+        default: "1.28.0"
+
+concurrency:
+  group: nginx-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  NGINX_VERSION: ${{ inputs.nginx_version || '1.28.0' }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Registry names are lower case.
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nginx-modsecurity" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/nginx/Dockerfile
+          build-args: NGINX_VERSION=${{ env.NGINX_VERSION }}
+          load: true
+          tags: nginx-modsecurity:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Check the image
+        run: docker/nginx/smoke-test.sh nginx-modsecurity:test
+
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=nginx-${{ env.NGINX_VERSION }},enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+
+      - name: Log in to the GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The image checked above, from the build cache.
+      - name: Push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/nginx/Dockerfile
+          build-args: NGINX_VERSION=${{ env.NGINX_VERSION }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
