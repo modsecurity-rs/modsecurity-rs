@@ -5,8 +5,8 @@ see "Step 0: result". Step 1 (the analysis, reporting only) is done:
 `src/rules_set/analysis.rs`, whose module documentation is the soundness
 argument, and `modsec-rules-check --analyze`. It corrected this note in
 several places: see "Step 1: result, and what it corrected". Step 2 (the
-evaluation follows a folded plan) is done: see "Step 2: result". Left:
-macro parameters of operators (step 3).
+evaluation follows a folded plan) is done: see "Step 2: result". Step 3
+is closed without being built: see "Step 3: not built".
 
 ## The idea
 
@@ -174,7 +174,8 @@ The folded plan and the full plan must be indistinguishable:
 2. `Step::Assign`, removal of never-matching rules, static `skipAfter`.
    The comparison harness of the verification section (done, see the
    result below).
-3. Macro parameters with known keys, chains, `skip:N`.
+3. Macro parameters with known keys (not built, see below; chains and
+   `skip:N` came with steps 1 and 2).
 4. Record the numbers and the limits in `REFACTORING.md`.
 
 ## Step 0: result
@@ -310,6 +311,24 @@ Known cost: compiling the plan of CRS takes 11 to 15 ms instead of
 it when its rules are complete (`RulesSet::prepare`: the nginx connector
 and `msc_rules_merge` after a merge, the tower layer when it is made);
 without that, the first transaction does.
+
+## Step 3: not built
+
+Step 3 was to decide rules whose operator parameter has a macro of a
+known TX key. OWASP CRS 4.8 has ten rules with a TX target and a macro
+parameter. Nine compare a value of the request (an anomaly score with its
+threshold, a random number with the sampling percentage), which no
+analysis decides; one is decidable (901's check that the detection level
+is not below the blocking level). One rule evaluation less per request
+does not pay for more cases in the analysis.
+
+What is left that is constant in CRS: the score aggregation rules
+(`SecRule TX:BLOCKING_PARANOIA_LEVEL "@ge N" "...,setvar:'tx.x=+%{tx.y}'"`,
+32 of them). Their condition is known and their effect is not. The ones
+that never match are folded (24 at level 1); the ones that always match
+(8 at level 1, 32 at level 4) are evaluated in full. A step that skips
+their operator and runs their actions would save a comparison each: not
+measured, and estimated under 2%.
 
 ## Open questions
 

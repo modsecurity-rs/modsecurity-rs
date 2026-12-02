@@ -11,10 +11,11 @@ When a step here is done, move its record to `REFACTORING.md` (or
 
 ## Next
 
-- **Specializing the rule plan at load time**
-  (`docs/load-time-specialization.md`): steps 0 to 2 are done. Left:
-  operator parameters with macros (step 3); a summarized form of
-  `modsec-rules-check --analyze`.
+- **`modsec-rules-check --analyze`** prints one line per rule that never
+  runs (about 290 for OWASP CRS): it needs a summarized form before it
+  can be a report at load time. (The specialization itself is done:
+  `docs/load-time-specialization.md`; its step 3 was closed without
+  being built, for the reason given there.)
 
 The open questions below are behavior decisions, independent of that.
 
