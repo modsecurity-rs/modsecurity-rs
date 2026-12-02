@@ -28,7 +28,10 @@
 //!   evaluating it changes nothing a rule or a log can see (but the debug
 //!   log).
 //! - [`Outcome::AlwaysMatches`]: it matches, what it does is exactly the
-//!   `TX` writes and the skip listed, and its message is not logged.
+//!   `TX` writes and the skip listed (and what `pass` does, when it has
+//!   one), and its message is not logged. The values of the writes are the
+//!   same in every transaction: they are computed from keys that are known,
+//!   and a key is known only when every path agrees on it.
 //! - [`Outcome::Skipped`]: it is never evaluated.
 //! - [`Outcome::Kept`]: nothing is claimed.
 //!
@@ -41,6 +44,12 @@
 //! live path; when no path is live no transaction evaluates the step,
 //! which is `Skipped`.
 //!
+//! The phases walked are the ones a transaction evaluates
+//! (`Phase::EVALUATED`): `Phase::Uri` is not (`Transaction::process_uri`
+//! runs no rules; the phase has the markers only, and a `skipAfter` of the
+//! connection phase is still pending when the request headers phase
+//! starts).
+//!
 //! **Deciding a rule.** A rule is decided by running it on the state: each
 //! target in order, the transformations, the real operator (with a
 //! [`Context`] that has no transaction), and on each match the `setvar`s,
@@ -49,7 +58,8 @@
 //! value and a literal parameter only, and `setvar`s that write `TX` with
 //! a literal key and a value made of text and `%{tx.key}` macros of known
 //! keys. Anything else makes the rule `Kept`: another kind of target or
-//! of operator, `multiMatch`, a match of a rule with `capture`, a
+//! of operator, `multiMatch`, a match of a rule with `capture` (or of its
+//! operator alone, when it is negated: it captures all the same), a
 //! `SecRuleScript`, `t:urlDecodeUni` (it depends on `SecUnicodeMapFile`),
 //! an operator that reports a failure. A chain is decided link by link,
 //! each on the state the links before it left. A chain that stops at a
@@ -122,9 +132,10 @@
 //!   response phases (nginx when a `return` answers the request) would
 //!   find `TX` without what the skipped phase wrote. A plan specialized
 //!   with this analysis has to check that when a transaction runs.
-//! - **`pass` is taken to do nothing.** It drops a pending intervention
-//!   (`actions::disruptive::pass`); a plan that folds an always matching
-//!   `pass` rule has to keep or to give up that effect on purpose.
+//! - **`pass` is not followed.** It drops a pending intervention when the
+//!   rule engine is `On` (`actions::disruptive::pass`), which changes no
+//!   claim made here. An always matching rule says whether it has one
+//!   (`Outcome::AlwaysMatches::pass`), for a plan that folds it.
 //! - **The debug log** of a decided rule is not kept.
 
 use std::borrow::Cow;
@@ -259,7 +270,7 @@ impl fmt::Display for RuleRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Write {
     /// The key, as the rule writes it.
-    pub key: String,
+    pub key: Vec<u8>,
     /// The value the key gets; `None` when the rule removes the key.
     pub value: Option<Vec<u8>>,
 }
@@ -279,6 +290,9 @@ pub enum Outcome {
         skips_to: Option<String>,
         /// The count of its `skip` (0 without one).
         skips_next: usize,
+        /// It has a `pass`, which drops a pending intervention when the
+        /// rule engine is `On`.
+        pass: bool,
     },
     /// It is never evaluated: an always matching rule skips it, or a
     /// `ctl` action has removed it whenever the evaluation reaches it.
@@ -465,7 +479,13 @@ pub(crate) fn analyze_plan(plan: &Plan, rules: &RulesSet) -> Report {
         interceptable: false,
         allowed: false,
     };
-    let phases: Vec<PhaseReport> = Phase::ALL.iter().map(|&phase| walk.phase(phase, plan.for_phase(phase))).collect();
+    let phases: Vec<PhaseReport> = Phase::ALL
+        .iter()
+        .map(|&phase| match Phase::EVALUATED.contains(&phase) {
+            true => walk.phase(phase, plan.for_phase(phase)),
+            false => PhaseReport { phase, rules: Vec::new(), totals: Totals::default() },
+        })
+        .collect();
     // Wherever the evaluation is at the end.
     let mut end = walk.live.take();
     for path in walk.skipping.drain(..) {
@@ -592,11 +612,13 @@ struct Effects<'a> {
     marker: Option<&'a str>,
     /// The count of the `skip` that runs last.
     skip: usize,
+    /// It has a `pass`.
+    pass: bool,
 }
 
 impl<'a> Effects<'a> {
     fn of(chain: &[RuleLink<'a>]) -> Self {
-        let mut effects = Effects { lua: false, allow: false, disrupts: false, marker: None, skip: 0 };
+        let mut effects = Effects { lua: false, allow: false, disrupts: false, marker: None, skip: 0, pass: false };
         for &(rule, _) in chain {
             let inspects_file = rule.as_sec_rule().is_some_and(|r| matches!(r.operator.op, Operator::InspectFile(_)));
             effects.lua |= inspects_file || matches!(rule.kind(), RuleKind::SecRuleScript(_));
@@ -614,7 +636,7 @@ impl<'a> Effects<'a> {
                         effects.disrupts = true;
                         effects.allow |= link.1.block_actions.iter().any(|a| matches!(**a, RuleAction::Allow(_)));
                     }
-                    RuleAction::Pass(_) => {}
+                    RuleAction::Pass(_) => effects.pass = true,
                     a if a.is_disruptive() => effects.disrupts = true,
                     _ => {}
                 }
@@ -632,6 +654,8 @@ struct Undecidable;
 /// operator reports something a transaction would record.
 struct Constant {
     pcre_match_limit: Option<std::num::NonZeroU32>,
+    /// The rule has `capture`: what the operator captures is recorded.
+    captures: bool,
     failed: bool,
 }
 
@@ -649,7 +673,7 @@ impl Context for Constant {
     }
 
     fn captures(&self) -> bool {
-        false
+        self.captures
     }
 
     fn set_capture(&mut self, _group: usize, _value: Vec<u8>) {
@@ -753,7 +777,7 @@ fn fold_set_var(set_var: &SetVar, tx: &mut TxState) -> Result<Write, Undecidable
         }
     };
     tx.set(key, value.clone().map_or(Value::Absent, Value::Is));
-    Ok(Write { key: String::from_utf8_lossy(key).into_owned(), value })
+    Ok(Write { key: key.to_vec(), value })
 }
 
 /// The operator of `sec_rule` when a rule can be decided with it: one of
@@ -976,6 +1000,7 @@ impl Walk {
                     writes,
                     skips_to: effects.marker.map(str::to_string),
                     skips_next: effects.skip,
+                    pass: effects.pass,
                 };
                 let mut paths = vec![skips(Config { tx: after, only_if: config.only_if.clone() })];
                 if removable {
@@ -1078,16 +1103,15 @@ impl Walk {
             for transformation in &link.transformations {
                 transformation.transform(&mut value, None);
             }
-            let mut cx = Constant { pcre_match_limit: self.pcre_match_limit, failed: false };
+            // `capture` writes what the operator matched to `TX`, also when
+            // the operator is negated and so the rule does not match.
+            let captures = rule.has_capture_action();
+            let mut cx = Constant { pcre_match_limit: self.pcre_match_limit, captures, failed: false };
             let matches = operator.evaluate_negatable(sec_rule.operator.is_negated(), &mut cx, &value);
-            if cx.failed {
+            if cx.failed || (matches && captures) {
                 return Err(Undecidable);
             }
             if matches {
-                // `capture` writes what the operator matched to `TX`.
-                if rule.has_capture_action() {
-                    return Err(Undecidable);
-                }
                 run_set_vars(tx)?;
                 matched = true;
             }

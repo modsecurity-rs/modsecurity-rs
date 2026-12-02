@@ -26,12 +26,13 @@ fn show(outcome: &Outcome) -> String {
         Outcome::Kept => "kept".to_string(),
         Outcome::NeverMatches => "never".to_string(),
         Outcome::Skipped => "skipped".to_string(),
-        Outcome::AlwaysMatches { writes, skips_to, skips_next } => {
+        Outcome::AlwaysMatches { writes, skips_to, skips_next, .. } => {
             let mut text = "always".to_string();
             for write in writes {
+                let key = String::from_utf8_lossy(&write.key);
                 match &write.value {
-                    Some(value) => text += &format!(" {}={}", write.key, String::from_utf8_lossy(value)),
-                    None => text += &format!(" !{}", write.key),
+                    Some(value) => text += &format!(" {key}={}", String::from_utf8_lossy(value)),
+                    None => text += &format!(" !{key}"),
                 }
             }
             if let Some(marker) = skips_to {
@@ -320,6 +321,15 @@ fn the_actions_of_a_rule_that_is_folded() {
     // A rule that never matches runs none of them.
     let conf = "SecRule &TX:x \"@eq 1\" \"id:1,phase:1,deny,log,severity:2,ctl:ruleEngine=Off,capture,setvar:ip.a=1\"";
     assert_eq!(outcomes(conf), ["1: never"]);
+    // But a negated operator that matches captures, and the rule does not
+    // match: `TX:0` is written.
+    let conf = r#"
+        SecRule &TX:x "!@rx ^\d$" "id:1,phase:1,pass,nolog,capture"
+        SecRule &TX:0 "@eq 0" "id:2,phase:1,pass,nolog"
+        SecRule &TX:x "!@rx ^\d$" "id:3,phase:1,pass,nolog"
+        SecRule &TX:x "!@rx ^x$" "id:4,phase:1,pass,nolog,capture"
+    "#;
+    assert_eq!(outcomes(conf), ["1: kept", "2: kept", "3: never", "4: kept"]);
 }
 
 #[test]
@@ -352,6 +362,53 @@ fn the_actions_the_rule_set_adds_count() {
             "6: kept",
         ]
     );
+}
+
+/// An always matching rule says whether it has a `pass`: its own, the one
+/// of `SecRuleUpdateActionById`, or none (a `pass` of `SecDefaultAction`
+/// only runs for `block`).
+#[test]
+fn an_always_matching_rule_says_whether_it_passes() {
+    let conf = r#"
+        SecDefaultAction "phase:1,pass,nolog"
+        SecAction "id:1,phase:1,pass,nolog"
+        SecAction "id:2,phase:1,nolog"
+        SecAction "id:3,phase:1,nolog"
+        SecRule &TX:x "@eq 0" "id:4,phase:1,nolog,chain"
+            SecRule &TX:x "@eq 0" "t:none"
+        SecRuleUpdateActionById 3 "pass"
+    "#;
+    let report = report(conf);
+    let passes = |id| match report.rule(id).unwrap().outcome {
+        Outcome::AlwaysMatches { pass, .. } => pass,
+        ref other => panic!("rule {id}: {other:?}"),
+    };
+    assert_eq!([1, 2, 3, 4].map(passes), [true, false, true, false]);
+}
+
+/// No transaction evaluates `Phase::Uri`: a `skipAfter` of the connection
+/// phase whose marker is before it in the file is still pending in the
+/// request headers phase.
+#[test]
+fn the_uri_phase_is_not_walked() {
+    let conf = r#"
+        SecAction "id:1,phase:1,pass,nolog,setvar:tx.a=1"
+        SecMarker M
+        SecAction "id:2,phase:0,pass,nolog,skipAfter:M"
+        SecAction "id:3,phase:1,pass,nolog,setvar:tx.b=1"
+    "#;
+    let report = report(conf);
+    assert_eq!(outcomes_of(&report), ["2: always >M", "1: skipped", "3: always b=1"]);
+    assert_eq!(end(&report, "a"), "absent");
+
+    let rules = rules(conf);
+    let ms = ModSecurity::new();
+    let mut t = Transaction::new(&ms, &rules, None);
+    t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80);
+    t.process_uri(b"/", b"GET", b"1.1");
+    t.process_request_headers();
+    assert_eq!(t.collections.tx.get(b"a"), None);
+    assert_eq!(t.collections.tx.get(b"b"), Some(&b"1"[..]));
 }
 
 #[test]
@@ -889,6 +946,9 @@ impl Random {
 }
 
 const KEYS: [&str; 4] = ["a", "b", "c", "d"];
+/// The keys whose value at the end is compared: the ones the rules name,
+/// and one that `capture` writes.
+const KEYS_AT_THE_END: [&str; 5] = ["a", "b", "c", "d", "0"];
 const MARKERS: [&str; 3] = ["M1", "M2", "M3"];
 
 /// A generated rule set, with the id of each rule and how many `SecRule`s
@@ -976,7 +1036,7 @@ fn generate(seed: u64) -> Generated {
             continue;
         }
         let id = 100 + n as Id;
-        let phase = 1 + random.below(5);
+        let phase = random.below(6);
         let of_request = random.chance(10);
         let mut actions = format!("id:{id},phase:{phase}");
         actions += match (of_request, random.below(20)) {
@@ -1077,7 +1137,8 @@ fn run(generated: &Generated, uri: &str, takes_interventions: bool) -> Run {
             t.intervention();
         }
     }
-    let tx = KEYS.iter().map(|&key| (key, t.collections.tx.get(key.as_bytes()).map(<[u8]>::to_vec))).collect();
+    let tx =
+        KEYS_AT_THE_END.iter().map(|&key| (key, t.collections.tx.get(key.as_bytes()).map(<[u8]>::to_vec))).collect();
 
     // The debug log, rule by rule: "(Rule: N) Executing ..." starts the
     // evaluation of the rule N (0 for a chained rule), "Rule returned 1."
@@ -1137,7 +1198,7 @@ fn the_analysis_agrees_with_the_evaluation() {
                     }
                 }
             }
-            for key in KEYS {
+            for key in KEYS_AT_THE_END {
                 let context = format!("seed {seed}, {uri}, TX:{key}\n{conf}");
                 match report.final_value(key.as_bytes()) {
                     Value::Unknown => continue,

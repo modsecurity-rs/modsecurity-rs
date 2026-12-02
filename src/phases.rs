@@ -34,6 +34,17 @@ impl Phase {
         Phase::Logging,
     ];
 
+    /// The phases whose rules a transaction evaluates, in order: all but
+    /// [`Phase::Uri`], where no rules run (it has the markers only).
+    pub(crate) const EVALUATED: [Phase; NUMBER_OF_PHASES - 1] = [
+        Phase::Connection,
+        Phase::RequestHeaders,
+        Phase::RequestBody,
+        Phase::ResponseHeaders,
+        Phase::ResponseBody,
+        Phase::Logging,
+    ];
+
     /// The position of the phase in per-phase tables.
     pub(crate) fn index(self) -> usize {
         self as usize
