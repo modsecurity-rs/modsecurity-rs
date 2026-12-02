@@ -5,10 +5,12 @@ ModSecurity module of this repository: the Rust port of ModSecurity-nginx
 with the engine linked in, loaded by `/etc/nginx/nginx.conf`. ModSecurity
 is off until a configuration turns it on.
 
-The workflow `.github/workflows/nginx-image.yml` builds it, checks it with
-`smoke-test.sh`, and pushes it to the GitHub Container Registry as
-`ghcr.io/<owner>/nginx-modsecurity` (tags `latest`, `nginx-<version>`,
-`sha-<commit>`, and the version of a `v*` tag).
+The workflow `.github/workflows/nginx-image.yml` builds it for `linux/amd64`
+and `linux/arm64`, each on a GitHub runner of its own architecture, checks
+each with `smoke-test.sh`, and pushes them to the GitHub Container Registry
+as one multi-platform image, `ghcr.io/<owner>/nginx-modsecurity` (tags
+`latest`, `nginx-<version>`, `sha-<commit>`, and the version of a `v*`
+tag): `docker pull` gets the image of its machine.
 
 ## Use
 
