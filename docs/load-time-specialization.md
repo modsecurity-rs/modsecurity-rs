@@ -1,7 +1,11 @@
 # Design note: specializing the rule plan at load time
 
 Status: 2026-12-02. Step 0 (the measurement) is done and says to go on:
-see "Step 0: result". Nothing of the pass is implemented yet.
+see "Step 0: result". Step 1 (the analysis, reporting only) is done:
+`src/rules_set/analysis.rs`, whose module documentation is the soundness
+argument, and `modsec-rules-check --analyze`. It corrected this note in
+several places: see "Step 1: result, and what it corrected". The plan
+itself is not changed yet.
 
 ## The idea
 
@@ -164,7 +168,8 @@ The folded plan and the full plan must be indistinguishable:
    benchmark. If the gain is under about 3%, stop here and keep only the
    linter.
 1. The abstract state and the walk, reporting only (no change to the
-   plan): this is the linter, and it shows what would be folded.
+   plan): this is the linter, and it shows what would be folded (done,
+   see the result below).
 2. `Step::Assign`, removal of never-matching rules, static `skipAfter`.
    The comparison harness of the verification section.
 3. Macro parameters with known keys, chains, `skip:N`.
@@ -193,6 +198,60 @@ The pass should do a little better than the rewrite on the defaults (an
 assignment instead of a `SecAction`), and will not have the rewrite's
 lower load time and memory: it still parses the rules it then leaves out
 of the plan.
+
+## Step 1: result, and what it corrected
+
+`rules_set::analysis::analyze` reports, for OWASP CRS 4.8 (in plan steps;
+a chain is one step):
+
+| | rules | kept | never match | always match | never evaluated |
+|---|---|---|---|---|---|
+| level 1 | 593 | 226 | 82 | 74 | 211 |
+| level 4 | 594 | 371 | 192 | 29 | 2 |
+
+At level 1, 367 of 593 steps have a fixed outcome. All 176 paranoia
+checks are decided at both levels (level 1: 44 never match, 44 always
+match, 88 never evaluated; level 4: all never match), and the 20 defaults
+of REQUEST-901. A test runs generated rule sets through the engine and
+checks every claim of the analysis against what happened (2,000 rule sets
+in the suite; 150,000 once by hand).
+
+The linter finds in CRS seven TX keys that are read and never written
+(`MAX_NUM_ARGS`, `ARG_NAME_LENGTH`, `ARG_LENGTH`, `TOTAL_ARG_LENGTH`,
+`MAX_FILE_SIZE`, `COMBINED_FILE_SIZES`, `ENABLE_DEFAULT_COLLECTIONS`: the
+optional settings of crs-setup), no missing marker and no open chain.
+
+What this note had wrong or left out, as the analysis now does it:
+
+1. **`ctl:ruleRemoveByTag=OWASP_CRS` names every paranoia check** (the
+   note said none is named). Excluding what a `ctl` removal may name would
+   fold nothing. The analysis follows both ways instead: a rule that may
+   be removed and always matches either ran or was removed, and a rule is
+   never evaluated only if whatever removes the skipping rule removes it
+   too (in CRS it does: they share the tag). **For step 2:** a folded
+   rule that is `removable` must still honour the removal at run time;
+   only rules that are never evaluated can simply be dropped.
+2. **`severity` is not a describing action**: it raises
+   `HIGHEST_SEVERITY`. A rule with it is kept.
+3. **`pass` is not a no-op**: it drops a pending intervention. **For step
+   2:** the folded step keeps that, or gives it up as a recorded
+   deviation.
+4. **A phase can end early** (a disruptive action; an intervention
+   pending from an earlier phase lets the next phase run one rule). The
+   analysis models the paths this leaves; the note did not mention it.
+5. **The analysis assumes no phase is left out before a later one runs.**
+   A server that skips the request body phase and runs the response
+   phases would see a folded plan without the skipped phase's writes.
+   **For step 2:** a run-time guard (the transaction knows which phases
+   ran, and uses the full plan otherwise).
+6. **`skip:N` counts steps.** **For step 2:** a step within the reach of
+   a kept rule's `skip` cannot be removed or merged without keeping the
+   count.
+7. **`ctl:ruleRemoveTargetById/ByTag` with a TX target** changes what a
+   TX rule reads: the rules it may name are kept.
+8. The numbers of step 0 (798 rules, 234 skipped) count each rule of a
+   chain; the plan has 593 steps and 211 are never evaluated (238 with
+   the chained rules).
 
 ## Open questions
 
