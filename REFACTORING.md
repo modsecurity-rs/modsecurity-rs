@@ -2393,3 +2393,44 @@ whose `Key` held no key, is gone). `Variable::new(collection, name,
 source)` takes the two parts of the name; callers no longer format
 `"COLLECTION:name"` for it to split again, and `new_variable` builds its
 cases with two helpers (`plain`, `keyed`).
+
+
+## The plan is folded at load time
+
+(`docs/load-time-specialization.md` has the design, its corrections and
+the measurements.)
+
+`rules_set::analysis` walks a compiled `Plan` with what is known of the
+TX collection and says of each rule whether it always matches, never
+matches, is never evaluated, or depends on the transaction. `Plan` keeps,
+next to the steps of each phase, its folded steps: a rule that never
+matches or is never evaluated is left out, and a rule that always matches
+is a `Step::Assign` (its TX writes with their values, its `skipAfter`
+marker, its `skip` count in folded steps, and whether it has `pass`).
+`eval::phase::run` has one gate (skip to a marker, `skip`, `allow`,
+`ctl:ruleRemoveByTag/ById`) and two kinds of step that pass it: a rule is
+evaluated; an assignment applies its writes, sets the skip and, with
+`pass` and the rule engine On, drops a pending intervention (the code of
+the `pass` action).
+
+Outputs do not change (interventions, rule messages, server log, audit
+log, TX). The debug log would lack the lines of folded rules, so a rule
+set is folded only without a debug log or with a level below 4. A phase
+with an evaluated `skip:N` rule is not folded. A transaction follows the
+folded steps of a phase only while it evaluated the phases in order, each
+once, and no intervention is pending when the phase starts
+(`Transaction::evaluate_phase`); otherwise it follows all the steps.
+
+OWASP CRS 4.8: 300 of 593 steps at paranoia level 1, 400 of 594 at level
+4; 30% (upstream), 24% (corpus, level 1) and 16% (corpus, level 4) more
+transactions per second than the parent commit. Compiling the plan of CRS
+takes 11 to 15 ms instead of 0.25 ms, once per rule set, at its first
+transaction.
+
+`modsec-rules-check --analyze` prints the analysis as a linter: rules
+that never run, TX keys read and never written, missing markers, open
+chains. `modsecurity::internal::{Folding, set_folding, plan_is_folded}`
+are for the test tools. The tests compare both plans on generated rule
+sets (`GENERATED_SEEDS=first..last` for more) and on CRS (`CRS_DIR`), and
+the upstream regression suite runs a second time with folding forced
+(`REGRESSION_FOLDING=always`).

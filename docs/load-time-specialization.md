@@ -4,8 +4,10 @@ Status: 2026-12-02. Step 0 (the measurement) is done and says to go on:
 see "Step 0: result". Step 1 (the analysis, reporting only) is done:
 `src/rules_set/analysis.rs`, whose module documentation is the soundness
 argument, and `modsec-rules-check --analyze`. It corrected this note in
-several places: see "Step 1: result, and what it corrected". The plan
-itself is not changed yet.
+several places: see "Step 1: result, and what it corrected". Step 2 (the
+evaluation follows a folded plan) is done: see "Step 2: result". Left:
+macro parameters of operators (step 3), and compiling the plan when the
+rules are loaded instead of at the first transaction.
 
 ## The idea
 
@@ -171,7 +173,8 @@ The folded plan and the full plan must be indistinguishable:
    plan): this is the linter, and it shows what would be folded (done,
    see the result below).
 2. `Step::Assign`, removal of never-matching rules, static `skipAfter`.
-   The comparison harness of the verification section.
+   The comparison harness of the verification section (done, see the
+   result below).
 3. Macro parameters with known keys, chains, `skip:N`.
 4. Record the numbers and the limits in `REFACTORING.md`.
 
@@ -252,6 +255,60 @@ What this note had wrong or left out, as the analysis now does it:
 8. The numbers of step 0 (798 rules, 234 skipped) count each rule of a
    chain; the plan has 593 steps and 211 are never evaluated (238 with
    the chained rules).
+
+## Step 2: result
+
+`Plan` has, next to the steps of each phase, its folded steps
+(`rules_set::plan`); `eval::phase` has one gate and two kinds of step
+that pass it (a rule, and `Step::Assign` for a rule that always matches);
+`Transaction::evaluate_phase` chooses the list. OWASP CRS 4.8 without the
+29 markers of each phase: 300 of 593 steps at level 1, 400 of 594 at
+level 4.
+
+The library against its parent commit, five interleaved rounds, median
+transactions per second (the control is the parent again):
+
+| Scenario | parent | folded | gain | control |
+|---|---|---|---|---|
+| upstream, PL1 | 5193 | 6772 | +30.4% | -3.4% |
+| corpus, PL1 | 4267 | 5307 | +24.4% | 0.0% |
+| corpus, PL4 | 2500 | 2889 | +15.6% | +2.2% |
+
+By the best round the gains are 29.9%, 24.7% and 12.6%. The median
+latency of the upstream request goes from 189 to 145 µs. This is more
+than the rewritten rule set of step 0 gave, because an always matching
+rule is an assignment here and was a `SecAction` there.
+
+When folding applies, and what guards it:
+
+- a rule set is folded when it has no debug log or a level below 4 (the
+  log would lack the lines of folded rules);
+- a phase with an evaluated rule that has `skip:N` is not folded;
+- a transaction follows the folded steps of a phase only while its
+  phases were evaluated in order, each once, none left out (the
+  connection phase may be, when it has no rule), and no intervention is
+  pending when the phase starts. Otherwise the phase follows all its
+  steps, which is always right.
+
+What building it corrected in the analysis of step 1:
+
+- `Phase::Uri` is evaluated by no transaction, and the walk went through
+  it: its markers ended a `skipAfter` that a transaction is still
+  following.
+- A rule with a negated operator and `capture` writes `TX:0` when the
+  operator matches, so it is not "never matching": it is kept.
+
+Verification: both plans compared on generated rule sets after every
+call (interventions, the skip state, the whole TX collection, rule
+messages, server log, audit entries; 7,500 rule sets in the suite,
+1,500,000 once by hand, with phases left out, repeated and out of order)
+and on CRS at levels 1 and 4; the upstream regression suite a second
+time with folding forced; the outputs and audit logs of the differential
+corpus equal to the parent's; the fuzz targets; CRS through nginx.
+
+Known cost: compiling the plan of CRS takes 11 to 15 ms instead of
+0.25 ms, once per rule set (per merged nginx location), at its first
+transaction.
 
 ## Open questions
 
