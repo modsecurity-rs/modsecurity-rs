@@ -163,6 +163,15 @@ impl RulesSet {
         self.properties.parser_error.clone()
     }
 
+    /// Compiles the plan of the rule set now, instead of when its first
+    /// transaction evaluates a phase (working out what the rules do for
+    /// every transaction takes some milliseconds for a large rule set).
+    /// For a server to call once the rules are complete; loading or
+    /// merging more rules afterwards discards the plan.
+    pub fn prepare(&self) {
+        self.plan();
+    }
+
     /// The plan of the rule set, compiled the first time it is needed
     /// after the rules changed.
     pub(crate) fn plan(&self) -> &Plan {
@@ -202,6 +211,23 @@ mod tests {
     use super::*;
     use crate::phases::Phase;
     use crate::transaction::Transaction;
+
+    /// `prepare` compiles the plan; more rules discard it.
+    #[test]
+    fn prepare_compiles_the_plan() {
+        let mut rules = RulesSet::new();
+        rules.load("SecAction \"id:1,phase:1,pass,nolog,setvar:tx.a=1\"\n").unwrap();
+        assert!(rules.plan.get().is_none());
+        rules.prepare();
+        assert!(rules.plan.get().is_some());
+        rules.load("SecAction \"id:2,phase:1,pass,nolog\"\n").unwrap();
+        assert!(rules.plan.get().is_none());
+        let mut other = RulesSet::new();
+        other.load("SecAction \"id:3,phase:1,pass,nolog\"\n").unwrap();
+        rules.prepare();
+        rules.merge(&other).unwrap();
+        assert!(rules.plan.get().is_none());
+    }
 
     #[test]
     fn load_errors() {

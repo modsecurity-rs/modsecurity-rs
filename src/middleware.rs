@@ -135,8 +135,10 @@ pub struct ModSecurityLayer {
 }
 
 impl ModSecurityLayer {
-    /// A layer that inspects with `rules`, on behalf of `engine`.
+    /// A layer that inspects with `rules`, on behalf of `engine`. The
+    /// plan of the rules is compiled here, not by the first request.
     pub fn new(engine: Arc<ModSecurity>, rules: Arc<RulesSet>) -> Self {
+        rules.prepare();
         ModSecurityLayer { engine, rules }
     }
 }

@@ -511,6 +511,12 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
         if let Err(error) = c.rules_set.merge(&p.rules_set) {
             return pool_cstr((*cf).pool, error.message());
         }
+        // The rules of this configuration are complete: their plan is
+        // compiled here, once, in the master process, and not by the first
+        // request of each worker.
+        if c.enable == 1 {
+            c.rules_set.prepare();
+        }
 
         #[cfg(feature = "ddebug")]
         c.rules_set.dump();

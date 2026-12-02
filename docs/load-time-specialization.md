@@ -6,8 +6,7 @@ see "Step 0: result". Step 1 (the analysis, reporting only) is done:
 argument, and `modsec-rules-check --analyze`. It corrected this note in
 several places: see "Step 1: result, and what it corrected". Step 2 (the
 evaluation follows a folded plan) is done: see "Step 2: result". Left:
-macro parameters of operators (step 3), and compiling the plan when the
-rules are loaded instead of at the first transaction.
+macro parameters of operators (step 3).
 
 ## The idea
 
@@ -307,8 +306,10 @@ time with folding forced; the outputs and audit logs of the differential
 corpus equal to the parent's; the fuzz targets; CRS through nginx.
 
 Known cost: compiling the plan of CRS takes 11 to 15 ms instead of
-0.25 ms, once per rule set (per merged nginx location), at its first
-transaction.
+0.25 ms, once per rule set (per merged nginx location). A server compiles
+it when its rules are complete (`RulesSet::prepare`: the nginx connector
+and `msc_rules_merge` after a merge, the tower layer when it is made);
+without that, the first transaction does.
 
 ## Open questions
 

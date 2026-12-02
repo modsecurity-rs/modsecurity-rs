@@ -93,7 +93,11 @@ pub unsafe extern "C" fn msc_rules_merge(
         let (Some(dst), Some(from)) = (unsafe { (rules_dst.as_mut(), rules_from.as_ref()) }) else {
             return None;
         };
-        Some(dst.merge(from))
+        let merged = dst.merge(from);
+        // A connector merges once the rules of a configuration are
+        // complete: the plan is compiled here and not by the first request.
+        dst.prepare();
+        Some(merged)
     })
 }
 

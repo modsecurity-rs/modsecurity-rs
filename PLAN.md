@@ -13,9 +13,8 @@ When a step here is done, move its record to `REFACTORING.md` (or
 
 - **Specializing the rule plan at load time**
   (`docs/load-time-specialization.md`): steps 0 to 2 are done. Left:
-  operator parameters with macros (step 3); compiling the plan when the
-  rules are loaded, so that no first request pays the 11 to 15 ms of the
-  analysis; a summarized form of `modsec-rules-check --analyze`.
+  operator parameters with macros (step 3); a summarized form of
+  `modsec-rules-check --analyze`.
 
 The open questions below are behavior decisions, independent of that.
 

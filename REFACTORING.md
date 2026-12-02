@@ -2424,8 +2424,10 @@ once, and no intervention is pending when the phase starts
 OWASP CRS 4.8: 300 of 593 steps at paranoia level 1, 400 of 594 at level
 4; 30% (upstream), 24% (corpus, level 1) and 16% (corpus, level 4) more
 transactions per second than the parent commit. Compiling the plan of CRS
-takes 11 to 15 ms instead of 0.25 ms, once per rule set, at its first
-transaction.
+takes 11 to 15 ms instead of 0.25 ms, once per rule set:
+`RulesSet::prepare` does it when a server has its rules complete (the
+nginx connector and `msc_rules_merge` after a merge, the tower layer when
+it is made), and the first transaction otherwise.
 
 `modsec-rules-check --analyze` prints the analysis as a linter: rules
 that never run, TX keys read and never written, missing markers, open
