@@ -112,6 +112,11 @@ impl RuleOperator {
         RuleOperator { op, param, negated }
     }
 
+    /// Whether the rule negates the operator (`!@op`).
+    pub(crate) fn is_negated(&self) -> bool {
+        self.negated
+    }
+
     pub fn evaluate(&self, t: &mut Transaction<'_>, rule: &Rule, input: &[u8], rm: &mut RuleMessage<'_>) -> bool {
         let mut cx = MatchContext::new(t, rule, rm).with_param(self.param.as_ref());
         self.op.evaluate_negatable(self.negated, &mut cx, input)

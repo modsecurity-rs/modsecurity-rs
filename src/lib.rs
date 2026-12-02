@@ -83,6 +83,7 @@ pub mod internal {
     pub use crate::actions::transformation::Transformation;
     pub use crate::operators::operator::{Operator, instantiate as instantiate_operator};
     pub use crate::rule::{Rule, RuleKind};
+    pub use crate::rules_set::analysis::{Report, analyze};
     pub use crate::utils::string::to_hex_if_needed;
     pub use modsecurity_compat::json::{JsonValue, parse_tree};
     pub use modsecurity_native::regex::Regex;

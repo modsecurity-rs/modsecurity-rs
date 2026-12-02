@@ -222,6 +222,12 @@ impl Link {
         list
     }
 
+    /// Whether a `SecRuleUpdateTarget...` directive excludes values of the
+    /// rule's targets (see [`Self::excludes_value`]).
+    pub(crate) fn has_excluded_targets(&self) -> bool {
+        !self.excluded_targets.is_empty()
+    }
+
     /// Whether a `!TARGET` of a `SecRuleUpdateTarget...` directive
     /// excludes the value `v`: for `COLLECTION:/regex/`, a value of that
     /// collection, or of its names (`ARGS_NAMES` for `ARGS`), whose key the

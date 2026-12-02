@@ -77,6 +77,21 @@ impl SetVar {
     pub fn new(collection: Collection, key: RunTimeString, operation: SetVarOperation) -> Self {
         Self { collection, key, operation }
     }
+
+    /// The collection it writes to.
+    pub(crate) fn collection(&self) -> Collection {
+        self.collection
+    }
+
+    /// The key it writes, as written (it may hold macros).
+    pub(crate) fn key(&self) -> &RunTimeString {
+        &self.key
+    }
+
+    /// What it does to the value.
+    pub(crate) fn operation(&self) -> &SetVarOperation {
+        &self.operation
+    }
 }
 
 impl Action for SetVar {

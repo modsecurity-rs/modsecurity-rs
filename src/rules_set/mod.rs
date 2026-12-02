@@ -1,5 +1,6 @@
 //! A loaded rule set: loading and merging. `crate::eval` runs it.
 
+pub mod analysis;
 pub mod entry;
 pub mod exceptions;
 pub mod marker;

@@ -3,22 +3,30 @@
 //! Loads every argument (a file name, or SecLang directives given on the
 //! command line) into one rules set and reports how many rules each one
 //! added, or the parser error.
+//!
+//! With `--analyze`, it then prints what the rule set does for every
+//! transaction (`rules_set::analysis`): how many rules of each phase
+//! always match, never match or are never evaluated, and what a rule
+//! author may want to look at (rules that never run, `TX` variables read
+//! and never written, markers that do not exist).
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 
 use modsecurity::RulesSet;
-use modsecurity::internal::take_parser_error;
+use modsecurity::internal::{analyze, take_parser_error};
 
 fn print_help(name: &str) {
-    println!("Use: {} [<filename>|SecLangCommand]", name);
+    println!("Use: {} [--analyze] [<filename>|SecLangCommand]", name);
     println!();
 }
 
 fn main() {
     // The arguments as bytes: a file name or a rule need not be UTF-8.
-    let args: Vec<Vec<u8>> = std::env::args_os().map(|a| a.into_vec()).collect();
+    let mut args: Vec<Vec<u8>> = std::env::args_os().map(|a| a.into_vec()).collect();
+    let analysis = args.iter().skip(1).any(|a| a == b"--analyze");
+    args.retain(|a| a != b"--analyze");
     let mut rules = RulesSet::new();
     let mut ret = 0;
 
@@ -56,6 +64,12 @@ fn main() {
         if !err.is_empty() {
             eprintln!("    {}", err);
         }
+    }
+
+    if analysis && ret == 0 {
+        println!();
+        print!("{}", analyze(&rules));
+        println!();
     }
 
     if ret < 0 {

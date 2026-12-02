@@ -22,6 +22,14 @@ enum Content {
     Interpolated(Vec<Element>),
 }
 
+/// A piece of a [`RunTimeString`] (see [`RunTimeString::parts`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Part<'a> {
+    Text(&'a [u8]),
+    /// `%{VAR}`: the variable.
+    Macro(&'a Variable),
+}
+
 #[derive(Debug)]
 pub struct RunTimeString {
     content: Content,
@@ -132,6 +140,31 @@ impl RunTimeString {
             }
         }
         Cow::Owned(s)
+    }
+
+    /// The literal text before the first macro: all of a string without
+    /// one.
+    pub(crate) fn literal_prefix(&self) -> &[u8] {
+        match &self.content {
+            Content::Literal(text) => text,
+            Content::Interpolated(elements) => match elements.first() {
+                Some(Element::Text(text)) => text,
+                _ => b"",
+            },
+        }
+    }
+
+    /// The pieces of the string, in order: literal text and the variables
+    /// of its macros.
+    pub(crate) fn parts(&self) -> impl Iterator<Item = Part<'_>> {
+        let (literal, elements) = match &self.content {
+            Content::Literal(text) => (Some(Part::Text(text)), &[][..]),
+            Content::Interpolated(elements) => (None, elements.as_slice()),
+        };
+        literal.into_iter().chain(elements.iter().map(|e| match e {
+            Element::Text(text) => Part::Text(text),
+            Element::Variable(variable) => Part::Macro(variable),
+        }))
     }
 
     /// The string without a transaction: the literal text, the macros give
