@@ -199,6 +199,9 @@ pub struct Regex {
     jit: bool,
     /// Capture groups + 1: the ovector pairs a match can fill.
     pairs: u32,
+    /// The fewest bytes a match has (`PCRE2_INFO_MINLENGTH`; 0 when PCRE2
+    /// worked out none).
+    min_length: usize,
 }
 
 // SAFETY: a compiled pcre2_code (including its JIT code) is immutable after
@@ -262,12 +265,22 @@ impl Regex {
         let mut captures: u32 = 0;
         // SAFETY: pc is valid; PCRE2_INFO_CAPTURECOUNT writes a uint32_t.
         unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_CAPTURECOUNT, &mut captures as *mut u32 as *mut _) };
-        Ok(Regex { pattern, pc, jit, pairs: captures + 1 })
+        let mut min_length: u32 = 0;
+        // SAFETY: pc is valid; PCRE2_INFO_MINLENGTH writes a uint32_t.
+        unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_MINLENGTH, &mut min_length as *mut u32 as *mut _) };
+        Ok(Regex { pattern, pc, jit, pairs: captures + 1, min_length: min_length as usize })
     }
 
     /// Compiles `pattern`, case sensitive, in multi-line mode.
     pub fn new(pattern: &str) -> Result<Regex, CompileError> {
         Self::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi)
+    }
+
+    /// Whether no match can be found in `length` bytes of subject: fewer
+    /// than every match of the pattern has. PCRE2 answers the same when
+    /// it is called; this saves the call.
+    fn too_short(&self, length: usize) -> bool {
+        length < self.min_length
     }
 
     /// Runs one match attempt, JIT first and interpreter on JIT stack
@@ -363,6 +376,9 @@ impl Regex {
         captures: &mut Vec<Capture>,
         match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
+        if self.too_short(s.len()) {
+            return Ok(());
+        }
         let subject = Subject::new(s);
         self.with_match_data(match_limit, |md, ctx| {
             let rc = self.exec(&subject, 0, 0, md, ctx, true);
@@ -387,6 +403,9 @@ impl Regex {
         captures: &mut Vec<Capture>,
         match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
+        if self.too_short(s.len()) {
+            return Ok(());
+        }
         self.with_match_data(match_limit, |md, ctx| self.search_global_with(s, captures, md, ctx))
     }
 
@@ -455,6 +474,9 @@ impl Regex {
         offset: usize,
         match_limit: Option<NonZeroU32>,
     ) -> Result<Option<(usize, usize)>, MatchError> {
+        if self.too_short(s.len.saturating_sub(offset)) {
+            return Ok(None);
+        }
         self.with_match_data(match_limit, |md, ctx| {
             let rc = self.exec(s, offset, 0, md, ctx, true);
             if rc > 0 { Ok(Some(Self::ovec(md, 0))) } else { Self::to_result(rc).map(|()| None) }
@@ -463,6 +485,9 @@ impl Regex {
 
     /// Whether `s` matches (a failed search does not).
     pub fn is_match(&self, s: &[u8]) -> bool {
+        if self.too_short(s.len()) {
+            return false;
+        }
         let subject = Subject::new(s);
         self.with_match_data(None, |md, _| self.exec(&subject, 0, 0, md, ptr::null_mut(), true) > 0)
     }
@@ -481,6 +506,99 @@ impl Regex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What every kind of search of a pattern finds in a subject.
+    #[derive(Debug, PartialEq)]
+    struct Found {
+        one: Vec<Capture>,
+        all: Vec<Capture>,
+        at_each_offset: Vec<Option<(usize, usize)>>,
+        is_match: bool,
+    }
+
+    fn searches(re: &Regex, s: &[u8]) -> Found {
+        let (mut one, mut all) = (Vec::new(), Vec::new());
+        re.search_one_match(s, &mut one, None).unwrap();
+        re.search_global(s, &mut all, None).unwrap();
+        let subject = Subject::new(s);
+        let at_each_offset = (0..=s.len()).map(|offset| re.find_at(&subject, offset, None).unwrap()).collect();
+        Found { one, all, at_each_offset, is_match: re.is_match(s) }
+    }
+
+    /// A subject shorter than every match of a pattern is not searched.
+    /// The answers are those of PCRE2: compared, for patterns whose
+    /// shortest match is not plain to see, with the same pattern made to
+    /// search every subject.
+    #[test]
+    fn a_subject_too_short_to_match_is_not_searched() {
+        let patterns = [
+            "abc",
+            "(?i)select.+from",
+            "^\\d{3}-\\d{2}$",
+            "a|bcd",
+            "(?:ab)+c?",
+            "(?<=ab)cd",
+            "ab\\Kcd",
+            "\\bword\\b",
+            "x*",
+            "(a)(b)?(c)",
+            "[0-9]\\s*'\\s*[0-9]",
+            "(?=abc)a",
+            "a{2,4}b",
+            "(?s).{5}",
+            "(?:(?:a)|(?:bb)){2}",
+            "\\x41\\x42",
+            "^$",
+            "(?i)<script[^>]*>",
+            "a(?!b)c?",
+            "(foo|ba)r\\1",
+        ];
+        let pieces: [&[u8]; 16] = [
+            b"a",
+            b"b",
+            b"c",
+            b"d",
+            b"ab",
+            b"cd",
+            b"abc",
+            b"1",
+            b"'",
+            b" ",
+            b"word",
+            b"A",
+            b"<script>",
+            b"foo",
+            b"r",
+            b"\n",
+        ];
+        let mut state = 0x2545f4914f6cdd1du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let (mut skipped, mut matched) = (0, 0);
+        for pattern in patterns {
+            let re = Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi).unwrap();
+            let mut searching = Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi).unwrap();
+            searching.min_length = 0;
+            for _ in 0..2000 {
+                let mut subject = Vec::new();
+                for _ in 0..next() % 5 {
+                    subject.extend_from_slice(pieces[(next() % 16) as usize]);
+                }
+                let found = searches(&re, &subject);
+                assert_eq!(found, searches(&searching, &subject), "{pattern:?} in {subject:?}");
+                skipped += usize::from(re.too_short(subject.len()));
+                matched += usize::from(found.is_match);
+            }
+        }
+        assert!(skipped > 5000 && matched > 2000, "{skipped} skipped, {matched} matched");
+        // What PCRE2 worked out for some of them.
+        let min = |p: &str| Regex::new(p).unwrap().min_length;
+        assert_eq!((min("abc"), min("a|bcd"), min("x*"), min("(?<=ab)cd"), min("(?s).{5}")), (3, 1, 0, 2, 5));
+    }
 
     #[test]
     fn basic_search() {

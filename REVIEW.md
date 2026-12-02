@@ -281,7 +281,7 @@ Sources, upstream (of 2,339 calls):
 
 **P6. Keep the debug level in the transaction.** *About 2%. Size S, no risk.* Every `ms_dbg!` goes through `Box<dyn DebugLog>` and two virtual calls (`src/transaction.rs:397-399`, `src/debug_log.rs:32`), about 5,000 times per transaction.
 
-**P7. Skip `@rx` when the value is shorter than the pattern's minimum length.** *1.5-3%. Size S, no semantic risk.* 222 of 687 `@rx` runs (32%) have a subject shorter than PCRE2's own `PCRE2_INFO_MINLENGTH`; read it next to the capture count (`crates/modsecurity-native/src/regex.rs:282`) and answer "no match" before the FFI call.
+**P7. Skip `@rx` when the value is shorter than the pattern's minimum length.** *Done* (`Regex::too_short`; measured 6-8%, see REFACTORING.md).
 
 **P8. `setvar` and macro expansion without temporaries.** *2-3% (shared with P3a). Size S-M.* `set_var.rs:44` `into_owned`, `:51` `name().to_vec()` for a static name, `:97` `to_string`; the stored `Vec` is replaced, not reused; a fresh `Vec` per expansion (`run_time_string.rs:101-106`).
 

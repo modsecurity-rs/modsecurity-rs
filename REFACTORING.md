@@ -2497,3 +2497,22 @@ transactions per second: upstream 6729 -> 7644 (+13.6%), corpus at
 paranoia level 1 5251 -> 6095 (+16.1%), at level 4 2877 -> 3195 (+11.0%);
 the control (the parent again) is within 0.5%. Outputs, debug log and
 audit logs of the differential corpus are those of the parent.
+
+
+## A subject too short to match is not searched
+
+`Regex` keeps `PCRE2_INFO_MINLENGTH`, PCRE2's lower bound of the length
+of a match of the pattern, and its searches (`search_one_match`,
+`search_global`, `find_at`, `is_match`) answer "no match" for a subject
+with fewer bytes without calling PCRE2. PCRE2 makes the same check when
+it is called; what is saved is the call and what is set up for it (the
+subject, the per-thread match data, the match limit). On a benign
+request at paranoia level 1, a third of the `@rx` evaluations are of
+such a value.
+
+The library against its parent, five interleaved rounds, median
+transactions per second: upstream 7498 -> 7973 (+6.3%, the control
++2.0%), corpus at level 1 6099 -> 6572 (+7.7%), at level 4 3201 -> 3420
+(+6.9%), the control within 0.2% on both. The 99th percentile of the
+corpus goes from 2.78 to 2.30 ms (level 1) and from 5.12 to 4.37 ms
+(level 4).
