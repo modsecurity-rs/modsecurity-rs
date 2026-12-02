@@ -2471,3 +2471,29 @@ subsequence of digests of at most 64 bytes).
 The engine and the nginx module no longer link libfuzzy, the native
 crate has no `ssdeep` module, and the image does not install it. The
 `ssdeep` feature remains: it builds `@fuzzyHash`, and needs no C library.
+
+
+## Transformations that cannot change a value do not run
+
+Most transformations of a rule give most values back unchanged
+(`t:htmlEntityDecode` on a value without `&`). `Classes::of` reads a
+value once for the kinds of bytes it has, and
+`Transformation::leaves_unchanged(classes)` says which transformations
+would give it back as it is; `RuleRun::transform` runs the others only,
+and reads the value again after one that ran, when another follows.
+Nothing is kept from one value to the next. The transformations that
+give another value for nearly every value always run (`length`, `md5`,
+`sha1`, the base64 and hexadecimal ones, the parity ones, `urlEncode`).
+
+A wrong answer would hide a decoding step from a rule, so the test of
+`classes.rs` applies every transformation to generated values (every
+value of one and two bytes; three and four bytes over the bytes the
+transformations look for; 200,000 longer ones made of pieces they
+decode) and checks that every value said to be left unchanged is. Sets
+weakened on purpose fail it.
+
+The library against its parent, five interleaved rounds, median
+transactions per second: upstream 6729 -> 7644 (+13.6%), corpus at
+paranoia level 1 5251 -> 6095 (+16.1%), at level 4 2877 -> 3195 (+11.0%);
+the control (the parent again) is within 0.5%. Outputs, debug log and
+audit logs of the differential corpus are those of the parent.

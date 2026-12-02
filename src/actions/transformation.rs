@@ -37,11 +37,15 @@ impl Transformation {
     /// `SecUnicodeMapFile`, when one is set with a code page (without a
     /// transaction no map is used).
     pub fn transform(&self, value: &mut Vec<u8>, t: Option<&Transaction<'_>>) {
-        let unicode_map = t.and_then(|t| {
-            let config = &t.rules.properties.unicode_map_table;
-            if config.set && config.unicode_code_page > 0 { config.unicode_map_table.as_deref() } else { None }
-        });
-        self.kind.apply(value, &Context { unicode_map });
+        self.kind.apply(value, &t.map(Self::context).unwrap_or_default());
+    }
+
+    /// What the transformations of a transaction use besides the value:
+    /// the map of `SecUnicodeMapFile`, when one is set with a code page.
+    pub(crate) fn context<'t>(t: &'t Transaction<'_>) -> Context<'t> {
+        let config = &t.rules.properties.unicode_map_table;
+        let mapped = config.set && config.unicode_code_page > 0;
+        Context { unicode_map: if mapped { config.unicode_map_table.as_deref() } else { None } }
     }
 }
 

@@ -26,6 +26,7 @@ mod base64_decode;
 mod base64_decode_ext;
 mod base64_encode;
 mod case;
+mod classes;
 mod cmd_line;
 mod compress_whitespace;
 mod css_decode;
@@ -49,6 +50,7 @@ mod url_decode_uni;
 mod url_encode;
 mod utf8_to_unicode;
 
+pub use classes::Classes;
 pub use modsecurity_compat::chars;
 use sha1::Digest;
 

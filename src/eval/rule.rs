@@ -8,6 +8,7 @@ use crate::rule::{LogPoint, Rule, RuleKind, TransformationPath, TransformationRe
 use crate::rules_set::plan::Link;
 use crate::transaction::Transaction;
 use crate::utils::string::limit_to;
+use modsecurity_transformations::Classes;
 
 /// Evaluates `rule` with a new rule message. `chain` is the plan of the
 /// rule and of the rules chained to it. Returns whether it matched.
@@ -122,8 +123,16 @@ impl<'r, 'a> RuleRun<'r, 'a> {
             ret.push((value.clone(), TransformationPath::Step(String::new())));
         }
 
+        // The kinds of bytes of the value say which transformations would
+        // give it back unchanged: those do not run. The value is read for
+        // its kinds when a transformation asks, again after one that ran.
+        let context = Transformation::context(t);
+        let mut classes = None;
         for a in chain {
-            a.transform(&mut value, Some(t));
+            if !a.kind.leaves_unchanged(*classes.get_or_insert_with(|| Classes::of(&value))) {
+                a.kind.apply(&mut value, &context);
+                classes = None;
+            }
             // With multiMatch, every value a transformation produced is
             // inspected: the ones that differ from the value before it.
             if multi_match && ret.last().is_some_and(|(before, _)| *before != value) {

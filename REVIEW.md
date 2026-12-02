@@ -263,9 +263,7 @@ Sources, upstream (of 2,339 calls):
 
 ### Proposals, by expected gain (upstream PL1 / corpus PL4)
 
-**P1. Skip transformations that cannot change the value; do not copy untransformed values.** *6-10%. Size M, risk medium-low.*
-- Evidence: 98% of transformations at chain position 2 or later leave the value unchanged (933 of 949 per transaction; `jsDecode`, `htmlEntityDecode`, `cssDecode`, `removeNulls` 100%, `urlDecodeUni` 99.4%). 421 of 984 values have an empty chain and are still copied (`src/eval/rule.rs:88-97`, 2.5%). `src/actions/transformation.rs:43-46` re-reads the unicode-map setting on every call (0.9%).
-- Change: one pass per value builds a byte-class mask (`%` / `+`, `&`, `\`, NUL, A-Z, >= 0x80, white space, `/`, ...); a transformation with a known trigger set is skipped when the mask has none of it, and the mask is rebuilt only after a transformation changed the value. When nothing in the chain can fire (and no `multiMatch`), the operator runs on the original bytes with no copy. This is a per-call skip, not a cache: nothing is stored or looked up. Trigger sets must be exact (`cmdLine`, `normalisePath`, `base64Decode` simply always run); compare masked against unmasked on generated inputs.
+**P1. Skip transformations that cannot change the value.** *Done* (`modsecurity_transformations::Classes`; measured 11-16%, see REFACTORING.md). Left of it: an untransformed value is still copied into the rule's buffer before the operator sees it (no allocation; not measured alone).
 
 **P2. Record `MATCHED_VAR*` only when something reads it.** *5-6% / 3%, and 24% of the allocations. Size M, risk medium.*
 - Evidence: `record_match` + `clear_matches` is 6.9%; set at `src/eval/sec_rule.rs:67` and cleared after every top-level rule (`src/eval/phase.rs:76-77`), so only the rule's own chain and actions can read it. The 44 paranoia `skipAfter` rules never do.
@@ -279,7 +277,7 @@ Sources, upstream (of 2,339 calls):
 - Evidence: `targets` + `removes_target` is 4.7% (`src/eval/sec_rule.rs:39,146-151`, `src/transaction/ctl.rs:66-74`). CRS rule 941010 runs `ctl:ruleRemoveTargetByTag=xss-perf-disable;REQUEST_FILENAME` on ordinary requests; from then on every later rule compares each target name and each value's key with the list.
 - Change: once per rule, find the ctl entries that apply to it (by id or tag); when none do, skip the per-target and per-value checks.
 
-**P5. `t:utf8toUnicode` fast path.** *2.5-3%. Size S.* Return at once for an ASCII value; otherwise reserve `len`, not 4 x len + 1 (`utf8_to_unicode.rs:24-27`). Covered by P1, but a quick win alone.
+**P5. `t:utf8toUnicode` fast path.** *Done with P1*: the transformation does not run on a value that is ASCII without a NUL.
 
 **P6. Keep the debug level in the transaction.** *About 2%. Size S, no risk.* Every `ms_dbg!` goes through `Box<dyn DebugLog>` and two virtual calls (`src/transaction.rs:397-399`, `src/debug_log.rs:32`), about 5,000 times per transaction.
 
