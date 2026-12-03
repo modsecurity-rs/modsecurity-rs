@@ -10,7 +10,9 @@ pub struct Intervention {
     pub status: u16,
     /// The redirect target (`redirect` action), as raw bytes.
     pub url: Option<Vec<u8>>,
-    /// The log message (`[client ...] ModSecurity: Access denied ...`).
+    /// The log message (`[client ...] ModSecurity: Access denied ...`),
+    /// for the caller to write to the server log. Empty when the rule that
+    /// interrupted has `nolog`: there is nothing to write then.
     pub log: String,
 }
 
@@ -78,6 +80,14 @@ impl PendingIntervention {
     /// action neither.
     pub(crate) fn reset(&mut self) {
         *self = PendingIntervention::None;
+    }
+
+    /// The rule that interrupts keeps its line out of the server log
+    /// (`nolog`): the intervention is handed out with an empty log.
+    pub(crate) fn drop_log(&mut self) {
+        if let PendingIntervention::Disruptive { log, .. } = self {
+            *log = InterventionLog::Text("");
+        }
     }
 
     pub(crate) fn is_disruptive(&self) -> bool {

@@ -70,9 +70,10 @@
 //! A rule that matches is `AlwaysMatches` only when the actions that run
 //! on the match of its chain are from a closed list (`pass`, `log`,
 //! `nolog`, `auditlog`, `noauditlog`, `tag`, `msg`, `logdata`, `skip`,
-//! `skipAfter`) and the last of the logging ones of its first rule is
-//! `nolog` or `noauditlog`, so that no message is saved. `severity` is not
-//! in the list: it raises `HIGHEST_SEVERITY`.
+//! `skipAfter`) and the logging ones of its first rule leave both switches
+//! of the message off (a `nolog` with no `log` or `auditlog` after it), so
+//! that no message is reported. `severity` is not in the list: it raises
+//! `HIGHEST_SEVERITY`.
 //!
 //! **A kept rule** may match or not, and its `setvar`s may run on any
 //! match: every key it may write becomes unknown (a key with macros: every
@@ -832,15 +833,23 @@ fn actions_fold(chain: &[RuleLink<'_>]) -> bool {
         return false;
     }
     // The message is the first rule's to log (`eval::rule::log`), after
-    // its own actions, which run last: the last of them that says whether
-    // to save it decides. (A rule without one is kept: whether it logs
-    // then depends on its kind and its `msg`.)
-    let saves = on_chain_match(chain[0]).filter_map(|a| match a {
-        RuleAction::Log(_) | RuleAction::AuditLog(_) => Some(true),
-        RuleAction::NoLog(_) | RuleAction::NoAuditLog(_) => Some(false),
-        _ => None,
-    });
-    saves.last() == Some(false)
+    // its own actions, which run last: they decide the two switches of
+    // the message (the server log and the audit log), and no message is
+    // reported when both end off. (A switch they do not set is as the
+    // chained rules left it, or on, or for the server log as the audit
+    // log's: the rule is kept, and whether it logs then depends on its
+    // kind and its `msg`.)
+    let mut switches: (Option<bool>, Option<bool>) = (None, None);
+    for a in on_chain_match(chain[0]) {
+        match a {
+            RuleAction::Log(_) => switches = (Some(true), Some(true)),
+            RuleAction::NoLog(_) => switches = (Some(false), Some(false)),
+            RuleAction::AuditLog(_) => switches.1 = Some(true),
+            RuleAction::NoAuditLog(_) => switches.1 = Some(false),
+            _ => {}
+        }
+    }
+    switches == (Some(false), Some(false))
 }
 
 /// What is known where the evaluation may be: the `TX` collection, and

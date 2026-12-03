@@ -304,7 +304,7 @@ impl AuditLog {
             }
         };
 
-        let save_anyway = t.outcome.rule_messages.iter().any(|i| !i.no_audit_log);
+        let save_anyway = t.outcome.rule_messages.iter().any(|m| m.audit_log);
 
         if transaction_audit_log_status == AuditLogStatus::RelevantOnly
             && !self.is_relevant(t.http.http_code_returned)
@@ -556,7 +556,7 @@ mod tests {
         // ... unless it is marked noauditlog.
         run(&rules, "noaudit", |t| {
             let mut m = RuleMessage::new(rule);
-            m.no_audit_log = true;
+            m.audit_log = false;
             t.outcome.rule_messages.push(m);
         });
         assert!(!std::fs::read_to_string(&log).unwrap().contains("noaudit"));

@@ -44,15 +44,15 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
 
     // --- rule message --------------------------------------------------
 
-    /// Whether the rule's message goes to the logs (`log`, `nolog`, ...).
-    pub fn set_save_message(&mut self, save: bool) {
-        self.rm.save_message = save;
+    /// Whether the rule's message goes to the server log (`log`, `nolog`).
+    pub fn set_server_log(&mut self, server_log: bool) {
+        self.rm.server_log = Some(server_log);
     }
 
-    /// Whether the rule's message stays out of the audit log
-    /// (`noauditlog`, `auditlog`).
-    pub fn set_no_audit_log(&mut self, no_audit_log: bool) {
-        self.rm.no_audit_log = no_audit_log;
+    /// Whether the rule's message is kept for the audit log (`auditlog`,
+    /// `noauditlog`, and `log` and `nolog`, which imply them).
+    pub fn set_audit_log(&mut self, audit_log: bool) {
+        self.rm.audit_log = audit_log;
     }
 
     /// `msg`.

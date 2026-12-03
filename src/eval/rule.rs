@@ -149,26 +149,38 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         }
     }
 
-    /// Saves the message for the audit log and sends it to the server log,
-    /// when `point` is where this rule's message is logged.
+    /// Reports the message when `point` is where this rule's message is
+    /// logged: keeps it in the transaction when one of its two switches is
+    /// on (`RuleMessage::server_logged`, `audit_logged`), and sends it to
+    /// the server log when that switch is on.
+    ///
+    /// The line of a rule that interrupts is the log of the intervention,
+    /// which the caller of the transaction writes: for a rule with `nolog`
+    /// the intervention is handed out with an empty log.
     pub(super) fn log(&mut self, point: LogPoint) {
         let rule = self.rule;
         let multi_match = rule.has_multimatch();
-        let save = self.rm.save_message;
+        let (server_log, audit_log) = (self.rm.server_logged(), self.rm.audit_logged());
+        // The actions of the chain have run (those of its first rule
+        // last): what they said about the server log is final.
+        if point != LogPoint::EachMatch && !rule.continues_chain() && self.rm.is_disruptive && !server_log {
+            self.t.outcome.intervention.drop_log();
+        }
+        let reported = server_log || audit_log;
         let logged_here = match point {
-            LogPoint::EachMatch => multi_match && save,
-            LogPoint::RuleEnd => !multi_match && save && !rule.continues_chain(),
-            // A `SecAction` is logged for its `block` whatever `nolog`
-            // says, and otherwise only when it has a message.
+            LogPoint::EachMatch => multi_match && reported,
+            LogPoint::RuleEnd => !multi_match && reported && !rule.continues_chain(),
+            // A `SecAction` is logged only when it has a `block` or a
+            // message.
             LogPoint::UnconditionalEnd => {
-                !multi_match && (rule.has_block_action() || (save && !self.rm.message.is_empty()))
+                !multi_match && reported && (rule.has_block_action() || !self.rm.message.is_empty())
             }
         };
         if !logged_here {
             return;
         }
         self.t.outcome.rule_messages.push(self.rm.clone());
-        if !self.rm.is_disruptive {
+        if server_log && !self.rm.is_disruptive {
             self.t.server_log(self.rm);
         }
         if point == LogPoint::EachMatch {

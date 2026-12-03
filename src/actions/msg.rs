@@ -79,13 +79,18 @@ mod tests {
         assert!(has_log(&t, "Rule tag: t2"));
 
         NoLog::new("nolog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(!rm.save_message);
+        assert_eq!((rm.server_logged(), rm.audit_logged()), (false, false));
+        AuditLog::new("auditlog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        assert_eq!((rm.server_logged(), rm.audit_logged()), (false, true));
         Log::new("log").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(rm.save_message);
+        assert_eq!((rm.server_logged(), rm.audit_logged()), (true, true));
         assert!(has_log(&t, "Saving transaction to logs"));
         NoAuditLog::new("noauditlog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(rm.no_audit_log && !rm.save_message);
-        AuditLog::new("auditlog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(!rm.no_audit_log && rm.save_message);
+        assert_eq!((rm.server_logged(), rm.audit_logged()), (true, false));
+        // Without a `log` or a `nolog`, the server log follows the audit log.
+        let mut rm = RuleMessage::new(&r);
+        assert_eq!((rm.server_logged(), rm.audit_logged()), (true, true));
+        NoAuditLog::new("noauditlog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        assert_eq!((rm.server_logged(), rm.audit_logged()), (false, false));
     }
 }

@@ -70,7 +70,13 @@ pub struct RuleMessage<'r> {
     /// Where in `message` the values of its macros are: what comes from
     /// the transaction. The text logs escape the quotes there.
     pub(crate) message_expanded: Vec<std::ops::Range<usize>>,
-    pub(crate) no_audit_log: bool,
+    /// Whether the message goes to the server log, when `log` or `nolog`
+    /// said so: see [`RuleMessage::server_logged`].
+    pub(crate) server_log: Option<bool>,
+    /// Whether the message is kept for the audit log (`auditlog`,
+    /// `noauditlog`, and `log` and `nolog`, which imply them): see
+    /// [`RuleMessage::audit_logged`].
+    pub(crate) audit_log: bool,
     /// The first [`REFERENCE_SHOWN`] bytes of the reference (see
     /// [`RuleMessage::reference`]): all the logs show. A match can add to
     /// it for every byte of a value (`@validateByteRange`), so the rest is
@@ -78,7 +84,6 @@ pub struct RuleMessage<'r> {
     reference: Vec<u8>,
     /// The length of the whole reference.
     reference_len: usize,
-    pub(crate) save_message: bool,
     pub(crate) severity: Option<u8>,
     pub(crate) tags: Vec<Vec<u8>>,
 }
@@ -92,24 +97,24 @@ impl<'r> RuleMessage<'r> {
             matched: None,
             message: Vec::new(),
             message_expanded: Vec::new(),
-            no_audit_log: false,
+            server_log: None,
+            audit_log: true,
             reference: Vec::new(),
             reference_len: 0,
-            save_message: true,
             severity: None,
             tags: Vec::new(),
         }
     }
 
-    /// Empties the message for the next match of its rule. Whether it is
-    /// to be saved (`log`, `nolog`) stays as the rule's actions set it.
+    /// Empties the message for the next match of its rule. Which logs it
+    /// goes to (`log`, `nolog`, `auditlog`, `noauditlog`) stays as the
+    /// rule's actions set it.
     pub(crate) fn start_next_match(&mut self) {
         self.data.clear();
         self.is_disruptive = false;
         self.matched = None;
         self.message.clear();
         self.message_expanded.clear();
-        self.no_audit_log = false;
         self.reference.clear();
         self.reference_len = 0;
         self.severity = None;
@@ -182,6 +187,37 @@ impl<'r> RuleMessage<'r> {
     /// `redirect`): the message is then the log of the intervention.
     pub fn is_disruptive(&self) -> bool {
         self.is_disruptive
+    }
+
+    // --- where it is logged ---
+    //
+    // Two switches, both on for a rule that says nothing. `log` turns
+    // both on and `nolog` both off; `auditlog` and `noauditlog` set the
+    // second one only. The actions apply in the order they run, so
+    // `log,noauditlog` is a message for the server log only and
+    // `nolog,auditlog` one for the audit log only. A message with both
+    // off is not reported at all.
+    //
+    // While no `log` or `nolog` ran (the rule's, its chain's, or the
+    // `SecDefaultAction`'s), the server log follows the audit log's
+    // switch: a rule with `noauditlog` alone is not logged anywhere. The
+    // OWASP CRS regression suite needs exactly that, as it is run for
+    // nginx (`tests/regression/nginx-overrides.yaml`, tests 980170-1 and
+    // 980170-2: no log line for rule 980170, which has `noauditlog` and no
+    // `log`).
+
+    /// Whether the message goes to the server (error) log: to the server
+    /// log callback, or for a rule that interrupts, in the log of the
+    /// intervention.
+    pub fn server_logged(&self) -> bool {
+        self.server_log.unwrap_or(self.audit_log)
+    }
+
+    /// Whether the message is kept for the audit log: it is written in
+    /// its part `H`, and with `SecAuditEngine RelevantOnly` it makes the
+    /// transaction relevant.
+    pub fn audit_logged(&self) -> bool {
+        self.audit_log
     }
 
     // --- what matched ---
@@ -347,6 +383,137 @@ mod tests {
             (1, 2, 4)
         );
         assert_eq!((LogParts::ERROR_LOG_TAIL.bits(), LogParts::CLIENT.bits()), (2, 4));
+    }
+
+    /// What a rule with `actions` that matches gives: the lines of the
+    /// server log, the log of the intervention, and the audit log
+    /// (`RelevantOnly`, part `H`; empty when the transaction was not
+    /// relevant).
+    fn two_logs(name: &str, actions: &str) -> (Vec<String>, Option<String>, String) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut ms = ModSecurity::new();
+        let sink = seen.clone();
+        ms.set_server_log_cb(Box::new(move |_, entry| {
+            if let ServerLogEntry::Text(text) = entry {
+                sink.lock().unwrap().push(text.to_string());
+            }
+        }));
+        let file = std::env::temp_dir().join(format!("modsec-rs-two-logs-{}-{name}.log", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let mut rules = RulesSet::new();
+        rules
+            .load(&format!(
+                "SecRuleEngine On\nSecAuditEngine RelevantOnly\nSecAuditLogRelevantStatus ^5\n\
+                 SecAuditLogParts AHZ\nSecAuditLogType Serial\nSecAuditLog {}\n{actions}\n",
+                file.display()
+            ))
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
+        t.process_uri(b"/?a=x", b"GET", b"1.1");
+        t.process_request_headers();
+        let intervention = t.intervention().map(|it| it.log);
+        t.process_request_body();
+        t.process_response_headers(200, "HTTP 1.1");
+        t.process_response_body();
+        t.process_logging();
+        drop(t);
+        drop(rules);
+        let audit = std::fs::read_to_string(&file).unwrap();
+        let _ = std::fs::remove_file(&file);
+        let lines = seen.lock().unwrap().clone();
+        (lines, intervention, audit)
+    }
+
+    /// `log`, `nolog`, `auditlog` and `noauditlog` are two switches: the
+    /// server log, and the audit log (`log` and `nolog` set both, the
+    /// other two the second one, in the order written). A rule that
+    /// interrupts with `nolog` hands out an intervention with an empty
+    /// log. (One flag served both: `log,noauditlog` wrote nothing to the
+    /// server log, and `nolog,noauditlog` still logged a deny;
+    /// owasp-modsecurity/ModSecurity#3180, #2698.)
+    #[test]
+    fn the_server_log_and_the_audit_log_are_two_switches() {
+        let rule = |actions: &str| format!("SecRule ARGS \"@streq x\" \"id:7,phase:1,{actions}\"");
+        let warning = "ModSecurity: Warning. Matched ";
+        // (actions, in the server log, in the audit log)
+        for (n, (actions, server, audit)) in [
+            ("pass", true, true),
+            ("pass,log", true, true),
+            ("pass,nolog", false, false),
+            ("pass,log,noauditlog", true, false),
+            // Without a `log`, the server log follows the audit log.
+            ("pass,noauditlog", false, false),
+            ("pass,auditlog", true, true),
+            ("pass,noauditlog,auditlog", true, true),
+            ("pass,nolog,auditlog", false, true),
+            ("pass,auditlog,nolog", false, false),
+            ("pass,noauditlog,log", true, true),
+            ("pass,nolog,noauditlog", false, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (lines, intervention, audit_log) = two_logs(&format!("pass{n}"), &rule(actions));
+            assert_eq!(intervention, None, "{actions}");
+            assert_eq!(lines.len(), usize::from(server), "{actions}: {lines:?}");
+            assert!(lines.iter().all(|l| l.contains(warning) && l.contains("[id \"7\"]")), "{actions}: {lines:?}");
+            // Kept for the audit log: the transaction is relevant, and
+            // the message is in part H.
+            assert_eq!(audit_log.contains(warning), audit, "{actions}: {audit_log}");
+            assert_eq!(audit_log.is_empty(), !audit, "{actions}: {audit_log}");
+        }
+
+        let denied = "ModSecurity: Access denied with code ";
+        for (n, (actions, server, audit)) in [
+            ("deny,status:403", true, true),
+            ("deny,status:403,log,noauditlog", true, false),
+            ("deny,status:403,nolog", false, false),
+            ("nolog,deny,status:403", false, false),
+            ("deny,status:403,nolog,noauditlog", false, false),
+            ("deny,status:403,nolog,auditlog", false, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (lines, intervention, audit_log) = two_logs(&format!("deny{n}"), &rule(actions));
+            assert!(lines.is_empty(), "{actions}: {lines:?}");
+            let intervention = intervention.expect(actions);
+            if server {
+                assert!(
+                    intervention.starts_with(&format!("[client 192.0.2.1] {denied}403 (phase 1). ")),
+                    "{intervention}"
+                );
+            } else {
+                assert_eq!(intervention, "", "{actions}");
+            }
+            assert_eq!(audit_log.contains(denied), audit, "{actions}: {audit_log}");
+            assert_eq!(audit_log.is_empty(), !audit, "{actions}: {audit_log}");
+        }
+
+        // A message that is not for the audit log is not written there
+        // when another rule makes the transaction relevant.
+        let two = format!("{}\nSecRule ARGS \"@streq x\" \"id:8,phase:1,pass,log\"", rule("pass,log,noauditlog"));
+        let (lines, _, audit_log) = two_logs("two", &two);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(audit_log.contains("[id \"8\"]") && !audit_log.contains("[id \"7\"]"), "{audit_log}");
+
+        // The rules of a chain write to one message, the first rule last.
+        let chain = "SecRule ARGS \"@streq x\" \"id:7,phase:1,deny,status:403,nolog,chain\"\n\
+                     SecRule ARGS \"@streq x\" \"log\"";
+        assert_eq!(two_logs("chain", chain), (Vec::new(), Some(String::new()), String::new()));
+
+        // A `SecAction` as well.
+        let (lines, intervention, audit_log) =
+            two_logs("action", "SecAction \"id:7,phase:1,deny,status:403,nolog,msg:'m'\"");
+        assert_eq!((lines, intervention, audit_log), (Vec::new(), Some(String::new()), String::new()));
+        let (lines, _, audit_log) = two_logs("action-log", "SecAction \"id:7,phase:1,pass,log,noauditlog,msg:'m'\"");
+        assert_eq!((lines.len(), audit_log), (1, String::new()));
+
+        // The `log` of `SecDefaultAction` counts.
+        let default = format!("SecDefaultAction \"phase:1,log,auditlog,pass\"\n{}", rule("pass,noauditlog"));
+        let (lines, _, audit_log) = two_logs("default", &default);
+        assert_eq!((lines.len(), audit_log), (1, String::new()));
     }
 
     /// A match read as data, without parsing a log line: from the

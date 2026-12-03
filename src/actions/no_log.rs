@@ -1,4 +1,5 @@
-//! `nolog` — the rule match is not to be logged.
+//! `nolog` — the rule match is not to be logged: not in the server log
+//! and, as it implies `noauditlog`, not in the audit log.
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
@@ -20,6 +21,7 @@ impl Action for NoLog {
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        cx.set_save_message(false);
+        cx.set_server_log(false);
+        cx.set_audit_log(false);
     }
 }

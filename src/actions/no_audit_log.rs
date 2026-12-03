@@ -1,5 +1,6 @@
-//! `noauditlog` — the rule match does not make the transaction relevant for
-//! the audit log.
+//! `noauditlog` — the rule match is not kept for the audit log: it is not
+//! written there and does not make the transaction relevant for it. It
+//! says nothing about the server log.
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
@@ -21,7 +22,6 @@ impl Action for NoAuditLog {
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        cx.set_no_audit_log(true);
-        cx.set_save_message(false);
+        cx.set_audit_log(false);
     }
 }

@@ -285,12 +285,18 @@ fn the_actions_of_a_rule_that_is_folded() {
         outcomes(&conf)[0].trim_start_matches("1: ").to_string()
     };
     assert_eq!(always("pass,nolog,tag:'a',msg:'m %{tx.x}',logdata:'d',ver:'1',rev:'2'"), "always");
-    assert_eq!(always("pass,noauditlog,setvar:tx.y=1"), "always y=1");
+    assert_eq!(always("pass,nolog,setvar:tx.y=1"), "always y=1");
     assert_eq!(always("nolog"), "always");
     // The last of `log` and `nolog` counts.
     assert_eq!(always("pass,log,nolog"), "always");
     assert_eq!(always("pass,nolog,log"), "kept");
+    // `auditlog` and `noauditlog` are the audit log's switch alone: the
+    // message is not reported only when the server log's is off too.
     assert_eq!(always("pass,nolog,auditlog"), "kept");
+    assert_eq!(always("pass,noauditlog"), "kept");
+    assert_eq!(always("pass,log,noauditlog"), "kept");
+    assert_eq!(always("pass,auditlog,nolog"), "always");
+    assert_eq!(always("pass,nolog,noauditlog"), "always");
     // Without either the rule may log.
     assert_eq!(always("pass"), "kept");
     assert_eq!(always("pass,msg:'m'"), "kept");
@@ -1042,7 +1048,7 @@ pub(crate) fn generate(seed: u64) -> Generated {
         actions += match (of_request, random.below(20)) {
             (true, 0..=2) => ",deny,status:403,nolog",
             // The status is the one a `status` action left pending.
-            (true, 3) => ",deny,nolog",
+            (true, 3) => ",deny,log,noauditlog",
             (true, 4) => ",allow,nolog",
             (true, 5) => ",allow:phase,nolog",
             (true, 6) => ",allow:request,nolog",
@@ -1050,7 +1056,7 @@ pub(crate) fn generate(seed: u64) -> Generated {
                 0 => ",pass,log",
                 1 => ",pass",
                 2 => ",deny,status:403,nolog",
-                _ => ",block,nolog",
+                _ => ",block,nolog,auditlog",
             },
             // A status stays pending, until a `pass` drops it (the rule's
             // own would).
