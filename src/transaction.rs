@@ -97,6 +97,9 @@ pub(crate) struct HttpData {
     pub(crate) uri_no_query_string_decoded: Vec<u8>,
     pub(crate) request_body: Vec<u8>,
     pub(crate) response_body: Vec<u8>,
+    /// The bytes of the response body that were given and not kept (no
+    /// `SecResponseBodyAccess On`): they count for `SecResponseBodyLimit`.
+    pub(crate) response_body_not_kept: usize,
     /// Combined size of all arguments (`ARGS_COMBINED_SIZE`).
     pub(crate) args_combined_size: usize,
     /// The status of the response: 200 until the response headers (or
@@ -222,6 +225,7 @@ impl<'a> Transaction<'a> {
                 uri_no_query_string_decoded: Vec::new(),
                 request_body: Vec::new(),
                 response_body: Vec::new(),
+                response_body_not_kept: 0,
                 args_combined_size: 0,
                 http_code_returned: 200,
             },
@@ -286,11 +290,22 @@ impl<'a> Transaction<'a> {
         crate::eval::run_phase(self.rules, phase, folded, self);
     }
 
-    /// The request body or the response body kept so far.
-    fn body_mut(&mut self, direction: BodyDirection) -> &mut Vec<u8> {
+    /// The length of the request body or of the response body so far:
+    /// what counts for its limit.
+    fn body_len(&self, direction: BodyDirection) -> usize {
         match direction {
-            BodyDirection::Request => &mut self.http.request_body,
-            BodyDirection::Response => &mut self.http.response_body,
+            BodyDirection::Request => self.http.request_body.len(),
+            BodyDirection::Response => self.http.response_body.len() + self.http.response_body_not_kept,
+        }
+    }
+
+    /// Adds `piece` to a body. A response body the engine has no access
+    /// to is only counted.
+    fn extend_body(&mut self, direction: BodyDirection, piece: &[u8]) {
+        match direction {
+            BodyDirection::Request => self.http.request_body.extend_from_slice(piece),
+            BodyDirection::Response if self.response_body_kept() => self.http.response_body.extend_from_slice(piece),
+            BodyDirection::Response => self.http.response_body_not_kept += piece.len(),
         }
     }
 
@@ -310,9 +325,9 @@ impl<'a> Transaction<'a> {
             BodyDirection::Response => (settings.response_body_limit, settings.response_body_limit_action, "Response"),
         };
         let limit = usize::try_from(limit.unwrap_or(0)).unwrap_or(usize::MAX);
-        let current_size = self.body_mut(direction).len();
+        let current_size = self.body_len(direction);
         if limit == 0 || current_size + buf.len() <= limit {
-            self.body_mut(direction).extend_from_slice(buf);
+            self.extend_body(direction, buf);
             return true;
         }
 
@@ -324,7 +339,7 @@ impl<'a> Transaction<'a> {
         crate::ms_dbg!(self, 5, "{} body is bigger than the maximum expected.", kind);
         let keep_up_to_limit = |t: &mut Self| {
             let n = limit.saturating_sub(current_size).min(buf.len());
-            t.body_mut(direction).extend_from_slice(&buf[..n]);
+            t.extend_body(direction, &buf[..n]);
         };
         match action {
             Some(BodyLimitAction::ProcessPartial) => {

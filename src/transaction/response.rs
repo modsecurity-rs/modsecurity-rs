@@ -67,12 +67,18 @@ impl Transaction<'_> {
         }
     }
 
-    /// Whether the response body is kept when it is appended: unless its
-    /// content type is not one of those listed. (After
-    /// `SecResponseBodyMimeTypesClear` the body is kept, for the audit
-    /// log, but not inspected, as in C++.)
+    /// Whether the engine is given access to response bodies
+    /// (`SecResponseBodyAccess On`).
+    fn response_body_access(&self) -> bool {
+        self.rules.properties.settings.response_body_access == Some(true)
+    }
+
+    /// Whether the response body is kept when it is appended: with
+    /// `SecResponseBodyAccess On`, unless its content type is not one of
+    /// those listed. (After `SecResponseBodyMimeTypesClear` the body is
+    /// kept, for the audit log, but not inspected, as in C++.)
     pub(crate) fn response_body_kept(&self) -> bool {
-        self.response_type() != ResponseType::NotListed
+        self.response_body_access() && self.response_type() != ResponseType::NotListed
     }
 
     /// Phase 4: runs the response body rules, with the response body when
@@ -101,7 +107,7 @@ impl Transaction<'_> {
     /// Whether the rules are given the response body; says why not.
     fn response_body_inspected(&self) -> bool {
         let props = &self.rules.properties;
-        if props.settings.response_body_access != Some(true) {
+        if !self.response_body_access() {
             let setting = match props.settings.response_body_access {
                 Some(_) => "SecResponseBodyAccess Off",
                 None => "no SecResponseBodyAccess",
@@ -133,9 +139,14 @@ impl Transaction<'_> {
     /// limit was hit and only a part was kept
     /// (`SecResponseBodyLimitAction ProcessPartial`); see
     /// `append_body` for the limit actions.
+    ///
+    /// Without `SecResponseBodyAccess On` the bytes are not kept (the
+    /// rules and the audit log have no response body); they are counted,
+    /// and the limit applies to the count as it does to a body that is
+    /// kept.
     pub fn append_response_body(&mut self, buf: &[u8]) -> bool {
         let props = &self.rules.properties;
-        if !self.response_body_kept() {
+        if self.response_type() == ResponseType::NotListed {
             crate::ms_dbg!(
                 self,
                 4,
@@ -149,7 +160,7 @@ impl Transaction<'_> {
             self,
             9,
             "Appending response body: {} bytes. Limit set to: {}",
-            buf.len() + self.http.response_body.len(),
+            buf.len() + self.http.response_body.len() + self.http.response_body_not_kept,
             props.settings.response_body_limit.unwrap_or(0)
         );
         self.append_body(BodyDirection::Response, buf)
@@ -226,6 +237,76 @@ mod tests {
         // A cleared list keeps the body (for the audit log) but inspects
         // none.
         assert_eq!(kept_and_inspected(&["SecResponseBodyMimeTypesClear"]), (true, false));
+    }
+
+    /// A `text/plain` response of 8 bytes under `config`: the body the
+    /// transaction keeps, whether the native audit log has a part E, the
+    /// response of the JSON one, and whether the transaction was
+    /// interrupted.
+    fn kept_and_logged(config: &str) -> (Vec<u8>, bool, String, bool) {
+        use crate::audit_log::{Parts, format};
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules.load(&format!("SecRuleEngine On\n{config}\n")).unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        t.process_request_body();
+        t.add_response_header(b"Content-Type", b"text/plain");
+        t.process_response_headers(200, "HTTP 1.1");
+        t.append_response_body(b"a se");
+        t.append_response_body(b"cret");
+        let interrupted = t.intervention().is_some();
+        t.process_response_body();
+        let native = String::from_utf8(format::native(&t, Parts::all(), "-z--", "")).unwrap();
+        let json = String::from_utf8(format::json(&t, Parts::E)).unwrap();
+        let response = json[json.find("\"response\"").unwrap()..].to_string();
+        assert_eq!(t.response_body_length(), t.response_body().len());
+        (t.response_body().to_vec(), native.contains("-E--"), response, interrupted)
+    }
+
+    /// Without `SecResponseBodyAccess On` the engine is not given the
+    /// response body: it keeps none, and the audit log has none to write
+    /// (part E), whatever `SecResponseBodyMimeType` lists. With access,
+    /// the listed types decide as before. (The body was kept and logged
+    /// without access; owasp-modsecurity/ModSecurity#2425.)
+    #[test]
+    fn a_response_body_without_access_is_not_kept_nor_logged() {
+        let with_body =
+            (b"a secret".to_vec(), true, "\"response\":{\"body\":\"a secret\",\"http_code\":200}}}\n".to_string());
+        let without = (Vec::new(), false, "\"response\":{\"body\":\"\",\"http_code\":200}}}\n".to_string());
+        let seen = |config: &str| {
+            let (kept, native, json, interrupted) = kept_and_logged(config);
+            assert!(!interrupted, "{config}");
+            (kept, native, json)
+        };
+        assert_eq!(seen("SecResponseBodyAccess On"), with_body);
+        assert_eq!(seen("SecResponseBodyAccess On\nSecResponseBodyMimeType text/plain"), with_body);
+        assert_eq!(seen("SecResponseBodyAccess On\nSecResponseBodyMimeTypesClear"), with_body);
+        assert_eq!(seen("SecResponseBodyAccess On\nSecResponseBodyMimeType text/html"), without);
+        for config in [
+            "SecResponseBodyAccess Off",
+            "",
+            "SecResponseBodyAccess Off\nSecResponseBodyMimeType text/plain",
+            "SecResponseBodyAccess Off\nSecResponseBodyMimeTypesClear",
+            "SecResponseBodyAccess Off\nSecResponseBodyMimeType text/html",
+        ] {
+            assert_eq!(seen(config), without, "{config}");
+        }
+
+        // The limit counts the bytes that are not kept: a response over
+        // `SecResponseBodyLimit` is rejected with or without access (and
+        // not at all when its type is not listed).
+        let limit = "SecResponseBodyLimit 5\nSecResponseBodyLimitAction Reject\n";
+        assert!(kept_and_logged(&format!("{limit}SecResponseBodyAccess On")).3);
+        let (kept, .., interrupted) = kept_and_logged(&format!("{limit}SecResponseBodyAccess Off"));
+        assert_eq!((kept, interrupted), (Vec::new(), true));
+        assert!(!kept_and_logged(&format!("{limit}SecResponseBodyAccess Off\nSecResponseBodyMimeType text/html")).3);
+        // `ProcessPartial` and a rule engine that only detects keep the
+        // body up to the limit: nothing without access.
+        let partial = "SecResponseBodyLimit 5\nSecResponseBodyLimitAction ProcessPartial\n";
+        assert_eq!(kept_and_logged(&format!("{partial}SecResponseBodyAccess On")).0, b"a sec");
+        assert_eq!(kept_and_logged(&format!("{partial}SecResponseBodyAccess Off")).0, b"");
     }
 
     #[test]
