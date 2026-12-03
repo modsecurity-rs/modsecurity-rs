@@ -5,7 +5,8 @@
 # modules, subrequests, a spooled request body, a request body rejected
 # part way with an error_page, a response body rejected part way, and a
 # request body nginx cannot read (an invalid chunked body) with an
-# error_page, and the QUERY method (a body with GET's meaning).
+# error_page, the QUERY method (a body with GET's meaning), and the
+# response headers nginx generates as the client gets them.
 #
 # It builds nothing; it needs curl and bash. Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
@@ -27,7 +28,7 @@ work=${WORK_DIR:-$root/target/nginx-smoke}
 rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
     "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage" "$work/html/bigresp" \
-    "$work/html/query"
+    "$work/html/query" "$work/html/empty"
 work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 
@@ -39,6 +40,7 @@ printf 'server\n' > "$work/html/server/index.txt"
 printf 'upload\n' > "$work/html/upload/index.txt"
 printf 'errbody\n' > "$work/html/errbody/index.txt"
 printf 'query\n' > "$work/html/query/index.txt"
+: > "$work/html/empty/zero.txt"
 printf 'the error page\n' > "$work/html/errpage/err.txt"
 head -c 200000 /dev/zero | tr '\0' b > "$work/html/bigresp/big.txt"
 
@@ -66,6 +68,9 @@ SecRule REQUEST_URI "@beginsWith /query/" "id:1007,phase:1,pass,nolog,chain"
     SecRule REQUEST_HEADERS:Content-Type "^application/json" "ctl:requestBodyProcessor=JSON"
 SecRule REQUEST_METHOD "@streq QUERY" "id:1008,phase:2,deny,status:403,chain"
     SecRule ARGS:json.q "@contains smoke-query-secret"
+# phase 3: the Content-Length of an empty response
+SecRule REQUEST_URI "@beginsWith /empty/" "id:1009,phase:3,deny,status:403,chain"
+    SecRule RESPONSE_HEADERS:Content-Length "@streq 0"
 RULES
 
 cat > "$work/nginx.conf" <<NGX
@@ -147,6 +152,8 @@ check "phase 3 sees a header added by add_header" 403 "$base/added/index.txt"
 check "phase 3 sees the Server header without a NUL byte" 403 "$base/server/index.txt"
 
 check "a 204 auth_request subrequest is not the response's status" 200 "$base/protected/index.txt"
+
+check "phase 3 sees the Content-Length of an empty response" 403 "$base/empty/zero.txt"
 
 # The headers are already on their way when phase 4 denies: nginx closes the
 # connection, so what counts is that the body does not reach the client and

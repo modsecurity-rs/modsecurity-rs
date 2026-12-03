@@ -17,8 +17,8 @@ use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 
 use nginx_sys::{
-    NGINX_VER, NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10, NGX_HTTP_VERSION_11,
-    NGX_HTTP_VERSION_20, NGX_OK, ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr,
+    NGINX_VER, NGX_HTTP_NO_CONTENT, NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10,
+    NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_OK, ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr,
     ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t, ngx_http_core_loc_conf_t,
     ngx_http_core_module, ngx_http_core_run_phases, ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request,
     ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time, ngx_inet_get_port, ngx_int_t,
@@ -561,12 +561,18 @@ impl<'r> Request<'r> {
         }
     }
 
-    /// The length of the response body, when nginx knows it and it is not
-    /// empty.
+    /// The `Content-Length` nginx will send: the length of the response
+    /// body when nginx knows it, also when it is 0. A `204 No Content`
+    /// response has none (`ngx_http_header_filter` removes it).
     pub fn content_length(&self) -> Option<nginx_sys::off_t> {
-        // SAFETY: a read of a valid request.
-        let n = unsafe { (*self.as_ptr()).headers_out.content_length_n };
-        (n > 0).then_some(n)
+        // SAFETY: reads of a valid request.
+        unsafe {
+            let r = self.as_ptr();
+            let n = (*r).headers_out.content_length_n;
+            let no_content =
+                (*r).headers_out.status == NGX_HTTP_NO_CONTENT as usize && (*r).headers_out.status_line.len == 0;
+            (n >= 0 && !no_content).then_some(n)
+        }
     }
 
     /// The `Content-Type` of the response, when it has one.
