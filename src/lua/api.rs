@@ -6,7 +6,7 @@ use mlua::{MultiValue, Table, Value};
 use super::engine::ScriptTransaction;
 use super::lauxlib::{check_number, check_string, lossy, lua_type};
 use super::lookup;
-use crate::actions::transformation;
+use crate::actions::transformation::Transformation;
 use crate::utils::string::to_hex_if_needed;
 
 /// `m.log(level, text)`: writes `text` to the debug log at `level`.
@@ -35,7 +35,9 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
             return Ok(MultiValue::from_iter([Value::Nil]));
         }
     };
-    apply_transformations(lua, t, args.get(1), &mut var)?;
+    for transformation in transformations(lua, t, "m.getvar", args.get(1))? {
+        transformation.transform(&mut var, Some(&t.borrow()));
+    }
 
     if var.is_empty() {
         // Sic: no result for an empty value, not nil.
@@ -45,7 +47,8 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     Ok(MultiValue::from_iter([Value::String(lua.create_string(&var)?)]))
 }
 
-/// `m.getvars(name)`: a list of `{ name = ..., value = ... }`.
+/// `m.getvars(name [, transformations])`: a list of
+/// `{ name = ..., value = ... }`, each value transformed.
 pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<Table> {
     let varname = check_string(lua, args.front(), 1)?;
 
@@ -54,11 +57,21 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
         return lua.create_table();
     };
 
+    let transformations = transformations(lua, t, "m.getvars", args.get(1))?;
+
     let list = lua.create_table()?;
     for (idx, i) in l.iter().enumerate() {
         let entry = lua.create_table()?;
         entry.set("name", lua.create_string(i.key_with_collection())?)?;
-        entry.set("value", lua.create_string(i.value())?)?;
+        if transformations.is_empty() {
+            entry.set("value", lua.create_string(i.value())?)?;
+        } else {
+            let mut value = i.value().to_vec();
+            for transformation in &transformations {
+                transformation.transform(&mut value, Some(&t.borrow()));
+            }
+            entry.set("value", lua.create_string(&value)?)?;
+        }
         list.set(idx + 1, entry)?;
     }
     Ok(list)
@@ -97,51 +110,30 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     Ok(())
 }
 
-/// Applies the transformation `name` to `var`. A name that is not a
-/// transformation's changes nothing and is reported in the debug log.
-fn transform(t: &ScriptTransaction<'_, '_>, name: &[u8], var: &mut Vec<u8>) {
-    let t = t.borrow();
-    match transformation::Transformation::named(&lossy(name)) {
-        Some(transformation) => transformation.transform(var, Some(&t)),
-        None => {
-            crate::ms_dbg!(&**t, 2, "Lua: m.getvar(): unknown transformation: {}.", to_hex_if_needed(name, false));
-        }
-    }
-}
-
-/// Applies the second argument of `m.getvar` to `var`: a
-/// transformation name or a list of them.
-pub(super) fn apply_transformations(
+/// The transformations that the second argument of `function`
+/// (`m.getvar` or `m.getvars`) asks for: a transformation name or a list
+/// of them, as the `t:` actions of a rule. `none` drops the ones before
+/// it, so the list is what follows the last `none`. A name that is not a
+/// transformation's is left out and reported in the debug log.
+fn transformations(
     lua: &mlua::Lua,
     t: &ScriptTransaction<'_, '_>,
+    function: &str,
     idx: Option<&Value>,
-    var: &mut Vec<u8>,
-) -> mlua::Result<()> {
-    match idx {
+) -> mlua::Result<Vec<Transformation>> {
+    let names = match idx {
         // No argument, nil or a userdata (`lua_isnoneornil`,
-        // `lua_isuserdata`; mlua errors are userdata too): nothing to do.
-        None | Some(Value::Nil | Value::LightUserData(_) | Value::UserData(_) | Value::Error(_)) => Ok(()),
+        // `lua_isuserdata`; mlua errors are userdata too): none.
+        None | Some(Value::Nil | Value::LightUserData(_) | Value::UserData(_) | Value::Error(_)) => Vec::new(),
         Some(Value::Table(tbl)) => {
-            let n = tbl.raw_len();
-            for i in 1..=n {
+            let mut names = Vec::new();
+            for i in 1..=tbl.raw_len() {
                 let item: Value = tbl.raw_get(i)?;
-                let name = check_string(lua, Some(&item), -1)?;
-
-                // `none` is skipped: it does not undo the
-                // transformations before it.
-                if name == b"none" {
-                    continue;
-                }
-
-                transform(t, &name, var);
+                names.push(check_string(lua, Some(&item), -1)?);
             }
-            Ok(())
+            names
         }
-        Some(v @ (Value::String(_) | Value::Integer(_) | Value::Number(_))) => {
-            let name = check_string(lua, Some(v), 2)?;
-            transform(t, &name, var);
-            Ok(())
-        }
+        Some(v @ (Value::String(_) | Value::Integer(_) | Value::Number(_))) => vec![check_string(lua, Some(v), 2)?],
         other => {
             // Sic: the message always names the type "userdata" (the
             // name of Lua type 2), whatever was found; the number is
@@ -153,7 +145,25 @@ pub(super) fn apply_transformations(
                  transformation names, but found userdata (type {})",
                 lua_type(other)
             );
-            Ok(())
+            Vec::new()
+        }
+    };
+
+    let mut list = Vec::new();
+    for name in names {
+        match Transformation::named(&lossy(&name)) {
+            Some(none) if none.is_none() => list.clear(),
+            Some(transformation) => list.push(transformation),
+            None => {
+                crate::ms_dbg!(
+                    &**t.borrow(),
+                    2,
+                    "Lua: {}(): unknown transformation: {}.",
+                    function,
+                    to_hex_if_needed(&name, false)
+                );
+            }
         }
     }
+    Ok(list)
 }
