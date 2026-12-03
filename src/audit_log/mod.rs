@@ -786,4 +786,64 @@ mod tests {
         drop(a);
         assert!(!SharedFile::is_open(&log));
     }
+
+    /// A header that occurs more than once is one key of the JSON audit
+    /// log, where the first of them was: its values in the order they
+    /// came, joined by `, ` (RFC 9110, section 5.3), under the name as it
+    /// was first written; the values of `Set-Cookie`, which cannot be
+    /// combined, are an array. The values are hidden one by one. (Each
+    /// occurrence was a key of its own: an object with duplicate keys,
+    /// which most JSON parsers refuse or read as the last value only;
+    /// owasp-modsecurity/ModSecurity#2777, #3368, ModSecurity-nginx#230.)
+    #[test]
+    fn repeated_headers_are_one_key_of_the_json_entry() {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules.load("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,sanitiseRequestHeader:X-Token\"").unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        for (name, value) in [
+            ("Host", "example.com"),
+            ("Accept", "text/html"),
+            ("X-Token", "one"),
+            ("accept", "text/plain"),
+            ("Cookie", "a=1"),
+            ("ACCEPT", "*/*"),
+            ("X-Token", "three"),
+        ] {
+            t.add_request_header(name.as_bytes(), value.as_bytes());
+        }
+        t.process_request_headers();
+        for (name, value) in [
+            ("Server", "a"),
+            ("Set-Cookie", "a=1; Path=/"),
+            ("Content-Type", "text/html"),
+            ("set-cookie", "b=2"),
+            ("Server", "b"),
+            ("Set-Cookie", "c=3"),
+            ("Vary", "Accept"),
+        ] {
+            t.add_response_header(name.as_bytes(), value.as_bytes());
+        }
+        t.process_response_headers(200, "HTTP 1.1");
+        let json = String::from_utf8(format::json(&t, Parts::B | Parts::F)).unwrap();
+        let headers = |of: &str| {
+            let after = &json[json.find(&format!("\"{of}\":{{")).unwrap()..];
+            let start = after.find("\"headers\":").unwrap() + 10;
+            after[start..start + after[start..].find('}').unwrap() + 1].to_string()
+        };
+        assert_eq!(
+            headers("request"),
+            r#"{"Host":"example.com","X-Token":"***, *****","Accept":"text/html, text/plain, */*","Cookie":"a=1"}"#
+        );
+        assert_eq!(
+            headers("response"),
+            r#"{"Server":"a, b","Set-Cookie":["a=1; Path=/","b=2","c=3"],"Vary":"Accept","Content-Type":"text/html"}"#
+        );
+
+        // The native format writes a line for each, as they came.
+        let native = String::from_utf8(format::native(&t, Parts::B | Parts::F, "-z--", "")).unwrap();
+        assert_eq!(native.to_lowercase().matches("accept: ").count(), 3, "{native}");
+        assert_eq!(native.to_lowercase().matches("set-cookie: ").count(), 3, "{native}");
+    }
 }

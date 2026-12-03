@@ -9,6 +9,7 @@ use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::string::{dash_if_empty, to_hex_if_needed};
 use crate::utils::system::strftime_local;
+use crate::variables::variable_value::VariableValue;
 use modsecurity_compat::json::JsonGen;
 
 /// The entry of `t` with `parts`, in the format of `audit`
@@ -191,6 +192,42 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
     a
 }
 
+/// Writes `headers` (names and values as the log writes them, in the
+/// order the log writes them) as the `headers` object of the JSON entry,
+/// one key for each name, where its first occurrence is: a JSON object
+/// with a key twice is refused by many parsers, and the others keep one
+/// of the values.
+///
+/// The values of a name that occurs more than once (in any case) are
+/// joined by `, `, which is how RFC 9110 (section 5.3) combines them,
+/// under the name as it was first written. `Set-Cookie` is the header
+/// that cannot be combined so: when it occurs more than once its value is
+/// an array of the values.
+fn json_headers(g: &mut JsonGen, headers: Vec<(Vec<u8>, Vec<u8>)>) {
+    let mut by_name: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::with_capacity(headers.len());
+    for (name, value) in headers {
+        match by_name.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+            Some((_, values)) => values.push(value),
+            None => by_name.push((name, vec![value])),
+        }
+    }
+    g.string(b"headers");
+    g.map_open();
+    for (name, values) in &by_name {
+        g.string(name);
+        if values.len() > 1 && name.eq_ignore_ascii_case(b"Set-Cookie") {
+            g.array_open();
+            for value in values {
+                g.string(value);
+            }
+            g.array_close();
+        } else {
+            g.string(&values.join(&b", "[..]));
+        }
+    }
+    g.map_close();
+}
+
 /// The audit log entry in the JSON format, with the given parts.
 pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     let ts = strftime_local(t.time_stamp, "%c");
@@ -227,15 +264,13 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         g.add("body", to_hex_if_needed(&t.logged_compact_request_body(), false).as_bytes());
     }
     if parts.contains(Parts::B) {
-        g.string(b"headers");
-        g.map_open();
         let mut l = Vec::new();
         t.vars.request_headers.resolve(&mut l);
-        for h in &l {
-            g.string(to_hex_if_needed(h.key(), false).as_bytes());
-            g.string(to_hex_if_needed(&t.logged_request_header(h.key(), h.value()), false).as_bytes());
-        }
-        g.map_close();
+        let logged = |h: &VariableValue| {
+            let value = t.logged_request_header(h.key(), h.value());
+            (to_hex_if_needed(h.key(), false).into_bytes(), to_hex_if_needed(&value, false).into_bytes())
+        };
+        json_headers(&mut g, l.iter().map(logged).collect());
     }
     g.map_close();
 
@@ -247,15 +282,10 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     }
     g.add_num("http_code", t.http.http_code_returned.into());
     if parts.contains(Parts::F) {
-        g.string(b"headers");
-        g.map_open();
         let mut l = Vec::new();
         t.vars.response_headers.resolve(&mut l);
-        for h in &l {
-            g.string(h.key());
-            g.string(&t.logged_response_header(h.key(), h.value()));
-        }
-        g.map_close();
+        let logged = |h: &VariableValue| (h.key().to_vec(), t.logged_response_header(h.key(), h.value()).into_owned());
+        json_headers(&mut g, l.iter().map(logged).collect());
     }
     g.map_close();
 
