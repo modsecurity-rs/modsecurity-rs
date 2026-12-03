@@ -124,6 +124,69 @@ BINARYDATA\r\n\
         }
     }
 
+    /// "Multiple boundary parameters" is about parameters named
+    /// `boundary`: the word inside a boundary (Firefox:
+    /// `----geckoformboundary...`) with a `charset` parameter after it is
+    /// one boundary parameter.
+    #[test]
+    fn the_word_boundary_in_a_boundary_is_not_a_second_parameter() {
+        let body = |boundary: &str| String::from_utf8_lossy(NORMAL).replace("0000", boundary).into_bytes();
+        for (header, boundary) in [
+            (&b"multipart/form-data;boundary=----geckoformboundary4a7;charset=UTF-8"[..], "----geckoformboundary4a7"),
+            (b"multipart/form-data; boundary=----geckoformboundary4a7; charset=UTF-8", "----geckoformboundary4a7"),
+            (b"multipart/form-data; boundary=xBOUNDARYx; a=b", "xBOUNDARYx"),
+            (b"multipart/form-data; boundary=myboundary", "myboundary"),
+        ] {
+            let ms = ModSecurity::new();
+            let rules = new_rules();
+            let t = run(&ms, &rules, &[(b"Content-Type", header)], &body(boundary), None);
+            let header = String::from_utf8_lossy(header);
+            assert_eq!(String::from_utf8_lossy(t.vars.reqbody_error_msg.value()), "", "{header}");
+            assert_eq!(t.vars.reqbody_error.value(), b"0", "{header}");
+            assert_eq!(t.vars.args_post.resolve_first(b"name").unwrap(), b"Brian Rectanus", "{header}");
+        }
+    }
+
+    /// Two parameters named `boundary` are refused, however they are
+    /// separated and written, and so is the word with a `=` after it
+    /// anywhere else in the header.
+    #[test]
+    fn two_boundary_parameters_are_refused() {
+        for header in [
+            &b"multipart/form-data; boundary=a; boundary=b"[..],
+            b"multipart/form-data;boundary=a;boundary=b",
+            b"multipart/form-data; boundary=a;\tboundary=b",
+            b"multipart/form-data; boundary=a; BOUNDARY=b",
+            b"multipart/form-data; BOUNDARY=a; boundary=b",
+            b"multipart/form-data; boundary=a; boundary =b",
+            b"multipart/form-data; boundary=a; charset=UTF-8; boundary=b",
+            b"multipart/form-data; boundary=\"a\"; boundary=b",
+            b"multipart/form-data; boundary=\"a; boundary=b\"",
+            b"multipart/form-data; boundary=a, boundary=b",
+            b"multipart/form-data; boundary=a boundary=b",
+            b"multipart/form-data boundary=a; boundary=b",
+            b"multipart/form-data; boundary=boundary=b",
+            b"multipart/form-data; boundary=aBoundary=b",
+            b"multipart/form-data; boundary=a; myboundary=b",
+            b"multipart/form-data; boundary=a; x=\"boundary=b\"",
+            b"multipart/form-databoundary=a; boundary=b",
+        ] {
+            assert_eq!(refusal(header), "Multipart: Multiple boundary parameters in C-T.");
+        }
+    }
+
+    /// Why the Content-Type `header` of a multipart request is refused.
+    fn refusal(header: &[u8]) -> String {
+        {
+            let ms = ModSecurity::new();
+            let rules = new_rules();
+            let t = run(&ms, &rules, &[(b"Content-Type", header)], b"--a\r\n", None);
+            let message = String::from_utf8_lossy(t.vars.reqbody_error_msg.value()).into_owned();
+            let reason = message.strip_prefix("Multipart parsing error: ");
+            reason.unwrap_or_else(|| panic!("{}: {message}", String::from_utf8_lossy(header))).to_string()
+        }
+    }
+
     #[test]
     fn tolerated_parameter_after_boundary_and_flags() {
         let ms = ModSecurity::new();

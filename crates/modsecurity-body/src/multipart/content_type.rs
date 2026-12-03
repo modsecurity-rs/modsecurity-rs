@@ -35,17 +35,25 @@ impl Multipart {
         })
     }
 
-    /// How many times the word "boundary" followed (anywhere later) by `=`
-    /// appears, case insensitively.
-    fn count_boundary_params(str_header_value: &[u8]) -> usize {
-        let lower = str_header_value.to_ascii_lowercase();
-        let mut s = &lower[..];
+    /// How many times `header` names a boundary parameter: the word
+    /// `boundary` (in any case) with `=` after it, with or without white
+    /// space between them.
+    ///
+    /// The word alone is not a parameter name: a boundary may have it
+    /// (`boundary=----geckoformboundary4a7;charset=UTF-8` names one).
+    /// What is before the word does not count, so that two are found
+    /// whatever separates them, `;`, `,` (the regression test
+    /// `request-body-parser-multipart.json` has both), a space or nothing
+    /// (`boundary=aboundary=b`): servers do not agree on where a parameter
+    /// starts, and some look for the word anywhere in the header.
+    fn count_boundary_params(header: &[u8]) -> usize {
+        const NAME: &[u8] = b"boundary";
+        let lower = header.to_ascii_lowercase();
+        let mut rest = &lower[..];
         let mut count = 0;
-        while let Some(p) = find(s, b"boundary") {
-            s = &s[p + 8..];
-            if s.contains(&b'=') {
-                count += 1;
-            }
+        while let Some(at) = find(rest, NAME) {
+            rest = &rest[at + NAME.len()..];
+            count += usize::from(rest.iter().find(|&&c| !is_space(c)) == Some(&b'='));
         }
         count
     }
@@ -66,8 +74,7 @@ impl Multipart {
             return Err(Some("Multipart: Invalid MIME type."));
         }
 
-        // Count how many times the word "boundary" appears in the C-T
-        // header.
+        // Two boundaries: two parsers could take different ones.
         if Self::count_boundary_params(&header) > 1 {
             return Err(Some("Multipart: Multiple boundary parameters in C-T."));
         }
@@ -138,11 +145,6 @@ impl Multipart {
             }
         }
 
-        // Case-insensitive test for the string "boundary" in the boundary.
-        if Self::count_boundary_params(&self.boundary) != 0 {
-            return Err(Some("Multipart: Invalid boundary in C-T (content)."));
-        }
-
         // Some frameworks are known to incorrectly include a charset=
         // parameter after the boundary. Doing so is not RFC-compliant, but
         // we will tolerate it.
@@ -180,6 +182,15 @@ mod tests {
     fn helpers() {
         assert_eq!(Multipart::count_boundary_params(b"a; BOUNDARY=1; boundary"), 1);
         assert_eq!(Multipart::count_boundary_params(b"boundary=1 boundary=2"), 2);
+        assert_eq!(Multipart::count_boundary_params(b"boundary=1;boundary=2"), 2);
+        assert_eq!(Multipart::count_boundary_params(b"boundary=1, Boundary \t=2"), 2);
+        assert_eq!(Multipart::count_boundary_params(b"boundary=aBoundary=2"), 2);
+        assert_eq!(Multipart::count_boundary_params(b"boundary=\"boundary=2\""), 2);
+        assert_eq!(Multipart::count_boundary_params(b"boundaryboundary=1"), 1);
+        // The word without a `=` after it names no parameter.
+        assert_eq!(Multipart::count_boundary_params(b"boundary=----geckoformboundary4a7;charset=UTF-8"), 1);
+        assert_eq!(Multipart::count_boundary_params(b"boundary=x; charset=boundary"), 1);
+        assert_eq!(Multipart::count_boundary_params(b"boundary=x; boundary2=z; boundary"), 1);
         assert!(Multipart::boundary_characters_valid(b"a b"));
         assert!(!Multipart::boundary_characters_valid(b"a "));
         assert!(!Multipart::boundary_characters_valid(b"a;b"));
