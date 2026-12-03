@@ -1,17 +1,11 @@
 //! Operating system helpers: environment, files and directories, resource
-//! lookup, CPU time and local time formatting.
+//! lookup and local time formatting.
 
 use jiff::fmt::strtime;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
 pub use modsecurity_compat::errno::strerror;
-
-/// The process CPU time in seconds.
-pub fn cpu_seconds() -> f64 {
-    let t = rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
-    t.tv_sec as f64 + (t.tv_nsec as f64 / 1_000_000_000.0)
-}
 
 /// The result of [`find_resource`].
 #[derive(Debug, Clone, PartialEq, Eq)]

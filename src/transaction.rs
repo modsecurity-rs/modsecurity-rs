@@ -155,8 +155,9 @@ pub struct Transaction<'a> {
     pub(crate) id: String,
     /// Creation time, in seconds since the epoch.
     pub(crate) time_stamp: i64,
-    /// CPU time at creation, base of the `DURATION` variable.
-    pub(crate) cpu_time_at_creation: f64,
+    /// When it was created, on the monotonic clock: `DURATION` counts
+    /// from here.
+    pub(crate) created: std::time::Instant,
     pub(crate) http: HttpData,
     pub(crate) vars: TransactionVariables,
     pub(crate) collections: Collections<'a>,
@@ -208,7 +209,7 @@ impl<'a> Transaction<'a> {
             rules,
             id: transaction_id(id, timestamp),
             time_stamp: timestamp,
-            cpu_time_at_creation: crate::utils::system::cpu_seconds(),
+            created: std::time::Instant::now(),
             http: HttpData {
                 client_ip_address: String::new(),
                 client_port: 0,

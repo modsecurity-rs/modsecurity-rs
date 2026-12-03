@@ -4,13 +4,13 @@
 
 use crate::instance::{MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM};
 use crate::transaction::Transaction;
-use crate::utils::system::{cpu_seconds, localtime, now, strftime_local};
+use crate::utils::system::{localtime, now, strftime_local};
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Computed {
-    /// CPU seconds since the transaction was created.
+    /// The time since the transaction was created, in seconds.
     Duration,
     ModsecBuild,
     HighestSeverity,
@@ -35,8 +35,11 @@ impl Computed {
         // The value is named with a constant, whatever the spelling of the
         // variable in the rule.
         let (key, value): (&str, String) = match self {
-            // Seconds with six decimals.
-            Computed::Duration => ("DURATION", format!("{:.6}", cpu_seconds() - t.cpu_time_at_creation)),
+            // Elapsed time on the monotonic clock: waiting counts, a change
+            // of the system time does not. In seconds with six decimals:
+            // the regression test issue-1725.json expects `0.[0-9]+`. (The
+            // reference manual says milliseconds.)
+            Computed::Duration => ("DURATION", format!("{:.6}", t.created.elapsed().as_secs_f64())),
             // Each part is zero padded to two digits.
             Computed::ModsecBuild => (
                 "MODSEC_BUILD",

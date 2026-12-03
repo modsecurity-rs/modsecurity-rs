@@ -575,10 +575,6 @@ mod tests {
         // Sic: WEBAPPID values have an empty name.
         assert_eq!(eval(&var("WEBAPPID", sel_none()), &t, None), vec![("".into(), "bisteka".into())]);
 
-        let d = eval(&var("DURATION", sel_none()), &t, None);
-        assert_eq!(d[0].0, "DURATION");
-        assert!(d[0].1.contains('.') && d[0].1.split('.').nth(1).unwrap().len() == 6);
-
         let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
         for (tok, len) in
             [("TIME_DAY", 2), ("TIME_HOUR", 2), ("TIME_MIN", 2), ("TIME_SEC", 2), ("TIME_WDAY", 1), ("TIME_YEAR", 4)]
@@ -594,6 +590,29 @@ mod tests {
         assert_eq!(time.0, "TIME");
         assert_eq!(time.1.len(), 8);
         assert_eq!(&time.1[2..3], ":");
+    }
+
+    /// `DURATION` is the time since the transaction was created, waiting
+    /// included (the process uses no CPU time while it sleeps), in seconds
+    /// with six decimals.
+    #[test]
+    fn duration_is_the_elapsed_time() {
+        let ms = ModSecurity::new();
+        let rules = RulesSet::new();
+        let t = Transaction::new(&ms, &rules, None);
+        let duration = || {
+            let values = eval(&var("DURATION", sel_none()), &t, None);
+            assert_eq!(values[0].0, "DURATION");
+            let (seconds, decimals) = values[0].1.split_once('.').expect("decimals");
+            assert!(decimals.len() == 6 && decimals.bytes().all(|c| c.is_ascii_digit()), "{values:?}");
+            assert!(!seconds.is_empty() && seconds.bytes().all(|c| c.is_ascii_digit()), "{values:?}");
+            values[0].1.parse::<f64>().unwrap()
+        };
+        let at_start = duration();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let later = duration();
+        assert!(at_start < 30.0, "{at_start}");
+        assert!((0.03..60.0).contains(&later) && later - at_start >= 0.03, "{at_start} {later}");
     }
 
     /// A regex selector that does not compile refuses the configuration,

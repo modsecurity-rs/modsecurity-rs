@@ -125,7 +125,7 @@ rand = "0.9"
 # Local time and strftime-style formatting (audit log timestamps and
 # directories, TIME* variables); replaces libc localtime_r/strftime.
 jiff = "0.2"
-rustix = { version = "1.1.6", features = ["system", "fs", "process", "time"] }
+rustix = { version = "1.1.6", features = ["system", "fs", "process"] }
 nix = { version = "0.31.3", default-features = false, features = ["net"] }
 # ACMP, the crit-bit IP tree, the libstdc++-ordered multimap and the
 # yajl-compatible JSON: what reproduces C++ behavior.
