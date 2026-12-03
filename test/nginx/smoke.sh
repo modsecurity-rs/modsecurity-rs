@@ -28,7 +28,8 @@ work=${WORK_DIR:-$root/target/nginx-smoke}
 rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
     "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage" "$work/html/bigresp" \
-    "$work/html/query" "$work/html/empty" "$work/html/noconn"
+    "$work/html/query" "$work/html/empty" "$work/html/noconn" \
+    "$work/html/ssi"
 work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 
@@ -42,6 +43,8 @@ printf 'errbody\n' > "$work/html/errbody/index.txt"
 printf 'query\n' > "$work/html/query/index.txt"
 : > "$work/html/empty/zero.txt"
 printf 'noconn\n' > "$work/html/noconn/index.txt"
+printf 'chunked\n' > "$work/html/ssi/te.txt"
+printf 'close\n' > "$work/html/ssi/close.txt"
 printf 'the error page\n' > "$work/html/errpage/err.txt"
 head -c 200000 /dev/zero | tr '\0' b > "$work/html/bigresp/big.txt"
 
@@ -75,6 +78,11 @@ SecRule REQUEST_URI "@beginsWith /empty/" "id:1009,phase:3,deny,status:403,chain
 # phase 3: a response without a Connection header (HTTP/2 has none)
 SecRule REQUEST_URI "@beginsWith /noconn/" "id:1010,phase:3,deny,status:403,chain"
     SecRule &RESPONSE_HEADERS:Connection "@eq 0"
+# phase 3: Transfer-Encoding and Connection of a response of unknown length
+SecRule REQUEST_URI "@beginsWith /ssi/te" "id:1011,phase:3,deny,status:403,chain"
+    SecRule RESPONSE_HEADERS:Transfer-Encoding "@streq chunked"
+SecRule REQUEST_URI "@beginsWith /ssi/close" "id:1012,phase:3,deny,status:403,chain"
+    SecRule RESPONSE_HEADERS:Connection "@streq close"
 RULES
 
 # HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
@@ -112,6 +120,8 @@ http {
         location = /auth { internal; return 204; }
         location /upload/ { error_page 405 =200 \$uri; }
         location /badbody/ { error_page 400 /errpage/err.txt; }
+        # A response whose length nginx does not know (SSI removes it).
+        location /ssi/ { ssi on; ssi_types text/plain; }
         # The static handler answers QUERY with 405: a request ModSecurity
         # let through gets the file.
         location /query/ { error_page 405 =200 \$uri; }
@@ -175,6 +185,21 @@ if [ -n "$http2" ]; then
         --http2-prior-knowledge "$base/noconn/index.txt"
 else
     echo "skipped phase 3 sees no Connection header in an HTTP/2 response: nginx or curl without HTTP/2"
+fi
+
+# A response of unknown length: nginx sends it in chunks to an HTTP/1.1
+# client, and closes the connection to end it for an HTTP/1.0 client, even
+# one that asked for keep-alive. It decides after the connector's header
+# filter ran.
+check "phase 3 sees the Transfer-Encoding of a response of unknown length" 403 "$base/ssi/te.txt"
+check "phase 3 sees no Transfer-Encoding in a response to HTTP/1.0" 200 --http1.0 "$base/ssi/te.txt"
+check "phase 3 sees Connection: close for a response of unknown length to HTTP/1.0" 403 \
+    --http1.0 -H 'Connection: keep-alive' "$base/ssi/close.txt"
+check "phase 3 sees Connection: keep-alive for a response sent in chunks" 200 "$base/ssi/close.txt"
+if [ -n "$http2" ]; then
+    check "phase 3 sees no Transfer-Encoding in an HTTP/2 response" 200 --http2-prior-knowledge "$base/ssi/te.txt"
+else
+    echo "skipped phase 3 sees no Transfer-Encoding in an HTTP/2 response: nginx or curl without HTTP/2"
 fi
 
 # The headers are already on their way when phase 4 denies: nginx closes the

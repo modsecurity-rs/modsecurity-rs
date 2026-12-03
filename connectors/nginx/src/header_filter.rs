@@ -8,7 +8,7 @@ use nginx_sys::{
 
 use crate::context::{Ctx, finalize_from_filter};
 use crate::intervention::process_intervention;
-use crate::nginx::{Request, catch_panic};
+use crate::nginx::{Framing, Request, catch_panic};
 
 static mut NGX_HTTP_NEXT_HEADER_FILTER: ngx_http_output_header_filter_pt = None;
 
@@ -32,7 +32,13 @@ pub fn store_header(ctx: &mut Ctx, name: &[u8], value: &[u8]) {
 fn add_headers_nginx_generates(request: &Request<'_>, ctx: &mut Ctx) {
     add_header(ctx, b"Server", request.server_header());
     add_header(ctx, b"Date", &request.date_header());
-    if let Some(length) = request.content_length() {
+    // `Connection`, `Keep-Alive` and `Transfer-Encoding` are fields of an
+    // HTTP/1.x response head only: HTTP/2 and HTTP/3 have no such fields,
+    // and their header filters write none.
+    let framing = (!request.is_http2() && !request.is_http3()).then(|| request.http1_framing());
+    // A body sent in chunks has no `Content-Length`: the chunked filter
+    // removes the one of a response with trailers.
+    if let Some(length) = request.content_length().filter(|_| !framing.as_ref().is_some_and(|f| f.chunked)) {
         add_header(ctx, b"Content-Length", length.to_string().as_bytes());
     }
     if let Some(content_type) = request.content_type() {
@@ -42,11 +48,8 @@ fn add_headers_nginx_generates(request: &Request<'_>, ctx: &mut Ctx) {
         add_header(ctx, b"Last-Modified", &last_modified);
     }
 
-    // `Connection`, `Keep-Alive` and `Transfer-Encoding` are fields of an
-    // HTTP/1.x response head only: HTTP/2 and HTTP/3 have no such fields,
-    // and their header filters write none.
-    if !request.is_http2() && !request.is_http3() {
-        add_connection_headers(request, ctx);
+    if let Some(framing) = framing {
+        add_connection_headers(request, &framing, ctx);
     }
     if request.gzip_vary() {
         add_header(ctx, b"Vary", b"Accept-Encoding");
@@ -55,10 +58,10 @@ fn add_headers_nginx_generates(request: &Request<'_>, ctx: &mut Ctx) {
 
 /// Sends the headers about the connection that nginx writes in an HTTP/1.x
 /// response head.
-fn add_connection_headers(request: &Request<'_>, ctx: &mut Ctx) {
+fn add_connection_headers(request: &Request<'_>, framing: &Framing, ctx: &mut Ctx) {
     let connection: &[u8] = if request.is_upgrade() {
         b"upgrade"
-    } else if request.keepalive() {
+    } else if framing.keepalive {
         if let Some(timeout) = request.keepalive_header_timeout() {
             add_header(ctx, b"Keep-Alive", format!("timeout={}", timeout).as_bytes());
         }
@@ -68,7 +71,7 @@ fn add_connection_headers(request: &Request<'_>, ctx: &mut Ctx) {
     };
     add_header(ctx, b"Connection", connection);
 
-    if request.chunked() {
+    if framing.chunked {
         add_header(ctx, b"Transfer-Encoding", b"chunked");
     }
 }

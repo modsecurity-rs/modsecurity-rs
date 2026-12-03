@@ -17,13 +17,14 @@ use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 
 use nginx_sys::{
-    NGINX_VER, NGX_HTTP_NO_CONTENT, NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10,
-    NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_HTTP_VERSION_30, NGX_OK, ngx_cached_http_time, ngx_chain_t,
-    ngx_connection_local_sockaddr, ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t,
-    ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases, ngx_http_core_srv_conf_t,
-    ngx_http_filter_finalize_request, ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time,
-    ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t,
-    ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    NGINX_VER, NGX_HTTP_HEAD, NGX_HTTP_NO_CONTENT, NGX_HTTP_NOT_MODIFIED, NGX_HTTP_OK, NGX_HTTP_SWITCHING_PROTOCOLS,
+    NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10, NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_HTTP_VERSION_30, NGX_OK,
+    ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr, ngx_http_client_body_handler_pt,
+    ngx_http_complex_value, ngx_http_complex_value_t, ngx_http_core_loc_conf_t, ngx_http_core_module,
+    ngx_http_core_run_phases, ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request,
+    ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time, ngx_inet_get_port, ngx_int_t,
+    ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pnalloc, ngx_pool_cleanup_add,
+    ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -149,6 +150,15 @@ impl<'c> Iterator for Buffers<'c> {
             Some(Buffer { data, last: (*buf).last_buf() != 0 })
         }
     }
+}
+
+/// The framing of an HTTP/1.x response ([`Request::http1_framing`]).
+pub struct Framing {
+    /// The body is sent in chunks (`Transfer-Encoding: chunked`, and no
+    /// `Content-Length`).
+    pub chunked: bool,
+    /// The connection is kept alive after the response.
+    pub keepalive: bool,
 }
 
 /// Calls `f` with the name and value of each header of a list.
@@ -612,10 +622,47 @@ impl<'r> Request<'r> {
         unsafe { (*self.as_ptr()).headers_out.status == NGX_HTTP_SWITCHING_PROTOCOLS as usize }
     }
 
-    /// Whether the connection is kept alive after the response.
-    pub fn keepalive(&self) -> bool {
-        // SAFETY: a read of a valid request.
-        unsafe { (*self.as_ptr()).keepalive() != 0 }
+    /// How nginx will end the body of an HTTP/1.x response, and whether it
+    /// will keep the connection.
+    ///
+    /// The filters that decide run after the header filter of this module,
+    /// so `r->chunked` and `r->keepalive` do not say it yet. This is the
+    /// decision of `ngx_http_chunked_header_filter` (a body of unknown
+    /// length, or one with trailers, is sent in chunks to an HTTP/1.1
+    /// client unless `chunked_transfer_encoding` is off; when it cannot be,
+    /// the connection is closed to end it) and of `ngx_http_header_filter`
+    /// (no keep-alive while nginx shuts down), on the response as it is
+    /// here. A filter between this module's and the chunked filter that
+    /// removes the length (gzip, when it compresses the response) still
+    /// changes the outcome.
+    pub fn http1_framing(&self) -> Framing {
+        // SAFETY: reads of a valid request and of its core configuration;
+        // ngx_terminate and ngx_exiting are flags nginx maintains.
+        unsafe {
+            let r = self.as_ptr();
+            let status = (*r).headers_out.status;
+            let unknown_length = (*r).headers_out.content_length_n == -1;
+            let mut chunked = (*r).chunked() != 0;
+            let mut keepalive = (*r).keepalive() != 0;
+
+            let has_body = status != NGX_HTTP_NOT_MODIFIED as usize
+                && status != NGX_HTTP_NO_CONTENT as usize
+                && status >= NGX_HTTP_OK as usize
+                && (*r).method != NGX_HTTP_HEAD as usize;
+            if has_body && (unknown_length || (*r).expect_trailers() != 0) {
+                if (*r).http_version >= NGX_HTTP_VERSION_11 as usize
+                    && (*self.core_loc_conf()).chunked_transfer_encoding != 0
+                {
+                    chunked = true;
+                } else if unknown_length {
+                    keepalive = false;
+                }
+            }
+
+            let stopping = ptr::read_volatile(ptr::addr_of!(nginx_sys::ngx_terminate)) != 0
+                || ptr::read_volatile(ptr::addr_of!(nginx_sys::ngx_exiting)) != 0;
+            Framing { chunked, keepalive: keepalive && !stopping }
+        }
     }
 
     /// `keepalive_timeout`'s second parameter: the timeout nginx announces
@@ -624,12 +671,6 @@ impl<'r> Request<'r> {
         // SAFETY: a read of the core configuration.
         let timeout = unsafe { (*self.core_loc_conf()).keepalive_header };
         (timeout != 0).then_some(timeout)
-    }
-
-    /// Whether the response body is sent in chunks.
-    pub fn chunked(&self) -> bool {
-        // SAFETY: a read of a valid request.
-        unsafe { (*self.as_ptr()).chunked() != 0 }
     }
 
     /// Whether nginx adds `Vary: Accept-Encoding` (`gzip_vary`).
