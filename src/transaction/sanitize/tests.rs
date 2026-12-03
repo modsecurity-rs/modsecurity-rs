@@ -514,3 +514,84 @@ fn messages() {
     assert!(json.contains(r#""data":"***** ****""#), "{json}");
     assert!(json.contains(r#""tags":["t-*****"]"#), "{json}");
 }
+
+/// The audit log entries of a POST of `body` with `parts`: native and
+/// JSON.
+fn entries(conf: &str, content_type: &str, body: &[u8], parts: &str) -> (String, String) {
+    let ms = ModSecurity::new();
+    let mut rules = new_rules();
+    rules.load(&format!("SecRuleEngine On\n{conf}\n")).unwrap();
+    let mut t = Transaction::with_id(&ms, &rules, "ID", None);
+    t.process_uri(b"/upload", b"POST", b"1.1");
+    t.add_request_header(b"Content-Type", content_type.as_bytes());
+    t.process_request_headers();
+    t.append_request_body(body);
+    t.process_request_body();
+    t.process_logging();
+    let parts = Parts::from_letters(parts);
+    let native = String::from_utf8(format::native(&t, parts, "X", "")).unwrap();
+    (native, String::from_utf8(format::json(&t, parts)).unwrap())
+}
+
+/// Part I of the audit log is the request body without the content of
+/// uploaded files: the form fields of a multipart body as a URL-encoded
+/// form, in the order of the body and with the hidden values hidden; any
+/// other body as part C writes it. It replaces part C: with both, C has
+/// the body and I stays a header. Parts J and K are a header. (Part I
+/// was a header and nothing, so that the recommended `ABIJDEFHZ` logged
+/// no request body; owasp-modsecurity/ModSecurity#3109, #2684.)
+#[test]
+fn part_i_is_the_request_body_without_the_files() {
+    let multipart = "multipart/form-data; boundary=xyz";
+    let body = b"--xyz\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nmy file & more=1\r\n\
+        --xyz\r\nContent-Disposition: form-data; name=\"upload\"; filename=\"a.bin\"\r\n\
+        Content-Type: application/octet-stream\r\n\r\nFILE-CONTENT-0123456789\r\n\
+        --xyz\r\nContent-Disposition: form-data; name=\"pass word\"\r\n\r\ns3cret\r\n\
+        --xyz\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\n\xc3\xa9_-.*~\r\n--xyz--\r\n";
+    let access = "SecRequestBodyAccess On";
+    let part = |native: &str, letter: &str| -> Option<String> {
+        let (_, after) = native.split_once(&format!("--X-{letter}--\n"))?;
+        Some(after.split("--X-").next().unwrap().to_string())
+    };
+    let json_body = |json: &str| -> Option<String> {
+        let (_, after) = json.split_once("\"body\":\"")?;
+        Some(after.split('"').next().unwrap().to_string())
+    };
+
+    let compact = "title=my+file+%26+more%3D1&pass+word=s3cret&b=%C3%A9_-.*%7E";
+    let (native, json) = entries(access, multipart, body, "ABIJKZ");
+    assert_eq!(part(&native, "I").as_deref(), Some(&*format!("{compact}\n\n")), "{native}");
+    assert!(!native.contains("FILE-CONTENT") && !json.contains("FILE-CONTENT"), "{native}{json}");
+    assert_eq!(json_body(&json).as_deref(), Some(compact), "{json}");
+    // J and K: a header only.
+    assert_eq!((part(&native, "J").as_deref(), part(&native, "K").as_deref()), (Some("\n"), Some("\n")), "{native}");
+
+    // A hidden argument is hidden there too.
+    let hide = format!("{access}\nSecAction \"id:1,phase:1,pass,nolog,sanitiseArg:'pass word'\"");
+    let (native, json) = entries(&hide, multipart, body, "AIZ");
+    let hidden = compact.replace("s3cret", "******");
+    assert_eq!(part(&native, "I").as_deref(), Some(&*format!("{hidden}\n\n")), "{native}");
+    assert_eq!(json_body(&json).as_deref(), Some(&*hidden), "{json}");
+
+    // Another kind of body is written as it is.
+    let form = "application/x-www-form-urlencoded";
+    let (native, json) = entries(access, form, b"a=1&b=%20x", "AIZ");
+    assert_eq!(part(&native, "I").as_deref(), Some("a=1&b=%20x\n\n"), "{native}");
+    assert_eq!(json_body(&json).as_deref(), Some("a=1&b=%20x"), "{json}");
+    let (native, _) = entries(access, "application/json", b"{\"a\": 1}", "AIZ");
+    assert_eq!(part(&native, "I").as_deref(), Some("{\"a\": 1}\n\n"), "{native}");
+
+    // With part C as well, C has the body (the files too) and I is a
+    // header.
+    let (native, json) = entries(access, multipart, body, "ACIZ");
+    assert!(part(&native, "C").unwrap().contains("FILE-CONTENT-0123456789"), "{native}");
+    assert_eq!(part(&native, "I").as_deref(), Some("\n"), "{native}");
+    assert!(json.contains("FILE-CONTENT-0123456789"), "{json}");
+    assert_eq!(json.matches("\"body\"").count(), 1, "{json}");
+
+    // No body, or no access to it: a header.
+    let (native, json) = entries(access, form, b"", "AIZ");
+    assert_eq!((part(&native, "I").as_deref(), json_body(&json).as_deref()), (Some("\n"), Some("")), "{native}");
+    let (native, json) = entries("SecRequestBodyAccess Off", multipart, body, "AIZ");
+    assert_eq!((part(&native, "I").as_deref(), json_body(&json).as_deref()), (Some("\n"), Some("")), "{native}");
+}

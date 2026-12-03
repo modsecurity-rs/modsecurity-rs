@@ -122,7 +122,8 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
     if parts.contains(Parts::D) {
         section(&mut a, "D");
         line(&mut a, p);
-        // Not implemented: part D has a header and no content.
+        // Reserved (intermediary response headers): a header and no
+        // content.
     }
     if parts.contains(Parts::E) && !t.http.response_body.is_empty() {
         let body = to_hex_if_needed(&t.http.response_body, false);
@@ -150,7 +151,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
     if parts.contains(Parts::G) {
         section(&mut a, "G");
         a.push(b'\n');
-        // Not implemented: part G has a header and no content.
+        // Reserved (the actual response body): a header and no content.
     }
     if parts.contains(Parts::H) {
         section(&mut a, "H");
@@ -162,9 +163,21 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         line(&mut a, p);
     }
     if parts.contains(Parts::I) {
+        // The request body without the content of uploaded files. It
+        // replaces part C: with both, C has the body and this is a header.
         section(&mut a, "I");
+        if !parts.contains(Parts::C) {
+            let body = t.logged_compact_request_body();
+            if !body.is_empty() {
+                a.extend_from_slice(p);
+                line(&mut a, &body);
+            }
+        }
         line(&mut a, p);
     }
+    // Parts J (the uploaded files) and K (the rules that matched) are a
+    // header and no content: the transaction keeps no record of each
+    // uploaded file, nor of the rules that matched without a message.
     if parts.contains(Parts::J) {
         section(&mut a, "J");
         line(&mut a, p);
@@ -206,8 +219,12 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     g.add("http_version", t.http.http_version.as_bytes());
     g.add("hostname", t.http.request_host_name.as_bytes());
     g.add("uri", &t.logged_uri());
+    // Part I, the body without the content of uploaded files, replaces
+    // part C: with both, the body is the whole one.
     if parts.contains(Parts::C) {
         g.add("body", to_hex_if_needed(&t.logged_request_body(), false).as_bytes());
+    } else if parts.contains(Parts::I) {
+        g.add("body", to_hex_if_needed(&t.logged_compact_request_body(), false).as_bytes());
     }
     if parts.contains(Parts::B) {
         g.string(b"headers");

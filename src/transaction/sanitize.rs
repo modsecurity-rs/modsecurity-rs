@@ -429,12 +429,58 @@ impl Transaction<'_> {
         Cow::Owned(logged)
     }
 
+    /// The request body without the content of uploaded files (part I of
+    /// the audit log, the "compact request body"). A multipart body is
+    /// written as a URL-encoded form of its fields, in the order of the
+    /// body, the hidden values hidden; what was read of it when it did
+    /// not parse to its end. Any other body is
+    /// [`Self::logged_request_body`].
+    pub(crate) fn logged_compact_request_body(&self) -> Cow<'_, [u8]> {
+        if !matches!(self.body.parsed, Some(ParsedBody::Multipart { .. })) || self.body.withheld {
+            return self.logged_request_body();
+        }
+        // The fields are the arguments of the body: files are not
+        // arguments. The collection has its own order; the origin of a
+        // value is where it is in the body.
+        let mut fields = Vec::new();
+        self.vars.args_post.resolve(&mut fields);
+        fields.sort_by_key(|v| v.origin().first().map_or(0, |o| o.offset));
+        let sanitize = &self.outcome.sanitize;
+        let mut form = Vec::new();
+        for v in &fields {
+            let name = v.key();
+            if !form.is_empty() {
+                form.push(b'&');
+            }
+            push_form_encoded(&mut form, name);
+            form.push(b'=');
+            let mut value = v.value().to_vec();
+            sanitize.apply(Place::Argument, name, &mut value);
+            push_form_encoded(&mut form, &value);
+        }
+        Cow::Owned(form)
+    }
+
     /// The arguments `resolve` gives whose name is hidden.
     fn hidden_arguments(&self, resolve: impl Fn(&Self, &mut Vec<VariableValue>)) -> Vec<VariableValue> {
         let mut l = Vec::new();
         resolve(self, &mut l);
         l.retain(|v| self.outcome.sanitize.hides(Place::Argument, v.key()));
         l
+    }
+}
+
+/// Appends `text` as a name or a value of a URL-encoded form: letters,
+/// digits and `*-._` as they are (a hidden byte stays a `*`), a space as
+/// `+`, any other byte as `%XX`.
+fn push_form_encoded(form: &mut Vec<u8>, text: &[u8]) {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    for &c in text {
+        match c {
+            b' ' => form.push(b'+'),
+            c if c.is_ascii_alphanumeric() || b"*-._".contains(&c) => form.push(c),
+            c => form.extend_from_slice(&[b'%', DIGITS[usize::from(c >> 4)], DIGITS[usize::from(c & 15)]]),
+        }
     }
 }
 
