@@ -7,6 +7,11 @@
 //! the arguments given so far stay, and the error is the one yajl reports
 //! for a cancelled parse.
 //!
+//! An error is the parser's text (yajl's) on one line, without the line
+//! feed yajl ends it with, and after it the reason the processor stopped
+//! for, if it did: `parse error: client cancelled parse via callback
+//! return value. Parsing depth limit exceeded`.
+//!
 //! The names of the arguments of one body have a limit on their total size
 //! (`crate::names`); past it, parsing stops with an error.
 
@@ -17,8 +22,17 @@ use modsecurity_compat::json::{JsonHandler, parse};
 use crate::names::NameBudget;
 
 const JSON_DEPTH_LIMIT_DEFAULT: u32 = 10000;
-const JSON_DEPTH_LIMIT_EXCEEDED_MSG: &str = ". Parsing depth limit exceeded";
-const JSON_NAMES_LIMIT_EXCEEDED_MSG: &str = ". Argument names too long";
+const JSON_DEPTH_LIMIT_EXCEEDED_MSG: &str = "Parsing depth limit exceeded";
+const JSON_NAMES_LIMIT_EXCEEDED_MSG: &str = "Argument names too long";
+
+/// Adds `reason` to `error` as a sentence of its own.
+fn add_reason(error: &mut String, reason: &str) {
+    if !error.ends_with('.') {
+        error.push('.');
+    }
+    error.push(' ');
+    error.push_str(reason);
+}
 
 /// An open array or object.
 #[derive(Debug)]
@@ -100,11 +114,13 @@ impl Json {
         let result = parse(body, &mut parser);
         let names_too_long = parser.names_too_long;
         result.map_err(|mut error| {
+            // The parser ends its text with a line feed, as yajl does.
+            error.truncate(error.trim_end_matches('\n').len());
             if self.depth_limit_exceeded {
-                error.push_str(JSON_DEPTH_LIMIT_EXCEEDED_MSG);
+                add_reason(&mut error, JSON_DEPTH_LIMIT_EXCEEDED_MSG);
             }
             if names_too_long {
-                error.push_str(JSON_NAMES_LIMIT_EXCEEDED_MSG);
+                add_reason(&mut error, JSON_NAMES_LIMIT_EXCEEDED_MSG);
             }
             error
         })
@@ -327,7 +343,7 @@ mod tests {
         let (count, total, result) = names(&body);
         assert_eq!(
             result.unwrap_err(),
-            "parse error: client cancelled parse via callback return value\n. Argument names too long"
+            "parse error: client cancelled parse via callback return value. Argument names too long"
         );
         assert!(total <= NAMES_BASE + NAMES_PER_BODY_BYTE * body.len(), "{total}");
         assert!(count < 10_000, "{count}");

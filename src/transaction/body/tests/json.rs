@@ -56,12 +56,47 @@ mod tests {
     #[test]
     fn errors() {
         let (_, err) = args(b"a", None, None);
-        assert_eq!(err, "JSON parsing error: lexical error: invalid char in json text.\n");
+        assert_eq!(err, "JSON parsing error: lexical error: invalid char in json text.");
         let (a, err) = args(br#"{"a":[1,2"#, None, None);
-        assert_eq!(err, "JSON parsing error: parse error: premature EOF\n");
+        assert_eq!(err, "JSON parsing error: parse error: premature EOF");
         assert_eq!(a.len(), 2);
         let (_, err) = args(br#"{"a":1} x"#, None, None);
-        assert_eq!(err, "JSON parsing error: parse error: trailing garbage\n");
+        assert_eq!(err, "JSON parsing error: parse error: trailing garbage");
+    }
+
+    /// The error of the processor is one line: the `logdata` of a rule
+    /// that reports it does not end with a line feed (`\x0a`), and a
+    /// reason the processor adds is a sentence after it. (The text was
+    /// yajl's, which ends with a line feed:
+    /// `[data "JSON parsing error: parse error: trailing garbage\x0a"]`;
+    /// owasp-modsecurity/ModSecurity#2278.)
+    #[test]
+    fn the_error_message_is_one_line() {
+        let ms = ModSecurity::new();
+        let mut rules = new_rules();
+        rules
+            .load(
+                "SecRuleEngine On\nSecRequestBodyAccess On\nSecRequestBodyJsonDepthLimit 1\n\
+                 SecRule REQBODY_ERROR \"!@eq 0\" \"id:200002,phase:2,pass,log,logdata:'%{reqbody_error_msg}'\"",
+            )
+            .unwrap();
+        let logged = |body: &[u8]| {
+            let headers: &[(&[u8], &[u8])] = &[(b"Content-Type", b"application/json")];
+            let t = run(&ms, &rules, headers, body, Some(RequestBodyProcessor::Json));
+            let line = t.rule_messages()[0].error_log(&t);
+            let data = line.split("[data \"").nth(1).unwrap().split("\"]").next().unwrap().to_string();
+            assert_eq!(t.vars.reqbody_error_msg.value(), t.vars.reqbody_processor_error_msg.value());
+            assert_eq!(t.vars.reqbody_error_msg.value(), data.as_bytes());
+            data
+        };
+        assert_eq!(logged(br#"{"a":1} x"#), "JSON parsing error: parse error: trailing garbage");
+        assert_eq!(logged(br#"{"a":"#), "JSON parsing error: parse error: premature EOF");
+        assert_eq!(logged(b"{a}"), "JSON parsing error: lexical error: invalid char in json text.");
+        assert_eq!(
+            logged(br#"{"a":{"b":1}}"#),
+            "JSON parsing error: parse error: client cancelled parse via callback return value. \
+             Parsing depth limit exceeded"
+        );
     }
 
     #[test]
@@ -73,12 +108,12 @@ mod tests {
         let (a, err) = args(body, Some("4"), None);
         assert_eq!(
             err,
-            "JSON parsing error: parse error: client cancelled parse via callback return value\n. Parsing depth limit exceeded"
+            "JSON parsing error: parse error: client cancelled parse via callback return value. Parsing depth limit exceeded"
         );
         assert!(a.is_empty());
 
         let (a, err) = args(br#"{"a":1,"b":2,"c":3}"#, None, Some("2"));
-        assert_eq!(err, "JSON parsing error: parse error: client cancelled parse via callback return value\n");
+        assert_eq!(err, "JSON parsing error: parse error: client cancelled parse via callback return value");
         assert_eq!(a, pairs(&[("json.a", "1"), ("json.b", "2")]));
     }
 
@@ -102,7 +137,7 @@ mod tests {
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
         assert_eq!(
             t.vars.reqbody_processor_error_msg.value(),
-            b"JSON parsing error: parse error: client cancelled parse via callback return value\n. Argument names too long"
+            b"JSON parsing error: parse error: client cancelled parse via callback return value. Argument names too long"
         );
         assert!(t.vars.args.len() < 10_000);
     }
@@ -113,7 +148,7 @@ mod tests {
         let rules = new_rules();
         let mut t = run(&ms, &rules, &[], br#"{"a":[1,2"#, Some(RequestBodyProcessor::Json));
         let error = t.vars.reqbody_error_msg.value().to_vec();
-        assert_eq!(error, b"JSON parsing error: parse error: premature EOF\n");
+        assert_eq!(error, b"JSON parsing error: parse error: premature EOF");
         t.http.request_body = b"[3]".to_vec();
         t.process_request_body();
         assert_eq!(t.vars.args.resolve_first(b"json.a.array_2.array_0").unwrap(), b"3");
@@ -133,7 +168,7 @@ mod tests {
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         t.http.request_body = b"x".to_vec();
         t.process_request_body();
-        let error = b"JSON parsing error: lexical error: invalid char in json text.\n. Parsing depth limit exceeded";
+        let error = b"JSON parsing error: lexical error: invalid char in json text. Parsing depth limit exceeded";
         assert_eq!(t.vars.reqbody_error_msg.value(), error);
         t.http.request_body.clear();
         t.process_request_body();
