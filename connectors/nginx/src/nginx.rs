@@ -161,18 +161,17 @@ pub struct Framing {
     pub keepalive: bool,
 }
 
-/// Calls `f` with the name and value of each header of a list.
+/// Calls `f` with each header of a list.
 ///
 /// # Safety
 /// `part` must be the first part of a valid list of `ngx_table_elt_t`.
-unsafe fn for_each_header(mut part: *const ngx_list_part_t, mut f: impl FnMut(&[u8], &ngx_str_t)) {
+unsafe fn for_each_header(mut part: *const ngx_list_part_t, mut f: impl FnMut(&ngx_table_elt_t)) {
     // SAFETY: walks nelts elements of each part, following `next`.
     unsafe {
         while !part.is_null() {
             let data = (*part).elts as *const ngx_table_elt_t;
             for i in 0..(*part).nelts {
-                let h = &*data.add(i);
-                f(h.key.as_bytes(), &h.value);
+                f(&*data.add(i));
             }
             part = (*part).next;
         }
@@ -330,16 +329,15 @@ impl<'r> Request<'r> {
     /// one, or else the `server_name` of the server (`_` in the default
     /// configuration); `None` when both are empty.
     pub fn host_name(&self) -> Option<&'r [u8]> {
-        // SAFETY: srv_conf has an entry for the core module. The request's
-        // headers and the server's configuration outlive the request.
+        // SAFETY: the request's headers and the server's configuration
+        // outlive the request.
         unsafe {
             let r = self.as_ptr();
             if (*r).headers_in.server.len > 0 {
                 return Some(bytes(&(*r).headers_in.server));
             }
-            let cscf =
-                *(*r).srv_conf.add((*ptr::addr_of!(ngx_http_core_module)).ctx_index) as *mut ngx_http_core_srv_conf_t;
-            ((*cscf).server_name.len > 0).then(|| bytes(&(*cscf).server_name))
+            let server_name = &(*self.core_srv_conf()).server_name;
+            (server_name.len > 0).then(|| bytes(server_name))
         }
     }
 
@@ -375,7 +373,7 @@ impl<'r> Request<'r> {
     /// Calls `f` with the name and value of each request header.
     pub fn for_each_header_in(&self, mut f: impl FnMut(&[u8], &[u8])) {
         // SAFETY: the request's list of headers.
-        unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |name, value| f(name, bytes(value))) };
+        unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |h| f(h.key.as_bytes(), bytes(&h.value))) };
     }
 
     /// Whether the request is a subrequest (of `auth_request`, SSI,
@@ -535,10 +533,86 @@ impl<'r> Request<'r> {
 
     /// Calls `f` with the name and value of each response header of the
     /// list of headers (nginx keeps some outside of it, see the other
-    /// methods).
+    /// methods). A relative `Location` is given as the absolute URL nginx
+    /// will send ([`Request::absolute_location`]).
     pub fn for_each_header_out(&self, mut f: impl FnMut(&[u8], &[u8])) {
+        let absolute = self.absolute_location();
         // SAFETY: the request's list of response headers.
-        unsafe { for_each_header(&(*self.as_ptr()).headers_out.headers.part, |name, value| f(name, value.as_bytes())) };
+        unsafe {
+            let location = (*self.as_ptr()).headers_out.location as *const ngx_table_elt_t;
+            for_each_header(&(*self.as_ptr()).headers_out.headers.part, |h| match &absolute {
+                Some(url) if ptr::eq(h, location) => f(b"Location", url),
+                _ => f(h.key.as_bytes(), h.value.as_bytes()),
+            });
+        }
+    }
+
+    /// The absolute URL nginx will send in place of a relative `Location`
+    /// (one that starts with `/`); `None` when the response has no such
+    /// header, or `absolute_redirect` is off and it is sent as it is.
+    ///
+    /// `ngx_http_header_filter` (and the header filters of HTTP/2 and
+    /// HTTP/3) writes it after this module's header filter ran: the scheme
+    /// of the connection, then the `server_name` of the server with
+    /// `server_name_in_redirect`, or else the host of the request, or else
+    /// the local address; then the local port with `port_in_redirect`,
+    /// unless it is the default one of the scheme.
+    fn absolute_location(&self) -> Option<Vec<u8>> {
+        // SAFETY: reads of a valid request, of its connection and of its
+        // core configurations, which outlive it.
+        unsafe {
+            let r = self.as_ptr();
+            let location = (*r).headers_out.location.as_ref()?;
+            let path = bytes(&location.value);
+            let clcf = self.core_loc_conf();
+            if path.first() != Some(&b'/') || (*clcf).absolute_redirect == 0 {
+                return None;
+            }
+
+            let local_addr;
+            let host: &[u8] = if (*clcf).server_name_in_redirect != 0 {
+                bytes(&(*self.core_srv_conf()).server_name)
+            } else if (*r).headers_in.server.len > 0 {
+                bytes(&(*r).headers_in.server)
+            } else {
+                local_addr = self.server_addr()?;
+                &local_addr
+            };
+
+            let tls = self.is_tls();
+            let default_port = if tls { 443 } else { 80 };
+            let port = Some(self.server_port()).filter(|port| (*clcf).port_in_redirect != 0 && *port != default_port);
+
+            let mut url = Vec::with_capacity(host.len() + path.len() + 16);
+            url.extend_from_slice(if tls { b"https://" } else { b"http://" });
+            url.extend_from_slice(host);
+            if let Some(port) = port {
+                url.extend_from_slice(format!(":{port}").as_bytes());
+            }
+            url.extend_from_slice(path);
+            Some(url)
+        }
+    }
+
+    /// Whether the connection of the request is a TLS one.
+    fn is_tls(&self) -> bool {
+        #[cfg(any(ngx_feature = "ssl", ngx_feature = "compat"))]
+        {
+            // SAFETY: a request has a connection.
+            unsafe { !(*(*self.as_ptr()).connection).ssl.is_null() }
+        }
+        #[cfg(not(any(ngx_feature = "ssl", ngx_feature = "compat")))]
+        {
+            false
+        }
+    }
+
+    fn core_srv_conf(&self) -> *mut ngx_http_core_srv_conf_t {
+        // SAFETY: srv_conf has an entry for the core module.
+        unsafe {
+            *(*self.as_ptr()).srv_conf.add((*ptr::addr_of!(ngx_http_core_module)).ctx_index)
+                as *mut ngx_http_core_srv_conf_t
+        }
     }
 
     fn core_loc_conf(&self) -> *mut ngx_http_core_loc_conf_t {

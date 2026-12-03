@@ -29,7 +29,7 @@ rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
     "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage" "$work/html/bigresp" \
     "$work/html/query" "$work/html/empty" "$work/html/noconn" \
-    "$work/html/ssi"
+    "$work/html/ssi" "$work/html/reldir" "$work/html/reldir-off" "$work/html/reldir-name"
 work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 
@@ -83,6 +83,14 @@ SecRule REQUEST_URI "@beginsWith /ssi/te" "id:1011,phase:3,deny,status:403,chain
     SecRule RESPONSE_HEADERS:Transfer-Encoding "@streq chunked"
 SecRule REQUEST_URI "@beginsWith /ssi/close" "id:1012,phase:3,deny,status:403,chain"
     SecRule RESPONSE_HEADERS:Connection "@streq close"
+# phase 3: the Location of a redirect nginx makes (a directory without its
+# slash), which is relative until nginx's header filter writes it
+SecRule REQUEST_URI "@streq /reldir" "id:1013,phase:3,deny,status:403,chain"
+    SecRule RESPONSE_HEADERS:Location "@rx ^http://127\.0\.0\.1:[0-9]+/reldir/$"
+SecRule REQUEST_URI "@streq /reldir-off" "id:1014,phase:3,deny,status:403,chain"
+    SecRule RESPONSE_HEADERS:Location "@streq /reldir-off/"
+SecRule REQUEST_URI "@streq /reldir-name" "id:1015,phase:3,deny,status:403,chain"
+    SecRule RESPONSE_HEADERS:Location "@streq http://smoke.test/reldir-name/"
 RULES
 
 # HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
@@ -114,6 +122,7 @@ http {
     server {
         listen 127.0.0.1:$PORT;
         $http2
+        server_name smoke.test;
         root $work/html;
         location /added/ { add_header X-Smoke-Added smoke-header-value; }
         location /protected/ { auth_request /auth; }
@@ -122,6 +131,10 @@ http {
         location /badbody/ { error_page 400 /errpage/err.txt; }
         # A response whose length nginx does not know (SSI removes it).
         location /ssi/ { ssi on; ssi_types text/plain; }
+        # Redirects with a relative Location, sent as it is and with the
+        # server's name.
+        location /reldir-off { absolute_redirect off; }
+        location /reldir-name { server_name_in_redirect on; port_in_redirect off; }
         # The static handler answers QUERY with 405: a request ModSecurity
         # let through gets the file.
         location /query/ { error_page 405 =200 \$uri; }
@@ -200,6 +213,23 @@ if [ -n "$http2" ]; then
     check "phase 3 sees no Transfer-Encoding in an HTTP/2 response" 200 --http2-prior-knowledge "$base/ssi/te.txt"
 else
     echo "skipped phase 3 sees no Transfer-Encoding in an HTTP/2 response: nginx or curl without HTTP/2"
+fi
+
+# nginx redirects a directory without its slash to a relative Location,
+# which its header filter makes absolute (absolute_redirect,
+# server_name_in_redirect, port_in_redirect) after the connector's ran. The
+# rules see what the client gets: the first check is of nginx itself (with
+# a query string, no rule matches).
+got=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base/reldir-name?q") || true
+if [ "$got" = "301 http://smoke.test/reldir-name/?q" ]; then pass "nginx makes a relative Location absolute"
+else fail "nginx makes a relative Location absolute" "got '$got'"; fi
+check "phase 3 sees the absolute Location nginx sends" 403 "$base/reldir"
+check "phase 3 sees the relative Location with absolute_redirect off" 403 "$base/reldir-off"
+check "phase 3 sees the Location with the server's name and no port" 403 "$base/reldir-name"
+if [ -n "$http2" ]; then
+    check "phase 3 sees the absolute Location of an HTTP/2 response" 403 --http2-prior-knowledge "$base/reldir"
+else
+    echo "skipped phase 3 sees the absolute Location of an HTTP/2 response: nginx or curl without HTTP/2"
 fi
 
 # The headers are already on their way when phase 4 denies: nginx closes the
