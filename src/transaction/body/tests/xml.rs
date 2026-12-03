@@ -63,6 +63,16 @@ mod tests {
         assert_eq!(l[0].value(), b"[XML document tree]");
     }
 
+    /// A namespace whose name is not an `http://` URI is selected too.
+    #[test]
+    fn xpath_with_a_urn_namespace() {
+        let ms = ModSecurity::new();
+        let rules = new_rules();
+        let t = xml(&ms, &rules, br#"<a xmlns:p="urn:example:ns" xmlns:s="https://x/ns"><p:b>1</p:b><s:c>2</s:c></a>"#);
+        assert_eq!(xpath(&t, "/a/p:b", Some(("p", "urn:example:ns"))), ["1"]);
+        assert_eq!(xpath(&t, "/a/s:c", Some(("s", "https://x/ns"))), ["2"]);
+    }
+
     #[test]
     fn malformed_document() {
         let ms = ModSecurity::new();
