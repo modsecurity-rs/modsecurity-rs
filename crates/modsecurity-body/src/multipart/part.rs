@@ -191,14 +191,15 @@ impl Multipart {
         };
         let (cd_offset, header_value) = (header.offset, header.value.clone());
 
-        if let Err(rc) = self.parse_content_disposition(cx, mpp, &header_value, cd_offset) {
+        if let Err(invalid) = self.parse_content_disposition(cx, mpp, &header_value, cd_offset) {
             return self.fail(
                 cx,
                 1,
                 format!(
-                    "Multipart: Invalid Content-Disposition header ({}): {}",
-                    rc,
-                    String::from_utf8_lossy(&header_value)
+                    "Multipart: Invalid Content-Disposition header ({}): {} ({})",
+                    invalid.code(),
+                    String::from_utf8_lossy(&header_value),
+                    invalid.reason()
                 ),
             );
         }

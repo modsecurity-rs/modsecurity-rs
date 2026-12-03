@@ -187,6 +187,65 @@ BINARYDATA\r\n\
         }
     }
 
+    /// A Content-Disposition header that is refused: the message says
+    /// why in words, after the code and the header (which the regression
+    /// tests of the original ModSecurity expect).
+    #[test]
+    fn an_invalid_content_disposition_says_what_is_wrong() {
+        let cases: &[(&str, &str)] = &[
+            ("attachment; name=\"a\"", "(-1): attachment; name=\"a\" (it is not form-data)"),
+            ("form-data name=\"a\"", "(-2): form-data name=\"a\" (form-data is not followed by `;`)"),
+            ("form-data; name=\"a\"; ", "(-3): form-data; name=\"a\";  (nothing after a `;`)"),
+            ("form-data; name", "(-4): form-data; name (a parameter name ends the header)"),
+            ("form-data; name ", "(-5): form-data; name  (a parameter name ends the header)"),
+            ("form-data; name=", "(-6): form-data; name= (a parameter has no value)"),
+            ("form-data; name=\"", "(-7): form-data; name=\" (a value is an opening quote and nothing else)"),
+            ("form-data; name=\"a\\", "(-8): form-data; name=\"a\\ (a quoted value ends with a backslash)"),
+            (
+                "form-data; name=\"a\"; x=1",
+                "(-11): form-data; name=\"a\"; x=1 (a parameter other than name, filename and filename*)",
+            ),
+            ("form-data; name=\"a\" x", "(-12): form-data; name=\"a\" x (a value is not followed by `;`)"),
+            ("form-data; name x", "(-13): form-data; name x (a parameter name is not followed by `=`)"),
+            ("form-data; name=\"a\"; name=\"b\"", "(-14): form-data; name=\"a\"; name=\"b\" (name is given twice)"),
+            ("form-data; name=\"a", "(-15): form-data; name=\"a (a quoted value has no closing quote)"),
+            (
+                "form-data; name=\"a\"; filename=\"b\"; filename=\"c\"",
+                "(-15): form-data; name=\"a\"; filename=\"b\"; filename=\"c\" (filename is given twice)",
+            ),
+            (
+                "form-data; name=\"a\"; filename*=UTF-8''b; filename*=UTF-8''c",
+                "(-15): form-data; name=\"a\"; filename*=UTF-8''b; filename*=UTF-8''c (filename* is given twice)",
+            ),
+            (
+                "form-data; name=\"a\"; filename*=\"UTF-8''b\"",
+                "(-16): form-data; name=\"a\"; filename*=\"UTF-8''b\" (filename* does not start with a charset and a `'`)",
+            ),
+            (
+                "form-data; name=\"a\"; filename*=UTF-8'b",
+                "(-17): form-data; name=\"a\"; filename*=UTF-8'b (filename* has no `'` after the language)",
+            ),
+            (
+                "form-data; name=\"a\"; filename*=UTF-8''b%ZZ",
+                "(-18): form-data; name=\"a\"; filename*=UTF-8''b%ZZ (filename* has a `%` without two hexadecimal digits)",
+            ),
+            (
+                "form-data; name=\"a\"; filename*=UTF-8''b c",
+                "(-19): form-data; name=\"a\"; filename*=UTF-8''b c (filename* has a character that is not percent-encoded)",
+            ),
+        ];
+        for (header, expected) in cases {
+            let ms = ModSecurity::new();
+            let rules = new_rules();
+            let body = format!("--0000\r\nContent-Disposition: {header}\r\n\r\nx\r\n--0000--\r\n");
+            let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
+            assert_eq!(t.vars.reqbody_error.value(), b"1", "{header}");
+            let message = format!("Multipart: Invalid Content-Disposition header {expected}");
+            let lines = log(&rules);
+            assert!(lines.contains(&message), "{header}: {lines:#?}");
+        }
+    }
+
     #[test]
     fn tolerated_parameter_after_boundary_and_flags() {
         let ms = ModSecurity::new();

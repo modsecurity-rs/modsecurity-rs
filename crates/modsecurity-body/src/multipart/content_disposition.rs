@@ -9,9 +9,80 @@ use super::{Context, Entries, Multipart};
 const MIME_CHARSET_SPECIAL: &[u8] = b"!#$%&+-^_`{}~";
 const ATTR_CHAR_SPECIAL: &[u8] = b"!#$&+-.^_`~";
 
-/// Why the header was refused: a (negative) code, which the error message
-/// shows.
-type Code = i32;
+/// Why a Content-Disposition header is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Invalid {
+    NotFormData,
+    NoSemicolonAfterFormData,
+    NothingAfterSemicolon,
+    EndsInName,
+    EndsAfterName,
+    NoValue,
+    OnlyAnOpeningQuote,
+    EndsWithBackslash,
+    UnknownParameter,
+    NoSemicolonAfterValue,
+    NoEqualsAfterName,
+    DuplicateName,
+    NoClosingQuote,
+    DuplicateFilename,
+    DuplicateFilenameStar,
+    NoCharset,
+    NoEndOfLanguage,
+    BadPercentEncoding,
+    BadFilenameCharacter,
+}
+
+impl Invalid {
+    /// The number of the reason in the error message. The regression tests
+    /// of the original ModSecurity expect it there (`(-15)` to `(-18)`),
+    /// and -15 for a duplicate `filename` as for a missing closing quote.
+    pub(super) fn code(self) -> i32 {
+        match self {
+            Invalid::NotFormData => -1,
+            Invalid::NoSemicolonAfterFormData => -2,
+            Invalid::NothingAfterSemicolon => -3,
+            Invalid::EndsInName => -4,
+            Invalid::EndsAfterName => -5,
+            Invalid::NoValue => -6,
+            Invalid::OnlyAnOpeningQuote => -7,
+            Invalid::EndsWithBackslash => -8,
+            Invalid::UnknownParameter => -11,
+            Invalid::NoSemicolonAfterValue => -12,
+            Invalid::NoEqualsAfterName => -13,
+            Invalid::DuplicateName => -14,
+            Invalid::NoClosingQuote | Invalid::DuplicateFilename | Invalid::DuplicateFilenameStar => -15,
+            Invalid::NoCharset => -16,
+            Invalid::NoEndOfLanguage => -17,
+            Invalid::BadPercentEncoding => -18,
+            Invalid::BadFilenameCharacter => -19,
+        }
+    }
+
+    /// What is wrong with the header, for the error message.
+    pub(super) fn reason(self) -> &'static str {
+        match self {
+            Invalid::NotFormData => "it is not form-data",
+            Invalid::NoSemicolonAfterFormData => "form-data is not followed by `;`",
+            Invalid::NothingAfterSemicolon => "nothing after a `;`",
+            Invalid::EndsInName | Invalid::EndsAfterName => "a parameter name ends the header",
+            Invalid::NoValue => "a parameter has no value",
+            Invalid::OnlyAnOpeningQuote => "a value is an opening quote and nothing else",
+            Invalid::EndsWithBackslash => "a quoted value ends with a backslash",
+            Invalid::UnknownParameter => "a parameter other than name, filename and filename*",
+            Invalid::NoSemicolonAfterValue => "a value is not followed by `;`",
+            Invalid::NoEqualsAfterName => "a parameter name is not followed by `=`",
+            Invalid::DuplicateName => "name is given twice",
+            Invalid::NoClosingQuote => "a quoted value has no closing quote",
+            Invalid::DuplicateFilename => "filename is given twice",
+            Invalid::DuplicateFilenameStar => "filename* is given twice",
+            Invalid::NoCharset => "filename* does not start with a charset and a `'`",
+            Invalid::NoEndOfLanguage => "filename* has no `'` after the language",
+            Invalid::BadPercentEncoding => "filename* has a `%` without two hexadecimal digits",
+            Invalid::BadFilenameCharacter => "filename* has a character that is not percent-encoded",
+        }
+    }
+}
 
 /// A position in the header value.
 struct Cursor<'a> {
@@ -78,12 +149,12 @@ impl Multipart {
         mpp: &mut MultipartPart,
         c_d_value: &[u8],
         offset: usize,
-    ) -> Result<(), Code> {
+    ) -> Result<(), Invalid> {
         let cd = c_d_value;
 
         // accept only what we understand
         if !cd.starts_with(b"form-data") {
-            return Err(-1);
+            return Err(Invalid::NotFormData);
         }
 
         // see if there are any other parts to parse
@@ -93,7 +164,7 @@ impl Multipart {
             return Ok(());
         }
         if c.at() != Some(b';') {
-            return Err(-2);
+            return Err(Invalid::NoSemicolonAfterFormData);
         }
         c.p += 1;
 
@@ -101,26 +172,26 @@ impl Multipart {
         while !c.at_end() {
             c.skip_blanks();
             if c.at_end() {
-                return Err(-3);
+                return Err(Invalid::NothingAfterSemicolon);
             }
 
             let name = c.take_while(|b| b != b'=' && b != b'\t' && b != b' ');
             if c.at_end() {
-                return Err(-4);
+                return Err(Invalid::EndsInName);
             }
 
             c.skip_blanks();
             if c.at_end() {
-                return Err(-5);
+                return Err(Invalid::EndsAfterName);
             }
             if c.at() != Some(b'=') {
-                return Err(-13);
+                return Err(Invalid::NoEqualsAfterName);
             }
             c.p += 1;
 
             c.skip_blanks();
             if c.at_end() {
-                return Err(-6);
+                return Err(Invalid::NoValue);
             }
 
             let (value, quote) = if name == b"filename*" {
@@ -151,7 +222,7 @@ impl Multipart {
                             );
                             self.flags.invalid_quoting = true;
                         }
-                        return Err(-12);
+                        return Err(Invalid::NoSemicolonAfterValue);
                     }
                     c.p += 1; // move over the semi-colon
                 }
@@ -195,12 +266,12 @@ impl Multipart {
         mpp: &mut MultipartPart,
         c: &mut Cursor<'_>,
         offset: usize,
-    ) -> Result<Vec<u8>, Code> {
+    ) -> Result<Vec<u8>, Invalid> {
         let charset = c.take_while(|b| b.is_ascii_alphanumeric() || MIME_CHARSET_SPECIAL.contains(&b));
         if c.at() != Some(b'\'') || charset.is_empty() {
             // Must be at least one legit char before ' for start of
             // language
-            return Err(-16);
+            return Err(Invalid::NoCharset);
         }
         mpp.filename_charset = charset.to_vec();
         mpp.filename_charset_offset = offset.wrapping_add(c.p - charset.len());
@@ -215,7 +286,7 @@ impl Multipart {
         let language = c.take_while(|b| b != b'\'');
         if c.at() != Some(b'\'') {
             self.flags.invalid_quoting = true;
-            return Err(-17); // Single quote for end-of-language not found
+            return Err(Invalid::NoEndOfLanguage);
         }
         mpp.filename_language = language.to_vec();
         mpp.filename_language_offset = offset.wrapping_add(c.p - language.len());
@@ -232,13 +303,13 @@ impl Multipart {
         while !c.at_end() && c.at() != Some(b';') {
             if c.at() == Some(b'%') {
                 if !(1..=2).all(|n| c.ahead(n).is_some_and(|b| b.is_ascii_hexdigit())) {
-                    return Err(-18);
+                    return Err(Invalid::BadPercentEncoding);
                 }
                 c.p += 3;
             } else if c.at().is_some_and(|b| b.is_ascii_alphanumeric() || ATTR_CHAR_SPECIAL.contains(&b)) {
                 c.p += 1;
             } else {
-                return Err(-19);
+                return Err(Invalid::BadFilenameCharacter);
             }
         }
         Ok(c.s[start..c.p].to_vec())
@@ -248,7 +319,7 @@ impl Multipart {
     /// Both quotes are accepted as some backends accept them, but `'` is
     /// invalid: `MULTIPART_INVALID_QUOTING` is set so that the rules can
     /// deal with it.
-    fn quoted_value(&mut self, c: &mut Cursor<'_>) -> Result<(Vec<u8>, u8), Code> {
+    fn quoted_value(&mut self, c: &mut Cursor<'_>) -> Result<(Vec<u8>, u8), Invalid> {
         let quote = c.at().unwrap_or_default();
         if quote == b'\'' {
             self.flags.invalid_quoting = true;
@@ -256,15 +327,14 @@ impl Multipart {
 
         c.p += 1;
         if c.at_end() {
-            return Err(-7);
+            return Err(Invalid::OnlyAnOpeningQuote);
         }
 
         let mut value = Vec::new();
         while let Some(mut b) = c.at() {
             if b == b'\\' {
                 let Some(escaped) = c.ahead(1) else {
-                    // improper escaping
-                    return Err(-8);
+                    return Err(Invalid::EndsWithBackslash);
                 };
                 // Only the quote and \ can be escaped. Anything else is
                 // improper escaping, allowed because IE sends improperly
@@ -283,7 +353,7 @@ impl Multipart {
 
         if c.at() != Some(quote) {
             self.flags.invalid_quoting = true;
-            return Err(-15); // closing quote not found
+            return Err(Invalid::NoClosingQuote);
         }
         c.p += 1; // go over the quote at the end
         Ok((value, quote))
@@ -298,7 +368,7 @@ impl Multipart {
         value: Vec<u8>,
         quote: u8,
         value_offset: usize,
-    ) -> Result<(), Code> {
+    ) -> Result<(), Invalid> {
         match name {
             b"name" => {
                 self.validate_quotes(cx, &value, quote);
@@ -314,7 +384,7 @@ impl Multipart {
                         String::from_utf8_lossy(&value),
                         String::from_utf8_lossy(&mpp.name)
                     );
-                    return Err(-14);
+                    return Err(Invalid::DuplicateName);
                 }
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value));
                 mpp.name = value;
@@ -330,7 +400,7 @@ impl Multipart {
                         "Multipart: Warning: Duplicate Content-Disposition filename: {}.",
                         String::from_utf8_lossy(&value)
                     );
-                    return Err(-15);
+                    return Err(Invalid::DuplicateFilename);
                 }
                 self.validate_quotes(cx, &value, quote);
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition filename: {}.", String::from_utf8_lossy(&value));
@@ -347,7 +417,7 @@ impl Multipart {
                         "Multipart: Warning: Duplicate Content-Disposition filename*: {}.",
                         String::from_utf8_lossy(&value)
                     );
-                    return Err(-15);
+                    return Err(Invalid::DuplicateFilenameStar);
                 }
 
                 let mut decoded_value = value;
@@ -363,7 +433,7 @@ impl Multipart {
                     String::from_utf8_lossy(&mpp.filename_star)
                 );
             }
-            _ => return Err(-11),
+            _ => return Err(Invalid::UnknownParameter),
         }
         Ok(())
     }
