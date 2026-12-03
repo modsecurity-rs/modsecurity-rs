@@ -18,12 +18,12 @@ use core::ptr::{self, NonNull};
 
 use nginx_sys::{
     NGINX_VER, NGX_HTTP_NO_CONTENT, NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10,
-    NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_OK, ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr,
-    ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t, ngx_http_core_loc_conf_t,
-    ngx_http_core_module, ngx_http_core_run_phases, ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request,
-    ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time, ngx_inet_get_port, ngx_int_t,
-    ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pnalloc, ngx_pool_cleanup_add,
-    ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_HTTP_VERSION_30, NGX_OK, ngx_cached_http_time, ngx_chain_t,
+    ngx_connection_local_sockaddr, ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t,
+    ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases, ngx_http_core_srv_conf_t,
+    ngx_http_filter_finalize_request, ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time,
+    ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t,
+    ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -515,6 +515,12 @@ impl<'r> Request<'r> {
         {
             false
         }
+    }
+
+    /// Whether the response goes out over HTTP/3.
+    pub fn is_http3(&self) -> bool {
+        // SAFETY: a read of a valid request.
+        unsafe { (*self.as_ptr()).http_version as u32 == NGX_HTTP_VERSION_30 }
     }
 
     /// Calls `f` with the name and value of each response header of the

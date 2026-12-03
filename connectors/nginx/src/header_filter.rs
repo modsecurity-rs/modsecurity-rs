@@ -42,6 +42,20 @@ fn add_headers_nginx_generates(request: &Request<'_>, ctx: &mut Ctx) {
         add_header(ctx, b"Last-Modified", &last_modified);
     }
 
+    // `Connection`, `Keep-Alive` and `Transfer-Encoding` are fields of an
+    // HTTP/1.x response head only: HTTP/2 and HTTP/3 have no such fields,
+    // and their header filters write none.
+    if !request.is_http2() && !request.is_http3() {
+        add_connection_headers(request, ctx);
+    }
+    if request.gzip_vary() {
+        add_header(ctx, b"Vary", b"Accept-Encoding");
+    }
+}
+
+/// Sends the headers about the connection that nginx writes in an HTTP/1.x
+/// response head.
+fn add_connection_headers(request: &Request<'_>, ctx: &mut Ctx) {
     let connection: &[u8] = if request.is_upgrade() {
         b"upgrade"
     } else if request.keepalive() {
@@ -56,9 +70,6 @@ fn add_headers_nginx_generates(request: &Request<'_>, ctx: &mut Ctx) {
 
     if request.chunked() {
         add_header(ctx, b"Transfer-Encoding", b"chunked");
-    }
-    if request.gzip_vary() {
-        add_header(ctx, b"Vary", b"Accept-Encoding");
     }
 }
 
@@ -106,7 +117,7 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     // HTTP/3.
     let version = if request.is_http2() {
         "HTTP 2.0"
-    } else if request.http_version() == b"3.0" {
+    } else if request.is_http3() {
         "HTTP 3.0"
     } else {
         "HTTP 1.1"

@@ -28,7 +28,7 @@ work=${WORK_DIR:-$root/target/nginx-smoke}
 rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
     "$work/html/server" "$work/html/upload" "$work/html/errbody" "$work/html/errpage" "$work/html/bigresp" \
-    "$work/html/query" "$work/html/empty"
+    "$work/html/query" "$work/html/empty" "$work/html/noconn"
 work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 
@@ -41,6 +41,7 @@ printf 'upload\n' > "$work/html/upload/index.txt"
 printf 'errbody\n' > "$work/html/errbody/index.txt"
 printf 'query\n' > "$work/html/query/index.txt"
 : > "$work/html/empty/zero.txt"
+printf 'noconn\n' > "$work/html/noconn/index.txt"
 printf 'the error page\n' > "$work/html/errpage/err.txt"
 head -c 200000 /dev/zero | tr '\0' b > "$work/html/bigresp/big.txt"
 
@@ -71,7 +72,17 @@ SecRule REQUEST_METHOD "@streq QUERY" "id:1008,phase:2,deny,status:403,chain"
 # phase 3: the Content-Length of an empty response
 SecRule REQUEST_URI "@beginsWith /empty/" "id:1009,phase:3,deny,status:403,chain"
     SecRule RESPONSE_HEADERS:Content-Length "@streq 0"
+# phase 3: a response without a Connection header (HTTP/2 has none)
+SecRule REQUEST_URI "@beginsWith /noconn/" "id:1010,phase:3,deny,status:403,chain"
+    SecRule &RESPONSE_HEADERS:Connection "@eq 0"
 RULES
+
+# HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
+# have it.
+http2=
+if "$NGINX_BIN" -V 2>&1 | grep -q -e --with-http_v2_module && curl -V | grep -q HTTP2; then
+    http2='http2 on;'
+fi
 
 cat > "$work/nginx.conf" <<NGX
 load_module $work/ngx_http_modsecurity_module.so;
@@ -94,6 +105,7 @@ http {
     modsecurity_rules_file $work/rules.conf;
     server {
         listen 127.0.0.1:$PORT;
+        $http2
         root $work/html;
         location /added/ { add_header X-Smoke-Added smoke-header-value; }
         location /protected/ { auth_request /auth; }
@@ -154,6 +166,16 @@ check "phase 3 sees the Server header without a NUL byte" 403 "$base/server/inde
 check "a 204 auth_request subrequest is not the response's status" 200 "$base/protected/index.txt"
 
 check "phase 3 sees the Content-Length of an empty response" 403 "$base/empty/zero.txt"
+
+# nginx writes a Connection header in an HTTP/1.x response, and none in an
+# HTTP/2 one.
+check "phase 3 sees the Connection header of an HTTP/1.1 response" 200 "$base/noconn/index.txt"
+if [ -n "$http2" ]; then
+    check "phase 3 sees no Connection header in an HTTP/2 response" 403 \
+        --http2-prior-knowledge "$base/noconn/index.txt"
+else
+    echo "skipped phase 3 sees no Connection header in an HTTP/2 response: nginx or curl without HTTP/2"
+fi
 
 # The headers are already on their way when phase 4 denies: nginx closes the
 # connection, so what counts is that the body does not reach the client and
