@@ -1,10 +1,11 @@
-//! The `@rbl` operator: looks the input (an IPv4 address or a domain) up
-//! in a DNS block list.
+//! The `@rbl` operator: looks the input (an IPv4 or IPv6 address, or a
+//! domain) up in a DNS block list.
 //!
 //! The DNS lookup uses the platform `getaddrinfo` (no hints, first
 //! result).
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::fmt::Write as _;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::{Context, Operator, Param};
 
@@ -29,10 +30,27 @@ pub struct Rbl {
     provider: RblProvider,
 }
 
-/// The IPv4 address `value` is, if it is exactly one (four numbers from 0
-/// to 255, nothing around them).
-fn ipv4_address(value: &[u8]) -> Option<Ipv4Addr> {
-    std::str::from_utf8(value).ok()?.parse().ok()
+/// The address `value` is, if it is exactly one: an IPv4 address (four
+/// numbers from 0 to 255) or an IPv6 address as text (RFC 4291, without
+/// brackets or a zone), nothing around it. An IPv4-mapped IPv6 address
+/// (`::ffff:192.0.2.1`, how a dual-stack socket reports an IPv4 client) is
+/// the IPv4 address: lists have it under that one.
+fn ip_address(value: &[u8]) -> Option<IpAddr> {
+    let address: IpAddr = std::str::from_utf8(value).ok()?.parse().ok()?;
+    Some(match address {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(address, IpAddr::V4),
+        v4 => v4,
+    })
+}
+
+/// The labels of `ip` in a list's zone (RFC 5782, section 2.4): its 32
+/// hexadecimal digits, the last one first, each followed by a dot.
+fn reversed_nibbles(ip: Ipv6Addr) -> String {
+    let mut labels = String::with_capacity(64);
+    for octet in ip.octets().iter().rev() {
+        write!(labels, "{:x}.{:x}.", octet & 0xf, octet >> 4).expect("writing to a String");
+    }
+    labels
 }
 
 impl Rbl {
@@ -52,12 +70,15 @@ impl Rbl {
     }
 
     /// The DNS name to query for `ip_str`: the reversed address before the
-    /// list's name, or the value itself when it is not exactly an IPv4
-    /// address; empty when the list needs `SecHttpBlKey` and it is not set.
+    /// list's name (the four numbers of an IPv4 address, the 32 nibbles of
+    /// an IPv6 address), or the value itself when it is not exactly an
+    /// address. Empty when there is nothing to query: the list needs
+    /// `SecHttpBlKey` and it is not set, or the address is an IPv6 one and
+    /// the list is httpbl.org, which has IPv4 addresses only.
     pub fn map_ip_to_address(&self, ip_str: &[u8], cx: &dyn Context) -> Vec<u8> {
         let key: Vec<u8> = cx.httpbl_key().to_vec();
 
-        let Some(ip) = ipv4_address(ip_str) else {
+        let Some(ip) = ip_address(ip_str) else {
             crate::ms_dbg!(
                 cx,
                 0,
@@ -79,8 +100,22 @@ impl Rbl {
             return Vec::new();
         }
 
-        let [h0, h1, h2, h3] = ip.octets();
-        let mut addr = format!("{h3}.{h2}.{h1}.{h0}.").into_bytes();
+        let mut addr = match ip {
+            IpAddr::V4(ip) => {
+                let [h0, h1, h2, h3] = ip.octets();
+                format!("{h3}.{h2}.{h1}.{h0}.").into_bytes()
+            }
+            IpAddr::V6(_) if self.provider == RblProvider::Httpbl => {
+                crate::ms_dbg!(
+                    cx,
+                    4,
+                    "RBL lookup of {} skipped: httpbl.org lists IPv4 addresses only.",
+                    String::from_utf8_lossy(ip_str)
+                );
+                return Vec::new();
+            }
+            IpAddr::V6(ip) => reversed_nibbles(ip).into_bytes(),
+        };
         addr.extend_from_slice(&self.service);
 
         if self.demands_password {
@@ -232,6 +267,11 @@ mod tests {
     /// above 255 and text after the address.
     #[test]
     fn only_a_whole_ipv4_address_is_an_address() {
+        let ipv4_address = |value: &[u8]| match ip_address(value) {
+            Some(IpAddr::V4(ip)) => Some(ip),
+            Some(IpAddr::V6(ip)) => panic!("{ip}"),
+            None => None,
+        };
         assert_eq!(ipv4_address(b"1.2.3.4"), Some(Ipv4Addr::new(1, 2, 3, 4)));
         assert_eq!(ipv4_address(b"255.0.0.255"), Some(Ipv4Addr::new(255, 0, 0, 255)));
         for not_one in [
@@ -257,6 +297,43 @@ mod tests {
         let op = Rbl::new(Param::from_text("zen.spamhaus.org"));
         assert_eq!(map(&op, b"1.2.3.4:80", None), b"1.2.3.4:80.zen.spamhaus.org".to_vec());
         assert_eq!(map(&op, b"999.1.1.1", None), b"999.1.1.1.zen.spamhaus.org".to_vec());
+    }
+
+    /// An IPv6 address is looked up as DNS block lists define it (RFC
+    /// 5782, section 2.4): its nibbles reversed, under the list's name.
+    #[test]
+    fn an_ipv6_address_is_looked_up_by_its_reversed_nibbles() {
+        let op = Rbl::new(Param::from_text("zen.spamhaus.org"));
+        // The example of RFC 5782.
+        assert_eq!(
+            map(&op, b"2001:db8:1:2:3:4:567:89ab", None),
+            b"b.a.9.8.7.6.5.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.8.b.d.0.1.0.0.2.zen.spamhaus.org".to_vec()
+        );
+        assert_eq!(
+            map(&op, b"::1", None),
+            b"1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.zen.spamhaus.org".to_vec()
+        );
+        // However it is written.
+        assert_eq!(
+            map(&op, b"2001:DB8:1:2:3:4:567:89AB", None),
+            map(&op, b"2001:0db8:0001:0002:0003:0004:0567:89ab", None)
+        );
+        // An IPv4 client as a dual-stack socket reports it.
+        assert_eq!(map(&op, b"::ffff:1.2.3.4", None), b"4.3.2.1.zen.spamhaus.org".to_vec());
+        // Not exactly an address: a domain, as for IPv4.
+        assert_eq!(map(&op, b"[::1]", None), b"[::1].zen.spamhaus.org".to_vec());
+        assert_eq!(map(&op, b"fe80::1%eth0", None), b"fe80::1%eth0.zen.spamhaus.org".to_vec());
+    }
+
+    /// httpbl.org has no IPv6 addresses: nothing is looked up.
+    #[test]
+    fn httpbl_is_not_asked_for_an_ipv6_address() {
+        let op = Rbl::new(Param::from_text("dnsbl.httpbl.org"));
+        assert!(map(&op, b"2001:db8::1", Some("abcdefghijkl")).is_empty());
+        assert_eq!(
+            map(&op, b"::ffff:1.2.3.4", Some("abcdefghijkl")),
+            b"abcdefghijkl.4.3.2.1.dnsbl.httpbl.org".to_vec()
+        );
     }
 
     /// `op.map_ip_to_address(ip)` with `SecHttpBlKey` set to `key`.
