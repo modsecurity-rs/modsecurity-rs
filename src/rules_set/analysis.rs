@@ -525,11 +525,11 @@ fn links<'a>(rule: &'a Rule, chain: &'a [Link]) -> Vec<RuleLink<'a>> {
 
 /// The actions that run when the chain of a rule matched, with what the
 /// rule set adds, but the tags: the ones of `SecDefaultAction`, of
-/// `SecRuleUpdateActionById`, then the rule's own (as
-/// `eval::actions::run_actions_on_chain_match` runs them).
+/// `SecRuleUpdateActionById`, then the rule's own that the latter do not
+/// replace (as `eval::actions::run_actions_on_chain_match` runs them).
 fn on_chain_match<'a>((rule, link): RuleLink<'a>) -> impl Iterator<Item = &'a RuleAction> {
     let added = link.default_actions.iter().chain(&link.update_actions).map(|a| &**a);
-    added.chain(rule.actions().after_tags())
+    added.chain(link.own_actions(rule))
 }
 
 /// The `setvar`s that run on every match of a rule, in the order they run.

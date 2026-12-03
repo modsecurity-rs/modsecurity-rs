@@ -37,7 +37,7 @@ use crate::actions::action::Action;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
-use crate::rule::Rule;
+use crate::rule::{Rule, Stage, stage};
 use crate::rules_set::RulesSet;
 use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
@@ -159,10 +159,49 @@ pub struct Link {
     /// The `setvar`s that `SecRuleUpdateActionById` adds: they run on every
     /// match of the rule, after the rule's own.
     pub(crate) update_set_vars: Vec<Arc<RuleAction>>,
+    /// Which of the rule's own actions `update_actions` replace.
+    replaced: Replaced,
     /// Whether the actions of the chain (the ones its first rule runs)
     /// have a `sanitizeMatchedBytes`: its rules keep what their operators
     /// match.
     pub(crate) keeps_matched_bytes: bool,
+}
+
+/// The actions of a rule that `SecRuleUpdateActionById` replaces: a rule
+/// has one of each, and the one of the directive is it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Replaced {
+    severity: bool,
+    log_data: bool,
+    msg: bool,
+    /// The disruptive action or `block`: one of them in the directive
+    /// replaces either.
+    disruptive: bool,
+}
+
+impl Replaced {
+    /// What the actions `updates` of `SecRuleUpdateActionById` replace.
+    fn by(updates: &[Arc<RuleAction>]) -> Replaced {
+        let has = |at: Stage| updates.iter().any(|a| stage(a) == at);
+        Replaced {
+            severity: has(Stage::Severity),
+            log_data: has(Stage::LogData),
+            msg: has(Stage::Msg),
+            disruptive: has(Stage::Disruptive) || updates.iter().any(|a| matches!(**a, RuleAction::Block(_))),
+        }
+    }
+
+    /// Whether the rule's own action `a` is replaced.
+    fn replaces(self, a: &RuleAction) -> bool {
+        match stage(a) {
+            Stage::Tag => false,
+            Stage::Severity => self.severity,
+            Stage::LogData => self.log_data,
+            Stage::Msg => self.msg,
+            Stage::Other => self.disruptive && matches!(a, RuleAction::Block(_)),
+            Stage::Disruptive => self.disruptive,
+        }
+    }
 }
 
 impl Plan {
@@ -327,7 +366,9 @@ impl Link {
         // A `setvar` runs on every match, as the rule's own do.
         let is_set_var = |a: &Arc<RuleAction>| matches!(**a, RuleAction::SetVar(_));
         let (default_set_vars, default_actions) = default_actions.into_iter().partition(is_set_var);
-        let (update_set_vars, update_actions) = ex.added_actions(rule.id()).iter().cloned().partition(is_set_var);
+        let (update_set_vars, update_actions): (Vec<_>, Vec<_>) =
+            ex.added_actions(rule.id()).iter().cloned().partition(is_set_var);
+        let replaced = Replaced::by(&update_actions);
 
         Link {
             transformations,
@@ -340,8 +381,18 @@ impl Link {
             block_actions,
             update_actions,
             update_set_vars,
+            replaced,
             keeps_matched_bytes: false,
         }
+    }
+
+    /// The actions of `rule` (the rule of this plan) that run once its
+    /// chain matched, after its tags: its own, but the ones an action of
+    /// `SecRuleUpdateActionById` replaces (`severity`, `logdata`, `msg`,
+    /// and the disruptive action or `block`).
+    pub(crate) fn own_actions<'a>(&self, rule: &'a Rule) -> impl Iterator<Item = &'a RuleAction> + use<'a> {
+        let replaced = self.replaced;
+        rule.actions().after_tags().iter().filter(move |a| !replaced.replaces(a))
     }
 
     fn transformations(rule: &Rule, rules: &RulesSet) -> Vec<Transformation> {
@@ -561,6 +612,51 @@ mod tests {
         assert_eq!(status("SecRuleUpdateActionById 1 \"tag:'extra'\""), Some(403));
         assert_eq!(status("SecRuleUpdateActionById 1 \"setvar:tx.seen=1,logdata:'x'\""), Some(403));
         assert_eq!(status("SecRuleUpdateActionById 1 \"pass\""), None);
+    }
+
+    /// A `msg`, `logdata` or `severity` of `SecRuleUpdateActionById` takes
+    /// the place of the rule's own; what the update does not name stays.
+    #[test]
+    fn an_update_replaces_msg_logdata_and_severity() {
+        // The message, data and severity of each message of the rule.
+        let seen = |rule_actions: &str, update: &str| {
+            let rules = rules(&format!(
+                "SecRule ARGS \"@rx x\" \"id:1,phase:1,pass,log,{rule_actions}\"\nSecRuleUpdateActionById 1 \"{update}\""
+            ));
+            let ms = crate::ModSecurity::new();
+            let mut t = crate::Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/?a=x&b=xx", b"GET", b"1.1");
+            t.process_request_headers();
+            let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+            let messages = t.rule_messages().iter().map(|m| (text(m.message()), text(m.data()), m.severity()));
+            (messages.collect::<Vec<_>>(), t.outcome.highest_severity_value())
+        };
+        let message = |msg: &str, data: &str, severity| (msg.to_string(), data.to_string(), Some(severity));
+        let own = "msg:'own',logdata:'own data',severity:2";
+
+        assert_eq!(seen(own, "tag:'t'"), (vec![message("own", "own data", 2)], 2));
+        assert_eq!(
+            seen(own, "msg:'new %{MATCHED_VAR}',logdata:'new data',severity:5"),
+            (vec![message("new xx", "new data", 5)], 5)
+        );
+        // Each on its own.
+        assert_eq!(seen(own, "msg:'new'"), (vec![message("new", "own data", 2)], 2));
+        assert_eq!(seen(own, "logdata:'new data'"), (vec![message("own", "new data", 2)], 2));
+        assert_eq!(seen(own, "severity:'WARNING'"), (vec![message("own", "own data", 4)], 4));
+        // A rule that has none gets the update's.
+        assert_eq!(seen("t:none", "msg:'new',severity:5"), (vec![message("new", "", 5)], 5));
+        // With multiMatch, every message of the rule.
+        let both = vec![message("new", "own data", 5), message("new", "own data", 5)];
+        assert_eq!(seen(&format!("multiMatch,{own}"), "msg:'new',severity:5"), (both, 5));
+
+        // The plan says which of the rule's own actions run.
+        let rules = rules(&format!(
+            "SecRule ARGS \"@rx x\" \"id:1,phase:1,deny,skip:1,{own}\"\n\
+             SecRuleUpdateActionById 1 \"msg:'new',pass\""
+        ));
+        let Step::Rule { rule, chain } = &rules.plan().for_phase(Phase::RequestHeaders)[0] else { panic!("a rule") };
+        let names: Vec<&str> = chain[0].own_actions(rule.rule()).map(|a| a.name()).collect();
+        assert_eq!(names, ["severity", "logdata", "skip"]);
     }
 
     /// Every way of removing a target by its name compares names ignoring

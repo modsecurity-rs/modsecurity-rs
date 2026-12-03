@@ -43,8 +43,12 @@ impl<'a> RuleRun<'_, 'a> {
     /// Runs the actions that do not depend on the result of the chain, on
     /// every match of the rule: `setvar` (those of `SecDefaultAction`, the
     /// rule's own, then those of `SecRuleUpdateActionById`) and, for a
-    /// `multiMatch` rule that is not a chain child, `severity`, `logdata`,
-    /// `msg` and `tag`.
+    /// `multiMatch` rule that is not a chain child, what describes the
+    /// match in its message: `severity`, `logdata`, `msg` and `tag`, the
+    /// rule's own that run (see [`Link::own_actions`]) and the ones of
+    /// `SecRuleUpdateActionById`.
+    ///
+    /// [`Link::own_actions`]: crate::rules_set::plan::Link::own_actions
     pub(super) fn run_actions_on_match(&mut self) {
         let (rule, actions, link) = (self.rule, self.rule.actions(), self.link);
         for a in &link.default_set_vars {
@@ -62,10 +66,13 @@ impl<'a> RuleRun<'_, 'a> {
 
         if rule.has_multimatch() && !rule.continues_chain() {
             let describing = |a: &&RuleAction| stage(a) < Stage::Other;
-            for a in actions.after_tags().iter().filter(describing) {
+            for a in link.own_actions(rule).filter(describing) {
                 a.evaluate(&mut self.context());
             }
             for a in actions.tags() {
+                a.evaluate(&mut self.context());
+            }
+            for a in link.update_actions.iter().map(|a| &**a).filter(describing) {
                 a.evaluate(&mut self.context());
             }
         }
@@ -74,9 +81,10 @@ impl<'a> RuleRun<'_, 'a> {
     /// Runs the actions of a rule whose chain matched, with what the rule
     /// set adds to them (the rule's `Link`): the `SecDefaultAction` ones,
     /// `tag`, the `SecRuleUpdateActionById` ones, then the rest in their
-    /// order.
+    /// order, but the ones a `SecRuleUpdateActionById` action replaces
+    /// (the plan says which: `Link::own_actions`).
     pub(super) fn run_actions_on_chain_match(&mut self) {
-        let (link, actions) = (self.link, self.rule.actions());
+        let (link, rule, actions) = (self.link, self.rule, self.rule.actions());
         for a in &link.default_actions {
             self.run_action(a, true);
         }
@@ -89,16 +97,11 @@ impl<'a> RuleRun<'_, 'a> {
         for a in &link.update_actions {
             self.run_action(a, false);
         }
-        // A disruptive action (or a `block`) of a SecRuleUpdateActionById
-        // takes the place of the rule's own.
-        let updated = link.update_actions.iter().any(|a| a.is_disruptive() || matches!(**a, RuleAction::Block(_)));
 
-        for a in actions.after_tags() {
+        for a in link.own_actions(rule) {
             match stage(a) {
                 // What the rule says about the match.
                 Stage::Severity | Stage::LogData | Stage::Msg => a.evaluate(&mut self.context()),
-                Stage::Disruptive if updated => {}
-                Stage::Other if updated && matches!(a, RuleAction::Block(_)) => {}
                 _ => self.run_action(a, false),
             }
         }
