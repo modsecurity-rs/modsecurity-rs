@@ -2,9 +2,9 @@
 
 use modsecurity_compat::json::JsonGen;
 
-use super::RuleMessage;
+use super::{REFERENCE_SHOWN, RuleMessage};
 use crate::transaction::Transaction;
-use crate::utils::string::to_hex_if_needed;
+use crate::utils::string::{limit_to, to_hex_if_needed};
 
 impl RuleMessage<'_> {
     /// Writes the message of `t` as a JSON object: `message` and
@@ -15,11 +15,13 @@ impl RuleMessage<'_> {
         g.string(b"details");
         g.map_open();
         g.add("match", &t.logged_text(&self.match_message()));
-        g.add("reference", &self.reference);
+        // As the text logs write them: at most 200 bytes of the reference
+        // and of `logdata`, which a request can make as long as itself.
+        g.add("reference", &self.logged_reference());
         g.add("ruleId", self.rule.logged_id().to_string().as_bytes());
         g.add("file", self.rule.file_name.as_bytes());
         g.add("lineNumber", self.rule.line_number.to_string().as_bytes());
-        g.add("data", to_hex_if_needed(&t.logged_text(&self.data), false).as_bytes());
+        g.add("data", to_hex_if_needed(&limit_to(REFERENCE_SHOWN, &t.logged_text(&self.data)), false).as_bytes());
         // 0 without a severity.
         g.add("severity", self.severity.unwrap_or(0).to_string().as_bytes());
         g.add("ver", self.rule.metadata().ver.as_bytes());

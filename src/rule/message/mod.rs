@@ -49,6 +49,15 @@ pub struct Matched<'r> {
     pub(crate) value: VariableValue,
 }
 
+/// The bytes of a reference and of `logdata` the logs show (the rest is
+/// counted: `(12 characters omitted)`).
+pub(crate) const REFERENCE_SHOWN: usize = 200;
+
+/// The number of decimal digits of `n`.
+fn decimal_digits(n: usize) -> usize {
+    n.checked_ilog10().map_or(1, |d| d as usize + 1)
+}
+
 #[derive(Debug, Clone)]
 pub struct RuleMessage<'r> {
     pub(crate) rule: &'r Rule,
@@ -62,7 +71,13 @@ pub struct RuleMessage<'r> {
     /// the transaction. The text logs escape the quotes there.
     pub(crate) message_expanded: Vec<std::ops::Range<usize>>,
     pub(crate) no_audit_log: bool,
-    pub(crate) reference: Vec<u8>,
+    /// The first [`REFERENCE_SHOWN`] bytes of the reference (see
+    /// [`RuleMessage::reference`]): all the logs show. A match can add to
+    /// it for every byte of a value (`@validateByteRange`), so the rest is
+    /// only counted.
+    reference: Vec<u8>,
+    /// The length of the whole reference.
+    reference_len: usize,
     pub(crate) save_message: bool,
     pub(crate) severity: Option<u8>,
     pub(crate) tags: Vec<Vec<u8>>,
@@ -79,6 +94,7 @@ impl<'r> RuleMessage<'r> {
             message_expanded: Vec::new(),
             no_audit_log: false,
             reference: Vec::new(),
+            reference_len: 0,
             save_message: true,
             severity: None,
             tags: Vec::new(),
@@ -95,6 +111,7 @@ impl<'r> RuleMessage<'r> {
         self.message_expanded.clear();
         self.no_audit_log = false;
         self.reference.clear();
+        self.reference_len = 0;
         self.severity = None;
         self.tags.clear();
     }
@@ -190,8 +207,46 @@ impl<'r> RuleMessage<'r> {
     /// (`o0,4v64,13t:lowercase`): `v<start>,<size>` is where the variable
     /// is in the request, `o<start>,<size>` where the match is in its
     /// value, and `t:<name>` each transformation applied before matching.
+    /// Only its first [`REFERENCE_SHOWN`] bytes are kept; see
+    /// [`RuleMessage::reference_len`].
     pub fn reference(&self) -> &[u8] {
         &self.reference
+    }
+
+    /// The length of the whole reference, of which [`RuleMessage::reference`]
+    /// has the start.
+    pub fn reference_len(&self) -> usize {
+        self.reference_len
+    }
+
+    /// Adds `piece` to the reference (kept while there is room).
+    pub(crate) fn push_reference(&mut self, piece: &[u8]) {
+        let room = REFERENCE_SHOWN.saturating_sub(self.reference.len());
+        self.reference.extend_from_slice(&piece[..piece.len().min(room)]);
+        self.reference_len += piece.len();
+    }
+
+    /// Adds where a match is in the value, `o<offset>,<len>`: written while
+    /// there is room, only counted after (a value can have a match at each
+    /// of its bytes).
+    pub(crate) fn push_match_offset(&mut self, offset: usize, len: usize) {
+        if self.reference.len() < REFERENCE_SHOWN {
+            self.push_reference(format!("o{offset},{len}").as_bytes());
+        } else {
+            self.reference_len += 2 + decimal_digits(offset) + decimal_digits(len);
+        }
+    }
+
+    /// The reference as the logs write it: the first [`REFERENCE_SHOWN`]
+    /// bytes, and how many more there are (`... (12 characters omitted)`).
+    pub(crate) fn logged_reference(&self) -> Vec<u8> {
+        let mut logged = self.reference.clone();
+        if self.reference_len > REFERENCE_SHOWN {
+            logged.extend_from_slice(
+                format!(" ({} characters omitted)", self.reference_len - REFERENCE_SHOWN).as_bytes(),
+            );
+        }
+        logged
     }
 
     /// The number of the rule's phase (`phase:2`).
@@ -436,5 +491,74 @@ mod tests {
         assert!(line.contains(r#"against variable `REQUEST_URI' (Value: `/a\x22] [id \x221\x5c' )"#), "{line}");
         assert_eq!(line.matches("[id \"").count(), 1, "{line}");
         assert_eq!(rm.message(), br#"seen \"/a"] [id "1\\" in x"y"#);
+    }
+
+    /// The reference keeps its first 200 bytes and counts the rest: the
+    /// logs write what they wrote of the whole one (`limit_to(200, ..)`),
+    /// on generated sequences of pieces and match offsets.
+    #[test]
+    fn the_reference_is_cut_as_the_logs_cut_it() {
+        use rand::{Rng, SeedableRng};
+        let rule = crate::rule::Rule::new(Vec::new(), Vec::new(), Vec::new(), "", 0, crate::rule::RuleKind::SecAction);
+        let mut rng = rand::rngs::StdRng::seed_from_u64(9);
+        for _ in 0..2000 {
+            let mut rm = RuleMessage::new(&rule);
+            let mut whole = Vec::new();
+            for _ in 0..rng.random_range(0..60) {
+                if rng.random_bool(0.5) {
+                    let (offset, len) = (rng.random_range(0..2_000_000), rng.random_range(0..20_000));
+                    rm.push_match_offset(offset, len);
+                    whole.extend_from_slice(format!("o{offset},{len}").as_bytes());
+                } else {
+                    let piece: Vec<u8> = (0..rng.random_range(0..40)).map(|_| rng.random_range(b'a'..=b'z')).collect();
+                    rm.push_reference(&piece);
+                    whole.extend_from_slice(&piece);
+                }
+            }
+            assert_eq!(rm.reference_len(), whole.len());
+            assert_eq!(rm.reference(), &whole[..whole.len().min(REFERENCE_SHOWN)]);
+            assert_eq!(rm.logged_reference(), crate::utils::string::limit_to(REFERENCE_SHOWN, &whole));
+        }
+    }
+
+    /// A value a rule matches at every byte (`@validateByteRange`) does not
+    /// make its message as long as itself: the reference keeps 200 bytes
+    /// and counts the rest, the error log says how many it omits, and the
+    /// JSON audit log cuts `reference` and `data` at 200 bytes, as the text
+    /// logs do. (The reference grew by `o<offset>,1` for each byte, and the
+    /// JSON audit log wrote it and `logdata` whole.)
+    #[test]
+    fn a_long_match_makes_a_short_message() {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules
+            .load(
+                "SecRuleEngine On\nSecAuditEngine On\nSecAuditLogFormat JSON\n\
+                 SecRule ARGS \"@validateByteRange 48-57\" \"id:1,phase:1,pass,log,logdata:'%{MATCHED_VAR}'\"\n",
+            )
+            .unwrap();
+        let value = "x".repeat(300_000);
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(format!("/?a={value}").as_bytes(), b"GET", b"1.1");
+        t.process_request_headers();
+        let rm = &t.rule_messages()[0];
+        // o0,1o1,1 ... o299999,1, then the variable's place.
+        let offsets: usize = (0..300_000).map(|i: usize| 3 + i.to_string().len()).sum();
+        assert_eq!(rm.reference().len(), REFERENCE_SHOWN);
+        assert!(rm.reference_len() > offsets, "{}", rm.reference_len());
+        let omitted = format!("({} characters omitted)", rm.reference_len() - REFERENCE_SHOWN);
+        let line = rm.error_log(&t);
+        assert!(line.contains("[ref \"o0,1o1,1o2,1") && line.contains(&omitted), "{line}");
+
+        let json = String::from_utf8(crate::audit_log::format::json(&t, crate::audit_log::Parts::H)).unwrap();
+        // The messages (the request's own line, which has the value, is
+        // before them).
+        let json = &json[json.find("\"messages\"").unwrap()..];
+        assert!(json.len() < 4000, "{} bytes: {json}", json.len());
+        assert!(json.contains(&omitted), "{json}");
+        assert!(
+            json.contains(&format!("\"data\":\"{} ({} characters omitted)\"", "x".repeat(200), 300_000 - 200)),
+            "{json}"
+        );
     }
 }

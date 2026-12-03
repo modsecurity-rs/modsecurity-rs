@@ -201,7 +201,7 @@ impl Context for MatchContext<'_, '_, '_> {
     /// Records the position of a match in the input (`o<offset>,<length>`
     /// in the reference of the rule message).
     fn offset(&mut self, offset: usize, len: usize) {
-        self.rm.reference.extend_from_slice(format!("o{},{}", offset, len).as_bytes());
+        self.rm.push_match_offset(offset, len);
         if let Some(ranges) = &mut self.t.eval.match_ranges {
             ranges.push(offset..offset.saturating_add(len));
         }

@@ -1445,6 +1445,26 @@ semantics).
   in ModSecurity v2. *Why:* a `setvar` should count the same wherever it
   is written; the change adds to counts and removes none. Regression
   test: `actions::set_var::tests::default_and_update_setvars_count_every_match`.
+- **A rule message's reference is bounded, and the JSON audit log cuts it
+  and `logdata` as the text logs do.** *C++:* the reference of a rule
+  message (`[ref "..."]`, `reference`: where the match is, `o<offset>,<len>`,
+  the variables' places and the transformations) grew with each match:
+  `@validateByteRange` added `o<offset>,1` for each byte of a value outside
+  its range, so a request of a megabyte of such bytes built a reference of
+  megabytes for each rule, in memory and time, whatever was logged. The
+  text logs showed its first 200 bytes; the JSON audit log wrote it whole,
+  and `data` (`logdata`, which CRS fills with the matched value, e.g. the
+  whole request body) whole too. *Here:* the message keeps the first 200
+  bytes of the reference and counts the length of the rest, without
+  writing it; the text logs are as before (the first 200 bytes and `(N
+  characters omitted)`, with the same N). The JSON audit log writes
+  `reference` and `data` as the text logs do: 200 bytes and how many more
+  there were. `RuleMessage::reference` (Rust) has the first 200 bytes,
+  `RuleMessage::reference_len` the whole length. *Why:* a request must not
+  be able to make each alert as large as itself (log storage) nor make the
+  engine build it (memory, time). Regression tests:
+  `rule::message::tests::a_long_match_makes_a_short_message`,
+  `rule::message::tests::the_reference_is_cut_as_the_logs_cut_it`.
 
 ## Verification
 

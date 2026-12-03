@@ -102,7 +102,7 @@ impl RuleMessage<'_> {
         push(b"\"]");
         push(format!(" [unique_id \"{}\"]", t.id).as_bytes());
         push(b" [ref \"");
-        push(&limit_to(200, &self.reference));
+        push(&self.logged_reference());
         push(b"\"]");
         msg
     }

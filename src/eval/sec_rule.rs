@@ -65,13 +65,11 @@ impl<'a> RuleRun<'_, 'a> {
                         let param = sec_rule.operator.message_param(self.t, rule);
                         self.rm.matched = Some(Matched { operator, param, value: v.clone() });
                         for i in v.origin() {
-                            self.rm.reference.extend_from_slice(i.to_text().as_bytes());
+                            self.rm.push_reference(i.to_text().as_bytes());
                         }
                         match path {
-                            TransformationPath::Step(p) => self.rm.reference.extend_from_slice(p.as_bytes()),
-                            TransformationPath::Full => {
-                                self.rm.reference.extend_from_slice(link.transformation_path.as_bytes())
-                            }
+                            TransformationPath::Step(p) => self.rm.push_reference(p.as_bytes()),
+                            TransformationPath::Full => self.rm.push_reference(link.transformation_path.as_bytes()),
                         }
                         crate::ms_dbg!(self.t, 9, "Matched vars updated.");
                         self.t.vars.record_match(key, value_after_trans);
