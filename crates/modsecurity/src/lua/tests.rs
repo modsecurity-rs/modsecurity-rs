@@ -3,7 +3,7 @@ use crate::instance::ModSecurity;
 use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 
-const DATA: &str = "test/test-cases/data";
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data");
 
 fn loaded(name: &str) -> Lua {
     let path = format!("{}/{}", DATA, name);
@@ -99,9 +99,8 @@ fn run_returns_main_result() {
 
     assert!(!loaded("test.lua").run(&mut t, b""));
     assert!(
-        log.text().contains(
-            "Failed to execute lua script: test/test-cases/data/test.lua (main) - attempt to call a nil value"
-        )
+        log.text()
+            .contains(&format!("Failed to execute lua script: {DATA}/test.lua (main) - attempt to call a nil value"))
     );
 
     assert!(loaded("match-log.lua").run(&mut t, b""));

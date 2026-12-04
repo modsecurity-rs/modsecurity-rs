@@ -17,7 +17,7 @@ libfuzzer-sys = "0.4"
 arbitrary = { version = "1", features = ["derive"] }
 
 [dependencies.modsecurity]
-path = ".."
+path = "../crates/modsecurity"
 
 [[bin]]
 name = "seclang"

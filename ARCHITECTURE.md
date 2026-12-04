@@ -9,7 +9,7 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 
 | Crate | Path | What it is |
 |---|---|---|
-| `modsecurity` | `.` (`src/`) | The engine and its Rust API. No `unsafe` code. |
+| `modsecurity` | `crates/modsecurity` | The engine and its Rust API. No `unsafe` code. |
 | `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang syntax: a pest grammar and the syntax tree it gives. Knows nothing of the engine. |
 | `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), written against a small `Context` trait. |
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
@@ -27,6 +27,9 @@ Dependencies point one way. `native` is at the bottom; `compat` and
 `types` are on it; `transformations`, `operators`, `body` and
 `collections` are on those; the engine is on all of them and on
 `seclang`; `capi` and the nginx connector are on the engine.
+
+The root `Cargo.toml` is the workspace only. Below, a path that starts
+with `src/` is in the engine, `crates/modsecurity/src/`.
 
 The crates that hold rule logic (`operators`, `transformations`, `body`)
 do not see a transaction. Each asks for what it needs through a small
@@ -168,12 +171,12 @@ outcome; the caller reads it after the phase.
 | What | Where | Run by |
 |---|---|---|
 | Unit tests | next to the code, and `crates/*/tests/` | `cargo test` |
-| The original ModSecurity's regression and unit suites | cases in `test/test-cases/`, runners in `test/regression/` and `test/unit/`, entry point `test/suites.rs` | `cargo test` |
+| The original ModSecurity's regression and unit suites | cases in `test/test-cases/`, runners `src/bin/regression_tests.rs` and `src/bin/unit_tests.rs`, entry point `crates/modsecurity/tests/suites.rs` | `cargo test` |
 | Comparison with the C++ library on CRS traffic (a report, not a gate) | `test/differential/` | `test/differential/run.sh` |
 | OWASP CRS regression suite through nginx | `test/crs/` | `test/crs/run.sh` |
 | Benchmarks | `test/benchmark/` | `run_library.sh`, `run_nginx.sh` |
 | Fuzz targets (`seclang`, `transaction`, `body`) | `fuzz/` | `cargo +nightly fuzz run` |
-| A configuration checker | `tools/rules-check/` | `modsec-rules-check` |
+| A configuration checker | `src/bin/modsec-rules-check.rs` | `modsec-rules-check` |
 
 ## Where to look
 

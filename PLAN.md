@@ -31,7 +31,7 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   would let rules see what they cannot see now.
 - **`ctl:auditLogParts` accepts `|` as a sign.** Only `+` and `-` mean
   anything (add or remove parts), but the check in
-  `src/actions/seclang.rs` also lets `|` through, and the action
+  `crates/modsecurity/src/actions/seclang.rs` also lets `|` through, and the action
   (`src/actions/ctl/audit_log_parts.rs`) treats it as `-`: it removes
   the parts.
 - **Multipart header lines made of line ends.** `chomp` in
@@ -101,7 +101,7 @@ Raised and set aside by the owner; not to be started without asking.
   `crates/modsecurity-native/tests/guard_page.rs` reproduces it). It may
   be worth reporting to PCRE2 with that test.
 - **`modsecurity::internal`** is a hidden facade for the in-tree test
-  tools (`tools/rules-check`, the regression and unit runners). Shrink it
+  tools (`modsec-rules-check`, the regression and unit runners: `crates/modsecurity/src/bin/`). Shrink it
   when a change makes one of its items public or unnecessary.
 
 ## How a module was moved to a crate
@@ -122,7 +122,7 @@ should too.
 
 Code that genuinely needs the engine stays there and says so:
 `@inspectFile` (it runs Lua with the transaction) is an engine operator
-(`src/operators/inspect_file.rs`).
+(`crates/modsecurity/src/operators/inspect_file.rs`).
 
 ## Verification, and what was learned doing it
 

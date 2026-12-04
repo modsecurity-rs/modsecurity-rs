@@ -29,6 +29,6 @@ regex-dollar-endonly = ["engine/regex-dollar-endonly"]
 [dependencies]
 # The engine, under another name: this crate's library is also called
 # `modsecurity` (for the output file names).
-engine = { package = "modsecurity", path = "../..", default-features = false }
+engine = { package = "modsecurity", path = "../modsecurity", default-features = false }
 # malloc/free: the C API hands out strings the caller releases with free().
 libc = "0.2"

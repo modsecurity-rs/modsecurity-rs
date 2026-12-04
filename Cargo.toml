@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-    ".",
+    "crates/modsecurity",
     "crates/libinjection",
     "crates/modsecurity-native",
     "crates/modsecurity-transformations",
@@ -21,7 +21,7 @@ members = [
 # example is skipped too (it pulls in axum and tokio): `cargo test -p
 # modsecurity-axum-example`.
 default-members = [
-    ".",
+    "crates/modsecurity",
     "crates/libinjection",
     "crates/modsecurity-native",
     "crates/modsecurity-transformations",
@@ -41,120 +41,6 @@ default-members = [
 version = "3.0.17"
 edition = "2024"
 license = "Apache-2.0"
-
-[package]
-name = "modsecurity"
-version.workspace = true
-edition.workspace = true
-description = "Rust port of libmodsecurity v3 (ModSecurity web application firewall engine)"
-license.workspace = true
-
-[lib]
-name = "modsecurity"
-path = "src/lib.rs"
-# The C library (libmodsecurity.so.3, the msc_* API) is built by
-# crates/modsecurity-capi.
-
-[[bin]]
-name = "regression_tests"
-path = "test/regression/regression.rs"
-required-features = []
-
-[[bin]]
-name = "unit_tests"
-path = "test/unit/unit.rs"
-
-[[bin]]
-name = "modsec-rules-check"
-path = "tools/rules-check/rules_check.rs"
-
-[[test]]
-name = "suites"
-path = "test/suites.rs"
-
-[features]
-default = ["libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client"]
-# Each feature mirrors one of the optional dependencies of the C++ build
-# (WITH_LIBXML2, WITH_LUA, WITH_MAXMIND, WITH_LMDB, WITH_SSDEEP, WITH_CURL).
-libxml2 = ["modsecurity-native/libxml2", "modsecurity-body/libxml2", "modsecurity-operators/libxml2"]
-lua = ["dep:mlua", "modsecurity-native/lua"]
-maxmind = ["modsecurity-operators/maxmind"]
-lmdb = ["modsecurity-native/lmdb", "modsecurity-collections/lmdb"]
-ssdeep = ["modsecurity-operators/ssdeep"]
-# The HTTPS client (SecRemoteRules, the HTTPS audit log writer, remote
-# @pmFromFile/@ipMatchFromFile lists); `curl` is its former name.
-https-client = ["dep:ureq"]
-curl = ["https-client"]
-# Not a C++ option (off by default): the persistent collections in a redb
-# file (`./modsec-shared-collections.redb`) instead of LMDB's; with both
-# features on, redb is used.
-redb = ["modsecurity-collections/redb"]
-# Mirrors the MODSEC_REGEX_DOLLAR_ENDONLY build option.
-regex-dollar-endonly = ["modsecurity-operators/regex-dollar-endonly"]
-# Not a C++ option (off by default): feed `http` crate requests and
-# responses into a transaction (`Transaction::process_request_head`, ...)
-# and turn an intervention into an `http::Response`.
-http = ["dep:http"]
-# Not a C++ option (off by default): a tower middleware that runs the
-# transaction phases around an HTTP service (`modsecurity::middleware`).
-tower = ["http", "dep:bytes", "dep:http-body", "dep:http-body-util", "dep:tower-layer", "dep:tower-service"]
-
-[dependencies]
-# Decimal numbers without a heap string (ARGS_COMBINED_SIZE, once per
-# argument); already in the dependency tree through `http`.
-itoa = "1"
-# The C libraries (PCRE2, libxml2, LMDB, ssdeep, Lua, libc calls) behind
-# safe APIs: all the unsafe code.
-modsecurity-native = { path = "crates/modsecurity-native" }
-# The transformations (t:...) and the decoders shared with them.
-modsecurity-transformations = { path = "crates/modsecurity-transformations" }
-# Replace mbedtls' md5/sha1.
-md-5 = "0.11"
-sha1 = "0.11"
-mlua = { version = "0.12", features = ["lua54", "vendored"], optional = true }
-# The HTTPS client (SecRemoteRules, HTTPS audit log writer, remote pm/ip
-# files) in Rust, in place of libcurl: rustls, and the platform's trust store
-# (as libcurl uses it) through rustls-platform-verifier.
-ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
-# Typed flag sets for the log options of the Rust API (LogProperties,
-# LogParts), instead of i32 constants.
-bitflags = "2.13"
-# Random numbers (transaction id suffix, audit log boundaries); replaces the
-# C++ <random> engine and libc rand()/srand().
-rand = "0.9"
-# Local time and strftime-style formatting (audit log timestamps and
-# directories, TIME* variables); replaces libc localtime_r/strftime.
-jiff = "0.2"
-rustix = { version = "1.1.6", features = ["system", "fs", "process"] }
-nix = { version = "0.31.3", default-features = false, features = ["net"] }
-# ACMP, the crit-bit IP tree, the libstdc++-ordered multimap and the
-# yajl-compatible JSON: what reproduces C++ behavior.
-modsecurity-compat = { path = "crates/modsecurity-compat" }
-# VariableValue, VariableOrigin and the key exclusions, shared with the
-# collections.
-modsecurity-types = { path = "crates/modsecurity-types" }
-# The persistent collections and their backends, and the TX variables.
-modsecurity-collections = { path = "crates/modsecurity-collections" }
-# The request body processors (multipart, JSON, XML).
-modsecurity-body = { path = "crates/modsecurity-body" }
-# The operators that only match (@rx, @pm, ...).
-modsecurity-operators = { path = "crates/modsecurity-operators" }
-# The SecLang grammar and syntax tree.
-modsecurity-seclang = { path = "crates/modsecurity-seclang" }
-# The `http` and `tower` features: the request/response types of the Rust
-# HTTP ecosystem (hyper, axum, tonic, ...) and its middleware interface
-# (`Service`/`Layer`), so that the engine embeds in those servers without
-# glue code. Bodies are buffered with `http-body-util`.
-http = { version = "1.4", optional = true }
-bytes = { version = "1.11", optional = true }
-http-body = { version = "1.0", optional = true }
-http-body-util = { version = "0.1.3", optional = true }
-tower-layer = { version = "0.3.3", optional = true }
-tower-service = { version = "0.3.3", optional = true }
-
-[dev-dependencies]
-# The C functions the tests compare with (inet_pton, snprintf, strftime).
-modsecurity-native = { path = "crates/modsecurity-native", features = ["testing"] }
 
 [profile.release]
 # The engine is several crates. Whole-program optimization makes the crate

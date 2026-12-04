@@ -1,4 +1,4 @@
-//! Port of `tools/rules-check/rules-check.cc` (`modsec-rules-check`).
+//! `modsec-rules-check`, after `tools/rules-check/rules-check.cc` of the original ModSecurity.
 //!
 //! Loads every argument (a file name, or SecLang directives given on the
 //! command line) into one rules set and reports how many rules each one

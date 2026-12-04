@@ -11,7 +11,7 @@ mod tests {
     use crate::variables::variable_value::VariableValue;
     use crate::variables::{VariableSelector, new_variable};
 
-    const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/test/test-cases/data/");
+    const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/");
 
     fn xml<'a>(ms: &'a ModSecurity, rules: &'a crate::rules_set::RulesSet, body: &[u8]) -> Transaction<'a> {
         run(ms, rules, &[(b"Content-Type", b"text/xml")], body, Some(RequestBodyProcessor::Xml))

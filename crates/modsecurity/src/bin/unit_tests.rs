@@ -6,7 +6,6 @@
 //! `unit_tests [path ...]`; without arguments the operators and
 //! transformations suites are run. Exit status: number of failures.
 
-#[path = "../common/mod.rs"]
 mod common;
 
 use common::*;

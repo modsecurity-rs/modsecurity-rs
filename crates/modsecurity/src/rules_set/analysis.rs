@@ -8,7 +8,7 @@
 //! (the phases in order, the steps of each in order) with what is known of
 //! the `TX` collection at each point, and says of every rule whether it
 //! always matches, never matches, is never evaluated, or depends on the
-//! transaction ([`Outcome`]). `tools/rules-check --analyze` prints its
+//! transaction ([`Outcome`]). `modsec-rules-check --analyze` prints its
 //! [`Report`], and a plan is folded with it (`rules_set::plan`): the rules
 //! that never match or are never evaluated are left out, and the ones that
 //! always match are not evaluated. `docs/load-time-specialization.md` is

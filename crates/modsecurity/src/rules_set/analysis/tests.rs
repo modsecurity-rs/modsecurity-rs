@@ -652,7 +652,7 @@ fn chains() {
 #[cfg(feature = "lua")]
 #[test]
 fn lua_may_write_any_key() {
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test/test-cases/data/match.lua");
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/test-cases/data/match.lua");
     let script = script.to_str().unwrap();
     for lua in [
         format!("SecRuleScript {script} \"id:2,phase:1,pass,nolog\""),

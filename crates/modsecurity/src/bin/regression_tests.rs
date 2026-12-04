@@ -17,7 +17,6 @@
 //! as expected it passes without the lines it looks for. The tests are
 //! listed at the end, with their lines with `REGRESSION_FOLDING=show`.
 
-#[path = "../common/mod.rs"]
 mod common;
 
 use std::sync::{Arc, Mutex};

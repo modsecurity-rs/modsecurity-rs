@@ -2,7 +2,7 @@
 
 Status: 2026-12-02. Step 0 (the measurement) is done and says to go on:
 see "Step 0: result". Step 1 (the analysis, reporting only) is done:
-`src/rules_set/analysis.rs`, whose module documentation is the soundness
+`crates/modsecurity/src/rules_set/analysis.rs`, whose module documentation is the soundness
 argument, and `modsec-rules-check --analyze`. It corrected this note in
 several places: see "Step 1: result, and what it corrected". Step 2 (the
 evaluation follows a folded plan) is done: see "Step 2: result". Step 3
@@ -135,7 +135,7 @@ debugging.
 ## The same analysis as a linter
 
 The state the pass computes answers questions a rule author has, at no
-extra cost, for `tools/rules-check` and for a load-time report:
+extra cost, for `modsec-rules-check` and for a load-time report:
 
 - rules that can never run (after an unconditional `skipAfter`, or with
   a condition that is always false);

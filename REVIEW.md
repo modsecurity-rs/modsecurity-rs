@@ -6,7 +6,7 @@ It is a list of findings: no code was changed. Ids (`E1`, `C4`, `P2`,
 `U1`) are for referring to an item; within a section the items are ranked
 by value.
 
-How it was made: four independent passes (the engine in `src/`; the
+How it was made: four independent passes (the engine in `crates/modsecurity/src/`; the
 crates, connector, tests and CI; a profile of the request path; the
 upstream issues). The first two read the code and ran nothing. Items
 already in `PLAN.md` (open questions, on hold, decided against) are not
@@ -41,13 +41,13 @@ configuration wins for the audit log in a merge), U1 #3766 (a
 `SecDefaultAction` applying to earlier rules), #3610 and #3782 (multipart
 strictness), C6 (the order in which a collection is visited).
 
-## Engine design and readability (`src/`)
+## Engine design and readability (`crates/modsecurity/src/`)
 
 Read from the code; none of these was checked against the test suites, so
 "behavior: none" means "as far as the code shows".
 
 ### E1. Settings keep "not set" into the request path; defaults live at the use sites
-- **Where:** `src/rules_set/properties.rs:207-275` (`settings!`), `:39-54` (`ConfigSet`, `ConfigUnicodeMap`).
+- **Where:** `crates/modsecurity/src/rules_set/properties.rs:207-275` (`settings!`), `:39-54` (`ConfigSet`, `ConfigUnicodeMap`).
 - **What:** `Settings` is all `Option<T>` because merging needs "unset", but request code reads it raw and applies the default itself.
   - Rule engine: `rule_engine_state() == Some(RuleEngine::Disabled)` / `Some(Enabled)` in 8 places (`transaction.rs:300,326`, `request.rs:138,217`, `response.rs:32,83`, `eval/actions.rs:80`, `inspection.rs:235`); `None` silently behaves as DetectionOnly.
   - Booleans with different defaults: `sec_response_body_access != Some(true)` (`response.rs:89`, `inspection.rs:234`), `sec_request_body_access == Some(false)` (`body.rs:185`), `sec_xml_external_entity == Some(true)` (`body.rs:330`).
@@ -58,73 +58,73 @@ Read from the code; none of these was checked against the test suites, so
 - **Size:** M. **Behavior:** none (the audit log's `secrules_engine` text must keep its `None` case, `audit_log/format.rs:245`).
 
 ### E2. One merge, three precedences
-- **Where:** `src/rules_set/properties.rs:328-371`, `src/audit_log/mod.rs:346-373`, `properties.rs:59-66`.
+- **Where:** `crates/modsecurity/src/rules_set/properties.rs:328-371`, `crates/modsecurity/src/audit_log/mod.rs:346-373`, `properties.rs:59-66`.
 - **What:** in `merge_properties(from, to)` settings, debug log and default actions are "`to` wins"; `AuditLog::merge` and `ConfigUnicodeMap::merge` are "`from` wins". nginx merges child <- parent (`connectors/nginx/src/module.rs:506`), so a location's `SecRuleEngine` beats the server's, but the server's `SecAuditLog` / `SecAuditEngine` / `SecAuditLogParts` beat the location's. Inherited from C++, not in `MIGRATION.md` or `PLAN.md`. The signature is also the odd one out (associated fn `(from, to)`; every other merge is `&mut self, from`).
 - **Change:** one precedence (the child's value wins); the audit log's scalar fields through the same `Option` merge; `fn merge(&mut self, from: &Self)`.
 - **Size:** S-M. **Behavior:** yes (audit log and unicode map precedence across merged configurations): needs a decision and a `MIGRATION.md` entry.
 
 ### E3. Four enums for "the body processor"; `REQBODY_PROCESSOR` maintained by hand
-- **Where:** `src/transaction.rs:57-71` (`RequestBodyType`, `RequestBodyProcessor`), `src/actions/ctl.rs:46-51` (`BodyProcessor`), `src/transaction/body.rs:14-38` (`Processor`), `src/actions/context.rs:173-190`, `request.rs:193-203`.
+- **Where:** `crates/modsecurity/src/transaction.rs:57-71` (`RequestBodyType`, `RequestBodyProcessor`), `crates/modsecurity/src/actions/ctl.rs:46-51` (`BodyProcessor`), `crates/modsecurity/src/transaction/body.rs:14-38` (`Processor`), `crates/modsecurity/src/actions/context.rs:173-190`, `request.rs:193-203`.
 - **What:** one concept typed four ways and converted between them. The variable text travels as bytes next to the typed value (`cx.set_request_body_processor(RequestBodyProcessor::Json, b"JSON")`), so a caller can pass a mismatching name. `ctl:requestBodyProcessor=URLENCODED` sets the *type*, not the processor: after `=JSON` then `=URLENCODED`, JSON still parses while `REQBODY_PROCESSOR` says URLENCODED (`body.rs:30-36`). Without libxml2 a body chosen as XML silently falls back to the content-type processor (`body.rs:28-32`).
 - **Change:** one `enum BodyProcessor { UrlEncoded, Multipart, Json, Xml }` with `name()`; `BodyProcessing { from_content_type, chosen }` with one `set_chosen(p)` that also writes the variable; effective = `chosen.or(from_content_type)`.
 - **Size:** M. **Behavior:** only the JSON-then-URLENCODED case.
 
 ### E5. Parser errors travel through a field of the settings struct
-- **Where:** `src/rules_set/properties.rs:285` (`parser_error`), `src/parser/driver.rs:111-156,166-170,186-210`, `src/parser/build.rs:35-38,131-141,163-165`, `src/rules_set/mod.rs:78-135`.
+- **Where:** `crates/modsecurity/src/rules_set/properties.rs:285` (`parser_error`), `crates/modsecurity/src/parser/driver.rs:111-156,166-170,186-210`, `crates/modsecurity/src/parser/build.rs:35-38,131-141,163-165`, `crates/modsecurity/src/rules_set/mod.rs:78-135`.
 - **What:** `RulesSetProperties::parser_error: String` is both the driver's error channel and the rule set's accumulated error text, among the values that get merged. `parse_bytes` / `parse_file` / `add_sec_rule` return `bool` with the message pushed as a side effect; `build::Failed` is a unit struct documented as "the error is in `driver.rules.properties.parser_error`"; callers copy strings between the two `parser_error`s by hand (`rules_set/mod.rs:93,128,133`). Messages end inconsistently (one without `\n`, `driver.rs:121`).
 - **Change:** `Driver::parse_* -> Result<(), String>`, `add_sec_rule -> Result<(), String>`, `Failed` carries the text; `RulesSet` keeps `errors: String` outside the properties. (A string carried out of band, not "typed errors": no conflict with PLAN.md.)
 - **Size:** M. **Behavior:** none.
 
 ### E6. `HttpsClient` is the C++ object, and a failed `load_remote` loses its error
-- **Where:** `src/utils/https_client.rs:50-97`, `src/rules_set/mod.rs:140-148`, `src/parser/settings.rs:467-480`, `src/operators/operator.rs:156-159`, `src/audit_log/writer/https.rs:11-25`.
+- **Where:** `crates/modsecurity/src/utils/https_client.rs:50-97`, `crates/modsecurity/src/rules_set/mod.rs:140-148`, `crates/modsecurity/src/parser/settings.rs:467-480`, `crates/modsecurity/src/operators/operator.rs:156-159`, `crates/modsecurity/src/audit_log/writer/https.rs:11-25`.
 - **What:** `new()`, `set_key`, `set_request_body`, `set_request_type`, `download() -> bool`, then read pub out-fields `content` / `error`; empty strings mean "none". `RulesSet::load_remote` returns `self.failed()` without adding `client.error`, so the `LoadError` may be empty (nginx and `msc_rules_add_remote` report that). `https::write` always returns `Ok(())` although its caller has a debug line for a failure (`audit_log/mod.rs:326-328`).
 - **Change:** `fn fetch(agent, uri, Request { key: Option<&str>, body: Option<(&[u8], &str)> }) -> Result<Vec<u8>, String>`; `load_remote` records the error; the HTTPS writer returns it.
 - **Size:** S-M. **Behavior:** error text of a failed remote load, one more debug line.
 
 ### E7. Actions: names stored inconsistently, validation done twice, a default arm that makes a `tag`
-- **Where:** `src/actions/*.rs`, `src/actions/seclang.rs:66-79,87-92,152-229`, `src/actions/disruptive/allow.rs:26-34`, `src/actions/ctl.rs:155-160`.
+- **Where:** `crates/modsecurity/src/actions/*.rs`, `crates/modsecurity/src/actions/seclang.rs:66-79,87-92,152-229`, `crates/modsecurity/src/actions/disruptive/allow.rs:26-34`, `crates/modsecurity/src/actions/ctl.rs:155-160`.
 - **What:** 21 action structs keep `name: String` "as written in the rule" only for the debug log (11 of them have no other field); nine others return a literal, so `DENY` logs as `DENY` and `MSG` as `msg`. `PLAIN` pairs an `Accepts` predicate with a `Build` fn that validates again (`allow`'s error arm is unreachable; `phase` and `severity` list their words twice). `plain(name, text)` receives the name and re-splits the text twice. `with_macros` ends in `_ => RuleAction::Tag(...)`: any unlisted name becomes a tag (`seclang.rs:76`).
 - **Change:** `Action::name() -> &'static str`, canonical; unit actions become field-less; one `fn(Option<&str>) -> Result<ParsedAction, Refused>` per action (`Refused::NotThisValue` vs `Refused::Message`); `with_macros` matches `"tag"` explicitly.
 - **Size:** M. **Behavior:** debug-log spelling of action names (`seclang.rs:251` asserts `"DENY"`).
 
 ### E8. Rule storage: `Arc<Entry>` forces an `expect`, a mutate-through-`Arc` walk, an off-by-one array
-- **Where:** `src/rules_set/entry.rs:12-15`, `src/rules_set/plan.rs:31-33,50-56`, `src/parser/driver.rs:22-29,83-89,97-107,141-155`, `src/rules_set/marker.rs:5-18`, `src/rules_set/phases.rs:8-13,40-47`.
+- **Where:** `crates/modsecurity/src/rules_set/entry.rs:12-15`, `crates/modsecurity/src/rules_set/plan.rs:31-33,50-56`, `crates/modsecurity/src/parser/driver.rs:22-29,83-89,97-107,141-155`, `crates/modsecurity/src/rules_set/marker.rs:5-18`, `crates/modsecurity/src/rules_set/phases.rs:8-13,40-47`.
 - **What:** `Step::Rule` holds `RuleEntry(Arc<Entry>)` whose `rule()` is `as_rule().expect("made from a rule")`. The driver re-finds "the last SecRule" for every chained rule (`LastRule { phase, index, depth }` -> `for_phase_mut` -> `Arc::get_mut` -> `as_rule_mut` -> `depth` hops). `Marker::new` sets a phase the caller overwrites. `[Vec<_>; NUMBER_OF_PHASES + 1]` in `RulesSetPhases` and `Plan` ("an eighth that stays empty"); `Phases::Uri` gets a list and a copy of every marker though no rule can be in it. `add_sec_rule` checks a duplicate id by scanning every phase list for every rule: quadratic in a CRS-sized load (a `HashSet<Id>` does it).
 - **Change:** `enum Entry { Marker(Marker), Rule(Arc<Rule>) }` so the plan holds `Arc<Rule>`; the driver keeps the open chain head as an owned `Rule` until it is complete; arrays of `NUMBER_OF_PHASES`; `Marker::new(name, file, line, phase)`.
 - **Size:** M. **Behavior:** none (`dump` prints one line fewer). Also the likeliest cause of the slower rule loading.
 
 ### E9. Lua objects are built in two steps and can exist unloaded
-- **Where:** `src/lua/engine.rs:39-74,123-126`, `src/lua/mod.rs:36-50`, `src/rule/sec_rule_script.rs:5-21`, `src/parser/build.rs:190-197`, `src/rule/mod.rs:199-204`, `src/operators/inspect_file.rs:15-21,38`, `src/lua/api.rs:126-134`, `src/actions/transformation.rs:25-31`.
+- **Where:** `crates/modsecurity/src/lua/engine.rs:39-74,123-126`, `crates/modsecurity/src/lua/mod.rs:36-50`, `crates/modsecurity/src/rule/sec_rule_script.rs:5-21`, `crates/modsecurity/src/parser/build.rs:190-197`, `crates/modsecurity/src/rule/mod.rs:199-204`, `crates/modsecurity/src/operators/inspect_file.rs:15-21,38`, `crates/modsecurity/src/lua/api.rs:126-134`, `crates/modsecurity/src/actions/transformation.rs:25-31`.
 - **What:** `Lua` derives `Default` and has `new()` + `load(&mut self)`; `Script::new(name)` + `Script::init()` repeats it, duplicates the name and needs `Rule::as_rule_script_mut`. `SecRuleScript` and `exec` load through different paths with different checks. `Lua::run(t, s: &[u8])` uses an empty slice for "no argument". `InspectFile { file, script: Option<Lua> }` is an enum written as two fields. The Lua API builds `format!("t:{}", name)` only so `Transformation::from_name` strips the two bytes again (its only caller).
 - **Change:** `Lua::compile(path) -> Result<Lua, String>` as the only constructor; `Script` built before `Rule::new`; `run(t, arg: Option<&[u8]>)`; `enum InspectFile { Script(Lua), Program(String) }`.
 - **Size:** S-M. **Behavior:** none.
 
 ### E12. Audit log results as `bool` / `Option<String>`, with a misleading success
-- **Where:** `src/audit_log/mod.rs:290-334`, `src/transaction.rs:345-348`, `src/utils/system.rs:62-77`, `src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.
+- **Where:** `crates/modsecurity/src/audit_log/mod.rs:290-334`, `crates/modsecurity/src/transaction.rs:345-348`, `crates/modsecurity/src/utils/system.rs:62-77`, `crates/modsecurity/src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.
 - **What:** `save_if_relevant -> bool` returns `true` when the engine is off or the writer is missing, so `process_logging` logs "Request was relevant to be saved" for a transaction with the audit engine off. `create_dir -> Result<(), Option<String>>` can yield "Cannot save the audit log: " with an empty reason. `parallel::write` ignores a failed write of the entry and still writes the index line.
 - **Change:** `enum Saved { Written, EngineOff, NotRelevant }` in a `Result`; a small error enum for `create_dir`; a failed entry write is an error.
 - **Size:** S. **Behavior:** debug-log lines; no index line for an entry that was not written.
 
 ### E13. Engine state read back from rule variables as byte strings; `append_body`'s `bool`
-- **Where:** `src/transaction/request.rs:222-224,276-278`, `src/transaction/response.rs:113-116,153-155`, `src/transaction.rs:241-243,269-314`, `src/transaction/body.rs:67-73,98-123,146-152`, `src/inspection.rs:231-237`.
+- **Where:** `crates/modsecurity/src/transaction/request.rs:222-224,276-278`, `crates/modsecurity/src/transaction/response.rs:113-116,153-155`, `crates/modsecurity/src/transaction.rs:241-243,269-314`, `crates/modsecurity/src/transaction/body.rs:67-73,98-123,146-152`, `crates/modsecurity/src/inspection.rs:231-237`.
 - **What:** `request_body_limit_reached()` is `self.vars.inbound_data_error.value() == b"1"`. "Unset means 0" is patched at phase time; flags are `set(b"0", off)` / `set(b"1", off)` in 18 places. `append_body` returns `false` only for ProcessPartial (Reject and "dropped" both return `true`). `ResponseBody::is_inspected` restates the conditions of `process_response_body`. The `ArgumentWriter { .. }` literal is written three times.
 - **Change:** a `bool` per direction; `SingleVariable::set_flag(bool, offset)`; an enum for what `append_body` did (the C API maps it); one `Transaction::response_body_inspected()`; one `ArgumentWriter` constructor.
 - **Size:** S-M. **Behavior:** none.
 
 ### E15. `XML:/xpath` reads the rule's `xmlns` actions around the plan
-- **Where:** `src/rule/mod.rs:275-287`, `src/variables/xml.rs`.
+- **Where:** `crates/modsecurity/src/rule/mod.rs:275-287`, `crates/modsecurity/src/variables/xml.rs`.
 - **What:** `Rule::xml_namespaces` reads `exceptions.update_actions_by_id` itself although the rule's `Link` holds `update_actions`, on every evaluation of an `XML:/xpath` target. `Variable::evaluate` gets the rule, not its link.
 - **Change:** compile the namespaces into `Link` and pass them (or the link) to `evaluate_xpath`.
 - **Size:** S-M. **Behavior:** none.
 
 ### E16. `DebugLog` (public trait) mixes the sink with its configuration
-- **Where:** `src/debug_log.rs:13-35`, `src/rules_set/properties.rs:362-368`.
+- **Where:** `crates/modsecurity/src/debug_log.rs:13-35`, `crates/modsecurity/src/rules_set/properties.rs:362-368`.
 - **What:** an embedder implementing `DebugLog` must also implement `level`, `set_level`, `file`, `set_file`, because the merge reads the configuration through the trait object.
 - **Change:** the trait keeps `write` / `write_ctx`; `SecDebugLog` / `SecDebugLogLevel` become settings and the stock file sink is built from them.
 - **Size:** M. **Behavior:** none (Rust trait only).
 
 ### E17. The same "load rules, run a request, read the status" helper in several test modules
-- **Where:** `src/actions/ctl.rs` (tests), `src/rules_set/mod.rs` (tests), `src/rules_set/plan.rs` (three times), `src/actions/block.rs` (twice).
+- **Where:** `crates/modsecurity/src/actions/ctl.rs` (tests), `crates/modsecurity/src/rules_set/mod.rs` (tests), `crates/modsecurity/src/rules_set/plan.rs` (three times), `crates/modsecurity/src/actions/block.rs` (twice).
 - **Change:** one `status_of(conf, request)` in `crate::test_support`.
 - **Size:** S.
 
@@ -142,13 +142,13 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Size:** M. **Behavior:** none.
 
 ### C6. `unordered_multimap.rs` (1,189 lines): one real user; the other never holds duplicates
-- **Where:** `crates/modsecurity-compat/src/unordered_multimap.rs`; users `src/variables/multi.rs:44`, `crates/modsecurity-collections/src/transaction.rs:14` (the in-memory backend moved to a `BTreeMap`, see REFACTORING.md).
+- **Where:** `crates/modsecurity-compat/src/unordered_multimap.rs`; users `crates/modsecurity/src/variables/multi.rs:44`, `crates/modsecurity-collections/src/transaction.rs:14` (the in-memory backend moved to a `BTreeMap`, see REFACTORING.md).
 - **What:** `TransactionVariables::set` does `find_mut` before `insert`, so keys are unique there. Only `MultiVariable` (`ARGS` and the like) needs a multimap. The file reproduces libstdc++'s bucket order (prime table, rehash policy, before-pointers) and then adds a second, seeded index to undo the quadratic cost of that layout. CLAUDE.md allows the visiting order to change.
 - **Change:** (a) TX on a plain case-insensitive map; (b) as its own step, an insertion-ordered multimap (entries in a `Vec`, an index on the lowercased key), about 150 lines.
 - **Size:** (a) S, (b) L. **Behavior:** the order in which a whole collection is visited (the suites and the differential would show what depends on it).
 
 ### C7. `json.rs` in compat: parser and writer are used; the tree is test-only
-- **Where:** `crates/modsecurity-compat/src/json.rs:596-699`, `src/lib.rs:85`.
+- **Where:** `crates/modsecurity-compat/src/json.rs:596-699`, `crates/modsecurity/src/lib.rs:85`.
 - **What:** `JsonValue`, `TreeBuilder`, `parse_tree` are used only by the test runners and three test modules, but ship in the production crate and through `modsecurity::internal`.
 - **Change:** move the tree to `test/common` or behind a `testing` feature.
 - **Size:** S. **Behavior:** none.
@@ -167,7 +167,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Size:** M.
 
 ### C12. The regression runner accepts more than it says
-- **Where:** `test/regression/regression.rs:164-178,207-212,223-228,355-425`.
+- **Where:** `crates/modsecurity/src/bin/regression_tests.rs:164-178,207-212,223-228,355-425`.
 - **What:** `parser_error_matches` returns `true` for any produced error when the expected text mentions a syntax error. Removing `./modsec-shared-collections` before each test does nothing after the first test that uses a collection (the environment is a process singleton that keeps the unlinked file mapped); the redb file is not removed at all. The `automake` mode has no caller. `Outcome { passed, skipped, disabled }` is three booleans for one four-way state.
 - **Change:** require the error to come from the syntax stage; namespace collection keys per test; delete the automake path; an enum.
 - **Size:** S (may expose cases that pass by accident).
@@ -250,36 +250,36 @@ Sources, upstream (of 2,339 calls):
 
 | Calls | Share | Source |
 |---|---|---|
-| 570 | 24% | `record_match` (`src/variables/table.rs:225-231`): 95 matches x 6 allocations (two `MultiVariable::set`, each an `Arc<Inner>`, a data `Vec` and `key.to_vec()`, `multi.rs:84,101-106`) |
+| 570 | 24% | `record_match` (`crates/modsecurity/src/variables/table.rs:225-231`): 95 matches x 6 allocations (two `MultiVariable::set`, each an `Arc<Inner>`, a data `Vec` and `key.to_vec()`, `multi.rs:84,101-106`) |
 | ~435 | 19% | TX values built as `VariableValue` (`crates/modsecurity-collections/src/transaction.rs:58`): 132 TX targets x 2, and 57 macro expansions x 3 (`run_time_string.rs:106-110`) |
-| ~250 | 11% | `setvar` and its expansions (`src/actions/set_var.rs:44,51,97`) |
-| 160 | 7% | `tag` on matched rules (`src/actions/context.rs:42,70`) |
+| ~250 | 11% | `setvar` and its expansions (`crates/modsecurity/src/actions/set_var.rs:44,51,97`) |
+| 160 | 7% | `tag` on matched rules (`crates/modsecurity/src/actions/context.rs:42,70`) |
 | 154 | 6.6% | `t:utf8toUnicode`: a 4 x len + 1 buffer per call (`utf8_to_unicode.rs:26`) |
-| ~130 | 5.6% | `&VAR` counts (`src/variables/variable.rs:235-239`) |
-| 122 | 5% | transformation buffers (`src/eval/rule.rs:94,97,104,112`) |
+| ~130 | 5.6% | `&VAR` counts (`crates/modsecurity/src/variables/variable.rs:235-239`) |
+| 122 | 5% | transformation buffers (`crates/modsecurity/src/eval/rule.rs:94,97,104,112`) |
 | ~80 | 3% | match reference text (`sec_rule.rs:58`, `operators/operator.rs:202`) |
 | ~60 | 3% | regex: padded subject copy and captures (`native/src/regex.rs:127,435`) |
-| 47 | 2% | the `skipAfter` marker `String` (`src/actions/context.rs:127`) |
+| 47 | 2% | the `skipAfter` marker `String` (`crates/modsecurity/src/actions/context.rs:127`) |
 
 ### Proposals, by expected gain (upstream PL1 / corpus PL4)
 
 **P1. Skip transformations that cannot change the value.** *Done* (`modsecurity_transformations::Classes`; measured 11-16%, see REFACTORING.md). Left of it: an untransformed value is still copied into the rule's buffer before the operator sees it (no allocation; not measured alone).
 
 **P2. Record `MATCHED_VAR*` only when something reads it.** *5-6% / 3%, and 24% of the allocations. Size M, risk medium.*
-- Evidence: `record_match` + `clear_matches` is 6.9%; set at `src/eval/sec_rule.rs:67` and cleared after every top-level rule (`src/eval/phase.rs:76-77`), so only the rule's own chain and actions can read it. The 44 paranoia `skipAfter` rules never do.
+- Evidence: `record_match` + `clear_matches` is 6.9%; set at `crates/modsecurity/src/eval/sec_rule.rs:67` and cleared after every top-level rule (`crates/modsecurity/src/eval/phase.rs:76-77`), so only the rule's own chain and actions can read it. The 44 paranoia `skipAfter` rules never do.
 - Change: a plan-time flag on `Link`: does the rule, its chain or its actions mention `MATCHED_VAR`, `MATCHED_VARS`, `MATCHED_VAR_NAME`, `MATCHED_VARS_NAMES` (macros in operator parameters, `msg`, `logdata`, `setvar`, chained targets; a Lua rule in the chain counts as a reader).
 
 **P3. TX lookups without building a `VariableValue`; a cheaper key compare.** *(a) 2-3%, (a)+(b) 4-6%. (a) S, low risk; (b) M.*
-- Evidence: TX resolution 7.8%; 2.9% is a byte-wise `eq_ignore_ascii_case` (`crates/modsecurity-compat/src/unordered_multimap.rs:431`) and 1.4% the hash loop (`:417`); about 435 allocations. `%{tx.x}` builds a `Vec<VariableValue>` and a `VariableValue` just to copy bytes out (`src/run_time_string.rs:105-110`).
+- Evidence: TX resolution 7.8%; 2.9% is a byte-wise `eq_ignore_ascii_case` (`crates/modsecurity-compat/src/unordered_multimap.rs:431`) and 1.4% the hash loop (`:417`); about 435 allocations. `%{tx.x}` builds a `Vec<VariableValue>` and a `VariableValue` just to copy bytes out (`crates/modsecurity/src/run_time_string.rs:105-110`).
 - Change: (a) macros and `setvar` read `tx.get()` and append directly; compare exactly first, then ignoring case. (b) TX names known at load (targets, macros, `setvar`) become slot indices.
 
 **P4. Per-rule pre-check for `ctl:ruleRemoveTarget*`.** *3-4%. Size S, risk low.*
-- Evidence: `targets` + `removes_target` is 4.7% (`src/eval/sec_rule.rs:39,146-151`, `src/transaction/ctl.rs:66-74`). CRS rule 941010 runs `ctl:ruleRemoveTargetByTag=xss-perf-disable;REQUEST_FILENAME` on ordinary requests; from then on every later rule compares each target name and each value's key with the list.
+- Evidence: `targets` + `removes_target` is 4.7% (`crates/modsecurity/src/eval/sec_rule.rs:39,146-151`, `crates/modsecurity/src/transaction/ctl.rs:66-74`). CRS rule 941010 runs `ctl:ruleRemoveTargetByTag=xss-perf-disable;REQUEST_FILENAME` on ordinary requests; from then on every later rule compares each target name and each value's key with the list.
 - Change: once per rule, find the ctl entries that apply to it (by id or tag); when none do, skip the per-target and per-value checks.
 
 **P5. `t:utf8toUnicode` fast path.** *Done with P1*: the transformation does not run on a value that is ASCII without a NUL.
 
-**P6. Keep the debug level in the transaction.** *About 2%. Size S, no risk.* Every `ms_dbg!` goes through `Box<dyn DebugLog>` and two virtual calls (`src/transaction.rs:397-399`, `src/debug_log.rs:32`), about 5,000 times per transaction.
+**P6. Keep the debug level in the transaction.** *About 2%. Size S, no risk.* Every `ms_dbg!` goes through `Box<dyn DebugLog>` and two virtual calls (`crates/modsecurity/src/transaction.rs:397-399`, `crates/modsecurity/src/debug_log.rs:32`), about 5,000 times per transaction.
 
 **P7. Skip `@rx` when the value is shorter than the pattern's minimum length.** *Done* (`Regex::too_short`; measured 6-8%, see REFACTORING.md).
 
@@ -291,7 +291,7 @@ Sources, upstream (of 2,339 calls):
 
 **P11. `&VAR` counts without materialising values.** *About 1%. Size S.* A `count()` per source.
 
-**P12. Jump to the marker instead of walking to it.** *1-1.5%. Size S-M.* 236 steps per transaction are skipped one at a time with a string compare (`src/eval/phase.rs:33-48`); the plan can map a marker to its step index per phase (keep the walk at debug level 9, for the "Skipped rule" lines).
+**P12. Jump to the marker instead of walking to it.** *1-1.5%. Size S-M.* 236 steps per transaction are skipped one at a time with a string compare (`crates/modsecurity/src/eval/phase.rs:33-48`); the plan can map a marker to its step index per phase (keep the walk at debug level 9, for the "Skipped rule" lines).
 
 **P13. One allocation per `VariableValue`** (after P2 and P3). *About 1%. Size M.* Each value is an `Arc<Inner>` plus a data `Vec` (`variable_value.rs:40-55`).
 
@@ -315,7 +315,7 @@ upstream suites or CRS.
 
 **Detection gaps (fixing strengthens detection)**
 
-- **#3766 `SecDefaultAction` also applies to rules of its phase defined before it.** Tested. `Link::compile` reads the phase's final default actions for every rule (`src/rules_set/plan.rs:161-162`, transformations at `:180-183`). Fix: snapshot the defaults on the rule at load. Size M. Changes behavior both ways (an earlier `block` stops taking a later `deny`): owner's decision.
+- **#3766 `SecDefaultAction` also applies to rules of its phase defined before it.** Tested. `Link::compile` reads the phase's final default actions for every rule (`crates/modsecurity/src/rules_set/plan.rs:161-162`, transformations at `:180-183`). Fix: snapshot the defaults on the rule at load. Size M. Changes behavior both ways (an earlier `block` stops taking a later `deny`): owner's decision.
 - **#2970 `@verifySSN` refuses area numbers above 740.** *Blocked by an upstream test:* `operators/verifyssn.json` expects `800-57-8065` not to match. Accepting 740-799 only would pass it: owner's decision.
 
 **False positives and wrong values**
@@ -326,7 +326,7 @@ upstream suites or CRS.
 **Logging**
 
 - **#2672 `chain` + `multiMatch` logs matches of a chain that fails.** *Blocked by CRS:* its `nginx-overrides.yaml` expects the bug (942131-3, -5, -7: "v3 log bug, the first part of the chain always produces a log"). A patch exists; with it those three overrides must go. Today a `multiMatch,nolog` rule also logs every match; the same patch fixes it. Owner's decision.
-- **#3204, #2512 Only the last matching target of a rule is logged**, while scores add per target (`src/eval/sec_rule.rs:56-72`). Size M; high value for CRS tuning.
+- **#3204, #2512 Only the last matching target of a rule is logged**, while scores add per target (`crates/modsecurity/src/eval/sec_rule.rs:56-72`). Size M; high value for CRS tuning.
 - **#3180, #2698** are done (two switches), except that `noauditlog` without a `log` anywhere still logs nowhere: CRS's `nginx-overrides.yaml` expects that for 980170.
 - **#2684, #3109 Audit log parts J and K are a header and nothing** (part I is done; D and G are reserved). J needs a record per uploaded file from the multipart parser; K needs the rules to keep their text and the transaction to record every match. Size M each.
 - **#2340 No time zone in the JSON audit log's `time_stamp`.** *Blocked by an upstream test:* `auditlog.json` fixes the form of `time_stamp` up to the closing quote. A sibling key (`time_zone`) would pass: owner's decision.
@@ -334,7 +334,7 @@ upstream suites or CRS.
 
 **Resources and storage**
 
-- **#3022, #2273, nginx-343 With `SecRequestBodyAccess Off` the body is still read and kept** (no longer parsed or logged; `src/transaction.rs:263`, `connectors/nginx/src/access.rs:131-158`). Size M.
+- **#3022, #2273, nginx-343 With `SecRequestBodyAccess Off` the body is still read and kept** (no longer parsed or logged; `crates/modsecurity/src/transaction.rs:263`, `connectors/nginx/src/access.rs:131-158`). Size M.
 - **#3325 `t:hexDecode` accepts bad input:** kept, because the unit suite expects `0z` -> `#`.
 
 ### U2. Open upstream, already fixed here
@@ -343,14 +343,14 @@ upstream suites or CRS.
 
 ### U3. Feature requests worth considering
 
-- **#3505, #911, #717, #2432, #716 Regex (and macro) targets in `ctl:ruleRemoveTargetById/ByTag`.** `src/transaction/ctl.rs:66-74` compares names only; the plan already has regex exclusions for `SecRuleUpdateTarget*` (`plan.rs:205-210`). Size M. High value for CRS exclusions on JSON arrays.
+- **#3505, #911, #717, #2432, #716 Regex (and macro) targets in `ctl:ruleRemoveTargetById/ByTag`.** `crates/modsecurity/src/transaction/ctl.rs:66-74` compares names only; the plan already has regex exclusions for `SecRuleUpdateTarget*` (`plan.rs:205-210`). Size M. High value for CRS exclusions on JSON arrays.
 - **#3330, #1933 `ctl:requestBodyLimit`, `ctl:requestBodyNoFilesLimit`, `ctl:responseBodyLimit`.** Size M. Needed by the CRS Nextcloud plugin.
 - **#3678, #2565 libxml2's parse error in `REQBODY_ERROR_MSG`** (`crates/modsecurity-body/src/xml.rs:284-320` returns a fixed text). Size S.
 - **#1968, nginx-121, nginx-351 Reopen the audit and debug logs** (logrotate with USR1). Size M; a new Rust API, and a C API addition would need approval.
 - **#3297 Id ranges for `SecRuleUpdateActionById`; #2508 chain offsets for `SecRuleUpdateTargetById`.** Size S each.
 - **#3701 `\u` / `\U` in `t:escapeSeqDecode`.** Size S.
 - **#3465 `@rbl` captures the DNS answer.** Size S.
-- **#1944 `deprecatevar` (rate limiting):** "not yet supported" (`src/actions/seclang.rs:172`). Size M.
+- **#1944 `deprecatevar` (rate limiting):** "not yet supported" (`crates/modsecurity/src/actions/seclang.rs:172`). Size M.
 - **#3501 The `ARGS_RAW` family.** Size M; depends on CRS adopting it.
 - **#2054 The JSON audit log lacks the "Access denied" description; #3569 chained rules in the match message; #2281 a load-time warning for `@eq` with a non-number.** Size S-M.
 - Not worth it here: #3347 (GBK JSON), #2645 (gRPC), #2506 (journald), #2167, #1996 (RE2), #2590 (WASM), #828 (`@rsub`).

@@ -135,7 +135,7 @@ mod tests {
         assert!(eval(&echo, b"0"));
         assert!(eval(&echo, b"whee"));
 
-        let helper = format!("{}/test/test-cases/data/inspectfile-posix-helper.sh", env!("CARGO_MANIFEST_DIR"));
+        let helper = format!("{}/../../test/test-cases/data/inspectfile-posix-helper.sh", env!("CARGO_MANIFEST_DIR"));
         let helper = op(&helper);
         assert!(eval(&helper, b"match"));
         assert!(!eval(&helper, b"nomatch"));
@@ -145,7 +145,8 @@ mod tests {
         // Spaces and shell characters are passed as a single argument.
         assert!(!eval(&helper, b"match; echo 0"));
 
-        let not_exec = format!("{}/test/test-cases/data/inspectfile-not-executable.txt", env!("CARGO_MANIFEST_DIR"));
+        let not_exec =
+            format!("{}/../../test/test-cases/data/inspectfile-not-executable.txt", env!("CARGO_MANIFEST_DIR"));
         assert!(!eval(&op(&not_exec), b"match"));
     }
 

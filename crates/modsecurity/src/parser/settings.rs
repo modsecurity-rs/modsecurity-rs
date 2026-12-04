@@ -491,7 +491,7 @@ mod unicode_map_tests {
     fn code_page() {
         let load = |code_page: &str| {
             let mut rules = RulesSet::new();
-            let file = concat!(env!("CARGO_MANIFEST_DIR"), "/unicode.mapping");
+            let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../unicode.mapping");
             rules
                 .load(&format!("SecUnicodeMapFile {file} {code_page}\n"))
                 .map(|_| rules.properties.unicode_map_table.unicode_code_page)
@@ -512,7 +512,7 @@ mod geo_lookup_db_tests {
     use crate::transaction::Transaction;
 
     fn db() -> String {
-        format!("{}/test/test-cases/data/GeoIP2-City-Test.mmdb", env!("CARGO_MANIFEST_DIR"))
+        format!("{}/../../test/test-cases/data/GeoIP2-City-Test.mmdb", env!("CARGO_MANIFEST_DIR"))
     }
 
     /// `REMOTE_ADDR` 200.249.12.31 (Brazil in the test database) matched

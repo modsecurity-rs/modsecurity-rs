@@ -8,7 +8,7 @@ use std::process::Command;
 fn run(bin: &str, envs: &[(&str, &str)]) -> (i32, String) {
     let out = Command::new(bin)
         .envs(envs.iter().copied())
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/test"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test"))
         .output()
         .expect("run test utility");
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -18,7 +18,7 @@ fn run(bin: &str, envs: &[(&str, &str)]) -> (i32, String) {
 /// The regression suite must pass completely (skips are fine: they are the
 /// tests needing optional features that are not compiled in). Then again
 /// with folded plans, which its rule sets do not have as they log their
-/// rules (see `test/regression/regression.rs`): one run after the other,
+/// rules (see `crates/modsecurity/src/bin/regression_tests.rs`): one run after the other,
 /// as the tests write their audit logs to the same files.
 #[test]
 fn regression_suite() {

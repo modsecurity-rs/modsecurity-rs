@@ -3,7 +3,7 @@
 A Rust port of [ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx)
 v1.0.4, the nginx connector for libmodsecurity. It is built as a dynamic
 nginx module on top of the Rust port of libmodsecurity (this
-repository's root crate), which it links in directly, so the module is a
+repository's `crates/modsecurity`), which it links in directly, so the module is a
 single `.so` with no dependency on `libmodsecurity.so.3`.
 
 The directives, their semantics and the request processing (access phase,

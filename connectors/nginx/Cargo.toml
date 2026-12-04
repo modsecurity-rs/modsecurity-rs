@@ -30,6 +30,6 @@ ddebug = []
 # the nginx tree the module is built for.
 nginx-sys = "0.5.0"
 # The libmodsecurity Rust port, linked in directly.
-modsecurity = { path = "../.." }
+modsecurity = { path = "../../crates/modsecurity" }
 # c_str: a byte string as nginx sees it through a C string.
 modsecurity-compat = { path = "../../crates/modsecurity-compat" }

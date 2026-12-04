@@ -4,14 +4,14 @@ This repository is a Rust implementation of libmodsecurity v3 (the ModSecurity w
 
 - Design for Rust, not for the C++ layout. Module boundaries, type hierarchies, file organization, internal APIs and data representations may be redesigned when that makes the code clearer, safer, faster or easier to maintain. There is no need to keep a file per C++ header, C++ class names, or "Port of ..." structure.
 - Prefer well-maintained crates over hand-written code when they do the job. Before replacing an implementation, confirm the crate has the same semantics on the inputs that matter (compare both on generated inputs), and record the reason for each new dependency in `Cargo.toml`.
-- Prefer safe Rust. Keep `unsafe` at the boundaries with a `SAFETY` comment on every block: the C API is the `modsecurity-capi` crate and the native libraries are wrapped by the `modsecurity-native` crate (`crates/`); the engine crate (`modsecurity`, at the root) forbids `unsafe_code`. Code that needs a C call uses a safe function of `modsecurity-native`; a new module there is for a new native library only. C functions that tests compare with go in its `testing` module.
+- Prefer safe Rust. Keep `unsafe` at the boundaries with a `SAFETY` comment on every block: the C API is the `modsecurity-capi` crate and the native libraries are wrapped by the `modsecurity-native` crate (`crates/`); the engine crate (`modsecurity`, in `crates/modsecurity`) forbids `unsafe_code`. Code that needs a C call uses a safe function of `modsecurity-native`; a new module there is for a new native library only. C functions that tests compare with go in its `testing` module.
 - Larger redesigns are welcome (for example a grammar-based SecLang front end, a compiled rule plan, a safer embedding API, splitting the workspace), but do them as separate, reviewable steps with the verification below, and say up front what they change.
 
 ## What must hold
 
 The bar for behavior is the tests, not the C++ library:
 
-- **The test suites of the original ModSecurity pass:** the regression suite and the unit suite (`cargo test` runs both, `test/suites.rs`).
+- **The test suites of the original ModSecurity pass:** the regression suite and the unit suite (`cargo test` runs both, `crates/modsecurity/tests/suites.rs`).
 - **The OWASP CRS regression suite passes** through nginx (`test/crs/run.sh`).
 - **The interfaces other software is built against stay:** the C API and ABI (every `msc_*` function, its signature, return codes and memory conventions, and the `libmodsecurity.so.3` SONAME), and the configuration directives of the nginx connector. Changing these needs the owner's approval.
 

@@ -73,7 +73,7 @@ pub(crate) mod transaction;
 pub(crate) mod utils;
 pub(crate) mod variables;
 
-/// Internals the test utilities of this repository (`test/`, `tools/`,
+/// Internals the test utilities of this repository (`src/bin/`,
 /// `fuzz/`) drive directly. Not part of the API: they change without
 /// notice.
 #[doc(hidden)]
@@ -168,5 +168,5 @@ fn thread_safety() {
 
 /// Compiles the example of the README as a doctest.
 #[cfg(doctest)]
-#[doc = include_str!("../README.md")]
+#[doc = include_str!("../../../README.md")]
 struct ReadmeDoctests;

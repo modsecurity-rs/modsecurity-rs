@@ -108,7 +108,7 @@ struct Config {
 }
 
 fn repo() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
 }
 
 /// `CRS_DIR`: an OWASP CRS checkout (its configurations are compared when

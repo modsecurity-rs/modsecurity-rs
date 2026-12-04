@@ -256,7 +256,7 @@ is replaced by:
   and actions (~230 lines).
 - `src/parser/syntax.rs`: reads one statement at a time into a small syntax
   tree that borrows the configuration text.
-- `src/parser/build.rs`: applies each statement (names, values, rules,
+- `crates/modsecurity/src/parser/build.rs`: applies each statement (names, values, rules,
   `Include`) through the same constructors as before. Directive values are
   read as the C++ scanner reads them (first separator, `parserSanitizer`,
   longest match between its rules), so properties and rules are the same.
@@ -264,7 +264,7 @@ is replaced by:
 The replacement was first added behind a `pest-parser` feature (commit
 4a83876), compared with the old parser as below, and then made the only
 parser (the owner accepted the load-time cost). The comparison harness was
-removed with the old parser; `src/parser/tests.rs` keeps the configuration
+removed with the old parser; `crates/modsecurity/src/parser/tests.rs` keeps the configuration
 corpus and checks that both ways of reading a file build the same.
 
 Compatibility:
@@ -636,7 +636,7 @@ SONAME and NEEDED are unchanged.
 ## Actions see an `ActionContext`, not the transaction
 
 `Action::evaluate` takes one `&mut ActionContext` instead of the rule, the
-transaction and the rule message (`src/actions/context.rs`; the second
+transaction and the rule message (`crates/modsecurity/src/actions/context.rs`; the second
 step of splitting the transaction, see `PLAN.md`). The context offers what
 actions do, as typed operations:
 
@@ -671,7 +671,7 @@ and NEEDED.
 ## Audit log rendering in `audit_log::format`
 
 The three renderers moved out of `transaction.rs` (third step of
-splitting the transaction, see `PLAN.md`) into `src/audit_log/format.rs`,
+splitting the transaction, see `PLAN.md`) into `crates/modsecurity/src/audit_log/format.rs`,
 as functions of the transaction they read:
 
 | Was (`Transaction` method) | Now |
@@ -693,7 +693,7 @@ parent's and this build's logs are also identical to each other.
 
 ## Actions are a closed enum
 
-`RuleAction` (`src/actions/rule_action.rs`) has one variant per action
+`RuleAction` (`crates/modsecurity/src/actions/rule_action.rs`) has one variant per action
 type, 49 in all; it replaces `Box<dyn Action>` / `Arc<dyn Action>` in
 rules, `SecDefaultAction` lists and `SecRuleUpdateActionById`, and the
 parser enum of the same name, whose `Other(Box<dyn Action>)` held
@@ -879,7 +879,7 @@ after the C++ class, and `Rule` was an enum of that and `RuleMarker`. A
 marker is not a rule (no actions, never chained): it is a position in the
 rule list. So:
 
-- `Rule` (`src/rule/mod.rs`) is a `SecRule`, `SecAction` or
+- `Rule` (`crates/modsecurity/src/rule/mod.rs`) is a `SecRule`, `SecAction` or
   `SecRuleScript`, told apart by `RuleKind::{SecRule, SecAction,
   SecRuleScript}`; `SecRule` (variables and operator) and `Script` are the
   parts only those kinds have (`rule::sec_rule`, `rule::sec_rule_script`).
@@ -962,7 +962,7 @@ engine operators take the transaction directly, and
 
 Not done: `[workspace.lints]` for `unsafe_code`. Cargo applies a package's
 lints to all its targets, and the engine's regression runner
-(`test/regression/regression.rs`) sets an environment variable, which is
+(`crates/modsecurity/src/bin/regression_tests.rs`) sets an environment variable, which is
 `unsafe`; the `#![forbid(unsafe_code)]` attribute on each library says
 exactly what is meant.
 
@@ -1038,10 +1038,10 @@ patterns of its value, the `Effect` enum (60 variants), and two long
   moved there from the engine's `utils::string`. Nine unit tests cover the
   shapes and the quirks they keep from the C++ scanner (`SecWebAppId "my
   app"` is `my app"`, checked against the C++ library).
-- `src/parser/settings.rs` has one entry per directive: how its value is
+- `crates/modsecurity/src/parser/settings.rs` has one entry per directive: how its value is
   written, and what it does (a function, `Ignored` or `Unsupported`). The
   `Effect` enum, `apply_choice` and `apply_value` are gone.
-- `src/parser/build.rs` went from 1604 to 551 lines over this and the
+- `crates/modsecurity/src/parser/build.rs` went from 1604 to 551 lines over this and the
   previous section.
 
 `parser::tests::dump_outcomes` is byte-identical before and after; a
@@ -1302,7 +1302,7 @@ Not in the plan: the rule's own actions stay in the rule, in the slots
 A rule kept its run time actions in seven fields (the disruptive action,
 `logdata`, `msg`, `severity`, the tags, the `setvar`s and the rest), and
 the order they run in was spelled out by the function that ran them.
-`rule::Actions` (`src/rule/actions.rs`) holds them as they run: the
+`rule::Actions` (`crates/modsecurity/src/rule/actions.rs`) holds them as they run: the
 `setvar`s, which run on every match of the operator, and one list for a
 matched chain, kept in order (tags, `severity`, `logdata`, `msg`, the
 others as written, the disruptive action). The functions that run the
@@ -1618,7 +1618,7 @@ cleared by `RulesSet::clean_matched_vars`, each reaching into the
 transaction's variables. They are `TransactionVariables::record_match`
 and `clear_matches` now.
 
-`CtlOverrides` moved to `src/transaction/ctl.rs` with its constructor
+`CtlOverrides` moved to `crates/modsecurity/src/transaction/ctl.rs` with its constructor
 and the three questions its callers asked by reading its lists:
 `removes_rule_id`, `removes_rule_by_tag` and `removes_target`. The
 target predicate was written twice in `sec_rule.rs` (for a target and
@@ -1636,7 +1636,7 @@ passing the rule, its `Link`, the transaction and the rule message to
 the next. The evaluation state (`EvalState`, `EvalScratch`) was in
 `transaction.rs`.
 
-All of it is in `src/eval/` now:
+All of it is in `crates/modsecurity/src/eval/` now:
 
 - `mod.rs`: `EvalState` and `EvalScratch`;
 - `phase.rs`: the walk over a phase (skip, `skipAfter` and markers,
@@ -1761,7 +1761,7 @@ merged with `RulesSet::merge`: one way to merge.
 
 ## `lua.rs` is a module
 
-`src/lua.rs` (909 lines) is `src/lua/`: `engine.rs` compiles a script
+`src/lua.rs` (909 lines) is `crates/modsecurity/src/lua/`: `engine.rs` compiles a script
 once and runs it in a fresh Lua state; `api.rs` has the `m.*` functions;
 `lauxlib.rs` reproduces what Lua's C API does for them (the argument
 checks and their messages, `lua_tostring`, `lua_type`); `disabled.rs` is
@@ -1849,7 +1849,7 @@ outputs are identical.
 
 The `ctl:` options were twelve action types in `src/actions/ctl/`, each a
 variant of `RuleAction`. The parser checked an option's value
-(`ctl_action` in `src/actions/seclang.rs`), then each type parsed the
+(`ctl_action` in `crates/modsecurity/src/actions/seclang.rs`), then each type parsed the
 payload again: `auditLogParts` by fixed byte offsets (the sign at 14,
 the length of `auditLogParts=`), the removals by splitting on `=` again,
 with errors that the first check made unreachable. Now `ctl::parse`
@@ -2042,7 +2042,7 @@ count of invalid escapes: identical.
   file whose summary line was not green. The runner knows which tests
   are expected to fail (the `phpArgsNames` tests that expect a change:
   the transformation does not exist in libmodsecurity) and exits with
-  the number of other results; `test/suites.rs` asks for 0.
+  the number of other results; `crates/modsecurity/tests/suites.rs` asks for 0.
 - `modsec-rules-check` read its arguments as UTF-8 (invalid bytes
   replaced): a Latin-1 file name or rule was another one. It reads them
   as bytes, like the engine and the C API.
@@ -2516,3 +2516,28 @@ transactions per second: upstream 7498 -> 7973 (+6.3%, the control
 (+6.9%), the control within 0.2% on both. The 99th percentile of the
 corpus goes from 2.78 to 2.30 ms (level 1) and from 5.12 to 4.37 ms
 (level 4).
+
+
+## The engine is a crate of the workspace like the others
+
+The engine was the package of the root `Cargo.toml`, with its code in
+`src/` at the top of the repository, next to a `crates/` directory with
+everything else. It is `crates/modsecurity` now, and the root
+`Cargo.toml` only describes the workspace (members, shared package
+fields, build profiles).
+
+The programs of the engine's package are where cargo looks for them, so
+the manifest no longer lists them: `src/bin/regression_tests.rs`,
+`src/bin/unit_tests.rs` (with `src/bin/common/`) and
+`src/bin/modsec-rules-check.rs`, from `test/regression`, `test/unit`,
+`test/common` and `tools/rules-check`; `tests/suites.rs` from
+`test/suites.rs`. The test cases and the scripts stay in `test/` at the
+top, as do `unicode.mapping` and `modsecurity.conf-recommended`.
+
+Nothing changes for who builds: package names, features and the
+commands (`cargo test`, `cargo build --release -p modsecurity-capi`,
+`-p modsecurity-nginx`) are the same. A crate that depends on the
+engine by path points to `crates/modsecurity`. Unit tests run with the
+package directory as working directory, so the tests that named a file
+under `test/` relative to the repository name it from
+`CARGO_MANIFEST_DIR`.
