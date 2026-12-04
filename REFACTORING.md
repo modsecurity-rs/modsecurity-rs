@@ -644,7 +644,7 @@ actions do, as typed operations:
 |---|---|
 | `debug_enabled`, `debug` (the `act_dbg!` macro) | most actions |
 | `expand` (macros of the action's text) | `msg`, `logdata`, `tag`, `redirect`, `setenv`, `setsid`/`setuid`/`setrsc`, `initcol`, `expirevar` |
-| `set_save_message`, `set_no_audit_log`, `set_message`, `set_log_data`, `add_tag`, `set_severity` (the rule message) | `log`, `nolog`, `auditlog`, `noauditlog`, `msg`, `logdata`, `tag`, `severity` |
+| `set_server_log`, `set_audit_log` (then `set_save_message`, `set_no_audit_log`), `set_message`, `set_log_data`, `add_tag`, `set_severity` (the rule message) | `log`, `nolog`, `auditlog`, `noauditlog`, `msg`, `logdata`, `tag`, `severity` |
 | `intervention_status`, `set_intervention_status`, `set_intervention_url`, `disrupt`, `reset_intervention`, `highest_severity`, `set_highest_severity` | `deny`, `drop`, `redirect`, `pass`, `status`, `severity` |
 | `skip_next`, `skip_after`, `allow` | `skip`, `skipAfter`, `allow` |
 | one setter per `ctl:` setting, `set_request_body_processor` / `set_request_body_type` | the 13 `ctl:` actions |

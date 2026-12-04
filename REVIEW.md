@@ -316,28 +316,21 @@ upstream suites or CRS.
 **Detection gaps (fixing strengthens detection)**
 
 - **#3766 `SecDefaultAction` also applies to rules of its phase defined before it.** Tested. `Link::compile` reads the phase's final default actions for every rule (`src/rules_set/plan.rs:161-162`, transformations at `:180-183`). Fix: snapshot the defaults on the rule at load. Size M. Changes behavior both ways (an earlier `block` stops taking a later `deny`): owner's decision.
-- **#2928 `SecRuleUpdateActionById` cannot replace `msg` / `logdata` / `severity`.** Tested: the rule's own value overwrites the update (`src/eval/actions.rs:52-65`). Size S-M.
-- **#2970 `@verifySSN` refuses area numbers above 740.** Tested: 750-12-3456 is not matched (`crates/modsecurity-operators/src/verify_ssn.rs:49`). Only 000, 666 and 900-999 are invalid today. Size S.
-- **#2358 `xmlns` accepts only `http://` URIs.** Tested: `xmlns:foo=urn:example:ns` is a load error (`src/actions/xmlns.rs:27`; a unit test pins `https://` as refused). Size S.
-- **#2210, #3131 `@rbl` is IPv4 only** (`crates/modsecurity-operators/src/rbl.rs:34,160-180`; `::1` is looked up as a domain). Size S-M.
+- **#2970 `@verifySSN` refuses area numbers above 740.** *Blocked by an upstream test:* `operators/verifyssn.json` expects `800-57-8065` not to match. Accepting 740-799 only would pass it: owner's decision.
 
 **False positives and wrong values**
 
-- **#3610 "Multiple boundary parameters" for `boundary=...;charset=UTF-8`.** Tested: a Firefox + Spring gateway header gets 400. `crates/modsecurity-body/src/multipart/content_type.rs:40-51` counts any `boundary` substring followed anywhere by `=`. Fix: count it only as a parameter name. Size S.
 - **#3782 Multipart: RFC-legal padding after the boundary is refused.** Tested: `--abc \r\n` gives "Invalid boundary" (`multipart/mod.rs:472-478`). Relaxes a strict check: owner's decision. Size S.
-- **#3694 `DURATION` is the process's CPU time, in seconds** (`src/variables/computed.rs:39`, `src/utils/system.rs:11`). Fix: monotonic elapsed time, in milliseconds as documented. Size S.
-- **#3737, #3740 Lua:** `"none"` in a transformation list does not reset the earlier ones, an unknown name is silently ignored, `m.getvars` takes no transformations (`src/lua/api.rs:49,119-128`). Size S.
+- **#3694 `DURATION`** is the elapsed time on the monotonic clock (done), still in seconds with six decimals: `issue-1725.json` expects `0.[0-9]+`, and upstream means to move to whole microseconds. The unit is the owner's decision.
 
 **Logging**
 
-- **#2672 `chain` + `multiMatch` logs matches of a chain that fails.** Tested (`src/eval/rule.rs:127-153`, the `EachMatch` branch). Size S-M.
+- **#2672 `chain` + `multiMatch` logs matches of a chain that fails.** *Blocked by CRS:* its `nginx-overrides.yaml` expects the bug (942131-3, -5, -7: "v3 log bug, the first part of the chain always produces a log"). A patch exists; with it those three overrides must go. Today a `multiMatch,nolog` rule also logs every match; the same patch fixes it. Owner's decision.
 - **#3204, #2512 Only the last matching target of a rule is logged**, while scores add per target (`src/eval/sec_rule.rs:56-72`). Size M; high value for CRS tuning.
-- **#3180, #2698 `log,noauditlog` writes nothing; `nolog,noauditlog` still logs a deny.** Tested. One `save_message` flag serves both (`src/actions/no_audit_log.rs:25`, `src/actions/log.rs:24`); the intervention is logged regardless (`connectors/nginx/src/intervention.rs:50`). Size S-M.
-- **#2684, #3109 Audit log parts D, G, I, J, K are a header and nothing** (`src/audit_log/format.rs:116-119,145-149,159-170`): with the recommended `ABIJDEFHZ` the request body is never logged. Size M for part I.
-- **#2777, nginx-230, #3368 Repeated headers are duplicate keys in the JSON audit log** (`format.rs:206-214,226-234`). Size S.
-- **#2340 No time zone in the JSON audit log's `time_stamp`** (`format.rs:177`). Size S.
-- **#2425 `SecResponseBodyAccess Off` still keeps and logs the response body** (`src/transaction/response.rs:74-76`, `format.rs:121`); it also costs memory. Size S.
-- **#3554 A negated operator is logged without its `!`**; **#2278** a trailing `\x0a` in JSON `logdata`; **#3655** a raw code in "Invalid Content-Disposition header (-7)". Size S each.
+- **#3180, #2698** are done (two switches), except that `noauditlog` without a `log` anywhere still logs nowhere: CRS's `nginx-overrides.yaml` expects that for 980170.
+- **#2684, #3109 Audit log parts J and K are a header and nothing** (part I is done; D and G are reserved). J needs a record per uploaded file from the multipart parser; K needs the rules to keep their text and the transaction to record every match. Size M each.
+- **#2340 No time zone in the JSON audit log's `time_stamp`.** *Blocked by an upstream test:* `auditlog.json` fixes the form of `time_stamp` up to the closing quote. A sibling key (`time_zone`) would pass: owner's decision.
+- **#3554 A negated operator is logged without its `!`.** *Blocked by an upstream test:* `operator-rx.json` expects ``Operator `Rx'`` for a negated rule. Showing the negation elsewhere in the line is a wording decision.
 
 **Resources and storage**
 
@@ -365,11 +358,7 @@ upstream suites or CRS.
 ### U4. nginx connector issues
 
 **Apply here**
-- **nginx-413** `Content-Length: 0` is not passed to the engine (`connectors/nginx/src/nginx.rs:574-578`, `n > 0`). Size S.
-- **nginx-415** A `Connection` header is synthesized for HTTP/2 responses (`header_filter.rs:45-55`). Size S.
-- **nginx-420** `Transfer-Encoding` / `Connection` are taken from `r->chunked` / `r->keepalive` before the chunked filter ran (`header_filter.rs:47-59`). Size M.
-- **nginx-422** The rules see a relative `Location`. Size M.
-- **nginx-401** HTTP/3: no `Host` header is synthesized for the rules, and the protocol is reported as "HTTP 1.1" (`access.rs`, `header_filter.rs:105`). Size S. Not tested (no HTTP/3 build).
+- **nginx-401** HTTP/3: no `Host` header is synthesized for the rules. Not done: HTTP/2 already has one; the same state under HTTP/1.0 (absolute URI, no `Host`) must keep matching "missing Host" rules, so a fix is for HTTP/3 only, which the test nginx cannot run.
 - **nginx-412** `modsecurity_transaction_id` accepts extra arguments (`module.rs:284`): a directive change, owner's approval.
 - **nginx-407** The headers of a 103 Early Hints response bypass phase 3. Not tested; low severity.
 - **nginx-343, nginx-206** Skip body inspection / do not buffer the response (see #3022).

@@ -817,7 +817,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   *Here:* the names of one body may total 1 MiB plus 64 times the body
   size; the argument that does not fit is not added, parsing stops, and
   REQBODY_ERROR / REQBODY_PROCESSOR_ERROR are set with "JSON parsing
-  error: parse error: client cancelled parse via callback return value\n.
+  error: parse error: client cancelled parse via callback return value.
   Argument names too long" or "XML parsing error: XML: Argument names too
   long." (the arguments before it stay, as with `SecArgumentsLimit`).
   *Why:* quadratic memory and time from a body within the request body
@@ -1093,6 +1093,140 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   rules and scripts, and a misspelt name that silently skips a decoding
   step hides what the script inspects. Regression test:
   `lua::tests::transformation_names`.
+- **`xmlns` takes any URI.** *C++:* the `xmlns` action accepts a namespace
+  only when it starts with `http://`; `xmlns:p=urn:example:ns` and
+  `xmlns:p=https://example.com/ns` are load errors. *Here:* any value with
+  a URI scheme (RFC 3986), a `:` and something after it is accepted; a
+  value without a scheme is refused with the same message ("XMLS: Missing
+  xmlns href for prefix"), as the regression case `action-xmlns.json`
+  expects. *Why:* a namespace name is any URI, and a rule could not select
+  nodes of a document that declares such a namespace (upstream #2358).
+  Regression test: `actions::xmlns::tests::any_uri_is_a_namespace`,
+  `a_rule_with_a_urn_namespace_loads`,
+  `transaction::body::tests::xml::tests::xpath_with_a_urn_namespace`.
+- **`@rbl` looks up IPv6 addresses.** *C++:* only an IPv4 address is
+  reversed; an IPv6 address is taken for a domain and
+  `2001:db8::1.zen.spamhaus.org` is queried, a name no list has. *Here:*
+  an IPv6 address is queried by its 32 reversed nibbles under the list's
+  name (RFC 5782, section 2.4); an IPv4-mapped address (`::ffff:1.2.3.4`)
+  is queried as the IPv4 address; httpbl.org, which lists IPv4 only, is
+  not queried for an IPv6 address (debug log, level 4). *Why:* a rule on
+  `REMOTE_ADDR` never matched an IPv6 client (upstream #2210, #3131).
+  Regression test:
+  `rbl::tests::an_ipv6_address_is_looked_up_by_its_reversed_nibbles`,
+  `httpbl_is_not_asked_for_an_ipv6_address` (modsecurity-operators).
+- **`DURATION` is elapsed time.** *C++:* the CPU time the whole process
+  used since the transaction was created (`CLOCK_PROCESS_CPUTIME_ID`), in
+  seconds with six decimals: it does not advance while a request waits and
+  it counts the work of other requests. *Here:* the time since the
+  transaction was created, on the monotonic clock, still in seconds with
+  six decimals. *Why:* the variable is for telling slow transactions
+  (upstream #3694). The unit stays (the reference manual says
+  milliseconds) because the regression case `issue-1725.json` expects
+  `0.[0-9]+`. Regression test:
+  `variables::tests::duration_is_the_elapsed_time`.
+- **Lua: `none` resets, `m.getvars` transforms.** *C++:* in
+  `m.getvar(name, {"lowercase", "none", "trim"})` the `none` is skipped
+  and both transformations run; `m.getvars` ignores a second argument.
+  *Here:* `none` (in any case) drops the transformations named before it,
+  as `t:none` in a rule; `m.getvars(name, transformations)` applies a name
+  or a list of names to each value, and reports an unknown name in the
+  debug log. *Why:* the script API should mean what the same list means in
+  a rule (upstream #3737, #3740). Regression test:
+  `lua::tests::none_resets_and_getvars_transforms`.
+- **`SecRuleUpdateActionById` replaces `msg`, `logdata` and `severity`.**
+  *C++:* the directive's `msg`, `logdata` or `severity` runs before the
+  rule's own, which overwrites it: the directive can add one, not change
+  one. *Here:* the directive's action takes the place of the rule's own of
+  the same kind (decided in the plan: `Link::own_actions`); with
+  `multiMatch`, in every message of the rule, which also get the
+  directive's tags. `RULE:msg`, `RULE:logdata`, `RULE:severity` and the
+  `...ByMsg` directives still read the rule as written. *Why:* changing
+  the severity or the message of a third-party rule is what the directive
+  is for (upstream #2928). Regression test:
+  `rules_set::plan::tests::an_update_replaces_msg_logdata_and_severity`.
+- **Multipart: the word `boundary` inside a boundary is not a second
+  parameter.** *C++:* "Multiple boundary parameters in C-T" counts the
+  word `boundary` whenever a `=` follows it anywhere later in the header,
+  so `multipart/form-data;boundary=----geckoformboundary4a7;charset=UTF-8`
+  (Firefox behind a gateway that adds a charset) is refused. *Here:* the
+  word counts when a `=` comes right after it (white space allowed), in
+  any case, wherever it is; that header is accepted. Still refused: two
+  `boundary` parameters separated by `;`, `,` or a space, and
+  `boundary=aBoundary=b`, `boundary=a; myboundary=b`. The unreachable
+  check "Invalid boundary in C-T (content)" is removed. *Why:* a false
+  positive on a common client (upstream #3610), without accepting a header
+  in which a server could find a second boundary. Regression test:
+  `transaction::body::tests::multipart::tests::the_word_boundary_in_a_boundary_is_not_a_second_parameter`,
+  `two_boundary_parameters_are_refused`;
+  `multipart::content_type::tests::helpers` (modsecurity-body).
+- **Multipart: an invalid Content-Disposition is explained.** *C++:*
+  `Multipart: Invalid Content-Disposition header (-7): <header>`, a number
+  only. *Here:* the same text followed by the reason in words, `... (-7):
+  <header> (a value is an opening quote and nothing else)`; the number and
+  the header stay because the regression cases expect them (`(-15)` to
+  `(-18)`). *Why:* the number means nothing to who reads the log (upstream
+  #3655). Regression test:
+  `transaction::body::tests::multipart::tests::an_invalid_content_disposition_says_what_is_wrong`.
+- **`log` / `nolog` and `auditlog` / `noauditlog` are two switches.**
+  *C++:* one flag of the rule message serves both logs: `log,noauditlog`
+  writes nothing to the error log, `nolog,auditlog` writes to it, and a
+  `deny,nolog,noauditlog` rule still hands out its "Access denied" line; a
+  `SecAction` with `block` is logged whatever `nolog` says. *Here:* a
+  message has a server log switch and an audit log switch (`log`: both on;
+  `nolog`: both off; `auditlog` / `noauditlog`: the second only; in the
+  order the actions run). It goes to the server log callback when the
+  first is on, and is written in part H / `messages` and makes the
+  transaction relevant when the second is on
+  (`RuleMessage::server_logged`, `audit_logged`). A rule that interrupts
+  with the first switch off hands out an intervention with an empty `log`,
+  and the nginx connector writes no error log line for it. Kept as in C++,
+  because the CRS regression suite for nginx depends on it
+  (`nginx-overrides.yaml`, 980170-1 and -2): while no `log` or `nolog`
+  ran, the server log follows the audit log's switch, so `noauditlog`
+  alone logs nowhere. *Why:* the reference manual describes two switches;
+  upstream #3180, #2698. Regression test:
+  `rule::message::tests::the_server_log_and_the_audit_log_are_two_switches`.
+- **Without `SecResponseBodyAccess On` the response body is not kept.**
+  *C++:* the body is kept and written to the audit log (part E) whatever
+  `SecResponseBodyAccess` says, unless its content type is not listed.
+  *Here:* without access the bytes are counted and dropped:
+  `response_body()` is empty, there is no part E, and the JSON
+  `response.body` is empty. `SecResponseBodyLimit` applies to the count as
+  to a kept body (same rejections, same `OUTBOUND_DATA_ERROR`).
+  `SecResponseBodyMimeType` decides as before when there is access. *Why:*
+  part E is documented as present only when response bodies are
+  intercepted, and the body cost memory for nothing; upstream #2425.
+  Regression test:
+  `transaction::response::tests::a_response_body_without_access_is_not_kept_nor_logged`.
+- **Audit log part I has the compact request body.** *C++:* part I is a
+  header and nothing (and nothing in JSON), so `SecAuditLogParts
+  ABIJDEFHZ` logs no request body. *Here:* part I is the request body
+  without the content of uploaded files: a multipart body as a URL-encoded
+  form of its fields (in body order, sanitized values hidden), any other
+  body as part C writes it; in JSON it is `request.body`. With both C and
+  I, C has the body and I stays a header. Parts D, G, J and K stay a
+  header. *Why:* the reference manual's "compact request body"; upstream
+  #3109, #2684. Regression test:
+  `transaction::sanitize::tests::part_i_is_the_request_body_without_the_files`.
+- **A repeated header is one key of the JSON audit log.** *C++:* each
+  header line is a key, so a repeated header gives duplicate keys in
+  `headers`. *Here:* one key per name (compared without case, written as
+  its first occurrence), the values joined by `, ` in the order they came
+  (RFC 9110, section 5.3); `Set-Cookie` occurring more than once is a JSON
+  array of its values. The native format is unchanged. *Why:* objects with
+  duplicate keys are refused or truncated by most JSON parsers; upstream
+  #2777, #3368, ModSecurity-nginx#230. Regression test:
+  `audit_log::tests::repeated_headers_are_one_key_of_the_json_entry`.
+- **The JSON body processor's error is one line.** *C++:*
+  `REQBODY_ERROR_MSG` is yajl's text with its trailing line feed ("JSON
+  parsing error: parse error: trailing garbage\n", logged as `\x0a`), and
+  "Parsing depth limit exceeded" follows the line feed. *Here:* the text
+  has no line feed, and an added reason is a sentence after it
+  ("...callback return value. Parsing depth limit exceeded", "... Argument
+  names too long"). *Why:* the `\x0a` in `logdata` reads as if it were
+  part of the request; upstream #2278. Regression test:
+  `transaction::body::tests::json::tests::the_error_message_is_one_line`.
 
 Faithfully *kept* C++ quirks are documented at their site (e.g.
 `SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`

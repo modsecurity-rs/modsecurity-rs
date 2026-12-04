@@ -93,6 +93,56 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   otherwise, so also over HTTP/3. *Port:* "HTTP 3.0" for a request that
   came over HTTP/3 (`RESPONSE_PROTOCOL`, and the status line of the audit
   log). Not run: the nginx used for the tests is built without HTTP/3.
+- **The `Content-Length` of an empty response.** *C module:*
+  `Content-Length` is given to ModSecurity only when nginx's length of the
+  body is above 0, so an empty response has none for the rules, though the
+  client gets `Content-Length: 0`. *Port:* it is given whenever nginx
+  knows the length, 0 included; a 204 response has none, as nginx removes
+  it there. Checked by `test/nginx/smoke.sh` ("phase 3 sees the
+  Content-Length of an empty response").
+- **No `Connection` header for an HTTP/2 or HTTP/3 response.** *C module:*
+  `Connection: keep-alive` or `close` (and `Keep-Alive`) is given to
+  ModSecurity for every response, from the request's keepalive flag.
+  *Port:* `Connection`, `Keep-Alive` and `Transfer-Encoding` are given for
+  an HTTP/1.x response only: HTTP/2 and HTTP/3 have no such fields and
+  nginx writes none. Checked by `test/nginx/smoke.sh` ("phase 3 sees no
+  Connection header in an HTTP/2 response"). HTTP/3 not run: the nginx
+  used for the tests is built without it.
+- **`Transfer-Encoding` and `Connection` as nginx will send them.** *C
+  module:* both are taken from `r->chunked` and `r->keepalive` in the
+  header filter, which runs before `ngx_http_chunked_header_filter` sets
+  them: the rules never see `Transfer-Encoding: chunked`, and see
+  `Connection: keep-alive` for a response of unknown length to an HTTP/1.0
+  client, which nginx ends by closing the connection. *Port:* the decision
+  of the chunked filter and of `ngx_http_header_filter` is reproduced
+  (`Request::http1_framing`): a response with a body of unknown length, or
+  with trailers, is chunked (and has no `Content-Length`) for an HTTP/1.1
+  request with `chunked_transfer_encoding` on, and otherwise closes the
+  connection; no keep-alive while nginx shuts down. Not known there: a
+  filter that runs after the connector's and removes the length (gzip,
+  when it compresses the response); the rules then see the
+  `Content-Length` of the uncompressed body and no `Transfer-Encoding`.
+  Checked by `test/nginx/smoke.sh` ("phase 3 sees the Transfer-Encoding of
+  a response of unknown length", "phase 3 sees Connection: close for a
+  response of unknown length to HTTP/1.0").
+- **The `Location` the client gets.** *C module:* a `Location` that starts
+  with `/` (nginx's own redirects, such as a directory without its slash)
+  is given to ModSecurity as it is, though nginx's header filter sends an
+  absolute URL. *Port:* the rules see the URL nginx will write: the scheme
+  of the connection, the `server_name` with `server_name_in_redirect` or
+  else the host of the request or the local address, and the port with
+  `port_in_redirect` unless it is the default one; the relative value with
+  `absolute_redirect off`. Checked by `test/nginx/smoke.sh` ("phase 3 sees
+  the absolute Location nginx sends", "phase 3 sees the Location with the
+  server's name and no port", "phase 3 sees the relative Location with
+  absolute_redirect off", "phase 3 sees the absolute Location of an HTTP/2
+  response"). Not run: a TLS connection (`https`, default port 443).
+- **A `nolog` rule that interrupts writes no error log line.** *C module:*
+  the log text of every intervention goes to the nginx error log. *Port:*
+  an intervention whose log text is empty does not: the engine hands that
+  out for a rule with `nolog` (the server log and the audit log are two
+  switches; see the engine's `MIGRATION.md`). Checked by
+  `test/nginx/smoke.sh` ("a deny with nolog writes no error log line").
 
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`
