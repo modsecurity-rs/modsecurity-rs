@@ -44,10 +44,10 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
     };
 
     // `modsecurity_use_error_log off` keeps the intervention out of the
-    // nginx error log.
-    if conf.use_error_log != 0 {
-        let log = it.log.as_bytes();
-        request.log().error(NGX_LOG_ERR as ngx_uint_t, log);
+    // nginx error log, and so does `nolog` in the rule that interrupted:
+    // its intervention has no log text.
+    if conf.use_error_log != 0 && !it.log.is_empty() {
+        request.log().error(NGX_LOG_ERR as ngx_uint_t, it.log.as_bytes());
     }
 
     // The C connector reads the url as a C string: up to its first NUL.

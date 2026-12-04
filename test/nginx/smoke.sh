@@ -57,6 +57,7 @@ SecResponseBodyAccess On
 SecResponseBodyMimeType text/plain
 # phase 1: deny and redirect
 SecRule REQUEST_URI "@beginsWith /deny" "id:1001,phase:1,deny,status:403"
+SecRule REQUEST_URI "@beginsWith /quiet" "id:1090,phase:1,deny,status:403,nolog"
 SecRule REQUEST_URI "@beginsWith /redirect" "id:1002,phase:1,redirect:http://example.com/target"
 # phase 3: a header that the headers filter (add_header) adds
 SecRule RESPONSE_HEADERS:X-Smoke-Added "@streq smoke-header-value" "id:1003,phase:3,deny,status:403"
@@ -177,6 +178,15 @@ check() {
 check "a request no rule matches is served" 200 "$base/static/plain.txt"
 
 check "phase 1 deny" 403 "$base/deny"
+# A rule with nolog interrupts without a line in the error log.
+check "phase 1 deny with nolog" 403 "$base/quiet"
+if grep -q 'id "1090"' "$work/logs/error.log" || grep -qE '\[error\][^,]*: \*[0-9]+ *, client' "$work/logs/error.log"; then
+    fail "a deny with nolog writes no error log line" "$(grep -E 'id "1090"|\[error\][^,]*: \*[0-9]+ *, client' "$work/logs/error.log" | head -2)"
+elif ! grep -q 'id "1001"' "$work/logs/error.log"; then
+    fail "a deny with nolog writes no error log line" "the deny of rule 1001 is not in the error log either"
+else
+    pass "a deny with nolog writes no error log line"
+fi
 
 got=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base/redirect") || true
 if [ "$got" = "302 http://example.com/target" ]; then pass "phase 1 redirect"
