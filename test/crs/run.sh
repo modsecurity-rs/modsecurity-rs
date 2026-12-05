@@ -68,7 +68,12 @@ fi
 conf="$work/modsecurity.d"
 rm -rf "$conf" "$work/logs" "$work/tmp"
 mkdir -p "$conf/owasp-crs" "$work/logs" "$work/tmp/upload" "$work/tmp/data"
-cp -r "$CRS_DIR/rules" "$CRS_DIR/plugins" "$conf/owasp-crs/"
+cp -r "$CRS_DIR/rules" "$conf/owasp-crs/"
+# The plugins of the tests where the CRS has them (its CI mounts them in
+# place of the empty ones): the tests of the 9016xx rules need them.
+plugins="$CRS_DIR/tests/regression/plugins"
+[ -d "$plugins" ] || plugins="$CRS_DIR/plugins"
+cp -rL "$plugins" "$conf/owasp-crs/plugins"
 cp "$CRS_DIR/crs-setup.conf.example" "$conf/owasp-crs/crs-setup.conf"
 cp "$root/unicode.mapping" "$conf/unicode.mapping"
 
@@ -93,7 +98,10 @@ export MODSEC_RULE_ENGINE=DetectionOnly MODSEC_REQ_BODY_ACCESS=on \
     MODSEC_DEFAULT_PHASE2_ACTION="phase:2,pass,log,tag:'\${MODSEC_TAG}'"
 envsubst < "$CRS_DOCKER_DIR/src/etc/modsecurity.d/modsecurity.conf" > "$conf/modsecurity.conf"
 : > "$conf/modsecurity-override.conf"
-sed "s#/etc/modsecurity.d#$conf#g" "$CRS_DOCKER_DIR/src/etc/modsecurity.d/setup.conf" > "$conf/setup.conf"
+# The plugin includes are comments in the template; the image uncomments
+# them when it starts.
+sed -e "s#/etc/modsecurity.d#$conf#g" -e 's%^# \(Include .*/plugins/\)%\1%' \
+    "$CRS_DOCKER_DIR/src/etc/modsecurity.d/setup.conf" > "$conf/setup.conf"
 
 # CRS tx variables, exactly as the image's entrypoint sets them.
 env -i PATH="$PATH" MANUAL_MODE=0 CONFIG_FILE="$conf/owasp-crs/crs-setup.conf" \
