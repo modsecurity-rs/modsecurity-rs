@@ -37,7 +37,7 @@ use crate::actions::action::Action;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
-use crate::rule::{Rule, Stage, stage};
+use crate::rule::{Rule, RuleKind, Stage, stage};
 use crate::rules_set::RulesSet;
 use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
@@ -165,6 +165,11 @@ pub struct Link {
     /// have a `sanitizeMatchedBytes`: its rules keep what their operators
     /// match.
     pub(crate) keeps_matched_bytes: bool,
+    /// Whether the rule cannot match a plain value (ASCII letters and
+    /// digits only): its operator does not match one, and its
+    /// transformations give a plain value for a plain value. Such values
+    /// are not transformed or given to the operator.
+    pub(crate) skips_plain: bool,
 }
 
 /// The actions of a rule that `SecRuleUpdateActionById` replaces: a rule
@@ -345,6 +350,9 @@ impl Step {
 impl Link {
     pub(crate) fn compile(rule: &Rule, rules: &RulesSet) -> Link {
         let transformations = Self::transformations(rule, rules);
+        let skips_plain = matches!(rule.kind(), RuleKind::SecRule(r)
+            if !r.operator.is_negated() && r.operator.op.never_matches_plain())
+            && transformations.iter().all(|t| t.kind.keeps_plain());
         let transformation_path = transformations.iter().map(Transformation::name).collect::<Vec<_>>().join(",");
 
         // SecRuleUpdateTargetByTag, ...ByMsg and ...ById, in this order:
@@ -383,6 +391,7 @@ impl Link {
             update_set_vars,
             replaced,
             keeps_matched_bytes: false,
+            skips_plain,
         }
     }
 
@@ -447,6 +456,8 @@ fn in_collection(collection: &[u8], excluded: &str) -> bool {
 
 #[cfg(test)]
 mod folding_tests;
+#[cfg(test)]
+mod plain_tests;
 
 #[cfg(test)]
 mod tests {

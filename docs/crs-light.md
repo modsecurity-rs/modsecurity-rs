@@ -230,8 +230,8 @@ instead of rules, but the gain left here is small.
 - **The bar.** The CRS regression suite gives the same result for the
   light rule set as for the CRS it was built from. A lighter form that
   would catch less goes to the owner first.
-- **Order.** A, then B on command injection, then a prototype of C on
-  XSS.
+- **Order.** A, then C (see "What the measurements changed"); B is
+  postponed.
 
 ## Results
 
@@ -274,6 +274,54 @@ rule set: 980170-1 and -2 expect the C++ library's behavior of not
 logging a `noauditlog` rule (which this engine changed on purpose),
 920100-4 is a CONNECT request, and 920390-1 is the large POST that the
 test backend drops.
+
+### What the measurements changed
+
+The cost of one rule looking at one value is nearly flat: 60 to 125 ns
+whatever the size of the regex. The 17 giants cost about twice a small
+regex per look, which is 6% of a request, not the 12% their removal
+saves (the rest is the look itself: resolving the target, the
+transformations, the call). So replacing them with word lists (form B)
+would make the rule set smaller and quicker to load, but not much
+faster. What a request pays for is the number of looks, which is form
+C. B is postponed.
+
+### Step C, first part: plain values (done, in the engine)
+
+A sound version of "one scan, then only the rules that could match"
+turned out to be possible without rewriting any rule. When a rule is
+loaded, the engine proves from its regex (or its phrase list) that a
+value of ASCII letters and digits only cannot match it; such a value is
+then skipped by that rule before any transformation. 252 of the 715
+rules of the CRS get the proof. See "A plain value is not given to a
+rule that cannot match one" in `REFACTORING.md`.
+
+It applies to the CRS as it is, and to the light rule set on top of
+step A:
+
+| mean per transaction (CRS 4.32-dev) | upstream | corpus |
+|---|---|---|
+| CRS, engine before | 138.7 µs | 160.3 µs |
+| light rules (A), engine before | 123.3 µs | 149.9 µs |
+| CRS, engine with the skip | 121.0 µs | 139.2 µs |
+| light rules (A), engine with the skip | 107.5 µs | 130.5 µs |
+| both, against the start | -22% | -19% |
+
+(Five interleaved runs, medians.) CRS regression suite through nginx
+with the new engine: the same 5,288 of 5,292 for both rule sets on
+4.32-dev, and 3,876 of 3,876 on 4.8.
+
+### Next
+
+- **Widen "plain".** `/index.html`, `en-US`, `a@b.c` and `1.5` are not
+  plain today. The same proof works for any set of bytes: a few more
+  classes (`.`, `-`, `_`, `/`, space) would cover most of a benign
+  request, each rule keeping the classes it needs.
+- **Skip before resolving the targets.** The skip is per value, after
+  the rule has collected its targets. A flag per collection ("every
+  value of ARGS is plain") would let a rule be skipped whole.
+- **The XSS decoding**, repeated by 24 rules, for the values that are
+  not skipped.
 
 ## Not measured
 

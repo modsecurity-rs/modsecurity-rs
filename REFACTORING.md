@@ -2541,3 +2541,46 @@ engine by path points to `crates/modsecurity`. Unit tests run with the
 package directory as working directory, so the tests that named a file
 under `test/` relative to the repository name it from
 `CARGO_MANIFEST_DIR`.
+
+
+## A plain value is not given to a rule that cannot match one
+
+Most values of a request are plain: ASCII letters and digits only (`42`,
+`en`, a session id). Most rules that look for an attack need a byte that
+is not: a quote, a bracket, a space. Each of them still transformed
+every value and called its operator on it, and with a rule set like the
+OWASP CRS that is most of the work of a benign request.
+
+When a rule is loaded, its operator now says whether it can match a
+plain value at all (`Operator::never_matches_plain`):
+
+- `@rx` reads its expression with `regex-syntax` (PCRE2 still does the
+  matching) and answers from the syntax tree, with every assertion taken
+  as satisfied. An expression that `regex-syntax` does not accept, or
+  reads as less than PCRE2 does (a class in a class, the set operators),
+  is not decided, and neither is one with macros.
+- `@pm` and `@pmFromFile` answer from their phrases: each has a byte
+  that is not a letter or digit.
+
+The plan keeps the answer for the rule (`Link::skips_plain`) when the
+operator is not negated and every transformation of the rule gives a
+plain value for a plain value (`Transformation::keeps_plain`: not
+`t:base64Decode`, `t:sqlHexDecode`, `t:length`, ...). Such a rule skips a
+plain value before its transformations: one pass over the bytes
+(`Classes::is_plain`). With the debug log at level 9 nothing is skipped,
+as that level has a line for every value.
+
+Nothing a transaction shows changes. The tests compare PCRE2 with the
+answer on generated expressions and on every expression of a CRS
+checkout (`CRS_DIR`), with the plain strings made of the expression's
+own letters and digits; and transactions with and without the skip, on
+written rules and on the CRS (252 of its 715 rules skip plain values).
+
+The library against its parent, five interleaved rounds, median
+transactions per second (CRS 4.8): upstream 7947 -> 9006 (+13.3%, the
+control -1.6%), corpus at paranoia level 1 6349 -> 7534 (+18.7%, the
+control +1.1%), at level 4 3258 -> 3978 (+22.1%, the control +3.5%). The
+99th percentile of the corpus goes from 2.32 to 1.32 ms (level 1) and
+from 4.37 to 2.55 ms (level 4). Loading the rules takes 85 ms instead of
+63: reading about 600 expressions a second time, once per
+configuration, which a server gets back in about 1,300 requests.

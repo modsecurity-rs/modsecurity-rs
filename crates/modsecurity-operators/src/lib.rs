@@ -194,6 +194,13 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
         self.evaluate(cx, input) != negated
     }
 
+    /// Whether the operator is known not to match a plain value: one of
+    /// ASCII letters and digits only (the empty value is one). A rule
+    /// whose operator says so need not be given such a value.
+    fn never_matches_plain(&self) -> bool {
+        false
+    }
+
     /// The text logged for a match of `value` in the variable `key`;
     /// `param` is the parameter as the message shows it.
     fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {

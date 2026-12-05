@@ -348,7 +348,7 @@ fn an_assignment_runs_when_its_rule_would() {
 /// A call of a transaction that evaluates a phase (`process_uri` comes
 /// with the first that is not the connection's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Call {
+pub(super) enum Call {
     Connection,
     RequestHeaders,
     RequestBody,
@@ -358,7 +358,7 @@ enum Call {
 }
 
 impl Call {
-    const ALL: [Call; 6] = [
+    pub(super) const ALL: [Call; 6] = [
         Call::Connection,
         Call::RequestHeaders,
         Call::RequestBody,
@@ -370,19 +370,19 @@ impl Call {
 
 /// A request and how a server runs it.
 #[derive(Debug, Clone)]
-struct Scenario {
-    uri: &'static str,
-    headers: Vec<(&'static str, String)>,
-    body: Vec<u8>,
-    calls: Vec<Call>,
+pub(super) struct Scenario {
+    pub(super) uri: &'static str,
+    pub(super) headers: Vec<(&'static str, String)>,
+    pub(super) body: Vec<u8>,
+    pub(super) calls: Vec<Call>,
     /// The server takes the intervention after each call; otherwise it
     /// stays pending for the next phases.
-    takes_interventions: bool,
+    pub(super) takes_interventions: bool,
 }
 
 /// Everything a transaction lets a server, a rule or a log see.
 #[derive(Debug, PartialEq, Eq)]
-struct Seen {
+pub(super) struct Seen {
     /// After each call: the intervention (taken or pending), the skip in
     /// progress, and `TX` in the order of the collection.
     after_calls: Vec<String>,
@@ -400,7 +400,7 @@ fn tx_of(t: &Transaction<'_>) -> Vec<(String, String)> {
     values.iter().map(|v| (text(v.key()), text(v.value()))).collect()
 }
 
-fn see(rules: &RulesSet, scenario: &Scenario) -> Seen {
+pub(super) fn see(rules: &RulesSet, scenario: &Scenario) -> Seen {
     let server_log = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
     let lines = server_log.clone();
@@ -564,14 +564,14 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
 // ---------------------------------------------------------------------
 
 /// `CRS_DIR`: an OWASP CRS checkout.
-fn crs_dir() -> Option<PathBuf> {
+pub(super) fn crs_dir() -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("CRS_DIR")?);
     dir.join("rules").is_dir().then_some(dir)
 }
 
 /// CRS with its stock setup, blocking, and `after_setup` between the setup
 /// and the rules.
-fn crs(dir: &Path, after_setup: &str, folding: Folding) -> RulesSet {
+pub(super) fn crs(dir: &Path, after_setup: &str, folding: Folding) -> RulesSet {
     let mut rules = RulesSet::new();
     rules.set_folding(folding);
     // The rule is the one of `modsecurity.conf-recommended`.
@@ -595,7 +595,7 @@ fn crs(dir: &Path, after_setup: &str, folding: Folding) -> RulesSet {
 }
 
 /// Requests for CRS: benign ones and attacks.
-fn crs_scenarios() -> Vec<(&'static str, Scenario)> {
+pub(super) fn crs_scenarios() -> Vec<(&'static str, Scenario)> {
     let request = |uri, user_agent: &str, content_type: &str, body: &[u8]| {
         let mut headers = vec![
             ("Host", "example.com".to_string()),

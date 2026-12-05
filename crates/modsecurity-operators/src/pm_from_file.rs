@@ -70,6 +70,10 @@ impl Operator for PmFromFile {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         self.pm.evaluate_pm(cx, input)
     }
+
+    fn never_matches_plain(&self) -> bool {
+        self.pm.never_matches_plain()
+    }
 }
 
 #[cfg(test)]

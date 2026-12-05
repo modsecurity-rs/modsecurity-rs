@@ -1080,6 +1080,7 @@ dependencies = [
  "modsecurity-types",
  "prefix-trie",
  "rand 0.9.5",
+ "regex-syntax",
 ]
 
 [[package]]

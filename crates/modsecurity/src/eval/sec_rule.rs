@@ -1,6 +1,8 @@
 //! The evaluation of a `SecRule`: its targets are resolved, transformed
 //! and passed to its operator.
 
+use modsecurity_transformations::Classes;
+
 use super::EvalScratch;
 use super::rule::RuleRun;
 use crate::rule::message::Matched;
@@ -28,6 +30,8 @@ impl<'a> RuleRun<'_, 'a> {
         // Only the rules of a chain with `sanitizeMatchedBytes` keep what
         // their operators match: the others do nothing more per value.
         let keeps_matched_bytes = link.keeps_matched_bytes;
+        // At level 9 the debug log has a line for every value.
+        let skips_plain = link.skips_plain && !modsecurity_types::DebugSink::debug_enabled(&*self.t, 9);
         if keeps_matched_bytes {
             if !rule.continues_chain() {
                 self.t.eval.matched_bytes.clear();
@@ -41,6 +45,11 @@ impl<'a> RuleRun<'_, 'a> {
             for v in values.drain(..) {
                 let value = v.value();
                 let key = v.key_with_collection();
+
+                // A plain value the rule cannot match (`Link::skips_plain`).
+                if skips_plain && Classes::of(value).is_plain() {
+                    continue;
+                }
 
                 // A value is removed like a target (`ARGS:name`).
                 if link.excludes_value(&v) || self.t.ctl.removes_target(rule, key, self.t) {

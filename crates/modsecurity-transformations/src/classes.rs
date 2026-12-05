@@ -44,6 +44,10 @@ const X: u32 = 1 << 16;
 /// `"`, `'`, `^`, `,` and `;`. (It also drops a space before `/` and `(`,
 /// which takes a space.)
 const COMMAND: u32 = 1 << 17;
+/// Any other byte that is not an ASCII letter or digit.
+const OTHER: u32 = 1 << 18;
+/// The kinds of the ASCII letters and digits.
+const PLAIN: u32 = UPPER | LOWER | X | ZERO;
 
 const fn class_of(byte: u8) -> u32 {
     match byte {
@@ -66,7 +70,8 @@ const fn class_of(byte: u8) -> u32 {
         b'.' => DOT,
         b'0' => ZERO,
         b'"' | b'\'' | b'^' | b',' | b';' => COMMAND,
-        _ => 0,
+        b'1'..=b'9' => 0,
+        _ => OTHER,
     }
 }
 
@@ -89,9 +94,23 @@ impl Classes {
     fn has(self, any_of: u32) -> bool {
         self.0 & any_of != 0
     }
+
+    /// Whether the value is plain: ASCII letters and digits only (an
+    /// empty value is).
+    pub fn is_plain(self) -> bool {
+        !self.has(!PLAIN)
+    }
 }
 
 impl Transformation {
+    /// Whether the transformation gives a plain value ([`Classes::is_plain`])
+    /// for every plain value.
+    pub fn keeps_plain(self) -> bool {
+        use Transformation as T;
+        // These change the case of a plain value and nothing else.
+        matches!(self, T::LowerCase | T::UpperCase | T::CmdLine) || self.leaves_unchanged(Classes(PLAIN))
+    }
+
     /// Whether the transformation gives back unchanged every value whose
     /// bytes are of these kinds. `false` when it may change one.
     pub fn leaves_unchanged(self, value: Classes) -> bool {
@@ -142,7 +161,13 @@ mod tests {
     /// it unchanged must.
     fn check(value: &[u8], map: &UnicodeMap, skipped: &mut [u64]) {
         let classes = Classes::of(value);
+        assert_eq!(classes.is_plain(), value.iter().all(u8::is_ascii_alphanumeric));
         for (i, &(name, t)) in NAMES.iter().enumerate() {
+            if classes.is_plain() && t.keeps_plain() {
+                let mut transformed = value.to_vec();
+                t.apply(&mut transformed, &Context { unicode_map: Some(map) });
+                assert!(Classes::of(&transformed).is_plain(), "t:{name} of {value:?} is not plain");
+            }
             if !t.leaves_unchanged(classes) {
                 continue;
             }
@@ -262,7 +287,12 @@ mod tests {
     #[test]
     fn classes() {
         assert_eq!(Classes::of(b""), Classes(0));
-        assert_eq!(Classes::of(b"abc_19"), Classes(LOWER));
+        assert_eq!(Classes::of(b"abc19"), Classes(LOWER));
+        assert_eq!(Classes::of(b"abc_19"), Classes(LOWER | OTHER));
+        assert!(Classes::of(b"aX09").is_plain() && Classes::of(b"").is_plain());
+        assert!(
+            !Classes::of(b"a b").is_plain() && !Classes::of(b"a_b").is_plain() && !Classes::of(b"a\xe9").is_plain()
+        );
         assert_eq!(Classes::of(b"aX"), Classes(LOWER | UPPER | X));
         assert!(Transformation::LowerCase.leaves_unchanged(Classes::of(b"abc_19")));
         assert!(!Transformation::LowerCase.leaves_unchanged(Classes::of(b"aBc")));

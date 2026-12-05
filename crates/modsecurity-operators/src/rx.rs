@@ -2,6 +2,8 @@
 //! the same, but with `capture` it stores the groups of every match,
 //! numbered consecutively in `TX`.
 
+mod plain;
+
 use crate::{Context, Operator, Param};
 use modsecurity_native::regex::{Capture, Case, Lines, Regex};
 
@@ -28,6 +30,9 @@ pub struct Rx {
     pattern: Pattern,
     /// `@rxGlobal`: every match is searched, not only the first.
     global: bool,
+    /// Whether the expression is known not to match a value of ASCII
+    /// letters and digits only (`plain`).
+    never_matches_plain: bool,
 }
 
 impl Rx {
@@ -49,7 +54,8 @@ impl Rx {
                 .map_err(|_| format!("Invalid regular expression: {}", String::from_utf8_lossy(&param.literal)))?;
             Pattern::Compiled(re)
         };
-        Ok(Rx { param: param.expanded_in_message(), pattern, global })
+        let never_matches_plain = matches!(pattern, Pattern::Compiled(_)) && plain::never_matches_plain(&param.literal);
+        Ok(Rx { param: param.expanded_in_message(), pattern, global, never_matches_plain })
     }
 
     /// Whether `input` matches; `None` when the regular expression failed
@@ -125,6 +131,10 @@ impl Operator for Rx {
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         self.try_match(cx, input).unwrap_or(false)
+    }
+
+    fn never_matches_plain(&self) -> bool {
+        self.never_matches_plain
     }
 
     /// A failed regular expression does not match, negated or not (#3123).

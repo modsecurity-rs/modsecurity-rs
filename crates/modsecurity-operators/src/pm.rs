@@ -90,6 +90,12 @@ impl Matcher {
         Matcher { patterns, ac }
     }
 
+    /// Whether every phrase has a byte that is not an ASCII letter or
+    /// digit: a value of letters and digits only has none of them.
+    fn never_matches_plain(&self) -> bool {
+        self.patterns.iter().all(|p| !p.iter().all(u8::is_ascii_alphanumeric))
+    }
+
     fn find(&self, input: &[u8]) -> Option<(usize, &[u8])> {
         let m = self.ac.find(input)?;
         Some((m.end() - 1, &self.patterns[m.pattern().as_usize()]))
@@ -147,6 +153,10 @@ impl Operator for Pm {
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         self.evaluate_pm(cx, input)
+    }
+
+    fn never_matches_plain(&self) -> bool {
+        self.p.never_matches_plain()
     }
 }
 

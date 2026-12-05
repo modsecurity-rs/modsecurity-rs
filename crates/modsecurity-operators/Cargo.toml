@@ -29,6 +29,9 @@ libinjection = { path = "../libinjection" }
 # @pm, @pmFromFile and @pmf: the phrase matcher, in place of the C++ ACMP,
 # which misses matches and reports phrases that are not in the list.
 aho-corasick = "1"
+# @rx: the syntax tree of an expression, to tell at load time that it
+# cannot match a value of letters and digits only (PCRE2 does the matching).
+regex-syntax = { version = "0.8", default-features = false, features = ["std"] }
 # @contains, @containsWord and @strmatch: a substring searcher built once
 # for the parameter (and `chars::find` of modsecurity-compat for @within).
 memchr = "2"

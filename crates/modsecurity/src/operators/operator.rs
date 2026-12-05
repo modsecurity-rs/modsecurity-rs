@@ -84,6 +84,15 @@ impl Operator {
         }
     }
 
+    /// Whether the operator is known not to match a value of ASCII
+    /// letters and digits only.
+    pub fn never_matches_plain(&self) -> bool {
+        match self {
+            Operator::Matcher(op) => op.never_matches_plain(),
+            Operator::InspectFile(_) => false,
+        }
+    }
+
     /// The text logged for a match of `value` in the variable `key`;
     /// `param` is `RuleOperator::message_param` at the time of the match.
     pub fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
