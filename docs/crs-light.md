@@ -216,28 +216,64 @@ The engine already folds most of them away at load time when the debug
 log is off. A light rule set could state its configuration as settings
 instead of rules, but the gain left here is small.
 
-## What I would do first
+## Decisions
 
-1. **A**, as plain rule edits: the cheapest 10%, and it needs nothing
-   new in the engine.
-2. **B** for the command-injection family: one new operator, the
-   largest regexes gone, and the CRS tests for 932 as the check.
-3. **A prototype of C on one family** (XSS is the costliest and the
-   most uniform) to learn whether "decode once, scan once" delivers
-   what the counts suggest, before redesigning the rest around it.
+- **It may need this engine.** Rewrites that only rearrange rules (A)
+  still load in any ModSecurity engine; B and C will use operators that
+  exist only here.
+- **It is generated, not forked.** `crs-light/build.py CRS_DIR OUT_DIR`
+  writes the light rule set from a CRS checkout. Rule ids, messages,
+  tags, scores and the settings of `crs-setup.conf` stay, so
+  configurations, exclusions and the CRS tests apply unchanged. Each
+  rewrite names the rule text it expects, and the build stops when the
+  CRS changed it.
+- **The bar.** The CRS regression suite gives the same result for the
+  light rule set as for the CRS it was built from. A lighter form that
+  would catch less goes to the owner first.
+- **Order.** A, then B on command injection, then a prototype of C on
+  XSS.
 
-## Decisions for the owner
+## Results
 
-- **Portability.** A, as rule edits, still runs on any ModSecurity
-  engine. B and C need operators only this engine has. Is a rule set
-  that runs only here acceptable?
-- **Where it lives.** A fork of the CRS rule files, a separate rule set
-  generated from the CRS sources (`regex-assembly/`, the `.data`
-  files), or built-in detection in the engine with CRS rule ids kept
-  for logging and exclusions.
-- **The bar.** I assumed: the CRS regression tests for PL1 keep
-  passing, and any rule a lighter form would make catch less is brought
-  to you first.
+### Step A: protocol policy (done)
+
+Eight rules rewritten (911100, 920170, 920171, 920180, 920430, 920440,
+920450, 920451):
+
+- *Allowed method and protocol version* (911100, 920430): the list is
+  the target and the delimited value the parameter
+  (`TX:allowed_methods "!@contains |%{REQUEST_METHOD}|"`). One rule, no
+  capture, no copy in `TX`, no match on a request that follows the
+  policy.
+- *Method against body headers* (920170, 920171, 920180): the same
+  conditions with the rare one first.
+- *Restricted extension* (920440): the extension is looked for in the
+  list straight from the capture.
+- *Restricted header names* (920450, 920451): a header whose lowercase
+  name is not even a substring of the list cannot be on it, so that is
+  asked first; the CRS's own rule runs as its chain for what gets past.
+
+What changes for a user: the `logdata` of 911100 and 920430 is the
+method or protocol itself, and `TX:request_method`,
+`TX:request_protocol` and `TX:extension` are no longer set (nothing in
+the CRS reads them).
+
+| | CRS | light | |
+|---|---|---|---|
+| upstream, mean per transaction | 140.6 µs | 125.0 µs | -11% |
+| corpus, mean per transaction | 173.8 µs | 164.6 µs | -5% |
+
+(Seven interleaved runs, medians; the ranges of the two do not
+overlap.)
+
+CRS regression suite through nginx, 5,292 tests: the same 5,288 pass
+and the same 4 fail with the CRS and with the light rule set. The 65
+tests of the rewritten rules and of the plugin additions to their lists
+are among those that pass. The 4 that fail on both are not about the
+rule set: 980170-1 and -2 expect the C++ library's behavior of not
+logging a `noauditlog` rule (which this engine changed on purpose),
+920100-4 is a CONNECT request, and 920390-1 is the large POST that the
+test backend drops.
 
 ## Not measured
 
