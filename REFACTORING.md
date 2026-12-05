@@ -2584,3 +2584,29 @@ control +1.1%), at level 4 3258 -> 3978 (+22.1%, the control +3.5%). The
 from 4.37 to 2.55 ms (level 4). Loading the rules takes 85 ms instead of
 63: reading about 600 expressions a second time, once per
 configuration, which a server gets back in about 1,300 requests.
+
+## A transformation can be a Lua script
+
+`t:lua:script.lua` (upstream issue #1238, `docs/lua-transformation.md`).
+`actions::Transformation` was a name and a built-in kind with the kind
+public; it is now a name and a private `Kind` (`BuiltIn` or `Lua`), and
+what the engine asks of a transformation goes through it: `apply`,
+`leaves_unchanged`, `keeps_plain` and `is_known_at_load` (which replaces
+the comparison with `urlDecodeUni` in the load-time analysis). For a
+script every answer is the careful one: it runs for every value, the rule
+is given plain values, and the rule is not decided at load.
+
+The script runs in `lua/transformation.rs`. Unlike `SecRuleScript`, whose
+script gets a new Lua state for every run because it talks to one
+transaction, a transformation is a function of the value, so each thread
+keeps a state per script (a thread local list, keyed by the script of the
+rule set; entries of rule sets that are gone leave when a script is
+added). mlua's state is not `Sync`, which is why the state is per thread
+and not in the rule set.
+
+A declared form (`SecTransformation NAME delete|replace ...`) was built
+first and given up (branch `sec-transformation`, not merged): on the CRS
+command-injection rules, the family it was meant for, it was slower than
+the regex it replaced (each rule ran a replace on every value) and lost
+7 CRS tests, because the bytes it removed are also the context those
+rules look for.

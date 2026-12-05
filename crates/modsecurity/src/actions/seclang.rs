@@ -227,8 +227,15 @@ pub(crate) fn plain(name: &str, text: &str) -> Result<ParsedAction, String> {
     let name = name.to_ascii_lowercase();
     match name.as_str() {
         "t" => {
-            let kind = value.and_then(TransformationKind::from_name).ok_or_else(invalid)?;
-            Ok(ParsedAction::Transformation(Transformation::new(kind, written)))
+            let script = value.and_then(|v| v.split_at_checked(4)).filter(|(lua, _)| lua.eq_ignore_ascii_case("lua:"));
+            let transformation = match script {
+                // The whole action is the name: `written` ends at the script.
+                Some((_, script)) => Transformation::lua(script, text)?,
+                None => {
+                    Transformation::new(value.and_then(TransformationKind::from_name).ok_or_else(invalid)?, written)
+                }
+            };
+            Ok(ParsedAction::Transformation(transformation))
         }
         "ctl" => match ctl::parse(written, value.unwrap_or("")).ok_or_else(invalid)?? {
             ctl::Parsed::Ctl(c) => Ok(other(c)),

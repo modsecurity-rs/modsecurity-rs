@@ -13,7 +13,8 @@
 //! Without the `lua` feature no script can be loaded: "Lua support was not
 //! enabled."
 //!
-//! `engine.rs` loads and runs a script; `api.rs` has the `m.*` functions;
+//! `engine.rs` loads and runs a script; `transformation.rs` runs the script
+//! of a `t:lua:` transformation; `api.rs` has the `m.*` functions;
 //! `lookup.rs` finds the variable a script names;
 //! `lauxlib.rs` reproduces the argument checks and the messages of Lua's C
 //! API (`luaL_check*`, `luaL_argerror`, `lua_tostring`, ...).
@@ -30,11 +31,15 @@ mod lauxlib;
 pub(crate) mod lookup;
 #[cfg(all(test, feature = "lua"))]
 mod tests;
+#[cfg(feature = "lua")]
+mod transformation;
 
 #[cfg(not(feature = "lua"))]
-pub use self::disabled::Lua;
+pub use self::disabled::{Lua, LuaTransformation};
 #[cfg(feature = "lua")]
 pub use self::engine::Lua;
+#[cfg(feature = "lua")]
+pub use self::transformation::LuaTransformation;
 
 impl Lua {
     /// An engine with `script` loaded. The script must be a `.lua` file

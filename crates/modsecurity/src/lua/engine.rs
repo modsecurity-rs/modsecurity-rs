@@ -36,7 +36,7 @@ end
 #[derive(Debug, Default)]
 pub struct Lua {
     /// The compiled script (Lua bytecode).
-    blob: Vec<u8>,
+    pub(super) blob: Vec<u8>,
     pub script_name: String,
 }
 

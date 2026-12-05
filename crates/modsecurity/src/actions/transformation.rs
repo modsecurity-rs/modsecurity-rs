@@ -1,11 +1,14 @@
 //! The transformation action (`t:xxx`): a transformation of the
-//! `modsecurity-transformations` crate, as an action of a rule.
+//! `modsecurity-transformations` crate, or a Lua script
+//! (`t:lua:script.lua`), as an action of a rule.
 
-use modsecurity_transformations::Context;
 pub use modsecurity_transformations::Transformation as TransformationKind;
+use modsecurity_transformations::{Classes, Context};
 
 use crate::actions::action::Action;
+use crate::lua::LuaTransformation;
 use crate::transaction::Transaction;
+use crate::utils::system::find_resource;
 
 /// A transformation (`t:xxx`) of a rule: it rewrites the value of a
 /// target before the operator is given it.
@@ -14,12 +17,19 @@ pub struct Transformation {
     /// The name as written in the rule (e.g. `t:lowerCase`), which the
     /// debug log and the transformation paths print.
     name: String,
-    pub kind: TransformationKind,
+    kind: Kind,
+}
+
+#[derive(Debug, Clone)]
+enum Kind {
+    BuiltIn(TransformationKind),
+    /// A script: `main(value)` returns the new value.
+    Lua(LuaTransformation),
 }
 
 impl Transformation {
     pub fn new(kind: TransformationKind, name: &str) -> Self {
-        Transformation { name: name.to_string(), kind }
+        Transformation { name: name.to_string(), kind: Kind::BuiltIn(kind) }
     }
 
     /// The transformation `name` (`lowercase`, `urlDecodeUni`, ..., in any
@@ -28,8 +38,52 @@ impl Transformation {
         Some(Transformation::new(TransformationKind::from_name(name)?, &format!("t:{name}")))
     }
 
+    /// The transformation of the Lua script `script` (`t:lua:<script>`),
+    /// named `name` as the rule wrote it. The script is looked for as
+    /// `exec` looks for its own, and must define `main`.
+    pub fn lua(script: &str, name: &str) -> Result<Self, String> {
+        let lookup = find_resource(script, "");
+        let Some(script) = lookup.path.filter(|_| !script.is_empty()) else {
+            return Err(format!("t:lua: Script not found: {}", lookup.looked_at));
+        };
+        let lua = LuaTransformation::load(&script).map_err(|e| format!("t:lua: {}", e))?;
+        Ok(Transformation { name: name.to_string(), kind: Kind::Lua(lua) })
+    }
+
     pub fn is_none(&self) -> bool {
-        self.kind == TransformationKind::None
+        matches!(self.kind, Kind::BuiltIn(TransformationKind::None))
+    }
+
+    /// Whether what the transformation gives for a value is known when
+    /// the rules are loaded: not `urlDecodeUni`, which depends on
+    /// `SecUnicodeMapFile`, and not a script.
+    pub(crate) fn is_known_at_load(&self) -> bool {
+        matches!(self.kind, Kind::BuiltIn(kind) if kind != TransformationKind::UrlDecodeUni)
+    }
+
+    /// Whether the transformation gives back unchanged every value whose
+    /// bytes are of these kinds. A script is not looked into.
+    pub(crate) fn leaves_unchanged(&self, value: Classes) -> bool {
+        matches!(self.kind, Kind::BuiltIn(kind) if kind.leaves_unchanged(value))
+    }
+
+    /// Whether the transformation gives a plain value for a plain value.
+    pub(crate) fn keeps_plain(&self) -> bool {
+        matches!(self.kind, Kind::BuiltIn(kind) if kind.keeps_plain())
+    }
+
+    /// Transforms `value` in place, with the `context` of `t`. A script
+    /// that fails leaves the value as it is, and says so in the debug log
+    /// of `t`.
+    pub(crate) fn apply(&self, value: &mut Vec<u8>, context: &Context<'_>, t: Option<&Transaction<'_>>) {
+        match &self.kind {
+            Kind::BuiltIn(kind) => kind.apply(value, context),
+            Kind::Lua(lua) => {
+                if let (Err(error), Some(t)) = (lua.apply(value), t) {
+                    crate::ms_dbg!(t, 2, "Failed to execute lua script: {}", error);
+                }
+            }
+        }
     }
 
     /// Transforms `value` in place. Only `urlDecodeUni` uses the
@@ -37,7 +91,7 @@ impl Transformation {
     /// `SecUnicodeMapFile`, when one is set with a code page (without a
     /// transaction no map is used).
     pub fn transform(&self, value: &mut Vec<u8>, t: Option<&Transaction<'_>>) {
-        self.kind.apply(value, &t.map(Self::context).unwrap_or_default());
+        self.apply(value, &t.map(Self::context).unwrap_or_default(), t);
     }
 
     /// What the transformations of a transaction use besides the value:
@@ -67,7 +121,7 @@ mod tests {
     fn names() {
         let named = |name| Transformation::named(name).unwrap();
         assert_eq!(named("trimLeft").name(), "t:trimLeft");
-        assert_eq!(named("TRIMLEFT").kind, TransformationKind::TrimLeft);
+        assert!(matches!(named("TRIMLEFT").kind, Kind::BuiltIn(TransformationKind::TrimLeft)));
         assert!(Transformation::named("trimLeftX").is_none());
         assert!(named("none").is_none());
         let mut v = b"aB".to_vec();

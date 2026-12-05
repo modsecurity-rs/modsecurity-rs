@@ -352,7 +352,7 @@ impl Link {
         let transformations = Self::transformations(rule, rules);
         let skips_plain = matches!(rule.kind(), RuleKind::SecRule(r)
             if !r.operator.is_negated() && r.operator.op.never_matches_plain())
-            && transformations.iter().all(|t| t.kind.keeps_plain());
+            && transformations.iter().all(Transformation::keeps_plain);
         let transformation_path = transformations.iter().map(Transformation::name).collect::<Vec<_>>().join(",");
 
         // SecRuleUpdateTargetByTag, ...ByMsg and ...ById, in this order:

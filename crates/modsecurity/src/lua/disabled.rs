@@ -26,6 +26,22 @@ impl Lua {
     }
 }
 
+/// A `t:lua:` transformation of a build without the `lua` feature: none
+/// can be loaded.
+#[derive(Debug, Clone)]
+pub struct LuaTransformation(());
+
+impl LuaTransformation {
+    /// Fails: Lua support is not enabled.
+    pub fn load(script: &str) -> Result<Self, String> {
+        Lua::from_script(script).map(|_| LuaTransformation(()))
+    }
+
+    pub fn apply(&self, _value: &mut Vec<u8>) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Lua;
@@ -43,5 +59,13 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         assert!(!l.run(&mut t, b""));
         assert!(log.text().contains("[9] Lua support was not enabled.\n"));
+    }
+
+    #[test]
+    fn a_lua_transformation_is_refused() {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/match.lua");
+        let mut rules = crate::rules_set::RulesSet::new();
+        let error = rules.load(&format!("SecRule ARGS \"@rx a\" \"id:1,t:lua:{script}\"")).unwrap_err();
+        assert!(error.message().contains("t:lua: Lua support was not enabled."), "{}", error.message());
     }
 }

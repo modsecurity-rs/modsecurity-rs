@@ -129,7 +129,7 @@ Each optional part of the C++ build is a cargo feature, on by default:
 | Feature | What it enables |
 |---|---|
 | `libxml2` | XML request bodies, `@validateSchema`, `@validateDTD` |
-| `lua` | `SecRuleScript` and Lua scripts in `@inspectFile` |
+| `lua` | `SecRuleScript`, Lua scripts in `@inspectFile` and transformations written in Lua (`t:lua:script.lua`) |
 | `maxmind` | `@geoLookup` |
 | `lmdb` | persistent collections (`IP`, `SESSION`, `USER`, ...) shared between processes |
 | `ssdeep` | `@fuzzyHash` |
@@ -157,6 +157,8 @@ a change.
   happens to a request
 - [MIGRATION.md](MIGRATION.md): what differs from the C++ library, and why
 - [REFACTORING.md](REFACTORING.md): the design history
+- [docs/lua-transformation.md](docs/lua-transformation.md): transformations
+  written in Lua (`t:lua:script.lua`)
 - [PLAN.md](PLAN.md): open questions and what was decided against
 
 ## License

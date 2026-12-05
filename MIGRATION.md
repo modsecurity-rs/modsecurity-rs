@@ -143,6 +143,9 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
 
 ## Intentional deviations from C++
 
+- **`t:lua:script.lua`** (new, not in C++): a rule can name a Lua script as
+  a transformation; `main(value)` returns the new value. C++ refuses the
+  action ("Expecting an action"). See `docs/lua-transformation.md`.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

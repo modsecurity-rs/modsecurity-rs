@@ -160,7 +160,7 @@ use modsecurity_operators::{Context, Param};
 use crate::actions::ctl::Change;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::set_var::{Collection, SetVar, SetVarOperation};
-use crate::actions::transformation::TransformationKind;
+use crate::actions::transformation::Transformation;
 use crate::operators::operator::Operator;
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
@@ -1113,8 +1113,7 @@ impl Walk {
             return Err(Undecidable);
         }
         let operator = constant_operator(sec_rule)?;
-        // `t:urlDecodeUni` depends on `SecUnicodeMapFile`.
-        if link.transformations.iter().any(|t| t.kind == TransformationKind::UrlDecodeUni) {
+        if !link.transformations.iter().all(Transformation::is_known_at_load) {
             return Err(Undecidable);
         }
 

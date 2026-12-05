@@ -129,8 +129,8 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         let context = Transformation::context(t);
         let mut classes = None;
         for a in chain {
-            if !a.kind.leaves_unchanged(*classes.get_or_insert_with(|| Classes::of(&value))) {
-                a.kind.apply(&mut value, &context);
+            if !a.leaves_unchanged(*classes.get_or_insert_with(|| Classes::of(&value))) {
+                a.apply(&mut value, &context, Some(t));
                 classes = None;
             }
             // With multiMatch, every value a transformation produced is
