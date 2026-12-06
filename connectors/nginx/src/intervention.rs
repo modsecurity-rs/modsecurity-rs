@@ -38,6 +38,9 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
     let Some(it) = ctx.modsec_transaction.intervention() else {
         return Intervention::None;
     };
+    // For the variables, also when it is too late to apply.
+    ctx.disrupted = true;
+    ctx.denied |= it.url.is_none();
 
     let Some(conf) = loc_conf(request) else {
         return Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);

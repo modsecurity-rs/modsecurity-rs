@@ -353,7 +353,7 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 8] = [
 ];
 
 static NGX_HTTP_MODSECURITY_CTX: ngx_http_module_t = ngx_http_module_t {
-    preconfiguration: None,
+    preconfiguration: Some(ngx_http_modsecurity_preconfiguration),
     postconfiguration: Some(ngx_http_modsecurity_init),
     create_main_conf: Some(ngx_http_modsecurity_create_main_conf),
     init_main_conf: Some(ngx_http_modsecurity_init_main_conf),
@@ -377,6 +377,17 @@ pub static mut ngx_http_modsecurity_module: ngx_module_t = ngx_module_t {
 // ---------------------------------------------------------------------------
 // Module callbacks
 // ---------------------------------------------------------------------------
+
+/// Preconfiguration: adds the module's variables, so that the
+/// configuration can use them.
+unsafe extern "C" fn ngx_http_modsecurity_preconfiguration(cf: *mut ngx_conf_t) -> ngx_int_t {
+    // SAFETY: called by nginx with the http configuration.
+    unsafe {
+        conf_catch_panic(cf, "preconfiguration", nginx_sys::NGX_ERROR as ngx_int_t, || {
+            crate::variables::add_variables(cf)
+        })
+    }
+}
 
 /// `ngx_http_modsecurity_init` (postconfiguration): registers the access and
 /// log phase handlers and the header/body filters.

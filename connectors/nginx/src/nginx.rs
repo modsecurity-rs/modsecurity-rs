@@ -22,9 +22,9 @@ use nginx_sys::{
     ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr, ngx_http_client_body_handler_pt,
     ngx_http_complex_value, ngx_http_complex_value_t, ngx_http_core_loc_conf_t, ngx_http_core_module,
     ngx_http_core_run_phases, ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request,
-    ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time, ngx_inet_get_port, ngx_int_t,
-    ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pnalloc, ngx_pool_cleanup_add,
-    ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time, ngx_http_variable_value_t, ngx_inet_get_port,
+    ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pnalloc,
+    ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -284,6 +284,39 @@ impl<'r> Request<'r> {
             return None;
         }
         Some(s.as_bytes().to_vec())
+    }
+
+    /// Makes `value`, copied into the request's pool, the value of a
+    /// variable nginx asked this module for; false when nginx is out of
+    /// memory, or when the value is too long for a variable.
+    ///
+    /// # Safety
+    /// `v` must be the value nginx called a variable handler with, for this
+    /// request.
+    pub unsafe fn set_variable(&self, v: *mut ngx_http_variable_value_t, value: &[u8]) -> bool {
+        // `len` is a bit field of 28 bits.
+        let Ok(len) = u32::try_from(value.len()) else {
+            return false;
+        };
+        if len >= 1 << 28 {
+            return false;
+        }
+        // SAFETY: a valid request and variable value; the copy lives in the
+        // request's pool, as long as nginx may read the value.
+        unsafe {
+            let data = ngx_pnalloc((*self.as_ptr()).pool, value.len()) as *mut u8;
+            if data.is_null() {
+                return false;
+            }
+            ptr::copy_nonoverlapping(value.as_ptr(), data, value.len());
+            let v = &mut *v;
+            v.data = data;
+            v.set_len(len);
+            v.set_valid(1);
+            v.set_no_cacheable(0);
+            v.set_not_found(0);
+        }
+        true
     }
 
     // --- The connection --------------------------------------------------

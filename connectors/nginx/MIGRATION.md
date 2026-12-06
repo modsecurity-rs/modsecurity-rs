@@ -159,6 +159,17 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   (nginx's array semantics). The variable holds exactly nginx's value.
   Checked by
   `test/nginx/smoke.sh` (the `tx var` checks).
+- **`$modsecurity_intervention`, `$modsecurity_deny` and
+  `$modsecurity_triggered_rules` (not in the C module).** Variables for
+  `log_format` and the rest of nginx: whether ModSecurity handed out a
+  disruptive intervention, whether one was not a redirect, and the ids of
+  the rules whose matches the transaction keeps (`Transaction::rule_messages`:
+  the logged ones), each once, or `-`. A request without a context
+  (`modsecurity off`, a subrequest) has `0`, `0`, `-`. The complex values of
+  `modsecurity_transaction_id` and `modsecurity_tx_var` are evaluated before
+  the context is made, so that no variable handler reads the context while
+  the access handler changes it. Checked by `test/nginx/smoke.sh` (the
+  `variables` checks).
 
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`

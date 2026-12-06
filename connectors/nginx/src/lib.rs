@@ -14,6 +14,7 @@
 //! `modsecurity_rules_file`, `modsecurity_rules_remote`,
 //! `modsecurity_transaction_id`, `modsecurity_use_error_log`) and their
 //! behaviour are those of the C module (ModSecurity-nginx v1.0.4).
+//! `modsecurity_tx_var` and the [`variables`] are this module's own.
 //!
 //! | module | what it has |
 //! |---|---|
@@ -23,6 +24,7 @@
 //! | [`header_filter`], [`body_filter`] | the response headers and body |
 //! | [`log`] | the log phase handler |
 //! | [`intervention`] | applying an intervention of ModSecurity to the request |
+//! | [`variables`] | the nginx variables of the module (`$modsecurity_intervention`, ...) |
 //! | [`nginx`] | nginx as the handlers see it: every access to its structures |
 
 pub mod access;
@@ -33,6 +35,7 @@ pub mod intervention;
 pub mod log;
 pub mod module;
 pub mod nginx;
+pub mod variables;
 
 /// The tables nginx looks up in a dynamic module built outside its build
 /// system (`ngx_modules`, `ngx_module_names`, `ngx_module_order`), as

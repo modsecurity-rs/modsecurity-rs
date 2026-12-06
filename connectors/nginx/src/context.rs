@@ -43,6 +43,12 @@ pub struct Ctx {
     /// An intervention ended the access phase: ModSecurity is not asked
     /// about the rest of the request and response.
     pub intervention_triggered: bool,
+    /// ModSecurity handed out a disruptive intervention
+    /// (`$modsecurity_intervention`).
+    pub disrupted: bool,
+    /// One of them was not a redirect: `deny`, `drop`, a `block` that is
+    /// one of those, or a body limit that rejects (`$modsecurity_deny`).
+    pub denied: bool,
 }
 
 /// Where the request body is (`body_requested`, `waiting_more_body` and
@@ -164,8 +170,8 @@ impl Ctx {
         let log = Some(Box::new(request.log()) as Box<dyn core::any::Any + Send>);
 
         // The complex values of the configuration are evaluated before the
-        // context exists, so that what they call (a variable handler) can
-        // not run into a reference to it.
+        // context exists: one may hold a variable of this module, whose
+        // handler reads the context.
         let mut transaction = if !conf.transaction_id.is_null() {
             // SAFETY: compiled by the `modsecurity_transaction_id` directive.
             let Some(id) = (unsafe { request.complex_value(conf.transaction_id) }) else {
@@ -198,6 +204,8 @@ impl Ctx {
             processed: false,
             logged: false,
             intervention_triggered: false,
+            disrupted: false,
+            denied: false,
         }));
 
         if !request.add_cleanup(CLEANUP_HANDLER, ctx as *mut c_void) {

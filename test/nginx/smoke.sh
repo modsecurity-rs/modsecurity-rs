@@ -6,7 +6,8 @@
 # part way with an error_page, a response body rejected part way, and a
 # request body nginx cannot read (an invalid chunked body) with an
 # error_page, the QUERY method (a body with GET's meaning), the response
-# headers nginx generates as the client gets them, and modsecurity_tx_var.
+# headers nginx generates as the client gets them, modsecurity_tx_var, and
+# the module's variables ($modsecurity_intervention, ...).
 #
 # It builds nothing; it needs curl and bash. Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
@@ -45,6 +46,9 @@ mkdir -p "$work/html/txvar" "$work/html/txvar-inherit" "$work/html/txid"
 printf 'txid\n' > "$work/html/txid/index.txt"
 printf 'txvar\n' > "$work/html/txvar/index.txt"
 printf 'txvar-inherit\n' > "$work/html/txvar-inherit/index.txt"
+mkdir -p "$work/html/vars-errpage" "$work/html/vars-off" "$work/html/vars-txvar"
+printf 'vars\n' | tee "$work/html/vars-errpage/index.txt" "$work/html/vars-off/index.txt" \
+    "$work/html/vars-txvar/index.txt" > /dev/null
 : > "$work/html/empty/zero.txt"
 printf 'noconn\n' > "$work/html/noconn/index.txt"
 printf 'chunked\n' > "$work/html/ssi/te.txt"
@@ -111,6 +115,15 @@ SecRule REQUEST_URI "@beginsWith /txid/" "id:1020,phase:1,pass,log"
 # - a level's own list replaces the inherited one
 SecRule REQUEST_URI "@beginsWith /txvar" "id:1019,phase:1,deny,status:403,chain"
     SecRule TX:tenant "@streq blocked-tenant"
+# The variables: a deny followed by an error_page
+SecRule REQUEST_URI "@beginsWith /vars-errpage/" "id:1021,phase:1,deny,status:403"
+# - a rule that matches twice (multiMatch), and another one: each id once
+SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1022,phase:1,pass,log,multiMatch,t:none,t:lowercase"
+SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1023,phase:2,pass,log"
+# - a variable of the module in a modsecurity_tx_var, evaluated before
+#   ModSecurity has a transaction
+SecRule REQUEST_URI "@beginsWith /vars-txvar/" "id:1024,phase:1,deny,status:409,chain"
+    SecRule TX:seen "!@streq 0"
 RULES
 
 # HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
@@ -128,6 +141,7 @@ error_log $work/logs/error.log info;
 events { worker_connections 64; }
 http {
     access_log $work/logs/access.log;
+    log_format vars '\$http_x_case intervention=\$modsecurity_intervention deny=\$modsecurity_deny rules=\$modsecurity_triggered_rules';
     client_body_temp_path $work/tmp/client_body;
     proxy_temp_path $work/tmp/proxy;
     fastcgi_temp_path $work/tmp/fastcgi;
@@ -144,12 +158,17 @@ http {
         $http2
         server_name smoke.test;
         root $work/html;
+        access_log $work/logs/access.log;
+        access_log $work/logs/vars.log vars;
         modsecurity_tx_var tenant \$http_x_tenant;
         # Its own list: no tenant.
         location /txvar/ { modsecurity_tx_var ssl_ja4 \$http_x_ja4; }
         # None of its own: the server's tenant.
         location /txvar-inherit/ { }
         location /txid/ { modsecurity_transaction_id "smoke-txid-\$request_id"; }
+        location /vars-errpage/ { error_page 403 /errpage/err.txt; }
+        location /vars-off/ { modsecurity off; }
+        location /vars-txvar/ { modsecurity_tx_var seen \$modsecurity_intervention; }
         location /added/ { add_header X-Smoke-Added smoke-header-value; }
         location /protected/ { auth_request /auth; }
         location = /auth { internal; return 204; }
@@ -347,6 +366,38 @@ if grep -qE 'id "1020".*unique_id "smoke-txid-[0-9a-f]{32}"' "$work/logs/error.l
 else
     fail "the transaction id is nginx's value" "$(grep -oE 'unique_id "smoke-txid-[^]]*' "$work/logs/error.log" | head -1)"
 fi
+
+# The variables, from the access log of each request (X-Case names it).
+check "variables: a request no rule matches" 200 -H 'X-Case: clean' "$base/static/plain.txt"
+check "variables: a deny" 403 -H 'X-Case: deny' "$base/deny"
+check "variables: a deny with nolog" 403 -H 'X-Case: quiet' "$base/quiet"
+check "variables: a redirect" 302 -H 'X-Case: redirect' "$base/redirect"
+check "variables: a rule that logs and passes" 200 -H 'X-Case: logged' "$base/txid/index.txt"
+check "variables: a deny with an error_page" 403 -H 'X-Case: errpage' "$base/vars-errpage/index.txt"
+check "variables: modsecurity off" 200 -H 'X-Case: off' "$base/vars-off/index.txt"
+check "variables: rules that match twice and once" 200 -H 'X-Case: MULTI' "$base/static/plain.txt"
+check "variables: in a modsecurity_tx_var" 200 -H 'X-Case: txvar' "$base/vars-txvar/index.txt"
+check "variables: a request body over the limit" 403 -H 'X-Case: bodylimit' \
+    --data-binary "$(head -c 2000 /dev/zero | tr '\0' a)" "$base/upload/index.txt"
+# The access log line of a request is written after its response.
+vars_line() {
+    for _ in $(seq 1 20); do
+        line=$(grep "^$1 " "$work/logs/vars.log" || true)
+        [ -n "$line" ] && break
+        sleep 0.1
+    done
+    if [ "$line" = "$1 $2" ]; then pass "variables: $1"; else fail "variables: $1" "got '$line', expected '$1 $2'"; fi
+}
+vars_line clean 'intervention=0 deny=0 rules=-'
+vars_line deny 'intervention=1 deny=1 rules=1001'
+vars_line quiet 'intervention=1 deny=1 rules=-'
+vars_line redirect 'intervention=1 deny=0 rules=1002'
+vars_line logged 'intervention=0 deny=0 rules=1020'
+vars_line errpage 'intervention=1 deny=1 rules=1021'
+vars_line off 'intervention=0 deny=0 rules=-'
+vars_line MULTI 'intervention=0 deny=0 rules=1022,1023'
+vars_line txvar 'intervention=0 deny=0 rules=-'
+vars_line bodylimit 'intervention=1 deny=1 rules=-'
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)

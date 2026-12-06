@@ -226,6 +226,58 @@ modsecurity_use_error_log
 
 Turns on or off ModSecurity error log functionality.
 
+## Variables
+
+The module gives nginx these variables, for `log_format` and anywhere else
+nginx takes variables. They are not in the C module (ModSecurity-nginx).
+
+modsecurity_intervention
+------------------------
+`1` when ModSecurity interrupted the request with a disruptive action:
+`deny`, `drop`, `redirect`, a `block` that resolves to one of those, or a
+body limit with `Reject`. `0` otherwise. A `status` action without a
+disruptive action is not an intervention, and in `DetectionOnly` there is
+none.
+
+modsecurity_deny
+----------------
+As `$modsecurity_intervention`, except that a `redirect` gives `0`.
+
+modsecurity_triggered_rules
+---------------------------
+The ids of the rules that matched, separated by commas, in the order they
+first matched (`941100,949110`), or `-` when none did. Each id is listed
+once, also for a rule with `multiMatch` that matched several times. Only
+the rules whose match is logged count: a rule with `nolog` (which implies
+`noauditlog`) is not listed. This leaves out, for instance, CRS's
+initialisation and paranoia level rules.
+
+```nginx
+log_format modsec '$remote_addr [$time_local] "$request" $status '
+                  'intervention=$modsecurity_intervention '
+                  'deny=$modsecurity_deny '
+                  'rules=$modsecurity_triggered_rules';
+
+server {
+    listen 8080;
+    modsecurity on;
+    modsecurity_rules_file /etc/modsecurity.d/modsecurity.conf;
+    access_log logs/modsec-access.log modsec;
+}
+```
+
+Notes:
+
+* A request ModSecurity does not inspect (`modsecurity off`, a subrequest)
+  has `0`, `0` and `-`.
+* The values show what ModSecurity has done so far. In the access log that
+  is everything. A variable evaluated earlier, by `add_header` for example,
+  does not yet show what comes later. In a `modsecurity_tx_var` or
+  `modsecurity_transaction_id`, evaluated before ModSecurity has seen the
+  request, the values are `0`, `0` and `-`.
+* After an `error_page`, the values are those of the original request,
+  whose transaction the error page shares.
+
 # Testing
 
 * OWASP CRS regression suite through a real nginx:
