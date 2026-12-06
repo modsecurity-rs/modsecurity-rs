@@ -208,12 +208,13 @@ unsafe extern "C" fn ngx_conf_set_rules_remote(
 
 /// Compiles the directive's `n`-th argument as a complex value (a string
 /// with nginx variables) in the configuration pool; null on failure (nginx
-/// has logged why). With `zero`, its values end with a NUL byte, which
-/// their length counts.
+/// has logged why). Its values are the bytes nginx makes, without a
+/// terminating NUL byte (the C module asks for one, for a C string; here
+/// the length would count it).
 ///
 /// # Safety
 /// `cf` must be a configuration with at least `n + 1` arguments.
-unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize, zero: bool) -> *mut ngx_http_complex_value_t {
+unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize) -> *mut ngx_http_complex_value_t {
     // SAFETY: per the contract; the compiled value is copied into the conf
     // pool, which outlives the requests that evaluate it.
     unsafe {
@@ -223,7 +224,6 @@ unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize, zero: bool) -> *m
         ccv.cf = cf;
         ccv.value = &mut value;
         ccv.complex_value = &mut cv;
-        ccv.set_zero(u32::from(zero));
         if ngx_http_compile_complex_value(&mut ccv) != NGX_OK as ngx_int_t {
             return ptr::null_mut();
         }
@@ -246,7 +246,7 @@ unsafe extern "C" fn ngx_conf_set_transaction_id(
     // SAFETY: as above.
     unsafe {
         conf_catch_panic(cf, "modsecurity_transaction_id", NGX_CONF_ERROR, || {
-            let p = compile_complex_value(cf, 1, true);
+            let p = compile_complex_value(cf, 1);
             if p.is_null() {
                 return NGX_CONF_ERROR;
             }
@@ -272,8 +272,7 @@ unsafe extern "C" fn ngx_conf_set_tx_var(
             if key.is_empty() {
                 return pool_cstr((*cf).pool, "modsecurity_tx_var: the variable needs a name");
             }
-            // Without a NUL byte: the value is the variable's, as it is.
-            let value = compile_complex_value(cf, 2, false);
+            let value = compile_complex_value(cf, 2);
             if value.is_null() {
                 return NGX_CONF_ERROR;
             }

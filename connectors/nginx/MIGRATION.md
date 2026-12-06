@@ -144,13 +144,20 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   switches; see the engine's `MIGRATION.md`). Checked by
   `test/nginx/smoke.sh` ("a deny with nolog writes no error log line").
 
+- **`modsecurity_transaction_id` gives the id without a NUL byte.** The C
+  module compiles the value with a terminating NUL, for the C string it
+  hands to libmodsecurity; the first versions of this port kept that, and
+  the NUL, counted in the value's length, ended every id (`unique_id
+  "host1-...\x00"` in the error log, a raw NUL in the audit log). The id
+  is now nginx's value, as the C module's is. Checked by
+  `test/nginx/smoke.sh` ("the transaction id is nginx's value").
 - **`modsecurity_tx_var <key> <value>` (not in the C module).** It sets
   `TX:<key>` to the value (a complex value: it may hold nginx variables)
   before the rules of phase 1 run, through `Transaction::set_tx_var`, as a
   `setvar:tx.<key>=<value>` would. An empty value leaves the variable
   unset. A level with its own directives replaces the inherited ones
-  (nginx's array semantics). The value is compiled without a terminating
-  NUL byte, so the variable holds exactly what nginx has. Checked by
+  (nginx's array semantics). The variable holds exactly nginx's value.
+  Checked by
   `test/nginx/smoke.sh` (the `tx var` checks).
 
 C behaviour kept on purpose: the location merge appends the parent's rules

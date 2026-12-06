@@ -41,7 +41,8 @@ printf 'server\n' > "$work/html/server/index.txt"
 printf 'upload\n' > "$work/html/upload/index.txt"
 printf 'errbody\n' > "$work/html/errbody/index.txt"
 printf 'query\n' > "$work/html/query/index.txt"
-mkdir -p "$work/html/txvar" "$work/html/txvar-inherit"
+mkdir -p "$work/html/txvar" "$work/html/txvar-inherit" "$work/html/txid"
+printf 'txid\n' > "$work/html/txid/index.txt"
 printf 'txvar\n' > "$work/html/txvar/index.txt"
 printf 'txvar-inherit\n' > "$work/html/txvar-inherit/index.txt"
 : > "$work/html/empty/zero.txt"
@@ -105,6 +106,8 @@ SecRule REQUEST_URI "@beginsWith /txvar" "id:1017,phase:2,deny,status:403,chain"
 # - an empty value leaves the variable unset
 SecRule REQUEST_HEADERS:X-Expect-Unset "@streq 1" "id:1018,phase:1,deny,status:409,chain"
     SecRule &TX:ssl_ja4 "@eq 0"
+# modsecurity_transaction_id: a logged request, to read its id
+SecRule REQUEST_URI "@beginsWith /txid/" "id:1020,phase:1,pass,log"
 # - a level's own list replaces the inherited one
 SecRule REQUEST_URI "@beginsWith /txvar" "id:1019,phase:1,deny,status:403,chain"
     SecRule TX:tenant "@streq blocked-tenant"
@@ -146,6 +149,7 @@ http {
         location /txvar/ { modsecurity_tx_var ssl_ja4 \$http_x_ja4; }
         # None of its own: the server's tenant.
         location /txvar-inherit/ { }
+        location /txid/ { modsecurity_transaction_id "smoke-txid-\$request_id"; }
         location /added/ { add_header X-Smoke-Added smoke-header-value; }
         location /protected/ { auth_request /auth; }
         location = /auth { internal; return 204; }
@@ -334,6 +338,15 @@ check "an empty tx var is unset" 409 -H 'X-Expect-Unset: 1' "$base/txvar/index.t
 check "a set tx var is set" 200 -H 'X-Expect-Unset: 1' -H 'X-Ja4: something' "$base/txvar/index.txt"
 check "a location's tx vars replace the inherited ones" 200 -H 'X-Tenant: blocked-tenant' "$base/txvar/index.txt"
 check "a location without tx vars inherits them" 403 -H 'X-Tenant: blocked-tenant' "$base/txvar-inherit/index.txt"
+
+# modsecurity_transaction_id: the id is nginx's value, without the NUL
+# byte that ends the C string the C module makes of it.
+check "a request with modsecurity_transaction_id is served" 200 "$base/txid/index.txt"
+if grep -qE 'id "1020".*unique_id "smoke-txid-[0-9a-f]{32}"' "$work/logs/error.log"; then
+    pass "the transaction id is nginx's value"
+else
+    fail "the transaction id is nginx's value" "$(grep -oE 'unique_id "smoke-txid-[^]]*' "$work/logs/error.log" | head -1)"
+fi
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)
