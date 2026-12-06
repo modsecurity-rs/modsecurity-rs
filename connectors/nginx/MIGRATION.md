@@ -144,6 +144,15 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   switches; see the engine's `MIGRATION.md`). Checked by
   `test/nginx/smoke.sh` ("a deny with nolog writes no error log line").
 
+- **`modsecurity_tx_var <key> <value>` (not in the C module).** It sets
+  `TX:<key>` to the value (a complex value: it may hold nginx variables)
+  before the rules of phase 1 run, through `Transaction::set_tx_var`, as a
+  `setvar:tx.<key>=<value>` would. An empty value leaves the variable
+  unset. A level with its own directives replaces the inherited ones
+  (nginx's array semantics). The value is compiled without a terminating
+  NUL byte, so the variable holds exactly what nginx has. Checked by
+  `test/nginx/smoke.sh` (the `tx var` checks).
+
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`
 value passed to ModSecurity includes its terminating NUL byte (the C code

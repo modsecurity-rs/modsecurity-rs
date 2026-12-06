@@ -80,6 +80,18 @@ pub struct LocConf {
     pub enable: ngx_flag_t,
     pub use_error_log: ngx_flag_t,
     pub transaction_id: *mut ngx_http_complex_value_t,
+    /// The `modsecurity_tx_var` directives of this level, or the ones it
+    /// inherits when it has none (`None` until merged).
+    pub tx_vars: Option<Vec<TxVar>>,
+}
+
+/// A `modsecurity_tx_var <key> <value>`: `TX:key` is set to the value,
+/// evaluated for each request (it may hold nginx variables).
+#[derive(Clone)]
+pub struct TxVar {
+    pub key: Vec<u8>,
+    /// Compiled in the configuration pool, which outlives the requests.
+    pub value: *mut ngx_http_complex_value_t,
 }
 
 /// The module's configuration of the location of `request`.

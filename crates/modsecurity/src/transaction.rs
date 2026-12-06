@@ -541,6 +541,33 @@ mod tests {
         (t.rule_messages().iter().filter_map(|m| m.rule_id()).collect(), interrupted)
     }
 
+    /// A value the connector sets (`set_tx_var`, nginx's
+    /// `modsecurity_tx_var`) is `TX:key` for the rules of every phase, as
+    /// if `setvar` had set it: under any case of its key, with the same
+    /// debug line.
+    #[test]
+    fn a_tx_var_from_the_connector() {
+        use crate::test_support::{has_log, rules};
+        let ms = ModSecurity::new();
+        let mut rules = rules();
+        rules
+            .load(
+                "SecRuleEngine On\n\
+                 SecRule TX:SSL_JA4 \"@streq t13d1516h2\" \"id:1,phase:1,pass,log\"\n\
+                 SecRule TX:ssl_ja4 \"@streq t13d1516h2\" \"id:2,phase:2,pass,log\"\n\
+                 SecRule &TX:tenant \"@eq 0\" \"id:3,phase:1,pass,log\"\n",
+            )
+            .unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.set_tx_var(b"ssl_ja4", b"t13d1516h2");
+        t.process_request_headers();
+        t.process_request_body();
+        let ids: Vec<_> = t.rule_messages().iter().filter_map(|m| m.rule_id()).collect();
+        assert_eq!(ids, [1, 3, 2]);
+        assert!(has_log(&t, "Saving variable: TX:ssl_ja4 with value: t13d1516h2"));
+    }
+
     /// Why the response body is not inspected, in words.
     #[test]
     fn response_body_disabled() {

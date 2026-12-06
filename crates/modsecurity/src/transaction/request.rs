@@ -291,4 +291,21 @@ impl Transaction<'_> {
             self.http.request_host_name = hostname.to_string();
         }
     }
+
+    /// Sets `TX:key` to `value`, as `setvar:tx.key=value` sets it: the
+    /// connector gives the rules a value the request alone does not have
+    /// (nginx's `modsecurity_tx_var`, a TLS fingerprint for instance). Keys
+    /// ignore case, as those of `TX` do. Set before
+    /// [`Self::process_request_headers`], the value is there for the rules
+    /// of every phase.
+    pub fn set_tx_var(&mut self, key: &[u8], value: &[u8]) {
+        crate::ms_dbg!(
+            self,
+            8,
+            "Saving variable: TX:{} with value: {}",
+            String::from_utf8_lossy(key),
+            String::from_utf8_lossy(value)
+        );
+        self.collections.tx.set(key, value.to_vec());
+    }
 }

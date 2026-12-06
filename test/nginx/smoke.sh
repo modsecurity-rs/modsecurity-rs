@@ -5,8 +5,8 @@
 # modules, subrequests, a spooled request body, a request body rejected
 # part way with an error_page, a response body rejected part way, and a
 # request body nginx cannot read (an invalid chunked body) with an
-# error_page, the QUERY method (a body with GET's meaning), and the
-# response headers nginx generates as the client gets them.
+# error_page, the QUERY method (a body with GET's meaning), the response
+# headers nginx generates as the client gets them, and modsecurity_tx_var.
 #
 # It builds nothing; it needs curl and bash. Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
@@ -41,6 +41,9 @@ printf 'server\n' > "$work/html/server/index.txt"
 printf 'upload\n' > "$work/html/upload/index.txt"
 printf 'errbody\n' > "$work/html/errbody/index.txt"
 printf 'query\n' > "$work/html/query/index.txt"
+mkdir -p "$work/html/txvar" "$work/html/txvar-inherit"
+printf 'txvar\n' > "$work/html/txvar/index.txt"
+printf 'txvar-inherit\n' > "$work/html/txvar-inherit/index.txt"
 : > "$work/html/empty/zero.txt"
 printf 'noconn\n' > "$work/html/noconn/index.txt"
 printf 'chunked\n' > "$work/html/ssi/te.txt"
@@ -92,6 +95,19 @@ SecRule REQUEST_URI "@streq /reldir-off" "id:1014,phase:3,deny,status:403,chain"
     SecRule RESPONSE_HEADERS:Location "@streq /reldir-off/"
 SecRule REQUEST_URI "@streq /reldir-name" "id:1015,phase:3,deny,status:403,chain"
     SecRule RESPONSE_HEADERS:Location "@streq http://smoke.test/reldir-name/"
+# modsecurity_tx_var: values nginx gives the rules as TX:<key>
+# - phase 1, the key in another case than the directive's
+SecRule REQUEST_URI "@beginsWith /txvar" "id:1016,phase:1,deny,status:403,chain"
+    SecRule TX:SSL_JA4 "@streq bad-fingerprint"
+# - phase 2
+SecRule REQUEST_URI "@beginsWith /txvar" "id:1017,phase:2,deny,status:403,chain"
+    SecRule TX:ssl_ja4 "@streq phase-2-fingerprint"
+# - an empty value leaves the variable unset
+SecRule REQUEST_HEADERS:X-Expect-Unset "@streq 1" "id:1018,phase:1,deny,status:409,chain"
+    SecRule &TX:ssl_ja4 "@eq 0"
+# - a level's own list replaces the inherited one
+SecRule REQUEST_URI "@beginsWith /txvar" "id:1019,phase:1,deny,status:403,chain"
+    SecRule TX:tenant "@streq blocked-tenant"
 RULES
 
 # HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
@@ -125,6 +141,11 @@ http {
         $http2
         server_name smoke.test;
         root $work/html;
+        modsecurity_tx_var tenant \$http_x_tenant;
+        # Its own list: no tenant.
+        location /txvar/ { modsecurity_tx_var ssl_ja4 \$http_x_ja4; }
+        # None of its own: the server's tenant.
+        location /txvar-inherit/ { }
         location /added/ { add_header X-Smoke-Added smoke-header-value; }
         location /protected/ { auth_request /auth; }
         location = /auth { internal; return 204; }
@@ -303,6 +324,16 @@ check "a QUERY request no rule matches is served" 200 -X QUERY -H 'Content-Type:
     --data-binary '{"q":"hello"}' "$base/query/index.txt"
 check "the body of a QUERY request is inspected" 403 -X QUERY -H 'Content-Type: application/json' \
     --data-binary '{"q":"a smoke-query-secret"}' "$base/query/index.txt"
+
+# modsecurity_tx_var: TX:ssl_ja4 from X-Ja4 (/txvar/), TX:tenant from
+# X-Tenant (the server's, which /txvar/ replaces and /txvar-inherit/ keeps).
+check "a tx var no rule matches is served" 200 -H 'X-Ja4: good-fingerprint' "$base/txvar/index.txt"
+check "phase 1 sees a tx var, the key in any case" 403 -H 'X-Ja4: bad-fingerprint' "$base/txvar/index.txt"
+check "phase 2 sees a tx var" 403 -H 'X-Ja4: phase-2-fingerprint' "$base/txvar/index.txt"
+check "an empty tx var is unset" 409 -H 'X-Expect-Unset: 1' "$base/txvar/index.txt"
+check "a set tx var is set" 200 -H 'X-Expect-Unset: 1' -H 'X-Ja4: something' "$base/txvar/index.txt"
+check "a location's tx vars replace the inherited ones" 200 -H 'X-Tenant: blocked-tenant' "$base/txvar/index.txt"
+check "a location without tx vars inherits them" 403 -H 'X-Tenant: blocked-tenant' "$base/txvar-inherit/index.txt"
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)

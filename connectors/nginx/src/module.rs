@@ -24,7 +24,7 @@ use nginx_sys::{
 
 use crate::access::ngx_http_modsecurity_access_handler;
 use crate::body_filter::ngx_http_modsecurity_body_filter_init;
-use crate::context::{LocConf, MODSECURITY_NGINX_WHOAMI, MainConf};
+use crate::context::{LocConf, MODSECURITY_NGINX_WHOAMI, MainConf, TxVar};
 use crate::header_filter::ngx_http_modsecurity_header_filter_init;
 use crate::log::ngx_http_modsecurity_log_handler;
 use crate::nginx::{Log, bytes, catch_panic};
@@ -206,6 +206,36 @@ unsafe extern "C" fn ngx_conf_set_rules_remote(
     }
 }
 
+/// Compiles the directive's `n`-th argument as a complex value (a string
+/// with nginx variables) in the configuration pool; null on failure (nginx
+/// has logged why). With `zero`, its values end with a NUL byte, which
+/// their length counts.
+///
+/// # Safety
+/// `cf` must be a configuration with at least `n + 1` arguments.
+unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize, zero: bool) -> *mut ngx_http_complex_value_t {
+    // SAFETY: per the contract; the compiled value is copied into the conf
+    // pool, which outlives the requests that evaluate it.
+    unsafe {
+        let mut value = arg(cf, n);
+        let mut cv: ngx_http_complex_value_t = core::mem::zeroed();
+        let mut ccv: ngx_http_compile_complex_value_t = core::mem::zeroed();
+        ccv.cf = cf;
+        ccv.value = &mut value;
+        ccv.complex_value = &mut cv;
+        ccv.set_zero(u32::from(zero));
+        if ngx_http_compile_complex_value(&mut ccv) != NGX_OK as ngx_int_t {
+            return ptr::null_mut();
+        }
+        let p =
+            ngx_palloc((*cf).pool, core::mem::size_of::<ngx_http_complex_value_t>()) as *mut ngx_http_complex_value_t;
+        if !p.is_null() {
+            *p = cv;
+        }
+        p
+    }
+}
+
 /// `modsecurity_transaction_id <complex value>`
 unsafe extern "C" fn ngx_conf_set_transaction_id(
     cf: *mut ngx_conf_t,
@@ -213,26 +243,41 @@ unsafe extern "C" fn ngx_conf_set_transaction_id(
     conf: *mut c_void,
 ) -> *mut c_char {
     let mcf = conf as *mut LocConf;
-    // SAFETY: as above; the compiled value is copied into the conf pool.
+    // SAFETY: as above.
     unsafe {
         conf_catch_panic(cf, "modsecurity_transaction_id", NGX_CONF_ERROR, || {
-            let mut value = arg(cf, 1);
-            let mut cv: ngx_http_complex_value_t = core::mem::zeroed();
-            let mut ccv: ngx_http_compile_complex_value_t = core::mem::zeroed();
-            ccv.cf = cf;
-            ccv.value = &mut value;
-            ccv.complex_value = &mut cv;
-            ccv.set_zero(1);
-            if ngx_http_compile_complex_value(&mut ccv) != NGX_OK as ngx_int_t {
-                return NGX_CONF_ERROR;
-            }
-            let p = ngx_palloc((*cf).pool, core::mem::size_of::<ngx_http_complex_value_t>())
-                as *mut ngx_http_complex_value_t;
+            let p = compile_complex_value(cf, 1, true);
             if p.is_null() {
                 return NGX_CONF_ERROR;
             }
-            *p = cv;
             (*mcf).transaction_id = p;
+            NGX_CONF_OK
+        })
+    }
+}
+
+/// `modsecurity_tx_var <key> <value>`: `TX:key` is set to the value (which
+/// may hold nginx variables) before the rules of phase 1 run. Repeated, one
+/// per variable; a level that has some replaces the ones it would inherit.
+unsafe extern "C" fn ngx_conf_set_tx_var(
+    cf: *mut ngx_conf_t,
+    _cmd: *mut ngx_command_t,
+    conf: *mut c_void,
+) -> *mut c_char {
+    let mcf = conf as *mut LocConf;
+    // SAFETY: as above.
+    unsafe {
+        conf_catch_panic(cf, "modsecurity_tx_var", NGX_CONF_ERROR, || {
+            let key = bytes(&arg(cf, 1)).to_vec();
+            if key.is_empty() {
+                return pool_cstr((*cf).pool, "modsecurity_tx_var: the variable needs a name");
+            }
+            // Without a NUL byte: the value is the variable's, as it is.
+            let value = compile_complex_value(cf, 2, false);
+            if value.is_null() {
+                return NGX_CONF_ERROR;
+            }
+            (*mcf).tx_vars.get_or_insert_with(Vec::new).push(TxVar { key, value });
             NGX_CONF_OK
         })
     }
@@ -244,7 +289,7 @@ const fn ngx_string(s: &'static core::ffi::CStr) -> ngx_str_t {
 
 const ANY_CONF: u32 = NGX_HTTP_LOC_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_MAIN_CONF;
 
-static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 7] = [
+static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 8] = [
     ngx_command_t {
         name: ngx_string(c"modsecurity"),
         type_: (ANY_CONF | NGX_CONF_FLAG) as ngx_uint_t,
@@ -285,6 +330,15 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 7] = [
         type_: (ANY_CONF | NGX_CONF_1MORE) as ngx_uint_t,
         set: Some(ngx_conf_set_transaction_id),
         conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
+        offset: 0,
+        post: ptr::null_mut(),
+    },
+    ngx_command_t {
+        name: ngx_string(c"modsecurity_tx_var"),
+        type_: (ANY_CONF | NGX_CONF_TAKE2) as ngx_uint_t,
+        set: Some(ngx_conf_set_tx_var),
+        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
+        // The setter adds to a list, not one field.
         offset: 0,
         post: ptr::null_mut(),
     },
@@ -461,6 +515,7 @@ unsafe fn create_conf(cf: *mut ngx_conf_t) -> *mut c_void {
         enable: NGX_CONF_UNSET as ngx_flag_t,
         use_error_log: NGX_CONF_UNSET as ngx_flag_t,
         transaction_id: NGX_CONF_UNSET_PTR,
+        tx_vars: None,
     };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }
@@ -501,6 +556,11 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
             c.transaction_id = if p.transaction_id == NGX_CONF_UNSET_PTR { ptr::null_mut() } else { p.transaction_id };
         }
         merge_value(&mut c.use_error_log, p.use_error_log, 1);
+        // As nginx's array directives: a level's own list replaces the
+        // inherited one.
+        if c.tx_vars.is_none() {
+            c.tx_vars.clone_from(&p.tx_vars);
+        }
 
         #[cfg(feature = "ddebug")]
         {

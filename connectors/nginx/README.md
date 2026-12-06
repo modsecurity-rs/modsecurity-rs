@@ -171,6 +171,51 @@ using the same unique identificator.
 
 String can contain variables.
 
+modsecurity_tx_var
+------------------
+**syntax:** *modsecurity_tx_var &lt;key&gt; &lt;value&gt;*
+
+**context:** *http, server, location*
+
+**default:** *none*
+
+Gives the rules a value from nginx as `TX:<key>`, as if a
+`setvar:tx.<key>=<value>` action had set it. The value may contain nginx
+variables, so the rules can use what nginx knows and the request alone does
+not, such as a TLS fingerprint.
+
+The directive may be given several times, one per variable:
+
+```nginx
+server {
+    listen 8080;
+    modsecurity on;
+
+    modsecurity_tx_var ssl_ja4 $http_ssl_ja4;
+    modsecurity_tx_var tenant  $http_x_tenant;
+
+    modsecurity_rules '
+        SecRuleEngine On
+        SecRule TX:ssl_ja4 "@pm t13d1516h2_8daaf6152771_02713d6af862" \
+            "id:1000,phase:1,log,deny,status:403,msg:\'blocked JA4 fingerprint\'"
+    ';
+}
+```
+
+Notes:
+
+* The values are set before the rules of phase 1 run, so the rules of every
+  phase see them.
+* `TX` keys ignore case: `TX:ssl_ja4` and `TX:SSL_JA4` are the same variable.
+* An empty value (when the nginx variable is not set, for instance) leaves
+  `TX:<key>` unset, so that rules can tell no value from an empty one
+  (`&TX:<key>` is 0).
+* As with most nginx array directives, the `modsecurity_tx_var` directives
+  of a level (a `location`, say) replace the ones it would inherit; a level
+  without any inherits them.
+
+This directive is not in the C module (ModSecurity-nginx).
+
 modsecurity_use_error_log
 -----------
 **syntax:** *modsecurity_use_error_log on | off*
