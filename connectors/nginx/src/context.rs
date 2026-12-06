@@ -146,8 +146,8 @@ impl Ctx {
     /// Creates the context of `request`, with its transaction, and gives
     /// it to the request's pool to release (`ngx_http_modsecurity_create_ctx`).
     /// Null when the location has no configuration of this module, when
-    /// its `modsecurity_transaction_id` cannot be evaluated, or when nginx
-    /// is out of memory.
+    /// its `modsecurity_transaction_id` or a `modsecurity_tx_var` cannot be
+    /// evaluated, or when nginx is out of memory.
     pub fn create(request: &Request<'_>) -> *mut Ctx {
         let (Some(main), Some(conf)) = (main_conf(request), loc_conf(request)) else {
             return ptr::null_mut();
@@ -163,7 +163,10 @@ impl Ctx {
         let rules: &'static RulesSet = unsafe { &*ptr::addr_of!(conf.rules_set) };
         let log = Some(Box::new(request.log()) as Box<dyn core::any::Any + Send>);
 
-        let transaction = if !conf.transaction_id.is_null() {
+        // The complex values of the configuration are evaluated before the
+        // context exists, so that what they call (a variable handler) can
+        // not run into a reference to it.
+        let mut transaction = if !conf.transaction_id.is_null() {
             // SAFETY: compiled by the `modsecurity_transaction_id` directive.
             let Some(id) = (unsafe { request.complex_value(conf.transaction_id) }) else {
                 return ptr::null_mut();
@@ -172,6 +175,20 @@ impl Ctx {
         } else {
             Transaction::new(ms, rules, log)
         };
+
+        // `modsecurity_tx_var`: the values nginx has that the request does
+        // not (a TLS fingerprint, ...), for the rules of every phase. An
+        // empty one leaves the variable unset, so that rules tell no value
+        // from an empty one.
+        for var in conf.tx_vars.as_deref().unwrap_or_default() {
+            // SAFETY: compiled by the `modsecurity_tx_var` directive.
+            let Some(value) = (unsafe { request.complex_value(var.value) }) else {
+                return ptr::null_mut();
+            };
+            if !value.is_empty() {
+                transaction.set_tx_var(&var.key, &value);
+            }
+        }
 
         let ctx = Box::into_raw(Box::new(Ctx {
             modsec_transaction: transaction,

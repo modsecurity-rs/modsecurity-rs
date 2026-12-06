@@ -84,20 +84,6 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
 
     request.for_each_header_in(|name, value| ctx.modsec_transaction.add_request_header(name, value));
 
-    // `modsecurity_tx_var`: the values nginx has that the request does not
-    // (a TLS fingerprint, ...), for the rules of every phase. An empty one
-    // leaves the variable unset, so that rules tell no value from an empty
-    // one.
-    for var in loc_conf(request).and_then(|conf| conf.tx_vars.as_deref()).unwrap_or_default() {
-        // SAFETY: compiled by the `modsecurity_tx_var` directive.
-        let Some(value) = (unsafe { request.complex_value(var.value) }) else {
-            return Some(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
-        };
-        if !value.is_empty() {
-            ctx.modsec_transaction.set_tx_var(&var.key, &value);
-        }
-    }
-
     ctx.modsec_transaction.process_request_headers();
     let intervention = process_intervention(ctx, request, true);
     if request.error_page() {
