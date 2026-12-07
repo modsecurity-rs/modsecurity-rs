@@ -148,6 +148,14 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   action ("Expecting an action"). See `docs/lua-transformation.md`.
 - **`msc_rules_dump`** prints the seven phases; C++ prints an eighth,
   always empty list ("Phase: 7 (0 rules)").
+- **A failed remote load and a failed HTTPS audit upload are reported.**
+  `RulesSet::load_remote` (`msc_rules_add_remote`, nginx's
+  `modsecurity_rules_remote`) puts the reason in its error: "URL - Failed
+  to download: REASON", the text of `SecRemoteRules`; the error could be
+  empty before, as in C++. An audit log entry that the HTTPS writer could
+  not send writes "Cannot save the audit log: REASON" to the debug log
+  (level 1), as a file that cannot be written does, and no longer
+  "Request was relevant to be saved"; before, and in C++, nothing said so.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

@@ -2680,3 +2680,10 @@ One commit per item; none changes behavior unless it says so.
   `BodyProcessing::chosen` (JSON or XML from a `ctl`) before
   `from_content_type`, which `ctl:requestBodyProcessor=URLENCODED`
   replaces.
+- **The HTTPS client is a function (E6).** `https_client::fetch(uri,
+  Request { key, body })` and `HttpsAgent::fetch` return
+  `Result<Vec<u8>, String>`; the `HttpsClient` object (`new`, `set_key`,
+  `set_request_body`, `set_request_type`, `download() -> bool`, then the
+  `content` and `error` fields) is gone. With the result in hand two
+  failures are no longer dropped: see "A failed remote load and a failed
+  HTTPS audit upload are reported" in `MIGRATION.md`.

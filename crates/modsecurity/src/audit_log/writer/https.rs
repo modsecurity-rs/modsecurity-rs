@@ -4,7 +4,7 @@
 use crate::audit_log::format;
 use crate::audit_log::{AuditLog, Parts};
 use crate::transaction::Transaction;
-use crate::utils::https_client::{HttpsAgent, HttpsClient};
+use crate::utils::https_client::{HttpsAgent, Request};
 
 /// Posts the entry, as JSON, with the connections of the writer's `agent`
 /// (kept open from one entry to the next).
@@ -14,12 +14,32 @@ pub(super) fn write(
     transaction: &Transaction<'_>,
     parts: Parts,
 ) -> Result<(), String> {
-    let mut http_client = HttpsClient::new();
     crate::ms_dbg!(transaction, 7, "Sending logs to: {}", audit.path1);
+    let entry = format::json(transaction, parts);
+    agent.fetch(&audit.path1, Request { key: None, body: Some((&entry, "application/json")) }).map(drop)
+}
 
-    http_client.set_request_type("application/json");
-    http_client.set_request_body(format::json(transaction, parts));
-    // A failed upload is not reported.
-    http_client.download_with(agent, &audit.path1);
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use crate::instance::ModSecurity;
+    use crate::test_support::rules_with_log;
+    use crate::transaction::Transaction;
+
+    /// An entry that could not be sent is reported in the debug log, as
+    /// one that could not be written to a file is. (It used to be dropped
+    /// without a word.)
+    #[test]
+    fn an_entry_that_is_not_sent_is_reported() {
+        let (mut rules, log) = rules_with_log();
+        // Nothing listens on port 1.
+        rules.load("SecAuditEngine On\nSecAuditLogType HTTPS\nSecAuditLog http://127.0.0.1:1/log\n").unwrap();
+        let ms = ModSecurity::new();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        t.process_logging();
+        let text = log.text();
+        assert!(text.contains("[1] Cannot save the audit log: "), "{text}");
+        assert!(!text.contains("Request was relevant to be saved"), "{text}");
+    }
 }

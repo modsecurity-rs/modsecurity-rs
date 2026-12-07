@@ -67,12 +67,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** the last `ctl:requestBodyProcessor` wins.
 - **Size:** S. **Behavior:** the JSON-then-URLENCODED case: owner's decision.
 
-### E6. `HttpsClient` is the C++ object, and a failed `load_remote` loses its error
-- **Where:** `crates/modsecurity/src/utils/https_client.rs:50-97`, `crates/modsecurity/src/rules_set/mod.rs:140-148`, `crates/modsecurity/src/parser/settings.rs:467-480`, `crates/modsecurity/src/operators/operator.rs:156-159`, `crates/modsecurity/src/audit_log/writer/https.rs:11-25`.
-- **What:** `new()`, `set_key`, `set_request_body`, `set_request_type`, `download() -> bool`, then read pub out-fields `content` / `error`; empty strings mean "none". `RulesSet::load_remote` returns `self.failed()` without adding `client.error`, so the `LoadError` may be empty (nginx and `msc_rules_add_remote` report that). `https::write` always returns `Ok(())` although its caller has a debug line for a failure (`audit_log/mod.rs:326-328`).
-- **Change:** `fn fetch(agent, uri, Request { key: Option<&str>, body: Option<(&[u8], &str)> }) -> Result<Vec<u8>, String>`; `load_remote` records the error; the HTTPS writer returns it.
-- **Size:** S-M. **Behavior:** error text of a failed remote load, one more debug line.
-
 ### E7. Actions: names stored inconsistently, validation done twice, a default arm that makes a `tag`
 - **Where:** `crates/modsecurity/src/actions/*.rs`, `crates/modsecurity/src/actions/seclang.rs:66-79,87-92,152-229`, `crates/modsecurity/src/actions/disruptive/allow.rs:26-34`, `crates/modsecurity/src/actions/ctl.rs:155-160`.
 - **What:** 21 action structs keep `name: String` "as written in the rule" only for the debug log (11 of them have no other field); nine others return a literal, so `DENY` logs as `DENY` and `MSG` as `msg`. `PLAIN` pairs an `Accepts` predicate with a `Build` fn that validates again (`allow`'s error arm is unreachable; `phase` and `severity` list their words twice). `plain(name, text)` receives the name and re-splits the text twice. `with_macros` ends in `_ => RuleAction::Tag(...)`: any unlisted name becomes a tag (`seclang.rs:76`).

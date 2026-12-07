@@ -3,10 +3,26 @@
 //! writer. Built on `ureq` with rustls (the `https-client` feature), which
 //! trusts the certificates the platform trusts, as libcurl does.
 
+/// What a request sends besides its URL.
+#[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(not(feature = "https-client"), allow(dead_code))] // Nothing is sent without the client.
+pub struct Request<'a> {
+    /// The value of the `ModSec-key` header.
+    pub key: Option<&'a str>,
+    /// A body to POST, and its content type. Without one the request is a
+    /// GET.
+    pub body: Option<(&'a [u8], &'a str)>,
+}
+
+/// Fetches `uri` with a connection of its own. See [`HttpsAgent::fetch`].
+pub fn fetch(uri: &str, request: Request<'_>) -> Result<Vec<u8>, String> {
+    HttpsAgent::new().fetch(uri, request)
+}
+
 /// The connections of HTTPS requests: its TLS configuration (the
 /// platform's trust store, loaded once) and the connections it keeps open
 /// between requests. A writer that sends many requests keeps one (the HTTPS
-/// audit log); [`HttpsClient::download`] makes one for a single request.
+/// audit log); [`fetch`] makes one for a single request.
 ///
 /// It opens no connection until the first request, so one made before a
 /// process forks (nginx loads its configuration, then starts its workers)
@@ -39,6 +55,39 @@ impl HttpsAgent {
     pub fn new() -> Self {
         HttpsAgent {}
     }
+
+    /// The body of the response to a GET of `uri`, or to a POST of the
+    /// request's body. An HTTP error status fails it too; the error says
+    /// why.
+    #[cfg(feature = "https-client")]
+    pub fn fetch(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, String> {
+        self.perform(uri, request).map_err(|e| e.to_string())
+    }
+
+    /// Without the HTTPS client nothing can be fetched.
+    #[cfg(not(feature = "https-client"))]
+    pub fn fetch(&self, _uri: &str, _request: Request<'_>) -> Result<Vec<u8>, String> {
+        Err("Not compiled with HTTPS client support".to_string())
+    }
+
+    #[cfg(feature = "https-client")]
+    fn perform(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, ureq::Error> {
+        let server_id = crate::server_id::server_id();
+        let status = crate::instance::MODSECURITY_VERSION_NUM.to_string();
+        let headers =
+            [("ModSec-unique-id", Some(server_id)), ("ModSec-status", Some(&status)), ("ModSec-key", request.key)];
+        let headers = headers.into_iter().filter_map(|(name, value)| Some((name, value?)));
+        let mut response = match request.body {
+            None => headers.fold(self.agent.get(uri), |r, (name, value)| r.header(name, value)).call()?,
+            Some((body, content_type)) => headers
+                .fold(self.agent.post(uri), |r, (name, value)| r.header(name, value))
+                .header("Content-Type", content_type)
+                .send(body)?,
+        };
+        // The whole body, whatever its size (ureq limits it to 10 MB by
+        // default; a rule set or a list can be larger).
+        response.body_mut().with_config().limit(u64::MAX).read_to_vec()
+    }
 }
 
 impl Default for HttpsAgent {
@@ -47,116 +96,17 @@ impl Default for HttpsAgent {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct HttpsClient {
-    /// The downloaded body.
-    pub content: Vec<u8>,
-    /// Why the last `download` failed.
-    pub error: String,
-    /// The value of the `ModSec-key` header (none when empty).
-    key: String,
-    request_body: Vec<u8>,
-    request_type: String,
-}
-
-impl HttpsClient {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn set_key(&mut self, key: &str) {
-        self.key = key.to_string();
-    }
-
-    pub fn set_request_body(&mut self, request_body: Vec<u8>) {
-        self.request_body = request_body;
-    }
-
-    pub fn set_request_type(&mut self, request_type: &str) {
-        self.request_type = request_type.to_string();
-    }
-
-    /// Fetches `uri` (POSTing the request body, if any) into `content`.
-    /// An HTTP error status fails it too. On failure `error` says why.
-    pub fn download(&mut self, uri: &str) -> bool {
-        self.download_with(&HttpsAgent::new(), uri)
-    }
-
-    /// [`Self::download`] with the connections of `agent`.
-    #[cfg(feature = "https-client")]
-    pub fn download_with(&mut self, agent: &HttpsAgent, uri: &str) -> bool {
-        match self.perform(&agent.agent, uri) {
-            Ok(content) => {
-                self.content = content;
-                true
-            }
-            Err(e) => {
-                self.error = e.to_string();
-                false
-            }
-        }
-    }
-
-    #[cfg(feature = "https-client")]
-    fn perform(&self, agent: &ureq::Agent, uri: &str) -> Result<Vec<u8>, ureq::Error> {
-        let server_id = crate::server_id::server_id();
-        let status = crate::instance::MODSECURITY_VERSION_NUM.to_string();
-        let mut response = if self.request_body.is_empty() {
-            let mut request = agent.get(uri).header("ModSec-unique-id", server_id).header("ModSec-status", &status);
-            if !self.request_type.is_empty() {
-                request = request.header("Content-Type", &self.request_type);
-            }
-            if !self.key.is_empty() {
-                request = request.header("ModSec-key", &self.key);
-            }
-            request.call()?
-        } else {
-            // The type of a form when none is given, as libcurl sends it.
-            let content_type =
-                if self.request_type.is_empty() { "application/x-www-form-urlencoded" } else { &self.request_type };
-            let mut request = agent
-                .post(uri)
-                .header("ModSec-unique-id", server_id)
-                .header("ModSec-status", &status)
-                .header("Content-Type", content_type);
-            if !self.key.is_empty() {
-                request = request.header("ModSec-key", &self.key);
-            }
-            request.send(&self.request_body[..])?
-        };
-        // The whole body, whatever its size (ureq limits it to 10 MB by
-        // default; a rule set or a list can be larger).
-        response.body_mut().with_config().limit(u64::MAX).read_to_vec()
-    }
-
-    /// Without the HTTPS client nothing can be downloaded.
-    #[cfg(not(feature = "https-client"))]
-    pub fn download_with(&mut self, _agent: &HttpsAgent, _uri: &str) -> bool {
-        self.error = "Not compiled with HTTPS client support".to_string();
-        false
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn setters() {
-        let mut c = HttpsClient::new();
-        c.set_key("abc");
-        assert_eq!(c.key, "abc");
-        c.set_request_type("application/json");
-        c.set_request_body(b"{}".to_vec());
-        assert_eq!(c.request_body, b"{}");
-    }
-
     #[cfg(not(feature = "https-client"))]
     #[test]
-    fn nothing_is_downloaded_without_the_client() {
-        let mut c = HttpsClient::new();
-        assert!(!c.download("https://localhost/"));
-        assert_eq!(c.error, "Not compiled with HTTPS client support");
+    fn nothing_is_fetched_without_the_client() {
+        assert_eq!(
+            fetch("https://localhost/", Request::default()).unwrap_err(),
+            "Not compiled with HTTPS client support"
+        );
     }
 
     /// A server for one request: answers `status` with `body`, and gives
@@ -200,10 +150,8 @@ mod tests {
     fn download() {
         let body = vec![b'x'; 11 << 20];
         let (url, server) = serve_once("200 OK", body.clone());
-        let mut c = HttpsClient::new();
-        c.set_key("secret");
-        assert!(c.download(&url), "{}", c.error);
-        assert!(c.content == body);
+        let fetched = fetch(&url, Request { key: Some("secret"), body: None }).unwrap();
+        assert!(fetched == body);
         let request = String::from_utf8(server.join().unwrap()).unwrap().to_ascii_lowercase();
         assert!(request.starts_with("get /rules.conf http/1.1\r\n"), "{request}");
         for header in
@@ -248,10 +196,7 @@ mod tests {
         });
         let agent = HttpsAgent::new();
         for entry in [&b"first"[..], b"second"] {
-            let mut c = HttpsClient::new();
-            c.set_request_type("application/json");
-            c.set_request_body(entry.to_vec());
-            assert!(c.download_with(&agent, &url), "{}", c.error);
+            agent.fetch(&url, Request { key: None, body: Some((entry, "application/json")) }).unwrap();
         }
         assert_eq!(server.join().unwrap(), [b"first".to_vec(), b"second".to_vec()]);
     }
@@ -262,10 +207,7 @@ mod tests {
     #[test]
     fn post() {
         let (url, server) = serve_once("200 OK", b"ok".to_vec());
-        let mut c = HttpsClient::new();
-        c.set_request_type("application/json");
-        c.set_request_body(b"{\"a\":1}".to_vec());
-        assert!(c.download(&url), "{}", c.error);
+        fetch(&url, Request { key: None, body: Some((b"{\"a\":1}", "application/json")) }).unwrap();
         let request = String::from_utf8(server.join().unwrap()).unwrap();
         let lower = request.to_ascii_lowercase();
         assert!(lower.starts_with("post /rules.conf http/1.1\r\n"), "{request}");
@@ -280,13 +222,10 @@ mod tests {
     #[test]
     fn failures() {
         let (url, server) = serve_once("404 Not Found", b"missing".to_vec());
-        let mut c = HttpsClient::new();
-        assert!(!c.download(&url));
-        assert!(c.error.contains("404"), "{}", c.error);
+        let error = fetch(&url, Request::default()).unwrap_err();
+        assert!(error.contains("404"), "{error}");
         server.join().unwrap();
 
-        let mut c = HttpsClient::new();
-        assert!(!c.download("nosuchscheme://localhost/"));
-        assert!(!c.error.is_empty());
+        assert!(!fetch("nosuchscheme://localhost/", Request::default()).unwrap_err().is_empty());
     }
 }

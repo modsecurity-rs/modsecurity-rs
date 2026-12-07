@@ -14,7 +14,7 @@ use crate::rules_set::properties::{
     BodyLimitAction, ConfigUnicodeMap, OnFailedRemoteRulesAction, ParseXmlIntoArgs, RuleEngine, RulesSetProperties,
     parse_config_number, parse_octal_mode,
 };
-use crate::utils::https_client::HttpsClient;
+use crate::utils::https_client::{self, Request};
 use crate::utils::string::{getline_split, parse_digits};
 use crate::utils::system::{expand_env, find_resource};
 
@@ -461,20 +461,21 @@ impl Builder<'_, '_> {
         let Some((key, url)) = v.split_once(' ') else {
             return self.fail("SecRemoteRules demands a key and a URI");
         };
-        let mut c = HttpsClient::new();
-        c.set_key(key);
-        if !c.download(url) {
-            match self.driver.rules.properties.remote_rules_action_on_failed {
+        // An empty key is not sent.
+        let key = Some(key).filter(|key| !key.is_empty());
+        let rules = match https_client::fetch(url, Request { key, body: None }) {
+            Ok(rules) => rules,
+            Err(error) => match self.driver.rules.properties.remote_rules_action_on_failed {
                 Some(OnFailedRemoteRulesAction::Abort) => {
-                    return self.fail(&format!("{} - Failed to download: {}", url, c.error));
+                    return self.fail(&format!("{} - Failed to download: {}", url, error));
                 }
                 // Known limitation: the failed download is not reported in
                 // the server log.
                 _ => return Ok(()),
-            }
-        }
+            },
+        };
         let idx = self.driver.add_filename(url.to_string());
-        load_with(self.driver, &c.content, idx, true)
+        load_with(self.driver, &rules, idx, true)
     }
 }
 

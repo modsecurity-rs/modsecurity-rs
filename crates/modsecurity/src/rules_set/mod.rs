@@ -13,7 +13,7 @@ use crate::parser::driver::Driver;
 use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::{Folding, Plan};
 use crate::rules_set::properties::RulesSetProperties;
-use crate::utils::https_client::HttpsClient;
+use crate::utils::https_client::{self, Request};
 use std::sync::OnceLock;
 
 /// Rules that could not be loaded or merged.
@@ -152,13 +152,12 @@ impl RulesSet {
     /// Downloads rules from `uri`, sending `key` as `SecRemoteRules` does,
     /// and loads them. Returns the number of rules loaded.
     pub fn load_remote(&mut self, key: &str, uri: &str) -> Result<usize, LoadError> {
-        let mut client = HttpsClient::new();
-        client.set_key(key);
-        if client.download(uri) {
-            let content = std::mem::take(&mut client.content);
-            return self.load_bytes(&content, uri);
+        // An empty key is not sent.
+        let key = Some(key).filter(|key| !key.is_empty());
+        match https_client::fetch(uri, Request { key, body: None }) {
+            Ok(rules) => self.load_bytes(&rules, uri),
+            Err(error) => self.fail(&format!("{} - Failed to download: {}\n", uri, error)),
         }
-        self.failed()
     }
 
     /// Loads rules from text. Returns the number of rules loaded.
@@ -255,6 +254,20 @@ mod tests {
 
         let boxed: Box<dyn std::error::Error> = Box::new(second);
         assert!(!boxed.to_string().is_empty());
+    }
+
+    /// A remote load that fails says why. (The error used to be dropped:
+    /// the `LoadError` could be empty.)
+    #[test]
+    fn a_failed_remote_load_says_why() {
+        let mut rules = RulesSet::new();
+        let error = rules.load_remote("key", "nosuchscheme://localhost/rules.conf").unwrap_err();
+        assert!(error.message().starts_with("nosuchscheme://localhost/rules.conf - Failed to download: "), "{error}");
+        assert!(
+            error.message().len() > "nosuchscheme://localhost/rules.conf - Failed to download: \n".len(),
+            "{error}"
+        );
+        assert_eq!(rules.parser_error(), error.message());
     }
 
     /// A Latin-1 rule: `@rx \xe9t\xe9` ("été" in Latin-1).

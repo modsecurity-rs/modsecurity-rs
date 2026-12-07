@@ -171,8 +171,7 @@ impl Resources for EngineResources {
     }
 
     fn download(&self, url: &str) -> Result<Vec<u8>, String> {
-        let mut client = crate::utils::https_client::HttpsClient::new();
-        if client.download(url) { Ok(std::mem::take(&mut client.content)) } else { Err(client.error) }
+        crate::utils::https_client::fetch(url, Default::default())
     }
 }
 
