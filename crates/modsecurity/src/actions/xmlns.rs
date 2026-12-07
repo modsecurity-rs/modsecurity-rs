@@ -5,14 +5,13 @@ use crate::actions::action::Action;
 
 #[derive(Debug)]
 pub struct XmlNs {
-    name: String,
     scope: String,
     href: String,
 }
 
 impl XmlNs {
     /// The payload is `<prefix>=<href>`.
-    pub fn new(name: &str, payload: &str) -> Result<Self, String> {
+    pub fn new(payload: &str) -> Result<Self, String> {
         let Some((scope, href)) = payload.split_once('=') else {
             return Err("XMLS: Bad format, missing equals sign.".to_string());
         };
@@ -27,7 +26,7 @@ impl XmlNs {
         if !has_scheme(&href) {
             return Err(format!("XMLS: Missing xmlns href for prefix: `{}'.", href));
         }
-        Ok(XmlNs { name: name.to_string(), scope: scope.to_string(), href })
+        Ok(XmlNs { scope: scope.to_string(), href })
     }
 }
 
@@ -46,8 +45,8 @@ fn has_scheme(href: &str) -> bool {
 }
 
 impl Action for XmlNs {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "xmlns"
     }
 }
 
@@ -63,12 +62,7 @@ mod tests {
     use super::*;
 
     fn ns(p: &str) -> Result<(String, String), String> {
-        {
-            let text = format!("xmlns:{}", p);
-            let (name, payload) = crate::actions::action::name_and_payload(&text);
-            XmlNs::new(name, payload)
-        }
-        .map(|a| (a.scope, a.href))
+        XmlNs::new(p).map(|a| (a.scope, a.href))
     }
 
     #[test]

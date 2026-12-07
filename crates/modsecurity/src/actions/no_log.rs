@@ -5,19 +5,11 @@ use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 
 #[derive(Debug)]
-pub struct NoLog {
-    name: String,
-}
-
-impl NoLog {
-    pub fn new(name: &str) -> Self {
-        NoLog { name: name.to_string() }
-    }
-}
+pub struct NoLog;
 
 impl Action for NoLog {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "nolog"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {

@@ -143,3 +143,35 @@ impl<'a> RuleRun<'_, 'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::instance::ModSecurity;
+    use crate::test_support::*;
+    use crate::transaction::Transaction;
+
+    /// The debug log names an action as the reference manual spells it,
+    /// however the rule does.
+    #[test]
+    fn the_log_names_an_action_by_its_canonical_name() {
+        let (mut rules, log) = rules_with_log();
+        let conf = "SecRuleEngine On\n\
+            SecRule REQUEST_URI \"@contains a\" \"id:1,phase:1,DENY,Status:403,SKIPAFTER:END,AuditLog,ctl:requestBodyAccess=Off\"\n";
+        rules.load(conf).unwrap();
+        let ms = ModSecurity::new();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80);
+        t.process_uri(b"/a", b"GET", b"1.1");
+        t.process_request_headers();
+        let text = log.text();
+        for line in [
+            "Running (disruptive)     action: deny.",
+            "Running action: status",
+            "Running action: skipAfter",
+            "Running action: auditlog",
+            "Running action: ctl",
+        ] {
+            assert!(text.contains(line), "{line}\n{text}");
+        }
+    }
+}

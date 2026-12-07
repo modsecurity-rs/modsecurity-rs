@@ -17,20 +17,19 @@ pub enum AllowType {
 
 #[derive(Debug)]
 pub struct Allow {
-    name: String,
     allow_type: AllowType,
 }
 
 impl Allow {
     /// `allow`, `allow:phase` or `allow:request`.
-    pub fn new(name: &str, payload: &str) -> Result<Self, String> {
+    pub fn new(payload: &str) -> Result<Self, String> {
         let allow_type = match payload.to_ascii_lowercase().as_str() {
             "phase" => AllowType::Phase,
             "request" => AllowType::Request,
             "" => AllowType::FromNowOn,
             _ => return Err("Allow: if specified, the parameter most be: phase, request".to_string()),
         };
-        Ok(Allow { name: name.to_string(), allow_type })
+        Ok(Allow { allow_type })
     }
 
     /// The name of an allow type, as the debug log prints it.
@@ -44,8 +43,8 @@ impl Allow {
 }
 
 impl Action for Allow {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "allow"
     }
 
     fn is_disruptive(&self) -> bool {
@@ -73,21 +72,18 @@ mod tests {
 
     #[test]
     fn allow() {
-        let ty = |a: &str| {
-            let (name, payload) = crate::actions::action::name_and_payload(a);
-            Allow::new(name, payload).map(|x| x.allow_type)
-        };
-        assert_eq!(ty("allow"), Ok(AllowType::FromNowOn));
-        assert_eq!(ty("allow:phase"), Ok(AllowType::Phase));
-        assert_eq!(ty("allow:REQUEST"), Ok(AllowType::Request));
-        assert_eq!(ty("allow:foo"), Err("Allow: if specified, the parameter most be: phase, request".to_string()));
+        let ty = |payload: &str| Allow::new(payload).map(|x| x.allow_type);
+        assert_eq!(ty(""), Ok(AllowType::FromNowOn));
+        assert_eq!(ty("phase"), Ok(AllowType::Phase));
+        assert_eq!(ty("REQUEST"), Ok(AllowType::Request));
+        assert_eq!(ty("foo"), Err("Allow: if specified, the parameter most be: phase, request".to_string()));
 
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
-        let a = Allow::new("allow", "phase").unwrap();
+        let a = Allow::new("phase").unwrap();
         a.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.eval.allow_type, Some(AllowType::Phase));
         assert!(has_log(&t, "Dropping the evaluation of upcoming rules in favor of an `allow' action of type: Phase"));

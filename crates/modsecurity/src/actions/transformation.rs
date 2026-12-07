@@ -5,7 +5,6 @@
 pub use modsecurity_transformations::Transformation as TransformationKind;
 use modsecurity_transformations::{Classes, Context};
 
-use crate::actions::action::Action;
 use crate::lua::LuaTransformation;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
@@ -103,8 +102,10 @@ impl Transformation {
     }
 }
 
-impl Action for Transformation {
-    fn name(&self) -> &str {
+impl Transformation {
+    /// The name as written in the rule (`t:lowercase`): what the debug log
+    /// and a transformation path print.
+    pub fn name(&self) -> &str {
         &self.name
     }
 }

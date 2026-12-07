@@ -20,12 +20,7 @@ mod tests {
     fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<String> {
         let mut acts: Vec<RuleAction> = Vec::new();
         if let Some((scope, href)) = ns {
-            let x = {
-                let text = format!("xmlns:{}={}", scope, href);
-                let (name, payload) = crate::actions::action::name_and_payload(&text);
-                XmlNs::new(name, payload)
-            }
-            .unwrap();
+            let x = XmlNs::new(&format!("{scope}={href}")).unwrap();
             acts.push(RuleAction::from(x));
         }
         let rule = Rule::new(Vec::new(), acts, Vec::new(), "f", 1, RuleKind::SecAction);

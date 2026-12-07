@@ -95,7 +95,7 @@ impl SetVar {
 }
 
 impl Action for SetVar {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "setvar"
     }
 

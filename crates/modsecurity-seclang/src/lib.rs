@@ -164,8 +164,8 @@ pub enum ActionKind<'a> {
     Plain { name: &'a str, text: &'a str },
     /// `msg:...`, `tag:...`, `logdata:...`, ...: a value with macros.
     Macro { name: &'a str, value: Vec<Piece<'a>> },
-    /// `initcol:COLLECTION=VALUE`; `name` is `initcol` as written.
-    InitCol { name: &'a str, collection: &'a str, value: Vec<Piece<'a>> },
+    /// `initcol:COLLECTION=VALUE`
+    InitCol { collection: &'a str, value: Vec<Piece<'a>> },
     /// `setvar:[!]COLLECTION.KEY[=VALUE|=+VALUE|=-VALUE]`
     SetVar { unset: bool, collection: &'a str, key: Vec<Piece<'a>>, op: Option<(SetVarOp, Vec<Piece<'a>>)> },
 }
@@ -384,9 +384,9 @@ fn action(pair: Pair<'_, Rule>, from: usize) -> Action<'_> {
         }
         Rule::initcol => {
             let mut inner = pair.into_inner();
-            let name = inner.next().expect("initcol:").as_str().trim_end_matches(':');
+            inner.next().expect("initcol:");
             let collection = inner.next().expect("a collection").as_str();
-            ActionKind::InitCol { name, collection, value: inner.next().map(pieces).unwrap_or_default() }
+            ActionKind::InitCol { collection, value: inner.next().map(pieces).unwrap_or_default() }
         }
         Rule::setvar => {
             let body = pair.into_inner().next().expect("setvar body");

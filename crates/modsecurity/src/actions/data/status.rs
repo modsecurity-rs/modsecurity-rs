@@ -6,20 +6,19 @@ use crate::utils::string::parse_digits;
 
 #[derive(Debug)]
 pub struct Status {
-    name: String,
     status: u16,
 }
 
 impl Status {
-    pub fn new(name: &str, payload: &str) -> Result<Self, String> {
+    pub fn new(payload: &str) -> Result<Self, String> {
         let status = parse_digits(payload).ok_or_else(|| format!("Not a valid number: {}", payload))?;
-        Ok(Status { name: name.to_string(), status })
+        Ok(Status { status })
     }
 }
 
 impl Action for Status {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "status"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {

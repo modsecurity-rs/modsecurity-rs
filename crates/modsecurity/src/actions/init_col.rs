@@ -8,15 +8,13 @@ use crate::run_time_string::RunTimeString;
 
 #[derive(Debug)]
 pub struct InitCol {
-    name: String,
     collection: Persistent,
     string: RunTimeString,
 }
 
 impl InitCol {
-    /// `initcol:<collection>=<z>`, `name` being `initcol` as written; `z`
-    /// is the key to select.
-    pub fn new(name: &str, collection: &str, z: RunTimeString) -> Result<Self, String> {
+    /// `initcol:<collection>=<z>`; `z` is the key to select.
+    pub fn new(collection: &str, z: RunTimeString) -> Result<Self, String> {
         // SESSION and USER are initialised by `setsid` and `setuid`.
         let collection = match Persistent::parse(collection.as_bytes()) {
             Some(c @ (Persistent::Ip | Persistent::Global | Persistent::Resource)) => c,
@@ -24,13 +22,13 @@ impl InitCol {
                 return Err("Something wrong with initcol: collection must be `ip', `global' or `resource'".to_string());
             }
         };
-        Ok(InitCol { name: name.to_string(), collection, string: z })
+        Ok(InitCol { collection, string: z })
     }
 }
 
 impl Action for InitCol {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "initcol"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
@@ -56,10 +54,10 @@ mod tests {
     fn collection_names_ignore_case() {
         let z = || RunTimeString::from_text("x");
         for (name, collection) in [("ip", Persistent::Ip), ("IP", Persistent::Ip), ("Global", Persistent::Global)] {
-            assert_eq!(InitCol::new("initcol", name, z()).unwrap().collection, collection, "{name}");
+            assert_eq!(InitCol::new(name, z()).unwrap().collection, collection, "{name}");
         }
         for name in ["session", "USER", "tx"] {
-            assert!(InitCol::new("initcol", name, z()).unwrap_err().contains("collection must be"), "{name}");
+            assert!(InitCol::new(name, z()).unwrap_err().contains("collection must be"), "{name}");
         }
     }
 }

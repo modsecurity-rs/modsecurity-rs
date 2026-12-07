@@ -4,18 +4,10 @@
 use crate::actions::action::Action;
 
 #[derive(Debug)]
-pub struct Capture {
-    name: String,
-}
-
-impl Capture {
-    pub fn new(name: &str) -> Self {
-        Capture { name: name.to_string() }
-    }
-}
+pub struct Capture;
 
 impl Action for Capture {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "capture"
     }
 }

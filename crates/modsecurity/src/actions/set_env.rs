@@ -17,7 +17,7 @@ impl SetEnv {
 }
 
 impl Action for SetEnv {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "setenv"
     }
 

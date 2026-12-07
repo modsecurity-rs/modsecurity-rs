@@ -69,7 +69,7 @@ impl ExpireVar {
 }
 
 impl Action for ExpireVar {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "expirevar"
     }
 

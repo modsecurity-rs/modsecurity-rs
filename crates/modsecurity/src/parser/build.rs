@@ -26,7 +26,7 @@ use crate::parser::syntax::{
 };
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
-use crate::rule::{Property, Rule, RuleKind, RuleProperty};
+use crate::rule::{Rule, RuleKind, RuleProperty};
 use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
 use crate::variables::variable::Variable;
@@ -226,7 +226,7 @@ impl Builder<'_, '_> {
                 if let Some(p) = parsed.properties.first() {
                     return self.fail(&format!(
                         "SecRuleUpdateActionById: the action `{}' of a rule cannot be updated. ",
-                        p.name
+                        p.name()
                     ));
                 }
                 let exceptions = &mut self.driver.rules.properties.exceptions;
@@ -382,9 +382,9 @@ impl Builder<'_, '_> {
                     let z = self.run_time_string(value)?;
                     Ok(actions::seclang::with_macros(name, z))
                 }
-                ActionKind::InitCol { name, collection, value } => {
+                ActionKind::InitCol { collection, value } => {
                     let z = self.run_time_string(value)?;
-                    actions::init_col::InitCol::new(name, collection, z).map(other)
+                    actions::init_col::InitCol::new(collection, z).map(other)
                 }
                 ActionKind::SetVar { unset, collection, key, op } => Ok(self.setvar(*unset, collection, key, op)?),
             };
@@ -431,9 +431,9 @@ impl Builder<'_, '_> {
         for parsed in list {
             match parsed {
                 // The phase it is for; no other property of a rule.
-                ParsedAction::Property(RuleProperty { property: Property::Phase(defined), .. }) => phase = defined,
+                ParsedAction::Property(RuleProperty::Phase(defined)) => phase = defined,
                 ParsedAction::Property(p) => {
-                    let msg = format!("The action '{}' is not suitable to be part of the SecDefaultActions", p.name);
+                    let msg = format!("The action '{}' is not suitable to be part of the SecDefaultActions", p.name());
                     return self.fail(&msg);
                 }
                 ParsedAction::Transformation(t) if t.is_none() => {

@@ -21,7 +21,7 @@ impl Redirect {
 }
 
 impl Action for Redirect {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "redirect"
     }
 

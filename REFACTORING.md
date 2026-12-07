@@ -2687,3 +2687,13 @@ One commit per item; none changes behavior unless it says so.
   `content` and `error` fields) is gone. With the result in hand two
   failures are no longer dropped: see "A failed remote load and a failed
   HTTPS audit upload are reported" in `MIGRATION.md`.
+- **An action has one name (E7, first half).** `Action::name()` returns a
+  `&'static str`: the 21 `name: String` fields "as written in the rule",
+  kept for the debug log only, are gone, with the name parameter of every
+  constructor; the actions without a value are unit structs (`Deny`,
+  `Log`, `Capture`, ...). `RuleProperty` is the enum (`Property` and the
+  struct pairing it with a written name are gone). `InertAction` is gone:
+  `ctl:forceRequestBodyVariable` is a `Change` of `Ctl` that does nothing,
+  and `ctl::parse` returns a `Ctl`. `Transformation` is not an `Action`
+  (it never was a `RuleAction`); it keeps its written name. Behavior: see
+  "Action names in the debug log" in `MIGRATION.md`.

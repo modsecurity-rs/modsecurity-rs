@@ -16,7 +16,7 @@ impl SetRsc {
 }
 
 impl Action for SetRsc {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "setrsc"
     }
 

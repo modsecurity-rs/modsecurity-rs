@@ -824,10 +824,9 @@ fn actions_fold(chain: &[RuleLink<'_>]) -> bool {
                 | RuleAction::NoAuditLog(_)
                 | RuleAction::Msg(_)
                 | RuleAction::LogData(_)
-                | RuleAction::Inert(_)
                 | RuleAction::Skip(_)
                 | RuleAction::SkipAfter(_)
-        )
+        ) || matches!(a, RuleAction::Ctl(c) if *c.change() == Change::ForceRequestBodyVariable)
     };
     if !chain.iter().all(|&link| on_chain_match(link).all(foldable)) {
         return false;

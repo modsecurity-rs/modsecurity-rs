@@ -33,7 +33,6 @@
 
 use std::sync::Arc;
 
-use crate::actions::action::Action;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};

@@ -156,6 +156,16 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   not send writes "Cannot save the audit log: REASON" to the debug log
   (level 1), as a file that cannot be written does, and no longer
   "Request was relevant to be saved"; before, and in C++, nothing said so.
+- **Action names in the debug log and in two parser errors**: an action is
+  named as the reference manual spells it (`deny`, `skipAfter`,
+  `multiMatch`, `sanitizeArg`, `ctl`), however the rule writes it. Before,
+  and in C++, 21 actions were named as written (`DENY`, `Status`,
+  `skipafter`) and the others by a fixed name, and `ctl` was `ctl` for
+  three of its options and as written for the rest. The lines are "Running
+  action: NAME" and its variants; the errors are "the action `NAME' of a
+  rule cannot be updated" and "The action 'NAME' is not suitable to be part
+  of the SecDefaultActions". A transformation is still named as written
+  (`t:lowercase`). `ctl:forceRequestBodyVariable` is named `ctl` too.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

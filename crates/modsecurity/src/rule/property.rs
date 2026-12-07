@@ -10,7 +10,7 @@ use crate::utils::string::parse_digits;
 
 /// A property of a rule, as an action sets it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Property {
+pub enum RuleProperty {
     /// `id:N`.
     Id(Id),
     /// `phase:N` (or `request`, `response`, `logging`).
@@ -28,30 +28,31 @@ pub enum Property {
     Chain,
 }
 
-/// A property and the name of the action that set it, as written in the
-/// rule (for the messages that name it).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RuleProperty {
-    pub name: String,
-    pub property: Property,
-}
-
 impl RuleProperty {
-    fn new(name: &str, property: Property) -> Self {
-        RuleProperty { name: name.to_string(), property }
+    /// The name of the action that sets it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            RuleProperty::Id(_) => "id",
+            RuleProperty::Phase(_) => "phase",
+            RuleProperty::Rev(_) => "rev",
+            RuleProperty::Ver(_) => "ver",
+            RuleProperty::Accuracy(_) => "accuracy",
+            RuleProperty::Maturity(_) => "maturity",
+            RuleProperty::Chain => "chain",
+        }
     }
 
     /// `id`: a decimal number, up to the largest unsigned 64 bit integer.
-    pub fn id(name: &str, payload: &str) -> Result<Self, String> {
+    pub fn id(payload: &str) -> Result<Self, String> {
         match crate::rule::id::parse(payload) {
-            Some(id) => Ok(Self::new(name, Property::Id(id))),
+            Some(id) => Ok(RuleProperty::Id(id)),
             None => Err(format!("The input \"{}\" does not seems to be a valid rule id.", payload)),
         }
     }
 
     /// `phase`: a phase number (0 to 5) or `request`, `response` or
     /// `logging`.
-    pub fn phase(name: &str, payload: &str) -> Result<Self, String> {
+    pub fn phase(payload: &str) -> Result<Self, String> {
         let phase = match payload.to_ascii_lowercase().as_str() {
             "0" => Phase::Connection,
             "1" => Phase::RequestHeaders,
@@ -61,43 +62,31 @@ impl RuleProperty {
             "5" | "logging" => Phase::Logging,
             _ => return Err(format!("Unknown phase: {}", payload)),
         };
-        Ok(Self::new(name, Property::Phase(phase)))
+        Ok(RuleProperty::Phase(phase))
     }
 
-    pub fn rev(name: &str, payload: &str) -> Self {
-        Self::new(name, Property::Rev(payload.to_string()))
+    pub fn accuracy(payload: &str) -> Result<Self, String> {
+        parse_digits(payload)
+            .map(RuleProperty::Accuracy)
+            .ok_or_else(|| format!("Accuracy: The input \"{}\" is not a number.", payload))
     }
 
-    pub fn ver(name: &str, payload: &str) -> Self {
-        Self::new(name, Property::Ver(payload.to_string()))
-    }
-
-    pub fn accuracy(name: &str, payload: &str) -> Result<Self, String> {
-        let accuracy =
-            parse_digits(payload).ok_or_else(|| format!("Accuracy: The input \"{}\" is not a number.", payload))?;
-        Ok(Self::new(name, Property::Accuracy(accuracy)))
-    }
-
-    pub fn maturity(name: &str, payload: &str) -> Result<Self, String> {
-        let maturity =
-            parse_digits(payload).ok_or_else(|| format!("Maturity: The input \"{}\" is not a number.", payload))?;
-        Ok(Self::new(name, Property::Maturity(maturity)))
-    }
-
-    pub fn chain(name: &str) -> Self {
-        Self::new(name, Property::Chain)
+    pub fn maturity(payload: &str) -> Result<Self, String> {
+        parse_digits(payload)
+            .map(RuleProperty::Maturity)
+            .ok_or_else(|| format!("Maturity: The input \"{}\" is not a number.", payload))
     }
 
     /// Sets the property of `rule`; a later one replaces an earlier one.
     pub(super) fn apply(&self, rule: &mut Rule) {
-        match &self.property {
-            Property::Id(id) => rule.rule_id = Some(*id),
-            Property::Phase(phase) => rule.set_phase(*phase),
-            Property::Rev(rev) => rule.metadata.rev.clone_from(rev),
-            Property::Ver(ver) => rule.metadata.ver.clone_from(ver),
-            Property::Accuracy(accuracy) => rule.metadata.accuracy = *accuracy,
-            Property::Maturity(maturity) => rule.metadata.maturity = *maturity,
-            Property::Chain => rule.chain.continued = true,
+        match self {
+            RuleProperty::Id(id) => rule.rule_id = Some(*id),
+            RuleProperty::Phase(phase) => rule.set_phase(*phase),
+            RuleProperty::Rev(rev) => rule.metadata.rev.clone_from(rev),
+            RuleProperty::Ver(ver) => rule.metadata.ver.clone_from(ver),
+            RuleProperty::Accuracy(accuracy) => rule.metadata.accuracy = *accuracy,
+            RuleProperty::Maturity(maturity) => rule.metadata.maturity = *maturity,
+            RuleProperty::Chain => rule.chain.continued = true,
         }
     }
 }
@@ -112,26 +101,19 @@ mod tests {
         Rule::new(properties, Vec::new(), Vec::new(), "test.conf", 1, RuleKind::SecAction)
     }
 
-    /// The property of `action` (`name:payload`), as `build` makes it.
-    fn parsed(action: &str, build: fn(&str, &str) -> Result<RuleProperty, String>) -> Result<RuleProperty, String> {
-        let (name, payload) = crate::actions::action::name_and_payload(action);
-        build(name, payload)
-    }
-
     fn id(p: &str) -> Result<Option<u64>, String> {
-        let p = parsed(&format!("id:{p}"), RuleProperty::id)?;
+        let p = RuleProperty::id(p)?;
         Ok(rule(vec![p]).rule_id)
     }
 
     fn phase(p: &str) -> Result<Phase, String> {
-        let p = parsed(&format!("phase:{p}"), RuleProperty::phase)?;
+        let p = RuleProperty::phase(p)?;
         Ok(rule(vec![p]).phase())
     }
 
     #[test]
     fn ids() {
         assert_eq!(id("1234"), Ok(Some(1234)));
-        assert_eq!(id("'900018'"), Ok(Some(900018)));
         assert_eq!(id("0"), Ok(Some(0)));
         assert_eq!(id("007"), Ok(Some(7)));
         // Every 64 bit integer is itself (C++ reads the id as a floating
@@ -167,11 +149,11 @@ mod tests {
     #[test]
     fn metadata_and_chain() {
         let r = rule(vec![
-            RuleProperty::accuracy("accuracy", "8").unwrap(),
-            RuleProperty::maturity("maturity", "9").unwrap(),
-            RuleProperty::rev("rev", "2.1.3"),
-            RuleProperty::ver("ver", "CRS/3"),
-            RuleProperty::chain("chain"),
+            RuleProperty::accuracy("8").unwrap(),
+            RuleProperty::maturity("9").unwrap(),
+            RuleProperty::Rev("2.1.3".to_string()),
+            RuleProperty::Ver("CRS/3".to_string()),
+            RuleProperty::Chain,
         ]);
         assert_eq!(r.metadata.accuracy, 8);
         assert_eq!(r.metadata.maturity, 9);
@@ -179,16 +161,15 @@ mod tests {
         assert_eq!(r.metadata.ver, "CRS/3");
         assert!(r.chain.continued);
 
-        assert_eq!(RuleProperty::accuracy("accuracy", "x").unwrap_err(), "Accuracy: The input \"x\" is not a number.");
-        assert_eq!(RuleProperty::maturity("maturity", "").unwrap_err(), "Maturity: The input \"\" is not a number.");
+        assert_eq!(RuleProperty::accuracy("x").unwrap_err(), "Accuracy: The input \"x\" is not a number.");
+        assert_eq!(RuleProperty::maturity("").unwrap_err(), "Maturity: The input \"\" is not a number.");
     }
 
-    /// A later property replaces an earlier one; the name is kept as
-    /// written.
+    /// A later property replaces an earlier one.
     #[test]
     fn the_last_one_counts() {
-        let r = rule(vec![RuleProperty::id("id", "1").unwrap(), RuleProperty::id("ID", "2").unwrap()]);
+        let r = rule(vec![RuleProperty::id("1").unwrap(), RuleProperty::id("2").unwrap()]);
         assert_eq!(r.rule_id, Some(2));
-        assert_eq!(RuleProperty::chain("Chain").name, "Chain");
+        assert_eq!(RuleProperty::Chain.name(), "chain");
     }
 }

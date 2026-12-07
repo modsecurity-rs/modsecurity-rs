@@ -1048,12 +1048,13 @@ fn dump_outcomes() {
 
 /// The properties of a rule (`id`, `phase`, `rev`, `ver`, `accuracy`,
 /// `maturity`, `chain`): `SecRuleUpdateActionById` cannot change them, and
-/// `SecDefaultAction` takes only `phase`. The messages name them as written.
+/// `SecDefaultAction` takes only `phase`. The messages name them, however
+/// they are written.
 #[test]
 fn rule_properties_outside_of_a_rule() {
     let properties = ["ID:2", "phase:2", "Rev:'1'", "ver:'v'", "accuracy:3", "maturity:4", "chain"];
     for p in properties {
-        let name = p.split(':').next().unwrap();
+        let name = p.split(':').next().unwrap().to_ascii_lowercase();
         let (n, err) = load(&format!("SecAction \"id:1,phase:1,pass\"\nSecRuleUpdateActionById 1 \"{p}\"\n"), "t");
         assert_eq!(n, -1, "{p}");
         assert!(
@@ -1062,7 +1063,7 @@ fn rule_properties_outside_of_a_rule() {
         );
     }
     for p in properties.iter().filter(|p| !p.starts_with("phase")) {
-        let name = p.split(':').next().unwrap();
+        let name = p.split(':').next().unwrap().to_ascii_lowercase();
         let (n, err) = load(&format!("SecDefaultAction \"phase:2,log,deny,status:403,{p}\"\n"), "t");
         assert_eq!(n, -1, "{p}");
         assert!(

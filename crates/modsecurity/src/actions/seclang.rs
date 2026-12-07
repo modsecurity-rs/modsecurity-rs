@@ -5,7 +5,7 @@
 //! [`with_macros`] the ones whose value is a string with macros. `setvar`
 //! and `initcol` have a grammar of their own and are built by the parser.
 
-use crate::actions::action::{InertAction, name_and_payload};
+use crate::actions::action::name_and_payload;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::sanitize::Sanitize;
 use crate::actions::transformation::{Transformation, TransformationKind};
@@ -25,12 +25,11 @@ pub(crate) enum ParsedAction {
 
 #[cfg(test)]
 impl ParsedAction {
-    /// The name, as written in the rule.
     pub(crate) fn name(&self) -> &str {
         match self {
-            ParsedAction::Property(p) => &p.name,
+            ParsedAction::Property(p) => p.name(),
             ParsedAction::Action(a) => a.name(),
-            ParsedAction::Transformation(t) => crate::actions::action::Action::name(t),
+            ParsedAction::Transformation(t) => t.name(),
         }
     }
 }
@@ -88,10 +87,9 @@ pub(crate) fn with_macros(name: &str, z: RunTimeString) -> ParsedAction {
 /// name alone).
 type Accepts = fn(Option<&str>) -> bool;
 
-/// Builds the action from its name as written and its payload (the value
-/// without its quotes, see [`name_and_payload`]); the error is the message
-/// to report.
-type Build = fn(&str, &str) -> Result<ParsedAction, String>;
+/// Builds the action from its payload (the value without its quotes, see
+/// [`name_and_payload`]); the error is the message to report.
+type Build = fn(&str) -> Result<ParsedAction, String>;
 
 /// The text of a quoted value (`'...'`).
 fn unquote(v: &str) -> Option<&str> {
@@ -157,61 +155,61 @@ fn unsupported(name: &'static str) -> Result<ParsedAction, String> {
 /// The actions with a plain value: the name (lower case), the values it
 /// takes and how it is built.
 const PLAIN: &[(&str, Accepts, Build)] = &[
-    ("accuracy", text, |n, p| RuleProperty::accuracy(n, p).map(ParsedAction::Property)),
+    ("accuracy", text, |p| RuleProperty::accuracy(p).map(ParsedAction::Property)),
     (
         "allow",
         |v| v.is_none_or(|v| v.eq_ignore_ascii_case("request") || v.eq_ignore_ascii_case("phase")),
-        |n, p| disruptive::allow::Allow::new(n, p).map(other),
+        |p| disruptive::allow::Allow::new(p).map(other),
     ),
-    ("append", bare, |_, _| unsupported("Append")),
-    ("auditlog", bare, |n, _| Ok(other(actions::audit_log::AuditLog::new(n)))),
-    ("block", bare, |n, _| Ok(other(actions::block::Block::new(n)))),
-    ("capture", bare, |n, _| Ok(other(actions::capture::Capture::new(n)))),
-    ("chain", bare, |n, _| Ok(ParsedAction::Property(RuleProperty::chain(n)))),
-    ("deny", bare, |n, _| Ok(other(disruptive::deny::Deny::new(n)))),
-    ("deprecatevar", bare, |_, _| unsupported("DeprecateVar")),
-    ("drop", bare, |n, _| Ok(other(disruptive::drop::Drop::new(n)))),
-    ("exec", |v| quoted_text(v) || word(v), |n, p| actions::exec::Exec::new(n, p).map(other)),
-    ("id", number_or_quoted, |n, p| RuleProperty::id(n, p).map(ParsedAction::Property)),
-    ("log", bare, |n, _| Ok(other(actions::log::Log::new(n)))),
-    ("maturity", text, |n, p| RuleProperty::maturity(n, p).map(ParsedAction::Property)),
-    ("multimatch", bare, |n, _| Ok(other(actions::multi_match::MultiMatch::new(n)))),
-    ("noauditlog", bare, |n, _| Ok(other(actions::no_audit_log::NoAuditLog::new(n)))),
-    ("nolog", bare, |n, _| Ok(other(actions::no_log::NoLog::new(n)))),
-    ("pass", bare, |n, _| Ok(other(disruptive::pass::Pass::new(n)))),
-    ("pause", bare, |_, _| unsupported("Pause")),
+    ("append", bare, |_| unsupported("Append")),
+    ("auditlog", bare, |_| Ok(other(actions::audit_log::AuditLog))),
+    ("block", bare, |_| Ok(other(actions::block::Block))),
+    ("capture", bare, |_| Ok(other(actions::capture::Capture))),
+    ("chain", bare, |_| Ok(ParsedAction::Property(RuleProperty::Chain))),
+    ("deny", bare, |_| Ok(other(disruptive::deny::Deny))),
+    ("deprecatevar", bare, |_| unsupported("DeprecateVar")),
+    ("drop", bare, |_| Ok(other(disruptive::drop::Drop))),
+    ("exec", |v| quoted_text(v) || word(v), |p| actions::exec::Exec::new(p).map(other)),
+    ("id", number_or_quoted, |p| RuleProperty::id(p).map(ParsedAction::Property)),
+    ("log", bare, |_| Ok(other(actions::log::Log))),
+    ("maturity", text, |p| RuleProperty::maturity(p).map(ParsedAction::Property)),
+    ("multimatch", bare, |_| Ok(other(actions::multi_match::MultiMatch))),
+    ("noauditlog", bare, |_| Ok(other(actions::no_audit_log::NoAuditLog))),
+    ("nolog", bare, |_| Ok(other(actions::no_log::NoLog))),
+    ("pass", bare, |_| Ok(other(disruptive::pass::Pass))),
+    ("pause", bare, |_| unsupported("Pause")),
     (
         "phase",
         |v| number_or_name(v, &["request", "response", "logging"]),
-        |n, p| RuleProperty::phase(n, p).map(ParsedAction::Property),
+        |p| RuleProperty::phase(p).map(ParsedAction::Property),
     ),
-    ("prepend", bare, |_, _| unsupported("Prepend")),
-    ("proxy", bare, |_, _| unsupported("Proxy")),
+    ("prepend", bare, |_| unsupported("Prepend")),
+    ("proxy", bare, |_| unsupported("Proxy")),
     (
         "rev",
         |v| text(v) && !v.is_some_and(|v| unquoted(v).contains([',', '\''])),
-        |n, p| Ok(ParsedAction::Property(RuleProperty::rev(n, p))),
+        |p| Ok(ParsedAction::Property(RuleProperty::Rev(p.to_string()))),
     ),
-    ("sanitisearg", text, |n, p| Ok(other(Sanitize::named(n, Place::Argument, p)))),
-    ("sanitisematched", bare, |n, _| Ok(other(Sanitize::matched(n)))),
-    ("sanitisematchedbytes", keep_counts, |n, p| Sanitize::matched_bytes(n, p).map(other)),
-    ("sanitiserequestheader", text, |n, p| Ok(other(Sanitize::named(n, Place::RequestHeader, p)))),
-    ("sanitiseresponseheader", text, |n, p| Ok(other(Sanitize::named(n, Place::ResponseHeader, p)))),
-    ("sanitizearg", text, |n, p| Ok(other(Sanitize::named(n, Place::Argument, p)))),
-    ("sanitizematched", bare, |n, _| Ok(other(Sanitize::matched(n)))),
-    ("sanitizematchedbytes", keep_counts, |n, p| Sanitize::matched_bytes(n, p).map(other)),
-    ("sanitizerequestheader", text, |n, p| Ok(other(Sanitize::named(n, Place::RequestHeader, p)))),
-    ("sanitizeresponseheader", text, |n, p| Ok(other(Sanitize::named(n, Place::ResponseHeader, p)))),
+    ("sanitisearg", text, |p| Ok(other(Sanitize::named(Place::Argument, p)))),
+    ("sanitisematched", bare, |_| Ok(other(Sanitize::matched()))),
+    ("sanitisematchedbytes", keep_counts, |p| Sanitize::matched_bytes(p).map(other)),
+    ("sanitiserequestheader", text, |p| Ok(other(Sanitize::named(Place::RequestHeader, p)))),
+    ("sanitiseresponseheader", text, |p| Ok(other(Sanitize::named(Place::ResponseHeader, p)))),
+    ("sanitizearg", text, |p| Ok(other(Sanitize::named(Place::Argument, p)))),
+    ("sanitizematched", bare, |_| Ok(other(Sanitize::matched()))),
+    ("sanitizematchedbytes", keep_counts, |p| Sanitize::matched_bytes(p).map(other)),
+    ("sanitizerequestheader", text, |p| Ok(other(Sanitize::named(Place::RequestHeader, p)))),
+    ("sanitizeresponseheader", text, |p| Ok(other(Sanitize::named(Place::ResponseHeader, p)))),
     (
         "severity",
         |v| number_or_name(v, &["EMERGENCY", "ALERT", "CRITICAL", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG"]),
-        |n, p| actions::severity::Severity::new(n, p).map(other),
+        |p| actions::severity::Severity::new(p).map(other),
     ),
-    ("skip", number, |n, p| actions::skip::Skip::new(n, p).map(other)),
-    ("skipafter", word, |n, p| Ok(other(actions::skip_after::SkipAfter::new(n, p)))),
-    ("status", number, |n, p| data::status::Status::new(n, p).map(other)),
-    ("ver", quoted_text, |n, p| Ok(ParsedAction::Property(RuleProperty::ver(n, p)))),
-    ("xmlns", word, |n, p| actions::xmlns::XmlNs::new(n, p).map(other)),
+    ("skip", number, |p| actions::skip::Skip::new(p).map(other)),
+    ("skipafter", word, |p| Ok(other(actions::skip_after::SkipAfter::new(p)))),
+    ("status", number, |p| data::status::Status::new(p).map(other)),
+    ("ver", quoted_text, |p| Ok(ParsedAction::Property(RuleProperty::Ver(p.to_string())))),
+    ("xmlns", word, |p| actions::xmlns::XmlNs::new(p).map(other)),
 ];
 
 /// An action other than `setvar`, `initcol` and the actions with macros:
@@ -237,12 +235,9 @@ pub(crate) fn plain(name: &str, text: &str) -> Result<ParsedAction, String> {
             };
             Ok(ParsedAction::Transformation(transformation))
         }
-        "ctl" => match ctl::parse(written, value.unwrap_or("")).ok_or_else(invalid)?? {
-            ctl::Parsed::Ctl(c) => Ok(other(c)),
-            ctl::Parsed::Inert => Ok(other(InertAction::new(written))),
-        },
+        "ctl" => Ok(other(ctl::parse(value.unwrap_or("")).ok_or_else(invalid)??)),
         _ => match PLAIN.iter().find(|(n, ..)| *n == name) {
-            Some((_, accepts, build)) if accepts(value) => build(written, payload),
+            Some((_, accepts, build)) if accepts(value) => build(payload),
             _ => Err(invalid()),
         },
     }
@@ -267,7 +262,9 @@ mod tests {
         let built = |name: &str, text: &str| plain(name, text).map(|a| a.name().to_string());
         let invalid = |text: &str| Err(format!("Expecting an action, got: {text}"));
         assert_eq!(built("deny", "deny"), Ok("deny".to_string()));
-        assert_eq!(built("DENY", "DENY"), Ok("DENY".to_string()));
+        assert_eq!(built("DENY", "DENY"), Ok("deny".to_string()));
+        assert_eq!(built("skipafter", "skipafter:END"), Ok("skipAfter".to_string()));
+        assert_eq!(built("sanitiseArg", "sanitiseArg:p"), Ok("sanitizeArg".to_string()));
         assert_eq!(built("deny", "deny:1"), invalid("deny:1"));
         assert_eq!(built("status", "status:403"), Ok("status".to_string()));
         assert_eq!(built("status", "status:'403'"), invalid("status:'403'"));

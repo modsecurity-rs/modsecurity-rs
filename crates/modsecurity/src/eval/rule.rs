@@ -1,6 +1,5 @@
 //! One rule being evaluated, of any kind: [`RuleRun`].
 
-use crate::actions::action::Action;
 use crate::actions::transformation::Transformation;
 use crate::lua::Lua;
 use crate::rule::message::RuleMessage;

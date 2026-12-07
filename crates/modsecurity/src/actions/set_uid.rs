@@ -16,7 +16,7 @@ impl SetUid {
 }
 
 impl Action for SetUid {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "setuid"
     }
 

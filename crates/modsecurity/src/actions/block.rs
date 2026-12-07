@@ -6,19 +6,11 @@
 use crate::actions::action::Action;
 
 #[derive(Debug)]
-pub struct Block {
-    name: String,
-}
-
-impl Block {
-    pub fn new(name: &str) -> Self {
-        Block { name: name.to_string() }
-    }
-}
+pub struct Block;
 
 impl Action for Block {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "block"
     }
 }
 

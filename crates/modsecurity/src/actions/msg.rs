@@ -32,7 +32,7 @@ impl Msg {
 }
 
 impl Action for Msg {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "msg"
     }
 
@@ -78,19 +78,19 @@ mod tests {
         assert_eq!(rm.tags, vec![b"t1".to_vec(), b"t2".to_vec()]);
         assert!(has_log(&t, "Rule tag: t2"));
 
-        NoLog::new("nolog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        NoLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (false, false));
-        AuditLog::new("auditlog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        AuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (false, true));
-        Log::new("log").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Log.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (true, true));
         assert!(has_log(&t, "Saving transaction to logs"));
-        NoAuditLog::new("noauditlog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        NoAuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (true, false));
         // Without a `log` or a `nolog`, the server log follows the audit log.
         let mut rm = RuleMessage::new(&r);
         assert_eq!((rm.server_logged(), rm.audit_logged()), (true, true));
-        NoAuditLog::new("noauditlog").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        NoAuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (false, false));
     }
 }

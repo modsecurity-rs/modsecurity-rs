@@ -17,7 +17,7 @@ pub mod sec_rule;
 pub use actions::Actions;
 pub(crate) use actions::{Stage, stage};
 pub use id::Id;
-pub use property::{Property, RuleProperty};
+pub use property::RuleProperty;
 
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;

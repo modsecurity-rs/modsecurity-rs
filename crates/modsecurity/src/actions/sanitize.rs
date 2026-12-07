@@ -35,32 +35,29 @@ enum Hides {
 
 #[derive(Debug)]
 pub struct Sanitize {
-    /// The action name, as written.
-    name: String,
     hides: Hides,
 }
 
 impl Sanitize {
     /// `sanitizeArg:name` (`place` an argument), `sanitizeRequestHeader:name`
-    /// or `sanitizeResponseHeader:name`: `written` is the action name as
-    /// written, `name` what it names.
-    pub(crate) fn named(written: &str, place: Place, name: &str) -> Self {
-        Sanitize { name: written.to_string(), hides: Hides::Named(place, name.as_bytes().to_vec()) }
+    /// or `sanitizeResponseHeader:name`.
+    pub(crate) fn named(place: Place, name: &str) -> Self {
+        Sanitize { hides: Hides::Named(place, name.as_bytes().to_vec()) }
     }
 
     /// `sanitizeMatched`.
-    pub(crate) fn matched(written: &str) -> Self {
-        Sanitize { name: written.to_string(), hides: Hides::Matched }
+    pub(crate) fn matched() -> Self {
+        Sanitize { hides: Hides::Matched }
     }
 
     /// `sanitizeMatchedBytes` (`payload` empty) or
     /// `sanitizeMatchedBytes:start/end`.
-    pub(crate) fn matched_bytes(written: &str, payload: &str) -> Result<Self, String> {
+    pub(crate) fn matched_bytes(payload: &str) -> Result<Self, String> {
         let (keep_start, keep_end) = match payload {
             "" => (0, 0),
-            p => keep_counts(p).ok_or_else(|| format!("{written}: expecting start/end, got: {p}"))?,
+            p => keep_counts(p).ok_or_else(|| format!("sanitizeMatchedBytes: expecting start/end, got: {p}"))?,
         };
-        Ok(Sanitize { name: written.to_string(), hides: Hides::MatchedBytes { keep_start, keep_end } })
+        Ok(Sanitize { hides: Hides::MatchedBytes { keep_start, keep_end } })
     }
 
     /// Whether the rules of its chain must keep what their operators match.
@@ -77,8 +74,15 @@ pub(crate) fn keep_counts(payload: &str) -> Option<(usize, usize)> {
 }
 
 impl Action for Sanitize {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        match self.hides {
+            Hides::Named(Place::Argument, _) => "sanitizeArg",
+            Hides::Named(Place::RequestHeader, _) => "sanitizeRequestHeader",
+            Hides::Named(Place::ResponseHeader, _) => "sanitizeResponseHeader",
+            Hides::Named(Place::Cookie, _) => unreachable!("no action names a cookie"),
+            Hides::Matched => "sanitizeMatched",
+            Hides::MatchedBytes { .. } => "sanitizeMatchedBytes",
+        }
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
@@ -93,7 +97,7 @@ impl Action for Sanitize {
                             cx,
                             4,
                             "{}: the audit log cannot hide {}",
-                            self.name,
+                            self.name(),
                             String::from_utf8_lossy(&key)
                         );
                         continue;

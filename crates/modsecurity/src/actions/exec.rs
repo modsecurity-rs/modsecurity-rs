@@ -7,25 +7,24 @@ use crate::utils::system::find_resource;
 
 #[derive(Debug)]
 pub struct Exec {
-    name: String,
     script: Lua,
 }
 
 impl Exec {
     /// Finds and loads the script named by the payload.
-    pub fn new(name: &str, payload: &str) -> Result<Self, String> {
+    pub fn new(payload: &str) -> Result<Self, String> {
         let lookup = find_resource(payload, "");
         let Some(script) = lookup.path else {
             return Err(format!("exec: Script not found: {}", lookup.looked_at));
         };
         let script = Lua::from_script(&script).map_err(|e| format!("exec: {}", e))?;
-        Ok(Exec { name: name.to_string(), script })
+        Ok(Exec { script })
     }
 }
 
 impl Action for Exec {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "exec"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
@@ -41,7 +40,7 @@ mod tests {
 
     #[test]
     fn script_not_found() {
-        let err = Exec::new("exec", "/nonexistent/msrs-script.lua").unwrap_err();
+        let err = Exec::new("/nonexistent/msrs-script.lua").unwrap_err();
         assert!(err.starts_with("exec: Script not found: Looking at: '/nonexistent/msrs-script.lua'"), "{}", err);
     }
 }

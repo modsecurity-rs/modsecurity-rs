@@ -18,9 +18,6 @@ use crate::utils::string::split_str;
 /// A `ctl:` action.
 #[derive(Debug)]
 pub struct Ctl {
-    /// The name the debug log prints: as written in the rule, but `ctl`
-    /// for `ruleEngine`, `auditEngine` and `parseXmlIntoArgs` (as in C++).
-    name: String,
     change: Change,
 }
 
@@ -33,6 +30,8 @@ pub enum Change {
     ParseXmlIntoArgs(ParseXmlIntoArgs),
     RequestBodyAccess(bool),
     RequestBodyProcessor(BodyProcessor),
+    /// `forceRequestBodyVariable`: accepted, and does nothing.
+    ForceRequestBodyVariable,
     /// `ruleRemoveById`: ids and ranges.
     RemoveById(Vec<RangeInclusive<Id>>),
     RemoveByTag(String),
@@ -42,18 +41,10 @@ pub enum Change {
     RemoveTargetByTag(String, String),
 }
 
-/// What [`parse`] makes of a `ctl:` option.
-pub(crate) enum Parsed {
-    Ctl(Ctl),
-    /// `forceRequestBodyVariable`: accepted, and does nothing.
-    Inert,
-}
-
-/// The `ctl:` action whose option is `option` (`<name>=<value>`); `ctl` is
-/// the action name as written. `None` when the name is not a `ctl` option
-/// or does not take the value; an error when the value of a removal does
-/// not parse.
-pub(crate) fn parse(ctl: &str, option: &str) -> Option<Result<Parsed, String>> {
+/// The `ctl:` action whose option is `option` (`<name>=<value>`). `None`
+/// when the name is not a `ctl` option or does not take the value; an
+/// error when the value of a removal does not parse.
+pub(crate) fn parse(option: &str) -> Option<Result<Ctl, String>> {
     let (name, value) = option.split_once('=')?;
     let is = |v: &str| value.eq_ignore_ascii_case(v);
     let choice = |choices: &[(&str, Change)]| choices.iter().find(|(v, _)| is(v)).map(|(_, c)| c.clone());
@@ -79,7 +70,7 @@ pub(crate) fn parse(ctl: &str, option: &str) -> Option<Result<Parsed, String>> {
             ("xml", Change::RequestBodyProcessor(BodyProcessor::Xml)),
             ("urlencoded", Change::RequestBodyProcessor(BodyProcessor::UrlEncoded)),
         ])?,
-        "forcerequestbodyvariable" if is("on") || is("off") => return Some(Ok(Parsed::Inert)),
+        "forcerequestbodyvariable" if is("on") || is("off") => Change::ForceRequestBodyVariable,
         "parsexmlintoargs" => choice(&[
             ("on", Change::ParseXmlIntoArgs(ParseXmlIntoArgs::On)),
             ("off", Change::ParseXmlIntoArgs(ParseXmlIntoArgs::Off)),
@@ -106,11 +97,11 @@ pub(crate) fn parse(ctl: &str, option: &str) -> Option<Result<Parsed, String>> {
                 }),
                 _ => rule_and_target(value, "TAG").map(|(tag, target)| Change::RemoveTargetByTag(tag, target)),
             };
-            return Some(change.map(|change| Parsed::Ctl(Ctl::new(ctl, change))));
+            return Some(change.map(|change| Ctl { change }));
         }
         _ => return None,
     };
-    Some(Ok(Parsed::Ctl(Ctl::new(ctl, change))))
+    Some(Ok(Ctl { change }))
 }
 
 /// Whether `c` may appear in the value of a `ctl:ruleRemoveById`,
@@ -144,14 +135,6 @@ fn target_name(target: String) -> String {
 }
 
 impl Ctl {
-    fn new(written: &str, change: Change) -> Self {
-        let name = match change {
-            Change::RuleEngine(_) | Change::AuditEngine(_) | Change::ParseXmlIntoArgs(_) => "ctl",
-            _ => written,
-        };
-        Ctl { name: name.to_string(), change }
-    }
-
     /// What the action changes.
     pub fn change(&self) -> &Change {
         &self.change
@@ -159,8 +142,8 @@ impl Ctl {
 }
 
 impl Action for Ctl {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "ctl"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
@@ -195,6 +178,7 @@ impl Action for Ctl {
             }
             Change::RequestBodyAccess(access) => cx.set_request_body_access(*access),
             Change::RequestBodyProcessor(processor) => cx.set_request_body_processor(*processor),
+            Change::ForceRequestBodyVariable => {}
             Change::RemoveById(ids) => cx.remove_rules_by_id(ids),
             Change::RemoveByTag(tag) => cx.remove_rules_by_tag(tag.clone()),
             Change::RemoveTargetById(id, target) => cx.remove_target_by_id(*id, target.clone()),
@@ -211,16 +195,16 @@ mod tests {
     use crate::test_support::*;
     use crate::transaction::Transaction;
 
-    /// The `ctl` action of `option`, as written by `written`.
-    fn ctl(written: &str, option: &str) -> Ctl {
-        match parse(written, option) {
-            Some(Ok(Parsed::Ctl(c))) => c,
+    /// The `ctl` action of `option`.
+    fn ctl(option: &str) -> Ctl {
+        match parse(option) {
+            Some(Ok(c)) => c,
             _ => panic!("not a ctl action: {option}"),
         }
     }
 
     fn error(option: &str) -> String {
-        match parse("ctl", option) {
+        match parse(option) {
             Some(Err(e)) => e,
             _ => panic!("no error for {option}"),
         }
@@ -230,7 +214,7 @@ mod tests {
         let r = rule(vec![]);
         let mut rm = RuleMessage::new(&r);
         for option in options {
-            ctl("ctl", option).evaluate(&mut ActionContext::new(t, &r, &mut rm));
+            ctl(option).evaluate(&mut ActionContext::new(t, &r, &mut rm));
         }
     }
 
@@ -239,9 +223,6 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let mut t = Transaction::new(&ms, &rules, None);
-        assert_eq!(ctl("CTL", "ruleEngine=DetectionOnly").name(), "ctl");
-        assert_eq!(ctl("CTL", "requestBodyAccess=Off").name(), "CTL");
-
         run(&["ruleEngine=DetectionOnly"], &mut t);
         assert_eq!(t.ctl.rule_engine, Some(RuleEngine::DetectionOnly));
         assert!(has_log(&t, "Setting SecRuleEngine to DetectionOnly as requested by a ctl:ruleEngine action"));
@@ -275,9 +256,9 @@ mod tests {
         for option in
             ["ruleEngine=Maybe", "auditLogParts=+", "auditLogParts=E", "requestBodyAccess=", "noSuch=On", "ruleEngine"]
         {
-            assert!(parse("ctl", option).is_none(), "{option}");
+            assert!(parse(option).is_none(), "{option}");
         }
-        assert!(matches!(parse("ctl", "forceRequestBodyVariable=On"), Some(Ok(Parsed::Inert))));
+        assert_eq!(*ctl("forceRequestBodyVariable=On").change(), Change::ForceRequestBodyVariable);
     }
 
     #[test]

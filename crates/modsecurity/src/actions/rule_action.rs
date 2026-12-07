@@ -29,8 +29,8 @@ macro_rules! rule_actions {
         )*
 
         impl RuleAction {
-            /// The action name, as written in the rule.
-            pub fn name(&self) -> &str {
+            /// The action name.
+            pub fn name(&self) -> &'static str {
                 match self { $(RuleAction::$variant(a) => a.name(),)* }
             }
 
@@ -63,7 +63,6 @@ rule_actions! {
     Drop(disruptive::drop::Drop),
     Exec(actions::exec::Exec),
     ExpireVar(actions::expire_var::ExpireVar),
-    Inert(actions::action::InertAction),
     InitCol(actions::init_col::InitCol),
     Log(actions::log::Log),
     LogData(actions::log_data::LogData),

@@ -473,9 +473,9 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = RulesSet::new();
         use crate::rule::RuleProperty;
-        let properties = vec![RuleProperty::id("id", "10").unwrap(), RuleProperty::rev("rev", "3")];
+        let properties = vec![RuleProperty::Id(10), RuleProperty::Rev("3".to_string())];
         let mut parent = Rule::new(properties, Vec::new(), Vec::new(), "f", 1, RuleKind::SecAction);
-        let sev = crate::actions::severity::Severity::new("severity", "2").unwrap();
+        let sev = crate::actions::severity::Severity::new("2").unwrap();
         let child = Rule::new(
             Vec::new(),
             vec![crate::actions::rule_action::RuleAction::Severity(sev)],

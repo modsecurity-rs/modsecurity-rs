@@ -599,9 +599,8 @@ mod regression_dump {
             let actions = quoted.get(3).copied().unwrap_or("");
             let mut acts: Vec<crate::actions::rule_action::RuleAction> = Vec::new();
             for a in actions.split(',') {
-                if a.starts_with("xmlns:") {
-                    let (name, payload) = crate::actions::action::name_and_payload(a);
-                    let x = XmlNs::new(name, payload).unwrap();
+                if let Some(payload) = a.strip_prefix("xmlns:") {
+                    let x = XmlNs::new(payload).unwrap();
                     acts.push(crate::actions::rule_action::RuleAction::from(x));
                 }
             }

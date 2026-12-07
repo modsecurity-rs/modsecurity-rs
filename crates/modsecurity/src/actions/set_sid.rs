@@ -16,7 +16,7 @@ impl SetSid {
 }
 
 impl Action for SetSid {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "setsid"
     }
 
@@ -58,7 +58,7 @@ mod tests {
         assert!(has_log(&t, "RESOURCE initiated with value: 'r1'."));
 
         for (col, field) in [("ip", 0), ("global", 1), ("resource", 2)] {
-            let a = InitCol::new("initcol", col, rts("k")).unwrap();
+            let a = InitCol::new(col, rts("k")).unwrap();
             a.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
             let c = &t.collections;
             let key = [c.ip.key(), c.global.key(), c.resource.key()][field];
@@ -66,7 +66,7 @@ mod tests {
             assert!(has_log(&t, &format!("Collection `{}' initialized with value: k", col)));
         }
         assert_eq!(
-            InitCol::new("initcol", "session", rts("x")).unwrap_err(),
+            InitCol::new("session", rts("x")).unwrap_err(),
             "Something wrong with initcol: collection must be `ip', `global' or `resource'"
         );
     }

@@ -31,7 +31,7 @@ impl Tag {
 }
 
 impl Action for Tag {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "tag"
     }
 

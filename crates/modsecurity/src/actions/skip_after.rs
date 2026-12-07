@@ -6,13 +6,12 @@ use crate::actions::context::ActionContext;
 
 #[derive(Debug)]
 pub struct SkipAfter {
-    name: String,
     skip_name: String,
 }
 
 impl SkipAfter {
-    pub fn new(name: &str, skip_name: &str) -> Self {
-        SkipAfter { name: name.to_string(), skip_name: skip_name.to_string() }
+    pub fn new(skip_name: &str) -> Self {
+        SkipAfter { skip_name: skip_name.to_string() }
     }
 
     /// The `SecMarker` it skips to.
@@ -22,8 +21,8 @@ impl SkipAfter {
 }
 
 impl Action for SkipAfter {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "skipAfter"
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {

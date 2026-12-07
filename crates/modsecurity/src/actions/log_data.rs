@@ -24,7 +24,7 @@ impl LogData {
 }
 
 impl Action for LogData {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "logdata"
     }
 

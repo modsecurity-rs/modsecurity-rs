@@ -4,19 +4,11 @@ use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 
 #[derive(Debug)]
-pub struct Drop {
-    name: String,
-}
-
-impl Drop {
-    pub fn new(name: &str) -> Self {
-        Drop { name: name.to_string() }
-    }
-}
+pub struct Drop;
 
 impl Action for Drop {
-    fn name(&self) -> &str {
-        &self.name
+    fn name(&self) -> &'static str {
+        "drop"
     }
 
     fn is_disruptive(&self) -> bool {
