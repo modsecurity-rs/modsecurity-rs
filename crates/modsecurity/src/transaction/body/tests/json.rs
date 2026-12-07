@@ -136,8 +136,11 @@ mod tests {
         assert!(t.vars.args.len() < 10_000);
     }
 
+    /// A body is parsed on its own: nothing is left of one that was
+    /// parsed before in the transaction and failed. (The open containers
+    /// of the first stayed, and `3` was `json.a.array_2.array_0`.)
     #[test]
-    fn repeated_processing_retains_partial_paths_and_error_messages() {
+    fn repeated_processing_starts_from_nothing() {
         let ms = ModSecurity::new();
         let rules = new_rules();
         let mut t = run(&ms, &rules, &[], br#"{"a":[1,2"#, Some(BodyProcessor::Json));
@@ -145,7 +148,7 @@ mod tests {
         assert_eq!(error, b"JSON parsing error: parse error: premature EOF");
         t.http.request_body = b"[3]".to_vec();
         t.process_request_body();
-        assert_eq!(t.vars.args.resolve_first(b"json.a.array_2.array_0").unwrap(), b"3");
+        assert_eq!(t.vars.args.resolve_first(b"json.array_0").unwrap(), b"3");
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         // Successful processing clears the flags, but retains earlier text.
         assert_eq!(t.vars.reqbody_error_msg.value(), error);
@@ -153,16 +156,19 @@ mod tests {
         assert_eq!(t.vars.request_body.value(), b"[3]");
     }
 
+    /// An error names the reason of the body that failed. (A depth limit
+    /// exceeded once was added to every later error.)
     #[test]
-    fn empty_bodies_and_depth_errors_keep_their_existing_state() {
+    fn an_error_is_about_its_own_body() {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.request_body_json_depth_limit = Some(0);
         let mut t = run(&ms, &rules, &[], b"[]", Some(BodyProcessor::Json));
         assert_eq!(t.vars.reqbody_error.value(), b"1");
+        assert!(t.vars.reqbody_error_msg.value().ends_with(b". Parsing depth limit exceeded"));
         t.http.request_body = b"x".to_vec();
         t.process_request_body();
-        let error = b"JSON parsing error: lexical error: invalid char in json text. Parsing depth limit exceeded";
+        let error = b"JSON parsing error: lexical error: invalid char in json text.";
         assert_eq!(t.vars.reqbody_error_msg.value(), error);
         t.http.request_body.clear();
         t.process_request_body();

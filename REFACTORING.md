@@ -2730,3 +2730,13 @@ One commit per item; none changes behavior unless it says so.
   saved nothing, and the upstream regression test "SecDefaultAction:
   status + redirect" expects that line of a configuration without an
   audit engine. The code says so where it returns.
+- **The XML and JSON body processors are functions (C13, part).**
+  `Xml::parse(cx, body)` replaces `new` / `init` / `process_chunk` /
+  `complete`, each called once by the one caller; the two parsers and the
+  state of one are locals, not three `Option` fields, and `Xml` is the
+  result (the document and whether it is well formed). `json::parse` and
+  `json::parse_with_spans` take the depth limit; the `Json` object the
+  transaction kept (open containers, path, current key, a sticky
+  "depth limit exceeded") is the private state of one parse. Behavior:
+  none for XML; for JSON see "A JSON body is parsed on its own" in
+  `MIGRATION.md`.

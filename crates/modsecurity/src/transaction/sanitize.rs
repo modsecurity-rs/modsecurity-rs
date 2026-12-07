@@ -20,7 +20,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use modsecurity_body::json::Json;
+use modsecurity_body::json;
 use modsecurity_compat::chars::{find_from, getline_split, is_space};
 use modsecurity_transformations::url::urldecode_nonstrict_inplace;
 
@@ -354,13 +354,10 @@ impl Transaction<'_> {
             }
             ParsedBody::Json => {
                 let mut found = Vec::new();
-                let mut json = Json::new();
-                if let Some(depth) = self.rules.properties.settings.request_body_json_depth_limit {
-                    json.set_max_depth(depth);
-                }
+                let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
                 // What was parsed before an error is all the arguments
                 // there are.
-                let _ = json.parse_with_spans(body, |name, _, mut at| {
+                let _ = json::parse_with_spans(body, max_depth, |name, _, mut at| {
                     if sanitize.hides(Place::Argument, name) {
                         if body[at.clone()].starts_with(b"\"") {
                             at = at.start + 1..at.end - 1;

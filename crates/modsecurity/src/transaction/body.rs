@@ -9,6 +9,7 @@ use crate::transaction::arguments::{ArgumentOrigin, ArgumentWriter};
 use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
 use crate::variables::variable_value::VariableValue;
+use modsecurity_body::json;
 use modsecurity_body::multipart::{self, Entries, Flag, Multipart, MultipartPartTmpFile, Uploads};
 
 impl Transaction<'_> {
@@ -121,9 +122,6 @@ impl Transaction<'_> {
     }
 
     fn parse_json_body(&mut self) -> Result<(), String> {
-        if let Some(depth) = self.rules.properties.settings.request_body_json_depth_limit {
-            self.body.json.set_max_depth(depth);
-        }
         let mut arguments = ArgumentWriter {
             vars: &mut self.vars,
             combined_size: &mut self.http.args_combined_size,
@@ -131,7 +129,8 @@ impl Transaction<'_> {
             id: &self.id,
             uri: &self.http.uri,
         };
-        self.body.json.parse(&self.http.request_body, |key, value| arguments.add(ArgumentOrigin::Json, key, value, 0))
+        let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
+        json::parse(&self.http.request_body, max_depth, |key, value| arguments.add(ArgumentOrigin::Json, key, value, 0))
     }
 
     /// Parses a `multipart/form-data` body and reports its result: an

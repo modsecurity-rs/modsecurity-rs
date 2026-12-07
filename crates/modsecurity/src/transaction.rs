@@ -49,7 +49,6 @@ use crate::rule::message::RuleMessage;
 use crate::rules_set::RulesSet;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
 pub use crate::variables::table::TransactionVariables;
-use modsecurity_body::json::Json;
 use modsecurity_body::multipart::MultipartPartTmpFile;
 #[cfg(feature = "libxml2")]
 use modsecurity_body::xml::Xml;
@@ -125,7 +124,6 @@ pub(crate) struct BodyProcessing {
     pub(crate) chosen: Option<BodyProcessor>,
     #[cfg(feature = "libxml2")]
     pub(crate) xml: Option<Xml>,
-    pub(crate) json: Json,
     pub(crate) multipart_part_tmp_files: Vec<Arc<MultipartPartTmpFile>>,
     /// How the request body was parsed (`None`: it was not).
     pub(crate) parsed: Option<sanitize::ParsedBody>,
@@ -256,7 +254,6 @@ impl<'a> Transaction<'a> {
                 chosen: None,
                 #[cfg(feature = "libxml2")]
                 xml: None,
-                json: Json::new(),
                 multipart_part_tmp_files: Vec::new(),
                 parsed: None,
                 withheld: false,

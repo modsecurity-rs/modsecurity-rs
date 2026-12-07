@@ -185,6 +185,13 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   "Cannot save the audit log: Not able to write: FILE. REASON" (level 1)
   and nothing is added to the index. Before, and in C++, the failure was
   ignored and the index named a file that was empty or cut short.
+- **A JSON body is parsed on its own**: when a transaction processes a
+  request body a second time (a second `msc_process_request_body`), the
+  JSON processor starts from nothing. Before, and in C++, it kept the
+  state of the first body: after `{"a":[1,2` (an error), the body `[3]`
+  gave the argument `json.a.array_2.array_0`, now `json.array_0`; and
+  "Parsing depth limit exceeded", once reported, was added to the error
+  of every later body.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

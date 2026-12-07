@@ -17,7 +17,7 @@
 
 use std::ops::Range;
 
-use modsecurity_compat::json::{JsonHandler, parse};
+use modsecurity_compat::json::JsonHandler;
 
 use crate::names::NameBudget;
 
@@ -52,10 +52,53 @@ impl JsonContainer {
     }
 }
 
-/// The state of the JSON body processor: the open containers, the path
-/// they make, the current key and the depth limit.
-#[derive(Debug)]
-pub struct Json {
+/// Parses `body`, giving each argument (name, value) to `on_argument` in
+/// document order; `on_argument` returns `false` to stop parsing. Parsing
+/// also stops with an error past `max_depth` open containers
+/// (`SecRequestBodyJsonDepthLimit`; 10000 when not set), and when the
+/// names of the arguments of `body` exceed their allowance.
+pub fn parse(
+    body: &[u8],
+    max_depth: Option<u32>,
+    mut on_argument: impl FnMut(&[u8], &[u8]) -> bool,
+) -> Result<(), String> {
+    parse_with_spans(body, max_depth, |name, value, _| on_argument(name, value))
+}
+
+/// [`parse`], with where each value is in `body` (its text as written: a
+/// string with its quotes and escapes).
+pub fn parse_with_spans(
+    body: &[u8],
+    max_depth: Option<u32>,
+    on_argument: impl FnMut(&[u8], &[u8], Range<usize>) -> bool,
+) -> Result<(), String> {
+    let mut parser = Parser {
+        containers: Vec::new(),
+        path: Vec::new(),
+        current_key: Vec::new(),
+        max_depth: max_depth.unwrap_or(JSON_DEPTH_LIMIT_DEFAULT),
+        depth_limit_exceeded: false,
+        on_argument,
+        names: NameBudget::for_body(body.len()),
+        names_too_long: false,
+        value_at: 0..0,
+    };
+    modsecurity_compat::json::parse(body, &mut parser).map_err(|mut error| {
+        // The parser ends its text with a line feed, as yajl does.
+        error.truncate(error.trim_end_matches('\n').len());
+        if parser.depth_limit_exceeded {
+            add_reason(&mut error, JSON_DEPTH_LIMIT_EXCEEDED_MSG);
+        }
+        if parser.names_too_long {
+            add_reason(&mut error, JSON_NAMES_LIMIT_EXCEEDED_MSG);
+        }
+        error
+    })
+}
+
+/// A parse in progress: the open containers, the path they make, the
+/// current key, and the caller's callback.
+struct Parser<F> {
     containers: Vec<JsonContainer>,
     /// The name of the open containers, outermost first: for each, the
     /// key it was found under, then `.array_<element>` for an array or `.`
@@ -65,67 +108,16 @@ pub struct Json {
     current_key: Vec<u8>,
     max_depth: u32,
     depth_limit_exceeded: bool,
+    on_argument: F,
+    /// What is left of the allowance of argument names of the body.
+    names: NameBudget,
+    /// Parsing stopped because the names exceeded their allowance.
+    names_too_long: bool,
+    /// Where the value being given is in the body.
+    value_at: Range<usize>,
 }
 
-impl Default for Json {
-    fn default() -> Self {
-        Json {
-            containers: Vec::new(),
-            path: Vec::new(),
-            current_key: Vec::new(),
-            max_depth: JSON_DEPTH_LIMIT_DEFAULT,
-            depth_limit_exceeded: false,
-        }
-    }
-}
-
-impl Json {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the maximum nesting depth (`SecRequestBodyJsonDepthLimit`).
-    pub fn set_max_depth(&mut self, d: u32) {
-        self.max_depth = d;
-    }
-
-    /// Parses `body`, giving each argument (name, value) to `on_argument`
-    /// in document order; `on_argument` returns `false` to stop parsing.
-    /// Parsing also stops with an error when the names of the arguments of
-    /// `body` exceed their allowance.
-    pub fn parse(&mut self, body: &[u8], mut on_argument: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), String> {
-        self.parse_with_spans(body, |name, value, _| on_argument(name, value))
-    }
-
-    /// [`Self::parse`], with where each value is in `body` (its text as
-    /// written: a string with its quotes and escapes).
-    pub fn parse_with_spans(
-        &mut self,
-        body: &[u8],
-        on_argument: impl FnMut(&[u8], &[u8], Range<usize>) -> bool,
-    ) -> Result<(), String> {
-        let mut parser = JsonParser {
-            json: self,
-            on_argument,
-            names: NameBudget::for_body(body.len()),
-            names_too_long: false,
-            value_at: 0..0,
-        };
-        let result = parse(body, &mut parser);
-        let names_too_long = parser.names_too_long;
-        result.map_err(|mut error| {
-            // The parser ends its text with a line feed, as yajl does.
-            error.truncate(error.trim_end_matches('\n').len());
-            if self.depth_limit_exceeded {
-                add_reason(&mut error, JSON_DEPTH_LIMIT_EXCEEDED_MSG);
-            }
-            if names_too_long {
-                add_reason(&mut error, JSON_NAMES_LIMIT_EXCEEDED_MSG);
-            }
-            error
-        })
-    }
-
+impl<F> Parser<F> {
     /// Whether the innermost container is an array.
     fn is_previous_array(&self) -> bool {
         matches!(self.containers.last(), Some(JsonContainer::Array { .. }))
@@ -193,41 +185,28 @@ fn write_number(out: &mut Vec<u8>, n: usize) {
     let _ = write!(out, "{n}");
 }
 
-/// A parse in progress: the processor's state and the caller's callback.
-struct JsonParser<'j, F> {
-    json: &'j mut Json,
-    on_argument: F,
-    /// What is left of the allowance of argument names of the body.
-    names: NameBudget,
-    /// Parsing stopped because the names exceeded their allowance.
-    names_too_long: bool,
-    /// Where the value being given is in the body.
-    value_at: Range<usize>,
-}
-
-impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonParser<'_, F> {
+impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> Parser<F> {
     /// Passes a scalar to the sink, named after its path; `false` cancels
     /// the parse (the sink refused it, or the name does not fit in what is
     /// left of the allowance of names).
     fn add_argument(&mut self, value: &[u8]) -> bool {
-        let json = &mut *self.json;
-        let containers_path = json.path.len();
-        if json.is_previous_array() {
+        let containers_path = self.path.len();
+        if self.is_previous_array() {
             // The element's name is the array's path, with its number.
             let name_len = containers_path;
             if !self.names.take(name_len) {
-                json.count_array_element();
+                self.count_array_element();
                 self.names_too_long = true;
                 return false;
             }
-            let accepted = (self.on_argument)(&json.path, value, self.value_at.clone());
-            json.count_array_element();
+            let accepted = (self.on_argument)(&self.path, value, self.value_at.clone());
+            self.count_array_element();
             return accepted;
         }
-        json.push_current_key();
-        let fits = self.names.take(json.path.len());
-        let accepted = fits && (self.on_argument)(&json.path, value, self.value_at.clone());
-        json.path.truncate(containers_path);
+        self.push_current_key();
+        let fits = self.names.take(self.path.len());
+        let accepted = fits && (self.on_argument)(&self.path, value, self.value_at.clone());
+        self.path.truncate(containers_path);
         if !fits {
             self.names_too_long = true;
         }
@@ -235,7 +214,7 @@ impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonParser<'_, F> {
     }
 }
 
-impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonHandler for JsonParser<'_, F> {
+impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonHandler for Parser<F> {
     fn value_at(&mut self, span: Range<usize>) {
         self.value_at = span;
     }
@@ -260,30 +239,30 @@ impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonHandler for JsonParser<'_
 
     /// An object starts, named after the current key.
     fn start_map(&mut self) -> bool {
-        self.json.start_container(false)
+        self.start_container(false)
     }
 
     /// A key of an object: the last part of the name of the value that
     /// follows.
     fn map_key(&mut self, key: &[u8]) -> bool {
         // The buffer is kept: its bytes are moved into the path, not it.
-        self.json.current_key.clear();
-        self.json.current_key.extend_from_slice(key);
+        self.current_key.clear();
+        self.current_key.extend_from_slice(key);
         true
     }
 
     /// An object ends: the names go back to those of the container
     /// around it.
     fn end_map(&mut self) -> bool {
-        self.json.end_container()
+        self.end_container()
     }
 
     fn start_array(&mut self) -> bool {
-        self.json.start_container(true)
+        self.start_container(true)
     }
 
     fn end_array(&mut self) -> bool {
-        self.json.end_container()
+        self.end_container()
     }
 }
 
@@ -296,7 +275,7 @@ mod tests {
     /// names, and the result.
     fn names(body: &[u8]) -> (usize, usize, Result<(), String>) {
         let (mut count, mut total) = (0, 0);
-        let result = Json::new().parse(body, |name, _| {
+        let result = parse(body, None, |name, _| {
             count += 1;
             total += name.len();
             true
@@ -316,12 +295,11 @@ mod tests {
     fn arguments_with_where_their_values_are() {
         let body = br#"{"a":{"b":"x\u0041"},"c":[1,null],"d":true}"#;
         let mut got = Vec::new();
-        Json::new()
-            .parse_with_spans(body, |name, value, span| {
-                got.push((name.to_vec(), value.to_vec(), body[span].to_vec()));
-                true
-            })
-            .unwrap();
+        parse_with_spans(body, None, |name, value, span| {
+            got.push((name.to_vec(), value.to_vec(), body[span].to_vec()));
+            true
+        })
+        .unwrap();
         let expected: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = [
             ("json.a.b", "xA", r#""x\u0041""#),
             ("json.c.array_0", "1", "1"),
