@@ -241,13 +241,7 @@ impl<'a> Transaction<'a> {
                 http_code_returned: 200,
             },
             vars: TransactionVariables::new(),
-            collections: Collections::new(
-                ms.global_collection.as_ref(),
-                ms.ip_collection.as_ref(),
-                ms.session_collection.as_ref(),
-                ms.user_collection.as_ref(),
-                ms.resource_collection.as_ref(),
-            ),
+            collections: Collections::new(|collection| ms.collection(collection)),
             variable_envs: BTreeMap::new(),
             body: BodyProcessing {
                 from_content_type: None,

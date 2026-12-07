@@ -6,7 +6,7 @@ use std::ffi::{CStr, CString};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::collection::{Collection, StorageError};
+use crate::collection::{Collection, Persistent, StorageError};
 use crate::rule::message::{LogParts, RuleMessage};
 use crate::transaction::Transaction;
 
@@ -134,6 +134,17 @@ impl ModSecurity {
     pub fn who_am_i(&self) -> &str {
         // ASCII: the conversion cannot fail.
         self.who_am_i_c().to_str().unwrap_or_default()
+    }
+
+    /// The storage of a persistent collection.
+    pub(crate) fn collection(&self, collection: Persistent) -> &dyn Collection {
+        match collection {
+            Persistent::Global => self.global_collection.as_ref(),
+            Persistent::Ip => self.ip_collection.as_ref(),
+            Persistent::Resource => self.resource_collection.as_ref(),
+            Persistent::Session => self.session_collection.as_ref(),
+            Persistent::User => self.user_collection.as_ref(),
+        }
     }
 
     /// [`who_am_i`](Self::who_am_i) as a C string (`msc_who_am_i`), which

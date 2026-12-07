@@ -136,13 +136,12 @@ Remove an item when it is done.
 **Engine core (`G`)**
 - G2. `LogParts` bitflags (C++ `LogMessageInfo` values, pinned by a test) for two call shapes; public Rust signature `RuleMessage::log`, used by the nginx connector.
 - G7. `wrapping_sub` in `variables/multi.rs:236` (needs a proof that no origin is smaller than the key); `arguments.rs:67-80` adds then subtracts the key length.
-- G12. `Collections::new` takes five `&dyn Collection` in an order different from `ModSecurity`'s fields.
 - G13. `server_id.rs`: truncation to 254 bytes emulating `snprintf` (differs only for a 255-byte host name on macOS).
-- G14. Three identical `setvar` loops in `eval/actions.rs:53-64` (the element types differ); `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
+- G14. Looked at, left: three identical `setvar` loops in `eval/actions.rs:53-64` (the element types differ); `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
 
 **Crates and connector (`S`)**
 - S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate`. Looked at, left: three differences (no empty-literal guard, the name `verifyCC` in the search error, an extra level 9 line) would become conditions of the shared body.
-- S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
+- S7. `json.rs:192-214` `add_argument`: two copies of the same steps. Looked at, left: one path would rely on `push_current_key` and `count_array_element` doing nothing in the other kind of container.
 - S12. `css_decode.rs:33-39` repeats `low_byte_of_code_point`.
 - S13. Operators: `validate_url_encoding` arms; `validate_utf8_encoding` deferred lets.
 - S14. `normalize_path_inplace(value, win: bool)`.

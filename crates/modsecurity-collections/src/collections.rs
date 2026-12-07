@@ -105,19 +105,16 @@ pub struct Collections<'a> {
 }
 
 impl<'a> Collections<'a> {
-    pub fn new(
-        global: &'a dyn Collection,
-        ip: &'a dyn Collection,
-        session: &'a dyn Collection,
-        user: &'a dyn Collection,
-        resource: &'a dyn Collection,
-    ) -> Self {
+    /// The collections of a transaction; `storage` gives the storage of
+    /// each persistent one.
+    pub fn new(storage: impl Fn(Persistent) -> &'a dyn Collection) -> Self {
+        let binding = |collection| CollectionBinding::new(storage(collection));
         Self {
-            global: CollectionBinding::new(global),
-            ip: CollectionBinding::new(ip),
-            session: CollectionBinding::new(session),
-            user: CollectionBinding::new(user),
-            resource: CollectionBinding::new(resource),
+            global: binding(Persistent::Global),
+            ip: binding(Persistent::Ip),
+            session: binding(Persistent::Session),
+            user: binding(Persistent::User),
+            resource: binding(Persistent::Resource),
             tx: TxVariables::default(),
         }
     }
