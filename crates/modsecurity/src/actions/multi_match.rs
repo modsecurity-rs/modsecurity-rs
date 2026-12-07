@@ -23,16 +23,9 @@ impl Action for MultiMatch {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ModSecurity, RulesSet, Transaction};
 
     fn denied(rule: &str, uri: &[u8]) -> bool {
-        let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
-        rules.load(&format!("SecRuleEngine On\n{rule}")).unwrap();
-        let mut t = Transaction::new(&ms, &rules, None);
-        t.process_uri(uri, b"GET", b"1.1");
-        t.process_request_headers();
-        t.intervention().is_some()
+        crate::test_support::status_of(rule, uri).is_some()
     }
 
     /// Every value a transformation produces is inspected, whatever the

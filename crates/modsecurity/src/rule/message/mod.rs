@@ -610,19 +610,12 @@ mod tests {
         // A rule removed by id 0 is the rule with id 0, not the chained
         // rules (which have no id).
         let chain = |remove: &str| {
-            let mut rules = RulesSet::new();
-            rules
-                .load(&format!(
-                    "SecRuleEngine On\n\
-                     SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveById={remove}\"\n\
-                     SecRule ARGS \"@rx x\" \"id:3,phase:1,deny,status:403,chain\"\n\
-                     \x20 SecRule ARGS \"@rx never\" \"t:none\"\n"
-                ))
-                .unwrap();
-            let mut t = Transaction::new(&ms, &rules, None);
-            t.process_uri(b"/?a=x", b"GET", b"1.1");
-            t.process_request_headers();
-            t.intervention().map(|it| it.status)
+            let conf = format!(
+                "SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveById={remove}\"\n\
+                 SecRule ARGS \"@rx x\" \"id:3,phase:1,deny,status:403,chain\"\n\
+                 \x20 SecRule ARGS \"@rx never\" \"t:none\"\n"
+            );
+            crate::test_support::status_of(&conf, "/?a=x")
         };
         assert_eq!(chain("0"), None);
         assert_eq!(chain("0-2"), None);

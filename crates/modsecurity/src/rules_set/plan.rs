@@ -462,6 +462,7 @@ mod plain_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::status_of;
 
     fn rules(conf: &str) -> RulesSet {
         let mut rules = RulesSet::new();
@@ -610,14 +611,8 @@ mod tests {
     #[test]
     fn an_update_replaces_the_disruptive_action_only_with_another() {
         let status = |update: &str| {
-            let rules = rules(&format!(
-                "SecRuleEngine On\nSecRule REQUEST_URI \"@contains x\" \"id:1,phase:1,deny,status:403\"\n{update}"
-            ));
-            let ms = crate::ModSecurity::new();
-            let mut t = crate::Transaction::new(&ms, &rules, None);
-            t.process_uri(b"/x", b"GET", b"1.1");
-            t.process_request_headers();
-            t.intervention().map(|it| it.status)
+            let rule = "SecRule REQUEST_URI \"@contains x\" \"id:1,phase:1,deny,status:403\"";
+            status_of(&format!("{rule}\n{update}"), "/x")
         };
         assert_eq!(status(""), Some(403));
         assert_eq!(status("SecRuleUpdateActionById 1 \"tag:'extra'\""), Some(403));
@@ -679,15 +674,10 @@ mod tests {
         let status = |removal: &str, query: &str| {
             let rule = "SecRule ARGS{} \"@rx x\" \"id:1,phase:1,deny,status:403,tag:'t'\"";
             let conf = match removal.strip_prefix('|') {
-                Some(excluded) => format!("SecRuleEngine On\n{}", rule.replace("{}", &format!("|{excluded}"))),
-                None => format!("SecRuleEngine On\n{removal}\n{}", rule.replace("{}", "")),
+                Some(excluded) => rule.replace("{}", &format!("|{excluded}")),
+                None => format!("{removal}\n{}", rule.replace("{}", "")),
             };
-            let rules = rules(&conf);
-            let ms = crate::ModSecurity::new();
-            let mut t = crate::Transaction::new(&ms, &rules, None);
-            t.process_uri(format!("/?{query}=x").as_bytes(), b"GET", b"1.1");
-            t.process_request_headers();
-            t.intervention().map(|it| it.status)
+            status_of(&conf, format!("/?{query}=x"))
         };
         for removal in [
             "|!ARGS:password",

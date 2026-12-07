@@ -438,19 +438,8 @@ fn none_resets_and_getvars_transforms() {
 
 mod transformation {
     use super::temp_script;
-    use crate::instance::ModSecurity;
     use crate::rules_set::RulesSet;
-    use crate::test_support::rules_with_log;
-    use crate::transaction::Transaction;
-
-    /// The status a request for `uri` is answered with.
-    fn status(rules: &RulesSet, uri: &str) -> Option<u16> {
-        let ms = ModSecurity::new();
-        let mut t = Transaction::new(&ms, rules, None);
-        t.process_uri(uri.as_bytes(), b"GET", b"1.1");
-        t.process_request_headers();
-        t.intervention().map(|it| it.status)
-    }
+    use crate::test_support::{rules_with_log, status_under as status};
 
     fn load_error(conf: &str) -> String {
         RulesSet::new().load(conf).unwrap_err().message().to_string()
@@ -522,7 +511,7 @@ mod transformation {
         assert_eq!(status(&rules, "/?a=other"), None);
         assert!(log.text().contains(&format!("T (0) t:lua:{script}: \"OK\"")), "{}", log.text());
         for value in ["raise", "number", "table"] {
-            assert_eq!(status(&rules, &format!("/?a={value}")), Some(403));
+            assert_eq!(status(&rules, format!("/?a={value}")), Some(403));
         }
         let text = log.text();
         assert!(text.contains(&format!("[2] Failed to execute lua script: {script}: ")), "{text}");

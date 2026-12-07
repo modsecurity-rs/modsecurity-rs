@@ -2641,4 +2641,7 @@ One commit per item; none changes behavior unless it says so.
   and an enum (`Script(Lua)` or `Program(path)`). Without the `lua`
   feature `Lua` is an empty enum: there is no script to run, and no code
   that pretends to.
-
+- **One "status of a request under these rules" for the tests (E17).**
+  `test_support::status_of(conf, uri)` and `status_under(&rules, uri)`
+  replace the copies in six test modules. The helpers that remain differ
+  in what they send (a header, a body, a connection) or in what they read.

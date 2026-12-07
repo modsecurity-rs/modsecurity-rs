@@ -76,28 +76,17 @@ impl CtlOverrides {
 
 #[cfg(test)]
 mod tests {
-    use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
-    use crate::transaction::Transaction;
 
     /// The status a request for `uri` gets when rule 10 runs `ctl:{ctl}`
     /// before rule 20, which denies any argument. Rule 20's tag is
     /// `attack-sqli` once expanded.
     fn status(ctl: &str, uri: &[u8]) -> Option<u16> {
-        let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
-        rules
-            .load(&format!(
-                "SecRuleEngine On\n\
-                 SecAction \"id:5,phase:1,pass,nolog,setvar:tx.kind=sqli\"\n\
-                 SecAction \"id:10,phase:1,pass,nolog,ctl:{ctl}\"\n\
-                 SecRule ARGS \"@rx .\" \"id:20,phase:1,deny,status:403,tag:'attack-%{{tx.kind}}'\"\n"
-            ))
-            .unwrap();
-        let mut t = Transaction::new(&ms, &rules, None);
-        t.process_uri(uri, b"GET", b"1.1");
-        t.process_request_headers();
-        t.intervention().map(|i| i.status)
+        let conf = format!(
+            "SecAction \"id:5,phase:1,pass,nolog,setvar:tx.kind=sqli\"\n\
+             SecAction \"id:10,phase:1,pass,nolog,ctl:{ctl}\"\n\
+             SecRule ARGS \"@rx .\" \"id:20,phase:1,deny,status:403,tag:'attack-%{{tx.kind}}'\"\n"
+        );
+        crate::test_support::status_of(&conf, uri)
     }
 
     #[test]

@@ -88,3 +88,20 @@ pub fn rule(actions: Vec<RuleAction>) -> Rule {
 pub fn rts(s: &str) -> RunTimeString {
     RunTimeString::from_text(s)
 }
+
+/// The status a `GET` of `uri` is answered with under `rules`, once the
+/// request headers were processed; `None` when no rule intervened.
+pub fn status_under(rules: &RulesSet, uri: impl AsRef<[u8]>) -> Option<u16> {
+    let ms = crate::instance::ModSecurity::new();
+    let mut t = Transaction::new(&ms, rules, None);
+    t.process_uri(uri.as_ref(), b"GET", b"1.1");
+    t.process_request_headers();
+    t.intervention().map(|it| it.status)
+}
+
+/// The same under the configuration `conf`, with the rule engine on.
+pub fn status_of(conf: &str, uri: impl AsRef<[u8]>) -> Option<u16> {
+    let mut rules = RulesSet::new();
+    rules.load(&format!("SecRuleEngine On\n{conf}")).unwrap_or_else(|e| panic!("{conf}: {e}"));
+    status_under(&rules, uri)
+}

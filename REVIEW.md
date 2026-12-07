@@ -117,11 +117,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** the trait keeps `write` / `write_ctx`; `SecDebugLog` / `SecDebugLogLevel` become settings and the stock file sink is built from them.
 - **Size:** M. **Behavior:** none (Rust trait only).
 
-### E17. The same "load rules, run a request, read the status" helper in several test modules
-- **Where:** `crates/modsecurity/src/actions/ctl.rs` (tests), `crates/modsecurity/src/rules_set/mod.rs` (tests), `crates/modsecurity/src/rules_set/plan.rs` (three times), `crates/modsecurity/src/actions/block.rs` (twice).
-- **Change:** one `status_of(conf, request)` in `crate::test_support`.
-- **Size:** S.
-
 ### Checked and found fine
 `inspection.rs` (typestate stages), `middleware.rs`, `intervention.rs` (`PendingIntervention`), `rules_set/plan.rs`, `rule/actions.rs`, `eval/phase.rs`, `actions/context.rs` and `MatchContext`, `run_time_string.rs`, `variables/table.rs`, `rule/id.rs`, `rule/property.rs`, `audit_log::Parts` and the `Writer` enum, `expire_var.rs`, and the typed errors `LoadError`, `SetupError`, `VariableError`.
 
