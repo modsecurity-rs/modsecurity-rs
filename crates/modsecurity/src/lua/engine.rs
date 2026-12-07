@@ -46,10 +46,8 @@ impl Lua {
     /// bytecode (`lua_dump`).
     pub fn compile(script: &str) -> Result<Self, String> {
         let lua = modsecurity_native::lua::new_state();
-        let compiled = load_file(&lua, script).map_err(|error| match error {
-            Some(error) => format!("Failed to compile script '{}': {}.", script, error),
-            None => format!("Failed to compile script '{}'.", script),
-        })?;
+        let compiled =
+            load_file(&lua, script).map_err(|error| format!("Failed to compile script '{}': {}.", script, error))?;
         Ok(Lua { blob: compiled.dump(false), script_name: script.to_string() })
     }
 
@@ -136,14 +134,21 @@ impl Lua {
                 }
             };
 
-            let mut res = pcall.call::<MultiValue>(chunk)?.into_iter();
-            if !matches!(res.next(), Some(Value::Boolean(true))) {
-                let mut e = format!("Failed to execute lua script: {} (before main)", self.script_name);
-                if let Some(luaerr) = lua_tostring(lua, res.next().unwrap_or(Value::Nil)) {
+            // What `pcall` returns first: whether the call succeeded.
+            let succeeded = |res: &mut dyn Iterator<Item = Value>| matches!(res.next(), Some(Value::Boolean(true)));
+            // Logs a failed call of `stage`, with the error `pcall` returned.
+            let failed = |stage: &str, error: Option<Value>| {
+                let mut e = format!("Failed to execute lua script: {} ({})", self.script_name, stage);
+                if let Some(luaerr) = lua_tostring(lua, error.unwrap_or(Value::Nil)) {
                     e.push_str(" - ");
                     e.push_str(&lossy(&luaerr));
                 }
                 crate::ms_dbg!(&**t.borrow(), 2, "{}", e);
+            };
+
+            let mut res = pcall.call::<MultiValue>(chunk)?.into_iter();
+            if !succeeded(&mut res) {
+                failed("before main", res.next());
                 return Ok(false);
             }
 
@@ -161,13 +166,8 @@ impl Lua {
                 args.push_back(Value::String(lua.create_string(argument)?));
             }
             let mut res = pcall.call::<MultiValue>(args)?.into_iter();
-            if !matches!(res.next(), Some(Value::Boolean(true))) {
-                let mut e = format!("Failed to execute lua script: {} (main)", self.script_name);
-                if let Some(luaerr) = lua_tostring(lua, res.next().unwrap_or(Value::Nil)) {
-                    e.push_str(" - ");
-                    e.push_str(&lossy(&luaerr));
-                }
-                crate::ms_dbg!(&**t.borrow(), 2, "{}", e);
+            if !succeeded(&mut res) {
+                failed("main", res.next());
                 return Ok(false);
             }
 
@@ -184,15 +184,13 @@ impl Lua {
 /// `luaL_loadfile`: reads `script`, skipping a UTF-8 BOM and a first
 /// line starting with `#`, and compiles it (text or binary). The error
 /// is the Lua error message.
-fn load_file(lua: &mlua::Lua, script: &str) -> Result<Function, Option<String>> {
+fn load_file(lua: &mlua::Lua, script: &str) -> Result<Function, String> {
     use std::io::Read;
-    let errfile = |what: &str, e: std::io::Error| {
-        Some(match e.raw_os_error() {
-            Some(errno) if errno != 0 => {
-                format!("cannot {} {}: {}", what, script, crate::utils::system::strerror(errno))
-            }
-            _ => format!("cannot {} {}", what, script),
-        })
+    let errfile = |what: &str, e: std::io::Error| match e.raw_os_error() {
+        Some(errno) if errno != 0 => {
+            format!("cannot {} {}: {}", what, script, crate::utils::system::strerror(errno))
+        }
+        _ => format!("cannot {} {}", what, script),
     };
     let mut f = std::fs::File::open(script).map_err(|e| errfile("open", e))?;
     let mut data = Vec::new();
@@ -223,9 +221,5 @@ fn load_file(lua: &mlua::Lua, script: &str) -> Result<Function, Option<String>> 
         (code, ChunkMode::Text)
     };
 
-    lua.load(code)
-        .set_name(format!("@{}", script))
-        .set_mode(mode)
-        .into_function()
-        .map_err(|e| Some(mlua_error_text(&e)))
+    lua.load(code).set_name(format!("@{}", script)).set_mode(mode).into_function().map_err(|e| mlua_error_text(&e))
 }
