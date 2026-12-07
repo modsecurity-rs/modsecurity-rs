@@ -132,7 +132,7 @@ Remove an item when it is done.
 - Left: `save_if_relevant`'s `bool` (the alternative writes one debug line at three places).
 
 **Engine core (`G`)**
-- G7. `wrapping_sub` in `variables/multi.rs:236` (needs a proof that no origin is smaller than the key); `arguments.rs:67-80` adds then subtracts the key length.
+- G7. `wrapping_sub` in `variables/multi.rs` `translate` (needs a proof that no origin is smaller than the key; its own test uses such origins).
 - G13. `server_id.rs`: truncation to 254 bytes emulating `snprintf` (differs only for a 255-byte host name on macOS).
 - G14. Looked at, left: three identical `setvar` loops in `eval/actions.rs:53-64` (the element types differ); `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
 

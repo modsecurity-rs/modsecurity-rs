@@ -49,7 +49,9 @@ pub(super) struct ArgumentWriter<'a> {
 }
 
 impl ArgumentWriter<'_> {
-    pub fn add(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], mut offset: usize) -> bool {
+    /// Adds the argument `key` = `value`; `offset` is where the key is in
+    /// the request. `false` when the arguments limit was reached.
+    pub fn add(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
         crate::ms_dbg!(
             self,
             4,
@@ -64,11 +66,12 @@ impl ArgumentWriter<'_> {
             crate::ms_dbg!(self, 4, "Skipping request argument, over limit ({})", limit);
             return false;
         }
-        offset = offset + key.len() + 1;
-        self.vars.args.set(key, value, offset);
+        // The value follows the key and its `=`.
+        let value_offset = offset + key.len() + 1;
+        self.vars.args.set(key, value, value_offset);
         match origin {
-            ArgumentOrigin::Get => self.vars.args_get.set(key, value, offset),
-            ArgumentOrigin::Post => self.vars.args_post.set(key, value, offset),
+            ArgumentOrigin::Get => self.vars.args_get.set(key, value, value_offset),
+            ArgumentOrigin::Post => self.vars.args_post.set(key, value, value_offset),
             ArgumentOrigin::Json | ArgumentOrigin::Xml => {}
         }
         *self.combined_size += key.len() + value.len();
@@ -76,8 +79,7 @@ impl ArgumentWriter<'_> {
         let size = size.format(*self.combined_size);
         // The size comes from every argument: each adds its name and value
         // to the origins.
-        let origins =
-            [VariableOrigin::new(key.len(), offset - key.len() - 1), VariableOrigin::new(value.len(), offset)];
+        let origins = [VariableOrigin::new(key.len(), offset), VariableOrigin::new(value.len(), value_offset)];
         self.vars.args_combined_size.set_adding_origins(size.as_bytes(), origins);
         true
     }
