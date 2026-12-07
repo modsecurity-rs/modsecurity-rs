@@ -58,12 +58,8 @@ fn dump(d: &Driver) -> String {
     let _ = writeln!(s, "mime: {:?}", p.response_body_mime_types);
     let _ = writeln!(
         s,
-        "strings: {:?} {:?} {:?} {:?} {:?}",
-        p.settings.httpbl_key,
-        p.settings.upload_directory,
-        p.settings.upload_tmp_directory,
-        p.settings.argument_separator,
-        p.settings.web_app_id
+        "strings: {:?} {:?} {:?} {:?}",
+        p.settings.httpbl_key, p.settings.upload_directory, p.settings.argument_separator, p.settings.web_app_id
     );
     let _ = writeln!(s, "default actions: {:#?}", p.default_actions);
     let _ = writeln!(s, "unicode map: {:?}", p.unicode_map.as_ref().map(|map| map.code_page));

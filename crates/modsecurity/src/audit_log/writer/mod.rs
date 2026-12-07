@@ -2,15 +2,15 @@
 
 pub mod https;
 pub mod parallel;
-pub mod serial;
 
 use std::sync::Arc;
 
-use crate::audit_log::{AuditLog, AuditLogType, Parts};
+use crate::audit_log::{AuditLog, AuditLogType, Parts, format};
 use crate::transaction::Transaction;
 use crate::utils::shared_files::SharedFile;
 
-pub const SERIAL_AUDIT_LOG_BOUNDARY_LENGTH: usize = 8;
+/// The length of the boundary of an entry.
+const BOUNDARY_LENGTH: usize = 8;
 
 /// An audit log writer (serial file, parallel directory tree or HTTPS),
 /// with the files it opened (closed when it is dropped).
@@ -33,14 +33,14 @@ impl Writer {
         match audit.audit_type {
             Some(AuditLogType::Parallel) => parallel::open(audit),
             Some(AuditLogType::Https) => Ok(Writer::Https { agent: Default::default() }),
-            Some(AuditLogType::Serial) | None => serial::open(audit),
+            Some(AuditLogType::Serial) | None => Ok(Writer::Serial { log: SharedFile::open(&audit.path1)? }),
         }
     }
 
     /// Saves the `parts` of `transaction`.
     pub fn write(&self, audit: &AuditLog, transaction: &Transaction<'_>, parts: Parts) -> Result<(), String> {
         match self {
-            Writer::Serial { log } => serial::write(log, audit, transaction, parts),
+            Writer::Serial { log } => log.write(&format::entry(audit, transaction, parts)),
             Writer::Parallel { log, log2 } => {
                 parallel::write(log2.as_ref().or(log.as_ref()), audit, transaction, parts)
             }
@@ -49,7 +49,7 @@ impl Writer {
     }
 }
 
-/// A boundary of `SERIAL_AUDIT_LOG_BOUNDARY_LENGTH` random alphanumeric
+/// A boundary of `BOUNDARY_LENGTH` random alphanumeric
 /// characters, from the `rand` crate's thread local generator. The C
 /// library `rand()` is not used, so creating an engine does not reseed the
 /// host process's `rand()`.
@@ -58,7 +58,7 @@ pub fn generate_boundary() -> String {
     const ALPHANUM: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
     let mut rng = rand::rng();
-    (0..SERIAL_AUDIT_LOG_BOUNDARY_LENGTH).map(|_| char::from(ALPHANUM[rng.random_range(0..ALPHANUM.len())])).collect()
+    (0..BOUNDARY_LENGTH).map(|_| char::from(ALPHANUM[rng.random_range(0..ALPHANUM.len())])).collect()
 }
 
 #[cfg(test)]
@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn boundary_is_alphanumeric() {
         let b = generate_boundary();
-        assert_eq!(b.len(), SERIAL_AUDIT_LOG_BOUNDARY_LENGTH);
+        assert_eq!(b.len(), BOUNDARY_LENGTH);
         assert!(b.bytes().all(|c| c.is_ascii_alphanumeric()));
     }
 }

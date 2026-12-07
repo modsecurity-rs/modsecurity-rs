@@ -381,7 +381,7 @@ pub unsafe extern "C" fn msc_get_response_body(t: *const CTransaction) -> *const
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_get_response_body_length(t: *mut CTransaction) -> usize {
     // SAFETY: the C API contract: null or a live transaction pointer.
-    run(unsafe { t.as_mut() }, 0, |t| t.response_body_length())
+    read(unsafe { t.as_ref() }, 0, |t| t.response_body_length())
 }
 
 /// # Safety
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn msc_get_response_body_length(t: *mut CTransaction) -> u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn msc_get_request_body_length(t: *mut CTransaction) -> usize {
     // SAFETY: the C API contract: null or a live transaction pointer.
-    run(unsafe { t.as_mut() }, 0, |t| t.request_body_length())
+    read(unsafe { t.as_ref() }, 0, |t| t.request_body_length())
 }
 
 /// # Safety

@@ -893,6 +893,13 @@ struct Path {
 }
 
 /// Adds `path` to `paths`: paths that skip alike are one.
+impl Path {
+    /// Whether the path skips nothing more: it goes on with the next step.
+    fn has_landed(&self) -> bool {
+        self.marker.is_none() && self.skip == 0
+    }
+}
+
 fn add_path(paths: &mut Vec<Path>, path: Path) {
     match paths.iter_mut().find(|p| p.marker == path.marker && p.skip == path.skip) {
         Some(same) => same.config.join(path.config),
@@ -977,7 +984,7 @@ impl Walk {
 
     /// The paths whose skip ended go on with the next step.
     fn land(&mut self) {
-        let (landed, skipping) = self.skipping.drain(..).partition(|path| path.marker.is_none() && path.skip == 0);
+        let (landed, skipping) = self.skipping.drain(..).partition(Path::has_landed);
         self.skipping = skipping;
         for path in Vec::<Path>::into_iter(landed) {
             join_into(&mut self.live, path.config);
@@ -987,10 +994,8 @@ impl Walk {
     /// A rule that runs: what it does, and where the evaluation may be
     /// after it.
     fn step(&mut self, rule: &Rule, chain: &[RuleLink<'_>]) -> RuleReport {
-        let by = |removes: &dyn Fn(&Removal) -> bool| -> BTreeSet<usize> {
-            (0..self.removals.len()).filter(|&i| removes(&self.removals[i])).collect()
-        };
-        let may_remove = by(&|removal| removal.removes(rule, false));
+        let may_remove: BTreeSet<usize> =
+            (0..self.removals.len()).filter(|&i| self.removals[i].removes(rule, false)).collect();
         let removable = !may_remove.is_empty();
         let report = |outcome| RuleReport { rule: RuleRef::of(rule), outcome, removable };
 
@@ -1072,7 +1077,7 @@ impl Walk {
             if self.interceptable {
                 add_path(&mut self.ended, Path { skip: 0, ..path.clone() });
             }
-            match path.marker.is_none() && path.skip == 0 {
+            match path.has_landed() {
                 true => join_into(&mut self.live, path.config),
                 false => add_path(&mut self.skipping, path),
             }

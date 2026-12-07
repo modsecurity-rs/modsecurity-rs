@@ -9,9 +9,7 @@ use crate::actions::context::ActionContext;
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::parser::syntax::value::is_audit_part;
 use crate::rule::Id;
-use crate::rules_set::properties::{
-    ParseXmlIntoArgs, RuleEngine, config_xml_parse_xml_into_args_string, rule_engine_state_string,
-};
+use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine, rule_engine_state_string};
 use crate::transaction::BodyProcessor;
 use crate::utils::string::split_str;
 
@@ -172,7 +170,7 @@ impl Action for Ctl {
                     cx,
                     8,
                     "Setting SecParseXmlIntoArgs to {} as requested by a ctl:parseXmlIntoArgs action",
-                    config_xml_parse_xml_into_args_string(Some(*value))
+                    value.name()
                 );
                 cx.set_parse_xml_into_args(*value);
             }

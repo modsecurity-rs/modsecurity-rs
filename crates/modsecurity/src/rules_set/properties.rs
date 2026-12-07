@@ -44,13 +44,13 @@ pub struct MimeTypes {
 }
 
 /// The map of `SecUnicodeMapFile` (used by `t:urlDecodeUni`).
-pub use modsecurity_transformations::UnicodeMap as UnicodeMapHolder;
+pub use modsecurity_transformations::UnicodeMap;
 
 /// `SecUnicodeMapFile`: the code page and its map.
 #[derive(Debug, Clone)]
 pub struct ConfigUnicodeMap {
     pub code_page: u32,
-    pub map: Arc<UnicodeMapHolder>,
+    pub map: Arc<UnicodeMap>,
 }
 
 const CODEPAGE_SEPARATORS: &[u8] = b" \t\n\r";
@@ -60,7 +60,7 @@ impl ConfigUnicodeMap {
     /// (`unicode.mapping`). A file that cannot be read or is empty is an
     /// error.
     pub fn load(f: &str, code_page: u32) -> Result<Self, String> {
-        let mut table = UnicodeMapHolder::default();
+        let mut table = UnicodeMap::default();
         // http://tools.ietf.org/html/rfc3490#section-3.1
         table.set(0x3002, 0x2e);
         table.set(0xff61, 0x2e);
@@ -148,12 +148,14 @@ pub fn rule_engine_state_string(i: Option<RuleEngine>) -> &'static str {
     }
 }
 
-pub fn config_xml_parse_xml_into_args_string(i: Option<ParseXmlIntoArgs>) -> &'static str {
-    match i {
-        Some(ParseXmlIntoArgs::On) => "True",
-        Some(ParseXmlIntoArgs::Off) => "False",
-        Some(ParseXmlIntoArgs::OnlyArgs) => "OnlyArgs",
-        None => "Not set",
+impl ParseXmlIntoArgs {
+    /// The name of the value as the debug log prints it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ParseXmlIntoArgs::On => "True",
+            ParseXmlIntoArgs::Off => "False",
+            ParseXmlIntoArgs::OnlyArgs => "OnlyArgs",
+        }
     }
 }
 
@@ -239,8 +241,6 @@ settings! {
     upload_file_mode: u32,
     /// `SecUploadDir`.
     upload_directory: String,
-    /// `SecTmpDir`.
-    upload_tmp_directory: String,
     /// `SecDataDir`: the directory of the file of the persistent
     /// collections (see `modsecurity_collections::use_data_dir`).
     data_directory: String,
@@ -428,6 +428,6 @@ mod tests {
     fn c_display_values() {
         // The texts printed in the logs.
         assert_eq!(rule_engine_state_string(None), "PropertyNotSet/DetectionOnly");
-        assert_eq!(config_xml_parse_xml_into_args_string(Some(ParseXmlIntoArgs::On)), "True");
+        assert_eq!(ParseXmlIntoArgs::On.name(), "True");
     }
 }

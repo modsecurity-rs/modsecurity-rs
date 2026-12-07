@@ -130,11 +130,7 @@ Remove an item when it is done.
 **Rule set, parser, logs, runners (`R`)**
 - R6. `audit_log/format.rs`: `native_index_line` and `native` push bytes field by field; the timestamp format is written twice; request headers cut their collection off by hand where `h.key()` does. The index line writes `REFERER` twice: keep it, or change it in its own commit.
 - R7. `parser/build.rs`: `Rule::new` with six positional arguments three times; the invalid rule id message twice.
-- R8. `properties.rs` / `parser/settings.rs`: `upload_tmp_directory` is never set; `SecDataDir` is listed as ignored but is used; `config_xml_parse_xml_into_args_string(None)` is unreachable; `UnicodeMapHolder` alias.
 - R9. Test runners: `enabled`/`capture`/ports as `i64`; `eval_transformation` returns a constant; `contains`, NUL truncation and the file-name expression repeated; `modsec-rules-check` uses `-1` and an empty string as "failed".
-- R13. `analysis.rs`: a single-use `&dyn Fn` closure (`by`), "path is live" written twice, three names for the `skipAfter` marker.
-- R14. `audit_log/writer`: `serial.rs` is two one-line functions; `write_index` has one caller; `SERIAL_AUDIT_LOG_BOUNDARY_LENGTH`.
-- R15. `modsecurity-capi` `msc_get_*_body_length` go through `run` (the `&mut` path) for a read.
 - Left: `save_if_relevant`'s `bool` (the alternative writes one debug line at three places).
 
 **Engine core (`G`)**

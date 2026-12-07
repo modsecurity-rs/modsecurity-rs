@@ -47,7 +47,7 @@ type Apply = Box<dyn Fn(&mut Builder<'_, '_>, &Given) -> Res<()>>;
 /// What a directive does with its value.
 enum Effect {
     Apply(Apply),
-    /// Accepted and ignored (`SecTmpDir`, `SecDataDir`, ...).
+    /// Accepted and ignored (`SecTmpDir`, `SecStatusEngine`, ...).
     Ignored,
     /// Rejected with this message (once its value is well formed).
     Unsupported(&'static str),
@@ -318,12 +318,13 @@ fn directive(keyword: &str) -> Option<Directive> {
             })
         }
 
+        "secdatadir" => text(PATH, |p, dir| p.settings.data_directory = Some(dir)),
+
         // --- Accepted without effect -------------------------------------
         // (`SecPcreMatchLimitRecursion` so that modsecurity.conf-recommended
         // loads.)
         "secpcrematchlimitrecursion" | "seccollectiontimeout" => ignored(NUMBER),
         "sectmpdir" => ignored(PATH),
-        "secdatadir" => text(PATH, |p, dir| p.settings.data_directory = Some(dir)),
         "secstatusengine" => ignored(FREE_TEXT_LINE),
 
         // --- Switches that can only be off -------------------------------

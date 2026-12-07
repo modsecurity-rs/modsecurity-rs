@@ -114,7 +114,7 @@ mod tests {
     use super::*;
     use crate::instance::ModSecurity;
     use crate::rules_set::RulesSet;
-    use crate::rules_set::properties::{ConfigUnicodeMap, UnicodeMapHolder};
+    use crate::rules_set::properties::{ConfigUnicodeMap, UnicodeMap};
     use std::sync::Arc;
 
     #[test]
@@ -133,7 +133,7 @@ mod tests {
     fn url_decode_uni_uses_the_configured_map() {
         let ms = ModSecurity::new();
         let mut rules = RulesSet::new();
-        let mut table = UnicodeMapHolder::default();
+        let mut table = UnicodeMap::default();
         table.set(0x0391, b'A');
         let map = Arc::new(table);
         rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page: 20127, map: map.clone() });
