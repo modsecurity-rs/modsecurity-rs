@@ -53,18 +53,17 @@ pub fn expand_env(var: &str) -> Vec<String> {
 }
 
 /// Creates the directory `dir` (`mkdir(dir, mode)`), accepting an existing
-/// one. The error is the message to report, or `None` for a name with a
-/// NUL byte, which cannot be passed to `mkdir`: that fails without a message.
-pub fn create_dir(dir: &str, mode: u32) -> Result<(), Option<String>> {
+/// one. The error is the message to report.
+pub fn create_dir(dir: &str, mode: u32) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt;
-    if dir.contains('\0') {
-        return Err(None);
-    }
     match std::fs::DirBuilder::new().mode(mode).create(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        // What the system refused, or what never reached it (a name with
+        // a NUL byte).
         Err(e) => {
-            Err(Some(format!("Not able to create directory: {}: {}.", dir, strerror(e.raw_os_error().unwrap_or(0)))))
+            let reason = e.raw_os_error().map_or_else(|| e.to_string(), strerror);
+            Err(format!("Not able to create directory: {}: {}.", dir, reason))
         }
     }
 }
@@ -192,9 +191,10 @@ mod tests {
         let deep = format!("{}/x/y", d.to_str().unwrap());
         assert_eq!(
             create_dir(&deep, 0o750),
-            Err(Some(format!("Not able to create directory: {deep}: No such file or directory.")))
+            Err(format!("Not able to create directory: {deep}: No such file or directory."))
         );
-        assert_eq!(create_dir("a\0b", 0o750), Err(None));
+        let nul = create_dir("a\0b", 0o750).unwrap_err();
+        assert!(nul.starts_with("Not able to create directory: a\0b: ") && nul.len() > 40, "{nul}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

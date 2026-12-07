@@ -5,11 +5,11 @@ use crate::audit_log::format;
 use std::sync::Arc;
 
 use crate::audit_log::writer::Writer;
-use crate::audit_log::{AuditLog, Parts, SetupError};
+use crate::audit_log::{AuditLog, Parts};
 use crate::transaction::Transaction;
 use crate::utils::shared_files::SharedFile;
 
-pub(super) fn open(audit: &AuditLog) -> Result<Writer, SetupError> {
+pub(super) fn open(audit: &AuditLog) -> Result<Writer, String> {
     Ok(Writer::Serial { log: SharedFile::open(&audit.path1)? })
 }
 

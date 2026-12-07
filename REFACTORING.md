@@ -2716,3 +2716,10 @@ One commit per item; none changes behavior unless it says so.
   `RulesSet::with_debug_log`. `DefaultDebugLog` is gone. A custom log gets
   the lines of the levels the configuration enables, as before. Behavior:
   none; an embedder's `DebugLog` loses five methods.
+- **Setting up the audit log fails with a message (E12, first part).**
+  `create_dir` returns `Result<(), String>` and `audit_log::SetupError`
+  is gone (`AuditLog::init` and `merge` return the message): the
+  "fails without a report" case it existed for, a storage directory name
+  with a NUL byte, is reported like any directory that cannot be created.
+  This replaces the section "An explicit 'fails without a report'" above.
+  Behavior: see `MIGRATION.md`.

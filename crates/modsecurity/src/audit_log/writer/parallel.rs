@@ -12,7 +12,7 @@ use crate::utils::hash::md5_hex;
 use std::sync::Arc;
 
 use crate::audit_log::writer::Writer;
-use crate::audit_log::{AuditLog, Parts, SetupError};
+use crate::audit_log::{AuditLog, Parts};
 use crate::transaction::Transaction;
 use crate::utils::shared_files::SharedFile;
 use crate::utils::system::{create_dir, strerror, strftime_local};
@@ -48,14 +48,13 @@ fn write_index(transaction: &Transaction<'_>, index: &SharedFile, file_name: &st
     index.write(&msg)
 }
 
-pub(super) fn open(audit: &AuditLog) -> Result<Writer, SetupError> {
+pub(super) fn open(audit: &AuditLog) -> Result<Writer, String> {
     let open = |path: &str| (!path.is_empty()).then(|| SharedFile::open(path)).transpose();
     let log = open(&audit.path1)?;
     let log2 = open(&audit.path2)?;
 
     if !audit.storage_dir.is_empty() {
-        create_dir(&audit.storage_dir, audit.directory_permission())
-            .map_err(|message| message.map_or(SetupError::Unreported, SetupError::Reported))?;
+        create_dir(&audit.storage_dir, audit.directory_permission())?;
     }
 
     Ok(Writer::Parallel { log, log2 })
@@ -79,9 +78,8 @@ pub(super) fn write(
     let log = format::entry(audit, transaction, parts);
 
     let dir_mode = audit.directory_permission();
-    // (Writing only needs to know that it failed.)
-    create_dir(&format!("{}{}", log_path, paths.day), dir_mode).map_err(Option::unwrap_or_default)?;
-    create_dir(&format!("{}{}", log_path, paths.minute), dir_mode).map_err(Option::unwrap_or_default)?;
+    create_dir(&format!("{}{}", log_path, paths.day), dir_mode)?;
+    create_dir(&format!("{}{}", log_path, paths.minute), dir_mode)?;
 
     let mut file = OpenOptions::new()
         .create(true)

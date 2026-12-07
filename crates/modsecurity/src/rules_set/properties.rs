@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
-use crate::audit_log::{AuditLog, SetupError};
+use crate::audit_log::AuditLog;
 use crate::debug_log::{DebugLog, Logger};
 use crate::phases::NUMBER_OF_PHASES;
 use crate::rules_set::exceptions::RulesExceptions;
@@ -359,10 +359,7 @@ impl RulesSetProperties {
             }
         }
 
-        // A `SetupError::Unreported` failure leaves the configuration accepted.
-        if let Err(SetupError::Reported(e)) = to.audit_log.merge(&from.audit_log) {
-            return Err(e);
-        }
+        to.audit_log.merge(&from.audit_log)?;
 
         to.debug_log.merge(&from.debug_log)
     }

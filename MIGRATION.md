@@ -175,6 +175,11 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   action, got: ...", the message for an unknown action. A quote that is
   not closed is part of the value (`sanitizeArg:'ab` names `'ab`); before,
   and in C++, the quote and the last character were dropped (`a`).
+- **A `SecAuditLogStorageDir` with a NUL byte is a configuration error**:
+  "Not able to create directory: DIR: REASON.", as for any directory that
+  cannot be created. Before, and in C++, the configuration was accepted
+  and the audit log had no writer (every entry then logged "Internal
+  error, audit log writer is null").
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.
