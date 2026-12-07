@@ -16,8 +16,13 @@ libfuzzer-sys = "0.4"
 # Structured inputs for the transaction target.
 arbitrary = { version = "1", features = ["derive"] }
 
+# Without the features that reach outside the process: the collections
+# are in memory (LMDB writes its file next to the fuzzer), and there is no
+# HTTPS client. libxml2 is what the `body` target parses XML with.
 [dependencies.modsecurity]
 path = "../crates/modsecurity"
+default-features = false
+features = ["libxml2"]
 
 [[bin]]
 name = "seclang"

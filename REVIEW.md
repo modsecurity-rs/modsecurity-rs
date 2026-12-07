@@ -97,7 +97,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - `fuzz/regressions/` is replayed only by hand: make each target's body a function and add a stable `#[test]` over the regression files.
 - (Done: `crates/modsecurity-capi/tests/abi.rs` compares the exported `msc_*` symbols with `tests/symbols.txt` and checks the SONAME. Signatures are not checked.)
 - `examples/axum/tests/server.rs` is only linted; the connector has `test = false`, so its pure logic has no unit tests; `test/nginx/smoke.sh` is manual.
-- The `body` fuzz target never sets `SecTmpSaveUploadedFiles` / `SecUploadKeepFiles` (the path of the upload limit is unfuzzed); the fuzz crate builds with default features and so uses LMDB (`fuzz/modsec-shared-collections`).
+- The `body` fuzz target never sets `SecTmpSaveUploadedFiles` / `SecUploadKeepFiles` (the path of the upload limit is unfuzzed). (Done: the fuzz crate builds the engine with `libxml2` only, so the collections are in memory and there is no HTTPS client.)
 - **Size:** M.
 
 ### C12. The regression runner accepts more than it says

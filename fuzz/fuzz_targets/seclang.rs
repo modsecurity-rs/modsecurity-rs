@@ -23,6 +23,7 @@ const OUTSIDE: &[&str] = &[
     "@pmf",
     "inspectfile",
     "exec",
+    "t:lua",
     "rulescript",
     "validatedtd",
     "validateschema",
