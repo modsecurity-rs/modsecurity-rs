@@ -584,7 +584,6 @@ mod regression_dump {
     fn xml_rules(t: &mut Transaction<'_>, lines: &[String]) {
         use crate::actions::xmlns::XmlNs;
         use crate::operators::operator::Operator;
-        use crate::rule::{Rule, RuleKind};
 
         for l in lines {
             let Some(rest) = l.strip_prefix("SecRule XML") else {
@@ -601,7 +600,7 @@ mod regression_dump {
                     acts.push(crate::actions::rule_action::RuleAction::from(x));
                 }
             }
-            let rule = Rule::new(Vec::new(), acts, Vec::new(), "x", 1, RuleKind::SecAction);
+            let rule = crate::test_support::rule(acts);
             if target != "XML" {
                 let v = crate::variables::new_variable(
                     "XML",

@@ -14,7 +14,7 @@ use std::borrow::Cow;
 
 use crate::actions::ctl::Change;
 use crate::actions::rule_action::RuleAction;
-use crate::actions::seclang::{ParsedAction, other, split_actions};
+use crate::actions::seclang::{ParsedAction, RuleActions, other, split_actions};
 use crate::actions::{self};
 use crate::audit_log::AuditLogStatus;
 use crate::lua::Lua;
@@ -139,8 +139,22 @@ impl Builder<'_, '_> {
         self.driver.filename(self.file).to_string()
     }
 
+    /// The rule of the directive being built.
+    fn rule(&self, actions: RuleActions, kind: RuleKind) -> Rule {
+        Rule::new(actions, self.driver.filename(self.file), self.line, kind)
+    }
+
+    /// The rule id `input` that `directive` names.
+    fn rule_id(&mut self, directive: &str, input: &str) -> Res<crate::rule::id::Id> {
+        match crate::rule::id::parse(input) {
+            Some(id) => Ok(id),
+            None => self.fail(&format!(
+                "{directive}: failed to load:The input \"{input}\" does not seems to be a valid rule id.. "
+            )),
+        }
+    }
+
     fn directive(&mut self, directive: Directive<'_>) -> Res<()> {
-        let line = self.line;
         match directive {
             Directive::Rule { variables, operator, actions } => {
                 let vars = self.targets(&variables)?;
@@ -153,22 +167,12 @@ impl Builder<'_, '_> {
                     Some(list) => split_actions(self.actions(&list)?),
                     None => Default::default(),
                 };
-                let file = self.file_name();
-                let kind = RuleKind::SecRule(SecRule::new(op, vars));
-                let rule = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, kind);
+                let rule = self.rule(parsed, RuleKind::SecRule(SecRule::new(op, vars)));
                 self.driver.add_sec_rule(rule).map_err(Failed)?;
             }
             Directive::Action(list) => {
                 let parsed = split_actions(self.actions(&list)?);
-                let file = self.file_name();
-                let rule = Rule::new(
-                    parsed.properties,
-                    parsed.actions,
-                    parsed.transformations,
-                    &file,
-                    line,
-                    RuleKind::SecAction,
-                );
+                let rule = self.rule(parsed, RuleKind::SecAction);
                 self.driver.add_rule(rule);
             }
             Directive::Script { path, actions } => {
@@ -179,12 +183,11 @@ impl Builder<'_, '_> {
                     return self.fail("SecRuleScript needs actions.");
                 };
                 let parsed = split_actions(self.actions(&list)?);
-                let file = self.file_name();
                 let script = match Lua::compile(&string(path.text)) {
                     Ok(script) => RuleKind::SecRuleScript(script),
                     Err(err) => return self.fail(&format!("Failed to load script: {}", err)),
                 };
-                let r = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, script);
+                let r = self.rule(parsed, script);
                 // A rule as a `SecRule` is: it continues an open chain (or
                 // starts one), and needs an id of its own.
                 self.driver.add_sec_rule(r).map_err(Failed)?;
@@ -196,29 +199,18 @@ impl Builder<'_, '_> {
             Directive::UpdateTarget { by, selector, variables } => {
                 let v = string(selector.text);
                 let vars = self.targets(&variables)?;
-                let ex = &mut self.driver.rules.properties.exceptions;
                 match by {
-                    UpdateBy::Tag => ex.update_targets_by_tag(&v, vars),
-                    UpdateBy::Msg => ex.update_targets_by_msg(&v, vars),
+                    UpdateBy::Tag => self.driver.rules.properties.exceptions.update_targets_by_tag(&v, vars),
+                    UpdateBy::Msg => self.driver.rules.properties.exceptions.update_targets_by_msg(&v, vars),
                     UpdateBy::Id => {
-                        let Some(rule_id) = crate::rule::id::parse(&v) else {
-                            return self.fail(&format!(
-                                "SecRuleUpdateTargetById: failed to load:The input \"{}\" does not seems to be a valid rule id.. ",
-                                v
-                            ));
-                        };
-                        ex.update_targets_by_id(rule_id, vars);
+                        let rule_id = self.rule_id("SecRuleUpdateTargetById", &v)?;
+                        self.driver.rules.properties.exceptions.update_targets_by_id(rule_id, vars);
                     }
                 }
             }
             Directive::UpdateAction { id, actions } => {
                 let v = string(id.text);
-                let Some(rule_id) = crate::rule::id::parse(&v) else {
-                    return self.fail(&format!(
-                        "SecRuleUpdateActionById: failed to load:The input \"{}\" does not seems to be a valid rule id.. ",
-                        v
-                    ));
-                };
+                let rule_id = self.rule_id("SecRuleUpdateActionById", &v)?;
                 // The properties make a rule what it is (`id`, `phase`,
                 // `chain`, `rev`, ...): a loaded rule cannot be given another.
                 let parsed = split_actions(self.actions(&actions)?);
@@ -228,8 +220,11 @@ impl Builder<'_, '_> {
                         p.name()
                     ));
                 }
-                let exceptions = &mut self.driver.rules.properties.exceptions;
-                exceptions.update_actions_by_id(rule_id, parsed.actions, parsed.transformations);
+                self.driver.rules.properties.exceptions.update_actions_by_id(
+                    rule_id,
+                    parsed.actions,
+                    parsed.transformations,
+                );
             }
             Directive::Setting { keyword, rest } => self.setting(keyword, rest)?,
         }

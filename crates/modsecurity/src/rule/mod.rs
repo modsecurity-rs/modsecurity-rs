@@ -20,6 +20,7 @@ pub use id::Id;
 pub use property::RuleProperty;
 
 use crate::actions::rule_action::RuleAction;
+use crate::actions::seclang::RuleActions;
 use crate::actions::transformation::Transformation;
 use crate::lua::Lua;
 use crate::phases::Phase;
@@ -120,17 +121,11 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// Builds a rule from its properties (`id`, `phase`, ...), its actions
-    /// and transformations, and its kind specific part. The run time
-    /// actions are its `Actions`.
-    pub fn new(
-        properties: Vec<RuleProperty>,
-        actions: Vec<RuleAction>,
-        transformations: Vec<Transformation>,
-        file_name: &str,
-        line_number: usize,
-        kind: RuleKind,
-    ) -> Self {
+    /// Builds a rule from its actions (the properties `id`, `phase`, ...,
+    /// the run time actions and the transformations) and its kind
+    /// specific part. The run time actions are its `Actions`.
+    pub fn new(actions: RuleActions, file_name: &str, line_number: usize, kind: RuleKind) -> Self {
+        let RuleActions { properties, actions, transformations } = actions;
         let mut r = Rule {
             file_name: file_name.to_string(),
             line_number,

@@ -3,6 +3,7 @@
 //! code.
 
 pub use crate::actions::rule_action::RuleAction;
+use crate::actions::seclang::RuleActions;
 use crate::debug_log::DebugLog;
 use crate::rule::{Rule, RuleKind};
 use crate::rules_set::RulesSet;
@@ -71,7 +72,7 @@ pub fn has_log(t: &Transaction<'_>, msg: &str) -> bool {
 
 /// A `SecAction` with these actions.
 pub fn rule(actions: Vec<RuleAction>) -> Rule {
-    Rule::new(Vec::new(), actions, Vec::new(), "test.conf", 1, RuleKind::SecAction)
+    Rule::new(RuleActions { actions, ..Default::default() }, "test.conf", 1, RuleKind::SecAction)
 }
 
 pub fn rts(s: &str) -> RunTimeString {

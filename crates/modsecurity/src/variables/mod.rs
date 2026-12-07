@@ -469,18 +469,13 @@ mod tests {
     fn rule_variable_walks_the_chain() {
         let ms = ModSecurity::new();
         let rules = RulesSet::new();
+        use crate::actions::seclang::RuleActions;
         use crate::rule::RuleProperty;
         let properties = vec![RuleProperty::Id(10), RuleProperty::Rev("3".to_string())];
-        let mut parent = Rule::new(properties, Vec::new(), Vec::new(), "f", 1, RuleKind::SecAction);
+        let mut parent = Rule::new(RuleActions { properties, ..Default::default() }, "f", 1, RuleKind::SecAction);
         let sev = crate::actions::severity::Severity::new("2").unwrap();
-        let child = Rule::new(
-            Vec::new(),
-            vec![crate::actions::rule_action::RuleAction::Severity(sev)],
-            Vec::new(),
-            "f",
-            2,
-            RuleKind::SecAction,
-        );
+        let actions = vec![crate::actions::rule_action::RuleAction::Severity(sev)];
+        let child = Rule::new(RuleActions { actions, ..Default::default() }, "f", 2, RuleKind::SecAction);
         parent.chain_to(child);
         let child = parent.next_in_chain().unwrap();
 

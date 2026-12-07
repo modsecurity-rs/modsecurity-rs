@@ -4,7 +4,6 @@ mod tests {
     use crate::actions::xmlns::XmlNs;
     use crate::instance::ModSecurity;
     use crate::operators::operator::Operator;
-    use crate::rule::{Rule, RuleKind};
     use crate::rules_set::properties::ParseXmlIntoArgs;
     use crate::transaction::body::tests::multipart::test_support::{log, new_rules, run};
     use crate::transaction::{BodyProcessor, Transaction};
@@ -18,12 +17,12 @@ mod tests {
     }
 
     fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<String> {
-        let mut acts: Vec<RuleAction> = Vec::new();
+        let mut actions: Vec<RuleAction> = Vec::new();
         if let Some((scope, href)) = ns {
             let x = XmlNs::new(&format!("{scope}={href}")).unwrap();
-            acts.push(RuleAction::from(x));
+            actions.push(RuleAction::from(x));
         }
-        let rule = Rule::new(Vec::new(), acts, Vec::new(), "f", 1, RuleKind::SecAction);
+        let rule = crate::test_support::rule(actions);
         let v = new_variable("XML", VariableSelector::DictElement(expr.to_string())).unwrap();
         let mut l: Vec<VariableValue> = Vec::new();
         v.evaluate(t, Some(&rule), &mut l);

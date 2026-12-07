@@ -94,11 +94,12 @@ impl RuleProperty {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::seclang::RuleActions;
     use crate::rule::RuleKind;
 
     /// A `SecAction` with these properties.
     fn rule(properties: Vec<RuleProperty>) -> Rule {
-        Rule::new(properties, Vec::new(), Vec::new(), "test.conf", 1, RuleKind::SecAction)
+        Rule::new(RuleActions { properties, ..Default::default() }, "test.conf", 1, RuleKind::SecAction)
     }
 
     fn id(p: &str) -> Result<Option<u64>, String> {

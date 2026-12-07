@@ -80,6 +80,7 @@ pub(crate) mod variables;
 pub mod internal {
     pub use crate::actions::capture::Capture;
     pub use crate::actions::rule_action::RuleAction;
+    pub use crate::actions::seclang::RuleActions;
     pub use crate::actions::transformation::Transformation;
     pub use crate::operators::operator::{Operator, instantiate as instantiate_operator};
     pub use crate::rule::{Rule, RuleKind};

@@ -41,10 +41,10 @@ pub(crate) fn other(a: impl Into<RuleAction>) -> ParsedAction {
 /// The actions of a rule, sorted: its properties, its run time actions
 /// and its transformations.
 #[derive(Debug, Default)]
-pub(crate) struct RuleActions {
-    pub(crate) properties: Vec<RuleProperty>,
-    pub(crate) actions: Vec<RuleAction>,
-    pub(crate) transformations: Vec<Transformation>,
+pub struct RuleActions {
+    pub properties: Vec<RuleProperty>,
+    pub actions: Vec<RuleAction>,
+    pub transformations: Vec<Transformation>,
 }
 
 /// Sorts the actions of a rule.

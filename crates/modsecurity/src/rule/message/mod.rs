@@ -642,7 +642,7 @@ mod tests {
     #[test]
     fn the_reference_is_cut_as_the_logs_cut_it() {
         use rand::{Rng, SeedableRng};
-        let rule = crate::rule::Rule::new(Vec::new(), Vec::new(), Vec::new(), "", 0, crate::rule::RuleKind::SecAction);
+        let rule = crate::rule::Rule::new(Default::default(), "", 0, crate::rule::RuleKind::SecAction);
         let mut rng = rand::rngs::StdRng::seed_from_u64(9);
         for _ in 0..2000 {
             let mut rm = RuleMessage::new(&rule);
