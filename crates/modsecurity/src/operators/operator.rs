@@ -269,8 +269,8 @@ impl Context for MatchContext<'_, '_, '_> {
         self.t.rules.properties.settings.httpbl_key.as_deref().unwrap_or_default().as_bytes()
     }
 
-    /// The document the XML request body processor parsed and its
-    /// well-formedness flag (1 when well formed), for `@validateDTD` and
+    /// The document the XML request body processor parsed and whether it
+    /// is well formed, for `@validateDTD` and
     /// `@validateSchema`; `None` without a document.
     #[cfg(feature = "libxml2")]
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {

@@ -284,7 +284,7 @@ impl Regex {
     }
 
     /// Runs one match attempt, JIT first and interpreter on JIT stack
-    /// exhaustion (or when JIT is unavailable or `use_jit` is false).
+    /// exhaustion (or when JIT is unavailable).
     fn exec(
         &self,
         s: &Subject<'_>,
@@ -292,17 +292,16 @@ impl Regex {
         options: u32,
         md: &MatchData,
         ctx: *mut pcre2_match_context_8,
-        use_jit: bool,
     ) -> i32 {
         let mut rc = 0;
         let pc = self.pc.as_ptr();
-        if use_jit && self.jit {
+        if self.jit {
             // SAFETY: pc is a valid compiled pattern, `s` is readable for
             // its length and READ_AHEAD bytes more, md has room for all of
             // this pattern's groups.
             rc = unsafe { pcre2_jit_match_8(pc, s.as_ptr(), s.len, offset, options, md.0, ctx) };
         }
-        if !use_jit || !self.jit || rc == PCRE2_ERROR_JIT_STACKLIMIT {
+        if !self.jit || rc == PCRE2_ERROR_JIT_STACKLIMIT {
             // SAFETY: as above.
             rc = unsafe { pcre2_match_8(pc, s.as_ptr(), s.len, offset, options | PCRE2_NO_JIT, md.0, ctx) };
         }
@@ -381,7 +380,7 @@ impl Regex {
         }
         let subject = Subject::new(s);
         self.with_match_data(match_limit, |md, ctx| {
-            let rc = self.exec(&subject, 0, 0, md, ctx, true);
+            let rc = self.exec(&subject, 0, 0, md, ctx);
             for i in 0..rc.max(0) {
                 let (start, end) = Self::ovec(md, i as usize);
                 if end > s.len() || start > end {
@@ -478,7 +477,7 @@ impl Regex {
             return Ok(None);
         }
         self.with_match_data(match_limit, |md, ctx| {
-            let rc = self.exec(s, offset, 0, md, ctx, true);
+            let rc = self.exec(s, offset, 0, md, ctx);
             if rc > 0 { Ok(Some(Self::ovec(md, 0))) } else { Self::to_result(rc).map(|()| None) }
         })
     }
@@ -489,7 +488,7 @@ impl Regex {
             return false;
         }
         let subject = Subject::new(s);
-        self.with_match_data(None, |md, _| self.exec(&subject, 0, 0, md, ptr::null_mut(), true) > 0)
+        self.with_match_data(None, |md, _| self.exec(&subject, 0, 0, md, ptr::null_mut()) > 0)
     }
 
     fn to_result(rc: i32) -> Result<(), MatchError> {

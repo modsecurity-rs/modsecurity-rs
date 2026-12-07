@@ -55,7 +55,6 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
         self.rm.audit_log = audit_log;
     }
 
-    /// `msg`.
     /// `msg`; `expanded` is where in it the macros' values are (see
     /// [`RunTimeString::expand_marked`]).
     pub fn set_message(&mut self, message: Vec<u8>, expanded: Vec<std::ops::Range<usize>>) {

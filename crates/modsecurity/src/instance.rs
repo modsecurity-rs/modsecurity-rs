@@ -194,10 +194,6 @@ impl ModSecurity {
         self.log_properties = properties;
     }
 
-    /// Sends a rule message to the server log callback, as text or as the
-    /// message itself depending on the log properties. Without a callback
-    /// there is no server log: the message is in the audit log and in
-    /// [`Transaction::rule_messages`].
     /// Reports a failure of the persistent collections' storage to the
     /// server log: nothing was stored or found, and the rules went on
     /// without it. At most one a minute, see [`FailureReports`]. It is
@@ -216,6 +212,10 @@ impl ModSecurity {
         cb(data, ServerLogEntry::Text(&line));
     }
 
+    /// Sends a rule message to the server log callback, as text or as the
+    /// message itself depending on the log properties. Without a callback
+    /// there is no server log: the message is in the audit log and in
+    /// [`Transaction::rule_messages`].
     pub(crate) fn server_log(&self, data: Option<&(dyn Any + Send)>, rm: &RuleMessage<'_>, t: &Transaction<'_>) {
         let Some(cb) = &self.log_cb else { return };
         if self.log_properties.contains(LogProperties::TEXT) {

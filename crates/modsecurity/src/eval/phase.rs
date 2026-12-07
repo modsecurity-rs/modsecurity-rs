@@ -13,15 +13,12 @@ use crate::transaction::Transaction;
 pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, folded: bool, t: &mut Transaction<'a>) {
     crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
 
-    if t.eval.allow_type == Some(AllowType::FromNowOn) && phase != Phase::Logging {
-        crate::ms_dbg!(
-            t,
-            9,
-            "Skipping all rules evaluation on this phase as request through the utilization of an `allow' action."
-        );
-        return;
-    }
-    if t.eval.allow_type == Some(AllowType::Request) && phase <= Phase::RequestBody {
+    let allowed = match t.eval.allow_type {
+        Some(AllowType::FromNowOn) => phase != Phase::Logging,
+        Some(AllowType::Request) => phase <= Phase::RequestBody,
+        Some(AllowType::Phase) | None => false,
+    };
+    if allowed {
         crate::ms_dbg!(
             t,
             9,

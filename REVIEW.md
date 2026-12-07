@@ -146,11 +146,8 @@ Remove an item when it is done.
 - G2. `LogParts` bitflags (C++ `LogMessageInfo` values, pinned by a test) for two call shapes; public Rust signature `RuleMessage::log`, used by the nginx connector.
 - G3. `variables/rule.rs`: `find_in_chain(.., has_x).and_then(x)`; `Rule::has_severity`/`has_log_data`/`has_msg`, `Rule::log_data`/`msg`, `Msg::data`, `LogData::data` exist only for it.
 - G4. `eval/sec_rule.rs:107-123` is a hand-inlined copy of `run_chained()` (documented as worth 0.4% of the instructions).
-- G5. Unused or redundant: `Rule::is_sec_rule`, `Tag::tag`, the `timestamp` parameter of `with_id_and_time`, `allow_type_to_name` (the `Debug` names).
 - G6. `transaction/request.rs:96-110`: `REQUEST_URI` path start through sentinel positions.
 - G7. `wrapping_sub` in `sanitize.rs:345` (`checked_sub` falls into the same arm) and `variables/multi.rs:236` (needs a proof that no origin is smaller than the key); `arguments.rs:67-80` adds then subtracts the key length.
-- G8. Comments: `instance.rs:197-204` (doc of `server_log` on `report_storage_failure`), `actions/context.rs:58-59`, `operators/operator.rs:272-274`, `server_id.rs:19-20`.
-- G9. `eval/phase.rs:16-31`: the two `allow` early returns are one block.
 - G10. `deny` and `drop` share their body; `actions/data/` holds one file; eight `with_rts` constructors where siblings have `new`.
 - G11. `Rule` flag fields `contains_*_action` against accessors `has_*`.
 - G12. `Collections::new` takes five `&dyn Collection` in an order different from `ModSecurity`'s fields.
@@ -167,7 +164,6 @@ Remove an item when it is done.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
 - S8. `@rbl`: an empty `Vec` for "nothing to query"; `service` duplicates `param.literal`.
 - S9. Connector: `transaction_id` as a three-state raw pointer (`NGX_CONF_UNSET_PTR`); `module.rs:372` `unsafe` without `SAFETY`; `log::process_logging` one-line wrapper; `use` after the enum in `intervention.rs`.
-- S10. `Regex::exec`'s `use_jit` is always `true`.
 - S11. `Base64` unit struct as a namespace; four one-line transformation modules with needless `is_empty` guards.
 - S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `case.rs` (`make_ascii_lowercase`); `parity_7bit.rs:13`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`; `remove_nulls::remove_if` is `retain`.
 - S13. Operators: `ends_with`/`begins_with` length checks; `contains`/`within`; `validate_byte_range` `count`; `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.

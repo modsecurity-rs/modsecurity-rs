@@ -16,8 +16,6 @@ pub fn server_id() -> &'static str {
 }
 
 /// The machine name: the `uname` node name.
-// Based on:
-// http://stackoverflow.com/questions/16858782/how-to-obtain-almost-unique-system-identifier-in-a-cross-platform-way
 fn machine_name() -> String {
     let uname = rustix::system::uname();
     let name = uname.nodename().to_bytes();

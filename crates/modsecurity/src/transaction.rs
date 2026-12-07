@@ -195,7 +195,7 @@ impl<'a> Transaction<'a> {
     /// A transaction with a generated unique id. `log_cb_data` is handed
     /// to the server log callback.
     pub fn new(ms: &'a ModSecurity, rules: &'a RulesSet, log_cb_data: Option<Box<dyn Any + Send>>) -> Self {
-        Self::with_id_and_time(ms, rules, None, log_cb_data, crate::utils::system::now())
+        Self::with_optional_id(ms, rules, None, log_cb_data)
     }
 
     /// A transaction with the unique id `id`.
@@ -205,16 +205,16 @@ impl<'a> Transaction<'a> {
         id: &str,
         log_cb_data: Option<Box<dyn Any + Send>>,
     ) -> Self {
-        Self::with_id_and_time(ms, rules, Some(id), log_cb_data, crate::utils::system::now())
+        Self::with_optional_id(ms, rules, Some(id), log_cb_data)
     }
 
-    fn with_id_and_time(
+    fn with_optional_id(
         ms: &'a ModSecurity,
         rules: &'a RulesSet,
         id: Option<&str>,
         log_cb_data: Option<Box<dyn Any + Send>>,
-        timestamp: i64,
     ) -> Self {
+        let timestamp = crate::utils::system::now();
         if let Some(dir) = &rules.properties.settings.data_directory {
             crate::collection::use_data_dir(dir);
         }

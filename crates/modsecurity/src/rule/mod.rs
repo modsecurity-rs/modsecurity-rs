@@ -238,10 +238,6 @@ impl Rule {
         }
     }
 
-    pub fn is_sec_rule(&self) -> bool {
-        matches!(self.kind, RuleKind::SecRule(_))
-    }
-
     pub fn as_sec_rule(&self) -> Option<&SecRule> {
         match &self.kind {
             RuleKind::SecRule(o) => Some(o),
