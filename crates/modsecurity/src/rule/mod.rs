@@ -13,7 +13,6 @@ pub mod id;
 pub mod message;
 pub mod property;
 pub mod sec_rule;
-pub mod sec_rule_script;
 
 pub use actions::Actions;
 pub(crate) use actions::{Stage, stage};
@@ -22,9 +21,9 @@ pub use property::{Property, RuleProperty};
 
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
+use crate::lua::Lua;
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
-use crate::rule::sec_rule_script::Script;
 use crate::transaction::Transaction;
 
 /// A transformed value and the transformation path that produced it
@@ -65,7 +64,7 @@ pub enum RuleKind {
     /// A `SecAction`: actions only; it always matches.
     SecAction,
     /// A `SecRuleScript`: its Lua script.
-    SecRuleScript(Script),
+    SecRuleScript(Lua),
 }
 
 /// What a rule says about itself, for the logs.
@@ -246,13 +245,6 @@ impl Rule {
     pub fn as_sec_rule(&self) -> Option<&SecRule> {
         match &self.kind {
             RuleKind::SecRule(o) => Some(o),
-            _ => None,
-        }
-    }
-
-    pub fn as_rule_script_mut(&mut self) -> Option<&mut Script> {
-        match &mut self.kind {
-            RuleKind::SecRuleScript(s) => Some(s),
             _ => None,
         }
     }

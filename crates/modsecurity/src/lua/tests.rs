@@ -8,7 +8,7 @@ const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/d
 fn loaded(name: &str) -> Lua {
     let path = format!("{}/{}", DATA, name);
     let l = Lua::from_script(&path).unwrap();
-    assert_eq!(l.script_name, path);
+    assert_eq!(l.name(), path);
     l
 }
 
@@ -66,7 +66,7 @@ fn finalizers_can_reenter_transaction_callbacks() {
     "#,
     );
     let script = Lua::from_script(&path).unwrap();
-    assert!(script.run(&mut t, b""), "{}", log.text());
+    assert!(script.run(&mut t, None), "{}", log.text());
     assert_eq!(t.collections.tx.get(b"finalized"), Some(&b"1000"[..]));
     assert_eq!(t.collections.tx.get(b"after_error"), Some(&b"still usable"[..]));
     std::fs::remove_file(path).unwrap();
@@ -94,59 +94,50 @@ fn run_returns_main_result() {
     let (rules, log) = rules_with_log();
     let mut t = Transaction::new(&ms, &rules, None);
 
-    assert!(loaded("match.lua").run(&mut t, b""));
+    assert!(loaded("match.lua").run(&mut t, None));
     assert!(log.text().contains("Returning from lua script: Lua script matched."));
 
-    assert!(!loaded("test.lua").run(&mut t, b""));
+    assert!(!loaded("test.lua").run(&mut t, None));
     assert!(
         log.text()
             .contains(&format!("Failed to execute lua script: {DATA}/test.lua (main) - attempt to call a nil value"))
     );
 
-    assert!(loaded("match-log.lua").run(&mut t, b""));
+    assert!(loaded("match-log.lua").run(&mut t, None));
     assert!(log.text().contains("[9] echo 123\n"));
 
     // A shebang line is skipped and the argument reaches main.
     let p = temp_script("arg.lua", "#!/usr/bin/lua\nfunction main(a)\n  return a .. '!'\nend\n");
-    let l = {
-        let mut l = Lua::new();
-        l.load(&p).unwrap();
-        l
-    };
-    assert!(l.run(&mut t, b"hello"));
+    let l = Lua::compile(&p).unwrap();
+    assert!(l.run(&mut t, Some(b"hello")));
     assert!(log.text().contains("[9] hello\n"));
     assert!(log.text().contains("Returning from lua script: hello!"));
 
     // Numbers are returned as their string form.
     let p = temp_script("num.lua", "function main()\n  return 0\nend\n");
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    assert!(l.run(&mut t, b""));
+    let l = Lua::compile(&p).unwrap();
+    assert!(l.run(&mut t, None));
     assert!(log.text().contains("Returning from lua script: 0\n"));
 
     // Errors.
     let p = temp_script("err.lua", "function main()\n  error('boom')\nend\n");
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    assert!(!l.run(&mut t, b""));
+    let l = Lua::compile(&p).unwrap();
+    assert!(!l.run(&mut t, None));
     assert!(log.text().contains(&format!("[2] Failed to execute lua script: {p} (main) - {p}:2: boom\n")));
     let p = temp_script("err2.lua", "error({})\n");
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    assert!(!l.run(&mut t, b""));
+    let l = Lua::compile(&p).unwrap();
+    assert!(!l.run(&mut t, None));
     assert!(log.text().contains(&format!("[2] Failed to execute lua script: {p} (before main)\n")));
     let p = temp_script("err3.lua", "function main()\n  m.log()\nend\n");
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    assert!(!l.run(&mut t, b""));
+    let l = Lua::compile(&p).unwrap();
+    assert!(!l.run(&mut t, None));
     assert!(log.text().contains(&format!(
         "[2] Failed to execute lua script: {p} (main) - {p}:2: bad argument #1 to 'log' (number expected, got no value)\n"
     )));
     // `modsec` is the "luaL_msc" metatable.
     let p = temp_script("modsec.lua", "function main()\n  return getmetatable == nil and '' or modsec.__name\nend\n");
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    assert!(l.run(&mut t, b""));
+    let l = Lua::compile(&p).unwrap();
+    assert!(l.run(&mut t, None));
     assert!(log.text().contains("Returning from lua script: luaL_msc\n"));
 }
 
@@ -160,39 +151,38 @@ fn setvar_and_getvar() {
     let ip_key = format!("lua-test-{}", std::process::id());
     t.collections.ip.set_key(ip_key.as_bytes().to_vec());
 
-    assert!(!loaded("setvar.lua").run(&mut t, b""));
+    assert!(!loaded("setvar.lua").run(&mut t, None));
     assert_eq!(t.collections.tx.get(b"lua_set_var"), Some(&b"2"[..]));
     assert_eq!(
         ms.ip_collection.resolve_first(format!("{}::app::lua_set_var", ip_key).as_bytes()),
         Ok(Some(b"2".to_vec()))
     );
 
-    assert!(loaded("match-set.lua").run(&mut t, b""));
+    assert!(loaded("match-set.lua").run(&mut t, None));
     assert_eq!(t.collections.tx.get(b"test"), Some(&b"whee"[..]));
 
     t.collections.tx.set(b"test", b"FELIPE".to_vec());
-    assert!(loaded("match-getvar-transformation.lua").run(&mut t, b""));
+    assert!(loaded("match-getvar-transformation.lua").run(&mut t, None));
     assert!(log.text().contains("Just fine."));
-    assert!(loaded("match-getvar-multi-transformations.lua").run(&mut t, b""));
+    assert!(loaded("match-getvar-multi-transformations.lua").run(&mut t, None));
     assert!(log.text().contains("Whee. Working like a charm. That is what we have: FELIPE"));
 
     t.collections.tx.set(b"test", b"2".to_vec());
-    assert!(loaded("match-getvar.lua").run(&mut t, b""));
+    assert!(loaded("match-getvar.lua").run(&mut t, None));
     assert!(log.text().contains("Number is bigger than one."));
 
     // Unknown variables.
-    assert!(!loaded("lua-getvar-unknown.lua").run(&mut t, b""));
+    assert!(!loaded("lua-getvar-unknown.lua").run(&mut t, None));
     assert!(log.text().contains("[2] Lua: m.getvar(): unknown variable: UNKNOWN_VARIABLE.\n"));
     assert!(log.text().contains("UNKNOWN_VARIABLE is not available from Lua."));
-    assert!(!loaded("lua-getvars-rule.lua").run(&mut t, b""));
+    assert!(!loaded("lua-getvars-rule.lua").run(&mut t, None));
     assert!(log.text().contains("[2] Lua: m.getvars(): unknown variable: RULE.\n"));
     assert!(log.text().contains("RULE from Lua: 0 value(s)."));
 
     // setvar argument checks.
     let p = temp_script("setvar-args.lua", "function main()\n  m.setvar('x')\n  m.setvar('novalue', 'v')\nend\n");
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    assert!(!l.run(&mut t, b""));
+    let l = Lua::compile(&p).unwrap();
+    assert!(!l.run(&mut t, None));
     assert!(log.text().contains("[8] m.setvar: Failed m.setvar function must have 2 arguments\n"));
     assert!(
         log.text()
@@ -201,9 +191,8 @@ fn setvar_and_getvar() {
 
     // Bad transformation parameter type.
     let p = temp_script("tfn.lua", "function main()\n  m.getvar('tx.test', true)\nend\n");
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    l.run(&mut t, b"");
+    let l = Lua::compile(&p).unwrap();
+    l.run(&mut t, None);
     assert!(log.text().contains(
         "[8] SecRuleScript: Transformation parameter must be a transformation name or array of transformation names, but found userdata (type 1)\n"
     ));
@@ -235,9 +224,8 @@ fn callback_errors_match_cpp() {
 end
 "#,
     );
-    let mut l = Lua::new();
-    l.load(&p).unwrap();
-    let ret = l.run(&mut t, b"");
+    let l = Lua::compile(&p).unwrap();
+    let ret = l.run(&mut t, None);
     let got = log.text().clone();
     assert!(ret, "{}", got);
     let expected = format!(
@@ -260,9 +248,9 @@ fn getvars_lists_values() {
     let (rules, log) = rules_with_log();
     let mut t = Transaction::new(&ms, &rules, None);
     t.process_uri(b"/?a=1&b=2", b"GET", b"1.1");
-    assert!(!loaded("match-getvars-args.lua").run(&mut t, b""));
+    assert!(!loaded("match-getvars-args.lua").run(&mut t, None));
     assert!(log.text().contains("ARGS count read =2"));
-    assert!(!loaded("match-getvars.lua").run(&mut t, b""));
+    assert!(!loaded("match-getvars.lua").run(&mut t, None));
     let s = log.text().clone();
     assert!(s.contains("[\"name\"] = QUERY_STRING,") && s.contains("[\"value\"] = a=1&b=2,"), "{}", s);
 }
@@ -390,7 +378,7 @@ fn transformation_names() {
         end
         "#,
     );
-    Lua::from_script(&path).unwrap().run(&mut t, b"");
+    Lua::from_script(&path).unwrap().run(&mut t, None);
     assert_eq!(t.collections.tx.get(b"upper"), Some(&b"AB"[..]));
     assert_eq!(t.collections.tx.get(b"longer"), Some(&b"aB"[..]));
     assert_eq!(t.collections.tx.get(b"list"), Some(&b"ab"[..]));
@@ -434,7 +422,7 @@ fn none_resets_and_getvars_transforms() {
         end
         "#,
     );
-    Lua::from_script(&path).unwrap().run(&mut t, b"");
+    Lua::from_script(&path).unwrap().run(&mut t, None);
     let tx = |name: &[u8]| t.collections.tx.get(name).map(|v| String::from_utf8_lossy(v).into_owned());
     assert_eq!(tx(b"reset").as_deref(), Some("aB"));
     assert_eq!(tx(b"reset_any_case").as_deref(), Some("aB"));

@@ -2,8 +2,8 @@
 
 use crate::actions::action::Action;
 use crate::actions::transformation::Transformation;
+use crate::lua::Lua;
 use crate::rule::message::RuleMessage;
-use crate::rule::sec_rule_script::Script;
 use crate::rule::{LogPoint, Rule, RuleKind, TransformationPath, TransformationResults};
 use crate::rules_set::plan::Link;
 use crate::transaction::Transaction;
@@ -63,9 +63,9 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     /// as a `SecRule`. Its `setvar`s run when the script matched, as a
     /// `SecRule`'s run when its operator does. (It keeps the matched
     /// values of the rule before it.)
-    fn script(&mut self, script: &Script) -> bool {
-        crate::ms_dbg!(self.t, 4, " Executing script: {}.", script.name);
-        if !script.lua.run(self.t, b"") {
+    fn script(&mut self, script: &Lua) -> bool {
+        crate::ms_dbg!(self.t, 4, " Executing script: {}.", script.name());
+        if !script.run(self.t, None) {
             return false;
         }
         self.run_actions_on_match();

@@ -82,7 +82,7 @@ impl LuaTransformation {
                 }
                 Ok(())
             })
-            .map_err(|e| format!("{}: {}", self.0.script_name, e))
+            .map_err(|e| format!("{}: {}", self.0.name(), e))
     }
 }
 
@@ -90,7 +90,7 @@ impl LuaTransformation {
 fn start(script: &Lua) -> Result<(mlua::Lua, Function), String> {
     let lua = modsecurity_native::lua::new_state();
     let main = (|| {
-        let chunk = lua.load(script.blob.as_slice()).set_name(script.script_name.as_str()).set_mode(ChunkMode::Binary);
+        let chunk = lua.load(script.blob.as_slice()).set_name(script.name()).set_mode(ChunkMode::Binary);
         chunk.exec()?;
         lua.globals().get::<Value>("main")
     })()

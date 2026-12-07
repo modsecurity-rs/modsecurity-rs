@@ -2626,3 +2626,19 @@ on all 125 bit fields of the structures the connector uses, on nginx
 1.28.0 and 1.30.8. ngx-rust has the update on main
 (nginx/ngx-rust#338) but no release; main also changes the crate's API.
 `PATCHED.md` there says what differs and when to remove the copy.
+
+## Code quality pass (the design items of REVIEW.md)
+
+One commit per item; none changes behavior unless it says so.
+
+- **A Lua script is compiled or does not exist (E9).** `Lua::compile(path)`
+  is the constructor (`Lua::from_script` adds the `.lua` check of `exec`
+  and `@inspectFile`); `Lua::default()`, `new()` + `load()` and the
+  `Script { name, lua }` wrapper with its `init()` are gone, so
+  `RuleKind::SecRuleScript` holds the `Lua` and the parser builds the rule
+  after the script compiled. `run` takes `Option<&[u8]>` for the argument
+  of `main`, not an empty slice for "none". `InspectFile` is a parameter
+  and an enum (`Script(Lua)` or `Program(path)`). Without the `lua`
+  feature `Lua` is an empty enum: there is no script to run, and no code
+  that pretends to.
+

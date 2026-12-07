@@ -32,50 +32,38 @@ return check(impl(...))
 end
 "#;
 
-/// The Lua engine: one compiled script.
-#[derive(Debug, Default)]
+/// A compiled Lua script.
+#[derive(Debug)]
 pub struct Lua {
-    /// The compiled script (Lua bytecode).
+    /// The script as Lua bytecode.
     pub(super) blob: Vec<u8>,
-    pub script_name: String,
+    /// The file of the script.
+    script_name: String,
 }
 
 impl Lua {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// A Lua state with all the standard libraries (`luaL_newstate` +
-    /// `luaL_openlibs`).
-    fn new_state() -> mlua::Lua {
-        modsecurity_native::lua::new_state()
-    }
-
-    /// Compiles `script` (`luaL_loadfile`) and keeps its bytecode
-    /// (`lua_dump`).
-    pub fn load(&mut self, script: &str) -> Result<(), String> {
-        let lua = Self::new_state();
-        self.script_name = script.to_string();
-
-        let compiled = load_file(&lua, script).map_err(|luaerr| {
-            let mut err = format!("Failed to compile script '{}'", script);
-            if let Some(e) = luaerr {
-                err.push_str(": ");
-                err.push_str(&e);
-            }
-            err.push('.');
-            err
+    /// Compiles the file `script` (`luaL_loadfile`) and keeps its
+    /// bytecode (`lua_dump`).
+    pub fn compile(script: &str) -> Result<Self, String> {
+        let lua = modsecurity_native::lua::new_state();
+        let compiled = load_file(&lua, script).map_err(|error| match error {
+            Some(error) => format!("Failed to compile script '{}': {}.", script, error),
+            None => format!("Failed to compile script '{}'.", script),
         })?;
-        self.blob.extend_from_slice(&compiled.dump(false));
-        Ok(())
+        Ok(Lua { blob: compiled.dump(false), script_name: script.to_string() })
     }
 
-    /// Runs the script with `s` as the argument of `main` (none when
-    /// empty). Returns whether `main` returned a non empty string (or
+    /// The file of the script.
+    pub fn name(&self) -> &str {
+        &self.script_name
+    }
+
+    /// Runs the script and calls its `main`, with `argument` when there
+    /// is one. Returns whether `main` returned a non empty string (or
     /// number); `false` on errors.
-    pub fn run(&self, t: &mut Transaction<'_>, s: &[u8]) -> bool {
-        let lua = Self::new_state();
-        match self.run_in(&lua, t, s) {
+    pub fn run(&self, t: &mut Transaction<'_>, argument: Option<&[u8]>) -> bool {
+        let lua = modsecurity_native::lua::new_state();
+        match self.run_in(&lua, t, argument) {
             Ok(ret) => ret,
             Err(e) => {
                 // Failures of the Lua API itself (e.g. out of memory).
@@ -85,7 +73,7 @@ impl Lua {
         }
     }
 
-    fn run_in(&self, lua: &mlua::Lua, t: &mut Transaction<'_>, s: &[u8]) -> mlua::Result<bool> {
+    fn run_in(&self, lua: &mlua::Lua, t: &mut Transaction<'_>, argument: Option<&[u8]>) -> mlua::Result<bool> {
         let t = RefCell::new(t);
         lua.scope(|scope| {
             let globals = lua.globals();
@@ -165,12 +153,12 @@ impl Lua {
 
             let main: Value = globals.get("main")?;
 
-            crate::ms_dbg!(&**t.borrow(), 9, "{}", lossy(s));
+            crate::ms_dbg!(&**t.borrow(), 9, "{}", lossy(argument.unwrap_or_default()));
 
             let mut args = MultiValue::new();
             args.push_back(main);
-            if !s.is_empty() {
-                args.push_back(Value::String(lua.create_string(s)?));
+            if let Some(argument) = argument {
+                args.push_back(Value::String(lua.create_string(argument)?));
             }
             let mut res = pcall.call::<MultiValue>(args)?.into_iter();
             if !matches!(res.next(), Some(Value::Boolean(true))) {

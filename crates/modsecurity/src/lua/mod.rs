@@ -1,5 +1,5 @@
 //! The Lua engine behind `SecRuleScript` and the `exec` action. A script is
-//! compiled once when the rules are loaded ([`Lua::load`]) and kept as Lua
+//! compiled once when the rules are loaded ([`Lua::compile`]) and kept as Lua
 //! bytecode (`lua_dump`); every run ([`Lua::run`]) loads that bytecode into
 //! a fresh Lua state, runs the chunk and calls its `main` function. Scripts
 //! reach the transaction through the `m` table: `m.log`, `m.getvar`,
@@ -42,8 +42,8 @@ pub use self::engine::Lua;
 pub use self::transformation::LuaTransformation;
 
 impl Lua {
-    /// An engine with `script` loaded. The script must be a `.lua` file
-    /// that compiles.
+    /// The script of an action or an operator, which must be a `.lua`
+    /// file that compiles.
     pub fn from_script(script: &str) -> Result<Lua, String> {
         if cfg!(not(feature = "lua")) {
             return Err("Lua support was not enabled.".to_string());
@@ -51,8 +51,6 @@ impl Lua {
         if !script.ends_with(".lua") {
             return Err(format!("Expecting a Lua script: {}", script));
         }
-        let mut l = Lua::new();
-        l.load(script).map_err(|err| format!("Problems load script: {}", err))?;
-        Ok(l)
+        Lua::compile(script).map_err(|err| format!("Problems load script: {}", err))
     }
 }

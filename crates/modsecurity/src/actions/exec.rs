@@ -8,8 +8,7 @@ use crate::utils::system::find_resource;
 #[derive(Debug)]
 pub struct Exec {
     name: String,
-    script: String,
-    lua: Lua,
+    script: Lua,
 }
 
 impl Exec {
@@ -19,8 +18,8 @@ impl Exec {
         let Some(script) = lookup.path else {
             return Err(format!("exec: Script not found: {}", lookup.looked_at));
         };
-        let lua = Lua::from_script(&script).map_err(|e| format!("exec: {}", e))?;
-        Ok(Exec { name: name.to_string(), script, lua })
+        let script = Lua::from_script(&script).map_err(|e| format!("exec: {}", e))?;
+        Ok(Exec { name: name.to_string(), script })
     }
 }
 
@@ -30,9 +29,9 @@ impl Action for Exec {
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        crate::ms_dbg!(cx, 8, "Running script... {}", self.script);
+        crate::ms_dbg!(cx, 8, "Running script... {}", self.script.name());
         let (t, _) = cx.engine();
-        self.lua.run(t, b"");
+        self.script.run(t, None);
     }
 }
 

@@ -17,6 +17,7 @@ use crate::actions::rule_action::RuleAction;
 use crate::actions::seclang::{ParsedAction, other, split_actions};
 use crate::actions::{self};
 use crate::audit_log::AuditLogStatus;
+use crate::lua::Lua;
 use crate::operators::operator::{RuleOperator, instantiate_with_param};
 use crate::parser::driver::Driver;
 use crate::parser::driver::Position;
@@ -25,7 +26,6 @@ use crate::parser::syntax::{
 };
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
-use crate::rule::sec_rule_script::Script;
 use crate::rule::{Property, Rule, RuleKind, RuleProperty};
 use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
@@ -186,16 +186,13 @@ impl Builder<'_, '_> {
                 let Some(list) = actions else {
                     return self.fail("SecRuleScript needs actions.");
                 };
-                let script = string(path.text);
                 let parsed = split_actions(self.actions(&list)?);
                 let file = self.file_name();
-                let kind = RuleKind::SecRuleScript(Script::new(&script));
-                let mut r = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, kind);
-                if let Some(s) = r.as_rule_script_mut()
-                    && let Err(err) = s.init()
-                {
-                    return self.fail(&format!("Failed to load script: {}", err));
-                }
+                let script = match Lua::compile(&string(path.text)) {
+                    Ok(script) => RuleKind::SecRuleScript(script),
+                    Err(err) => return self.fail(&format!("Failed to load script: {}", err)),
+                };
+                let r = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, script);
                 // A rule as a `SecRule` is: it continues an open chain (or
                 // starts one), and needs an id of its own.
                 if !self.driver.add_sec_rule(r) {

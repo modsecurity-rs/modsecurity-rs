@@ -14,10 +14,16 @@ use crate::utils::system::find_resource;
 #[derive(Debug)]
 pub struct InspectFile {
     param: Param,
-    /// The program or script.
-    file: String,
-    /// The script, when `file` is a Lua script.
-    script: Option<Lua>,
+    check: Check,
+}
+
+/// What is asked about a value.
+#[derive(Debug)]
+enum Check {
+    /// A Lua script (a `.lua` file).
+    Script(Lua),
+    /// The path of a program.
+    Program(String),
 }
 
 impl InspectFile {
@@ -35,67 +41,10 @@ impl InspectFile {
         // A `.lua` file is a script: one that does not load (it does not
         // compile, or Lua support is not built in) is an error, not a
         // program to run.
-        let script = if file.ends_with(".lua") { Some(Lua::from_script(&file)?) } else { None };
-        Ok(InspectFile { param, file, script })
+        let check = if file.ends_with(".lua") { Check::Script(Lua::from_script(&file)?) } else { Check::Program(file) };
+        Ok(InspectFile { param, check })
     }
 
-    /// Runs `self.file` with `arg`, as `posix_spawn` would: the path is
-    /// not searched in `PATH`, stdin and stderr are inherited and stdout
-    /// is captured. The program gets the environment of the process plus
-    /// `envs`, what `setenv` actions set in the transaction. Returns the
-    /// captured output when the program exited with status 0.
-    #[cfg(unix)]
-    fn run_program(&self, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
-        use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::process::CommandExt;
-        use std::process::{Command, Stdio};
-
-        // The path is used as it is; `std::process` would search PATH
-        // for a bare name, so make such a path explicitly relative.
-        let program = if self.file.contains('/') { self.file.clone() } else { format!("./{}", self.file) };
-        // The argument is passed as a C string.
-        let arg = modsecurity_compat::chars::c_str(arg);
-
-        // What the system cannot take as an environment entry is left out.
-        let passable = |(name, value): &(&Vec<u8>, &Vec<u8>)| {
-            !name.is_empty() && !name.contains(&b'=') && !name.contains(&0) && !value.contains(&0)
-        };
-        let envs = envs.iter().filter(passable).map(|(n, v)| (OsStr::from_bytes(n), OsStr::from_bytes(v)));
-
-        let output = Command::new(program)
-            .arg0(&self.file)
-            .arg(OsStr::from_bytes(arg))
-            .envs(envs)
-            .stdin(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .stdout(Stdio::piped())
-            .output()
-            .ok()?;
-
-        // A program killed by a signal, or that exits with another status,
-        // does not match.
-        if output.status.code() != Some(0) {
-            return None;
-        }
-        Some(output.stdout)
-    }
-
-    /// The variant for the other platforms: stdout is captured, and the
-    /// output is returned when the program exited with status 0.
-    #[cfg(not(unix))]
-    fn run_program(&self, arg: &[u8], _envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
-        use std::process::{Command, Stdio};
-        let arg = String::from_utf8(arg.to_vec()).ok()?;
-        let output = Command::new(&self.file).arg(arg).stdout(Stdio::piped()).output().ok()?;
-        if output.status.code() != Some(0) {
-            return None;
-        }
-        Some(output.stdout)
-    }
-}
-
-impl InspectFile {
     pub fn param(&self) -> &Param {
         &self.param
     }
@@ -103,16 +52,69 @@ impl InspectFile {
     /// Whether the script or program reports a match for `input` (a file
     /// name).
     pub fn evaluate(&self, t: &mut Transaction<'_>, input: &[u8]) -> bool {
-        if let Some(lua) = &self.script {
-            // Lua scripts need a transaction to run against.
-            return lua.run(t, input);
+        match &self.check {
+            // An empty value is no argument for `main`.
+            Check::Script(script) => script.run(t, Some(input).filter(|input| !input.is_empty())),
+            Check::Program(program) => {
+                run_program(program, input, &t.variable_envs).is_some_and(|out| out.len() > 1 && out[0] != b'1')
+            }
         }
-
-        let Some(res) = self.run_program(input, &t.variable_envs) else {
-            return false;
-        };
-        res.len() > 1 && res[0] != b'1'
     }
+}
+
+/// Runs `file` with `arg`, as `posix_spawn` would: the path is
+/// not searched in `PATH`, stdin and stderr are inherited and stdout
+/// is captured. The program gets the environment of the process plus
+/// `envs`, what `setenv` actions set in the transaction. Returns the
+/// captured output when the program exited with status 0.
+#[cfg(unix)]
+fn run_program(file: &str, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    // The path is used as it is; `std::process` would search PATH
+    // for a bare name, so make such a path explicitly relative.
+    let program = if file.contains('/') { file.to_string() } else { format!("./{}", file) };
+    // The argument is passed as a C string.
+    let arg = modsecurity_compat::chars::c_str(arg);
+
+    // What the system cannot take as an environment entry is left out.
+    let passable = |(name, value): &(&Vec<u8>, &Vec<u8>)| {
+        !name.is_empty() && !name.contains(&b'=') && !name.contains(&0) && !value.contains(&0)
+    };
+    let envs = envs.iter().filter(passable).map(|(n, v)| (OsStr::from_bytes(n), OsStr::from_bytes(v)));
+
+    let output = Command::new(program)
+        .arg0(file)
+        .arg(OsStr::from_bytes(arg))
+        .envs(envs)
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .stdout(Stdio::piped())
+        .output()
+        .ok()?;
+
+    // A program killed by a signal, or that exits with another status,
+    // does not match.
+    if output.status.code() != Some(0) {
+        return None;
+    }
+    Some(output.stdout)
+}
+
+/// The variant for the other platforms: stdout is captured, and the
+/// output is returned when the program exited with status 0.
+#[cfg(not(unix))]
+fn run_program(file: &str, arg: &[u8], _envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
+    use std::process::{Command, Stdio};
+    let arg = String::from_utf8(arg.to_vec()).ok()?;
+    let output = Command::new(file).arg(arg).stdout(Stdio::piped()).output().ok()?;
+    if output.status.code() != Some(0) {
+        return None;
+    }
+    Some(output.stdout)
 }
 
 #[cfg(all(test, unix))]
@@ -124,7 +126,7 @@ mod tests {
     /// The operator of the program `file`, without asking the Lua engine
     /// whether the file is a script.
     fn op(file: &str) -> Operator {
-        Operator::InspectFile(InspectFile { param: Param::from_text(file), file: file.to_string(), script: None })
+        Operator::InspectFile(InspectFile { param: Param::from_text(file), check: Check::Program(file.to_string()) })
     }
 
     #[test]

@@ -93,12 +93,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** `enum Entry { Marker(Marker), Rule(Arc<Rule>) }` so the plan holds `Arc<Rule>`; the driver keeps the open chain head as an owned `Rule` until it is complete; arrays of `NUMBER_OF_PHASES`; `Marker::new(name, file, line, phase)`.
 - **Size:** M. **Behavior:** none (`dump` prints one line fewer). Also the likeliest cause of the slower rule loading.
 
-### E9. Lua objects are built in two steps and can exist unloaded
-- **Where:** `crates/modsecurity/src/lua/engine.rs:39-74,123-126`, `crates/modsecurity/src/lua/mod.rs:36-50`, `crates/modsecurity/src/rule/sec_rule_script.rs:5-21`, `crates/modsecurity/src/parser/build.rs:190-197`, `crates/modsecurity/src/rule/mod.rs:199-204`, `crates/modsecurity/src/operators/inspect_file.rs:15-21,38`, `crates/modsecurity/src/lua/api.rs:126-134`, `crates/modsecurity/src/actions/transformation.rs:25-31`.
-- **What:** `Lua` derives `Default` and has `new()` + `load(&mut self)`; `Script::new(name)` + `Script::init()` repeats it, duplicates the name and needs `Rule::as_rule_script_mut`. `SecRuleScript` and `exec` load through different paths with different checks. `Lua::run(t, s: &[u8])` uses an empty slice for "no argument". `InspectFile { file, script: Option<Lua> }` is an enum written as two fields. The Lua API builds `format!("t:{}", name)` only so `Transformation::from_name` strips the two bytes again (its only caller).
-- **Change:** `Lua::compile(path) -> Result<Lua, String>` as the only constructor; `Script` built before `Rule::new`; `run(t, arg: Option<&[u8]>)`; `enum InspectFile { Script(Lua), Program(String) }`.
-- **Size:** S-M. **Behavior:** none.
-
 ### E12. Audit log results as `bool` / `Option<String>`, with a misleading success
 - **Where:** `crates/modsecurity/src/audit_log/mod.rs:290-334`, `crates/modsecurity/src/transaction.rs:345-348`, `crates/modsecurity/src/utils/system.rs:62-77`, `crates/modsecurity/src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.
 - **What:** `save_if_relevant -> bool` returns `true` when the engine is off or the writer is missing, so `process_logging` logs "Request was relevant to be saved" for a transaction with the audit engine off. `create_dir -> Result<(), Option<String>>` can yield "Cannot save the audit log: " with an empty reason. `parallel::write` ignores a failed write of the entry and still writes the index line.
