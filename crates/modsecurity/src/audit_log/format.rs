@@ -4,7 +4,6 @@
 
 use crate::audit_log::writer::generate_boundary;
 use crate::audit_log::{AuditLog, AuditLogFormat, Parts};
-use crate::rule::message::LogParts;
 use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::string::{dash_if_empty, to_hex_if_needed};
@@ -159,7 +158,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         let code = Some(t.http.http_code_returned);
         for m in t.outcome.rule_messages.iter().filter(|m| m.audit_log) {
             a.extend_from_slice(p);
-            line(&mut a, m.log(t, LogParts::empty(), code).as_bytes());
+            line(&mut a, m.log(t, code).as_bytes());
         }
         line(&mut a, p);
     }

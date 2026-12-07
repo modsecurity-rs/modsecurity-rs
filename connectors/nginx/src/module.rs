@@ -9,8 +9,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use modsecurity::{
-    LoadError, LogParts, LogProperties, MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, ModSecurity,
-    RulesSet, ServerLogEntry,
+    LoadError, LogProperties, MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, ModSecurity, RulesSet,
+    ServerLogEntry,
 };
 use nginx_sys::{
     NGX_CONF_1MORE, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF,
@@ -457,7 +457,7 @@ unsafe fn create_main_conf(cf: *mut ngx_conf_t) -> *mut c_void {
         let Some(log) = data.and_then(|d| d.downcast_ref::<Log>()) else { return };
         match entry {
             ServerLogEntry::RuleMessage(rm, t) if log.enabled(NGX_LOG_INFO as ngx_uint_t) => {
-                log.error(NGX_LOG_INFO as ngx_uint_t, rm.log(t, LogParts::empty(), None).as_bytes());
+                log.error(NGX_LOG_INFO as ngx_uint_t, rm.log(t, None).as_bytes());
             }
             ServerLogEntry::RuleMessage(..) => {}
             ServerLogEntry::Text(text) => log.error(NGX_LOG_WARN as ngx_uint_t, text.as_bytes()),

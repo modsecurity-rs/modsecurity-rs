@@ -5,7 +5,7 @@ use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::collection::Persistent;
 use crate::intervention::InterventionLog;
 use crate::rule::Rule;
-use crate::rule::message::{LogParts, RuleMessage};
+use crate::rule::message::RuleMessage;
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
 use crate::run_time_string::RunTimeString;
 use crate::transaction::{BodyProcessor, Extent, Place, Transaction};
@@ -110,7 +110,7 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     /// becomes the intervention's log.
     pub fn disrupt(&mut self, status: u16, url: Option<Vec<u8>>) {
         self.rm.is_disruptive = true;
-        let (before_code, after_code) = self.rm.log_around_code(self.t, LogParts::CLIENT);
+        let (before_code, after_code) = self.rm.log_around_code(self.t);
         self.t.outcome.intervention.disrupt(status, url, InterventionLog::RuleMessage { before_code, after_code });
     }
 

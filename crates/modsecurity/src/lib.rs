@@ -42,7 +42,7 @@ pub use crate::instance::{
     ModSecurity, ServerLogEntry,
 };
 pub use crate::intervention::Intervention;
-pub use crate::rule::message::{LogParts, RuleMessage};
+pub use crate::rule::message::RuleMessage;
 pub use crate::rules_set::{LoadError, RulesSet};
 pub use crate::transaction::Transaction;
 

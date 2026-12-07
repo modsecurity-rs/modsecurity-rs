@@ -25,19 +25,6 @@ use crate::operators::operator::Operator;
 use crate::rule::Rule;
 use crate::variables::variable_value::VariableValue;
 
-bitflags::bitflags! {
-    /// The optional parts of a log line ([`RuleMessage::log`]). The bit
-    /// values are fixed (a test checks them).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub struct LogParts: u8 {
-        /// Ends the line with the error log tail (the server address, the
-        /// URI and the unique id).
-        const ERROR_LOG_TAIL = 2;
-        /// Starts the line with `[client <address>]`.
-        const CLIENT = 4;
-    }
-}
-
 /// A match of a rule's operator: what the match message is made of. Most
 /// matches are never logged, so the text is only built on demand.
 #[derive(Debug, Clone)]
@@ -310,13 +297,9 @@ mod tests {
             Box::new(move |_, entry| {
                 let line = match entry {
                     ServerLogEntry::Text(text) => format!("text: {text}"),
-                    ServerLogEntry::RuleMessage(rm, t) => format!(
-                        "message {}: {} | {} | {}",
-                        rm.rule_id().unwrap(),
-                        rm.log(t, LogParts::empty(), None),
-                        rm.log(t, LogParts::CLIENT, None),
-                        rm.log(t, LogParts::CLIENT | LogParts::ERROR_LOG_TAIL, None) == rm.error_log(t),
-                    ),
+                    ServerLogEntry::RuleMessage(rm, t) => {
+                        format!("message {}: {} | {}", rm.rule_id().unwrap(), rm.log(t, None), rm.error_log(t),)
+                    }
                 };
                 sink.lock().unwrap().push(line);
             }),
@@ -348,8 +331,9 @@ mod tests {
         assert_eq!(message.len(), 1);
         let parts: Vec<&str> = message[0].split(" | ").collect();
         assert!(parts[0].starts_with("message 7: ModSecurity: Warning. Matched "), "{message:?}");
-        assert!(parts[1].starts_with("[client 192.0.2.1] ModSecurity: Warning. Matched "), "{message:?}");
-        assert_eq!(parts[2], "true");
+        // The error log line is that line after the client and before the tail.
+        let line = parts[0].strip_prefix("message 7: ").unwrap();
+        assert!(parts[1].starts_with(&format!("[client 192.0.2.1] {line} [hostname ")), "{message:?}");
 
         assert!(logged(LogProperties::empty(), "pass,log").0.is_empty());
 
@@ -382,7 +366,6 @@ mod tests {
             ),
             (1, 2, 4)
         );
-        assert_eq!((LogParts::ERROR_LOG_TAIL.bits(), LogParts::CLIENT.bits()), (2, 4));
     }
 
     /// What a rule with `actions` that matches gives: the lines of the
@@ -567,7 +550,7 @@ mod tests {
         assert_eq!(denial.severity(), None);
         assert_eq!(denial.operator(), Some("Rx"));
         // Its log line has the status code given, or none.
-        let line = |code| denial.log(&t, LogParts::empty(), code);
+        let line = |code| denial.log(&t, code);
         assert!(line(Some(403)).starts_with("ModSecurity: Access denied with code 403 (phase 1). Matched "));
         assert!(line(None).starts_with("ModSecurity: Access denied (phase 1). Matched "), "{}", line(None));
 
@@ -603,7 +586,7 @@ mod tests {
             [(None, None, b"no id".to_vec()), (Some(0), Some(0), b"zero".to_vec()), (Some(2), None, Vec::new())]
         );
         for m in &messages[..2] {
-            let line = m.log(&t, LogParts::empty(), None);
+            let line = m.log(&t, None);
             assert!(line.contains(" [id \"0\"] ") && line.contains(" [severity \"0\"] "), "{line}");
         }
 

@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::collection::{Collection, Persistent, StorageError};
-use crate::rule::message::{LogParts, RuleMessage};
+use crate::rule::message::RuleMessage;
 use crate::transaction::Transaction;
 
 pub const MODSECURITY_MAJOR: &str = "3";
@@ -230,7 +230,7 @@ impl ModSecurity {
     pub(crate) fn server_log(&self, data: Option<&(dyn Any + Send)>, rm: &RuleMessage<'_>, t: &Transaction<'_>) {
         let Some(cb) = &self.log_cb else { return };
         if self.log_properties.contains(LogProperties::TEXT) {
-            let d = rm.log(t, LogParts::empty(), None);
+            let d = rm.log(t, None);
             cb(data, ServerLogEntry::Text(&d));
             return;
         }
