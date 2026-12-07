@@ -454,10 +454,7 @@ mod tests {
             assert_eq!(got[0].1, "v1", "{}", c);
         }
         // The stored key carries the collection key and the web app id.
-        assert_eq!(
-            ms.ip_collection.resolve_first(format!("{}::app::key1", ip_key).as_bytes()),
-            Ok(Some(b"v1".to_vec()))
-        );
+        assert_eq!(ms.ip_collection.get(format!("{}::app::key1", ip_key).as_bytes()), Ok(Some(b"v1".to_vec())));
 
         // IP del uses the same compartments.
         Collection::parse("IP").unwrap().remove(&mut t, b"key1");

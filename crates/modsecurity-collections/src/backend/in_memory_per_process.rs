@@ -83,16 +83,12 @@ impl InMemoryPerProcess {
 }
 
 impl Collection for InMemoryPerProcess {
-    fn store_or_update_first(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
+    fn set(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
         self.entry(&mut self.write(), key, CollectionData::default).set_value(value);
         Ok(())
     }
 
-    fn update_first(
-        &self,
-        key: &[u8],
-        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
-    ) -> Result<Vec<u8>, StorageError> {
+    fn update(&self, key: &[u8], compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
         // Under the write lock from the read to the write.
         let mut m = self.write();
         let d = self.entry(&mut m, key, CollectionData::default);
@@ -104,7 +100,7 @@ impl Collection for InMemoryPerProcess {
         Ok(value)
     }
 
-    fn del(&self, key: &[u8]) -> Result<(), StorageError> {
+    fn remove(&self, key: &[u8]) -> Result<(), StorageError> {
         self.write().remove(key);
         Ok(())
     }
@@ -115,7 +111,7 @@ impl Collection for InMemoryPerProcess {
         Ok(())
     }
 
-    fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+    fn get(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
         let found = self.read().get(var).cloned();
         match found {
             Some(d) if d.is_expired() => {
@@ -176,11 +172,11 @@ mod tests {
     fn expiry_only_and_empty_values_remain_distinct() {
         let collection = InMemoryPerProcess::new("TX");
         collection.set_expiry(b"key", 100).unwrap();
-        assert_eq!(collection.resolve_first(b"key").unwrap(), None);
-        collection.store_or_update_first(b"key", b"").unwrap();
-        assert_eq!(collection.resolve_first(b"key").unwrap(), Some(Vec::new()));
+        assert_eq!(collection.get(b"key").unwrap(), None);
+        collection.set(b"key", b"").unwrap();
+        assert_eq!(collection.get(b"key").unwrap(), Some(Vec::new()));
         collection.set_expiry(b"key", 0).unwrap();
-        assert_eq!(collection.resolve_first(b"key").unwrap(), None);
+        assert_eq!(collection.get(b"key").unwrap(), None);
     }
 
     /// Keys that expire and are never read again are deleted by the writes
@@ -191,7 +187,7 @@ mod tests {
         let collection = InMemoryPerProcess::new("IP");
         let key = |n: usize| format!("client-{n}::timeout").into_bytes();
         for n in 0..10 * FIRST_SWEEP {
-            collection.store_or_update_first(&key(n), b"1").unwrap();
+            collection.set(&key(n), b"1").unwrap();
             // Expired at once: a time that has passed when it is read.
             collection.set_expiry(&key(n), 0).unwrap();
             assert!(collection.len() <= FIRST_SWEEP, "{n}: {}", collection.len());
@@ -201,15 +197,15 @@ mod tests {
         // within twice what is live (plus one sweep's worth of writes).
         let live = |n: usize| format!("live-{n}").into_bytes();
         for n in 0..3 * FIRST_SWEEP {
-            collection.store_or_update_first(&live(n), b"live").unwrap();
+            collection.set(&live(n), b"live").unwrap();
             collection.set_expiry(&live(n), 1000).unwrap();
-            collection.store_or_update_first(&key(n), b"1").unwrap();
+            collection.set(&key(n), b"1").unwrap();
             collection.set_expiry(&key(n), 0).unwrap();
         }
         assert!(collection.len() <= 2 * 3 * FIRST_SWEEP, "{}", collection.len());
         for n in 0..3 * FIRST_SWEEP {
-            assert_eq!(collection.resolve_first(&live(n)).unwrap(), Some(b"live".to_vec()));
-            assert_eq!(collection.resolve_first(&key(n)).unwrap(), None);
+            assert_eq!(collection.get(&live(n)).unwrap(), Some(b"live".to_vec()));
+            assert_eq!(collection.get(&key(n)).unwrap(), None);
         }
         // The reads deleted the expired keys the sweeps had not reached.
         assert_eq!(collection.len(), 3 * FIRST_SWEEP);

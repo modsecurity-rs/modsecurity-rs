@@ -35,31 +35,36 @@ impl<'a> CollectionBinding<'a> {
         self.key = key;
     }
 
+    /// The key of `name` in the storage, for the application `app`.
+    fn key_of(&self, name: &[u8], app: &[u8]) -> Vec<u8> {
+        compartment_key(name, &self.key, app)
+    }
+
     pub fn get(&self, name: &[u8], app: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
-        self.backend.resolve_first(&compartment_key(name, &self.key, Some(app)))
+        self.backend.get(&self.key_of(name, app))
     }
 
     pub fn set(&self, name: &[u8], app: &[u8], value: &[u8]) -> Result<(), StorageError> {
-        self.backend.store_or_update_first(&compartment_key(name, &self.key, Some(app)), value)
+        self.backend.set(&self.key_of(name, app), value)
     }
 
     /// Sets the value of `name` to what `compute` makes of the current one,
-    /// in one step of the storage (see [`Collection::update_first`]).
+    /// in one step of the storage (see [`Collection::update`]).
     pub fn update(
         &self,
         name: &[u8],
         app: &[u8],
         compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
     ) -> Result<Vec<u8>, StorageError> {
-        self.backend.update_first(&compartment_key(name, &self.key, Some(app)), compute)
+        self.backend.update(&self.key_of(name, app), compute)
     }
 
     pub fn remove(&self, name: &[u8], app: &[u8]) -> Result<(), StorageError> {
-        self.backend.del(&compartment_key(name, &self.key, Some(app)))
+        self.backend.remove(&self.key_of(name, app))
     }
 
     pub fn set_expiry(&self, name: &[u8], app: &[u8], seconds: u64) -> Result<(), StorageError> {
-        self.backend.set_expiry(&compartment_key(name, &self.key, Some(app)), seconds)
+        self.backend.set_expiry(&self.key_of(name, app), seconds)
     }
 
     /// The value of `name` in this compartment, unless `exclusions`
@@ -74,7 +79,7 @@ impl<'a> CollectionBinding<'a> {
         if exclusions.excludes(name) {
             return Ok(());
         }
-        self.backend.resolve_key(&compartment_key(name, &self.key, Some(app)), out)
+        self.backend.resolve_key(&self.key_of(name, app), out)
     }
 
     /// The values of this compartment whose name matches `regex`, or all
@@ -86,7 +91,7 @@ impl<'a> CollectionBinding<'a> {
         out: &mut Vec<VariableValue>,
         exclusions: &KeyExclusions,
     ) -> Result<(), StorageError> {
-        self.backend.resolve_names(&compartment_key(b"", &self.key, Some(app)), regex, out, exclusions)
+        self.backend.resolve_names(&self.key_of(b"", app), regex, out, exclusions)
     }
 }
 

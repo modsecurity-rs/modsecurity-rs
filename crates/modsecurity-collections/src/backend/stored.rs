@@ -140,7 +140,7 @@ impl<S: Store> Stored<S> {
     /// Deletes `key` if its value has expired. Cleaning up is best
     /// effort: an entry that could not be deleted is found expired again.
     fn del_if_expired(&self, key: &[u8]) {
-        let _ = self.store.delete(&self.in_space(key), |data| CollectionData::from_bytes(data).is_expired());
+        let _ = self.store.delete(&self.in_space(key), expired);
     }
 
     /// Calls `f(key, value)` for the entries whose key `selected` accepts,
@@ -176,18 +176,14 @@ impl<S: Store> Stored<S> {
 }
 
 impl<S: Store> Collection for Stored<S> {
-    fn store_or_update_first(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
+    fn set(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
         self.replace(key, |mut record| {
             record.set_value(value);
             record
         })
     }
 
-    fn update_first(
-        &self,
-        key: &[u8],
-        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
-    ) -> Result<Vec<u8>, StorageError> {
+    fn update(&self, key: &[u8], compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
         // One write transaction: one process writes at a time.
         let mut stored = Vec::new();
         self.replace(key, |mut record| {
@@ -201,7 +197,7 @@ impl<S: Store> Collection for Stored<S> {
         Ok(stored)
     }
 
-    fn del(&self, key: &[u8]) -> Result<(), StorageError> {
+    fn remove(&self, key: &[u8]) -> Result<(), StorageError> {
         self.store.delete(&self.in_space(key), |_| true)
     }
 
@@ -212,7 +208,7 @@ impl<S: Store> Collection for Stored<S> {
         })
     }
 
-    fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+    fn get(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
         // The read transaction is over once `get` returns: an expired item
         // can be deleted then.
         match self.store.get(&self.in_space(var), CollectionData::from_bytes)? {
@@ -379,13 +375,13 @@ pub(crate) mod tests {
     #[test]
     fn a_write_sweeps_when_it_is_time() {
         let c = stored(10);
-        c.store_or_update_first(b"a", b"1").unwrap();
-        c.store_or_update_first(b"b", b"2").unwrap();
+        c.set(b"a", b"1").unwrap();
+        c.set(b"b", b"2").unwrap();
         c.set_expiry(b"b", 0).unwrap();
-        c.store_or_update_first(b"c", b"3").unwrap();
+        c.set(b"c", b"3").unwrap();
         assert_eq!(c.store.keys(), [b"a", b"b", b"c"], "not yet");
         c.store.swept_ago(300);
-        c.store_or_update_first(b"d", b"4").unwrap();
+        c.set(b"d", b"4").unwrap();
         assert_eq!(c.store.keys(), [b"a", b"c", b"d"]);
     }
 
@@ -394,18 +390,18 @@ pub(crate) mod tests {
     #[test]
     fn a_full_file_is_swept_to_make_room() {
         let c = stored(2);
-        c.store_or_update_first(b"a", b"1").unwrap();
-        c.store_or_update_first(b"b", b"2").unwrap();
+        c.set(b"a", b"1").unwrap();
+        c.set(b"b", b"2").unwrap();
         c.set_expiry(b"b", 0).unwrap();
         // The last sweep was the first write, just now.
-        assert!(c.store_or_update_first(b"c", b"3").unwrap_err().full);
+        assert!(c.set(b"c", b"3").unwrap_err().full);
         c.store.swept_ago(10);
-        c.store_or_update_first(b"c", b"3").unwrap();
+        c.set(b"c", b"3").unwrap();
         assert_eq!(c.store.keys(), [b"a", b"c"]);
         // Nothing has expired: no room is made, and no second try.
         c.store.swept_ago(10);
         let writes = c.store.writes();
-        assert!(c.store_or_update_first(b"d", b"4").unwrap_err().full);
+        assert!(c.set(b"d", b"4").unwrap_err().full);
         assert_eq!(c.store.writes(), writes + 2, "the write and the sweep");
         assert_eq!(c.store.keys(), [b"a", b"c"]);
     }
@@ -416,10 +412,10 @@ pub(crate) mod tests {
     fn a_walk_deletes_the_expired_records_it_meets() {
         let c = stored(10);
         for key in [&b"p::a"[..], b"p::b", b"p::c", b"q::a"] {
-            c.store_or_update_first(key, b"v").unwrap();
+            c.set(key, b"v").unwrap();
             c.set_expiry(key, 0).unwrap();
         }
-        c.store_or_update_first(b"p::b", b"live").unwrap();
+        c.set(b"p::b", b"live").unwrap();
         c.set_expiry(b"p::b", 1000).unwrap();
         let writes = c.store.writes();
         let mut l = Vec::new();

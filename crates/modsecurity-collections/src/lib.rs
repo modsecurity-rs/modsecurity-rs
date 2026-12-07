@@ -51,13 +51,8 @@ pub(crate) fn data_file(name: &str) -> PathBuf {
 /// compartments (the record, `initcol:ip=...`, and the `SecWebAppId`) are
 /// kept as they are: two session ids that differ in case are two
 /// sessions. Every backend compares keys exactly.
-pub fn compartment_key(key: &[u8], compartment: &[u8], compartment2: Option<&[u8]>) -> Vec<u8> {
-    let mut nkey = compartment.to_vec();
-    nkey.extend_from_slice(b"::");
-    if let Some(c2) = compartment2 {
-        nkey.extend_from_slice(c2);
-        nkey.extend_from_slice(b"::");
-    }
+pub fn compartment_key(key: &[u8], compartment: &[u8], app: &[u8]) -> Vec<u8> {
+    let mut nkey = [compartment, b"::", app, b"::"].concat();
     nkey.extend(key.iter().map(u8::to_ascii_lowercase));
     nkey
 }
@@ -95,7 +90,7 @@ impl std::error::Error for StorageError {}
 /// an error; a storage that cannot be read or written is.
 pub trait Collection: Send + Sync {
     /// Sets the value of `key`, keeping its expiry.
-    fn store_or_update_first(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError>;
+    fn set(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError>;
 
     /// Sets the value of `key` to what `compute` makes of its current
     /// value, in one step that no other writer (thread or process) comes
@@ -103,17 +98,13 @@ pub trait Collection: Send + Sync {
     /// is the live one, `None` when the key has none or it has expired (an
     /// expired entry starts over, without its expiry); a live entry keeps
     /// its expiry. Returns the value stored.
-    fn update_first(
-        &self,
-        key: &[u8],
-        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
-    ) -> Result<Vec<u8>, StorageError>;
+    fn update(&self, key: &[u8], compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError>;
 
-    fn del(&self, key: &[u8]) -> Result<(), StorageError>;
+    fn remove(&self, key: &[u8]) -> Result<(), StorageError>;
 
     fn set_expiry(&self, key: &[u8], expiry_seconds: u64) -> Result<(), StorageError>;
 
-    fn resolve_first(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
+    fn get(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
 
     /// Appends to `l` the live value of `key`.
     fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) -> Result<(), StorageError>;

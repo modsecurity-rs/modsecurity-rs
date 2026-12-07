@@ -32,18 +32,18 @@ mod contract {
         for (compartment, name, value) in
             [("one", "a", "1"), ("one", "ab", "2"), ("one", "b", "3"), ("two", "a", "4"), ("one", "gone", "5")]
         {
-            c.store_or_update_first(&k(compartment, name), value.as_bytes()).unwrap();
+            c.set(&k(compartment, name), value.as_bytes()).unwrap();
         }
         c.set_expiry(&k("one", "gone"), 0).unwrap();
         c.set_expiry(&k("one", "b"), 1000).unwrap();
         c.set_expiry(&k("one", "expiry-only"), 1000).unwrap();
 
         // One key.
-        assert_eq!(c.resolve_first(&k("one", "a")).unwrap(), Some(b"1".to_vec()));
-        assert_eq!(c.resolve_first(&k("one", "missing")).unwrap(), None);
-        assert_eq!(c.resolve_first(&k("one", "gone")).unwrap(), None, "expired");
-        assert_eq!(c.resolve_first(&k("one", "expiry-only")).unwrap(), None);
-        assert_eq!(c.resolve_first(&k("one", "b")).unwrap(), Some(b"3".to_vec()), "not expired yet");
+        assert_eq!(c.get(&k("one", "a")).unwrap(), Some(b"1".to_vec()));
+        assert_eq!(c.get(&k("one", "missing")).unwrap(), None);
+        assert_eq!(c.get(&k("one", "gone")).unwrap(), None, "expired");
+        assert_eq!(c.get(&k("one", "expiry-only")).unwrap(), None);
+        assert_eq!(c.get(&k("one", "b")).unwrap(), Some(b"3".to_vec()), "not expired yet");
 
         // The entries of one key: that key alone, not the keys it begins.
         let mut l = Vec::new();
@@ -85,26 +85,26 @@ mod contract {
                 (current + n).to_string().into_bytes()
             }
         };
-        assert_eq!(c.update_first(&k("one", "n"), &mut add(2)).unwrap(), b"2", "a new key");
-        assert_eq!(c.update_first(&k("one", "n"), &mut add(3)).unwrap(), b"5");
-        assert_eq!(c.resolve_first(&k("one", "n")).unwrap(), Some(b"5".to_vec()));
+        assert_eq!(c.update(&k("one", "n"), &mut add(2)).unwrap(), b"2", "a new key");
+        assert_eq!(c.update(&k("one", "n"), &mut add(3)).unwrap(), b"5");
+        assert_eq!(c.get(&k("one", "n")).unwrap(), Some(b"5".to_vec()));
         c.set_expiry(&k("one", "n"), 1000).unwrap();
-        c.update_first(&k("one", "n"), &mut add(1)).unwrap();
+        c.update(&k("one", "n"), &mut add(1)).unwrap();
         c.set_expiry(&k("one", "n"), 0).unwrap();
-        assert_eq!(c.update_first(&k("one", "n"), &mut add(1)).unwrap(), b"1", "an expired value starts over");
-        assert_eq!(c.resolve_first(&k("one", "n")).unwrap(), Some(b"1".to_vec()), "without its expiry");
+        assert_eq!(c.update(&k("one", "n"), &mut add(1)).unwrap(), b"1", "an expired value starts over");
+        assert_eq!(c.get(&k("one", "n")).unwrap(), Some(b"1".to_vec()), "without its expiry");
         c.set_expiry(&k("one", "m"), 1000).unwrap();
-        assert_eq!(c.update_first(&k("one", "m"), &mut add(4)).unwrap(), b"4", "an expiry alone");
-        c.del(&k("one", "n")).unwrap();
-        c.del(&k("one", "m")).unwrap();
+        assert_eq!(c.update(&k("one", "m"), &mut add(4)).unwrap(), b"4", "an expiry alone");
+        c.remove(&k("one", "n")).unwrap();
+        c.remove(&k("one", "m")).unwrap();
 
         // Removal.
-        c.del(&k("one", "a")).unwrap();
-        c.del(&k("one", "missing")).unwrap();
-        assert_eq!(c.resolve_first(&k("one", "a")).unwrap(), None);
-        assert_eq!(c.resolve_first(&k("one", "ab")).unwrap(), Some(b"2".to_vec()));
+        c.remove(&k("one", "a")).unwrap();
+        c.remove(&k("one", "missing")).unwrap();
+        assert_eq!(c.get(&k("one", "a")).unwrap(), None);
+        assert_eq!(c.get(&k("one", "ab")).unwrap(), Some(b"2".to_vec()));
         for (compartment, name) in [("one", "ab"), ("one", "b"), ("two", "a"), ("one", "expiry-only")] {
-            c.del(&k(compartment, name)).unwrap();
+            c.remove(&k(compartment, name)).unwrap();
         }
     }
 
@@ -112,18 +112,18 @@ mod contract {
     /// holds under a key, `session` does not (they may share a file).
     fn check_keyspaces(ip: &dyn Collection, session: &dyn Collection, p: &str) {
         let key = format!("{p}1.2.3.4::app::score").into_bytes();
-        ip.store_or_update_first(&key, b"ip").unwrap();
-        assert_eq!(session.resolve_first(&key).unwrap(), None);
-        session.store_or_update_first(&key, b"session").unwrap();
-        assert_eq!(ip.resolve_first(&key).unwrap(), Some(b"ip".to_vec()));
+        ip.set(&key, b"ip").unwrap();
+        assert_eq!(session.get(&key).unwrap(), None);
+        session.set(&key, b"session").unwrap();
+        assert_eq!(ip.get(&key).unwrap(), Some(b"ip".to_vec()));
         let mut l = Vec::new();
         session
             .resolve_names(format!("{p}1.2.3.4::app::").as_bytes(), None, &mut l, &KeyExclusions::default())
             .unwrap();
         assert_eq!(pairs(l), [(format!("SESSION:{p}1.2.3.4::app::score"), "session".to_string())]);
-        session.del(&key).unwrap();
-        assert_eq!(ip.resolve_first(&key).unwrap(), Some(b"ip".to_vec()));
-        ip.del(&key).unwrap();
+        session.remove(&key).unwrap();
+        assert_eq!(ip.get(&key).unwrap(), Some(b"ip".to_vec()));
+        ip.remove(&key).unwrap();
     }
 
     fn run_id() -> String {
@@ -179,7 +179,7 @@ mod contract {
             let written = l.iter().filter(|v| v.key().starts_with(format!("{run}w").as_bytes())).count();
             assert_eq!(written, 4 * WRITES_PER_WORKER);
             let total = (4 * WRITES_PER_WORKER).to_string().into_bytes();
-            assert_eq!(c.resolve_first(&counter).unwrap(), Some(total));
+            assert_eq!(c.get(&counter).unwrap(), Some(total));
             return;
         }
         let mut add_one = |v: Option<&[u8]>| -> Vec<u8> {
@@ -187,8 +187,8 @@ mod contract {
             (current + 1).to_string().into_bytes()
         };
         for i in 0..WRITES_PER_WORKER {
-            c.store_or_update_first(format!("{run}{me}-{i}").as_bytes(), b"v").unwrap();
-            c.update_first(&counter, &mut add_one).unwrap();
+            c.set(format!("{run}{me}-{i}").as_bytes(), b"v").unwrap();
+            c.update(&counter, &mut add_one).unwrap();
         }
     }
 

@@ -260,19 +260,19 @@ mod tests {
     struct Broken;
 
     impl Collection for Broken {
-        fn store_or_update_first(&self, _: &[u8], _: &[u8]) -> Result<(), StorageError> {
+        fn set(&self, _: &[u8], _: &[u8]) -> Result<(), StorageError> {
             Err(StorageError::new("put", "the disk is full"))
         }
-        fn update_first(&self, _: &[u8], _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
+        fn update(&self, _: &[u8], _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
             Err(StorageError::new("put", "the disk is full"))
         }
-        fn del(&self, _: &[u8]) -> Result<(), StorageError> {
+        fn remove(&self, _: &[u8]) -> Result<(), StorageError> {
             Err(StorageError::new("del", "the disk is full"))
         }
         fn set_expiry(&self, _: &[u8], _: u64) -> Result<(), StorageError> {
             Err(StorageError::new("put", "the disk is full"))
         }
-        fn resolve_first(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+        fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
             Err(StorageError::new("get", "the disk is full"))
         }
         fn resolve_key(&self, _: &[u8], _: &mut Vec<VariableValue>) -> Result<(), StorageError> {

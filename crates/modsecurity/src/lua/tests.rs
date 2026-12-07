@@ -153,10 +153,7 @@ fn setvar_and_getvar() {
 
     assert!(!loaded("setvar.lua").run(&mut t, None));
     assert_eq!(t.collections.tx.get(b"lua_set_var"), Some(&b"2"[..]));
-    assert_eq!(
-        ms.ip_collection.resolve_first(format!("{}::app::lua_set_var", ip_key).as_bytes()),
-        Ok(Some(b"2".to_vec()))
-    );
+    assert_eq!(ms.ip_collection.get(format!("{}::app::lua_set_var", ip_key).as_bytes()), Ok(Some(b"2".to_vec())));
 
     assert!(loaded("match-set.lua").run(&mut t, None));
     assert_eq!(t.collections.tx.get(b"test"), Some(&b"whee"[..]));

@@ -209,28 +209,28 @@ pub(crate) mod tests {
         let c = Lmdb::new("IP");
 
         // store / update / resolve
-        c.store_or_update_first(&k("a"), b"1").unwrap();
-        assert_eq!(c.resolve_first(&k("a")).unwrap(), Some(b"1".to_vec()));
-        c.store_or_update_first(&k("a"), b"2").unwrap();
-        assert_eq!(c.resolve_first(&k("a")).unwrap(), Some(b"2".to_vec()));
-        assert_eq!(c.resolve_first(&k("missing")).unwrap(), None);
+        c.set(&k("a"), b"1").unwrap();
+        assert_eq!(c.get(&k("a")).unwrap(), Some(b"1".to_vec()));
+        c.set(&k("a"), b"2").unwrap();
+        assert_eq!(c.get(&k("a")).unwrap(), Some(b"2".to_vec()));
+        assert_eq!(c.get(&k("missing")).unwrap(), None);
 
         // expiry kept when the value is updated
         c.set_expiry(&k("a"), 100).unwrap();
-        c.store_or_update_first(&k("a"), b"3").unwrap();
-        assert_eq!(c.resolve_first(&k("a")).unwrap(), Some(b"3".to_vec()));
+        c.set(&k("a"), b"3").unwrap();
+        assert_eq!(c.get(&k("a")).unwrap(), Some(b"3".to_vec()));
 
         // an expiry alone holds no value
         c.set_expiry(&k("noval"), 100).unwrap();
-        assert_eq!(c.resolve_first(&k("noval")).unwrap(), None);
+        assert_eq!(c.get(&k("noval")).unwrap(), None);
 
         // expired entries are not returned and get deleted
-        c.store_or_update_first(&k("b"), b"old").unwrap();
+        c.set(&k("b"), b"old").unwrap();
         c.set_expiry(&k("b"), 0).unwrap();
-        assert_eq!(c.resolve_first(&k("b")).unwrap(), None);
+        assert_eq!(c.get(&k("b")).unwrap(), None);
 
         // multi matches: the key alone, with the collection name
-        c.store_or_update_first(&k("ab"), b"4").unwrap();
+        c.set(&k("ab"), b"4").unwrap();
         let mut l = Vec::new();
         c.resolve_key(&k("a"), &mut l).unwrap();
         assert_eq!(keys(&l), vec![k("a")]);
@@ -256,7 +256,7 @@ pub(crate) mod tests {
 
         // a value longer than a record can be (the key is left as it was)
         let long = vec![b'x'; 600];
-        let error = c.store_or_update_first(&k("a"), &long).unwrap_err();
+        let error = c.set(&k("a"), &long).unwrap_err();
         assert_eq!(error.operation, "put");
         let record = 600 + br#"{"__expire_":0000000000,"__value_":""}"#.len();
         let expected = format!(
@@ -264,12 +264,12 @@ pub(crate) mod tests {
             "IP::".len() + k("a").len()
         );
         assert_eq!(error.cause, expected);
-        assert_eq!(c.resolve_first(&k("a")).unwrap(), Some(b"3".to_vec()));
+        assert_eq!(c.get(&k("a")).unwrap(), Some(b"3".to_vec()));
 
         // delete
-        c.del(&k("a")).unwrap();
-        assert_eq!(c.resolve_first(&k("a")).unwrap(), None);
-        c.del(&k("ab")).unwrap();
-        c.del(&k("noval")).unwrap();
+        c.remove(&k("a")).unwrap();
+        assert_eq!(c.get(&k("a")).unwrap(), None);
+        c.remove(&k("ab")).unwrap();
+        c.remove(&k("noval")).unwrap();
     }
 }
