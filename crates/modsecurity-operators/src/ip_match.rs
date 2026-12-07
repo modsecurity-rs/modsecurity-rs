@@ -19,7 +19,7 @@ impl IpMatch {
     }
 
     /// An operator named `name` in messages that matches the addresses of
-    /// `tree`: used by `@ipMatchFromFile` / `@ipMatchF`.
+    /// `tree`.
     pub(crate) fn with_set(name: &'static str, param: Param, tree: IpSet) -> Self {
         IpMatch { name, param, tree }
     }

@@ -27,13 +27,9 @@ impl Operator for Contains {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let p = cx.param(&self.param);
         let offset = self.needle.find(&p, input);
-
-        let contains = offset.is_some();
-
         if let Some(offset) = offset {
             cx.offset(offset, p.len());
         }
-
-        contains
+        offset.is_some()
     }
 }

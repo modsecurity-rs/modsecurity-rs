@@ -141,17 +141,15 @@ Remove an item when it is done.
 - G14. Three identical `setvar` loops in `eval/actions.rs:53-64` (the element types differ); `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
 
 **Crates and connector (`S`)**
-- S1. `PmFromFile` / `IpMatchFromFile` are delegating wrapper structs; `Pm::new` cannot fail; `IpSet::add_from_content`.
 - S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate` (three differences to keep: no empty-literal guard, the name `verifyCC` in the search error, the extra level 9 line).
 - S4. `resolve_multi_matches` takes an empty key to mean "all"; two types named `TransactionVariables` (check whether `TX:` can have an empty key).
 - S5. Collections: `compartment_key(.., Some(app))` seven times, never `None`; trait methods `store_or_update_first`/`del`/... against the binding's `set`/`remove`; `del_if_expired` repeats `expired`; `use_data_dir`.
 - S6. Multipart copies the Content-Type header twice to read it once; `19` and `8` as lengths; the empty-boundary check twice.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
-- S8. `@rbl`: an empty `Vec` for "nothing to query"; `service` duplicates `param.literal`.
 - S9. Connector: `transaction_id` as a three-state raw pointer (`NGX_CONF_UNSET_PTR`); `module.rs:372` `unsafe` without `SAFETY`; `log::process_logging` one-line wrapper; `use` after the enum in `intervention.rs`.
 - S11. `Base64` unit struct as a namespace; four one-line transformation modules with needless `is_empty` guards.
 - S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `case.rs` (`make_ascii_lowercase`); `parity_7bit.rs:13`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`; `remove_nulls::remove_if` is `retain`.
-- S13. Operators: `ends_with`/`begins_with` length checks; `contains`/`within`; `validate_byte_range` `count`; `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.
+- S13. Operators: `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.
 - S14. `url.rs` C names and a positional bool (`urldecode_nonstrict_inplace_ext(val, false)`); `normalize_path_inplace(value, win: bool)`.
 - S15. `body/xml.rs`: `NodeData { has_child }`, `currpath`/`currval`, mutable result juggling in `read` (its order must stay).
 - Nits: `VariableOrigin::new(length, offset)` against the `v<offset>,<length>` it prints; three copies of the hex digit table.

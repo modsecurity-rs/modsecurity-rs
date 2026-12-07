@@ -129,15 +129,12 @@ static OPERATORS: &[OperatorSpec] = &[
     with_param("ipMatch", |p, _, _| built(ip_match::IpMatch::new(p))),
     OperatorSpec {
         aliases: &["ipmatchfromfile"],
-        ..with_param("ipMatchF", |p, file, r| built(ip_match_from_file::IpMatchFromFile::new(p, file, r)))
+        ..with_param("ipMatchF", |p, file, r| built(ip_match::IpMatch::from_file(p, file, r)))
     },
     with_param("le", |p, _, _| ready(compare::Compare::new(compare::Comparison::Le, p))),
     with_param("lt", |p, _, _| ready(compare::Compare::new(compare::Comparison::Lt, p))),
-    with_param("pm", |p, _, _| built(pm::Pm::new(p))),
-    OperatorSpec {
-        aliases: &["pmf"],
-        ..with_param("pmFromFile", |p, file, r| built(pm_from_file::PmFromFile::new(p, file, r)))
-    },
+    with_param("pm", |p, _, _| ready(pm::Pm::new(p))),
+    OperatorSpec { aliases: &["pmf"], ..with_param("pmFromFile", |p, file, r| built(pm::Pm::from_files(p, file, r))) },
     with_param("rbl", |p, _, _| ready(rbl::Rbl::new(p))),
     OperatorSpec { regex_param: true, ..with_param("rx", |p, _, _| built(rx::Rx::new(p))) },
     OperatorSpec { regex_param: true, ..with_param("rxGlobal", |p, _, _| built(rx::Rx::global(p))) },

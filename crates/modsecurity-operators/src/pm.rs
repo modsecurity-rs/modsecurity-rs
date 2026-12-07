@@ -110,35 +110,17 @@ pub struct Pm {
 }
 
 impl Pm {
-    pub fn new(param: Param) -> Result<Self, String> {
+    pub fn new(param: Param) -> Self {
         let op_parm = parse_pm_content(&param.literal);
         // The phrases are the white space separated words of the parameter.
         let p = Matcher::new(op_parm.split(|c| modsecurity_compat::chars::is_space(*c)));
-        Ok(Self::with_matcher("Pm", param, p))
+        Self::with_matcher("Pm", param, p)
     }
 
     /// An operator named `name` in messages that searches the phrases of
-    /// `p`: used by `@pmFromFile` / `@pmf`.
+    /// `p`.
     pub(crate) fn with_matcher(name: &'static str, param: Param, p: Matcher) -> Self {
         Pm { name, param, p }
-    }
-
-    /// Searches `input` for the first phrase; a match is recorded with its
-    /// position and, with `capture`, stored in
-    /// `TX.0`. Shared by the `@pm` family.
-    pub(crate) fn evaluate_pm(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let rc = self.p.find(input);
-
-        if let Some((offset, m)) = rc {
-            cx.offset((offset + 1).saturating_sub(m.len()), m.len());
-
-            if cx.captures() {
-                cx.set_capture(0, m.to_vec());
-                crate::ms_dbg!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(m));
-            }
-        }
-
-        rc.is_some()
     }
 }
 
@@ -151,8 +133,21 @@ impl Operator for Pm {
         Some(&self.param)
     }
 
+    /// Searches `input` for the first phrase; a match is recorded with its
+    /// position and, with `capture`, stored in `TX.0`.
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        self.evaluate_pm(cx, input)
+        let rc = self.p.find(input);
+
+        if let Some((offset, m)) = rc {
+            cx.offset((offset + 1).saturating_sub(m.len()), m.len());
+
+            if cx.captures() {
+                cx.set_capture(0, m.to_vec());
+                crate::ms_dbg!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(m));
+            }
+        }
+
+        rc.is_some()
     }
 
     fn never_matches_plain(&self) -> bool {
@@ -214,7 +209,7 @@ mod tests {
 
     #[test]
     fn pm_matches() {
-        let op = Pm::new(Param::from_text("foo bar")).unwrap();
+        let op = Pm::new(Param::from_text("foo bar"));
         assert!(eval(&op, b"xxBARxx"));
         assert!(!eval(&op, b"baz"));
     }

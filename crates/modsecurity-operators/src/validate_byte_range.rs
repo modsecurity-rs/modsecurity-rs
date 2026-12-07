@@ -61,15 +61,14 @@ impl Operator for ValidateByteRange {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let mut count = 0usize;
+        let mut out_of_range = false;
         for (i, &x) in input.iter().enumerate() {
             if self.table[usize::from(x >> 3)] & (1 << (x & 0x7)) == 0 {
                 cx.offset(i, 1);
-                count += 1;
+                out_of_range = true;
             }
         }
-
-        count != 0
+        out_of_range
     }
 }
 

@@ -23,16 +23,11 @@ impl Operator for EndsWith {
         Some(&self.param)
     }
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let mut ret = false;
         let p = cx.param(&self.param);
-
-        if input.len() >= p.len() {
-            ret = input.ends_with(&p);
-            if ret {
-                cx.offset(input.len() - p.len(), p.len());
-            }
+        let matched = input.ends_with(&p);
+        if matched {
+            cx.offset(input.len() - p.len(), p.len());
         }
-
-        ret
+        matched
     }
 }

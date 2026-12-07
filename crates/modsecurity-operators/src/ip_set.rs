@@ -54,11 +54,6 @@ impl IpSet {
         self.add_from_buffer(&content)
     }
 
-    /// Adds the entries of `content` (a downloaded list).
-    pub fn add_from_content(&mut self, content: &[u8]) -> Result<(), String> {
-        self.add_from_buffer(content)
-    }
-
     /// Adds the comma separated entries of `entries`, without the
     /// whitespace around each (empty ones are skipped). An invalid entry
     /// is an error that names it; the entries before it stay.

@@ -25,13 +25,10 @@ impl Operator for BeginsWith {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let p = cx.param(&self.param);
 
-        if input.len() < p.len() {
-            false
-        } else if input.starts_with(&p) {
+        let matched = input.starts_with(&p);
+        if matched {
             cx.offset(0, p.len());
-            true
-        } else {
-            false
         }
+        matched
     }
 }

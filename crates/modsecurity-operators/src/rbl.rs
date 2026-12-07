@@ -25,8 +25,8 @@ pub enum RblProvider {
 
 #[derive(Debug)]
 pub struct Rbl {
+    /// The name of the list.
     param: Param,
-    service: Vec<u8>,
     provider: RblProvider,
 }
 
@@ -55,8 +55,7 @@ fn reversed_nibbles(ip: Ipv6Addr) -> String {
 
 impl Rbl {
     pub fn new(param: Param) -> Self {
-        let service = param.literal.clone();
-        let contains = |needle: &[u8]| service.windows(needle.len()).any(|w| w == needle);
+        let contains = |needle: &[u8]| param.literal.windows(needle.len()).any(|w| w == needle);
         let provider = if contains(b"httpbl.org") {
             RblProvider::Httpbl
         } else if contains(b"uribl.com") {
@@ -66,17 +65,17 @@ impl Rbl {
         } else {
             RblProvider::Other
         };
-        Rbl { param, service, provider }
+        Rbl { param, provider }
     }
 
     /// The DNS name to query for `ip_str`: the reversed address before the
     /// list's name (the four numbers of an IPv4 address, the 32 nibbles of
     /// an IPv6 address), or the value itself when it is not exactly an
-    /// address. Empty when there is nothing to query: the list needs
+    /// address. `None` when there is nothing to query: the list needs
     /// `SecHttpBlKey` and it is not set, or the address is an IPv6 one and
     /// the list is httpbl.org, which has IPv4 addresses only.
-    pub fn map_ip_to_address(&self, ip_str: &[u8], cx: &dyn Context) -> Vec<u8> {
-        let key: Vec<u8> = cx.httpbl_key().to_vec();
+    fn query_name(&self, ip_str: &[u8], cx: &dyn Context) -> Option<Vec<u8>> {
+        let service = &self.param.literal;
 
         let Some(ip) = ip_address(ip_str) else {
             crate::ms_dbg!(
@@ -87,10 +86,11 @@ impl Rbl {
             );
             let mut addr = ip_str.to_vec();
             addr.push(b'.');
-            addr.extend_from_slice(&self.service);
-            return addr;
+            addr.extend_from_slice(service);
+            return Some(addr);
         };
 
+        let key = cx.httpbl_key();
         let needs_key = self.provider == RblProvider::Httpbl;
         if needs_key && key.is_empty() {
             crate::ms_dbg!(
@@ -98,7 +98,7 @@ impl Rbl {
                 0,
                 "Missing RBL key, cannot continue with the operator execution, please set the key using: SecHttpBlKey"
             );
-            return Vec::new();
+            return None;
         }
 
         let mut addr = match ip {
@@ -113,20 +113,16 @@ impl Rbl {
                     "RBL lookup of {} skipped: httpbl.org lists IPv4 addresses only.",
                     String::from_utf8_lossy(ip_str)
                 );
-                return Vec::new();
+                return None;
             }
             IpAddr::V6(ip) => reversed_nibbles(ip).into_bytes(),
         };
-        addr.extend_from_slice(&self.service);
+        addr.extend_from_slice(service);
 
         if needs_key {
-            let mut a = key;
-            a.push(b'.');
-            a.extend_from_slice(&addr);
-            addr = a;
+            addr = [key, b".", &addr].concat();
         }
-
-        addr
+        Some(addr)
     }
 }
 
@@ -225,12 +221,10 @@ impl Operator for Rbl {
         Some(&self.param)
     }
     fn evaluate(&self, cx: &mut dyn Context, ip_str: &[u8]) -> bool {
-        let host = self.map_ip_to_address(ip_str, cx);
-        let ip_s = String::from_utf8_lossy(ip_str).into_owned();
-
-        if host.is_empty() {
+        let Some(host) = self.query_name(ip_str, cx) else {
             return false;
-        }
+        };
+        let ip_s = String::from_utf8_lossy(ip_str).into_owned();
 
         match resolve(&host) {
             Resolved::Failed => {
@@ -337,13 +331,14 @@ mod tests {
         );
     }
 
-    /// `op.map_ip_to_address(ip)` with `SecHttpBlKey` set to `key`.
+    /// `op.query_name(ip)` with `SecHttpBlKey` set to `key` (empty when
+    /// there is nothing to query).
     fn map(op: &Rbl, ip: &[u8], key: Option<&str>) -> Vec<u8> {
         let cx = crate::test_support::TestContext {
             httpbl_key: key.unwrap_or_default().as_bytes().to_vec(),
             ..Default::default()
         };
-        op.map_ip_to_address(ip, &cx)
+        op.query_name(ip, &cx).unwrap_or_default()
     }
 
     #[test]

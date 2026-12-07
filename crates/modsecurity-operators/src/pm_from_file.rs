@@ -1,20 +1,14 @@
-//! The `@pmFromFile` (`@pmf`) operator.
+//! The `@pmFromFile` (`@pmf`) operator: `@pm` with the phrases read (one
+//! per line) from local files or `https://` resources.
 
 use crate::pm::{Matcher, Pm};
-use crate::{Context, Operator, Param, Resources};
+use crate::{Param, Resources};
 use modsecurity_compat::chars::{getline_split, is_space};
 
-/// `@pmFromFile`: like `@pm`, with the patterns read (one per line) from
-/// local files or `https://` resources.
-#[derive(Debug)]
-pub struct PmFromFile {
-    pub pm: Pm,
-}
-
-impl PmFromFile {
-    /// Reads the phrases of the files and URLs `param` names; `config` is
-    /// the configuration file of the rule.
-    pub fn new(param: Param, config: &str, resources: &dyn Resources) -> Result<Self, String> {
+impl Pm {
+    /// `@pmFromFile`: reads the phrases of the files and URLs `param`
+    /// names; `config` is the configuration file of the rule.
+    pub fn from_files(param: Param, config: &str, resources: &dyn Resources) -> Result<Self, String> {
         let mut contents: Vec<Vec<u8>> = Vec::new();
 
         for token in getline_split(&param.literal, b' ') {
@@ -35,45 +29,27 @@ impl PmFromFile {
             }
         }
 
-        let p = Matcher::new(contents.iter().flat_map(|content| Self::phrases(content)));
-        Ok(PmFromFile { pm: Pm::with_matcher("PmFromFile", param, p) })
-    }
-
-    /// Whether a line is a comment: empty lines and lines whose first non
-    /// blank character is `#`.
-    fn is_comment(s: &[u8]) -> bool {
-        if s.is_empty() {
-            return true;
-        }
-        match s.iter().position(|&c| c == b'#') {
-            Some(pos) => s[..pos].iter().all(|&c| is_space(c)),
-            None => false,
-        }
-    }
-
-    /// The non comment lines of `content` (split at `\n`; a final newline
-    /// does not start another line).
-    fn phrases(content: &[u8]) -> impl Iterator<Item = &[u8]> {
-        getline_split(content, b'\n').filter(|line| !Self::is_comment(line))
+        let p = Matcher::new(contents.iter().flat_map(|content| phrases(content)));
+        Ok(Pm::with_matcher("PmFromFile", param, p))
     }
 }
 
-impl Operator for PmFromFile {
-    fn name(&self) -> &'static str {
-        self.pm.name()
+/// Whether a line is a comment: empty lines and lines whose first non
+/// blank character is `#`.
+fn is_comment(s: &[u8]) -> bool {
+    if s.is_empty() {
+        return true;
     }
+    match s.iter().position(|&c| c == b'#') {
+        Some(pos) => s[..pos].iter().all(|&c| is_space(c)),
+        None => false,
+    }
+}
 
-    fn param(&self) -> Option<&Param> {
-        self.pm.param()
-    }
-
-    fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        self.pm.evaluate_pm(cx, input)
-    }
-
-    fn never_matches_plain(&self) -> bool {
-        self.pm.never_matches_plain()
-    }
+/// The non comment lines of `content` (split at `\n`; a final newline
+/// does not start another line).
+fn phrases(content: &[u8]) -> impl Iterator<Item = &[u8]> {
+    getline_split(content, b'\n').filter(|line| !is_comment(line))
 }
 
 #[cfg(test)]
@@ -82,16 +58,16 @@ mod tests {
 
     #[test]
     fn comments() {
-        assert!(PmFromFile::is_comment(b""));
-        assert!(PmFromFile::is_comment(b"  # x"));
-        assert!(!PmFromFile::is_comment(b"a # x"));
-        assert!(!PmFromFile::is_comment(b"abc"));
+        assert!(is_comment(b""));
+        assert!(is_comment(b"  # x"));
+        assert!(!is_comment(b"a # x"));
+        assert!(!is_comment(b"abc"));
     }
 
     #[test]
     fn missing_file() {
         let param = Param::from_text("/nonexistent/x.txt");
-        let e = PmFromFile::new(param, "/etc/modsec.conf", &crate::test_support::LocalFiles).unwrap_err();
+        let e = Pm::from_files(param, "/etc/modsec.conf", &crate::test_support::LocalFiles).unwrap_err();
         assert!(e.starts_with("Failed to open file: '/nonexistent/x.txt'. Looking at: "), "{}", e);
     }
 }
