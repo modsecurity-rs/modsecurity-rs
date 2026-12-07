@@ -3,7 +3,7 @@
 //!
 //! Usage, from the `test/` directory (the command line of the original
 //! `regression_tests` utility):
-//! `regression_tests [automake] [path[:N]]` — `path` is a directory or a
+//! `regression_tests [path[:N]]` — `path` is a directory or a
 //! single JSON file, `:N` selects the N-th file. Exit status: number of
 //! failed tests.
 //!
@@ -214,18 +214,27 @@ fn actions(r: &mut Status, t: &mut Transaction<'_>, server_log: &Mutex<String>) 
     }
 }
 
+/// What became of a test.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Failed,
+    Passed,
+    /// It needs a feature that is not compiled in.
+    Skipped,
+    /// Its JSON says `enabled: 0`.
+    Disabled,
+    /// With a folded plan: the debug log is all that is not as expected.
+    /// The plan that is not folded decides.
+    DebugLogAlone,
+}
+
 struct Outcome {
-    passed: bool,
-    skipped: bool,
-    disabled: bool,
+    verdict: Verdict,
     reason: String,
     /// The debug log of the transaction.
     debug_log: String,
     /// The plan of the rules has folded steps.
     is_folded: bool,
-    /// With a folded plan: the debug log is all that is not as expected.
-    /// (`passed` is not set.)
-    debug_log_alone: bool,
 }
 
 /// The lines of a debug log without the transaction id they start with.
@@ -243,30 +252,16 @@ fn lines_left_out<'a>(all: &[&'a str], some: &[&str]) -> Option<Vec<&'a str>> {
 
 /// Runs a test, with a folded plan whatever the debug log when `folded`.
 fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
-    let mut out = Outcome {
-        passed: false,
-        skipped: false,
-        disabled: false,
-        reason: String::new(),
-        debug_log: String::new(),
-        is_folded: false,
-        debug_log_alone: false,
-    };
+    let mut out =
+        Outcome { verdict: Verdict::Failed, reason: String::new(), debug_log: String::new(), is_folded: false };
     if t.enabled == 0 {
-        out.disabled = true;
+        out.verdict = Verdict::Disabled;
         out.reason = "JSON disabled".to_string();
         return out;
     }
 
-    // some tests (e.g. issue-1831.json) don't like it when data persists
-    // between runs
-    if cfg!(feature = "lmdb") {
-        let _ = std::fs::remove_file("./modsec-shared-collections");
-        let _ = std::fs::remove_file("./modsec-shared-collections-lock");
-    }
-
     if !t.resource.is_empty() && !resources.contains(&t.resource.as_str()) {
-        out.skipped = true;
+        out.verdict = Verdict::Skipped;
         out.reason = format!("ModSecurity was not compiled with support to: {}", t.resource);
         return out;
     }
@@ -301,7 +296,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
             return out;
         }
         if parser_error_matches(s, &t.parser_error) {
-            out.passed = true;
+            out.verdict = Verdict::Passed;
         } else {
             out.reason = format!(
                 "{}failed!{}\nExpected a parser error.\nExpected: {}\nProduced: {}\n",
@@ -372,11 +367,11 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         out.reason =
             format!("Audit log was not matching the expected results.\n{}Expecting: {}{}", KWHT, RESET, t.audit_log);
     } else if !debug_log_matches {
-        out.debug_log_alone = true;
+        out.verdict = Verdict::DebugLogAlone;
     } else {
-        out.passed = true;
+        out.verdict = Verdict::Passed;
     }
-    if !out.passed && !out.debug_log_alone {
+    if out.verdict == Verdict::Failed {
         out.reason.push_str(&format!(
             "\n{}Debug log:{}\n{}\n{}Error log:{}\n{}\n{}Audit log:{}\n{}\n",
             KWHT,
@@ -398,13 +393,7 @@ fn main() {
     // SAFETY: single threaded at this point (no other threads spawned yet).
     unsafe { std::env::set_var("MODSECURITY", envvar) };
 
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut automake = std::env::var_os("AUTOMAKE_TESTS").is_some();
-    if args.first().map(|a| a == "automake").unwrap_or(false) {
-        automake = true;
-        args.remove(0);
-    }
-    let mut target = args.first().cloned().unwrap_or_else(|| DEFAULT_TEST_PATH.to_string());
+    let mut target = std::env::args().nth(1).unwrap_or_else(|| DEFAULT_TEST_PATH.to_string());
     let mut test_number = 0usize;
     if let Some(pos) = target.find(':') {
         test_number = target[pos + 1..].parse().unwrap_or(0);
@@ -420,10 +409,8 @@ fn main() {
     let mut files = load_tests(&target);
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
-    if !automake {
-        println!("{:>4}{:<50}{:<70}{:<10}", "# ", "File Name", "Test Name", "Passed?");
-        println!("{:>4}{:<50}{:<70}{:<10}", "--- ", "---------", "---------", "-------");
-    }
+    println!("{:>4}{:<50}{:<70}{:<10}", "# ", "File Name", "Test Name", "Passed?");
+    println!("{:>4}{:<50}{:<70}{:<10}", "--- ", "---------", "---------", "-------");
 
     let (mut passed, mut failed, mut disabled, mut skipped) = (0, 0, 0, 0);
     let mut counter = 0;
@@ -439,23 +426,26 @@ fn main() {
             let t = RegressionTest::from_json(path, node);
             let mut o = run_one(&t, &resources, folded);
             with_folded_plans += usize::from(o.is_folded);
-            if o.is_folded && (o.passed || o.debug_log_alone) {
+            let alone = o.verdict == Verdict::DebugLogAlone;
+            if o.is_folded && (o.verdict == Verdict::Passed || alone) {
                 // The same test with a plan that is not folded: it passes,
                 // and has the lines the test looks for.
                 let unfolded = run_one(&t, &resources, false);
                 let (all, log) = (&unfolded.debug_log, &o.debug_log);
-                match lines_left_out(&debug_lines(all), &debug_lines(log)).filter(|_| unfolded.passed) {
+                match lines_left_out(&debug_lines(all), &debug_lines(log))
+                    .filter(|_| unfolded.verdict == Verdict::Passed)
+                {
                     Some(lines) => {
-                        debug_log_alone += usize::from(o.debug_log_alone);
-                        let looked_for = if o.debug_log_alone { ", which the test looks for" } else { "" };
-                        o.passed = true;
+                        debug_log_alone += usize::from(alone);
+                        let looked_for = if alone { ", which the test looks for" } else { "" };
+                        o.verdict = Verdict::Passed;
                         left_out.push_str(&format!("{}: {} ({} lines{looked_for})\n", t.filename, t.name, lines.len()));
                         if shows_lines {
                             lines.iter().for_each(|line| left_out.push_str(&format!("    {line}\n")));
                         }
                     }
                     None => {
-                        o.passed = false;
+                        o.verdict = Verdict::Failed;
                         o.reason = format!(
                             "With a folded plan, the debug log is not the one of the plan that is not folded with \
                              lines left out.\n{}Folded:{}\n{}\n{}Not folded:{}\n{}\n",
@@ -464,35 +454,31 @@ fn main() {
                     }
                 }
             }
-            let label = if o.disabled {
-                disabled += 1;
-                format!("{}disabled{}", KCYN, RESET)
-            } else if o.skipped {
-                skipped += 1;
-                format!("{}skipped!{}", KCYN, RESET)
-            } else if o.passed {
-                passed += 1;
-                format!("{}passed!{}", KGRN, RESET)
-            } else {
-                failed += 1;
-                failures.push_str(&format!(
-                    "{}Test failed.{}{} From: {}{}.\n{}Test name: {}{}.\n{}Reason: {}\n{}\n",
-                    KRED, RESET, KWHT, RESET, t.filename, KWHT, RESET, t.name, KWHT, RESET, o.reason
-                ));
-                format!("{}failed!{}", KRED, RESET)
+            let label = match o.verdict {
+                Verdict::Disabled => {
+                    disabled += 1;
+                    format!("{}disabled{}", KCYN, RESET)
+                }
+                Verdict::Skipped => {
+                    skipped += 1;
+                    format!("{}skipped!{}", KCYN, RESET)
+                }
+                Verdict::Passed => {
+                    passed += 1;
+                    format!("{}passed!{}", KGRN, RESET)
+                }
+                // (A debug log alone is decided above; one that is left is
+                // of a plan that is not folded, and failed.)
+                Verdict::Failed | Verdict::DebugLogAlone => {
+                    failed += 1;
+                    failures.push_str(&format!(
+                        "{}Test failed.{}{} From: {}{}.\n{}Test name: {}{}.\n{}Reason: {}\n{}\n",
+                        KRED, RESET, KWHT, RESET, t.filename, KWHT, RESET, t.name, KWHT, RESET, o.reason
+                    ));
+                    format!("{}failed!{}", KRED, RESET)
+                }
             };
-            if automake {
-                let res = if o.disabled || o.skipped {
-                    "SKIP"
-                } else if o.passed {
-                    "PASS"
-                } else {
-                    "FAIL"
-                };
-                println!(":test-result: {} {}:{}", res, filename, t.name);
-            } else {
-                println!("{:>3} {:<50}{:<70}{}", counter, filename, t.name, label);
-            }
+            println!("{:>3} {:<50}{:<70}{}", counter, filename, t.name, label);
         }
     }
     println!();
@@ -503,15 +489,13 @@ fn main() {
             with_folded_plans, debug_log_alone, left_out
         );
     }
-    if !automake {
-        print!("{}", failures);
-        print!("Ran a total of: {} regression tests - ", failed + passed);
-        if failed == 0 {
-            print!("{}All tests passed. {}", KGRN, RESET);
-        } else {
-            print!("{}{} failed. {}", KRED, failed, RESET);
-        }
-        println!("{}{} skipped test(s). {} disabled test(s).{}", KCYN, skipped, disabled, RESET);
+    print!("{}", failures);
+    print!("Ran a total of: {} regression tests - ", failed + passed);
+    if failed == 0 {
+        print!("{}All tests passed. {}", KGRN, RESET);
+    } else {
+        print!("{}{} failed. {}", KRED, failed, RESET);
     }
+    println!("{}{} skipped test(s). {} disabled test(s).{}", KCYN, skipped, disabled, RESET);
     std::process::exit(failed.min(255));
 }

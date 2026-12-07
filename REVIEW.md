@@ -89,11 +89,9 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** (a) TX on a plain case-insensitive map; (b) as its own step, an insertion-ordered multimap (entries in a `Vec`, an index on the lowercased key), about 150 lines.
 - **Size:** (a) S, (b) L. **Behavior:** the order in which a whole collection is visited (the suites and the differential would show what depends on it).
 
-### C7. `json.rs` in compat: parser and writer are used; the tree is test-only
-- **Where:** `crates/modsecurity-compat/src/json.rs:596-699`, `crates/modsecurity/src/lib.rs:85`.
-- **What:** `JsonValue`, `TreeBuilder`, `parse_tree` are used only by the test runners and three test modules, but ship in the production crate and through `modsecurity::internal`.
-- **Change:** move the tree to `test/common` or behind a `testing` feature.
-- **Size:** S. **Behavior:** none.
+### C7. `json.rs` in compat: the tree is test-only
+- **What:** `JsonValue`, `TreeBuilder`, `parse_tree` (about 100 lines) are used only by the test runners and three test modules, but ship in the production crate and through `modsecurity::internal`.
+- **Looked at, left:** the runners are binaries of the engine crate and reach the tree through its public API; a `testing` feature would have to be required by them and by `cargo test`.
 
 ### C10. libxml2: hand-declared struct layouts and an unchecked minimum version
 - **Where:** `crates/modsecurity-native/src/libxml2.rs:79-112,146-158,193-194,372,384`; `crates/modsecurity-native/build.rs`.
@@ -109,10 +107,10 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Size:** M.
 
 ### C12. The regression runner accepts more than it says
-- **Where:** `crates/modsecurity/src/bin/regression_tests.rs:164-178,207-212,223-228,355-425`.
-- **What:** `parser_error_matches` returns `true` for any produced error when the expected text mentions a syntax error. Removing `./modsec-shared-collections` before each test does nothing after the first test that uses a collection (the environment is a process singleton that keeps the unlinked file mapped); the redb file is not removed at all. The `automake` mode has no caller. `Outcome { passed, skipped, disabled }` is three booleans for one four-way state.
-- **Change:** require the error to come from the syntax stage; namespace collection keys per test; delete the automake path; an enum.
-- **Size:** S (may expose cases that pass by accident).
+- **Where:** `crates/modsecurity/src/bin/regression_tests.rs` (`parser_error_matches`).
+- **What:** `parser_error_matches` returns `true` for any produced error when the expected text mentions a syntax error. Checked: four tests take that path with an error that is not worded as a syntax error (three `id:` values in `action-id.json`, `SecUnicodeMapFile` in `issue-1941.json`), all four refusals of the right thing with a more specific message; there is no criterion for "from the syntax stage" short of listing our messages. Collections persist between the tests of one run (the file is a process singleton).
+- **Done:** one `Verdict` enum; the `automake` mode and the removal of the LMDB file, which did nothing, are gone.
+- **Left:** namespace the collection keys per test.
 
 ### C13. Sentinels and flag-encoded state in the multipart parser
 - **Multipart:** `value_offset` and `FilePart::offset` use 0 as "not set"; `unmatched_boundary: u8` holds 1 or 2; `initialized` / `cleaned_up` bools, and a `process` before `init` logs "no space left in the buffer" (`mod.rs:319`); `type Code = i32` with -1 to -19 (`content_disposition.rs:14`); `quote: u8` with 0 for none; `MultipartPart` carries six filename fields for every form field. (`Uploads::file_limit` / `file_mode` are 0 when not set, which is also what `SecUploadFileLimit 0` means: left.)
