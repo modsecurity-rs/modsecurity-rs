@@ -113,8 +113,8 @@ are the rule's job: apply `url_decode_uni` and friends before `detect_xss`.
 The SQLi detector is a faithful reimplementation rather than a redesign:
 the fingerprint database was learned against libinjection's exact
 tokenizer and folding rules, so both are kept, and libinjection's own
-tokenizer, folding and verdict suites (419 cases) pass unchanged. The
-keyword table and fingerprint database are libinjection 4.0.1's; the
+tokenizer, folding and verdict suites (421 cases) pass unchanged. The
+keyword table and fingerprint database are libinjection 4.0.3's; the
 libinjectionrs crate this replaced shipped older data, which is why this
 detector catches payloads it misses from the same corpora (`1.e`
 obfuscation, `INTO OUTFILE`, `IN BOOLEAN MODE` and the like): about 100 of

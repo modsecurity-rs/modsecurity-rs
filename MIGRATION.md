@@ -153,6 +153,15 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   libinjection's algorithm. It agrees with C++ on every unit and regression
   case and on the CRS differential corpus, but may differ on other inputs.
   libinjection's "parser error" result never occurs (only via the test hooks).
+- **`@detectSQLi` knows MySQL's newer charset introducers** (libinjection
+  4.0.2, libinjection/libinjection#98). *C++:* its bundled libinjection
+  lists `_UTF8` but not `_UTF8MB4`, `_UTF8MB3`, `_UCS2` (misspelled `_USC2`),
+  `_UTF16`, `_UTF16LE`, `_UTF32`, `_GB18030` or `_CP1256`, so `_utf8mb4''`
+  is a bare word and `' OR NOT _utf8mb4''#` is not detected. *Now:* the
+  keyword table is libinjection 4.0.3's, these are types like `_UTF8`, and
+  that input is detected (`s&sc`). An input with `_usc2`, no MySQL charset,
+  is a bare word now. Checked by libinjection's tests 052 and 053
+  (`crates/libinjection/testdata/sqli-suite`).
 - **C++ undefined behaviour / crashes** were given defined behaviour instead
   of being reproduced: reads past buffers in the scanner, `unique_id` and the
   LMDB prefix compare; operators called without a transaction; a leaked XML
