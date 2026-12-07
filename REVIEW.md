@@ -128,7 +128,6 @@ against the code by its reviewer; check it again before changing it.
 Remove an item when it is done.
 
 **Rule set, parser, logs, runners (`R`)**
-- R6. `audit_log/format.rs`: `native_index_line` and `native` push bytes field by field; the timestamp format is written twice; request headers cut their collection off by hand where `h.key()` does. The index line writes `REFERER` twice: keep it, or change it in its own commit.
 - R9. Test runners: `enabled`/`capture`/ports as `i64`; `eval_transformation` returns a constant; `contains`, NUL truncation and the file-name expression repeated; `modsec-rules-check` uses `-1` and an empty string as "failed".
 - Left: `save_if_relevant`'s `bool` (the alternative writes one debug line at three places).
 

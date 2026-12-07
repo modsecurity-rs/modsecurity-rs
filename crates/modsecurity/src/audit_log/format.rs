@@ -20,108 +20,104 @@ pub(crate) fn entry(audit: &AuditLog, t: &Transaction<'_>, parts: Parts) -> Vec<
     }
 }
 
+/// The time of the transaction as the native format writes it.
+fn timestamp(t: &Transaction<'_>) -> String {
+    strftime_local(t.time_stamp, "[%d/%b/%Y:%H:%M:%S %z]")
+}
+
 /// The index line of the native audit log format for an entry stored
 /// in its own file (`SecAuditLogType Concurrent`).
 pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize, md5: &str) -> Vec<u8> {
-    let tstr = crate::utils::system::strftime_local(t.time_stamp, "[%d/%b/%Y:%H:%M:%S %z]");
-    let mut ss: Vec<u8> = Vec::new();
+    // A request header, or `-`.
     let header = |name: &[u8]| {
-        let value = t.vars.request_headers.resolve_first(name)?;
-        Some(t.logged_request_header(name, &value).into_owned())
+        let value = t.vars.request_headers.resolve_first(name);
+        let logged = value.as_ref().map(|value| t.logged_request_header(name, value));
+        dash_if_empty(logged.as_deref()).to_vec()
     };
-    ss.extend_from_slice(&dash_if_empty(header(b"Host").as_deref()));
-    ss.push(b' ');
-    ss.extend_from_slice(&dash_if_empty(Some(t.http.client_ip_address.as_bytes())));
-    ss.push(b' ');
+    let (host, referer, user_agent) = (header(b"Host"), header(b"REFERER"), header(b"User-Agent"));
     let remote_user = crate::variables::computed::remote_user_name(t);
-    ss.extend_from_slice(&dash_if_empty(Some(&remote_user)));
-    ss.push(b' ');
-    ss.extend_from_slice(tstr.as_bytes());
-    ss.push(b' ');
-    ss.push(b'"');
-    ss.extend_from_slice(&dash_if_empty(Some(t.vars.request_method.value())));
-    ss.push(b' ');
-    ss.extend_from_slice(&t.logged_uri());
-    ss.push(b' ');
-    ss.extend_from_slice(b"HTTP/");
-    ss.extend_from_slice(t.http.http_version.as_bytes());
-    ss.extend_from_slice(b"\" ");
-    ss.extend_from_slice(format!("{} {} ", t.http.http_code_returned, t.http.response_body.len()).as_bytes());
-    ss.extend_from_slice(&dash_if_empty(header(b"REFERER").as_deref()));
-    ss.push(b' ');
-    ss.push(b'"');
-    ss.extend_from_slice(&dash_if_empty(header(b"User-Agent").as_deref()));
-    ss.extend_from_slice(b"\" ");
-    ss.extend_from_slice(t.id.as_bytes());
-    ss.push(b' ');
-    ss.extend_from_slice(&dash_if_empty(header(b"REFERER").as_deref()));
-    ss.push(b' ');
-    ss.extend_from_slice(filename.as_bytes());
-    ss.push(b' ');
-    ss.extend_from_slice(b"0 ");
-    ss.extend_from_slice(size.to_string().as_bytes());
-    ss.push(b' ');
-    ss.extend_from_slice(b"md5:");
-    ss.extend_from_slice(md5.as_bytes());
-    ss.push(b'\n');
-    ss
+    let status_and_length = format!("{} {}", t.http.http_code_returned, t.http.response_body.len());
+    // The referer is written twice, as the C++ library writes it: tools
+    // that read the index count its fields.
+    [
+        &host[..],
+        b" ",
+        dash_if_empty(Some(t.http.client_ip_address.as_bytes())),
+        b" ",
+        dash_if_empty(Some(&remote_user)),
+        b" ",
+        timestamp(t).as_bytes(),
+        b" \"",
+        dash_if_empty(Some(t.vars.request_method.value())),
+        b" ",
+        &t.logged_uri(),
+        b" HTTP/",
+        t.http.http_version.as_bytes(),
+        b"\" ",
+        status_and_length.as_bytes(),
+        b" ",
+        &referer,
+        b" \"",
+        &user_agent,
+        b"\" ",
+        t.id.as_bytes(),
+        b" ",
+        &referer,
+        b" ",
+        filename.as_bytes(),
+        b" 0 ",
+        size.to_string().as_bytes(),
+        b" md5:",
+        md5.as_bytes(),
+        b"\n",
+    ]
+    .concat()
 }
 
-/// The audit log entry in the native format, with the given parts.
+/// The audit log entry in the native format, with the given parts. Every
+/// line starts with `prefix`.
 pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &str) -> Vec<u8> {
-    let tstr = crate::utils::system::strftime_local(t.time_stamp, "[%d/%b/%Y:%H:%M:%S %z]");
-    let p = prefix.as_bytes();
     let mut a: Vec<u8> = Vec::new();
-    let line = |a: &mut Vec<u8>, s: &[u8]| {
-        a.extend_from_slice(s);
+    // A line made of `pieces`.
+    let line = |a: &mut Vec<u8>, pieces: &[&[u8]]| {
+        a.extend_from_slice(prefix.as_bytes());
+        for piece in pieces {
+            a.extend_from_slice(piece);
+        }
         a.push(b'\n');
     };
     let section = |a: &mut Vec<u8>, letter: &str| {
-        a.extend_from_slice(p);
-        a.extend_from_slice(format!("--{}-{}--\n", trailer, letter).as_bytes());
+        line(a, &[format!("--{trailer}-{letter}--").as_bytes()]);
     };
     section(&mut a, "A");
-    a.extend_from_slice(p);
-    a.extend_from_slice(tstr.as_bytes());
-    a.extend_from_slice(
-        format!(
-            " {} {} {} {} {}\n",
-            t.id, t.http.client_ip_address, t.http.client_port, t.http.server_ip_address, t.http.server_port
-        )
-        .as_bytes(),
+    let connection = format!(
+        " {} {} {} {} {}",
+        t.id, t.http.client_ip_address, t.http.client_port, t.http.server_ip_address, t.http.server_port
     );
+    line(&mut a, &[timestamp(t).as_bytes(), connection.as_bytes()]);
 
     if parts.contains(Parts::B) {
         section(&mut a, "B");
-        a.extend_from_slice(p);
-        a.extend_from_slice(&dash_if_empty(Some(t.vars.request_method.value())));
-        a.push(b' ');
-        a.extend_from_slice(&t.logged_uri());
-        a.extend_from_slice(b" HTTP/");
-        line(&mut a, t.http.http_version.as_bytes());
+        let method = dash_if_empty(Some(t.vars.request_method.value()));
+        line(&mut a, &[method, b" ", &t.logged_uri(), b" HTTP/", t.http.http_version.as_bytes()]);
         let mut l = Vec::new();
         t.vars.request_headers.resolve(&mut l);
         for h in &l {
-            let pos = "REQUEST_HEADERS:".len();
-            a.extend_from_slice(p);
-            a.extend_from_slice(&h.key_with_collection()[pos.min(h.key_with_collection().len())..]);
-            a.extend_from_slice(b": ");
-            line(&mut a, &t.logged_request_header(h.key(), h.value()));
+            line(&mut a, &[h.key(), b": ", &t.logged_request_header(h.key(), h.value())]);
         }
-        line(&mut a, p);
+        line(&mut a, &[]);
     }
     if parts.contains(Parts::C) {
         let body = t.logged_request_body();
         if !body.is_empty() {
             section(&mut a, "C");
-            a.extend_from_slice(p);
-            line(&mut a, &body);
-            line(&mut a, p);
+            line(&mut a, &[&body]);
+            line(&mut a, &[]);
         }
     }
     if parts.contains(Parts::D) {
         section(&mut a, "D");
-        line(&mut a, p);
+        line(&mut a, &[]);
         // Reserved (intermediary response headers): a header and no
         // content.
     }
@@ -129,25 +125,20 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         let body = to_hex_if_needed(&t.http.response_body, false);
         section(&mut a, "E");
         if !body.is_empty() {
-            a.extend_from_slice(p);
-            line(&mut a, body.as_bytes());
+            line(&mut a, &[body.as_bytes()]);
         }
-        line(&mut a, p);
+        line(&mut a, &[]);
     }
     if parts.contains(Parts::F) {
         section(&mut a, "F");
-        a.extend_from_slice(p);
-        line(&mut a, format!("HTTP/{} {}", t.http.http_version, t.http.http_code_returned).as_bytes());
+        line(&mut a, &[format!("HTTP/{} {}", t.http.http_version, t.http.http_code_returned).as_bytes()]);
         let mut l = Vec::new();
         t.vars.response_headers.resolve(&mut l);
         for h in &l {
-            a.extend_from_slice(p);
-            a.extend_from_slice(h.key());
-            a.extend_from_slice(b": ");
-            line(&mut a, &t.logged_response_header(h.key(), h.value()));
+            line(&mut a, &[h.key(), b": ", &t.logged_response_header(h.key(), h.value())]);
         }
     }
-    line(&mut a, p);
+    line(&mut a, &[]);
     if parts.contains(Parts::G) {
         section(&mut a, "G");
         a.push(b'\n');
@@ -157,10 +148,9 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         section(&mut a, "H");
         let code = Some(t.http.http_code_returned);
         for m in t.outcome.rule_messages.iter().filter(|m| m.audit_log) {
-            a.extend_from_slice(p);
-            line(&mut a, m.log(t, code).as_bytes());
+            line(&mut a, &[m.log(t, code).as_bytes()]);
         }
-        line(&mut a, p);
+        line(&mut a, &[]);
     }
     if parts.contains(Parts::I) {
         // The request body without the content of uploaded files. It
@@ -169,22 +159,21 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         if !parts.contains(Parts::C) {
             let body = t.logged_compact_request_body();
             if !body.is_empty() {
-                a.extend_from_slice(p);
-                line(&mut a, &body);
+                line(&mut a, &[&body]);
             }
         }
-        line(&mut a, p);
+        line(&mut a, &[]);
     }
     // Parts J (the uploaded files) and K (the rules that matched) are a
     // header and no content: the transaction keeps no record of each
     // uploaded file, nor of the rules that matched without a message.
     if parts.contains(Parts::J) {
         section(&mut a, "J");
-        line(&mut a, p);
+        line(&mut a, &[]);
     }
     if parts.contains(Parts::K) {
         section(&mut a, "K");
-        line(&mut a, p);
+        line(&mut a, &[]);
     }
     section(&mut a, "Z");
     a.push(b'\n');
@@ -251,7 +240,7 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     // request
     g.string(b"request");
     g.map_open();
-    g.add("method", &dash_if_empty(Some(t.vars.request_method.value())));
+    g.add("method", dash_if_empty(Some(t.vars.request_method.value())));
     g.add("http_version", t.http.http_version.as_bytes());
     g.add("hostname", t.http.request_host_name.as_bytes());
     g.add("uri", &t.logged_uri());

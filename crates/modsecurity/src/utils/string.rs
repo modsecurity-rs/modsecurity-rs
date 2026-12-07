@@ -9,11 +9,8 @@ pub use modsecurity_compat::chars::{
 };
 
 /// The bytes of `s`, or `-` when it is missing or empty.
-pub fn dash_if_empty(s: Option<&[u8]>) -> Vec<u8> {
-    match s {
-        Some(s) if !s.is_empty() => s.to_vec(),
-        _ => b"-".to_vec(),
-    }
+pub fn dash_if_empty(s: Option<&[u8]>) -> &[u8] {
+    s.filter(|s| !s.is_empty()).unwrap_or(b"-")
 }
 
 /// [`split`] for configuration strings.
