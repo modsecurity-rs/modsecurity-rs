@@ -48,8 +48,7 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
     let mut lines = Lines { text, offset: 0, line: 1 };
     // The usual case: the whole file is read at once.
     if let Some(Ok(statements)) = whole_file.then(|| syntax::parse_file(text)) {
-        for (statement, _) in statements {
-            let Some(statement) = statement else { break };
+        for statement in statements {
             apply(driver, file, &mut lines, statement)?;
         }
         return Ok(());
@@ -451,17 +450,14 @@ impl Builder<'_, '_> {
         if !has_disruptive {
             return self.fail("SecDefaultAction must specify a disruptive action.");
         }
-        let index = phase.index();
-        if self.driver.has_default_actions(index) {
+        if self.driver.has_default_actions(phase) {
             let msg = format!(
                 "SecDefaultActions can only be placed once per phase and configuration context. Phase {} was informed already.",
                 phase.number()
             );
             return self.fail(&msg);
         }
-        let phase_defaults = &mut self.driver.rules.properties.default_actions[index];
-        phase_defaults.transformations.extend(defaults.transformations);
-        phase_defaults.actions.extend(defaults.actions);
+        self.driver.rules.properties.default_actions[phase.index()] = defaults;
         Ok(())
     }
 }

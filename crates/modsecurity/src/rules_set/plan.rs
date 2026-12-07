@@ -200,9 +200,8 @@ impl Replaced {
 
 impl Plan {
     pub(crate) fn compile(rules: &RulesSet) -> Plan {
-        let phases = std::array::from_fn(|phase| {
-            rules.by_phase.at_index(phase).iter().map(|entry| Step::compile(entry, rules)).collect()
-        });
+        let phases = Phase::ALL
+            .map(|phase| rules.by_phase.for_phase(phase).iter().map(|entry| Step::compile(entry, rules)).collect());
         let mut plan = Plan { phases, folded: Default::default() };
         let folds = match rules.folding {
             Folding::Unlogged => !rules.properties.debug_log.enabled(4),
@@ -320,8 +319,7 @@ impl Step {
         if let Some(by) = by {
             return Step::Removed { rule: rule.clone(), by };
         }
-        let mut chain: Vec<Link> =
-            std::iter::successors(Some(&**rule), |r| r.next_in_chain()).map(|r| Link::compile(r, rules)).collect();
+        let mut chain: Vec<Link> = rule.chain().map(|r| Link::compile(r, rules)).collect();
         let first = &chain[0];
         let own = rule.actions().after_tags().iter();
         let keeps_matched_bytes = own
@@ -404,13 +402,11 @@ impl Link {
 
         // The rule's own, then the ones of SecRuleUpdateActionById: of
         // each list, what follows its last `t:none`.
-        let after_last_none = |all: Vec<&Transformation>| {
-            let start = all.iter().rposition(|t| t.is_none()).map_or(0, |i| i + 1);
-            all.into_iter().skip(start).cloned().collect::<Vec<_>>()
-        };
-        list.extend(after_last_none(own.iter().collect()));
-        let updates = rules.properties.exceptions.added_transformations(rule.id());
-        list.extend(after_last_none(updates.iter().collect()));
+        fn after_last_none(all: &[Transformation]) -> &[Transformation] {
+            &all[all.iter().rposition(Transformation::is_none).map_or(0, |i| i + 1)..]
+        }
+        list.extend_from_slice(after_last_none(own));
+        list.extend_from_slice(after_last_none(rules.properties.exceptions.added_transformations(rule.id())));
         list
     }
 
@@ -476,8 +472,7 @@ mod tests {
                 Step::Assign { .. } => "assign".to_string(),
                 Step::Removed { by, .. } => format!("removed by {}", by.directive()),
                 Step::Rule { rule, chain } => {
-                    let links = std::iter::successors(Some(&**rule), |r| r.next_in_chain());
-                    links.zip(chain.iter()).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
+                    rule.chain().zip(chain.iter()).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
                 }
             })
             .collect()

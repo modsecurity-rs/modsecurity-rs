@@ -18,8 +18,8 @@
 //!
 //! let source = Source::new(b"SecRule ARGS \"@rx attack\" \"id:1,deny\"\n");
 //! let mut statements = parse_file(source.text()).unwrap();
-//! let (statement, _end) = statements.next().unwrap();
-//! assert!(matches!(statement.unwrap().directive, Directive::Rule { .. }));
+//! let statement = statements.next().unwrap();
+//! assert!(matches!(statement.directive, Directive::Rule { .. }));
 //! ```
 
 #![forbid(unsafe_code)]
@@ -192,14 +192,14 @@ pub struct SyntaxError {
     pub message: String,
 }
 
-/// Reads a whole configuration: its statements, in order (`None` for the
-/// end), each with the offset after it. Fails at the first syntax error;
-/// [`parse_statement`] then reads the statements before it one by one.
-pub fn parse_file(text: &str) -> Result<impl Iterator<Item = (Option<Statement<'_>>, usize)>, SyntaxError> {
+/// Reads a whole configuration: its statements, in order. Fails at the
+/// first syntax error; [`parse_statement`] then reads the statements
+/// before it one by one.
+pub fn parse_file(text: &str) -> Result<impl Iterator<Item = Statement<'_>>, SyntaxError> {
     let file = SecLang::parse(Rule::file, text).map_err(|e| syntax_error(text, 0, &e))?;
     let statements =
         file.into_iter().next().expect("a file").into_inner().filter(|p| p.as_rule() == Rule::directive_statement);
-    Ok(statements.map(|p| statement_from_pair(0, p)))
+    Ok(statements.filter_map(|p| statement_from_pair(0, p).0))
 }
 
 /// Reads the next statement of `text` from byte offset `from`. Returns the

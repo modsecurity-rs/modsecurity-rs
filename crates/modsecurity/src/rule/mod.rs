@@ -200,6 +200,11 @@ impl Rule {
         self.chain.next.as_deref()
     }
 
+    /// This rule and the rules that continue it.
+    pub fn chain(&self) -> impl Iterator<Item = &Rule> {
+        std::iter::successors(Some(self), |r| r.next_in_chain())
+    }
+
     pub(crate) fn next_in_chain_mut(&mut self) -> Option<&mut Rule> {
         self.chain.next.as_deref_mut()
     }

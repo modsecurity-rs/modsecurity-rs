@@ -69,9 +69,10 @@ impl Driver {
         }
     }
 
-    /// Whether a `SecDefaultAction` is set for the phase with the index
-    /// `phase`, by this load or by the rule set it loads into.
-    pub(crate) fn has_default_actions(&self, phase: usize) -> bool {
+    /// Whether a `SecDefaultAction` is set for `phase`, by this load or
+    /// by the rule set it loads into.
+    pub(crate) fn has_default_actions(&self, phase: Phase) -> bool {
+        let phase = phase.index();
         self.default_actions_taken[phase] || !self.rules.properties.default_actions[phase].is_empty()
     }
 
@@ -159,12 +160,9 @@ impl Driver {
 
     fn parse_bytes_with(&mut self, f: &[u8], reference: &str, whole_file: bool) -> Result<(), String> {
         self.last_rule = None;
-        let idx = self.add_filename(Self::reference_name(reference));
+        let name = if reference.is_empty() { "<<reference missing or not informed>>" } else { reference };
+        let idx = self.add_filename(name.to_string());
         crate::parser::build::load_with(self, f, idx, whole_file).map_err(|failed| failed.0)
-    }
-
-    fn reference_name(reference: &str) -> String {
-        if reference.is_empty() { "<<reference missing or not informed>>".to_string() } else { reference.to_string() }
     }
 
     /// `parse_bytes`, reading the statements of the top file one by one (the

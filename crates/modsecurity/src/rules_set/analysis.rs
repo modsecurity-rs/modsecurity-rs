@@ -521,7 +521,7 @@ type RuleLink<'a> = (&'a Rule, &'a Link);
 
 /// The rules of the chain of `rule`, each with its plan.
 fn links<'a>(rule: &'a Rule, chain: &'a [Link]) -> Vec<RuleLink<'a>> {
-    std::iter::successors(Some(rule), |r| r.next_in_chain()).zip(chain).collect()
+    rule.chain().zip(chain).collect()
 }
 
 /// The actions that run when the chain of a rule matched, with what the

@@ -16,12 +16,12 @@ impl RulesByPhase {
     }
 
     /// Merges `from` into `self` phase by phase, refusing duplicated
-    /// ids (see [`Entry::unique_id`]). Returns the number of appended rules. On a duplicate
-    /// the phases before it stay appended.
+    /// ids (see [`Entry::unique_id`]). Returns the number of appended
+    /// rules. On a duplicate the phases before it stay appended.
     pub fn append(&mut self, from: &RulesByPhase) -> Result<usize, String> {
         let mut ids: Vec<u64> = self.rules_at_phase.iter().flatten().filter_map(|r| r.unique_id()).collect();
         ids.sort();
-        let mut amount_of_rules = 0;
+        let mut appended = 0;
         for (to, from) in self.rules_at_phase.iter_mut().zip(&from.rules_at_phase) {
             // Check the entire phase before appending any of it. Keep the
             // original destination ids throughout the merge: source ids are
@@ -30,9 +30,9 @@ impl RulesByPhase {
                 return Err(format!("Rule id: {} is duplicated\n", id));
             }
             to.extend(from.iter().cloned());
-            amount_of_rules += from.len();
+            appended += from.len();
         }
-        Ok(amount_of_rules)
+        Ok(appended)
     }
 
     pub fn dump(&self) {
@@ -42,11 +42,6 @@ impl RulesByPhase {
                 println!("    Rule ID: {}--{:p}", rule.reference(), rule);
             }
         }
-    }
-
-    /// The rules of the phase with the index `phase`.
-    pub(crate) fn at_index(&self, phase: usize) -> &[Entry] {
-        &self.rules_at_phase[phase]
     }
 
     pub fn for_phase(&self, phase: Phase) -> &[Entry] {

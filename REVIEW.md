@@ -128,14 +128,10 @@ against the code by its reviewer; check it again before changing it.
 Remove an item when it is done.
 
 **Rule set, parser, logs, runners (`R`)**
-- R3. `modsecurity-seclang` `parse_file` yields `(Option<Statement>, usize)`: the option is never `None` there and the offset is unused (`parser/build.rs:50-55`).
 - R6. `audit_log/format.rs`: `native_index_line` and `native` push bytes field by field; the timestamp format is written twice; request headers cut their collection off by hand where `h.key()` does. The index line writes `REFERER` twice: keep it, or change it in its own commit.
-- R7. `parser/build.rs`: `Rule::new` with six positional arguments three times; the invalid rule id message twice; `sec_default_action` extends defaults it just found empty.
+- R7. `parser/build.rs`: `Rule::new` with six positional arguments three times; the invalid rule id message twice.
 - R8. `properties.rs` / `parser/settings.rs`: `upload_tmp_directory` is never set; `SecDataDir` is listed as ignored but is used; `config_xml_parse_xml_into_args_string(None)` is unreachable; `UnicodeMapHolder` alias.
 - R9. Test runners: `enabled`/`capture`/ports as `i64`; `eval_transformation` returns a constant; `contains`, NUL truncation and the file-name expression repeated; `modsec-rules-check` uses `-1` and an empty string as "failed".
-- R10. `rules_set/phases.rs`: `at_index` for one caller, `Vec<u64>` for ids, `amount_of_rules`.
-- R11. `parser/driver.rs`: `has_default_actions(usize)`, `filename` falling back to `""`, `reference_name` with one caller.
-- R12. `plan.rs:395-415`: `after_last_none` collects twice; `successors(.., next_in_chain)` written three times (a `Rule::chain()` iterator).
 - R13. `analysis.rs`: a single-use `&dyn Fn` closure (`by`), "path is live" written twice, three names for the `skipAfter` marker.
 - R14. `audit_log/writer`: `serial.rs` is two one-line functions; `write_index` has one caller; `SERIAL_AUDIT_LOG_BOUNDARY_LENGTH`.
 - R15. `modsecurity-capi` `msc_get_*_body_length` go through `run` (the `&mut` path) for a read.
