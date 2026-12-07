@@ -2,7 +2,7 @@
 //! headers and the body, each step followed by the rules of its phase.
 
 use super::arguments::ArgumentOrigin;
-use super::{BodyDirection, RequestBodyType, Transaction};
+use super::{BodyDirection, BodyProcessor, Transaction};
 use crate::phases::Phase;
 use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::{getline_split, is_space, split};
@@ -192,13 +192,16 @@ impl Transaction<'_> {
 
         if is(b"content-type") {
             let l = value.to_ascii_lowercase();
-            if l.starts_with(b"multipart/form-data") {
-                self.body.request_body_type = Some(RequestBodyType::Multipart);
-                self.vars.reqbody_processor.set(b"MULTIPART", off);
-            }
-            if l.starts_with(b"application/x-www-form-urlencoded") {
-                self.body.request_body_type = Some(RequestBodyType::UrlEncoded);
-                self.vars.reqbody_processor.set(b"URLENCODED", off);
+            let processor = if l.starts_with(b"multipart/form-data") {
+                Some(BodyProcessor::Multipart)
+            } else if l.starts_with(b"application/x-www-form-urlencoded") {
+                Some(BodyProcessor::UrlEncoded)
+            } else {
+                None
+            };
+            if let Some(processor) = processor {
+                self.body.from_content_type = Some(processor);
+                self.vars.reqbody_processor.set(processor.name().as_bytes(), off);
             }
         }
 

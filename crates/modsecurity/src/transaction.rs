@@ -54,22 +54,29 @@ use modsecurity_body::multipart::MultipartPartTmpFile;
 #[cfg(feature = "libxml2")]
 use modsecurity_body::xml::Xml;
 
-/// The kind of request body the `Content-Type` header announces (or
-/// `ctl:requestBodyProcessor=URLENCODED` sets).
+/// What parses a request body: the `Content-Type` header says it
+/// (multipart or URL-encoded), or a rule does with
+/// `ctl:requestBodyProcessor` (JSON, XML or URL-encoded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RequestBodyType {
-    /// `multipart/form-data`.
-    Multipart,
+pub enum BodyProcessor {
     /// `application/x-www-form-urlencoded`.
     UrlEncoded,
-}
-
-/// The request body processor a rule chose with
-/// `ctl:requestBodyProcessor`. It takes precedence over the body type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RequestBodyProcessor {
+    /// `multipart/form-data`.
+    Multipart,
     Json,
     Xml,
+}
+
+impl BodyProcessor {
+    /// The name in `REQBODY_PROCESSOR`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BodyProcessor::UrlEncoded => "URLENCODED",
+            BodyProcessor::Multipart => "MULTIPART",
+            BodyProcessor::Json => "JSON",
+            BodyProcessor::Xml => "XML",
+        }
+    }
 }
 
 /// Which body a piece is for.
@@ -110,10 +117,12 @@ pub(crate) struct HttpData {
 /// Request body processing: the body's type, the processor chosen for it
 /// and the processors' state.
 pub(crate) struct BodyProcessing {
-    /// From the `Content-Type` (`None`: no type with a processor).
-    pub(crate) request_body_type: Option<RequestBodyType>,
-    /// From `ctl:requestBodyProcessor` (`None`: none was chosen).
-    pub(crate) request_body_processor: Option<RequestBodyProcessor>,
+    /// The processor of the `Content-Type` (`None`: a type without one).
+    /// `ctl:requestBodyProcessor=URLENCODED` replaces it.
+    pub(crate) from_content_type: Option<BodyProcessor>,
+    /// The JSON or XML processor a rule chose with
+    /// `ctl:requestBodyProcessor`, which comes first.
+    pub(crate) chosen: Option<BodyProcessor>,
     #[cfg(feature = "libxml2")]
     pub(crate) xml: Option<Box<Xml>>,
     pub(crate) json: Json,
@@ -243,8 +252,8 @@ impl<'a> Transaction<'a> {
             ),
             variable_envs: BTreeMap::new(),
             body: BodyProcessing {
-                request_body_type: None,
-                request_body_processor: None,
+                from_content_type: None,
+                chosen: None,
                 #[cfg(feature = "libxml2")]
                 xml: None,
                 json: Json::new(),

@@ -7,35 +7,19 @@ use std::sync::Arc;
 
 use crate::transaction::arguments::{ArgumentOrigin, ArgumentWriter};
 use crate::transaction::sanitize::ParsedBody;
-use crate::transaction::{BodyDirection, RequestBodyProcessor, RequestBodyType, Transaction};
+use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_body::multipart::{self, Entries, Flag, Multipart, MultipartPartTmpFile, Uploads};
 
-/// How a request body is parsed.
-enum Processor {
-    #[cfg(feature = "libxml2")]
-    Xml,
-    Json,
-    Multipart,
-    UrlEncoded,
-    /// Nothing is known about the body: it is not parsed.
-    None,
-}
-
 impl Transaction<'_> {
     /// The processor of the request body: the one a rule chose with
-    /// `ctl:requestBodyProcessor`, or the one of the Content-Type.
-    fn request_body_processor(&self) -> Processor {
+    /// `ctl:requestBodyProcessor`, or the one of the Content-Type. `None`:
+    /// nothing is known about the body, and it is not parsed.
+    fn request_body_processor(&self) -> Option<BodyProcessor> {
         // Without libxml2 a body chosen as XML is parsed according to its
         // type.
-        match (self.body.request_body_processor, self.body.request_body_type) {
-            #[cfg(feature = "libxml2")]
-            (Some(RequestBodyProcessor::Xml), _) => Processor::Xml,
-            (Some(RequestBodyProcessor::Json), _) => Processor::Json,
-            (_, Some(RequestBodyType::Multipart)) => Processor::Multipart,
-            (_, Some(RequestBodyType::UrlEncoded)) => Processor::UrlEncoded,
-            _ => Processor::None,
-        }
+        let chosen = self.body.chosen.filter(|&p| cfg!(feature = "libxml2") || p != BodyProcessor::Xml);
+        chosen.or(self.body.from_content_type)
     }
 
     /// Parses the request body with its processor, and sets `REQBODY_ERROR`
@@ -46,24 +30,24 @@ impl Transaction<'_> {
         // parsed).
         let over_limit = self.request_body_over_no_files_limit();
         match self.request_body_processor() {
+            Some(BodyProcessor::Xml | BodyProcessor::Json) if over_limit => {}
+            #[cfg(not(feature = "libxml2"))]
+            Some(BodyProcessor::Xml) => {}
             #[cfg(feature = "libxml2")]
-            Processor::Xml if over_limit => {}
-            #[cfg(feature = "libxml2")]
-            Processor::Xml => {
+            Some(BodyProcessor::Xml) => {
                 self.body.parsed = Some(ParsedBody::Xml);
                 let result = self.parse_xml_body();
                 self.set_reqbody_result("XML parsing error: ", result);
             }
-            Processor::Json if over_limit => {}
-            Processor::Json => {
+            Some(BodyProcessor::Json) => {
                 self.body.parsed = Some(ParsedBody::Json);
                 // An empty body is not an error.
                 let result =
                     self.parse_json_body().or_else(|e| if self.http.request_body.is_empty() { Ok(()) } else { Err(e) });
                 self.set_reqbody_result("JSON parsing error: ", result);
             }
-            Processor::Multipart => self.parse_multipart_body(),
-            Processor::UrlEncoded => {
+            Some(BodyProcessor::Multipart) => self.parse_multipart_body(),
+            Some(BodyProcessor::UrlEncoded) => {
                 self.vars.offset += 1;
                 if !over_limit {
                     self.body.parsed = Some(ParsedBody::UrlEncoded);
@@ -78,7 +62,7 @@ impl Transaction<'_> {
                     .extract(ArgumentOrigin::Post, &self.http.request_body, off);
                 }
             }
-            Processor::None => self.set_reqbody_result("", Ok(())),
+            None => self.set_reqbody_result("", Ok(())),
         }
     }
 
@@ -86,7 +70,7 @@ impl Transaction<'_> {
     /// the bodies without files (URL-encoded, JSON, XML). Reports it.
     fn request_body_over_no_files_limit(&mut self) -> bool {
         let body = &self.body;
-        if body.request_body_type != Some(RequestBodyType::UrlEncoded) && body.request_body_processor.is_none() {
+        if body.from_content_type != Some(BodyProcessor::UrlEncoded) && body.chosen.is_none() {
             return false;
         }
         match self.rules.properties.settings.request_body_no_files_limit {

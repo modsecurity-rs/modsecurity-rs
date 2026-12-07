@@ -21,7 +21,6 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 **Design, by what it would simplify most**
 
 1. Settings resolved once, with their defaults in one place (E1).
-2. One body-processor type; one variable-key type; `SetVar` with a write target (E3, E4).
 4. The hash multimap that reproduces libstdc++'s order: needed by one of its two users, 1,189 lines (C6).
 5. Test hooks out of production code (C8, C7); CI gates for the fuzz regressions and the C ABI (C11).
 
@@ -62,11 +61,11 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** one precedence (the child's value wins); the audit log's scalar fields through the same `Option` merge; `fn merge(&mut self, from: &Self)`.
 - **Size:** S-M. **Behavior:** yes (audit log and unicode map precedence across merged configurations): needs a decision and a `MIGRATION.md` entry.
 
-### E3. Four enums for "the body processor"; `REQBODY_PROCESSOR` maintained by hand
-- **Where:** `crates/modsecurity/src/transaction.rs:57-71` (`RequestBodyType`, `RequestBodyProcessor`), `crates/modsecurity/src/actions/ctl.rs:46-51` (`BodyProcessor`), `crates/modsecurity/src/transaction/body.rs:14-38` (`Processor`), `crates/modsecurity/src/actions/context.rs:173-190`, `request.rs:193-203`.
-- **What:** one concept typed four ways and converted between them. The variable text travels as bytes next to the typed value (`cx.set_request_body_processor(RequestBodyProcessor::Json, b"JSON")`), so a caller can pass a mismatching name. `ctl:requestBodyProcessor=URLENCODED` sets the *type*, not the processor: after `=JSON` then `=URLENCODED`, JSON still parses while `REQBODY_PROCESSOR` says URLENCODED (`body.rs:30-36`). Without libxml2 a body chosen as XML silently falls back to the content-type processor (`body.rs:28-32`).
-- **Change:** one `enum BodyProcessor { UrlEncoded, Multipart, Json, Xml }` with `name()`; `BodyProcessing { from_content_type, chosen }` with one `set_chosen(p)` that also writes the variable; effective = `chosen.or(from_content_type)`.
-- **Size:** M. **Behavior:** only the JSON-then-URLENCODED case.
+### E3. `ctl:requestBodyProcessor=URLENCODED` does not undo a chosen JSON or XML
+- **Where:** `crates/modsecurity/src/actions/context.rs` (`set_request_body_processor`), `crates/modsecurity/src/transaction/body.rs` (`request_body_processor`).
+- **What:** (the four types are one `BodyProcessor` now.) `URLENCODED` replaces what the `Content-Type` says, not the processor a rule chose: after `=JSON` then `=URLENCODED`, JSON still parses while `REQBODY_PROCESSOR` says URLENCODED. Without libxml2 a body chosen as XML silently falls back to the content-type processor.
+- **Change:** the last `ctl:requestBodyProcessor` wins.
+- **Size:** S. **Behavior:** the JSON-then-URLENCODED case: owner's decision.
 
 ### E6. `HttpsClient` is the C++ object, and a failed `load_remote` loses its error
 - **Where:** `crates/modsecurity/src/utils/https_client.rs:50-97`, `crates/modsecurity/src/rules_set/mod.rs:140-148`, `crates/modsecurity/src/parser/settings.rs:467-480`, `crates/modsecurity/src/operators/operator.rs:156-159`, `crates/modsecurity/src/audit_log/writer/https.rs:11-25`.

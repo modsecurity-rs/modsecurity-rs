@@ -12,7 +12,7 @@ use crate::rule::Id;
 use crate::rules_set::properties::{
     ParseXmlIntoArgs, RuleEngine, config_xml_parse_xml_into_args_string, rule_engine_state_string,
 };
-use crate::transaction::{RequestBodyProcessor, RequestBodyType};
+use crate::transaction::BodyProcessor;
 use crate::utils::string::split_str;
 
 /// A `ctl:` action.
@@ -40,14 +40,6 @@ pub enum Change {
     RemoveTargetById(Id, String),
     /// `ruleRemoveTargetByTag`: the tag and the target.
     RemoveTargetByTag(String, String),
-}
-
-/// The processors `ctl:requestBodyProcessor` selects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BodyProcessor {
-    Json,
-    Xml,
-    UrlEncoded,
 }
 
 /// What [`parse`] makes of a `ctl:` option.
@@ -202,15 +194,7 @@ impl Action for Ctl {
                 cx.set_parse_xml_into_args(*value);
             }
             Change::RequestBodyAccess(access) => cx.set_request_body_access(*access),
-            Change::RequestBodyProcessor(BodyProcessor::Json) => {
-                cx.set_request_body_processor(RequestBodyProcessor::Json, b"JSON")
-            }
-            Change::RequestBodyProcessor(BodyProcessor::Xml) => {
-                cx.set_request_body_processor(RequestBodyProcessor::Xml, b"XML")
-            }
-            Change::RequestBodyProcessor(BodyProcessor::UrlEncoded) => {
-                cx.set_request_body_type(RequestBodyType::UrlEncoded, b"URLENCODED")
-            }
+            Change::RequestBodyProcessor(processor) => cx.set_request_body_processor(*processor),
             Change::RemoveById(ids) => cx.remove_rules_by_id(ids),
             Change::RemoveByTag(tag) => cx.remove_rules_by_tag(tag.clone()),
             Change::RemoveTargetById(id, target) => cx.remove_target_by_id(*id, target.clone()),
@@ -277,12 +261,12 @@ mod tests {
             vec![(PartsChange::Add, Parts::E), (PartsChange::Remove, Parts::H | Parts::K)]
         );
         run(&["requestBodyProcessor=JSON"], &mut t);
-        assert_eq!(t.body.request_body_processor, Some(RequestBodyProcessor::Json));
+        assert_eq!(t.body.chosen, Some(BodyProcessor::Json));
         assert_eq!(t.vars.reqbody_processor.value(), b"JSON");
         run(&["requestBodyProcessor=XML"], &mut t);
-        assert_eq!(t.body.request_body_processor, Some(RequestBodyProcessor::Xml));
+        assert_eq!(t.body.chosen, Some(BodyProcessor::Xml));
         run(&["requestBodyProcessor=URLENCODED"], &mut t);
-        assert_eq!(t.body.request_body_type, Some(RequestBodyType::UrlEncoded));
+        assert_eq!(t.body.from_content_type, Some(BodyProcessor::UrlEncoded));
         assert_eq!(t.vars.reqbody_processor.value(), b"URLENCODED");
     }
 

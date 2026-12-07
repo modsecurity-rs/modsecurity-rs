@@ -1,7 +1,7 @@
 mod tests {
     use crate::instance::ModSecurity;
     use crate::rules_set::properties::parse_config_number;
-    use crate::transaction::RequestBodyProcessor;
+    use crate::transaction::BodyProcessor;
     use crate::transaction::body::tests::multipart::test_support::{log, new_rules, run};
 
     fn args(body: &[u8], depth: Option<&str>, limit: Option<&str>) -> (Vec<(String, String)>, String) {
@@ -13,7 +13,7 @@ mod tests {
         if let Some(l) = limit {
             rules.properties.settings.arguments_limit = Some(parse_config_number(l).unwrap());
         }
-        let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(RequestBodyProcessor::Json));
+        let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(BodyProcessor::Json));
         let mut l = Vec::new();
         t.vars.args.resolve(&mut l);
         let mut v: Vec<(String, String)> = l
@@ -82,7 +82,7 @@ mod tests {
             .unwrap();
         let logged = |body: &[u8]| {
             let headers: &[(&[u8], &[u8])] = &[(b"Content-Type", b"application/json")];
-            let t = run(&ms, &rules, headers, body, Some(RequestBodyProcessor::Json));
+            let t = run(&ms, &rules, headers, body, Some(BodyProcessor::Json));
             let line = t.rule_messages()[0].error_log(&t);
             let data = line.split("[data \"").nth(1).unwrap().split("\"]").next().unwrap().to_string();
             assert_eq!(t.vars.reqbody_error_msg.value(), t.vars.reqbody_processor_error_msg.value());
@@ -126,13 +126,7 @@ mod tests {
         let body = format!("{{\"{}\":[{values}]}}", "k".repeat(64 << 10));
         let ms = ModSecurity::new();
         let rules = new_rules();
-        let t = run(
-            &ms,
-            &rules,
-            &[(b"Content-Type", b"application/json")],
-            body.as_bytes(),
-            Some(RequestBodyProcessor::Json),
-        );
+        let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body.as_bytes(), Some(BodyProcessor::Json));
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
         assert_eq!(
@@ -146,7 +140,7 @@ mod tests {
     fn repeated_processing_retains_partial_paths_and_error_messages() {
         let ms = ModSecurity::new();
         let rules = new_rules();
-        let mut t = run(&ms, &rules, &[], br#"{"a":[1,2"#, Some(RequestBodyProcessor::Json));
+        let mut t = run(&ms, &rules, &[], br#"{"a":[1,2"#, Some(BodyProcessor::Json));
         let error = t.vars.reqbody_error_msg.value().to_vec();
         assert_eq!(error, b"JSON parsing error: parse error: premature EOF");
         t.http.request_body = b"[3]".to_vec();
@@ -164,7 +158,7 @@ mod tests {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.request_body_json_depth_limit = Some(0);
-        let mut t = run(&ms, &rules, &[], b"[]", Some(RequestBodyProcessor::Json));
+        let mut t = run(&ms, &rules, &[], b"[]", Some(BodyProcessor::Json));
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         t.http.request_body = b"x".to_vec();
         t.process_request_body();

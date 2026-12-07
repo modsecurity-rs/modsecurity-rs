@@ -2671,3 +2671,12 @@ One commit per item; none changes behavior unless it says so.
   direction in `BodyProcessing`, set with the variable in
   `set_body_over_limit`; the engine used to read it back from
   `INBOUND_DATA_ERROR` / `OUTBOUND_DATA_ERROR` by comparing with `b"1"`.
+- **One type for the body processor (E3).** `transaction::BodyProcessor`
+  (`UrlEncoded`, `Multipart`, `Json`, `Xml`, with `name()` for
+  `REQBODY_PROCESSOR`) replaces `RequestBodyType`, `RequestBodyProcessor`,
+  `ctl::BodyProcessor` and the private `Processor` of `body.rs`. A caller
+  can no longer pass a name that does not belong to the processor: the
+  variable is written from the type. What decides is unchanged:
+  `BodyProcessing::chosen` (JSON or XML from a `ctl`) before
+  `from_content_type`, which `ctl:requestBodyProcessor=URLENCODED`
+  replaces.
