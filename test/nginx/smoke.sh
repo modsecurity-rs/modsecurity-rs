@@ -6,16 +6,19 @@
 # part way with an error_page, a response body rejected part way, and a
 # request body nginx cannot read (an invalid chunked body) with an
 # error_page, the QUERY method (a body with GET's meaning), the response
-# headers nginx generates as the client gets them, modsecurity_tx_var, and
-# the module's variables ($modsecurity_intervention, ...).
+# headers nginx generates as the client gets them, modsecurity_tx_var, the
+# module's variables ($modsecurity_intervention, ...), and WebSocket (the
+# handshake is inspected, the messages are not).
 #
-# It builds nothing; it needs curl and bash. Required environment:
+# It builds nothing; it needs curl and bash, and python3 for the WebSocket
+# checks (test/nginx/websocket.py, skipped without it). Required environment:
 #   NGINX_BIN  an nginx binary built --with-compat and
 #              --with-http_auth_request_module (test/crs/run.sh builds one at
 #              target/crs-<name>/nginx/sbin/nginx)
 #   MODULE_SO  the connector module to load, built against that nginx
 #              (NGINX_SOURCE_DIR/NGINX_BUILD_DIR, see connectors/nginx)
-# Optional: WORK_DIR (default target/nginx-smoke), PORT (default 18209).
+# Optional: WORK_DIR (default target/nginx-smoke), PORT (default 18209; the
+# WebSocket backend listens on PORT + 1).
 #
 # Every check is run and reported; the exit status is 1 when one failed.
 set -eu
@@ -25,6 +28,7 @@ for v in NGINX_BIN MODULE_SO; do
     eval "test -n \"\${$v:-}\"" || { echo "set $v" >&2; exit 2; }
 done
 PORT=${PORT:-18209}
+WS_PORT=$((PORT + 1))
 work=${WORK_DIR:-$root/target/nginx-smoke}
 rm -rf "$work"
 mkdir -p "$work/logs" "$work/tmp" "$work/html/static" "$work/html/added" "$work/html/protected" \
@@ -124,6 +128,17 @@ SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1023,phase:2,pass,log"
 #   ModSecurity has a transaction
 SecRule REQUEST_URI "@beginsWith /vars-txvar/" "id:1024,phase:1,deny,status:409,chain"
     SecRule TX:seen "!@streq 0"
+# WebSocket: the handshake is inspected like any request, in phases 1 and 2,
+# and its 101 response in phase 3
+SecRule ARGS:ws "@streq smoke-ws-attack" "id:1030,phase:1,deny,status:403"
+SecRule REQUEST_HEADERS:Sec-WebSocket-Protocol "@streq smoke-ws-proto" "id:1031,phase:2,deny,status:403"
+SecRule REQUEST_URI "@beginsWith /ws/101" "id:1032,phase:3,deny,status:403,chain"
+    SecRule RESPONSE_STATUS "@streq 101" "chain"
+    SecRule RESPONSE_HEADERS:Upgrade "@streq websocket" "chain"
+    SecRule RESPONSE_HEADERS:Connection "@streq upgrade"
+# - the messages are not: neither phase 2 nor phase 4 sees them
+SecRule REQUEST_BODY "@contains smoke-ws-frame" "id:1033,phase:2,deny,status:403"
+SecRule RESPONSE_BODY "@contains smoke-ws-frame" "id:1034,phase:4,deny,status:403"
 RULES
 
 # HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
@@ -169,6 +184,13 @@ http {
         location /vars-errpage/ { error_page 403 /errpage/err.txt; }
         location /vars-off/ { modsecurity off; }
         location /vars-txvar/ { modsecurity_tx_var seen \$modsecurity_intervention; }
+        location /ws/ {
+            proxy_pass http://127.0.0.1:$WS_PORT;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade \$http_upgrade;
+            proxy_set_header Connection upgrade;
+            proxy_read_timeout 10s;
+        }
         location /added/ { add_header X-Smoke-Added smoke-header-value; }
         location /protected/ { auth_request /auth; }
         location = /auth { internal; return 204; }
@@ -196,8 +218,10 @@ SecResponseBodyLimitAction Reject';
 }
 NGX
 
+ws_pid=
 cleanup() {
     "$NGINX_BIN" -p "$work" -c "$work/nginx.conf" -s quit 2>/dev/null || true
+    if [ -n "$ws_pid" ]; then kill "$ws_pid" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 "$NGINX_BIN" -p "$work" -c "$work/nginx.conf"
@@ -398,6 +422,52 @@ vars_line off 'intervention=0 deny=0 rules=-'
 vars_line MULTI 'intervention=0 deny=0 rules=1022,1023'
 vars_line txvar 'intervention=0 deny=0 rules=-'
 vars_line bodylimit 'intervention=1 deny=1 rules=-'
+
+# WebSocket, through a proxied echo backend (test/nginx/websocket.py).
+# ModSecurity inspects the handshake, a GET request, and its 101 response;
+# after the upgrade nginx relays the bytes of the messages between the two
+# connections, past the filters, so no phase sees them.
+if command -v python3 > /dev/null; then
+    python3 "$here/websocket.py" server "$WS_PORT" "$work/logs/ws-backend.log" &
+    ws_pid=$!
+    : > "$work/logs/ws-backend.log"
+    for _ in $(seq 1 50); do
+        bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' sh "$WS_PORT" 2> /dev/null && break
+        sleep 0.1
+    done
+    # ws_check <name> <expected output> <client args...>: the status of the
+    # handshake and the echo of each message, on one line.
+    ws_check() {
+        name=$1 want=$2
+        shift 2
+        got=$(python3 "$here/websocket.py" client "$PORT" "$@" 2>&1 | tr '\n' ' ') || true
+        got=${got% }
+        if [ "$got" = "$want" ]; then pass "$name"; else fail "$name" "got '$got', expected '$want'"; fi
+    }
+    ws_check "WebSocket: a handshake no rule matches is upgraded and messages go both ways" \
+        '101 echo hello echo world' -H 'X-Case: ws' /ws/echo hello world
+    ws_check "WebSocket: phase 1 denies a handshake" 403 -H 'X-Case: ws-deny' '/ws/echo?ws=smoke-ws-attack' hello
+    ws_check "WebSocket: phase 2 denies a handshake" 403 -H 'X-Case: ws-proto' \
+        -H 'Sec-WebSocket-Protocol: smoke-ws-proto' /ws/echo hello
+    ws_check "WebSocket: phase 3 sees the 101 response and its Upgrade and Connection" 403 \
+        -H 'X-Case: ws-101' /ws/101 hello
+    # The backend has seen the handshakes nginx let through: a phase 3 deny
+    # comes after the backend's answer.
+    got=$(cut -d' ' -f1 "$work/logs/ws-backend.log" | tr '\n' ' ')
+    if [ "$got" = 'ws ws-101 ' ]; then pass "WebSocket: a handshake denied in phase 1 or 2 does not reach the backend"
+    else fail "WebSocket: a handshake denied in phase 1 or 2 does not reach the backend" "the backend got: $got"; fi
+    ws_check "WebSocket: the messages are not inspected" '101 echo a smoke-ws-frame' /ws/echo 'a smoke-ws-frame'
+    if grep -qE 'id "103[34]"' "$work/logs/error.log"; then
+        fail "WebSocket: no rule saw a message" "$(grep -E 'id "103[34]"' "$work/logs/error.log" | head -2)"
+    else
+        pass "WebSocket: no rule saw a message"
+    fi
+    vars_line ws 'intervention=0 deny=0 rules=-'
+    vars_line ws-deny 'intervention=1 deny=1 rules=1030'
+    vars_line ws-101 'intervention=1 deny=1 rules=1032'
+else
+    echo "skipped WebSocket: no python3"
+fi
 
 # (The phase 4 deny logs the alert "header already sent": the connector
 # ends a request whose headers are out, as the C module does.)

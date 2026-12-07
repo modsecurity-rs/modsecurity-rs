@@ -226,6 +226,23 @@ modsecurity_use_error_log
 
 Turns on or off ModSecurity error log functionality.
 
+## WebSocket
+
+A WebSocket connection proxied by nginx (`proxy_pass` with the `Upgrade`
+and `Connection` headers set) is inspected up to the upgrade:
+
+* The handshake is a `GET` request like any other: the rules of phases 1
+  and 2 see its URI, arguments and headers (`Sec-WebSocket-Protocol`,
+  `Origin`, ...), and a deny answers it before it reaches the backend.
+* Phase 3 sees the backend's `101 Switching Protocols` response, with its
+  `Upgrade: websocket` and `Connection: upgrade` headers. A deny there
+  answers the client with the deny's status instead of the `101`.
+* The messages are not inspected. After the `101`, nginx relays the bytes of
+  both connections directly, past the module, so neither `REQUEST_BODY` nor
+  `RESPONSE_BODY` sees them. The C module behaves the same.
+* The transaction ends when the connection does: phase 5 and the access log
+  line come when either side closes it.
+
 ## Variables
 
 The module gives nginx these variables, for `log_format` and anywhere else
@@ -280,6 +297,10 @@ Notes:
 
 # Testing
 
+* A smoke test of the module with `SecRuleEngine On` (interventions in each
+  phase, the response headers rules see, the variables, WebSocket):
+  `test/nginx/smoke.sh`, with `NGINX_BIN` and `MODULE_SO` (see the script
+  header).
 * OWASP CRS regression suite through a real nginx:
   `test/crs/run.sh` (at the repository root) with `MODULE_SO` set to the built
   module (see the script header).
