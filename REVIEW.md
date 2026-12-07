@@ -67,12 +67,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** the last `ctl:requestBodyProcessor` wins.
 - **Size:** S. **Behavior:** the JSON-then-URLENCODED case: owner's decision.
 
-### E12. Audit log results as `bool` / `Option<String>`, with a misleading success
-- **Where:** `crates/modsecurity/src/audit_log/mod.rs:290-334`, `crates/modsecurity/src/transaction.rs:345-348`, `crates/modsecurity/src/utils/system.rs:62-77`, `crates/modsecurity/src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.
-- **What:** `save_if_relevant -> bool` returns `true` when the engine is off or the writer is missing, so `process_logging` logs "Request was relevant to be saved" for a transaction with the audit engine off. `create_dir -> Result<(), Option<String>>` can yield "Cannot save the audit log: " with an empty reason. `parallel::write` ignores a failed write of the entry and still writes the index line.
-- **Change:** `enum Saved { Written, EngineOff, NotRelevant }` in a `Result`; a small error enum for `create_dir`; a failed entry write is an error.
-- **Size:** S. **Behavior:** debug-log lines; no index line for an entry that was not written.
-
 ### E13. `append_body`'s `bool`; the response body conditions written twice
 - **Where:** `crates/modsecurity/src/transaction.rs` (`append_body`), `crates/modsecurity/src/inspection.rs` (`ResponseBody::is_inspected`), `crates/modsecurity/src/transaction/body.rs`.
 - **What:** `append_body` returns `false` only for ProcessPartial (Reject and "dropped" both return `true`). `ResponseBody::is_inspected` restates the conditions of `process_response_body`. The `ArgumentWriter { .. }` literal is written three times. (The flags and the limit state of this item are done.)

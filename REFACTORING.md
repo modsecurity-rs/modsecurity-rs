@@ -2723,3 +2723,10 @@ One commit per item; none changes behavior unless it says so.
   with a NUL byte, is reported like any directory that cannot be created.
   This replaces the section "An explicit 'fails without a report'" above.
   Behavior: see `MIGRATION.md`.
+- **A parallel entry that is not written is an error (E12, second
+  part).** See `MIGRATION.md`. The third part of the item is not done and
+  cannot be: `save_if_relevant` returns `true` with the audit engine off,
+  so "Request was relevant to be saved" is logged for a transaction that
+  saved nothing, and the upstream regression test "SecDefaultAction:
+  status + redirect" expects that line of a configuration without an
+  audit engine. The code says so where it returns.

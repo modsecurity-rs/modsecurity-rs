@@ -180,6 +180,11 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   cannot be created. Before, and in C++, the configuration was accepted
   and the audit log had no writer (every entry then logged "Internal
   error, audit log writer is null").
+- **A parallel audit log entry that cannot be written has no index line**:
+  when writing the entry's file fails (a full disk), the debug log says
+  "Cannot save the audit log: Not able to write: FILE. REASON" (level 1)
+  and nothing is added to the index. Before, and in C++, the failure was
+  ignored and the index named a file that was empty or cut short.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

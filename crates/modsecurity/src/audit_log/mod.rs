@@ -284,6 +284,10 @@ impl AuditLog {
             Some(s @ (AuditLogStatus::On | AuditLogStatus::RelevantOnly)) => s,
             None | Some(AuditLogStatus::Off) => {
                 crate::ms_dbg!(t, 5, "Audit log engine was not set.");
+                // `true`: the caller then logs "Request was relevant to be
+                // saved", which the regression test "SecDefaultAction:
+                // status + redirect" (config-secdefaultaction.json) expects
+                // of a configuration without an audit engine.
                 return true;
             }
         };
@@ -705,6 +709,34 @@ mod tests {
         assert_eq!(std::fs::metadata(&day).unwrap().permissions().mode() & 0o777, 0o750 & !umask);
         let file = check_parallel_entry(&storage_json, "id-par4", ts, 0o640 & !umask);
         assert!(std::fs::read_to_string(file).unwrap().contains("\"unique_id\":\"id-par4\""));
+    }
+
+    /// An entry that cannot be written is an error, and has no index
+    /// line. (The write error was ignored, and the index named a file
+    /// that was empty or cut short.)
+    #[test]
+    fn an_entry_that_is_not_written_has_no_index_line() {
+        let d = temp_dir("parfull");
+        let (index, storage) = (p(&d, "index.log"), d.join("entries"));
+        let rules = rules_with(|a| {
+            a.set_type(AuditLogType::Parallel);
+            a.set_file_path1(&index);
+            a.set_storage_dir(storage.to_str().unwrap());
+        });
+        let ms = ModSecurity::new();
+        let mut t = Transaction::with_id(&ms, &rules, "id-full", None);
+        t.time_stamp = 1_700_000_000;
+        // The entry's file is a device that takes no data.
+        let time = |format: &str| crate::utils::system::strftime_local(t.time_stamp, format);
+        let minute = storage.join(time("%Y%m%d")).join(time("%Y%m%d-%H%M"));
+        std::fs::create_dir_all(&minute).unwrap();
+        std::os::unix::fs::symlink("/dev/full", minute.join(format!("{}-id-full", time("%Y%m%d-%H%M%S")))).unwrap();
+
+        let audit = &rules.properties.audit_log;
+        let error = audit.writer.as_ref().unwrap().write(audit, &t, ABFHZ).unwrap_err();
+        assert!(error.starts_with("Not able to write: "), "{error}");
+        assert_eq!(std::fs::read_to_string(&index).unwrap(), "");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

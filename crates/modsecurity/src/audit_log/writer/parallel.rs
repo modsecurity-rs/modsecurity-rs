@@ -87,8 +87,8 @@ pub(super) fn write(
         .mode(audit.file_permission())
         .open(&file_name)
         .map_err(|e| format!("Not able to open: {}. {}", file_name, strerror(e.raw_os_error().unwrap_or(0))))?;
-    // Write errors are ignored.
-    let _ = file.write_all(&log);
+    // No index line for an entry that is not in its file.
+    file.write_all(&log).map_err(|e| format!("Not able to write: {}. {}", file_name, e))?;
     drop(file);
 
     if let Some(index) = index {
