@@ -33,6 +33,14 @@ default-members = [
     "crates/modsecurity-body",
     "crates/modsecurity-capi",
 ]
+# The patched nginx-sys (below) is a vendored crate, not one of ours.
+exclude = ["connectors/nginx/nginx-sys"]
+
+# nginx-sys 0.5.0 with bindgen 0.73.2: 0.72 misplaces the flags of
+# ngx_http_request_t on nginx 1.29.3 and later (see
+# connectors/nginx/nginx-sys/PATCHED.md). Drop when a release has it.
+[patch.crates-io]
+nginx-sys = { path = "connectors/nginx/nginx-sys" }
 
 # What the crates of the engine share (`version.workspace = true`, ...).
 # The nginx connector and the vendored libinjection have their own

@@ -2610,3 +2610,19 @@ command-injection rules, the family it was meant for, it was slower than
 the regex it replaced (each rule ran a replace on every value) and lost
 7 CRS tests, because the bytes it removed are also the context those
 rules look for.
+
+## nginx-sys with bindgen 0.73, in the repository
+
+`connectors/nginx/nginx-sys` is the published `nginx-sys` 0.5.0 with its
+build dependency `bindgen` at 0.73.2 instead of 0.72, given to the
+workspace with `[patch.crates-io]` and excluded from it (its code is not
+ours: no `cargo fmt`, and its lints are its own). bindgen 0.72 puts a bit
+field that would cross a storage unit where the C compiler does not, which
+nginx 1.29.3 (`in_port_t port` before the flags of `ngx_http_request_t`)
+turned into 57 misplaced flags of the request, from `uri_changes` on. The
+connector reads several of them and sets four, so on nginx 1.30 it read the
+wrong bits and wrote into other flags. 0.73.2 agrees with the C compiler
+on all 125 bit fields of the structures the connector uses, on nginx
+1.28.0 and 1.30.8. ngx-rust has the update on main
+(nginx/ngx-rust#338) but no release; main also changes the crate's API.
+`PATCHED.md` there says what differs and when to remove the copy.
