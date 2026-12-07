@@ -30,17 +30,14 @@ fn chained_rule_parent<'r>(t: &'r Transaction<'_>, r: &Rule) -> Option<&'r Rule>
     t.eval.chained_rule_parents.iter().rev().find(|p| p.next_in_chain().is_some_and(|c| std::ptr::eq(c, r))).copied()
 }
 
-/// Walks from `rule` up the chain parents and returns the first rule for
-/// which `has` holds.
-fn find_in_chain<'r>(t: &'r Transaction<'_>, rule: Option<&'r Rule>, has: impl Fn(&Rule) -> bool) -> Option<&'r Rule> {
-    let mut r = rule;
-    while let Some(cur) = r {
-        if has(cur) {
-            return Some(cur);
-        }
-        r = chained_rule_parent(t, cur);
-    }
-    None
+/// Walks from `rule` up the chain parents and returns what `get` gives
+/// for the first rule that has it.
+fn find_in_chain<'r, T>(
+    t: &'r Transaction<'_>,
+    rule: Option<&'r Rule>,
+    get: impl Fn(&'r Rule) -> Option<T>,
+) -> Option<T> {
+    std::iter::successors(rule, |r| chained_rule_parent(t, r)).find_map(get)
 }
 
 /// Appends the value of `RULE:key`, with an empty origin, to `l`.
@@ -52,25 +49,23 @@ fn add_variable_origin(key: &str, value: &[u8], l: &mut Vec<VariableValue>) {
 
 /// `RULE:id`: the id of the rule or of the nearest chain parent with one.
 fn id(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
-    let Some(id) = find_in_chain(t, rule, |r| r.id().is_some()).and_then(|r| r.id()) else {
-        return;
-    };
-    add_variable_origin(RULE_ID, id.to_string().as_bytes(), l);
+    if let Some(id) = find_in_chain(t, rule, Rule::id) {
+        add_variable_origin(RULE_ID, id.to_string().as_bytes(), l);
+    }
 }
 
 /// `RULE:rev`: the revision of the rule or of the nearest chain parent
 /// with one.
 fn rev(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
-    let Some(r) = find_in_chain(t, rule, |r| !r.metadata().rev.is_empty()) else {
-        return;
-    };
-    add_variable_origin(RULE_REV, r.metadata().rev.as_bytes(), l);
+    if let Some(rev) = find_in_chain(t, rule, |r| Some(r.metadata().rev.as_str()).filter(|rev| !rev.is_empty())) {
+        add_variable_origin(RULE_REV, rev.as_bytes(), l);
+    }
 }
 
 /// `RULE:severity`: the severity of the rule or of the nearest chain
 /// parent with one.
 fn severity(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
-    if let Some(severity) = find_in_chain(t, rule, |r| r.has_severity()).and_then(Rule::severity) {
+    if let Some(severity) = find_in_chain(t, rule, Rule::severity) {
         add_variable_origin(RULE_SEVERITY, severity.to_string().as_bytes(), l);
     }
 }
@@ -78,8 +73,8 @@ fn severity(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>
 /// `RULE:logdata`: the expanded `logdata` of the rule or of the nearest
 /// chain parent with one.
 fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
-    if let Some(r) = find_in_chain(t, rule, |r| r.has_log_data())
-        && let Some(text) = expand_rule_text(t, || r.log_data(t))
+    if let Some((r, log_data)) = find_in_chain(t, rule, |r| Some((r, r.actions().log_data()?)))
+        && let Some(text) = expand_rule_text(t, || log_data.string.expand_in_rule(t, r).into_owned())
     {
         add_variable_origin(RULE_LOGDATA, &text, l);
     }
@@ -88,8 +83,8 @@ fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>
 /// `RULE:msg`: the expanded `msg` of the rule or of the nearest chain
 /// parent with one.
 fn msg(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
-    if let Some(r) = find_in_chain(t, rule, |r| r.has_msg())
-        && let Some(text) = expand_rule_text(t, || r.msg(t))
+    if let Some((r, msg)) = find_in_chain(t, rule, |r| Some((r, r.actions().msg()?)))
+        && let Some(text) = expand_rule_text(t, || msg.string.expand_in_rule(t, r).into_owned())
     {
         add_variable_origin(RULE_MSG, &text, l);
     }

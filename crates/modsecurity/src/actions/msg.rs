@@ -11,9 +11,7 @@
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
-use crate::rule::Rule;
 use crate::run_time_string::RunTimeString;
-use crate::transaction::Transaction;
 
 #[derive(Debug)]
 pub struct Msg {
@@ -23,11 +21,6 @@ pub struct Msg {
 impl Msg {
     pub fn with_rts(z: RunTimeString) -> Self {
         Msg { string: z }
-    }
-
-    /// The text, expanded for `t` as a string of `rule`.
-    pub fn data(&self, t: &Transaction<'_>, rule: &Rule) -> Vec<u8> {
-        self.string.expand_in_rule(t, rule).into_owned()
     }
 }
 
@@ -55,6 +48,7 @@ mod tests {
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
     use crate::test_support::*;
+    use crate::transaction::Transaction;
 
     /// msg, logdata, tag, log, nolog, auditlog, noauditlog.
     #[test]
@@ -62,9 +56,8 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![RuleAction::Msg(Msg::with_rts(rts("hello"))), RuleAction::Tag(Tag::with_rts(rts("a/b")))]);
-        assert!(r.has_msg());
         let mut t = Transaction::new(&ms, &rules, None);
-        assert_eq!(r.msg(&t), b"hello");
+        assert_eq!(&*r.actions().msg().unwrap().string.expand_in_rule(&t, &r), b"hello");
         assert!(r.has_expanded_tag("a/b", &t));
 
         let mut rm = RuleMessage::new(&r);

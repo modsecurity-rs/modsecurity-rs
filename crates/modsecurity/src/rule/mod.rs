@@ -264,25 +264,6 @@ impl Rule {
     pub fn has_multimatch(&self) -> bool {
         self.contains_multi_match_action
     }
-    pub fn has_log_data(&self) -> bool {
-        self.actions.log_data().is_some()
-    }
-    pub fn has_msg(&self) -> bool {
-        self.actions.msg().is_some()
-    }
-    pub fn has_severity(&self) -> bool {
-        self.actions.severity().is_some()
-    }
-
-    /// The expanded `logdata` of the rule (empty without one).
-    pub fn log_data(&self, t: &Transaction<'_>) -> Vec<u8> {
-        self.actions.log_data().map(|l| l.data(t, self)).unwrap_or_default()
-    }
-
-    /// The expanded `msg` of the rule (empty without one).
-    pub fn msg(&self, t: &Transaction<'_>) -> Vec<u8> {
-        self.actions.msg().map(|m| m.data(t, self)).unwrap_or_default()
-    }
 
     /// The `severity` of the rule.
     pub fn severity(&self) -> Option<u8> {
