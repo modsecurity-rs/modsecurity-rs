@@ -28,7 +28,7 @@ fn main() {
     let analysis = args.iter().skip(1).any(|a| a == b"--analyze");
     args.retain(|a| a != b"--analyze");
     let mut rules = RulesSet::new();
-    let mut ret = 0;
+    let mut failed = false;
 
     if args.len() < 2 {
         let name = args.first().map(|a| String::from_utf8_lossy(a).into_owned());
@@ -50,33 +50,25 @@ fn main() {
         let path = Path::new(OsStr::from_bytes(arg));
         let r = if std::fs::metadata(path).is_ok() { rules.load_file(path) } else { rules.load_bytes(arg, "") };
 
-        let mut err = String::new();
-        let loaded = match r {
-            Ok(n) => n as i64,
+        match r {
+            Ok(n) => println!("Loaded {n} rules."),
             Err(_) => {
+                // As the original tool reports a failure.
+                println!("Loaded -1 rules.");
                 // The errors are reported (and forgotten) per argument.
-                err = take_parser_error(&mut rules);
-                ret = -1;
-                -1
+                eprintln!("    {}", take_parser_error(&mut rules));
+                failed = true;
             }
-        };
-        println!("Loaded {} rules.", loaded);
-        if !err.is_empty() {
-            eprintln!("    {}", err);
         }
     }
 
-    if analysis && ret == 0 {
+    if analysis && !failed {
         println!();
         print!("{}", analyze(&rules));
         println!();
     }
 
-    if ret < 0 {
-        println!("Test failed.");
-    } else {
-        println!("Test ok.");
-    }
-
-    std::process::exit(ret);
+    println!("{}", if failed { "Test failed." } else { "Test ok." });
+    // The exit status of the original tool: -1.
+    std::process::exit(if failed { 255 } else { 0 });
 }

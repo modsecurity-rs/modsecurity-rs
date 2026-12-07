@@ -24,8 +24,9 @@ struct UnitTest {
     param: String,
     input: Vec<u8>,
     resource: String,
-    ret: i64,
-    capture: i64,
+    /// Whether the operator is expected to match.
+    matches: bool,
+    capture: bool,
     libinjection_override: String,
     output: Vec<u8>,
 }
@@ -43,8 +44,8 @@ impl UnitTest {
             param: lossy(&json_string(v.get("param"))),
             input,
             resource: lossy(&json_string(v.get("resource"))),
-            ret: json_int(v.get("ret")),
-            capture: json_int(v.get("capture")),
+            matches: json_int(v.get("ret")) != 0,
+            capture: json_int(v.get("capture")) != 0,
             libinjection_override: lossy(&json_string(v.get("libinjection_override"))),
             output,
         }
@@ -55,12 +56,13 @@ impl UnitTest {
 /// is not built: nothing matches, except for `@validateByteRange`, where no
 /// byte is in a range that is not valid, so that any byte of the input
 /// matches (`operators/validateByteRange.json`).
-fn unbuilt_operator_result(t: &UnitTest) -> i64 {
-    i64::from(t.name.eq_ignore_ascii_case("validateByteRange") && !t.input.is_empty())
+fn unbuilt_operator_matches(t: &UnitTest) -> bool {
+    t.name.eq_ignore_ascii_case("validateByteRange") && !t.input.is_empty()
 }
 
-/// Returns (ret, output).
-fn eval_operator(t: &UnitTest, transaction: &mut Transaction<'_>) -> (i64, Vec<u8>) {
+/// Whether the operator of `t` matches its input, and `TX:0` when the
+/// test captures.
+fn eval_operator(t: &UnitTest, transaction: &mut Transaction<'_>) -> (bool, Vec<u8>) {
     // `libinjection_override: error`: the detector's parser fails.
     let failing = if t.libinjection_override == "error" { operator_with_a_failing_detector(&t.name) } else { None };
     let op = match failing
@@ -68,22 +70,18 @@ fn eval_operator(t: &UnitTest, transaction: &mut Transaction<'_>) -> (i64, Vec<u
         .unwrap_or_else(|| instantiate_operator(&t.name, &t.param, &t.filename).expect("operator exists"))
     {
         Ok(op) => op,
-        Err(_) => return (unbuilt_operator_result(t), Vec::new()),
+        Err(_) => return (unbuilt_operator_matches(t), Vec::new()),
     };
-    let actions = if t.capture != 0 { vec![RuleAction::Capture(Capture)] } else { Vec::new() };
+    let actions = if t.capture { vec![RuleAction::Capture(Capture)] } else { Vec::new() };
     let rule = Rule::new(RuleActions { actions, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
     let mut rm = new_rule_message(&rule);
     let matched = evaluate_operator(&op, transaction, &rule, &t.input, &mut rm);
-    let mut output = Vec::new();
-    if t.capture != 0
-        && let Some(tx0) = tx_value(transaction, b"0")
-    {
-        output = tx0.to_vec();
-    }
-    (matched as i64, output)
+    let captured = if t.capture { tx_value(transaction, b"0") } else { None };
+    (matched, captured.map(|tx0| tx0.to_vec()).unwrap_or_default())
 }
 
-fn eval_transformation(t: &UnitTest, transaction: &Transaction<'_>) -> (i64, Vec<u8>) {
+/// The input of `t` after its transformation.
+fn eval_transformation(t: &UnitTest, transaction: &Transaction<'_>) -> Vec<u8> {
     // The suite's own spelling of `cmdLine`.
     let name = if t.name == "cmd_line" { "cmdLine" } else { &t.name };
     let mut ret = t.input.clone();
@@ -92,7 +90,7 @@ fn eval_transformation(t: &UnitTest, transaction: &Transaction<'_>) -> (i64, Vec
     if let Some(tfn) = Transformation::named(name) {
         tfn.transform(&mut ret, Some(transaction));
     }
-    (1, ret)
+    ret
 }
 
 /// Whether `t` fails here, as with the C++ library: `phpArgsNames` is not
@@ -134,21 +132,18 @@ fn main() {
                     continue;
                 }
                 let mut transaction = Transaction::new(&ms, &rules, None);
-                let (ret, output, failed_now) = match t.ty.as_str() {
+                // An operator test compares the output only when it expects one.
+                let (matches, output, failed_now) = match t.ty.as_str() {
                     "op" => {
-                        let (ret, output) = eval_operator(&t, &mut transaction);
-                        let f = if ret != t.ret {
-                            true
-                        } else if t.capture != 0 || !t.output.is_empty() {
-                            output != t.output
-                        } else {
-                            false
-                        };
-                        (ret, output, f)
+                        let (matches, output) = eval_operator(&t, &mut transaction);
+                        let compares_output = t.capture || !t.output.is_empty();
+                        let failed = matches != t.matches || (compares_output && output != t.output);
+                        (matches, output, failed)
                     }
                     "tfn" => {
-                        let (ret, output) = eval_transformation(&t, &transaction);
-                        (ret, output.clone(), output != t.output)
+                        let output = eval_transformation(&t, &transaction);
+                        let failed = output != t.output;
+                        (t.matches, output, failed)
                     }
                     other => {
                         eprintln!("Failed. Test type is unknown: << {}", other);
@@ -175,8 +170,9 @@ fn main() {
                         t.param,
                         to_hex_if_needed(&t.input, false)
                     ));
-                    if ret != t.ret {
-                        report.push_str(&format!("Expecting: \"{}\" - returned: \"{}\"\n", t.ret, ret));
+                    if matches != t.matches {
+                        let (expected, returned) = (u8::from(t.matches), u8::from(matches));
+                        report.push_str(&format!("Expecting: \"{expected}\" - returned: \"{returned}\"\n"));
                     }
                     if output != t.output {
                         report.push_str(&format!(

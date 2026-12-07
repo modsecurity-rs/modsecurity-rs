@@ -22,7 +22,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use modsecurity::internal::{Folding, JsonValue, Regex, audit_log_path, debug_log, plan_is_folded, set_folding};
+use modsecurity::internal::{Folding, JsonValue, audit_log_path, debug_log, plan_is_folded, set_folding};
 use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesSet, ServerLogEntry, Transaction};
 
 const DEFAULT_TEST_PATH: &str = "test-cases/regression";
@@ -31,12 +31,12 @@ const DEFAULT_TEST_PATH: &str = "test-cases/regression";
 struct RegressionTest {
     filename: String,
     name: String,
-    enabled: i64,
+    enabled: bool,
     resource: String,
     client_ip: String,
-    client_port: i64,
+    client_port: u16,
     server_ip: String,
-    server_port: i64,
+    server_port: u16,
     hostname: String,
     uri: Vec<u8>,
     method: Vec<u8>,
@@ -49,7 +49,7 @@ struct RegressionTest {
     audit_log: String,
     debug_log: String,
     error_log: String,
-    http_code: i64,
+    http_code: u16,
     parser_error: String,
     rules: String,
 }
@@ -68,11 +68,7 @@ fn object_to_pairs(v: Option<&JsonValue>) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut out = Vec::new();
     if let Some(JsonValue::Object(o)) = v {
         for (k, val) in o {
-            let key = match k.iter().position(|&c| c == 0) {
-                Some(p) => k[..p].to_vec(),
-                None => k.clone(),
-            };
-            out.push((key, json_string(Some(val))));
+            out.push((c_str(k).to_vec(), json_string(Some(val))));
         }
     }
     out
@@ -81,22 +77,23 @@ fn object_to_pairs(v: Option<&JsonValue>) -> Vec<(Vec<u8>, Vec<u8>)> {
 impl RegressionTest {
     fn from_json(filename: &str, node: &JsonValue) -> Self {
         let s = |v: Option<&JsonValue>| lossy(&json_string(v));
+        let u16_of = |v: Option<&JsonValue>| u16::try_from(json_int(v)).unwrap_or(0);
         let mut u = RegressionTest { filename: filename.to_string(), http_code: 200, ..Default::default() };
         let JsonValue::Object(o) = node else {
             return u;
         };
         for (key, val) in o {
             match key.as_slice() {
-                b"enabled" => u.enabled = json_int(Some(val)),
+                b"enabled" => u.enabled = json_int(Some(val)) != 0,
                 b"title" => u.name = s(Some(val)),
                 b"resource" => u.resource = s(Some(val)),
                 b"client" => {
                     u.client_ip = s(val.get("ip"));
-                    u.client_port = json_int(val.get("port"));
+                    u.client_port = u16_of(val.get("port"));
                 }
                 b"server" => {
                     u.server_ip = s(val.get("ip"));
-                    u.server_port = json_int(val.get("port"));
+                    u.server_port = u16_of(val.get("port"));
                     u.hostname = s(val.get("hostname"));
                 }
                 b"request" => {
@@ -136,7 +133,7 @@ impl RegressionTest {
                                 b"audit_log" => u.audit_log = s(Some(v2)),
                                 b"debug_log" => u.debug_log = s(Some(v2)),
                                 b"error_log" => u.error_log = s(Some(v2)),
-                                b"http_code" => u.http_code = json_int(Some(v2)),
+                                b"http_code" => u.http_code = u16_of(Some(v2)),
                                 b"parser_error" => u.parser_error = s(Some(v2)),
                                 _ => {}
                             }
@@ -158,10 +155,6 @@ impl RegressionTest {
         }
         u
     }
-}
-
-fn contains(s: &str, pattern: &str) -> bool {
-    Regex::new(pattern).is_ok_and(|re| re.is_match(s.as_bytes()))
 }
 
 /// Whether the parser error `s` is the expected one.
@@ -198,14 +191,14 @@ fn get_audit_log_content(filename: &str) -> String {
 }
 
 struct Status {
-    status: i64,
+    status: u16,
     location: String,
 }
 
 fn actions(r: &mut Status, t: &mut Transaction<'_>, server_log: &Mutex<String>) {
     if let Some(it) = t.intervention() {
         if it.status != 0 {
-            r.status = i64::from(it.status);
+            r.status = it.status;
         }
         if let Some(u) = &it.url {
             r.location.push_str(&String::from_utf8_lossy(u));
@@ -254,7 +247,7 @@ fn lines_left_out<'a>(all: &[&'a str], some: &[&str]) -> Option<Vec<&'a str>> {
 fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
     let mut out =
         Outcome { verdict: Verdict::Failed, reason: String::new(), debug_log: String::new(), is_folded: false };
-    if t.enabled == 0 {
+    if !t.enabled {
         out.verdict = Verdict::Disabled;
         out.reason = "JSON disabled".to_string();
         return out;
@@ -286,8 +279,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
     }
 
     rules.load("SecDebugLogLevel 9").expect("valid directive");
-    let filename =
-        std::path::Path::new(&t.filename).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let filename = file_name(&t.filename);
     if let Err(e) = rules.load_with_ref(&t.rules, &filename) {
         let s = e.message();
         // Parser error
@@ -320,8 +312,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         }
         clear_audit_log(&audit_path);
 
-        let port = |p: i64| u16::try_from(p).unwrap_or(0);
-        tr.process_connection(&t.client_ip, port(t.client_port), &t.server_ip, port(t.server_port));
+        tr.process_connection(&t.client_ip, t.client_port, &t.server_ip, t.server_port);
         actions(&mut r, &mut tr, &server_log);
 
         tr.process_uri(&t.uri, &t.method, &t.http_version);
@@ -340,7 +331,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         for (name, value) in &t.response_headers {
             tr.add_response_header(name, value);
         }
-        tr.process_response_headers(u16::try_from(r.status).unwrap_or(0), &t.response_protocol);
+        tr.process_response_headers(r.status, &t.response_protocol);
         actions(&mut r, &mut tr, &server_log);
 
         tr.append_response_body(&t.response_body);
@@ -419,8 +410,7 @@ fn main() {
         if test_number != 0 && n + 1 != test_number {
             continue;
         }
-        let filename =
-            std::path::Path::new(path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        let filename = file_name(path);
         for node in tests {
             counter += 1;
             let t = RegressionTest::from_json(path, node);

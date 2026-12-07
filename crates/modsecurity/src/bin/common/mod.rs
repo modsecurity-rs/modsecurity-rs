@@ -77,12 +77,24 @@ pub fn load_tests(path: &str) -> Vec<(String, Vec<JsonValue>)> {
 /// `YAJL_GET_STRING`: the C string of a JSON string (truncated at NUL).
 pub fn json_string(v: Option<&JsonValue>) -> Vec<u8> {
     match v {
-        Some(JsonValue::String(s)) => match s.iter().position(|&c| c == 0) {
-            Some(p) => s[..p].to_vec(),
-            None => s.clone(),
-        },
+        Some(JsonValue::String(s)) => c_str(s).to_vec(),
         _ => Vec::new(),
     }
+}
+
+/// `s` up to its first NUL, as a C string ends.
+pub fn c_str(s: &[u8]) -> &[u8] {
+    s.split(|&c| c == 0).next().unwrap_or_default()
+}
+
+/// The last component of `path`.
+pub fn file_name(path: &str) -> String {
+    std::path::Path::new(path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Whether the regex `pattern` matches somewhere in `s`.
+pub fn contains(s: &str, pattern: &str) -> bool {
+    modsecurity::internal::Regex::new(pattern).is_ok_and(|re| re.is_match(s.as_bytes()))
 }
 
 pub fn json_int(v: Option<&JsonValue>) -> i64 {
@@ -151,8 +163,7 @@ impl CustomDebugLog {
 
     /// `contains(pattern)`: regex search over the whole log.
     pub fn contains(&self, pattern: &str) -> bool {
-        let s = self.log.lock().unwrap();
-        modsecurity::internal::Regex::new(pattern).is_ok_and(|re| re.is_match(s.as_bytes()))
+        contains(&self.log.lock().unwrap(), pattern)
     }
 }
 
