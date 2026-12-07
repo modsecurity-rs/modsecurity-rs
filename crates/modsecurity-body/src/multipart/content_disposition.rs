@@ -123,8 +123,8 @@ impl<'a> Cursor<'a> {
 impl Multipart {
     /// Sets `MULTIPART_INVALID_QUOTING` when `data`, a value not enclosed in
     /// double quotes, contains a single quote.
-    fn validate_quotes(&mut self, cx: &dyn Context, data: &[u8], quote: u8) {
-        if quote == b'"' {
+    fn validate_quotes(&mut self, cx: &dyn Context, data: &[u8], double_quoted: bool) {
+        if double_quoted {
             return;
         }
         for &c in data {
@@ -194,16 +194,16 @@ impl Multipart {
                 return Err(Invalid::NoValue);
             }
 
-            let (value, quote) = if name == b"filename*" {
-                (self.extended_value(cx, mpp, &mut c, offset)?, 0)
+            let (value, double_quoted) = if name == b"filename*" {
+                (self.extended_value(cx, mpp, &mut c, offset)?, false)
             } else if c.at() == Some(b'"') || c.at() == Some(b'\'') {
                 self.quoted_value(&mut c)?
             } else {
-                (c.take_while(Self::is_token_char).to_vec(), 0)
+                (c.take_while(Self::is_token_char).to_vec(), false)
             };
 
             let value_offset = offset.wrapping_add(c.p - value.len());
-            self.set_parameter(cx, mpp, name, value, quote, value_offset)?;
+            self.set_parameter(cx, mpp, name, value, double_quoted, value_offset)?;
 
             // After the value: the end, or a semicolon and the next
             // parameter.
@@ -315,11 +315,12 @@ impl Multipart {
         Ok(c.s[start..c.p].to_vec())
     }
 
-    /// A value in double or single quotes, unescaped, and the quote used.
+    /// A value in double or single quotes, unescaped, and whether the
+    /// quotes are double.
     /// Both quotes are accepted as some backends accept them, but `'` is
     /// invalid: `MULTIPART_INVALID_QUOTING` is set so that the rules can
     /// deal with it.
-    fn quoted_value(&mut self, c: &mut Cursor<'_>) -> Result<(Vec<u8>, u8), Invalid> {
+    fn quoted_value(&mut self, c: &mut Cursor<'_>) -> Result<(Vec<u8>, bool), Invalid> {
         let quote = c.at().unwrap_or_default();
         if quote == b'\'' {
             self.flags.invalid_quoting = true;
@@ -356,7 +357,7 @@ impl Multipart {
             return Err(Invalid::NoClosingQuote);
         }
         c.p += 1; // go over the quote at the end
-        Ok((value, quote))
+        Ok((value, quote == b'"'))
     }
 
     /// Stores the parameter `name` of the header in `mpp`.
@@ -366,12 +367,12 @@ impl Multipart {
         mpp: &mut MultipartPart,
         name: &[u8],
         value: Vec<u8>,
-        quote: u8,
+        double_quoted: bool,
         value_offset: usize,
     ) -> Result<(), Invalid> {
         match name {
             b"name" => {
-                self.validate_quotes(cx, &value, quote);
+                self.validate_quotes(cx, &value, double_quoted);
 
                 cx.add(Entries::MultipartName, &value, &value, value_offset);
 
@@ -402,7 +403,7 @@ impl Multipart {
                     );
                     return Err(Invalid::DuplicateFilename);
                 }
-                self.validate_quotes(cx, &value, quote);
+                self.validate_quotes(cx, &value, double_quoted);
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition filename: {}.", String::from_utf8_lossy(&value));
                 mpp.filename = value;
                 mpp.filename_offset = value_offset;

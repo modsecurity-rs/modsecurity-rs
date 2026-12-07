@@ -108,7 +108,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Left:** namespace the collection keys per test.
 
 ### C13. Sentinels and flag-encoded state in the multipart parser
-- **Multipart:** `value_offset` and `FilePart::offset` use 0 as "not set"; `unmatched_boundary: u8` holds 1 or 2; `type Code = i32` with -1 to -19 (`content_disposition.rs:14`); `quote: u8` with 0 for none; `MultipartPart` carries six filename fields for every form field. (`Uploads::file_limit` / `file_mode` are 0 when not set, which is also what `SecUploadFileLimit 0` means: left.)
+- **Multipart:** `value_offset` and `FilePart::offset` use 0 as "not set"; `unmatched_boundary: u8` holds 1 or 2 (the value of `MULTIPART_UNMATCHED_BOUNDARY`); `MultipartPart` carries six filename fields for every form field. (`Uploads::file_limit` / `file_mode` are 0 when not set, which is also what `SecUploadFileLimit 0` means: left.)
 - **Done:** `multipart::parse` takes the whole body (no `initialized`, `cleaned_up`, `Drop`); XML and JSON are functions with local state; `@rbl` has no `demands_password`.
 - **Left, as its own step:** `process` still moves the body through a 4096-byte buffer one byte at a time, with the bookkeeping of a body that comes in pieces (`buf_offset`, `line_end_at_buffer_end`, the held-back carriage return). Splitting the body into lines in place would remove it; the limits tied to the buffer size (a header line, the pieces of part data in the debug log) must stay what `tests/data/multipart.trace` says.
 - **Size:** M. **Behavior:** none.
