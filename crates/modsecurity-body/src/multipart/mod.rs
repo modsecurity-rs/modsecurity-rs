@@ -194,8 +194,8 @@ pub struct Parsed {
 /// `MULTIPART_*` flags to `cx`, and hands over the temporary files of its
 /// uploads.
 pub fn parse(cx: &mut dyn Context, header: &[u8], body: &[u8], offset: usize) -> Parsed {
-    let mut parser = Multipart::new(header);
-    let seen_data = parser.read_header(cx) && !body.is_empty();
+    let mut parser = Multipart::new();
+    let seen_data = parser.read_header(cx, header) && !body.is_empty();
     if seen_data {
         parser.process(cx, body, offset);
     }
@@ -252,14 +252,11 @@ struct Multipart {
     is_complete: bool,
 
     flags: Flags,
-
-    /// The Content-Type header of the request.
-    header: Vec<u8>,
 }
 
 impl Multipart {
-    /// A parser for a body with the Content-Type `header`.
-    fn new(header: &[u8]) -> Self {
+    /// A parser that has read nothing yet.
+    fn new() -> Self {
         Multipart {
             reqbody_no_files_length: 0,
             error: None,
@@ -278,7 +275,6 @@ impl Multipart {
             reserve: b"",
             is_complete: false,
             flags: Flags::default(),
-            header: header.to_vec(),
         }
     }
 
@@ -289,10 +285,10 @@ impl Multipart {
         self.error = Some(message);
     }
 
-    /// Validates the Content-Type header and extracts the boundary;
+    /// Validates the Content-Type `header` and extracts the boundary;
     /// `false` when the body cannot be parsed.
-    fn read_header(&mut self, cx: &mut dyn Context) -> bool {
-        match self.read_boundary(cx) {
+    fn read_header(&mut self, cx: &mut dyn Context, header: &[u8]) -> bool {
+        match self.read_boundary(cx, header) {
             Ok(()) => true,
             Err(refused) => {
                 if let Some(message) = refused {
@@ -807,7 +803,7 @@ mod tests {
     /// total, as in C++.)
     #[test]
     fn combined_size_of_large_files() {
-        let mut parser = Multipart::new(b"multipart/form-data; boundary=x");
+        let mut parser = Multipart::new();
         for name in [&b"a"[..], b"b"] {
             let mut part = MultipartPart::new();
             part.name = name.to_vec();

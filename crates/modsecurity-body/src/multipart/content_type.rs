@@ -58,41 +58,42 @@ impl Multipart {
         count
     }
 
-    /// Validates the Content-Type header and takes the boundary from it,
-    /// flagging what is unusual about how it is written.
-    pub(super) fn read_boundary(&mut self, cx: &dyn Context) -> Result<(), Refused> {
-        if self.header.is_empty() {
+    /// Validates the Content-Type `header` and takes the boundary from
+    /// it, flagging what is unusual about how it is written.
+    pub(super) fn read_boundary(&mut self, cx: &dyn Context, header: &[u8]) -> Result<(), Refused> {
+        const MIME: &[u8] = b"multipart/form-data";
+        const NAME: &[u8] = b"boundary";
+
+        if header.is_empty() {
             return Err(Some("Multipart: Content-Type header not available."));
         }
-        if self.header.len() > 1024 {
+        if header.len() > 1024 {
             return Err(Some("Multipart: Invalid boundary in C-T (length)."));
         }
 
-        let header = self.header.clone();
-
-        if header.len() < 19 || !header[..19].eq_ignore_ascii_case(b"multipart/form-data") {
+        if !header.get(..MIME.len()).is_some_and(|mime| mime.eq_ignore_ascii_case(MIME)) {
             return Err(Some("Multipart: Invalid MIME type."));
         }
 
         // Two boundaries: two parsers could take different ones.
-        if Self::count_boundary_params(&header) > 1 {
+        if Self::count_boundary_params(header) > 1 {
             return Err(Some("Multipart: Multiple boundary parameters in C-T."));
         }
 
-        let Some(name) = find(&header, b"boundary") else {
+        let Some(name) = find(header, NAME) else {
             // Test for case-insensitive boundary. Allowed by the RFC but
             // highly unusual.
-            if Self::count_boundary_params(&header) > 0 {
+            if Self::count_boundary_params(header) > 0 {
                 return Err(Some("Multipart: Invalid boundary in C-T (case sensitivity)."));
             }
             return Err(Some("Multipart: Boundary not found in C-T."));
         };
-        let after_name = name + 8;
+        let after_name = name + NAME.len();
 
         // Check for extra characters before the boundary: one semicolon
         // is fine.
         let mut seen_semicolon = false;
-        for &c in &header[19..name] {
+        for &c in &header[MIME.len()..name] {
             if is_space(c) {
                 continue;
             }
