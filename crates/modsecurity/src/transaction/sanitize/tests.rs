@@ -370,7 +370,7 @@ fn forms_as_the_engine_reads_them() {
                             Some((n, value))
                                 if {
                                     let mut n = n.as_bytes().to_vec();
-                                    urldecode_nonstrict_inplace(&mut n);
+                                    decode_form(&mut n);
                                     n.eq_ignore_ascii_case(v.key())
                                 } =>
                             {

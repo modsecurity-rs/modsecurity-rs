@@ -6,7 +6,7 @@ use super::{BodyDirection, BodyProcessor, Transaction};
 use crate::phases::Phase;
 use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::{getline_split, is_space, split};
-use modsecurity_transformations::url::uri_decode;
+use modsecurity_transformations::url::percent_decoded;
 
 impl Transaction<'_> {
     /// [`Self::process_connection`] with socket addresses. IPv6 addresses
@@ -58,8 +58,8 @@ impl Transaction<'_> {
             None => uri_s,
             Some(p) => &uri_s[..p],
         };
-        let path_info = uri_decode(path_info_raw);
-        self.http.uri_decoded = uri_decode(uri_s);
+        let path_info = percent_decoded(path_info_raw);
+        self.http.uri_decoded = percent_decoded(uri_s);
 
         let off = self.vars.offset;
         self.vars.request_method.set(method, 0);

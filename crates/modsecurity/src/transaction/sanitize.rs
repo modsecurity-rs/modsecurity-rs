@@ -22,7 +22,7 @@ use std::ops::Range;
 
 use modsecurity_body::json;
 use modsecurity_compat::chars::{find_from, getline_split, is_space};
-use modsecurity_transformations::url::urldecode_nonstrict_inplace;
+use modsecurity_transformations::url::decode_form;
 
 use super::Transaction;
 use super::arguments::argument_separator;
@@ -167,7 +167,7 @@ impl Sanitize {
             let end = form[start..].iter().position(|&c| c == separator).map_or(form.len(), |p| start + p);
             if let Some(eq) = form[start..end].iter().position(|&c| c == b'=') {
                 let mut name = form[start..start + eq].to_vec();
-                urldecode_nonstrict_inplace(&mut name);
+                decode_form(&mut name);
                 hid |= self.apply(Place::Argument, &name, &mut form[start + eq + 1..end]);
             }
             start = end + 1;

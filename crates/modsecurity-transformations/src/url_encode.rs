@@ -67,7 +67,7 @@ mod tests {
         let all: Vec<u8> = (0..=255).collect();
         let mut v = all.clone();
         transform(&mut v);
-        crate::url::urldecode_nonstrict_inplace(&mut v);
+        crate::url::decode_form(&mut v);
         assert_eq!(v, all);
     }
 }

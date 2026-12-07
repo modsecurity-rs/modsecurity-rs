@@ -218,7 +218,7 @@ impl Transformation {
             T::TrimLeft => trim::ltrim(value),
             T::TrimRight => trim::rtrim(value),
             T::UrlDecode => {
-                url::urldecode_nonstrict_inplace(value);
+                url::decode_form(value);
             }
             T::UrlDecodeUni => url_decode_uni::transform(value, context.unicode_map),
             T::UrlEncode => url_encode::transform(value),

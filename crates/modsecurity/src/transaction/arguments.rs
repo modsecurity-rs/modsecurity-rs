@@ -10,7 +10,7 @@ use super::{Transaction, TransactionVariables};
 use crate::rules_set::RulesSet;
 use crate::utils::string::ssplit_pair;
 use crate::variables::variable_origin::VariableOrigin;
-use modsecurity_transformations::url::urldecode_nonstrict_inplace;
+use modsecurity_transformations::url::decode_form;
 
 /// Where an argument comes from. Every argument is in `ARGS`; those of
 /// the query string are also in `ARGS_GET`, those of a URL-encoded form
@@ -91,7 +91,7 @@ impl ArgumentWriter<'_> {
             let part = part.strip_suffix(&[separator]).unwrap_or(part);
             let (mut key, mut value) = ssplit_pair(part, b'=');
             // A bad escape in the name counts as well as one in the value.
-            let invalid_count = urldecode_nonstrict_inplace(&mut key) + urldecode_nonstrict_inplace(&mut value);
+            let invalid_count = decode_form(&mut key) + decode_form(&mut value);
             if invalid_count > 0 {
                 self.vars.url_encoded_error.set_flag(true, self.vars.offset);
             }
