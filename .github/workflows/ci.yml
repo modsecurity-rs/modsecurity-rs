@@ -58,7 +58,8 @@ jobs:
       - run: cargo test ${{ matrix.features }}
 
   # The members outside default-members, and the fuzz targets (their own
-  # workspace): built and linted, not run.
+  # workspace): built and linted; the test of the axum example is run (it
+  # serves on a loopback port).
   others:
     runs-on: ubuntu-latest
     name: nginx connector, axum example, fuzz targets
@@ -89,6 +90,8 @@ jobs:
         run: cargo clippy -p modsecurity-nginx --features nginx-sys/vendored --all-features --all-targets -- -D warnings
       - name: clippy (axum example)
         run: cargo clippy -p modsecurity-axum-example --all-targets -- -D warnings
+      - name: test (axum example)
+        run: cargo test -p modsecurity-axum-example
       # `cargo fuzz build` needs nightly (sanitizers); checking the targets
       # does not.
       - name: check (fuzz targets)

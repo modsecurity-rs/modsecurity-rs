@@ -90,13 +90,14 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 ### C10. libxml2: hand-declared struct layouts and an unchecked minimum version
 - **Where:** `crates/modsecurity-native/src/libxml2.rs:79-112,146-158,193-194,372,384`; `crates/modsecurity-native/build.rs`.
 - **What:** `xmlParserCtxt` (leading members), `xmlError`, `xmlNodeSet`, `xmlXPathObject` and all of `xmlSAXHandler` are transcribed by hand and read/written through. (Done: `build.rs` asks pkg-config for libxml2 2.14 and stops with a message when it is older.)
-- **Change:** the 2.14 context accessors where they exist; a pinned CI image (`ubuntu-latest` installs whatever `libxml2-dev` it has).
+- **Looked at, left:** the 2.14 accessors do not replace `xmlParserCtxt`: `userData` has a getter only and is set around every call, and `myDoc` has to be taken out of the context. `wellFormed` alone could become `xmlCtxtGetStatus`.
+- **Left:** a pinned CI image (`ubuntu-latest` installs whatever `libxml2-dev` it has).
 - **Size:** M. **Behavior:** none.
 
 ### C11. CI gaps
 - (Done: `cargo test` replays `fuzz/regressions/` for the `body` and `seclang` targets, `crates/modsecurity/tests/fuzz_regressions.rs`. The `transaction` target takes `arbitrary` input and is still replayed by hand.)
 - (Done: `crates/modsecurity-capi/tests/abi.rs` compares the exported `msc_*` symbols with `tests/symbols.txt` and checks the SONAME. Signatures are not checked.)
-- `examples/axum/tests/server.rs` is only linted; the connector has `test = false`, so its pure logic has no unit tests; `test/nginx/smoke.sh` is manual.
+- (Done: CI runs the test of the axum example.) The connector has `test = false`, so its pure logic has no unit tests; `test/nginx/smoke.sh` is manual.
 - The `body` fuzz target never sets `SecTmpSaveUploadedFiles` / `SecUploadKeepFiles` (the path of the upload limit is unfuzzed). (Done: the fuzz crate builds the engine with `libxml2` only, so the collections are in memory and there is no HTTPS client.)
 - **Size:** M.
 
