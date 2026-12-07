@@ -2,6 +2,7 @@
 
 use crate::chars::{hex_digit, is_space};
 use crate::in_place;
+use crate::js_decode::low_byte_of_code_point;
 
 /// The escape `s` starts with (CSS, after a backslash): what it decodes
 /// to and its length.
@@ -28,13 +29,9 @@ fn escape(s: &[u8]) -> Option<(Option<u8>, usize)> {
     let digits = rest.iter().take(6).take_while(|&&c| hex_digit(c).is_some()).count();
     if digits > 0 {
         let code_point = rest[..digits].iter().fold(0u32, |acc, &c| acc << 4 | u32::from(hex_digit(c).unwrap_or(0)));
-        let low = code_point as u8;
+        let [.., high, low] = code_point.to_be_bytes();
         let full_width_check = digits == 4 || (digits > 4 && code_point <= 0xffff);
-        let byte = if full_width_check && (code_point >> 8) & 0xff == 0xff && (0x01..0x5f).contains(&low) {
-            low + 0x20
-        } else {
-            low
-        };
+        let byte = if full_width_check { low_byte_of_code_point(high, low) } else { low };
         let space = rest.get(digits).is_some_and(|&c| is_space(c));
         return Some((Some(byte), 1 + digits + usize::from(space)));
     }

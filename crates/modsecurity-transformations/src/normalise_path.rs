@@ -1,9 +1,17 @@
 //! The `t:normalisePath` and `t:normalisePathWin` transformations: remove
 //! self references, back references and repeated slashes from a path.
 
-/// Normalises a path in place (removes self references, back references
-/// and repeated slashes). With `win`, backslashes are separators too: they
-/// become forward slashes first.
+/// `t:normalisePathWin`: backslashes are separators too, so they become
+/// forward slashes first.
+pub fn transform_win(val: &mut Vec<u8>) {
+    for c in val.iter_mut().filter(|c| **c == b'\\') {
+        *c = b'/';
+    }
+    transform(val);
+}
+
+/// `t:normalisePath`: normalises a path in place (removes self references,
+/// back references and repeated slashes).
 ///
 /// The path is rewritten byte by byte: `val[..dst]` is the normalised path
 /// so far, `val[src..]` what is left of the input (`dst <= src`). A segment
@@ -14,12 +22,7 @@
 /// - An absolute path that ends in a back reference to its root keeps the
 ///   root slash, but then loses it as a trailing slash: `/a/..` becomes an
 ///   empty path, `/a/../` becomes `/`.
-pub fn normalize_path_inplace(val: &mut Vec<u8>, win: bool) {
-    if win {
-        for c in val.iter_mut().filter(|c| **c == b'\\') {
-            *c = b'/';
-        }
-    }
+pub fn transform(val: &mut Vec<u8>) {
     let Some(&last) = val.last() else {
         return;
     };
@@ -112,7 +115,11 @@ mod tests {
 
     fn run(input: &[u8], win: bool) -> Vec<u8> {
         let mut v = input.to_vec();
-        normalize_path_inplace(&mut v, win);
+        if win {
+            transform_win(&mut v)
+        } else {
+            transform(&mut v)
+        }
         v
     }
 

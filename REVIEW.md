@@ -141,9 +141,6 @@ Remove an item when it is done.
 **Crates and connector (`S`)**
 - S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate`. Looked at, left: three differences (no empty-literal guard, the name `verifyCC` in the search error, an extra level 9 line) would become conditions of the shared body.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps. Looked at, left: one path would rely on `push_current_key` and `count_array_element` doing nothing in the other kind of container.
-- S12. `css_decode.rs:33-39` repeats `low_byte_of_code_point`.
-- S13. Operators: `validate_url_encoding` arms; `validate_utf8_encoding` deferred lets.
-- S14. `normalize_path_inplace(value, win: bool)`.
 - S15. `body/xml.rs`: `NodeData { has_child }`, `currpath`/`currval`, mutable result juggling in `read` (its order must stay).
 - Nits: `VariableOrigin::new(length, offset)` against the `v<offset>,<length>` it prints; three copies of the hex digit table.
 

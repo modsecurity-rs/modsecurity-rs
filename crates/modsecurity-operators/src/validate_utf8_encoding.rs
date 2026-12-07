@@ -19,83 +19,41 @@ pub enum Utf8Error {
 #[derive(Debug)]
 pub struct ValidateUtf8Encoding;
 
-impl ValidateUtf8Encoding {
-    /// The length of the UTF-8 character at the start of `p_read`.
-    pub fn detect_utf8_character(p_read: &[u8]) -> Result<usize, Utf8Error> {
-        use Utf8Error::*;
-        let length = p_read.len();
-        let unicode_len: usize;
-        let d: u32;
-
-        let Some(&c) = p_read.first() else {
-            return Err(CharactersMissing);
-        };
-        let c32 = u32::from(c);
-        let at = |n: usize| u32::from(p_read[n]);
-
-        if (c & 0x80) == 0 {
-            // If the first byte begins with binary 0 it is a single byte
-            // encoding: single byte unicode (7 bit ASCII equivalent) has no
-            // validation.
-            return Ok(1);
-        } else if (c & 0xE0) == 0xC0 {
-            // If the first byte begins with binary 110 it is a two byte
-            // encoding; check we have at least two bytes.
-            if length < 2 {
-                return Err(CharactersMissing);
-            } else if (at(1) & 0xC0) != 0x80 {
-                // check the second byte starts with binary 10
-                return Err(InvalidEncoding);
-            } else {
-                unicode_len = 2;
-                d = ((c32 & 0x1F) << 6) | (at(1) & 0x3F);
-            }
-        } else if (c & 0xF0) == 0xE0 {
-            // If the first byte begins with binary 1110 it is a three byte
-            // encoding; check we have at least three bytes.
-            if length < 3 {
-                return Err(CharactersMissing);
-            } else if (at(1) & 0xC0) != 0x80 || (at(2) & 0xC0) != 0x80 {
-                // check the second and third bytes start with binary 10
-                return Err(InvalidEncoding);
-            } else {
-                unicode_len = 3;
-                d = ((c32 & 0x0F) << 12) | ((at(1) & 0x3F) << 6) | (at(2) & 0x3F);
-            }
-        } else if (c & 0xF8) == 0xF0 {
-            // If the first byte begins with binary 11110 it is a four byte
-            // encoding; restrict characters to the UTF-8 range
-            // (U+0000 - U+10FFFF).
-            if c >= 0xF5 {
-                return Err(RestrictedCharacter);
-            }
-            if length < 4 {
-                return Err(CharactersMissing);
-            } else if (at(1) & 0xC0) != 0x80 || (at(2) & 0xC0) != 0x80 || (at(3) & 0xC0) != 0x80 {
-                return Err(InvalidEncoding);
-            } else {
-                unicode_len = 4;
-                d = ((c32 & 0x07) << 18) | ((at(1) & 0x3F) << 12) | ((at(2) & 0x3F) << 6) | (at(3) & 0x3F);
-            }
-        } else {
-            // any other first byte is invalid (RFC 3629)
-            return Err(InvalidEncoding);
-        }
-
-        // Surrogates are not characters, nor is anything above U+10FFFF
-        // (RFC 3629): a lead byte F4 followed by 90 to BF.
-        if (0xD800..=0xDFFF).contains(&d) || d > 0x10FFFF {
-            return Err(RestrictedCharacter);
-        }
-
-        // check for overlong
-        if (unicode_len == 4 && d < 0x010000) || (unicode_len == 3 && d < 0x0800) || (unicode_len == 2 && d < 0x80) {
-            // It could be written with fewer bytes.
-            return Err(OverlongCharacter);
-        }
-
-        Ok(unicode_len)
+/// The length of the UTF-8 character at the start of `s` (RFC 3629).
+pub fn detect_utf8_character(s: &[u8]) -> Result<usize, Utf8Error> {
+    use Utf8Error::*;
+    let Some(&lead) = s.first() else {
+        return Err(CharactersMissing);
+    };
+    // The length the lead byte announces, its bits of the code point, and
+    // the first code point that needs that length.
+    let (len, lead_bits, smallest) = match lead {
+        0x00..=0x7F => return Ok(1),
+        0xC0..=0xDF => (2, lead & 0x1F, 0x80),
+        0xE0..=0xEF => (3, lead & 0x0F, 0x800),
+        0xF0..=0xF4 => (4, lead & 0x07, 0x1_0000),
+        // Four bytes that can only be above U+10FFFF.
+        0xF5..=0xF7 => return Err(RestrictedCharacter),
+        // A continuation byte, or a lead byte of five bytes and more.
+        _ => return Err(InvalidEncoding),
+    };
+    let Some(continuation) = s.get(1..len) else {
+        return Err(CharactersMissing);
+    };
+    if continuation.iter().any(|b| b & 0xC0 != 0x80) {
+        return Err(InvalidEncoding);
     }
+    let code_point = continuation.iter().fold(u32::from(lead_bits), |d, b| d << 6 | u32::from(b & 0x3F));
+    // Surrogates are not characters, nor is anything above U+10FFFF: a
+    // lead byte F4 followed by 90 to BF.
+    if (0xD800..=0xDFFF).contains(&code_point) || code_point > 0x10_FFFF {
+        return Err(RestrictedCharacter);
+    }
+    if code_point < smallest {
+        // It could be written with fewer bytes.
+        return Err(OverlongCharacter);
+    }
+    Ok(len)
 }
 
 impl Operator for ValidateUtf8Encoding {
@@ -105,7 +63,7 @@ impl Operator for ValidateUtf8Encoding {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let mut i = 0usize;
         while i < input.len() {
-            let error = match Self::detect_utf8_character(&input[i..]) {
+            let error = match detect_utf8_character(&input[i..]) {
                 Ok(len) => {
                     i += len;
                     continue;
@@ -143,7 +101,7 @@ mod tests {
     #[test]
     fn detect() {
         use Utf8Error::*;
-        let detect = ValidateUtf8Encoding::detect_utf8_character;
+        let detect = detect_utf8_character;
         assert_eq!(detect(b"a"), Ok(1));
         assert_eq!(detect("é".as_bytes()), Ok(2));
         assert_eq!(detect("€".as_bytes()), Ok(3));
@@ -164,7 +122,7 @@ mod tests {
     fn valid(input: &[u8]) -> bool {
         let mut i = 0;
         while i < input.len() {
-            match ValidateUtf8Encoding::detect_utf8_character(&input[i..]) {
+            match detect_utf8_character(&input[i..]) {
                 Ok(len) => i += len,
                 Err(_) => return false,
             }
