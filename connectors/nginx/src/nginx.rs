@@ -17,14 +17,14 @@ use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 
 use nginx_sys::{
-    NGINX_VER, NGX_HTTP_HEAD, NGX_HTTP_NO_CONTENT, NGX_HTTP_NOT_MODIFIED, NGX_HTTP_OK, NGX_HTTP_SWITCHING_PROTOCOLS,
-    NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10, NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_HTTP_VERSION_30, NGX_OK,
-    ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr, ngx_http_client_body_handler_pt,
-    ngx_http_complex_value, ngx_http_complex_value_t, ngx_http_core_loc_conf_t, ngx_http_core_module,
-    ngx_http_core_run_phases, ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request,
-    ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time, ngx_http_variable_value_t, ngx_inet_get_port,
-    ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pnalloc,
-    ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    NGINX_VER, NGX_HTTP_CONNECT, NGX_HTTP_HEAD, NGX_HTTP_NO_CONTENT, NGX_HTTP_NOT_MODIFIED, NGX_HTTP_OK,
+    NGX_HTTP_SPECIAL_RESPONSE, NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10,
+    NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_HTTP_VERSION_30, NGX_OK, ngx_cached_http_time, ngx_chain_t,
+    ngx_connection_local_sockaddr, ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t,
+    ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases, ngx_http_core_srv_conf_t,
+    ngx_http_filter_finalize_request, ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time,
+    ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core,
+    ngx_log_t, ngx_module_t, ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -736,7 +736,8 @@ impl<'r> Request<'r> {
     /// so `r->chunked` and `r->keepalive` do not say it yet. This is the
     /// decision of `ngx_http_chunked_header_filter` (a body of unknown
     /// length, or one with trailers, is sent in chunks to an HTTP/1.1
-    /// client unless `chunked_transfer_encoding` is off; when it cannot be,
+    /// client unless `chunked_transfer_encoding` is off or the response
+    /// opens a CONNECT tunnel; when it cannot be,
     /// the connection is closed to end it) and of `ngx_http_header_filter`
     /// (no keep-alive while nginx shuts down), on the response as it is
     /// here. A filter between this module's and the chunked filter that
@@ -752,10 +753,15 @@ impl<'r> Request<'r> {
             let mut chunked = (*r).chunked() != 0;
             let mut keepalive = (*r).keepalive() != 0;
 
+            // A successful CONNECT is a tunnel, not a body to chunk (nginx
+            // 1.30, where a module can allow the method; otherwise nginx
+            // rejects it, with an error status).
+            let tunnel = (*r).method == NGX_HTTP_CONNECT as usize && status < NGX_HTTP_SPECIAL_RESPONSE as usize;
             let has_body = status != NGX_HTTP_NOT_MODIFIED as usize
                 && status != NGX_HTTP_NO_CONTENT as usize
                 && status >= NGX_HTTP_OK as usize
-                && (*r).method != NGX_HTTP_HEAD as usize;
+                && (*r).method != NGX_HTTP_HEAD as usize
+                && !tunnel;
             if has_body && (unknown_length || (*r).expect_trailers() != 0) {
                 if (*r).http_version >= NGX_HTTP_VERSION_11 as usize
                     && (*self.core_loc_conf()).chunked_transfer_encoding != 0
