@@ -13,8 +13,9 @@ use crate::{Context, Operator, Param};
 /// whether an access key is needed and how an answer is logged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RblProvider {
-    UnknownProvider,
-    /// httpbl.org
+    /// Any other list.
+    Other,
+    /// httpbl.org: it needs the access key of `SecHttpBlKey`.
     Httpbl,
     /// uribl.com
     Uribl,
@@ -26,7 +27,6 @@ pub enum RblProvider {
 pub struct Rbl {
     param: Param,
     service: Vec<u8>,
-    demands_password: bool,
     provider: RblProvider,
 }
 
@@ -57,16 +57,16 @@ impl Rbl {
     pub fn new(param: Param) -> Self {
         let service = param.literal.clone();
         let contains = |needle: &[u8]| service.windows(needle.len()).any(|w| w == needle);
-        let (demands_password, provider) = if contains(b"httpbl.org") {
-            (true, RblProvider::Httpbl)
+        let provider = if contains(b"httpbl.org") {
+            RblProvider::Httpbl
         } else if contains(b"uribl.com") {
-            (false, RblProvider::Uribl)
+            RblProvider::Uribl
         } else if contains(b"spamhaus.org") {
-            (false, RblProvider::Spamhaus)
+            RblProvider::Spamhaus
         } else {
-            (false, RblProvider::UnknownProvider)
+            RblProvider::Other
         };
-        Rbl { param, service, demands_password, provider }
+        Rbl { param, service, provider }
     }
 
     /// The DNS name to query for `ip_str`: the reversed address before the
@@ -91,7 +91,8 @@ impl Rbl {
             return addr;
         };
 
-        if self.demands_password && key.is_empty() {
+        let needs_key = self.provider == RblProvider::Httpbl;
+        if needs_key && key.is_empty() {
             crate::ms_dbg!(
                 cx,
                 0,
@@ -118,7 +119,7 @@ impl Rbl {
         };
         addr.extend_from_slice(&self.service);
 
-        if self.demands_password {
+        if needs_key {
             let mut a = key;
             a.push(b'.');
             a.extend_from_slice(&addr);
@@ -144,7 +145,7 @@ fn read_answer(provider: RblProvider, answer: Ipv4Addr) -> Result<(u8, String), 
         return Err("the answer is not in 127.0.0.0/8, so it does not come from the list");
     }
     let info = match provider {
-        RblProvider::UnknownProvider => return Ok((2, ".".to_string())),
+        RblProvider::Other => return Ok((2, ".".to_string())),
         RblProvider::Httpbl => {
             // 127.days.score.type
             let kind = match last {
@@ -364,7 +365,7 @@ mod tests {
     #[test]
     fn refusals_and_foreign_answers_are_not_listings() {
         let read = |provider, a: [u8; 4]| read_answer(provider, Ipv4Addr::from(a));
-        for provider in [RblProvider::UnknownProvider, RblProvider::Httpbl, RblProvider::Uribl, RblProvider::Spamhaus] {
+        for provider in [RblProvider::Other, RblProvider::Httpbl, RblProvider::Uribl, RblProvider::Spamhaus] {
             assert!(read(provider, [10, 0, 0, 1]).is_err(), "{provider:?}");
             assert!(read(provider, [93, 184, 216, 34]).is_err(), "{provider:?}");
         }
@@ -378,7 +379,7 @@ mod tests {
     #[test]
     fn listings_and_their_log_text() {
         let read = |provider, a: [u8; 4]| read_answer(provider, Ipv4Addr::from(a)).unwrap();
-        assert_eq!(read(RblProvider::UnknownProvider, [127, 0, 0, 2]), (2, ".".to_string()));
+        assert_eq!(read(RblProvider::Other, [127, 0, 0, 2]), (2, ".".to_string()));
         assert_eq!(read(RblProvider::Uribl, [127, 0, 0, 2]).1, " (BLACK).");
         assert_eq!(read(RblProvider::Uribl, [127, 0, 0, 6]).1, " (BLACK,GREY).");
         assert_eq!(read(RblProvider::Uribl, [127, 0, 0, 14]).1, " (BLACK,GREY,RED).");
