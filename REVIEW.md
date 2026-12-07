@@ -89,8 +89,8 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 
 ### C10. libxml2: hand-declared struct layouts and an unchecked minimum version
 - **Where:** `crates/modsecurity-native/src/libxml2.rs:79-112,146-158,193-194,372,384`; `crates/modsecurity-native/build.rs`.
-- **What:** `xmlParserCtxt` (leading members), `xmlError`, `xmlNodeSet`, `xmlXPathObject` and all of `xmlSAXHandler` are transcribed by hand and read/written through. The code needs libxml2 2.14 (`xmlCtxtGetOptions`), but `build.rs` emits a bare `rustc-link-lib=xml2` with no version probe: an older system library fails at link time.
-- **Change:** the 2.14 context accessors where they exist; a pkg-config version probe; a pinned CI image.
+- **What:** `xmlParserCtxt` (leading members), `xmlError`, `xmlNodeSet`, `xmlXPathObject` and all of `xmlSAXHandler` are transcribed by hand and read/written through. (Done: `build.rs` asks pkg-config for libxml2 2.14 and stops with a message when it is older.)
+- **Change:** the 2.14 context accessors where they exist; a pinned CI image (`ubuntu-latest` installs whatever `libxml2-dev` it has).
 - **Size:** M. **Behavior:** none.
 
 ### C11. CI gaps
