@@ -123,6 +123,10 @@ pub(crate) struct BodyProcessing {
     /// The request body was not given to the rules
     /// (`SecRequestBodyAccess Off`): it is not logged either.
     pub(crate) withheld: bool,
+    /// Whether the request body went past its limit.
+    pub(crate) request_over_limit: bool,
+    /// Whether the response body went past its limit.
+    pub(crate) response_over_limit: bool,
 }
 
 /// What the rules decided and reported: the intervention, the messages
@@ -247,6 +251,8 @@ impl<'a> Transaction<'a> {
                 multipart_part_tmp_files: Vec::new(),
                 parsed: None,
                 withheld: false,
+                request_over_limit: false,
+                response_over_limit: false,
             },
             ctl: CtlOverrides::new(rules),
             eval: EvalState::default(),
@@ -259,9 +265,9 @@ impl<'a> Transaction<'a> {
             },
             log_cb_data,
         };
-        t.vars.url_encoded_error.set(b"0", 0);
-        t.vars.msc_pcre_error.set(b"0", 0);
-        t.vars.msc_pcre_limits_exceeded.set(b"0", 0);
+        t.vars.url_encoded_error.set_flag(false, 0);
+        t.vars.msc_pcre_error.set_flag(false, 0);
+        t.vars.msc_pcre_limits_exceeded.set_flag(false, 0);
         crate::ms_dbg!(&t, 4, "Initializing transaction");
         t
     }
@@ -309,6 +315,22 @@ impl<'a> Transaction<'a> {
         }
     }
 
+    /// Records that a body is over its limit, for the rules
+    /// (`INBOUND_DATA_ERROR`, `OUTBOUND_DATA_ERROR`) and for the server.
+    fn set_body_over_limit(&mut self, direction: BodyDirection) {
+        let off = self.vars.offset;
+        match direction {
+            BodyDirection::Request => {
+                self.vars.inbound_data_error.set_flag(true, off);
+                self.body.request_over_limit = true;
+            }
+            BodyDirection::Response => {
+                self.vars.outbound_data_error.set_flag(true, off);
+                self.body.response_over_limit = true;
+            }
+        }
+    }
+
     /// Adds `buf` to a body. Past the body's limit, `INBOUND_DATA_ERROR`
     /// (`OUTBOUND_DATA_ERROR`) is 1 and the limit action decides:
     ///
@@ -331,11 +353,7 @@ impl<'a> Transaction<'a> {
             return true;
         }
 
-        let off = self.vars.offset;
-        match direction {
-            BodyDirection::Request => self.vars.inbound_data_error.set(b"1", off),
-            BodyDirection::Response => self.vars.outbound_data_error.set(b"1", off),
-        }
+        self.set_body_over_limit(direction);
         crate::ms_dbg!(self, 5, "{} body is bigger than the maximum expected.", kind);
         let keep_up_to_limit = |t: &mut Self| {
             let n = limit.saturating_sub(current_size).min(buf.len());

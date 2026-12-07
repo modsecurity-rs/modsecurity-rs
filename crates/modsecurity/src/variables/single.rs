@@ -78,6 +78,11 @@ impl SingleVariable {
         self.set_with_len(a, offset, a.len());
     }
 
+    /// Sets the value to `1` or `0`: the variable is a flag for the rules.
+    pub fn set_flag(&mut self, on: bool, offset: usize) {
+        self.set(if on { b"1" } else { b"0" }, offset);
+    }
+
     /// Sets the value to `a`, computed from more places of the request:
     /// `origins` are added to the ones the value has
     /// (`ARGS_COMBINED_SIZE` comes from every argument).

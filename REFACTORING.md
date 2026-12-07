@@ -2665,3 +2665,9 @@ One commit per item; none changes behavior unless it says so.
   still reaches the open chain through the last rule's position: holding
   the chain head outside the list until it is complete would move it
   after a `SecAction` or `SecMarker` written inside the chain.
+- **Flags are set as flags, and the body limits are engine state (part of
+  E13).** `SingleVariable::set_flag(bool, offset)` replaces `set(b"1", ..)`
+  and `set(b"0", ..)`. "The body went past its limit" is a `bool` per
+  direction in `BodyProcessing`, set with the variable in
+  `set_body_over_limit`; the engine used to read it back from
+  `INBOUND_DATA_ERROR` / `OUTBOUND_DATA_ERROR` by comparing with `b"1"`.

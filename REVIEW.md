@@ -86,11 +86,11 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** `enum Saved { Written, EngineOff, NotRelevant }` in a `Result`; a small error enum for `create_dir`; a failed entry write is an error.
 - **Size:** S. **Behavior:** debug-log lines; no index line for an entry that was not written.
 
-### E13. Engine state read back from rule variables as byte strings; `append_body`'s `bool`
-- **Where:** `crates/modsecurity/src/transaction/request.rs:222-224,276-278`, `crates/modsecurity/src/transaction/response.rs:113-116,153-155`, `crates/modsecurity/src/transaction.rs:241-243,269-314`, `crates/modsecurity/src/transaction/body.rs:67-73,98-123,146-152`, `crates/modsecurity/src/inspection.rs:231-237`.
-- **What:** `request_body_limit_reached()` is `self.vars.inbound_data_error.value() == b"1"`. "Unset means 0" is patched at phase time; flags are `set(b"0", off)` / `set(b"1", off)` in 18 places. `append_body` returns `false` only for ProcessPartial (Reject and "dropped" both return `true`). `ResponseBody::is_inspected` restates the conditions of `process_response_body`. The `ArgumentWriter { .. }` literal is written three times.
-- **Change:** a `bool` per direction; `SingleVariable::set_flag(bool, offset)`; an enum for what `append_body` did (the C API maps it); one `Transaction::response_body_inspected()`; one `ArgumentWriter` constructor.
-- **Size:** S-M. **Behavior:** none.
+### E13. `append_body`'s `bool`; the response body conditions written twice
+- **Where:** `crates/modsecurity/src/transaction.rs` (`append_body`), `crates/modsecurity/src/inspection.rs` (`ResponseBody::is_inspected`), `crates/modsecurity/src/transaction/body.rs`.
+- **What:** `append_body` returns `false` only for ProcessPartial (Reject and "dropped" both return `true`). `ResponseBody::is_inspected` restates the conditions of `process_response_body`. The `ArgumentWriter { .. }` literal is written three times. (The flags and the limit state of this item are done.)
+- **Change:** an enum for what `append_body` did (the C API maps it); one `Transaction::response_body_inspected()`.
+- **Size:** S. **Behavior:** none.
 
 ### E15. `XML:/xpath` reads the rule's `xmlns` actions around the plan
 - **Where:** `crates/modsecurity/src/rule/mod.rs:275-287`, `crates/modsecurity/src/variables/xml.rs`.

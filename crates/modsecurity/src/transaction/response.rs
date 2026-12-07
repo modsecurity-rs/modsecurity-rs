@@ -95,7 +95,7 @@ impl Transaction<'_> {
         if self.response_body_inspected() {
             if self.vars.outbound_data_error.value().is_empty() {
                 let off = self.vars.offset;
-                self.vars.outbound_data_error.set(b"0", off);
+                self.vars.outbound_data_error.set_flag(false, off);
             }
             let off = self.vars.offset;
             self.vars.response_body.set(&self.http.response_body, off);
@@ -169,7 +169,7 @@ impl Transaction<'_> {
     /// Whether the response body went past `SecResponseBodyLimit`: no
     /// more of it is kept for the rules.
     pub(crate) fn response_body_limit_reached(&self) -> bool {
-        self.vars.outbound_data_error.value() == b"1"
+        self.body.response_over_limit
     }
 
     /// The response body kept so far.

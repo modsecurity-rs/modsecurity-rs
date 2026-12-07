@@ -235,7 +235,7 @@ impl Context for MatchContext<'_, '_, '_> {
         let t = &mut *self.t;
         crate::ms_dbg!(t, 1, "Error with regular expression: \"{}\"", pattern);
         let off = t.vars.offset;
-        t.vars.msc_pcre_error.set(b"1", off);
+        t.vars.msc_pcre_error.set_flag(true, off);
         t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
         crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
     }
@@ -247,11 +247,11 @@ impl Context for MatchContext<'_, '_, '_> {
         let match_limit = error == MatchError::MatchLimit;
         let t = &mut *self.t;
         let off = t.vars.offset;
-        t.vars.msc_pcre_error.set(b"1", off);
+        t.vars.msc_pcre_error.set_flag(true, off);
         t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
         crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
         if match_limit {
-            t.vars.msc_pcre_limits_exceeded.set(b"1", off);
+            t.vars.msc_pcre_limits_exceeded.set_flag(true, off);
             t.collections.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1".to_vec());
             crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_LIMITS_EXCEEDED to 1");
         }

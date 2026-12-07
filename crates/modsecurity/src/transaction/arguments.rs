@@ -93,7 +93,7 @@ impl ArgumentWriter<'_> {
             // A bad escape in the name counts as well as one in the value.
             let invalid_count = urldecode_nonstrict_inplace(&mut key) + urldecode_nonstrict_inplace(&mut value);
             if invalid_count > 0 {
-                self.vars.url_encoded_error.set(b"1", self.vars.offset);
+                self.vars.url_encoded_error.set_flag(true, self.vars.offset);
             }
             // Form decoding keeps scanning after an argument limit is hit,
             // so a later invalid escape still sets URLENCODED_ERROR.

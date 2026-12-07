@@ -223,7 +223,7 @@ impl Transaction<'_> {
         }
 
         if self.vars.inbound_data_error.value().is_empty() {
-            self.vars.inbound_data_error.set(b"0", 0);
+            self.vars.inbound_data_error.set_flag(false, 0);
         }
 
         if self.request_body_access() {
@@ -277,7 +277,7 @@ impl Transaction<'_> {
     /// Whether the request body went past `SecRequestBodyLimit`: no more
     /// of it is kept for the rules.
     pub(crate) fn request_body_limit_reached(&self) -> bool {
-        self.vars.inbound_data_error.value() == b"1"
+        self.body.request_over_limit
     }
 
     /// The length of the request body kept so far.

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::transaction::arguments::{ArgumentOrigin, ArgumentWriter};
 use crate::transaction::sanitize::ParsedBody;
-use crate::transaction::{RequestBodyProcessor, RequestBodyType, Transaction};
+use crate::transaction::{BodyDirection, RequestBodyProcessor, RequestBodyType, Transaction};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_body::multipart::{self, Entries, Flag, Multipart, MultipartPartTmpFile, Uploads};
 
@@ -100,10 +100,9 @@ impl Transaction<'_> {
 
     /// Reports a body (without its files) over `SecRequestBodyNoFilesLimit`.
     fn set_reqbody_over_no_files_limit(&mut self, limit: u64) {
-        self.vars.reqbody_error.set(b"1", 0);
+        self.vars.reqbody_error.set_flag(true, 0);
         self.vars.reqbody_error_msg.set(b"Request body excluding files is bigger than the maximum expected.", 0);
-        let off = self.vars.offset;
-        self.vars.inbound_data_error.set(b"1", off);
+        self.set_body_over_limit(BodyDirection::Request);
         crate::ms_dbg!(self, 5, "Request body excluding files is bigger than the maximum expected. Limit: {}", limit);
     }
 
@@ -113,13 +112,13 @@ impl Transaction<'_> {
         let off = self.vars.offset;
         match result {
             Ok(()) => {
-                self.vars.reqbody_error.set(b"0", off);
-                self.vars.reqbody_processor_error.set(b"0", off);
+                self.vars.reqbody_error.set_flag(false, off);
+                self.vars.reqbody_processor_error.set_flag(false, off);
             }
             Err(error) => {
                 let msg = format!("{}{}", prefix, error);
-                self.vars.reqbody_error.set(b"1", off);
-                self.vars.reqbody_processor_error.set(b"1", off);
+                self.vars.reqbody_error.set_flag(true, off);
+                self.vars.reqbody_processor_error.set_flag(true, off);
                 self.vars.reqbody_error_msg.set(msg.as_bytes(), off);
                 self.vars.reqbody_processor_error_msg.set(msg.as_bytes(), off);
             }
