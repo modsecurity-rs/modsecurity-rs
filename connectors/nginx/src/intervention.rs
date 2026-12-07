@@ -2,6 +2,9 @@
 
 use nginx_sys::{NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_LOG_ERR, ngx_int_t, ngx_uint_t};
 
+use crate::context::{Ctx, loc_conf};
+use crate::nginx::Request;
+
 /// What a pending intervention of ModSecurity asks of the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intervention {
@@ -23,10 +26,6 @@ impl Intervention {
         }
     }
 }
-
-use crate::context::{Ctx, loc_conf};
-use crate::log::process_logging;
-use crate::nginx::Request;
 
 /// Applies a pending intervention to the request
 /// (`ngx_http_modsecurity_process_intervention`).
@@ -76,7 +75,7 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
         ctx.modsec_transaction.update_status_code(status);
 
         if early_log {
-            process_logging(ctx);
+            ctx.modsec_transaction.process_logging();
             ctx.logged = true;
         }
 

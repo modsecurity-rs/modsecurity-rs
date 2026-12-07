@@ -29,8 +29,6 @@ use crate::header_filter::ngx_http_modsecurity_header_filter_init;
 use crate::log::ngx_http_modsecurity_log_handler;
 use crate::nginx::{Log, bytes, catch_panic};
 
-/// `NGX_CONF_UNSET_PTR`
-const NGX_CONF_UNSET_PTR: *mut ngx_http_complex_value_t = usize::MAX as *mut ngx_http_complex_value_t;
 /// `NGX_CONF_OK`
 const NGX_CONF_OK: *mut c_char = ptr::null_mut();
 /// `NGX_CONF_ERROR`
@@ -246,11 +244,10 @@ unsafe extern "C" fn ngx_conf_set_transaction_id(
     // SAFETY: as above.
     unsafe {
         conf_catch_panic(cf, "modsecurity_transaction_id", NGX_CONF_ERROR, || {
-            let p = compile_complex_value(cf, 1);
-            if p.is_null() {
+            let Some(id) = ptr::NonNull::new(compile_complex_value(cf, 1)) else {
                 return NGX_CONF_ERROR;
-            }
-            (*mcf).transaction_id = p;
+            };
+            (*mcf).transaction_id = Some(id);
             NGX_CONF_OK
         })
     }
@@ -369,6 +366,7 @@ static NGX_HTTP_MODSECURITY_CTX: ngx_http_module_t = ngx_http_module_t {
 #[cfg_attr(not(feature = "export-modules"), unsafe(no_mangle))]
 pub static mut ngx_http_modsecurity_module: ngx_module_t = ngx_module_t {
     ctx: &raw const NGX_HTTP_MODSECURITY_CTX as _,
+    // SAFETY: the address of a static is taken; nothing is read or written.
     commands: unsafe { &raw mut NGX_HTTP_MODSECURITY_COMMANDS[0] },
     type_: NGX_HTTP_MODULE as ngx_uint_t,
     ..ngx_module_t::default()
@@ -524,7 +522,7 @@ unsafe fn create_conf(cf: *mut ngx_conf_t) -> *mut c_void {
         rules_set: RulesSet::new(),
         enable: NGX_CONF_UNSET as ngx_flag_t,
         use_error_log: NGX_CONF_UNSET as ngx_flag_t,
-        transaction_id: NGX_CONF_UNSET_PTR,
+        transaction_id: None,
         tx_vars: None,
     };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
@@ -561,10 +559,7 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
     unsafe {
         let (p, c) = (&*p, &mut *c);
         merge_value(&mut c.enable, p.enable, 0);
-        // ngx_conf_merge_ptr_value(c->transaction_id, p->transaction_id, NULL)
-        if c.transaction_id == NGX_CONF_UNSET_PTR {
-            c.transaction_id = if p.transaction_id == NGX_CONF_UNSET_PTR { ptr::null_mut() } else { p.transaction_id };
-        }
+        c.transaction_id = c.transaction_id.or(p.transaction_id);
         merge_value(&mut c.use_error_log, p.use_error_log, 1);
         // As nginx's array directives: a level's own list replaces the
         // inherited one.

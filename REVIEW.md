@@ -144,9 +144,7 @@ Remove an item when it is done.
 - S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate` (three differences to keep: no empty-literal guard, the name `verifyCC` in the search error, the extra level 9 line).
 - S4. `resolve_multi_matches` takes an empty key to mean "all"; two types named `TransactionVariables` (check whether `TX:` can have an empty key).
 - S5. Collections: `compartment_key(.., Some(app))` seven times, never `None`; trait methods `store_or_update_first`/`del`/... against the binding's `set`/`remove`; `del_if_expired` repeats `expired`; `use_data_dir`.
-- S6. Multipart copies the Content-Type header twice to read it once; `19` and `8` as lengths; the empty-boundary check twice.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
-- S9. Connector: `transaction_id` as a three-state raw pointer (`NGX_CONF_UNSET_PTR`); `module.rs:372` `unsafe` without `SAFETY`; `log::process_logging` one-line wrapper; `use` after the enum in `intervention.rs`.
 - S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`.
 - S13. Operators: `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.
 - S14. `url.rs` C names and a positional bool (`urldecode_nonstrict_inplace_ext(val, false)`); `normalize_path_inplace(value, win: bool)`.

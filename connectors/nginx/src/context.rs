@@ -85,7 +85,8 @@ pub struct LocConf {
     pub rules_set: RulesSet,
     pub enable: ngx_flag_t,
     pub use_error_log: ngx_flag_t,
-    pub transaction_id: *mut ngx_http_complex_value_t,
+    /// `modsecurity_transaction_id` of this level, or the one it inherits.
+    pub transaction_id: Option<ptr::NonNull<ngx_http_complex_value_t>>,
     /// The `modsecurity_tx_var` directives of this level, or the ones it
     /// inherits when it has none (`None` until merged).
     pub tx_vars: Option<Vec<TxVar>>,
@@ -172,9 +173,9 @@ impl Ctx {
         // The complex values of the configuration are evaluated before the
         // context exists: one may hold a variable of this module, whose
         // handler reads the context.
-        let mut transaction = if !conf.transaction_id.is_null() {
+        let mut transaction = if let Some(id) = conf.transaction_id {
             // SAFETY: compiled by the `modsecurity_transaction_id` directive.
-            let Some(id) = (unsafe { request.complex_value(conf.transaction_id) }) else {
+            let Some(id) = (unsafe { request.complex_value(id.as_ptr()) }) else {
                 return ptr::null_mut();
             };
             Transaction::with_id(ms, rules, &String::from_utf8_lossy(&id), log)

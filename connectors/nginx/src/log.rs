@@ -5,12 +5,6 @@ use nginx_sys::{NGX_ERROR, NGX_OK, ngx_http_request_t, ngx_int_t};
 use crate::context::Ctx;
 use crate::nginx::{Request, catch_panic};
 
-/// The logging step shared by the log phase handler and early logging on
-/// interventions.
-pub fn process_logging(ctx: &mut Ctx) {
-    ctx.modsec_transaction.process_logging();
-}
-
 /// The log phase handler: logs the transaction, unless an intervention
 /// already did.
 ///
@@ -31,7 +25,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_log_handler(r: *mut ngx_http_reque
             if let Some(ctx) = unsafe { Ctx::find(&request).as_mut() }
                 && !ctx.logged
             {
-                process_logging(ctx);
+                ctx.modsec_transaction.process_logging();
             }
             NGX_OK as ngx_int_t
         },
