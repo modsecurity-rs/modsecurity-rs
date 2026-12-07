@@ -380,7 +380,7 @@ impl Builder<'_, '_> {
                 }
                 ActionKind::Macro { name, value } => {
                     let z = self.run_time_string(value)?;
-                    Ok(actions::seclang::with_macros(name, z))
+                    actions::seclang::with_macros(name, z)
                 }
                 ActionKind::InitCol { collection, value } => {
                     let z = self.run_time_string(value)?;

@@ -67,12 +67,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** the last `ctl:requestBodyProcessor` wins.
 - **Size:** S. **Behavior:** the JSON-then-URLENCODED case: owner's decision.
 
-### E7. Actions: names stored inconsistently, validation done twice, a default arm that makes a `tag`
-- **Where:** `crates/modsecurity/src/actions/*.rs`, `crates/modsecurity/src/actions/seclang.rs:66-79,87-92,152-229`, `crates/modsecurity/src/actions/disruptive/allow.rs:26-34`, `crates/modsecurity/src/actions/ctl.rs:155-160`.
-- **What:** 21 action structs keep `name: String` "as written in the rule" only for the debug log (11 of them have no other field); nine others return a literal, so `DENY` logs as `DENY` and `MSG` as `msg`. `PLAIN` pairs an `Accepts` predicate with a `Build` fn that validates again (`allow`'s error arm is unreachable; `phase` and `severity` list their words twice). `plain(name, text)` receives the name and re-splits the text twice. `with_macros` ends in `_ => RuleAction::Tag(...)`: any unlisted name becomes a tag (`seclang.rs:76`).
-- **Change:** `Action::name() -> &'static str`, canonical; unit actions become field-less; one `fn(Option<&str>) -> Result<ParsedAction, Refused>` per action (`Refused::NotThisValue` vs `Refused::Message`); `with_macros` matches `"tag"` explicitly.
-- **Size:** M. **Behavior:** debug-log spelling of action names (`seclang.rs:251` asserts `"DENY"`).
-
 ### E12. Audit log results as `bool` / `Option<String>`, with a misleading success
 - **Where:** `crates/modsecurity/src/audit_log/mod.rs:290-334`, `crates/modsecurity/src/transaction.rs:345-348`, `crates/modsecurity/src/utils/system.rs:62-77`, `crates/modsecurity/src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.
 - **What:** `save_if_relevant -> bool` returns `true` when the engine is off or the writer is missing, so `process_logging` logs "Request was relevant to be saved" for a transaction with the audit engine off. `create_dir -> Result<(), Option<String>>` can yield "Cannot save the audit log: " with an empty reason. `parallel::write` ignores a failed write of the entry and still writes the index line.

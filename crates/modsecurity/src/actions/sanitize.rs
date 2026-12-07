@@ -50,14 +50,10 @@ impl Sanitize {
         Sanitize { hides: Hides::Matched }
     }
 
-    /// `sanitizeMatchedBytes` (`payload` empty) or
+    /// `sanitizeMatchedBytes` (nothing kept) or
     /// `sanitizeMatchedBytes:start/end`.
-    pub(crate) fn matched_bytes(payload: &str) -> Result<Self, String> {
-        let (keep_start, keep_end) = match payload {
-            "" => (0, 0),
-            p => keep_counts(p).ok_or_else(|| format!("sanitizeMatchedBytes: expecting start/end, got: {p}"))?,
-        };
-        Ok(Sanitize { hides: Hides::MatchedBytes { keep_start, keep_end } })
+    pub(crate) fn matched_bytes(keep_start: usize, keep_end: usize) -> Self {
+        Sanitize { hides: Hides::MatchedBytes { keep_start, keep_end } }
     }
 
     /// Whether the rules of its chain must keep what their operators match.

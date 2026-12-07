@@ -5,7 +5,6 @@
 //! [`with_macros`] the ones whose value is a string with macros. `setvar`
 //! and `initcol` have a grammar of their own and are built by the parser.
 
-use crate::actions::action::name_and_payload;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::sanitize::Sanitize;
 use crate::actions::transformation::{Transformation, TransformationKind};
@@ -64,7 +63,7 @@ pub(crate) fn split_actions(list: Vec<ParsedAction>) -> RuleActions {
 /// The action `name` whose value is the string with macros `z` (`msg`,
 /// `logdata`, `tag`, `setenv`, `setrsc`, `setsid`, `setuid`, `expirevar`,
 /// `redirect`: the names of the grammar's `macro_name`).
-pub(crate) fn with_macros(name: &str, z: RunTimeString) -> ParsedAction {
+pub(crate) fn with_macros(name: &str, z: RunTimeString) -> Result<ParsedAction, String> {
     let a = match name.to_ascii_lowercase().as_str() {
         "expirevar" => actions::expire_var::ExpireVar::with_rts(z).into(),
         "logdata" => RuleAction::LogData(actions::log_data::LogData::with_rts(z)),
@@ -74,22 +73,30 @@ pub(crate) fn with_macros(name: &str, z: RunTimeString) -> ParsedAction {
         "setrsc" => actions::set_rsc::SetRsc::with_rts(z).into(),
         "setsid" => actions::set_sid::SetSid::with_rts(z).into(),
         "setuid" => actions::set_uid::SetUid::with_rts(z).into(),
-        _ => RuleAction::Tag(actions::tag::Tag::with_rts(z)),
+        "tag" => RuleAction::Tag(actions::tag::Tag::with_rts(z)),
+        _ => return Err(format!("Expecting an action, got: {name}")),
     };
-    ParsedAction::Action(a)
+    Ok(ParsedAction::Action(a))
 }
 
 // ---------------------------------------------------------------------------
-// Values
+// Actions with a plain value
 // ---------------------------------------------------------------------------
 
-/// Whether an action takes the value written after its name (`None`: the
-/// name alone).
-type Accepts = fn(Option<&str>) -> bool;
+/// Why an action was not built.
+enum Refused {
+    /// There is no such action, or it does not take a value written this
+    /// way (`deny:1`, `status:'403'`).
+    Unexpected,
+    /// The action read the value and refuses it: its message.
+    Message(String),
+}
 
-/// Builds the action from its payload (the value without its quotes, see
-/// [`name_and_payload`]); the error is the message to report.
-type Build = fn(&str) -> Result<ParsedAction, String>;
+impl From<String> for Refused {
+    fn from(message: String) -> Self {
+        Refused::Message(message)
+    }
+}
 
 /// The text of a quoted value (`'...'`).
 fn unquote(v: &str) -> Option<&str> {
@@ -105,157 +112,125 @@ fn is_number(v: &str) -> bool {
     !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit())
 }
 
-/// No value.
-fn bare(value: Option<&str>) -> bool {
-    value.is_none()
+/// Some text, quoted or not: the text.
+fn text(value: Option<&str>) -> Result<&str, Refused> {
+    value.map(unquoted).filter(|v| !v.is_empty()).ok_or(Refused::Unexpected)
 }
 
-/// A number, not quoted.
-fn number(value: Option<&str>) -> bool {
-    value.is_some_and(is_number)
-}
-
-/// A number, quoted or not.
-fn number_or_quoted(value: Option<&str>) -> bool {
-    value.is_some_and(|v| is_number(unquoted(v)))
-}
-
-/// Some text, quoted or not.
-fn text(value: Option<&str>) -> bool {
-    value.is_some_and(|v| !unquoted(v).is_empty())
-}
-
-/// Some text in quotes.
-fn quoted_text(value: Option<&str>) -> bool {
-    value.and_then(unquote).is_some_and(|q| !q.is_empty())
+/// Some text in quotes: the text.
+fn quoted(value: Option<&str>) -> Result<&str, Refused> {
+    value.and_then(unquote).filter(|v| !v.is_empty()).ok_or(Refused::Unexpected)
 }
 
 /// Some text that does not start with a quote.
-fn word(value: Option<&str>) -> bool {
-    value.is_some_and(|v| !v.is_empty() && !v.starts_with('\''))
+fn word(value: Option<&str>) -> Result<&str, Refused> {
+    value.filter(|v| !v.is_empty() && !v.starts_with('\'')).ok_or(Refused::Unexpected)
 }
 
-/// Nothing, or `start/end` (`sanitizeMatchedBytes`), quoted or not.
-fn keep_counts(value: Option<&str>) -> bool {
-    value.is_none_or(|v| crate::actions::sanitize::keep_counts(unquoted(v)).is_some())
+/// A number, not quoted.
+fn number(value: Option<&str>) -> Result<&str, Refused> {
+    value.filter(|v| is_number(v)).ok_or(Refused::Unexpected)
 }
 
-/// A number or one of `names`, quoted or not.
-fn number_or_name(value: Option<&str>, names: &[&str]) -> bool {
-    value.is_some_and(|v| {
-        let v = unquoted(v);
-        is_number(v) || names.iter().any(|n| v.eq_ignore_ascii_case(n))
+/// The action `a`, which takes no value.
+fn bare(value: Option<&str>, a: impl Into<RuleAction>) -> Result<ParsedAction, Refused> {
+    match value {
+        None => Ok(other(a)),
+        Some(_) => Err(Refused::Unexpected),
+    }
+}
+
+/// An action of ModSecurity v2 that takes no value and is not implemented.
+fn unsupported(value: Option<&str>, name: &str) -> Result<ParsedAction, Refused> {
+    match value {
+        None => Err(Refused::Message(format!("Action: {} is not yet supported.", name))),
+        Some(_) => Err(Refused::Unexpected),
+    }
+}
+
+/// `t:NAME` or `t:lua:SCRIPT`; `text` is the whole action, the name the
+/// transformation keeps.
+fn transformation(value: Option<&str>, text: &str) -> Result<Transformation, Refused> {
+    let value = value.ok_or(Refused::Unexpected)?;
+    match value.split_at_checked(4) {
+        Some((lua, script)) if lua.eq_ignore_ascii_case("lua:") => Ok(Transformation::lua(script, text)?),
+        _ => {
+            let kind = TransformationKind::from_name(value).ok_or(Refused::Unexpected)?;
+            Ok(Transformation::new(kind, text))
+        }
+    }
+}
+
+/// The action `name` (lower case) with `value`, what follows its `:`.
+/// Each action says how its value is written and reads it, once.
+fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, Refused> {
+    use ParsedAction::Property;
+    Ok(match name {
+        "accuracy" => Property(RuleProperty::accuracy(text(value)?)?),
+        "allow" => other(disruptive::allow::Allow::new(value.map(|v| word(Some(v))).transpose()?)?),
+        "append" => unsupported(value, "Append")?,
+        "auditlog" => bare(value, actions::audit_log::AuditLog)?,
+        "block" => bare(value, actions::block::Block)?,
+        "capture" => bare(value, actions::capture::Capture)?,
+        "chain" if value.is_none() => Property(RuleProperty::Chain),
+        "ctl" => other(ctl::parse(value.unwrap_or("")).ok_or(Refused::Unexpected)??),
+        "deny" => bare(value, disruptive::deny::Deny)?,
+        "deprecatevar" => unsupported(value, "DeprecateVar")?,
+        "drop" => bare(value, disruptive::drop::Drop)?,
+        "exec" => other(actions::exec::Exec::new(quoted(value).or_else(|_| word(value))?)?),
+        "id" => Property(RuleProperty::id(text(value)?)?),
+        "log" => bare(value, actions::log::Log)?,
+        "maturity" => Property(RuleProperty::maturity(text(value)?)?),
+        "multimatch" => bare(value, actions::multi_match::MultiMatch)?,
+        "noauditlog" => bare(value, actions::no_audit_log::NoAuditLog)?,
+        "nolog" => bare(value, actions::no_log::NoLog)?,
+        "pass" => bare(value, disruptive::pass::Pass)?,
+        "pause" => unsupported(value, "Pause")?,
+        "phase" => Property(RuleProperty::phase(text(value)?)?),
+        "prepend" => unsupported(value, "Prepend")?,
+        "proxy" => unsupported(value, "Proxy")?,
+        "rev" => match text(value)? {
+            rev if rev.contains([',', '\'']) => return Err(Refused::Unexpected),
+            rev => Property(RuleProperty::Rev(rev.to_string())),
+        },
+        "sanitisearg" | "sanitizearg" => other(Sanitize::named(Place::Argument, text(value)?)),
+        "sanitisematched" | "sanitizematched" => bare(value, Sanitize::matched())?,
+        "sanitisematchedbytes" | "sanitizematchedbytes" => {
+            let (keep_start, keep_end) = match value {
+                None => (0, 0),
+                Some(v) => actions::sanitize::keep_counts(unquoted(v)).ok_or(Refused::Unexpected)?,
+            };
+            other(Sanitize::matched_bytes(keep_start, keep_end))
+        }
+        "sanitiserequestheader" | "sanitizerequestheader" => other(Sanitize::named(Place::RequestHeader, text(value)?)),
+        "sanitiseresponseheader" | "sanitizeresponseheader" => {
+            other(Sanitize::named(Place::ResponseHeader, text(value)?))
+        }
+        "severity" => other(actions::severity::Severity::new(text(value)?)?),
+        "skip" => other(actions::skip::Skip::new(number(value)?)?),
+        "skipafter" => other(actions::skip_after::SkipAfter::new(word(value)?)),
+        "status" => other(data::status::Status::new(number(value)?)?),
+        "t" => ParsedAction::Transformation(transformation(value, whole)?),
+        "ver" => Property(RuleProperty::Ver(quoted(value)?.to_string())),
+        "xmlns" => other(actions::xmlns::XmlNs::new(word(value)?)?),
+        _ => return Err(Refused::Unexpected),
     })
 }
 
-fn unsupported(name: &'static str) -> Result<ParsedAction, String> {
-    Err(format!("Action: {} is not yet supported.", name))
-}
-
-/// The actions with a plain value: the name (lower case), the values it
-/// takes and how it is built.
-const PLAIN: &[(&str, Accepts, Build)] = &[
-    ("accuracy", text, |p| RuleProperty::accuracy(p).map(ParsedAction::Property)),
-    (
-        "allow",
-        |v| v.is_none_or(|v| v.eq_ignore_ascii_case("request") || v.eq_ignore_ascii_case("phase")),
-        |p| disruptive::allow::Allow::new(p).map(other),
-    ),
-    ("append", bare, |_| unsupported("Append")),
-    ("auditlog", bare, |_| Ok(other(actions::audit_log::AuditLog))),
-    ("block", bare, |_| Ok(other(actions::block::Block))),
-    ("capture", bare, |_| Ok(other(actions::capture::Capture))),
-    ("chain", bare, |_| Ok(ParsedAction::Property(RuleProperty::Chain))),
-    ("deny", bare, |_| Ok(other(disruptive::deny::Deny))),
-    ("deprecatevar", bare, |_| unsupported("DeprecateVar")),
-    ("drop", bare, |_| Ok(other(disruptive::drop::Drop))),
-    ("exec", |v| quoted_text(v) || word(v), |p| actions::exec::Exec::new(p).map(other)),
-    ("id", number_or_quoted, |p| RuleProperty::id(p).map(ParsedAction::Property)),
-    ("log", bare, |_| Ok(other(actions::log::Log))),
-    ("maturity", text, |p| RuleProperty::maturity(p).map(ParsedAction::Property)),
-    ("multimatch", bare, |_| Ok(other(actions::multi_match::MultiMatch))),
-    ("noauditlog", bare, |_| Ok(other(actions::no_audit_log::NoAuditLog))),
-    ("nolog", bare, |_| Ok(other(actions::no_log::NoLog))),
-    ("pass", bare, |_| Ok(other(disruptive::pass::Pass))),
-    ("pause", bare, |_| unsupported("Pause")),
-    (
-        "phase",
-        |v| number_or_name(v, &["request", "response", "logging"]),
-        |p| RuleProperty::phase(p).map(ParsedAction::Property),
-    ),
-    ("prepend", bare, |_| unsupported("Prepend")),
-    ("proxy", bare, |_| unsupported("Proxy")),
-    (
-        "rev",
-        |v| text(v) && !v.is_some_and(|v| unquoted(v).contains([',', '\''])),
-        |p| Ok(ParsedAction::Property(RuleProperty::Rev(p.to_string()))),
-    ),
-    ("sanitisearg", text, |p| Ok(other(Sanitize::named(Place::Argument, p)))),
-    ("sanitisematched", bare, |_| Ok(other(Sanitize::matched()))),
-    ("sanitisematchedbytes", keep_counts, |p| Sanitize::matched_bytes(p).map(other)),
-    ("sanitiserequestheader", text, |p| Ok(other(Sanitize::named(Place::RequestHeader, p)))),
-    ("sanitiseresponseheader", text, |p| Ok(other(Sanitize::named(Place::ResponseHeader, p)))),
-    ("sanitizearg", text, |p| Ok(other(Sanitize::named(Place::Argument, p)))),
-    ("sanitizematched", bare, |_| Ok(other(Sanitize::matched()))),
-    ("sanitizematchedbytes", keep_counts, |p| Sanitize::matched_bytes(p).map(other)),
-    ("sanitizerequestheader", text, |p| Ok(other(Sanitize::named(Place::RequestHeader, p)))),
-    ("sanitizeresponseheader", text, |p| Ok(other(Sanitize::named(Place::ResponseHeader, p)))),
-    (
-        "severity",
-        |v| number_or_name(v, &["EMERGENCY", "ALERT", "CRITICAL", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG"]),
-        |p| actions::severity::Severity::new(p).map(other),
-    ),
-    ("skip", number, |p| actions::skip::Skip::new(p).map(other)),
-    ("skipafter", word, |p| Ok(other(actions::skip_after::SkipAfter::new(p)))),
-    ("status", number, |p| data::status::Status::new(p).map(other)),
-    ("ver", quoted_text, |p| Ok(ParsedAction::Property(RuleProperty::Ver(p.to_string())))),
-    ("xmlns", word, |p| actions::xmlns::XmlNs::new(p).map(other)),
-];
-
 /// An action other than `setvar`, `initcol` and the actions with macros:
 /// `text` is the whole action as written (`name` or `name:value`). The
-/// error is the message to report: the action is unknown, its value is
-/// not one it takes, or the action itself refuses it.
+/// error is the message to report.
 pub(crate) fn plain(name: &str, text: &str) -> Result<ParsedAction, String> {
     let value = text.split_once(':').map(|(_, v)| v);
-    let invalid = || format!("Expecting an action, got: {}", text);
-    // The name as the action keeps it (`t:lowercase` for a transformation)
-    // and the value without its quotes.
-    let (written, payload) = name_and_payload(text);
-    let name = name.to_ascii_lowercase();
-    match name.as_str() {
-        "t" => {
-            let script = value.and_then(|v| v.split_at_checked(4)).filter(|(lua, _)| lua.eq_ignore_ascii_case("lua:"));
-            let transformation = match script {
-                // The whole action is the name: `written` ends at the script.
-                Some((_, script)) => Transformation::lua(script, text)?,
-                None => {
-                    Transformation::new(value.and_then(TransformationKind::from_name).ok_or_else(invalid)?, written)
-                }
-            };
-            Ok(ParsedAction::Transformation(transformation))
-        }
-        "ctl" => Ok(other(ctl::parse(value.unwrap_or("")).ok_or_else(invalid)??)),
-        _ => match PLAIN.iter().find(|(n, ..)| *n == name) {
-            Some((_, accepts, build)) if accepts(value) => build(payload),
-            _ => Err(invalid()),
-        },
-    }
+    build(&name.to_ascii_lowercase(), value, text).map_err(|refused| match refused {
+        Refused::Unexpected => format!("Expecting an action, got: {}", text),
+        Refused::Message(message) => message,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn names_are_sorted_and_lower_case() {
-        let names: Vec<&str> = PLAIN.iter().map(|(n, ..)| *n).collect();
-        let mut sorted = names.clone();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(names, sorted);
-        assert!(names.iter().all(|n| n.bytes().all(|c| c.is_ascii_lowercase())));
-    }
 
     #[test]
     fn values_an_action_takes() {
@@ -269,6 +244,22 @@ mod tests {
         assert_eq!(built("status", "status:403"), Ok("status".to_string()));
         assert_eq!(built("status", "status:'403'"), invalid("status:'403'"));
         assert_eq!(built("id", "id:'7'"), Ok("id".to_string()));
+        assert_eq!(built("allow", "allow:Phase"), Ok("allow".to_string()));
+        assert_eq!(built("allow", "allow:"), invalid("allow:"));
+        assert_eq!(built("exec", "exec:"), invalid("exec:"));
+        assert_eq!(built("sanitizeMatchedBytes", "sanitizeMatchedBytes:'1/2'"), Ok("sanitizeMatchedBytes".to_string()));
+        assert_eq!(built("sanitizeMatchedBytes", "sanitizeMatchedBytes:1"), invalid("sanitizeMatchedBytes:1"));
+        // A value written as the action takes it and that it refuses: the
+        // action says why.
+        let refused = |text: &str| plain(text.split(':').next().unwrap(), text).unwrap_err();
+        assert_eq!(refused("allow:foo"), "Allow: if specified, the parameter must be: phase, request");
+        assert_eq!(refused("phase:foo"), "Unknown phase: foo");
+        assert_eq!(refused("phase:7"), "Unknown phase: 7");
+        assert_eq!(refused("severity:'Foo'"), "Severity: The input \"foo\" is not a number.");
+        assert_eq!(refused("id:abc"), "The input \"abc\" does not seems to be a valid rule id.");
+        assert_eq!(refused("status:99999"), "Not a valid number: 99999");
+        // A quote that is not closed is part of the value.
+        assert_eq!(refused("accuracy:'5"), "Accuracy: The input \"'5\" is not a number.");
         assert_eq!(built("ver", "ver:1"), invalid("ver:1"));
         assert_eq!(built("rev", "rev:'a,b'"), invalid("rev:'a,b'"));
         assert_eq!(built("t", "t:lowercase"), Ok("t:lowercase".to_string()));

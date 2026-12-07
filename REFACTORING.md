@@ -2697,3 +2697,12 @@ One commit per item; none changes behavior unless it says so.
   and `ctl::parse` returns a `Ctl`. `Transformation` is not an `Action`
   (it never was a `RuleAction`); it keeps its written name. Behavior: see
   "Action names in the debug log" in `MIGRATION.md`.
+- **An action's value is read once (E7, second half).**
+  `actions::seclang::build` is one `match` on the action name: each arm
+  says how the value is written (`text`, `quoted`, `word`, `number`, or
+  none: `bare`) and hands it to the action's constructor. The `PLAIN`
+  table of `(name, Accepts, Build)` is gone, with the second list of the
+  words of `allow`, `phase` and `severity`, and `name_and_payload`, which
+  split the text a second time. `with_macros` knows `tag` by name and has
+  no default arm. Behavior: see "An action says why it refuses a value"
+  in `MIGRATION.md`.

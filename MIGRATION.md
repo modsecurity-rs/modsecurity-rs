@@ -166,6 +166,15 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   rule cannot be updated" and "The action 'NAME' is not suitable to be part
   of the SecDefaultActions". A transformation is still named as written
   (`t:lowercase`). `ctl:forceRequestBodyVariable` is named `ctl` too.
+- **An action says why it refuses a value**: a value written the way the
+  action takes it, and that the action then refuses, is reported with the
+  action's message: `allow:foo` "Allow: if specified, the parameter must
+  be: phase, request", `phase:foo` "Unknown phase: foo", `severity:foo`
+  "Severity: The input "foo" is not a number.", `id:abc` "The input "abc"
+  does not seems to be a valid rule id.". Before, these were "Expecting an
+  action, got: ...", the message for an unknown action. A quote that is
+  not closed is part of the value (`sanitizeArg:'ab` names `'ab`); before,
+  and in C++, the quote and the last character were dropped (`a`).
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

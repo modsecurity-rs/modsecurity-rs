@@ -21,13 +21,13 @@ pub struct Allow {
 }
 
 impl Allow {
-    /// `allow`, `allow:phase` or `allow:request`.
-    pub fn new(payload: &str) -> Result<Self, String> {
-        let allow_type = match payload.to_ascii_lowercase().as_str() {
-            "phase" => AllowType::Phase,
-            "request" => AllowType::Request,
-            "" => AllowType::FromNowOn,
-            _ => return Err("Allow: if specified, the parameter most be: phase, request".to_string()),
+    /// `allow` (no payload), `allow:phase` or `allow:request`.
+    pub fn new(payload: Option<&str>) -> Result<Self, String> {
+        let allow_type = match payload.map(str::to_ascii_lowercase).as_deref() {
+            None => AllowType::FromNowOn,
+            Some("phase") => AllowType::Phase,
+            Some("request") => AllowType::Request,
+            Some(_) => return Err("Allow: if specified, the parameter must be: phase, request".to_string()),
         };
         Ok(Allow { allow_type })
     }
@@ -72,18 +72,18 @@ mod tests {
 
     #[test]
     fn allow() {
-        let ty = |payload: &str| Allow::new(payload).map(|x| x.allow_type);
-        assert_eq!(ty(""), Ok(AllowType::FromNowOn));
-        assert_eq!(ty("phase"), Ok(AllowType::Phase));
-        assert_eq!(ty("REQUEST"), Ok(AllowType::Request));
-        assert_eq!(ty("foo"), Err("Allow: if specified, the parameter most be: phase, request".to_string()));
+        let ty = |payload: Option<&str>| Allow::new(payload).map(|x| x.allow_type);
+        assert_eq!(ty(None), Ok(AllowType::FromNowOn));
+        assert_eq!(ty(Some("phase")), Ok(AllowType::Phase));
+        assert_eq!(ty(Some("REQUEST")), Ok(AllowType::Request));
+        assert_eq!(ty(Some("foo")), Err("Allow: if specified, the parameter must be: phase, request".to_string()));
 
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
-        let a = Allow::new("phase").unwrap();
+        let a = Allow::new(Some("phase")).unwrap();
         a.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.eval.allow_type, Some(AllowType::Phase));
         assert!(has_log(&t, "Dropping the evaluation of upcoming rules in favor of an `allow' action of type: Phase"));
