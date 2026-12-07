@@ -15,15 +15,10 @@ impl ContainsWord {
         ContainsWord { needle: Needle::new(&param), param }
     }
 
-    /// Whether `a[pos]` can border a word: true when it is not an ASCII
-    /// letter. A position out of range (including the one before position
-    /// 0, which callers pass as `0.wrapping_sub(1)`) is not acceptable.
-    fn acceptable_char(a: &[u8], pos: usize) -> bool {
-        if a.len().wrapping_sub(1) < pos {
-            return false;
-        }
-        let ch = a[pos];
-        !ch.is_ascii_alphabetic()
+    /// Whether a word can end at `neighbour`, the byte next to it: the
+    /// end of the input, or a byte that is not an ASCII letter.
+    fn borders_word(neighbour: Option<&u8>) -> bool {
+        neighbour.is_none_or(|b| !b.is_ascii_alphabetic())
     }
 }
 
@@ -35,14 +30,12 @@ impl Operator for ContainsWord {
     fn param(&self) -> Option<&Param> {
         Some(&self.param)
     }
+
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let param_target = cx.param(&self.param);
 
         if param_target.is_empty() {
             return true;
-        }
-        if input.is_empty() {
-            return false;
         }
         if input == &*param_target {
             return true;
@@ -50,15 +43,9 @@ impl Operator for ContainsWord {
 
         let mut pos = self.needle.find(&param_target, input);
         while let Some(p) = pos {
-            if p == 0 && Self::acceptable_char(input, param_target.len()) {
-                cx.offset(0, param_target.len());
-                return true;
-            }
-            if p + param_target.len() == input.len() && Self::acceptable_char(input, p.wrapping_sub(1)) {
-                cx.offset(p, param_target.len());
-                return true;
-            }
-            if Self::acceptable_char(input, p.wrapping_sub(1)) && Self::acceptable_char(input, p + param_target.len()) {
+            let before = p.checked_sub(1).and_then(|i| input.get(i));
+            let after = input.get(p + param_target.len());
+            if Self::borders_word(before) && Self::borders_word(after) {
                 cx.offset(p, param_target.len());
                 return true;
             }
