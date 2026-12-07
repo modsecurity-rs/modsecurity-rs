@@ -54,8 +54,8 @@ impl<'a> CollectionBinding<'a> {
         self.backend.update_first(&compartment_key(name, &self.key, Some(app)), compute)
     }
 
-    pub fn remove(&self, name: &[u8], second_compartment: &[u8]) -> Result<(), StorageError> {
-        self.backend.del(&compartment_key(name, &self.key, Some(second_compartment)))
+    pub fn remove(&self, name: &[u8], app: &[u8]) -> Result<(), StorageError> {
+        self.backend.del(&compartment_key(name, &self.key, Some(app)))
     }
 
     pub fn set_expiry(&self, name: &[u8], app: &[u8], seconds: u64) -> Result<(), StorageError> {

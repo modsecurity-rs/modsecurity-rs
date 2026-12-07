@@ -121,8 +121,6 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 ### C18. Lower-value notes
 - `crates/modsecurity-seclang/src/value.rs`: a second, hand-written longest-match engine emulating the flex patterns of the setting directives, beside the pest grammar (L).
 - `crates/modsecurity-operators/src/rx.rs:63-73`: an `@rx` with a macro compiles its pattern, with JIT, for every value it is applied to; once per rule evaluation would do.
-- `in_memory_per_process.rs:188-190`: a loop-invariant `ke.to_omit(var)` inside the loop.
-- `collections.rs:45`: `remove` calls `second_compartment` what every sibling calls `app`.
 - `part.rs:261-263,314-318`: a duplicate part header is dropped from `MULTIPART_PART_HEADERS`, yet a folded line after it is appended to the first header of that name.
 
 ### Checked and found fine
