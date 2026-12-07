@@ -96,18 +96,17 @@ impl Transaction<'_> {
         // REQUEST_URI: the decoded URI without its scheme and host, when it
         // has them (most URIs start with the path).
         let d = &self.http.uri_decoded;
-        let mut path_start = 0;
-        if !d.is_empty() && d[0] != b'/' {
-            // The position after the first `:`, 0 when there is none.
-            let scheme = d.iter().position(|&c| c == b':').map(|p| p + 1).unwrap_or(0);
-            // The position after the next `//`, 1 when there is none.
-            let netloc = crate::utils::string::find_from(d, b"//", scheme).map(|p| p + 2).unwrap_or(1);
-            if netloc == scheme + 2
-                && let Some(path) = d.iter().skip(netloc).position(|&c| c == b'/').map(|p| p + netloc)
-            {
-                path_start = path;
-            }
-        }
+        // `scheme://host/path`: the first `:` is followed by `//`, and
+        // the path starts at the next `/`.
+        let path_start = if d.first().is_some_and(|&c| c != b'/')
+            && let Some(colon) = d.iter().position(|&c| c == b':')
+            && let Some(host) = d[colon + 1..].strip_prefix(b"//")
+            && let Some(path) = host.iter().position(|&c| c == b'/')
+        {
+            colon + 3 + path
+        } else {
+            0
+        };
         self.vars.request_uri.set_with_len(&self.http.uri_decoded[path_start..], method.len() + 1, uri_s.len());
         self.vars.request_uri_raw.set(uri, method.len() + 1);
 

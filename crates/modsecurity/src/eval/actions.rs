@@ -64,7 +64,7 @@ impl<'a> RuleRun<'_, 'a> {
             a.evaluate(&mut self.context());
         }
 
-        if rule.has_multimatch() && !rule.continues_chain() {
+        if rule.has_multi_match() && !rule.continues_chain() {
             let describing = |a: &&RuleAction| stage(a) < Stage::Other;
             for a in link.own_actions(rule).filter(describing) {
                 a.evaluate(&mut self.context());
@@ -114,7 +114,7 @@ impl<'a> RuleRun<'_, 'a> {
         let t = &*self.t;
         if !a.is_disruptive() && !matches!(a, RuleAction::Block(_)) {
             crate::ms_dbg!(t, 9, "Running action: {}", a.name());
-        } else if default_context && !self.rule.has_block_action() {
+        } else if default_context && !self.rule.has_block() {
             crate::ms_dbg!(t, 4, "Ignoring action: {} (rule does not contain block)", a.name());
             return;
         } else if disruptive_actions_run(t) {

@@ -1052,7 +1052,7 @@ impl Walk {
                                 false => tx.set(key.literal_prefix(), Value::Unknown),
                             }
                         }
-                        if rule.has_capture_action() {
+                        if rule.has_capture() {
                             for group in b'0'..=b'9' {
                                 tx.set(&[group], Value::Unknown);
                             }
@@ -1102,7 +1102,7 @@ impl Walk {
         let sec_rule = match rule.kind() {
             RuleKind::SecRuleScript(_) => return Err(Undecidable),
             // A `SecAction` in a chain logs by its own rules.
-            RuleKind::SecAction if rule.has_chain_action() || rule.continues_chain() || rule.has_multimatch() => {
+            RuleKind::SecAction if rule.has_chain_action() || rule.continues_chain() || rule.has_multi_match() => {
                 return Err(Undecidable);
             }
             RuleKind::SecAction => {
@@ -1113,7 +1113,7 @@ impl Walk {
         };
         // `multiMatch` inspects more values, and a chain with
         // `sanitizeMatchedBytes` forgets what the one before it matched.
-        if rule.has_multimatch() || link.keeps_matched_bytes || link.has_excluded_targets() {
+        if rule.has_multi_match() || link.keeps_matched_bytes || link.has_excluded_targets() {
             return Err(Undecidable);
         }
         let operator = constant_operator(sec_rule)?;
@@ -1134,7 +1134,7 @@ impl Walk {
             }
             // `capture` writes what the operator matched to `TX`, also when
             // the operator is negated and so the rule does not match.
-            let captures = rule.has_capture_action();
+            let captures = rule.has_capture();
             let mut cx = Constant { pcre_match_limit: self.pcre_match_limit, captures, failed: false };
             let matches = operator.evaluate_negatable(sec_rule.operator.is_negated(), &mut cx, &value);
             if cx.failed || (matches && captures) {

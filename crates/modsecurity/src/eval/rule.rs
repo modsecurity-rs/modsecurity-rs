@@ -79,7 +79,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
 
     /// When the rule has the `chain` action, evaluates the rule chained to
     /// it (and so the rest of the chain); whether it matched. A rule with
-    /// nothing chained matches. (`sec_rule` has the same steps inline.)
+    /// nothing chained matches.
     pub(super) fn run_chained(&mut self) -> bool {
         let rule = self.rule;
         if !rule.has_chain_action() {
@@ -105,7 +105,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     /// [`TransformationPath::Full`]: the path of the rule's [`Link`].
     pub(super) fn transform(&self, chain: &[Transformation], input: &[u8], ret: &mut TransformationResults) {
         let t = &*self.t;
-        let multi_match = self.rule.has_multimatch();
+        let multi_match = self.rule.has_multi_match();
         let mut value = match ret.pop() {
             Some((mut v, _)) => {
                 v.clear();
@@ -158,7 +158,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     /// the intervention is handed out with an empty log.
     pub(super) fn log(&mut self, point: LogPoint) {
         let rule = self.rule;
-        let multi_match = rule.has_multimatch();
+        let multi_match = rule.has_multi_match();
         let (server_log, audit_log) = (self.rm.server_logged(), self.rm.audit_logged());
         // The actions of the chain have run (those of its first rule
         // last): what they said about the server log is final.
@@ -171,9 +171,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
             LogPoint::RuleEnd => !multi_match && reported && !rule.continues_chain(),
             // A `SecAction` is logged only when it has a `block` or a
             // message.
-            LogPoint::UnconditionalEnd => {
-                !multi_match && reported && (rule.has_block_action() || !self.rm.message.is_empty())
-            }
+            LogPoint::UnconditionalEnd => !multi_match && reported && (rule.has_block() || !self.rm.message.is_empty()),
         };
         if !logged_here {
             return;

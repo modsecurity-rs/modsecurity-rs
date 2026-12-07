@@ -104,22 +104,8 @@ impl<'a> RuleRun<'_, 'a> {
         }
         crate::ms_dbg!(self.t, 4, "Rule returned 1.");
 
-        // What `run_chained` does, written out: called from here, the
-        // compiler keeps it out of line, which cost 0.4% of the
-        // instructions of a request (callgrind, upstream scenario).
-        if rule.has_chain_action() {
-            let Some(child) = rule.next_in_chain() else {
-                // A rule marked as chained without a rule after it does not match.
-                crate::ms_dbg!(self.t, 4, "Rule is marked as chained but there isn't a subsequent rule.");
-                return false;
-            };
-            crate::ms_dbg!(self.t, 4, "Executing chained rule.");
-            self.t.eval.chained_rule_parents.push(rule);
-            let chain_matched = RuleRun::new(child, self.chained, self.t, self.rm).run();
-            self.t.eval.chained_rule_parents.pop();
-            if !chain_matched {
-                return false;
-            }
+        if !self.run_chained() {
+            return false;
         }
 
         self.run_actions_on_chain_match();

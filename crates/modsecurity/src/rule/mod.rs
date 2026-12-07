@@ -112,9 +112,9 @@ pub struct Rule {
 
     // Whether the rule has `capture`, `multiMatch` and `block` (the first
     // two are not kept with its actions).
-    contains_capture_action: bool,
-    contains_multi_match_action: bool,
-    contains_static_block_action: bool,
+    capture: bool,
+    multi_match: bool,
+    block: bool,
 
     kind: RuleKind,
 }
@@ -140,9 +140,9 @@ impl Rule {
             chain: Chain::default(),
             actions: Actions::default(),
             transformations,
-            contains_capture_action: false,
-            contains_multi_match_action: false,
-            contains_static_block_action: false,
+            capture: false,
+            multi_match: false,
+            block: false,
             kind,
         };
         for p in &properties {
@@ -150,10 +150,10 @@ impl Rule {
         }
         for a in actions {
             match a {
-                RuleAction::Capture(_) => r.contains_capture_action = true,
-                RuleAction::MultiMatch(_) => r.contains_multi_match_action = true,
+                RuleAction::Capture(_) => r.capture = true,
+                RuleAction::MultiMatch(_) => r.multi_match = true,
                 RuleAction::Block(_) => {
-                    r.contains_static_block_action = true;
+                    r.block = true;
                     r.actions.add(a);
                 }
                 a => r.actions.add(a),
@@ -250,19 +250,17 @@ impl Rule {
         }
     }
 
-    // --- flags ---
-
-    pub fn has_capture_action(&self) -> bool {
-        self.contains_capture_action
+    pub fn has_capture(&self) -> bool {
+        self.capture
     }
     pub fn has_disruptive_action(&self) -> bool {
         self.actions.disruptive().is_some()
     }
-    pub fn has_block_action(&self) -> bool {
-        self.contains_static_block_action
+    pub fn has_block(&self) -> bool {
+        self.block
     }
-    pub fn has_multimatch(&self) -> bool {
-        self.contains_multi_match_action
+    pub fn has_multi_match(&self) -> bool {
+        self.multi_match
     }
 
     /// The `severity` of the rule.

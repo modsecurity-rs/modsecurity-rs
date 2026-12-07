@@ -342,7 +342,7 @@ impl Transaction<'_> {
                 let mut hid = false;
                 for v in self.hidden_arguments(|t, l| t.vars.args_post.resolve(l)) {
                     let (name, value) = (v.key(), v.value());
-                    let at = v.origin().first().map(|o| o.offset.wrapping_sub(base));
+                    let at = v.origin().first().and_then(|o| o.offset.checked_sub(base));
                     match at.and_then(|at| Some(at..at.checked_add(value.len())?)) {
                         Some(at) if !value.is_empty() && body.get(at.clone()) == Some(value) => {
                             hid |= sanitize.apply(Place::Argument, name, &mut logged[at]);

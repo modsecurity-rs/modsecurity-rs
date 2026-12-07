@@ -136,10 +136,7 @@ Remove an item when it is done.
 **Engine core (`G`)**
 - G1. `variables/multi.rs`: twelve resolution functions for one loop (wrapper, `_pick`, `Names` wrapper, each four times); `t: Option<&Transaction>` is always `Some` outside tests. M.
 - G2. `LogParts` bitflags (C++ `LogMessageInfo` values, pinned by a test) for two call shapes; public Rust signature `RuleMessage::log`, used by the nginx connector.
-- G4. `eval/sec_rule.rs:107-123` is a hand-inlined copy of `run_chained()` (documented as worth 0.4% of the instructions).
-- G6. `transaction/request.rs:96-110`: `REQUEST_URI` path start through sentinel positions.
-- G7. `wrapping_sub` in `sanitize.rs:345` (`checked_sub` falls into the same arm) and `variables/multi.rs:236` (needs a proof that no origin is smaller than the key); `arguments.rs:67-80` adds then subtracts the key length.
-- G11. `Rule` flag fields `contains_*_action` against accessors `has_*`.
+- G7. `wrapping_sub` in `variables/multi.rs:236` (needs a proof that no origin is smaller than the key); `arguments.rs:67-80` adds then subtracts the key length.
 - G12. `Collections::new` takes five `&dyn Collection` in an order different from `ModSecurity`'s fields.
 - G13. `server_id.rs`: truncation to 254 bytes emulating `snprintf` (differs only for a 255-byte host name on macOS).
 - G14. Three identical `setvar` loops in `eval/actions.rs:53-64` (the element types differ); `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
