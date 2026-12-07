@@ -4,7 +4,8 @@
 #
 # The WAF configuration reproduces the `modsec3-nginx` service of CRS's own
 # CI (tests/docker-compose.yml + the owasp/modsecurity-crs:nginx image
-# templates), and go-ftw is run with CRS's nginx-overrides.yaml, as upstream.
+# templates), and go-ftw is run with CRS's nginx-overrides.yaml, as upstream
+# (with one status changed for nginx 1.29.3 and later, see below).
 #
 # Required environment:
 #   LIBMODSEC_DIR  directory holding the libmodsecurity.so to test
@@ -183,11 +184,31 @@ testoverride:
     dest_addr: 127.0.0.1
     port: $PORT
 FTWCONF
+
+# CRS's overrides are written for nginx before 1.29.3, which refuses a
+# CONNECT request line with 400 (920100-4). Later versions parse it and
+# answer 405 unless a module allows the method. Either way nginx answers
+# before the access phase, so ModSecurity never sees the request; the copy
+# only expects nginx's new status.
+overrides="$CRS_DIR/tests/regression/nginx-overrides.yaml"
+nginx_version=$("$work/nginx/sbin/nginx" -v 2>&1 | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')
+if [ "$(printf '1.29.3\n%s\n' "$nginx_version" | sort -V | head -n 1)" = "1.29.3" ]; then
+    awk '
+        /^  - rule_id:/ { rule = ($3 == "920100"); test4 = 0 }
+        rule && /^    test_ids: \[4\]$/ { test4 = 1 }
+        test4 && /^      status: 400$/ { sub(/400/, "405"); test4 = 0; done = 1 }
+        { print }
+        END { if (!done) exit 1 }
+    ' "$overrides" > "$work/nginx-overrides.yaml" ||
+        { echo "nginx-overrides.yaml: no 920100-4 status 400 to change" >&2; exit 2; }
+    overrides="$work/nginx-overrides.yaml"
+fi
+
 cd "$work"
 set +e
 ftw() {
     "$FTW" run --config "$work/.ftw.yaml" -d "$CRS_DIR/tests/regression/tests" \
-        --overrides "$CRS_DIR/tests/regression/nginx-overrides.yaml" \
+        --overrides "$overrides" \
         --log-file "$work/logs/error.log" "$@"
 }
 # shellcheck disable=SC2086

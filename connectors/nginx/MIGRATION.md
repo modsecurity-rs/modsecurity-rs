@@ -185,6 +185,22 @@ uses `sizeof`), and `Content-Length` is not cleared (commented out in C).
   module on the same library (27,231 lines; the only differences seen came
   from the test backend occasionally resetting connections on large request
   bodies, which happens with either module).
+- nginx 1.30.8 (the stable branch since; the Docker image's default): the
+  same suite passes, 3876/3876, and so does `test/nginx/smoke.sh`, with the
+  module built against 1.30.8; built against 1.28.0, it still passes both
+  there. Two things were needed:
+  - `nginx-sys` built with bindgen 0.73 (`nginx-sys/PATCHED.md`). With
+    the published crate (bindgen 0.72), the flags of `ngx_http_request_t`
+    from `uri_changes` on are 2 bits off on nginx 1.29.3 and later, and
+    the connector read and set the wrong ones: 4 smoke checks and 2 CRS
+    tests failed.
+  - For CRS test 920100-4 (a `CONNECT`), `test/crs/run.sh` expects 405
+    from nginx 1.29.3 on, where CRS's overrides expect 400: nginx now
+    parses the method and refuses it unless a module allows it. Both
+    answers come before the access phase, without ModSecurity.
+
+  Also from nginx 1.30: the chunked filter no longer chunks a successful
+  `CONNECT` (a tunnel), and `Request::http1_framing` follows it.
 - `cargo clippy --all-targets` and `cargo fmt --check` are clean.
 
 ## Gaps

@@ -54,7 +54,7 @@ docker build -f docker/nginx/Dockerfile -t nginx-modsecurity .
 docker/nginx/smoke-test.sh nginx-modsecurity
 ```
 
-`NGINX_VERSION` (an official image tag, default 1.28.0) chooses the nginx
+`NGINX_VERSION` (an official image tag, default 1.30.8) chooses the nginx
 the module is built for and shipped with. The engine needs libxml2 2.14,
 newer than Debian's: the build compiles it (`LIBXML2_VERSION`, checked
 against `LIBXML2_SHA256`) and the image ships it as `libxml2.so.16`, beside

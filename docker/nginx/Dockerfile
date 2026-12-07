@@ -10,12 +10,12 @@
 # libraries it finds at run time.
 #
 #   docker build -f docker/nginx/Dockerfile -t nginx-modsecurity .
-#   docker build -f docker/nginx/Dockerfile --build-arg NGINX_VERSION=1.28.0 .
+#   docker build -f docker/nginx/Dockerfile --build-arg NGINX_VERSION=1.30.8 .
 #
 # The module is loaded, and ModSecurity is off until a server or location
 # turns it on (see docker/nginx/README.md).
 
-ARG NGINX_VERSION=1.28.0
+ARG NGINX_VERSION=1.30.8
 # The engine uses libxml2 2.14 API (xmlCtxtGetOptions); Debian's is 2.9 (12)
 # or 2.12 (13). This one is built here and shipped as libxml2.so.16, which
 # does not clash with the system's libxml2.so.2 (nginx's XSLT module).

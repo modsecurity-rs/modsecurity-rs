@@ -20,8 +20,8 @@ repository root (the module is a workspace member that plain `cargo build`
 skips, since it needs the nginx tree):
 
 ```sh
-export NGINX_SOURCE_DIR=/path/to/nginx-1.28.0
-export NGINX_BUILD_DIR=/path/to/nginx-1.28.0/objs   # the configured build dir
+export NGINX_SOURCE_DIR=/path/to/nginx-1.30.8
+export NGINX_BUILD_DIR=/path/to/nginx-1.30.8/objs   # the configured build dir
 cargo build --release -p modsecurity-nginx
 cp target/release/libngx_http_modsecurity_module.so /path/to/nginx/modules/ngx_http_modsecurity_module.so
 ```
