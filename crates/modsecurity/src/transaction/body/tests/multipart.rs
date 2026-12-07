@@ -3,20 +3,17 @@
 pub(crate) mod test_support {
     use crate::instance::ModSecurity;
     use crate::rules_set::RulesSet;
-    use crate::rules_set::properties::RulesSetProperties;
     pub use crate::test_support::CaptureLog;
     use crate::transaction::{BodyProcessor, Transaction};
 
     /// A rule set with an in-memory debug log at level 9.
     pub fn new_rules() -> RulesSet {
-        let mut rules = RulesSet::new();
-        rules.properties = RulesSetProperties::with_debug_log(Box::new(CaptureLog::default()));
-        rules
+        crate::test_support::rules()
     }
 
     /// The messages logged so far.
     pub fn log(rules: &RulesSet) -> Vec<String> {
-        CaptureLog::lines_of(rules.properties.debug_log.as_ref())
+        CaptureLog::lines_of(rules)
     }
 
     /// Runs a request with `headers` and `body` up to (and including) the
@@ -502,10 +499,10 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
 /// for comparison with the C++ implementation. Run with
 /// `BODYPROC_REGRESSION=<file.json>[,...] cargo test --lib regression_dump -- --ignored --nocapture`.
 mod regression_dump {
-    use super::test_support::{CaptureLog, log};
+    use super::test_support::{log, new_rules};
     use crate::instance::ModSecurity;
     use crate::rules_set::RulesSet;
-    use crate::rules_set::properties::{ParseXmlIntoArgs, RulesSetProperties, parse_config_number, parse_octal_mode};
+    use crate::rules_set::properties::{ParseXmlIntoArgs, parse_config_number, parse_octal_mode};
     use crate::transaction::{BodyProcessor, Transaction};
     use modsecurity_compat::json::{JsonValue, parse_tree};
 
@@ -656,8 +653,7 @@ mod regression_dump {
                     }
                     _ => Vec::new(),
                 };
-                let mut rules = RulesSet::new();
-                rules.properties = RulesSetProperties::with_debug_log(Box::new(CaptureLog::default()));
+                let mut rules = new_rules();
                 let (processor, ctl_args) = configure(&mut rules, &lines);
                 let ms = ModSecurity::new();
                 {

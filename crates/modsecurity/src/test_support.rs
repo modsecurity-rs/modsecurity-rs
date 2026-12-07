@@ -35,8 +35,8 @@ impl Captured {
 
 impl CaptureLog {
     /// The messages so far of the capture log installed in `log`.
-    pub fn lines_of(log: &dyn DebugLog) -> Vec<String> {
-        let any: &dyn std::any::Any = log;
+    pub fn lines_of(rules: &RulesSet) -> Vec<String> {
+        let any: &dyn std::any::Any = rules.properties.debug_log.custom_log().expect("a custom log");
         any.downcast_ref::<CaptureLog>().expect("a CaptureLog").lines.messages()
     }
 }
@@ -45,35 +45,24 @@ impl CaptureLog {
 pub fn rules_with_log() -> (RulesSet, Captured) {
     let log = CaptureLog::default();
     let captured = log.lines.clone();
-    (RulesSet::with_debug_log(Box::new(log)), captured)
+    let mut rules = RulesSet::with_debug_log(Box::new(log));
+    rules.properties.debug_log.set_level(9);
+    (rules, captured)
 }
 
 impl DebugLog for CaptureLog {
-    fn write(&self, level: u8, msg: &str) {
+    fn write(&self, level: u8, _id: &str, _uri: &str, msg: &str) {
         self.lines.0.lock().unwrap().push((level, msg.to_string()));
-    }
-    fn write_ctx(&self, level: u8, _id: &str, _uri: &str, msg: &str) {
-        self.write(level, msg);
-    }
-    fn level(&self) -> Option<u8> {
-        Some(9)
-    }
-    fn set_level(&mut self, _level: u8) {}
-    fn file(&self) -> Option<&str> {
-        None
-    }
-    fn set_file(&mut self, _file_name: &str) -> Result<(), String> {
-        Ok(())
     }
 }
 
 pub fn rules() -> RulesSet {
-    RulesSet::with_debug_log(Box::new(CaptureLog::default()))
+    rules_with_log().0
 }
 
 /// The debug messages logged so far.
 pub fn logs(t: &Transaction<'_>) -> Vec<String> {
-    CaptureLog::lines_of(t.rules.properties.debug_log.as_ref())
+    CaptureLog::lines_of(t.rules)
 }
 
 pub fn has_log(t: &Transaction<'_>, msg: &str) -> bool {

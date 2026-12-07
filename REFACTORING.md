@@ -2706,3 +2706,13 @@ One commit per item; none changes behavior unless it says so.
   split the text a second time. `with_macros` knows `tag` by name and has
   no default arm. Behavior: see "An action says why it refuses a value"
   in `MIGRATION.md`.
+- **`DebugLog` is where the lines go, and nothing else (E16).** The trait
+  is one method, `write(level, id, uri, msg)`; an implementation no longer
+  provides `level`, `set_level`, `file`, `set_file` (and a second `write`
+  without a transaction, which the engine never called). The level and
+  the file of `SecDebugLog` / `SecDebugLogLevel` are fields of
+  `debug_log::Logger`, the `debug_log` of the rule set's properties, which
+  also holds the sink: the file, or the `DebugLog` given to
+  `RulesSet::with_debug_log`. `DefaultDebugLog` is gone. A custom log gets
+  the lines of the levels the configuration enables, as before. Behavior:
+  none; an embedder's `DebugLog` loses five methods.

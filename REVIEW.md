@@ -85,12 +85,6 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** compile the namespaces into `Link` and pass them (or the link) to `evaluate_xpath`.
 - **Size:** S-M. **Behavior:** none.
 
-### E16. `DebugLog` (public trait) mixes the sink with its configuration
-- **Where:** `crates/modsecurity/src/debug_log.rs:13-35`, `crates/modsecurity/src/rules_set/properties.rs:362-368`.
-- **What:** an embedder implementing `DebugLog` must also implement `level`, `set_level`, `file`, `set_file`, because the merge reads the configuration through the trait object.
-- **Change:** the trait keeps `write` / `write_ctx`; `SecDebugLog` / `SecDebugLogLevel` become settings and the stock file sink is built from them.
-- **Size:** M. **Behavior:** none (Rust trait only).
-
 ### Checked and found fine
 `inspection.rs` (typestate stages), `middleware.rs`, `intervention.rs` (`PendingIntervention`), `rules_set/plan.rs`, `rule/actions.rs`, `eval/phase.rs`, `actions/context.rs` and `MatchContext`, `run_time_string.rs`, `variables/table.rs`, `rule/id.rs`, `rule/property.rs`, `audit_log::Parts` and the `Writer` enum, `expire_var.rs`, and the typed errors `LoadError`, `SetupError`, `VariableError`.
 

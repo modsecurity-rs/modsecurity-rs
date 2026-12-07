@@ -137,9 +137,9 @@ pub mod internal {
         t.collections.tx.get(key)
     }
 
-    /// The debug log the rules were created with.
-    pub fn debug_log(rules: &RulesSet) -> &dyn DebugLog {
-        rules.properties.debug_log.as_ref()
+    /// The debug log the rules were created with (`RulesSet::with_debug_log`).
+    pub fn debug_log(rules: &RulesSet) -> Option<&dyn DebugLog> {
+        rules.properties.debug_log.custom_log()
     }
 
     /// The path of `SecAuditLog`.

@@ -355,7 +355,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         tr.process_logging();
     }
 
-    let d: &dyn std::any::Any = debug_log(&rules);
+    let d: &dyn std::any::Any = debug_log(&rules).expect("custom debug log");
     let d = d.downcast_ref::<CustomDebugLog>().expect("custom debug log");
     let server_log_s = server_log.lock().unwrap().clone();
     out.debug_log = d.log_messages();

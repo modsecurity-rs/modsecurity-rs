@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::audit_log::{AuditLog, SetupError};
-use crate::debug_log::{DebugLog, DefaultDebugLog};
+use crate::debug_log::{DebugLog, Logger};
 use crate::phases::NUMBER_OF_PHASES;
 use crate::rules_set::exceptions::RulesExceptions;
 use modsecurity_operators::geo_lookup::GeoDb;
@@ -281,7 +281,7 @@ pub struct RulesSetProperties {
     /// The single valued settings.
     pub settings: Settings,
     pub audit_log: AuditLog,
-    pub debug_log: Box<dyn DebugLog>,
+    pub debug_log: Logger,
     pub remote_rules_action_on_failed: Option<OnFailedRemoteRulesAction>,
     pub exceptions: RulesExceptions,
     pub components: Vec<String>,
@@ -292,7 +292,7 @@ pub struct RulesSetProperties {
 
 impl Default for RulesSetProperties {
     fn default() -> Self {
-        Self::with_debug_log(Box::new(DefaultDebugLog::new()))
+        Self::with_logger(Logger::default())
     }
 }
 
@@ -303,6 +303,10 @@ impl RulesSetProperties {
 
     /// Empty properties that write the debug log to `debug_log`.
     pub fn with_debug_log(debug_log: Box<dyn DebugLog>) -> Self {
+        Self::with_logger(Logger::custom(debug_log))
+    }
+
+    fn with_logger(debug_log: Logger) -> Self {
         RulesSetProperties {
             settings: Settings::default(),
             audit_log: AuditLog::new(),
@@ -360,15 +364,7 @@ impl RulesSetProperties {
             return Err(e);
         }
 
-        if let (Some(file), None) = (from.debug_log.file(), to.debug_log.file()) {
-            to.debug_log.set_file(file)?;
-        }
-
-        if let (Some(level), None) = (from.debug_log.level(), to.debug_log.level()) {
-            to.debug_log.set_level(level);
-        }
-
-        Ok(())
+        to.debug_log.merge(&from.debug_log)
     }
 }
 
