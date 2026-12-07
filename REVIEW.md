@@ -101,7 +101,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 
 ### C11. CI gaps
 - `fuzz/regressions/` is replayed only by hand: make each target's body a function and add a stable `#[test]` over the regression files.
-- Nothing checks the exported `msc_*` symbols or the SONAME: a capi test comparing the cdylib's symbols with a checked-in list makes the ABI contract a gate.
+- (Done: `crates/modsecurity-capi/tests/abi.rs` compares the exported `msc_*` symbols with `tests/symbols.txt` and checks the SONAME. Signatures are not checked.)
 - `examples/axum/tests/server.rs` is only linted; the connector has `test = false`, so its pure logic has no unit tests; `test/nginx/smoke.sh` is manual.
 - The `body` fuzz target never sets `SecTmpSaveUploadedFiles` / `SecUploadKeepFiles` (the path of the upload limit is unfuzzed); the fuzz crate builds with default features and so uses LMDB (`fuzz/modsec-shared-collections`).
 - **Size:** M.

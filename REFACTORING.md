@@ -2753,3 +2753,10 @@ One commit per item; none changes behavior unless it says so.
   optional map inside it and the half-set state after a failed load are
   gone. `response_body_mime_types` is `Option<MimeTypes { cleared, types
   }>` in place of `ConfigSet { set, clear, value }`.
+- **The ABI is a test (C11, part).** `crates/modsecurity-capi/tests/abi.rs`
+  builds the shared library and compares its exported `msc_*` symbols
+  with `tests/symbols.txt` (the 39 of the C++ library), and its SONAME
+  with `libmodsecurity.so.3`. Linux only; it needs `nm` and `readelf`.
+- **The regression runner (C12, part).** One `Verdict` per test in place
+  of four booleans; the `automake` mode and a file removal that did
+  nothing are gone.
