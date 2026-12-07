@@ -6,18 +6,6 @@ use crate::{Context, Operator};
 #[derive(Debug)]
 pub struct UnconditionalMatch;
 
-impl Default for UnconditionalMatch {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl UnconditionalMatch {
-    pub fn new() -> Self {
-        UnconditionalMatch
-    }
-}
-
 impl Operator for UnconditionalMatch {
     fn name(&self) -> &'static str {
         "UnconditionalMatch"

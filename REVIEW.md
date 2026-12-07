@@ -143,8 +143,8 @@ Remove an item when it is done.
 **Crates and connector (`S`)**
 - S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate`. Looked at, left: three differences (no empty-literal guard, the name `verifyCC` in the search error, an extra level 9 line) would become conditions of the shared body.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
-- S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`.
-- S13. Operators: `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.
+- S12. `css_decode.rs:33-39` repeats `low_byte_of_code_point`.
+- S13. Operators: `validate_url_encoding` arms; `validate_utf8_encoding` deferred lets.
 - S14. `normalize_path_inplace(value, win: bool)`.
 - S15. `body/xml.rs`: `NodeData { has_child }`, `currpath`/`currval`, mutable result juggling in `read` (its order must stay).
 - Nits: `VariableOrigin::new(length, offset)` against the `v<offset>,<length>` it prints; three copies of the hex digit table.

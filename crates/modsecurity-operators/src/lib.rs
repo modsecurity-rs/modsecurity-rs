@@ -239,7 +239,7 @@ pub fn instantiate(
 ) -> Option<Result<Box<dyn Operator>, String>> {
     let name = name.to_ascii_lowercase();
     if name == "nomatch" {
-        return Some(Ok(Box::new(no_match::NoMatch::new())));
+        return Some(Ok(Box::new(no_match::NoMatch)));
     }
     seclang::find(&name)?.build(param, file, resources)
 }

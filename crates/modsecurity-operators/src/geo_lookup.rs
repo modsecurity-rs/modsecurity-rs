@@ -58,12 +58,6 @@ impl GeoDb {
 #[derive(Debug, Default)]
 pub struct GeoLookup;
 
-impl GeoLookup {
-    pub fn new() -> Self {
-        GeoLookup
-    }
-}
-
 impl Operator for GeoLookup {
     fn name(&self) -> &'static str {
         "GeoLookup"
@@ -189,7 +183,7 @@ mod tests {
     /// The operator asks its context for the database.
     #[test]
     fn the_operator() {
-        let op = GeoLookup::new();
+        let op = GeoLookup;
         assert_eq!((op.name(), op.param().is_none()), ("GeoLookup", true));
         // No `SecGeoLookupDb`.
         let mut cx = TestContext::default();

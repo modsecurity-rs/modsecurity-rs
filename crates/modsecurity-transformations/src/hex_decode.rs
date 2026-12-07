@@ -9,17 +9,12 @@ fn digit_value(c: u8) -> u8 {
 
 /// Decodes pairs of hex digits in place (no validation: other bytes give
 /// garbage bytes, and a trailing odd character is dropped).
-fn inplace(value: &mut Vec<u8>) {
+pub fn transform(value: &mut Vec<u8>) {
     let len = value.len() / 2;
     for d in 0..len {
         value[d] = digit_value(value[2 * d]).wrapping_mul(16).wrapping_add(digit_value(value[2 * d + 1]));
     }
     value.truncate(len);
-}
-
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    inplace(value);
 }
 
 #[cfg(test)]

@@ -21,7 +21,8 @@ fn decode_sequence(bytes: &[u8], len: usize) -> Option<u32> {
     })
 }
 
-fn encode(value: &mut Vec<u8>) {
+/// Transforms the value in place.
+pub fn transform(value: &mut Vec<u8>) {
     let input = std::mem::take(value);
     let mut data: Vec<u8> = Vec::with_capacity(input.len() * 4 + 1);
 
@@ -76,18 +77,13 @@ fn encode(value: &mut Vec<u8>) {
     *value = data;
 }
 
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    encode(value);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn run(input: &[u8]) -> Vec<u8> {
         let mut v = input.to_vec();
-        encode(&mut v);
+        transform(&mut v);
         v
     }
 

@@ -1,7 +1,8 @@
 //! The `t:replaceComments` transformation: replaces each `/* */` comment
 //! (also an unterminated one) with a single space.
 
-fn inplace(input: &mut Vec<u8>) {
+/// Transforms the value in place.
+pub fn transform(input: &mut Vec<u8>) {
     let input_len = input.len();
     let mut incomment = false;
     let mut i = 0usize;
@@ -9,7 +10,7 @@ fn inplace(input: &mut Vec<u8>) {
 
     while i < input_len {
         if !incomment {
-            if input[i] == b'/' && i + 1 < input_len && input[i + 1] == b'*' {
+            if input[i..].starts_with(b"/*") {
                 incomment = true;
                 i += 2;
             } else {
@@ -17,7 +18,7 @@ fn inplace(input: &mut Vec<u8>) {
                 i += 1;
                 j += 1;
             }
-        } else if input[i] == b'*' && i + 1 < input_len && input[i + 1] == b'/' {
+        } else if input[i..].starts_with(b"*/") {
             incomment = false;
             i += 2;
             input[j] = b' ';
@@ -33,11 +34,6 @@ fn inplace(input: &mut Vec<u8>) {
     }
 
     input.truncate(j);
-}
-
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    inplace(value);
 }
 
 #[cfg(test)]

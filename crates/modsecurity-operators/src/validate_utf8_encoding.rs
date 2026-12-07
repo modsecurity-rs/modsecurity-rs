@@ -19,17 +19,7 @@ pub enum Utf8Error {
 #[derive(Debug)]
 pub struct ValidateUtf8Encoding;
 
-impl Default for ValidateUtf8Encoding {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ValidateUtf8Encoding {
-    pub fn new() -> Self {
-        ValidateUtf8Encoding
-    }
-
     /// The length of the UTF-8 character at the start of `p_read`.
     pub fn detect_utf8_character(p_read: &[u8]) -> Result<usize, Utf8Error> {
         use Utf8Error::*;

@@ -8,7 +8,8 @@ fn push_hex(c: u8, out: &mut Vec<u8>) {
     out.push(DIGITS[usize::from(c & 0x0f)]);
 }
 
-fn url_enc(value: &mut Vec<u8>) {
+/// Transforms the value in place.
+pub fn transform(value: &mut Vec<u8>) {
     let mut ret = Vec::with_capacity(value.len() * 3 + 1);
 
     // Letters, digits and `*` are kept, a space becomes `+`, and every other
@@ -26,11 +27,6 @@ fn url_enc(value: &mut Vec<u8>) {
     }
 
     *value = ret;
-}
-
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    url_enc(value);
 }
 
 #[cfg(test)]

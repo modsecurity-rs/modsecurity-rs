@@ -5,7 +5,7 @@ use crate::chars::hex_pair;
 
 /// Decodes SQL hex literals (`0x` or `0X` followed by pairs of hex digits)
 /// in place; an odd last digit is kept as it is.
-fn inplace(value: &mut Vec<u8>) {
+pub fn transform(value: &mut Vec<u8>) {
     let mut d = 0usize;
     let mut data = 0usize;
 
@@ -28,11 +28,6 @@ fn inplace(value: &mut Vec<u8>) {
     }
 
     value.truncate(d);
-}
-
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    inplace(value);
 }
 
 #[cfg(test)]

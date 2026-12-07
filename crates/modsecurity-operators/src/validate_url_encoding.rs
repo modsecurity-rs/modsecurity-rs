@@ -6,12 +6,6 @@ use crate::{Context, Operator};
 #[derive(Debug)]
 pub struct ValidateUrlEncoding;
 
-impl Default for ValidateUrlEncoding {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Why a value is not valid URL encoding; each with the position of the
 /// `%` at fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,10 +17,6 @@ pub enum UrlEncodingError {
 }
 
 impl ValidateUrlEncoding {
-    pub fn new() -> Self {
-        ValidateUrlEncoding
-    }
-
     /// Checks the `%xx` escapes of `input`.
     pub fn validate_url_encoding(input: &[u8]) -> Result<(), UrlEncodingError> {
         let mut i = 0;

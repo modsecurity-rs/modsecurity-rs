@@ -1,7 +1,8 @@
 //! The `t:removeComments` transformation: removes `/* */` and `<!-- -->`
 //! comments, and cuts the value at `--` or `#`.
 
-fn inplace(input: &mut Vec<u8>) {
+/// Transforms the value in place.
+pub fn transform(input: &mut Vec<u8>) {
     let input_len = input.len();
     let mut incomment = false;
     let mut i = 0usize;
@@ -9,41 +10,24 @@ fn inplace(input: &mut Vec<u8>) {
 
     while i < input_len {
         if !incomment {
-            if input[i] == b'/' && i + 1 < input_len && input[i + 1] == b'*' {
+            if input[i..].starts_with(b"/*") {
                 incomment = true;
                 i += 2;
-            } else if input[i] == b'<'
-                && i + 1 < input_len
-                && input[i + 1] == b'!'
-                && i + 2 < input_len
-                && input[i + 2] == b'-'
-                && i + 3 < input_len
-                && input[i + 3] == b'-'
-            {
+            } else if input[i..].starts_with(b"<!--") {
                 incomment = true;
                 i += 4;
-            } else if input[i] == b'-' && i + 1 < input_len && input[i + 1] == b'-' {
-                // The space is written at `i`, but the value is then cut at
-                // `j` (<= i), so it is never kept.
-                input[i] = b' ';
-                break;
-            } else if input[i] == b'#' {
-                input[i] = b' ';
+            } else if input[i..].starts_with(b"--") || input[i] == b'#' {
+                // The value is cut here.
                 break;
             } else {
                 input[j] = input[i];
                 i += 1;
                 j += 1;
             }
-        } else if input[i] == b'*' && i + 1 < input_len && input[i + 1] == b'/' {
+        } else if input[i..].starts_with(b"*/") {
             incomment = false;
             i += 2;
-        } else if input[i] == b'-'
-            && i + 1 < input_len
-            && input[i + 1] == b'-'
-            && i + 2 < input_len
-            && input[i + 2] == b'>'
-        {
+        } else if input[i..].starts_with(b"-->") {
             incomment = false;
             i += 3;
         } else {
@@ -57,11 +41,6 @@ fn inplace(input: &mut Vec<u8>) {
     }
 
     input.truncate(j);
-}
-
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    inplace(value);
 }
 
 #[cfg(test)]
