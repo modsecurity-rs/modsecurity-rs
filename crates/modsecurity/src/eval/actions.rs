@@ -14,7 +14,7 @@ use crate::transaction::Transaction;
 /// Whether the disruptive actions of a rule (and `block`) run: only when
 /// the rule engine is `On`.
 fn disruptive_actions_run(t: &Transaction<'_>) -> bool {
-    t.rule_engine_state() == Some(RuleEngine::Enabled)
+    t.rule_engine() == RuleEngine::Enabled
 }
 
 /// What a rule that always matches does (`Step::Assign` of the plan),

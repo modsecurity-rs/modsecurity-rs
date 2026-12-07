@@ -33,45 +33,33 @@ pub fn parse_octal_mode(a: &str) -> Result<u32, String> {
     u32::from_str_radix(a, 8).map_err(|_| "Value is too big.".to_string())
 }
 
-/// A set of strings configured by directives (`SecResponseBodyMimeType`);
-/// `clear` records `SecResponseBodyMimeTypesClear`.
+/// The content types of `SecResponseBodyMimeType`, in lower case.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ConfigSet {
-    pub set: bool,
-    pub clear: bool,
-    pub value: BTreeSet<String>,
+pub struct MimeTypes {
+    /// `SecResponseBodyMimeTypesClear` came before these: they replace
+    /// the list of a configuration this one is merged into, and are not
+    /// added to it.
+    pub cleared: bool,
+    pub types: BTreeSet<String>,
 }
 
 /// The map of `SecUnicodeMapFile` (used by `t:urlDecodeUni`).
 pub use modsecurity_transformations::UnicodeMap as UnicodeMapHolder;
 
-/// `SecUnicodeMapFile`: the code page and its map, when set.
-#[derive(Debug, Clone, Default)]
+/// `SecUnicodeMapFile`: the code page and its map.
+#[derive(Debug, Clone)]
 pub struct ConfigUnicodeMap {
-    pub set: bool,
-    pub unicode_code_page: u32,
-    pub unicode_map_table: Option<Arc<UnicodeMapHolder>>,
+    pub code_page: u32,
+    pub map: Arc<UnicodeMapHolder>,
 }
 
 const CODEPAGE_SEPARATORS: &[u8] = b" \t\n\r";
 
 impl ConfigUnicodeMap {
-    pub fn merge(&mut self, from: &ConfigUnicodeMap) {
-        if !from.set {
-            return;
-        }
-        self.set = true;
-        self.unicode_code_page = from.unicode_code_page;
-        self.unicode_map_table = from.unicode_map_table.clone();
-    }
-
-    /// Loads the map of the code page `config_code_page` from the file `f`
-    /// (`unicode.mapping`) into `driver`. A file that cannot be read or is
-    /// empty is an error, and leaves a map with only the full stops of RFC
-    /// 3490.
-    pub fn load_config(f: &str, config_code_page: u32, driver: &mut RulesSetProperties) -> Result<(), String> {
-        driver.unicode_map_table.set = true;
-        driver.unicode_map_table.unicode_code_page = config_code_page;
+    /// Loads the map of the code page `code_page` from the file `f`
+    /// (`unicode.mapping`). A file that cannot be read or is empty is an
+    /// error.
+    pub fn load(f: &str, code_page: u32) -> Result<Self, String> {
         let mut table = UnicodeMapHolder::default();
         // http://tools.ietf.org/html/rfc3490#section-3.1
         table.set(0x3002, 0x2e);
@@ -79,17 +67,7 @@ impl ConfigUnicodeMap {
         table.set(0xff0e, 0x2e);
         table.set(0x002e, 0x2e);
         let fail = || format!("Failed to open the unicode map file from: {} ", f);
-        let buf = match std::fs::read(f) {
-            Ok(b) => b,
-            Err(_) => {
-                driver.unicode_map_table.unicode_map_table = Some(Arc::new(table));
-                return Err(fail());
-            }
-        };
-        if buf.is_empty() {
-            driver.unicode_map_table.unicode_map_table = Some(Arc::new(table));
-            return Err(fail());
-        }
+        let buf = std::fs::read(f).ok().filter(|buf| !buf.is_empty()).ok_or_else(fail)?;
         // The file is a list of code pages: a line with the number of the
         // page and its name, then its entries, `code:byte` in hexadecimal
         // (`00a0:20`), until the next page. An entry that is not two such
@@ -104,7 +82,7 @@ impl ConfigUnicodeMap {
                 None if entries => break,
                 None => {
                     let number = std::str::from_utf8(token).ok().and_then(crate::utils::string::parse_digits::<u32>);
-                    in_page |= number == Some(config_code_page);
+                    in_page |= number == Some(code_page);
                 }
                 Some(colon) if in_page => {
                     entries = true;
@@ -115,8 +93,7 @@ impl ConfigUnicodeMap {
                 Some(_) => {}
             }
         }
-        driver.unicode_map_table.unicode_map_table = Some(Arc::new(table));
-        Ok(())
+        Ok(ConfigUnicodeMap { code_page, map: Arc::new(table) })
     }
 }
 
@@ -285,9 +262,12 @@ pub struct RulesSetProperties {
     pub remote_rules_action_on_failed: Option<OnFailedRemoteRulesAction>,
     pub exceptions: RulesExceptions,
     pub components: Vec<String>,
-    pub response_body_type_to_be_inspected: ConfigSet,
+    /// `SecResponseBodyMimeType` and `SecResponseBodyMimeTypesClear`, when
+    /// one was given.
+    pub response_body_mime_types: Option<MimeTypes>,
     pub default_actions: DefaultActions,
-    pub unicode_map_table: ConfigUnicodeMap,
+    /// `SecUnicodeMapFile`, when set.
+    pub unicode_map: Option<ConfigUnicodeMap>,
 }
 
 impl Default for RulesSetProperties {
@@ -314,9 +294,9 @@ impl RulesSetProperties {
             remote_rules_action_on_failed: None,
             exceptions: RulesExceptions::new(),
             components: Vec::new(),
-            response_body_type_to_be_inspected: ConfigSet::default(),
+            response_body_mime_types: None,
             default_actions: Default::default(),
-            unicode_map_table: ConfigUnicodeMap::default(),
+            unicode_map: None,
         }
     }
 
@@ -332,22 +312,23 @@ impl RulesSetProperties {
     /// merge of the remaining logging properties.
     pub fn merge_properties(from: &RulesSetProperties, to: &mut RulesSetProperties) -> Result<(), String> {
         to.settings.merge_unset(&from.settings);
-        to.unicode_map_table.merge(&from.unicode_map_table);
+        // The map of `from` replaces the one of `to`.
+        if from.unicode_map.is_some() {
+            to.unicode_map.clone_from(&from.unicode_map);
+        }
         to.exceptions.merge(&from.exceptions);
         to.components.extend(from.components.iter().cloned());
 
-        if from.response_body_type_to_be_inspected.set {
-            if from.response_body_type_to_be_inspected.clear {
+        if let Some(from) = &from.response_body_mime_types {
+            let to = to.response_body_mime_types.get_or_insert_with(MimeTypes::default);
+            if from.cleared {
                 // `SecResponseBodyMimeTypesClear` emptied the list of `from`
                 // where it was written: what `from` lists now came after
                 // it, and replaces the list of `to`.
-                to.response_body_type_to_be_inspected.value = from.response_body_type_to_be_inspected.value.clone();
+                to.types.clone_from(&from.types);
             } else {
-                for v in from.response_body_type_to_be_inspected.value.iter() {
-                    to.response_body_type_to_be_inspected.value.insert(v.clone());
-                }
+                to.types.extend(from.types.iter().cloned());
             }
-            to.response_body_type_to_be_inspected.set = true;
         }
 
         // A phase's SecDefaultAction is one list with one disruptive action:
@@ -393,9 +374,7 @@ mod tests {
         let file = dir.join("map.txt");
         let table = |entries: &str| {
             std::fs::write(&file, format!("9999 (test)\n{entries}\n\n")).unwrap();
-            let mut properties = RulesSetProperties::new();
-            ConfigUnicodeMap::load_config(file.to_str().unwrap(), 9999, &mut properties).unwrap();
-            properties.unicode_map_table.unicode_map_table.unwrap()
+            ConfigUnicodeMap::load(file.to_str().unwrap(), 9999).unwrap().map
         };
         let at = |entries: &str, code: u16| table(entries).get(code);
 

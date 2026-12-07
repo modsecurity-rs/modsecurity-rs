@@ -55,7 +55,7 @@ fn dump(d: &Driver) -> String {
     let _ = writeln!(s, "debug_log file: {:?}", p.debug_log.file());
     let _ = writeln!(s, "exceptions: {:#?}", p.exceptions);
     let _ = writeln!(s, "components: {:?}", p.components);
-    let _ = writeln!(s, "mime: {:?}", p.response_body_type_to_be_inspected);
+    let _ = writeln!(s, "mime: {:?}", p.response_body_mime_types);
     let _ = writeln!(
         s,
         "strings: {:?} {:?} {:?} {:?} {:?}",
@@ -66,13 +66,7 @@ fn dump(d: &Driver) -> String {
         p.settings.web_app_id
     );
     let _ = writeln!(s, "default actions: {:#?}", p.default_actions);
-    let _ = writeln!(
-        s,
-        "unicode map: {} {} {}",
-        p.unicode_map_table.set,
-        p.unicode_map_table.unicode_code_page,
-        p.unicode_map_table.unicode_map_table.is_some()
-    );
+    let _ = writeln!(s, "unicode map: {:?}", p.unicode_map.as_ref().map(|map| map.code_page));
     s
 }
 

@@ -135,7 +135,7 @@ impl Transaction<'_> {
     /// Phase 1: runs the request headers rules.
     pub fn process_request_headers(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase REQUEST_HEADERS.  (SecRules 1)");
-        if self.rule_engine_state() == Some(RuleEngine::Disabled) {
+        if self.rule_engine() == RuleEngine::Disabled {
             crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
             return;
         }
@@ -220,7 +220,7 @@ impl Transaction<'_> {
     pub fn process_request_body(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase REQUEST_BODY. (SecRules 2)");
 
-        if self.rule_engine_state() == Some(RuleEngine::Disabled) {
+        if self.rule_engine() == RuleEngine::Disabled {
             crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
             return;
         }

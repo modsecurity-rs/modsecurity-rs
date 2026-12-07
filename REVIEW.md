@@ -45,15 +45,10 @@ Read from the code; none of these was checked against the test suites, so
 "behavior: none" means "as far as the code shows".
 
 ### E1. Settings keep "not set" into the request path; defaults live at the use sites
-- **Where:** `crates/modsecurity/src/rules_set/properties.rs:207-275` (`settings!`), `:39-54` (`ConfigSet`, `ConfigUnicodeMap`).
-- **What:** `Settings` is all `Option<T>` because merging needs "unset", but request code reads it raw and applies the default itself.
-  - Rule engine: `rule_engine_state() == Some(RuleEngine::Disabled)` / `Some(Enabled)` in 8 places (`transaction.rs:300,326`, `request.rs:138,217`, `response.rs:32,83`, `eval/actions.rs:80`, `inspection.rs:235`); `None` silently behaves as DetectionOnly.
-  - Booleans with different defaults: `sec_response_body_access != Some(true)` (`response.rs:89`, `inspection.rs:234`), `sec_request_body_access == Some(false)` (`body.rs:185`), `sec_xml_external_entity == Some(true)` (`body.rs:330`).
-  - Limits are `Option` plus a 0 sentinel: `request_body_limit.unwrap_or(0)` then `limit == 0 ||` (`transaction.rs:275-277`, `request.rs:243-247`); `upload_file_limit.unwrap_or(0)`, `upload_file_mode.unwrap_or(0)` (`body.rs:268-269`).
-  - `sec_argument_separator: Option<String>` is validated as one character and then re-read as `.as_ref().and_then(|s| s.as_bytes().first().copied()).unwrap_or(b'&')` on every extraction (`transaction/arguments.rs:86-93`).
-  - `ConfigSet { set, clear, value }` and `ConfigUnicodeMap { set, unicode_code_page, unicode_map_table: Option<..> }` carry hand-written `set` flags; `Transformation::transform` re-derives `config.set && config.unicode_code_page > 0` on every call (`actions/transformation.rs:42-45`). `ConfigUnicodeMap::load_config` returns `Err` but leaves a half-set map (`properties.rs:72-92`).
-- **Change:** keep the `Option` layer for merging only; accessors that own the default (`rule_engine() -> RuleEngine`, `request_body_limit() -> Option<NonZeroU64>`, `argument_separator() -> u8`, ...) or a `Settings` resolved once with the plan. Unicode map: `Option<(u32, Arc<UnicodeMap>)>` from `UnicodeMap::load(file, page) -> Result`. Mime types: an enum (`Any` / `Listed(set)` / `Cleared`), which removes the private `ResponseType` re-derivation in `response.rs:55-68`.
-- **Size:** M. **Behavior:** none (the audit log's `secrules_engine` text must keep its `None` case, `audit_log/format.rs:245`).
+- **Where:** `crates/modsecurity/src/rules_set/properties.rs` (`settings!`).
+- **Done:** the rule engine (`Transaction::rule_engine()` owns the default), the unicode map (`Option<ConfigUnicodeMap>`, `load` returns it), the mime types (`Option<MimeTypes>`).
+- **Left:** booleans with different defaults read raw (`response_body_access != Some(true)`, `request_body_access == Some(false)`, `xml_external_entity == Some(true)`), each in one accessor already; limits are `Option` plus a 0 sentinel (`request_body_limit.unwrap_or(0)` then `limit == 0 ||`), where 0 is also what the directive's `0` means.
+- **Size:** S. **Behavior:** none.
 
 ### E2. One merge, three precedences
 - **Where:** `crates/modsecurity/src/rules_set/properties.rs:328-371`, `crates/modsecurity/src/audit_log/mod.rs:346-373`, `properties.rs:59-66`.
@@ -67,17 +62,13 @@ Read from the code; none of these was checked against the test suites, so
 - **Change:** the last `ctl:requestBodyProcessor` wins.
 - **Size:** S. **Behavior:** the JSON-then-URLENCODED case: owner's decision.
 
-### E13. `append_body`'s `bool`; the response body conditions written twice
-- **Where:** `crates/modsecurity/src/transaction.rs` (`append_body`), `crates/modsecurity/src/inspection.rs` (`ResponseBody::is_inspected`), `crates/modsecurity/src/transaction/body.rs`.
-- **What:** `append_body` returns `false` only for ProcessPartial (Reject and "dropped" both return `true`). `ResponseBody::is_inspected` restates the conditions of `process_response_body`. The `ArgumentWriter { .. }` literal is written three times. (The flags and the limit state of this item are done.)
-- **Change:** an enum for what `append_body` did (the C API maps it); one `Transaction::response_body_inspected()`.
-- **Size:** S. **Behavior:** none.
+### E13. `append_body`'s `bool`
+- **What:** `append_body` returns `false` only for ProcessPartial (Reject and "dropped" both return `true`); it is what `msc_append_request_body` returns. The `ArgumentWriter { .. }` literal is written three times (two of them cannot use `argument_writer()`: they borrow the body next to it).
+- **Looked at, left:** an enum would be mapped back to the same `bool` at its two callers.
 
 ### E15. `XML:/xpath` reads the rule's `xmlns` actions around the plan
-- **Where:** `crates/modsecurity/src/rule/mod.rs:275-287`, `crates/modsecurity/src/variables/xml.rs`.
-- **What:** `Rule::xml_namespaces` reads `exceptions.update_actions_by_id` itself although the rule's `Link` holds `update_actions`, on every evaluation of an `XML:/xpath` target. `Variable::evaluate` gets the rule, not its link.
-- **Change:** compile the namespaces into `Link` and pass them (or the link) to `evaluate_xpath`.
-- **Size:** S-M. **Behavior:** none.
+- **What:** `Rule::xml_namespaces` reads `exceptions.added_actions` itself although the rule's `Link` holds them.
+- **Looked at, left:** passing the link means a new parameter of `Variable::evaluate` and of macro expansion, for one variable; the lookup is by rule id and only runs for an `XML:/xpath` target.
 
 ### Checked and found fine
 `inspection.rs` (typestate stages), `middleware.rs`, `intervention.rs` (`PendingIntervention`), `rules_set/plan.rs`, `rule/actions.rs`, `eval/phase.rs`, `actions/context.rs` and `MatchContext`, `run_time_string.rs`, `variables/table.rs`, `rule/id.rs`, `rule/property.rs`, `audit_log::Parts` and the `Writer` enum, `expire_var.rs`, and the typed errors `LoadError`, `SetupError`, `VariableError`.

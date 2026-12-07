@@ -96,9 +96,8 @@ impl Transformation {
     /// What the transformations of a transaction use besides the value:
     /// the map of `SecUnicodeMapFile`, when one is set with a code page.
     pub(crate) fn context<'t>(t: &'t Transaction<'_>) -> Context<'t> {
-        let config = &t.rules.properties.unicode_map_table;
-        let mapped = config.set && config.unicode_code_page > 0;
-        Context { unicode_map: if mapped { config.unicode_map_table.as_deref() } else { None } }
+        let config = t.rules.properties.unicode_map.as_ref().filter(|config| config.code_page > 0);
+        Context { unicode_map: config.map(|config| &*config.map) }
     }
 }
 
@@ -115,7 +114,7 @@ mod tests {
     use super::*;
     use crate::instance::ModSecurity;
     use crate::rules_set::RulesSet;
-    use crate::rules_set::properties::UnicodeMapHolder;
+    use crate::rules_set::properties::{ConfigUnicodeMap, UnicodeMapHolder};
     use std::sync::Arc;
 
     #[test]
@@ -136,10 +135,8 @@ mod tests {
         let mut rules = RulesSet::new();
         let mut table = UnicodeMapHolder::default();
         table.set(0x0391, b'A');
-        let config = &mut rules.properties.unicode_map_table;
-        config.set = true;
-        config.unicode_code_page = 20127;
-        config.unicode_map_table = Some(Arc::new(table));
+        let map = Arc::new(table);
+        rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page: 20127, map: map.clone() });
         let tfn = Transformation::named("urlDecodeUni").unwrap();
         {
             let t = Transaction::new(&ms, &rules, None);
@@ -153,7 +150,7 @@ mod tests {
         }
 
         // Without a code page the map is ignored.
-        rules.properties.unicode_map_table.unicode_code_page = 0;
+        rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page: 0, map });
         let t = Transaction::new(&ms, &rules, None);
         let mut v = b"%u0391".to_vec();
         tfn.transform(&mut v, Some(&t));

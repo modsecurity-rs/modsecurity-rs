@@ -373,7 +373,7 @@ impl<'a> Transaction<'a> {
             }
             Some(BodyLimitAction::Reject) => {
                 crate::ms_dbg!(self, 5, "{} body limit is marked to reject the request", kind);
-                if self.rule_engine_state() == Some(RuleEngine::Enabled) {
+                if self.rule_engine() == RuleEngine::Enabled {
                     let log = match direction {
                         BodyDirection::Request => "Request body limit is marked to reject the request",
                         BodyDirection::Response => "Response body limit is marked to reject the request",
@@ -399,7 +399,7 @@ impl<'a> Transaction<'a> {
     pub fn process_logging(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase LOGGING. (SecRules 5)");
 
-        if self.rule_engine_state() == Some(RuleEngine::Disabled) {
+        if self.rule_engine() == RuleEngine::Disabled {
             crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
             return;
         }
@@ -451,9 +451,15 @@ impl<'a> Transaction<'a> {
     }
 
     /// The rule engine state: this transaction's `ctl:ruleEngine`, else
-    /// `SecRuleEngine`.
+    /// `SecRuleEngine`; `None` when neither set it (the audit log says so).
     pub(crate) fn rule_engine_state(&self) -> Option<RuleEngine> {
         self.ctl.rule_engine.or(self.rules.properties.settings.rule_engine)
+    }
+
+    /// What the rule engine does. When nothing set it, the rules run and
+    /// their disruptive actions do not: `DetectionOnly`.
+    pub(crate) fn rule_engine(&self) -> RuleEngine {
+        self.rule_engine_state().unwrap_or(RuleEngine::DetectionOnly)
     }
 }
 

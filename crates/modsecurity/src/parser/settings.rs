@@ -11,8 +11,8 @@ use crate::parser::build::{Builder, Res, load_with};
 use crate::parser::syntax;
 use crate::parser::syntax::value::{self, Class::*, Pattern, Pattern::*, Quotes, Quotes::*, Refused};
 use crate::rules_set::properties::{
-    BodyLimitAction, ConfigUnicodeMap, OnFailedRemoteRulesAction, ParseXmlIntoArgs, RuleEngine, RulesSetProperties,
-    parse_config_number, parse_octal_mode,
+    BodyLimitAction, ConfigUnicodeMap, MimeTypes, OnFailedRemoteRulesAction, ParseXmlIntoArgs, RuleEngine,
+    RulesSetProperties, parse_config_number, parse_octal_mode,
 };
 use crate::utils::https_client::{self, Request};
 use crate::utils::string::{getline_split, parse_digits};
@@ -221,18 +221,13 @@ fn directive(keyword: &str) -> Option<Directive> {
         "secresponsebodyaccess" => on_off(|p, on| p.settings.response_body_access = Some(on)),
         "secresponsebodymimetype" => value(FREE_TEXT_LINE, |b, v| {
             let tokens: std::collections::BTreeSet<&str> = v.text.split_ascii_whitespace().collect();
-            let t = &mut b.driver.rules.properties.response_body_type_to_be_inspected;
-            t.set = true;
-            for it in tokens {
-                t.value.insert(it.to_ascii_lowercase());
-            }
+            let listed = b.driver.rules.properties.response_body_mime_types.get_or_insert_with(Default::default);
+            listed.types.extend(tokens.into_iter().map(str::to_ascii_lowercase));
             Ok(())
         }),
         "secresponsebodymimetypesclear" => word(&[], |b, _| {
-            let t = &mut b.driver.rules.properties.response_body_type_to_be_inspected;
-            t.set = true;
-            t.clear = true;
-            t.value.clear();
+            b.driver.rules.properties.response_body_mime_types =
+                Some(MimeTypes { cleared: true, ..Default::default() });
             Ok(())
         }),
         "secxmlexternalentity" => on_off(|p, on| p.settings.xml_external_entity = Some(on)),
@@ -431,10 +426,13 @@ impl Builder<'_, '_> {
         let Some(file) = lookup.path else {
             return self.fail(&format!("Failed to locate the unicode map file from: {} {}", f, lookup.looked_at));
         };
-        if let Err(error) = ConfigUnicodeMap::load_config(&file, num, &mut self.driver.rules.properties) {
-            return self.fail(&error);
+        match ConfigUnicodeMap::load(&file, num) {
+            Ok(map) => {
+                self.driver.rules.properties.unicode_map = Some(map);
+                Ok(())
+            }
+            Err(error) => self.fail(&error),
         }
-        Ok(())
     }
 
     /// `Include <path>`: loads each file the (glob) path names, in place.
@@ -491,7 +489,7 @@ mod unicode_map_tests {
             let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../unicode.mapping");
             rules
                 .load(&format!("SecUnicodeMapFile {file} {code_page}\n"))
-                .map(|_| rules.properties.unicode_map_table.unicode_code_page)
+                .map(|_| rules.properties.unicode_map.as_ref().unwrap().code_page)
         };
         assert_eq!(load("20127").ok(), Some(20127));
         // C++ reads the longest floating point prefix of each of these.

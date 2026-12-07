@@ -231,7 +231,7 @@ impl<'a> ResponseBody<'a> {
     pub fn is_inspected(&self) -> bool {
         use crate::rules_set::properties::RuleEngine;
         let t = self.transaction();
-        t.rule_engine_state() != Some(RuleEngine::Disabled) && t.response_body_kept()
+        t.rule_engine() != RuleEngine::Disabled && t.response_body_kept()
     }
 
     /// A piece of the response body.

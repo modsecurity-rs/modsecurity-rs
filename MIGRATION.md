@@ -192,6 +192,10 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   gave the argument `json.a.array_2.array_0`, now `json.array_0`; and
   "Parsing depth limit exceeded", once reported, was added to the error
   of every later body.
+- **A `SecUnicodeMapFile` that fails to load sets nothing**: the load
+  reports its error as before. Before, and in C++, the rule set was left
+  with the code page and a map of the four full stops only, which a
+  caller that went on after the error would have used.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

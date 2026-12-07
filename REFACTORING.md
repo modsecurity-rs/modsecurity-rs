@@ -2743,3 +2743,13 @@ One commit per item; none changes behavior unless it says so.
 - **`@rbl` (C13, part).** `Rbl::demands_password` duplicated the provider
   (true for httpbl.org alone) and is gone; `RblProvider::UnknownProvider`
   is `Other`.
+- **Settings that own their default or their absence (E1, part).**
+  `Transaction::rule_engine()` returns a `RuleEngine` (`DetectionOnly`
+  when nothing set it, which is what the eight `== Some(..)` comparisons
+  amounted to); `rule_engine_state()` stays for the audit log, which
+  prints "not set". `RulesSetProperties::unicode_map` is
+  `Option<ConfigUnicodeMap { code_page, map }>` and
+  `ConfigUnicodeMap::load(file, page)` returns it: the `set` flag, the
+  optional map inside it and the half-set state after a failed load are
+  gone. `response_body_mime_types` is `Option<MimeTypes { cleared, types
+  }>` in place of `ConfigSet { set, clear, value }`.
