@@ -91,11 +91,10 @@ fn without_addresses(s: &str) -> String {
 
 fn run(data: &[u8], reference: &str, whole_file: bool) -> Outcome {
     let mut d = Driver::new();
-    let ok = if whole_file { d.parse_bytes(data, reference) } else { d.parse_bytes_incremental(data, reference) };
-    if ok {
-        Outcome::Accepted(without_addresses(&dump(&d)))
-    } else {
-        Outcome::Rejected(d.rules.properties.parser_error.clone())
+    let parsed = if whole_file { d.parse_bytes(data, reference) } else { d.parse_bytes_incremental(data, reference) };
+    match parsed {
+        Ok(()) => Outcome::Accepted(without_addresses(&dump(&d))),
+        Err(error) => Outcome::Rejected(error),
     }
 }
 
@@ -231,13 +230,7 @@ fn whole_file_and_statement_reads_are_identical() {
     let mut failures = Vec::new();
     let configs = real_configs();
     for c in &configs {
-        let mut d = Driver::new();
-        let ok = d.parse_bytes_incremental(&c.data, &c.reference);
-        let incremental = if ok {
-            Outcome::Accepted(without_addresses(&dump(&d)))
-        } else {
-            Outcome::Rejected(d.rules.properties.parser_error.clone())
-        };
+        let incremental = run(&c.data, &c.reference, false);
         let whole = run(&c.data, &c.reference, true);
         if incremental != whole {
             failures.push(format!("{}: {}", c.name, describe(&incremental, &whole)));
@@ -328,7 +321,7 @@ fn values_without_what_surrounds_them() {
         "SecDebugLogLevel  3\n",
     );
     let mut d = Driver::new();
-    assert!(d.parse(conf, "t"), "{}", d.rules.properties.parser_error);
+    d.parse(conf, "t").unwrap();
     let markers: Vec<&str> = d
         .rules
         .by_phase
@@ -370,14 +363,13 @@ fn load(rules: &str, reference: &str) -> (i32, String) {
 #[test]
 fn file_modes() {
     let mut d = Driver::new();
-    assert!(d.parse("SecAuditLogFileMode 0640\nSecAuditLogDirMode 0750\n", "t"), "{}", d.rules.properties.parser_error);
+    d.parse("SecAuditLogFileMode 0640\nSecAuditLogDirMode 0750\n", "t").unwrap();
     let dump = format!("{:?}", d.rules.properties.audit_log);
     assert!(dump.contains(&format!("file_permission: Some({})", 0o640)), "{dump}");
     assert!(dump.contains(&format!("directory_permission: Some({})", 0o750)), "{dump}");
     let mut d = Driver::new();
-    assert!(!d.parse("SecAuditLogFileMode 0789\n", "t"));
-    let expected = "Failed to parse SecAuditLogFileMode: Invalid octal number";
-    assert!(d.rules.properties.parser_error.contains(expected), "{}", d.rules.properties.parser_error);
+    let refused = d.parse("SecAuditLogFileMode 0789\n", "t").unwrap_err();
+    assert!(refused.contains("Failed to parse SecAuditLogFileMode: Invalid octal number"), "{refused}");
 }
 
 #[test]
@@ -392,7 +384,7 @@ fn chains_and_duplicates() {
     use crate::phases::Phase;
     let rules = "SecRule ARGS \"@rx a\" \"id:1,phase:2,chain,deny\"\nSecRule ARGS \"@rx b\" \"chain\"\nSecRule ARGS \"@rx c\" \"t:none\"\nSecRule ARGS \"@rx d\" \"id:2,phase:2,pass\"\n";
     let mut d = Driver::new();
-    assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
+    d.parse(rules, "t").unwrap();
     let phase = d.rules.by_phase.for_phase(Phase::RequestBody);
     assert_eq!(phase.len(), 2);
     let r = phase[0].as_rule().unwrap();
@@ -408,7 +400,7 @@ fn chains_and_duplicates() {
 /// The line numbers of the rules of `rules` (sorted by id).
 fn rule_lines(rules: &str) -> Vec<(u64, usize)> {
     let mut d = Driver::new();
-    assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
+    d.parse(rules, "t").unwrap();
     let mut out: Vec<(u64, usize)> = crate::phases::Phase::ALL
         .iter()
         .flat_map(|&p| d.rules.by_phase.for_phase(p).iter())
@@ -472,7 +464,7 @@ fn directive_after_rule_without_actions() {
 fn whole_collection_followed_by_text() {
     let mut d = Driver::new();
     let rules = "SecRule TX \"foo\" \"id:1,phase:2,pass,msg:'%{tx}x'\"\n";
-    assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
+    d.parse(rules, "t").unwrap();
     let dump = format!("{:#?}", d.rules.by_phase);
     assert!(dump.contains("Rx {"), "{dump}");
     assert!(!dump.contains("dynamic"), "{dump}");
@@ -487,7 +479,7 @@ fn percent_is_text() {
     let mut d = Driver::new();
     let rules = "SecRule ARGS \"@contains 5%\" \"id:1,phase:2,pass,msg:'100%',tag:a%,setvar:tx.a=5%\"\n\
                  SecRule ARGS @contains b% \"id:2,phase:2,pass,msg:'%{tx.a}%'\"\n";
-    assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
+    d.parse(rules, "t").unwrap();
     // Literals are printed as byte lists.
     let dump = format!("{:?}", d.rules.by_phase);
     let bytes = |s: &str| format!("{:?}", s.as_bytes().to_vec());
@@ -508,7 +500,7 @@ SecRule ARGS "@streq a\\\"b" "id:2,phase:2,pass"
 SecRule ARGS "@streq c\\d" "id:3,phase:2,pass"
 SecRule ARGS @streq e\"f "id:4,phase:2,pass"
 "#;
-    assert!(d.parse(rules, "t"), "{}", d.rules.properties.parser_error);
+    d.parse(rules, "t").unwrap();
     let dump = format!("{:?}", d.rules.by_phase);
     let bytes = |s: &str| format!("{:?}", s.as_bytes().to_vec());
     for param in [r#"test()"quote""#, r#"a\\"b"#, r#"c\\d"#, r#"e\"f"#] {
@@ -548,7 +540,7 @@ fn unknown_operators() {
 fn quoted_phase_name() {
     use crate::phases::Phase;
     let mut d = Driver::new();
-    assert!(d.parse("SecAction \"id:1,phase:'request',pass\"\n", "t"), "{}", d.rules.properties.parser_error);
+    d.parse("SecAction \"id:1,phase:'request',pass\"\n", "t").unwrap();
     let rule = d.rules.by_phase.for_phase(Phase::RequestBody)[0].as_rule().unwrap();
     assert_eq!(rule.phase(), Phase::RequestBody);
     assert!(!format!("{rule:?}").contains("Allow"), "{rule:?}");
@@ -590,14 +582,14 @@ fn numbers_beyond_the_int_range() {
     ];
     for (rule, error) in rejected {
         let mut d = Driver::new();
-        assert!(!d.parse(&format!("{rule}\n"), "t"), "accepted: {rule}");
-        assert!(d.rules.properties.parser_error.contains(error), "{rule}: {}", d.rules.properties.parser_error);
+        let refused = d.parse(&format!("{rule}\n"), "t").expect_err(&rule);
+        assert!(refused.contains(error), "{rule}: {refused}");
     }
 
     // Beyond `int` but within 64 bits: an id like another for
     // `SecRuleRemoveById`.
     let mut d = Driver::new();
-    assert!(d.parse("SecRuleRemoveById 3000000000 1-3000000000\n", "t"), "{}", d.rules.properties.parser_error);
+    d.parse("SecRuleRemoveById 3000000000 1-3000000000\n", "t").unwrap();
 
     // A limit too large for its directive is an error, as for every
     // numeric directive. (These two used to read it as the largest limit.)
@@ -609,9 +601,8 @@ fn numbers_beyond_the_int_range() {
         "SecRequestBodyLimit",
     ] {
         let mut d = Driver::new();
-        assert!(!d.parse(&format!("{directive} {TWO_64_PLUS_1}\n"), "t"), "{directive}");
-        let expected = format!("Failed to parse {directive}: Value is too big.");
-        assert!(d.rules.properties.parser_error.contains(&expected), "{}", d.rules.properties.parser_error);
+        let refused = d.parse(&format!("{directive} {TWO_64_PLUS_1}\n"), "t").expect_err(directive);
+        assert!(refused.contains(&format!("Failed to parse {directive}: Value is too big.")), "{refused}");
     }
 }
 
@@ -1081,7 +1072,7 @@ fn rule_properties_outside_of_a_rule() {
     }
     // `phase` says which phase the default actions are for.
     let mut d = Driver::new();
-    assert!(d.parse("SecDefaultAction \"phase:3,log,deny,status:403\"\n", "t"), "{}", d.rules.properties.parser_error);
+    d.parse("SecDefaultAction \"phase:3,log,deny,status:403\"\n", "t").unwrap();
     assert_eq!(d.rules.properties.default_actions[crate::phases::Phase::ResponseHeaders.index()].actions.len(), 3);
 }
 
@@ -1093,44 +1084,28 @@ fn setting_helpers() {
     use crate::rules_set::properties::RuleEngine;
     let parsed = |text: &str| {
         let mut d = Driver::new();
-        let ok = d.parse(text, "t");
-        (ok, d)
+        d.parse(text, "t").map(|()| d.rules.properties)
     };
+    let error = |text: &str| parsed(text).err().unwrap();
     // A word in any case gives its value; two words can give the same one.
-    let (ok, d) = parsed("SecRuleEngine detectiononly\nSecRequestBodyAccess ON\n");
-    assert!(ok, "{}", d.rules.properties.parser_error);
-    assert_eq!(d.rules.properties.settings.rule_engine, Some(RuleEngine::DetectionOnly));
-    assert_eq!(d.rules.properties.settings.request_body_access, Some(true));
+    let properties = parsed("SecRuleEngine detectiononly\nSecRequestBodyAccess ON\n").unwrap();
+    assert_eq!(properties.settings.rule_engine, Some(RuleEngine::DetectionOnly));
+    assert_eq!(properties.settings.request_body_access, Some(true));
     for (word, expected) in [("Serial", AuditLogType::Serial), ("Concurrent", AuditLogType::Parallel)] {
-        let (ok, d) = parsed(&format!("SecAuditLogType {word}\n"));
-        assert!(ok);
-        assert!(format!("{:?}", d.rules.properties.audit_log).contains(&format!("audit_type: Some({expected:?})")));
+        let properties = parsed(&format!("SecAuditLogType {word}\n")).unwrap();
+        assert!(format!("{:?}", properties.audit_log).contains(&format!("audit_type: Some({expected:?})")));
     }
     // A word that is not a choice is refused.
-    let (ok, d) = parsed("SecRuleEngine Maybe\n");
-    assert!(!ok);
-    assert!(
-        d.rules.properties.parser_error.contains("Invalid value for SecRuleEngine: Maybe"),
-        "{}",
-        d.rules.properties.parser_error
-    );
+    let refused = error("SecRuleEngine Maybe\n");
+    assert!(refused.contains("Invalid value for SecRuleEngine: Maybe"), "{refused}");
     // A limit names its directive in its error.
-    let (ok, d) = parsed("SecArgumentsLimit 99999999999999999999\n");
-    assert!(!ok);
-    assert!(d.rules.properties.parser_error.contains("Failed to parse SecArgumentsLimit: "));
+    assert!(error("SecArgumentsLimit 99999999999999999999\n").contains("Failed to parse SecArgumentsLimit: "));
     // The directive's own name, not `SecRequestsBodyNoFilesLimit` (C++).
-    let (ok, d) = parsed("SecRequestBodyNoFilesLimit 99999999999999999999\n");
-    assert!(!ok);
-    assert!(
-        d.rules.properties.parser_error.contains("Failed to parse SecRequestBodyNoFilesLimit: "),
-        "{}",
-        d.rules.properties.parser_error
-    );
+    let refused = error("SecRequestBodyNoFilesLimit 99999999999999999999\n");
+    assert!(refused.contains("Failed to parse SecRequestBodyNoFilesLimit: "), "{refused}");
     // A switch that can only be off.
-    assert!(parsed("SecHashEngine Off\n").0);
-    let (ok, d) = parsed("SecHashEngine On\n");
-    assert!(!ok);
-    assert!(d.rules.properties.parser_error.contains("SecHashEngine is not yet supported."));
+    assert!(parsed("SecHashEngine Off\n").is_ok());
+    assert!(error("SecHashEngine On\n").contains("SecHashEngine is not yet supported."));
 }
 
 /// The status a GET of `uri` (with a `User-Agent: curl` header) gets under

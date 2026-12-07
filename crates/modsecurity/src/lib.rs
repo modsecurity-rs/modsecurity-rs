@@ -149,7 +149,7 @@ pub mod internal {
 
     /// Takes the parser errors collected so far.
     pub fn take_parser_error(rules: &mut RulesSet) -> String {
-        std::mem::take(&mut rules.properties.parser_error)
+        std::mem::take(&mut rules.errors)
     }
 }
 

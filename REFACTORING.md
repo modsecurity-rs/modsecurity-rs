@@ -2645,3 +2645,12 @@ One commit per item; none changes behavior unless it says so.
   `test_support::status_of(conf, uri)` and `status_under(&rules, uri)`
   replace the copies in six test modules. The helpers that remain differ
   in what they send (a header, a body, a connection) or in what they read.
+- **Parser errors are return values (E5).** `Driver::parse_bytes`,
+  `parse_file` and `add_sec_rule` return `Result<(), String>` and
+  `build::Failed` carries the message; they used to return `bool` after
+  pushing the text into `RulesSetProperties::parser_error`, which callers
+  then copied between two rule sets by hand. A load stops at its first
+  error, so "the first error writes the position header" was always true
+  and is now just how the message is made (`Driver::error_at`). The text
+  a rule set accumulates over its failed loads (what `msc_rules_error`
+  reports) is `RulesSet::errors`, no longer a field of the settings.

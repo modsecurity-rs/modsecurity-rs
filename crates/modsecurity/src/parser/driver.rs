@@ -108,65 +108,54 @@ impl Driver {
 
     /// Adds a `SecRule` or `SecRuleScript`, or chains it to the previous
     /// one when that one has the `chain` action.
-    pub fn add_sec_rule(&mut self, mut r: Rule) -> bool {
+    pub fn add_sec_rule(&mut self, mut r: Rule) -> Result<(), String> {
         // A rule after one with the `chain` action continues that chain.
         if let Some(last) = self.last_rule_mut()
             && last.has_chain_action()
         {
             r.set_phase(last.phase());
             if r.has_disruptive_action() {
-                self.rules
-                    .properties
-                    .parser_error
-                    .push_str("Disruptive actions can only be specified by chain starter rules.");
-                return false;
+                return Err("Disruptive actions can only be specified by chain starter rules.".to_string());
             }
             last.chain_to(r);
             if let Some(lr) = self.last_rule.as_mut() {
                 lr.depth += 1;
             }
-            return true;
+            return Ok(());
         }
 
         // The rule must have an id (0 is one), used by no other rule.
         let Some(id) = r.id() else {
-            self.rules.properties.parser_error.push_str(&format!(
-                "Rules must have an ID. File: {} at line: {}\n",
-                r.file_name(),
-                r.line_number()
-            ));
-            return false;
+            return Err(format!("Rules must have an ID. File: {} at line: {}\n", r.file_name(), r.line_number()));
         };
-
-        for phase in Phase::ALL {
-            let rules = self.rules.by_phase.for_phase(phase);
-            for lr in rules {
-                if lr.unique_id() == Some(id) {
-                    self.rules.properties.parser_error.push_str(&format!("Rule id: {} is duplicated\n", id));
-                    return false;
-                }
-            }
+        let taken = |phase| self.rules.by_phase.for_phase(phase).iter().any(|entry| entry.unique_id() == Some(id));
+        if Phase::ALL.into_iter().any(taken) {
+            return Err(format!("Rule id: {} is duplicated\n", id));
         }
 
         let phase = r.phase();
         self.rules.by_phase.insert(Arc::new(Entry::Rule(r)));
         let index = self.rules.by_phase.for_phase(phase).len() - 1;
         self.last_rule = Some(LastRule { phase, index, depth: 0 });
-        true
+        Ok(())
     }
 
-    /// Parses the rules in `f`; `reference` names their
-    /// origin in the error messages. Returns whether the rules were valid
-    /// (the errors are in `properties.parser_error`).
+    /// Parses the rules in `f`; `reference` names their origin in the
+    /// error messages. The error is the message of the first directive
+    /// that was refused; the load stops there.
     #[cfg(test)]
-    pub fn parse(&mut self, f: &str, reference: &str) -> bool {
+    pub fn parse(&mut self, f: &str, reference: &str) -> Result<(), String> {
         self.parse_bytes(f.as_bytes(), reference)
     }
 
-    pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> bool {
+    pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> Result<(), String> {
+        self.parse_bytes_with(f, reference, true)
+    }
+
+    fn parse_bytes_with(&mut self, f: &[u8], reference: &str, whole_file: bool) -> Result<(), String> {
         self.last_rule = None;
         let idx = self.add_filename(Self::reference_name(reference));
-        crate::parser::build::load(self, f, idx).is_ok()
+        crate::parser::build::load_with(self, f, idx, whole_file).map_err(|failed| failed.0)
     }
 
     fn reference_name(reference: &str) -> String {
@@ -176,36 +165,26 @@ impl Driver {
     /// `parse_bytes`, reading the statements of the top file one by one (the
     /// way used after a syntax error), for the tests.
     #[cfg(test)]
-    pub(crate) fn parse_bytes_incremental(&mut self, f: &[u8], reference: &str) -> bool {
-        self.last_rule = None;
-        let idx = self.add_filename(Self::reference_name(reference));
-        crate::parser::build::load_with(self, f, idx, false).is_ok()
+    pub(crate) fn parse_bytes_incremental(&mut self, f: &[u8], reference: &str) -> Result<(), String> {
+        self.parse_bytes_with(f, reference, false)
     }
 
     /// Parses the rules of the file `f`.
-    pub fn parse_file(&mut self, f: &str) -> bool {
+    pub fn parse_file(&mut self, f: &str) -> Result<(), String> {
         let content = if is_file(f) { std::fs::read(f).ok() } else { None };
-        let Some(content) = content else {
-            self.rules.properties.parser_error.push_str(&format!("Failed to open the file: {}\n", f));
-            return false;
-        };
+        let content = content.ok_or_else(|| format!("Failed to open the file: {}\n", f))?;
         self.parse_bytes(&content, f)
     }
 
-    /// Appends the error message `m` and its context `c` to the parser
-    /// errors; the first error also writes the position header.
-    pub(crate) fn error(&mut self, at: Position, m: &str, c: &str) {
-        if self.rules.properties.parser_error.is_empty() {
-            let header =
-                format!("Rules error. File: {}. Line: {}. Column: {}. ", self.filename(at.file), at.line, at.column);
-            self.rules.properties.parser_error.push_str(&header);
-        }
-        if !m.is_empty() {
-            self.rules.properties.parser_error.push_str(m);
-            self.rules.properties.parser_error.push(' ');
-        }
-        if !c.is_empty() {
-            self.rules.properties.parser_error.push_str(c);
-        }
+    /// The text of an error at `at`: where it is, the message `m` (with a
+    /// space after it) and its context `c`.
+    pub(crate) fn error_at(&self, at: Position, m: &str, c: &str) -> String {
+        let space = if m.is_empty() { "" } else { " " };
+        format!(
+            "Rules error. File: {}. Line: {}. Column: {}. {m}{space}{c}",
+            self.filename(at.file),
+            at.line,
+            at.column
+        )
     }
 }

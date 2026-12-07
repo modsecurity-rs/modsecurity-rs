@@ -69,7 +69,7 @@ mod tests {
 
     fn parse(text: &str) -> RulesByPhase {
         let mut driver = Driver::new();
-        assert!(driver.parse(text, "merge-test"), "{}", driver.rules.properties.parser_error);
+        driver.parse(text, "merge-test").unwrap();
         driver.rules.by_phase
     }
 

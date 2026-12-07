@@ -22,7 +22,7 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 1. Settings resolved once, with their defaults in one place (E1).
 2. One body-processor type; one variable-key type; `SetVar` with a write target (E3, E4).
-3. Parser errors as return values (E5); rule storage that holds `Arc<Rule>` (E8).
+3. Rule storage that holds `Arc<Rule>` (E8).
 4. The hash multimap that reproduces libstdc++'s order: needed by one of its two users, 1,189 lines (C6).
 5. Test hooks out of production code (C8, C7); CI gates for the fuzz regressions and the C ABI (C11).
 
@@ -68,12 +68,6 @@ Read from the code; none of these was checked against the test suites, so
 - **What:** one concept typed four ways and converted between them. The variable text travels as bytes next to the typed value (`cx.set_request_body_processor(RequestBodyProcessor::Json, b"JSON")`), so a caller can pass a mismatching name. `ctl:requestBodyProcessor=URLENCODED` sets the *type*, not the processor: after `=JSON` then `=URLENCODED`, JSON still parses while `REQBODY_PROCESSOR` says URLENCODED (`body.rs:30-36`). Without libxml2 a body chosen as XML silently falls back to the content-type processor (`body.rs:28-32`).
 - **Change:** one `enum BodyProcessor { UrlEncoded, Multipart, Json, Xml }` with `name()`; `BodyProcessing { from_content_type, chosen }` with one `set_chosen(p)` that also writes the variable; effective = `chosen.or(from_content_type)`.
 - **Size:** M. **Behavior:** only the JSON-then-URLENCODED case.
-
-### E5. Parser errors travel through a field of the settings struct
-- **Where:** `crates/modsecurity/src/rules_set/properties.rs:285` (`parser_error`), `crates/modsecurity/src/parser/driver.rs:111-156,166-170,186-210`, `crates/modsecurity/src/parser/build.rs:35-38,131-141,163-165`, `crates/modsecurity/src/rules_set/mod.rs:78-135`.
-- **What:** `RulesSetProperties::parser_error: String` is both the driver's error channel and the rule set's accumulated error text, among the values that get merged. `parse_bytes` / `parse_file` / `add_sec_rule` return `bool` with the message pushed as a side effect; `build::Failed` is a unit struct documented as "the error is in `driver.rules.properties.parser_error`"; callers copy strings between the two `parser_error`s by hand (`rules_set/mod.rs:93,128,133`). Messages end inconsistently (one without `\n`, `driver.rs:121`).
-- **Change:** `Driver::parse_* -> Result<(), String>`, `add_sec_rule -> Result<(), String>`, `Failed` carries the text; `RulesSet` keeps `errors: String` outside the properties. (A string carried out of band, not "typed errors": no conflict with PLAN.md.)
-- **Size:** M. **Behavior:** none.
 
 ### E6. `HttpsClient` is the C++ object, and a failed `load_remote` loses its error
 - **Where:** `crates/modsecurity/src/utils/https_client.rs:50-97`, `crates/modsecurity/src/rules_set/mod.rs:140-148`, `crates/modsecurity/src/parser/settings.rs:467-480`, `crates/modsecurity/src/operators/operator.rs:156-159`, `crates/modsecurity/src/audit_log/writer/https.rs:11-25`.

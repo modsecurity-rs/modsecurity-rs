@@ -46,6 +46,9 @@ impl std::error::Error for LoadError {}
 pub struct RulesSet {
     pub(crate) properties: RulesSetProperties,
     pub(crate) by_phase: RulesByPhase,
+    /// The errors of the loads and merges that failed, one after the
+    /// other (what the C API reports).
+    pub(crate) errors: String,
     /// See [`RulesSet::plan`].
     plan: OnceLock<Plan>,
     /// When the plan has folded steps.
@@ -69,7 +72,13 @@ impl RulesSet {
     }
 
     fn with_properties(properties: RulesSetProperties) -> Self {
-        RulesSet { properties, by_phase: RulesByPhase::default(), plan: OnceLock::new(), folding: Folding::default() }
+        RulesSet {
+            properties,
+            by_phase: RulesByPhase::default(),
+            errors: String::new(),
+            plan: OnceLock::new(),
+            folding: Folding::default(),
+        }
     }
 
     /// Sets when the plan has folded steps: for the tests, which compare
@@ -79,10 +88,16 @@ impl RulesSet {
         self.plan = OnceLock::new();
     }
 
-    /// The error of a failed load or merge: all the parser errors collected
-    /// so far (as the C API reports them, see [`RulesSet::parser_error`]).
+    /// The error of a failed load or merge: all the errors collected so
+    /// far (as the C API reports them, see [`RulesSet::parser_error`]).
     fn failed<T>(&self) -> Result<T, LoadError> {
-        Err(LoadError { message: self.properties.parser_error.clone() })
+        Err(LoadError { message: self.errors.clone() })
+    }
+
+    /// Records `error` and fails.
+    fn fail<T>(&mut self, error: &str) -> Result<T, LoadError> {
+        self.errors.push_str(error);
+        self.failed()
     }
 
     /// A driver to load rules into this rule set.
@@ -95,11 +110,10 @@ impl RulesSet {
     /// Loads the rules of a file. Returns the number of rules loaded.
     pub fn load_from_uri(&mut self, uri: &str) -> Result<usize, LoadError> {
         let mut driver = self.driver();
-        if !driver.parse_file(uri) {
-            self.properties.parser_error.push_str(&driver.rules.properties.parser_error);
-            return self.failed();
+        match driver.parse_file(uri) {
+            Ok(()) => self.merge(&driver.rules),
+            Err(error) => self.fail(&error),
         }
-        self.merge(&driver.rules)
     }
 
     /// Loads the rules of the file at `path`, which need not be UTF-8 (the
@@ -112,8 +126,7 @@ impl RulesSet {
         let reference = path.to_string_lossy();
         let content = if path.is_file() { std::fs::read(path).ok() } else { None };
         let Some(content) = content else {
-            self.properties.parser_error.push_str(&format!("Failed to open the file: {}\n", reference));
-            return self.failed();
+            return self.fail(&format!("Failed to open the file: {}\n", reference));
         };
         self.load_bytes(&content, &reference)
     }
@@ -130,15 +143,10 @@ impl RulesSet {
     /// number of rules loaded.
     pub fn load_bytes(&mut self, rules: &[u8], reference: &str) -> Result<usize, LoadError> {
         let mut driver = self.driver();
-        if !driver.parse_bytes(rules, reference) {
-            self.properties.parser_error.push_str(&driver.rules.properties.parser_error);
-            return self.failed();
+        match driver.parse_bytes(rules, reference) {
+            Ok(()) => self.merge(&driver.rules),
+            Err(error) => self.fail(&error),
         }
-        self.merge(&driver.rules).or_else(|_| {
-            // The parser errors of the driver are added to the merge error.
-            self.properties.parser_error.push_str(&driver.rules.properties.parser_error);
-            self.failed()
-        })
     }
 
     /// Downloads rules from `uri`, sending `key` as `SecRemoteRules` does,
@@ -160,7 +168,7 @@ impl RulesSet {
 
     /// The parser errors collected so far (empty without errors).
     pub fn parser_error(&self) -> String {
-        self.properties.parser_error.clone()
+        self.errors.clone()
     }
 
     /// Compiles the plan of the rule set now, instead of when its first
@@ -187,10 +195,10 @@ impl RulesSet {
         self.plan = OnceLock::new();
         let appended = self.by_phase.append(&from.by_phase);
         if let Err(e) = &appended {
-            self.properties.parser_error.push_str(e);
+            self.errors.push_str(e);
         }
         if let Err(e) = RulesSetProperties::merge_properties(&from.properties, &mut self.properties) {
-            self.properties.parser_error.push_str(&e);
+            self.errors.push_str(&e);
         }
         appended.or_else(|_| self.failed())
     }

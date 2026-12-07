@@ -7,7 +7,7 @@
 //! choice of words) and what it does.
 
 use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType};
-use crate::parser::build::{Builder, Failed, Res, load};
+use crate::parser::build::{Builder, Res, load_with};
 use crate::parser::syntax;
 use crate::parser::syntax::value::{self, Class::*, Pattern, Pattern::*, Quotes, Quotes::*, Refused};
 use crate::rules_set::properties::{
@@ -442,20 +442,16 @@ impl Builder<'_, '_> {
         let current = self.file_name();
         let lookup = find_resource(file, &current);
         let Some(fi) = lookup.path else {
-            let at = self.lines.location(self.file, self.at);
-            self.driver.error(at, "", &format!("{}: Not able to open file. {}", file, lookup.looked_at));
-            return Err(Failed);
+            return self.fail_to_open(file, &lookup.looked_at);
         };
         for s in expand_env(&fi) {
             let lookup = find_resource(&s, &current);
             let f = lookup.path.unwrap_or_default();
             let Ok(data) = std::fs::read(&f) else {
-                let at = self.lines.location(self.file, self.at);
-                self.driver.error(at, "", &format!("{}: Not able to open file. {}", s, lookup.looked_at));
-                return Err(Failed);
+                return self.fail_to_open(&s, &lookup.looked_at);
             };
             let idx = self.driver.add_filename(f);
-            load(self.driver, &data, idx)?;
+            load_with(self.driver, &data, idx, true)?;
         }
         Ok(())
     }
@@ -478,7 +474,7 @@ impl Builder<'_, '_> {
             }
         }
         let idx = self.driver.add_filename(url.to_string());
-        load(self.driver, &c.content, idx)
+        load_with(self.driver, &c.content, idx, true)
     }
 }
 

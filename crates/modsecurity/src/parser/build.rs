@@ -33,20 +33,15 @@ use crate::variables::variable::Variable;
 use crate::variables::{VariableError, VariableSelector, new_variable};
 use modsecurity_operators::{SecLangOperator, seclang_operator};
 
-/// The load stopped: the error is in `driver.rules.properties.parser_error`.
+/// The load stopped, with this error message.
 #[derive(Debug)]
-pub(crate) struct Failed;
+pub(crate) struct Failed(pub(crate) String);
 
 pub(super) type Res<T> = Result<T, Failed>;
 
 /// Loads the configuration `data`, read from the file `file` (an index in
-/// the driver's file names).
-pub(crate) fn load(driver: &mut Driver, data: &[u8], file: usize) -> Res<()> {
-    load_with(driver, data, file, true)
-}
-
-/// `load`; `whole_file: false` reads the statements one by one, as after a
-/// syntax error (the tests compare both ways).
+/// the driver's file names). `whole_file: false` reads the statements one
+/// by one, as after a syntax error (the tests compare both ways).
 pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_file: bool) -> Res<()> {
     let source = syntax::Source::new(data);
     let text = source.text();
@@ -67,8 +62,7 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
             Ok(r) => r,
             Err(e) => {
                 let at = lines.location(file, e.offset);
-                driver.error(at, &e.message, "");
-                return Err(Failed);
+                return Err(Failed(driver.error_at(at, &e.message, "")));
             }
         };
         let Some(statement) = statement else {
@@ -130,15 +124,16 @@ pub(super) struct Builder<'d, 't> {
 }
 
 impl Builder<'_, '_> {
+    /// Fails with `msg`, at the directive or the action being built.
     pub(super) fn fail<T>(&mut self, msg: &str) -> Res<T> {
         let at = self.lines.location(self.file, self.at);
-        self.driver.error(at, msg, "");
-        Err(Failed)
+        Err(Failed(self.driver.error_at(at, msg, "")))
     }
 
-    /// Fails with an error the driver already recorded (`Driver::add_sec_rule`).
-    fn failed<T>(&self) -> Res<T> {
-        Err(Failed)
+    /// Fails because the file `name` of the directive could not be opened.
+    pub(super) fn fail_to_open<T>(&mut self, name: &str, looked_at: &str) -> Res<T> {
+        let at = self.lines.location(self.file, self.at);
+        Err(Failed(self.driver.error_at(at, "", &format!("{name}: Not able to open file. {looked_at}"))))
     }
 
     pub(super) fn file_name(&self) -> String {
@@ -162,9 +157,7 @@ impl Builder<'_, '_> {
                 let file = self.file_name();
                 let kind = RuleKind::SecRule(SecRule::new(op, vars));
                 let rule = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, kind);
-                if !self.driver.add_sec_rule(rule) {
-                    return self.failed();
-                }
+                self.driver.add_sec_rule(rule).map_err(Failed)?;
             }
             Directive::Action(list) => {
                 let parsed = split_actions(self.actions(&list)?);
@@ -195,9 +188,7 @@ impl Builder<'_, '_> {
                 let r = Rule::new(parsed.properties, parsed.actions, parsed.transformations, &file, line, script);
                 // A rule as a `SecRule` is: it continues an open chain (or
                 // starts one), and needs an id of its own.
-                if !self.driver.add_sec_rule(r) {
-                    return self.failed();
-                }
+                self.driver.add_sec_rule(r).map_err(Failed)?;
             }
             Directive::DefaultAction(list) => {
                 let list = self.actions(&list)?;
