@@ -141,8 +141,7 @@ Remove an item when it is done.
 - G14. Three identical `setvar` loops in `eval/actions.rs:53-64` (the element types differ); `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
 
 **Crates and connector (`S`)**
-- S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate` (three differences to keep: no empty-literal guard, the name `verifyCC` in the search error, the extra level 9 line).
-- S4. `resolve_multi_matches` takes an empty key to mean "all"; two types named `TransactionVariables` (check whether `TX:` can have an empty key).
+- S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate`. Looked at, left: three differences (no empty-literal guard, the name `verifyCC` in the search error, an extra level 9 line) would become conditions of the shared body.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
 - S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`.
 - S13. Operators: `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.

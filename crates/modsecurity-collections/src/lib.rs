@@ -4,7 +4,7 @@
 //! collections are shared by every transaction (and thread) of a
 //! `ModSecurity` instance, so the methods take `&self` and implementations
 //! synchronise internally.
-//! Transaction-owned `TX` variables use [`transaction::TransactionVariables`]
+//! Transaction-owned `TX` variables use [`transaction::TxVariables`]
 //! instead: they need neither a storage backend nor shared mutation.
 
 // LMDB is called through the `modsecurity-native` crate.

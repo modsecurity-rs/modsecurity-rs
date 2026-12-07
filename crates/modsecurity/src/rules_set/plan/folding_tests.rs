@@ -395,7 +395,7 @@ pub(super) struct Seen {
 
 fn tx_of(t: &Transaction<'_>) -> Vec<(String, String)> {
     let mut values = Vec::new();
-    t.collections.tx.resolve_multi_matches(b"", &mut values, &KeyExclusions::default());
+    t.collections.tx.resolve_all(&mut values, &KeyExclusions::default());
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     values.iter().map(|v| (text(v.key()), text(v.value()))).collect()
 }

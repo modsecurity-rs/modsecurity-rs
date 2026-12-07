@@ -3,7 +3,7 @@
 //! Persistent backends belong to the engine. Each transaction binds a backend
 //! to its own selected record key, while owning its TX variables outright.
 
-use crate::transaction::TransactionVariables;
+use crate::transaction::TxVariables;
 use crate::{Collection, Persistent, StorageError, compartment_key};
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
@@ -101,7 +101,7 @@ pub struct Collections<'a> {
     pub session: CollectionBinding<'a>,
     pub user: CollectionBinding<'a>,
     pub resource: CollectionBinding<'a>,
-    pub tx: TransactionVariables,
+    pub tx: TxVariables,
 }
 
 impl<'a> Collections<'a> {
@@ -118,7 +118,7 @@ impl<'a> Collections<'a> {
             session: CollectionBinding::new(session),
             user: CollectionBinding::new(user),
             resource: CollectionBinding::new(resource),
-            tx: TransactionVariables::default(),
+            tx: TxVariables::default(),
         }
     }
 

@@ -155,8 +155,8 @@ impl Variable {
             Source::Tx(key) => {
                 let tx = &t.collections.tx;
                 match key {
-                    Selector::All => tx.resolve_multi_matches(b"", l, ke),
-                    Selector::Key(key) => tx.resolve_multi_matches(key.as_bytes(), l, ke),
+                    Selector::All => tx.resolve_all(l, ke),
+                    Selector::Key(key) => tx.resolve_key(key.as_bytes(), l, ke),
                     Selector::Regex(r) => tx.resolve_regex(r, l, ke),
                 }
             }
