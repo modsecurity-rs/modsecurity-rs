@@ -59,7 +59,7 @@ impl RelevantStatus {
 
 /// The audit log configuration (`SecAuditEngine`, `SecAuditLog*`) and the
 /// writer that saves the relevant transactions.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct AuditLog {
     pub path1: String,
     pub path2: String,
@@ -86,12 +86,6 @@ pub struct AuditLog {
     writer: Option<Writer>,
     /// Rules have at least one `ctl:auditEngine` action On or RelevantOnly.
     ctl_audit_engine_active: bool,
-}
-
-impl Default for AuditLog {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 bitflags::bitflags! {
@@ -176,22 +170,9 @@ impl AuditLog {
     const DEFAULT_FILE_PERMISSION: u32 = 0o640;
     const DEFAULT_DIRECTORY_PERMISSION: u32 = 0o750;
 
+    /// A configuration with nothing set.
     pub fn new() -> Self {
-        AuditLog {
-            path1: String::new(),
-            path2: String::new(),
-            storage_dir: String::new(),
-            prefix: String::new(),
-            format: None,
-            parts: None,
-            file_permission: None,
-            directory_permission: None,
-            status: None,
-            audit_type: None,
-            relevant: None,
-            writer: None,
-            ctl_audit_engine_active: false,
-        }
+        Self::default()
     }
 
     pub fn set_storage_dir_mode(&mut self, permission: u32) {
@@ -356,9 +337,7 @@ impl AuditLog {
         self.parts = from.parts.or(self.parts);
         self.format = from.format.or(self.format);
 
-        if from.ctl_audit_engine_active {
-            self.ctl_audit_engine_active = from.ctl_audit_engine_active;
-        }
+        self.ctl_audit_engine_active |= from.ctl_audit_engine_active;
 
         self.init()
     }

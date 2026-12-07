@@ -121,6 +121,60 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 ### Checked and found fine
 `compat::json::parse` (iterative; name budgets bound growth), the multimap's index and erase fix-ups, `regex.rs` (subject padding, per-thread scratch, `search_all` advances), the LMDB wrapper's transaction and cursor lifetimes, the C API (`catch_panic` everywhere, fail-closed 500, `strdup`, null paths), multipart bounds and cursor arithmetic, the nginx context lifetime / `pool_move` / filter order / body-read accounting, `in_place::decode`, the seclang tree over pest, and the connector's rule-set merge (shares `Arc`s).
 
+## Second pass, 2026-12-07 (behavior-neutral simplifications)
+
+Three read-only passes over `master` at `ac76972`. Each item was checked
+against the code by its reviewer; check it again before changing it.
+Remove an item when it is done.
+
+**Rule set, parser, logs, runners (`R`)**
+- R3. `modsecurity-seclang` `parse_file` yields `(Option<Statement>, usize)`: the option is never `None` there and the offset is unused (`parser/build.rs:50-55`).
+- R6. `audit_log/format.rs`: `native_index_line` and `native` push bytes field by field; the timestamp format is written twice; request headers cut their collection off by hand where `h.key()` does. The index line writes `REFERER` twice: keep it, or change it in its own commit.
+- R7. `parser/build.rs`: `Rule::new` with six positional arguments three times; the invalid rule id message twice; `sec_default_action` extends defaults it just found empty.
+- R8. `properties.rs` / `parser/settings.rs`: `upload_tmp_directory` is never set; `SecDataDir` is listed as ignored but is used; `config_xml_parse_xml_into_args_string(None)` is unreachable; `UnicodeMapHolder` alias.
+- R9. Test runners: `enabled`/`capture`/ports as `i64`; `eval_transformation` returns a constant; `contains`, NUL truncation and the file-name expression repeated; `modsec-rules-check` uses `-1` and an empty string as "failed".
+- R10. `rules_set/phases.rs`: `at_index` for one caller, `Vec<u64>` for ids, `amount_of_rules`.
+- R11. `parser/driver.rs`: `has_default_actions(usize)`, `filename` falling back to `""`, `reference_name` with one caller.
+- R12. `plan.rs:395-415`: `after_last_none` collects twice; `successors(.., next_in_chain)` written three times (a `Rule::chain()` iterator).
+- R13. `analysis.rs`: a single-use `&dyn Fn` closure (`by`), "path is live" written twice, three names for the `skipAfter` marker.
+- R14. `audit_log/writer`: `serial.rs` is two one-line functions; `write_index` has one caller; `SERIAL_AUDIT_LOG_BOUNDARY_LENGTH`.
+- R15. `modsecurity-capi` `msc_get_*_body_length` go through `run` (the `&mut` path) for a read.
+- Left: `save_if_relevant`'s `bool` (the alternative writes one debug line at three places).
+
+**Engine core (`G`)**
+- G1. `variables/multi.rs`: twelve resolution functions for one loop (wrapper, `_pick`, `Names` wrapper, each four times); `t: Option<&Transaction>` is always `Some` outside tests. M.
+- G2. `LogParts` bitflags (C++ `LogMessageInfo` values, pinned by a test) for two call shapes; public Rust signature `RuleMessage::log`, used by the nginx connector.
+- G3. `variables/rule.rs`: `find_in_chain(.., has_x).and_then(x)`; `Rule::has_severity`/`has_log_data`/`has_msg`, `Rule::log_data`/`msg`, `Msg::data`, `LogData::data` exist only for it.
+- G4. `eval/sec_rule.rs:107-123` is a hand-inlined copy of `run_chained()` (documented as worth 0.4% of the instructions).
+- G5. Unused or redundant: `Rule::is_sec_rule`, `Tag::tag`, the `timestamp` parameter of `with_id_and_time`, `allow_type_to_name` (the `Debug` names).
+- G6. `transaction/request.rs:96-110`: `REQUEST_URI` path start through sentinel positions.
+- G7. `wrapping_sub` in `sanitize.rs:345` (`checked_sub` falls into the same arm) and `variables/multi.rs:236` (needs a proof that no origin is smaller than the key); `arguments.rs:67-80` adds then subtracts the key length.
+- G8. Comments: `instance.rs:197-204` (doc of `server_log` on `report_storage_failure`), `actions/context.rs:58-59`, `operators/operator.rs:272-274`, `server_id.rs:19-20`.
+- G9. `eval/phase.rs:16-31`: the two `allow` early returns are one block.
+- G10. `deny` and `drop` share their body; `actions/data/` holds one file; eight `with_rts` constructors where siblings have `new`.
+- G11. `Rule` flag fields `contains_*_action` against accessors `has_*`.
+- G12. `Collections::new` takes five `&dyn Collection` in an order different from `ModSecurity`'s fields.
+- G13. `server_id.rs`: truncation to 254 bytes emulating `snprintf` (differs only for a 255-byte host name on macOS).
+- G14. `regex_compile_error`/`regex_search_error` share their `MSC_PCRE_ERROR` steps; three identical `setvar` loops in `eval/actions.rs:53-64`; `let off` twice in `response.rs:94-98`; `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
+
+**Crates and connector (`S`)**
+- S1. `PmFromFile` / `IpMatchFromFile` are delegating wrapper structs; `Pm::new` cannot fail; `IpSet::add_from_content`.
+- S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate` (three differences to keep: no empty-literal guard, the name `verifyCC` in the search error, the extra level 9 line).
+- S3. libxml2 wrapper: `PushParser::parse_chunk`/`well_formed`, `SaxParser::parse_chunk`/`well_formed` have no callers; `parse_chunk(.., terminate)` is always the final call; `SaxParser::finish` returns a raw `i32`.
+- S4. `resolve_multi_matches` takes an empty key to mean "all"; two types named `TransactionVariables` (check whether `TX:` can have an empty key).
+- S5. Collections: `compartment_key(.., Some(app))` seven times, never `None`; trait methods `store_or_update_first`/`del`/... against the binding's `set`/`remove`; `del_if_expired` repeats `expired`; `use_data_dir`.
+- S6. Multipart copies the Content-Type header twice to read it once; `19` and `8` as lengths; the empty-boundary check twice.
+- S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
+- S8. `@rbl`: an empty `Vec` for "nothing to query"; `service` duplicates `param.literal`.
+- S9. Connector: `transaction_id` as a three-state raw pointer (`NGX_CONF_UNSET_PTR`); `module.rs:372` `unsafe` without `SAFETY`; `log::process_logging` one-line wrapper; `use` after the enum in `intervention.rs`.
+- S10. `Regex::exec`'s `use_jit` is always `true`.
+- S11. `Base64` unit struct as a namespace; four one-line transformation modules with needless `is_empty` guards.
+- S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `case.rs` (`make_ascii_lowercase`); `parity_7bit.rs:13`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`; `remove_nulls::remove_if` is `retain`.
+- S13. Operators: `ends_with`/`begins_with` length checks; `contains`/`within`; `validate_byte_range` `count`; `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.
+- S14. `url.rs` C names and a positional bool (`urldecode_nonstrict_inplace_ext(val, false)`); `normalize_path_inplace(value, win: bool)`.
+- S15. `body/xml.rs`: `NodeData { has_child }`, `currpath`/`currval`, mutable result juggling in `read` (its order must stay).
+- Nits: `VariableOrigin::new(length, offset)` against the `v<offset>,<length>` it prints; three copies of the hex digit table.
+
 ## Performance
 
 Profiled at 89cc4d8 on the library benchmark (CRS 4.8, one pinned CPU,
