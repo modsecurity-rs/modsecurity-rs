@@ -150,22 +150,8 @@ impl Variable {
         let ke = &self.key_exclusion;
         match &self.source {
             Source::Single(get) => get(&t.vars).evaluate_into(l),
-            Source::Multi(get, selector) => {
-                let set = get(&t.vars);
-                match selector {
-                    Selector::All => set.resolve_with_exclusions(l, ke, Some(t)),
-                    Selector::Key(key) => set.resolve_key(key.as_bytes(), l),
-                    Selector::Regex(r) => set.resolve_regular_expression_with_exclusions(r, l, ke, Some(t)),
-                }
-            }
-            Source::Names(get, selector) => {
-                let names = get(&t.vars).names();
-                match selector {
-                    Selector::All => names.resolve_with_exclusions(l, ke, Some(t)),
-                    Selector::Key(key) => names.resolve_key(key.as_bytes(), l),
-                    Selector::Regex(r) => names.resolve_regular_expression_with_exclusions(r, l, ke, Some(t)),
-                }
-            }
+            Source::Multi(get, selector) => get(&t.vars).select(selector, ke, t, l),
+            Source::Names(get, selector) => get(&t.vars).names().select(selector, ke, t, l),
             Source::Tx(key) => {
                 let tx = &t.collections.tx;
                 match key {

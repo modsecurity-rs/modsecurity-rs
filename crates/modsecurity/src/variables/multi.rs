@@ -7,11 +7,10 @@
 //! and it is kept because the upstream tests depend on it.
 
 use crate::transaction::Transaction;
-use crate::variables::variable::KeyExclusions;
+use crate::variables::variable::{KeyExclusions, Selector};
 use crate::variables::variable_origin::VariableOrigin;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_compat::unordered_multimap::UnorderedMultimap;
-use modsecurity_native::regex::Regex;
 
 /// An entry: the value and, for a variable with [`Names`] (`ARGS`,
 /// `ARGS_GET`, `ARGS_POST`), its key as a value of the names variable,
@@ -119,29 +118,6 @@ impl MultiVariable {
         l[start..].reverse();
     }
 
-    /// [`Self::resolve`], skipping the keys excluded by `ke`.
-    pub fn resolve_with_exclusions(&self, l: &mut Vec<VariableValue>, ke: &KeyExclusions, t: Option<&Transaction<'_>>) {
-        self.resolve_with_exclusions_pick(Pick::Value, l, ke, t)
-    }
-
-    fn resolve_with_exclusions_pick(
-        &self,
-        pick: Pick,
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-        t: Option<&Transaction<'_>>,
-    ) {
-        let start = l.len();
-        for (k, e) in self.map.iter() {
-            if !ke.excludes(k) {
-                l.push(e.get(pick).clone());
-            } else {
-                crate::ms_dbg_opt!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
-            }
-        }
-        l[start..].reverse();
-    }
-
     /// Appends the values stored under `key` to `l`, in container order.
     pub fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) {
         self.resolve_key_pick(Pick::Value, key, l)
@@ -158,35 +134,41 @@ impl MultiVariable {
         self.map.find(key).map(|(_, e)| e.value.value().to_vec())
     }
 
-    /// [`Self::resolve`] restricted to the keys that match `r`, skipping the
-    /// keys excluded by `ke`.
-    pub fn resolve_regular_expression_with_exclusions(
+    /// Appends what `selector` selects to `l`: every value or the values
+    /// whose key matches the expression, last first and without the keys
+    /// excluded by `ke`; or the values under a key, in container order.
+    pub(crate) fn select(
         &self,
-        r: &Regex,
-        l: &mut Vec<VariableValue>,
+        selector: &Selector,
         ke: &KeyExclusions,
-        t: Option<&Transaction<'_>>,
+        t: &Transaction<'_>,
+        l: &mut Vec<VariableValue>,
     ) {
-        self.resolve_regular_expression_with_exclusions_pick(Pick::Value, r, l, ke, t)
+        self.select_pick(Pick::Value, selector, ke, t, l)
     }
 
-    fn resolve_regular_expression_with_exclusions_pick(
+    fn select_pick(
         &self,
         pick: Pick,
-        r: &Regex,
-        l: &mut Vec<VariableValue>,
+        selector: &Selector,
         ke: &KeyExclusions,
-        t: Option<&Transaction<'_>>,
+        t: &Transaction<'_>,
+        l: &mut Vec<VariableValue>,
     ) {
+        let regex = match selector {
+            Selector::All => None,
+            Selector::Regex(regex) => Some(regex),
+            Selector::Key(key) => return self.resolve_key_pick(pick, key.as_bytes(), l),
+        };
         let start = l.len();
         for (k, e) in self.map.iter() {
-            if !r.is_match(k) {
+            if regex.is_some_and(|regex| !regex.is_match(k)) {
                 continue;
             }
-            if !ke.excludes(k) {
-                l.push(e.get(pick).clone());
+            if ke.excludes(k) {
+                crate::ms_dbg!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
             } else {
-                crate::ms_dbg_opt!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
+                l.push(e.get(pick).clone());
             }
         }
         l[start..].reverse();
@@ -208,22 +190,20 @@ impl Names<'_> {
         self.of.resolve_pick(Pick::Name, l)
     }
 
-    pub fn resolve_with_exclusions(&self, l: &mut Vec<VariableValue>, ke: &KeyExclusions, t: Option<&Transaction<'_>>) {
-        self.of.resolve_with_exclusions_pick(Pick::Name, l, ke, t)
-    }
-
+    #[cfg_attr(not(feature = "lua"), allow(dead_code))] // Used by the Lua engine.
     pub fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) {
         self.of.resolve_key_pick(Pick::Name, key, l)
     }
 
-    pub fn resolve_regular_expression_with_exclusions(
+    /// [`MultiVariable::select`], of the names.
+    pub(crate) fn select(
         &self,
-        r: &Regex,
-        l: &mut Vec<VariableValue>,
+        selector: &Selector,
         ke: &KeyExclusions,
-        t: Option<&Transaction<'_>>,
+        t: &Transaction<'_>,
+        l: &mut Vec<VariableValue>,
     ) {
-        self.of.resolve_regular_expression_with_exclusions_pick(Pick::Name, r, l, ke, t)
+        self.of.select_pick(Pick::Name, selector, ke, t, l)
     }
 }
 
@@ -241,6 +221,9 @@ fn translate(name: &str, v: &VariableValue) -> VariableValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instance::ModSecurity;
+    use crate::test_support::rules;
+    use modsecurity_native::regex::Regex;
 
     /// Each resolution of the names is the variable's resolution with every
     /// value translated.
@@ -251,7 +234,8 @@ mod tests {
             args.set(k, v, off);
         }
         let names = args.names();
-        let r = Regex::new("^a").unwrap();
+        let (ms, rules) = (ModSecurity::new(), rules());
+        let t = Transaction::new(&ms, &rules, None);
         let ke = KeyExclusions::default();
         let run = |f: &dyn Fn(&mut Vec<VariableValue>)| {
             let mut l = Vec::new();
@@ -264,15 +248,12 @@ mod tests {
         assert_eq!(all.len(), 4);
         assert!(all.iter().all(|v| v.collection() == b"ARGS_NAMES" && v.key() == v.value()));
         assert_eq!(all, translated(run(&|l| args.resolve(l))));
-        assert_eq!(
-            run(&|l| names.resolve_with_exclusions(l, &ke, None)),
-            translated(run(&|l| args.resolve_with_exclusions(l, &ke, None)))
-        );
-        assert_eq!(run(&|l| names.resolve_key(b"a", l)), translated(run(&|l| args.resolve_key(b"a", l))));
-        assert_eq!(
-            run(&|l| names.resolve_regular_expression_with_exclusions(&r, l, &ke, None)),
-            translated(run(&|l| args.resolve_regular_expression_with_exclusions(&r, l, &ke, None)))
-        );
+        for selector in [Selector::All, Selector::Key("a".to_string()), Selector::Regex(Regex::new("^a").unwrap())] {
+            assert_eq!(
+                run(&|l| names.select(&selector, &ke, &t, l)),
+                translated(run(&|l| args.select(&selector, &ke, &t, l)))
+            );
+        }
     }
 
     /// The resolutions append: what `l` held stays first, then the values,
@@ -286,8 +267,9 @@ mod tests {
         let in_order: Vec<_> = args.iter().map(|(_, v)| v.clone()).collect();
         let a_in_order: Vec<_> = in_order.iter().filter(|v| v.key() == b"a").cloned().collect();
         let existing = VariableValue::new(b"existing", b"x");
+        let (ms, rules) = (ModSecurity::new(), rules());
+        let t = Transaction::new(&ms, &rules, None);
         let ke = KeyExclusions::default();
-        let all = Regex::new(".").unwrap();
         let check = |resolve: &dyn Fn(&mut Vec<VariableValue>)| {
             let mut l = vec![existing.clone()];
             resolve(&mut l);
@@ -295,8 +277,8 @@ mod tests {
             assert!(l[1..].iter().eq(in_order.iter().rev()));
         };
         check(&|l| args.resolve(l));
-        check(&|l| args.resolve_with_exclusions(l, &ke, None));
-        check(&|l| args.resolve_regular_expression_with_exclusions(&all, l, &ke, None));
+        check(&|l| args.select(&Selector::All, &ke, &t, l));
+        check(&|l| args.select(&Selector::Regex(Regex::new(".").unwrap()), &ke, &t, l));
         let mut l = vec![existing.clone()];
         args.resolve_key(b"A", &mut l);
         assert_eq!(l[0], existing);
