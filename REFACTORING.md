@@ -2780,3 +2780,20 @@ One commit per item; none changes behavior unless it says so.
   test that gave a body one byte at a time is gone with the pieces. The
   golden trace lost its `init ->`, `process ->` and `complete ->` lines
   (120) and nothing else.
+- Second review pass (2026-12-07, the `R`/`G`/`S` items of `REVIEW.md`),
+  all without a behavior change. Public Rust names that changed:
+  `modsecurity_seclang::parse_file` yields `Statement`s (not
+  `(Option<Statement>, end)`); `Rule::chain()` iterates a chain;
+  `Rule::has_capture` / `has_multi_match` / `has_block` (were
+  `has_capture_action`, `has_multimatch`, `has_block_action`), and
+  `Rule::has_severity` / `has_log_data` / `has_msg` / `log_data` / `msg`
+  / `is_sec_rule` are gone (ask `rule.actions()`); the actions made of a
+  string with macros are built by `new` (was `with_rts`), and `status` is
+  `actions::status`; `MultiVariable::select(&Selector, ..)` replaces the
+  `resolve_with_exclusions` family; `Pm::from_files` and
+  `IpMatch::from_file` replace the `PmFromFile` and `IpMatchFromFile`
+  types; `modsecurity_transformations::base64` is a module of functions
+  (was the unit struct `Base64`); the libxml2 parsers of
+  `modsecurity-native` take the whole input (`parse_chunk` is gone);
+  `UnicodeMap` (was the alias `UnicodeMapHolder`). The nginx connector
+  keeps `modsecurity_transaction_id` as an `Option`.
