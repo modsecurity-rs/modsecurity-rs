@@ -62,108 +62,78 @@ mod with_libxml2 {
     /// (`crate::names`).
     const NAMES_TOO_LONG: &str = "XML: Argument names too long.";
 
-    /// An open element while parsing XML into args.
-    #[derive(Debug, Default)]
-    struct NodeData {
-        has_child: bool,
-    }
-
-    /// The state of the SAX parser that turns the XML into `ARGS`.
-    #[derive(Debug)]
-    struct XmlNodes {
-        /// The open elements (libxml2 limits how deep they go).
-        nodes: Vec<NodeData>,
+    /// The SAX handler that turns the leaf elements into `ARGS`.
+    struct ArgsHandler<'a> {
+        /// The transaction the arguments go to.
+        cx: &'a mut dyn Context,
+        /// Whether each open element has a child (libxml2 limits how deep
+        /// they go).
+        open: Vec<bool>,
         /// `xml.` and the names of the open elements, joined by dots.
-        currpath: Vec<u8>,
+        path: Vec<u8>,
         /// The text of the current element.
-        currval: Vec<u8>,
+        text: Vec<u8>,
         /// What is left of the allowance of argument names.
         names: NameBudget,
         /// Parsing stopped because the names exceeded their allowance.
         names_too_long: bool,
     }
 
-    impl XmlNodes {
+    impl<'a> ArgsHandler<'a> {
         /// For a body of `body_len` bytes.
-        fn new(body_len: usize) -> Self {
-            XmlNodes {
-                nodes: Vec::new(),
+        fn new(cx: &'a mut dyn Context, body_len: usize) -> Self {
+            ArgsHandler {
+                cx,
+                open: Vec::new(),
                 // The names start with the pseudo root 'xml'.
-                currpath: b"xml.".to_vec(),
-                currval: Vec::new(),
+                path: b"xml.".to_vec(),
+                text: Vec::new(),
                 names: NameBudget::for_body(body_len),
                 names_too_long: false,
             }
         }
+    }
 
-        /// Opens the element `name`: appends it to the current path and
-        /// clears the current value.
-        fn on_start_element(&mut self, name: &[u8]) {
-            self.nodes.push(NodeData::default());
+    impl SaxHandler for ArgsHandler<'_> {
+        /// Opens the element `name`: appends it to the path.
+        fn start_element(&mut self, name: &[u8]) {
             // The root element follows the dot of `xml.`; any other one
             // needs a dot of its own.
-            let n = self.nodes.len();
-            if n > 1 {
-                self.currpath.push(b'.');
-                self.nodes[n - 2].has_child = true;
+            if let Some(parent_has_child) = self.open.last_mut() {
+                *parent_has_child = true;
+                self.path.push(b'.');
             }
-            self.currpath.extend_from_slice(name);
+            self.open.push(false);
+            self.path.extend_from_slice(name);
             // The text between the tags before it (line breaks, ...) is not
             // part of its value.
-            self.currval.clear();
+            self.text.clear();
         }
 
         /// Closes the element `name`; a leaf element becomes an argument.
         /// Returns `false` when parsing has to stop because the number of
         /// arguments reached the limit, or their names their allowance.
-        fn on_end_element(&mut self, cx: &mut dyn Context, name: &[u8]) -> bool {
+        fn end_element(&mut self, name: &[u8]) -> bool {
             let mut keep_parsing = true;
-            if self.nodes.last().is_some_and(|nd| !nd.has_child) {
-                if self.names.take(self.currpath.len()) {
-                    keep_parsing = cx.add_argument(&self.currpath, &self.currval);
+            if self.open.pop() == Some(false) {
+                if self.names.take(self.path.len()) {
+                    keep_parsing = self.cx.add_argument(&self.path, &self.text);
                 } else {
                     self.names_too_long = true;
                     keep_parsing = false;
                 }
             }
             // The name goes, with its dot unless it is the root element.
-            let dot = usize::from(self.nodes.len() > 1);
-            let new_len = self.currpath.len().saturating_sub(name.len() + dot);
-            self.currpath.truncate(new_len);
-            self.nodes.pop();
-            self.currval.clear();
+            let dot = usize::from(!self.open.is_empty());
+            self.path.truncate(self.path.len().saturating_sub(name.len() + dot));
+            self.text.clear();
             keep_parsing
         }
 
-        /// Appends text to the value of the current element.
-        fn on_characters(&mut self, content: &[u8]) {
-            // libxml2 may give the text of one element in several pieces
-            // (around multibyte characters, for instance).
-            self.currval.extend_from_slice(content);
-        }
-    }
-
-    /// The SAX handler of the parser into ARGS: the parser state and the
-    /// transaction the arguments go to.
-    struct ArgsHandler<'a> {
-        nodes: &'a mut XmlNodes,
-        cx: &'a mut dyn Context,
-    }
-
-    impl SaxHandler for ArgsHandler<'_> {
-        /// An element starts.
-        fn start_element(&mut self, name: &[u8]) {
-            self.nodes.on_start_element(name);
-        }
-
-        /// An element ends; `false` stops the parser.
-        fn end_element(&mut self, name: &[u8]) -> bool {
-            self.nodes.on_end_element(self.cx, name)
-        }
-
-        /// Text of the current element.
+        /// Text of the current element. libxml2 may give it in several
+        /// pieces (around multibyte characters, for instance).
         fn characters(&mut self, text: &[u8]) {
-            self.nodes.on_characters(text);
+            self.text.extend_from_slice(text);
         }
     }
 
@@ -207,26 +177,11 @@ mod with_libxml2 {
             ms_dbg!(cx, 4, "XML: Initialising parser.");
 
             // The SAX parser builds no document: a push parser builds it.
-            // A parser that cannot be made is reported after the other is
-            // done.
-            let mut made = Ok(());
-            let mut document_parser = None;
             if mode != IntoArgs::OnlyArgs {
-                document_parser = PushParser::new(body);
-                if document_parser.is_none() {
+                let Some(parser) = PushParser::new(body) else {
                     ms_dbg!(cx, 4, "XML: Failed to create parsing context.");
-                    made = Err("XML: Failed to create parsing context.".to_string());
-                }
-            }
-            let mut args_parser = None;
-            if into_args && made.is_ok() {
-                args_parser = SaxParser::new(body);
-                if args_parser.is_none() {
-                    made = Err("XML: Failed to create parsing context for ARGS.".to_string());
-                }
-            }
-
-            if let Some(parser) = document_parser {
+                    return Err("XML: Failed to create parsing context.".to_string());
+                };
                 (self.well_formed, self.doc) = parser.finish();
                 ms_dbg!(cx, 4, "XML: Parsing complete (well_formed {}).", u8::from(self.well_formed));
                 if !self.well_formed {
@@ -234,10 +189,13 @@ mod with_libxml2 {
                     return Err("XML: Failed to parse document.".to_string());
                 }
             }
-            if let Some(parser) = args_parser {
-                let mut nodes = XmlNodes::new(body.len());
-                let complete = parser.finish(&mut ArgsHandler { nodes: &mut nodes, cx });
-                if nodes.names_too_long {
+            if into_args {
+                let Some(parser) = SaxParser::new(body) else {
+                    return Err("XML: Failed to create parsing context for ARGS.".to_string());
+                };
+                let mut handler = ArgsHandler::new(cx, body.len());
+                let complete = parser.finish(&mut handler);
+                if handler.names_too_long {
                     ms_dbg!(cx, 4, "{}", NAMES_TOO_LONG);
                     return Err(NAMES_TOO_LONG.to_string());
                 }
@@ -245,7 +203,7 @@ mod with_libxml2 {
                     return Err("XML: Failed to parse document for ARGS.".to_string());
                 }
             }
-            made
+            Ok(())
         }
     }
 
