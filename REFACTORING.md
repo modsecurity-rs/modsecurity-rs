@@ -2760,3 +2760,11 @@ One commit per item; none changes behavior unless it says so.
 - **The regression runner (C12, part).** One `Verdict` per test in place
   of four booleans; the `automake` mode and a file removal that did
   nothing are gone.
+- **The nginx layer says which calls can end the request (C5).**
+  `Request::finalize`, `run_phases`, `read_body`,
+  `release_body_reference` and `add_cleanup` were safe methods that can
+  free the request pool (or register a raw pointer for later) while the
+  `Request` and slices borrowed from it stay usable: they are `unsafe
+  fn` with the contract written down, and each call says why it holds.
+  Every `ngx_str_t` is read through the null-safe `bytes()`
+  (`complex_value`, the header names, the date header read it directly).

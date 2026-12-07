@@ -77,12 +77,6 @@ Read from the code; none of these was checked against the test suites, so
 
 Read from the code; nothing was built or run, and the DoS costs are estimates.
 
-### C5. The "safe layer" over nginx has safe methods that can invalidate the request
-- **Where:** `connectors/nginx/src/nginx.rs:244,398,417,433,646`.
-- **What:** `Request::finalize(&self)`, `run_phases(&self)` and `release_body_reference(&self)` can free the request pool while the same `Request<'r>` and its `&'r [u8]` slices stay usable; `add_cleanup` is a safe fn that registers an `unsafe extern "C" fn` with a raw pointer. Soundness rests on call order. `bytes()` guards null `ngx_str_t`s, but `for_each_header`, `complex_value` and `date_header` call `as_bytes()` directly (lines 174, 281, 546-549).
-- **Change:** `finalize` / `run_phases` consume `self`; `release_body_reference`, `add_cleanup`, `read_body` become `unsafe fn` with a stated contract; one null-safe accessor everywhere.
-- **Size:** M. **Behavior:** none.
-
 ### C6. `unordered_multimap.rs` (1,189 lines): one real user; the other never holds duplicates
 - **Where:** `crates/modsecurity-compat/src/unordered_multimap.rs`; users `crates/modsecurity/src/variables/multi.rs:44`, `crates/modsecurity-collections/src/transaction.rs:14` (the in-memory backend moved to a `BTreeMap`, see REFACTORING.md).
 - **What:** `TransactionVariables::set` does `find_mut` before `insert`, so keys are unique there. Only `MultiVariable` (`ARGS` and the like) needs a multimap. The file reproduces libstdc++'s bucket order (prime table, rehash policy, before-pointers) and then adds a second, seeded index to undo the quadratic cost of that layout. CLAUDE.md allows the visiting order to change.

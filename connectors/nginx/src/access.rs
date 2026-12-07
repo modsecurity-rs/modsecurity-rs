@@ -23,7 +23,8 @@ pub unsafe extern "C" fn ngx_http_modsecurity_request_read(r: *mut ngx_http_requ
     catch_panic(
         request.log(),
         "the request body handler",
-        || request.finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+        // SAFETY: the last thing done with the request.
+        || unsafe { request.finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t) },
         || request_read(&request),
     );
 }
@@ -31,7 +32,9 @@ pub unsafe extern "C" fn ngx_http_modsecurity_request_read(r: *mut ngx_http_requ
 fn request_read(request: &Request<'_>) {
     let ctx = Ctx::find(request);
 
-    request.release_body_reference();
+    // SAFETY: nginx calls this handler once the body it was asked for is
+    // read: the reference of that read.
+    unsafe { request.release_body_reference() };
 
     // SAFETY: the context lives until the request pool is destroyed. No
     // reference to it is held here: the access handler may be the caller
@@ -40,6 +43,7 @@ fn request_read(request: &Request<'_>) {
         if !ctx.is_null() && (*ctx).body == RequestBody::Reading {
             (*ctx).body = RequestBody::Read;
             request.run_phases_on_write();
+            // The last thing done with the request.
             request.run_phases();
         }
     }
@@ -202,7 +206,9 @@ fn access_handler(request: &Request<'_>) -> ngx_int_t {
     match next_step(unsafe { &mut *ctx }, request.error_page()) {
         Next::Return(rc) => return rc,
         Next::ReadBody => {
-            let rc = request.read_body(Some(ngx_http_modsecurity_request_read));
+            // SAFETY: the access phase; only `rc` and the context, which
+            // the pool keeps, are used after the call.
+            let rc = unsafe { request.read_body(Some(ngx_http_modsecurity_request_read)) };
             if rc == NGX_ERROR as ngx_int_t || rc >= NGX_HTTP_SPECIAL_RESPONSE as ngx_int_t {
                 // Not a body to inspect, also when the error page of `rc`
                 // runs this handler again.
@@ -225,7 +231,8 @@ fn access_handler(request: &Request<'_>) -> ngx_int_t {
             // released by `ngx_http_modsecurity_request_read`, which nginx
             // does not call when the read fails: it is released here, or the
             // request is never freed.
-            request.release_body_reference();
+            // SAFETY: the reference of the read that failed.
+            unsafe { request.release_body_reference() };
             return NGX_DECLINED as ngx_int_t;
         }
     }

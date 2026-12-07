@@ -208,7 +208,9 @@ impl Ctx {
             denied: false,
         }));
 
-        if !request.add_cleanup(CLEANUP_HANDLER, ctx as *mut c_void) {
+        // SAFETY: the handler drops the box, which the context is until
+        // then, and nothing else frees it.
+        if !unsafe { request.add_cleanup(CLEANUP_HANDLER, ctx as *mut c_void) } {
             // SAFETY: the box made above, which nothing else has.
             drop(unsafe { Box::from_raw(ctx) });
             return ptr::null_mut();

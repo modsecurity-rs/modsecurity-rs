@@ -242,7 +242,11 @@ impl<'r> Request<'r> {
 
     /// Has `handler` called with `data` when the request's pool is
     /// destroyed; `false` when nginx is out of memory.
-    pub fn add_cleanup(&self, handler: unsafe extern "C" fn(*mut c_void), data: *mut c_void) -> bool {
+    ///
+    /// # Safety
+    /// `handler` must be sound to call with `data` when the pool is
+    /// destroyed, whatever happened to the request before.
+    pub unsafe fn add_cleanup(&self, handler: unsafe extern "C" fn(*mut c_void), data: *mut c_void) -> bool {
         // SAFETY: a valid request has a pool; the new cleanup is filled in
         // before nginx can run it.
         unsafe {
@@ -283,7 +287,7 @@ impl<'r> Request<'r> {
         if unsafe { ngx_http_complex_value(self.as_ptr(), value, &mut s) } != NGX_OK as ngx_int_t {
             return None;
         }
-        Some(s.as_bytes().to_vec())
+        Some(bytes(&s).to_vec())
     }
 
     /// Makes `value`, copied into the request's pool, the value of a
@@ -406,7 +410,7 @@ impl<'r> Request<'r> {
     /// Calls `f` with the name and value of each request header.
     pub fn for_each_header_in(&self, mut f: impl FnMut(&[u8], &[u8])) {
         // SAFETY: the request's list of headers.
-        unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |h| f(h.key.as_bytes(), bytes(&h.value))) };
+        unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |h| f(bytes(&h.key), bytes(&h.value))) };
     }
 
     /// Whether the request is a subrequest (of `auth_request`, SSI,
@@ -428,7 +432,12 @@ impl<'r> Request<'r> {
     /// it is read: `ngx_http_read_client_request_body`, whose result this
     /// is. A body that does not fit in memory goes to a file that keeps its
     /// name until the request ends, so that ModSecurity can read it.
-    pub fn read_body(&self, handler: ngx_http_client_body_handler_pt) -> ngx_int_t {
+    ///
+    /// # Safety
+    /// The request must be in a phase where its body can be read. nginx
+    /// may call `handler` before this returns, and may end the request:
+    /// nothing borrowed from the request may be used after the call.
+    pub unsafe fn read_body(&self, handler: ngx_http_client_body_handler_pt) -> ngx_int_t {
         // SAFETY: a valid request, in a phase where its body can be read.
         unsafe {
             let r = self.as_ptr();
@@ -447,7 +456,11 @@ impl<'r> Request<'r> {
 
     /// Releases the reference `ngx_http_read_client_request_body` took on
     /// the main request (nginx >= 0.8.11).
-    pub fn release_body_reference(&self) {
+    ///
+    /// # Safety
+    /// Once for each reference taken by [`Self::read_body`]: a count that
+    /// reaches zero too early lets nginx free a request still in use.
+    pub unsafe fn release_body_reference(&self) {
         // SAFETY: a request has a main request.
         unsafe {
             let main = (*self.as_ptr()).main;
@@ -463,7 +476,11 @@ impl<'r> Request<'r> {
     }
 
     /// Runs the phases of the request from where they stopped.
-    pub fn run_phases(&self) {
+    ///
+    /// # Safety
+    /// The phases can end the request and destroy its pool: nothing
+    /// borrowed from the request may be used after the call.
+    pub unsafe fn run_phases(&self) {
         // SAFETY: a valid request.
         unsafe { ngx_http_core_run_phases(self.as_ptr()) };
     }
@@ -575,7 +592,7 @@ impl<'r> Request<'r> {
             let location = (*self.as_ptr()).headers_out.location as *const ngx_table_elt_t;
             for_each_header(&(*self.as_ptr()).headers_out.headers.part, |h| match &absolute {
                 Some(url) if ptr::eq(h, location) => f(b"Location", url),
-                _ => f(h.key.as_bytes(), h.value.as_bytes()),
+                _ => f(bytes(&h.key), bytes(&h.value)),
             });
         }
     }
@@ -677,9 +694,9 @@ impl<'r> Request<'r> {
             let r = self.as_ptr();
             if (*r).headers_out.date.is_null() {
                 let t: ngx_str_t = ptr::read_volatile(ptr::addr_of!(ngx_cached_http_time));
-                t.as_bytes().to_vec()
+                bytes(&t).to_vec()
             } else {
-                (*(*r).headers_out.date).value.as_bytes().to_vec()
+                bytes(&(*(*r).headers_out.date).value).to_vec()
             }
         }
     }
@@ -801,7 +818,11 @@ impl<'r> Request<'r> {
 
     /// `ngx_http_finalize_request(r, rc)`: ends the request (outside of
     /// the phase handlers, which return `rc` instead).
-    pub fn finalize(&self, rc: ngx_int_t) {
+    ///
+    /// # Safety
+    /// This can destroy the request's pool: nothing borrowed from the
+    /// request may be used after the call.
+    pub unsafe fn finalize(&self, rc: ngx_int_t) {
         // SAFETY: a valid request.
         unsafe { nginx_sys::ngx_http_finalize_request(self.as_ptr(), rc) }
     }
