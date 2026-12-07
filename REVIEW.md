@@ -147,8 +147,7 @@ Remove an item when it is done.
 - S6. Multipart copies the Content-Type header twice to read it once; `19` and `8` as lengths; the empty-boundary check twice.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps.
 - S9. Connector: `transaction_id` as a three-state raw pointer (`NGX_CONF_UNSET_PTR`); `module.rs:372` `unsafe` without `SAFETY`; `log::process_logging` one-line wrapper; `use` after the enum in `intervention.rs`.
-- S11. `Base64` unit struct as a namespace; four one-line transformation modules with needless `is_empty` guards.
-- S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `case.rs` (`make_ascii_lowercase`); `parity_7bit.rs:13`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`; `remove_nulls::remove_if` is `retain`.
+- S12. Transformations: index chains where `starts_with` does; a dead write in `remove_comments.rs:28,31`; `inplace` plus a forwarding `transform`; `css_decode.rs:33-39` repeats `low_byte_of_code_point`.
 - S13. Operators: `validate_url_encoding` arms; `new()` + `Default` for unit structs; `validate_utf8_encoding` deferred lets.
 - S14. `url.rs` C names and a positional bool (`urldecode_nonstrict_inplace_ext(val, false)`); `normalize_path_inplace(value, win: bool)`.
 - S15. `body/xml.rs`: `NodeData { has_child }`, `currpath`/`currval`, mutable result juggling in `read` (its order must stay).

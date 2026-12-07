@@ -5,9 +5,6 @@ use crate::chars::string_to_hex;
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    if value.is_empty() {
-        return;
-    }
     *value = string_to_hex(value).into_bytes();
 }
 

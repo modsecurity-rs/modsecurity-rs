@@ -8,8 +8,8 @@ fn set_parity(value: &mut [u8], even: bool) {
         let x = *uc;
         let mut p = x ^ (x >> 4);
         p &= 0xf;
-        let condition = (0x6996u32 >> p) & 1 != 0;
-        if if even { condition } else { !condition } {
+        let odd_ones = (0x6996u32 >> p) & 1 != 0;
+        if odd_ones == even {
             *uc = x | 0x80;
         } else {
             *uc = x & 0x7f;

@@ -7,12 +7,8 @@
 //! validated, ...) are observable through `t:base64Decode`, the tests of
 //! the original ModSecurity depend on them, and the `base64` crate decides
 //! otherwise, so it is written out here (`mbedtls_decode`, after mbedtls
-//! `base64.c`). The forgiving decoder ([`Base64::decode_forgiven`]) is
+//! `base64.c`). The forgiving decoder ([`decode_forgiven`]) is
 //! ModSecurity's own algorithm.
-
-/// Base64 encoding and decoding.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Base64;
 
 /// `mbedtls_ct_base64_dec_value`: the value of a base64 digit.
 #[inline]
@@ -89,72 +85,70 @@ fn mbedtls_decode(src: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-impl Base64 {
-    /// Standard base64 with `=` padding, as `mbedtls_base64_encode`
-    /// gives it (the `base64` crate). Encoding cannot fail.
-    pub fn encode(data: &[u8]) -> Vec<u8> {
-        use base64::Engine;
-        base64::engine::general_purpose::STANDARD.encode(data).into_bytes()
-    }
+/// Standard base64 with `=` padding, as `mbedtls_base64_encode`
+/// gives it (the `base64` crate). Encoding cannot fail.
+pub fn encode(data: &[u8]) -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(data).into_bytes()
+}
 
-    /// Strict (mbedtls) decoding; `None` when the input is not valid
-    /// base64. Spaces at line ends and `\n` / `\r\n` line breaks are
-    /// accepted.
-    ///
-    /// The input stops at the first NUL byte: the original ModSecurity
-    /// reads it as a C string, and its tests depend on that.
-    pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
-        mbedtls_decode(modsecurity_compat::chars::c_str(data))
-    }
+/// Strict (mbedtls) decoding; `None` when the input is not valid
+/// base64. Spaces at line ends and `\n` / `\r\n` line breaks are
+/// accepted.
+///
+/// The input stops at the first NUL byte: the original ModSecurity
+/// reads it as a C string, and its tests depend on that.
+pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
+    mbedtls_decode(modsecurity_compat::chars::c_str(data))
+}
 
-    /// Lenient decoding (`t:base64DecodeExt`): bytes that are not digits
-    /// (of the standard or the URL-safe alphabet) are skipped, and so is
-    /// padding. Invalid input decodes to an empty value: a `=` after a
-    /// lone digit of a group (unless another `=` follows it), or a value
-    /// that ends with one.
-    ///
-    /// A final `9` counts as a final `=`: the original algorithm compares
-    /// the decoded value of the last digit (61 for `9`) with the code of
-    /// `=` (61).
-    pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
-        const PAD: u8 = b'=';
-        let mut out = Vec::with_capacity(data.len() / 4 * 3 + 2);
-        let mut digits = 0usize;
-        // The high bits of the byte being decoded.
-        let mut partial = 0u8;
-        let mut ends_with_padding = false;
-        for (pos, &c) in data.iter().enumerate() {
-            if c == PAD {
-                if digits % 4 == 1 && data.get(pos + 1) != Some(&PAD) {
-                    return Vec::new();
-                }
-                ends_with_padding = true;
-                continue;
+/// Lenient decoding (`t:base64DecodeExt`): bytes that are not digits
+/// (of the standard or the URL-safe alphabet) are skipped, and so is
+/// padding. Invalid input decodes to an empty value: a `=` after a
+/// lone digit of a group (unless another `=` follows it), or a value
+/// that ends with one.
+///
+/// A final `9` counts as a final `=`: the original algorithm compares
+/// the decoded value of the last digit (61 for `9`) with the code of
+/// `=` (61).
+pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
+    const PAD: u8 = b'=';
+    let mut out = Vec::with_capacity(data.len() / 4 * 3 + 2);
+    let mut digits = 0usize;
+    // The high bits of the byte being decoded.
+    let mut partial = 0u8;
+    let mut ends_with_padding = false;
+    for (pos, &c) in data.iter().enumerate() {
+        if c == PAD {
+            if digits % 4 == 1 && data.get(pos + 1) != Some(&PAD) {
+                return Vec::new();
             }
-            let Some(value) = forgiving_digit(c) else {
-                ends_with_padding = false;
-                continue;
-            };
-            ends_with_padding = value == PAD;
-            match digits % 4 {
-                0 => partial = value << 2,
-                1 => {
-                    out.push(partial | value >> 4);
-                    partial = (value & 0x0f) << 4;
-                }
-                2 => {
-                    out.push(partial | value >> 2);
-                    partial = (value & 0x03) << 6;
-                }
-                _ => out.push(partial | value),
+            ends_with_padding = true;
+            continue;
+        }
+        let Some(value) = forgiving_digit(c) else {
+            ends_with_padding = false;
+            continue;
+        };
+        ends_with_padding = value == PAD;
+        match digits % 4 {
+            0 => partial = value << 2,
+            1 => {
+                out.push(partial | value >> 4);
+                partial = (value & 0x0f) << 4;
             }
-            digits += 1;
+            2 => {
+                out.push(partial | value >> 2);
+                partial = (value & 0x03) << 6;
+            }
+            _ => out.push(partial | value),
         }
-        if ends_with_padding && digits % 4 == 1 {
-            return Vec::new();
-        }
-        out
+        digits += 1;
     }
+    if ends_with_padding && digits % 4 == 1 {
+        return Vec::new();
+    }
+    out
 }
 
 #[cfg(test)]
@@ -163,45 +157,45 @@ mod tests {
 
     #[test]
     fn encode_padding() {
-        assert_eq!(Base64::encode(b""), b"");
-        assert_eq!(Base64::encode(b"f"), b"Zg==");
-        assert_eq!(Base64::encode(b"fo"), b"Zm8=");
-        assert_eq!(Base64::encode(b"foo"), b"Zm9v");
-        assert_eq!(Base64::encode(b"\xff\xfe\xfd\xfc"), b"//79/A==");
+        assert_eq!(encode(b""), b"");
+        assert_eq!(encode(b"f"), b"Zg==");
+        assert_eq!(encode(b"fo"), b"Zm8=");
+        assert_eq!(encode(b"foo"), b"Zm9v");
+        assert_eq!(encode(b"\xff\xfe\xfd\xfc"), b"//79/A==");
     }
 
     #[test]
     fn strict_decode() {
-        assert_eq!(Base64::decode(b"Zm9vYmFy").unwrap(), b"foobar");
-        assert_eq!(Base64::decode(b"Zm9vYg==").unwrap(), b"foob");
-        assert_eq!(Base64::decode(b"Zm9vYmE=").unwrap(), b"fooba");
+        assert_eq!(decode(b"Zm9vYmFy").unwrap(), b"foobar");
+        assert_eq!(decode(b"Zm9vYg==").unwrap(), b"foob");
+        assert_eq!(decode(b"Zm9vYmE=").unwrap(), b"fooba");
         // line breaks and trailing spaces are accepted
-        assert_eq!(Base64::decode(b"Zm9v\r\nYmFy  ").unwrap(), b"foobar");
-        assert_eq!(Base64::decode(b"Zm9v  \nYmFy").unwrap(), b"foobar");
+        assert_eq!(decode(b"Zm9v\r\nYmFy  ").unwrap(), b"foobar");
+        assert_eq!(decode(b"Zm9v  \nYmFy").unwrap(), b"foobar");
         // only spaces: empty output
-        assert_eq!(Base64::decode(b"   ").unwrap(), b"");
+        assert_eq!(decode(b"   ").unwrap(), b"");
         // stops at NUL
-        assert_eq!(Base64::decode(b"Zm9v\0garbage").unwrap(), b"foo");
+        assert_eq!(decode(b"Zm9v\0garbage").unwrap(), b"foo");
         // invalid inputs
-        assert!(Base64::decode(b"Zm9").is_none());
-        assert!(Base64::decode(b"Zm 9v").is_none());
-        assert!(Base64::decode(b"Zm9vY===").is_none());
-        assert!(Base64::decode(b"Zm=v").is_none());
-        assert!(Base64::decode(b"Zm9v\r").is_none());
-        assert!(Base64::decode(b"Zm9-").is_none());
+        assert!(decode(b"Zm9").is_none());
+        assert!(decode(b"Zm 9v").is_none());
+        assert!(decode(b"Zm9vY===").is_none());
+        assert!(decode(b"Zm=v").is_none());
+        assert!(decode(b"Zm9v\r").is_none());
+        assert!(decode(b"Zm9-").is_none());
     }
 
     #[test]
     fn forgiven_decode() {
-        assert_eq!(Base64::decode_forgiven(b"Zm9vYmFy"), b"foobar");
-        assert_eq!(Base64::decode_forgiven(b"Zm9vYg"), b"foob");
-        assert_eq!(Base64::decode_forgiven(b"Zm9v.YmFy"), b"foobar");
-        assert_eq!(Base64::decode_forgiven(b"-_8="), b"\xfb\xff");
+        assert_eq!(decode_forgiven(b"Zm9vYmFy"), b"foobar");
+        assert_eq!(decode_forgiven(b"Zm9vYg"), b"foob");
+        assert_eq!(decode_forgiven(b"Zm9v.YmFy"), b"foobar");
+        assert_eq!(decode_forgiven(b"-_8="), b"\xfb\xff");
         // a lone digit followed by padding is invalid -> empty
-        assert_eq!(Base64::decode_forgiven(b"Zm9vY="), b"");
-        assert_eq!(Base64::decode_forgiven(b""), b"");
+        assert_eq!(decode_forgiven(b"Zm9vY="), b"");
+        assert_eq!(decode_forgiven(b""), b"");
         // A final 9 is taken as padding.
-        assert_eq!(Base64::decode_forgiven(b"Zm9v9"), b"");
-        assert_eq!(Base64::decode_forgiven(b"Zm9vA9"), b"foo\x03");
+        assert_eq!(decode_forgiven(b"Zm9v9"), b"");
+        assert_eq!(decode_forgiven(b"Zm9vA9"), b"foo\x03");
     }
 }

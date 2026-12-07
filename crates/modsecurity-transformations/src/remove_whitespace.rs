@@ -3,7 +3,6 @@
 //! 0xa0).
 
 use crate::chars::is_space;
-use crate::remove_nulls::remove_if;
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
@@ -13,7 +12,7 @@ pub fn transform(value: &mut Vec<u8>) {
     /// The first byte of U+00A0 in UTF-8. It is removed wherever it is,
     /// as C++ does, also when it starts another character.
     const UTF8_NBSP_LEAD: u8 = 0xc2;
-    remove_if(value, |c| is_space(c) || c == NBSP || c == UTF8_NBSP_LEAD);
+    value.retain(|&c| !(is_space(c) || c == NBSP || c == UTF8_NBSP_LEAD));
 }
 
 #[cfg(test)]
