@@ -124,7 +124,7 @@ pub(crate) struct BodyProcessing {
     /// `ctl:requestBodyProcessor`, which comes first.
     pub(crate) chosen: Option<BodyProcessor>,
     #[cfg(feature = "libxml2")]
-    pub(crate) xml: Option<Box<Xml>>,
+    pub(crate) xml: Option<Xml>,
     pub(crate) json: Json,
     pub(crate) multipart_part_tmp_files: Vec<Arc<MultipartPartTmpFile>>,
     /// How the request body was parsed (`None`: it was not).

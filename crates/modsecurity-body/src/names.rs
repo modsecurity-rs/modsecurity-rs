@@ -29,21 +29,9 @@ pub(crate) struct NameBudget {
 }
 
 impl NameBudget {
-    /// The allowance of an empty body.
-    pub(crate) fn new() -> Self {
-        NameBudget { left: NAMES_BASE }
-    }
-
     /// The allowance of a body of `len` bytes.
     pub(crate) fn for_body(len: usize) -> Self {
-        let mut budget = Self::new();
-        budget.add_body(len);
-        budget
-    }
-
-    /// Adds the allowance of `len` more bytes of body.
-    pub(crate) fn add_body(&mut self, len: usize) {
-        self.left = self.left.saturating_add(len.saturating_mul(NAMES_PER_BODY_BYTE));
+        NameBudget { left: NAMES_BASE.saturating_add(len.saturating_mul(NAMES_PER_BODY_BYTE)) }
     }
 
     /// Takes a name of `len` bytes from the allowance; `false` (and nothing
@@ -70,8 +58,6 @@ mod tests {
         assert!(!budget.take(2));
         assert!(budget.take(1));
         assert!(!budget.take(1));
-        budget.add_body(1);
-        assert!(budget.take(NAMES_PER_BODY_BYTE));
         let mut huge = NameBudget::for_body(usize::MAX);
         assert!(huge.take(usize::MAX));
     }

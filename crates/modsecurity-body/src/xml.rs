@@ -77,21 +77,21 @@ mod with_libxml2 {
         currpath: Vec<u8>,
         /// The text of the current element.
         currval: Vec<u8>,
-        /// What is left of the allowance of argument names (it grows with
-        /// every chunk of the body).
+        /// What is left of the allowance of argument names.
         names: NameBudget,
         /// Parsing stopped because the names exceeded their allowance.
         names_too_long: bool,
     }
 
     impl XmlNodes {
-        fn new() -> Self {
+        /// For a body of `body_len` bytes.
+        fn new(body_len: usize) -> Self {
             XmlNodes {
                 nodes: Vec::new(),
                 // The names start with the pseudo root 'xml'.
                 currpath: b"xml.".to_vec(),
                 currval: Vec::new(),
-                names: NameBudget::new(),
+                names: NameBudget::for_body(body_len),
                 names_too_long: false,
             }
         }
@@ -167,172 +167,85 @@ mod with_libxml2 {
         }
     }
 
-    /// The XML body processor of a transaction: the parsers and the
-    /// resulting document.
+    /// The XML body of a transaction, parsed: the document, unless only
+    /// `ARGS` were wanted.
     #[derive(Debug, Default)]
     pub struct Xml {
-        /// The parser building the document (none with `OnlyArgs`).
-        parsing_ctx: Option<PushParser>,
-        /// The parser turning the leaf elements into `ARGS` (with `On` and
-        /// `OnlyArgs`).
-        parsing_ctx_arg: Option<SaxParser>,
         doc: Option<Document>,
-        /// The state of `parsing_ctx_arg`.
-        xml_parser_state: Option<XmlNodes>,
-
         well_formed: bool,
     }
 
     impl Xml {
-        pub fn new() -> Self {
-            Self::default()
-        }
-
         /// The parsed document.
         pub fn document(&self) -> Option<&Document> {
             self.doc.as_ref()
         }
 
-        /// Whether the document is well formed (`false` before parsing
-        /// completed).
+        /// Whether the document is well formed.
         pub fn well_formed(&self) -> bool {
             self.well_formed
         }
 
-        fn parse_into_args(cx: &dyn Context) -> bool {
-            matches!(cx.args_mode(), IntoArgs::On | IntoArgs::OnlyArgs)
+        /// Parses `body`: builds the document (`XML`, `@validateDTD` and
+        /// `@validateSchema` need it) unless `SecParseXmlIntoArgs` is
+        /// `OnlyArgs`, and gives the leaf elements to `cx` as arguments
+        /// when it is `On` or `OnlyArgs`. The document is kept whatever
+        /// the result.
+        pub fn parse(cx: &mut dyn Context, body: &[u8]) -> (Self, Result<(), String>) {
+            let mut xml = Xml::default();
+            let result = xml.read(cx, body);
+            (xml, result)
         }
 
-        fn only_args(cx: &dyn Context) -> bool {
-            cx.args_mode() == IntoArgs::OnlyArgs
-        }
-
-        /// The error of the parser into ARGS when the argument names
-        /// exceeded their allowance and stopped it.
-        fn names_error(&self, cx: &dyn Context) -> Option<String> {
-            if !self.xml_parser_state.as_ref().is_some_and(|s| s.names_too_long) {
-                return None;
-            }
-            ms_dbg!(cx, 4, "{}", NAMES_TOO_LONG);
-            Some(NAMES_TOO_LONG.to_string())
-        }
-
-        /// Prepares the processor for a body: sets the external entity
-        /// policy and, when parsing into `ARGS`, the SAX parser state.
-        pub fn init(&mut self, cx: &mut dyn Context) -> bool {
+        fn read(&mut self, cx: &mut dyn Context, body: &[u8]) -> Result<(), String> {
             libxml2::allow_external_entities(cx.external_entities());
-
-            if Self::parse_into_args(cx) {
-                ms_dbg!(cx, 9, "XML: SecParseXmlIntoArgs is set to {}", cx.args_mode().as_str());
-                self.xml_parser_state = Some(XmlNodes::new());
+            let mode = cx.args_mode();
+            let into_args = matches!(mode, IntoArgs::On | IntoArgs::OnlyArgs);
+            if into_args {
+                ms_dbg!(cx, 9, "XML: SecParseXmlIntoArgs is set to {}", mode.as_str());
             }
+            ms_dbg!(cx, 4, "XML: Initialising parser.");
 
-            true
-        }
-
-        /// Runs `f` with the SAX handler for the parser state and `cx`. (The
-        /// state exists: `init` makes it before the parser into ARGS is
-        /// made, and nothing removes it.)
-        fn with_handler<R>(
-            nodes: &mut Option<XmlNodes>,
-            cx: &mut dyn Context,
-            f: impl FnOnce(&mut dyn SaxHandler) -> R,
-        ) -> R {
-            f(&mut ArgsHandler { nodes: nodes.get_or_insert_with(XmlNodes::new), cx })
-        }
-
-        /// Feeds a chunk of the body to the parsers (the first chunk creates
-        /// them).
-        pub fn process_chunk(&mut self, cx: &mut dyn Context, buf: &[u8]) -> Result<(), String> {
-            if let Some(state) = &mut self.xml_parser_state {
-                state.names.add_body(buf.len());
-            }
-
-            // The parsers are made with the first chunk, from which libxml2
-            // detects the encoding.
-            if self.parsing_ctx.is_none() && self.parsing_ctx_arg.is_none() {
-                ms_dbg!(cx, 4, "XML: Initialising parser.");
-
-                // The SAX parser builds no document, and the document is
-                // needed (`XML`, `@validateDTD`, `@validateSchema`): unless
-                // only `ARGS` are wanted, a push parser builds it.
-
-                if !Self::only_args(cx) {
-                    let Some(parser) = PushParser::new(buf) else {
-                        ms_dbg!(cx, 4, "XML: Failed to create parsing context.");
-                        return Err("XML: Failed to create parsing context.".to_string());
-                    };
-                    self.parsing_ctx = Some(parser);
+            // The SAX parser builds no document: a push parser builds it.
+            // A parser that cannot be made is reported after the other is
+            // done.
+            let mut made = Ok(());
+            let mut document_parser = None;
+            if mode != IntoArgs::OnlyArgs {
+                document_parser = PushParser::new(body);
+                if document_parser.is_none() {
+                    ms_dbg!(cx, 4, "XML: Failed to create parsing context.");
+                    made = Err("XML: Failed to create parsing context.".to_string());
                 }
-
-                if Self::parse_into_args(cx) {
-                    let Some(parser) = SaxParser::new(buf) else {
-                        return Err("XML: Failed to create parsing context for ARGS.".to_string());
-                    };
-                    self.parsing_ctx_arg = Some(parser);
-                }
-
-                return Ok(());
             }
-
-            // Not a first invocation.
-            if let Some(parser) = &self.parsing_ctx
-                && !Self::only_args(cx)
-            {
-                parser.parse_chunk(buf);
-                if !parser.well_formed() {
-                    ms_dbg!(cx, 4, "XML: Failed to parse document.");
-                    return Err("XML: Failed to parse document.".to_string());
+            let mut args_parser = None;
+            if into_args && made.is_ok() {
+                args_parser = SaxParser::new(body);
+                if args_parser.is_none() {
+                    made = Err("XML: Failed to create parsing context for ARGS.".to_string());
                 }
             }
 
-            if let Some(parser) = &self.parsing_ctx_arg
-                && Self::parse_into_args(cx)
-            {
-                Self::with_handler(&mut self.xml_parser_state, cx, |h| parser.parse_chunk(buf, h));
-                if let Some(error) = self.names_error(cx) {
-                    return Err(error);
-                }
-                if !parser.well_formed() {
-                    ms_dbg!(cx, 4, "XML: Failed to parse document for ARGS.");
-                    return Err("XML: Failed to parse document for ARGS.".to_string());
-                }
-            }
-
-            Ok(())
-        }
-
-        /// Ends the body: finishes the parsers and keeps the document.
-        pub fn complete(&mut self, cx: &mut dyn Context) -> Result<(), String> {
-            // Only the parsers that were made (a chunk was given).
-            if !Self::only_args(cx)
-                && let Some(parser) = self.parsing_ctx.take()
-            {
-                // The end of the input; the document is owned by `self` from
-                // now on.
-                let (well_formed, doc) = parser.finish();
-                self.well_formed = well_formed;
-                self.doc = doc;
+            if let Some(parser) = document_parser {
+                (self.well_formed, self.doc) = parser.finish();
                 ms_dbg!(cx, 4, "XML: Parsing complete (well_formed {}).", u8::from(self.well_formed));
-
                 if !self.well_formed {
                     ms_dbg!(cx, 4, "XML: Failed to parse document.");
                     return Err("XML: Failed to parse document.".to_string());
                 }
             }
-            if Self::parse_into_args(cx)
-                && let Some(parser) = self.parsing_ctx_arg.take()
-            {
-                let rc = Self::with_handler(&mut self.xml_parser_state, cx, |h| parser.finish(h));
-                if let Some(error) = self.names_error(cx) {
-                    return Err(error);
+            if let Some(parser) = args_parser {
+                let mut nodes = XmlNodes::new(body.len());
+                let rc = parser.finish(&mut ArgsHandler { nodes: &mut nodes, cx });
+                if nodes.names_too_long {
+                    ms_dbg!(cx, 4, "{}", NAMES_TOO_LONG);
+                    return Err(NAMES_TOO_LONG.to_string());
                 }
                 if rc != 0 {
                     return Err("XML: Failed to parse document for ARGS.".to_string());
                 }
             }
-
-            Ok(())
+            made
         }
     }
 
@@ -374,9 +287,7 @@ mod with_libxml2 {
         fn names(mode: IntoArgs, body: &[u8]) -> (usize, usize, Result<(), String>) {
             super::super::init_parser();
             let mut cx = Count { mode, count: 0, total: 0 };
-            let mut xml = Xml::new();
-            assert!(xml.init(&mut cx));
-            let result = xml.process_chunk(&mut cx, body).and(xml.complete(&mut cx));
+            let (_, result) = Xml::parse(&mut cx, body);
             (cx.count, cx.total, result)
         }
 

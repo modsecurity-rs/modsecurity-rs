@@ -114,13 +114,7 @@ impl Transaction<'_> {
         use modsecurity_body::xml::Xml;
         // The processor writes to the transaction while it reads the body.
         let body = std::mem::take(&mut self.http.request_body);
-        let mut xml = self.body.xml.take().unwrap_or_else(|| Box::new(Xml::new()));
-        let mut result = Ok(());
-        if xml.init(self) {
-            // The error of `complete` replaces that of `process_chunk`.
-            result = xml.process_chunk(self, &body);
-            result = xml.complete(self).and(result);
-        }
+        let (xml, result) = Xml::parse(self, &body);
         self.body.xml = Some(xml);
         self.http.request_body = body;
         result
