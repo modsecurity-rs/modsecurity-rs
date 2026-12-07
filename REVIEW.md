@@ -94,7 +94,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Size:** M. **Behavior:** none.
 
 ### C11. CI gaps
-- `fuzz/regressions/` is replayed only by hand: make each target's body a function and add a stable `#[test]` over the regression files.
+- (Done: `cargo test` replays `fuzz/regressions/` for the `body` and `seclang` targets, `crates/modsecurity/tests/fuzz_regressions.rs`. The `transaction` target takes `arbitrary` input and is still replayed by hand.)
 - (Done: `crates/modsecurity-capi/tests/abi.rs` compares the exported `msc_*` symbols with `tests/symbols.txt` and checks the SONAME. Signatures are not checked.)
 - `examples/axum/tests/server.rs` is only linted; the connector has `test = false`, so its pure logic has no unit tests; `test/nginx/smoke.sh` is manual.
 - The `body` fuzz target never sets `SecTmpSaveUploadedFiles` / `SecUploadKeepFiles` (the path of the upload limit is unfuzzed). (Done: the fuzz crate builds the engine with `libxml2` only, so the collections are in memory and there is no HTTPS client.)

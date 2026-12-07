@@ -28,9 +28,11 @@ Add `-ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1` to keep going
 after a finding; findings are written to `artifacts/<target>/` and replayed
 with `cargo +nightly fuzz run -O <target> artifacts/<target>/<file>`.
 
-Inputs that found bugs are kept in `regressions/<target>/`; replay them
-after changing the code they exercise:
-`cargo +nightly fuzz run -O <target> regressions/<target>/*`.
+Inputs that found bugs are kept in `regressions/<target>/`. `cargo test`
+replays those of `body` and `seclang`
+(`crates/modsecurity/tests/fuzz_regressions.rs`; the code of these two
+targets is in `src/`); those of `transaction` are replayed by hand:
+`cargo +nightly fuzz run -O transaction regressions/transaction/*`.
 
 Seeds: the corpus directories (`corpus/<target>/`, not versioned) start
 empty. Useful seeds are the statements of OWASP CRS and of the regression
