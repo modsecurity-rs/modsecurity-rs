@@ -2768,3 +2768,15 @@ One commit per item; none changes behavior unless it says so.
   fn` with the contract written down, and each call says why it holds.
   Every `ngx_str_t` is read through the null-safe `bytes()`
   (`complex_value`, the header names, the date header read it directly).
+- **The multipart parser takes the body (C13, part).**
+  `multipart::parse(cx, header, body, offset) -> Parsed { error,
+  no_files_length }` replaces `Multipart::new`, `init`, `process`,
+  `multipart_complete`, `error` and `no_files_length`, which the engine
+  called once each. `Multipart` is private. Gone with the interface: the
+  `initialized` flag and the "process before init" error, the
+  `cleaned_up` flag and the `Drop` that ran the cleanup when
+  `multipart_complete` was not called, the copy of `SecUploadKeepFiles`,
+  and the branch for data in a later piece after the final boundary. The
+  test that gave a body one byte at a time is gone with the pieces. The
+  golden trace lost its `init ->`, `process ->` and `complete ->` lines
+  (120) and nothing else.

@@ -134,37 +134,20 @@ macro_rules! recorder_for {
             }
         }
 
-        /// What the parser does for `body` under the Content-Type `header`,
-        /// given in pieces of `piece` bytes: its calls of the context, its
-        /// results, and the temporary files it leaves.
+        /// What the parser does for `body` under the Content-Type `header`:
+        /// its calls of the context, its results, and the temporary files
+        /// it leaves. The body starts at 2000.
         pub fn $trace(
             header: &[u8],
             body: &[u8],
-            piece: usize,
             uploads: modsecurity_body::multipart::Uploads,
             broken: bool,
         ) -> String {
             let mut cx = $crate::support::Recorder::<$m::MultipartPartTmpFile>::new(uploads);
             cx.broken = broken;
-            let mut parser = $m::Multipart::new(header);
-            let ok = parser.init(&mut cx);
-            cx.push(format!("init -> {ok}"));
-            if ok {
-                // The body starts at 2000; each piece is given with its
-                // own offset.
-                for (n, chunk) in body.chunks(piece.max(1)).enumerate() {
-                    let ok = parser.process(&mut cx, chunk, 2000 + n * piece.max(1));
-                    if !ok {
-                        cx.push("process -> false".to_string());
-                        break;
-                    }
-                }
-            }
-            let ok = parser.multipart_complete(&mut cx);
-            cx.push(format!("complete -> {ok}"));
-            cx.push(format!("error: {:?}", parser.error()));
-            cx.push(format!("no files length: {}", parser.no_files_length()));
-            drop(parser);
+            let parsed = $m::parse(&mut cx, header, body, 2000);
+            cx.push(format!("error: {:?}", parsed.error.as_deref()));
+            cx.push(format!("no files length: {}", parsed.no_files_length));
             for file in std::mem::take(&mut cx.files) {
                 match std::fs::read(file.filename()) {
                     Ok(content) => {

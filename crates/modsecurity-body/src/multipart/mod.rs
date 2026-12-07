@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use modsecurity_compat::chars::{find, is_space};
-use modsecurity_types::{DebugSink, ms_dbg, ms_dbg_opt};
+use modsecurity_types::{DebugSink, ms_dbg};
 
 mod content_disposition;
 mod content_type;
@@ -178,9 +178,35 @@ fn bit(on: bool) -> &'static [u8] {
     if on { b"1" } else { b"0" }
 }
 
+/// What parsing a body gave, besides what the [`Context`] was told.
+#[derive(Debug)]
+pub struct Parsed {
+    /// The most recent parsing error (`MULTIPART_*` failures and the
+    /// upload file limit), to report as `REQBODY_ERROR_MSG`.
+    pub error: Option<String>,
+    /// The size of the body without the content of its files: what
+    /// `SecRequestBodyNoFilesLimit` limits.
+    pub no_files_length: usize,
+}
+
+/// Parses `body`, a request body with the Content-Type `header` that
+/// starts at `offset` in the transaction: reports its parts and the
+/// `MULTIPART_*` flags to `cx`, and hands over the temporary files of its
+/// uploads.
+pub fn parse(cx: &mut dyn Context, header: &[u8], body: &[u8], offset: usize) -> Parsed {
+    let mut parser = Multipart::new(header);
+    let seen_data = parser.read_header(cx) && !body.is_empty();
+    if seen_data {
+        parser.process(cx, body, offset);
+    }
+    parser.complete(cx, seen_data);
+    parser.cleanup(cx);
+    Parsed { error: parser.error, no_files_length: parser.reqbody_no_files_length }
+}
+
 /// The state of the multipart parser for one request body.
 #[derive(Debug)]
-pub struct Multipart {
+struct Multipart {
     /// The size of the body without the content of its files.
     reqbody_no_files_length: usize,
     /// The most recent parsing error (`MULTIPART_*` failures and the
@@ -198,8 +224,6 @@ pub struct Multipart {
     /// How many boundary lines were found.
     boundary_count: usize,
 
-    /// Set by [`Multipart::init`].
-    initialized: bool,
     /// The data not yet looked at: a line being read, at most
     /// [`MULTIPART_BUF_SIZE`] bytes of it.
     buf: Vec<u8>,
@@ -224,7 +248,6 @@ pub struct Multipart {
     /// boundary does.
     reserve: &'static [u8],
 
-    seen_data: bool,
     /// The final boundary was found.
     is_complete: bool,
 
@@ -232,21 +255,11 @@ pub struct Multipart {
 
     /// The Content-Type header of the request.
     header: Vec<u8>,
-    /// `SecUploadKeepFiles`, read by the cleanup.
-    upload_keep_files: Option<bool>,
-    /// Whether `cleanup` already ran.
-    cleaned_up: bool,
 }
 
 impl Multipart {
-    /// The size of the body without the content of its files: what
-    /// `SecRequestBodyNoFilesLimit` limits.
-    pub fn no_files_length(&self) -> usize {
-        self.reqbody_no_files_length
-    }
-
     /// A parser for a body with the Content-Type `header`.
-    pub fn new(header: &[u8]) -> Self {
+    fn new(header: &[u8]) -> Self {
         Multipart {
             reqbody_no_files_length: 0,
             error: None,
@@ -254,9 +267,8 @@ impl Multipart {
             nfiles: 0,
             boundary: Vec::new(),
             boundary_count: 0,
-            initialized: false,
             buf: Vec::with_capacity(MULTIPART_BUF_SIZE),
-            buf_contains_line: false,
+            buf_contains_line: true,
             buf_offset: 0,
             line_end: LineEnd::None,
             line_end_at_buffer_end: LineEnd::None,
@@ -264,12 +276,9 @@ impl Multipart {
             part_state: PartState::Headers,
             part_data_read: false,
             reserve: b"",
-            seen_data: false,
             is_complete: false,
             flags: Flags::default(),
             header: header.to_vec(),
-            upload_keep_files: None,
-            cleaned_up: false,
         }
     }
 
@@ -280,19 +289,9 @@ impl Multipart {
         self.error = Some(message);
     }
 
-    /// The error to report, if processing failed.
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    /// Validates the Content-Type header and extracts the boundary.
-    pub fn init(&mut self, cx: &mut dyn Context) -> bool {
-        self.upload_keep_files = cx.uploads().keep_files;
-        self.initialized = true;
-        self.buf.clear();
-        self.buf_contains_line = true;
-        self.mpp = None;
-
+    /// Validates the Content-Type header and extracts the boundary;
+    /// `false` when the body cannot be parsed.
+    fn read_header(&mut self, cx: &mut dyn Context) -> bool {
         match self.read_boundary(cx) {
             Ok(()) => true,
             Err(refused) => {
@@ -305,28 +304,9 @@ impl Multipart {
         }
     }
 
-    /// Parses `data`, the body or the next piece of it; `offset` is where
-    /// `data` starts in the body.
-    pub fn process(&mut self, cx: &mut dyn Context, data: &[u8], offset: usize) -> bool {
-        if data.is_empty() {
-            return true;
-        }
-        self.seen_data = true;
-
-        // A piece of the body after the one that ended with the final
-        // boundary.
-        if self.is_complete {
-            self.flags.data_after = true;
-            ms_dbg!(cx, 4, "Multipart: Ignoring data after last boundary (received {} bytes)", data.len());
-            return true;
-        }
-
-        if !self.initialized {
-            self.flags.error = true;
-            ms_dbg!(cx, 4, "Multipart: Internal error in process_chunk: no space left in the buffer");
-            return false;
-        }
-
+    /// Parses `data`, the body; `offset` is where it starts in the
+    /// transaction.
+    fn process(&mut self, cx: &mut dyn Context, data: &[u8], offset: usize) -> bool {
         // The data goes through the buffer one byte at a time.
         let mut rest = data;
         while let Some(&c) = rest.first() {
@@ -587,23 +567,12 @@ impl Multipart {
         }
     }
 
-    /// Finalizes multipart processing. This method is invoked at the end,
-    /// when it is clear that there is no more data to be processed.
-    ///
-    /// The cleanup (marking the temporary files for deletion, with its
-    /// debug messages) needs the transaction, so it runs at the end of this
-    /// method; dropping the parser only runs it, without the messages, when
-    /// this method was not called.
-    pub fn multipart_complete(&mut self, cx: &mut dyn Context) -> bool {
-        let ret = self.complete(cx);
-        self.cleanup(Some(cx));
-        ret
-    }
-
-    fn complete(&mut self, cx: &mut dyn Context) -> bool {
+    /// The end of the body: reports the flags and, unless the body is
+    /// not whole, its parts. `seen_data`: there was a body to parse.
+    fn complete(&mut self, cx: &mut dyn Context, seen_data: bool) -> bool {
         self.report_flags(cx);
 
-        if self.seen_data && !self.is_complete {
+        if seen_data && !self.is_complete {
             if self.boundary_count == 0 {
                 self.fail(cx, 1, "Multipart: No boundaries found in payload.");
                 return false;
@@ -768,17 +737,14 @@ impl Multipart {
     /// Decides what becomes of the temporary files once the transaction is
     /// done with them: the files of the parts are kept with
     /// `SecUploadKeepFiles On`, and deleted otherwise. The file of a part
-    /// that was never completed is always deleted. Runs once.
-    fn cleanup(&mut self, cx: Option<&dyn Context>) {
-        if self.cleaned_up {
-            return;
-        }
-        self.cleaned_up = true;
-        ms_dbg_opt!(
+    /// that was never completed is always deleted.
+    fn cleanup(&self, cx: &dyn Context) {
+        let keep_files = cx.uploads().keep_files;
+        ms_dbg!(
             cx,
             4,
             "Multipart: Cleanup started (keep files set to {})",
-            match self.upload_keep_files {
+            match keep_files {
                 Some(true) => "True",
                 Some(false) => "False",
                 None => "Not set",
@@ -787,23 +753,15 @@ impl Multipart {
 
         for m in &self.parts {
             if let Some(f) = m.file().and_then(|file| file.tmp_file.as_ref()) {
-                if self.upload_keep_files == Some(true) {
+                if keep_files == Some(true) {
                     f.keep();
                 } else {
                     // The file stays on disk until the transaction is
                     // complete.
-                    ms_dbg_opt!(cx, 9, "Multipart: Marking temporary file for deletion: {}", f.filename());
+                    ms_dbg!(cx, 9, "Multipart: Marking temporary file for deletion: {}", f.filename());
                 }
             }
         }
-    }
-}
-
-impl Drop for Multipart {
-    /// Runs the cleanup (without its debug messages) if
-    /// `multipart_complete` was not called.
-    fn drop(&mut self) {
-        self.cleanup(None);
     }
 }
 

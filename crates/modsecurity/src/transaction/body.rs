@@ -10,7 +10,7 @@ use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_body::json;
-use modsecurity_body::multipart::{self, Entries, Flag, Multipart, MultipartPartTmpFile, Uploads};
+use modsecurity_body::multipart::{self, Entries, Flag, MultipartPartTmpFile, Uploads};
 
 impl Transaction<'_> {
     /// The processor of the request body: the one a rule chose with
@@ -142,16 +142,12 @@ impl Transaction<'_> {
         if let Some(content_type) = self.vars.request_headers.resolve_first(b"Content-Type") {
             // The parser writes to the transaction while it reads the body.
             let body = std::mem::take(&mut self.http.request_body);
-            let mut m = Multipart::new(&content_type);
-            if m.init(self) {
-                let off = self.vars.offset;
-                m.process(self, &body, off);
-            }
-            no_files_length = m.no_files_length() as u64;
-            m.multipart_complete(self);
+            let off = self.vars.offset;
+            let parsed = multipart::parse(self, &content_type, &body, off);
+            no_files_length = parsed.no_files_length as u64;
             // The parts are reported with their offsets after this.
             self.body.parsed = Some(ParsedBody::Multipart { base: self.vars.offset + 1 });
-            error = m.error().map(str::to_owned);
+            error = parsed.error;
             self.http.request_body = body;
         }
         match (error, self.rules.properties.settings.request_body_no_files_limit) {
