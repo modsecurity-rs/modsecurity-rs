@@ -1,17 +1,18 @@
 //! An entry of a rule set: a rule, or a `SecMarker` (a position in the
 //! list that `skipAfter` jumps to).
 
+use std::sync::Arc;
+
 use crate::phases::Phase;
 use crate::rule::Rule;
 use crate::rules_set::marker::Marker;
 
-// Entries always live behind an `Arc`, so the size difference between the
-// variants does not matter.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug)]
+/// A rule is shared by the rule sets it was merged into and by their
+/// plans.
+#[derive(Debug, Clone)]
 pub enum Entry {
     Marker(Marker),
-    Rule(Rule),
+    Rule(Arc<Rule>),
 }
 
 impl Entry {
@@ -42,14 +43,8 @@ impl Entry {
     }
 
     /// The rule, unless this is a marker.
+    #[cfg(test)]
     pub fn as_rule(&self) -> Option<&Rule> {
-        match self {
-            Entry::Rule(r) => Some(r),
-            Entry::Marker(_) => None,
-        }
-    }
-
-    pub fn as_rule_mut(&mut self) -> Option<&mut Rule> {
         match self {
             Entry::Rule(r) => Some(r),
             Entry::Marker(_) => None,

@@ -1,21 +1,18 @@
 //! Phase-indexed rule storage and ordered rule-set merging.
 
-use std::sync::Arc;
-
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rules_set::entry::Entry;
 
 #[derive(Debug, Default, Clone)]
 pub struct RulesByPhase {
-    /// One list per phase, plus an eighth that stays empty (`dump` prints
-    /// it too).
-    rules_at_phase: [Vec<Arc<Entry>>; NUMBER_OF_PHASES + 1],
+    /// One list per phase.
+    rules_at_phase: [Vec<Entry>; NUMBER_OF_PHASES],
 }
 
 impl RulesByPhase {
-    /// Adds the rule to its phase.
-    pub fn insert(&mut self, rule: Arc<Entry>) {
-        self.rules_at_phase[rule.phase().index()].push(rule);
+    /// Adds the entry to its phase.
+    pub fn insert(&mut self, entry: Entry) {
+        self.rules_at_phase[entry.phase().index()].push(entry);
     }
 
     /// Merges `from` into `self` phase by phase, refusing duplicated
@@ -39,25 +36,24 @@ impl RulesByPhase {
     }
 
     pub fn dump(&self) {
-        // Every list is printed, the one at index `NUMBER_OF_PHASES` included.
         for (i, rules) in self.rules_at_phase.iter().enumerate() {
             println!("Phase: {} ({} rules)", i, rules.len());
             for rule in rules {
-                println!("    Rule ID: {}--{:p}", rule.reference(), Arc::as_ptr(rule));
+                println!("    Rule ID: {}--{:p}", rule.reference(), rule);
             }
         }
     }
 
     /// The rules of the phase with the index `phase`.
-    pub(crate) fn at_index(&self, phase: usize) -> &[Arc<Entry>] {
+    pub(crate) fn at_index(&self, phase: usize) -> &[Entry] {
         &self.rules_at_phase[phase]
     }
 
-    pub fn for_phase(&self, phase: Phase) -> &[Arc<Entry>] {
+    pub fn for_phase(&self, phase: Phase) -> &[Entry] {
         &self.rules_at_phase[phase.index()]
     }
 
-    pub fn for_phase_mut(&mut self, phase: Phase) -> &mut [Arc<Entry>] {
+    pub fn for_phase_mut(&mut self, phase: Phase) -> &mut [Entry] {
         &mut self.rules_at_phase[phase.index()]
     }
 }
@@ -66,6 +62,12 @@ impl RulesByPhase {
 mod tests {
     use super::*;
     use crate::parser::driver::Driver;
+    use std::sync::Arc;
+
+    /// Whether two entries are the same rule (not a copy of it).
+    fn same_rule(a: &Entry, b: &Entry) -> bool {
+        matches!((a, b), (Entry::Rule(a), Entry::Rule(b)) if Arc::ptr_eq(a, b))
+    }
 
     fn parse(text: &str) -> RulesByPhase {
         let mut driver = Driver::new();
@@ -93,7 +95,7 @@ mod tests {
         assert_eq!(ids(&to, Phase::RequestBody), [2]);
         assert!(ids(&to, Phase::ResponseHeaders).is_empty());
         assert_eq!(ids(&from, Phase::RequestBody), [3, 2]);
-        assert!(Arc::ptr_eq(&to.for_phase(Phase::RequestHeaders)[0], &from.for_phase(Phase::RequestHeaders)[0]));
+        assert!(same_rule(&to.for_phase(Phase::RequestHeaders)[0], &from.for_phase(Phase::RequestHeaders)[0]));
     }
 
     #[test]
@@ -111,7 +113,7 @@ mod tests {
         for (appended, original) in
             to.for_phase(Phase::RequestHeaders)[1..].iter().zip(from.for_phase(Phase::RequestHeaders))
         {
-            assert!(Arc::ptr_eq(appended, original));
+            assert!(same_rule(appended, original));
         }
     }
 }

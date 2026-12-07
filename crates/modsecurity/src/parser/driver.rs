@@ -1,10 +1,11 @@
 //! The driver loads SecLang configurations (`build.rs`) into a rule set of
 //! their own: the configuration properties and the rules of every phase.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::phases::{NUMBER_OF_PHASES, Phase};
-use crate::rule::Rule;
+use crate::rule::{Id, Rule};
 use crate::rules_set::RulesSet;
 use crate::rules_set::entry::Entry;
 use crate::rules_set::marker::Marker;
@@ -41,6 +42,10 @@ pub struct Driver {
     /// The last `SecRule` added, which a chained rule attaches to.
     last_rule: Option<LastRule>,
 
+    /// The ids of this load that no other rule may have
+    /// ([`Entry::unique_id`]).
+    ids: HashSet<Id>,
+
     /// The phases for which the rule set this driver loads into has a
     /// `SecDefaultAction` already: a second one is refused as within one
     /// load.
@@ -59,6 +64,7 @@ impl Driver {
             rules: RulesSet::new(),
             filenames: Vec::new(),
             last_rule: None,
+            ids: HashSet::new(),
             default_actions_taken: [false; NUMBER_OF_PHASES],
         }
     }
@@ -82,24 +88,24 @@ impl Driver {
     /// Adds a `SecMarker` to every phase.
     pub fn add_sec_marker(&mut self, marker: &str, file_name: &str, line_number: usize) {
         for phase in Phase::ALL {
-            let mut rule = Marker::new(marker, file_name, line_number);
-            rule.phase = phase;
-            self.rules.by_phase.insert(Arc::new(Entry::Marker(rule)));
+            self.rules.by_phase.insert(Entry::Marker(Marker::new(marker, file_name, line_number, phase)));
         }
     }
 
     /// Adds a `SecAction` rule (a `SecRule` or `SecRuleScript` is added by
     /// [`Self::add_sec_rule`], which also chains it).
     pub fn add_rule(&mut self, rule: Rule) {
-        self.rules.by_phase.insert(Arc::new(Entry::Rule(rule)));
+        self.rules.by_phase.insert(Entry::Rule(Arc::new(rule)));
     }
 
     /// The rule `last_rule` points to.
     fn last_rule_mut(&mut self) -> Option<&mut Rule> {
         let lr = self.last_rule?;
-        let arc = self.rules.by_phase.for_phase_mut(lr.phase).get_mut(lr.index)?;
+        let Entry::Rule(rule) = self.rules.by_phase.for_phase_mut(lr.phase).get_mut(lr.index)? else {
+            return None;
+        };
         // While parsing, the driver holds the only reference to its rules.
-        let mut r = Arc::get_mut(arc)?.as_rule_mut()?;
+        let mut r = Arc::get_mut(rule)?;
         for _ in 0..lr.depth {
             r = r.next_in_chain_mut()?;
         }
@@ -128,13 +134,12 @@ impl Driver {
         let Some(id) = r.id() else {
             return Err(format!("Rules must have an ID. File: {} at line: {}\n", r.file_name(), r.line_number()));
         };
-        let taken = |phase| self.rules.by_phase.for_phase(phase).iter().any(|entry| entry.unique_id() == Some(id));
-        if Phase::ALL.into_iter().any(taken) {
+        if !self.ids.insert(id) {
             return Err(format!("Rule id: {} is duplicated\n", id));
         }
 
         let phase = r.phase();
-        self.rules.by_phase.insert(Arc::new(Entry::Rule(r)));
+        self.rules.by_phase.insert(Entry::Rule(Arc::new(r)));
         let index = self.rules.by_phase.for_phase(phase).len() - 1;
         self.last_rule = Some(LastRule { phase, index, depth: 0 });
         Ok(())

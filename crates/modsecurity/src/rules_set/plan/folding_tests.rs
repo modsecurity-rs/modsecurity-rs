@@ -27,7 +27,7 @@ fn rules(conf: &str, folding: Folding) -> RulesSet {
 fn folded(conf: &str) -> Option<Vec<String>> {
     let rules = rules(conf, Folding::Unlogged);
     let steps = rules.plan().folded(Phase::RequestHeaders)?;
-    let id = |rule: &RuleEntry| rule.rule().id().unwrap_or(0);
+    let id = |rule: &Rule| rule.id().unwrap_or(0);
     let show = |step: &Step| match step {
         Step::Marker { name } => format!("marker {name}"),
         Step::Rule { rule, .. } => format!("rule {}", id(rule)),

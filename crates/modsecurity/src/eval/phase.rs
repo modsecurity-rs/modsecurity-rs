@@ -43,9 +43,9 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, folded: bool, t: &mut T
                 }
                 continue;
             }
-            Step::Rule { rule, chain } => (rule.rule(), &chain[..], None),
-            Step::Removed { rule, by } => (rule.rule(), &[][..], Some(*by)),
-            Step::Assign { rule, .. } => (rule.rule(), &[][..], None),
+            Step::Rule { rule, chain } => (&**rule, &chain[..], None),
+            Step::Removed { rule, by } => (&**rule, &[][..], Some(*by)),
+            Step::Assign { rule, .. } => (&**rule, &[][..], None),
         };
 
         if let Some(marker) = &t.eval.marker {

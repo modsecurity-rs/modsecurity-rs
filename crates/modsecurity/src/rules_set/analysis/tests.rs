@@ -1289,7 +1289,7 @@ fn crs_counts(rules: &RulesSet, report: &Report) -> CrsCounts {
     let mut reports = report.phases.iter().flat_map(|phase| &phase.rules);
     for step in Phase::ALL.iter().flat_map(|&phase| rules.plan().for_phase(phase)) {
         let Step::Rule { rule, chain } = step else { continue };
-        let rule = rule.rule();
+        let rule = &**rule;
         let report = reports.next().unwrap();
         assert_eq!(report.rule, RuleRef::of(rule));
         if report.outcome == Outcome::Skipped {

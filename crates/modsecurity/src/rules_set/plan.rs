@@ -48,9 +48,9 @@ use modsecurity_types::key_exclusions::same_name;
 /// The plan of a rule set: the steps of each phase, in order.
 #[derive(Debug)]
 pub(crate) struct Plan {
-    phases: [Vec<Step>; NUMBER_OF_PHASES + 1],
+    phases: [Vec<Step>; NUMBER_OF_PHASES],
     /// The folded steps of each phase that has some (see the module).
-    folded: [Option<Vec<Step>>; NUMBER_OF_PHASES + 1],
+    folded: [Option<Vec<Step>>; NUMBER_OF_PHASES],
 }
 
 /// When the plan of a rule set has folded steps (see the module).
@@ -77,16 +77,16 @@ pub(crate) enum Step {
     Marker { name: String },
     /// A rule that runs, with the plan of each rule of its chain (itself
     /// first).
-    Rule { rule: RuleEntry, chain: Arc<[Link]> },
+    Rule { rule: Arc<Rule>, chain: Arc<[Link]> },
     /// A rule that a directive removed. It keeps its place: `skip` counts
     /// it.
-    Removed { rule: RuleEntry, by: RemovedBy },
+    Removed { rule: Arc<Rule>, by: RemovedBy },
     /// Among the folded steps only: what is left of a rule that always
     /// matches ([`Outcome::AlwaysMatches`]). It runs when the rule would
     /// (the transaction may be skipping it, or have removed it), and does
     /// what the rule does without evaluating it.
     Assign {
-        rule: RuleEntry,
+        rule: Arc<Rule>,
         /// Its writes to `TX`, in order.
         writes: Vec<Write>,
         /// The marker of its `skipAfter`.
@@ -96,16 +96,6 @@ pub(crate) enum Step {
         /// It has a `pass`.
         pass: bool,
     },
-}
-
-/// An entry of the rule set that is a rule (not a marker).
-#[derive(Debug, Clone)]
-pub(crate) struct RuleEntry(Arc<Entry>);
-
-impl RuleEntry {
-    pub(crate) fn rule(&self) -> &Rule {
-        self.0.as_rule().expect("made from a rule (Step::compile)")
-    }
 }
 
 /// The directive that removed a rule.
@@ -273,8 +263,7 @@ fn fold(steps: &[Step], reports: &[RuleReport]) -> Option<Vec<Step>> {
     }
     // The `skip` of a rule that is evaluated counts steps as it runs, the
     // ones that are left out here too: a phase with one is not folded.
-    let skips =
-        |step: &Step| matches!(step, Step::Rule { rule, chain } if analysis::skip_count(rule.rule(), chain) > 0);
+    let skips = |step: &Step| matches!(step, Step::Rule { rule, chain } if analysis::skip_count(rule, chain) > 0);
     if steps.iter().zip(&outcomes).any(|(step, outcome)| *outcome == Some(&Outcome::Kept) && skips(step)) {
         return None;
     }
@@ -314,8 +303,8 @@ fn fold(steps: &[Step], reports: &[RuleReport]) -> Option<Vec<Step>> {
 }
 
 impl Step {
-    fn compile(entry: &Arc<Entry>, rules: &RulesSet) -> Step {
-        let rule = match &**entry {
+    fn compile(entry: &Entry, rules: &RulesSet) -> Step {
+        let rule = match entry {
             Entry::Marker(marker) => return Step::Marker { name: marker.name.clone() },
             Entry::Rule(rule) => rule,
         };
@@ -330,10 +319,10 @@ impl Step {
             None
         };
         if let Some(by) = by {
-            return Step::Removed { rule: RuleEntry(entry.clone()), by };
+            return Step::Removed { rule: rule.clone(), by };
         }
         let mut chain: Vec<Link> =
-            std::iter::successors(Some(rule), |r| r.next_in_chain()).map(|r| Link::compile(r, rules)).collect();
+            std::iter::successors(Some(&**rule), |r| r.next_in_chain()).map(|r| Link::compile(r, rules)).collect();
         let first = &chain[0];
         let own = rule.actions().after_tags().iter();
         let keeps_matched_bytes = own
@@ -343,7 +332,7 @@ impl Step {
         for link in &mut chain {
             link.keeps_matched_bytes = keeps_matched_bytes;
         }
-        Step::Rule { rule: RuleEntry(entry.clone()), chain: chain.into() }
+        Step::Rule { rule: rule.clone(), chain: chain.into() }
     }
 }
 
@@ -488,7 +477,7 @@ mod tests {
                 Step::Assign { .. } => "assign".to_string(),
                 Step::Removed { by, .. } => format!("removed by {}", by.directive()),
                 Step::Rule { rule, chain } => {
-                    let links = std::iter::successors(Some(rule.rule()), |r| r.next_in_chain());
+                    let links = std::iter::successors(Some(&**rule), |r| r.next_in_chain());
                     links.zip(chain.iter()).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
                 }
             })
@@ -661,7 +650,7 @@ mod tests {
              SecRuleUpdateActionById 1 \"msg:'new',pass\""
         ));
         let Step::Rule { rule, chain } = &rules.plan().for_phase(Phase::RequestHeaders)[0] else { panic!("a rule") };
-        let names: Vec<&str> = chain[0].own_actions(rule.rule()).map(|a| a.name()).collect();
+        let names: Vec<&str> = chain[0].own_actions(rule).map(|a| a.name()).collect();
         assert_eq!(names, ["severity", "logdata", "skip"]);
     }
 

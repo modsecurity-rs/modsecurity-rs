@@ -2654,3 +2654,14 @@ One commit per item; none changes behavior unless it says so.
   and is now just how the message is made (`Driver::error_at`). The text
   a rule set accumulates over its failed loads (what `msc_rules_error`
   reports) is `RulesSet::errors`, no longer a field of the settings.
+- **A rule set stores `Arc<Rule>` (E8).** `Entry` is `Marker(Marker)` or
+  `Rule(Arc<Rule>)` and the lists hold entries, not `Arc<Entry>`; a
+  `Step` of the plan holds the `Arc<Rule>`, so `RuleEntry` and its
+  `expect("made from a rule")` are gone. The per-phase arrays have one
+  list per phase (they had an eighth that stayed empty, so
+  `msc_rules_dump` prints one line fewer: no "Phase: 7 (0 rules)").
+  `Marker::new` takes its phase. A duplicated id is found in a set of the
+  load's ids, not by scanning every phase list for every rule. The driver
+  still reaches the open chain through the last rule's position: holding
+  the chain head outside the list until it is complete would move it
+  after a `SecAction` or `SecMarker` written inside the chain.

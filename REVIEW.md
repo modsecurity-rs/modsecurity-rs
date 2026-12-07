@@ -22,7 +22,6 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 1. Settings resolved once, with their defaults in one place (E1).
 2. One body-processor type; one variable-key type; `SetVar` with a write target (E3, E4).
-3. Rule storage that holds `Arc<Rule>` (E8).
 4. The hash multimap that reproduces libstdc++'s order: needed by one of its two users, 1,189 lines (C6).
 5. Test hooks out of production code (C8, C7); CI gates for the fuzz regressions and the C ABI (C11).
 
@@ -80,12 +79,6 @@ Read from the code; none of these was checked against the test suites, so
 - **What:** 21 action structs keep `name: String` "as written in the rule" only for the debug log (11 of them have no other field); nine others return a literal, so `DENY` logs as `DENY` and `MSG` as `msg`. `PLAIN` pairs an `Accepts` predicate with a `Build` fn that validates again (`allow`'s error arm is unreachable; `phase` and `severity` list their words twice). `plain(name, text)` receives the name and re-splits the text twice. `with_macros` ends in `_ => RuleAction::Tag(...)`: any unlisted name becomes a tag (`seclang.rs:76`).
 - **Change:** `Action::name() -> &'static str`, canonical; unit actions become field-less; one `fn(Option<&str>) -> Result<ParsedAction, Refused>` per action (`Refused::NotThisValue` vs `Refused::Message`); `with_macros` matches `"tag"` explicitly.
 - **Size:** M. **Behavior:** debug-log spelling of action names (`seclang.rs:251` asserts `"DENY"`).
-
-### E8. Rule storage: `Arc<Entry>` forces an `expect`, a mutate-through-`Arc` walk, an off-by-one array
-- **Where:** `crates/modsecurity/src/rules_set/entry.rs:12-15`, `crates/modsecurity/src/rules_set/plan.rs:31-33,50-56`, `crates/modsecurity/src/parser/driver.rs:22-29,83-89,97-107,141-155`, `crates/modsecurity/src/rules_set/marker.rs:5-18`, `crates/modsecurity/src/rules_set/phases.rs:8-13,40-47`.
-- **What:** `Step::Rule` holds `RuleEntry(Arc<Entry>)` whose `rule()` is `as_rule().expect("made from a rule")`. The driver re-finds "the last SecRule" for every chained rule (`LastRule { phase, index, depth }` -> `for_phase_mut` -> `Arc::get_mut` -> `as_rule_mut` -> `depth` hops). `Marker::new` sets a phase the caller overwrites. `[Vec<_>; NUMBER_OF_PHASES + 1]` in `RulesSetPhases` and `Plan` ("an eighth that stays empty"); `Phases::Uri` gets a list and a copy of every marker though no rule can be in it. `add_sec_rule` checks a duplicate id by scanning every phase list for every rule: quadratic in a CRS-sized load (a `HashSet<Id>` does it).
-- **Change:** `enum Entry { Marker(Marker), Rule(Arc<Rule>) }` so the plan holds `Arc<Rule>`; the driver keeps the open chain head as an owned `Rule` until it is complete; arrays of `NUMBER_OF_PHASES`; `Marker::new(name, file, line, phase)`.
-- **Size:** M. **Behavior:** none (`dump` prints one line fewer). Also the likeliest cause of the slower rule loading.
 
 ### E12. Audit log results as `bool` / `Option<String>`, with a misleading success
 - **Where:** `crates/modsecurity/src/audit_log/mod.rs:290-334`, `crates/modsecurity/src/transaction.rs:345-348`, `crates/modsecurity/src/utils/system.rs:62-77`, `crates/modsecurity/src/audit_log/writer/parallel.rs:57-58,83-84,92-93`.

@@ -935,8 +935,8 @@ impl Walk {
                     self.land();
                     continue;
                 }
-                Step::Rule { rule, chain } => (rule.rule(), Some(chain)),
-                Step::Removed { rule, .. } => (rule.rule(), None),
+                Step::Rule { rule, chain } => (&**rule, Some(chain)),
+                Step::Removed { rule, .. } => (&**rule, None),
                 // Among the folded steps only, which are made from this walk.
                 Step::Assign { .. } => continue,
             };
@@ -1177,7 +1177,7 @@ fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) {
 
     for step in steps() {
         let Step::Rule { rule, chain } = step else { continue };
-        let first = rule.rule();
+        let first = &**rule;
         let chain = links(first, chain);
         lua |= Effects::of(&chain).lua;
         let mut reads = |variable: &Variable| {
