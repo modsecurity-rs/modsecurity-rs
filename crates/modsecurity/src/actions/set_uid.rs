@@ -10,8 +10,8 @@ pub struct SetUid {
 }
 
 impl SetUid {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        SetUid { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        SetUid { string }
     }
 }
 

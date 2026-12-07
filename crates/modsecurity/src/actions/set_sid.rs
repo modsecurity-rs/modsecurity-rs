@@ -10,8 +10,8 @@ pub struct SetSid {
 }
 
 impl SetSid {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        SetSid { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        SetSid { string }
     }
 }
 
@@ -47,13 +47,13 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
 
-        SetSid::with_rts(rts("s1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetSid::new(rts("s1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.session.key(), b"s1");
         assert!(has_log(&t, "Session ID initiated with value: 's1'."));
-        SetUid::with_rts(rts("u1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetUid::new(rts("u1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.user.key(), b"u1");
         assert!(has_log(&t, "User collection initiated with value: 'u1'."));
-        SetRsc::with_rts(rts("r1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetRsc::new(rts("r1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.resource.key(), b"r1");
         assert!(has_log(&t, "RESOURCE initiated with value: 'r1'."));
 

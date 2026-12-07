@@ -10,8 +10,8 @@ pub struct SetRsc {
 }
 
 impl SetRsc {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        SetRsc { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        SetRsc { string }
     }
 }
 

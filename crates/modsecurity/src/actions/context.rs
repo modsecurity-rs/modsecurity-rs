@@ -97,6 +97,14 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
         self.t.outcome.intervention.set_status(status);
     }
 
+    /// Interrupts the transaction as `deny` does: with 403, unless a
+    /// `status` action set another status. A `status:200` would let the
+    /// request through: it answers 403 too.
+    pub fn deny(&mut self) {
+        let status = self.intervention_status().filter(|&status| status != 200).unwrap_or(403);
+        self.disrupt(status, None);
+    }
+
     /// Interrupts the transaction with `status` (and a redirection to
     /// `url`): the rule message is marked disruptive and its log line
     /// becomes the intervention's log.

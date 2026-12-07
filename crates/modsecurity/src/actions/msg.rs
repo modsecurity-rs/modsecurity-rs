@@ -19,8 +19,8 @@ pub struct Msg {
 }
 
 impl Msg {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        Msg { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        Msg { string }
     }
 }
 
@@ -55,19 +55,19 @@ mod tests {
     fn message_actions() {
         let ms = ModSecurity::new();
         let rules = rules();
-        let r = rule(vec![RuleAction::Msg(Msg::with_rts(rts("hello"))), RuleAction::Tag(Tag::with_rts(rts("a/b")))]);
+        let r = rule(vec![RuleAction::Msg(Msg::new(rts("hello"))), RuleAction::Tag(Tag::new(rts("a/b")))]);
         let mut t = Transaction::new(&ms, &rules, None);
         assert_eq!(&*r.actions().msg().unwrap().string.expand_in_rule(&t, &r), b"hello");
         assert!(r.has_expanded_tag("a/b", &t));
 
         let mut rm = RuleMessage::new(&r);
-        Msg::with_rts(rts("m1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Msg::new(rts("m1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(rm.message, b"m1");
         assert!(has_log(&t, "Saving msg: m1"));
-        LogData::with_rts(rts("d1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        LogData::new(rts("d1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(rm.data, b"d1");
-        Tag::with_rts(rts("t1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        Tag::with_rts(rts("t2")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Tag::new(rts("t1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Tag::new(rts("t2")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(rm.tags, vec![b"t1".to_vec(), b"t2".to_vec()]);
         assert!(has_log(&t, "Rule tag: t2"));
 

@@ -185,6 +185,17 @@ impl crate::DebugSink for MatchContext<'_, '_, '_> {
     }
 }
 
+impl MatchContext<'_, '_, '_> {
+    /// Sets `MSC_PCRE_ERROR` and `TX.MSC_PCRE_ERROR`.
+    fn set_pcre_error(&mut self) {
+        let t = &mut *self.t;
+        let off = t.vars.offset;
+        t.vars.msc_pcre_error.set_flag(true, off);
+        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
+        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
+    }
+}
+
 impl Context for MatchContext<'_, '_, '_> {
     /// `param` with its macros expanded for this transaction, borrowed
     /// when it has none.
@@ -231,12 +242,8 @@ impl Context for MatchContext<'_, '_, '_> {
     /// Reports a regular expression that failed to compile: logs it and
     /// sets `MSC_PCRE_ERROR` and `TX.MSC_PCRE_ERROR`.
     fn regex_compile_error(&mut self, pattern: &str) {
-        let t = &mut *self.t;
-        crate::ms_dbg!(t, 1, "Error with regular expression: \"{}\"", pattern);
-        let off = t.vars.offset;
-        t.vars.msc_pcre_error.set_flag(true, off);
-        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
-        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
+        crate::ms_dbg!(self.t, 1, "Error with regular expression: \"{}\"", pattern);
+        self.set_pcre_error();
     }
 
     /// Reports a failed regular expression search by `op_name`: sets
@@ -244,11 +251,9 @@ impl Context for MatchContext<'_, '_, '_> {
     /// limit was hit), in TX too, and logs the error.
     fn regex_search_error(&mut self, pattern: &str, error: MatchError, op_name: &str) {
         let match_limit = error == MatchError::MatchLimit;
+        self.set_pcre_error();
         let t = &mut *self.t;
         let off = t.vars.offset;
-        t.vars.msc_pcre_error.set_flag(true, off);
-        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1".to_vec());
-        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
         if match_limit {
             t.vars.msc_pcre_limits_exceeded.set_flag(true, off);
             t.collections.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1".to_vec());

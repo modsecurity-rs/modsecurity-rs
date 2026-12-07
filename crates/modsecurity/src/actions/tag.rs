@@ -18,8 +18,8 @@ pub struct Tag {
 }
 
 impl Tag {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        Tag { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        Tag { string }
     }
 }
 

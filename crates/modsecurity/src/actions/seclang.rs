@@ -8,7 +8,7 @@
 use crate::actions::rule_action::RuleAction;
 use crate::actions::sanitize::Sanitize;
 use crate::actions::transformation::{Transformation, TransformationKind};
-use crate::actions::{self, ctl, data, disruptive};
+use crate::actions::{self, ctl, disruptive};
 use crate::rule::RuleProperty;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Place;
@@ -65,15 +65,15 @@ pub(crate) fn split_actions(list: Vec<ParsedAction>) -> RuleActions {
 /// `redirect`: the names of the grammar's `macro_name`).
 pub(crate) fn with_macros(name: &str, z: RunTimeString) -> Result<ParsedAction, String> {
     let a = match name.to_ascii_lowercase().as_str() {
-        "expirevar" => actions::expire_var::ExpireVar::with_rts(z).into(),
-        "logdata" => RuleAction::LogData(actions::log_data::LogData::with_rts(z)),
-        "msg" => RuleAction::Msg(actions::msg::Msg::with_rts(z)),
-        "redirect" => disruptive::redirect::Redirect::with_rts(z).into(),
-        "setenv" => actions::set_env::SetEnv::with_rts(z).into(),
-        "setrsc" => actions::set_rsc::SetRsc::with_rts(z).into(),
-        "setsid" => actions::set_sid::SetSid::with_rts(z).into(),
-        "setuid" => actions::set_uid::SetUid::with_rts(z).into(),
-        "tag" => RuleAction::Tag(actions::tag::Tag::with_rts(z)),
+        "expirevar" => actions::expire_var::ExpireVar::new(z).into(),
+        "logdata" => RuleAction::LogData(actions::log_data::LogData::new(z)),
+        "msg" => RuleAction::Msg(actions::msg::Msg::new(z)),
+        "redirect" => disruptive::redirect::Redirect::new(z).into(),
+        "setenv" => actions::set_env::SetEnv::new(z).into(),
+        "setrsc" => actions::set_rsc::SetRsc::new(z).into(),
+        "setsid" => actions::set_sid::SetSid::new(z).into(),
+        "setuid" => actions::set_uid::SetUid::new(z).into(),
+        "tag" => RuleAction::Tag(actions::tag::Tag::new(z)),
         _ => return Err(format!("Expecting an action, got: {name}")),
     };
     Ok(ParsedAction::Action(a))
@@ -209,7 +209,7 @@ fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, R
         "severity" => other(actions::severity::Severity::new(text(value)?)?),
         "skip" => other(actions::skip::Skip::new(number(value)?)?),
         "skipafter" => other(actions::skip_after::SkipAfter::new(word(value)?)),
-        "status" => other(data::status::Status::new(number(value)?)?),
+        "status" => other(actions::status::Status::new(number(value)?)?),
         "t" => ParsedAction::Transformation(transformation(value, whole)?),
         "ver" => Property(RuleProperty::Ver(quoted(value)?.to_string())),
         "xmlns" => other(actions::xmlns::XmlNs::new(word(value)?)?),

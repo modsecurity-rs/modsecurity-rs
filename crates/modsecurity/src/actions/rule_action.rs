@@ -8,7 +8,7 @@
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
-use crate::actions::{self, ctl, data, disruptive};
+use crate::actions::{self, ctl, disruptive};
 
 /// Declares [`RuleAction`] with one variant per action type, the
 /// `From` conversions, and the dispatch of the [`Action`] operations.
@@ -81,7 +81,7 @@ rule_actions! {
     Severity(actions::severity::Severity),
     Skip(actions::skip::Skip),
     SkipAfter(actions::skip_after::SkipAfter),
-    Status(data::status::Status),
+    Status(actions::status::Status),
     Tag(actions::tag::Tag),
     XmlNs(actions::xmlns::XmlNs),
 }

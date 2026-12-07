@@ -139,11 +139,10 @@ Remove an item when it is done.
 - G4. `eval/sec_rule.rs:107-123` is a hand-inlined copy of `run_chained()` (documented as worth 0.4% of the instructions).
 - G6. `transaction/request.rs:96-110`: `REQUEST_URI` path start through sentinel positions.
 - G7. `wrapping_sub` in `sanitize.rs:345` (`checked_sub` falls into the same arm) and `variables/multi.rs:236` (needs a proof that no origin is smaller than the key); `arguments.rs:67-80` adds then subtracts the key length.
-- G10. `deny` and `drop` share their body; `actions/data/` holds one file; eight `with_rts` constructors where siblings have `new`.
 - G11. `Rule` flag fields `contains_*_action` against accessors `has_*`.
 - G12. `Collections::new` takes five `&dyn Collection` in an order different from `ModSecurity`'s fields.
 - G13. `server_id.rs`: truncation to 254 bytes emulating `snprintf` (differs only for a 255-byte host name on macOS).
-- G14. `regex_compile_error`/`regex_search_error` share their `MSC_PCRE_ERROR` steps; three identical `setvar` loops in `eval/actions.rs:53-64`; `let off` twice in `response.rs:94-98`; `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
+- G14. Three identical `setvar` loops in `eval/actions.rs:53-64` (the element types differ); `Ctl { change }` one-field wrapper. (`*status as i32` in the debug log is a wording change.)
 
 **Crates and connector (`S`)**
 - S1. `PmFromFile` / `IpMatchFromFile` are delegating wrapper structs; `Pm::new` cannot fail; `IpSet::add_from_content`.

@@ -18,19 +18,16 @@ impl Action for Deny {
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
         crate::ms_dbg!(cx, 8, "Running action deny");
-        // 403 unless a `status` action set another status. A `status:200`
-        // would let the request through: it answers 403 too.
-        let status = cx.intervention_status().filter(|&status| status != 200).unwrap_or(403);
-        cx.disrupt(status, None);
+        cx.deny();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::data::status::Status;
     use crate::actions::disruptive::drop::Drop;
     use crate::actions::disruptive::pass::Pass;
+    use crate::actions::status::Status;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
     use crate::test_support::*;

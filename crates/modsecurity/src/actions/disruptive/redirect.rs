@@ -15,8 +15,8 @@ impl Redirect {
     /// before.
     const STATUS: u16 = 302;
 
-    pub fn with_rts(z: RunTimeString) -> Self {
-        Redirect { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        Redirect { string }
     }
 }
 
@@ -55,7 +55,7 @@ mod tests {
         let r = rule(vec![]);
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
-        let a = Redirect::with_rts(rts("https://www.example.com/"));
+        let a = Redirect::new(rts("https://www.example.com/"));
         assert!(a.is_disruptive());
         assert_eq!(a.name(), "redirect");
 

@@ -91,11 +91,10 @@ impl Transaction<'_> {
         }
 
         if self.response_body_inspected() {
+            let off = self.vars.offset;
             if self.vars.outbound_data_error.value().is_empty() {
-                let off = self.vars.offset;
                 self.vars.outbound_data_error.set_flag(false, off);
             }
-            let off = self.vars.offset;
             self.vars.response_body.set(&self.http.response_body, off);
             self.vars.response_content_length.set(self.http.response_body.len().to_string().as_bytes(), off);
         }

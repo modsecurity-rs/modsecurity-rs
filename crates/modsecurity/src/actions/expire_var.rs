@@ -62,9 +62,9 @@ impl Expiry {
 }
 
 impl ExpireVar {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        let parsed = (!z.contains_macro()).then(|| Expiry::parse(&z.text()));
-        ExpireVar { string: z, parsed }
+    pub fn new(string: RunTimeString) -> Self {
+        let parsed = (!string.contains_macro()).then(|| Expiry::parse(&string.text()));
+        ExpireVar { string, parsed }
     }
 }
 
@@ -136,15 +136,15 @@ mod tests {
         t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
         assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_some());
 
-        ExpireVar::with_rts(rts("ip.foo=0")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        ExpireVar::new(rts("ip.foo=0")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert!(has_log(&t, "Setting variable `foo' to expire in 0 seconds."));
         assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_none());
 
-        ExpireVar::with_rts(rts("ip.foo=1x")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        ExpireVar::new(rts("ip.foo=1x")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert!(has_log(&t, "Non-numeric expiry seconds found in expirevar expression."));
-        ExpireVar::with_rts(rts("foo=10")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        ExpireVar::new(rts("foo=10")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert!(has_log(&t, "No collection found in expirevar expression."));
-        ExpireVar::with_rts(rts("tx.bar=10")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        ExpireVar::new(rts("tx.bar=10")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert!(has_log(
             &t,
             "Invalid collection found in expirevar expression: collection must be `ip', `global', `resource', `user' or `session'"
@@ -175,7 +175,7 @@ mod tests {
             t.collections.tx.set(b"name", b"foo".to_vec());
             t.collections.ip.set_key(b"192.0.2.7".to_vec());
             t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
-            let action = ExpireVar::with_rts(z);
+            let action = ExpireVar::new(z);
             assert_eq!(action.parsed.is_some(), static_text);
             action.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
             assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_none(), "{:?}", action.string);

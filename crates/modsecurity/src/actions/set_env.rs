@@ -11,8 +11,8 @@ pub struct SetEnv {
 }
 
 impl SetEnv {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        SetEnv { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        SetEnv { string }
     }
 }
 
@@ -54,7 +54,7 @@ mod tests {
         let r = rule(vec![]);
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
-        SetEnv::with_rts(rts("MSRS_ACTIONS_TEST=a=b")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetEnv::new(rts("MSRS_ACTIONS_TEST=a=b")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert!(has_log(&t, "Setting environment variable: MSRS_ACTIONS_TEST to a=b"));
         assert_eq!(t.variable_envs.get(b"MSRS_ACTIONS_TEST".as_slice()), Some(&b"a=b".to_vec()));
         // The process and other transactions do not see it.

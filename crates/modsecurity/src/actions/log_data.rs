@@ -11,8 +11,8 @@ pub struct LogData {
 }
 
 impl LogData {
-    pub fn with_rts(z: RunTimeString) -> Self {
-        LogData { string: z }
+    pub fn new(string: RunTimeString) -> Self {
+        LogData { string }
     }
 }
 
