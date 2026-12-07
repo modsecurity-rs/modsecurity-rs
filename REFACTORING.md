@@ -2797,3 +2797,21 @@ One commit per item; none changes behavior unless it says so.
   `modsecurity-native` take the whole input (`parse_chunk` is gone);
   `UnicodeMap` (was the alias `UnicodeMapHolder`). The nginx connector
   keeps `modsecurity_transaction_id` as an `Option`.
+- Second review pass, continued (2026-12-07), all without a behavior
+  change. Public Rust names that changed: the storage trait `Collection`
+  has `set` / `update` / `get` / `remove` (were `store_or_update_first`,
+  `update_first`, `resolve_first`, `del`), and `compartment_key` takes
+  the application; `TxVariables::resolve_all` and `resolve_key` (was
+  `TransactionVariables::resolve_multi_matches` with an empty key for
+  "all"); `url::decode_form`, `decode_percent` and `percent_decoded`
+  (were `urldecode_nonstrict_inplace(.., bool)` and `uri_decode`); six
+  transformations have one `transform` function (no `inplace` wrapper),
+  and `normalise_path::transform` / `transform_win` replace
+  `normalize_path_inplace(value, win)`; the operators that are unit
+  structs are used as values (no `new()`); `detect_utf8_character` and
+  `validate_url_encoding` are functions; `Collections::new` takes a
+  function that gives the storage of a collection
+  (`ModSecurity::collection`); `RuleMessage::log(t, code)` and
+  `error_log(t)` replace `log(t, LogParts, code)`, and `LogParts` is
+  gone (the nginx connector calls `log(t, None)`); `Rule::new` takes
+  `RuleActions`.
