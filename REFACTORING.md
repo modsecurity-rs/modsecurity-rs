@@ -2740,3 +2740,6 @@ One commit per item; none changes behavior unless it says so.
   "depth limit exceeded") is the private state of one parse. Behavior:
   none for XML; for JSON see "A JSON body is parsed on its own" in
   `MIGRATION.md`.
+- **`@rbl` (C13, part).** `Rbl::demands_password` duplicated the provider
+  (true for httpbl.org alone) and is gone; `RblProvider::UnknownProvider`
+  is `Other`.

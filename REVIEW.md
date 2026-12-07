@@ -123,12 +123,10 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 - **Change:** require the error to come from the syntax stage; namespace collection keys per test; delete the automake path; an enum.
 - **Size:** S (may expose cases that pass by accident).
 
-### C13. Sentinels and flag-encoded state
-- **Multipart:** `Uploads::file_limit` / `file_mode` are `u32` with "0 when not set" (`multipart/mod.rs:95-97`); `value_offset` and `FilePart::offset` use 0 as "not set"; `unmatched_boundary: u8` holds 1 or 2; `initialized` / `cleaned_up` bools, and a `process` before `init` logs "no space left in the buffer" (`mod.rs:319`); `type Code = i32` with -1 to -19 (`content_disposition.rs:14`); `quote: u8` with 0 for none; `MultipartPart` carries six filename fields for every form field.
-- **XML:** `parsing_ctx`, `parsing_ctx_arg`, `xml_parser_state` are three independent `Option`s; `init()` always returns `true`; `with_handler` papers over a missing state (`xml.rs:241`); the mode is re-asked on every chunk.
-- **JSON:** `Json` keeps `containers`, `path`, `current_key`, `depth_limit_exceeded` across a `parse` that runs once; after an error the object is dirty.
-- **`@rbl`:** `RblProvider::UnknownProvider` plus a `demands_password` that duplicates the provider.
-- **Change:** `Option` / enum for each; build `Multipart` and `Xml` from the header or mode so "not initialized" cannot exist; JSON as a function with local state.
+### C13. Sentinels and flag-encoded state in the multipart parser
+- **Multipart:** `value_offset` and `FilePart::offset` use 0 as "not set"; `unmatched_boundary: u8` holds 1 or 2; `initialized` / `cleaned_up` bools, and a `process` before `init` logs "no space left in the buffer" (`mod.rs:319`); `type Code = i32` with -1 to -19 (`content_disposition.rs:14`); `quote: u8` with 0 for none; `MultipartPart` carries six filename fields for every form field. (`Uploads::file_limit` / `file_mode` are 0 when not set, which is also what `SecUploadFileLimit 0` means: left.)
+- **Looked at:** folding `init` into `new` does not remove the flag: `init` can refuse without a message, so the caller still needs to know whether to call `process`. The streaming interface (`process` by pieces) is used by the tests only; the engine gives the body whole. A parser that takes the whole body would remove `initialized`, `cleaned_up`, the `Drop` and the buffer bookkeeping, and is the change worth making here, as its own step.
+- **Done:** XML and JSON are functions with local state; `@rbl` has no `demands_password`.
 - **Size:** M. **Behavior:** none.
 
 ### C18. Lower-value notes
