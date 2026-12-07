@@ -236,12 +236,12 @@ mod with_libxml2 {
             }
             if let Some(parser) = args_parser {
                 let mut nodes = XmlNodes::new(body.len());
-                let rc = parser.finish(&mut ArgsHandler { nodes: &mut nodes, cx });
+                let complete = parser.finish(&mut ArgsHandler { nodes: &mut nodes, cx });
                 if nodes.names_too_long {
                     ms_dbg!(cx, 4, "{}", NAMES_TOO_LONG);
                     return Err(NAMES_TOO_LONG.to_string());
                 }
-                if rc != 0 {
+                if !complete {
                     return Err("XML: Failed to parse document for ARGS.".to_string());
                 }
             }

@@ -157,7 +157,6 @@ Remove an item when it is done.
 **Crates and connector (`S`)**
 - S1. `PmFromFile` / `IpMatchFromFile` are delegating wrapper structs; `Pm::new` cannot fail; `IpSet::add_from_content`.
 - S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate` (three differences to keep: no empty-literal guard, the name `verifyCC` in the search error, the extra level 9 line).
-- S3. libxml2 wrapper: `PushParser::parse_chunk`/`well_formed`, `SaxParser::parse_chunk`/`well_formed` have no callers; `parse_chunk(.., terminate)` is always the final call; `SaxParser::finish` returns a raw `i32`.
 - S4. `resolve_multi_matches` takes an empty key to mean "all"; two types named `TransactionVariables` (check whether `TX:` can have an empty key).
 - S5. Collections: `compartment_key(.., Some(app))` seven times, never `None`; trait methods `store_or_update_first`/`del`/... against the binding's `set`/`remove`; `del_if_expired` repeats `expired`; `use_data_dir`.
 - S6. Multipart copies the Content-Type header twice to read it once; `19` and `8` as lengths; the empty-boundary check twice.

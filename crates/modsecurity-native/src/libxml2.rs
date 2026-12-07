@@ -356,15 +356,15 @@ unsafe extern "C" fn deliver(ctx: *mut c_void, error: *const ffi::xmlError) {
 struct ParserCtxt(NonNull<ffi::xmlParserCtxt>);
 
 impl ParserCtxt {
-    /// `xmlCreatePushParserCtxt` with the first chunk of the input (from
-    /// which libxml2 detects the encoding); parser errors are not printed.
-    fn new(sax: *mut ffi::xmlSAXHandler, first: &[u8], filename: Option<&CStr>) -> Option<Self> {
+    /// `xmlCreatePushParserCtxt` with the whole input, which is parsed by
+    /// [`Self::finish`]; parser errors are not printed.
+    fn new(sax: *mut ffi::xmlSAXHandler, input: &[u8], filename: Option<&CStr>) -> Option<Self> {
         let filename = filename.map_or(ptr::null(), CStr::as_ptr);
-        // SAFETY: chunk/size describe `first`; `sax` is null or a handler
+        // SAFETY: chunk/size describe `input`; `sax` is null or a handler
         // that outlives the context (see `SaxParser`); the filename is null
         // or NUL terminated.
         let p = unsafe {
-            ffi::xmlCreatePushParserCtxt(sax, ptr::null_mut(), first.as_ptr().cast(), c_len(first), filename)
+            ffi::xmlCreatePushParserCtxt(sax, ptr::null_mut(), input.as_ptr().cast(), c_len(input), filename)
         };
         let ctxt = ParserCtxt(NonNull::new(p)?);
         // SAFETY: the context is live.
@@ -379,17 +379,17 @@ impl ParserCtxt {
         self.0.as_ptr()
     }
 
-    fn well_formed(&self) -> c_int {
+    /// Whether the input is well formed (libxml2's `wellFormed`).
+    fn well_formed(&self) -> bool {
         // SAFETY: the context is live while `self` exists.
-        unsafe { (*self.as_ptr()).wellFormed }
+        unsafe { (*self.as_ptr()).wellFormed == 1 }
     }
 
-    /// `xmlParseChunk` (`terminate` signals the end of the input).
-    fn parse_chunk(&self, buf: &[u8], terminate: bool) -> c_int {
-        let (chunk, size) = if terminate { (ptr::null(), 0) } else { (buf.as_ptr().cast(), c_len(buf)) };
-        // SAFETY: the context is live; chunk/size describe `buf` (or are
-        // null/0 for the final call).
-        unsafe { ffi::xmlParseChunk(self.as_ptr(), chunk, size, c_int::from(terminate)) }
+    /// Ends the input (the final `xmlParseChunk`): whether it is complete
+    /// and well formed.
+    fn finish(&self) -> bool {
+        // SAFETY: the context is live; no more bytes are given.
+        unsafe { ffi::xmlParseChunk(self.as_ptr(), ptr::null(), 0, 1) == 0 }
     }
 
     /// Takes the document the context built (`myDoc`), if any; the context
@@ -433,26 +433,17 @@ fn c_len(buf: &[u8]) -> c_int {
 pub struct PushParser(ParserCtxt);
 
 impl PushParser {
-    /// Starts parsing with the first chunk (`None` when libxml2 could not
-    /// create the parser).
-    pub fn new(first: &[u8]) -> Option<Self> {
-        ParserCtxt::new(ptr::null_mut(), first, Some(c"body.xml")).map(PushParser)
-    }
-
-    pub fn parse_chunk(&self, buf: &[u8]) {
-        self.0.parse_chunk(buf, false);
-    }
-
-    /// Whether the document is well formed so far (libxml2's `wellFormed`).
-    pub fn well_formed(&self) -> bool {
-        self.0.well_formed() == 1
+    /// A parser of `input` (`None` when libxml2 could not create the
+    /// parser).
+    pub fn new(input: &[u8]) -> Option<Self> {
+        ParserCtxt::new(ptr::null_mut(), input, Some(c"body.xml")).map(PushParser)
     }
 
     /// Ends the input: whether the document is well formed, and the
     /// document.
     pub fn finish(self) -> (bool, Option<Document>) {
-        self.0.parse_chunk(&[], true);
-        (self.0.well_formed() == 1, self.0.take_doc())
+        self.0.finish();
+        (self.0.well_formed(), self.0.take_doc())
     }
 }
 
@@ -489,9 +480,9 @@ pub struct SaxParser {
 unsafe impl Send for SaxParser {}
 
 impl SaxParser {
-    /// Starts parsing with the first chunk, which reports nothing (`None`
-    /// when libxml2 could not create the parser).
-    pub fn new(first: &[u8]) -> Option<Self> {
+    /// A parser of `input`; nothing is reported before
+    /// [`Self::finish`] (`None` when libxml2 could not create the parser).
+    pub fn new(input: &[u8]) -> Option<Self> {
         unsafe extern "C" fn start(
             user_data: *mut c_void,
             name: *const u8,
@@ -536,7 +527,7 @@ impl SaxParser {
         callbacks.startElementNs = Some(start);
         callbacks.endElementNs = Some(end);
         callbacks.characters = Some(characters);
-        let ctxt = ParserCtxt::new(&mut *callbacks, first, None)?;
+        let ctxt = ParserCtxt::new(&mut *callbacks, input, None)?;
         // No `SaxCall` outside `run` (libxml2's default `userData` is the
         // context itself, which the default handlers of a document building
         // parser need, but these callbacks do not).
@@ -560,19 +551,10 @@ impl SaxParser {
         r
     }
 
-    pub fn parse_chunk(&self, buf: &[u8], handler: &mut dyn SaxHandler) {
-        self.run(handler, |c| c.parse_chunk(buf, false));
-    }
-
-    /// Whether the input is well formed so far (libxml2's `wellFormed`).
-    pub fn well_formed(&self) -> bool {
-        self.ctxt.well_formed() == 1
-    }
-
-    /// Ends the input; returns the result of the final `xmlParseChunk` (0
-    /// when the input is complete and well formed).
-    pub fn finish(self, handler: &mut dyn SaxHandler) -> i32 {
-        self.run(handler, |c| c.parse_chunk(&[], true))
+    /// Ends the input, reporting it to `handler`: whether it is complete
+    /// and well formed.
+    pub fn finish(self, handler: &mut dyn SaxHandler) -> bool {
+        self.run(handler, ParserCtxt::finish)
     }
 }
 
