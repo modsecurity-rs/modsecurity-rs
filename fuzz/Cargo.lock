@@ -378,7 +378,6 @@ dependencies = [
 name = "modsecurity-collections"
 version = "3.0.17"
 dependencies = [
- "modsecurity-compat",
  "modsecurity-native",
  "modsecurity-types",
 ]

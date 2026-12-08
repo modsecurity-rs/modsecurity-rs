@@ -2,53 +2,88 @@
 //!
 //! TX has no persistence or expiry actions. Mutation requires the owning
 //! transaction; reads borrow bytes without locks or cleanup side effects.
-//! The compatibility container and its initial reserve retain the observable
-//! ordering used by macro expansion and rule targets.
+//! Names compare without case, and the whole collection is visited in the
+//! order of its names.
 
-use modsecurity_compat::unordered_multimap::UnorderedMultimap;
+use std::borrow::Cow;
+
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
 use modsecurity_types::variable_value::VariableValue;
 
+/// A variable.
+struct Entry {
+    /// The name in lower case: what the variables are sorted and found by.
+    key: Vec<u8>,
+    /// The name as it was first written, when that is not in lower case.
+    spelling: Option<Vec<u8>>,
+    value: Vec<u8>,
+}
+
+impl Entry {
+    /// The name as it was first written.
+    fn name(&self) -> &[u8] {
+        self.spelling.as_deref().unwrap_or(&self.key)
+    }
+}
+
+/// The variables, sorted by lowercased name. A transaction has tens of
+/// them and looks one up far more often than it adds one.
 pub struct TxVariables {
-    values: UnorderedMultimap<Vec<u8>>,
+    entries: Vec<Entry>,
 }
 
 impl Default for TxVariables {
     fn default() -> Self {
-        Self { values: UnorderedMultimap::with_reserve(1000) }
+        // Room for the variables of a usual rule set, so that the first
+        // ones do not move the vector again and again.
+        Self { entries: Vec::with_capacity(64) }
     }
 }
 
+/// `name` in lower case. Most names are written so, and are not copied.
+fn lowercased(name: &[u8]) -> Cow<'_, [u8]> {
+    if name.iter().any(u8::is_ascii_uppercase) { Cow::Owned(name.to_ascii_lowercase()) } else { Cow::Borrowed(name) }
+}
+
 impl TxVariables {
+    /// Where the variable `key` (in lower case) is, or where it goes.
+    fn position(&self, key: &[u8]) -> Result<usize, usize> {
+        self.entries.binary_search_by(|entry| entry.key.as_slice().cmp(key))
+    }
+
     pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
-        self.values.find(key).map(|(_, value)| value.as_slice())
+        let at = self.position(&lowercased(key)).ok()?;
+        Some(&self.entries[at].value)
     }
 
     /// Sets the value of `key`, the only one it has. A key that is there
-    /// already, in any case, keeps its spelling and its position.
+    /// already, in any case, keeps its spelling.
     pub fn set(&mut self, key: &[u8], value: Vec<u8>) {
-        if let Some(stored) = self.values.find_mut(key) {
-            *stored = value;
-        } else {
-            self.values.insert(key.to_vec(), value);
+        let lowercased = lowercased(key);
+        match self.position(&lowercased) {
+            Ok(at) => self.entries[at].value = value,
+            Err(at) => {
+                let spelling = matches!(lowercased, Cow::Owned(_)).then(|| key.to_vec());
+                self.entries.insert(at, Entry { key: lowercased.into_owned(), spelling, value });
+            }
         }
     }
 
     pub fn remove(&mut self, key: &[u8]) {
-        self.values.erase(key);
+        if let Ok(at) = self.position(&lowercased(key)) {
+            self.entries.remove(at);
+        }
     }
 
-    /// Appends the values of every key, last first (in reverse container
-    /// order), as the persistent collections do.
+    /// The variables that `exclusions` leave, in the order of their names.
+    fn all<'a>(&'a self, exclusions: &'a KeyExclusions) -> impl Iterator<Item = &'a Entry> {
+        self.entries.iter().filter(|entry| !exclusions.excludes(entry.name()))
+    }
+
+    /// Appends the values of every key.
     pub fn resolve_all(&self, out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
-        let start = out.len();
-        for (key, value) in self.values.iter() {
-            if !exclusions.excludes(key) {
-                out.push(VariableValue::with_collection(b"TX", key, value));
-            }
-        }
-        out[start..].reverse();
+        out.extend(self.all(exclusions).map(|e| VariableValue::with_collection(b"TX", e.name(), &e.value)));
     }
 
     /// Appends the value of `key`, under the spelling asked for (the
@@ -62,15 +97,10 @@ impl TxVariables {
         }
     }
 
-    /// Appends the values whose key matches `regex`, last first.
+    /// Appends the values whose key matches `regex`.
     pub fn resolve_regex(&self, regex: &Regex, out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
-        let start = out.len();
-        for (key, value) in self.values.iter() {
-            if regex.is_match(key) && !exclusions.excludes(key) {
-                out.push(VariableValue::with_collection(b"TX", key, value));
-            }
-        }
-        out[start..].reverse();
+        let matching = self.all(exclusions).filter(|e| regex.is_match(e.name()));
+        out.extend(matching.map(|e| VariableValue::with_collection(b"TX", e.name(), &e.value)));
     }
 }
 
@@ -94,5 +124,27 @@ mod tests {
         assert_eq!(tx.get(b"Name"), None);
         tx.set(b"", b"empty key".to_vec());
         assert_eq!(tx.get(b""), Some(&b"empty key"[..]));
+    }
+
+    /// The whole collection and a regular expression visit the variables
+    /// in the order of their names, whatever order they were set in and
+    /// however they were written.
+    #[test]
+    fn visited_in_the_order_of_the_names() {
+        let mut tx = TxVariables::default();
+        for name in [&b"score"[..], b"Beta", b"alpha", b"0", b"SCORE", b"gamma"] {
+            tx.set(name, name.to_vec());
+        }
+        tx.remove(b"GAMMA");
+        let names = |out: Vec<VariableValue>| {
+            out.iter().map(|v| String::from_utf8_lossy(v.key_with_collection()).into_owned()).collect::<Vec<_>>()
+        };
+        let mut all = Vec::new();
+        tx.resolve_all(&mut all, &KeyExclusions::default());
+        assert_eq!(names(all), ["TX:0", "TX:alpha", "TX:Beta", "TX:score"]);
+        assert_eq!(tx.get(b"Score"), Some(&b"SCORE"[..]));
+        let mut some = Vec::new();
+        tx.resolve_regex(&Regex::new("(?i)^[ab]").unwrap(), &mut some, &KeyExclusions::default());
+        assert_eq!(names(some), ["TX:alpha", "TX:Beta"]);
     }
 }

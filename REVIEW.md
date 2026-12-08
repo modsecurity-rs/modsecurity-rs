@@ -80,7 +80,8 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 ### C6. `unordered_multimap.rs` (1,189 lines): one real user; the other never holds duplicates
 - **Where:** `crates/modsecurity-compat/src/unordered_multimap.rs`; users `crates/modsecurity/src/variables/multi.rs:44`, `crates/modsecurity-collections/src/transaction.rs:14` (the in-memory backend moved to a `BTreeMap`, see REFACTORING.md).
 - **What:** `TransactionVariables::set` does `find_mut` before `insert`, so keys are unique there. Only `MultiVariable` (`ARGS` and the like) needs a multimap. The file reproduces libstdc++'s bucket order (prime table, rehash policy, before-pointers) and then adds a second, seeded index to undo the quadratic cost of that layout. CLAUDE.md allows the visiting order to change.
-- **Change:** (a) TX on a plain case-insensitive map; (b) as its own step, an insertion-ordered multimap (entries in a `Vec`, an index on the lowercased key), about 150 lines.
+- **Done:** (a) `TX` is a vector sorted by lowercased name (MIGRATION.md); about 2% slower on the library benchmark.
+- **Change:** (b) as its own step, an insertion-ordered multimap (entries in a `Vec`, an index on the lowercased key), about 150 lines.
 - **Size:** (a) S, (b) L. **Behavior:** the order in which a whole collection is visited (the suites and the differential would show what depends on it).
 
 ### C7. `json.rs` in compat: the tree is test-only

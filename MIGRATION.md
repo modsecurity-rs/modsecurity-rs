@@ -1661,6 +1661,22 @@ semantics).
   engine build it (memory, time). Regression tests:
   `rule::message::tests::a_long_match_makes_a_short_message`,
   `rule::message::tests::the_reference_is_cut_as_the_logs_cut_it`.
+- **The whole `TX` collection is visited in the order of its names.**
+  *C++:* `TX`, `&TX` and `TX:/regex/` visit the variables in the reverse
+  of the bucket order of a libstdc++ `std::unordered_multimap` with 1,000
+  reserved buckets: an order that depends on the hash of each name.
+  *Here:* in the order of the names, compared without case
+  (`TX:alpha`, `TX:Beta`, `TX:score`). A variable keeps the spelling it
+  was first set with, and `TX:name` is as before. *Why:* the order was an
+  artifact of a hash table, and keeping it meant a table of 1,000 buckets
+  for every transaction, in a container that reproduces libstdc++; names
+  are unique in `TX`, so a map is enough. *What it changes:* which of
+  several matching variables a rule sees first (the order of its
+  `Target value` lines in the debug log, and the variable a message names
+  when more than one matches). On the differential run the outputs and
+  the audit logs are the same; the debug log has the same lines with the
+  `TX:/regex/` targets of 1,294 lines in another order. Regression test:
+  `modsecurity_collections::transaction::tests::visited_in_the_order_of_the_names`.
 
 ## Verification
 

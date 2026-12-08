@@ -21,5 +21,3 @@ modsecurity-native = { path = "../modsecurity-native" }
 # (multi-writer mode, redb 4.5 and later): the shared collections without
 # LMDB's C code.
 redb = { version = "5", optional = true }
-# The libstdc++-ordered multimap of the in-memory and TX collections.
-modsecurity-compat = { path = "../modsecurity-compat" }
