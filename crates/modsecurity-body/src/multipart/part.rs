@@ -10,9 +10,10 @@ use modsecurity_types::ms_dbg;
 use super::{Context, MULTIPART_BUF_SIZE, Multipart, MultipartPartTmpFile, find};
 
 /// What a part holds: a form field or a file, as its headers say.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) enum PartKind {
     /// A form field: its value is [`MultipartPart::value`].
+    #[default]
     Field,
     File(FilePart),
 }
@@ -49,13 +50,19 @@ struct PartHeader {
 /// same name, and a part can have thousands.
 type PartHeaders = HashMap<Vec<u8>, PartHeader>;
 
+/// A text of a part header and where it is in the body.
+#[derive(Debug, Default)]
+pub(super) struct Located {
+    pub(super) value: Vec<u8>,
+    pub(super) offset: usize,
+}
+
 /// A part of the body: a form field or a file.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct MultipartPart {
     pub(super) kind: PartKind,
 
-    pub(super) name: Vec<u8>,
-    pub(super) name_offset: usize,
+    pub(super) name: Located,
 
     /// The value of a form field, or the content of a file that is saved.
     pub(super) value: Vec<u8>,
@@ -67,18 +74,13 @@ pub(super) struct MultipartPart {
     /// The file name as supplied by the browser. The headers are read
     /// before the part is known to be a file: a file name is what makes it
     /// one.
-    pub(super) filename: Vec<u8>,
+    pub(super) filename: Located,
     /// The file name of the `filename*` parameter, percent-decoded. Where
     /// it is set, it takes precedence over [`Self::filename`] (RFC 6266).
-    pub(super) filename_star: Vec<u8>,
-    pub(super) filename_offset: usize,
-    pub(super) filename_star_offset: usize,
-
-    pub(super) filename_charset: Vec<u8>,
-    pub(super) filename_charset_offset: usize,
-
-    pub(super) filename_language: Vec<u8>,
-    pub(super) filename_language_offset: usize,
+    pub(super) filename_star: Located,
+    /// The charset and the language of the `filename*` parameter.
+    pub(super) filename_charset: Located,
+    pub(super) filename_language: Located,
 
     /// The lowercased name of the header a folded line continues (empty
     /// when there is none).
@@ -96,30 +98,6 @@ pub(super) struct MultipartPart {
 }
 
 impl MultipartPart {
-    pub(super) fn new() -> Self {
-        MultipartPart {
-            kind: PartKind::Field,
-            name: Vec::new(),
-            name_offset: 0,
-            value: Vec::new(),
-            value_offset: 0,
-            filename: Vec::new(),
-            filename_star: Vec::new(),
-            filename_offset: 0,
-            filename_star_offset: 0,
-            filename_charset: Vec::new(),
-            filename_charset_offset: 0,
-            filename_language: Vec::new(),
-            filename_language_offset: 0,
-            last_header_name: Vec::new(),
-            headers: HashMap::new(),
-            last_header_line: Vec::new(),
-            header_lines: Vec::new(),
-            offset: 0,
-            length: 0,
-        }
-    }
-
     /// Moves the header line being read to the complete ones; `offset` is
     /// where it ends.
     fn finish_header_line(&mut self, offset: usize) {
@@ -204,11 +182,11 @@ impl Multipart {
             );
         }
 
-        if mpp.name.is_empty() {
+        if mpp.name.value.is_empty() {
             return self.fail(cx, 1, "Multipart: Content-Disposition header missing name field.");
         }
 
-        if !mpp.filename.is_empty() || !mpp.filename_star.is_empty() {
+        if !mpp.filename.value.is_empty() || !mpp.filename_star.value.is_empty() {
             // Some parsers use crude methods to extract the name and
             // filename values from the C-D header. We need to check for
             // the case where they didn't understand C-D but we did: the

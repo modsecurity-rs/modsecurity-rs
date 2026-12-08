@@ -231,27 +231,27 @@ impl Multipart {
 
         // filename* takes precedence over filename, so we set the variable
         // accordingly
-        if !mpp.filename_star.is_empty() {
-            cx.add(Entries::MultipartFileName, &mpp.name, &mpp.filename_star, mpp.filename_star_offset);
+        if !mpp.filename_star.value.is_empty() {
+            cx.add(Entries::MultipartFileName, &mpp.name.value, &mpp.filename_star.value, mpp.filename_star.offset);
 
-            if !mpp.filename_charset.is_empty() {
+            if !mpp.filename_charset.value.is_empty() {
                 cx.add(
                     Entries::MultipartFileNameCharset,
-                    &mpp.name,
-                    &mpp.filename_charset,
-                    mpp.filename_charset_offset,
+                    &mpp.name.value,
+                    &mpp.filename_charset.value,
+                    mpp.filename_charset.offset,
                 );
             }
-            if !mpp.filename_language.is_empty() {
+            if !mpp.filename_language.value.is_empty() {
                 cx.add(
                     Entries::MultipartFileNameLanguage,
-                    &mpp.name,
-                    &mpp.filename_language,
-                    mpp.filename_language_offset,
+                    &mpp.name.value,
+                    &mpp.filename_language.value,
+                    mpp.filename_language.offset,
                 );
             }
-        } else if !mpp.filename.is_empty() {
-            cx.add(Entries::MultipartFileName, &mpp.name, &mpp.filename, mpp.filename_offset);
+        } else if !mpp.filename.value.is_empty() {
+            cx.add(Entries::MultipartFileName, &mpp.name.value, &mpp.filename.value, mpp.filename.offset);
         }
 
         Ok(())
@@ -273,13 +273,13 @@ impl Multipart {
             // language
             return Err(Invalid::NoCharset);
         }
-        mpp.filename_charset = charset.to_vec();
-        mpp.filename_charset_offset = offset.wrapping_add(c.p - charset.len());
+        mpp.filename_charset.value = charset.to_vec();
+        mpp.filename_charset.offset = offset.wrapping_add(c.p - charset.len());
         ms_dbg!(
             cx,
             4,
             "Multipart: Content-Disposition filename* charset: {}.",
-            String::from_utf8_lossy(&mpp.filename_charset)
+            String::from_utf8_lossy(&mpp.filename_charset.value)
         );
         c.p += 1;
 
@@ -288,13 +288,13 @@ impl Multipart {
             self.flags.invalid_quoting = true;
             return Err(Invalid::NoEndOfLanguage);
         }
-        mpp.filename_language = language.to_vec();
-        mpp.filename_language_offset = offset.wrapping_add(c.p - language.len());
+        mpp.filename_language.value = language.to_vec();
+        mpp.filename_language.offset = offset.wrapping_add(c.p - language.len());
         ms_dbg!(
             cx,
             4,
             "Multipart: Content-Disposition filename* language: {}.",
-            String::from_utf8_lossy(&mpp.filename_language)
+            String::from_utf8_lossy(&mpp.filename_language.value)
         );
         c.p += 1;
 
@@ -376,24 +376,24 @@ impl Multipart {
 
                 cx.add(Entries::MultipartName, &value, &value, value_offset);
 
-                if !mpp.name.is_empty() {
+                if !mpp.name.value.is_empty() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
                         4,
                         "Multipart: Warning: Duplicate Content-Disposition name: {}. Previously: {}",
                         String::from_utf8_lossy(&value),
-                        String::from_utf8_lossy(&mpp.name)
+                        String::from_utf8_lossy(&mpp.name.value)
                     );
                     return Err(Invalid::DuplicateName);
                 }
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value));
-                mpp.name = value;
-                mpp.name_offset = value_offset;
+                mpp.name.value = value;
+                mpp.name.offset = value_offset;
             }
             b"filename" => {
                 // A second `filename` is refused (`filename*` is counted apart).
-                if !mpp.filename.is_empty() {
+                if !mpp.filename.value.is_empty() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
@@ -405,12 +405,12 @@ impl Multipart {
                 }
                 self.validate_quotes(cx, &value, double_quoted);
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition filename: {}.", String::from_utf8_lossy(&value));
-                mpp.filename = value;
-                mpp.filename_offset = value_offset;
+                mpp.filename.value = value;
+                mpp.filename.offset = value_offset;
             }
             b"filename*" => {
                 // A second `filename*` is refused (`filename` is counted apart).
-                if !mpp.filename_star.is_empty() {
+                if !mpp.filename_star.value.is_empty() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
@@ -425,13 +425,13 @@ impl Multipart {
                 if modsecurity_transformations::url::decode_percent(&mut decoded_value) > 0 {
                     self.flags.invalid_part = true;
                 }
-                mpp.filename_star = decoded_value;
-                mpp.filename_star_offset = value_offset;
+                mpp.filename_star.value = decoded_value;
+                mpp.filename_star.offset = value_offset;
                 ms_dbg!(
                     cx,
                     9,
                     "Multipart: Content-Disposition filename*: {}.",
-                    String::from_utf8_lossy(&mpp.filename_star)
+                    String::from_utf8_lossy(&mpp.filename_star.value)
                 );
             }
             _ => return Err(Invalid::UnknownParameter),

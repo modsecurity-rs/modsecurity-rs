@@ -487,7 +487,7 @@ impl Multipart {
         if let Some(mpp) = self.mpp.take() {
             // The header lines of the part go to `MULTIPART_PART_HEADERS`.
             for (off, line) in &mpp.header_lines {
-                cx.add(Entries::MultipartPartHeaders, &mpp.name, line, *off);
+                cx.add(Entries::MultipartPartHeaders, &mpp.name.value, line, *off);
                 ms_dbg!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
             }
 
@@ -497,7 +497,7 @@ impl Multipart {
                 f.close();
             }
 
-            if mpp.name.is_empty() {
+            if mpp.name.value.is_empty() {
                 self.flags.invalid_part = true;
                 ms_dbg!(
                     cx,
@@ -509,12 +509,16 @@ impl Multipart {
             } else {
                 if mpp.file().is_some() {
                     // filename* takes precedence over filename
-                    let fname = if !mpp.filename_star.is_empty() { &mpp.filename_star } else { &mpp.filename };
+                    let fname = if !mpp.filename_star.value.is_empty() {
+                        &mpp.filename_star.value
+                    } else {
+                        &mpp.filename.value
+                    };
                     ms_dbg!(
                         cx,
                         9,
                         "Multipart: Added file part to the list: name \"{}\" file name \"{}\" (offset {}, length {})",
-                        String::from_utf8_lossy(&mpp.name),
+                        String::from_utf8_lossy(&mpp.name.value),
                         String::from_utf8_lossy(fname),
                         mpp.offset,
                         mpp.length
@@ -524,7 +528,7 @@ impl Multipart {
                         cx,
                         9,
                         "Multipart: Added part to the list: name \"{}\" (offset {}, length {})",
-                        String::from_utf8_lossy(&mpp.name),
+                        String::from_utf8_lossy(&mpp.name.value),
                         mpp.offset,
                         mpp.length
                     );
@@ -534,7 +538,7 @@ impl Multipart {
         }
 
         if !last_part {
-            self.mpp = Some(MultipartPart::new());
+            self.mpp = Some(MultipartPart::default());
             self.part_state = PartState::Headers;
             self.part_data_read = false;
             self.reserve = b"";
@@ -659,7 +663,7 @@ impl Multipart {
     fn report_parts(&self, cx: &mut dyn Context) {
         let mut file_combined_size: usize = 0;
         for m in &self.parts {
-            if m.name.is_empty() {
+            if m.name.value.is_empty() {
                 continue;
             }
 
@@ -668,12 +672,12 @@ impl Multipart {
                     cx,
                     4,
                     "Adding request argument (BODY): name \"{}\", value \"{}\"",
-                    String::from_utf8_lossy(&m.name),
+                    String::from_utf8_lossy(&m.name.value),
                     String::from_utf8_lossy(&m.value)
                 );
                 let offset = (cx.offset() + 1).wrapping_add(m.value_offset);
-                cx.add(Entries::Args, &m.name, &m.value, offset);
-                cx.add(Entries::ArgsPost, &m.name, &m.value, offset);
+                cx.add(Entries::Args, &m.name.value, &m.value, offset);
+                cx.add(Entries::ArgsPost, &m.name.value, &m.value, offset);
                 continue;
             };
 
@@ -681,22 +685,28 @@ impl Multipart {
                 && !f.filename().is_empty()
             {
                 let n = f.filename().as_bytes();
-                cx.add(Entries::FilesTmpNames, n, n, m.filename_offset);
+                cx.add(Entries::FilesTmpNames, n, n, m.filename.offset);
             }
 
             // filename* takes precedence over filename, so we set the
             // variable accordingly
-            if !m.filename_star.is_empty() {
-                cx.add(Entries::Files, &m.name, &m.filename_star, m.filename_star_offset);
-            } else if !m.filename.is_empty() {
-                cx.add(Entries::Files, &m.name, &m.filename, m.filename_offset);
+            if !m.filename_star.value.is_empty() {
+                cx.add(Entries::Files, &m.name.value, &m.filename_star.value, m.filename_star.offset);
+            } else if !m.filename.value.is_empty() {
+                cx.add(Entries::Files, &m.name.value, &m.filename.value, m.filename.offset);
             }
 
-            cx.add(Entries::FilesNames, &m.name, &m.name, m.name_offset);
+            cx.add(Entries::FilesNames, &m.name.value, &m.name.value, m.name.offset);
 
-            cx.add_with_len(Entries::FilesSizes, &m.name, file.size.to_string().as_bytes(), file.offset, file.size);
+            cx.add_with_len(
+                Entries::FilesSizes,
+                &m.name.value,
+                file.size.to_string().as_bytes(),
+                file.offset,
+                file.size,
+            );
 
-            cx.add(Entries::FilesTmpContent, &m.name, &m.value, m.value_offset);
+            cx.add(Entries::FilesTmpContent, &m.name.value, &m.value, m.value_offset);
 
             file_combined_size += file.size;
 
@@ -779,8 +789,8 @@ mod tests {
     fn combined_size_of_large_files() {
         let mut parser = Multipart::new();
         for name in [&b"a"[..], b"b"] {
-            let mut part = MultipartPart::new();
-            part.name = name.to_vec();
+            let mut part = MultipartPart::default();
+            part.name.value = name.to_vec();
             part.kind = PartKind::File(part::FilePart { tmp_file: None, size: 2_000_000_000, offset: 1 });
             parser.parts.push(part);
         }
