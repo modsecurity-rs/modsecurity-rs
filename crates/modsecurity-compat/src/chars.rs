@@ -29,15 +29,24 @@ pub fn hex_pair(s: &[u8]) -> Option<u8> {
     }
 }
 
+/// The two hexadecimal digits of `c`, out of `digits`.
+fn hex_of(c: u8, digits: &[u8; 16]) -> [u8; 2] {
+    [digits[usize::from(c >> 4)], digits[usize::from(c & 15)]]
+}
+
+/// The two lowercase hexadecimal digits of `c`.
+pub fn hex_lower(c: u8) -> [u8; 2] {
+    hex_of(c, b"0123456789abcdef")
+}
+
+/// The two uppercase hexadecimal digits of `c`.
+pub fn hex_upper(c: u8) -> [u8; 2] {
+    hex_of(c, b"0123456789ABCDEF")
+}
+
 /// The lowercase hexadecimal form of `input`, two digits per byte.
 pub fn string_to_hex(input: &[u8]) -> String {
-    const LUT: &[u8; 16] = b"0123456789abcdef";
-    let mut a = String::with_capacity(input.len() * 2);
-    for &c in input {
-        a.push(LUT[(c >> 4) as usize] as char);
-        a.push(LUT[(c & 15) as usize] as char);
-    }
-    a
+    input.iter().flat_map(|&c| hex_lower(c)).map(char::from).collect()
 }
 
 /// Whether `c` is white space (`::isspace` in the C locale).
@@ -65,12 +74,10 @@ fn needs_hex(c: u8, escape_spec: bool) -> bool {
 
 /// Appends `s` to `res` as [`to_hex_if_needed`] writes it.
 fn push_hex_if_needed(res: &mut String, s: &[u8], escape_spec: bool) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     for &c in s {
         if needs_hex(c, escape_spec) {
             res.push_str("\\x");
-            res.push(HEX[usize::from(c >> 4)] as char);
-            res.push(HEX[usize::from(c & 15)] as char);
+            res.extend(hex_lower(c).map(char::from));
         } else {
             res.push(c as char);
         }

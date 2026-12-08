@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use modsecurity_body::json;
-use modsecurity_compat::chars::{find_from, getline_split, is_space};
+use modsecurity_compat::chars::{find_from, getline_split, hex_upper, is_space};
 use modsecurity_transformations::url::decode_form;
 
 use super::Transaction;
@@ -471,12 +471,14 @@ impl Transaction<'_> {
 /// digits and `*-._` as they are (a hidden byte stays a `*`), a space as
 /// `+`, any other byte as `%XX`.
 fn push_form_encoded(form: &mut Vec<u8>, text: &[u8]) {
-    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     for &c in text {
         match c {
             b' ' => form.push(b'+'),
             c if c.is_ascii_alphanumeric() || b"*-._".contains(&c) => form.push(c),
-            c => form.extend_from_slice(&[b'%', DIGITS[usize::from(c >> 4)], DIGITS[usize::from(c & 15)]]),
+            c => {
+                form.push(b'%');
+                form.extend_from_slice(&hex_upper(c));
+            }
         }
     }
 }

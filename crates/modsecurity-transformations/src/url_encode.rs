@@ -1,12 +1,7 @@
 //! The `t:urlEncode` transformation: URL-encodes the value (a space
 //! becomes `+`).
 
-/// Appends the two lowercase hex digits of `c`.
-fn push_hex(c: u8, out: &mut Vec<u8>) {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    out.push(DIGITS[usize::from(c >> 4)]);
-    out.push(DIGITS[usize::from(c & 0x0f)]);
-}
+use modsecurity_compat::chars::hex_lower;
 
 /// Transforms the value in place.
 pub fn transform(value: &mut Vec<u8>) {
@@ -22,7 +17,7 @@ pub fn transform(value: &mut Vec<u8>) {
             ret.push(c);
         } else {
             ret.push(b'%');
-            push_hex(c, &mut ret);
+            ret.extend_from_slice(&hex_lower(c));
         }
     }
 

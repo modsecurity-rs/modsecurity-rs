@@ -128,9 +128,7 @@ fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
             b'\t' => out.extend_from_slice(b"\\t"),
             c if c < 0x20 => {
                 out.extend_from_slice(b"\\u00");
-                const H: &[u8; 16] = b"0123456789ABCDEF";
-                out.push(H[(c >> 4) as usize]);
-                out.push(H[(c & 0xf) as usize]);
+                out.extend_from_slice(&crate::chars::hex_upper(c));
             }
             c => out.push(c),
         }
