@@ -7,7 +7,7 @@ use crate::audit_log::{AuditLog, AuditLogFormat, Parts};
 use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::string::{dash_if_empty, to_hex_if_needed};
-use crate::utils::system::strftime_local;
+use crate::utils::system::{iso8601_utc, strftime_local};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_compat::json::JsonGen;
 
@@ -228,7 +228,11 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
 
     // Part: A (header mandatory)
     g.add("client_ip", t.http.client_ip_address.as_bytes());
+    // `time_stamp` keeps the form of C++ (`%c`, local, without the zone),
+    // which the test of the original ModSecurity `auditlog.json` fixes;
+    // `time` is the same second in UTC, in ISO 8601.
     g.add("time_stamp", ts.as_bytes());
+    g.add("time", iso8601_utc(t.time_stamp).as_bytes());
     g.add("server_id", server_id.as_bytes());
     g.add_num("client_port", t.http.client_port.into());
     g.add("host_ip", t.http.server_ip_address.as_bytes());

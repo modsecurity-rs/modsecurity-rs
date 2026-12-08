@@ -1279,6 +1279,17 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   duplicate keys are refused or truncated by most JSON parsers; upstream
   #2777, #3368, ModSecurity-nginx#230. Regression test:
   `audit_log::tests::repeated_headers_are_one_key_of_the_json_entry`.
+- **The JSON audit log has the time in UTC, in ISO 8601.** *C++:* the
+  entry's only time is `time_stamp`, in local time without the zone
+  (`Tue Dec  8 10:15:30 2026`, `strftime`'s `%c`), which a reader cannot
+  place in time without knowing the server's zone. *Here:* `time_stamp` is
+  unchanged (the test `auditlog.json` of the original ModSecurity fixes its
+  form), and a new key `time` follows it with the same second in UTC
+  (`"time":"2026-12-08T08:15:30Z"`, RFC 3339). The native format is
+  unchanged. *Why:* log pipelines read ISO 8601 without a custom parser;
+  upstream #2340. Regression tests:
+  `audit_log::tests::json_entry_has_the_time_in_utc_iso8601`,
+  `utils::system::tests::iso8601_utc_is_utc`.
 - **The JSON body processor's error is one line.** *C++:*
   `REQBODY_ERROR_MSG` is yajl's text with its trailing line feed ("JSON
   parsing error: parse error: trailing garbage\n", logged as `\x0a`), and

@@ -95,6 +95,13 @@ pub fn strftime_local(t: i64, fmt: &str) -> String {
     strtime::BrokenDownTime::from(&localtime(t)).to_string_with_config(&config, fmt).unwrap_or_default()
 }
 
+/// `t` (seconds since the epoch) in UTC, in the ISO 8601 / RFC 3339 form
+/// `2026-12-08T08:15:30Z`. A time beyond what can be written (after the
+/// year 9999) is the epoch, as for [`localtime`].
+pub fn iso8601_utc(t: i64) -> String {
+    Timestamp::from_second(t).unwrap_or(Timestamp::UNIX_EPOCH).strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
 /// The current time in seconds since the epoch.
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -109,6 +116,20 @@ mod tests {
     /// Every format the library uses gives the same text as glibc in the C
     /// locale, in whatever zone `TZ` selects (run with several, e.g.
     /// `TZ=America/New_York`, `TZ=Asia/Kolkata`, `TZ=Australia/Lord_Howe`).
+    /// UTC whatever the local zone, with the date and time of `gmtime`.
+    #[test]
+    fn iso8601_utc_is_utc() {
+        for (t, want) in [
+            (0, "1970-01-01T00:00:00Z"),
+            (951_782_400, "2000-02-29T00:00:00Z"),
+            (1_700_000_000, "2023-11-14T22:13:20Z"),
+            (2_147_483_647, "2038-01-19T03:14:07Z"),
+            (-1, "1969-12-31T23:59:59Z"),
+        ] {
+            assert_eq!(iso8601_utc(t), want, "t={t}");
+        }
+    }
+
     #[test]
     fn strftime_local_matches_libc() {
         const FORMATS: &[&str] = &[

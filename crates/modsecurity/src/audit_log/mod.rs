@@ -560,7 +560,7 @@ mod tests {
         run(&rules, "id-json", |_| {});
         let out = std::fs::read_to_string(&json).unwrap();
         let date_start = out.find("\"time_stamp\":\"").unwrap() + 14;
-        let date_end = date_start + out[date_start..].find('"').unwrap();
+        let date_end = date_start + out[date_start..].find("\",\"server_id\"").unwrap();
         let out = format!("{}DATE{}", &out[..date_start], &out[date_end..]);
         assert_eq!(
             out,
@@ -774,6 +774,20 @@ mod tests {
         assert!(SharedFile::is_open(&log));
         drop(a);
         assert!(!SharedFile::is_open(&log));
+    }
+
+    /// The time of the JSON entry: `time_stamp` as C++ writes it (local,
+    /// `%c`), then `time`, the same second in UTC in ISO 8601.
+    #[test]
+    fn json_entry_has_the_time_in_utc_iso8601() {
+        let ms = ModSecurity::new();
+        let rules = RulesSet::new();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.time_stamp = 1_700_000_000;
+        let json = String::from_utf8(format::json(&t, Parts::A)).unwrap();
+        let local = crate::utils::system::strftime_local(t.time_stamp, "%c");
+        let want = format!("\"time_stamp\":\"{local}\",\"time\":\"2023-11-14T22:13:20Z\",\"server_id\":");
+        assert!(json.contains(&want), "{json}");
     }
 
     /// A header that occurs more than once is one key of the JSON audit
