@@ -101,10 +101,9 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
   in-memory `TX`/`IP`/... collections are C++
   `std::unordered_multimap<string, T, MyHash, MyEqual>`; their iteration
   order decides which target is evaluated first (and thus `MATCHED_VAR` and
-  log contents). `utils::unordered_multimap` reproduces libstdc++'s hashtable
-  (prime rehash policy, bucket/list layout, equal-key placement; hash uses the
-  platform `char` signedness like C++) and is tested against fixtures
-  generated with libstdc++ (`test/fixtures/unordered_multimap`).
+  log contents). That order is not reproduced: see "The request
+  collections are visited in the order of the request" and "The whole
+  `TX` collection is visited in the order of its names" below.
 - **Parser.** Flex/bison are not used. The scanner is a hand-written engine
   that executes the transcribed flex rules (start conditions, longest match,
   `yyless`, include stack). The parser runs bison's LALR(1) algorithm
@@ -1677,6 +1676,31 @@ semantics).
   the audit logs are the same; the debug log has the same lines with the
   `TX:/regex/` targets of 1,294 lines in another order. Regression test:
   `modsecurity_collections::transaction::tests::visited_in_the_order_of_the_names`.
+- **The request collections are visited in the order of the request.**
+  *C++:* `ARGS`, `ARGS_GET`, `ARGS_POST`, `REQUEST_HEADERS`,
+  `REQUEST_COOKIES`, `RESPONSE_HEADERS`, `FILES` and the other collections
+  filled from the request are libstdc++ `std::unordered_multimap`s: a
+  whole collection (`ARGS`, `ARGS:/regex/`, `&ARGS`, `ARGS_NAMES`) is
+  visited in the reverse of its bucket order, which depends on the hash
+  of each name and on how many names there are. *Here:* in the order the
+  entries were added, which is the order of the request (the first
+  argument first, the first header first). Under one name nothing
+  changes: `ARGS:name` and `%{ARGS.name}` give the most recent value
+  first, and a lookup of one header by name gives the most recent one,
+  as before. *Why:* the order was an artifact of a hash table, and
+  reproducing it took a 1,189-line copy of libstdc++'s table (bucket
+  layout, prime rehash policy) plus a second index to keep it from being
+  quadratic; the order of the request is what a rule author expects and
+  what the audit log should show. No test of the upstream suites depends
+  on the old order. *What it changes:* which of several matching values a
+  rule sees first, and the order of the headers in parts B and F of the
+  audit log (the order they were sent in). On the differential run the
+  interventions and messages (`out.txt`) and the concurrent audit log are
+  the same, the debug log has the same lines in another order, and the
+  native and JSON audit logs differ in the place of one request header
+  in 7 and 5 entries. Regression tests:
+  `variables::multi::tests::resolutions_append_in_the_order_of_the_request`,
+  `audit_log::tests::repeated_headers_are_one_key_of_the_json_entry`.
 
 ## Verification
 

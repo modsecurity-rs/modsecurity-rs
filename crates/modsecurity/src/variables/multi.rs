@@ -1,16 +1,21 @@
 //! A multi valued transaction variable (e.g. `ARGS`), keyed case
 //! insensitively.
 //!
-//! The entries are kept in an [`UnorderedMultimap`], which reproduces the
-//! iteration order of libstdc++'s `std::unordered_multimap` as the C++
-//! library uses it. That order decides the order targets are evaluated in,
-//! and it is kept because the upstream tests depend on it.
+//! The entries are kept in the order they were added, which is the order
+//! of the request: the whole variable (`ARGS`, `ARGS:/regex/`) is visited
+//! first to last. Under one key the most recent value comes first
+//! (`ARGS:name`, `%{ARGS.name}`, the header a lookup by name gives): which
+//! of two headers of one name counts is not something to change in
+//! passing.
+//!
+//! A key is found by going through the entries: a variable has as many as
+//! the request has arguments or headers, and visiting all of them is what
+//! most rules do anyway.
 
 use crate::transaction::Transaction;
 use crate::variables::variable::{KeyExclusions, Selector};
 use crate::variables::variable_origin::VariableOrigin;
 use crate::variables::variable_value::VariableValue;
-use modsecurity_compat::unordered_multimap::UnorderedMultimap;
 
 /// An entry: the value and, for a variable with [`Names`] (`ARGS`,
 /// `ARGS_GET`, `ARGS_POST`), its key as a value of the names variable,
@@ -40,7 +45,8 @@ impl Entry {
 #[derive(Debug, Clone)]
 pub struct MultiVariable {
     pub name: &'static str,
-    map: UnorderedMultimap<Entry>,
+    /// The keys and their entries, in the order they were added.
+    entries: Vec<(Vec<u8>, Entry)>,
     /// The name of the variable of its keys (`ARGS_NAMES` of `ARGS`), if
     /// it has one.
     names_collection: Option<&'static str>,
@@ -50,7 +56,7 @@ impl MultiVariable {
     /// An empty variable. It allocates nothing until a value is added:
     /// every transaction creates all of them, and a request fills a few.
     pub fn new(name: &'static str) -> Self {
-        MultiVariable { name, map: UnorderedMultimap::with_reserve(10), names_collection: None }
+        MultiVariable { name, entries: Vec::new(), names_collection: None }
     }
 
     /// A variable whose keys are also the variable `names` (e.g. `ARGS`
@@ -67,20 +73,20 @@ impl MultiVariable {
     }
 
     pub fn len(&self) -> usize {
-        self.map.len()
+        self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.entries.is_empty()
     }
 
     pub fn unset(&mut self) {
-        self.map.clear();
+        self.entries.clear();
     }
 
     fn insert(&mut self, key: &[u8], value: VariableValue) {
         let name = self.names_collection.as_ref().map(|n| translate(n, &value));
-        self.map.insert(key.to_vec(), Entry { value, name });
+        self.entries.push((key.to_vec(), Entry { value, name }));
     }
 
     /// Adds a value under `key`; its origin is `len` bytes at `offset`.
@@ -90,10 +96,10 @@ impl MultiVariable {
         self.insert(key, var);
     }
 
-    /// Raw access in container order: `(key, value)`.
+    /// The keys and values in the order they were added.
     #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = (&[u8], &VariableValue)> {
-        self.map.iter().map(|(k, e)| (k, &e.value))
+        self.entries.iter().map(|(k, e)| (k.as_slice(), &e.value))
     }
 
     /// Adds a value under `key`; its origin is the whole value at
@@ -104,39 +110,37 @@ impl MultiVariable {
         self.insert(key, var);
     }
 
-    /// Appends every value to `l`, last first: in reverse container order,
-    /// the order rules see them in (the first one is the value of a macro
-    /// such as `%{ARGS}`). A keyed resolution ([`Self::resolve_key`])
-    /// appends in container order instead.
+    /// Appends every value to `l`, in the order they were added (the
+    /// first one is the value of a macro such as `%{ARGS}`). A keyed
+    /// resolution ([`Self::resolve_key`]) appends the most recent first.
     pub fn resolve(&self, l: &mut Vec<VariableValue>) {
         self.resolve_pick(Pick::Value, l)
     }
 
     fn resolve_pick(&self, pick: Pick, l: &mut Vec<VariableValue>) {
-        let start = l.len();
-        l.extend(self.map.iter().map(|(_, e)| e.get(pick).clone()));
-        l[start..].reverse();
+        l.extend(self.entries.iter().map(|(_, e)| e.get(pick).clone()));
     }
 
-    /// Appends the values stored under `key` to `l`, in container order.
+    /// Appends the values stored under `key` to `l`, the most recent first.
     pub fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) {
         self.resolve_key_pick(Pick::Value, key, l)
     }
 
     fn resolve_key_pick(&self, pick: Pick, key: &[u8], l: &mut Vec<VariableValue>) {
-        for (_, e) in self.map.equal_range(key) {
+        for (_, e) in self.entries.iter().rev().filter(|(k, _)| k.eq_ignore_ascii_case(key)) {
             l.push(e.get(pick).clone());
         }
     }
 
-    /// The first value stored under `key`, if any.
+    /// The most recent value stored under `key`, if any.
     pub fn resolve_first(&self, key: &[u8]) -> Option<Vec<u8>> {
-        self.map.find(key).map(|(_, e)| e.value.value().to_vec())
+        self.entries.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, e)| e.value.value().to_vec())
     }
 
     /// Appends what `selector` selects to `l`: every value or the values
-    /// whose key matches the expression, last first and without the keys
-    /// excluded by `ke`; or the values under a key, in container order.
+    /// whose key matches the expression, in the order they were added and
+    /// without the keys excluded by `ke`; or the values under a key, the
+    /// most recent first.
     pub(crate) fn select(
         &self,
         selector: &Selector,
@@ -160,8 +164,7 @@ impl MultiVariable {
             Selector::Regex(regex) => Some(regex),
             Selector::Key(key) => return self.resolve_key_pick(pick, key.as_bytes(), l),
         };
-        let start = l.len();
-        for (k, e) in self.map.iter() {
+        for (k, e) in self.entries.iter() {
             if regex.is_some_and(|regex| !regex.is_match(k)) {
                 continue;
             }
@@ -171,7 +174,6 @@ impl MultiVariable {
                 l.push(e.get(pick).clone());
             }
         }
-        l[start..].reverse();
     }
 }
 
@@ -256,16 +258,19 @@ mod tests {
         }
     }
 
-    /// The resolutions append: what `l` held stays first, then the values,
-    /// last first (a keyed resolution in container order).
+    /// The resolutions append: what `l` held stays first, then the values
+    /// in the order they were added (a keyed resolution: the most recent
+    /// first).
     #[test]
-    fn resolutions_append_last_first() {
+    fn resolutions_append_in_the_order_of_the_request() {
         let mut args = MultiVariable::new("ARGS");
         for (k, v) in [(&b"a"[..], &b"1"[..]), (b"b", b"2"), (b"a", b"3")] {
             args.set(k, v, 0);
         }
         let in_order: Vec<_> = args.iter().map(|(_, v)| v.clone()).collect();
-        let a_in_order: Vec<_> = in_order.iter().filter(|v| v.key() == b"a").cloned().collect();
+        let values: Vec<_> = in_order.iter().map(|v| v.value().to_vec()).collect();
+        assert_eq!(values, [b"1", b"2", b"3"]);
+        let a_latest_first: Vec<_> = in_order.iter().rev().filter(|v| v.key() == b"a").cloned().collect();
         let existing = VariableValue::new(b"existing", b"x");
         let (ms, rules) = (ModSecurity::new(), rules());
         let t = Transaction::new(&ms, &rules, None);
@@ -274,7 +279,7 @@ mod tests {
             let mut l = vec![existing.clone()];
             resolve(&mut l);
             assert_eq!(l[0], existing);
-            assert!(l[1..].iter().eq(in_order.iter().rev()));
+            assert!(l[1..].iter().eq(in_order.iter()));
         };
         check(&|l| args.resolve(l));
         check(&|l| args.select(&Selector::All, &ke, &t, l));
@@ -282,8 +287,9 @@ mod tests {
         let mut l = vec![existing.clone()];
         args.resolve_key(b"A", &mut l);
         assert_eq!(l[0], existing);
-        assert_eq!(l[1..], a_in_order[..]);
-        assert_eq!(a_in_order.len(), 2);
+        assert_eq!(l[1..], a_latest_first[..]);
+        assert_eq!(a_latest_first.len(), 2);
+        assert_eq!(args.resolve_first(b"A"), Some(b"3".to_vec()));
     }
 
     #[test]

@@ -823,11 +823,11 @@ mod tests {
         };
         assert_eq!(
             headers("request"),
-            r#"{"Host":"example.com","X-Token":"***, *****","Accept":"text/html, text/plain, */*","Cookie":"a=1"}"#
+            r#"{"Host":"example.com","Accept":"text/html, text/plain, */*","X-Token":"***, *****","Cookie":"a=1"}"#
         );
         assert_eq!(
             headers("response"),
-            r#"{"Server":"a, b","Set-Cookie":["a=1; Path=/","b=2","c=3"],"Vary":"Accept","Content-Type":"text/html"}"#
+            r#"{"Server":"a, b","Set-Cookie":["a=1; Path=/","b=2","c=3"],"Content-Type":"text/html","Vary":"Accept"}"#
         );
 
         // The native format writes a line for each, as they came.
