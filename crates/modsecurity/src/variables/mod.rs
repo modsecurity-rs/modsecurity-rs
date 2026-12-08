@@ -9,6 +9,7 @@
 
 pub(crate) mod computed;
 pub mod env;
+pub mod matches;
 pub mod multi;
 pub mod persistent;
 pub mod rule;

@@ -11,6 +11,7 @@
 //! collections, `RULE`, `ENV`, `XML`, the computed ones) are not in the
 //! table.
 
+use crate::variables::matches::Matches;
 use crate::variables::multi::MultiVariable;
 use crate::variables::single::SingleVariable;
 
@@ -80,6 +81,7 @@ macro_rules! transaction_variables {
         single { $( $sf:ident : $st:literal $({ $($sk:ident : $sv:expr),* $(,)? })? ),* $(,)? }
         multi { $( $mf:ident : $mt:literal $({ $($mk:ident : $mv:expr),* $(,)? })? ),* $(,)? }
         aliases { $( $at:literal => $af:ident $({ $($ak:ident : $av:expr),* $(,)? })? ),* $(,)? }
+        matches { single { $( $xst:literal => $xsg:expr ),* $(,)? } multi { $( $xmt:literal => $xmg:expr ),* $(,)? } }
     ) => {
         /// The variables of a transaction that hold what it was given and
         /// what it computed (`REQUEST_METHOD`, `ARGS`, ...), one field
@@ -88,6 +90,8 @@ macro_rules! transaction_variables {
         pub struct TransactionVariables {
             $( pub $sf: SingleVariable, )*
             $( pub $mf: MultiVariable, )*
+            /// What the rule being evaluated matched: `MATCHED_VAR`, ...
+            pub matches: Matches,
             /// Where in the request the value being set starts.
             pub offset: usize,
         }
@@ -100,6 +104,7 @@ macro_rules! transaction_variables {
                         const ROW: Multi = Multi { $($($mk: $mv,)*)? ..Multi::new($mt, |v| &v.$mf) };
                         ROW.variable()
                     }, )*
+                    matches: Matches::default(),
                     offset: 0,
                 }
             }
@@ -109,11 +114,13 @@ macro_rules! transaction_variables {
         pub(crate) static SINGLE: &[Single] = &[
             $( Single { $($($sk: $sv,)*)? ..Single::new($st, |v| &v.$sf) }, )*
             $( Single { $($($ak: $av,)*)? ..Single::alias($at, |v| &v.$af) }, )*
+            $( Single::new($xst, $xsg), )*
         ];
 
         /// The multi valued variables.
         pub(crate) static MULTI: &[Multi] = &[
             $( Multi { $($($mk: $mv,)*)? ..Multi::new($mt, |v| &v.$mf) }, )*
+            $( Multi::new($xmt, $xmg), )*
         ];
     };
 }
@@ -126,8 +133,6 @@ transaction_variables! {
         full_request: "FULL_REQUEST",
         full_request_length: "FULL_REQUEST_LENGTH",
         inbound_data_error: "INBOUND_DATA_ERROR",
-        matched_var: "MATCHED_VAR",
-        matched_var_name: "MATCHED_VAR_NAME",
         msc_pcre_error: "MSC_PCRE_ERROR",
         msc_pcre_limits_exceeded: "MSC_PCRE_LIMITS_EXCEEDED",
         multipart_boundary_quoted: "MULTIPART_BOUNDARY_QUOTED" { lua: false },
@@ -191,8 +196,6 @@ transaction_variables! {
         files_tmp_content: "FILES_TMP_CONTENT",
         files_tmp_names: "FILES_TMPNAMES",
         geo: "GEO",
-        matched_vars: "MATCHED_VARS",
-        matched_vars_names: "MATCHED_VARS_NAMES",
         multipart_file_name: "MULTIPART_FILENAME",
         multipart_file_name_charset: "MULTIPART_FILENAME_CHARSET",
         multipart_file_name_language: "MULTIPART_FILENAME_LANGUAGE",
@@ -210,6 +213,11 @@ transaction_variables! {
         "STATUS" => response_status,
         "STATUS_LINE" => response_status { name: "STATUS" },
     }
+    // Built from the matches of the rule when they are read.
+    matches {
+        single { "MATCHED_VAR" => |v| v.matches.var(), "MATCHED_VAR_NAME" => |v| v.matches.var_name() }
+        multi { "MATCHED_VARS" => |v| v.matches.vars(), "MATCHED_VARS_NAMES" => |v| v.matches.vars_names() }
+    }
 }
 
 impl Default for TransactionVariables {
@@ -220,28 +228,15 @@ impl Default for TransactionVariables {
 
 impl TransactionVariables {
     /// Records a matched target, its name `key` and its (transformed)
-    /// `value`, in `MATCHED_VAR`, `MATCHED_VAR_NAME`, `MATCHED_VARS` and
+    /// `value`, for `MATCHED_VAR`, `MATCHED_VAR_NAME`, `MATCHED_VARS` and
     /// `MATCHED_VARS_NAMES`.
     pub(crate) fn record_match(&mut self, key: &[u8], value: &[u8]) {
-        let off = self.offset;
-        self.matched_var.set(value, off);
-        self.matched_var_name.set(key, off);
-        self.matched_vars.set(key, value, off);
-        self.matched_vars_names.set(key, key, off);
+        self.matches.record(key, value, self.offset);
     }
 
-    /// Empties the four variables of [`Self::record_match`] (after each
-    /// rule).
+    /// Forgets the matches (after each rule).
     pub(crate) fn clear_matches(&mut self) {
-        // Every match adds to MATCHED_VARS, so when that is empty nothing
-        // matched since the last clearing and there is nothing to unset.
-        if self.matched_vars.is_empty() {
-            return;
-        }
-        self.matched_var.unset();
-        self.matched_vars.unset();
-        self.matched_var_name.unset();
-        self.matched_vars_names.unset();
+        self.matches.clear();
     }
 }
 

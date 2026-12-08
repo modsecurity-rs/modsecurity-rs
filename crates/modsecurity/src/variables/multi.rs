@@ -81,12 +81,9 @@ impl MultiVariable {
         self.entries.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
-    }
-
-    pub fn unset(&mut self) {
-        self.entries.clear();
     }
 
     fn insert(&mut self, value: VariableValue) {

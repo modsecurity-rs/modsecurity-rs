@@ -45,14 +45,6 @@ impl SingleVariable {
         self.offset
     }
 
-    /// Empties the value; it has no origin then.
-    pub fn unset(&mut self) {
-        if let Some(var) = self.var.get_mut() {
-            var.set_value(b"");
-            var.clear_origins();
-        }
-    }
-
     /// Sets the value to `a`, found at `offset` in `offset_len` bytes of
     /// the request (its origin).
     pub fn set_with_len(&mut self, a: &[u8], offset: usize, offset_len: usize) {
@@ -128,12 +120,6 @@ mod tests {
         l.clear();
         v.evaluate_into(&mut l);
         assert_eq!(l[0].origin(), &[VariableOrigin::new(7, 5)]);
-
-        v.unset();
-        l.clear();
-        v.evaluate_into(&mut l);
-        assert_eq!((l[0].value(), l[0].origin().len()), (&b""[..], 0));
-        assert_eq!(v.resolve_first(), None);
     }
 
     /// A rule that matches `MATCHED_VAR` reports where its current value
@@ -165,11 +151,9 @@ mod tests {
     /// the empty value of its name until then.
     #[test]
     fn created_when_first_set_or_read() {
-        let mut v = SingleVariable::new("REQUEST_BODY");
+        let v = SingleVariable::new("REQUEST_BODY");
         assert!(v.var.get().is_none());
         assert_eq!((v.value(), v.offset(), v.resolve_first()), (&b""[..], 0, None));
-        v.unset();
-        assert!(v.var.get().is_none());
         let mut l = Vec::new();
         v.evaluate_into(&mut l);
         assert_eq!((l[0].key(), l[0].value(), l[0].origin().len()), (&b"REQUEST_BODY"[..], &b""[..], 0));

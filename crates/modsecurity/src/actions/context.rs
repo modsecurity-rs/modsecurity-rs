@@ -264,9 +264,7 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     /// `MATCHED_VARS` has them: the variable (`ARGS:a`) and its value
     /// after the transformations.
     pub fn matched_variables(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        let mut l = Vec::new();
-        self.t.vars.matched_vars.resolve(&mut l);
-        l.into_iter().map(|v| (v.key().to_vec(), v.value().to_vec())).collect()
+        self.t.vars.matches.iter().map(|(name, value, _)| (name.to_vec(), value.to_vec())).collect()
     }
 
     /// What the operators of the chain matched in the variable `key`
