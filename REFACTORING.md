@@ -2828,3 +2828,12 @@ One commit per item; none changes behavior unless it says so.
   same trace for the 10,932 inputs of the body fuzz corpus (8
   configurations each) and for 40,000 generated bodies with lines around
   the buffer size.
+- **No libstdc++ hash table (C6).** `modsecurity_compat::unordered_multimap`
+  (1,189 lines: libstdc++'s bucket layout and prime rehash policy, a
+  second seeded index against its quadratic cost, and fixtures generated
+  with libstdc++) is gone with its `hashbrown` dependency. Its two users
+  changed first, each as a behavior change listed in `MIGRATION.md`:
+  `TxVariables` is a vector sorted by lowercased name, and
+  `MultiVariable` (`ARGS`, the headers, ...) a vector in the order of the
+  request. `modsecurity-collections` no longer depends on
+  `modsecurity-compat`.

@@ -1,7 +1,0 @@
-r 10
-i tx v0
-i ba v1
-e Ab
-i Ab v3
-i A v4
-p

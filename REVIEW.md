@@ -21,7 +21,6 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 **Design, by what it would simplify most**
 
 1. Settings resolved once, with their defaults in one place (E1).
-4. The hash multimap that reproduces libstdc++'s order: needed by one of its two users, 1,189 lines (C6).
 5. Test hooks out of production code (C8, C7); CI gates for the fuzz regressions and the C ABI (C11).
 
 **Performance** (estimates; nothing was implemented)
@@ -37,7 +36,7 @@ reads (P2, 5-6% and a quarter of the allocations), cheaper TX lookups
 **Decisions for the owner** (behavior or detection changes): E2 (which
 configuration wins for the audit log in a merge), U1 #3766 (a
 `SecDefaultAction` applying to earlier rules), #3610 and #3782 (multipart
-strictness), C6 (the order in which a collection is visited).
+strictness).
 
 ## Engine design and readability (`crates/modsecurity/src/`)
 
@@ -76,13 +75,6 @@ Read from the code; none of these was checked against the test suites, so
 ## Crates, connector, tests and CI
 
 Read from the code; nothing was built or run, and the DoS costs are estimates.
-
-### C6. `unordered_multimap.rs` (1,189 lines): one real user; the other never holds duplicates
-- **Where:** `crates/modsecurity-compat/src/unordered_multimap.rs`; users `crates/modsecurity/src/variables/multi.rs:44`, `crates/modsecurity-collections/src/transaction.rs:14` (the in-memory backend moved to a `BTreeMap`, see REFACTORING.md).
-- **What:** `TransactionVariables::set` does `find_mut` before `insert`, so keys are unique there. Only `MultiVariable` (`ARGS` and the like) needs a multimap. The file reproduces libstdc++'s bucket order (prime table, rehash policy, before-pointers) and then adds a second, seeded index to undo the quadratic cost of that layout. CLAUDE.md allows the visiting order to change.
-- **Done:** (a) `TX` is a vector sorted by lowercased name (MIGRATION.md); about 2% slower on the library benchmark.
-- **Change:** (b) as its own step, an insertion-ordered multimap (entries in a `Vec`, an index on the lowercased key), about 150 lines.
-- **Size:** (a) S, (b) L. **Behavior:** the order in which a whole collection is visited (the suites and the differential would show what depends on it).
 
 ### C7. `json.rs` in compat: the tree is test-only
 - **What:** `JsonValue`, `TreeBuilder`, `parse_tree` (about 100 lines) are used only by the test runners and three test modules, but ship in the production crate and through `modsecurity::internal`.
@@ -223,7 +215,7 @@ Sources, upstream (of 2,339 calls):
 - Change: a plan-time flag on `Link`: does the rule, its chain or its actions mention `MATCHED_VAR`, `MATCHED_VARS`, `MATCHED_VAR_NAME`, `MATCHED_VARS_NAMES` (macros in operator parameters, `msg`, `logdata`, `setvar`, chained targets; a Lua rule in the chain counts as a reader).
 
 **P3. TX lookups without building a `VariableValue`; a cheaper key compare.** *(a) 2-3%, (a)+(b) 4-6%. (a) S, low risk; (b) M.*
-- Evidence: TX resolution 7.8%; 2.9% is a byte-wise `eq_ignore_ascii_case` (`crates/modsecurity-compat/src/unordered_multimap.rs:431`) and 1.4% the hash loop (`:417`); about 435 allocations. `%{tx.x}` builds a `Vec<VariableValue>` and a `VariableValue` just to copy bytes out (`crates/modsecurity/src/run_time_string.rs:105-110`).
+- Evidence: TX resolution 7.8%; 2.9% is a byte-wise `eq_ignore_ascii_case` (in the multimap `TX` used when this was measured) and 1.4% the hash loop (`:417`); about 435 allocations. `%{tx.x}` builds a `Vec<VariableValue>` and a `VariableValue` just to copy bytes out (`crates/modsecurity/src/run_time_string.rs:105-110`).
 - Change: (a) macros and `setvar` read `tx.get()` and append directly; compare exactly first, then ignoring case. (b) TX names known at load (targets, macros, `setvar`) become slot indices.
 
 **P4. Per-rule pre-check for `ctl:ruleRemoveTarget*`.** *3-4%. Size S, risk low.*
