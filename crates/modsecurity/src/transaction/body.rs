@@ -223,7 +223,7 @@ impl multipart::Context for Transaction<'_> {
             // The combined size comes from every file: each adds its
             // origin.
             Flag::FilesCombinedSize => {
-                let origin = crate::variables::variable_origin::VariableOrigin::new(len, offset);
+                let origin = crate::variables::variable_origin::VariableOrigin { offset, length: len };
                 self.vars.files_combined_size.set_adding_origins(value, [origin]);
             }
             _ => self.flag(flag).set_with_len(value, offset, len),

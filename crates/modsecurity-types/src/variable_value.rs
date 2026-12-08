@@ -143,7 +143,7 @@ mod tests {
 
         let mut c = v.clone();
         c.set_value(b"2");
-        c.add_origin(VariableOrigin::new(1, 0));
+        c.add_origin(VariableOrigin { offset: 0, length: 1 });
         assert_eq!((v.value(), v.origin().len()), (&b"1"[..], 0));
         assert_eq!((c.value(), c.origin().len()), (&b"2"[..], 1));
     }

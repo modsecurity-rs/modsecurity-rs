@@ -79,7 +79,10 @@ impl ArgumentWriter<'_> {
         let size = size.format(*self.combined_size);
         // The size comes from every argument: each adds its name and value
         // to the origins.
-        let origins = [VariableOrigin::new(key.len(), offset), VariableOrigin::new(value.len(), value_offset)];
+        let origins = [
+            VariableOrigin { offset, length: key.len() },
+            VariableOrigin { offset: value_offset, length: value.len() },
+        ];
         self.vars.args_combined_size.set_adding_origins(size.as_bytes(), origins);
         true
     }
@@ -178,10 +181,10 @@ mod tests {
         assert_eq!(
             values[0].origin(),
             &[
-                VariableOrigin::new(2, 10),
-                VariableOrigin::new(2, 13),
-                VariableOrigin::new(4, 20),
-                VariableOrigin::new(0, 25),
+                VariableOrigin { offset: 10, length: 2 },
+                VariableOrigin { offset: 13, length: 2 },
+                VariableOrigin { offset: 20, length: 4 },
+                VariableOrigin { offset: 25, length: 0 },
             ]
         );
         assert!(log(&rules).ends_with(&[

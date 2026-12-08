@@ -145,10 +145,10 @@ mod tests {
 
         let var = single(matches.var());
         assert_eq!((var.key_with_collection(), var.value()), (&b"MATCHED_VAR"[..], &b"/three"[..]));
-        assert_eq!(var.origin(), &[VariableOrigin::new(6, 0)]);
+        assert_eq!(var.origin(), &[VariableOrigin { offset: 0, length: 6 }]);
         let name = single(matches.var_name());
         assert_eq!((name.key_with_collection(), name.value()), (&b"MATCHED_VAR_NAME"[..], &b"REQUEST_URI"[..]));
-        assert_eq!(name.origin(), &[VariableOrigin::new(11, 0)]);
+        assert_eq!(name.origin(), &[VariableOrigin { offset: 0, length: 11 }]);
 
         let vars = multi(matches.vars());
         let seen = |l: &[VariableValue]| -> Vec<(String, String)> {
@@ -164,7 +164,7 @@ mod tests {
                 pair("MATCHED_VARS:REQUEST_URI", "/three")
             ]
         );
-        assert_eq!(vars[0].origin(), &[VariableOrigin::new(3, 5)]);
+        assert_eq!(vars[0].origin(), &[VariableOrigin { offset: 5, length: 3 }]);
         let names = multi(matches.vars_names());
         assert_eq!(
             seen(&names),
@@ -174,7 +174,7 @@ mod tests {
                 pair("MATCHED_VARS_NAMES:REQUEST_URI", "REQUEST_URI")
             ]
         );
-        assert_eq!(names[1].origin(), &[VariableOrigin::new(6, 9)]);
+        assert_eq!(names[1].origin(), &[VariableOrigin { offset: 9, length: 6 }]);
 
         matches.clear();
         assert_eq!(single(matches.var_name()).value(), b"");

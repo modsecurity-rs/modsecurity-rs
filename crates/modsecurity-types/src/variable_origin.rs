@@ -1,14 +1,9 @@
 //! Where a variable value was found in the request.
 
-/// Where (offset/length) a value was found in the original request.
+/// Where a value was found in the original request; the logs write it
+/// `v<offset>,<length>`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VariableOrigin {
-    pub length: usize,
     pub offset: usize,
-}
-
-impl VariableOrigin {
-    pub fn new(length: usize, offset: usize) -> Self {
-        VariableOrigin { length, offset }
-    }
+    pub length: usize,
 }

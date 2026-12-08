@@ -49,7 +49,7 @@ impl SingleVariable {
     /// the request (its origin).
     pub fn set_with_len(&mut self, a: &[u8], offset: usize, offset_len: usize) {
         self.offset = offset;
-        let origin = VariableOrigin::new(offset_len, offset);
+        let origin = VariableOrigin { offset, length: offset_len };
         match self.var.get_mut() {
             Some(var) => {
                 var.set_value(a);
@@ -113,13 +113,13 @@ mod tests {
         let mut l = Vec::new();
         v.evaluate_into(&mut l);
         assert_eq!((l[0].key(), l[0].value()), (&b"MATCHED_VAR"[..], &b"value 999"[..]));
-        assert_eq!(l[0].origin(), &[VariableOrigin::new(9, 999)]);
+        assert_eq!(l[0].origin(), &[VariableOrigin { offset: 999, length: 9 }]);
         assert_eq!((v.value(), v.offset()), (&b"value 999"[..], 999));
 
         v.set_with_len(b"abc", 5, 7);
         l.clear();
         v.evaluate_into(&mut l);
-        assert_eq!(l[0].origin(), &[VariableOrigin::new(7, 5)]);
+        assert_eq!(l[0].origin(), &[VariableOrigin { offset: 5, length: 7 }]);
     }
 
     /// A rule that matches `MATCHED_VAR` reports where its current value
@@ -168,8 +168,8 @@ mod tests {
     #[test]
     fn set_adding_origins() {
         let mut v = SingleVariable::new("ARGS_COMBINED_SIZE");
-        v.set_adding_origins(b"2", [VariableOrigin::new(1, 0), VariableOrigin::new(1, 2)]);
-        v.set_adding_origins(b"4", [VariableOrigin::new(1, 4), VariableOrigin::new(1, 6)]);
+        v.set_adding_origins(b"2", [VariableOrigin { offset: 0, length: 1 }, VariableOrigin { offset: 2, length: 1 }]);
+        v.set_adding_origins(b"4", [VariableOrigin { offset: 4, length: 1 }, VariableOrigin { offset: 6, length: 1 }]);
         let mut l = Vec::new();
         v.evaluate_into(&mut l);
         assert_eq!(l[0].value(), b"4");

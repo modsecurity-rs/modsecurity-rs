@@ -20,7 +20,6 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 
 **Design, by what it would simplify most**
 
-1. Settings resolved once, with their defaults in one place (E1).
 5. Test hooks out of production code (C8, C7); CI gates for the fuzz regressions and the C ABI (C11).
 
 **Performance** (see "Proposals" and "State on 2026-12-08" below)
@@ -45,7 +44,7 @@ Read from the code; none of these was checked against the test suites, so
 ### E1. Settings keep "not set" into the request path; defaults live at the use sites
 - **Where:** `crates/modsecurity/src/rules_set/properties.rs` (`settings!`).
 - **Done:** the rule engine (`Transaction::rule_engine()` owns the default), the unicode map (`Option<ConfigUnicodeMap>`, `load` returns it), the mime types (`Option<MimeTypes>`).
-- **Left:** booleans with different defaults read raw (`response_body_access != Some(true)`, `request_body_access == Some(false)`, `xml_external_entity == Some(true)`), each in one accessor already; limits are `Option` plus a 0 sentinel (`request_body_limit.unwrap_or(0)` then `limit == 0 ||`), where 0 is also what the directive's `0` means.
+- **Looked at, left:** the `Option` is what a merge needs (a location that says nothing inherits), and each of these is resolved in one or two places: booleans with different defaults read raw (`response_body_access != Some(true)`, `request_body_access == Some(false)`, `xml_external_entity == Some(true)`), each in one accessor already; limits are `Option` plus a 0 sentinel (`request_body_limit.unwrap_or(0)` then `limit == 0 ||`), where 0 is also what the directive's `0` means.
 - **Size:** S. **Behavior:** none.
 
 ### E2. One merge, three precedences
@@ -109,7 +108,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 
 ### C18. Lower-value notes
 - `crates/modsecurity-seclang/src/value.rs`: a second, hand-written longest-match engine emulating the flex patterns of the setting directives, beside the pest grammar (L).
-- `crates/modsecurity-operators/src/rx.rs:63-73`: an `@rx` with a macro compiles its pattern, with JIT, for every value it is applied to; once per rule evaluation would do.
+- `crates/modsecurity-operators/src/rx.rs:63-73`: an `@rx` with a macro compiles its pattern, with JIT, for every value it is applied to. Looked at, left: the expansion can differ from one value to the next (`%{TX.1}`, `%{MATCHED_VAR}`), so it would be a cache keyed by the expanded pattern and shared between threads; CRS has no `@rx` with a macro.
 - `part.rs:261-263,314-318`: a duplicate part header is dropped from `MULTIPART_PART_HEADERS`, yet a folded line after it is appended to the first header of that name.
 
 ### Checked and found fine
@@ -132,7 +131,6 @@ Remove an item when it is done.
 **Crates and connector (`S`)**
 - S2. `VerifyCC::evaluate` duplicates `VerifyNumber::evaluate`. Looked at, left: three differences (no empty-literal guard, the name `verifyCC` in the search error, an extra level 9 line) would become conditions of the shared body.
 - S7. `json.rs:192-214` `add_argument`: two copies of the same steps. Looked at, left: one path would rely on `push_current_key` and `count_array_element` doing nothing in the other kind of container.
-- Nits: `VariableOrigin::new(length, offset)` against the `v<offset>,<length>` it prints; three copies of the hex digit table.
 
 ## Performance
 

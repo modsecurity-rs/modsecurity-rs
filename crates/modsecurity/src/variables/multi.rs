@@ -94,7 +94,7 @@ impl MultiVariable {
     /// Adds a value under `key`; its origin is `len` bytes at `offset`.
     pub fn set_with_len(&mut self, key: &[u8], value: &[u8], offset: usize, len: usize) {
         let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
-        var.add_origin(VariableOrigin::new(len, offset));
+        var.add_origin(VariableOrigin { offset, length: len });
         self.insert(var);
     }
 
@@ -108,7 +108,7 @@ impl MultiVariable {
     /// `offset`.
     pub fn set(&mut self, key: &[u8], value: &[u8], offset: usize) {
         let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
-        var.add_origin(VariableOrigin::new(value.len(), offset));
+        var.add_origin(VariableOrigin { offset, length: value.len() });
         self.insert(var);
     }
 
@@ -218,7 +218,10 @@ fn translate(name: &str, v: &VariableValue) -> VariableValue {
     let mut nv = VariableValue::with_collection(name.as_bytes(), v.key(), v.key());
     nv.reserve_origin(v.origin().len());
     for o in v.origin() {
-        nv.add_origin(VariableOrigin::new(v.key().len(), o.offset.wrapping_sub(v.key().len()).wrapping_sub(1)));
+        nv.add_origin(VariableOrigin {
+            offset: o.offset.wrapping_sub(v.key().len()).wrapping_sub(1),
+            length: v.key().len(),
+        });
     }
     nv
 }
