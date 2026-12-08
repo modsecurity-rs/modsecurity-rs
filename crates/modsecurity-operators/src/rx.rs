@@ -101,7 +101,7 @@ impl Rx {
         if cx.captures() {
             for capture in &captures {
                 let capture_substring = &input[capture.offset..capture.offset + capture.length];
-                cx.set_capture(capture.group, capture_substring.to_vec());
+                cx.set_capture(capture.group, capture_substring);
                 crate::ms_dbg!(
                     cx,
                     7,

@@ -15,16 +15,9 @@ use modsecurity_types::variable_value::VariableValue;
 struct Entry {
     /// The name in lower case: what the variables are sorted and found by.
     key: Vec<u8>,
-    /// The name as it was first written, when that is not in lower case.
-    spelling: Option<Vec<u8>>,
-    value: Vec<u8>,
-}
-
-impl Entry {
-    /// The name as it was first written.
-    fn name(&self) -> &[u8] {
-        self.spelling.as_deref().unwrap_or(&self.key)
-    }
+    /// The variable as a rule sees it: `TX:name`, with the name as it was
+    /// first written, and the value. A rule that reads it shares it.
+    variable: VariableValue,
 }
 
 /// The variables, sorted by lowercased name. A transaction has tens of
@@ -52,20 +45,25 @@ impl TxVariables {
         self.entries.binary_search_by(|entry| entry.key.as_slice().cmp(key))
     }
 
-    pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
+    /// The variable `key`, in any case.
+    fn find(&self, key: &[u8]) -> Option<&VariableValue> {
         let at = self.position(&lowercased(key)).ok()?;
-        Some(&self.entries[at].value)
+        Some(&self.entries[at].variable)
+    }
+
+    pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
+        self.find(key).map(VariableValue::value)
     }
 
     /// Sets the value of `key`, the only one it has. A key that is there
     /// already, in any case, keeps its spelling.
-    pub fn set(&mut self, key: &[u8], value: Vec<u8>) {
+    pub fn set(&mut self, key: &[u8], value: &[u8]) {
         let lowercased = lowercased(key);
         match self.position(&lowercased) {
-            Ok(at) => self.entries[at].value = value,
+            Ok(at) => self.entries[at].variable.set_value(value),
             Err(at) => {
-                let spelling = matches!(lowercased, Cow::Owned(_)).then(|| key.to_vec());
-                self.entries.insert(at, Entry { key: lowercased.into_owned(), spelling, value });
+                let variable = VariableValue::with_collection(b"TX", key, value);
+                self.entries.insert(at, Entry { key: lowercased.into_owned(), variable });
             }
         }
     }
@@ -77,13 +75,13 @@ impl TxVariables {
     }
 
     /// The variables that `exclusions` leave, in the order of their names.
-    fn all<'a>(&'a self, exclusions: &'a KeyExclusions) -> impl Iterator<Item = &'a Entry> {
-        self.entries.iter().filter(|entry| !exclusions.excludes(entry.name()))
+    fn all<'a>(&'a self, exclusions: &'a KeyExclusions) -> impl Iterator<Item = &'a VariableValue> {
+        self.entries.iter().map(|entry| &entry.variable).filter(|variable| !exclusions.excludes(variable.key()))
     }
 
     /// Appends the values of every key.
     pub fn resolve_all(&self, out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
-        out.extend(self.all(exclusions).map(|e| VariableValue::with_collection(b"TX", e.name(), &e.value)));
+        out.extend(self.all(exclusions).cloned());
     }
 
     /// Appends the value of `key`, under the spelling asked for (the
@@ -91,16 +89,20 @@ impl TxVariables {
     /// stored one).
     pub fn resolve_key(&self, key: &[u8], out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
         if !exclusions.excludes(key)
-            && let Some(value) = self.get(key)
+            && let Some(variable) = self.find(key)
         {
-            out.push(VariableValue::with_collection(b"TX", key, value));
+            // The stored variable is shared when it is spelled as asked.
+            out.push(if variable.key() == key {
+                variable.clone()
+            } else {
+                VariableValue::with_collection(b"TX", key, variable.value())
+            });
         }
     }
 
     /// Appends the values whose key matches `regex`.
     pub fn resolve_regex(&self, regex: &Regex, out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
-        let matching = self.all(exclusions).filter(|e| regex.is_match(e.name()));
-        out.extend(matching.map(|e| VariableValue::with_collection(b"TX", e.name(), &e.value)));
+        out.extend(self.all(exclusions).filter(|variable| regex.is_match(variable.key())).cloned());
     }
 }
 
@@ -112,9 +114,9 @@ mod tests {
     fn empty_binary_and_case_insensitive_values() {
         let mut tx = TxVariables::default();
         assert_eq!(tx.get(b"name"), None);
-        tx.set(b"Name", b"\xff\0value".to_vec());
+        tx.set(b"Name", b"\xff\0value");
         assert_eq!(tx.get(b"NAME"), Some(&b"\xff\0value"[..]));
-        tx.set(b"name", Vec::new());
+        tx.set(b"name", b"");
         assert_eq!(tx.get(b"NAME"), Some(&b""[..]));
         let mut out = Vec::new();
         tx.resolve_all(&mut out, &KeyExclusions::default());
@@ -122,7 +124,7 @@ mod tests {
         assert_eq!(out[0].key_with_collection(), b"TX:Name");
         tx.remove(b"nAmE");
         assert_eq!(tx.get(b"Name"), None);
-        tx.set(b"", b"empty key".to_vec());
+        tx.set(b"", b"empty key");
         assert_eq!(tx.get(b""), Some(&b"empty key"[..]));
     }
 
@@ -133,7 +135,7 @@ mod tests {
     fn visited_in_the_order_of_the_names() {
         let mut tx = TxVariables::default();
         for name in [&b"score"[..], b"Beta", b"alpha", b"0", b"SCORE", b"gamma"] {
-            tx.set(name, name.to_vec());
+            tx.set(name, name);
         }
         tx.remove(b"GAMMA");
         let names = |out: Vec<VariableValue>| {

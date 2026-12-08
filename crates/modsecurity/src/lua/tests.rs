@@ -27,7 +27,7 @@ fn finalizers_can_reenter_transaction_callbacks() {
     let (rules, log) = rules_with_log();
     let mut t = Transaction::new(&ms, &rules, None);
     for i in 0..200 {
-        t.collections.tx.set(format!("entry-{i}").as_bytes(), b"value".to_vec());
+        t.collections.tx.set(format!("entry-{i}").as_bytes(), b"value");
         t.vars.args.set(format!("arg-{i}").as_bytes(), b"value", 0);
     }
     let path = temp_script(
@@ -158,13 +158,13 @@ fn setvar_and_getvar() {
     assert!(loaded("match-set.lua").run(&mut t, None));
     assert_eq!(t.collections.tx.get(b"test"), Some(&b"whee"[..]));
 
-    t.collections.tx.set(b"test", b"FELIPE".to_vec());
+    t.collections.tx.set(b"test", b"FELIPE");
     assert!(loaded("match-getvar-transformation.lua").run(&mut t, None));
     assert!(log.text().contains("Just fine."));
     assert!(loaded("match-getvar-multi-transformations.lua").run(&mut t, None));
     assert!(log.text().contains("Whee. Working like a charm. That is what we have: FELIPE"));
 
-    t.collections.tx.set(b"test", b"2".to_vec());
+    t.collections.tx.set(b"test", b"2");
     assert!(loaded("match-getvar.lua").run(&mut t, None));
     assert!(log.text().contains("Number is bigger than one."));
 
@@ -363,7 +363,7 @@ fn transformation_names() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
     let mut t = Transaction::new(&ms, &rules, None);
-    t.collections.tx.set(b"v", b"aB".to_vec());
+    t.collections.tx.set(b"v", b"aB");
     let path = temp_script(
         "transformation-names.lua",
         r#"
@@ -392,7 +392,7 @@ fn none_resets_and_getvars_transforms() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
     let mut t = Transaction::new(&ms, &rules, None);
-    t.collections.tx.set(b"v", b" aB ".to_vec());
+    t.collections.tx.set(b"v", b" aB ");
     t.vars.args.set(b"one", b" aB ", 0);
     t.vars.args.set(b"two", b"Cd", 0);
     let path = temp_script(

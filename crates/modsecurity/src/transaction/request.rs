@@ -308,6 +308,6 @@ impl Transaction<'_> {
             String::from_utf8_lossy(key),
             String::from_utf8_lossy(value)
         );
-        self.collections.tx.set(key, value.to_vec());
+        self.collections.tx.set(key, value);
     }
 }

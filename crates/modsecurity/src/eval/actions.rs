@@ -24,7 +24,7 @@ fn disruptive_actions_run(t: &Transaction<'_>) -> bool {
 pub(super) fn assign(t: &mut Transaction<'_>, writes: &[Write], skip_after: Option<&str>, skip: usize, pass: bool) {
     for write in writes {
         match &write.value {
-            Some(value) => Collection::Tx.store(t, &write.key, value.clone()),
+            Some(value) => Collection::Tx.store(t, &write.key, value),
             None => Collection::Tx.remove(t, &write.key),
         }
     }

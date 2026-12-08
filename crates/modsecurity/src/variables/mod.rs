@@ -411,8 +411,8 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = RulesSet::new();
         let mut t = Transaction::new(&ms, &rules, None);
-        t.collections.tx.set(b"score", b"5".to_vec());
-        t.collections.tx.set(b"other", b"7".to_vec());
+        t.collections.tx.set(b"score", b"5");
+        t.collections.tx.set(b"other", b"7");
 
         assert_eq!(eval(&var("TX", sel_key("score")), &t, None), vec![("TX:score".into(), "5".into())]);
         // The backend names the value with the requested key.
@@ -448,7 +448,7 @@ mod tests {
 
         for c in ["IP", "GLOBAL", "SESSION", "USER", "RESOURCE"] {
             let collection = Collection::parse(c).unwrap();
-            collection.store(&mut t, b"key1", b"v1".to_vec());
+            collection.store(&mut t, b"key1", b"v1");
             let got = eval(&var(c, sel_key("key1")), &t, None);
             assert_eq!(got.len(), 1, "{}", c);
             assert_eq!(got[0].1, "v1", "{}", c);

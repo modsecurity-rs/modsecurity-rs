@@ -73,7 +73,7 @@ impl Operator for VerifyCC {
         };
         cx.offset(offset, m.len());
         if cx.captures() {
-            cx.set_capture(0, m.to_vec());
+            cx.set_capture(0, m);
             crate::ms_dbg!(cx, 7, "Added VerifyCC match TX.0: {}", String::from_utf8_lossy(m));
         }
         crate::ms_dbg!(

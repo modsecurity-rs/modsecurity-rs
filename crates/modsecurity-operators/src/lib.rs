@@ -119,7 +119,7 @@ pub trait Context: DebugSink {
 
     /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
     /// rules that capture ([`Self::captures`]).
-    fn set_capture(&mut self, group: usize, value: Vec<u8>);
+    fn set_capture(&mut self, group: usize, value: &[u8]);
 
     /// Records the position of a match in the input.
     fn offset(&mut self, offset: usize, len: usize);
@@ -274,8 +274,8 @@ pub(crate) mod test_support {
         fn captures(&self) -> bool {
             true
         }
-        fn set_capture(&mut self, group: usize, value: Vec<u8>) {
-            self.captures.push((group, value));
+        fn set_capture(&mut self, group: usize, value: &[u8]) {
+            self.captures.push((group, value.to_vec()));
         }
         fn offset(&mut self, offset: usize, len: usize) {
             self.offsets.push((offset, len));

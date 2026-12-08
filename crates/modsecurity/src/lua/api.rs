@@ -97,7 +97,7 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
 
     let mut t = t.borrow_mut();
     if collection.eq_ignore_ascii_case(b"TX") {
-        t.collections.tx.set(variable_name, var_value);
+        t.collections.tx.set(variable_name, &var_value);
     } else if let Some(collection) = crate::collection::Persistent::parse(collection) {
         let stored =
             t.collections.persistent(collection).set(variable_name, t.rules.properties.web_app_id(), &var_value);

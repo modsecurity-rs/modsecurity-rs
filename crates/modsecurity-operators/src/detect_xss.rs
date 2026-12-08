@@ -42,7 +42,7 @@ impl Operator for DetectXSS {
             Detection::Attack(()) => {
                 crate::ms_dbg!(cx, 5, "detected XSS using libinjection.");
                 if cx.captures() {
-                    cx.set_capture(0, input.to_vec());
+                    cx.set_capture(0, input);
                     crate::ms_dbg!(cx, 7, "Added DetectXSS match TX.0: {}", String::from_utf8_lossy(input));
                 }
             }
@@ -55,7 +55,7 @@ impl Operator for DetectXSS {
                     loggable_input(input)
                 );
                 if cx.captures() {
-                    cx.set_capture(0, input.to_vec());
+                    cx.set_capture(0, input);
                     crate::ms_dbg!(cx, 7, "Added DetectXSS error input TX.0: {}", String::from_utf8_lossy(input));
                 }
             }

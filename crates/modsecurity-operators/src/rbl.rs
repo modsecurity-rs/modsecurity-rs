@@ -245,7 +245,7 @@ impl Operator for Rbl {
         }
 
         if cx.captures() {
-            cx.set_capture(0, ip_str.to_vec());
+            cx.set_capture(0, ip_str);
             crate::ms_dbg!(cx, 7, "Added RXL match TX.0: {}", ip_s);
         }
 

@@ -49,7 +49,7 @@ impl Operator for DetectSQLi {
                 );
 
                 if cx.captures() {
-                    cx.set_capture(0, fingerprint.clone());
+                    cx.set_capture(0, &fingerprint);
                     crate::ms_dbg!(cx, 7, "Added DetectSQLi match TX.0: {}", String::from_utf8_lossy(&fingerprint));
                 }
             }
@@ -63,7 +63,7 @@ impl Operator for DetectSQLi {
                 );
 
                 if cx.captures() {
-                    cx.set_capture(0, input.to_vec());
+                    cx.set_capture(0, input);
                     crate::ms_dbg!(cx, 7, "Added DetectSQLi error input TX.0: {}", String::from_utf8_lossy(input));
                 }
 

@@ -142,7 +142,7 @@ impl Operator for Pm {
             cx.offset((offset + 1).saturating_sub(m.len()), m.len());
 
             if cx.captures() {
-                cx.set_capture(0, m.to_vec());
+                cx.set_capture(0, m);
                 crate::ms_dbg!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(m));
             }
         }

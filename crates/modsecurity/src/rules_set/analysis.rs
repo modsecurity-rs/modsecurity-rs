@@ -692,7 +692,7 @@ impl Context for Constant {
         self.captures
     }
 
-    fn set_capture(&mut self, _group: usize, _value: Vec<u8>) {
+    fn set_capture(&mut self, _group: usize, _value: &[u8]) {
         self.failed = true;
     }
 

@@ -43,11 +43,11 @@ impl Collection {
         }
     }
 
-    pub(crate) fn store(self, t: &mut Transaction<'_>, key: &[u8], value: Vec<u8>) {
+    pub(crate) fn store(self, t: &mut Transaction<'_>, key: &[u8], value: &[u8]) {
         match self {
             Collection::Tx => t.collections.tx.set(key, value),
             Collection::Persistent(collection) => {
-                let stored = t.collections.persistent(collection).set(key, t.rules.properties.web_app_id(), &value);
+                let stored = t.collections.persistent(collection).set(key, t.rules.properties.web_app_id(), value);
                 t.stored(stored);
             }
         }
@@ -145,7 +145,7 @@ impl Action for SetVar {
         };
 
         self.log_saved(t, &key, &value);
-        self.collection.store(t, &key, value);
+        self.collection.store(t, &key, &value);
     }
 }
 
@@ -237,7 +237,7 @@ mod tests {
             ("7", "", false, "7"),
             ("text", "4", false, "4"),
         ] {
-            t.collections.tx.set(b"score", previous.as_bytes().to_vec());
+            t.collections.tx.set(b"score", previous.as_bytes());
             let operation = if subtract { Subtract(rts(operand)) } else { Add(rts(operand)) };
             setvar("score", operation).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
             assert_eq!(t.collections.tx.get(b"score").unwrap(), expected.as_bytes());

@@ -172,7 +172,7 @@ mod tests {
         for (z, static_text) in [(rts("IP.foo=0"), true), (rts("Ip.foo=0"), true), (with_macro(), false)] {
             let mut t = Transaction::new(&ms, &rules, None);
             let mut rm = RuleMessage::new(&r);
-            t.collections.tx.set(b"name", b"foo".to_vec());
+            t.collections.tx.set(b"name", b"foo");
             t.collections.ip.set_key(b"192.0.2.7".to_vec());
             t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
             let action = ExpireVar::new(z);

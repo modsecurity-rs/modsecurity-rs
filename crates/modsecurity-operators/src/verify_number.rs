@@ -79,7 +79,7 @@ impl Operator for VerifyNumber {
         cx.offset(offset, number.len());
         if cx.captures() {
             crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
-            cx.set_capture(0, number.to_vec());
+            cx.set_capture(0, number);
         }
         true
     }
