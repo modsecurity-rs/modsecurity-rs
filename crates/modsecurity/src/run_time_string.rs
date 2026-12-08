@@ -121,11 +121,12 @@ impl RunTimeString {
             Content::Interpolated(elements) => elements,
         };
         let mut s = Vec::new();
+        let mut values = Vec::new();
         for element in elements {
             match element {
                 Element::Text(text) => s.extend_from_slice(text),
                 Element::Variable(variable) => {
-                    let mut values = Vec::new();
+                    values.clear();
                     variable.evaluate(t, rule, &mut values);
                     if let Some(first) = values.first() {
                         let start = s.len();

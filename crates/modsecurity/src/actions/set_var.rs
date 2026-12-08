@@ -2,6 +2,8 @@
 //! `setvar:tx.name`, `setvar:!tx.name` — creates, updates or removes a
 //! variable of the TX or of a persistent collection.
 
+use std::borrow::Cow;
+
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::collection::Persistent;
@@ -104,15 +106,15 @@ impl Action for SetVar {
         let (t, rule) = cx.engine();
         let operand = match &self.operation {
             SetVarOperation::Set(s) | SetVarOperation::Add(s) | SetVarOperation::Subtract(s) => {
-                s.expand_in_rule(t, rule).into_owned()
+                s.expand_in_rule(t, rule)
             }
-            SetVarOperation::SetToOne | SetVarOperation::Unset => Vec::new(),
+            SetVarOperation::SetToOne | SetVarOperation::Unset => Cow::Borrowed(&b""[..]),
         };
-        let key = self.key.expand_in_rule(t, rule).into_owned();
+        let key = self.key.expand_in_rule(t, rule);
 
-        let value: Vec<u8> = match &self.operation {
+        let value: Cow<'_, [u8]> = match &self.operation {
             SetVarOperation::Set(_) => operand,
-            SetVarOperation::SetToOne => b"1".to_vec(),
+            SetVarOperation::SetToOne => Cow::Borrowed(b"1"),
             SetVarOperation::Unset => {
                 self.collection.remove(t, &key);
                 return;
@@ -126,7 +128,9 @@ impl Action for SetVar {
                 let apply = |value: i64| if add { value.saturating_add(amount) } else { value.saturating_sub(amount) };
 
                 match self.collection {
-                    Collection::Tx => apply(t.collections.tx.get(&key).map_or(0, atoll)).to_string().into_bytes(),
+                    Collection::Tx => {
+                        apply(t.collections.tx.get(&key).map_or(0, atoll)).to_string().into_bytes().into()
+                    }
                     // A persistent collection is shared with the other
                     // transactions, threads and processes: it reads and
                     // writes the value in one step, so that no other

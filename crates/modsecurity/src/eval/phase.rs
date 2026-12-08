@@ -77,7 +77,7 @@ pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, folded: bool, t: &mut T
             // The rule would run here, and it always matches. (The folded
             // steps are followed in a phase that started without an
             // intervention, and this makes none: the phase goes on.)
-            super::actions::assign(t, writes, skip_after.as_deref(), *skip, *pass);
+            super::actions::assign(t, writes, skip_after.as_ref(), *skip, *pass);
         } else {
             super::rule::run(rule, chain, t);
             crate::ms_dbg!(t, 9, "Matched vars cleaned.");

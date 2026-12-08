@@ -1,5 +1,7 @@
 //! [`ActionContext`]: what an action may do when it runs.
 
+use std::sync::Arc;
+
 use crate::actions::disruptive::allow::AllowType;
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::collection::Persistent;
@@ -140,8 +142,8 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     }
 
     /// `skipAfter`: skips rules up to the `SecMarker` `name`.
-    pub fn skip_after(&mut self, name: &str) {
-        self.t.eval.marker = Some(name.to_string());
+    pub fn skip_after(&mut self, name: &Arc<str>) {
+        self.t.eval.marker = Some(Arc::clone(name));
     }
 
     /// `allow`.

@@ -1,6 +1,8 @@
 //! Running the actions of a rule (see [`Actions`](crate::rule::Actions)
 //! for when each runs).
 
+use std::sync::Arc;
+
 use super::rule::RuleRun;
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
@@ -21,14 +23,20 @@ fn disruptive_actions_run(t: &Transaction<'_>) -> bool {
 /// without evaluating it: the writes of its `setvar`s to `TX`, its
 /// `skipAfter` and its `skip` (`skip` steps), and with `pass`, what `pass`
 /// does. The transaction is skipping nothing: the rule would run.
-pub(super) fn assign(t: &mut Transaction<'_>, writes: &[Write], skip_after: Option<&str>, skip: usize, pass: bool) {
+pub(super) fn assign(
+    t: &mut Transaction<'_>,
+    writes: &[Write],
+    skip_after: Option<&Arc<str>>,
+    skip: usize,
+    pass: bool,
+) {
     for write in writes {
         match &write.value {
             Some(value) => Collection::Tx.store(t, &write.key, value),
             None => Collection::Tx.remove(t, &write.key),
         }
     }
-    t.eval.marker = skip_after.map(str::to_string);
+    t.eval.marker = skip_after.cloned();
     t.eval.skip_next = skip;
     if pass && disruptive_actions_run(t) {
         t.outcome.intervention.reset();

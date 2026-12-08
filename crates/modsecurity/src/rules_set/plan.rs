@@ -89,7 +89,7 @@ pub(crate) enum Step {
         /// Its writes to `TX`, in order.
         writes: Vec<Write>,
         /// The marker of its `skipAfter`.
-        skip_after: Option<String>,
+        skip_after: Option<Arc<str>>,
         /// How many of the folded steps its `skip` skips.
         skip: usize,
         /// It has a `pass`.
@@ -290,7 +290,7 @@ fn fold(steps: &[Step], reports: &[RuleReport]) -> Option<Vec<Step>> {
             Step::Assign {
                 rule: rule.clone(),
                 writes: writes.clone(),
-                skip_after: skips_to.clone(),
+                skip_after: skips_to.as_deref().map(Arc::from),
                 skip: skipped(at, skips_to, *skips_next),
                 pass: *pass,
             }

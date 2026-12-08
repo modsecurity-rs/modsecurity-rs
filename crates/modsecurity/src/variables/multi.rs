@@ -34,6 +34,11 @@ enum Pick {
 }
 
 impl Entry {
+    /// The key the value was added under.
+    fn key(&self) -> &[u8] {
+        self.value.key()
+    }
+
     fn get(&self, pick: Pick) -> &VariableValue {
         match pick {
             Pick::Value => &self.value,
@@ -45,8 +50,8 @@ impl Entry {
 #[derive(Debug, Clone)]
 pub struct MultiVariable {
     pub name: &'static str,
-    /// The keys and their entries, in the order they were added.
-    entries: Vec<(Vec<u8>, Entry)>,
+    /// The entries, in the order they were added.
+    entries: Vec<Entry>,
     /// The name of the variable of its keys (`ARGS_NAMES` of `ARGS`), if
     /// it has one.
     names_collection: Option<&'static str>,
@@ -84,22 +89,22 @@ impl MultiVariable {
         self.entries.clear();
     }
 
-    fn insert(&mut self, key: &[u8], value: VariableValue) {
+    fn insert(&mut self, value: VariableValue) {
         let name = self.names_collection.as_ref().map(|n| translate(n, &value));
-        self.entries.push((key.to_vec(), Entry { value, name }));
+        self.entries.push(Entry { value, name });
     }
 
     /// Adds a value under `key`; its origin is `len` bytes at `offset`.
     pub fn set_with_len(&mut self, key: &[u8], value: &[u8], offset: usize, len: usize) {
         let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
         var.add_origin(VariableOrigin::new(len, offset));
-        self.insert(key, var);
+        self.insert(var);
     }
 
     /// The keys and values in the order they were added.
     #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = (&[u8], &VariableValue)> {
-        self.entries.iter().map(|(k, e)| (k.as_slice(), &e.value))
+        self.entries.iter().map(|e| (e.key(), &e.value))
     }
 
     /// Adds a value under `key`; its origin is the whole value at
@@ -107,7 +112,7 @@ impl MultiVariable {
     pub fn set(&mut self, key: &[u8], value: &[u8], offset: usize) {
         let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
         var.add_origin(VariableOrigin::new(value.len(), offset));
-        self.insert(key, var);
+        self.insert(var);
     }
 
     /// Appends every value to `l`, in the order they were added (the
@@ -118,7 +123,7 @@ impl MultiVariable {
     }
 
     fn resolve_pick(&self, pick: Pick, l: &mut Vec<VariableValue>) {
-        l.extend(self.entries.iter().map(|(_, e)| e.get(pick).clone()));
+        l.extend(self.entries.iter().map(|e| e.get(pick).clone()));
     }
 
     /// Appends the values stored under `key` to `l`, the most recent first.
@@ -127,14 +132,14 @@ impl MultiVariable {
     }
 
     fn resolve_key_pick(&self, pick: Pick, key: &[u8], l: &mut Vec<VariableValue>) {
-        for (_, e) in self.entries.iter().rev().filter(|(k, _)| k.eq_ignore_ascii_case(key)) {
+        for e in self.entries.iter().rev().filter(|e| e.key().eq_ignore_ascii_case(key)) {
             l.push(e.get(pick).clone());
         }
     }
 
     /// The most recent value stored under `key`, if any.
     pub fn resolve_first(&self, key: &[u8]) -> Option<Vec<u8>> {
-        self.entries.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, e)| e.value.value().to_vec())
+        self.entries.iter().rev().find(|e| e.key().eq_ignore_ascii_case(key)).map(|e| e.value.value().to_vec())
     }
 
     /// Appends what `selector` selects to `l`: every value or the values
@@ -164,7 +169,8 @@ impl MultiVariable {
             Selector::Regex(regex) => Some(regex),
             Selector::Key(key) => return self.resolve_key_pick(pick, key.as_bytes(), l),
         };
-        for (k, e) in self.entries.iter() {
+        for e in self.entries.iter() {
+            let k = e.key();
             if regex.is_some_and(|regex| !regex.is_match(k)) {
                 continue;
             }

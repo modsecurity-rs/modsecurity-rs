@@ -8,6 +8,8 @@ mod phase;
 mod rule;
 mod sec_rule;
 
+use std::sync::Arc;
+
 use crate::actions::disruptive::allow::AllowType;
 use crate::phases::Phase;
 use crate::rule::{Rule, TransformationResults};
@@ -25,7 +27,7 @@ pub(crate) struct EvalState<'a> {
     /// Rules still to be skipped because of a `skip` action.
     pub(crate) skip_next: usize,
     /// The `SecMarker` being skipped to (by `skipAfter`).
-    pub(crate) marker: Option<String>,
+    pub(crate) marker: Option<Arc<str>>,
     /// Set by a matching `allow` action, until the rules it covers are
     /// skipped.
     pub(crate) allow_type: Option<AllowType>,

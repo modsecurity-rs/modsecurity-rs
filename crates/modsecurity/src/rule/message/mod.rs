@@ -20,6 +20,7 @@ mod json;
 mod text;
 
 use std::borrow::Cow;
+use std::io::Write;
 
 use crate::operators::operator::Operator;
 use crate::rule::Rule;
@@ -254,10 +255,11 @@ impl<'r> RuleMessage<'r> {
     /// of its bytes).
     pub(crate) fn push_match_offset(&mut self, offset: usize, len: usize) {
         if self.reference.len() < REFERENCE_SHOWN {
-            self.push_reference(format!("o{offset},{len}").as_bytes());
-        } else {
-            self.reference_len += 2 + decimal_digits(offset) + decimal_digits(len);
+            // Writing to a `Vec` cannot fail.
+            let _ = write!(self.reference, "o{offset},{len}");
+            self.reference.truncate(REFERENCE_SHOWN);
         }
+        self.reference_len += 2 + decimal_digits(offset) + decimal_digits(len);
     }
 
     /// The reference as the logs write it: the first [`REFERENCE_SHOWN`]
