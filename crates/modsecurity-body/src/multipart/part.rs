@@ -338,27 +338,19 @@ impl Multipart {
         mpp.last_header_line = line[..end].to_vec();
     }
 
-    /// Adds the buffer to the data of the part `mpp` (its file or its
-    /// value), holding back a trailing line break that may belong to the
-    /// next boundary: it is cut from `buf`. `false` when a file could not
-    /// be written.
+    /// Adds `data`, a piece of the body without its line break, to the
+    /// data of the part `mpp` (its file or its value). The line break is
+    /// held back: it may belong to the next boundary. `false` when a file
+    /// could not be written.
     pub(super) fn process_part_data(
         &mut self,
         cx: &mut dyn Context,
         mpp: &mut MultipartPart,
-        buf: &mut Vec<u8>,
+        data: &[u8],
+        line_break: &'static [u8],
         offset: usize,
     ) -> bool {
         self.part_data_read = true;
-
-        let line_break: &'static [u8] = if buf.ends_with(b"\r\n") {
-            b"\r\n"
-        } else if buf.ends_with(b"\n") {
-            b"\n"
-        } else {
-            b""
-        };
-        buf.truncate(buf.len() - line_break.len());
 
         // remember where we started
         if mpp.length == 0 {
@@ -367,14 +359,14 @@ impl Multipart {
 
         match mpp.kind {
             PartKind::File(_) => {
-                if !self.add_file_data(cx, mpp, buf, offset) {
+                if !self.add_file_data(cx, mpp, data, offset) {
                     return false;
                 }
             }
             PartKind::Field => {
                 // The buffer contains data so increase the data length
                 // counter.
-                let len = self.reserve.len() + buf.len();
+                let len = self.reserve.len() + data.len();
                 self.reqbody_no_files_length += len;
                 mpp.length = mpp.length.wrapping_add(len);
 
@@ -383,13 +375,13 @@ impl Multipart {
                     9,
                     "Multipart: Added data to variable: {}{}",
                     String::from_utf8_lossy(self.reserve),
-                    String::from_utf8_lossy(buf)
+                    String::from_utf8_lossy(data)
                 );
                 if mpp.value_offset == 0 {
                     mpp.value_offset = self.buf_offset;
                 }
                 mpp.value.extend_from_slice(self.reserve);
-                mpp.value.extend_from_slice(buf);
+                mpp.value.extend_from_slice(data);
             }
         }
 

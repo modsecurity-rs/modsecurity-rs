@@ -2815,3 +2815,16 @@ One commit per item; none changes behavior unless it says so.
   `error_log(t)` replace `log(t, LogParts, code)`, and `LogParts` is
   gone (the nginx connector calls `log(t, None)`); `Rule::new` takes
   `RuleActions`.
+- **The multipart parser reads the body in place (C13).** `process`
+  pushed the body into a 4096-byte buffer one byte at a time and handed
+  the buffer over at a line feed or when it was full, with the state of
+  a body that arrives in pieces (`buf`, `line_end`,
+  `line_end_at_buffer_end`, the carriage return held back at the end of
+  a full buffer). `next_piece` now cuts the same pieces out of the body
+  as slices, and `process_part_data` gets the data and its line break
+  apart instead of cutting the buffer. What the end of the body looks at
+  (the last line without a line break) is what `process` returns. The
+  golden trace is unchanged, and the old and the new parser gave the
+  same trace for the 10,932 inputs of the body fuzz corpus (8
+  configurations each) and for 40,000 generated bodies with lines around
+  the buffer size.

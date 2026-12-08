@@ -1,7 +1,7 @@
 //! The `multipart/form-data` request body processor. The parser is a line
-//! oriented state machine working on an internal buffer of
-//! `MULTIPART_BUF_SIZE` (4096) bytes: the data is accumulated until a line
-//! feed (or a full buffer) and every buffer is then examined as a possible
+//! oriented state machine: the body is looked at in pieces, each a line
+//! with its line feed or `MULTIPART_BUF_SIZE` (4096) bytes of a longer
+//! line (`next_piece`), and every piece is examined as a possible
 //! boundary, part header or part data. A NUL byte is a byte like any other
 //! in a line; in a part header it is an error.
 //!
@@ -134,19 +134,6 @@ pub trait Context: DebugSink {
 // Multipart
 // ---------------------------------------------------------------------------
 
-/// The line ending right before the current position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LineEnd {
-    /// Neither a line feed nor a carriage return.
-    None,
-    /// A carriage return.
-    Cr,
-    /// A line feed alone.
-    Lf,
-    /// A carriage return and a line feed.
-    CrLf,
-}
-
 /// What the parser found unusual (the `MULTIPART_*` variables say so to
 /// the rules).
 #[derive(Debug, Default)]
@@ -196,12 +183,36 @@ pub struct Parsed {
 pub fn parse(cx: &mut dyn Context, header: &[u8], body: &[u8], offset: usize) -> Parsed {
     let mut parser = Multipart::new();
     let seen_data = parser.read_header(cx, header) && !body.is_empty();
-    if seen_data {
-        parser.process(cx, body, offset);
-    }
-    parser.complete(cx, seen_data);
+    let unhandled = if seen_data { parser.process(cx, body, offset) } else { b"" };
+    parser.complete(cx, seen_data, unhandled);
     parser.cleanup(cx);
     Parsed { error: parser.error, no_files_length: parser.reqbody_no_files_length }
+}
+
+/// The piece of `rest` the parser looks at next, and whether it is `full`:
+/// a line with its line feed, or [`MULTIPART_BUF_SIZE`] bytes of a longer
+/// one (one less when the last of them would be a carriage return, so
+/// that it stays next to its line feed). `None` when `rest` is the start
+/// of a line that never ends, which is not looked at here.
+fn next_piece(rest: &[u8]) -> Option<(&[u8], bool)> {
+    let window = &rest[..rest.len().min(MULTIPART_BUF_SIZE)];
+    if let Some(line_feed) = window.iter().position(|&c| c == b'\n') {
+        return Some((&window[..=line_feed], line_feed + 1 == MULTIPART_BUF_SIZE));
+    }
+    match window {
+        [head @ .., b'\r'] if window.len() == MULTIPART_BUF_SIZE => Some((head, true)),
+        _ if window.len() == MULTIPART_BUF_SIZE => Some((window, true)),
+        _ => None,
+    }
+}
+
+/// `piece` without the line break it ends with, and that line break.
+fn split_line_break(piece: &[u8]) -> (&[u8], &'static [u8]) {
+    match piece {
+        [line @ .., b'\r', b'\n'] => (line, b"\r\n"),
+        [line @ .., b'\n'] => (line, b"\n"),
+        _ => (piece, b""),
+    }
 }
 
 /// The state of the multipart parser for one request body.
@@ -224,17 +235,15 @@ struct Multipart {
     /// How many boundary lines were found.
     boundary_count: usize,
 
-    /// The data not yet looked at: a line being read, at most
-    /// [`MULTIPART_BUF_SIZE`] bytes of it.
-    buf: Vec<u8>,
-    /// Whether `buf` starts where a line starts.
-    buf_contains_line: bool,
-    /// Where `buf` starts in the body.
+    /// Whether the piece being looked at starts where a line starts.
+    at_line_start: bool,
+    /// Where the piece being looked at starts, as the offsets of the
+    /// parts count it: the line break held back in `reserve` moves it
+    /// (see [`Self::process_part_data`]).
     buf_offset: usize,
-
-    line_end: LineEnd,
-    /// `line_end` where the previous buffer ended.
-    line_end_at_buffer_end: LineEnd,
+    /// The previous piece ended with a line feed alone (not after a
+    /// carriage return).
+    after_bare_lf: bool,
 
     /// The part being read.
     mpp: Option<MultipartPart>,
@@ -264,11 +273,9 @@ impl Multipart {
             nfiles: 0,
             boundary: Vec::new(),
             boundary_count: 0,
-            buf: Vec::with_capacity(MULTIPART_BUF_SIZE),
-            buf_contains_line: true,
+            at_line_start: true,
             buf_offset: 0,
-            line_end: LineEnd::None,
-            line_end_at_buffer_end: LineEnd::None,
+            after_bare_lf: false,
             mpp: None,
             part_state: PartState::Headers,
             part_data_read: false,
@@ -301,105 +308,76 @@ impl Multipart {
     }
 
     /// Parses `data`, the body; `offset` is where it starts in the
-    /// transaction.
-    fn process(&mut self, cx: &mut dyn Context, data: &[u8], offset: usize) -> bool {
-        // The data goes through the buffer one byte at a time.
+    /// transaction. Returns what it did not handle: the last line when it
+    /// has no line break, or what was left of the piece that failed.
+    fn process<'d>(&mut self, cx: &mut dyn Context, data: &'d [u8], offset: usize) -> &'d [u8] {
         let mut rest = data;
-        while let Some(&c) = rest.first() {
-            // A carriage return is not taken as the last byte of the
-            // buffer: the buffer is handled first, and the byte is looked
-            // at again.
-            let cr_held_back = c == b'\r' && self.buf.len() == MULTIPART_BUF_SIZE - 1;
-            if !cr_held_back {
-                rest = &rest[1..];
-                self.buf.push(c);
-            }
+        loop {
+            let Some((piece, full)) = next_piece(rest) else {
+                return rest;
+            };
+            rest = &rest[piece.len()..];
+            // Where the piece ends in the transaction.
+            let end = offset.wrapping_add(data.len() - rest.len());
+            let handled = self.process_piece(cx, piece, full, end);
+            let Some(handled) = handled else {
+                return split_line_break(piece).0;
+            };
 
-            // Until the end of the line or of the buffer.
-            let full = self.buf.len() == MULTIPART_BUF_SIZE || cr_held_back;
-            if c == b'\n' || full {
-                // Where the buffer ends in the body: after the bytes taken
-                // so far (a carriage return held back is not one of them).
-                let end = offset.wrapping_add(data.len() - rest.len());
-                let mut buf = std::mem::take(&mut self.buf);
-                let ok = self.process_buffer(cx, &mut buf, full, end);
-                self.buf = buf;
-                if !ok {
-                    return false;
-                }
-
-                // Where the data we are about to read starts: this is how
-                // the offsets of the files and variables are known.
-                self.buf_offset = self.buf_offset.wrapping_add(self.buf.len());
-
-                self.buf.clear();
-                self.buf_contains_line = c == b'\n';
-
-                if c == b'\n' {
-                    self.line_end = if self.line_end == LineEnd::Cr { LineEnd::CrLf } else { LineEnd::Lf };
-                }
-                self.line_end_at_buffer_end = self.line_end;
-            }
-
-            if c == b'\r' {
-                self.line_end = LineEnd::Cr;
-            } else if c != b'\n' {
-                self.line_end = LineEnd::None;
-            }
+            // Where the data we are about to read starts: this is how
+            // the offsets of the files and variables are known.
+            self.buf_offset = self.buf_offset.wrapping_add(handled);
+            self.at_line_start = piece.ends_with(b"\n");
+            self.after_bare_lf = self.at_line_start && !piece.ends_with(b"\r\n");
 
             if self.is_complete && !rest.is_empty() {
                 self.flags.data_after = true;
                 ms_dbg!(cx, 4, "Multipart: Ignoring data after last boundary ({}bytes left)", rest.len());
-                return true;
+                return b"";
             }
         }
-
-        true
     }
 
-    /// Handles the buffer `buf`, a line or `full` without the end of one:
-    /// as a boundary, or as a header line or data of the part being read
-    /// (which may cut a line break off `buf`, see
-    /// [`Self::process_part_data`]). `false` on an error that ends the
-    /// parsing.
-    fn process_buffer(&mut self, cx: &mut dyn Context, buf: &mut Vec<u8>, full: bool, offset: usize) -> bool {
-        if self.buf_contains_line {
-            match self.boundary_line(cx, buf) {
-                Some(true) => return true,
-                Some(false) => {}
-                None => return false,
-            }
+    /// Handles `piece`, a line or `full` without the end of one: as a
+    /// boundary, or as a header line or data of the part being read.
+    /// Returns how much of it was taken (part data leaves its line break,
+    /// see [`Self::process_part_data`]), or `None` on an error that ends
+    /// the parsing.
+    fn process_piece(&mut self, cx: &mut dyn Context, piece: &[u8], full: bool, offset: usize) -> Option<usize> {
+        if self.at_line_start && self.boundary_line(cx, piece)? {
+            return Some(piece.len());
         }
 
         let Some(mut mpp) = self.mpp.take() else {
             self.flags.data_before = true;
             ms_dbg!(cx, 4, "Multipart: Ignoring data before first boundary.");
-            return true;
+            return Some(piece.len());
         };
-        let ok = match self.part_state {
+        let handled = match self.part_state {
             PartState::Headers if full => {
                 // part header lines must be shorter than
                 // MULTIPART_BUF_SIZE bytes
                 self.flags.error = true;
                 self.fail(cx, 4, format!("Multipart: Part header line over {} bytes long", MULTIPART_BUF_SIZE));
-                false
+                None
             }
             PartState::Headers => {
                 // A failing part header records its error but does not
                 // stop the processing.
-                self.process_part_header(cx, &mut mpp, buf, offset);
-                true
+                self.process_part_header(cx, &mut mpp, piece, offset);
+                Some(piece.len())
             }
             PartState::Data => {
-                let ok = self.process_part_data(cx, &mut mpp, buf, offset);
+                let (data, line_break) = split_line_break(piece);
+                let ok = self.process_part_data(cx, &mut mpp, data, line_break, offset);
                 if !ok {
                     self.flags.error = true;
                 }
-                ok
+                ok.then_some(data.len())
             }
         };
         self.mpp = Some(mpp);
-        ok
+        handled
     }
 
     /// Looks at the line `buf` as a boundary. `Some(true)`: it is one, and
@@ -425,7 +403,7 @@ impl Multipart {
             return self.unmatched_boundary_line(cx, buf, line.len());
         }
 
-        if self.line_end_at_buffer_end == LineEnd::Lf {
+        if self.after_bare_lf {
             self.flags.lf_line = true;
         }
         if !self.part_data_read && self.boundary_count > 0 {
@@ -565,7 +543,7 @@ impl Multipart {
 
     /// The end of the body: reports the flags and, unless the body is
     /// not whole, its parts. `seen_data`: there was a body to parse.
-    fn complete(&mut self, cx: &mut dyn Context, seen_data: bool) -> bool {
+    fn complete(&mut self, cx: &mut dyn Context, seen_data: bool, unhandled: &[u8]) -> bool {
         self.report_flags(cx);
 
         if seen_data && !self.is_complete {
@@ -576,7 +554,7 @@ impl Multipart {
 
             // Check if we have the final boundary (that we haven't
             // processed yet) in the buffer.
-            if self.buf_contains_line && self.buffer_is_final_boundary() {
+            if self.at_line_start && self.is_final_boundary(unhandled) {
                 self.final_boundary_without_line_end(cx);
             }
 
@@ -647,21 +625,17 @@ impl Multipart {
         }
     }
 
-    /// Whether the data left in the buffer is the final boundary, without
-    /// a line break after it.
-    fn buffer_is_final_boundary(&self) -> bool {
-        let end = 2 + self.boundary.len();
-        self.buf.len() == end + 2
-            && self.buf.starts_with(b"--")
-            && self.buf[2..end] == self.boundary[..]
-            && self.buf.ends_with(b"--")
+    /// Whether `line` is the final boundary, without a line break after
+    /// it.
+    fn is_final_boundary(&self, line: &[u8]) -> bool {
+        line.strip_prefix(b"--").and_then(|line| line.strip_suffix(b"--")) == Some(&self.boundary[..])
     }
 
     /// The body ends with the final boundary and no line break: the line
     /// was not handled yet. The flags it changes are reported again.
     fn final_boundary_without_line_end(&mut self, cx: &mut dyn Context) {
         let off = cx.offset();
-        if self.line_end_at_buffer_end == LineEnd::Lf && !self.flags.lf_line {
+        if self.after_bare_lf && !self.flags.lf_line {
             self.flags.lf_line = true;
             self.set_line_ending_flags(cx);
             cx.set(Flag::MultipartStrictError, b"1", off);
