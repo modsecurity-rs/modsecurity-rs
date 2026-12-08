@@ -8,7 +8,7 @@ workspace.
 |---|---|---|
 | `seclang` | a configuration | the SecLang grammar and every directive, operator and action constructor |
 | `transaction` | a request and response (`arbitrary`) | URI, header and cookie parsing, every transformation and the input-sensitive operators on every request variable, macros and `setvar`, response inspection, logging |
-| `body` | a request body | the URL-encoded, JSON, XML (also parsed into `ARGS`) and multipart body processors, with the body appended in pieces |
+| `body` | a request body | the URL-encoded, JSON, XML (also parsed into `ARGS`) and multipart body processors, with and without saved uploads (`SecTmpSaveUploadedFiles`, written to `modsecurity-fuzz-uploads` in the temporary directory and deleted with their transaction), with the body appended in pieces |
 
 `seclang` skips configurations that would read or write files or use the
 network when loaded (`Include`, `SecRemoteRules`, logs, `...FromFile`,
