@@ -63,8 +63,8 @@ rand = "0.9"
 jiff = "0.2"
 rustix = { version = "1.1.6", features = ["system", "fs", "process"] }
 nix = { version = "0.31.3", default-features = false, features = ["net"] }
-# ACMP, the crit-bit IP tree, the libstdc++-ordered multimap and the
-# yajl-compatible JSON: what reproduces C++ behavior.
+# The yajl-compatible JSON, C number parsing and C's byte classes: what
+# reproduces C and C++ behavior.
 modsecurity-compat = { path = "../modsecurity-compat" }
 # VariableValue, VariableOrigin and the key exclusions, shared with the
 # collections.
