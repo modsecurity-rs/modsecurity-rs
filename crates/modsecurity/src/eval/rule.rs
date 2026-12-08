@@ -98,12 +98,18 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     }
 
     /// Applies `chain` (the transformations of the rule's [`Link`]) to
-    /// `input`.
+    /// `input`, whose bytes are of the kinds `input_classes`.
     ///
     /// `ret` is cleared first; the buffer of its last value is reused. The
     /// path of the final value (without `multiMatch`) is
     /// [`TransformationPath::Full`]: the path of the rule's [`Link`].
-    pub(super) fn transform(&self, chain: &[Transformation], input: &[u8], ret: &mut TransformationResults) {
+    pub(super) fn transform(
+        &self,
+        chain: &[Transformation],
+        input: &[u8],
+        input_classes: Classes,
+        ret: &mut TransformationResults,
+    ) {
         let t = &*self.t;
         let multi_match = self.rule.has_multi_match();
         let mut value = match ret.pop() {
@@ -124,9 +130,9 @@ impl<'r, 'a> RuleRun<'r, 'a> {
 
         // The kinds of bytes of the value say which transformations would
         // give it back unchanged: those do not run. The value is read for
-        // its kinds when a transformation asks, again after one that ran.
+        // its kinds again when a transformation asks after one that ran.
         let context = Transformation::context(t);
-        let mut classes = None;
+        let mut classes = Some(input_classes);
         for a in chain {
             if !a.leaves_unchanged(*classes.get_or_insert_with(|| Classes::of(&value))) {
                 a.apply(&mut value, &context, Some(t));

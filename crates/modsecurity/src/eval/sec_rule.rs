@@ -46,8 +46,12 @@ impl<'a> RuleRun<'_, 'a> {
                 let value = v.value();
                 let key = v.key_with_collection();
 
+                // The kinds of bytes of the value, read once for all the
+                // rules that look at it.
+                let classes = Classes::from_bits(v.byte_summary(|bytes| Classes::of(bytes).bits()));
+
                 // A plain value the rule cannot match (`Link::skips_plain`).
-                if skips_plain && Classes::of(value).is_plain() {
+                if skips_plain && classes.is_plain() {
                     continue;
                 }
 
@@ -56,7 +60,7 @@ impl<'a> RuleRun<'_, 'a> {
                     continue;
                 }
 
-                self.transform(&link.transformations, value, &mut transformed);
+                self.transform(&link.transformations, value, classes, &mut transformed);
 
                 for (value_after_trans, path) in &transformed {
                     crate::ms_dbg!(

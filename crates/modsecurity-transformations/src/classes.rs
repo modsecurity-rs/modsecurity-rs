@@ -91,6 +91,17 @@ impl Classes {
         Classes(value.iter().fold(0, |classes, &byte| classes | CLASS[usize::from(byte)]))
     }
 
+    /// The kinds as a number, to keep with a value
+    /// ([`Self::from_bits`] reads it back).
+    pub fn bits(self) -> u32 {
+        self.0
+    }
+
+    /// The kinds that [`Self::bits`] gave.
+    pub fn from_bits(bits: u32) -> Classes {
+        Classes(bits)
+    }
+
     fn has(self, any_of: u32) -> bool {
         self.0 & any_of != 0
     }
