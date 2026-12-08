@@ -2837,3 +2837,21 @@ One commit per item; none changes behavior unless it says so.
   `MultiVariable` (`ARGS`, the headers, ...) a vector in the order of the
   request. `modsecurity-collections` no longer depends on
   `modsecurity-compat`.
+- **Fewer temporaries in rule evaluation.** A `VariableValue` remembers
+  the kinds of its bytes (`VariableValue::byte_summary`), so the test
+  for transformations that would change nothing reads a value once and
+  not once per rule. `TxVariables` keeps each variable as the
+  `VariableValue` a rule reads and shares it; `TxVariables::set`,
+  `Collection::store` and `OperatorContext::set_capture` take slices.
+  `MATCHED_VAR`, `MATCHED_VAR_NAME`, `MATCHED_VARS` and
+  `MATCHED_VARS_NAMES` are no fields of `TransactionVariables`: a match
+  is recorded in `TransactionVariables::matches`
+  (`variables::matches::Matches`) and the variables are built from it
+  when they are read. A `MultiVariable` keeps no copy of its keys, the
+  marker of a `skipAfter` is an `Arc<str>`, and the rule message writes
+  match offsets and origins into its reference
+  (`RuleMessage::push_origin`; `VariableOrigin::to_text` is gone). None
+  of it changes behavior (the differential run is identical at each
+  step). Measured together: 1,164 to 757 allocations per transaction,
+  and 11.5% / 6.6% / 7.6% more throughput (upstream, corpus PL1, corpus
+  PL4).

@@ -23,15 +23,14 @@ repeated. When an item is done, record it in `REFACTORING.md` or
 1. Settings resolved once, with their defaults in one place (E1).
 5. Test hooks out of production code (C8, C7); CI gates for the fuzz regressions and the C ABI (C11).
 
-**Performance** (estimates; nothing was implemented)
+**Performance** (see "Proposals" and "State on 2026-12-08" below)
 
-A PL1 request is 365 rule evaluations, 984 operator runs, 1,512
-transformations and about 2,300 allocations in 177 µs. The profile is
-flat, so the gain is in many small items: skipping transformations that
-cannot change a value (P1, 6-10%), not recording `MATCHED_VAR*` nobody
-reads (P2, 5-6% and a quarter of the allocations), cheaper TX lookups
-(P3), a per-rule check for `ctl:ruleRemoveTarget*` (P4), and six items of
-1-3% each. Together an estimated 20-30% at PL1.
+The profile is flat, so the gain was in many small items. Done and
+measured: skipping transformations that cannot change a value (P1,
+11-16%), skipping `@rx` on values shorter than the pattern (P7, 6-8%),
+and the batch of 2026-12-08 (the kinds of a value's bytes read once,
+`MATCHED_VAR*` built on a read, fewer temporaries: 7-11%). What is left
+is the layout of a rule's data and a literal prefilter for `@rx` (P14).
 
 **Decisions for the owner** (behavior or detection changes): E2 (which
 configuration wins for the audit log in a merge), U1 #3766 (a
@@ -138,9 +137,10 @@ Remove an item when it is done.
 ## Performance
 
 Profiled at 89cc4d8 on the library benchmark (CRS 4.8, one pinned CPU,
-aarch64 VM: `task-clock` sampling only, no hardware counters). Nothing
-below was implemented, so every expected gain is an estimate from the
-profile, not a measurement. The gains overlap and do not add up.
+aarch64 VM: `task-clock` sampling only, no hardware counters). The
+tables are from that profile, before any of the proposals; each proposal
+below says what became of it, and "State on 2026-12-08" at the end of
+the proposals has the current figures.
 
 ### Baseline and workload
 
@@ -210,39 +210,33 @@ Sources, upstream (of 2,339 calls):
 
 **P1. Skip transformations that cannot change the value.** *Done* (`modsecurity_transformations::Classes`; measured 11-16%, see REFACTORING.md). Left of it: an untransformed value is still copied into the rule's buffer before the operator sees it (no allocation; not measured alone).
 
-**P2. Record `MATCHED_VAR*` only when something reads it.** *5-6% / 3%, and 24% of the allocations. Size M, risk medium.*
-- Evidence: `record_match` + `clear_matches` is 6.9%; set at `crates/modsecurity/src/eval/sec_rule.rs:67` and cleared after every top-level rule (`crates/modsecurity/src/eval/phase.rs:76-77`), so only the rule's own chain and actions can read it. The 44 paranoia `skipAfter` rules never do.
-- Change: a plan-time flag on `Link`: does the rule, its chain or its actions mention `MATCHED_VAR`, `MATCHED_VARS`, `MATCHED_VAR_NAME`, `MATCHED_VARS_NAMES` (macros in operator parameters, `msg`, `logdata`, `setvar`, chained targets; a Lua rule in the chain counts as a reader).
+**P2. `MATCHED_VAR*` built only when something reads it.** *Done* (`variables::matches::Matches`; measured 2-3%): a match is written into reused buffers and the four variables are built from them on a read, so no analysis of who reads them was needed.
 
-**P3. TX lookups without building a `VariableValue`; a cheaper key compare.** *(a) 2-3%, (a)+(b) 4-6%. (a) S, low risk; (b) M.*
-- Evidence: TX resolution 7.8%; 2.9% is a byte-wise `eq_ignore_ascii_case` (in the multimap `TX` used when this was measured) and 1.4% the hash loop (`:417`); about 435 allocations. `%{tx.x}` builds a `Vec<VariableValue>` and a `VariableValue` just to copy bytes out (`crates/modsecurity/src/run_time_string.rs:105-110`).
-- Change: (a) macros and `setvar` read `tx.get()` and append directly; compare exactly first, then ignoring case. (b) TX names known at load (targets, macros, `setvar`) become slot indices.
+**P3. TX lookups without building a `VariableValue`.** *(a) done differently:* `TxVariables` keeps each variable as the `VariableValue` a rule reads, so a `TX:name` target shares it (fewer allocations, throughput unchanged by itself). Comparing names without case in place of the lowercased key each variable keeps was 2-3% slower and was left out. (b), slot indices for the TX names known at load, was not tried.
 
-**P4. Per-rule pre-check for `ctl:ruleRemoveTarget*`.** *3-4%. Size S, risk low.*
-- Evidence: `targets` + `removes_target` is 4.7% (`crates/modsecurity/src/eval/sec_rule.rs:39,146-151`, `crates/modsecurity/src/transaction/ctl.rs:66-74`). CRS rule 941010 runs `ctl:ruleRemoveTargetByTag=xss-perf-disable;REQUEST_FILENAME` on ordinary requests; from then on every later rule compares each target name and each value's key with the list.
-- Change: once per rule, find the ctl entries that apply to it (by id or tag); when none do, skip the per-target and per-value checks.
+**P4. Per-rule pre-check for `ctl:ruleRemoveTarget*`.** *Not done: nothing to gain now.* `removes_target` compares the name first (a length check in most cases) and looks at the rule's id or tags only when it is the same; a pre-check per rule would cost as much as the checks it saves.
 
 **P5. `t:utf8toUnicode` fast path.** *Done with P1*: the transformation does not run on a value that is ASCII without a NUL.
 
-**P6. Keep the debug level in the transaction.** *About 2%. Size S, no risk.* Every `ms_dbg!` goes through `Box<dyn DebugLog>` and two virtual calls (`crates/modsecurity/src/transaction.rs:397-399`, `crates/modsecurity/src/debug_log.rs:32`), about 5,000 times per transaction.
+**P6. Keep the debug level in the transaction.** *Not done: nothing to gain now.* The level check is about 0.5% of the samples (`debug_log.rs:83`).
 
 **P7. Skip `@rx` when the value is shorter than the pattern's minimum length.** *Done* (`Regex::too_short`; measured 6-8%, see REFACTORING.md).
 
-**P8. `setvar` and macro expansion without temporaries.** *2-3% (shared with P3a). Size S-M.* `set_var.rs:44` `into_owned`, `:51` `name().to_vec()` for a static name, `:97` `to_string`; the stored `Vec` is replaced, not reused; a fresh `Vec` per expansion (`run_time_string.rs:101-106`).
+**P8. `setvar` and macro expansion without temporaries.** *Done* for `setvar` (it keeps what the expansion borrows, and TX takes slices). Left: an expansion still builds a list of values and a `VariableValue` to read the first one (about 110 allocations per transaction).
 
-**P9. `@pmFromFile`.** *1.5-3% / 1%. Size S.* 71 calls per transaction on about 21 bytes, mostly in aho-corasick's contiguous NFA (`crates/modsecurity-operators/src/pm.rs:85-89`; up to 2,201 phrases). Return early when the input is shorter than the shortest phrase (free); a DFA up to a size bound costs memory and load time, not measured.
+**P9. `@pmFromFile`.** *Measured, no gain:* returning early for an input shorter than the shortest phrase changed nothing measurable (the automaton already rejects those quickly). A DFA was not tried.
 
-**P10. Tags and the match reference only as needed.** *1-1.5%. Size S.* `tag` allocates 160 times per transaction for rules that are mostly `nolog`; borrow literal tags, and write the reference straight into the message.
+**P10. Tags and the match reference only as needed.** *The reference is done* (offsets and origins are written into it directly). Tags are left: 28 allocations per transaction now, and borrowing a literal tag needs the rule's lifetime in `Action::evaluate`.
 
-**P11. `&VAR` counts without materialising values.** *About 1%. Size S.* A `count()` per source.
+**P11. `&VAR` counts without materialising values.** *Not done:* about 9 allocations per transaction now.
 
-**P12. Jump to the marker instead of walking to it.** *1-1.5%. Size S-M.* 236 steps per transaction are skipped one at a time with a string compare (`crates/modsecurity/src/eval/phase.rs:33-48`); the plan can map a marker to its step index per phase (keep the walk at debug level 9, for the "Skipped rule" lines).
+**P12. Jump to the marker instead of walking to it.** *Not done:* the walk is 0.4% of the samples since the plan folds the rules that always match. The marker itself is shared now (an `Arc<str>`), not copied at every `skipAfter`.
 
 **P13. One allocation per `VariableValue`** (after P2 and P3). *About 1%. Size M.* Each value is an `Arc<Inner>` plus a data `Vec` (`variable_value.rs:40-55`).
 
 **P14. A shared literal prefilter for `@rx`** (a direction, not measured). After P7, `@rx` is still about 20% of the time on short values that almost never match. Required literals per regex, extracted conservatively at load and tested in one multi-pattern pass per value. Gain unknown, bounded by the `@rx` share; risk high (the extraction must agree with PCRE2). Size L.
 
-**Together.** P2, P3, P5, P8, P10 and P11 remove about 1,700 of the 2,339 allocations per transaction. P1-P12 touch about a third of the request time: an estimated 20-30% more throughput at PL1, to be confirmed with the interleaved benchmark. Alternative allocators (measured earlier: snmalloc and jemalloc 9-12% in the library) help less once the allocation count is down.
+**State on 2026-12-08** (after the items above; `valgrind --tool=dhat` works now): about 757 allocations per upstream transaction, from 2,339 when this was profiled and 1,164 before the last batch. That batch measured 11.5% / 6.6% / 7.6% more throughput (upstream / corpus PL1 / corpus PL4). What allocates now: TX variables as they are first set (about 175: the value, its buffer and the lowercased key, for some 58 variables), macro expansion (about 130), the single valued variables as they are first set (60), request headers (about 50), transformation buffers of chained rules and `multiMatch` (about 70), tags (28). The profile's largest entry is `RuleRun::run` itself (17%), a fifth of it waiting for the memory of the rule's targets: the next step there is the layout of a rule's data (P3b, a rule's targets next to each other), not another temporary.
 
 ### Not measured
 Any gain (no source edits); cache and branch misses; JIT time per phase or rule; the cost of the short rejected regex calls (P7); memory and load time of an aho-corasick DFA (P9); nginx, x86-64 and multi-threaded runs. The no-op rate of transformations and the minimum-length figures come from the upstream request only. Profiles are single runs on a machine that was not idle. Artifacts: `target/prof2/` (not versioned).
