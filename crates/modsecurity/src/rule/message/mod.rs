@@ -24,6 +24,7 @@ use std::io::Write;
 
 use crate::operators::operator::Operator;
 use crate::rule::Rule;
+use crate::variables::variable_origin::VariableOrigin;
 use crate::variables::variable_value::VariableValue;
 
 /// A match of a rule's operator: what the match message is made of. Most
@@ -250,13 +251,24 @@ impl<'r> RuleMessage<'r> {
         self.reference_len += piece.len();
     }
 
-    /// Adds where a match is in the value, `o<offset>,<len>`: written while
-    /// there is room, only counted after (a value can have a match at each
-    /// of its bytes).
+    /// Adds where a match is in the value, `o<offset>,<len>`.
     pub(crate) fn push_match_offset(&mut self, offset: usize, len: usize) {
+        self.push_position('o', offset, len);
+    }
+
+    /// Adds where the matched value comes from in the request,
+    /// `v<offset>,<len>`.
+    pub(crate) fn push_origin(&mut self, origin: VariableOrigin) {
+        self.push_position('v', origin.offset, origin.length);
+    }
+
+    /// Adds `<kind><offset>,<len>`: written while there is room, only
+    /// counted after (a value can have a match at each of its bytes, and
+    /// an origin for each argument of the request).
+    fn push_position(&mut self, kind: char, offset: usize, len: usize) {
         if self.reference.len() < REFERENCE_SHOWN {
             // Writing to a `Vec` cannot fail.
-            let _ = write!(self.reference, "o{offset},{len}");
+            let _ = write!(self.reference, "{kind}{offset},{len}");
             self.reference.truncate(REFERENCE_SHOWN);
         }
         self.reference_len += 2 + decimal_digits(offset) + decimal_digits(len);

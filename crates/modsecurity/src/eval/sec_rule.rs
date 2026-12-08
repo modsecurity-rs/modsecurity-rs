@@ -77,8 +77,8 @@ impl<'a> RuleRun<'_, 'a> {
                         let operator = &sec_rule.operator.op;
                         let param = sec_rule.operator.message_param(self.t, rule);
                         self.rm.matched = Some(Matched { operator, param, value: v.clone() });
-                        for i in v.origin() {
-                            self.rm.push_reference(i.to_text().as_bytes());
+                        for &origin in v.origin() {
+                            self.rm.push_origin(origin);
                         }
                         match path {
                             TransformationPath::Step(p) => self.rm.push_reference(p.as_bytes()),
