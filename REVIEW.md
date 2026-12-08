@@ -103,9 +103,9 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 
 ### C12. The regression runner accepts more than it says
 - **Where:** `crates/modsecurity/src/bin/regression_tests.rs` (`parser_error_matches`).
-- **What:** `parser_error_matches` returns `true` for any produced error when the expected text mentions a syntax error. Checked: four tests take that path with an error that is not worded as a syntax error (three `id:` values in `action-id.json`, `SecUnicodeMapFile` in `issue-1941.json`), all four refusals of the right thing with a more specific message; there is no criterion for "from the syntax stage" short of listing our messages. Collections persist between the tests of one run (the file is a process singleton).
+- **What:** `parser_error_matches` returns `true` for any produced error when the expected text mentions a syntax error. Checked: four tests take that path with an error that is not worded as a syntax error (three `id:` values in `action-id.json`, `SecUnicodeMapFile` in `issue-1941.json`), all four refusals of the right thing with a more specific message; there is no criterion for "from the syntax stage" short of listing our messages. With LMDB or redb the collections persist between the tests of one run (the file is a process singleton).
 - **Done:** one `Verdict` enum; the `automake` mode and the removal of the LMDB file, which did nothing, are gone.
-- **Left:** namespace the collection keys per test.
+- **Looked at, left:** collections only outlive a test in the LMDB / redb builds (each test has its own `ModSecurity`, and the in-memory store with it). Namespacing by `SecWebAppId` would collide with the tests that set it or read `WEBAPPID`.
 
 ### C13. Sentinels and flag-encoded state in the multipart parser
 - **Multipart:** `value_offset` and `FilePart::offset` use 0 as "not set"; `unmatched_boundary: u8` holds 1 or 2 (the value of `MULTIPART_UNMATCHED_BOUNDARY`); `MultipartPart` carries six filename fields for every form field. (`Uploads::file_limit` / `file_mode` are 0 when not set, which is also what `SecUploadFileLimit 0` means: left.)
