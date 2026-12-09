@@ -23,6 +23,9 @@
 #   PORT (default 8080), BACKEND_PORT (default 8000), FTW_ARGS (extra args),
 #   RETRIES (default 3): how often tests that failed are run again, alone;
 #   a test fails the suite only if it fails every time (0: no reruns).
+#   WAF_CONF_EXTRA: a file of directives added to modsecurity-override.conf,
+#   which is read after modsecurity.conf and before CRS (e.g. to run the
+#   suite with SecAuditLogFormat JSON and SecAuditLogEncryptedParts).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -98,7 +101,11 @@ export MODSEC_RULE_ENGINE=DetectionOnly MODSEC_REQ_BODY_ACCESS=on \
     MODSEC_DEFAULT_PHASE1_ACTION="phase:1,pass,log,tag:'\${MODSEC_TAG}'" \
     MODSEC_DEFAULT_PHASE2_ACTION="phase:2,pass,log,tag:'\${MODSEC_TAG}'"
 envsubst < "$CRS_DOCKER_DIR/src/etc/modsecurity.d/modsecurity.conf" > "$conf/modsecurity.conf"
-: > "$conf/modsecurity-override.conf"
+if [ -n "${WAF_CONF_EXTRA:-}" ]; then
+    cp "$WAF_CONF_EXTRA" "$conf/modsecurity-override.conf"
+else
+    : > "$conf/modsecurity-override.conf"
+fi
 # The plugin includes are comments in the template; the image uncomments
 # them when it starts.
 sed -e "s#/etc/modsecurity.d#$conf#g" -e 's%^# \(Include .*/plugins/\)%\1%' \
