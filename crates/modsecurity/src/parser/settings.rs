@@ -6,7 +6,7 @@
 //! (the forms of the `modsecurity-seclang` crate's `value` module, or a
 //! choice of words) and what it does.
 
-use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType};
+use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType, Parts};
 use crate::parser::build::{Builder, Res, load_with};
 use crate::parser::syntax;
 use crate::parser::syntax::value::{self, Class::*, Pattern, Pattern::*, Quotes, Quotes::*, Refused};
@@ -156,6 +156,9 @@ fn unsupported(form: Form, message: &'static str) -> Option<Directive> {
     Some(Directive { form, effect: Effect::Unsupported(message) })
 }
 
+#[cfg(not(feature = "audit-log-encryption"))]
+const NO_AUDIT_LOG_ENCRYPTION: &str = "This version of ModSecurity was not compiled with audit log encryption support.";
+
 const BODY_LIMIT_ACTIONS: &[(&str, BodyLimitAction)] =
     &[("ProcessPartial", BodyLimitAction::ProcessPartial), ("Reject", BodyLimitAction::Reject)];
 
@@ -169,6 +172,22 @@ fn directive(keyword: &str) -> Option<Directive> {
         ),
         "secauditlog" => text(PATH, |p, path| p.audit_log.set_file_path1(&path)),
         "secauditlog2" => text(&[(Sep(Path), Double)], |p, path| p.audit_log.set_file_path2(&path)),
+        "secauditlogencryptedparts" => value(&[(Sep(AuditParts), Double), (SepQuoted(AuditParts), Double)], |b, v| {
+            // A and Z say which entry it is.
+            if Parts::from_letters(&v.text).intersects(Parts::A | Parts::Z) {
+                return b.fail("SecAuditLogEncryptedParts: parts A and Z cannot be encrypted.");
+            }
+            b.driver.rules.properties.audit_log.set_encrypted_parts(&v.text);
+            Ok(())
+        }),
+        "secauditlogencryptionkey" => value(PATH, |b, v| b.audit_log_encryption_key(&v.text)),
+        #[cfg(feature = "audit-log-encryption")]
+        "secauditlogencryptioncipher" => {
+            use crate::audit_log::encryption::Cipher;
+            choice(&Cipher::ALL, |p, c| p.audit_log.set_encryption_cipher(c))
+        }
+        #[cfg(not(feature = "audit-log-encryption"))]
+        "secauditlogencryptioncipher" => value(FREE_TEXT_LINE, |b, _| b.fail(NO_AUDIT_LOG_ENCRYPTION)),
         "secauditlogdirmode" => {
             mode(&[(Sep(Number), Double), (SepQuoted(Number), Double)], "SecAuditLogDirMode", |p, m| {
                 p.audit_log.set_storage_dir_mode(m)
@@ -408,6 +427,31 @@ impl Builder<'_, '_> {
             Err(err) => return self.fail(&format!("Failed to load the GeoDB from: {}. {}", file, err)),
         }
         Ok(())
+    }
+
+    /// `SecAuditLogEncryptionKey <file>`: the public key (PEM) the
+    /// encrypted parts of the audit log are encrypted to.
+    #[cfg(feature = "audit-log-encryption")]
+    fn audit_log_encryption_key(&mut self, v: &str) -> Res<()> {
+        let lookup = find_resource(v, &self.file_name());
+        let Some(file) = lookup.path else {
+            return self.fail_to_open(v, &lookup.looked_at);
+        };
+        let key = std::fs::read(&file)
+            .map_err(|e| e.to_string())
+            .and_then(|pem| crate::audit_log::encryption::PublicKey::from_pem(&pem));
+        match key {
+            Ok(key) => {
+                self.driver.rules.properties.audit_log.set_encryption_key(key);
+                Ok(())
+            }
+            Err(error) => self.fail(&format!("Failed to load the audit log encryption key {file}: {error}")),
+        }
+    }
+
+    #[cfg(not(feature = "audit-log-encryption"))]
+    fn audit_log_encryption_key(&mut self, _: &str) -> Res<()> {
+        self.fail(NO_AUDIT_LOG_ENCRYPTION)
     }
 
     /// `SecUnicodeMapFile <file> <code page>`

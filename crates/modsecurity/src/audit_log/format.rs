@@ -16,7 +16,20 @@ use modsecurity_compat::json::JsonGen;
 pub(crate) fn entry(audit: &AuditLog, t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     match audit.format {
         Some(AuditLogFormat::Json) => json(t, parts),
-        _ => native(t, parts, &format!("-{}--", generate_boundary()), &audit.prefix),
+        _ => {
+            // The native format has no place for an encrypted entry: what
+            // is to be encrypted is left out.
+            let encrypted = audit.encrypted_parts() & parts;
+            if !encrypted.is_empty() {
+                crate::ms_dbg!(
+                    t,
+                    1,
+                    "Audit log parts {} are left out: SecAuditLogEncryptedParts needs SecAuditLogFormat JSON.",
+                    encrypted.letters()
+                );
+            }
+            native(t, parts - encrypted, &format!("-{}--", generate_boundary()), &audit.prefix)
+        }
     }
 }
 
@@ -28,14 +41,20 @@ fn timestamp(t: &Transaction<'_>) -> String {
 /// The index line of the native audit log format for an entry stored
 /// in its own file (`SecAuditLogType Concurrent`).
 pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize, md5: &str) -> Vec<u8> {
+    // With part B encrypted, what the line takes from the request headers
+    // (but the host) and the query string are only in the encrypted entry.
+    let b_encrypted = t.rules.properties.audit_log.encrypted_parts().contains(Parts::B);
     // A request header, or `-`.
     let header = |name: &[u8]| {
         let value = t.vars.request_headers.resolve_first(name);
         let logged = value.as_ref().map(|value| t.logged_request_header(name, value));
         dash_if_empty(logged.as_deref()).to_vec()
     };
-    let (host, referer, user_agent) = (header(b"Host"), header(b"REFERER"), header(b"User-Agent"));
-    let remote_user = crate::variables::computed::remote_user_name(t);
+    let hidden_header = |name: &[u8]| if b_encrypted { b"-".to_vec() } else { header(name) };
+    let (host, referer, user_agent) = (header(b"Host"), hidden_header(b"REFERER"), hidden_header(b"User-Agent"));
+    let remote_user = if b_encrypted { Vec::new() } else { crate::variables::computed::remote_user_name(t) };
+    let uri = t.logged_uri();
+    let uri = if b_encrypted { limit_to_path(&uri) } else { &uri[..] };
     let status_and_length = format!("{} {}", t.http.http_code_returned, t.http.response_body.len());
     // The referer is written twice, as the C++ library writes it: tools
     // that read the index count its fields.
@@ -50,7 +69,7 @@ pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize
         b" \"",
         dash_if_empty(Some(t.vars.request_method.value())),
         b" ",
-        &t.logged_uri(),
+        uri,
         b" HTTP/",
         t.http.http_version.as_bytes(),
         b"\" ",
@@ -217,10 +236,54 @@ fn json_headers(g: &mut JsonGen, headers: Vec<(Vec<u8>, Vec<u8>)>) {
 }
 
 /// The audit log entry in the JSON format, with the given parts.
+///
+/// With `SecAuditLogEncryptedParts`, the entry as it would be written
+/// without encryption is sealed (see `encryption`), and the entry written
+/// leaves the encrypted parts out (part H keeps its messages, their request
+/// data masked) and has the sealed one in `transaction.encrypted`.
 pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
+    let encrypted = t.rules.properties.audit_log.encrypted_parts() & parts;
+    if encrypted.is_empty() {
+        return json_entry(t, parts, Parts::empty(), |_| Ok(()));
+    }
+    #[cfg(feature = "audit-log-encryption")]
+    if let Some((key, cipher)) = t.rules.properties.audit_log.encryption() {
+        let whole = json_entry(t, parts, Parts::empty(), |_| Ok(()));
+        let whole = whole.strip_suffix(b"\n").unwrap_or(&whole);
+        let mut failed = None;
+        let entry = json_entry(t, parts, encrypted, |g| {
+            g.string(b"encrypted");
+            super::encryption::write_sealed_entry(g, key, cipher, encrypted, t.id.as_bytes(), whole)
+                .map_err(|error| failed = Some(error))
+        });
+        // An entry that cannot be sealed is not written in clear.
+        if let Some(error) = failed {
+            crate::ms_dbg!(t, 1, "Cannot encrypt the audit log entry: {}", error);
+            return Vec::new();
+        }
+        return entry;
+    }
+    crate::ms_dbg!(
+        t,
+        1,
+        "Audit log parts {} are left out: SecAuditLogEncryptedParts without SecAuditLogEncryptionKey.",
+        encrypted.letters()
+    );
+    json_entry(t, parts, encrypted, |_| Ok(()))
+}
+
+/// The JSON entry with `parts`, without what `hidden` (of `parts`) has;
+/// `end` writes the last keys of `transaction`.
+fn json_entry(
+    t: &Transaction<'_>,
+    parts: Parts,
+    hidden: Parts,
+    end: impl FnOnce(&mut JsonGen) -> Result<(), ()>,
+) -> Vec<u8> {
     let ts = strftime_local(t.time_stamp, "%c");
     let server_id = crate::server_id::server_id();
     let mut g = JsonGen::new();
+    let shown = |part: Parts| parts.contains(part) && !hidden.contains(part);
 
     g.map_open();
     g.string(b"transaction");
@@ -247,15 +310,23 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     g.add("method", dash_if_empty(Some(t.vars.request_method.value())));
     g.add("http_version", t.http.http_version.as_bytes());
     g.add("hostname", t.http.request_host_name.as_bytes());
-    g.add("uri", &t.logged_uri());
+    // The query string is request data: with part B encrypted, only in
+    // the encrypted entry.
+    if hidden.contains(Parts::B) {
+        g.add("uri", limit_to_path(&t.logged_uri()));
+    } else {
+        g.add("uri", &t.logged_uri());
+    }
     // Part I, the body without the content of uploaded files, replaces
     // part C: with both, the body is the whole one.
     if parts.contains(Parts::C) {
-        g.add("body", to_hex_if_needed(&t.logged_request_body(), false).as_bytes());
-    } else if parts.contains(Parts::I) {
+        if shown(Parts::C) {
+            g.add("body", to_hex_if_needed(&t.logged_request_body(), false).as_bytes());
+        }
+    } else if shown(Parts::I) {
         g.add("body", to_hex_if_needed(&t.logged_compact_request_body(), false).as_bytes());
     }
-    if parts.contains(Parts::B) {
+    if shown(Parts::B) {
         let mut l = Vec::new();
         t.vars.request_headers.resolve(&mut l);
         let logged = |h: &VariableValue| {
@@ -269,11 +340,11 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     // response
     g.string(b"response");
     g.map_open();
-    if parts.contains(Parts::E) {
+    if shown(Parts::E) {
         g.add("body", &t.http.response_body);
     }
     g.add_num("http_code", t.http.http_code_returned.into());
-    if parts.contains(Parts::F) {
+    if shown(Parts::F) {
         let mut l = Vec::new();
         t.vars.response_headers.resolve(&mut l);
         let logged = |h: &VariableValue| (h.key().to_vec(), t.logged_response_header(h.key(), h.value()).into_owned());
@@ -300,14 +371,22 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         g.string(b"messages");
         g.array_open();
         for message in t.outcome.rule_messages.iter().filter(|m| m.audit_log) {
-            message.write_json(t, &mut g);
+            message.write_json(t, &mut g, hidden.contains(Parts::H));
         }
         g.array_close();
     }
 
+    if end(&mut g).is_err() {
+        return Vec::new();
+    }
     g.map_close();
     g.map_close();
     let mut log = g.into_buf();
     log.push(b'\n');
     log
+}
+
+/// The path of a URI: what comes before its query string.
+fn limit_to_path(uri: &[u8]) -> &[u8] {
+    uri.iter().position(|&b| b == b'?').map_or(uri, |end| &uri[..end])
 }

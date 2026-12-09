@@ -134,6 +134,7 @@ Each optional part of the C++ build is a cargo feature, on by default:
 | `lmdb` | persistent collections (`IP`, `SESSION`, `USER`, ...) shared between processes |
 | `ssdeep` | `@fuzzyHash` |
 | `https-client` | `SecRemoteRules`, the HTTPS audit log, remote `@pmFromFile` lists |
+| `audit-log-encryption` | parts of the JSON audit log encrypted to a public key (`SecAuditLogEncryptedParts`), and `modsec-audit-decrypt` |
 
 `--no-default-features` builds the core alone. Off by default: `redb` (the
 persistent collections in a pure Rust store instead of LMDB), `http` and
@@ -157,6 +158,8 @@ a change.
   happens to a request
 - [MIGRATION.md](MIGRATION.md): what differs from the C++ library, and why
 - [REFACTORING.md](REFACTORING.md): the design history
+- [docs/audit-log-encryption.md](docs/audit-log-encryption.md): the audit
+  log with the request data encrypted to a public key
 - [docs/lua-transformation.md](docs/lua-transformation.md): transformations
   written in Lua (`t:lua:script.lua`)
 - [PLAN.md](PLAN.md): open questions and what was decided against

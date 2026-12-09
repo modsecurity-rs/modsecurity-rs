@@ -1,11 +1,13 @@
 //! A rule message as text: the error log line, and the lines of the `H`
 //! part of the native audit log. The values the `sanitize*` actions hide
-//! are hidden (see `Transaction::logged_text`).
+//! are hidden (see `Transaction::logged_text`), and the request data is
+//! masked when part H of the audit log is encrypted (its values are then
+//! only in the encrypted entry).
 
 use std::borrow::Cow;
 use std::ops::Range;
 
-use super::RuleMessage;
+use super::{MASK, RuleMessage};
 use crate::transaction::Transaction;
 use crate::utils::string::{limit_to, to_hex_if_needed};
 
@@ -63,6 +65,9 @@ impl RuleMessage<'_> {
         self.matched.as_ref().map_or_else(Vec::new, |m| {
             let param = t.logged_text(&m.param);
             let key = t.logged_text(m.value.key_with_collection());
+            if masks(t) {
+                return m.operator.resolve_match_message(&param, &escape_quotes(&key), MASK);
+            }
             let value = t.logged_text(m.value.value());
             m.operator.resolve_match_message(&param, &escape_quotes(&key), &escape_quotes(&value))
         })
@@ -78,9 +83,13 @@ impl RuleMessage<'_> {
         push(format!(" [id \"{}\"]", r.logged_id()).as_bytes());
         push(format!(" [rev \"{}\"]", to_hex_if_needed(r.metadata().rev.as_bytes(), true)).as_bytes());
         push(b" [msg \"");
-        push(&escape_quotes_in(&t.logged_text(&self.message), &self.message_expanded));
+        if masks(t) {
+            push(&t.logged_text(&self.masked_message()));
+        } else {
+            push(&escape_quotes_in(&t.logged_text(&self.message), &self.message_expanded));
+        }
         push(b"\"]");
-        let data = t.logged_text(&self.data);
+        let data = t.logged_text(if masks(t) { self.masked_data() } else { &self.data });
         push(format!(" [data \"{}\"]", to_hex_if_needed(&limit_to(200, &data), true)).as_bytes());
         // 0 without a severity.
         push(format!(" [severity \"{}\"]", self.severity.unwrap_or(0)).as_bytes());
@@ -117,6 +126,12 @@ impl RuleMessage<'_> {
         msg.extend_from_slice(format!(" [unique_id \"{}\"]", t.id).as_bytes());
         msg
     }
+}
+
+/// Whether the request data of the messages of `t` is masked: part H of
+/// the audit log is encrypted.
+fn masks(t: &Transaction<'_>) -> bool {
+    t.rules.properties.audit_log.masks_message_data()
 }
 
 /// Writes `value` to `out` with its quotes and backslashes written `\x22`

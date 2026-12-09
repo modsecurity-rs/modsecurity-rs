@@ -88,6 +88,14 @@ pub mod internal {
     pub use crate::rules_set::plan::Folding;
     pub use crate::utils::string::to_hex_if_needed;
     pub use modsecurity_compat::json::{JsonValue, parse_tree};
+    /// Audit log encryption: the keys, and the entries' decryption
+    /// (`modsec-audit-decrypt`).
+    #[cfg(feature = "audit-log-encryption")]
+    pub mod audit_log_encryption {
+        pub use crate::audit_log::encryption::{
+            Cipher, Curve, PrivateKey, PublicKey, Sealed, decrypt_entry, open, seal,
+        };
+    }
     pub use modsecurity_native::regex::Regex;
 
     use crate::{DebugLog, RuleMessage, RulesSet, Transaction};

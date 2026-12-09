@@ -612,6 +612,9 @@ fn generated_lines(tmp: &str) -> Vec<String> {
         "SecAuditLogRelevantStatus",
         "SecAuditLogPrefix",
         "SecAuditLogType",
+        "SecAuditLogEncryptedParts",
+        "SecAuditLogEncryptionKey",
+        "SecAuditLogEncryptionCipher",
         "SecUploadKeepFiles",
         "SecUploadFileLimit",
         "SecUploadFileMode",
@@ -1166,4 +1169,19 @@ fn a_key_in_single_quotes_is_inside_them() {
     assert_eq!(removed("ruleRemoveTargetByTag=t;ARGS:'foo'"), None);
     assert_eq!(removed("ruleRemoveTargetById=1;ARGS:foo"), None);
     assert_eq!(removed("ruleRemoveTargetById=1;ARGS:'bar'"), Some(403));
+}
+
+/// Without the `audit-log-encryption` feature, the directives that would
+/// encrypt the audit log are refused: a configuration that asks for
+/// encryption does not load and write the entries in clear.
+#[cfg(not(feature = "audit-log-encryption"))]
+#[test]
+fn audit_log_encryption_without_the_feature() {
+    for conf in
+        ["SecAuditLogEncryptionKey /etc/modsecurity/audit-log.pem\n", "SecAuditLogEncryptionCipher AES-128-GCM\n"]
+    {
+        let (n, err) = load(conf, "t");
+        assert_eq!(n, -1, "{conf}");
+        assert!(err.contains("not compiled with audit log encryption support"), "{err}");
+    }
 }

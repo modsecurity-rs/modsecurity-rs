@@ -131,6 +131,7 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
 | system libxml2 | same | thin `extern "C"` bindings in the modules that use them |
 | — | libfuzzy | ssdeep in Rust (`modsecurity-operators/src/ssdeep.rs`), from the published description of the algorithm; its tests compare it with libfuzzy |
 | `libc`, `bstr` | — | POSIX calls; byte-string helpers |
+| `hpke`, `pkcs8`, `sec1`, `sha2`, `base64` (feature `audit-log-encryption`) | — | audit log encryption (new, not in C++): HPKE (RFC 9180) and the PEM keys of `openssl genpkey` |
 | `jiff` | libc `localtime_r`/`strftime` | local time zone and timestamp formatting (C-locale output) |
 | `aho-corasick` | ACMP (`acmp.cc`) | the phrase matcher of `@pm` (an intentional deviation, see below) |
 | `prefix-trie`, `ipnet` | the crit-bit tree of `msc_tree.c` | the networks of an `@ipMatch` list (an intentional deviation, see below) |
@@ -1290,6 +1291,21 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   upstream #2340. Regression tests:
   `audit_log::tests::json_entry_has_the_time_in_utc_iso8601`,
   `utils::system::tests::iso8601_utc_is_utc`.
+- **The audit log can be encrypted** (new, not in C++):
+  `SecAuditLogEncryptionKey`, `SecAuditLogEncryptedParts` and
+  `SecAuditLogEncryptionCipher` encrypt parts of the JSON audit log entry
+  to a public key (HPKE), see `docs/audit-log-encryption.md`. C++ refuses
+  the directives. With part H encrypted, the rule messages in the audit
+  log, the error log and the intervention log show `[encrypted]` for the
+  matched value, `logdata` and the macro values in `msg`; with part B
+  encrypted, the Concurrent index line has `-` for the referer, user agent
+  and user, and the uri without its query string. Parts to encrypt that
+  cannot be (no key, native format) are left out, never written in clear.
+  Nothing changes without the directives. *Why:* the audit log carries
+  credentials and personal data to wherever logs go. Regression tests:
+  `audit_log::encrypted_entry_tests`, `audit_log::encryption::tests`,
+  `tests/audit_log_decrypt.rs`,
+  `parser::tests::audit_log_encryption_without_the_feature`.
 - **The JSON body processor's error is one line.** *C++:*
   `REQBODY_ERROR_MSG` is yajl's text with its trailing line feed ("JSON
   parsing error: parse error: trailing garbage\n", logged as `\x0a`), and

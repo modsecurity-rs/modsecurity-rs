@@ -38,6 +38,11 @@ pub struct Matched<'r> {
     pub(crate) value: VariableValue,
 }
 
+/// What the logs write in the place of request data when part H of the
+/// audit log is encrypted: the value that matched, `logdata`, the values of
+/// the macros of `msg`.
+pub(crate) const MASK: &[u8] = b"[encrypted]";
+
 /// The bytes of a reference and of `logdata` the logs show (the rest is
 /// counted: `(12 characters omitted)`).
 pub(crate) const REFERENCE_SHOWN: usize = 200;
@@ -57,7 +62,8 @@ pub struct RuleMessage<'r> {
     pub(crate) matched: Option<Matched<'r>>,
     pub(crate) message: Vec<u8>,
     /// Where in `message` the values of its macros are: what comes from
-    /// the transaction. The text logs escape the quotes there.
+    /// the transaction. The text logs escape the quotes there, and an
+    /// encrypted part H masks them.
     pub(crate) message_expanded: Vec<std::ops::Range<usize>>,
     /// Whether the message goes to the server log, when `log` or `nolog`
     /// said so: see [`RuleMessage::server_logged`].
@@ -116,6 +122,27 @@ impl<'r> RuleMessage<'r> {
         self.matched.as_ref().map_or_else(Vec::new, |m| {
             m.operator.resolve_match_message(&m.param, m.value.key_with_collection(), m.value.value())
         })
+    }
+
+    /// The request data of the message masked, as the logs write it when
+    /// part H of the audit log is encrypted (`SecAuditLogEncryptedParts`):
+    /// `msg` with the values of its macros masked.
+    pub(crate) fn masked_message(&self) -> Vec<u8> {
+        let mut masked = Vec::with_capacity(self.message.len());
+        let mut at = 0;
+        for range in &self.message_expanded {
+            masked.extend_from_slice(&self.message[at..range.start]);
+            masked.extend_from_slice(MASK);
+            at = range.end;
+        }
+        masked.extend_from_slice(&self.message[at..]);
+        masked
+    }
+
+    /// `logdata` masked (see [`Self::masked_message`]): all of it, as it
+    /// is made of the request; empty when it is.
+    pub(crate) fn masked_data(&self) -> &[u8] {
+        if self.data.is_empty() { b"" } else { MASK }
     }
 
     // --- the rule ---

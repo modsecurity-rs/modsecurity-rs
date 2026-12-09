@@ -2855,3 +2855,45 @@ One commit per item; none changes behavior unless it says so.
   step). Measured together: 1,164 to 757 allocations per transaction,
   and 11.5% / 6.6% / 7.6% more throughput (upstream, corpus PL1, corpus
   PL4).
+
+## Audit log encryption (new, not in C++)
+
+`SecAuditLogEncryptionKey`, `SecAuditLogEncryptedParts` and
+`SecAuditLogEncryptionCipher` encrypt chosen parts of the JSON audit log to
+a public key with HPKE (RFC 9180); `docs/audit-log-encryption.md` is the
+user's guide. The design follows the audit log's own model, parts and
+directives, rather than a per-field scheme:
+
+- **The unit is the part.** `SecAuditLogEncryptedParts` takes the letters
+  of `SecAuditLogParts`, so a part is written in clear, written encrypted,
+  or not written. A and Z cannot be encrypted (A places the entry).
+  C and I are the same body, so one encrypted encrypts both
+  (`AuditLog::encrypted_parts`).
+- **One sealed entry.** The entry as it would be written without
+  encryption is sealed whole into `transaction.encrypted`; the clear
+  entry is that entry without the encrypted parts. Decrypting gives the
+  entry back byte for byte, so whatever reads the audit log today reads a
+  decrypted one unchanged, and there is one ciphertext per entry instead
+  of one per field (one HPKE key exchange per logged entry).
+- **Part H is masked, not removed.** Messages are what makes the log
+  useful without the key, so they stay, with the request data in them
+  replaced by `[encrypted]`: the matched value, `logdata`, and the
+  ranges of `msg` that macros expanded (`RunTimeString::expand_with`
+  records every macro range for this). The error log and the
+  intervention log follow H (`AuditLog::masks_message_data`), and the
+  Concurrent index line follows B.
+- **Fail-closed.** A part to encrypt is never written in clear: with no
+  key, or with the native format (no place for the sealed entry), it is
+  left out and the debug log says so; a sealing error drops the entry. A
+  cross-directive check at load time was not possible, because nginx
+  loads a location's rules before it merges them with the server's.
+- **The cipher is a directive, the key exchange comes from the key.**
+  X25519 or P-256 keys, as `openssl genpkey` writes them; the key id in
+  the entry is OpenSSL's SHA-256 fingerprint of the public key, so key
+  rotation is a matter of keeping old private keys.
+- **Behind a feature.** `audit-log-encryption` (default on) brings `hpke`,
+  `pkcs8`, `sec1`, `sha2` and `base64`; without it the key and cipher
+  directives are refused. `modsec-audit-decrypt` (a binary of the engine
+  crate) opens the entries; the C API is unchanged.
+
+Not done yet: the native format, and `ctl:auditLogEncryptedParts`.

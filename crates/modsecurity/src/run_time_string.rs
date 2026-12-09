@@ -103,9 +103,9 @@ impl RunTimeString {
     }
 
     /// [`Self::expand_in_rule`], with where in the result the values of
-    /// its macros that have a quote or a backslash are added to
-    /// `expanded`: the parts that come from the transaction and that a
-    /// text log must escape (the others need nothing, and are not listed).
+    /// its macros are added to `expanded`: the parts that come from the
+    /// transaction, which a text log escapes and an encrypted audit log
+    /// masks.
     pub fn expand_marked(&self, t: &Transaction<'_>, rule: &Rule, expanded: &mut Vec<Range<usize>>) -> Vec<u8> {
         self.expand_with(t, Some(rule), Some(expanded)).into_owned()
     }
@@ -131,9 +131,7 @@ impl RunTimeString {
                     if let Some(first) = values.first() {
                         let start = s.len();
                         s.extend_from_slice(first.value());
-                        if let Some(expanded) = expanded.as_deref_mut()
-                            && s[start..].iter().any(|&c| c == b'"' || c == b'\\')
-                        {
+                        if let Some(expanded) = expanded.as_deref_mut() {
                             expanded.push(start..s.len());
                         }
                     }

@@ -1,6 +1,10 @@
 //! The audit log: its configuration (`SecAuditEngine`, `SecAuditLog*`),
 //! which transactions are relevant, and the writers that save them.
 
+#[cfg(all(test, feature = "audit-log-encryption"))]
+mod encrypted_entry_tests;
+#[cfg(feature = "audit-log-encryption")]
+pub mod encryption;
 pub mod format;
 pub mod writer;
 
@@ -86,6 +90,15 @@ pub struct AuditLog {
     writer: Option<Writer>,
     /// Rules have at least one `ctl:auditEngine` action On or RelevantOnly.
     ctl_audit_engine_active: bool,
+
+    /// `SecAuditLogEncryptionKey`, when set.
+    #[cfg(feature = "audit-log-encryption")]
+    encryption_key: Option<Arc<encryption::PublicKey>>,
+    /// `SecAuditLogEncryptedParts`, when set.
+    encrypted_parts: Option<Parts>,
+    /// `SecAuditLogEncryptionCipher`, when set.
+    #[cfg(feature = "audit-log-encryption")]
+    encryption_cipher: Option<encryption::Cipher>,
 }
 
 bitflags::bitflags! {
@@ -152,6 +165,13 @@ impl Parts {
             .iter()
             .filter(|(c, _)| b.contains(c) || b.contains(&c.to_ascii_lowercase()))
             .fold(Parts::empty(), |acc, (_, p)| acc | *p)
+    }
+}
+
+impl Parts {
+    /// The letters of the parts, in order (`ABCFHZ`).
+    pub fn letters(self) -> String {
+        "ABCDEFGHIJKZ".chars().filter(|&c| self.contains(Parts::from_letters(&c.to_string()))).collect()
     }
 }
 
@@ -233,6 +253,48 @@ impl AuditLog {
 
     pub fn set_type(&mut self, audit_type: AuditLogType) {
         self.audit_type = Some(audit_type);
+    }
+
+    #[cfg(feature = "audit-log-encryption")]
+    pub fn set_encryption_key(&mut self, key: encryption::PublicKey) {
+        self.encryption_key = Some(Arc::new(key));
+    }
+
+    /// `SecAuditLogEncryptedParts`. A part listed here is never written in
+    /// clear: without a key to encrypt it with (`SecAuditLogEncryptionKey`,
+    /// which may come from another configuration merged later), or in the
+    /// native format, which has no place for an encrypted entry, the entry
+    /// leaves it out.
+    pub fn set_encrypted_parts(&mut self, parts: &str) {
+        self.encrypted_parts = Some(Parts::from_letters(parts));
+    }
+
+    #[cfg(feature = "audit-log-encryption")]
+    pub fn set_encryption_cipher(&mut self, cipher: encryption::Cipher) {
+        self.encryption_cipher = Some(cipher);
+    }
+
+    /// The parts written encrypted (`SecAuditLogEncryptedParts`, none when
+    /// not set). C and I are both the request body (I without the uploaded
+    /// files): either one encrypted encrypts both, so that the one in
+    /// clear does not show what the other hides.
+    pub fn encrypted_parts(&self) -> Parts {
+        let parts = self.encrypted_parts.unwrap_or(Parts::empty());
+        if parts.intersects(Parts::C | Parts::I) { parts | Parts::C | Parts::I } else { parts }
+    }
+
+    /// The key and the cipher to encrypt with, when parts are encrypted.
+    #[cfg(feature = "audit-log-encryption")]
+    pub(crate) fn encryption(&self) -> Option<(&encryption::PublicKey, encryption::Cipher)> {
+        let key = self.encryption_key.as_deref().filter(|_| !self.encrypted_parts().is_empty())?;
+        Some((key, self.encryption_cipher.unwrap_or_default()))
+    }
+
+    /// Whether the request data of the rule messages is masked wherever
+    /// they are written (the error log, the intervention, the audit log):
+    /// when part H is encrypted, that data is only in the encrypted entry.
+    pub fn masks_message_data(&self) -> bool {
+        self.encrypted_parts().contains(Parts::H)
     }
 
     /// (Re)creates the writer for the configured type. The `Err` carries
@@ -336,6 +398,12 @@ impl AuditLog {
         self.status = from.status.or(self.status);
         self.parts = from.parts.or(self.parts);
         self.format = from.format.or(self.format);
+        #[cfg(feature = "audit-log-encryption")]
+        {
+            self.encryption_key = from.encryption_key.clone().or(self.encryption_key.take());
+            self.encryption_cipher = from.encryption_cipher.or(self.encryption_cipher);
+        }
+        self.encrypted_parts = from.encrypted_parts.or(self.encrypted_parts);
 
         self.ctl_audit_engine_active |= from.ctl_audit_engine_active;
 

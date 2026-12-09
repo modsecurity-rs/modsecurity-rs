@@ -15,7 +15,7 @@ crate-type = ["cdylib", "staticlib"]
 
 [features]
 # The engine's features, forwarded (see the engine's Cargo.toml).
-default = ["libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client"]
+default = ["libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption"]
 libxml2 = ["engine/libxml2"]
 lua = ["engine/lua"]
 maxmind = ["engine/maxmind"]
@@ -25,6 +25,7 @@ ssdeep = ["engine/ssdeep"]
 https-client = ["engine/https-client"]
 curl = ["https-client"]
 regex-dollar-endonly = ["engine/regex-dollar-endonly"]
+audit-log-encryption = ["engine/audit-log-encryption"]
 
 [dependencies]
 # The engine, under another name: this crate's library is also called
