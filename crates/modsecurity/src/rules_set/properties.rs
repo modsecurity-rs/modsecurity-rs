@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
@@ -159,6 +160,13 @@ impl ParseXmlIntoArgs {
     }
 }
 
+/// `SecCollectionTimeout` when not set, in seconds.
+const DEFAULT_COLLECTION_TIMEOUT: u32 = 3600;
+
+/// The longest `SecCollectionTimeout`, in seconds: 30 days, as in
+/// ModSecurity v2.
+pub const MAX_COLLECTION_TIMEOUT: u32 = 2_592_000;
+
 /// Default actions (`SecDefaultAction`) per phase; shared between the
 /// driver and every rule set they are merged into.
 pub type DefaultActions = [PhaseDefaults; NUMBER_OF_PHASES];
@@ -248,6 +256,8 @@ settings! {
     argument_separator: String,
     /// `SecWebAppId`.
     web_app_id: String,
+    /// `SecCollectionTimeout`, in seconds.
+    collection_timeout: u32,
     /// `SecHttpBlKey`.
     httpbl_key: String,
     /// `SecGeoLookupDb`: shared with the rule sets this one is merged into.
@@ -303,6 +313,17 @@ impl RulesSetProperties {
     /// `SecWebAppId` (empty when not set).
     pub fn web_app_id(&self) -> &[u8] {
         self.settings.web_app_id.as_deref().unwrap_or_default().as_bytes()
+    }
+
+    /// `SecCollectionTimeout`: how long a record of a persistent collection
+    /// is kept after its last write. An hour when not set, as in
+    /// ModSecurity v2; `None` (`SecCollectionTimeout 0`) keeps it until
+    /// its `expirevar` or `unset`.
+    pub fn collection_timeout(&self) -> Option<Duration> {
+        match self.settings.collection_timeout.unwrap_or(DEFAULT_COLLECTION_TIMEOUT) {
+            0 => None,
+            seconds => Some(Duration::from_secs(seconds.into())),
+        }
     }
 
     /// Merges `from` into `to`: values set in `to` win, lists (exceptions,
@@ -409,6 +430,16 @@ mod tests {
         assert_eq!(to.settings.request_body_limit, Some(20));
         assert_eq!(to.web_app_id(), b"a");
         assert_eq!(RulesSetProperties::new().web_app_id(), b"");
+
+        // `SecCollectionTimeout`: an hour when no configuration sets it,
+        // and 0 is no timeout.
+        let hours = |n: u64| Some(Duration::from_secs(3600 * n));
+        assert_eq!(to.collection_timeout(), hours(1));
+        from.settings.collection_timeout = Some(7200);
+        RulesSetProperties::merge_properties(&from, &mut to).unwrap();
+        assert_eq!(to.collection_timeout(), hours(2));
+        from.settings.collection_timeout = Some(0);
+        assert_eq!(from.collection_timeout(), None);
 
         // Every setting is merged (they are declared once, with the merge).
         let mut all = Settings::default();

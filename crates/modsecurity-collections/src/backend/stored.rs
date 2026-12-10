@@ -18,6 +18,7 @@
 #![cfg(any(feature = "lmdb", feature = "redb"))]
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
@@ -208,14 +209,19 @@ impl<S: Store> Stored<S> {
 }
 
 impl<S: Store> Collection for Stored<S> {
-    fn set(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
+    fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
         self.replace(key, |mut record| {
-            record.set_value(value);
+            record.set_value(value, timeout);
             record
         })
     }
 
-    fn update(&self, key: &[u8], compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
+    fn update(
+        &self,
+        key: &[u8],
+        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
+        timeout: Option<Duration>,
+    ) -> Result<Vec<u8>, StorageError> {
         // One write transaction: one process writes at a time.
         let mut stored = Vec::new();
         self.replace(key, |mut record| {
@@ -223,7 +229,7 @@ impl<S: Store> Collection for Stored<S> {
                 record = CollectionData::default();
             }
             stored = compute(record.value.as_deref());
-            record.set_value(&stored);
+            record.set_value(&stored, timeout);
             record
         })?;
         Ok(stored)
@@ -233,9 +239,9 @@ impl<S: Store> Collection for Stored<S> {
         self.store.delete(&self.in_space(key), |_| true)
     }
 
-    fn set_expiry(&self, key: &[u8], expiry_seconds: u64) -> Result<(), StorageError> {
+    fn set_expiry(&self, key: &[u8], expiry_seconds: u64, timeout: Option<Duration>) -> Result<(), StorageError> {
         self.replace(key, |mut record| {
-            record.set_expiry(expiry_seconds);
+            record.set_expiry(expiry_seconds, timeout);
             record
         })
     }
@@ -427,27 +433,27 @@ pub(crate) mod tests {
         let key = |n: usize| format!("k{n:03}").into_bytes();
         let add_expired = |n: usize| {
             let mut record = CollectionData::with_value(b"v");
-            record.set_expiry(0);
+            record.set_expiry(0, None);
             c.store.replace(&c.in_space(&key(n)), |_| record.serialize()).unwrap();
         };
         (0..100).for_each(add_expired);
-        c.set(b"live", b"1").unwrap();
+        c.set(b"live", b"1", None).unwrap();
         assert_eq!(c.store.keys().len(), 101, "not yet");
         // The 16th write: the first 64 keys go.
         for _ in 0..15 {
-            c.set(b"live", b"1").unwrap();
+            c.set(b"live", b"1", None).unwrap();
         }
         assert_eq!(c.store.keys().len(), 101 - 64);
         assert_eq!(c.store.keys()[0], key(64));
         // The next step reaches the end of the file (36 expired keys and
         // the live one), and the one after it starts again.
         for _ in 0..16 {
-            c.set(b"live", b"1").unwrap();
+            c.set(b"live", b"1", None).unwrap();
         }
         assert_eq!(c.store.keys(), [b"live"]);
         add_expired(0);
         for _ in 0..16 {
-            c.set(b"live", b"1").unwrap();
+            c.set(b"live", b"1", None).unwrap();
         }
         assert_eq!(c.store.keys(), [b"live"]);
     }
@@ -457,14 +463,14 @@ pub(crate) mod tests {
     #[test]
     fn a_full_file_is_swept_to_make_room() {
         let c = stored(2);
-        c.set(b"a", b"1").unwrap();
-        c.set(b"b", b"2").unwrap();
-        c.set_expiry(b"b", 0).unwrap();
-        c.set(b"c", b"3").unwrap();
+        c.set(b"a", b"1", None).unwrap();
+        c.set(b"b", b"2", None).unwrap();
+        c.set_expiry(b"b", 0, None).unwrap();
+        c.set(b"c", b"3", None).unwrap();
         assert_eq!(c.store.keys(), [b"a", b"c"]);
         // Nothing has expired: no room is made, and no second try.
         let writes = c.store.writes();
-        assert!(c.set(b"d", b"4").unwrap_err().full);
+        assert!(c.set(b"d", b"4", None).unwrap_err().full);
         assert_eq!(c.store.writes(), writes + 1 + Sweeps::STEPS_WHEN_FULL, "the write and the steps");
         assert_eq!(c.store.keys(), [b"a", b"c"]);
     }
@@ -475,11 +481,11 @@ pub(crate) mod tests {
     fn a_walk_deletes_the_expired_records_it_meets() {
         let c = stored(10);
         for key in [&b"p::a"[..], b"p::b", b"p::c", b"q::a"] {
-            c.set(key, b"v").unwrap();
-            c.set_expiry(key, 0).unwrap();
+            c.set(key, b"v", None).unwrap();
+            c.set_expiry(key, 0, None).unwrap();
         }
-        c.set(b"p::b", b"live").unwrap();
-        c.set_expiry(b"p::b", 1000).unwrap();
+        c.set(b"p::b", b"live", None).unwrap();
+        c.set_expiry(b"p::b", 1000, None).unwrap();
         let writes = c.store.writes();
         let mut l = Vec::new();
         c.resolve_key(b"p::", &mut l).unwrap();

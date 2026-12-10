@@ -292,16 +292,21 @@ mod tests {
     struct Broken;
 
     impl Collection for Broken {
-        fn set(&self, _: &[u8], _: &[u8]) -> Result<(), StorageError> {
+        fn set(&self, _: &[u8], _: &[u8], _: Option<Duration>) -> Result<(), StorageError> {
             Err(StorageError::new("put", "the disk is full"))
         }
-        fn update(&self, _: &[u8], _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
+        fn update(
+            &self,
+            _: &[u8],
+            _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
+            _: Option<Duration>,
+        ) -> Result<Vec<u8>, StorageError> {
             Err(StorageError::new("put", "the disk is full"))
         }
         fn remove(&self, _: &[u8]) -> Result<(), StorageError> {
             Err(StorageError::new("del", "the disk is full"))
         }
-        fn set_expiry(&self, _: &[u8], _: u64) -> Result<(), StorageError> {
+        fn set_expiry(&self, _: &[u8], _: u64, _: Option<Duration>) -> Result<(), StorageError> {
             Err(StorageError::new("put", "the disk is full"))
         }
         fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {

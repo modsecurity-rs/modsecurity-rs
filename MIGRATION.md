@@ -1808,6 +1808,41 @@ semantics).
   is not available to a file several processes write. Regression tests:
   `backend::lmdb::tests::the_file_is_of_one_boot`,
   `the_boot_has_an_id` (modsecurity-collections).
+- **`SecCollectionTimeout`: a record of a persistent collection is gone
+  when it has not been written for an hour.** *C++:* the directive is
+  read and ignored, and a record stays until its `expirevar` or `unset`:
+  with `initcol:ip=%{REMOTE_ADDR}` and a `setvar` that no `expirevar`
+  follows, every client ever seen stays. The file of the stored
+  collections fills (8 million records in its 1 GiB) and new clients are
+  no longer counted; in memory the process grows without end. *Here:*
+  `SecCollectionTimeout SECONDS`, as in ModSecurity v2: 3600 when not
+  set, at most 2592000 (30 days), and a value beyond that is refused when
+  the rules are loaded. Every write of a record (`setvar`, `expirevar`,
+  Lua's `m.setvar`) gives it that long from then; reading it does not. A
+  record is gone at the earlier of this time and the one `expirevar` gave
+  it, and the sweeps delete it as they delete an expired one. The timeout
+  is the one of the rule set of the transaction that writes. *Two
+  differences from v2:* the timeout is per variable and not per
+  collection (v2 keeps every variable of a client for as long as one of
+  them is written; here `ip.blocked` set once is gone an hour later
+  although `ip.hits` is still counted), because a variable is a record
+  of its own in the storage; and `SecCollectionTimeout 0` is no timeout,
+  the behavior until now (in v2 it is a collection that is not kept).
+  *What it changes:* a flag meant to stay (`setvar:ip.blocked=1` without
+  `expirevar`) lasts an hour after it was last set, unless the timeout
+  says otherwise. A record written by an earlier version has no timeout
+  until it is written again. The record format has a field more
+  (`"__timeout_":`, between `"__expire_":` and `"__value_":`), which an
+  earlier version reads as a value. *Why:* asked for by the owner
+  (2026-12-10) after the stores were found to fill. Measured through
+  nginx with LMDB, a counter for each of 31,000 new clients a second and
+  no `expirevar`: the file stays at 23 MB with a timeout of 3 seconds,
+  and reaches 173 MB in 45 seconds without one. Regression tests:
+  `backend::collection_data::tests::a_record_times_out_after_its_last_write`,
+  `backend::contract` (each backend),
+  `collections::tests::writes_are_made_with_the_timeout_of_the_transaction`
+  (modsecurity-collections), `parser::tests::collection_timeout`,
+  `rules_set::properties::tests::merge_keeps_values_set_in_to`.
 
 ## Verification
 

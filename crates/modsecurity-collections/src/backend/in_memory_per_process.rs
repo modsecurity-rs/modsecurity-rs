@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
@@ -83,12 +83,17 @@ impl InMemoryPerProcess {
 }
 
 impl Collection for InMemoryPerProcess {
-    fn set(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
-        self.entry(&mut self.write(), key, CollectionData::default).set_value(value);
+    fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
+        self.entry(&mut self.write(), key, CollectionData::default).set_value(value, timeout);
         Ok(())
     }
 
-    fn update(&self, key: &[u8], compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError> {
+    fn update(
+        &self,
+        key: &[u8],
+        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
+        timeout: Option<Duration>,
+    ) -> Result<Vec<u8>, StorageError> {
         // Under the write lock from the read to the write.
         let mut m = self.write();
         let d = self.entry(&mut m, key, CollectionData::default);
@@ -96,7 +101,7 @@ impl Collection for InMemoryPerProcess {
             *d = CollectionData::default();
         }
         let value = compute(d.value.as_deref());
-        d.set_value(&value);
+        d.set_value(&value, timeout);
         Ok(value)
     }
 
@@ -105,9 +110,9 @@ impl Collection for InMemoryPerProcess {
         Ok(())
     }
 
-    fn set_expiry(&self, key: &[u8], expiry_seconds: u64) -> Result<(), StorageError> {
+    fn set_expiry(&self, key: &[u8], expiry_seconds: u64, timeout: Option<Duration>) -> Result<(), StorageError> {
         // An expiry may be set for a key that has no value (yet).
-        self.entry(&mut self.write(), key, CollectionData::default).set_expiry(expiry_seconds);
+        self.entry(&mut self.write(), key, CollectionData::default).set_expiry(expiry_seconds, timeout);
         Ok(())
     }
 
@@ -171,11 +176,11 @@ mod tests {
     #[test]
     fn expiry_only_and_empty_values_remain_distinct() {
         let collection = InMemoryPerProcess::new("TX");
-        collection.set_expiry(b"key", 100).unwrap();
+        collection.set_expiry(b"key", 100, None).unwrap();
         assert_eq!(collection.get(b"key").unwrap(), None);
-        collection.set(b"key", b"").unwrap();
+        collection.set(b"key", b"", None).unwrap();
         assert_eq!(collection.get(b"key").unwrap(), Some(Vec::new()));
-        collection.set_expiry(b"key", 0).unwrap();
+        collection.set_expiry(b"key", 0, None).unwrap();
         assert_eq!(collection.get(b"key").unwrap(), None);
     }
 
@@ -187,9 +192,9 @@ mod tests {
         let collection = InMemoryPerProcess::new("IP");
         let key = |n: usize| format!("client-{n}::timeout").into_bytes();
         for n in 0..10 * FIRST_SWEEP {
-            collection.set(&key(n), b"1").unwrap();
+            collection.set(&key(n), b"1", None).unwrap();
             // Expired at once: a time that has passed when it is read.
-            collection.set_expiry(&key(n), 0).unwrap();
+            collection.set_expiry(&key(n), 0, None).unwrap();
             assert!(collection.len() <= FIRST_SWEEP, "{n}: {}", collection.len());
         }
 
@@ -197,10 +202,10 @@ mod tests {
         // within twice what is live (plus one sweep's worth of writes).
         let live = |n: usize| format!("live-{n}").into_bytes();
         for n in 0..3 * FIRST_SWEEP {
-            collection.set(&live(n), b"live").unwrap();
-            collection.set_expiry(&live(n), 1000).unwrap();
-            collection.set(&key(n), b"1").unwrap();
-            collection.set_expiry(&key(n), 0).unwrap();
+            collection.set(&live(n), b"live", None).unwrap();
+            collection.set_expiry(&live(n), 1000, None).unwrap();
+            collection.set(&key(n), b"1", None).unwrap();
+            collection.set_expiry(&key(n), 0, None).unwrap();
         }
         assert!(collection.len() <= 2 * 3 * FIRST_SWEEP, "{}", collection.len());
         for n in 0..3 * FIRST_SWEEP {

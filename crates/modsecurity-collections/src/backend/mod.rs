@@ -14,6 +14,7 @@ mod contract {
     use modsecurity_native::regex::{Case, Lines, Regex};
     use modsecurity_types::variable_value::VariableValue;
     use modsecurity_types::{KeyExclusion, KeyExclusions};
+    use std::time::Duration;
 
     /// The (key with collection, value) pairs of a result, sorted: the
     /// order of the entries is the backend's own.
@@ -32,11 +33,11 @@ mod contract {
         for (compartment, name, value) in
             [("one", "a", "1"), ("one", "ab", "2"), ("one", "b", "3"), ("two", "a", "4"), ("one", "gone", "5")]
         {
-            c.set(&k(compartment, name), value.as_bytes()).unwrap();
+            c.set(&k(compartment, name), value.as_bytes(), None).unwrap();
         }
-        c.set_expiry(&k("one", "gone"), 0).unwrap();
-        c.set_expiry(&k("one", "b"), 1000).unwrap();
-        c.set_expiry(&k("one", "expiry-only"), 1000).unwrap();
+        c.set_expiry(&k("one", "gone"), 0, None).unwrap();
+        c.set_expiry(&k("one", "b"), 1000, None).unwrap();
+        c.set_expiry(&k("one", "expiry-only"), 1000, None).unwrap();
 
         // One key.
         assert_eq!(c.get(&k("one", "a")).unwrap(), Some(b"1".to_vec()));
@@ -85,18 +86,38 @@ mod contract {
                 (current + n).to_string().into_bytes()
             }
         };
-        assert_eq!(c.update(&k("one", "n"), &mut add(2)).unwrap(), b"2", "a new key");
-        assert_eq!(c.update(&k("one", "n"), &mut add(3)).unwrap(), b"5");
+        assert_eq!(c.update(&k("one", "n"), &mut add(2), None).unwrap(), b"2", "a new key");
+        assert_eq!(c.update(&k("one", "n"), &mut add(3), None).unwrap(), b"5");
         assert_eq!(c.get(&k("one", "n")).unwrap(), Some(b"5".to_vec()));
-        c.set_expiry(&k("one", "n"), 1000).unwrap();
-        c.update(&k("one", "n"), &mut add(1)).unwrap();
-        c.set_expiry(&k("one", "n"), 0).unwrap();
-        assert_eq!(c.update(&k("one", "n"), &mut add(1)).unwrap(), b"1", "an expired value starts over");
+        c.set_expiry(&k("one", "n"), 1000, None).unwrap();
+        c.update(&k("one", "n"), &mut add(1), None).unwrap();
+        c.set_expiry(&k("one", "n"), 0, None).unwrap();
+        assert_eq!(c.update(&k("one", "n"), &mut add(1), None).unwrap(), b"1", "an expired value starts over");
         assert_eq!(c.get(&k("one", "n")).unwrap(), Some(b"1".to_vec()), "without its expiry");
-        c.set_expiry(&k("one", "m"), 1000).unwrap();
-        assert_eq!(c.update(&k("one", "m"), &mut add(4)).unwrap(), b"4", "an expiry alone");
+        c.set_expiry(&k("one", "m"), 1000, None).unwrap();
+        assert_eq!(c.update(&k("one", "m"), &mut add(4), None).unwrap(), b"4", "an expiry alone");
         c.remove(&k("one", "n")).unwrap();
         c.remove(&k("one", "m")).unwrap();
+
+        // An entry is gone when it has not been written for as long as
+        // the timeout of its last write (here, at once).
+        let hour = Some(Duration::from_secs(3600));
+        c.set(&k("one", "idle"), b"7", hour).unwrap();
+        assert_eq!(c.get(&k("one", "idle")).unwrap(), Some(b"7".to_vec()));
+        assert_eq!(c.update(&k("one", "idle"), &mut add(1), Some(Duration::ZERO)).unwrap(), b"8");
+        assert_eq!(c.get(&k("one", "idle")).unwrap(), None, "timed out");
+        let mut l = Vec::new();
+        c.resolve_names(prefix.as_bytes(), None, &mut l, &none).unwrap();
+        assert!(!pairs(l).contains(&(shown("one", "idle"), "8".to_string())));
+        assert_eq!(c.update(&k("one", "idle"), &mut add(1), hour).unwrap(), b"1", "and starts over");
+        // `expirevar` is a write: the entry has the timeout it is made with.
+        // A write without a timeout leaves the entry without one.
+        c.set(&k("one", "idle"), b"1", Some(Duration::ZERO)).unwrap();
+        c.set_expiry(&k("one", "idle"), 1000, None).unwrap();
+        assert_eq!(c.get(&k("one", "idle")).unwrap(), Some(b"1".to_vec()));
+        c.set_expiry(&k("one", "idle"), 1000, Some(Duration::ZERO)).unwrap();
+        assert_eq!(c.get(&k("one", "idle")).unwrap(), None);
+        c.remove(&k("one", "idle")).unwrap();
 
         // Removal.
         c.remove(&k("one", "a")).unwrap();
@@ -112,9 +133,9 @@ mod contract {
     /// holds under a key, `session` does not (they may share a file).
     fn check_keyspaces(ip: &dyn Collection, session: &dyn Collection, p: &str) {
         let key = format!("{p}1.2.3.4::app::score").into_bytes();
-        ip.set(&key, b"ip").unwrap();
+        ip.set(&key, b"ip", None).unwrap();
         assert_eq!(session.get(&key).unwrap(), None);
-        session.set(&key, b"session").unwrap();
+        session.set(&key, b"session", None).unwrap();
         assert_eq!(ip.get(&key).unwrap(), Some(b"ip".to_vec()));
         let mut l = Vec::new();
         session
@@ -187,8 +208,8 @@ mod contract {
             (current + 1).to_string().into_bytes()
         };
         for i in 0..WRITES_PER_WORKER {
-            c.set(format!("{run}{me}-{i}").as_bytes(), b"v").unwrap();
-            c.update(&counter, &mut add_one).unwrap();
+            c.set(format!("{run}{me}-{i}").as_bytes(), b"v", None).unwrap();
+            c.update(&counter, &mut add_one, None).unwrap();
         }
     }
 

@@ -2970,3 +2970,18 @@ fill in a test.)
 A file that an earlier version filled to the last page stays full: it
 has to be deleted once.
 
+## A write of a persistent collection has a timeout
+
+`SecCollectionTimeout` (`MIGRATION.md`) is a property of each record: its
+last write plus the timeout, a second time beside the one `expirevar`
+gives (`CollectionData::timeout`, `"__timeout_":` in the stored record),
+and a record is expired when either has come. So nothing else had to
+learn about it: readers, the sweeps and `update` ask `is_expired` as
+before.
+
+The timeout belongs to the rule set and the storage to the engine, which
+several rule sets share, so it is given with each write: `set`, `update`
+and `set_expiry` of the `Collection` trait take it, and a transaction's
+`CollectionBinding` holds the one of its rule set (`Collections::new`), as
+it holds the record's key. The actions and Lua call the binding as
+before.

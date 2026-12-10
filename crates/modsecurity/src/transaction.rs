@@ -245,7 +245,10 @@ impl<'a> Transaction<'a> {
                 http_code_returned: 200,
             },
             vars: TransactionVariables::new(),
-            collections: Collections::new(|collection| ms.collection(collection)),
+            collections: Collections::new(
+                |collection| ms.collection(collection),
+                rules.properties.collection_timeout(),
+            ),
             variable_envs: BTreeMap::new(),
             body: BodyProcessing {
                 from_content_type: None,

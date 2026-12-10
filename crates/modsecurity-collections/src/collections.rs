@@ -8,6 +8,7 @@ use crate::{Collection, Persistent, StorageError, compartment_key};
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
 use modsecurity_types::variable_value::VariableValue;
+use std::time::Duration;
 
 /// A shared backend and the record selected by `initcol`, `setsid`, `setuid`
 /// or `setrsc`. Keeping them together prevents callers from accidentally
@@ -15,14 +16,17 @@ use modsecurity_types::variable_value::VariableValue;
 /// by the rule set.
 pub struct CollectionBinding<'a> {
     backend: &'a dyn Collection,
+    /// `SecCollectionTimeout`: what the transaction writes is gone when it
+    /// has not been written again for this long.
+    timeout: Option<Duration>,
     /// The record of the transaction in the collection: what `initcol`,
     /// `setsid`, `setuid` or `setrsc` named (empty until then).
     key: Vec<u8>,
 }
 
 impl<'a> CollectionBinding<'a> {
-    fn new(backend: &'a dyn Collection) -> Self {
-        Self { backend, key: Vec::new() }
+    fn new(backend: &'a dyn Collection, timeout: Option<Duration>) -> Self {
+        Self { backend, timeout, key: Vec::new() }
     }
 
     /// The record of the transaction in the collection.
@@ -45,7 +49,7 @@ impl<'a> CollectionBinding<'a> {
     }
 
     pub fn set(&self, name: &[u8], app: &[u8], value: &[u8]) -> Result<(), StorageError> {
-        self.backend.set(&self.key_of(name, app), value)
+        self.backend.set(&self.key_of(name, app), value, self.timeout)
     }
 
     /// Sets the value of `name` to what `compute` makes of the current one,
@@ -56,7 +60,7 @@ impl<'a> CollectionBinding<'a> {
         app: &[u8],
         compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
     ) -> Result<Vec<u8>, StorageError> {
-        self.backend.update(&self.key_of(name, app), compute)
+        self.backend.update(&self.key_of(name, app), compute, self.timeout)
     }
 
     pub fn remove(&self, name: &[u8], app: &[u8]) -> Result<(), StorageError> {
@@ -64,7 +68,7 @@ impl<'a> CollectionBinding<'a> {
     }
 
     pub fn set_expiry(&self, name: &[u8], app: &[u8], seconds: u64) -> Result<(), StorageError> {
-        self.backend.set_expiry(&self.key_of(name, app), seconds)
+        self.backend.set_expiry(&self.key_of(name, app), seconds, self.timeout)
     }
 
     /// The value of `name` in this compartment, unless `exclusions`
@@ -106,9 +110,10 @@ pub struct Collections<'a> {
 
 impl<'a> Collections<'a> {
     /// The collections of a transaction; `storage` gives the storage of
-    /// each persistent one.
-    pub fn new(storage: impl Fn(Persistent) -> &'a dyn Collection) -> Self {
-        let binding = |collection| CollectionBinding::new(storage(collection));
+    /// each persistent one, and `timeout` is the one of what it writes
+    /// there (see [`Collection`]).
+    pub fn new(storage: impl Fn(Persistent) -> &'a dyn Collection, timeout: Option<Duration>) -> Self {
+        let binding = |collection| CollectionBinding::new(storage(collection), timeout);
         Self {
             global: binding(Persistent::Global),
             ip: binding(Persistent::Ip),
@@ -136,6 +141,67 @@ impl<'a> Collections<'a> {
             Persistent::Session => &mut self.session,
             Persistent::User => &mut self.user,
             Persistent::Resource => &mut self.resource,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A storage that keeps the timeout of each write it is asked for.
+    #[derive(Default)]
+    struct Timeouts(Mutex<Vec<Option<Duration>>>);
+
+    impl Collection for Timeouts {
+        fn set(&self, _: &[u8], _: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
+            self.0.lock().unwrap().push(timeout);
+            Ok(())
+        }
+        fn update(
+            &self,
+            _: &[u8],
+            _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
+            timeout: Option<Duration>,
+        ) -> Result<Vec<u8>, StorageError> {
+            self.0.lock().unwrap().push(timeout);
+            Ok(Vec::new())
+        }
+        fn remove(&self, _: &[u8]) -> Result<(), StorageError> {
+            Ok(())
+        }
+        fn set_expiry(&self, _: &[u8], _: u64, timeout: Option<Duration>) -> Result<(), StorageError> {
+            self.0.lock().unwrap().push(timeout);
+            Ok(())
+        }
+        fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+            Ok(None)
+        }
+        fn resolve_key(&self, _: &[u8], _: &mut Vec<VariableValue>) -> Result<(), StorageError> {
+            Ok(())
+        }
+        fn resolve_names(
+            &self,
+            _: &[u8],
+            _: Option<&Regex>,
+            _: &mut Vec<VariableValue>,
+            _: &KeyExclusions,
+        ) -> Result<(), StorageError> {
+            Ok(())
+        }
+    }
+
+    /// Every write of a transaction is made with its timeout.
+    #[test]
+    fn writes_are_made_with_the_timeout_of_the_transaction() {
+        for timeout in [None, Some(Duration::from_secs(600))] {
+            let storage = Timeouts::default();
+            let collections = Collections::new(|_| &storage, timeout);
+            collections.ip.set(b"a", b"", b"1").unwrap();
+            collections.session.update(b"a", b"", &mut |_| Vec::new()).unwrap();
+            collections.global.set_expiry(b"a", b"", 5).unwrap();
+            assert_eq!(*storage.0.lock().unwrap(), [timeout; 3]);
         }
     }
 }

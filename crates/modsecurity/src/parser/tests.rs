@@ -596,6 +596,24 @@ fn numbers_beyond_the_int_range() {
     }
 }
 
+/// `SecCollectionTimeout` is a number of seconds, of at most 30 days as in
+/// ModSecurity v2. (It used to be read and ignored.)
+#[test]
+fn collection_timeout() {
+    for (value, seconds) in [("0", 0), ("1", 1), ("600", 600), ("2592000", 2_592_000)] {
+        let mut d = Driver::new();
+        d.parse(&format!("SecCollectionTimeout {value}\n"), "t").expect(value);
+        assert_eq!(d.rules.properties.settings.collection_timeout, Some(seconds), "{value}");
+    }
+    for value in ["2592001", "4294967296", "99999999999999999999", "-1", "x"] {
+        let mut d = Driver::new();
+        let refused = d.parse(&format!("SecCollectionTimeout {value}\n"), "t").expect_err(value);
+        assert!(refused.contains(&format!("Invalid value for SecCollectionTimeout: {value} ")), "{refused}");
+        assert_eq!(d.rules.properties.settings.collection_timeout, None);
+    }
+    assert!(Driver::new().parse("SecCollectionTimeout 1h\n", "t").is_err());
+}
+
 /// One-line configurations around every setting directive and every
 /// action name: values of each shape, well and badly formed. No line opens
 /// a file outside `tmp` or downloads anything.

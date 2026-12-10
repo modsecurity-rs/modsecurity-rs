@@ -16,6 +16,7 @@ pub mod transaction;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use modsecurity_native::regex::Regex;
 use modsecurity_types::KeyExclusions;
@@ -88,9 +89,14 @@ impl std::error::Error for StorageError {}
 
 /// The storage of a persistent collection. A key that is not there is not
 /// an error; a storage that cannot be read or written is.
+///
+/// A write gives the entry a `timeout` (`SecCollectionTimeout`): the
+/// entry is gone when it has not been written again for that long, as it
+/// is when the time `expirevar` gave it comes. Without one, the entry
+/// stays until then or until it is removed.
 pub trait Collection: Send + Sync {
     /// Sets the value of `key`, keeping its expiry.
-    fn set(&self, key: &[u8], value: &[u8]) -> Result<(), StorageError>;
+    fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError>;
 
     /// Sets the value of `key` to what `compute` makes of its current
     /// value, in one step that no other writer (thread or process) comes
@@ -98,11 +104,17 @@ pub trait Collection: Send + Sync {
     /// is the live one, `None` when the key has none or it has expired (an
     /// expired entry starts over, without its expiry); a live entry keeps
     /// its expiry. Returns the value stored.
-    fn update(&self, key: &[u8], compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>) -> Result<Vec<u8>, StorageError>;
+    fn update(
+        &self,
+        key: &[u8],
+        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
+        timeout: Option<Duration>,
+    ) -> Result<Vec<u8>, StorageError>;
 
     fn remove(&self, key: &[u8]) -> Result<(), StorageError>;
 
-    fn set_expiry(&self, key: &[u8], expiry_seconds: u64) -> Result<(), StorageError>;
+    /// Makes `key` expire in `expiry_seconds` (`expirevar`).
+    fn set_expiry(&self, key: &[u8], expiry_seconds: u64, timeout: Option<Duration>) -> Result<(), StorageError>;
 
     fn get(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
 

@@ -11,8 +11,8 @@ use crate::parser::build::{Builder, Res, load_with};
 use crate::parser::syntax;
 use crate::parser::syntax::value::{self, Class::*, Pattern, Pattern::*, Quotes, Quotes::*, Refused};
 use crate::rules_set::properties::{
-    BodyLimitAction, ConfigUnicodeMap, MimeTypes, OnFailedRemoteRulesAction, ParseXmlIntoArgs, RuleEngine,
-    RulesSetProperties, parse_config_number, parse_octal_mode,
+    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction, ParseXmlIntoArgs,
+    RuleEngine, RulesSetProperties, parse_config_number, parse_octal_mode,
 };
 use crate::utils::https_client::{self, Request};
 use crate::utils::string::{getline_split, parse_digits};
@@ -276,6 +276,16 @@ fn directive(keyword: &str) -> Option<Directive> {
         "secunicodemapfile" => value(&[(UnicodeMap, Double)], |b, v| b.unicode_map_file(&v.text)),
         "secgeolookupdb" => value(FREE_TEXT_LINE, |b, v| b.geo_lookup_db(&v.text)),
         "sechttpblkey" => text(FREE_TEXT_LINE, |p, key| p.settings.httpbl_key = Some(key)),
+        "seccollectiontimeout" => value(NUMBER, |b, v| match parse_config_number(&v.text) {
+            Ok(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
+                b.driver.rules.properties.settings.collection_timeout = Some(seconds);
+                Ok(())
+            }
+            _ => b.fail(&format!(
+                "Invalid value for SecCollectionTimeout: {} (0, for no timeout, to {MAX_COLLECTION_TIMEOUT} seconds)",
+                v.text
+            )),
+        }),
         "secwebappid" => {
             text(&[(SepQuoted(FreeText), DoubleAndSingle), (Sep(FreeTextNewLine), DoubleAndSingle)], |p, id| {
                 p.settings.web_app_id = Some(id)
@@ -349,7 +359,7 @@ fn directive(keyword: &str) -> Option<Directive> {
         // --- Accepted without effect -------------------------------------
         // (`SecPcreMatchLimitRecursion` so that modsecurity.conf-recommended
         // loads.)
-        "secpcrematchlimitrecursion" | "seccollectiontimeout" => ignored(NUMBER),
+        "secpcrematchlimitrecursion" => ignored(NUMBER),
         "sectmpdir" => ignored(PATH),
         "secstatusengine" => ignored(FREE_TEXT_LINE),
 

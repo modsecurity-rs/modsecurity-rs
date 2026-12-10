@@ -359,12 +359,9 @@ Fixed: the sweep of a large file and LMDB's reserve (`REFACTORING.md`,
   finds nothing. As in C++ (the `setvar`s of a rule run first). CRS has
   `initcol` in a rule of its own. A fix runs `initcol` first; no test was
   checked against it.
-- **A record without `expirevar` is never deleted.** With
-  `initcol:ip=%{REMOTE_ADDR}` and a `setvar` that no `expirevar` follows,
-  every client ever seen stays, and the file fills (8 million records in
-  the 1 GiB). From then on new clients are not counted, with a warning a
-  minute. ModSecurity v2 had a timeout per collection
-  (`SecCollectionTimeout`); v3 does not.
+- (Done: **a record without `expirevar` was never deleted**, and the
+  file filled. `SecCollectionTimeout`, an hour when not set, as in
+  ModSecurity v2 but per variable; `MIGRATION.md`.)
 - **A location that answers in the rewrite phase is not inspected.**
   `return 200 ...` (and `rewrite ... redirect`) answer before the access
   phase, where the connector runs: no rule sees the request. As in the C
