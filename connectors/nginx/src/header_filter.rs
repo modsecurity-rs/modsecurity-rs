@@ -6,7 +6,7 @@ use nginx_sys::{
     ngx_int_t,
 };
 
-use crate::context::{Ctx, finalize_from_filter};
+use crate::context::{Ctx, finalize_from_filter, finalize_redirect_from_filter};
 use crate::intervention::process_intervention;
 use crate::nginx::{Framing, Request, catch_panic};
 
@@ -30,8 +30,15 @@ pub fn store_header(ctx: &mut Ctx, name: &[u8], value: &[u8]) {
 /// Sends the headers nginx keeps outside of the list of response headers
 /// (`ngx_http_modsecurity_headers_out`), in the order of the C module.
 fn add_headers_nginx_generates(request: &Request<'_>, ctx: &mut Ctx) {
-    add_header(ctx, b"Server", request.server_header());
-    add_header(ctx, b"Date", &request.date_header());
+    // `Server`, `Date` and `Last-Modified` are written by nginx unless
+    // the list of headers has them (those of a proxied response that are
+    // passed on): then the list gives them, once and under the name sent.
+    if let Some(server) = request.server_header() {
+        add_header(ctx, b"Server", server);
+    }
+    if let Some(date) = request.date_header() {
+        add_header(ctx, b"Date", &date);
+    }
     // `Connection`, `Keep-Alive` and `Transfer-Encoding` are fields of an
     // HTTP/1.x response head only: HTTP/2 and HTTP/3 have no such fields,
     // and their header filters write none.
@@ -152,9 +159,16 @@ pub unsafe extern "C" fn ngx_http_modsecurity_header_filter(r: *mut ngx_http_req
 }
 
 fn header_filter(request: &Request<'_>) -> ngx_int_t {
-    // The response of a subrequest is not the response to the client: it
-    // passes untouched.
+    // The response of a subrequest is not the response to the client: its
+    // headers pass untouched. Its body may become part of the response (an
+    // SSI include, `add_after_body`), which the body filter then sees as
+    // output of the main request: it is kept in memory as the main
+    // response is. (With `sendfile`, an included file was a buffer without
+    // data, and passed the response body rules unseen.)
     if request.is_subrequest() {
+        if !Ctx::find(&request.main()).is_null() {
+            request.keep_response_in_memory();
+        }
         return next_header_filter(request);
     }
     // SAFETY: the context lives until the request pool is destroyed, and
@@ -172,6 +186,9 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
         // client is told `Connection: keep-alive`, and loses the next
         // request it sends on the connection.
         request.close_after_response();
+        if ctx.redirect {
+            return finalize_redirect_from_filter(request, status);
+        }
         return finalize_from_filter(request, status);
     }
 

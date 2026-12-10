@@ -17,14 +17,16 @@ use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 
 use nginx_sys::{
-    NGINX_VER, NGX_HTTP_CONNECT, NGX_HTTP_HEAD, NGX_HTTP_NO_CONTENT, NGX_HTTP_NOT_MODIFIED, NGX_HTTP_OK,
-    NGX_HTTP_SPECIAL_RESPONSE, NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10,
-    NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20, NGX_HTTP_VERSION_30, NGX_OK, ngx_cached_http_time, ngx_chain_t,
-    ngx_connection_local_sockaddr, ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t,
+    NGINX_VER, NGINX_VER_BUILD, NGX_DONE, NGX_ERROR, NGX_HTTP_CONNECT, NGX_HTTP_HEAD, NGX_HTTP_NO_CONTENT,
+    NGX_HTTP_NOT_MODIFIED, NGX_HTTP_OK, NGX_HTTP_PARTIAL_CONTENT, NGX_HTTP_SATISFY_ALL, NGX_HTTP_SPECIAL_RESPONSE,
+    NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10, NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20,
+    NGX_HTTP_VERSION_30, NGX_OK, ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr,
+    ngx_http_clean_header, ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t,
     ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases, ngx_http_core_srv_conf_t,
-    ngx_http_filter_finalize_request, ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_time,
-    ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core,
-    ngx_log_t, ngx_module_t, ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    ngx_http_filter_finalize_request, ngx_http_max_module, ngx_http_read_client_request_body, ngx_http_request_t,
+    ngx_http_special_response_handler, ngx_http_time, ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t,
+    ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pnalloc, ngx_pool_cleanup_add,
+    ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -434,6 +436,21 @@ impl<'r> Request<'r> {
         unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |h| f(bytes(&h.key), bytes(&h.value))) };
     }
 
+    /// The request of the client that `self` is, or is a subrequest of.
+    pub fn main(&self) -> Request<'r> {
+        // SAFETY: a valid request has a valid main request, which lives as
+        // long.
+        unsafe { Request { r: NonNull::new_unchecked((*self.as_ptr()).main), _request: PhantomData } }
+    }
+
+    /// Whether the location lets one access module admit the request
+    /// (`satisfy any`): the access phase then takes a 401 or 403 of a
+    /// handler as that handler's vote, and asks the others.
+    pub fn satisfies_any(&self) -> bool {
+        // SAFETY: a read of the core configuration of a valid request.
+        unsafe { (*self.core_loc_conf()).satisfy != NGX_HTTP_SATISFY_ALL as ngx_uint_t }
+    }
+
     /// Whether the request is a subrequest (of `auth_request`, SSI,
     /// `add_before_body`, ...) rather than the request of the client.
     pub fn is_subrequest(&self) -> bool {
@@ -610,8 +627,8 @@ impl<'r> Request<'r> {
     }
 
     /// Calls `f` with the name and value of each response header of the
-    /// list of headers (nginx keeps some outside of it, see the other
-    /// methods). A relative `Location` is given as the absolute URL nginx
+    /// list of headers that nginx will send (nginx keeps some outside of
+    /// it, see the other methods). A relative `Location` is given as the absolute URL nginx
     /// will send ([`Request::absolute_location`]).
     pub fn for_each_header_out(&self, mut f: impl FnMut(&[u8], &[u8])) {
         let absolute = self.absolute_location();
@@ -619,6 +636,8 @@ impl<'r> Request<'r> {
         unsafe {
             let location = (*self.as_ptr()).headers_out.location as *const ngx_table_elt_t;
             for_each_header(&(*self.as_ptr()).headers_out.headers.part, |h| match &absolute {
+                // A header another module deleted (`hash` 0) is not sent.
+                _ if h.hash == 0 => {}
                 Some(url) if ptr::eq(h, location) => f(b"Location", url),
                 _ => f(bytes(&h.key), bytes(&h.value)),
             });
@@ -701,31 +720,47 @@ impl<'r> Request<'r> {
         }
     }
 
-    /// The `Server` header nginx will send.
-    pub fn server_header(&self) -> &'r [u8] {
-        // SAFETY: reads of a valid request, whose headers outlive it, and
-        // of its core configuration.
+    /// The `Server` header nginx writes itself; `None` when the response
+    /// has one in its list of headers (a proxied one that is passed on),
+    /// which is then the one sent.
+    pub fn server_header(&self) -> Option<&'r [u8]> {
+        // SAFETY: reads of a valid request and of its core configuration.
         unsafe {
-            let r = self.as_ptr();
-            if !(*r).headers_out.server.is_null() {
-                return bytes(&(*(*r).headers_out.server).value);
+            if !(*self.as_ptr()).headers_out.server.is_null() {
+                return None;
             }
-            if (*self.core_loc_conf()).server_tokens != 0 { NGINX_VER.to_bytes() } else { b"nginx" }
+            // `server_tokens`: off, on, build.
+            Some(match (*self.core_loc_conf()).server_tokens {
+                0 => b"nginx",
+                1 => NGINX_VER.to_bytes(),
+                _ => NGINX_VER_BUILD.to_bytes(),
+            })
         }
     }
 
-    /// The `Date` header nginx will send.
-    pub fn date_header(&self) -> Vec<u8> {
+    /// The `Date` header nginx writes itself; `None` when the response has
+    /// one in its list of headers, as for [`Request::server_header`].
+    pub fn date_header(&self) -> Option<Vec<u8>> {
         // SAFETY: reads of a valid request; ngx_cached_http_time is
         // maintained by nginx.
         unsafe {
-            let r = self.as_ptr();
-            if (*r).headers_out.date.is_null() {
-                let t: ngx_str_t = ptr::read_volatile(ptr::addr_of!(ngx_cached_http_time));
-                bytes(&t).to_vec()
-            } else {
-                bytes(&(*(*r).headers_out.date).value).to_vec()
+            if !(*self.as_ptr()).headers_out.date.is_null() {
+                return None;
             }
+            let t: ngx_str_t = ptr::read_volatile(ptr::addr_of!(ngx_cached_http_time));
+            Some(bytes(&t).to_vec())
+        }
+    }
+
+    /// Whether the response is a `204 No Content` from which nginx removes
+    /// `Content-Length` and `Content-Type` when it writes the head: one
+    /// without a status line of its own, and any over HTTP/2 or HTTP/3.
+    fn no_content(&self) -> bool {
+        // SAFETY: reads of a valid request.
+        unsafe {
+            let r = self.as_ptr();
+            (*r).headers_out.status == NGX_HTTP_NO_CONTENT as usize
+                && ((*r).headers_out.status_line.len == 0 || self.is_http2() || self.is_http3())
         }
     }
 
@@ -737,9 +772,7 @@ impl<'r> Request<'r> {
         unsafe {
             let r = self.as_ptr();
             let n = (*r).headers_out.content_length_n;
-            let no_content =
-                (*r).headers_out.status == NGX_HTTP_NO_CONTENT as usize && (*r).headers_out.status_line.len == 0;
-            (n >= 0 && !no_content).then_some(n)
+            (n >= 0 && !self.no_content()).then_some(n)
         }
     }
 
@@ -748,17 +781,23 @@ impl<'r> Request<'r> {
         // SAFETY: a read of a valid request, whose headers outlive it.
         unsafe {
             let r = self.as_ptr();
-            ((*r).headers_out.content_type.len > 0).then(|| bytes(&(*r).headers_out.content_type))
+            ((*r).headers_out.content_type.len > 0 && !self.no_content()).then(|| bytes(&(*r).headers_out.content_type))
         }
     }
 
-    /// The `Last-Modified` header nginx will send, when it sends one.
+    /// The `Last-Modified` header nginx writes itself, from the time it
+    /// keeps: for a 200, 206 or 304 response, when the list of headers has
+    /// none (one there is the one sent).
     pub fn last_modified_header(&self) -> Option<Vec<u8>> {
         // SAFETY: a read of a valid request; ngx_http_time writes at most
         // 29 bytes.
         unsafe {
             let r = self.as_ptr();
-            if (*r).headers_out.last_modified_time == -1 {
+            let status = (*r).headers_out.status as u32;
+            if (*r).headers_out.last_modified_time == -1
+                || !(*r).headers_out.last_modified.is_null()
+                || ![NGX_HTTP_OK, NGX_HTTP_PARTIAL_CONTENT, NGX_HTTP_NOT_MODIFIED].contains(&status)
+            {
                 return None;
             }
             let mut buf = [0u8; 1024];
@@ -863,5 +902,39 @@ impl<'r> Request<'r> {
     pub unsafe fn finalize_from_filter(&self, module: *mut ngx_module_t, rc: ngx_int_t) -> ngx_int_t {
         // SAFETY: a valid request, in a filter of `module`.
         unsafe { ngx_http_filter_finalize_request(self.as_ptr(), module, rc) }
+    }
+
+    /// As [`Request::finalize_from_filter`] for a redirect: the response
+    /// `status` with the `Location` the response has now, and nothing else
+    /// of it. (`ngx_http_filter_finalize_request` drops every header of
+    /// the response it replaces, the `Location` with them.)
+    ///
+    /// # Safety
+    /// `module` must be the module the filter belongs to.
+    pub unsafe fn finalize_redirect_from_filter(&self, module: *mut ngx_module_t, status: ngx_int_t) -> ngx_int_t {
+        // SAFETY: a valid request, in a filter of `module`; what follows is
+        // `ngx_http_filter_finalize_request` with the `Location` put back
+        // after the headers are cleared.
+        unsafe {
+            let r = self.as_ptr();
+            let Some(location) = (*r).headers_out.location.as_ref() else {
+                return ngx_http_filter_finalize_request(r, module, status);
+            };
+            let url = bytes(&location.value).to_vec();
+            ngx_http_clean_header(r);
+            if self.set_location(&url).is_none() {
+                return NGX_ERROR as ngx_int_t;
+            }
+            let own = (*module).ctx_index;
+            let ctx = *(*r).ctx.add(own);
+            ptr::write_bytes((*r).ctx, 0, ngx_http_max_module);
+            *(*r).ctx.add(own) = ctx;
+            (*r).set_filter_finalize(1);
+            match ngx_http_special_response_handler(r, status) {
+                // The response is out: the filter has nothing to pass on.
+                rc if rc == NGX_OK as ngx_int_t || rc == NGX_DONE as ngx_int_t => NGX_ERROR as ngx_int_t,
+                rc => rc,
+            }
+        }
     }
 }

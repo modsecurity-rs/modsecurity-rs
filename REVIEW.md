@@ -295,7 +295,7 @@ upstream suites or CRS.
 
 **Apply here**
 - (Done: **nginx-401**, HTTP/3: the `:authority` is the `Host` header the rules see; `connectors/nginx/MIGRATION.md`, `test/nginx/http3.sh`.)
-- **nginx-412** `modsecurity_transaction_id` accepts extra arguments (`module.rs:284`): a directive change, owner's approval.
+- (Done: **nginx-412**, `modsecurity_transaction_id` takes one argument, with the other fixes of the C module's master of 2026-11-20 to 2026-12-10; `connectors/nginx/MIGRATION.md`, "Fixes of the C module after 1.0.4".)
 - **nginx-407** The headers of a 103 Early Hints response bypass phase 3. Not tested; low severity.
 - **nginx-343, nginx-206** Skip body inspection / do not buffer the response (see #3022).
 - **nginx-246** An XML body above libxml2's lookup limit: likely, the body is given in one chunk (`crates/modsecurity-body/src/xml.rs:379`). Not tested.

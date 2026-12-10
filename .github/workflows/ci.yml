@@ -129,7 +129,7 @@ jobs:
           key: cargo-${{ runner.os }}-nginx-${{ hashFiles('Cargo.lock', 'test/nginx/build.sh') }}
           restore-keys: cargo-${{ runner.os }}-nginx-
       - name: build nginx and the connector
-        run: sh test/nginx/build.sh | tail -2 | sed 's/^export //' >> "$GITHUB_ENV"
+        run: sh test/nginx/build.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - name: smoke test
         run: sh test/nginx/smoke.sh
       # Fewer clients than by hand: the runner has four processors for

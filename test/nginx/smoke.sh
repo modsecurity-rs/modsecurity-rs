@@ -18,7 +18,9 @@
 #   MODULE_SO  the connector module to load, built against that nginx
 #              (NGINX_SOURCE_DIR/NGINX_BUILD_DIR, see connectors/nginx)
 # Optional: WORK_DIR (default target/nginx-smoke), PORT (default 18209; the
-# WebSocket backend listens on PORT + 1).
+# WebSocket backend listens on PORT + 1), ACCESS_MODULE_SO (the module of
+# test/nginx/access-module built for that nginx, which test/nginx/build.sh
+# does: an access handler that runs before this module's).
 #
 # Every check is run and reported; the exit status is 1 when one failed.
 set -eu
@@ -56,6 +58,10 @@ printf 'vars\n' | tee "$work/html/vars-errpage/index.txt" "$work/html/vars-off/i
 : > "$work/html/empty/zero.txt"
 printf 'noconn\n' > "$work/html/noconn/index.txt"
 printf 'chunked\n' > "$work/html/ssi/te.txt"
+mkdir -p "$work/html/sendfile" "$work/html/any" "$work/html/okfirst"
+printf 'this file holds smoke-secret-body in its text\n' > "$work/html/sendfile/secret.txt"
+printf 'before <!--# include virtual="/sendfile/secret.txt" --> after\n' > "$work/html/ssi/include.txt"
+printf 'any\n' | tee "$work/html/any/index.txt" "$work/html/okfirst/index.txt" > /dev/null
 printf 'close\n' > "$work/html/ssi/close.txt"
 printf 'the error page\n' > "$work/html/errpage/err.txt"
 head -c 200000 /dev/zero | tr '\0' b > "$work/html/bigresp/big.txt"
@@ -71,6 +77,11 @@ SecResponseBodyMimeType text/plain
 SecRule REQUEST_URI "@beginsWith /deny" "id:1001,phase:1,deny,status:403"
 SecRule REQUEST_URI "@beginsWith /quiet" "id:1090,phase:1,deny,status:403,nolog"
 SecRule REQUEST_URI "@beginsWith /redirect" "id:1002,phase:1,redirect:http://example.com/target"
+# An intervention under "satisfy any", a redirect of phase 3, a redirect
+# to a URL with the client's line ends in it.
+SecRule ARGS_GET:smoke "@streq deny" "id:1100,phase:1,deny,status:403"
+SecRule REQUEST_URI "@beginsWith /static/plain.txt?to3" "id:1101,phase:3,redirect:http://example.com/target3"
+SecRule REQUEST_URI "@beginsWith /static/plain.txt?next" "id:1102,phase:1,redirect:/landing?next=%{ARGS_GET.next}"
 # phase 3: a header that the headers filter (add_header) adds
 SecRule RESPONSE_HEADERS:X-Smoke-Added "@streq smoke-header-value" "id:1003,phase:3,deny,status:403"
 # phase 3: the status of a subrequest must not be seen as the response's
@@ -148,8 +159,11 @@ if "$NGINX_BIN" -V 2>&1 | grep -q -e --with-http_v2_module && curl -V | grep -q 
     http2='http2 on;'
 fi
 
+# Loaded after the connector, so that its access handler runs first.
+access_module=${ACCESS_MODULE_SO:+load_module $ACCESS_MODULE_SO;}
 cat > "$work/nginx.conf" <<NGX
 load_module $work/ngx_http_modsecurity_module.so;
+$access_module
 worker_processes 1;
 pid $work/nginx.pid;
 error_log $work/logs/error.log info;
@@ -198,6 +212,9 @@ http {
         location /badbody/ { error_page 400 /errpage/err.txt; }
         # A response whose length nginx does not know (SSI removes it).
         location /ssi/ { ssi on; ssi_types text/plain; }
+        location /sendfile/ { sendfile on; }
+        location /any/ { satisfy any; allow 127.0.0.1; deny all; }
+        location /okfirst/ { satisfy any; }
         # Redirects with a relative Location, sent as it is and with the
         # server's name.
         location /reldir-off { absolute_redirect off; }
@@ -474,6 +491,52 @@ if command -v python3 > /dev/null; then
     vars_line ws-101 'intervention=1 deny=1 rules=1032'
 else
     echo "skipped WebSocket: no python3"
+fi
+
+# "satisfy any": the access phase takes a 403 as the vote of one handler,
+# and `allow` admits the client here.
+check "satisfy any: a request no rule matches is served" 200 "$base/any/index.txt"
+check "satisfy any: a deny is applied although allow admits the client" 403 "$base/any/index.txt?smoke=deny"
+# And a handler that runs before this module's ends the access phase: the
+# rules run in the precontent phase.
+if [ -n "${ACCESS_MODULE_SO:-}" ]; then
+    check "satisfy any: served when another module admits first" 200 "$base/okfirst/index.txt"
+    check "satisfy any: a deny is applied when another module admits first" 403 "$base/okfirst/index.txt?smoke=deny"
+else
+    echo "skipped the access module loaded after this one: no ACCESS_MODULE_SO (test/nginx/build.sh builds it)"
+fi
+
+# A redirect of phase 3 is sent with its Location, and nothing of the
+# response it replaces.
+got=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base/static/plain.txt?to3") || true
+if [ "$got" = "302 http://example.com/target3" ]; then pass "phase 3 redirect"
+else fail "phase 3 redirect" "got '$got', expected '302 http://example.com/target3'"; fi
+# A redirect whose URL holds a line end of the client's is not sent.
+got=$(curl -s -D - -o /dev/null "$base/static/plain.txt?next=a%0d%0aX-Smoke-Injected:%201" | tr -d '\r' | grep -icE '^(location|x-smoke-injected):') || true
+status=$(curl -s -o /dev/null -w '%{http_code}' "$base/static/plain.txt?next=a%0d%0aX-Smoke-Injected:%201") || true
+if [ "$got $status" = "0 500" ]; then pass "a redirect URL with CR or LF is refused"
+else fail "a redirect URL with CR or LF is refused" "status $status, $got Location or injected headers"; fi
+got=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base/static/plain.txt?next=ok") || true
+if [ "$got" = "302 $base/landing?next=ok" ]; then pass "a redirect URL made from the request"
+else fail "a redirect URL made from the request" "got '$got'"; fi
+
+# A file an SSI page includes, sent with sendfile, is inspected in phase 4:
+# the response is cut (the head is out when the rule matches).
+got=$(curl -s -o "$work/body" -w '%{http_code}' "$base/ssi/include.txt") || true
+if grep -q 'smoke-secret-body' "$work/body" 2> /dev/null; then
+    fail "phase 4 sees a file included by SSI and sent with sendfile" "the client got the file (status $got)"
+else
+    pass "phase 4 sees a file included by SSI and sent with sendfile"
+fi
+
+# `modsecurity_transaction_id` takes one argument.
+# (With a log of its own: the refusal is an [emerg] line.)
+sed -e 's|modsecurity_transaction_id "smoke-txid-\$request_id";|modsecurity_transaction_id one two;|' \
+    -e 's|logs/error.log|logs/txid-error.log|' "$work/nginx.conf" > "$work/nginx-txid.conf"
+if "$NGINX_BIN" -t -e "$work/logs/txid-error.log" -p "$work" -c "$work/nginx-txid.conf" 2>&1 | grep -q 'invalid number of arguments in "modsecurity_transaction_id"'; then
+    pass "modsecurity_transaction_id with two arguments is refused"
+else
+    fail "modsecurity_transaction_id with two arguments is refused" "$("$NGINX_BIN" -t -e "$work/logs/txid-error.log" -p "$work" -c "$work/nginx-txid.conf" 2>&1 | head -2)"
 fi
 
 # A phase 4 deny ends the request without a second response head, which

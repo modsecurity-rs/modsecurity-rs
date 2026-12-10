@@ -207,9 +207,69 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   the rules see", "the rules see the :authority as the Host header").
 
 C behaviour kept on purpose: the location merge appends the parent's rules
-after the child's (`msc_rules_merge(child, parent)`), the default `Server`
-value passed to ModSecurity includes its terminating NUL byte (the C code
-uses `sizeof`), and `Content-Length` is not cleared (commented out in C).
+after the child's (`msc_rules_merge(child, parent)`), and `Content-Length`
+is not cleared (commented out in C).
+
+### Fixes of the C module after 1.0.4 that are here too
+
+The C module's master got 32 fixes between 2026-11-20 and 2026-12-10
+(pull requests #385 to #442). Each was checked against this module
+(2026-12-11), by test where a test could tell. The ones this module
+needed, all checked by `test/nginx/smoke.sh`:
+
+- **An intervention is applied under `satisfy any`** (C #410). The
+  access phase takes a 401 or 403 of a handler as that handler's vote:
+  with `allow`, `auth_basic` or `auth_request` admitting the client, a
+  request the rules denied was served, with the deny in the logs. The
+  access handler now ends the request itself there
+  (`ngx_http_finalize_request`, then `NGX_DONE`). With `satisfy all`
+  (the default) nothing changes.
+- **The request is inspected when another module ends the access phase
+  first** (C #442). Under `satisfy any` the phase ends at the first
+  handler that admits the client; the handler of a module loaded after
+  this one runs before this one's, and the request was served without a
+  rule having run. A handler in the precontent phase now runs the request
+  phases for such a request (`access::precontent`). What stays open, as
+  in C: a module that ends the precontent phase first.
+- **A redirect of phase 3 is sent with its `Location`** (C #385).
+  `ngx_http_filter_finalize_request` drops the headers of the response it
+  replaces, the `Location` just set with them: the client got a 302
+  without one. The redirect is now finalized with the `Location` put
+  back, and no other header of the replaced response
+  (`Request::finalize_redirect_from_filter`).
+- **A redirect URL with CR or LF is refused** (C #385). nginx writes the
+  `Location` as given, and `redirect:/login?next=%{ARGS.next}` expands
+  what the client sent: `%0d%0a` in it added response headers of the
+  client's making. Such an intervention is now a 500, with a line in the
+  error log (unless `modsecurity_use_error_log off`).
+- **The output of a subrequest is kept in memory** (C #394). With
+  `sendfile on`, a file included by SSI or `add_after_body` reached the
+  body filter as a buffer without data, and the client without the
+  response body rules having seen it. (That a subrequest has no
+  transaction of its own, the other half of #394, was so here already.)
+- **What the rules see of the response headers** (C #416, #414): a
+  header another module deleted is not given; `Server`, `Date` and
+  `Last-Modified` of a proxied response that passes them on are given
+  once, under the name sent; `Last-Modified` from nginx's own time only
+  for a 200, 206 or 304; `server_tokens build`; no `Content-Length` or
+  `Content-Type` for a 204 over HTTP/2 or HTTP/3.
+- **Nothing is appended after the last buffer of the response** (C
+  #386): a filter before this one may put buffers after it.
+- **`modsecurity_transaction_id` takes one argument** (C #414, issue
+  #412): `modsecurity_transaction_id a b;` was accepted and `b` dropped;
+  it is now refused when the configuration is read. This is the one
+  change to a directive; approved by the owner with the request to follow
+  these fixes (2026-12-11).
+
+Already so here, or not applicable: the `Server` header without a NUL
+byte, a zero `Content-Length`, no `Connection` for HTTP/2 and HTTP/3,
+"HTTP 3.0", `Transfer-Encoding` and `Connection` as nginx sends them, the
+absolute `Location` (C #411, #414, #417, #421, #423: all under
+"Differences" above); the leaks and unchecked results of the C code
+(C #397, #411, #427, #428, #429, the rest of #385 and #386), which Rust's
+ownership and the engine's API do not have: a context that cannot be made
+is a 500, the logging phase runs once, and an intervention is asked for
+through one typed call.
 
 ## Verification
 

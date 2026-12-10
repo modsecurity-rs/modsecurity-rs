@@ -74,6 +74,7 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
         // a subrequest, which this filter passes on untouched.
         if buffer.last {
             ctx.modsec_transaction.process_response_body();
+            ctx.response_body_processed = true;
 
             // The body is passed on as nginx produced it: it is not replaced
             // with ModSecurity's copy (nor its length adjusted, as
@@ -83,6 +84,10 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
                 Intervention::HeadersSent => return Outcome::Abort,
                 Intervention::None => {}
             }
+            // A filter before this one may put buffers after the last one
+            // of the response (`sub_filter`, gzip): the transaction has
+            // its whole body.
+            break;
         }
     }
     Outcome::Pass
@@ -130,7 +135,7 @@ unsafe fn body_filter(request: &Request<'_>, input: *mut ngx_chain_t) -> ngx_int
     // SAFETY: the context lives until the request pool is destroyed, and
     // nothing else uses it while this filter inspects the body.
     let ctx = match unsafe { Ctx::find(request).as_mut() } {
-        Some(ctx) if !ctx.intervention_triggered => ctx,
+        Some(ctx) if !ctx.intervention_triggered && !ctx.response_body_processed => ctx,
         _ => return next(),
     };
 

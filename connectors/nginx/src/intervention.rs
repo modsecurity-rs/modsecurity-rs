@@ -34,6 +34,7 @@ impl Intervention {
 /// intervention has a status other than 200 and no redirection: nginx may
 /// not reach the log phase for it.
 pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Intervention {
+    ctx.redirect = false;
     let Some(it) = ctx.modsec_transaction.intervention() else {
         return Intervention::None;
     };
@@ -57,6 +58,19 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
     let status = it.status;
 
     if let Some(url) = url {
+        // nginx writes the `Location` as it is given: a line end in it
+        // would be the end of the header, and what follows a header of the
+        // client's making (`redirect:/login?next=%{ARGS.next}`).
+        if url.iter().any(|&b| b == b'\r' || b == b'\n') {
+            if conf.use_error_log != 0 {
+                let message = b"ModSecurity: the redirect URL contains CR or LF, not redirecting";
+                request.log().error(NGX_LOG_ERR as ngx_uint_t, message);
+            }
+            return match request.header_sent() {
+                true => Intervention::HeadersSent,
+                false => Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+            };
+        }
         if request.header_sent() {
             return Intervention::HeadersSent;
         }
@@ -65,6 +79,7 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
         };
         #[cfg(feature = "sanity-checks")]
         crate::header_filter::store_header(ctx, _location.0, _location.1);
+        ctx.redirect = true;
         return Intervention::Status(status as ngx_int_t);
     }
 

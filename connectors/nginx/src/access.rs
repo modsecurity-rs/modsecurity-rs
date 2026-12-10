@@ -1,5 +1,7 @@
 //! The access phase handler, which feeds the connection, the request line,
-//! the request headers and the request body to ModSecurity.
+//! the request headers and the request body to ModSecurity, and the
+//! precontent phase handler that does it when the access phase ended
+//! before the first could run.
 
 use nginx_sys::{
     NGX_AGAIN, NGX_DECLINED, NGX_DONE, NGX_ERROR, NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_HTTP_SPECIAL_RESPONSE,
@@ -191,6 +193,56 @@ pub unsafe extern "C" fn ngx_http_modsecurity_access_handler(r: *mut ngx_http_re
 }
 
 fn access_handler(request: &Request<'_>) -> ngx_int_t {
+    let rc = request_phases(request, false);
+    // With `satisfy any` the access phase takes a 401 or 403 as the vote of
+    // one handler, and serves the request when another (`allow`,
+    // `auth_basic`, `auth_request`) admits the client: the intervention
+    // would be logged and not applied. The request is ended here instead.
+    if rc >= NGX_HTTP_SPECIAL_RESPONSE as ngx_int_t && request.satisfies_any() {
+        // SAFETY: the last thing done with the request: `NGX_DONE` tells
+        // nginx it has nothing more to do with it.
+        unsafe { request.finalize(rc) };
+        return NGX_DONE as ngx_int_t;
+    }
+    rc
+}
+
+/// The precontent phase handler.
+///
+/// With `satisfy any`, the access phase ends at the first handler that
+/// admits the client. When that is a handler nginx runs before this
+/// module's (one of a module loaded after it), the request phases did not
+/// run: they run here, before the content handler.
+///
+/// # Safety
+/// Called by nginx (precontent phase) with a valid request.
+pub unsafe extern "C" fn ngx_http_modsecurity_precontent_handler(r: *mut ngx_http_request_t) -> ngx_int_t {
+    // SAFETY: nginx calls the handler with a valid request.
+    let Some(request) = (unsafe { Request::new(r) }) else {
+        return NGX_DECLINED as ngx_int_t;
+    };
+    catch_panic(
+        request.log(),
+        "the precontent handler",
+        || NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t,
+        || {
+            // A subrequest has no access phase, and no transaction. A
+            // request whose phases the access handler ran, or runs (it
+            // made the context), is not this handler's.
+            // SAFETY: the context lives until the request pool is destroyed.
+            let by_access_handler = unsafe { Ctx::find(&request).as_ref() }.is_some_and(|ctx| !ctx.access_fallback);
+            if request.is_subrequest() || by_access_handler {
+                return NGX_DECLINED as ngx_int_t;
+            }
+            request_phases(&request, true)
+        },
+    )
+}
+
+/// Runs the request phases of ModSecurity as far as nginx has the request:
+/// what a phase handler returns. `fallback` says the caller is the
+/// precontent handler.
+fn request_phases(request: &Request<'_>, fallback: bool) -> ngx_int_t {
     if loc_conf(request).is_none_or(|conf| conf.enable != 1) {
         return NGX_DECLINED as ngx_int_t;
     }
@@ -202,6 +254,7 @@ fn access_handler(request: &Request<'_>) -> ngx_int_t {
         let Some(new) = (unsafe { ctx.as_mut() }) else {
             return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
         };
+        new.access_fallback = fallback;
         if let Some(rc) = process_request_line_and_headers(request, new) {
             return rc;
         }

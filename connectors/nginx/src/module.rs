@@ -13,16 +13,16 @@ use modsecurity::{
     ServerLogEntry,
 };
 use nginx_sys::{
-    NGX_CONF_1MORE, NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF,
-    NGX_HTTP_LOC_CONF_OFFSET, NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF, NGX_LOG_INFO, NGX_LOG_NOTICE,
-    NGX_LOG_WARN, NGX_OK, ngx_array_push, ngx_command_t, ngx_conf_set_flag_slot, ngx_conf_t, ngx_flag_t,
-    ngx_http_compile_complex_value, ngx_http_compile_complex_value_t, ngx_http_complex_value_t, ngx_http_conf_ctx_t,
-    ngx_http_core_main_conf_t, ngx_http_core_module, ngx_http_handler_pt, ngx_http_module_t,
-    ngx_http_phases_NGX_HTTP_ACCESS_PHASE, ngx_http_phases_NGX_HTTP_LOG_PHASE, ngx_int_t, ngx_module_t, ngx_palloc,
+    NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF, NGX_HTTP_LOC_CONF_OFFSET,
+    NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF, NGX_LOG_INFO, NGX_LOG_NOTICE, NGX_LOG_WARN, NGX_OK,
+    ngx_array_push, ngx_command_t, ngx_conf_set_flag_slot, ngx_conf_t, ngx_flag_t, ngx_http_compile_complex_value,
+    ngx_http_compile_complex_value_t, ngx_http_complex_value_t, ngx_http_conf_ctx_t, ngx_http_core_main_conf_t,
+    ngx_http_core_module, ngx_http_handler_pt, ngx_http_module_t, ngx_http_phases_NGX_HTTP_ACCESS_PHASE,
+    ngx_http_phases_NGX_HTTP_LOG_PHASE, ngx_http_phases_NGX_HTTP_PRECONTENT_PHASE, ngx_int_t, ngx_module_t, ngx_palloc,
     ngx_pnalloc, ngx_pool_cleanup_add, ngx_pool_t, ngx_str_t, ngx_uint_t,
 };
 
-use crate::access::ngx_http_modsecurity_access_handler;
+use crate::access::{ngx_http_modsecurity_access_handler, ngx_http_modsecurity_precontent_handler};
 use crate::body_filter::ngx_http_modsecurity_body_filter_init;
 use crate::context::{LocConf, MODSECURITY_NGINX_WHOAMI, MainConf, TxVar};
 use crate::header_filter::ngx_http_modsecurity_header_filter_init;
@@ -323,7 +323,7 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 8] = [
     },
     ngx_command_t {
         name: ngx_string(c"modsecurity_transaction_id"),
-        type_: (ANY_CONF | NGX_CONF_1MORE) as ngx_uint_t,
+        type_: (ANY_CONF | NGX_CONF_TAKE1) as ngx_uint_t,
         set: Some(ngx_conf_set_transaction_id),
         conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
         offset: 0,
@@ -414,6 +414,16 @@ unsafe fn init(cf: *mut ngx_conf_t) -> ngx_int_t {
             return nginx_sys::NGX_ERROR as ngx_int_t;
         }
         *h_access = Some(ngx_http_modsecurity_access_handler);
+
+        // For the request whose access phase ended before the handler
+        // above (`satisfy any` and a module loaded after this one).
+        let h_precontent =
+            ngx_array_push(&mut (*cmcf).phases[ngx_http_phases_NGX_HTTP_PRECONTENT_PHASE as usize].handlers)
+                as *mut ngx_http_handler_pt;
+        if h_precontent.is_null() {
+            return nginx_sys::NGX_ERROR as ngx_int_t;
+        }
+        *h_precontent = Some(ngx_http_modsecurity_precontent_handler);
 
         let h_log = ngx_array_push(&mut (*cmcf).phases[ngx_http_phases_NGX_HTTP_LOG_PHASE as usize].handlers)
             as *mut ngx_http_handler_pt;

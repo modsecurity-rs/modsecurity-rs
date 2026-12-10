@@ -49,6 +49,15 @@ pub struct Ctx {
     /// One of them was not a redirect: `deny`, `drop`, a `block` that is
     /// one of those, or a body limit that rejects (`$modsecurity_deny`).
     pub denied: bool,
+    /// The last intervention applied is a redirect, whose `Location` the
+    /// response has.
+    pub redirect: bool,
+    /// The response body phase ran: what comes after the last buffer of
+    /// the response is not given to ModSecurity.
+    pub response_body_processed: bool,
+    /// The request phases run in the precontent phase: the access phase
+    /// ended before this module's handler (see `access::precontent`).
+    pub access_fallback: bool,
 }
 
 /// Where the request body is (`body_requested`, `waiting_more_body` and
@@ -120,6 +129,13 @@ fn main_conf<'r>(request: &Request<'r>) -> Option<&'r MainConf> {
 pub fn finalize_from_filter(request: &Request<'_>, rc: ngx_int_t) -> ngx_int_t {
     // SAFETY: the callers are this module's filters.
     unsafe { request.finalize_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), rc) }
+}
+
+/// As [`finalize_from_filter`], for a redirect whose `Location` the
+/// response has: it is kept.
+pub fn finalize_redirect_from_filter(request: &Request<'_>, status: ngx_int_t) -> ngx_int_t {
+    // SAFETY: the callers are this module's filters.
+    unsafe { request.finalize_redirect_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), status) }
 }
 
 /// Request pool cleanup releasing the context, and with it the
@@ -207,6 +223,9 @@ impl Ctx {
             intervention_triggered: false,
             disrupted: false,
             denied: false,
+            redirect: false,
+            response_body_processed: false,
+            access_fallback: false,
         }));
 
         // SAFETY: the handler drops the box, which the context is until

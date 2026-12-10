@@ -13,9 +13,10 @@
 #                  default version; another version is not checked without)
 #   WORK_DIR       where everything goes (default target/nginx-test)
 #
-# An nginx that is built already (same version, same options) is kept. The
-# last two lines printed set NGINX_BIN and MODULE_SO:
-#   eval "$(sh test/nginx/build.sh | tail -2)"
+# An nginx that is built already (same version, same options) is kept.
+# What is printed sets NGINX_BIN, MODULE_SO and ACCESS_MODULE_SO (a module
+# of the smoke test, test/nginx/access-module):
+#   eval "$(sh test/nginx/build.sh)"
 #   sh test/nginx/smoke.sh && bash test/nginx/stress.sh && sh test/nginx/http3.sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,7 +30,8 @@ fi
 # What the tests use (the stress test uses what nginx has: see there).
 options="--with-compat --with-threads --with-http_ssl_module --with-http_v2_module
     --with-http_v3_module --with-http_realip_module --with-http_auth_request_module --with-http_sub_module
-    --with-http_addition_module --with-http_gunzip_module"
+    --with-http_addition_module --with-http_gunzip_module
+    --add-dynamic-module=$here/access-module"
 
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
@@ -64,4 +66,5 @@ CARGO_TARGET_DIR="$work/cargo" NGINX_SOURCE_DIR="$source" NGINX_BUILD_DIR="$objs
     cargo build --release -p modsecurity-nginx >&2
 
 echo "export NGINX_BIN=$objs/nginx"
+echo "export ACCESS_MODULE_SO=$objs/ngx_http_test_ok_access_module.so"
 echo "export MODULE_SO=$work/cargo/release/libngx_http_modsecurity_module.so"
