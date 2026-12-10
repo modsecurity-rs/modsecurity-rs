@@ -192,6 +192,20 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   is unchanged (see "Gaps"). Checked by `test/nginx/smoke.sh` ("no alert
   and no worker crash in the error log").
 
+- **The rules see the `:authority` of an HTTP/3 request as its `Host`
+  header.** *C module (and here until now):* an HTTP/3 client sends
+  `:authority` where HTTP/1.1 has `Host`, and nginx keeps it apart from
+  the list of headers (for HTTP/2 it adds a `Host` header to the list
+  itself). The rules saw no `Host` header: `&REQUEST_HEADERS:Host` was 0
+  and `SERVER_NAME` empty, so a rule on a missing `Host` (CRS 920280)
+  matched every HTTP/3 request and a rule on its value none. *Here:* an
+  HTTP/3 request without a `Host` header gives the transaction
+  `Host: <:authority as sent>` before its other headers. A request that
+  has a `Host` header is unchanged, and so are HTTP/1.x and HTTP/2
+  (an HTTP/1.0 request without `Host` is still without one). Upstream
+  issue ModSecurity-nginx #401. Checked by `test/nginx/http3.sh` ("what
+  the rules see", "the rules see the :authority as the Host header").
+
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`
 value passed to ModSecurity includes its terminating NUL byte (the C code
@@ -230,6 +244,10 @@ uses `sizeof`), and `Content-Length` is not cleared (commented out in C).
   protocol or leave half way, then the same while nginx reloads. Passes on
   nginx 1.28.0 and 1.30.9, about 7,000 requests in 30 seconds; under
   valgrind (`VALGRIND=1`) there is no memory error and no leak that grows.
+- `test/nginx/http3.sh`: the same over HTTP/3, with a client written
+  with aioquic: what the rules see of the request, an intervention in
+  each phase, bodies with and without a length, 60 streams at once,
+  streams and connections given up half way. Passes on nginx 1.30.9.
 - `cargo clippy --all-targets` and `cargo fmt --check` are clean.
 
 ## Gaps

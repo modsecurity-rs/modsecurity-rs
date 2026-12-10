@@ -407,6 +407,27 @@ impl<'r> Request<'r> {
         unsafe { bytes(&(*self.as_ptr()).method_name) }
     }
 
+    /// The `:authority` of an HTTP/3 request that has no `Host` header, as
+    /// the client sent it (with its port). HTTP/3 clients send `:authority`
+    /// in place of `Host`, and nginx keeps it apart from the list of
+    /// headers (for HTTP/2 it adds a `Host` header to the list itself).
+    pub fn http3_authority_without_host(&self) -> Option<&'r [u8]> {
+        if !self.is_http3() {
+            return None;
+        }
+        // SAFETY: reads of a valid request; `host_start..host_end` is the
+        // `:authority` in the request's pool, when both are set
+        // (`ngx_http_v3_process_pseudo_header`).
+        unsafe {
+            let r = self.as_ptr();
+            if !(*r).headers_in.host.is_null() || (*r).host_start.is_null() || (*r).host_end < (*r).host_start {
+                return None;
+            }
+            let len = (*r).host_end.offset_from((*r).host_start) as usize;
+            Some(std::slice::from_raw_parts((*r).host_start, len))
+        }
+    }
+
     /// Calls `f` with the name and value of each request header.
     pub fn for_each_header_in(&self, mut f: impl FnMut(&[u8], &[u8])) {
         // SAFETY: the request's list of headers.

@@ -294,7 +294,7 @@ upstream suites or CRS.
 ### U4. nginx connector issues
 
 **Apply here**
-- **nginx-401** HTTP/3: no `Host` header is synthesized for the rules. Not done: HTTP/2 already has one; the same state under HTTP/1.0 (absolute URI, no `Host`) must keep matching "missing Host" rules, so a fix is for HTTP/3 only, which the test nginx cannot run.
+- (Done: **nginx-401**, HTTP/3: the `:authority` is the `Host` header the rules see; `connectors/nginx/MIGRATION.md`, `test/nginx/http3.sh`.)
 - **nginx-412** `modsecurity_transaction_id` accepts extra arguments (`module.rs:284`): a directive change, owner's approval.
 - **nginx-407** The headers of a 103 Early Hints response bypass phase 3. Not tested; low severity.
 - **nginx-343, nginx-206** Skip body inspection / do not buffer the response (see #3022).
@@ -367,9 +367,14 @@ Fixed: the sweep of a large file and LMDB's reserve (`REFACTORING.md`,
 ### S3. Not covered
 
 (Done: the smoke and stress tests run in CI, in an nginx that
-`test/nginx/build.sh` builds; not yet seen to pass on GitHub.)
+`test/nginx/build.sh` builds; not yet seen to pass on GitHub. Done:
+HTTP/3, `test/nginx/http3.sh` with a client in Python, also in CI.)
 
-HTTP/3 (the test nginx and curl have none), and the Docker image as built
-by Docker (its nginx was built here the same way, with the patched
+Unit tests of the connector were looked at and left: what it has that
+does not touch an nginx structure is a few lines (`next_step`,
+`rule_ids`, `merge_value`), and a test binary of the module does not
+link without nginx. The tests through nginx cover it.
+
+The Docker image as built by Docker (its nginx was built here the same way, with the patched
 OpenSSL and nginx-ssl-fingerprint, and passes the smoke and stress
 tests, also under valgrind).

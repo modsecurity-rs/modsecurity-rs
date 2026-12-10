@@ -86,6 +86,13 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
         return Some(status);
     }
 
+    // The rules see the `:authority` of HTTP/3 as the `Host` header it
+    // stands for, as nginx shows the one of HTTP/2. (Without it, a rule on
+    // a missing `Host` matched every HTTP/3 request, and `SERVER_NAME` was
+    // empty.)
+    if let Some(authority) = request.http3_authority_without_host() {
+        ctx.modsec_transaction.add_request_header(b"Host", authority);
+    }
     request.for_each_header_in(|name, value| ctx.modsec_transaction.add_request_header(name, value));
 
     ctx.modsec_transaction.process_request_headers();
