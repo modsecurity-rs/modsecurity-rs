@@ -1246,6 +1246,7 @@ fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) {
                     RuleAction::Msg(a) => strings.push(&a.string),
                     RuleAction::LogData(a) => strings.push(&a.string),
                     RuleAction::SetEnv(a) => strings.push(&a.string),
+                    RuleAction::InitCol(a) => strings.push(&a.string),
                     RuleAction::SetRsc(a) => strings.push(&a.string),
                     RuleAction::SetSid(a) => strings.push(&a.string),
                     RuleAction::SetUid(a) => strings.push(&a.string),

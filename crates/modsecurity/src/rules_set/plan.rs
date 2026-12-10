@@ -149,6 +149,9 @@ pub struct Link {
     /// The `setvar`s that `SecRuleUpdateActionById` adds: they run on every
     /// match of the rule, after the rule's own.
     pub(crate) update_set_vars: Vec<Arc<RuleAction>>,
+    /// Whether an action of the rule, with what the rule set adds, names
+    /// the record of a collection ([`Link::selections`]).
+    selects_a_record: bool,
     /// Which of the rule's own actions `update_actions` replace.
     replaced: Replaced,
     /// Whether the actions of the chain (the ones its first rule runs)
@@ -398,12 +401,15 @@ impl Link {
             update_actions,
             update_set_vars,
             replaced,
+            selects_a_record: false,
             keeps_matched_bytes: false,
             skips_plain,
             score: Score::default(),
         };
         let set = link.set_vars(rule).any(SetVar::sets_a_score);
         link.score.set = set;
+        let selects = link.added_actions().chain(rule.actions().after_tags()).any(RuleAction::selects_a_record);
+        link.selects_a_record = selects;
         link
     }
 
@@ -420,10 +426,31 @@ impl Link {
         of(&self.default_set_vars).chain(rule.actions().set_vars()).chain(of(&self.update_set_vars))
     }
 
+    /// What the rule set adds to the actions of the rule that are not
+    /// `setvar`s: the ones of `SecDefaultAction`, then the ones of
+    /// `SecRuleUpdateActionById`.
+    pub(crate) fn added_actions(&self) -> impl Iterator<Item = &RuleAction> {
+        self.default_actions.iter().chain(&self.update_actions).map(|a| &**a)
+    }
+
+    /// The actions that name the record of a collection (`initcol`,
+    /// `setsid`, `setuid`, `setrsc`), in the order they run: on every
+    /// match of `rule` (the rule of this plan), before its `setvar`s. So
+    /// `initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1` counts in the record
+    /// it names, as in ModSecurity v2. (They used to run with the other
+    /// actions, once the chain matched: the `setvar` wrote to the record
+    /// selected before the rule, the one without a name in the first rule
+    /// to select one.)
+    pub(crate) fn selections<'a>(&'a self, rule: &'a Rule) -> impl Iterator<Item = &'a RuleAction> + use<'a> {
+        let all = self.added_actions().chain(rule.actions().after_tags());
+        all.filter(|a| self.selects_a_record && a.selects_a_record())
+    }
+
     /// The actions of `rule` (the rule of this plan) that run once its
     /// chain matched, after its tags: its own, but the ones an action of
     /// `SecRuleUpdateActionById` replaces (`severity`, `logdata`, `msg`,
-    /// and the disruptive action or `block`).
+    /// and the disruptive action or `block`). The ones of
+    /// [`Link::selections`] are among them, and are not run again.
     pub(crate) fn own_actions<'a>(&self, rule: &'a Rule) -> impl Iterator<Item = &'a RuleAction> + use<'a> {
         let replaced = self.replaced;
         rule.actions().after_tags().iter().filter(move |a| !replaced.replaces(a))

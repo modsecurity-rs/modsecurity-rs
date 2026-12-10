@@ -2,7 +2,9 @@
 //! runs them).
 //!
 //! A rule has two moments for its actions. On every match of its operator
-//! the `setvar`s run, whatever becomes of the chain. Once the whole chain
+//! the actions that name the record of a collection (`initcol`, `setsid`,
+//! `setuid`, `setrsc`) and then the `setvar`s run, whatever becomes of the
+//! chain. Once the whole chain
 //! matched, the other actions run in a fixed order: the `tag`s,
 //! `severity`, `logdata`, `msg`, the remaining actions as written, and
 //! last the disruptive action. [`Actions`] keeps them in that order; what

@@ -9,7 +9,7 @@ use crate::run_time_string::RunTimeString;
 #[derive(Debug)]
 pub struct InitCol {
     collection: Persistent,
-    string: RunTimeString,
+    pub string: RunTimeString,
 }
 
 impl InitCol {

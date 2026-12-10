@@ -1843,6 +1843,28 @@ semantics).
   `collections::tests::writes_are_made_with_the_timeout_of_the_transaction`
   (modsecurity-collections), `parser::tests::collection_timeout`,
   `rules_set::properties::tests::merge_keeps_values_set_in_to`.
+- **`initcol`, `setsid`, `setuid` and `setrsc` run before the `setvar`s
+  of their rule, on every match of it.** *C++:* the `setvar`s of a rule
+  run on every match of its operator and its other actions once the
+  chain matched, so a `setvar` ran before the `initcol` of the same
+  rule: `initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1` counted under the
+  key selected before the rule, in the first such rule the empty one,
+  where every client is the same client. *Here:* the four actions that
+  name the record of a collection run first, wherever the rule has them
+  (those of `SecDefaultAction`, the rule's own, then those of
+  `SecRuleUpdateActionById`), then the `setvar`s; as in ModSecurity v2,
+  where the actions of a rule run when it matches. *What it changes
+  besides:* in a chain they run when their own rule matches and no
+  longer when the whole chain did: the next rules of the chain read the
+  record (`IP:flag`, `SESSIONID`), and a chain that does not match
+  leaves the record named (and `SESSIONID`, `USERID`, `RESOURCE` set).
+  With `multiMatch` they run at each match. In the debug log they are
+  "Running [independent] (non-disruptive) action". *Why:* approved by
+  the owner (2026-12-11); a counter per client written in one rule
+  counted all clients together, without a word in a log. The CRS rules
+  are not affected (the differential run is identical). Regression
+  tests: `eval::actions::tests::a_setvar_writes_to_the_record_its_rule_names`,
+  `a_chain_reads_the_record_its_first_rule_names`.
 
 ## Verification
 

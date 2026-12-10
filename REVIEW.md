@@ -353,12 +353,9 @@ Fixed: the sweep of a large file and LMDB's reserve (`REFACTORING.md`,
   requests a second with a counter per client, where LMDB now does
   33,000. redb refuses commits without a flush in the mode that lets
   several processes write one file.
-- **In one rule, `setvar` runs before `initcol`.**
-  `initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1` in one `SecAction` counts
-  every client under the empty key, and the rule that reads `IP:hits`
-  finds nothing. As in C++ (the `setvar`s of a rule run first). CRS has
-  `initcol` in a rule of its own. A fix runs `initcol` first; no test was
-  checked against it.
+- (Done: **in one rule, `setvar` ran before `initcol`** and counted
+  every client under the empty key. The actions that name a record run
+  first, on the match of their rule; `MIGRATION.md`.)
 - (Done: **a record without `expirevar` was never deleted**, and the
   file filled. `SecCollectionTimeout`, an hour when not set, as in
   ModSecurity v2 but per variable; `MIGRATION.md`.)
