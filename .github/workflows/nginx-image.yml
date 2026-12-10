@@ -29,7 +29,7 @@ on:
     inputs:
       nginx_version:
         description: "nginx version (an official nginx image tag)"
-        default: "1.30.8"
+        default: "1.30.9"
 
 concurrency:
   group: nginx-image-${{ github.ref }}
@@ -40,7 +40,7 @@ permissions:
   packages: write
 
 env:
-  NGINX_VERSION: ${{ inputs.nginx_version || '1.30.8' }}
+  NGINX_VERSION: ${{ inputs.nginx_version || '1.30.9' }}
   # Pushed from master and from tags only.
   PUSH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) }}
 
