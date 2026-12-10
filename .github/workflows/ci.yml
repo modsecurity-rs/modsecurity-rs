@@ -103,3 +103,43 @@ jobs:
       - name: check (fuzz targets)
         working-directory: fuzz
         run: cargo check --bins
+
+  # The connector in an nginx: test/nginx/build.sh builds an nginx and the
+  # connector for it, test/nginx/smoke.sh checks one request at a time,
+  # and test/nginx/stress.sh concurrent clients, abuse and reloads. The
+  # logs of a test that failed are kept with the run.
+  nginx:
+    runs-on: ubuntu-latest
+    name: nginx connector in nginx (smoke and stress tests)
+    steps:
+      - uses: actions/checkout@v4
+      # The engine's libraries, and what nginx is built with.
+      - run: |
+          for attempt in 1 2 3; do sudo apt-get update && break; sleep 20; done
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libpcre2-dev libxml2-dev libssl-dev zlib1g-dev
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/nginx-test
+          key: cargo-${{ runner.os }}-nginx-${{ hashFiles('Cargo.lock', 'test/nginx/build.sh') }}
+          restore-keys: cargo-${{ runner.os }}-nginx-
+      - name: build nginx and the connector
+        run: sh test/nginx/build.sh | tail -2 | sed 's/^export //' >> "$GITHUB_ENV"
+      - name: smoke test
+        run: sh test/nginx/smoke.sh
+      # Fewer clients than by hand: the runner has four processors for
+      # nginx, the backend and the clients.
+      - name: stress test
+        run: THREADS=8 bash test/nginx/stress.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nginx-test-logs
+          path: |
+            target/nginx-smoke/logs
+            target/nginx-stress/logs
+          if-no-files-found: ignore

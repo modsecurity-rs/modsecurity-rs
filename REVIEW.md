@@ -366,6 +366,9 @@ Fixed: the sweep of a large file and LMDB's reserve (`REFACTORING.md`,
 
 ### S3. Not covered
 
+(Done: the smoke and stress tests run in CI, in an nginx that
+`test/nginx/build.sh` builds; not yet seen to pass on GitHub.)
+
 HTTP/3 (the test nginx and curl have none), and the Docker image as built
 by Docker (its nginx was built here the same way, with the patched
 OpenSSL and nginx-ssl-fingerprint, and passes the smoke and stress
