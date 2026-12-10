@@ -671,7 +671,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   original ModSecurity depends on it. Regression tests:
   `rule::id::tests::written_ids`, `parser::tests::numbers_beyond_the_int_range`,
   `parser::settings::unicode_map_tests::code_page`.
-- **Time formatting** (audit/error log timestamps, the JSON `time_stamp`,
+- **Time formatting** (audit/error log timestamps,
   parallel audit log and upload directory names) always uses the C locale's
   formats and English names. C++'s `strftime` follows the process `LC_TIME`
   locale, so the output only differs if the embedding application calls
@@ -1280,16 +1280,17 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   duplicate keys are refused or truncated by most JSON parsers; upstream
   #2777, #3368, ModSecurity-nginx#230. Regression test:
   `audit_log::tests::repeated_headers_are_one_key_of_the_json_entry`.
-- **The JSON audit log has the time in UTC, in ISO 8601.** *C++:* the
-  entry's only time is `time_stamp`, in local time without the zone
-  (`Tue Dec  8 10:15:30 2026`, `strftime`'s `%c`), which a reader cannot
-  place in time without knowing the server's zone. *Here:* `time_stamp` is
-  unchanged (the test `auditlog.json` of the original ModSecurity fixes its
-  form), and a new key `time` follows it with the same second in UTC
-  (`"time":"2026-12-08T08:15:30Z"`, RFC 3339). The native format is
+- **The JSON audit log's `time_stamp` is in UTC, in ISO 8601.** *C++:*
+  local time without the zone (`Tue Dec  8 10:15:30 2026`, `strftime`'s
+  `%c`), which a reader cannot place in time without knowing the server's
+  zone. *Here:* the same key, the same second in UTC
+  (`"time_stamp":"2026-12-08T08:15:30Z"`, RFC 3339). The native format is
   unchanged. *Why:* log pipelines read ISO 8601 without a custom parser;
-  upstream #2340. Regression tests:
-  `audit_log::tests::json_entry_has_the_time_in_utc_iso8601`,
+  upstream #2340. A reader of the old form must change; the key stays, so
+  one that only looks for it does not. The test `auditlog.json` of the
+  original ModSecurity fixed the old form (a regular expression of `%c`);
+  its expected entry now has the ISO form, with the owner's approval.
+  Regression tests: `audit_log::tests::json_entry_has_the_time_in_utc_iso8601`,
   `utils::system::tests::iso8601_utc_is_utc`.
 - **The audit log can be encrypted** (new, not in C++):
   `SecAuditLogEncryptionKey`, `SecAuditLogEncryptedParts` and

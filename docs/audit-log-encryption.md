@@ -64,7 +64,7 @@ The entry written is the entry without the encrypted parts, plus
 `transaction.encrypted`:
 
 ```json
-{"transaction":{"client_ip":"192.0.2.7","time_stamp":"...","time":"2026-12-09T10:15:30Z",
+{"transaction":{"client_ip":"192.0.2.7","time_stamp":"2026-12-09T10:15:30Z",
  "server_id":"...","client_port":51234,"host_ip":"198.51.100.1","host_port":443,
  "unique_id":"176531253012.345678",
  "request":{"method":"POST","http_version":"1.1","hostname":"www.example.com","uri":"/login"},

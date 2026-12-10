@@ -280,7 +280,6 @@ fn json_entry(
     hidden: Parts,
     end: impl FnOnce(&mut JsonGen) -> Result<(), ()>,
 ) -> Vec<u8> {
-    let ts = strftime_local(t.time_stamp, "%c");
     let server_id = crate::server_id::server_id();
     let mut g = JsonGen::new();
     let shown = |part: Parts| parts.contains(part) && !hidden.contains(part);
@@ -291,11 +290,8 @@ fn json_entry(
 
     // Part: A (header mandatory)
     g.add("client_ip", t.http.client_ip_address.as_bytes());
-    // `time_stamp` keeps the form of C++ (`%c`, local, without the zone),
-    // which the test of the original ModSecurity `auditlog.json` fixes;
-    // `time` is the same second in UTC, in ISO 8601.
-    g.add("time_stamp", ts.as_bytes());
-    g.add("time", iso8601_utc(t.time_stamp).as_bytes());
+    // In UTC, in ISO 8601 (C++: `%c`, in local time without the zone).
+    g.add("time_stamp", iso8601_utc(t.time_stamp).as_bytes());
     g.add("server_id", server_id.as_bytes());
     g.add_num("client_port", t.http.client_port.into());
     g.add("host_ip", t.http.server_ip_address.as_bytes());

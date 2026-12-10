@@ -844,8 +844,8 @@ mod tests {
         assert!(!SharedFile::is_open(&log));
     }
 
-    /// The time of the JSON entry: `time_stamp` as C++ writes it (local,
-    /// `%c`), then `time`, the same second in UTC in ISO 8601.
+    /// The time of the JSON entry: `time_stamp`, in UTC in ISO 8601,
+    /// whatever the local time zone (C++ writes local time with `%c`).
     #[test]
     fn json_entry_has_the_time_in_utc_iso8601() {
         let ms = ModSecurity::new();
@@ -853,9 +853,8 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         t.time_stamp = 1_700_000_000;
         let json = String::from_utf8(format::json(&t, Parts::A)).unwrap();
-        let local = crate::utils::system::strftime_local(t.time_stamp, "%c");
-        let want = format!("\"time_stamp\":\"{local}\",\"time\":\"2023-11-14T22:13:20Z\",\"server_id\":");
-        assert!(json.contains(&want), "{json}");
+        assert!(json.contains("\"time_stamp\":\"2023-11-14T22:13:20Z\",\"server_id\":"), "{json}");
+        assert!(!json.contains("\"time\":"), "{json}");
     }
 
     /// A header that occurs more than once is one key of the JSON audit
