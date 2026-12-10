@@ -47,6 +47,21 @@ base configuration, after the `Include`, as above.
 For the OWASP Core Rule Set, mount a CRS checkout and include its
 `crs-setup.conf` and `rules/*.conf` after the base configuration.
 
+## Encrypted audit log
+
+The engine can encrypt parts of the JSON audit log to a public key
+(`SecAuditLogEncryptionKey`, `SecAuditLogEncryptedParts`, see
+[docs/audit-log-encryption.md](../../docs/audit-log-encryption.md)). The
+image has `modsec-audit-decrypt`, which gives the entries back as they would
+have been written without encryption, and `jq` to read them. Keep the
+private key off the server that writes the log, and decrypt a copy of the
+log where the key is, with the same image:
+
+```sh
+docker run --rm -i -v $PWD/keys:/keys:ro --entrypoint sh ghcr.io/<owner>/nginx-modsecurity -c \
+    'modsec-audit-decrypt -k /keys/private.pem | jq .transaction.request' < modsec_audit.log
+```
+
 ## Build
 
 ```sh

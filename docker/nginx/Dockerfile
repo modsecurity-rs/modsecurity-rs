@@ -13,7 +13,9 @@
 #   docker build -f docker/nginx/Dockerfile --build-arg NGINX_VERSION=1.30.8 .
 #
 # The module is loaded, and ModSecurity is off until a server or location
-# turns it on (see docker/nginx/README.md).
+# turns it on (see docker/nginx/README.md). `modsec-audit-decrypt` reads an
+# encrypted JSON audit log (SecAuditLogEncryptedParts), and `jq` the JSON
+# entries.
 
 ARG NGINX_VERSION=1.30.8
 # The engine uses libxml2 2.14 API (xmlCtxtGetOptions); Debian's is 2.9 (12)
@@ -53,11 +55,13 @@ WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/src/target \
-    NGINX_SOURCE_DIR="/usr/src/nginx-${NGINX_VERSION}" \
-    NGINX_BUILD_DIR="/usr/src/nginx-${NGINX_VERSION}/objs" \
-    RUSTFLAGS="-L native=/usr/local/lib" \
-    cargo build --release --locked -p modsecurity-nginx \
-    && cp target/release/libngx_http_modsecurity_module.so /ngx_http_modsecurity_module.so
+    export NGINX_SOURCE_DIR="/usr/src/nginx-${NGINX_VERSION}" \
+        NGINX_BUILD_DIR="/usr/src/nginx-${NGINX_VERSION}/objs" \
+        RUSTFLAGS="-L native=/usr/local/lib" \
+    && cargo build --release --locked -p modsecurity-nginx \
+    && cargo build --release --locked -p modsecurity --bin modsec-audit-decrypt \
+    && cp target/release/libngx_http_modsecurity_module.so /ngx_http_modsecurity_module.so \
+    && cp target/release/modsec-audit-decrypt /modsec-audit-decrypt
 
 FROM nginx:${NGINX_VERSION}
 ARG NGINX_VERSION
@@ -67,6 +71,13 @@ LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /usr/local/lib/libxml2.so.16* /usr/local/lib/
 RUN ldconfig
 COPY --from=build /ngx_http_modsecurity_module.so /usr/lib/nginx/modules/
+# The audit log tools: modsec-audit-decrypt (built above, with the same
+# libraries as the module) and jq.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends jq \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /modsec-audit-decrypt /usr/local/bin/
+RUN modsec-audit-decrypt --help > /dev/null && jq --version
 # A base configuration to include (DetectionOnly), with the unicode map it
 # names.
 COPY modsecurity.conf-recommended /etc/nginx/modsecurity/modsecurity.conf
