@@ -20,7 +20,7 @@ use redb::{
 };
 
 use crate::StorageError;
-use crate::backend::stored::{Store, Stored, Sweeps};
+use crate::backend::stored::{Store, Stored, Sweeps, key_after};
 
 /// The name of the shared collections file.
 const FILE_NAME: &str = "modsec-shared-collections.redb";
@@ -74,7 +74,7 @@ fn failed<E: std::fmt::Display>(operation: &'static str) -> impl Fn(E) -> Storag
     move |e| StorageError::new(operation, e.to_string())
 }
 
-/// When this process sweeps the file.
+/// Where the sweep of this process is.
 static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
 impl Store for RedbStore {
@@ -131,6 +131,33 @@ impl Store for RedbStore {
         Ok(deleted)
     }
 
+    fn delete_among(
+        &self,
+        from: &[u8],
+        limit: usize,
+        mut doomed: impl FnMut(&[u8]) -> bool,
+    ) -> Result<(usize, Option<Vec<u8>>), StorageError> {
+        let mut deleted = 0;
+        let mut next = None;
+        write(|txn| {
+            let mut table = txn.open_table(TABLE).map_err(failed("open table"))?;
+            // The keys are read first: the range borrows the table.
+            let mut looked_at = Vec::new();
+            for entry in table.range(from..).map_err(failed("cursor"))?.take(limit) {
+                // An entry that cannot be read ends the step, as with LMDB.
+                let Ok((key, data)) = entry else { break };
+                looked_at.push((key.value().to_vec(), doomed(data.value())));
+            }
+            next = (looked_at.len() == limit).then(|| key_after(&looked_at[limit - 1].0));
+            for (key, _) in looked_at.iter().filter(|(_, doomed)| *doomed) {
+                table.remove(key.as_slice()).map_err(failed("del"))?;
+                deleted += 1;
+            }
+            Ok(())
+        })?;
+        Ok((deleted, next))
+    }
+
     fn sweeps(&self) -> &std::sync::Mutex<Sweeps> {
         &SWEEPS
     }
@@ -174,6 +201,12 @@ pub(crate) mod tests {
     /// Opens the database of this process at `path` (if none is open).
     pub(in crate::backend) fn open_at(path: &str) {
         shared(|| path.into()).unwrap();
+    }
+
+    #[test]
+    fn delete_among() {
+        database_in_temp_dir();
+        crate::backend::stored::tests::check_delete_among(&RedbStore, &format!("da{}-", std::process::id()));
     }
 
     #[test]

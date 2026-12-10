@@ -2923,3 +2923,50 @@ in MIGRATION.md. What differs is where the work is done:
   analysis (`Kept`): a folded step would neither skip the score nor put
   the rule in `score_removals`.
 
+
+## Stored collections are swept a part at a time, and LMDB keeps a reserve
+
+The sweep of the whole file in one transaction (above, "Stored
+collections sweep their file") did not hold for a large file. Measured
+through nginx with a new key per request and `expirevar` of 60 seconds,
+on the 1 GiB LMDB file: 8 million records fill it in a few minutes; the
+sweep then copies every expired pair into memory (500 MB per worker),
+holds the write lock for seconds (requests waited up to 1.8 s), and
+fails with `MDB_MAP_FULL`, because deleting the records of a full map
+needs as many free pages as it has records' pages. The file stayed full
+for good: 2.9 million failed writes a minute per worker.
+
+Two changes:
+
+- **The sweep is a few records per write.** `Store::delete_among(from,
+  limit, doomed)` looks at the next `limit` keys from a key on and
+  deletes the doomed ones, in one write transaction, and says where to go
+  on. Every 16th write of a process (`Sweeps::EVERY`) makes one step of
+  64 records (`Sweeps::LOOKED_AT`), in key order and round again, so the
+  file is swept at four times the rate it is written to and holds no more
+  than a third more than its live records. A write that finds the file
+  full makes 16 steps and tries again. `Sweeps` is now a position and a
+  count of writes: the timers (five minutes, ten seconds when full) are
+  gone. `delete_where` stays for the walk that deletes the expired
+  records of the prefix it read.
+- **LMDB does not fill its map to the last page.** A map that is full
+  has no room for a delete either (LMDB copies the pages a transaction
+  changes, and merging two pages takes more), so no page ever comes
+  back: `lmdb::tests::a_reserve_keeps_a_full_map_usable` shows both.
+  `Txn::leaves_room` compares the pages of the database, as the
+  transaction leaves it, with the map less a 64th (16 MiB of the 1 GiB);
+  a write that adds a record and leaves less is given up as
+  `MDB_MAP_FULL`.
+
+Measured the same way afterwards, with `expirevar` of 300 seconds (the
+file fills with records that have not expired): the file stops at 1,009
+MB; the writes fail for one minute, until the first records expire, and
+then go through again under the same load; a worker's own memory stays
+at 3 to 5 MB, and no request waits more than 150 ms. (Both runs with
+LMDB opened `MDB_NOSYNC`, which is not in this change: with a flush per
+commit the same load writes 280 records a second and the file does not
+fill in a test.)
+
+A file that an earlier version filled to the last page stays full: it
+has to be deleted once.
+

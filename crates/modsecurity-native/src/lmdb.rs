@@ -27,6 +27,13 @@ pub use lmdb_master_sys::{MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_MAP_RESIZED, MDB_NO
 /// only the pages written take disk space.
 const MAP_SIZE: usize = if usize::BITS >= 64 { 1 << 30 } else { 256 << 20 };
 
+/// The pages of a map of `pages` that the records may not take: see
+/// [`Txn::leaves_room`]. A 64th of the map (16 MiB of the 1 GiB), which
+/// is also room for the list LMDB keeps of the pages a large sweep frees.
+fn reserve(pages: usize) -> usize {
+    (pages / 64).max(64)
+}
+
 /// What LMDB says of a return code (`mdb_strerror`), e.g.
 /// `MDB_MAP_FULL: Environment mapsize limit reached`.
 pub fn error_text(code: Code) -> String {
@@ -201,6 +208,34 @@ impl Txn<'_> {
         }
     }
 
+    /// Whether the database, as this transaction leaves it, leaves the map
+    /// its reserve: the pages kept for the transactions that delete
+    /// records. A map that is full to the last page has no room for
+    /// those either (a delete copies the pages it changes, and merging
+    /// two pages takes more), and so never has room again. A write that
+    /// adds a record is to be given up when this says no.
+    pub fn leaves_room(&self) -> Result<bool, Code> {
+        let mut stat = std::mem::MaybeUninit::<ffi::MDB_stat>::zeroed();
+        let mut info = std::mem::MaybeUninit::<ffi::MDB_envinfo>::zeroed();
+        // SAFETY: live txn and dbi, and the environment of the txn; the
+        // two structures are valid out parameters, which LMDB fills when
+        // it returns 0 (and they are plain integers, valid when zeroed).
+        let (stat, info) = unsafe {
+            match ffi::mdb_stat(self.ptr, self.dbi, stat.as_mut_ptr()) {
+                0 => {}
+                rc => return Err(rc),
+            }
+            match ffi::mdb_env_info(ffi::mdb_txn_env(self.ptr), info.as_mut_ptr()) {
+                0 => {}
+                rc => return Err(rc),
+            }
+            (stat.assume_init(), info.assume_init())
+        };
+        let map = info.me_mapsize / (stat.ms_psize as usize).max(1);
+        let used = stat.ms_branch_pages + stat.ms_leaf_pages + stat.ms_overflow_pages;
+        Ok(used + reserve(map) <= map)
+    }
+
     /// Commits the transaction (`mdb_txn_commit`); LMDB frees it whatever
     /// the result.
     pub fn commit(self) -> Result<(), Code> {
@@ -321,6 +356,52 @@ mod tests {
         assert_eq!(txn.put(b"k", &[b'x'; 511]), Ok(()));
         assert_eq!(txn.put(b"l", &[b'x'; 512]), Err(MDB_BAD_VALSIZE));
         drop(txn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A map that is full to the last page does not recover: deleting
+    /// records frees no page, because the deletes that would (the ones
+    /// that empty or merge a page) have no room themselves. With the
+    /// reserve of `leaves_room` kept, large deletes go through and make
+    /// room for writes.
+    #[test]
+    fn a_reserve_keeps_a_full_map_usable() {
+        let dir = std::env::temp_dir().join(format!("msrs-lmdb-full-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| CString::new(dir.join(name).to_str().unwrap()).unwrap();
+        let record = [b'x'; 100];
+        let key = |n: usize| format!("key-{n:08}").into_bytes();
+        let put = |env: &Environment, n: usize, with_reserve: bool| {
+            let mut txn = env.begin(false)?;
+            txn.put(&key(n), &record)?;
+            if with_reserve && !txn.leaves_room()? {
+                return Err(MDB_MAP_FULL);
+            }
+            txn.commit()
+        };
+        let delete = |env: &Environment, keys: std::ops::Range<usize>| {
+            let mut txn = env.begin(false)?;
+            keys.into_iter().try_for_each(|n| txn.del(&key(n), &record))?;
+            txn.commit()
+        };
+
+        let env = Environment::open(&path("to-the-last-page"), 2 << 20).unwrap();
+        let count = (0..).find(|&n| put(&env, n, false).is_err()).unwrap();
+        assert!(count > 10_000, "{count}");
+        assert_eq!(delete(&env, 0..64), Err(MDB_MAP_FULL));
+        // One at a time some go, and no page comes back.
+        let deleted = (0..1000).filter(|&n| delete(&env, n..n + 1).is_ok()).count();
+        assert!((1..1000).contains(&deleted), "{deleted}");
+        assert_eq!(put(&env, count, false), Err(MDB_MAP_FULL));
+
+        let env = Environment::open(&path("with-a-reserve"), 2 << 20).unwrap();
+        let count = (0..).find(|&n| put(&env, n, true).is_err()).unwrap();
+        assert!(count > 10_000, "{count}");
+        assert_eq!(put(&env, count, true), Err(MDB_MAP_FULL));
+        for batch in 0..10 {
+            assert_eq!(delete(&env, batch * 64..batch * 64 + 64), Ok(()));
+        }
+        assert_eq!((0..500).try_for_each(|n| put(&env, count + n, true)), Ok(()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

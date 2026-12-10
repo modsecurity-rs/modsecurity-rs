@@ -8,13 +8,16 @@
 //!
 //! An expired record is invisible to readers. A reader that meets some
 //! deletes them; the others (a client seen once, with
-//! `initcol:ip=%{REMOTE_ADDR}` and `expirevar`) are deleted by a sweep of
-//! the whole file, which a write runs when this process has not swept for
-//! [`Sweeps::INTERVAL`], or [`Sweeps::WHEN_FULL`] when the file is full.
+//! `initcol:ip=%{REMOTE_ADDR}` and `expirevar`) are deleted by the writes,
+//! a few at a time: every [`Sweeps::EVERY`] writes of a process look at
+//! the next [`Sweeps::LOOKED_AT`] records of the file, in key order and
+//! round again. The file is so swept at four times the rate it is written
+//! to, in transactions that stay small: one that deletes the expired
+//! records of a large file needs as much room as the file has, and
+//! stops every other writer for as long as it takes.
 #![cfg(any(feature = "lmdb", feature = "redb"))]
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
@@ -45,38 +48,47 @@ pub trait Store: Send + Sync {
     /// accepts, in one write transaction; how many it deleted.
     fn delete_where(&self, prefix: &[u8], doomed: impl FnMut(&[u8]) -> bool) -> Result<usize, StorageError>;
 
-    /// When this process sweeps the file. Every collection of the process
-    /// shares the file, and so its schedule.
+    /// Looks at the first `limit` keys from `from` on, in order, and
+    /// deletes those whose data `doomed` accepts, in one write
+    /// transaction. Gives how many it deleted and the key to go on from:
+    /// `None` after the last key of the file.
+    fn delete_among(
+        &self,
+        from: &[u8],
+        limit: usize,
+        doomed: impl FnMut(&[u8]) -> bool,
+    ) -> Result<(usize, Option<Vec<u8>>), StorageError>;
+
+    /// Where the sweep of this process is. Every collection of the process
+    /// shares the file, and so its sweep.
     fn sweeps(&self) -> &Mutex<Sweeps>;
 }
 
-/// When a process sweeps a file.
+/// The sweep of a file by a process: see the module.
 #[derive(Debug, Default)]
 pub struct Sweeps {
-    last: Option<Instant>,
+    /// The key the next step starts at.
+    next: Vec<u8>,
+    /// The writes since the last step.
+    writes: usize,
 }
 
 impl Sweeps {
     pub const fn new() -> Self {
-        Sweeps { last: None }
+        Sweeps { next: Vec::new(), writes: 0 }
     }
 
-    /// The time between two sweeps of a process.
-    const INTERVAL: Duration = Duration::from_secs(300);
-    /// ... when a write failed because the file is full (a file full of
-    /// records that have not expired is not swept at every write).
-    const WHEN_FULL: Duration = Duration::from_secs(10);
+    /// A step every so many writes ...
+    const EVERY: usize = 16;
+    /// ... looks at this many records.
+    const LOOKED_AT: usize = 64;
+    /// When a write found the file full, this many steps at once.
+    const STEPS_WHEN_FULL: usize = 16;
+}
 
-    /// Whether a sweep is due at `now` (the file being `full` or not); if
-    /// so, it is counted as done.
-    fn due_at(&mut self, now: Instant, full: bool) -> bool {
-        let interval = if full { Self::WHEN_FULL } else { Self::INTERVAL };
-        if self.last.is_some_and(|last| now.saturating_duration_since(last) < interval) {
-            return false;
-        }
-        self.last = Some(now);
-        true
-    }
+/// The smallest key after `key`.
+pub(in crate::backend) fn key_after(key: &[u8]) -> Vec<u8> {
+    [key, &[0]].concat()
 }
 
 /// Whether a record has expired.
@@ -111,10 +123,10 @@ impl<S: Store> Stored<S> {
     }
 
     /// Writes `key` with the record `build` makes of its previous one,
-    /// sweeping the file first when it is time to. When the file is full,
+    /// after a step of the sweep when one is due. When the file is full,
     /// a sweep that deleted records makes room for one more try.
     fn replace(&self, key: &[u8], mut build: impl FnMut(CollectionData) -> CollectionData) -> Result<(), StorageError> {
-        self.sweep_if_due(false);
+        self.sweep_when_due();
         let key = self.in_space(key);
         let mut write = || {
             self.store.replace(&key, |previous| {
@@ -122,19 +134,39 @@ impl<S: Store> Stored<S> {
             })
         };
         match write() {
-            Err(error) if error.full && self.sweep_if_due(true) > 0 => write(),
+            Err(error) if error.full && self.make_room() > 0 => write(),
             written => written,
         }
     }
 
-    /// Deletes the expired records of the file when a sweep is due (the
-    /// file being `full` or not); how many it deleted. Best effort: a
-    /// sweep that fails is tried again at the next one.
-    fn sweep_if_due(&self, full: bool) -> usize {
-        if !self.store.sweeps().lock().unwrap_or_else(|e| e.into_inner()).due_at(Instant::now(), full) {
-            return 0;
+    /// One step of the sweep: deletes the expired records among the next
+    /// `limit` of the file; how many it deleted. A step that fails is
+    /// made again by the next one.
+    fn sweep(&self, limit: usize) -> Result<usize, StorageError> {
+        let sweeps = || self.store.sweeps().lock().unwrap_or_else(|e| e.into_inner());
+        let from = sweeps().next.clone();
+        let (deleted, next) = self.store.delete_among(&from, limit, expired)?;
+        // At the end of the file, from its start again.
+        sweeps().next = next.unwrap_or_default();
+        Ok(deleted)
+    }
+
+    /// A step of the sweep every [`Sweeps::EVERY`] writes. Best effort.
+    fn sweep_when_due(&self) {
+        {
+            let mut sweeps = self.store.sweeps().lock().unwrap_or_else(|e| e.into_inner());
+            sweeps.writes += 1;
+            if sweeps.writes < Sweeps::EVERY {
+                return;
+            }
+            sweeps.writes = 0;
         }
-        self.store.delete_where(b"", expired).unwrap_or(0)
+        let _ = self.sweep(Sweeps::LOOKED_AT);
+    }
+
+    /// Sweeps a part of a file that is full; how many records it deleted.
+    fn make_room(&self) -> usize {
+        (0..Sweeps::STEPS_WHEN_FULL).map(|_| self.sweep(Sweeps::LOOKED_AT).unwrap_or(0)).sum()
     }
 
     /// Deletes `key` if its value has expired. Cleaning up is best
@@ -253,20 +285,6 @@ pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// A sweep is due at the first write, then once an interval has passed:
-    /// a short one when the file is full.
-    #[test]
-    fn sweeps_are_due_once_an_interval() {
-        let mut sweeps = Sweeps::new();
-        let start = Instant::now();
-        let at = |seconds| start + Duration::from_secs(seconds);
-        assert!(sweeps.due_at(at(0), false));
-        assert!(!sweeps.due_at(at(9), true));
-        assert!(sweeps.due_at(at(10), true));
-        assert!(!sweeps.due_at(at(309), false));
-        assert!(sweeps.due_at(at(310), false));
-    }
-
     /// A file of at most `capacity` keys, in memory; counts its write
     /// transactions.
     struct Small {
@@ -286,11 +304,6 @@ pub(crate) mod tests {
         fn keys(&self) -> Vec<Vec<u8>> {
             let data = self.data.lock().unwrap();
             data.keys().map(|k| k.strip_prefix(b"IP::").expect("in the space of IP").to_vec()).collect()
-        }
-
-        /// As if the last sweep was `seconds` ago.
-        fn swept_ago(&self, seconds: u64) {
-            self.sweeps.lock().unwrap().last = Some(Instant::now() - Duration::from_secs(seconds));
         }
 
         fn writes(&self) -> usize {
@@ -345,9 +358,45 @@ pub(crate) mod tests {
             Ok(before - data.len())
         }
 
+        fn delete_among(
+            &self,
+            from: &[u8],
+            limit: usize,
+            mut doomed: impl FnMut(&[u8]) -> bool,
+        ) -> Result<(usize, Option<Vec<u8>>), StorageError> {
+            self.write();
+            let mut data = self.data.lock().unwrap();
+            let looked_at: Vec<_> =
+                data.range(from.to_vec()..).take(limit).map(|(k, d)| (k.clone(), doomed(d))).collect();
+            let next = (looked_at.len() == limit).then(|| key_after(&looked_at[limit - 1].0));
+            let deleted = looked_at.iter().filter(|(key, doomed)| *doomed && data.remove(key).is_some()).count();
+            Ok((deleted, next))
+        }
+
         fn sweeps(&self) -> &Mutex<Sweeps> {
             &self.sweeps
         }
+    }
+
+    /// What a backend's `delete_among` does: of the keys it looks at, the
+    /// ones the test accepts go, and it says where to go on. The file is
+    /// one other tests share: `p` makes the keys of this run unique, and
+    /// the walk stays among them.
+    pub(crate) fn check_delete_among(store: &impl Store, p: &str) {
+        let k = |s: &str| format!("{p}{s}").into_bytes();
+        for (key, data) in [("a", "x"), ("b", "keep"), ("c", "x"), ("d", "x"), ("e", "keep")] {
+            store.replace(&k(key), |_| data.as_bytes().to_vec()).unwrap();
+        }
+        // a, b and c are looked at; d is next.
+        assert_eq!(store.delete_among(&k(""), 3, |d| d == b"x"), Ok((2, Some(key_after(&k("c"))))));
+        let (deleted, next) = store.delete_among(&key_after(&k("c")), 1, |d| d == b"x").unwrap();
+        assert_eq!((deleted, next), (1, Some(key_after(&k("d")))));
+        let mut left = Vec::new();
+        store.walk(&k(""), |key, _| left.push(key.to_vec())).unwrap();
+        assert_eq!(left, [k("b"), k("e")]);
+        // Nothing to delete is not a failure.
+        assert_eq!(store.delete_among(&k("b"), 1, |d| d == b"x"), Ok((0, Some(key_after(&k("b"))))));
+        assert_eq!(store.delete_where(&k(""), |_| true), Ok(2));
     }
 
     /// What a backend's `delete_where` does: the keys of the prefix that
@@ -370,39 +419,53 @@ pub(crate) mod tests {
         Stored { name: "IP".to_string(), space: b"IP::".to_vec(), store: Small::new(capacity) }
     }
 
-    /// A write sweeps the expired records of the whole file when a sweep is
-    /// due, and only then.
+    /// The writes sweep the file: every 16th looks at the next 64 records
+    /// and deletes the expired ones, from the start again after the end.
     #[test]
-    fn a_write_sweeps_when_it_is_time() {
-        let c = stored(10);
-        c.set(b"a", b"1").unwrap();
-        c.set(b"b", b"2").unwrap();
-        c.set_expiry(b"b", 0).unwrap();
-        c.set(b"c", b"3").unwrap();
-        assert_eq!(c.store.keys(), [b"a", b"b", b"c"], "not yet");
-        c.store.swept_ago(300);
-        c.set(b"d", b"4").unwrap();
-        assert_eq!(c.store.keys(), [b"a", b"c", b"d"]);
+    fn the_writes_sweep_the_file_a_part_at_a_time() {
+        let c = stored(1000);
+        let key = |n: usize| format!("k{n:03}").into_bytes();
+        let add_expired = |n: usize| {
+            let mut record = CollectionData::with_value(b"v");
+            record.set_expiry(0);
+            c.store.replace(&c.in_space(&key(n)), |_| record.serialize()).unwrap();
+        };
+        (0..100).for_each(add_expired);
+        c.set(b"live", b"1").unwrap();
+        assert_eq!(c.store.keys().len(), 101, "not yet");
+        // The 16th write: the first 64 keys go.
+        for _ in 0..15 {
+            c.set(b"live", b"1").unwrap();
+        }
+        assert_eq!(c.store.keys().len(), 101 - 64);
+        assert_eq!(c.store.keys()[0], key(64));
+        // The next step reaches the end of the file (36 expired keys and
+        // the live one), and the one after it starts again.
+        for _ in 0..16 {
+            c.set(b"live", b"1").unwrap();
+        }
+        assert_eq!(c.store.keys(), [b"live"]);
+        add_expired(0);
+        for _ in 0..16 {
+            c.set(b"live", b"1").unwrap();
+        }
+        assert_eq!(c.store.keys(), [b"live"]);
     }
 
-    /// A write to a full file sweeps it (when the last sweep is not too
-    /// recent) and tries again if that made room.
+    /// A write to a full file sweeps a part of it, and tries again if that
+    /// made room.
     #[test]
     fn a_full_file_is_swept_to_make_room() {
         let c = stored(2);
         c.set(b"a", b"1").unwrap();
         c.set(b"b", b"2").unwrap();
         c.set_expiry(b"b", 0).unwrap();
-        // The last sweep was the first write, just now.
-        assert!(c.set(b"c", b"3").unwrap_err().full);
-        c.store.swept_ago(10);
         c.set(b"c", b"3").unwrap();
         assert_eq!(c.store.keys(), [b"a", b"c"]);
         // Nothing has expired: no room is made, and no second try.
-        c.store.swept_ago(10);
         let writes = c.store.writes();
         assert!(c.set(b"d", b"4").unwrap_err().full);
-        assert_eq!(c.store.writes(), writes + 2, "the write and the sweep");
+        assert_eq!(c.store.writes(), writes + 1 + Sweeps::STEPS_WHEN_FULL, "the write and the steps");
         assert_eq!(c.store.keys(), [b"a", b"c"]);
     }
 

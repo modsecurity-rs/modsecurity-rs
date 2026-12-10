@@ -342,8 +342,43 @@ owner's decision, and maybe a directive.
 - No request body or upload is left on disk after clients that leave half
   way; nginx quits cleanly afterwards (no request is held).
 
+### S4. Persistent collections under load (2026-12-10)
+
+Fixed: the sweep of a large file and LMDB's reserve (`REFACTORING.md`,
+"Stored collections are swept a part at a time"). Open:
+
+- **Every write to a collection waits for the disk.** LMDB flushes at
+  each commit, in the nginx worker: with a counter per client
+  (`setvar:ip.hits=+1` and `expirevar`, two writes a request) a server
+  that does 33,000 requests a second without the flush does 277 with it,
+  at 58 ms each, and every other request of the worker waits too. The
+  C++ library opens LMDB the same way. `MDB_NOSYNC` removes the flush
+  (measured: 277 to 33,157 requests a second). A killed process loses
+  nothing either way; after a power failure or a kernel crash the file
+  may be corrupt, and LMDB can crash on a corrupt file; today the file
+  survives both. The owner's decision; a middle way is
+  `MDB_NOSYNC` with the file deleted at the start of nginx when the last
+  stop was not clean.
+- **In one rule, `setvar` runs before `initcol`.**
+  `initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1` in one `SecAction` counts
+  every client under the empty key, and the rule that reads `IP:hits`
+  finds nothing. As in C++ (the `setvar`s of a rule run first). CRS has
+  `initcol` in a rule of its own. A fix runs `initcol` first; no test was
+  checked against it.
+- **A record without `expirevar` is never deleted.** With
+  `initcol:ip=%{REMOTE_ADDR}` and a `setvar` that no `expirevar` follows,
+  every client ever seen stays, and the file fills (8 million records in
+  the 1 GiB). From then on new clients are not counted, with a warning a
+  minute. ModSecurity v2 had a timeout per collection
+  (`SecCollectionTimeout`); v3 does not.
+- **A location that answers in the rewrite phase is not inspected.**
+  `return 200 ...` (and `rewrite ... redirect`) answer before the access
+  phase, where the connector runs: no rule sees the request. As in the C
+  module.
+
 ### S3. Not covered
 
-HTTP/3 (the test nginx and curl have none), the Docker image itself and
-its nginx-ssl-fingerprint module, a persistent collection store that
-fills up, more than a minute of load per run.
+HTTP/3 (the test nginx and curl have none), and the Docker image as built
+by Docker (its nginx was built here the same way, with the patched
+OpenSSL and nginx-ssl-fingerprint, and passes the smoke and stress
+tests, also under valgrind).

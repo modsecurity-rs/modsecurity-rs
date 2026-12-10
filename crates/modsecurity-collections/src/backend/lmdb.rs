@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 use modsecurity_native::lmdb::{Code, Environment, MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND, Txn, error_text};
 
 use crate::StorageError;
-use crate::backend::stored::{Store, Stored, Sweeps};
+use crate::backend::stored::{Store, Stored, Sweeps, key_after};
 
 /// The name of the shared collections file.
 const FILE_NAME: &str = "modsec-shared-collections";
@@ -80,7 +80,7 @@ fn found<T>(looked_up: Result<T, Code>) -> Result<Option<T>, StorageError> {
     }
 }
 
-/// When this process sweeps the file.
+/// Where the sweep of this process is.
 static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
 impl Store for LmdbStore {
@@ -112,6 +112,11 @@ impl Store for LmdbStore {
             ),
             code => failed("put")(code),
         })?;
+        // A new record is not added to a map that would be left without
+        // its reserve: the sweep needs it to delete the expired ones.
+        if previous.is_none() && !txn.leaves_room().map_err(failed("put"))? {
+            return Err(failed("put")(MDB_MAP_FULL));
+        }
         txn.commit().map_err(failed("commit"))
     }
 
@@ -125,6 +130,42 @@ impl Store for LmdbStore {
             txn.del(key, &value).map_err(failed("del"))?;
         }
         txn.commit().map_err(failed("commit"))
+    }
+
+    fn delete_among(
+        &self,
+        from: &[u8],
+        limit: usize,
+        mut doomed: impl FnMut(&[u8]) -> bool,
+    ) -> Result<(usize, Option<Vec<u8>>), StorageError> {
+        let mut txn = txn_begin(false)?;
+        // The pairs are read first: a cursor cannot outlive a write.
+        let mut pairs = Vec::new();
+        let mut last = None;
+        let mut looked_at = 0;
+        {
+            let mut cursor = txn.cursor().map_err(failed("cursor"))?;
+            // LMDB does not look for an empty key: the first one is next.
+            let mut entry = if from.is_empty() { cursor.next() } else { cursor.seek(from) };
+            while let Ok((key, data)) = entry {
+                looked_at += 1;
+                if doomed(data) {
+                    pairs.push((key.to_vec(), data.to_vec()));
+                }
+                if looked_at == limit {
+                    last = Some(key_after(key));
+                    break;
+                }
+                entry = cursor.next();
+            }
+        }
+        for (key, data) in &pairs {
+            txn.del(key, data).map_err(failed("del"))?;
+        }
+        if !pairs.is_empty() {
+            txn.commit().map_err(failed("commit"))?;
+        }
+        Ok((pairs.len(), last))
     }
 
     fn sweeps(&self) -> &std::sync::Mutex<Sweeps> {
@@ -185,6 +226,12 @@ pub(crate) mod tests {
         let error = found::<u8>(Err(-30796)).unwrap_err();
         assert_eq!(error, StorageError::new("get", "MDB_CORRUPTED: Located page was wrong type"));
         assert_eq!(error.to_string(), "get failed (MDB_CORRUPTED: Located page was wrong type)");
+    }
+
+    #[test]
+    fn delete_among() {
+        provider_in_temp_dir();
+        crate::backend::stored::tests::check_delete_among(&LmdbStore, &format!("da{}-", std::process::id()));
     }
 
     #[test]
