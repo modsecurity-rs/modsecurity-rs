@@ -5,4 +5,5 @@
 # (e.g. test/ when running the regression suite)
 modsec-shared-collections
 modsec-shared-collections-lock
+modsec-shared-collections-boot
 modsec-shared-collections.redb

@@ -1777,6 +1777,37 @@ semantics).
   between, as for the persistent collections. The request is served as
   before. Regression test:
   `instance::tests::an_audit_log_that_fails_is_in_the_server_log`.
+- **The LMDB collections file does not wait for the disk, and is good for
+  one boot of the system (Linux).** *C++:* every commit to the persistent
+  collections is flushed to the disk before it returns, in the thread
+  that serves the request. Measured through nginx with a counter per
+  client (`setvar:ip.hits=+1` and `expirevar`, two commits a request):
+  277 requests a second at 58 ms each, where the same server does 33,000
+  without the flush; every other request of the worker waits as well.
+  *Here:* on Linux the file is opened `MDB_NOSYNC`: a commit is in the
+  system's cache when it returns. A process that dies loses nothing. A
+  system that dies (power, a kernel crash) may leave a file LMDB cannot
+  use, and LMDB cannot tell: so the file `modsec-shared-collections-boot`
+  beside it names the boot of the system it was written in
+  (`/proc/sys/kernel/random/boot_id`), and the first process that opens
+  the collections in another boot, or finds a file without that name,
+  deletes the file and starts an empty one. (Reading the file to see
+  whether it is good was tried and does not work: of five files made as
+  a power failure leaves them, the newest header over data pages of
+  which some are old, a scan of every record read two without an error,
+  one with 5,002 records missing and one with 16 that were deleted, and
+  LMDB aborted the process on the three others.) Elsewhere (no boot id)
+  nothing changes: the commits are flushed and the file is kept. *What it
+  changes:* the persistent collections survive a restart or reload of
+  the server, and no longer a restart of the system; the file of an
+  earlier version is deleted at the first use. *Why:* approved by the
+  owner (2026-12-10); the records are counters and flags with an expiry,
+  and a server that stops for milliseconds at every one of them is the
+  greater harm. The redb backend is unchanged: it flushes every commit
+  (144 requests a second in the same test), and its mode without a flush
+  is not available to a file several processes write. Regression tests:
+  `backend::lmdb::tests::the_file_is_of_one_boot`,
+  `the_boot_has_an_id` (modsecurity-collections).
 
 ## Verification
 

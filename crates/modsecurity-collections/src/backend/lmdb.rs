@@ -9,13 +9,33 @@
 //!
 //! The LMDB calls go through `modsecurity_native::lmdb`; the environment
 //! and its database live for the whole process.
+//!
+//! # The file is good for one boot of the system
+//!
+//! A commit that waits for the disk takes milliseconds, in the thread
+//! that serves the request: a rule that counts requests per client
+//! (`setvar:ip.hits=+1`) would hold a server to a few hundred requests a
+//! second. So the file is opened without that wait ([`Flush`]) where the
+//! system says which boot this is (Linux). What is written is then in
+//! the system's cache: a process that dies loses nothing, and only a
+//! system that dies (power, a kernel crash) can leave a file that LMDB
+//! cannot use. LMDB cannot tell such a file from a good one, so the file
+//! is not trusted across boots: next to it, `modsec-shared-collections-boot`
+//! names the boot it was written in, and the first process to open the
+//! file in another boot deletes it and starts an empty one ([`for_boot`]).
+//! The counters do not survive a restart of the system; they do survive
+//! a restart or a reload of the server.
 #![cfg(feature = "lmdb")]
 
 use std::ffi::CString;
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use modsecurity_native::lmdb::{Code, Environment, MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND, Txn, error_text};
+use modsecurity_native::lmdb::{
+    Code, Environment, Flush, MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND, Txn, error_text,
+};
 
 use crate::StorageError;
 use crate::backend::stored::{Store, Stored, Sweeps, key_after};
@@ -33,11 +53,72 @@ pub struct LmdbStore;
 /// Where the file is, decided when it is first opened.
 static PATH: OnceLock<PathBuf> = OnceLock::new();
 
-/// The shared environment, opened on first use.
+/// `EIO`, for a failure the system gave no code for.
+const EIO: Code = 5;
+
+/// `path` with `suffix` after its name (LMDB's lock file is `-lock`).
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+/// What tells one boot of the system from another, if the system says.
+fn boot_id() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        Some(id.trim().to_string()).filter(|id| !id.is_empty())
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// Makes the file at `path` one of the boot `boot`: when the file beside
+/// it (`-boot`) names another boot, or none, the file and LMDB's lock
+/// file are deleted, and the boot is written down. The processes that
+/// open the file at the same time do this one after the other (a lock on
+/// the `-boot` file), so that none deletes the file another just made.
+///
+/// Nothing here has to reach the disk: after a crash of the system the
+/// boot is another one, whatever the `-boot` file then says.
+fn for_boot(path: &Path, boot: &str) -> io::Result<()> {
+    let mut marker =
+        OpenOptions::new().read(true).write(true).create(true).truncate(false).open(beside(path, "-boot"))?;
+    marker.lock()?;
+    let mut written_in = String::new();
+    // A marker that is not text names no boot.
+    if marker.read_to_string(&mut written_in).is_err() || written_in != boot {
+        for file in [path.to_path_buf(), beside(path, "-lock")] {
+            match std::fs::remove_file(file) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        marker.set_len(0)?;
+        marker.rewind()?;
+        marker.write_all(boot.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// The shared environment, opened on first use: without the wait for the
+/// disk where the file can be kept to one boot (see the module).
 fn environment() -> Result<&'static Environment, StorageError> {
     let path = PATH.get_or_init(|| crate::data_file(FILE_NAME));
-    // A path with a NUL byte cannot be opened: the empty one fails too.
-    Environment::shared(|| CString::new(path.as_os_str().as_encoded_bytes()).unwrap_or_default())
+    let prepare = || {
+        let flush = match boot_id() {
+            Some(boot) => {
+                // A file that may be of another boot is not opened.
+                for_boot(path, &boot).map_err(|e| e.raw_os_error().unwrap_or(EIO))?;
+                Flush::LeftToTheSystem
+            }
+            None => Flush::AtCommit,
+        };
+        // A path with a NUL byte cannot be opened: the empty one fails too.
+        Ok((CString::new(path.as_os_str().as_encoded_bytes()).unwrap_or_default(), flush))
+    };
+    Environment::shared(prepare)
         .map_err(|code| StorageError::new("open", format!("{}: {}", path.display(), error_text(code))))
 }
 
@@ -203,18 +284,66 @@ pub(crate) mod tests {
     use modsecurity_types::KeyExclusions;
     use modsecurity_types::variable_value::VariableValue;
 
+    /// The file is kept while the boot is the one it was written in, and
+    /// deleted, with LMDB's lock file, in another boot or when nothing
+    /// says which boot it is of (a file of an earlier version).
+    #[test]
+    fn the_file_is_of_one_boot() {
+        let dir = std::env::temp_dir().join(format!("msrs-lmdb-boot-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("collections");
+        let (lock, marker) = (beside(&path, "-lock"), beside(&path, "-boot"));
+        let write = |content: &str| {
+            std::fs::write(&path, content).unwrap();
+            std::fs::write(&lock, "lock").unwrap();
+        };
+
+        // No file yet: the boot is written down.
+        for_boot(&path, "boot-1").unwrap();
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "boot-1");
+        // The same boot, another process: kept.
+        write("data of boot 1");
+        for_boot(&path, "boot-1").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "data of boot 1");
+        assert!(lock.exists());
+        // Another boot (a shorter name, to see the marker is rewritten).
+        for_boot(&path, "b2").unwrap();
+        assert!(!path.exists() && !lock.exists());
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "b2");
+        // A file without a marker, and one whose marker is not text.
+        write("data");
+        std::fs::remove_file(&marker).unwrap();
+        for_boot(&path, "b2").unwrap();
+        assert!(!path.exists() && !lock.exists());
+        write("data");
+        std::fs::write(&marker, [0xff, 0xfe]).unwrap();
+        for_boot(&path, "b2").unwrap();
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "b2");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Linux says which boot this is, the same to every process.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_boot_has_an_id() {
+        let id = boot_id().unwrap();
+        assert_eq!(id.len(), 36, "{id}");
+        assert_eq!(boot_id().unwrap(), id);
+    }
+
     pub(in crate::backend) fn provider_in_temp_dir() {
         let dir = std::env::temp_dir().join(format!("msrs-lmdb-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = std::ffi::CString::new(dir.join("modsec-shared-collections").to_str().unwrap()).unwrap();
         // If another test already opened the default file, that one is
         // used; the keys below are unique to this test run.
-        assert!(Environment::shared(|| path).is_ok());
+        assert!(Environment::shared(|| Ok((path, Flush::LeftToTheSystem))).is_ok());
     }
 
     /// Opens the environment of this process at `path` (if none is open).
     pub(in crate::backend) fn open_at(path: &str) {
-        assert!(Environment::shared(|| std::ffi::CString::new(path).unwrap()).is_ok());
+        assert!(Environment::shared(|| Ok((std::ffi::CString::new(path).unwrap(), Flush::LeftToTheSystem))).is_ok());
     }
 
     /// A key that is not there is nothing found; any other code of LMDB

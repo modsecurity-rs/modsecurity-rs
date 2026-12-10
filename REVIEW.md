@@ -347,18 +347,12 @@ owner's decision, and maybe a directive.
 Fixed: the sweep of a large file and LMDB's reserve (`REFACTORING.md`,
 "Stored collections are swept a part at a time"). Open:
 
-- **Every write to a collection waits for the disk.** LMDB flushes at
-  each commit, in the nginx worker: with a counter per client
-  (`setvar:ip.hits=+1` and `expirevar`, two writes a request) a server
-  that does 33,000 requests a second without the flush does 277 with it,
-  at 58 ms each, and every other request of the worker waits too. The
-  C++ library opens LMDB the same way. `MDB_NOSYNC` removes the flush
-  (measured: 277 to 33,157 requests a second). A killed process loses
-  nothing either way; after a power failure or a kernel crash the file
-  may be corrupt, and LMDB can crash on a corrupt file; today the file
-  survives both. The owner's decision; a middle way is
-  `MDB_NOSYNC` with the file deleted at the start of nginx when the last
-  stop was not clean.
+- **Every write to a redb collection waits for the disk.** Done for
+  LMDB (`MIGRATION.md`: the file does not wait for the disk and is good
+  for one boot). redb flushes at each commit, in the nginx worker: 144
+  requests a second with a counter per client, where LMDB now does
+  33,000. redb refuses commits without a flush in the mode that lets
+  several processes write one file.
 - **In one rule, `setvar` runs before `initcol`.**
   `initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1` in one `SecAction` counts
   every client under the empty key, and the rule that reads `IP:hits`

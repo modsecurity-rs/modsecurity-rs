@@ -42,6 +42,20 @@ pub fn error_text(code: Code) -> String {
     unsafe { CStr::from_ptr(ffi::mdb_strerror(code)) }.to_string_lossy().into_owned()
 }
 
+/// When what a commit wrote reaches the disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flush {
+    /// Before the commit returns (`fsync`): the file survives a power
+    /// failure, and a writer waits for the disk at every commit
+    /// (milliseconds).
+    AtCommit,
+    /// When the system writes its cache (`MDB_NOSYNC`). A process that
+    /// dies loses nothing: the cache is the system's. A system that dies
+    /// (power, a kernel crash) may leave a file LMDB cannot use, or
+    /// crashes on: the file must not be opened again after that.
+    LeftToTheSystem,
+}
+
 /// The open environment and its database.
 pub struct Environment {
     env: *mut MDB_env,
@@ -59,11 +73,16 @@ unsafe impl Sync for Environment {}
 static SHARED: OnceLock<Result<Environment, Code>> = OnceLock::new();
 
 impl Environment {
-    /// The environment of the process, opened on first use at the path
-    /// `path` makes (later calls get that one, and do not call `path`);
-    /// the code of LMDB when it could not be opened.
-    pub fn shared(path: impl FnOnce() -> CString) -> Result<&'static Environment, Code> {
-        SHARED.get_or_init(|| Environment::open(&path(), MAP_SIZE)).as_ref().map_err(|&code| code)
+    /// The environment of the process, opened on first use at the path,
+    /// and with the flush, that `prepare` gives (later calls get that
+    /// one, and do not call `prepare`); the code of LMDB, or the one
+    /// `prepare` gave, when it could not be opened.
+    pub fn shared(prepare: impl FnOnce() -> Result<(CString, Flush), Code>) -> Result<&'static Environment, Code> {
+        let open = || {
+            let (path, flush) = prepare()?;
+            Environment::open(&path, MAP_SIZE, flush)
+        };
+        SHARED.get_or_init(open).as_ref().map_err(|&code| code)
     }
 
     /// The longest key, and the longest value (`MDB_DUPSORT` stores values
@@ -77,7 +96,11 @@ impl Environment {
     /// database, with a map of `map_size` bytes (a file already larger
     /// keeps its size). The environment is never closed: it lives as long
     /// as the process, and `mdb_env_close` is not called at exit.
-    fn open(path: &CStr, map_size: usize) -> Result<Environment, Code> {
+    fn open(path: &CStr, map_size: usize, flush: Flush) -> Result<Environment, Code> {
+        let flags = match flush {
+            Flush::AtCommit => ffi::MDB_NOSUBDIR,
+            Flush::LeftToTheSystem => ffi::MDB_NOSUBDIR | ffi::MDB_NOSYNC,
+        };
         let mut env: *mut MDB_env = ptr::null_mut();
         let mut dbi: MDB_dbi = 0;
 
@@ -90,7 +113,7 @@ impl Environment {
         // when the map size may be set; `path` is NUL terminated.
         let rc = unsafe {
             match ffi::mdb_env_set_mapsize(env, map_size) {
-                0 => ffi::mdb_env_open(env, path.as_ptr(), ffi::MDB_NOSUBDIR, 0o664),
+                0 => ffi::mdb_env_open(env, path.as_ptr(), flags, 0o664),
                 rc => rc,
             }
         };
@@ -341,11 +364,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = |name: &str| CString::new(dir.join(name).to_str().unwrap()).unwrap();
 
-        let env = Environment::open(&path("large"), MAP_SIZE).unwrap();
+        let env = Environment::open(&path("large"), MAP_SIZE, Flush::AtCommit).unwrap();
         assert_eq!(fill(&env, 40_000), Ok(()));
         assert_eq!(env.begin(true).unwrap().get(b"39-999").unwrap(), &[b'x'; 400][..]);
 
-        let env = Environment::open(&path("default"), 10 << 20).unwrap();
+        let env = Environment::open(&path("default"), 10 << 20, Flush::AtCommit).unwrap();
         assert_eq!(fill(&env, 40_000), Err(MDB_MAP_FULL));
         assert_eq!(error_text(MDB_MAP_FULL), "MDB_MAP_FULL: Environment mapsize limit reached");
 
@@ -385,7 +408,7 @@ mod tests {
             txn.commit()
         };
 
-        let env = Environment::open(&path("to-the-last-page"), 2 << 20).unwrap();
+        let env = Environment::open(&path("to-the-last-page"), 2 << 20, Flush::LeftToTheSystem).unwrap();
         let count = (0..).find(|&n| put(&env, n, false).is_err()).unwrap();
         assert!(count > 10_000, "{count}");
         assert_eq!(delete(&env, 0..64), Err(MDB_MAP_FULL));
@@ -394,7 +417,7 @@ mod tests {
         assert!((1..1000).contains(&deleted), "{deleted}");
         assert_eq!(put(&env, count, false), Err(MDB_MAP_FULL));
 
-        let env = Environment::open(&path("with-a-reserve"), 2 << 20).unwrap();
+        let env = Environment::open(&path("with-a-reserve"), 2 << 20, Flush::LeftToTheSystem).unwrap();
         let count = (0..).find(|&n| put(&env, n, true).is_err()).unwrap();
         assert!(count > 10_000, "{count}");
         assert_eq!(put(&env, count, true), Err(MDB_MAP_FULL));
