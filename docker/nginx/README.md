@@ -2,8 +2,10 @@
 
 The official [nginx image](https://hub.docker.com/_/nginx) with the
 ModSecurity module of this repository: the Rust port of ModSecurity-nginx
-with the engine linked in, loaded by `/etc/nginx/nginx.conf`. ModSecurity
-is off until a configuration turns it on.
+with the engine linked in, loaded by `/etc/nginx/nginx.conf`, and nginx
+rebuilt with the TLS fingerprint module nginx-ssl-fingerprint (see [TLS
+fingerprints](#tls-fingerprints)). ModSecurity is off until a configuration
+turns it on.
 
 The workflow `.github/workflows/nginx-image.yml` builds it for `linux/amd64`
 and `linux/arm64`, each on a GitHub runner of its own architecture, checks
@@ -47,6 +49,49 @@ base configuration, after the `Include`, as above.
 For the OWASP Core Rule Set, mount a CRS checkout and include its
 `crs-setup.conf` and `rules/*.conf` after the base configuration.
 
+## TLS fingerprints
+
+The image's `nginx` and `nginx-debug` are built from the nginx source with
+the configure arguments of the official binary (`nginx -V`) and
+[nginx-ssl-fingerprint](https://github.com/phuslu/nginx-ssl-fingerprint)
+(license in `/usr/share/doc/nginx-ssl-fingerprint/`), which gives the
+fingerprints of a TLS client as variables:
+
+| Variable | |
+| --- | --- |
+| `$http_ssl_ja3`, `$http_ssl_ja3_hash` | JA3 (extensions sorted, see the module's README) and its MD5 |
+| `$http_ssl_ja4` | JA4 |
+| `$http_ssl_greased` | whether the ClientHello has GREASE values |
+| `$http2_fingerprint` | the HTTP/2 fingerprint (HTTP/2 connections) |
+| `$stream_ssl_ja3`, `$stream_ssl_ja3_hash`, `$stream_ssl_ja4`, `$stream_ssl_greased` | the same in `stream` |
+
+The directives `ja3`, `ja4` and `ja3_hash_sorted` turn them off or change
+the JA3 order. The variables are nginx's, for logs, `map`s and the request
+to the upstream; ModSecurity rules do not see them:
+
+```nginx
+log_format fp '$remote_addr "$request" $status ja4=$http_ssl_ja4 h2=$http2_fingerprint';
+server {
+    listen 443 ssl;
+    http2 on;
+    ssl_certificate     /etc/nginx/tls/cert.pem;
+    ssl_certificate_key /etc/nginx/tls/key.pem;
+    access_log /var/log/nginx/access.log fp;
+    location / {
+        proxy_set_header X-JA4 $http_ssl_ja4;
+        proxy_pass http://backend;
+    }
+}
+```
+
+The module needs patches to nginx and to OpenSSL: OpenSSL (the 3.5 LTS
+release the official image runs) is built from source with its patch and
+linked into nginx, in the place of Debian's `libssl3`, so an OpenSSL fix
+comes with a rebuild of the image (`OPENSSL_VERSION`), not from Debian. The
+other modules of the image (acme, njs, geoip, image-filter, xslt) still
+load; they use nginx's OpenSSL. Upgrading the `nginx` package inside a
+container puts the official binaries, without the module, back.
+
 ## Encrypted audit log
 
 The engine can encrypt parts of the JSON audit log to a public key
@@ -74,3 +119,10 @@ the module is built for and shipped with. The engine needs libxml2 2.14,
 newer than Debian's: the build compiles it (`LIBXML2_VERSION`, checked
 against `LIBXML2_SHA256`) and the image ships it as `libxml2.so.16`, beside
 the system's `libxml2.so.2`.
+
+nginx-ssl-fingerprint is pinned to a commit (`SSL_FINGERPRINT_COMMIT`), and
+its patches are chosen by `SSL_FINGERPRINT_NGINX_PATCH` and
+`SSL_FINGERPRINT_OPENSSL_PATCH` (names of files in its `patches/`); OpenSSL
+is `OPENSSL_VERSION`, checked against `OPENSSL_SHA256`. With another
+`NGINX_VERSION`, choose a patch made for its branch if the default one does
+not apply.

@@ -5,13 +5,18 @@
 # sees the response headers nginx sends (no Connection); in a location that
 # encrypts parts of the JSON audit log (with the test keys of the
 # repository), the entry hides the request's query string, and
-# modsec-audit-decrypt and jq in the image give it back.
+# modsec-audit-decrypt and jq in the image give it back; over TLS, nginx
+# gives the JA3, JA4 and HTTP/2 fingerprints of the client
+# (nginx-ssl-fingerprint) with ModSecurity on; nginx and nginx-debug load
+# every module of the image.
 #
 #   docker/nginx/smoke-test.sh IMAGE
 set -eu
 image=$1
 keys=$(cd "$(dirname "$0")/../../crates/modsecurity/tests/data/audit-log-encryption" && pwd)
 conf=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+    -keyout "$conf/key.pem" -out "$conf/cert.pem" 2> /dev/null
 cat > "$conf/default.conf" <<'NGX'
 server {
     listen 80;
@@ -41,11 +46,32 @@ server {
         ';
     }
 }
+server {
+    listen 443 ssl;
+    http2 on;
+    ssl_certificate /tls/cert.pem;
+    ssl_certificate_key /tls/key.pem;
+    modsecurity on;
+    modsecurity_rules '
+        SecRuleEngine On
+        SecRule ARGS:attack "@streq 1" "id:1,phase:1,deny,status:403,log"
+    ';
+    location / {
+        root /usr/share/nginx/html;
+    }
+    # (return answers before ModSecurity runs)
+    location = /fp {
+        default_type text/plain;
+        return 200 "ja3=$http_ssl_ja3_hash ja4=$http_ssl_ja4 h2=$http2_fingerprint\n";
+    }
+}
 NGX
-cid=$(docker run -d -p 127.0.0.1::80 -v "$conf/default.conf:/etc/nginx/conf.d/default.conf:ro" \
-    -v "$keys:/keys:ro" "$image")
+cid=$(docker run -d -p 127.0.0.1::80 -p 127.0.0.1::443 \
+    -v "$conf/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+    -v "$conf:/tls:ro" -v "$keys:/keys:ro" "$image")
 trap 'docker rm -f "$cid" > /dev/null; rm -rf "$conf"' EXIT
 port=$(docker port "$cid" 80 | head -n 1 | sed 's/.*://')
+tls_port=$(docker port "$cid" 443 | head -n 1 | sed 's/.*://')
 
 ready=no
 for _ in $(seq 30); do
@@ -98,3 +124,35 @@ if [ "$decrypted" != '/encrypted/?attack=1&token=secret-token' ]; then
     echo "FAIL modsec-audit-decrypt | jq gave '$decrypted'"; docker exec "$cid" cat /var/log/modsec_audit.log; exit 1
 fi
 echo "ok   modsec-audit-decrypt and jq read it: $decrypted"
+
+# The fingerprints, over TLS and HTTP/2, in a server with ModSecurity on.
+fp=$(curl -sk --http2 "https://127.0.0.1:$tls_port/fp")
+if ! echo "$fp" | grep -Eq '^ja3=[0-9a-f]{32} ja4=t1[23][di][0-9]{4}[a-z0-9]{2}_[0-9a-f]{12}_[0-9a-f]{12} h2=[^ ]+$'; then
+    echo "FAIL the fingerprints: '$fp'"; docker logs "$cid"; exit 1
+fi
+echo "ok   the fingerprints: $fp"
+got=$(curl -sk -o /dev/null -w '%{http_code}' --http2 "https://127.0.0.1:$tls_port/?attack=1")
+if [ "$got" != 403 ]; then
+    echo "FAIL https /?attack=1: $got, expected 403"; docker logs "$cid"; exit 1
+fi
+echo "ok   https /?attack=1: 403"
+
+# Every module of the image loads into the nginx it is for (the official
+# ones take OpenSSL from the rebuilt nginx).
+docker run --rm "$image" sh -ec '
+    for bin in nginx nginx-debug; do
+        conf=/tmp/$bin.conf; : > "$conf"
+        # nginx-debug: the -debug modules, and the ModSecurity module (the
+        # one there is).
+        for m in /usr/lib/nginx/modules/*.so; do
+            case $m in
+                *-debug.so) for_bin=nginx-debug ;;
+                */ngx_http_modsecurity_module.so) for_bin=$bin ;;
+                *) for_bin=nginx ;;
+            esac
+            [ "$for_bin" != "$bin" ] || echo "load_module $m;" >> "$conf"
+        done
+        printf "events {}\nhttp {}\n" >> "$conf"
+        $bin -t -c "$conf" 2> /tmp/out || { cat /tmp/out; exit 1; }
+        echo "ok   $bin loads $(grep -c load_module "$conf") modules"
+    done'
