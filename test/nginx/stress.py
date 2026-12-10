@@ -860,7 +860,8 @@ def client(port, seconds, threads, seed, h2, kinds):
                 done, failed = counts.get(kind.__name__, (0, 0))
                 counts[kind.__name__] = (done + 1, failed + (error is not None))
                 if error and len(failures) < 40:
-                    failures.append(error)
+                    # With the time, to find it in nginx's error log.
+                    failures.append(time.strftime("%H:%M:%S ") + error)
 
     pool = [threading.Thread(target=work, args=(n,), daemon=True) for n in range(threads)]
     for t in pool:
