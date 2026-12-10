@@ -67,15 +67,20 @@ The entry written is the entry without the encrypted parts, plus
 {"transaction":{"client_ip":"192.0.2.7","time_stamp":"...","time":"2026-12-09T10:15:30Z",
  "server_id":"...","client_port":51234,"host_ip":"198.51.100.1","host_port":443,
  "unique_id":"176531253012.345678",
- "request":{"method":"POST","http_version":1.1,"uri":"/login"},
+ "request":{"method":"POST","http_version":"1.1","hostname":"www.example.com","uri":"/login"},
  "response":{"http_code":403},
  "producer":{...},
  "messages":[{"message":"SQL Injection Attack Detected via libinjection",
-   "details":{"match":"detected SQLi using libinjection with fingerprint 's&1' ... Matched Data: [encrypted] found within ARGS:password: [encrypted]",
+   "details":{"match":"detected SQLi using libinjection.",
    "ruleId":"942100","data":"[encrypted]","severity":"2","tags":["attack-sqli", ...], ...}}],
  "encrypted":{"version":1,"key":"5c1f0a9e2b7d4e31","kem":"X25519","cipher":"AES-128-GCM",
    "parts":"BEFHI","enc":"...","data":"..."}}}
 ```
+
+`request` and `response` are still there, with what says what the request
+was without carrying its data: the method, the HTTP version, the host
+name, the path (without its query string, when B is encrypted) and the
+status. Their headers and bodies are only in `encrypted`.
 
 What changes when a part is encrypted:
 
