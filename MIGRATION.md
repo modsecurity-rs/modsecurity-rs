@@ -1769,6 +1769,14 @@ semantics).
   silently, and the disk fills with a file that has no name. *What it
   costs:* two `stat` calls per log write. Regression test:
   `utils::shared_files::tests::shared_while_a_handle_lives`.
+- **An audit log that cannot be written is reported.** *C++:* a failed
+  write (a full disk, an HTTPS log server that does not answer) is only in
+  the debug log, at level 1. *Here:* it is also a warning in the server log
+  (`ModSecurity: Warning. The audit log cannot be written: ...`), the first
+  time and then at most once a minute with the number of failures in
+  between, as for the persistent collections. The request is served as
+  before. Regression test:
+  `instance::tests::an_audit_log_that_fails_is_in_the_server_log`.
 
 ## Verification
 

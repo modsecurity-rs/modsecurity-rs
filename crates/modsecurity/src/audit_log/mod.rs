@@ -359,6 +359,7 @@ impl AuditLog {
             Some(w) => {
                 if let Err(error) = w.write(self, t, parts) {
                     crate::ms_dbg!(t, 1, "Cannot save the audit log: {}", error);
+                    t.report_audit_log_failure(&error);
                     return false;
                 }
             }

@@ -58,12 +58,13 @@ pub struct ModSecurity {
     log_cb: Option<ModSecLogCb>,
     log_properties: LogProperties,
     storage_failures: Mutex<FailureReports>,
+    audit_log_failures: Mutex<FailureReports>,
 }
 
-/// When the failures of the persistent collections' storage are reported:
-/// the first one, then at most one per [`FailureReports::INTERVAL`] (a
-/// storage that fails, fails for every request), saying how many were not
-/// reported in between.
+/// When the failures of one kind (the persistent collections' storage, the
+/// audit log) are reported: the first one, then at most one per
+/// [`FailureReports::INTERVAL`] (what fails, fails for every request),
+/// saying how many were not reported in between.
 #[derive(Debug, Default)]
 struct FailureReports {
     last_report: Option<Instant>,
@@ -126,6 +127,7 @@ impl ModSecurity {
             log_cb: None,
             log_properties: LogProperties::empty(),
             storage_failures: Mutex::default(),
+            audit_log_failures: Mutex::default(),
         }
     }
 
@@ -207,16 +209,35 @@ impl ModSecurity {
 
     /// Reports a failure of the persistent collections' storage to the
     /// server log: nothing was stored or found, and the rules went on
-    /// without it. At most one a minute, see [`FailureReports`]. It is
-    /// text whatever the log properties: it is no rule's message.
+    /// without it.
     pub(crate) fn report_storage_failure(&self, data: Option<&(dyn Any + Send)>, error: &StorageError) {
+        self.report_failure(
+            &self.storage_failures,
+            data,
+            format_args!("The persistent collections cannot be used: {error}"),
+        );
+    }
+
+    /// Reports to the server log that a transaction was not written to the
+    /// audit log (a full disk, a log server that does not answer).
+    pub(crate) fn report_audit_log_failure(&self, data: Option<&(dyn Any + Send)>, error: &str) {
+        self.report_failure(&self.audit_log_failures, data, format_args!("The audit log cannot be written: {error}"));
+    }
+
+    /// Writes a warning about a failure to the server log, at most one a
+    /// minute for its kind, see [`FailureReports`]. It is text whatever the
+    /// log properties: it is no rule's message.
+    fn report_failure(
+        &self,
+        reports: &Mutex<FailureReports>,
+        data: Option<&(dyn Any + Send)>,
+        what: std::fmt::Arguments<'_>,
+    ) {
         let Some(cb) = &self.log_cb else { return };
-        let Some(not_reported) =
-            self.storage_failures.lock().unwrap_or_else(|e| e.into_inner()).report_at(Instant::now())
-        else {
+        let Some(not_reported) = reports.lock().unwrap_or_else(|e| e.into_inner()).report_at(Instant::now()) else {
             return;
         };
-        let mut line = format!("ModSecurity: Warning. The persistent collections cannot be used: {error}");
+        let mut line = format!("ModSecurity: Warning. {what}");
         if not_reported > 0 {
             line.push_str(&format!(" ({not_reported} more failures since the last report)"));
         }
@@ -337,6 +358,39 @@ mod tests {
                 ["ModSecurity: Warning. The persistent collections cannot be used: put failed (the disk is full)"];
             assert_eq!(*seen.lock().unwrap(), expected, "{properties:?}");
         }
+    }
+
+    /// An audit log that cannot be written (here a full disk) is reported
+    /// in the server log, once a minute: the entries are lost, and the
+    /// requests go on.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_audit_log_that_fails_is_in_the_server_log() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut ms = ModSecurity::new();
+        let sink = seen.clone();
+        ms.set_server_log_cb(Box::new(move |_, entry| {
+            if let ServerLogEntry::Text(text) = entry {
+                sink.lock().unwrap().push(text.to_string());
+            }
+        }));
+        let mut rules = RulesSet::new();
+        rules
+            .load(
+                "SecRuleEngine On\nSecAuditEngine On\nSecAuditLogType Serial\nSecAuditLog /dev/full\n\
+                 SecAction \"id:1,phase:1,nolog,deny,status:403\"\n",
+            )
+            .unwrap();
+        for _ in 0..3 {
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
+            t.process_uri(b"/", b"GET", b"1.1");
+            t.process_request_headers();
+            assert_eq!(t.intervention().map(|it| it.status), Some(403));
+            t.process_logging();
+        }
+        let expected = ["ModSecurity: Warning. The audit log cannot be written: failed to write: /dev/full"];
+        assert_eq!(*seen.lock().unwrap(), expected);
     }
 
     /// The worker of [`the_collections_file_is_in_sec_data_dir`], in a

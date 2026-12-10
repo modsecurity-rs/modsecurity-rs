@@ -432,6 +432,12 @@ impl<'a> Transaction<'a> {
         Some(it)
     }
 
+    /// Tells the server log that this transaction is not in the audit log
+    /// (see [`ModSecurity::report_audit_log_failure`]).
+    pub(crate) fn report_audit_log_failure(&self, error: &str) {
+        self.ms.report_audit_log_failure(self.log_cb_data.as_deref(), error);
+    }
+
     /// What a persistent collection answered. When its storage failed,
     /// that is written to the debug log and the server log (see
     /// [`ModSecurity::report_storage_failure`]), and the answer is the
