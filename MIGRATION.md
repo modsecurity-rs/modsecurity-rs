@@ -1757,6 +1757,18 @@ semantics).
   in 7 and 5 entries. Regression tests:
   `variables::multi::tests::resolutions_append_in_the_order_of_the_request`,
   `audit_log::tests::repeated_headers_are_one_key_of_the_json_entry`.
+- **A log file follows its path.** *C++:* the audit log and the debug log
+  are opened once; after a rotation that renames the file (logrotate
+  without `copytruncate`) the entries keep going to the renamed file until
+  the server is reloaded, and to a file nobody can see once it is removed.
+  *Here:* before a write, the path is compared with the open file (device
+  and inode); when it names another file or none, the path is opened again
+  (created if needed) and the write goes there. When it cannot be opened
+  (an nginx worker without the right to create the file), the write goes to
+  the old file as before. *Why:* a rotation otherwise loses the audit log
+  silently, and the disk fills with a file that has no name. *What it
+  costs:* two `stat` calls per log write. Regression test:
+  `utils::shared_files::tests::shared_while_a_handle_lives`.
 
 ## Verification
 

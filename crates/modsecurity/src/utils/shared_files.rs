@@ -7,10 +7,15 @@
 //! would not do: its locks are shared by the processes that inherited the
 //! descriptor, e.g. nginx workers; and `fcntl` locks do not exclude the
 //! threads of one process, hence the shared mutex).
+//!
+//! A file follows its path: when the path names another file than the open
+//! one (the log was renamed or removed by a rotation), a write opens the
+//! path again first, so no signal or reload is needed to rotate a log.
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use rustix::fs::{FlockOperation, fcntl_lock};
@@ -46,6 +51,18 @@ impl Drop for FileLock<'_> {
     }
 }
 
+fn open_append(name: &str) -> Result<File, String> {
+    OpenOptions::new().append(true).create(true).open(name).map_err(|_| format!("Failed to open file: {}", name))
+}
+
+/// Whether `name` is still the path of `file`.
+fn is_file_at(file: &File, name: &str) -> bool {
+    match (file.metadata(), std::fs::metadata(name)) {
+        (Ok(open), Ok(at_path)) => open.dev() == at_path.dev() && open.ino() == at_path.ino(),
+        _ => false,
+    }
+}
+
 impl SharedFile {
     /// Opens `name` for appending (creating it), or returns the handle the
     /// process already has to it.
@@ -54,12 +71,7 @@ impl SharedFile {
         if let Some(file) = files.get(name).and_then(Weak::upgrade) {
             return Ok(file);
         }
-        let file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(name)
-            .map_err(|_| format!("Failed to open file: {}", name))?;
-        let file = Arc::new(SharedFile { name: name.to_string(), file: Mutex::new(file) });
+        let file = Arc::new(SharedFile { name: name.to_string(), file: Mutex::new(open_append(name)?) });
         files.insert(name.to_string(), Arc::downgrade(&file));
         Ok(file)
     }
@@ -68,7 +80,14 @@ impl SharedFile {
     pub fn write(&self, msg: &[u8]) -> Result<(), String> {
         // Threads of this process are serialised by the mutex, processes by
         // the fcntl lock.
-        let file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        if !is_file_at(&file, &self.name) {
+            // Rotated away. When the path cannot be opened the write goes
+            // to the old file, which is better than nowhere.
+            if let Ok(new) = open_append(&self.name) {
+                *file = new;
+            }
+        }
         let _lock = FileLock::exclusive(&file);
         let ret = (&*file).write_all(msg).map_err(|_| format!("failed to write: {}", self.name));
         let _ = (&*file).flush();
@@ -115,6 +134,19 @@ mod tests {
         drop(b);
         assert!(!SharedFile::is_open(name));
         assert_eq!(std::fs::read(&path).unwrap(), b"ab");
+
+        // A rotation: the file is renamed, and the next write goes to a new
+        // file at the path; then removed, likewise.
+        let log = SharedFile::open(name).unwrap();
+        log.write(b"1").unwrap();
+        let rotated = dir.join("log.txt.1");
+        std::fs::rename(&path, &rotated).unwrap();
+        log.write(b"2").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        log.write(b"3").unwrap();
+        assert_eq!(std::fs::read(&rotated).unwrap(), b"ab1");
+        assert_eq!(std::fs::read(&path).unwrap(), b"3");
+        drop(log);
 
         let missing = dir.join("no/such/dir.txt");
         let missing = missing.to_str().unwrap();
