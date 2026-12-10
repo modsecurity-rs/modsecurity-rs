@@ -106,18 +106,19 @@ jobs:
 
   # The connector in an nginx: test/nginx/build.sh builds an nginx and the
   # connector for it, test/nginx/smoke.sh checks one request at a time,
-  # and test/nginx/stress.sh concurrent clients, abuse and reloads. The
-  # logs of a test that failed are kept with the run.
+  # test/nginx/stress.sh concurrent clients, abuse and reloads, and
+  # test/nginx/http3.sh HTTP/3. The logs of a test that failed are kept
+  # with the run.
   nginx:
     runs-on: ubuntu-latest
-    name: nginx connector in nginx (smoke and stress tests)
+    name: nginx connector in nginx (smoke, stress and HTTP/3 tests)
     steps:
       - uses: actions/checkout@v4
       # The engine's libraries, and what nginx is built with.
       - run: |
           for attempt in 1 2 3; do sudo apt-get update && break; sleep 20; done
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libpcre2-dev libxml2-dev libssl-dev zlib1g-dev
+            pkg-config libpcre2-dev libxml2-dev libssl-dev zlib1g-dev python3-venv
       - run: rustup toolchain install stable --profile minimal
       - uses: actions/cache@v4
         with:
@@ -135,6 +136,12 @@ jobs:
       # nginx, the backend and the clients.
       - name: stress test
         run: THREADS=8 bash test/nginx/stress.sh
+      # HTTP/3, with a client in Python (the runner's curl has none).
+      - name: HTTP/3 test
+        run: |
+          python3 -m venv target/http3-venv
+          target/http3-venv/bin/pip install --quiet aioquic
+          PYTHON=target/http3-venv/bin/python sh test/nginx/http3.sh
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -142,4 +149,5 @@ jobs:
           path: |
             target/nginx-smoke/logs
             target/nginx-stress/logs
+            target/nginx-http3/logs
           if-no-files-found: ignore

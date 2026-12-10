@@ -1,7 +1,8 @@
 #!/bin/sh
-# Builds what test/nginx/smoke.sh and test/nginx/stress.sh need: an nginx
-# with the modules they use, and the connector for that nginx. CI runs it
-# (.github/workflows/ci.yml); by hand it is the short way to both tests.
+# Builds what test/nginx/smoke.sh, test/nginx/stress.sh and
+# test/nginx/http3.sh need: an nginx with the modules they use, and the
+# connector for that nginx. CI runs it (.github/workflows/ci.yml); by hand
+# it is the short way to the three tests.
 #
 # It needs curl, a C compiler, make, the headers of PCRE2, zlib and OpenSSL
 # (libpcre2-dev, zlib1g-dev, libssl-dev), and what the connector needs.
@@ -15,7 +16,7 @@
 # An nginx that is built already (same version, same options) is kept. The
 # last two lines printed set NGINX_BIN and MODULE_SO:
 #   eval "$(sh test/nginx/build.sh | tail -2)"
-#   sh test/nginx/smoke.sh && bash test/nginx/stress.sh
+#   sh test/nginx/smoke.sh && bash test/nginx/stress.sh && sh test/nginx/http3.sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -27,7 +28,7 @@ if [ -z "$sha256" ] && [ "$version" = 1.30.9 ]; then
 fi
 # What the tests use (the stress test uses what nginx has: see there).
 options="--with-compat --with-threads --with-http_ssl_module --with-http_v2_module
-    --with-http_realip_module --with-http_auth_request_module --with-http_sub_module
+    --with-http_v3_module --with-http_realip_module --with-http_auth_request_module --with-http_sub_module
     --with-http_addition_module --with-http_gunzip_module"
 
 mkdir -p "$work"

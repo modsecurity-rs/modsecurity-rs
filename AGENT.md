@@ -26,7 +26,7 @@ Run for every change, before committing:
 - `cargo fmt --all -- --check`
 - `cargo test` (and `--no-default-features` and the opt-in features when the change touches them)
 - `cargo clippy --all-targets -- -D warnings` for the default, `--no-default-features` and `--all-features` builds, plus the nginx connector when it is affected
-- (`.github/workflows/ci.yml` runs the three checks above on every push and pull request, and the connector in an nginx: `test/nginx/build.sh`, then `test/nginx/smoke.sh` and `test/nginx/stress.sh`. The ones below are run by hand.)
+- (`.github/workflows/ci.yml` runs the three checks above on every push and pull request, and the connector in an nginx: `test/nginx/build.sh`, then `test/nginx/smoke.sh`, `test/nginx/stress.sh` and `test/nginx/http3.sh`. The ones below are run by hand.)
 - For any engine change: `test/differential/run.sh` against the C++ library, as a report and not a gate. It shows what a change did to the outputs and the debug log on CRS traffic. A refactor that claims to change no behavior must leave it identical; a behavior change must explain every difference it shows (in the commit message), and a difference in an intervention is a detection change.
 - For changes to the SecLang parser, the body processors, transformations or operators: the fuzz targets (`fuzz/README.md`), a few minutes each, and the inputs in `fuzz/regressions/`.
 - For connector changes, for every behavior change and before merging larger work: the OWASP CRS regression suite through nginx (`test/crs/run.sh`). The script reruns tests that failed, alone, up to three times (`RETRIES`), because the test backend sometimes drops a large POST and nginx answers 502 (test 920390-1); a test that fails every time is a real failure.
