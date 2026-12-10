@@ -328,6 +328,13 @@ fn directive(keyword: &str) -> Option<Directive> {
             }
         }),
         "secruleremovebymsg" => text(FREE_TEXT_LINE_UNQUOTED, |p, msg| p.exceptions.remove_by_msg(&msg)),
+        "secremovescorebyid" => value(&[(Sep(FreeTextNewLine), DoubleAndSingle)], |b, v| {
+            match b.driver.rules.properties.exceptions.remove_score_by_id(&v.text) {
+                Ok(()) => Ok(()),
+                Err(error) => b.fail(&format!("SecRemoveScoreById: failed to load:{}. {}", v.text, error)),
+            }
+        }),
+        "secremovescorebytag" => text(FREE_TEXT_LINE_UNQUOTED, |p, tag| p.exceptions.remove_score_by_tag(&tag)),
         "secruleremovebytag" => text(FREE_TEXT_LINE_UNQUOTED, |p, tag| p.exceptions.remove_by_tag(&tag)),
         "include" => value(&[(Sep(Path), Double), (SepQuoted(Path), Double)], |b, v| b.include(&v.text)),
         "secremoterules" => value(&[(Remote, Double)], |b, v| b.remote_rules(&v.text)),

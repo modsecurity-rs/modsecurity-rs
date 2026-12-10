@@ -2900,3 +2900,26 @@ directives, rather than a per-field scheme:
   crate) opens the entries; the C API is unchanged.
 
 Not done yet: the native format, and `ctl:auditLogEncryptedParts`.
+
+## Score removal (new, not in C++)
+
+`SecRemoveScoreById`, `SecRemoveScoreByTag` and `ctl:removeScoreById`
+come from the ModSecurity fork `secunity/ModSecurity` (`FlowSec/master`),
+with its behavior and its regression tests; the user-facing description is
+in MIGRATION.md. What differs is where the work is done:
+
+- **Load time.** A `setvar` knows when it is built whether it sets a score
+  (`SetVar::sets_a_score`: its key's literal text has `score`); the fork
+  lowercases and searches the name on every match. The plan's `Link` has
+  a `Score`: whether the rule sets one, the id of its chain's first rule,
+  and whether a directive removes the chain's scores. At run time a match
+  costs a check of a flag; a `ctl:removeScoreById` adds a lookup in the
+  transaction's ranges.
+- **One list of `setvar`s.** `Link::set_vars` (those of
+  `SecDefaultAction`, the rule's own, those of `SecRuleUpdateActionById`)
+  is what the evaluation runs and what the load-time analysis simulates.
+- **Folding.** A chain whose scores a directive removes, or that a
+  `ctl:removeScoreById` met before it may name, is not decided by the
+  analysis (`Kept`): a folded step would neither skip the score nor put
+  the rule in `score_removals`.
+

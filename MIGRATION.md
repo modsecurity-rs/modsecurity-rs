@@ -1309,7 +1309,33 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `audit_log::encrypted_entry_tests`, `audit_log::encryption::tests`,
   `tests/audit_log_decrypt.rs`,
   `parser::tests::audit_log_encryption_without_the_feature`.
-- **The JSON body processor's error is one line.** *C++:*
+- **Scores can be removed: `SecRemoveScoreById`, `SecRemoveScoreByTag`,
+  `ctl:removeScoreById`** (new, not in C++; as in the ModSecurity fork
+  `secunity/ModSecurity`, branch `FlowSec/master`, whose regression tests
+  `config-remove-score.json`, `config-remove-score-auditlog.json` and
+  `action-ctl-remove-score-by-id.json` are in the suite). A rule they name
+  matches and logs as before, but its `setvar`s that set a score do not
+  run: those whose key, as written without its macros, has `score` in it,
+  in any case (`tx.inbound_anomaly_score_pl1`, `tx.xss_score`). Its other
+  `setvar`s run. With OWASP CRS, whose rules block by the sum of their
+  scores, this keeps a rule in the logs without letting it block. A chain
+  is named by its first rule (its id and tags), whichever rule of it sets
+  the score; the `setvar`s of `SecDefaultAction` and
+  `SecRuleUpdateActionById` count. `SecRemoveScoreById` takes ids and
+  ranges as `SecRuleRemoveById` does, `SecRemoveScoreByTag` a tag compared
+  as written (as `SecRuleRemoveByTag` here; the fork compares the tag
+  expanded, which differs only for a tag with macros), and
+  `ctl:removeScoreById` ids and ranges separated by `;`, for the rules
+  after it in the transaction. The JSON audit log has, after `messages`
+  (part H), `"score_removals":[...]`: the ids of the rules whose scores
+  were removed, as strings, in order; `[]` when none was, in every entry,
+  as the fork writes it. The debug log (level 9) says "Skipping score
+  setvar `KEY' due to SecRemoveScore directive.". These directives weaken
+  detection on purpose and only for the rules a configuration names;
+  added with the owner's approval. Regression tests:
+  `rules_set::score_removal_tests`,
+  `rules_set::plan::folding_tests::the_folded_steps_of_a_phase`.
+ *C++:*
   `REQBODY_ERROR_MSG` is yajl's text with its trailing line feed ("JSON
   parsing error: parse error: trailing garbage\n", logged as `\x0a`), and
   "Parsing depth limit exceeded" follows the line feed. *Here:* the text

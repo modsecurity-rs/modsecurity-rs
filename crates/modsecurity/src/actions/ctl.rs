@@ -37,6 +37,8 @@ pub enum Change {
     RemoveTargetById(Id, String),
     /// `ruleRemoveTargetByTag`: the tag and the target.
     RemoveTargetByTag(String, String),
+    /// `removeScoreById`: ids and ranges, separated by `;`.
+    RemoveScoreById(Vec<RangeInclusive<Id>>),
 }
 
 /// The `ctl:` action whose option is `option` (`<name>=<value>`). `None`
@@ -82,12 +84,19 @@ pub(crate) fn parse(option: &str) -> Option<Result<Ctl, String>> {
             ("off", Change::RuleEngine(RuleEngine::Disabled)),
             ("detectiononly", Change::RuleEngine(RuleEngine::DetectionOnly)),
         ])?,
-        by @ ("ruleremovebyid" | "ruleremovebytag" | "ruleremovetargetbyid" | "ruleremovetargetbytag")
+        by @ ("ruleremovebyid"
+        | "ruleremovebytag"
+        | "ruleremovetargetbyid"
+        | "ruleremovetargetbytag"
+        | "removescorebyid")
             if !value.is_empty() && value.bytes().all(is_remove_rule_by) =>
         {
             let change = match by {
                 "ruleremovebyid" => crate::rule::id::parse_list(value).map(Change::RemoveById),
                 "ruleremovebytag" => Ok(Change::RemoveByTag(value.to_string())),
+                // `;` separates ids, as in the ModSecurity fork that has
+                // this action; ranges as in `ruleRemoveById`.
+                "removescorebyid" => crate::rule::id::parse_list(&value.replace(';', " ")).map(Change::RemoveScoreById),
                 "ruleremovetargetbyid" => rule_and_target(value, "ID").and_then(|(id, target)| {
                     crate::rule::id::parse(&id)
                         .map(|id| Change::RemoveTargetById(id, target))
@@ -103,8 +112,8 @@ pub(crate) fn parse(option: &str) -> Option<Result<Ctl, String>> {
 }
 
 /// Whether `c` may appear in the value of a `ctl:ruleRemoveById`,
-/// `ctl:ruleRemoveByTag`, `ctl:ruleRemoveTargetById` or
-/// `ctl:ruleRemoveTargetByTag` action.
+/// `ctl:ruleRemoveByTag`, `ctl:ruleRemoveTargetById`,
+/// `ctl:ruleRemoveTargetByTag` or `ctl:removeScoreById` action.
 fn is_remove_rule_by(c: u8) -> bool {
     c.is_ascii_alphanumeric() || b"_-.*/:;$@=()[]'".contains(&c)
 }
@@ -181,6 +190,7 @@ impl Action for Ctl {
             Change::RemoveByTag(tag) => cx.remove_rules_by_tag(tag.clone()),
             Change::RemoveTargetById(id, target) => cx.remove_target_by_id(*id, target.clone()),
             Change::RemoveTargetByTag(tag, target) => cx.remove_target_by_tag(tag.clone(), target.clone()),
+            Change::RemoveScoreById(ids) => cx.remove_scores_by_id(ids),
         }
     }
 }

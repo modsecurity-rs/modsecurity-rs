@@ -34,9 +34,10 @@
 use std::sync::Arc;
 
 use crate::actions::rule_action::RuleAction;
+use crate::actions::set_var::SetVar;
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
-use crate::rule::{Rule, RuleKind, Stage, stage};
+use crate::rule::{Id, Rule, RuleKind, Stage, stage};
 use crate::rules_set::RulesSet;
 use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
@@ -159,6 +160,24 @@ pub struct Link {
     /// transformations give a plain value for a plain value. Such values
     /// are not transformed or given to the operator.
     pub(crate) skips_plain: bool,
+    /// What removes the scores the rule sets.
+    pub(crate) score: Score,
+}
+
+/// The scores of a rule (the `setvar`s that set one, see
+/// `SetVar::sets_a_score`) and what removes them: `SecRemoveScoreById`,
+/// `SecRemoveScoreByTag` and `ctl:removeScoreById` name the chain by its
+/// first rule, whose id and tags are the chain's.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Score {
+    /// Whether the rule has a `setvar` that sets a score (its own, or one
+    /// of `SecDefaultAction` or `SecRuleUpdateActionById`).
+    pub(crate) set: bool,
+    /// The id of the first rule of the chain.
+    pub(crate) id: Option<Id>,
+    /// Whether a `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
+    /// chain's scores.
+    pub(crate) removed: bool,
 }
 
 /// The actions of a rule that `SecRuleUpdateActionById` replaces: a rule
@@ -326,8 +345,11 @@ impl Step {
             .chain(first.default_actions.iter().map(|a| &**a))
             .chain(first.update_actions.iter().map(|a| &**a))
             .any(|a| matches!(a, RuleAction::Sanitize(s) if s.keeps_matched_bytes()));
+        let removed = ex.removes_score_of(rule);
         for link in &mut chain {
             link.keeps_matched_bytes = keeps_matched_bytes;
+            link.score.id = rule.id();
+            link.score.removed = removed;
         }
         Step::Rule { rule: rule.clone(), chain: chain.into() }
     }
@@ -364,7 +386,7 @@ impl Link {
             ex.added_actions(rule.id()).iter().cloned().partition(is_set_var);
         let replaced = Replaced::by(&update_actions);
 
-        Link {
+        let mut link = Link {
             transformations,
             transformation_path,
             targets,
@@ -378,7 +400,24 @@ impl Link {
             replaced,
             keeps_matched_bytes: false,
             skips_plain,
-        }
+            score: Score::default(),
+        };
+        let set = link.set_vars(rule).any(SetVar::sets_a_score);
+        link.score.set = set;
+        link
+    }
+
+    /// The `setvar`s that run on every match of `rule` (the rule of this
+    /// plan), in the order they run: the ones of `SecDefaultAction`, the
+    /// rule's own, then the ones of `SecRuleUpdateActionById`.
+    pub(crate) fn set_vars<'a>(&'a self, rule: &'a Rule) -> impl Iterator<Item = &'a SetVar> + use<'a> {
+        let of = |actions: &'a [Arc<RuleAction>]| {
+            actions.iter().filter_map(|a| match &**a {
+                RuleAction::SetVar(set_var) => Some(set_var),
+                _ => None,
+            })
+        };
+        of(&self.default_set_vars).chain(rule.actions().set_vars()).chain(of(&self.update_set_vars))
     }
 
     /// The actions of `rule` (the rule of this plan) that run once its

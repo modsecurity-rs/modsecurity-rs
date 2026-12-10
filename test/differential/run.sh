@@ -97,12 +97,13 @@ same "$work/cpp-nodebug/out.norm" "$work/rs-nodebug/out.norm" "without debug log
 # boundary, the Concurrent storage paths and the md5 of an entry (it covers
 # the date). Rule line numbers and `\"` as above. The size in an index line
 # is a whole number here and has six decimals in C++, and the JSON
-# `time_stamp` is in UTC in ISO 8601 here and local `%c` in C++ (see
-# MIGRATION.md).
+# `time_stamp` is in UTC in ISO 8601 here and local `%c` in C++, and the
+# entry has `score_removals`, which C++ does not write (see MIGRATION.md).
 audit_norm() {
     sed -E \
         -e 's#\[[0-9]{2}/[A-Za-z]{3}/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}\]#[DATE]#g' \
         -e 's#"time_stamp":"[^"]*"#"time_stamp":""#g' \
+        -e 's#,"score_removals":\[\]##' \
         -e 's#---[a-zA-Z0-9]{8,}---([A-Z])--$#---B---\1--#' \
         -e 's#'"$work"'/audit-[a-z]+-(cpp|rs)/store/[0-9]{8}/[0-9]{8}-[0-9]{4}/[0-9]{8}-[0-9]{6}-#STORE/#g' \
         -e 's#md5:[0-9a-f]{32}#md5:#g' \

@@ -639,7 +639,8 @@ mod tests {
                  \"hostname\":\"5.6.7.8\",\"uri\":\"/a?x=1\",\"headers\":{{\"Host\":\"example.com\",\
                  \"User-Agent\":\"UA\"}}}},\"response\":{{\"http_code\":200,\"headers\":{{\"Content-Type\":\
                  \"text/plain\"}}}},\"producer\":{{\"modsecurity\":\"ModSecurity v3.0.17 (Linux)\",\
-                 \"connector\":\"\",\"secrules_engine\":\"Enabled\",\"components\":[]}},\"messages\":[]}}}}\n",
+                 \"connector\":\"\",\"secrules_engine\":\"Enabled\",\"components\":[]}},\"messages\":[],\
+                 \"score_removals\":[]}}}}\n",
                 crate::server_id::server_id()
             )
         );

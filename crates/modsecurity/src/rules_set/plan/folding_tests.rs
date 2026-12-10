@@ -77,6 +77,27 @@ fn the_folded_steps_of_a_phase() {
     );
     // Nothing to fold: the phase has no folded steps.
     assert_eq!(folded("SecRule ARGS \"@rx a\" \"id:1,phase:1,deny\"\nSecMarker END"), None);
+
+    // A rule whose scores are removed is not folded: what it does is not
+    // only its writes (the audit log names it in `score_removals`). Its
+    // score is unknown to the rules after it.
+    let scores = r#"
+        SecAction "id:1,phase:1,pass,nolog,setvar:tx.anomaly_score=5,setvar:tx.other=1"
+        SecRule TX:anomaly_score "@ge 5" "id:2,phase:1,pass,nolog,setvar:tx.blocked=1"
+        SecAction "id:3,phase:1,pass,nolog,setvar:tx.n=1"
+    "#;
+    assert_eq!(
+        folded(scores).unwrap(),
+        ["assign 1 anomaly_score=5 other=1 pass", "assign 2 blocked=1 pass", "assign 3 n=1 pass"]
+    );
+    assert_eq!(folded(&format!("{scores}\nSecRemoveScoreById 1")).unwrap(), ["rule 1", "rule 2", "assign 3 n=1 pass"]);
+    assert_eq!(
+        folded(&format!("{scores}\nSecRemoveScoreById 2")).unwrap(),
+        ["assign 1 anomaly_score=5 other=1 pass", "assign 2 blocked=1 pass", "assign 3 n=1 pass"]
+    );
+    // A `ctl:removeScoreById` before it may have run.
+    let ctl = format!("SecRule ARGS \"@rx a\" \"id:9,phase:1,pass,nolog,ctl:removeScoreById=1\"\n{scores}");
+    assert_eq!(folded(&ctl).unwrap(), ["rule 9", "rule 1", "rule 2", "assign 3 n=1 pass"]);
     assert_eq!(folded("SecMarker END"), None);
 }
 

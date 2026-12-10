@@ -31,6 +31,8 @@ pub(crate) struct CtlOverrides {
     pub(crate) rule_remove_target_by_tag: Vec<(String, String)>,
     /// `ctl:ruleRemoveTargetById`: (id, target).
     pub(crate) rule_remove_target_by_id: Vec<(Id, String)>,
+    /// `ctl:removeScoreById`: ranges of ids (of one id for a single one).
+    pub(crate) score_remove_by_id: Vec<RangeInclusive<Id>>,
 }
 
 impl CtlOverrides {
@@ -46,12 +48,19 @@ impl CtlOverrides {
             rule_remove_by_tag: Vec::new(),
             rule_remove_target_by_tag: Vec::new(),
             rule_remove_target_by_id: Vec::new(),
+            score_remove_by_id: Vec::new(),
         }
     }
 
     /// Whether `ctl:ruleRemoveById` removed the rule with this id.
     pub(crate) fn removes_rule_id(&self, id: Option<Id>) -> bool {
         id.is_some_and(|id| self.rule_remove_by_id.iter().any(|ids| ids.contains(&id)))
+    }
+
+    /// Whether `ctl:removeScoreById` removed the scores of the chain whose
+    /// first rule has this id.
+    pub(crate) fn removes_score_of_id(&self, id: Option<Id>) -> bool {
+        id.is_some_and(|id| self.score_remove_by_id.iter().any(|ids| ids.contains(&id)))
     }
 
     /// Whether `ctl:ruleRemoveByTag` removed `rule`: one of its tags

@@ -1,5 +1,5 @@
-//! Rule exceptions configured by `SecRuleRemoveBy*` and
-//! `SecRuleUpdate*`.
+//! Rule exceptions configured by `SecRuleRemoveBy*`, `SecRuleUpdate*`
+//! and `SecRemoveScoreBy*`.
 //!
 //! The entries of every table are kept in the order of the
 //! configuration.
@@ -65,6 +65,10 @@ pub struct RulesExceptions {
     removed_tags: Vec<String>,
     /// The ids of `SecRuleRemoveById`: ranges, of one id for a single one.
     removed_ids: Vec<RangeInclusive<Id>>,
+    /// The ids of `SecRemoveScoreById` (as `removed_ids`).
+    score_removed_ids: Vec<RangeInclusive<Id>>,
+    /// The tags of `SecRemoveScoreByTag`.
+    score_removed_tags: Vec<String>,
 }
 
 impl RulesExceptions {
@@ -127,6 +131,27 @@ impl RulesExceptions {
         id.into().is_some_and(|id| self.removed_ids.iter().any(|range| range.contains(&id)))
     }
 
+    /// `SecRemoveScoreById`: the rules with the ids and in the ranges of
+    /// `list` (as `SecRuleRemoveById` reads it) match and log, but do not
+    /// set scores (see `SetVar::sets_a_score`).
+    pub fn remove_score_by_id(&mut self, list: &str) -> Result<(), String> {
+        self.score_removed_ids.extend(crate::rule::id::parse_list(list)?);
+        Ok(())
+    }
+
+    /// `SecRemoveScoreByTag`: the rules with the `tag` `tag` (as written,
+    /// as `SecRuleRemoveByTag` compares them) do not set scores.
+    pub fn remove_score_by_tag(&mut self, tag: &str) {
+        self.score_removed_tags.push(tag.to_string());
+    }
+
+    /// Whether `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
+    /// scores of the chain whose first rule is `rule`.
+    pub fn removes_score_of(&self, rule: &crate::rule::Rule) -> bool {
+        rule.id().is_some_and(|id| self.score_removed_ids.iter().any(|range| range.contains(&id)))
+            || self.score_removed_tags.iter().any(|tag| rule.has_tag_as_written(tag))
+    }
+
     /// The messages of `SecRuleRemoveByMsg`.
     pub fn removed_msgs(&self) -> &[String] {
         &self.removed_msgs
@@ -174,6 +199,8 @@ impl RulesExceptions {
         self.added_transformations.merge_from(&from.added_transformations);
         self.removed_msgs.extend(from.removed_msgs.iter().cloned());
         self.removed_tags.extend(from.removed_tags.iter().cloned());
+        self.score_removed_ids.extend(from.score_removed_ids.iter().cloned());
+        self.score_removed_tags.extend(from.score_removed_tags.iter().cloned());
     }
 }
 

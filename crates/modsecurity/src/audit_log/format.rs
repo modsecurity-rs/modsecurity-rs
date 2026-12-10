@@ -370,6 +370,17 @@ fn json_entry(
             message.write_json(t, &mut g, hidden.contains(Parts::H));
         }
         g.array_close();
+
+        // The rules whose scores were removed (`SecRemoveScoreById`, ...),
+        // in the order of their ids, as strings; empty when none was. Not
+        // in C++: as the ModSecurity fork that has these directives writes
+        // it.
+        g.string(b"score_removals");
+        g.array_open();
+        for id in &t.outcome.removed_scores {
+            g.string(id.to_string().as_bytes());
+        }
+        g.array_close();
     }
 
     if end(&mut g).is_err() {

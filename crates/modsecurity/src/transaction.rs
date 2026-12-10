@@ -152,6 +152,10 @@ pub(crate) struct Outcome<'a> {
     pub(crate) highest_severity: Option<u8>,
     /// What the `sanitize*` actions hide in the audit log.
     pub(crate) sanitize: Sanitize,
+    /// The ids of the rules whose scores were not set
+    /// (`SecRemoveScoreById`, `...ByTag`, `ctl:removeScoreById`): the
+    /// `score_removals` of the JSON audit log.
+    pub(crate) removed_scores: std::collections::BTreeSet<crate::rule::Id>,
 }
 
 impl Outcome<'_> {
@@ -262,6 +266,7 @@ impl<'a> Transaction<'a> {
                 is_interrupted: false,
                 highest_severity: None,
                 sanitize: Sanitize::default(),
+                removed_scores: std::collections::BTreeSet::new(),
             },
             log_cb_data,
         };

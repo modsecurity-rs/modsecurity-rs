@@ -7,6 +7,8 @@ pub mod marker;
 pub mod phases;
 pub mod plan;
 pub mod properties;
+#[cfg(test)]
+mod score_removal_tests;
 
 use crate::debug_log::DebugLog;
 use crate::parser::driver::Driver;

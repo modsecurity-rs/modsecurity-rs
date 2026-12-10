@@ -73,11 +73,22 @@ pub struct SetVar {
     collection: Collection,
     key: RunTimeString,
     operation: SetVarOperation,
+    /// Whether it sets a score (see [`SetVar::sets_a_score`]).
+    score: bool,
 }
 
 impl SetVar {
     pub fn new(collection: Collection, key: RunTimeString, operation: SetVarOperation) -> Self {
-        Self { collection, key, operation }
+        let score = key.text().to_ascii_lowercase().windows(5).any(|w| w == b"score");
+        Self { collection, key, operation, score }
+    }
+
+    /// Whether it sets a score, which `SecRemoveScoreById`,
+    /// `SecRemoveScoreByTag` and `ctl:removeScoreById` remove: its key, as
+    /// written without its macros, has `score` in it, in any case
+    /// (`tx.inbound_anomaly_score_pl1`, `tx.xss_score`).
+    pub(crate) fn sets_a_score(&self) -> bool {
+        self.score
     }
 
     /// The collection it writes to.

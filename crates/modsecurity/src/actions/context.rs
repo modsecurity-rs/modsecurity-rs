@@ -177,6 +177,10 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
         self.t.ctl.rule_remove_by_id.extend_from_slice(ids);
     }
 
+    pub fn remove_scores_by_id(&mut self, ids: &[std::ops::RangeInclusive<crate::rule::Id>]) {
+        self.t.ctl.score_remove_by_id.extend_from_slice(ids);
+    }
+
     pub fn remove_rules_by_tag(&mut self, tag: String) {
         self.t.ctl.rule_remove_by_tag.push(tag);
     }

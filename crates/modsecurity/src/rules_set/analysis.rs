@@ -127,6 +127,12 @@
 //! targets, and `ctl:ruleEngine`, they change nothing here: a rule that is
 //! decided has `TX` targets only and no disruptive action but `pass`.
 //!
+//! **Scores removed.** A rule whose scores `SecRemoveScoreById` or
+//! `SecRemoveScoreByTag` removes, or that a `ctl:removeScoreById` met
+//! before it may name, and that sets a score, is `Kept`: the audit log
+//! names it when it matches (`score_removals`), which a folded step would
+//! not do, and the `TX` keys it writes are unknown after it.
+//!
 //! # What is assumed
 //!
 //! - **The phases run in order, each once, and none is left out before a
@@ -533,15 +539,10 @@ fn on_chain_match<'a>((rule, link): RuleLink<'a>) -> impl Iterator<Item = &'a Ru
     added.chain(link.own_actions(rule))
 }
 
-/// The `setvar`s that run on every match of a rule, in the order they run.
+/// The `setvar`s that run on every match of a rule, in the order they run
+/// (all of them: a rule whose scores may be removed is not decided).
 fn set_vars<'a>((rule, link): RuleLink<'a>) -> impl Iterator<Item = &'a SetVar> {
-    let of = |actions: &'a [std::sync::Arc<RuleAction>]| {
-        actions.iter().filter_map(|a| match &**a {
-            RuleAction::SetVar(set_var) => Some(set_var),
-            _ => None,
-        })
-    };
-    of(&link.default_set_vars).chain(rule.actions().set_vars()).chain(of(&link.update_set_vars))
+    link.set_vars(rule)
 }
 
 /// A `ctl` action that removes rules, or `TX` targets of rules, while a
@@ -556,6 +557,8 @@ enum Removal {
     TargetsOfId(Id),
     /// `ctl:ruleRemoveTargetByTag` with a target of `TX`.
     TargetsOfTag(String),
+    /// `ctl:removeScoreById`.
+    ScoresOfIds(RangeInclusive<Id>),
 }
 
 /// Whether `rule` has the tag `name`, as `Rule::has_expanded_tag` finds it
@@ -582,6 +585,7 @@ impl Removal {
                 Change::RemoveTargetByTag(tag, target) if names_tx(target) => {
                     removals.push(Removal::TargetsOfTag(tag.clone()))
                 }
+                Change::RemoveScoreById(ranges) => removals.extend(ranges.iter().cloned().map(Removal::ScoresOfIds)),
                 _ => {}
             }
         }
@@ -595,7 +599,7 @@ impl Removal {
         match self {
             Removal::Ids(ids) => first.id().is_some_and(|id| ids.contains(&id)),
             Removal::Tag(tag) => has_tag(first, tag, certainly),
-            Removal::TargetsOfId(_) | Removal::TargetsOfTag(_) => false,
+            Removal::TargetsOfId(_) | Removal::TargetsOfTag(_) | Removal::ScoresOfIds(_) => false,
         }
     }
 
@@ -604,7 +608,17 @@ impl Removal {
         match self {
             Removal::TargetsOfId(id) => chain.iter().any(|(rule, _)| rule.id() == Some(*id)),
             Removal::TargetsOfTag(tag) => chain.iter().any(|(rule, _)| has_tag(rule, tag, false)),
-            Removal::Ids(_) | Removal::Tag(_) => false,
+            Removal::Ids(_) | Removal::Tag(_) | Removal::ScoresOfIds(_) => false,
+        }
+    }
+
+    /// Whether it may remove the scores the chain sets.
+    fn removes_scores(&self, chain: &[RuleLink<'_>]) -> bool {
+        match self {
+            Removal::ScoresOfIds(ids) => {
+                chain.iter().any(|(_, link)| link.score.set && link.score.id.is_some_and(|id| ids.contains(&id)))
+            }
+            _ => false,
         }
     }
 }
@@ -1013,9 +1027,13 @@ impl Walk {
 
         let effects = Effects::of(chain);
         let targets_removable = self.removals.iter().any(|removal| removal.removes_targets(chain));
+        // What a rule whose scores are removed does is not just its writes:
+        // the audit log names it (`score_removals`).
+        let scores_removed = chain.iter().any(|(_, link)| link.score.set && link.score.removed)
+            || self.removals.iter().any(|removal| removal.removes_scores(chain));
         let mut after = config.tx.clone();
         let mut writes = Vec::new();
-        let decided = match targets_removable {
+        let decided = match targets_removable || scores_removed {
             true => Err(Undecidable),
             false => self.run(chain, &mut after, &mut writes),
         };

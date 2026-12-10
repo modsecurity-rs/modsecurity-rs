@@ -57,19 +57,32 @@ impl<'a> RuleRun<'_, 'a> {
     /// `SecRuleUpdateActionById`.
     ///
     /// [`Link::own_actions`]: crate::rules_set::plan::Link::own_actions
+    ///
+    /// The `setvar`s that set a score do not run when the chain's scores
+    /// are removed (`SecRemoveScoreById`, `...ByTag`,
+    /// `ctl:removeScoreById`); the chain's id is then recorded for the
+    /// audit log.
     pub(super) fn run_actions_on_match(&mut self) {
         let (rule, actions, link) = (self.rule, self.rule.actions(), self.link);
-        for a in &link.default_set_vars {
+        let score = link.score;
+        let removes_score = score.set && (score.removed || self.t.ctl.removes_score_of_id(score.id));
+        let mut removed = false;
+        for a in link.set_vars(rule) {
+            if removes_score && a.sets_a_score() {
+                crate::ms_dbg!(
+                    self.t,
+                    9,
+                    "Skipping score setvar `{}' due to SecRemoveScore directive.",
+                    String::from_utf8_lossy(&a.key().text())
+                );
+                removed = true;
+                continue;
+            }
             crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
             a.evaluate(&mut self.context());
         }
-        for a in actions.set_vars() {
-            crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
-            a.evaluate(&mut self.context());
-        }
-        for a in &link.update_set_vars {
-            crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
-            a.evaluate(&mut self.context());
+        if removed && let Some(id) = score.id {
+            self.t.outcome.removed_scores.insert(id);
         }
 
         if rule.has_multi_match() && !rule.continues_chain() {

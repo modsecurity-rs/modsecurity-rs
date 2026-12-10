@@ -651,6 +651,8 @@ fn generated_lines(tmp: &str) -> Vec<String> {
         "SecRuleRemoveById",
         "SecRuleRemoveByMsg",
         "SecRuleRemoveByTag",
+        "SecRemoveScoreById",
+        "SecRemoveScoreByTag",
         "SecDebugLog",
         "SecDebugLogLevel",
         "SecGeoLookupDb",
