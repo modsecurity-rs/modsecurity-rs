@@ -222,6 +222,14 @@ uses `sizeof`), and `Content-Length` is not cleared (commented out in C).
 
   Also from nginx 1.30: the chunked filter no longer chunks a successful
   `CONNECT` (a tunnel), and `Request::http1_framing` follows it.
+- `test/nginx/stress.sh`: concurrent clients with exact expectations for
+  every kind of request the configuration has (the four phases, bodies of
+  0 to 900,000 bytes forwarded whole, uploads, kept and pipelined
+  connections, `Expect: 100-continue`, subrequests, error pages, internal
+  redirects, the cache, TLS and HTTP/2), next to clients that break the
+  protocol or leave half way, then the same while nginx reloads. Passes on
+  nginx 1.28.0 and 1.30.9, about 7,000 requests in 30 seconds; under
+  valgrind (`VALGRIND=1`) there is no memory error and no leak that grows.
 - `cargo clippy --all-targets` and `cargo fmt --check` are clean.
 
 ## Gaps

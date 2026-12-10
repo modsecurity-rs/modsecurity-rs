@@ -300,7 +300,50 @@ upstream suites or CRS.
 - **nginx-343, nginx-206** Skip body inspection / do not buffer the response (see #3022).
 - **nginx-246** An XML body above libxml2's lookup limit: likely, the body is given in one chunk (`crates/modsecurity-body/src/xml.rs:379`). Not tested.
 - Features: **nginx-205** configurable log level (fixed at `module.rs:396`), **nginx-341** PROXY protocol client address, **nginx-251** gzip request bodies.
-- **nginx-254, #3357** A phase 4 block cannot change the status once the headers are sent; here the connection is closed mid-body. The limitation stands.
+- **nginx-254, #3357** A phase 4 block cannot change the status once the headers are sent. See S1 below for what the client gets, measured.
 
 **Not verified:** nginx-182, nginx-331, nginx-292, nginx-227, nginx-234, nginx-400 (precedence of `modsecurity_rules` vs `modsecurity_rules_file`; see E2), #2816, #3038, #3037, #947, #902, #3587 / #3586 (SQLi bypass studies at the rule-set level).
 
+## Stability pass, 2026-12-10 (the nginx connector under load)
+
+How it was made: `test/nginx/stress.sh` (clients that check every answer,
+next to clients that break the protocol, then the same during reloads) on
+nginx 1.28.0 and 1.30.9, under valgrind and with nginx's pool debugging;
+a soak of 1.27 million requests against CRS; 40 reloads with CRS loaded; a
+log rotation; a broken rules file on reload; an audit log on a full disk.
+What was found and fixed is in `MIGRATION.md` and
+`connectors/nginx/MIGRATION.md` (a phase 3 deny said keep-alive on a
+connection nginx closes; an alert per phase 4 deny; logs not reopened
+after a rotation; a failed audit log write reported nowhere).
+
+### S1. A phase 4 deny does not block a response that comes in pieces
+
+The response body is passed on as it arrives, so the rules of phase 4 run
+when the head and most of the body are out. Measured: a proxied response
+of 10 KB or more with a match reaches the client whole with status 200
+(HTTP/1.1 and HTTP/2); a response in one buffer (a small file, a cache
+hit) is replaced by a closed connection with no response; a larger file
+is cut short. The deny is logged in every case. The C module does the
+same. A fix holds the response (head and body, up to
+`SecResponseBodyLimit`) in the filters until phase 4 has run, for the
+responses whose body is inspected, then sends it or a real 403: it costs
+the time to first byte and the memory of those responses, so it is the
+owner's decision, and maybe a directive.
+
+### S2. Checked and found fine
+
+- Memory: no error under valgrind on either nginx; the worker's RSS is
+  constant over 1.27 million requests (22,664 kB); the master grows from
+  19 MB to 49 MB in the first 5 reloads with CRS and stays there.
+- A subrequest (`auth_request`, `mirror`, SSI, `add_before_body`) gets no
+  transaction of its own: nginx skips the access phase for it.
+- A rules file that does not parse fails the reload with the parser's
+  message; the old workers keep serving.
+- No request body or upload is left on disk after clients that leave half
+  way; nginx quits cleanly afterwards (no request is held).
+
+### S3. Not covered
+
+HTTP/3 (the test nginx and curl have none), the Docker image itself and
+its nginx-ssl-fingerprint module, a persistent collection store that
+fills up, more than a minute of load per run.

@@ -301,6 +301,10 @@ Notes:
   phase, the response headers rules see, the variables, WebSocket):
   `test/nginx/smoke.sh`, with `NGINX_BIN` and `MODULE_SO` (see the script
   header).
+* A stress test: concurrent clients that check every answer, clients that
+  break the protocol, and reloads, with a check of the error log and of what
+  is left on disk afterwards; under valgrind with `VALGRIND=1`:
+  `test/nginx/stress.sh` (see the script header).
 * OWASP CRS regression suite through a real nginx:
   `test/crs/run.sh` (at the repository root) with `MODULE_SO` set to the built
   module (see the script header).
