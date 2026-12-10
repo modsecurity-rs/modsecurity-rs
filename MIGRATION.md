@@ -716,10 +716,6 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `tag:a%,pass` swallowed the comma. `%{VAR}%` is still the variable (a `%`
   right after a macro belongs to it, as in C++; the regression tests use
   that form).
-- **An action list without its closing quote** is a syntax error. The C++
-  scanner ended the list at the end of the line, so `"id:1,phase:2,pass`
-  loaded. (Seven upstream regression tests had the typo in their rules;
-  their quotes are added.)
 - **`phase:'request'`** is phase 2. The C++ scanner built an `allow` action
   from it (its `allow` rule also matches `phase:'request'` and comes
   first), so the rule ran in phase 1 and allowed the transaction. The

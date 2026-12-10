@@ -498,13 +498,25 @@ SecRule ARGS @streq e\"f "id:4,phase:2,pass"
     }
 }
 
-/// An action list must end with its quote (C++ accepted a list ending at
-/// the end of the line).
+/// An action list missing its closing quote ends at the end of the line,
+/// as in libmodsecurity; the next line is a directive of its own (here the
+/// rule the list's `chain` chains to, as in rule 9505120 of version 1.0.0
+/// of the CRS google-oauth2 plugin). A continued line still continues the
+/// list, and text after it on the line is still an error.
 #[test]
-fn action_list_needs_its_closing_quote() {
-    assert_eq!(load("SecRule ARGS \"@rx a\" \"id:1,phase:2,pass\n", "t").0, -1);
-    assert_eq!(load("SecAction \"id:1,phase:2,pass\n", "t").0, -1);
+fn action_list_ends_at_the_end_of_the_line() {
+    assert_eq!(load("SecRule ARGS \"@rx a\" \"id:1,phase:2,pass\n", "t").0, 1);
+    assert_eq!(load("SecRule ARGS \"@rx a\" \"id:1,phase:2,pass\r\n", "t").0, 1);
+    assert_eq!(load("SecAction \"id:1,phase:2,pass", "t").0, 1);
     assert_eq!(load("SecRule ARGS \"@rx a\" \"id:1,phase:2,pass\"\n", "t").0, 1);
+    assert_eq!(load("SecRule ARGS \"@rx a\" \"id:1,\\\n  phase:2,\\\n  pass\n", "t").0, 1);
+    assert_eq!(load("SecRule ARGS \"@rx a\" \"id:1,phase:2,pass x\n", "t").0, -1);
+
+    let chained = "SecRule ARGS \"@rx a\" \"id:1,\\\n    phase:2,\\\n    pass,\\\n    chain\n    \
+                   SecRule ARGS_NAMES \"!@pm b\" \"setvar:'tx.x=1'\"\n\
+                   SecRule ARGS \"@rx c\" \"id:2,phase:2,pass\"\n";
+    let (n, error) = load(chained, "t");
+    assert_eq!(n, 2, "{error}");
 }
 
 /// `@name` must be a known operator (C++ read an unknown one, and a

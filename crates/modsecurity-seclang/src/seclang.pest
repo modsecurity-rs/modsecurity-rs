@@ -226,8 +226,12 @@ macro_key = @{ (!("}" | "\"" | "|" | "," | ws | nl) ~ ("\\\"" | ANY))+ }
 // Actions: "id:1,phase:2,t:lowercase,msg:'%{MATCHED_VAR}',setvar:tx.a=+1"
 // ---------------------------------------------------------------------------
 
-// No space before the closing quote.
-actions     = { "\"" ~ (ws | cont)* ~ action_list? ~ cont* ~ "\"" | action }
+// No space before the closing quote. A list missing its closing quote ends
+// at the end of the line, as in libmodsecurity (its scanner: `[ \t]*\n`
+// ends the quoted list): configurations rely on it (the regression tests
+// auditlog.json, issue-1831.json, issue-1960.json, rule-920200.json, and
+// version 1.0.0 of the CRS google-oauth2 plugin, rule 9505120 `chain`).
+actions     = { "\"" ~ (ws | cont)* ~ action_list? ~ cont* ~ ("\"" | ws* ~ &("\r"? ~ "\n" | EOI)) | action }
 action_list = _{ action ~ ((ws | cont)* ~ "," ~ (ws | cont)* ~ action)* }
 
 action = _{ setvar | initcol | macro_action | plain_action }
