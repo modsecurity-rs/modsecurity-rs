@@ -26,7 +26,7 @@
 #              and (for the HTTP/2 part) --with-http_v2_module
 #   MODULE_SO  the connector, built against that nginx
 # What nginx has more is used too: TLS (--with-http_ssl_module), sub_filter,
-# add_before_body, a thread pool.
+# add_before_body, a thread pool, nginx-ssl-fingerprint.
 # Optional: SECONDS_TO_RUN (30), THREADS (16), SEED (1), RELOADS (3),
 # WORK_DIR (target/nginx-stress), PORT (18309; the backend is PORT + 1 and
 # TLS PORT + 2),
@@ -90,6 +90,9 @@ SecRule ARGS:p3 "@streq redirect" "id:32,phase:3,redirect:http://stress.test/els
 SecRule ARGS:p4 "@streq deny" "id:40,phase:4,deny,status:403,msg:'phase 4'"
 SecRule RESPONSE_BODY "@contains attack4-marker" "id:41,phase:4,deny,status:403"
 SecRule ARGS:p5 "@streq log" "id:50,phase:5,pass,log,msg:'phase 5'"
+SecRule ARGS:fp "@streq deny" "id:70,phase:1,deny,status:403,chain"
+    SecRule TX:ja4 "@rx ^t1" "chain"
+    SecRule TX:h2fp "@rx ^[0-9]"
 SecRule ARGS:px "@streq pass" "id:60,phase:2,pass,log,auditlog,msg:'logged'"
 RULES
 
@@ -118,6 +121,12 @@ fi
 if has threads; then
     extra="$extra location /threads/ { alias $work/html/static/; aio threads; sendfile off; output_buffers 2 16k; }"
     kinds="$kinds,threads"
+fi
+# nginx-ssl-fingerprint (the Docker image has it): the fingerprints of the
+# client as nginx variables, which reach the rules as TX variables.
+if "$NGINX_BIN" -V 2>&1 | grep -q ssl-fingerprint && [ -n "$tls" ] && [ -n "$http2" ]; then
+    extra="$extra location /fp/ { modsecurity_tx_var ja4 \$http_ssl_ja4; modsecurity_tx_var h2fp \$http2_fingerprint; add_header X-FP \"ja4=\$http_ssl_ja4 h2=\$http2_fingerprint\"; proxy_pass http://backend; }"
+    kinds="$kinds,fp"
 fi
 
 if [ -n "$valgrind" ]; then

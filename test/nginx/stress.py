@@ -2,7 +2,7 @@
 """The backend and the client of test/nginx/stress.sh.
 
     stress.py backend PORT
-    stress.py client  PORT SECONDS THREADS SEED [--h2] [--tls PORT] [--kinds sub,add,threads] [--reloading]
+    stress.py client  PORT SECONDS THREADS SEED [--h2] [--tls PORT] [--kinds sub,add,threads,fp] [--reloading]
 
 The backend answers by the last segment of the path (`/proxy/big` and
 `/gzip/big` are both `big`), so that every location of the stress
@@ -25,6 +25,7 @@ request that must be answered was not (a hang).
 import hashlib
 import http.server
 import random
+import re
 import socket
 import ssl
 import subprocess
@@ -644,8 +645,24 @@ def probe_threads(port, rng):
     expect(status == 403, "phase 1 deny with a thread pool", status)
 
 
+def probe_fp(port, rng):
+    # The TLS and HTTP/2 fingerprints of nginx-ssl-fingerprint: nginx has
+    # them, and a rule that reads them as TX variables matches.
+    curl = ["curl", "-s", "-k", "--http2", "--max-time", str(TIMEOUT), "-o", "/dev/null"]
+    base = "https://127.0.0.1:%d" % TLS_PORT
+    got = subprocess.run(curl + ["-w", "%header{x-fp} %{http_code}", base + "/fp/ok"], capture_output=True, text=True).stdout
+    expect(re.fullmatch(r"ja4=t1\w+ h2=[0-9][^ ]* 200", got), "the fingerprints of an HTTP/2 client", got)
+    got = subprocess.run(curl + ["-w", "%{http_code}", base + "/fp/ok?fp=deny"], capture_output=True, text=True).stdout
+    expect(got == "403", "a rule on the fingerprints", got)
+    # HTTP/1.1, with TLS or without: no HTTP/2 fingerprint, and the rule
+    # does not match.
+    status, headers, _, _ = once(port, request("GET", "/fp/ok?fp=deny"))
+    seen = headers.get(b"x-fp", b"")
+    expect(status == 200 and seen.endswith(b" h2="), "no HTTP/2 fingerprint in HTTP/1.1", (status, seen))
+
+
 # The probes of what an nginx may not have (`--kinds`).
-OPTIONAL = {"sub": probe_sub, "add": probe_add, "threads": probe_threads}
+OPTIONAL = {"sub": probe_sub, "add": probe_add, "threads": probe_threads, "fp": probe_fp}
 
 
 PROBES = [

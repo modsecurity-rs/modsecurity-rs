@@ -25,3 +25,33 @@
    fun:ngx_alloc
    fun:ngx_set_environment
 }
+
+# An OpenSSL linked into nginx (the Docker image's build): its string
+# functions and its table of algorithm names, which is made of their
+# results. Reported for an OpenSSL not built for valgrind (-DPURIFY), at
+# start and in every handshake; the frame is OpenSSL's own.
+{
+   openssl_OPENSSL_strlcpy
+   Memcheck:Cond
+   fun:OPENSSL_strlcpy
+}
+{
+   openssl_OPENSSL_strlcat
+   Memcheck:Cond
+   fun:OPENSSL_strlcat
+}
+{
+   openssl_OPENSSL_strnlen
+   Memcheck:Cond
+   fun:OPENSSL_strnlen
+}
+{
+   openssl_namemap_add_name
+   Memcheck:Cond
+   fun:namemap_add_name
+}
+{
+   openssl_ossl_namemap_name2num
+   Memcheck:Cond
+   fun:ossl_namemap_name2num
+}
