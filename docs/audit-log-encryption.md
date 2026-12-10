@@ -71,7 +71,7 @@ The entry written is the entry without the encrypted parts, plus
  "response":{"http_code":403},
  "producer":{...},
  "messages":[{"message":"SQL Injection Attack Detected via libinjection",
-   "details":{"match":"detected SQLi using libinjection.",
+   "details":{"match":"[encrypted]","reference":"[encrypted]",
    "ruleId":"942100","data":"[encrypted]","severity":"2","tags":["attack-sqli", ...], ...}}],
  "encrypted":{"version":1,"key":"5c1f0a9e2b7d4e31","kem":"X25519","cipher":"AES-128-GCM",
    "parts":"BEFHI","enc":"...","data":"..."}}}
@@ -90,7 +90,14 @@ What changes when a part is encrypted:
 | C, I | `request.body`; C and I are both the request body, so either one encrypts both |
 | E | `response.body` |
 | F | `response.headers` |
-| H | in each message, the request data: the matched value and `data` become `[encrypted]`, and so do the values that macros put in the message (`msg:'... %{MATCHED_VAR}'`). The rule id, file, line, severity, tags, maturity and accuracy stay. |
+| H | in each message, the request data: `match`, `reference` and `data` become `[encrypted]`, and so do the values that macros put in the message (`msg:'... %{MATCHED_VAR}'`). The rule id, file, line, severity, tags, maturity and accuracy stay. |
+
+`match` is masked whole, not only the value in it: it names the variable
+(`ARGS:name`, where the name is the client's) and the operator's parameter,
+which gives the value away when the rule tests for one value (`@streq 1`)
+and is request data when a macro made it (`@streq %{ARGS.token}`). The
+reference gives where the matched values are in the request and how long
+they are.
 
 The JSON format does not write parts D, G, J and K, encrypted or not.
 
@@ -157,6 +164,12 @@ Encrypted parts are never written in clear:
 - Values that rules copy elsewhere (`setvar` into a persistent collection,
   `exec` scripts) are not touched.
 - The clear part of the entry still shows the client and server addresses,
-  the path of the request, the status, and which rules matched.
+  the path of the request, the status, and which rules matched. Which
+  rule matched is itself a fact about the request: whoever has the rules
+  can tell, from rule `1` matching, that `ARGS:pin` was what its
+  `@streq 4321` tests for.
+- nginx adds the request line (`request: "GET /path?query HTTP/1.1"`) to
+  every error log line it writes, the ModSecurity lines included: with
+  part B encrypted, the query string is still in nginx's `error.log`.
 - Encryption is per entry, not per log: entries can still be deleted or
   reordered by whoever can write the log.

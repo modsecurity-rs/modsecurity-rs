@@ -39,9 +39,14 @@ pub struct Matched<'r> {
 }
 
 /// What the logs write in the place of request data when part H of the
-/// audit log is encrypted: the value that matched, `logdata`, the values of
-/// the macros of `msg`.
-pub(crate) const MASK: &[u8] = b"[encrypted]";
+/// audit log is encrypted: the match message, the reference, `logdata`,
+/// the values of the macros of `msg`.
+const MASK: &[u8] = b"[encrypted]";
+
+/// [`MASK`], or nothing in the place of nothing.
+fn mask_unless_empty(present: bool) -> &'static [u8] {
+    if present { MASK } else { b"" }
+}
 
 /// The bytes of a reference and of `logdata` the logs show (the rest is
 /// counted: `(12 characters omitted)`).
@@ -142,7 +147,21 @@ impl<'r> RuleMessage<'r> {
     /// `logdata` masked (see [`Self::masked_message`]): all of it, as it
     /// is made of the request; empty when it is.
     pub(crate) fn masked_data(&self) -> &[u8] {
-        if self.data.is_empty() { b"" } else { MASK }
+        mask_unless_empty(!self.data.is_empty())
+    }
+
+    /// The match message masked: all of it. Besides the value, it names
+    /// the variable (`ARGS:name`: the name is the client's) and the
+    /// operator's parameter, which can hold request data (its macros are
+    /// expanded at match time) or give the value away (`@streq 1`).
+    pub(crate) fn masked_match(&self) -> &[u8] {
+        mask_unless_empty(self.matched.is_some())
+    }
+
+    /// The reference masked: its offsets and lengths tell where the
+    /// matched values are in the request and how long they are.
+    pub(crate) fn masked_reference(&self) -> &[u8] {
+        mask_unless_empty(!self.reference.is_empty())
     }
 
     // --- the rule ---

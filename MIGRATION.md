@@ -1297,7 +1297,9 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   to a public key (HPKE), see `docs/audit-log-encryption.md`. C++ refuses
   the directives. With part H encrypted, the rule messages in the audit
   log, the error log and the intervention log show `[encrypted]` for the
-  matched value, `logdata` and the macro values in `msg`; with part B
+  match message (whole: its operator parameter and variable name can
+  give the value away), the reference, `logdata` and the macro values in
+  `msg`; with part B
   encrypted, the Concurrent index line has `-` for the referer, user agent
   and user, and the uri without its query string. Parts to encrypt that
   cannot be (no key, native format) are left out, never written in clear.

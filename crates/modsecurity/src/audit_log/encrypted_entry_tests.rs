@@ -74,7 +74,7 @@ fn the_encrypted_parts_are_only_in_the_sealed_entry() {
     assert!(entry.contains("new-cookie"), "{entry}");
     assert!(entry.contains(r#""message":"Password [encrypted] seen""#), "{entry}");
     assert!(entry.contains(r#""data":"[encrypted]""#), "{entry}");
-    assert!(entry.contains("against variable `ARGS:password' (Value: `[encrypted]' )"), "{entry}");
+    assert!(entry.contains(r#""match":"[encrypted]","reference":"[encrypted]","ruleId":"1""#), "{entry}");
     assert!(entry.contains(r#""tags":["login"]"#), "{entry}");
     assert!(
         entry.contains(
@@ -107,12 +107,54 @@ fn the_text_logs_follow_part_h() {
         let line = t.outcome.rule_messages[0].error_log(&t);
         assert_eq!(!line.contains("hunter2"), masked, "{encryption}: {line}");
         if masked {
-            assert!(line.contains("(Value: `[encrypted]' )"), "{line}");
+            assert!(line.contains("ModSecurity: Warning. [encrypted] [file "), "{line}");
+            assert!(line.contains("[ref \"[encrypted]\"]"), "{line}");
             assert!(line.contains("[msg \"Password [encrypted] seen\"]"), "{line}");
             assert!(line.contains("[data \"[encrypted]\"]"), "{line}");
             assert!(line.contains("[tag \"login\"] "), "{line}");
             assert!(line.contains("[unique_id \"tx-login\"]"), "{line}");
         }
+    }
+}
+
+/// The match message is masked whole: the operator's parameter gives the
+/// value away when the operator tests for one value (`@streq 1`), and is
+/// request data when a macro made it; the variable's name is the client's.
+/// The reference is masked too: it tells where the value is in the request
+/// and how long it is.
+#[test]
+fn the_match_and_the_reference_are_masked_whole() {
+    let ms = ModSecurity::new();
+    let mut rules = RulesSet::new();
+    rules
+        .load(
+            "SecRuleEngine On\nSecAuditLogFormat JSON\n\
+             SecRule ARGS:pin \"@streq 4321\" \"id:1,phase:1,pass,log,msg:'PIN'\"\n\
+             SecRule ARGS:copy \"@streq %{ARGS.token}\" \"id:2,phase:1,pass,log,msg:'Copy'\"\n\
+             SecRule ARGS_NAMES \"@rx ^secret-name$\" \"id:3,phase:1,pass,log,msg:'Name'\"",
+        )
+        .unwrap();
+    rules.load(&format!("SecAuditLogEncryptionKey {DATA}x25519-public.pem\nSecAuditLogEncryptedParts BH")).unwrap();
+    let mut t = Transaction::with_id(&ms, &rules, "tx-masked", None);
+    t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
+    t.process_uri(b"/?pin=4321&token=secret-token&copy=secret-token&secret-name=1", b"GET", b"1.1");
+    t.process_request_headers();
+    t.process_logging();
+    assert_eq!(t.outcome.rule_messages.len(), 3);
+    // B too: the values are in the query string.
+    let entry = json(&t, "ABHZ");
+    let lines: Vec<String> = t.outcome.rule_messages.iter().map(|m| m.error_log(&t)).collect();
+    for secret in ["4321", "secret-token", "secret-name", "v5,4", "pin"] {
+        assert!(!entry.contains(secret), "{secret} in {entry}");
+        for line in &lines {
+            assert!(!line.contains(secret), "{secret} in {line}");
+        }
+    }
+    for id in ["1", "2", "3"] {
+        assert!(
+            entry.contains(&format!(r#""match":"[encrypted]","reference":"[encrypted]","ruleId":"{id}""#)),
+            "{entry}"
+        );
     }
 }
 

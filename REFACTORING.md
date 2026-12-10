@@ -2877,7 +2877,10 @@ directives, rather than a per-field scheme:
   of one per field (one HPKE key exchange per logged entry).
 - **Part H is masked, not removed.** Messages are what makes the log
   useful without the key, so they stay, with the request data in them
-  replaced by `[encrypted]`: the matched value, `logdata`, and the
+  replaced by `[encrypted]`: the match message whole (its operator
+  parameter is request data when a macro made it, and gives the value
+  away when the operator tests for one value; its variable name is the
+  client's), the reference (offsets and lengths), `logdata`, and the
   ranges of `msg` that macros expanded (`RunTimeString::expand_with`
   records every macro range for this). The error log and the
   intervention log follow H (`AuditLog::masks_message_data`), and the

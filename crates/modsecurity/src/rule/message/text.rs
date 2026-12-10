@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use super::{MASK, RuleMessage};
+use super::RuleMessage;
 use crate::transaction::Transaction;
 use crate::utils::string::{limit_to, to_hex_if_needed};
 
@@ -62,12 +62,12 @@ impl RuleMessage<'_> {
     /// [`push_escaping_quotes`]). The JSON audit log writes the message as
     /// it is, in a JSON string.
     fn logged_match_message(&self, t: &Transaction<'_>) -> Vec<u8> {
+        if masks(t) {
+            return self.masked_match().to_vec();
+        }
         self.matched.as_ref().map_or_else(Vec::new, |m| {
             let param = t.logged_text(&m.param);
             let key = t.logged_text(m.value.key_with_collection());
-            if masks(t) {
-                return m.operator.resolve_match_message(&param, &escape_quotes(&key), MASK);
-            }
             let value = t.logged_text(m.value.value());
             m.operator.resolve_match_message(&param, &escape_quotes(&key), &escape_quotes(&value))
         })
@@ -109,7 +109,11 @@ impl RuleMessage<'_> {
         push(b"\"]");
         push(format!(" [unique_id \"{}\"]", t.id).as_bytes());
         push(b" [ref \"");
-        push(&self.logged_reference());
+        if masks(t) {
+            push(self.masked_reference());
+        } else {
+            push(&self.logged_reference());
+        }
         push(b"\"]");
         msg
     }

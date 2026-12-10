@@ -2,7 +2,7 @@
 
 use modsecurity_compat::json::JsonGen;
 
-use super::{MASK, REFERENCE_SHOWN, RuleMessage};
+use super::{REFERENCE_SHOWN, RuleMessage};
 use crate::transaction::Transaction;
 use crate::utils::string::{limit_to, to_hex_if_needed};
 
@@ -19,16 +19,16 @@ impl RuleMessage<'_> {
         }
         g.string(b"details");
         g.map_open();
-        match (&self.matched, mask) {
-            (Some(m), true) => {
-                let masked = m.operator.resolve_match_message(&m.param, m.value.key_with_collection(), MASK);
-                g.add("match", &t.logged_text(&masked));
-            }
-            _ => g.add("match", &t.logged_text(&self.match_message())),
+        if mask {
+            g.add("match", self.masked_match());
+            g.add("reference", self.masked_reference());
+        } else {
+            g.add("match", &t.logged_text(&self.match_message()));
+            // As the text logs write them: at most 200 bytes of the
+            // reference and of `logdata`, which a request can make as long
+            // as itself.
+            g.add("reference", &self.logged_reference());
         }
-        // As the text logs write them: at most 200 bytes of the reference
-        // and of `logdata`, which a request can make as long as itself.
-        g.add("reference", &self.logged_reference());
         g.add("ruleId", self.rule.logged_id().to_string().as_bytes());
         g.add("file", self.rule.file_name.as_bytes());
         g.add("lineNumber", self.rule.line_number.to_string().as_bytes());
