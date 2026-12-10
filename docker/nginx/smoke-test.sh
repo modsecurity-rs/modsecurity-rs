@@ -1,7 +1,8 @@
 #!/bin/sh
 # Checks an image built from docker/nginx/Dockerfile: nginx starts with
 # ModSecurity on (the image's base configuration and a rule of the test),
-# serves a request, and denies one the rule matches; in a location that
+# serves a request, and denies one the rule matches; over HTTP/2, phase 3
+# sees the response headers nginx sends (no Connection); in a location that
 # encrypts parts of the JSON audit log (with the test keys of the
 # repository), the entry hides the request's query string, and
 # modsec-audit-decrypt and jq in the image give it back.
@@ -14,6 +15,7 @@ conf=$(mktemp -d)
 cat > "$conf/default.conf" <<'NGX'
 server {
     listen 80;
+    http2 on;
     modsecurity on;
     # The image's base configuration, then the rule engine On: in one
     # load, the later setting counts (across two directives, the first one
@@ -23,9 +25,14 @@ server {
         SecRuleEngine On
         SecAuditLogFormat JSON
         SecRule ARGS:attack "@streq 1" "id:1,phase:1,deny,status:403,log"
+        SecRule REQUEST_URI "@beginsWith /h2/" "id:2,phase:3,deny,status:403,chain"
+            SecRule &RESPONSE_HEADERS:Connection "@eq 0"
     ';
     location / {
         root /usr/share/nginx/html;
+    }
+    location /h2/ {
+        alias /usr/share/nginx/html/;
     }
     location /encrypted/ {
         modsecurity_rules '
@@ -49,16 +56,23 @@ if [ "$ready" != yes ]; then
     echo "nginx did not answer"; docker logs "$cid"; exit 1
 fi
 
+# check PATH STATUS [CURL OPTIONS...]
 check() {
-    got=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port$1")
-    if [ "$got" != "$2" ]; then
-        echo "FAIL $1: $got, expected $2"; docker logs "$cid"; exit 1
+    path=$1 want=$2
+    shift 2
+    got=$(curl -s -o /dev/null -w '%{http_code}' "$@" "http://127.0.0.1:$port$path")
+    if [ "$got" != "$want" ]; then
+        echo "FAIL $path $*: $got, expected $want"; docker logs "$cid"; exit 1
     fi
-    echo "ok   $1: $got"
+    echo "ok   $path $*: $got"
 }
 check / 200
 check '/?attack=1' 403
 check '/?attack=2' 200
+# nginx writes a Connection header in an HTTP/1.1 response and none in an
+# HTTP/2 one; phase 3 sees the headers of the protocol of the response.
+check /h2/index.html 200
+check /h2/index.html 403 --http2-prior-knowledge
 if ! docker logs "$cid" 2>&1 | grep -q 'ModSecurity: Access denied with code 403'; then
     echo "FAIL the denial is not in the error log"; docker logs "$cid"; exit 1
 fi

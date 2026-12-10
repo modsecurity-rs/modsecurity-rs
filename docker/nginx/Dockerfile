@@ -47,10 +47,15 @@ RUN curl -fsSL -o /tmp/libxml2.tar.xz \
     && make install > /dev/null
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 ENV PATH=/root/.cargo/bin:$PATH
-# The nginx tree the module binds to: the image's version, --with-compat.
+# The nginx tree the module binds to: the image's version, --with-compat,
+# and the modules of the image's nginx that the connector asks about when
+# it is built: HTTP/2 (without it the module takes every response for an
+# HTTP/1.x one, and phase 3 sees the Connection and Transfer-Encoding
+# headers of HTTP/1.1 in HTTP/2 responses). TLS is part of --with-compat,
+# and gzip is on by default.
 RUN curl -fsSL "https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz" | tar xz -C /usr/src \
     && cd "/usr/src/nginx-${NGINX_VERSION}" \
-    && ./configure --with-compat > /dev/null
+    && ./configure --with-compat --with-http_v2_module > /dev/null
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.cargo/registry \
