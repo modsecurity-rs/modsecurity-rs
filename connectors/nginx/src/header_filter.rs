@@ -166,6 +166,12 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
     };
 
     if let Some(status) = inspect_headers(request, ctx) {
+        // nginx closes the connection of a request that a filter ended
+        // (`ngx_http_finalize_request`, for `r->filter_finalize`), after a
+        // response head it writes from `r->keepalive`: without this the
+        // client is told `Connection: keep-alive`, and loses the next
+        // request it sends on the connection.
+        request.close_after_response();
         return finalize_from_filter(request, status);
     }
 

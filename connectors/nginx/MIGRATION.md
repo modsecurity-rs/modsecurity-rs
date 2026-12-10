@@ -171,6 +171,17 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   the access handler changes it. Checked by `test/nginx/smoke.sh` (the
   `variables` checks).
 
+- **A response denied in phase 3 says `Connection: close`.** *C:* the 403
+  (or redirect) that replaces the response is sent with `Connection:
+  keep-alive` on a connection nginx then closes: nginx never keeps the
+  connection of a response a filter made (`r->filter_finalize`). A client
+  that reuses the connection, or a pipelined request already on it, gets no
+  answer. *Here:* keep-alive is turned off for the request before the
+  response is made, so an HTTP/1.x response says `Connection: close`
+  (HTTP/2 and HTTP/3 are not affected: the stream ends, the connection
+  stays). Found by `test/nginx/stress.sh` (kept and pipelined connections:
+  156 of 254 probes failed); checked by `test/nginx/smoke.sh` ("a phase 3
+  deny says Connection: close").
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`
 value passed to ModSecurity includes its terminating NUL byte (the C code

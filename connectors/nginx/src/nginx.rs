@@ -546,6 +546,13 @@ impl<'r> Request<'r> {
         }
     }
 
+    /// Has nginx close the connection after the response, and say so in
+    /// it (`Connection: close` in an HTTP/1.x response).
+    pub fn close_after_response(&self) {
+        // SAFETY: a write of a valid request.
+        unsafe { (*self.as_ptr()).set_keepalive(0) };
+    }
+
     /// Asks nginx to keep the response body in memory for the body filter.
     pub fn keep_response_in_memory(&self) {
         // SAFETY: a write of a valid request.

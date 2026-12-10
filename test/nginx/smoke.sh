@@ -262,6 +262,13 @@ else fail "phase 1 redirect" "got '$got', expected '302 http://example.com/targe
 
 check "phase 3 sees a header added by add_header" 403 "$base/added/index.txt"
 
+# nginx closes the connection of a response a filter made, so the response
+# says so: a client that believed "keep-alive" would send its next request
+# into a closed connection.
+got=$(curl -s -o /dev/null -D - --http1.1 "$base/added/index.txt" | tr -d '\r' | grep -i '^connection:' | tr 'A-Z' 'a-z') || true
+if [ "$got" = "connection: close" ]; then pass "a phase 3 deny says Connection: close"
+else fail "a phase 3 deny says Connection: close" "got '$got'"; fi
+
 check "phase 3 sees the Server header without a NUL byte" 403 "$base/server/index.txt"
 
 check "a 204 auth_request subrequest is not the response's status" 200 "$base/protected/index.txt"
