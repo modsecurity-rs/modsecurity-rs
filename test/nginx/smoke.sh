@@ -476,12 +476,12 @@ else
     echo "skipped WebSocket: no python3"
 fi
 
-# (The phase 4 deny logs the alert "header already sent": the connector
-# ends a request whose headers are out, as the C module does.)
-if grep -qE '\[emerg\]|exited on signal' "$work/logs/error.log"; then
-    fail "nginx error log" "$(grep -E '\[emerg\]|exited on signal' "$work/logs/error.log" | head -3)"
+# A phase 4 deny ends the request without a second response head, which
+# nginx would report as the alert "header already sent".
+if grep -qE '\[(alert|emerg|crit)\]|exited on signal' "$work/logs/error.log"; then
+    fail "nginx error log" "$(grep -E '\[(alert|emerg|crit)\]|exited on signal' "$work/logs/error.log" | head -3)"
 else
-    pass "no worker crash in the error log"
+    pass "no alert and no worker crash in the error log"
 fi
 
 [ "$failed" -eq 0 ] && echo "All checks passed." || echo "Some checks failed (logs in $work/logs)."

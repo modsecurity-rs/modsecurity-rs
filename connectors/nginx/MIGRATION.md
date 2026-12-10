@@ -182,6 +182,16 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   stays). Found by `test/nginx/stress.sh` (kept and pipelined connections:
   156 of 254 probes failed); checked by `test/nginx/smoke.sh` ("a phase 3
   deny says Connection: close").
+- **A phase 4 deny writes no alert.** *C:* when the rules of phase 4 deny a
+  response whose head is out, the body filter asks nginx for an error
+  response (`ngx_http_filter_finalize_request`), which nginx cannot send
+  and reports as `[alert] ... header already sent`, once per denied
+  response. *Here:* the body filter returns `NGX_ERROR`, which ends the
+  request and closes the connection, as before, without the alert; the
+  deny itself is in the error log and the audit log. What the client gets
+  is unchanged (see "Gaps"). Checked by `test/nginx/smoke.sh` ("no alert
+  and no worker crash in the error log").
+
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), the default `Server`
 value passed to ModSecurity includes its terminating NUL byte (the C code
@@ -215,6 +225,16 @@ uses `sizeof`), and `Content-Length` is not cleared (commented out in C).
 - `cargo clippy --all-targets` and `cargo fmt --check` are clean.
 
 ## Gaps
+
+- **A phase 4 deny cannot replace the response.** The body is passed on as
+  it arrives (as in the C module), so when the rules of phase 4 run the
+  head and usually most of the body are out. A response that comes in one
+  piece (a small file, a cache hit) is cut before its body: the client gets
+  a closed connection and no response. One that comes in several pieces (a
+  proxied response over a few kilobytes) reaches the client whole, with
+  status 200, although the rule matched and the deny is logged. Blocking on
+  the response body would need the filters to hold the response until
+  phase 4 has run.
 
 - The C module's own nginx-tests suite (`tests/*.t`, Test::Nginx) has not
   been run against this module yet (see README for how to run it).

@@ -32,6 +32,9 @@ enum Outcome {
     Return(ngx_int_t),
     /// End the request with this status.
     Finalize(ngx_int_t),
+    /// End the request without a response: its head is out already, so
+    /// nginx closes the connection and the client sees a body cut short.
+    Abort,
 }
 
 /// Sanity checks (`MODSECURITY_SANITY_CHECKS`): the number of response
@@ -63,7 +66,7 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
         // as for one after the last buffer below.
         match process_intervention(ctx, request, false) {
             Intervention::Status(status) => return Outcome::Finalize(status),
-            Intervention::HeadersSent => return Outcome::Finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+            Intervention::HeadersSent => return Outcome::Abort,
             Intervention::None => {}
         }
 
@@ -77,9 +80,7 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
             // `xslt_body_filter()` would do).
             match process_intervention(ctx, request, false) {
                 Intervention::Status(status) => return Outcome::Return(status),
-                Intervention::HeadersSent => {
-                    return Outcome::Finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
-                }
+                Intervention::HeadersSent => return Outcome::Abort,
                 Intervention::None => {}
             }
         }
@@ -139,5 +140,9 @@ unsafe fn body_filter(request: &Request<'_>, input: *mut ngx_chain_t) -> ngx_int
         Outcome::Pass => next(),
         Outcome::Return(rc) => rc,
         Outcome::Finalize(rc) => finalize_from_filter(request, rc),
+        // What `ngx_http_filter_finalize_request` comes to once the head
+        // is sent, without its attempt at an error page (an "header
+        // already sent" alert in the error log for every such request).
+        Outcome::Abort => nginx_sys::NGX_ERROR as ngx_int_t,
     }
 }
