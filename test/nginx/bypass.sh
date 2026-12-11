@@ -153,7 +153,7 @@ http {
             proxy_cache_key \$uri;
             proxy_pass http://be;
         }
-        location /addition/ { add_after_body /plain/secret-body; }
+        location /addition/ { addition_types text/plain; add_after_body /plain/secret-body; }
         location /ssi-page/ { ssi on; ssi_types text/plain; }
         location /intercept/ {
             proxy_intercept_errors on;
@@ -175,6 +175,16 @@ http {
             proxy_pass http://be;
         }
         location /nobuf-response/ { proxy_buffering off; proxy_pass http://be; }
+        location /limit-partial/ {
+            modsecurity_rules 'SecResponseBodyLimit 1000
+                               SecResponseBodyLimitAction ProcessPartial';
+            proxy_pass http://be;
+        }
+        location /limit-reject/ {
+            modsecurity_rules 'SecResponseBodyLimit 1000
+                               SecResponseBodyLimitAction Reject';
+            proxy_pass http://be;
+        }
         location /static/ { sendfile off; }
         location /static-sendfile/ { sendfile on; alias $work/html/static/; }
         location /static-aio/ { aio threads; sendfile off; alias $work/html/static/; }

@@ -5,9 +5,10 @@ use nginx_sys::{
     ngx_http_top_body_filter, ngx_int_t,
 };
 
-use crate::context::{Ctx, finalize_from_filter};
+use crate::context::{Ctx, Hold, finalize_from_filter, finalize_redirect_from_filter};
+use crate::header_filter::next_header_filter;
 use crate::intervention::{Intervention, process_intervention};
-use crate::nginx::{Buffers, Request, catch_panic};
+use crate::nginx::{Buffers, Request, catch_panic, consume};
 
 static mut NGX_HTTP_NEXT_BODY_FILTER: ngx_http_output_body_filter_pt = None;
 
@@ -135,6 +136,10 @@ unsafe fn body_filter(request: &Request<'_>, input: *mut ngx_chain_t) -> ngx_int
     // SAFETY: the context lives until the request pool is destroyed, and
     // nothing else uses it while this filter inspects the body.
     let ctx = match unsafe { Ctx::find(request).as_mut() } {
+        Some(ctx) if matches!(ctx.hold, Hold::Holding(_)) => {
+            // SAFETY: the chain the filter was called with.
+            return unsafe { hold_body(request, ctx, input) };
+        }
         Some(ctx) if !ctx.intervention_triggered && !ctx.response_body_processed => ctx,
         _ => return next(),
     };
@@ -150,4 +155,89 @@ unsafe fn body_filter(request: &Request<'_>, input: *mut ngx_chain_t) -> ngx_int
         // already sent" alert in the error log for every such request).
         Outcome::Abort => nginx_sys::NGX_ERROR as ngx_int_t,
     }
+}
+
+/// The body filter for a response that is held ([`Hold`]): gives `input`
+/// to ModSecurity and keeps it. Once the response body phase has run (at
+/// the end of the body, or when ModSecurity has all it takes of it:
+/// `SecResponseBodyLimit` with `ProcessPartial`), the head and what was
+/// kept go to the next filters, or the status of an intervention does in
+/// their place.
+///
+/// # Safety
+/// `input` must be the non-null chain the filter was called with.
+unsafe fn hold_body(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_t) -> ngx_int_t {
+    let mut last = false;
+    // SAFETY: nginx's chain, unchanged until it is consumed below.
+    for buffer in unsafe { Buffers::new(input) } {
+        if !ctx.response_body_processed {
+            let whole = ctx.modsec_transaction.append_response_body(buffer.data);
+            // The body limit, with `Reject`.
+            if let Some(status) = process_intervention(ctx, request, false).status() {
+                return refuse(request, ctx, status);
+            }
+            if buffer.last || !whole {
+                ctx.modsec_transaction.process_response_body();
+                ctx.response_body_processed = true;
+                if let Some(status) = process_intervention(ctx, request, false).status() {
+                    return refuse(request, ctx, status);
+                }
+            }
+        }
+        if let Hold::Holding(held) = &mut ctx.hold {
+            held.extend_from_slice(buffer.data);
+        }
+        last |= buffer.last;
+    }
+    // The data is kept in a copy: whoever made the buffers has them back.
+    // SAFETY: the chain of this call, which is not passed on.
+    unsafe { consume(input) };
+
+    if !ctx.response_body_processed {
+        return nginx_sys::NGX_OK as ngx_int_t;
+    }
+
+    // Released: the head first, then the body.
+    let Hold::Holding(held) = core::mem::take(&mut ctx.hold) else {
+        return nginx_sys::NGX_ERROR as ngx_int_t;
+    };
+    ctx.hold = Hold::Released(held);
+    let rc = next_header_filter(request);
+    if rc == nginx_sys::NGX_ERROR as ngx_int_t || rc > nginx_sys::NGX_OK as ngx_int_t {
+        return rc;
+    }
+    let Hold::Released(held) = &ctx.hold else {
+        return nginx_sys::NGX_ERROR as ngx_int_t;
+    };
+    if held.is_empty() && !last {
+        return rc;
+    }
+    // SAFETY: `Hold::Released` is not written again, and the context it is
+    // in lives until the request pool is destroyed.
+    let Some(chain) = (unsafe { request.memory_chain(held, last) }) else {
+        return nginx_sys::NGX_ERROR as ngx_int_t;
+    };
+    // SAFETY: the next filter was saved at init, and is given a chain made
+    // for it.
+    unsafe {
+        match NGX_HTTP_NEXT_BODY_FILTER {
+            Some(f) => f(request.as_ptr(), chain),
+            None => nginx_sys::NGX_OK as ngx_int_t,
+        }
+    }
+}
+
+/// Ends a response that is held with the status of an intervention: the
+/// client has nothing of it yet, so it gets that status and its page (or
+/// the redirect), and none of what was held.
+fn refuse(request: &Request<'_>, ctx: &mut Ctx, status: ngx_int_t) -> ngx_int_t {
+    ctx.hold = Hold::Abandoned;
+    ctx.intervention_triggered = true;
+    // As for an intervention of the header filter: nginx closes the
+    // connection of a request a filter ended.
+    request.close_after_response();
+    if ctx.redirect {
+        return finalize_redirect_from_filter(request, status);
+    }
+    finalize_from_filter(request, status)
 }

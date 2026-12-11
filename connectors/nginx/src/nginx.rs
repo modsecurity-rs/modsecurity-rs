@@ -20,13 +20,13 @@ use nginx_sys::{
     NGINX_VER, NGINX_VER_BUILD, NGX_DONE, NGX_ERROR, NGX_HTTP_CONNECT, NGX_HTTP_HEAD, NGX_HTTP_NO_CONTENT,
     NGX_HTTP_NOT_MODIFIED, NGX_HTTP_OK, NGX_HTTP_PARTIAL_CONTENT, NGX_HTTP_SATISFY_ALL, NGX_HTTP_SPECIAL_RESPONSE,
     NGX_HTTP_SWITCHING_PROTOCOLS, NGX_HTTP_VERSION_9, NGX_HTTP_VERSION_10, NGX_HTTP_VERSION_11, NGX_HTTP_VERSION_20,
-    NGX_HTTP_VERSION_30, NGX_OK, ngx_cached_http_time, ngx_chain_t, ngx_connection_local_sockaddr,
-    ngx_http_clean_header, ngx_http_client_body_handler_pt, ngx_http_complex_value, ngx_http_complex_value_t,
-    ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases, ngx_http_core_srv_conf_t,
-    ngx_http_filter_finalize_request, ngx_http_max_module, ngx_http_read_client_request_body, ngx_http_request_t,
-    ngx_http_special_response_handler, ngx_http_time, ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t,
-    ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pnalloc, ngx_pool_cleanup_add,
-    ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    NGX_HTTP_VERSION_30, NGX_OK, ngx_alloc_chain_link, ngx_buf_t, ngx_cached_http_time, ngx_chain_t,
+    ngx_connection_local_sockaddr, ngx_http_clean_header, ngx_http_client_body_handler_pt, ngx_http_complex_value,
+    ngx_http_complex_value_t, ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases,
+    ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request, ngx_http_max_module, ngx_http_read_client_request_body,
+    ngx_http_request_t, ngx_http_special_response_handler, ngx_http_time, ngx_http_variable_value_t, ngx_inet_get_port,
+    ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pcalloc, ngx_pnalloc,
+    ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -150,6 +150,24 @@ impl<'c> Iterator for Buffers<'c> {
             let data = if len == 0 || data.is_null() { &[][..] } else { core::slice::from_raw_parts(data, len) };
             self.chain = (*self.chain).next;
             Some(Buffer { data, last: (*buf).last_buf() != 0 })
+        }
+    }
+}
+
+/// Marks every buffer of `chain` as written: a filter that keeps the data
+/// for later (in a copy) tells whoever made the buffers that they are free.
+///
+/// # Safety
+/// `chain` must be null or a valid chain, that nothing else reads until it
+/// is passed on.
+pub unsafe fn consume(mut chain: *mut ngx_chain_t) {
+    // SAFETY: valid chain links and buffers, by the contract.
+    unsafe {
+        while !chain.is_null() {
+            let buf = (*chain).buf;
+            (*buf).pos = (*buf).last;
+            (*buf).file_pos = (*buf).file_last;
+            chain = (*chain).next;
         }
     }
 }
@@ -602,6 +620,50 @@ impl<'r> Request<'r> {
     pub fn keep_response_in_memory(&self) {
         // SAFETY: a write of a valid request.
         unsafe { (*self.as_ptr()).set_filter_need_in_memory(1) };
+    }
+
+    /// Whether the response has a head and no body: a `HEAD` request, a
+    /// status that has none (1xx, 204, 304), or a handler that said so.
+    pub fn response_has_no_body(&self) -> bool {
+        let status = self.response_status();
+        // SAFETY: reads of a valid request.
+        let (head, header_only) =
+            unsafe { ((*self.as_ptr()).method == NGX_HTTP_HEAD as ngx_uint_t, (*self.as_ptr()).header_only() != 0) };
+        head || header_only || status < 200 || status == 204 || status == 304
+    }
+
+    /// A chain of one buffer for the body filters: `data`, and the end of
+    /// the response when `last`. `None` when nginx is out of memory.
+    ///
+    /// # Safety
+    /// `data` must stay where it is, unchanged, until the request is over.
+    pub unsafe fn memory_chain(&self, data: &[u8], last: bool) -> Option<*mut ngx_chain_t> {
+        // SAFETY: allocations from the pool of a valid request; the buffer
+        // is zeroed, which is an empty buffer, before its fields are set.
+        unsafe {
+            let pool = (*self.as_ptr()).pool;
+            let buf = ngx_pcalloc(pool, core::mem::size_of::<ngx_buf_t>()) as *mut ngx_buf_t;
+            let link = ngx_alloc_chain_link(pool);
+            if buf.is_null() || link.is_null() {
+                return None;
+            }
+            if !data.is_empty() {
+                (*buf).pos = data.as_ptr().cast_mut();
+                (*buf).last = data.as_ptr().add(data.len()).cast_mut();
+                (*buf).start = (*buf).pos;
+                (*buf).end = (*buf).last;
+                (*buf).set_memory(1);
+            }
+            if last {
+                (*buf).set_last_buf(1);
+                (*buf).set_last_in_chain(1);
+            } else {
+                (*buf).set_flush(1);
+            }
+            (*link).buf = buf;
+            (*link).next = core::ptr::null_mut();
+            Some(link)
+        }
     }
 
     /// Has nginx send the response whole, whatever `Range` the client

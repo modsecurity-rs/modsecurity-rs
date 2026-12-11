@@ -6,7 +6,7 @@ use nginx_sys::{
     ngx_int_t,
 };
 
-use crate::context::{Ctx, finalize_from_filter, finalize_redirect_from_filter};
+use crate::context::{Ctx, Hold, finalize_from_filter, finalize_redirect_from_filter};
 use crate::intervention::process_intervention;
 use crate::nginx::{Framing, Request, catch_panic};
 
@@ -96,7 +96,7 @@ pub unsafe fn ngx_http_modsecurity_header_filter_init() -> ngx_int_t {
     nginx_sys::NGX_OK as ngx_int_t
 }
 
-fn next_header_filter(request: &Request<'_>) -> ngx_int_t {
+pub(crate) fn next_header_filter(request: &Request<'_>) -> ngx_int_t {
     // SAFETY: the next filter was saved at init, and is given the request
     // this filter was called with.
     unsafe {
@@ -184,7 +184,15 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
     let ctx = unsafe { Ctx::find(request).as_mut() };
     let ctx = match ctx {
         Some(ctx) if !ctx.intervention_triggered && !ctx.processed => ctx,
-        _ => return next_header_filter(request),
+        Some(ctx) => {
+            // A second head for the request: nginx answers with an error
+            // in the place of the response that is held.
+            if matches!(ctx.hold, Hold::Holding(_)) {
+                ctx.hold = Hold::Abandoned;
+            }
+            return next_header_filter(request);
+        }
+        None => return next_header_filter(request),
     };
 
     if let Some(status) = inspect_headers(request, ctx) {
@@ -198,6 +206,13 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
             return finalize_redirect_from_filter(request, status);
         }
         return finalize_from_filter(request, status);
+    }
+
+    // A response whose body the rules inspect is held until they have: the
+    // head is not passed on now, the body filter does it (`Hold`).
+    if ctx.modsec_transaction.response_body_is_inspected() && !request.response_has_no_body() {
+        ctx.hold = Hold::Holding(Vec::new());
+        return nginx_sys::NGX_OK as ngx_int_t;
     }
 
     // The content length is left as it is, so the response body cannot be

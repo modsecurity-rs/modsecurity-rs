@@ -58,6 +58,29 @@ pub struct Ctx {
     /// The request phases run in the precontent phase: the access phase
     /// ended before this module's handler (see `access::precontent`).
     pub access_fallback: bool,
+    /// Whether the response is held back until its body is inspected.
+    pub hold: Hold,
+}
+
+/// A response whose body the rules inspect is not sent as it comes: its
+/// head and its body are held until the response body phase has run, so
+/// that a rule of that phase can still refuse it with a status of its own.
+/// (Passed on as it came, all but its last piece was with the client when
+/// the rules saw it.)
+#[derive(Debug, Default)]
+pub enum Hold {
+    /// The response is passed on as it comes: its body is not inspected,
+    /// or it has none.
+    #[default]
+    No,
+    /// The head is not sent, and this is the body so far.
+    Holding(Vec<u8>),
+    /// The head and the body are with nginx, which reads the body from
+    /// here until the request is over: it is not touched again.
+    Released(Vec<u8>),
+    /// Another response took the place of the one held (an error of
+    /// nginx, the status of an intervention): what was held is dropped.
+    Abandoned,
 }
 
 /// Where the request body is (`body_requested`, `waiting_more_body` and
@@ -220,6 +243,7 @@ impl Ctx {
             body: RequestBody::NotRequested,
             processed: false,
             logged: false,
+            hold: Hold::No,
             intervention_triggered: false,
             disrupted: false,
             denied: false,

@@ -334,12 +334,13 @@ else
     echo "skipped phase 3 sees the absolute Location of an HTTP/2 response: nginx or curl without HTTP/2"
 fi
 
-# The headers are already on their way when phase 4 denies: nginx closes the
-# connection, so what counts is that the body does not reach the client and
-# that the rule matched.
-curl -s -o "$work/body" "$base/static/secret.txt" || true
+# A response whose body is inspected is held until phase 4 has run: its
+# deny is the response.
+got=$(curl -s -o "$work/body" -w '%{http_code}' "$base/static/secret.txt") || true
 if grep -q smoke-secret-body "$work/body"; then
     fail "phase 4 sees the body of a static file" "the body reached the client"
+elif [ "$got" != 403 ]; then
+    fail "phase 4 sees the body of a static file" "status $got"
 elif ! grep -q 'id "1006"' "$work/logs/error.log"; then
     fail "phase 4 sees the body of a static file" "rule 1006 did not match"
 else
@@ -365,13 +366,13 @@ if [ "$got" = 403 ] && grep -q 'the error page' "$work/body"; then
 else fail "a request body rejected part way gets its error_page" "status $got, body $(head -c 60 "$work/body")"; fi
 
 # The response body limit is crossed in the middle of the body: the
-# request ends (the headers may be out, so the connection is closed), and
-# the rest of the body does not reach the client.
-curl -s -o "$work/body" "$base/bigresp/big.txt" || true
-received=$(wc -c < "$work/body" 2>/dev/null || echo 0)
-if [ "$received" -lt 200000 ] && grep -q 'Response body limit is marked to reject' "$work/logs/error.log"; then
+# response, which is held, is replaced by the status of the limit, and
+# none of the body reaches the client.
+got=$(curl -s -o "$work/body" -w '%{http_code}' "$base/bigresp/big.txt") || true
+if [ "$got" -ge 400 ] && ! grep -q bbbbbbbb "$work/body" \
+    && grep -q 'Response body limit is marked to reject' "$work/logs/error.log"; then
     pass "a response body over SecResponseBodyLimit is not sent on"
-else fail "a response body over SecResponseBodyLimit is not sent on" "received $received of 200000 bytes"; fi
+else fail "a response body over SecResponseBodyLimit is not sent on" "status $got, $(wc -c < "$work/body") bytes"; fi
 
 # An invalid chunked body, after a valid chunk: nginx ends the request with
 # 400 while ModSecurity waits for the body (pause 0.5), or before it does
@@ -520,11 +521,10 @@ got=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$base/static/plain
 if [ "$got" = "302 $base/landing?next=ok" ]; then pass "a redirect URL made from the request"
 else fail "a redirect URL made from the request" "got '$got'"; fi
 
-# A file an SSI page includes, sent with sendfile, is inspected in phase 4:
-# the response is cut (the head is out when the rule matches).
+# A file an SSI page includes, sent with sendfile, is inspected in phase 4.
 got=$(curl -s -o "$work/body" -w '%{http_code}' "$base/ssi/include.txt") || true
-if grep -q 'smoke-secret-body' "$work/body" 2> /dev/null; then
-    fail "phase 4 sees a file included by SSI and sent with sendfile" "the client got the file (status $got)"
+if grep -q 'smoke-secret-body' "$work/body" 2> /dev/null || [ "$got" != 403 ]; then
+    fail "phase 4 sees a file included by SSI and sent with sendfile" "status $got, the client got $(head -c 60 "$work/body")"
 else
     pass "phase 4 sees a file included by SSI and sent with sendfile"
 fi
@@ -539,8 +539,8 @@ else
     fail "modsecurity_transaction_id with two arguments is refused" "$("$NGINX_BIN" -t -e "$work/logs/txid-error.log" -p "$work" -c "$work/nginx-txid.conf" 2>&1 | head -2)"
 fi
 
-# A phase 4 deny ends the request without a second response head, which
-# nginx would report as the alert "header already sent".
+# No request ended with a second response head, which nginx would report
+# as the alert "header already sent".
 if grep -qE '\[(alert|emerg|crit)\]|exited on signal' "$work/logs/error.log"; then
     fail "nginx error log" "$(grep -E '\[(alert|emerg|crit)\]|exited on signal' "$work/logs/error.log" | head -3)"
 else

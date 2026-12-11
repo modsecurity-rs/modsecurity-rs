@@ -312,6 +312,58 @@ each way it has to build one. The C module (1.0.4 and its master of
   too (nginx writes nothing: the response is over). Requests that were
   not disrupted go there as before.
 
+### A response whose body the rules inspect is held until they have (2026-12-11)
+
+*C module, and before:* the response body was passed on as it arrived,
+so the rules of phase 4 ran when the head and all but the last piece of
+the body were with the client. A `deny` of phase 4 blocked only a
+response that came to the filter in one call; any proxied response over
+HTTP/2, the first response of a cached URL, a response with
+`proxy_buffering off` and any response over a few kilobytes reached the
+client whole with status 200, the refused text included, with the deny
+in the logs (`test/nginx/bypass.sh`, six forms).
+
+*Now:* for a response whose body the transaction inspects
+(`SecResponseBodyAccess On` and a content type of
+`SecResponseBodyMimeType`), the header filter does not pass the head on,
+and the body filter keeps the body (`context::Hold`). When the response
+body phase has run, the head and the body go to the next filters as they
+were, or the intervention is the response: a 403 (or the status or the
+redirect of the rule) with nginx's page or the `error_page` of the
+location, and nothing of what was held. No directive: it follows what
+the rules are configured to inspect.
+
+- **When the phase runs.** At the end of the body, or when ModSecurity
+  has all it takes of it: with `SecResponseBodyLimitAction
+  ProcessPartial`, phase 4 runs when `SecResponseBodyLimit` is reached
+  (before: at the end of the body), and the rest is passed on as it
+  comes. With `Reject`, a body over the limit is refused with the status
+  of the engine's intervention and none of the body (before: the client
+  had the body up to the limit).
+- **What it costs.** A copy of the body in memory, at most
+  `SecResponseBodyLimit` (512 KB by default) and one buffer for each
+  response that is held, and the client gets its first byte when the
+  rules have seen the last one. `test/benchmark/run_nginx.sh` (CRS PL1,
+  a page of 600 bytes that is held, 5 rounds interleaved with the commit
+  before): 9,233 → 9,200 requests a second for the GET, p50 3.20 ms for
+  both; the two other scenarios within 1%.
+- **What is not held.** A response whose body is not inspected
+  (`SecResponseBodyAccess Off`, another content type) and one without a
+  body (`HEAD`, 204, 304) pass as before. A content type that is a
+  stream without an end (`text/event-stream`) must not be listed in
+  `SecResponseBodyMimeType`: it would be held until the limit.
+- **A response that does not end.** When the backend leaves before the
+  end of the body, the client gets nothing of what was held and nginx
+  closes the connection (before: what had arrived).
+- **HTTP/3.** The client gets the 403 and its page, and nginx then
+  resets the stream: `ngx_http_finalize_request` sets the connection in
+  error for a request a filter ended after the upstream response was
+  read whole. Over HTTP/1.x the connection is closed after the 403, as
+  after an intervention of phase 3.
+
+Checked by `test/nginx/bypass.sh` (the six forms give 403; "held, ..."
+and "limit, ..."), `test/nginx/smoke.sh` and `test/nginx/http3.sh`.
+
 ## Verification
 
 - OWASP CRS v4.8.0 regression suite (go-ftw 1.0.3, nginx-overrides, the
@@ -337,7 +389,7 @@ each way it has to build one. The C module (1.0.4 and its master of
 
   Also from nginx 1.30: the chunked filter no longer chunks a successful
   `CONNECT` (a tunnel), and `Request::http1_framing` follows it.
-- `test/nginx/bypass.sh`: 173 checks. A request the rules deny (by a
+- `test/nginx/bypass.sh`: 186 checks. A request the rules deny (by a
   query argument, a header, its body) gets 403 and never reaches the
   backend through `satisfy any`, `auth_request`, `try_files`,
   `error_page`, `rewrite`, `mirror`, an `if`, `proxy_request_buffering
@@ -349,9 +401,10 @@ each way it has to build one. The C module (1.0.4 and its master of
   (by a header, by its body) does not reach the client from the proxy,
   `X-Accel-Redirect`, an SSI or `add_after_body` subrequest, an error
   page, gzip, `sub_filter`, the cache, a file (plain, `sendfile`, a
-  thread pool), a range, HTTP/2. The nine checks that fail are listed in
-  `bypass.py` with where they are recorded (six are the gap of phase 4
-  below, three the `return` directive), and fail the run once they pass.
+  thread pool), a range, HTTP/2; a response that is held comes whole and
+  unchanged, or not at all. The three checks that fail are listed in
+  `bypass.py` with where they are recorded (the `return` directive), and
+  fail the run once they pass.
   Passes on nginx 1.30.9, also under valgrind (no error).
 - `test/nginx/stress.sh`: concurrent clients with exact expectations for
   every kind of request the configuration has (the four phases, bodies of
@@ -369,18 +422,12 @@ each way it has to build one. The C module (1.0.4 and its master of
 
 ## Gaps
 
-- **A phase 4 deny blocks only a response that comes to the filter in one
-  piece.** The body is passed on as it arrives (as in the C module), so
-  the rules of phase 4 run when what came before the last piece is out. A
-  response in one piece (a small file, a cache hit, a small proxied
-  response over HTTP/1.x with buffering) is refused: a 403, or a closed
-  connection. In every other case the client gets the body, with status
-  200, the refused text included, although the rule matched and the deny
-  is logged; `test/nginx/bypass.sh` has these: any proxied response over
-  HTTP/2, however small; the first response of a cached URL;
-  `proxy_buffering off`; a response over a few kilobytes. Blocking on the
-  response body needs the filters to hold the response until phase 4 has
-  run.
+- **A phase 4 deny of a response whose body is not inspected cuts the
+  connection.** Such a response is not held, so its head is out when
+  phase 4 runs: a rule of that phase that denies on something else than
+  the body (a response header, a `TX` variable) ends the response without
+  a status of its own. A rule that does not read the body belongs in
+  phase 3.
 - **A location that answers with `return` is not inspected:** nginx
   answers in the rewrite phase, before this module's handler.
 

@@ -32,6 +32,8 @@ import zlib
 
 SECRET_BODY = b"bypass-secret-body"
 SECRET_HEADER = b"bypass-secret-header"
+# A long response the rules have nothing against, as the backend sends it.
+BIG_OK = [b"%04d a line of the long response the rules let through\n" % n * 200 for n in range(40)]
 
 
 # --------------------------------------------------------------- backend
@@ -77,6 +79,35 @@ class Backend(http.server.BaseHTTPRequestHandler):
             return self.reply(200, b"ok\n", [("X-Leak", SECRET_HEADER.decode())])
         if name.endswith("/secret-body"):
             return self.reply(200, b"it holds " + SECRET_BODY + b" in its text\n")
+        if name.endswith("/no-content"):
+            self.send_response(204)
+            self.end_headers()
+            return None
+        if name.endswith("/secret-late"):
+            return self.reply(200, b"x" * 3000 + b"\n" + SECRET_BODY + b"\n")
+        if name.endswith("/secret-cut"):
+            # The backend leaves before the end of the body it announced.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", "5000")
+            self.end_headers()
+            self.wfile.write(b"it holds " + SECRET_BODY + b" in its text\n")
+            self.wfile.flush()
+            self.close_connection = True
+            return None
+        if name.endswith("/big-ok"):
+            # Without a length, in pieces.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            try:
+                for piece in BIG_OK:
+                    self.wfile.write(piece)
+                    self.wfile.flush()
+                    time.sleep(0.005)
+            except OSError:
+                pass
+            return None
         if name.endswith("/secret-big"):
             # In pieces, with pauses: nginx passes the first ones on before
             # the last one is there.
@@ -281,14 +312,12 @@ class Run:
         ok = response.status == 403 and not seen
         self.report(name, ok, f"status {response.status}, the backend got {seen}")
 
-    def withheld(self, name, request, secret, started=False, **kw):
-        """A response the rules deny: the client gets none of `secret`,
-        and a 403 or no response. `started`: the refused part comes after
-        a part that is sent (the page before an `add_after_body`), so the
-        response has its 200 and is cut short."""
+    def withheld(self, name, request, secret, **kw):
+        """A response the rules deny: the client gets a 403 in its place,
+        and none of `secret`."""
         response = Response(exchange(self.port, request, **kw))
         leaked = secret in response.text or secret in response.raw
-        ok = not leaked and (response.status in (403, 0) or started)
+        ok = not leaked and response.status == 403
         detail = f"status {response.status}" + (", the client got the refused text" if leaked else "")
         self.report(name, ok, detail)
 
@@ -299,12 +328,6 @@ KNOWN = {
     "return: denied by a query argument": "REVIEW.md S4: nginx answers `return` before the access phase",
     "return: denied by a header": "REVIEW.md S4: nginx answers `return` before the access phase",
     "return: denied by its body": "REVIEW.md S4: nginx answers `return` before the access phase",
-    "big response: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
-    "big response over HTTP/2: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
-    "big response: the refused text itself is not sent": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
-    "plain over HTTP/2: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
-    "cache: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
-    "nobuf-response: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
 }
 
 
@@ -476,7 +499,7 @@ def response_cases(run):
         token = run.token()
         path = {"addition": "page.txt", "ssi-page": "page.txt", "intercept": "missing"}.get(prefix, "secret-body")
         headers = [("Accept-Encoding", "gzip")] if prefix == "gzip" else []
-        run.withheld(f"{prefix}: refused body", get(prefix, path, token, headers=headers), SECRET_BODY, started=prefix == "addition")
+        run.withheld(f"{prefix}: refused body", get(prefix, path, token, headers=headers), SECRET_BODY)
         if prefix in ("addition", "ssi-page", "intercept"):
             continue
         token = run.token()
@@ -518,7 +541,7 @@ def response_cases(run):
         f"GET /plain/x?id={second} HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n"
     ).encode()
     raw = exchange(run.port, request)
-    run.report("pipelined, the first refused: refused body", SECRET_BODY not in raw and b" 200 " not in raw, f"the client got {raw[:40]!r}")
+    run.report("pipelined, the first refused: refused body", SECRET_BODY not in raw and raw.startswith(b"HTTP/1.1 403"), f"the client got {raw[:40]!r}")
 
     # HTTP/2.
     for path, secret, what in (("secret-body", SECRET_BODY, "body"), ("secret-header", SECRET_HEADER, "header")):
@@ -528,6 +551,8 @@ def response_cases(run):
             capture_output=True,
         ).stdout
         run.report(f"plain over HTTP/2: refused {what}", secret not in out and out.startswith(b"HTTP/2 403"), f"the client got {out[:40]!r}")
+
+    held_cases(run)
 
     # A long response whose refused text is at its end.
     token = run.token()
@@ -542,6 +567,71 @@ def response_cases(run):
     token = run.token()
     response = Response(exchange(run.port, get("plain", "secret-big", token), wait=20))
     run.report("big response: the refused text itself is not sent", SECRET_BODY not in response.text, "the client got the refused text")
+
+
+def held_cases(run):
+    """A response is held until the rules have seen its body: what they
+    let through comes whole and unchanged, and what is over
+    `SecResponseBodyLimit` is refused or passed on as that directive's
+    action says."""
+    whole = b"".join(BIG_OK)
+    token = run.token()
+    response = Response(exchange(run.port, get("plain", "big-ok", token), wait=20))
+    body = response.text.partition(b"\r\n\r\n")[2]
+    run.report("held, a long response: comes whole", response.status == 200 and body == whole, f"status {response.status}, {len(body)} bytes of {len(whole)}")
+    token = run.token()
+    response = Response(exchange(run.port, get("gzip", "big-ok", token, headers=[("Accept-Encoding", "gzip")]), wait=20))
+    body = response.text.partition(b"\r\n\r\n")[2]
+    zipped = b"content-encoding: gzip" in response.raw.lower()
+    run.report("held, a long response with gzip: comes whole", response.status == 200 and zipped and body == whole, f"status {response.status}, gzip {zipped}, {len(body)} bytes of {len(whole)}")
+    token = run.token()
+    out = subprocess.run(
+        ["curl", "-s", "--http2-prior-knowledge", "--max-time", "20", "-w", "%{http_code}", f"http://127.0.0.1:{run.port}/plain/big-ok?id={token}"],
+        capture_output=True,
+    ).stdout
+    run.report("held, a long response over HTTP/2: comes whole", out == whole + b"200", f"{len(out)} bytes of {len(whole) + 3}")
+    token = run.token()
+    response = Response(exchange(run.port, get("nobuf-response", "big-ok", token), wait=20))
+    body = response.text.partition(b"\r\n\r\n")[2]
+    run.report("held, a long response passed on unbuffered: comes whole", response.status == 200 and body == whole, f"status {response.status}, {len(body)} bytes of {len(whole)}")
+    token = run.token()
+    response = Response(exchange(run.port, get("plain", "no-content", token)))
+    run.report("a response without a body (204): passes", response.status == 204, f"status {response.status}")
+    # The rules never see the end of this body, so they have not let it
+    # through: the client gets nothing of it.
+    for location in ["plain", "nobuf-response"]:
+        token = run.token()
+        raw = exchange(run.port, get(location, "secret-cut", token), wait=10)
+        run.report(f"held, a response its backend cuts short ({location}): nothing of it comes", SECRET_BODY not in raw, f"the client got {raw[:80]!r}")
+    # Two responses that are held, on one connection.
+    first, second = run.token(), run.token()
+    request = (
+        f"GET /plain/x?id={first} HTTP/1.1\r\nHost: bypass.test\r\n\r\n"
+        f"GET /plain/x?id={second} HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n"
+    ).encode()
+    raw = exchange(run.port, request)
+    run.report("held, two responses on a connection: both come", raw.count(b"HTTP/1.1 200") == 2 and raw.count(b"\r\n\r\nok\n") == 2, f"the client got {raw[:60]!r}")
+
+    # SecResponseBodyLimit 1000, ProcessPartial: the rules see the first
+    # 1000 bytes; the response is held until then.
+    token = run.token()
+    run.withheld("limit, ProcessPartial: refused text within the limit", get("limit-partial", "secret-body", token), SECRET_BODY)
+    token = run.token()
+    response = Response(exchange(run.port, get("limit-partial", "secret-late", token)))
+    body = response.text.partition(b"\r\n\r\n")[2]
+    run.report("limit, ProcessPartial: a body over the limit comes whole", response.status == 200 and len(body) == 3000 + 2 + len(SECRET_BODY), f"status {response.status}, {len(body)} bytes")
+    token = run.token()
+    response = Response(exchange(run.port, get("limit-partial", "big-ok", token), wait=20))
+    body = response.text.partition(b"\r\n\r\n")[2]
+    run.report("limit, ProcessPartial: a long body over the limit comes whole", response.status == 200 and body == whole, f"status {response.status}, {len(body)} bytes of {len(whole)}")
+    # Reject: a body over the limit is refused, with a status of its own
+    # and nothing of the body.
+    token = run.token()
+    response = Response(exchange(run.port, get("limit-reject", "secret-late", token)))
+    run.report("limit, Reject: a body over the limit is refused", response.status >= 400 and b"xxxx" not in response.raw, f"status {response.status}, {len(response.raw)} bytes")
+    token = run.token()
+    response = Response(exchange(run.port, get("limit-reject", "x", token)))
+    run.report("limit, Reject: a body within the limit passes", response.status == 200 and response.text.endswith(b"ok\n"), f"status {response.status}")
 
 
 def main():

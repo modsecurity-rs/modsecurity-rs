@@ -46,7 +46,7 @@ class Client(QuicConnectionProtocol):
         s = self.streams[sid]
         try: await asyncio.wait_for(s["done"], timeout)
         except asyncio.TimeoutError: return ("timeout", s["body"])
-        if s["reset"] is not None: return ("reset %x" % s["reset"], s["body"])
+        if s["reset"] is not None: return ("reset %x" % s["reset"], s["body"], dict(s["headers"]))
         if s["closed"]: return ("closed", s["body"])
         return (dict(s["headers"]).get(b":status", b"?").decode(), s["body"], dict(s["headers"]))
 
@@ -77,9 +77,12 @@ async def main(port):
         r = await c.request("POST", "/proxy/ok", chunks=[big[i:i+16000] for i in range(0, len(big), 16000)], headers=[(b"content-type", b"application/x-www-form-urlencoded")]); check("a large POST without content-length", r[0], "200")
         r = await c.request("POST", "/proxy/ok", chunks=[big[i:i+16000] for i in range(0, len(big), 16000)] + [b"&p2=deny"], headers=[(b"content-type", b"application/x-www-form-urlencoded")]); check("phase 2 deny at the end of a large body", r[0], "403")
         r = await c.request("GET", "/proxy/ok?p3=deny"); check("phase 3 deny (response header)", r[0], "403")
-        # The head of the response is out when phase 4 runs: the stream is
-        # reset, and the client has none of the body.
-        r = await c.request("GET", "/proxy/ok?p4=deny"); check("phase 4 deny (response body): the stream is reset", (r[0][:5], r[1]), ("reset", b""))
+        # The response is held until phase 4 has run, so the client gets a
+        # 403 and none of the body. nginx then resets the stream, as it does
+        # for a request a filter ended after the whole upstream response was
+        # read (ngx_http_finalize_request sets the connection in error).
+        r = await c.request("GET", "/proxy/ok?p4=deny")
+        check("phase 4 deny (response body): 403, none of the body", (r[2].get(b":status"), b"backend" in r[1]), (b"403", False))
         r = await c.request("GET", "/static/big.txt"); check("a large static file", (r[0], len(r[1])), ("200", 300000))
         r = await c.request("GET", "/static/plain.txt", with_authority=False, headers=[(b"host", b"h3.test")]); check("a Host header and no :authority", r[0], "200")
         # Many streams at once on the connection, some denied.

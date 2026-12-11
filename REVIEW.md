@@ -300,7 +300,7 @@ upstream suites or CRS.
 - **nginx-343, nginx-206** Skip body inspection / do not buffer the response (see #3022).
 - **nginx-246** An XML body above libxml2's lookup limit: likely, the body is given in one chunk (`crates/modsecurity-body/src/xml.rs:379`). Not tested.
 - Features: **nginx-205** configurable log level (fixed at `module.rs:396`), **nginx-341** PROXY protocol client address, **nginx-251** gzip request bodies.
-- **nginx-254, #3357** A phase 4 block cannot change the status once the headers are sent. See S1 below for what the client gets, measured.
+- (Done: **nginx-254, #3357**, a phase 4 block gives its status: a response whose body is inspected is held until phase 4 has run; S1 below.)
 
 **Not verified:** nginx-182, nginx-331, nginx-292, nginx-227, nginx-234, nginx-400 (precedence of `modsecurity_rules` vs `modsecurity_rules_file`; see E2), #2816, #3038, #3037, #947, #902, #3587 / #3586 (SQLi bypass studies at the rule-set level).
 
@@ -331,11 +331,15 @@ is not what decides, but whether the body and its end come to the filter
 in one call. A proxied response of 40 bytes reaches the client whole,
 refused text included, over HTTP/2, on the first request of a cached URL
 and with `proxy_buffering off`. So a rule of phase 4 with `deny` protects
-a site served over HTTP/2 from nothing: this is the first thing to fix. A fix holds the response (head and body, up to
-`SecResponseBodyLimit`) in the filters until phase 4 has run, for the
-responses whose body is inspected, then sends it or a real 403: it costs
-the time to first byte and the memory of those responses, so it is the
-owner's decision, and maybe a directive.
+a site served over HTTP/2 from nothing.
+
+**Done (2026-12-11):** a response whose body the rules inspect is held
+(head and body, up to `SecResponseBodyLimit`) until phase 4 has run, then
+sent as it was, or the intervention is the response (a real 403). No
+directive. `connectors/nginx/MIGRATION.md`, "A response whose body the
+rules inspect is held until they have". Left: a phase 4 deny of a
+response whose body is *not* inspected still cuts the connection, and
+over HTTP/3 nginx resets the stream after the 403.
 
 ### S5. The ways around (2026-12-11)
 
@@ -346,8 +350,8 @@ Three ways around found and closed (`connectors/nginx/MIGRATION.md`,
 "Ways around that are closed"): an intervention was not applied while
 nginx served an `error_page`; a `Range` request cut a refused text in
 pieces before the rules saw it; `post_action` sent a denied request to
-its backend. Left, and listed in the test as known: S1 in six forms, and
-the `return` directive. Not covered: FastCGI, uwsgi, gRPC and SCGI
+its backend. Left, and listed in the test as known: the `return`
+directive (S1 in six forms was, until the response was held). Not covered: FastCGI, uwsgi, gRPC and SCGI
 backends (the proxy module stands for them), the stream module, `slice`,
 `auth_request` with a body, HTTP/3 (`http3.sh` has its own cases), and a
 `206` a backend makes itself.
