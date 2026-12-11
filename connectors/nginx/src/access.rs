@@ -4,8 +4,8 @@
 //! before the first could run.
 
 use nginx_sys::{
-    NGX_AGAIN, NGX_DECLINED, NGX_DONE, NGX_ERROR, NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_HTTP_SPECIAL_RESPONSE,
-    ngx_http_request_t, ngx_int_t,
+    NGX_AGAIN, NGX_DECLINED, NGX_DONE, NGX_ERROR, NGX_HTTP_FORBIDDEN, NGX_HTTP_INTERNAL_SERVER_ERROR,
+    NGX_HTTP_SPECIAL_RESPONSE, ngx_http_request_t, ngx_int_t,
 };
 
 use crate::context::{Ctx, RequestBody, loc_conf};
@@ -257,6 +257,16 @@ fn request_phases(request: &Request<'_>, fallback: bool) -> ngx_int_t {
         if let Some(rc) = process_request_line_and_headers(request, new) {
             return rc;
         }
+    }
+
+    // `post_action` sends the request again, after its response, to a
+    // location of its own (to count it, to log it). A request ModSecurity
+    // disrupted does not go there: that location's backend would get the
+    // headers and the body the rules refused. nginx writes nothing for
+    // the status (the response is over).
+    // SAFETY: the context lives until the request pool is destroyed.
+    if request.post_action() && unsafe { (*ctx).disrupted } {
+        return NGX_HTTP_FORBIDDEN as ngx_int_t;
     }
 
     // SAFETY: the context lives until the request pool is destroyed. Each

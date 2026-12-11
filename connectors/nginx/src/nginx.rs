@@ -458,6 +458,13 @@ impl<'r> Request<'r> {
         unsafe { (*self.as_ptr()).main != self.as_ptr() }
     }
 
+    /// Whether this is the request again, sent to the location of
+    /// `post_action` after its response.
+    pub fn post_action(&self) -> bool {
+        // SAFETY: a read of a valid request.
+        unsafe { (*self.as_ptr()).post_action() != 0 }
+    }
+
     /// Whether nginx is serving an `error_page` for the request.
     pub fn error_page(&self) -> bool {
         // SAFETY: a read of a valid request.

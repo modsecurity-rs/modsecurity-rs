@@ -305,6 +305,12 @@ each way it has to build one. The C module (1.0.4 and its master of
   cuts itself (a proxied `206`) is as before: the rules see what the
   backend sent. New in the engine for this:
   `Transaction::response_body_is_inspected`.
+- **A request ModSecurity disrupted does not go to the location of
+  `post_action`.** *C module, and before:* after the 403, nginx sent the
+  request again to that location, and its backend got the headers and
+  the body the rules refused. *Now:* the access handler answers 403 there
+  too (nginx writes nothing: the response is over). Requests that were
+  not disrupted go there as before.
 
 ## Verification
 
