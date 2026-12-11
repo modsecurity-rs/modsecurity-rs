@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use super::RuleMessage;
+use super::{REFERENCE_SHOWN, RuleMessage};
 use crate::transaction::Transaction;
 use crate::utils::string::{limit_to, to_hex_if_needed};
 
@@ -112,7 +112,7 @@ impl RuleMessage<'_> {
         if masks(t) {
             push(self.masked_reference());
         } else {
-            push(&self.logged_reference());
+            push(&self.logged_reference(REFERENCE_SHOWN));
         }
         push(b"\"]");
         msg

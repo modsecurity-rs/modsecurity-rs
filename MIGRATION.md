@@ -1706,8 +1706,8 @@ semantics).
   text logs showed its first 200 bytes; the JSON audit log wrote it whole,
   and `data` (`logdata`, which CRS fills with the matched value, e.g. the
   whole request body) whole too. *Here:* the message keeps the first 200
-  bytes of the reference and counts the length of the rest, without
-  writing it; the text logs are as before (the first 200 bytes and `(N
+  bytes of the reference (1024 since the changes of the C++ library after
+  3.0.17, below) and counts the length of the rest, without writing it; the text logs are as before (the first 200 bytes and `(N
   characters omitted)`, with the same N). The JSON audit log writes
   `reference` and `data` as the text logs do: 200 bytes and how many more
   there were. `RuleMessage::reference` (Rust) has the first 200 bytes,
@@ -1865,6 +1865,23 @@ semantics).
   are not affected (the differential run is identical). Regression
   tests: `eval::actions::tests::a_setvar_writes_to_the_record_its_rule_names`,
   `a_chain_reads_the_record_its_first_rule_names`.
+
+### Changes of the C++ library after 3.0.17 that are here too
+
+The C++ library's `v3/master` got 37 commits between 3.0.17 and
+`ce17afcd` (2026-12-10). Its regression tests of that day are the ones in
+`test/test-cases` now, and 29 of them failed here. What they needed:
+
+- **The reference of a rule message keeps 1024 bytes** (C++ #3756, which
+  bounds it there at the same size; it was unbounded). *Before:* 200
+  bytes, see "the message keeps the first 200 bytes" above. *Now:* the
+  message keeps 1024 bytes and the JSON audit log writes them, followed
+  by how many more there were; the text logs show 200 bytes as before.
+  `RuleMessage::reference` (Rust) has up to 1024 bytes.
+- **An operator that found something in a value the rule does not match
+  leaves nothing in the reference.** *Before (and C++ 3.0.17):* with
+  `!@validateByteRange`, the `o<offset>,1` of the bytes outside the range
+  in one value stayed in the reference of the next value that matched.
 
 ## Verification
 

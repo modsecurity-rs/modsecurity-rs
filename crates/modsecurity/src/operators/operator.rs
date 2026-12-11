@@ -127,8 +127,15 @@ impl RuleOperator {
     }
 
     pub fn evaluate(&self, t: &mut Transaction<'_>, rule: &Rule, input: &[u8], rm: &mut RuleMessage<'_>) -> bool {
+        let mark = rm.reference_mark();
         let mut cx = MatchContext::new(t, rule, rm).with_param(self.param.as_ref());
-        self.op.evaluate_negatable(self.negated, &mut cx, input)
+        let matched = self.op.evaluate_negatable(self.negated, &mut cx, input);
+        if !matched {
+            // What the operator found in a value the rule does not match
+            // is not part of where the rule matched.
+            rm.rewind_reference(mark);
+        }
+        matched
     }
 
     /// The parameter as the match message shows it: expanded for `t` (as a

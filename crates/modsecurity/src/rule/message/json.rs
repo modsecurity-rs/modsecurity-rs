@@ -2,7 +2,7 @@
 
 use modsecurity_compat::json::JsonGen;
 
-use super::{REFERENCE_SHOWN, RuleMessage};
+use super::{REFERENCE_KEPT, REFERENCE_SHOWN, RuleMessage};
 use crate::transaction::Transaction;
 use crate::utils::string::{limit_to, to_hex_if_needed};
 
@@ -24,10 +24,10 @@ impl RuleMessage<'_> {
             g.add("reference", self.masked_reference());
         } else {
             g.add("match", &t.logged_text(&self.match_message()));
-            // As the text logs write them: at most 200 bytes of the
-            // reference and of `logdata`, which a request can make as long
-            // as itself.
-            g.add("reference", &self.logged_reference());
+            // Cut as the text logs cut them (a request can make the
+            // reference and `logdata` as long as itself): what the message
+            // kept of the reference, and 200 bytes of `logdata`.
+            g.add("reference", &self.logged_reference(REFERENCE_KEPT));
         }
         g.add("ruleId", self.rule.logged_id().to_string().as_bytes());
         g.add("file", self.rule.file_name.as_bytes());
