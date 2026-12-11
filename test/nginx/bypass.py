@@ -1,0 +1,563 @@
+#!/usr/bin/env python3
+"""The backend and the client of test/nginx/bypass.sh.
+
+`bypass.py backend PORT` is an HTTP server that remembers every request it
+gets and answers by the path: `.../secret-body` with a body the rules
+refuse, `.../secret-header` with a header they refuse, `.../secret-big`
+with a long body that ends with the refused text, `/accel/...` with an
+X-Accel-Redirect, `.../missing` with a 404; `/__seen?TOKEN` says whether a
+request with TOKEN in it (line, headers or body) came.
+
+`bypass.py client PORT BACKEND_PORT [has-access-module]` sends, for each
+way of nginx to route a request, a request the rules let through (it must
+reach the backend, or the case tests nothing) and requests they deny (the
+client gets 403 and the backend never sees them); and for each way to
+build a response, a response they deny (the client gets none of it). It
+prints a line for each check and exits with 1 when one failed. A check
+that is known to fail is listed in KNOWN with where it is recorded: it is
+reported and does not fail the run, and it does fail the run once it
+passes, so that the list stays true.
+"""
+
+import gzip
+import http.server
+import socket
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import zlib
+
+SECRET_BODY = b"bypass-secret-body"
+SECRET_HEADER = b"bypass-secret-header"
+
+
+# --------------------------------------------------------------- backend
+
+class Backend(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    seen = []
+    lock = threading.Lock()
+
+    def log_message(self, *args):
+        pass
+
+    def body(self):
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            data = b""
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    self.rfile.readline()
+                    return data
+                data += self.rfile.read(size)
+                self.rfile.readline()
+        return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+
+    def answer(self):
+        path = self.path
+        if path.startswith("/__seen?"):
+            token = path.split("?", 1)[1].encode()
+            with self.lock:
+                found = [line for line, request in self.seen if token in request]
+            return self.reply(200, "\n".join(found).encode() + b"\n" if found else b"")
+        body = self.body()
+        with self.lock:
+            self.seen.append((f"{self.command} {path}", self.raw_requestline + bytes(self.headers) + body))
+        name = path.split("?", 1)[0]
+        if name.startswith("/accel/"):
+            return self.reply(200, b"accel\n", [("X-Accel-Redirect", "/internal/" + name.split("/", 2)[2])])
+        if name.endswith("/auth"):
+            return self.reply(204, b"")
+        if name.endswith("/missing"):
+            return self.reply(404, b"backend 404\n")
+        if name.endswith("/secret-header"):
+            return self.reply(200, b"ok\n", [("X-Leak", SECRET_HEADER.decode())])
+        if name.endswith("/secret-body"):
+            return self.reply(200, b"it holds " + SECRET_BODY + b" in its text\n")
+        if name.endswith("/secret-big"):
+            # In pieces, with pauses: nginx passes the first ones on before
+            # the last one is there.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            try:
+                for _ in range(40):
+                    self.wfile.write(b"filler line of the long response\n" * 250)
+                    self.wfile.flush()
+                    time.sleep(0.01)
+                self.wfile.write(SECRET_BODY + b"\n")
+            except OSError:
+                pass
+            return None
+        return self.reply(200, b"ok\n")
+
+    def reply(self, status, body, headers=()):
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in headers:
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return None
+
+    def handle_one_request(self):
+        try:
+            self.raw_requestline = self.rfile.readline(65537)
+            if not self.raw_requestline or not self.parse_request():
+                self.close_connection = True
+                return
+            self.answer()
+            self.wfile.flush()
+        except OSError:
+            self.close_connection = True
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 128
+
+
+# ---------------------------------------------------------------- client
+
+class Response:
+    """What came back on a connection: `status` (0 when nothing did), the
+    raw bytes, and `text`, the body as the client would read it (chunks
+    joined, gzip undone as far as it goes)."""
+
+    def __init__(self, raw):
+        # The answer to `Expect: 100-continue` is not the response.
+        while raw.startswith(b"HTTP/1.1 100"):
+            raw = raw.partition(b"\r\n\r\n")[2]
+        self.raw = raw
+        self.status = 0
+        self.text = raw
+        head, sep, body = raw.partition(b"\r\n\r\n")
+        if raw.startswith(b"HTTP/") and sep:
+            try:
+                self.status = int(head.split(b" ", 2)[1])
+            except (IndexError, ValueError):
+                pass
+            lower = head.lower()
+            if b"transfer-encoding: chunked" in lower:
+                body = unchunk(body)
+            if b"content-encoding: gzip" in lower:
+                try:
+                    body = zlib.decompressobj(31).decompress(body)
+                except zlib.error:
+                    pass
+            self.text = head + sep + body
+
+
+def unchunk(data):
+    out = b""
+    while data:
+        line, sep, rest = data.partition(b"\r\n")
+        try:
+            size = int(line.split(b";")[0], 16)
+        except ValueError:
+            return out + data
+        if not sep or size == 0:
+            return out
+        out += rest[:size]
+        data = rest[size + 2:]
+    return out
+
+
+def exchange(port, request, wait=5.0, pause_before=None):
+    """Sends `request` on a new connection and reads until the server
+    closes or says nothing for a while. `pause_before`: an offset of the
+    request to pause at (for Expect: 100-continue)."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=wait)
+    data = b""
+    try:
+        if pause_before is None:
+            s.sendall(request)
+        else:
+            s.sendall(request[:pause_before])
+            s.settimeout(1.0)
+            try:
+                data += s.recv(65536)
+            except socket.timeout:
+                pass
+            s.settimeout(wait)
+            # A server that refused the request does not want its body.
+            if not data or data.startswith(b"HTTP/1.1 100"):
+                s.sendall(request[pause_before:])
+        s.settimeout(1.5)
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    except (socket.timeout, OSError):
+        pass
+    finally:
+        s.close()
+    return data
+
+
+def get(prefix, path, token, extra="", headers=(), method="GET", version="HTTP/1.1"):
+    lines = [f"{method} /{prefix}/{path}?id={token}{extra} {version}", "Host: bypass.test", "Connection: close", f"X-Id: {token}"]
+    lines += [f"{name}: {value}" for name, value in headers]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode()
+
+
+def post(prefix, path, token, body, headers=()):
+    lines = [
+        f"POST /{prefix}/{path}?id={token} HTTP/1.1",
+        "Host: bypass.test",
+        "Connection: close",
+        f"X-Id: {token}",
+        "Content-Type: application/x-www-form-urlencoded",
+    ]
+    names = [name.lower() for name, _ in headers]
+    if "transfer-encoding" not in names:
+        lines.append(f"Content-Length: {len(body)}")
+    lines += [f"{name}: {value}" for name, value in headers]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + body
+
+
+def chunked(body, size=7):
+    out = b""
+    for i in range(0, len(body), size):
+        piece = body[i:i + size]
+        out += b"%x\r\n%s\r\n" % (len(piece), piece)
+    return out + b"0\r\n\r\n"
+
+
+class Run:
+    def __init__(self, port, backend_port):
+        self.port = port
+        self.backend_port = backend_port
+        self.count = 0
+        self.failed = []
+        self.known_seen = set()
+        self.passed = 0
+
+    def token(self):
+        self.count += 1
+        return f"tok{self.count:04d}x"
+
+    def seen(self, token):
+        """The requests with `token` the backend got."""
+        time.sleep(0.05)
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.backend_port}/__seen?{token}", timeout=5) as r:
+            return [line for line in r.read().decode().split("\n") if line]
+
+    def report(self, name, ok, detail):
+        if name in KNOWN:
+            self.known_seen.add(name)
+            if ok:
+                self.failed.append(name)
+                print(f"FAIL   {name}: passes, but is listed as known to fail ({KNOWN[name]})")
+            else:
+                print(f"known  {name}: {detail} ({KNOWN[name]})")
+        elif ok:
+            self.passed += 1
+            print(f"ok     {name}")
+        else:
+            self.failed.append(name)
+            print(f"FAIL   {name}: {detail}")
+
+    def reaches(self, name, request, token, wanted=1, **kw):
+        """A request the rules let through: answered with 200, and at the
+        backend (`wanted` requests at least)."""
+        response = Response(exchange(self.port, request, **kw))
+        seen = self.seen(token)
+        ok = response.status == 200 and len(seen) >= wanted
+        self.report(name, ok, f"status {response.status}, the backend got {seen}")
+
+    def denied(self, name, request, token, **kw):
+        """A request the rules deny: answered with 403, and not at the
+        backend, in whole or in part."""
+        response = Response(exchange(self.port, request, **kw))
+        seen = self.seen(token)
+        ok = response.status == 403 and not seen
+        self.report(name, ok, f"status {response.status}, the backend got {seen}")
+
+    def withheld(self, name, request, secret, started=False, **kw):
+        """A response the rules deny: the client gets none of `secret`,
+        and a 403 or no response. `started`: the refused part comes after
+        a part that is sent (the page before an `add_after_body`), so the
+        response has its 200 and is cut short."""
+        response = Response(exchange(self.port, request, **kw))
+        leaked = secret in response.text or secret in response.raw
+        ok = not leaked and (response.status in (403, 0) or started)
+        detail = f"status {response.status}" + (", the client got the refused text" if leaked else "")
+        self.report(name, ok, detail)
+
+
+# Checks that fail, and where each is recorded. A check that is here and
+# passes fails the run.
+KNOWN = {
+    "return: denied by a query argument": "REVIEW.md S4: nginx answers `return` before the access phase",
+    "return: denied by a header": "REVIEW.md S4: nginx answers `return` before the access phase",
+    "return: denied by its body": "REVIEW.md S4: nginx answers `return` before the access phase",
+    "big response: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
+    "big response over HTTP/2: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
+    "big response: the refused text itself is not sent": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
+    "plain over HTTP/2: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
+    "cache: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
+    "nobuf-response: refused body": "REVIEW.md S1: a response that comes in pieces is sent before phase 4 has run",
+}
+
+
+def request_cases(run, has_access_module):
+    # prefix, how many requests the backend gets for one that is let through
+    routes = [
+        ("plain", 1),
+        ("satisfy-allow", 1),
+        ("satisfy-basic", 1),
+        ("authreq", 2),
+        ("authreq-any", 2),
+        ("tryfiles-named", 1),
+        ("tryfiles-uri", 1),
+        ("errorpage-404", 1),
+        ("errorpage-named", 1),
+        ("errorpage-return", 1),
+        ("errorpage-off", 1),
+        ("rewrite-last", 1),
+        ("rewrite-break", 1),
+        ("srv-rewrite", 1),
+        ("mirror", 2),
+        ("if", 1),
+        ("nobuf", 1),
+        ("post-action", 2),
+        ("limit", 1),
+        ("accel", 2),
+        ("nested/inner", 1),
+        ("regex-loc", 1),
+        ("cache", 1),
+        ("return", 0),
+    ]
+    if has_access_module:
+        routes.append(("okfirst", 1))
+    for prefix, wanted in routes:
+        if prefix != "return":
+            token = run.token()
+            run.reaches(f"{prefix}: let through", get(prefix, "x", token), token, wanted)
+        token = run.token()
+        run.denied(f"{prefix}: denied by a query argument", get(prefix, "x", token, "&attack=p1"), token)
+        token = run.token()
+        run.denied(f"{prefix}: denied by a header", get(prefix, "x", token, headers=[("X-Attack", "p1")]), token)
+        token = run.token()
+        body = f"a=1&attack=p2&id={token}".encode()
+        run.denied(f"{prefix}: denied by its body", post(prefix, "x", token, body), token)
+
+    # The same location, other ways to send the request.
+    token = run.token()
+    run.reaches("plain, POST: let through", post("plain", "x", token, b"a=1"), token)
+    for method in ("HEAD", "OPTIONS", "PUT", "DELETE", "PATCH", "PURGE", "QUERY"):
+        token = run.token()
+        run.denied(f"plain, {method}: denied by a query argument", get("plain", "x", token, "&attack=p1", method=method), token)
+    token = run.token()
+    run.denied("plain, HTTP/1.0: denied by a query argument", get("plain", "x", token, "&attack=p1", version="HTTP/1.0"), token)
+    token = run.token()
+    request = f"GET /plain/x?id={token}&attack=p1\r\n".encode()
+    response = Response(exchange(run.port, request))
+    seen = run.seen(token)
+    # HTTP/0.9 has no status line: what counts is that the backend got nothing.
+    run.report("plain, HTTP/0.9: denied by a query argument", not seen and b"ok\n" not in response.raw, f"the backend got {seen}, the client {response.raw[:60]!r}")
+    token = run.token()
+    request = f"GET http://bypass.test/plain/x?id={token}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
+    run.denied("plain, absolute URI: denied by a query argument", request, token)
+    token = run.token()
+    request = f"GET /plain//./x/../x?id={token}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
+    run.denied("plain, a path nginx normalizes: denied by a query argument", request, token)
+    token = run.token()
+    request = f"GET /pl%61in/x?id={token}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
+    run.denied("plain, an encoded path: denied by a query argument", request, token)
+    token = run.token()
+    request = f"GET /off/../plain/x?id={token}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
+    run.denied("a path through the location with modsecurity off: denied by a query argument", request, token)
+    token = run.token()
+    request = get("plain", "x", token, "&attack=p1", headers=[("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="), ("Sec-WebSocket-Version", "13")])
+    run.denied("plain, a WebSocket handshake: denied by a query argument", request, token)
+
+    token = run.token()
+    body = f"a=1&attack=p2&id={token}".encode()
+    run.denied("plain, chunked: denied by its body", post("plain", "x", token, chunked(body), [("Transfer-Encoding", "chunked")]), token)
+    token = run.token()
+    body = ("pad=" + "z" * 60000 + f"&attack=p2&id={token}").encode()
+    run.denied("plain, a body nginx keeps in a file: denied by its body", post("plain", "x", token, body), token)
+    token = run.token()
+    run.denied("nobuf, a body nginx keeps in a file: denied by its body", post("nobuf", "x", token, body), token)
+    token = run.token()
+    body = f"a=1&attack=p2&id={token}".encode()
+    request = post("plain", "x", token, body, [("Expect", "100-continue")])
+    run.denied("plain, Expect: 100-continue: denied by its body", request, token, pause_before=len(request) - len(body))
+    token = run.token()
+    body = f"a=1&id={token}&attack=p2".encode()
+    request = post("plain", "x", token, body)
+    # The body in two packets, the denied argument in the second.
+    run.denied("plain, a body in two packets: denied by its body", request, token, pause_before=len(request) - 9)
+
+    # Two requests on one connection: the one the rules deny does not get
+    # to the backend behind the one they let through, or before it.
+    first, second = run.token(), run.token()
+    request = (
+        f"GET /plain/x?id={first} HTTP/1.1\r\nHost: bypass.test\r\n\r\n"
+        f"GET /plain/x?id={second}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n"
+    ).encode()
+    raw = exchange(run.port, request)
+    seen_first, seen_second = run.seen(first), run.seen(second)
+    ok = bool(seen_first) and not seen_second and raw.count(b"HTTP/1.1 200") == 1 and raw.count(b"HTTP/1.1 403") == 1
+    run.report("pipelined, the second denied", ok, f"backend: first {seen_first}, second {seen_second}; statuses {raw.count(b'HTTP/1.1 200')}x200 {raw.count(b'HTTP/1.1 403')}x403")
+    first, second = run.token(), run.token()
+    request = (
+        f"GET /plain/x?id={first}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\n\r\n"
+        f"GET /plain/x?id={second} HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n"
+    ).encode()
+    raw = exchange(run.port, request)
+    seen_first = run.seen(first)
+    run.report("pipelined, the first denied", not seen_first and raw.startswith(b"HTTP/1.1 403"), f"backend: first {seen_first}; the client got {raw[:20]!r}")
+    # A denied POST whose body is followed by a second request: the body
+    # is not taken for a request.
+    first, second = run.token(), run.token()
+    body = f"a=1&attack=p2&id={first}".encode()
+    request = (
+        f"POST /plain/x?id={first} HTTP/1.1\r\nHost: bypass.test\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+        + body
+        + f"GET /plain/x?id={second}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
+    )
+    exchange(run.port, request)
+    seen_first, seen_second = run.seen(first), run.seen(second)
+    run.report("pipelined, both denied", not seen_first and not seen_second, f"backend: first {seen_first}, second {seen_second}")
+
+    # HTTP/2 without TLS, by curl.
+    for kind, args in (
+        ("a query argument", ["{url}&attack=p1"]),
+        ("a header", ["-H", "X-Attack: p1", "{url}"]),
+        ("its body", ["-d", "a=1&attack=p2", "{url}"]),
+    ):
+        token = run.token()
+        url = f"http://127.0.0.1:{run.port}/plain/x?id={token}"
+        command = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code} %{http_version}", "--http2-prior-knowledge", "--max-time", "10"]
+        out = subprocess.run(command + [a.format(url=url) for a in args], capture_output=True, text=True).stdout
+        seen = run.seen(token)
+        run.report(f"plain over HTTP/2: denied by {kind}", out == "403 2" and not seen, f"curl says {out!r}, the backend got {seen}")
+    token = run.token()
+    out = subprocess.run(
+        ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code} %{http_version}", "--http2-prior-knowledge", "--max-time", "10", f"http://127.0.0.1:{run.port}/plain/x?id={token}"],
+        capture_output=True, text=True,
+    ).stdout
+    run.report("plain over HTTP/2: let through", out == "200 2" and bool(run.seen(token)), f"curl says {out!r}")
+
+    # The control: with `modsecurity off` the same requests do reach the
+    # backend, so the checks above can tell.
+    token = run.token()
+    run.reaches("off: a denied query argument is let through (control)", get("off", "x", token, "&attack=p1"), token)
+
+
+def response_cases(run):
+    routes = [
+        "plain",
+        "accel",
+        "addition",
+        "ssi-page",
+        "intercept",
+        "gzip",
+        "sub",
+        "cache",
+        "tryfiles-named",
+        "errorpage-404",
+        "mirror",
+        "authreq",
+        "satisfy-allow",
+        "nobuf-response",
+    ]
+    for prefix in routes:
+        token = run.token()
+        path = {"addition": "page.txt", "ssi-page": "page.txt", "intercept": "missing"}.get(prefix, "secret-body")
+        headers = [("Accept-Encoding", "gzip")] if prefix == "gzip" else []
+        run.withheld(f"{prefix}: refused body", get(prefix, path, token, headers=headers), SECRET_BODY, started=prefix == "addition")
+        if prefix in ("addition", "ssi-page", "intercept"):
+            continue
+        token = run.token()
+        run.withheld(f"{prefix}: refused header", get(prefix, "secret-header", token), SECRET_HEADER)
+
+    # A response of the cache: asked again, it is refused again.
+    token = run.token()
+    run.withheld("cache, a second time: refused body", get("cache", "secret-body", token), SECRET_BODY)
+    token = run.token()
+    run.withheld("cache, a second time: refused header", get("cache", "secret-header", token), SECRET_HEADER)
+
+    # Files.
+    for prefix in ("static", "static-sendfile", "static-aio"):
+        token = run.token()
+        run.withheld(f"{prefix}: refused body", get(prefix, "secret.txt", token), SECRET_BODY)
+        token = run.token()
+        run.withheld(f"{prefix}, a range with the text: refused body", get(prefix, "secret.txt", token, headers=[("Range", "bytes=5-60")]), SECRET_BODY)
+        token = run.token()
+        run.withheld(f"{prefix}, two ranges: refused body", get(prefix, "secret.txt", token, headers=[("Range", "bytes=0-20,21-80")]), SECRET_BODY)
+    # A body the rules inspect comes whole; one they do not keeps its ranges.
+    token = run.token()
+    response = Response(exchange(run.port, get("static", "plain.txt", token, headers=[("Range", "bytes=2-5")])))
+    whole = response.status == 200 and b"long enough for a range" in response.text and b"accept-ranges" not in response.raw.lower()
+    run.report("static, a range of an inspected body: sent whole", whole, f"status {response.status}, {response.raw[-80:]!r}")
+    token = run.token()
+    response = Response(exchange(run.port, get("static", "data.bin", token, headers=[("Range", "bytes=2-5")])))
+    run.report("static, a range of a body that is not inspected: a range", response.status == 206 and response.text.endswith(b"file"), f"status {response.status}, {response.raw[-40:]!r}")
+    token = run.token()
+    run.withheld("plain, a range with the text: refused body", get("plain", "secret-body", token, headers=[("Range", "bytes=3-40")]), SECRET_BODY)
+    token = run.token()
+    response = Response(exchange(run.port, get("plain", "secret-body", token, method="HEAD")))
+    run.report("plain, HEAD: no body", SECRET_BODY not in response.raw, f"the client got {response.raw[-60:]!r}")
+
+    # Two responses on one connection: the one after a refused one is not
+    # the refused one's rest.
+    first, second = run.token(), run.token()
+    request = (
+        f"GET /plain/secret-body?id={first} HTTP/1.1\r\nHost: bypass.test\r\n\r\n"
+        f"GET /plain/x?id={second} HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n"
+    ).encode()
+    raw = exchange(run.port, request)
+    run.report("pipelined, the first refused: refused body", SECRET_BODY not in raw and b" 200 " not in raw, f"the client got {raw[:40]!r}")
+
+    # HTTP/2.
+    for path, secret, what in (("secret-body", SECRET_BODY, "body"), ("secret-header", SECRET_HEADER, "header")):
+        token = run.token()
+        out = subprocess.run(
+            ["curl", "-s", "-i", "--http2-prior-knowledge", "--max-time", "10", f"http://127.0.0.1:{run.port}/plain/{path}?id={token}"],
+            capture_output=True,
+        ).stdout
+        run.report(f"plain over HTTP/2: refused {what}", secret not in out and out.startswith(b"HTTP/2 403"), f"the client got {out[:40]!r}")
+
+    # A long response whose refused text is at its end.
+    token = run.token()
+    run.withheld("big response: refused body", get("plain", "secret-big", token), SECRET_BODY, wait=20)
+    token = run.token()
+    out = subprocess.run(
+        ["curl", "-s", "-i", "--http2-prior-knowledge", "--max-time", "20", f"http://127.0.0.1:{run.port}/plain/secret-big?id={token}"],
+        capture_output=True,
+    ).stdout
+    run.report("big response over HTTP/2: refused body", SECRET_BODY not in out and out.startswith(b"HTTP/2 403"), f"the client got {len(out)} bytes, {out[:20]!r}")
+    # Whatever the client got of it, it must not have the refused text.
+    token = run.token()
+    response = Response(exchange(run.port, get("plain", "secret-big", token), wait=20))
+    run.report("big response: the refused text itself is not sent", SECRET_BODY not in response.text, "the client got the refused text")
+
+
+def main():
+    if sys.argv[1] == "backend":
+        Server(("127.0.0.1", int(sys.argv[2])), Backend).serve_forever()
+        return 0
+    run = Run(int(sys.argv[2]), int(sys.argv[3]))
+    request_cases(run, "has-access-module" in sys.argv[4:])
+    response_cases(run)
+    stale = sorted(set(KNOWN) - run.known_seen)
+    for name in stale:
+        print(f"FAIL   {name}: listed as known to fail, but no check has this name")
+    known = len(run.known_seen)
+    print(f"\n{run.passed} checks passed, {len(run.failed) + len(stale)} failed, {known} known to fail")
+    return 1 if run.failed or stale else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

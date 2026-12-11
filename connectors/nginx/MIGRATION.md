@@ -337,6 +337,22 @@ each way it has to build one. The C module (1.0.4 and its master of
 
   Also from nginx 1.30: the chunked filter no longer chunks a successful
   `CONNECT` (a tunnel), and `Request::http1_framing` follows it.
+- `test/nginx/bypass.sh`: 173 checks. A request the rules deny (by a
+  query argument, a header, its body) gets 403 and never reaches the
+  backend through `satisfy any`, `auth_request`, `try_files`,
+  `error_page`, `rewrite`, `mirror`, an `if`, `proxy_request_buffering
+  off`, `post_action`, `X-Accel-Redirect`, `limit_req`, the cache, a
+  nested or regex location, another module's access handler; with each
+  method, HTTP/1.0, 0.9 and 2, an absolute URI, a path nginx normalizes,
+  a chunked body, a body in a file or in two packets, `Expect:
+  100-continue`, a WebSocket handshake, pipelined. A response they deny
+  (by a header, by its body) does not reach the client from the proxy,
+  `X-Accel-Redirect`, an SSI or `add_after_body` subrequest, an error
+  page, gzip, `sub_filter`, the cache, a file (plain, `sendfile`, a
+  thread pool), a range, HTTP/2. The nine checks that fail are listed in
+  `bypass.py` with where they are recorded (six are the gap of phase 4
+  below, three the `return` directive), and fail the run once they pass.
+  Passes on nginx 1.30.9, also under valgrind (no error).
 - `test/nginx/stress.sh`: concurrent clients with exact expectations for
   every kind of request the configuration has (the four phases, bodies of
   0 to 900,000 bytes forwarded whole, uploads, kept and pipelined
@@ -353,15 +369,20 @@ each way it has to build one. The C module (1.0.4 and its master of
 
 ## Gaps
 
-- **A phase 4 deny cannot replace the response.** The body is passed on as
-  it arrives (as in the C module), so when the rules of phase 4 run the
-  head and usually most of the body are out. A response that comes in one
-  piece (a small file, a cache hit) is cut before its body: the client gets
-  a closed connection and no response. One that comes in several pieces (a
-  proxied response over a few kilobytes) reaches the client whole, with
-  status 200, although the rule matched and the deny is logged. Blocking on
-  the response body would need the filters to hold the response until
-  phase 4 has run.
+- **A phase 4 deny blocks only a response that comes to the filter in one
+  piece.** The body is passed on as it arrives (as in the C module), so
+  the rules of phase 4 run when what came before the last piece is out. A
+  response in one piece (a small file, a cache hit, a small proxied
+  response over HTTP/1.x with buffering) is refused: a 403, or a closed
+  connection. In every other case the client gets the body, with status
+  200, the refused text included, although the rule matched and the deny
+  is logged; `test/nginx/bypass.sh` has these: any proxied response over
+  HTTP/2, however small; the first response of a cached URL;
+  `proxy_buffering off`; a response over a few kilobytes. Blocking on the
+  response body needs the filters to hold the response until phase 4 has
+  run.
+- **A location that answers with `return` is not inspected:** nginx
+  answers in the rewrite phase, before this module's handler.
 
 - The C module's own nginx-tests suite (`tests/*.t`, Test::Nginx) has not
   been run against this module yet (see README for how to run it).

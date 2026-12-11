@@ -106,12 +106,13 @@ jobs:
 
   # The connector in an nginx: test/nginx/build.sh builds an nginx and the
   # connector for it, test/nginx/smoke.sh checks one request at a time,
-  # test/nginx/stress.sh concurrent clients, abuse and reloads, and
-  # test/nginx/http3.sh HTTP/3. The logs of a test that failed are kept
-  # with the run.
+  # test/nginx/bypass.sh that a denied request or response does not get
+  # through by another directive of nginx, test/nginx/stress.sh concurrent
+  # clients, abuse and reloads, and test/nginx/http3.sh HTTP/3. The logs of
+  # a test that failed are kept with the run.
   nginx:
     runs-on: ubuntu-latest
-    name: nginx connector in nginx (smoke, stress and HTTP/3 tests)
+    name: nginx connector in nginx (smoke, bypass, stress and HTTP/3 tests)
     steps:
       - uses: actions/checkout@v4
       # The engine's libraries, and what nginx is built with.
@@ -132,6 +133,8 @@ jobs:
         run: sh test/nginx/build.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - name: smoke test
         run: sh test/nginx/smoke.sh
+      - name: bypass test
+        run: sh test/nginx/bypass.sh
       # Fewer clients than by hand: the runner has four processors for
       # nginx, the backend and the clients.
       - name: stress test
@@ -148,6 +151,7 @@ jobs:
           name: nginx-test-logs
           path: |
             target/nginx-smoke/logs
+            target/nginx-bypass/logs
             target/nginx-stress/logs
             target/nginx-http3/logs
           if-no-files-found: ignore

@@ -324,11 +324,33 @@ of 10 KB or more with a match reaches the client whole with status 200
 (HTTP/1.1 and HTTP/2); a response in one buffer (a small file, a cache
 hit) is replaced by a closed connection with no response; a larger file
 is cut short. The deny is logged in every case. The C module does the
-same. A fix holds the response (head and body, up to
+same.
+
+Wider than first measured (`test/nginx/bypass.sh`, 2026-12-11): the size
+is not what decides, but whether the body and its end come to the filter
+in one call. A proxied response of 40 bytes reaches the client whole,
+refused text included, over HTTP/2, on the first request of a cached URL
+and with `proxy_buffering off`. So a rule of phase 4 with `deny` protects
+a site served over HTTP/2 from nothing: this is the first thing to fix. A fix holds the response (head and body, up to
 `SecResponseBodyLimit`) in the filters until phase 4 has run, for the
 responses whose body is inspected, then sends it or a real 403: it costs
 the time to first byte and the memory of those responses, so it is the
 owner's decision, and maybe a directive.
+
+### S5. The ways around (2026-12-11)
+
+`test/nginx/bypass.sh`: 173 checks of "a request the rules deny never
+reaches the backend, a response they deny never reaches the client",
+over the directives of nginx that route a request or build a response.
+Three ways around found and closed (`connectors/nginx/MIGRATION.md`,
+"Ways around that are closed"): an intervention was not applied while
+nginx served an `error_page`; a `Range` request cut a refused text in
+pieces before the rules saw it; `post_action` sent a denied request to
+its backend. Left, and listed in the test as known: S1 in six forms, and
+the `return` directive. Not covered: FastCGI, uwsgi, gRPC and SCGI
+backends (the proxy module stands for them), the stream module, `slice`,
+`auth_request` with a body, HTTP/3 (`http3.sh` has its own cases), and a
+`206` a backend makes itself.
 
 ### S2. Checked and found fine
 
