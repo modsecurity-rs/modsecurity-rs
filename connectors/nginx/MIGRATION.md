@@ -291,6 +291,20 @@ each way it has to build one. The C module (1.0.4 and its master of
   intervention itself is served as before: its transaction is not asked
   again. *Why the exception was there:* before the context of a request
   survived an internal redirect, the page of a deny was denied again.
+- **A response body the rules inspect is sent whole, whatever `Range`
+  the client asks for.** *C module, and before:* nginx cuts the ranges
+  out of a file or a cached response before the body filter of this
+  module, so the rules of phase 4 saw the bytes the client chose: a text
+  they refuse passed in two ranges of one request (`Range:
+  bytes=0-20,21-80`, a `206` with nginx's part headers in the middle of
+  the text), or in two requests. *Now:* for a response whose body the
+  transaction inspects (`SecResponseBodyAccess On` and a content type of
+  `SecResponseBodyMimeType`), the header filter clears `r->allow_ranges`:
+  the client gets the whole body with status 200, and no `Accept-Ranges`.
+  Responses that are not inspected keep their ranges. A range a backend
+  cuts itself (a proxied `206`) is as before: the rules see what the
+  backend sent. New in the engine for this:
+  `Transaction::response_body_is_inspected`.
 
 ## Verification
 

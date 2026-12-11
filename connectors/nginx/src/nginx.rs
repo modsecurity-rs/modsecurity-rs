@@ -597,6 +597,13 @@ impl<'r> Request<'r> {
         unsafe { (*self.as_ptr()).set_filter_need_in_memory(1) };
     }
 
+    /// Has nginx send the response whole, whatever `Range` the client
+    /// asked for (for a filter that runs before the range header filter).
+    pub fn send_no_ranges(&self) {
+        // SAFETY: a write of a valid request.
+        unsafe { (*self.as_ptr()).set_allow_ranges(0) };
+    }
+
     /// The status of the response: of the error nginx is answering with,
     /// or else of the response.
     pub fn response_status(&self) -> ngx_uint_t {

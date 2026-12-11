@@ -135,7 +135,18 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
 
     ctx.modsec_transaction.process_response_headers(u16::try_from(request.response_status()).unwrap_or(0), version);
     // Also for the response of an `error_page` (see the access handler).
-    process_intervention(ctx, request, false).status()
+    let status = process_intervention(ctx, request, false).status();
+
+    // A body the rules inspect goes out whole. nginx cuts the ranges of a
+    // `Range` request out of a file or a cached response before the body
+    // filter of this module: the rules would see the pieces the client
+    // chose, with the part headers of nginx between them, and a client
+    // could take a text they refuse in two requests, or in two ranges of
+    // one.
+    if status.is_none() && ctx.modsec_transaction.response_body_is_inspected() {
+        request.send_no_ranges();
+    }
+    status
 }
 
 /// The header filter.

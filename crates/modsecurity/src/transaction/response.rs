@@ -79,6 +79,15 @@ impl Transaction<'_> {
         self.response_body_access() && self.response_type() != ResponseType::NotListed
     }
 
+    /// Whether the rules of phase 4 will have the body of this response:
+    /// with `SecResponseBodyAccess On` and a content type of
+    /// `SecResponseBodyMimeType`. For a connector, once the response
+    /// headers are given: a body that is inspected has to come whole (not
+    /// as the ranges a client asks for).
+    pub fn response_body_is_inspected(&self) -> bool {
+        self.response_body_access() && matches!(self.response_type(), ResponseType::Any | ResponseType::Listed)
+    }
+
     /// Phase 4: runs the response body rules, with the response body when
     /// it is inspected (`SecResponseBodyAccess On` and a content type of
     /// `SecResponseBodyMimeType`). The rules run without it otherwise.
@@ -219,10 +228,14 @@ mod tests {
         t.process_request_body();
         t.add_response_header(b"Content-Type", b"text/plain");
         t.process_response_headers(200, "HTTP 1.1");
+        let said = t.response_body_is_inspected();
         t.append_response_body(b"a secret");
         let kept = !t.response_body().is_empty();
         t.process_response_body();
-        (kept, t.intervention().is_some_and(|i| i.status == 403))
+        let inspected = t.intervention().is_some_and(|i| i.status == 403);
+        // What the transaction says after the headers is what happens.
+        assert_eq!(said, inspected, "{loads:?}");
+        (kept, inspected)
     }
 
     #[test]
