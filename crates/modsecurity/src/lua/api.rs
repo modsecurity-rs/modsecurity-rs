@@ -81,8 +81,12 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
         // Logged, and the script gets no value and no error.
         return Ok(());
     }
-    let var_value = check_string(lua, args.get(1), 2)?;
-    let var_name = check_string(lua, args.front(), 1)?;
+    // A string or a number (`lua_tostring`). Anything else is logged and
+    // not raised as a Lua error, as the other mistakes of a call are.
+    let (Ok(var_value), Ok(var_name)) = (check_string(lua, args.get(1), 2), check_string(lua, args.front(), 1)) else {
+        crate::ms_dbg!(&**t.borrow(), 8, "m.setvar: Failed m.setvar arguments must be strings");
+        return Ok(());
+    };
 
     let Some(pos) = var_name.iter().position(|&c| c == b'.') else {
         crate::ms_dbg!(
@@ -102,6 +106,8 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
         let stored =
             t.collections.persistent(collection).set(variable_name, t.rules.properties.web_app_id(), &var_value);
         t.stored(stored);
+    } else {
+        crate::ms_dbg!(&**t, 8, "m.setvar: Unknown collection: {}.", to_hex_if_needed(collection, false));
     }
     Ok(())
 }

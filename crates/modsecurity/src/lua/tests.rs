@@ -196,7 +196,9 @@ fn setvar_and_getvar() {
 }
 
 /// The expected lines are the debug log of libmodsecurity 3.0.17 for
-/// the same script, but for the spelling of the m.setvar message.
+/// the same script, but for `m.setvar`, which logs its mistakes as the
+/// library does after 3.0.17 (a value that is not a string was a Lua
+/// error, an unknown collection was silent).
 #[test]
 fn callback_errors_match_cpp() {
     let ms = ModSecurity::new();
@@ -207,8 +209,8 @@ fn callback_errors_match_cpp() {
         r#"function main()
   m.log(1, "count=" .. select('#', m.getvar('tx.nothere')) .. " modsec=" .. tostring(modsec.__name))
   m.setvar('x')
-  local ok, e = pcall(m.setvar, 'tx.a', {})
-  m.log(1, "E1:" .. tostring(e))
+  m.setvar('tx.a', {})
+  m.setvar('nosuch.a', 'x')
   ok, e = pcall(m.getvar, 'tx.a', {{}})
   m.log(1, "E2:" .. tostring(e))
   ok, e = pcall(m.log, "abc", "x")
@@ -228,7 +230,8 @@ end
     let expected = format!(
         "[1] count=0 modsec=luaL_msc
 [8] m.setvar: Failed m.setvar function must have 2 arguments
-[1] E1:bad argument #2 to '?' (string expected, got table)
+[8] m.setvar: Failed m.setvar arguments must be strings
+[8] m.setvar: Unknown collection: nosuch.
 [1] E2:bad argument #-1 to '?' (string expected, got table)
 [1] E3:bad argument #1 to '?' (number expected, got string)
 [1] E4:{p}:11: bad argument #1 to 'f' (number expected, got no value)

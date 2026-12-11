@@ -1882,6 +1882,12 @@ The C++ library's `v3/master` got 37 commits between 3.0.17 and
   leaves nothing in the reference.** *Before (and C++ 3.0.17):* with
   `!@validateByteRange`, the `o<offset>,1` of the bytes outside the range
   in one value stayed in the reference of the next value that matched.
+- **Lua: `m.setvar` with a value that is not a string or a number logs
+  "m.setvar: Failed m.setvar arguments must be strings" and gives nil**
+  (C++ #3732). *Before:* a Lua error ("bad argument #2"), which ended the
+  script. **An unknown collection is logged**: "m.setvar: Unknown
+  collection: NAME." (it was ignored without a line).
+
 
 ## Verification
 
