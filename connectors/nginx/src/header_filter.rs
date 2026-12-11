@@ -134,11 +134,8 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     };
 
     ctx.modsec_transaction.process_response_headers(u16::try_from(request.response_status()).unwrap_or(0), version);
-    let intervention = process_intervention(ctx, request, false);
-    if request.error_page() {
-        return None;
-    }
-    intervention.status()
+    // Also for the response of an `error_page` (see the access handler).
+    process_intervention(ctx, request, false).status()
 }
 
 /// The header filter.

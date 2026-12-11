@@ -271,6 +271,27 @@ ownership and the engine's API do not have: a context that cannot be made
 is a 500, the logging phase runs once, and an intervention is asked for
 through one typed call.
 
+### Ways around that are closed (2026-12-11)
+
+Found by `test/nginx/bypass.sh`, which sends requests the rules deny by
+each way nginx has to route a request, and takes responses they deny by
+each way it has to build one. The C module (1.0.4 and its master of
+2026-12-10) has the three of them.
+
+- **An intervention is applied while nginx serves an `error_page`.**
+  *C module, and before:* with `r->error_page` set, the request phases
+  and the response headers phase ran, their intervention was logged, and
+  the request went on. That is the case of the page of an error nginx
+  answers with before the access phase (a `return 404`),
+  or in a location with `modsecurity off`: with `error_page 404 =
+  /app$uri$is_args$args`, a request the rules of `/app` deny reached its
+  backend, and a response they deny reached the client. *Now:* the
+  intervention ends the request, with nginx's own page for its status
+  (nginx does not look for a second `error_page`). The page of an
+  intervention itself is served as before: its transaction is not asked
+  again. *Why the exception was there:* before the context of a request
+  survived an internal redirect, the page of a deny was denied again.
+
 ## Verification
 
 - OWASP CRS v4.8.0 regression suite (go-ftw 1.0.3, nginx-overrides, the

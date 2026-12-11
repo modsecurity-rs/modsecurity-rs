@@ -98,10 +98,12 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
     request.for_each_header_in(|name, value| ctx.modsec_transaction.add_request_header(name, value));
 
     ctx.modsec_transaction.process_request_headers();
+    // Also while nginx serves an `error_page`: the page of an error nginx
+    // answered with before this handler ran (a `return`, a location with
+    // `modsecurity off`) is a request to its location like any other. The
+    // page of an intervention does not come here again: its transaction
+    // has `intervention_triggered`.
     let intervention = process_intervention(ctx, request, true);
-    if request.error_page() {
-        return Some(NGX_DECLINED as ngx_int_t);
-    }
     ctx.triggered(intervention)
 }
 
@@ -169,9 +171,6 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
     ctx.body = RequestBody::Inspected;
 
     let intervention = process_intervention(ctx, request, false);
-    if request.error_page() {
-        return NGX_DECLINED as ngx_int_t;
-    }
     ctx.triggered(intervention).unwrap_or(NGX_DECLINED as ngx_int_t)
 }
 
