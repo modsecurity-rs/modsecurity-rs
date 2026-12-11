@@ -12,11 +12,31 @@ use support::cases;
 
 support::recorder_for!(multipart, trace);
 
+/// The cases with a different mistake in the headers of each part. Such
+/// a mistake ends the parsing, so each part is parsed as a body of its
+/// own.
+const A_PART_AT_A_TIME: [&str; 4] =
+    ["filename star errors", "quoting", "content-disposition errors", "part header errors"];
+
+/// The parts of `body`, each as a whole body.
+fn one_body_for_each_part(body: &[u8]) -> Vec<Vec<u8>> {
+    let text = std::str::from_utf8(body).expect("a body of text");
+    let parts = text.strip_prefix("--XyZ\r\n").and_then(|text| text.strip_suffix("--XyZ--\r\n")).expect("boundaries");
+    parts.split("--XyZ\r\n").map(|part| format!("--XyZ\r\n{part}--XyZ--\r\n").into_bytes()).collect()
+}
+
 #[test]
 fn traces() {
     let mut text = String::new();
     for (name, header, body, uploads) in cases() {
-        text.push_str(&format!("=== {name}\n{}", trace(&header, &body, uploads, name == "broken upload directory")));
+        text.push_str(&format!("=== {name}\n"));
+        if A_PART_AT_A_TIME.contains(&name) {
+            for (n, body) in one_body_for_each_part(&body).iter().enumerate() {
+                text.push_str(&format!("--- part {}\n{}", n + 1, trace(&header, body, uploads, false)));
+            }
+        } else {
+            text.push_str(&trace(&header, &body, uploads, name == "broken upload directory"));
+        }
     }
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/multipart.trace");
     if std::env::var_os("UPDATE_TRACE").is_some() {

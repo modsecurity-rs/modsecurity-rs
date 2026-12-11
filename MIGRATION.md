@@ -1872,6 +1872,53 @@ The C++ library's `v3/master` got 37 commits between 3.0.17 and
 `ce17afcd` (2026-12-10). Its regression tests of that day are the ones in
 `test/test-cases` now, and 29 of them failed here. What they needed:
 
+- **Multipart: a part header the parser refuses ends the parsing, and
+  the body is in error** (C++ #3650). *Before (and C++ 3.0.17, where the
+  function returned `false` to a caller that tested for a negative
+  number):* the mistake was written in the debug log and the parsing went
+  on, taking the next lines as header lines; `REQBODY_ERROR` was set only
+  because the final boundary was then never found, with the message
+  "Final boundary missing", and some bodies were not in error at all (a
+  repeated header, `filename ="a"` next to a `filename*=`). *Now:* for
+  each of these, `REQBODY_ERROR` and `MULTIPART_INVALID_PART` are 1,
+  `REQBODY_ERROR_MSG` says what was wrong with the header, and nothing
+  after the header is parsed: a NUL byte in a header line, a line without
+  a colon or without a name, an invalid character in a name, a folded
+  line with no header before it, a header value over 4096 bytes, a header
+  line over 4096 bytes, a part without Content-Disposition, an invalid
+  Content-Disposition, one without `name`, and a repeated header
+  ("Multipart: Duplicate part header: NAME.", which was flagged in
+  `MULTIPART_DUPLICATE_PART_HEADER` and skipped). *Why:* a part the
+  engine cannot read is one a rule cannot inspect, while the application
+  behind may read it its own way. *What it changes for a deployment:* a
+  request with such a part is refused by a rule on `REQBODY_ERROR` (rule
+  200002 of `modsecurity.conf-recommended`) or on `MULTIPART_STRICT_ERROR`
+  (200003); a client that sends a repeated part header was let through
+  with a flag and is refused now. The CRS regression suite and the
+  differential run are as before.
+- **Multipart: `filename` or `filename*` with blanks before its `=` is
+  refused whatever else the header has.** *Before:* "Invalid
+  Content-Disposition header (filename)" was for a part with a file name
+  whose header had neither `filename=` nor `filename*=` in it, so
+  `filename ="a"; filename*=UTF-8''b`, `name="filename="; filename ="a"`
+  and `filename =""` passed. *Now:* each of the two parameters is looked
+  at where it is parsed.
+- **Multipart: more mistakes of quoting set `MULTIPART_INVALID_QUOTING`:**
+  a value that is an opening quote and nothing else, a quoted value that
+  ends with a backslash, a double quote where the charset of `filename*`
+  should be (`filename*="UTF-8''a"`), a quote in the name of `filename*`
+  (`filename*=UTF-8''"a"`), and a quote right after a value
+  (`name=a"b"`, `name="a" 'b'`; `name="a"b` was already one).
+- **Multipart: a quoted value without its closing quote is error -10**
+  (was -15, as in C++ 3.0.17; -15 stays the number of a second
+  `filename`).
+- **Multipart: the error of a step that failed is kept at the end of
+  the body.** "Final boundary missing" and "No boundaries found in
+  payload" replaced it in `REQBODY_ERROR_MSG`; they are still written in
+  the debug log.
+- **Multipart: the temporary file of a part the body ended in is named
+  in the debug log** ("Marking temporary file for deletion"). It was
+  deleted without a line; the C++ library left it on disk (#3632).
 - **The reference of a rule message keeps 1024 bytes** (C++ #3756, which
   bounds it there at the same size; it was unbounded). *Before:* 200
   bytes, see "the message keeps the first 200 bytes" above. *Now:* the
@@ -1888,6 +1935,22 @@ The C++ library's `v3/master` got 37 commits between 3.0.17 and
   script. **An unknown collection is logged**: "m.setvar: Unknown
   collection: NAME." (it was ignored without a line).
 
+Regression tests: the upstream cases in
+`test/test-cases/regression/request-body-parser-multipart.json`,
+`request-body-parser-multipart-truncated.json`,
+`variable-MULTIPART_STRICT_ERROR.json`, `operator-validate-byte-range.json`,
+`operator-rxGlobal.json` and `collection-lua.json`;
+`transaction::body::tests::multipart::tests::a_part_header_error_ends_the_parsing`,
+`a_duplicate_part_header_in_any_case_is_refused`, `folded_part_headers`;
+`tests/data/multipart.trace` (modsecurity-body), where each part with a
+mistake is now a body of its own.
+
+Looked at and not needed here: the insertion of each value at the front
+of a list (#3749; values are appended here), the leak of the XML parser
+context of `ARGS` (#3633; the context is freed when its owner is dropped),
+the file descriptor and file left by a body cut short (#3632; the file is
+closed and deleted with the part). libinjection 4.0.2 and 4.0.3: see
+`UPSTREAM.md`.
 
 ## Verification
 

@@ -35,8 +35,8 @@ pub(super) enum Invalid {
 
 impl Invalid {
     /// The number of the reason in the error message. The regression tests
-    /// of the original ModSecurity expect it there (`(-15)` to `(-18)`),
-    /// and -15 for a duplicate `filename` as for a missing closing quote.
+    /// of the original ModSecurity expect it there (`(-10)`, and `(-15)` to
+    /// `(-18)`), and -15 for a duplicate `filename`.
     pub(super) fn code(self) -> i32 {
         match self {
             Invalid::NotFormData => -1,
@@ -47,11 +47,12 @@ impl Invalid {
             Invalid::NoValue => -6,
             Invalid::OnlyAnOpeningQuote => -7,
             Invalid::EndsWithBackslash => -8,
+            Invalid::NoClosingQuote => -10,
             Invalid::UnknownParameter => -11,
             Invalid::NoSemicolonAfterValue => -12,
             Invalid::NoEqualsAfterName => -13,
             Invalid::DuplicateName => -14,
-            Invalid::NoClosingQuote | Invalid::DuplicateFilename | Invalid::DuplicateFilenameStar => -15,
+            Invalid::DuplicateFilename | Invalid::DuplicateFilenameStar => -15,
             Invalid::NoCharset => -16,
             Invalid::NoEndOfLanguage => -17,
             Invalid::BadPercentEncoding => -18,
@@ -142,15 +143,19 @@ impl Multipart {
     }
 
     /// Parses the Content-Disposition header of the part `mpp`: `c_d_value`
-    /// is the header value, `offset` where it starts.
+    /// is the header value, `offset` where it starts. Gives whether
+    /// `filename` or `filename*` has blanks before its `=`
+    /// (`filename ="a"`), which a parser that looks for `filename=` does
+    /// not see as a file.
     pub(super) fn parse_content_disposition(
         &mut self,
         cx: &mut dyn Context,
         mpp: &mut MultipartPart,
         c_d_value: &[u8],
         offset: usize,
-    ) -> Result<(), Invalid> {
+    ) -> Result<bool, Invalid> {
         let cd = c_d_value;
+        let mut filename_spaced = false;
 
         // accept only what we understand
         if !cd.starts_with(b"form-data") {
@@ -161,7 +166,7 @@ impl Multipart {
         let mut c = Cursor { s: cd, p: 9 };
         c.skip_blanks();
         if c.at_end() {
-            return Ok(());
+            return Ok(false);
         }
         if c.at() != Some(b';') {
             return Err(Invalid::NoSemicolonAfterFormData);
@@ -180,12 +185,16 @@ impl Multipart {
                 return Err(Invalid::EndsInName);
             }
 
+            let spaced = c.at() != Some(b'=');
             c.skip_blanks();
             if c.at_end() {
                 return Err(Invalid::EndsAfterName);
             }
             if c.at() != Some(b'=') {
                 return Err(Invalid::NoEqualsAfterName);
+            }
+            if spaced && (name == b"filename" || name == b"filename*") {
+                filename_spaced = true;
             }
             c.p += 1;
 
@@ -212,7 +221,11 @@ impl Multipart {
                 if !c.at_end() {
                     if c.at() != Some(b';') {
                         c.p -= 1;
-                        if c.at() == Some(b'\'') || c.at() == Some(b'"') {
+                        // A quote before the character that is not a `;`
+                        // (`name="a"b`), or that character itself
+                        // (`name=a"b"`, `name="a" 'b'`).
+                        let is_quote = |b: Option<u8>| matches!(b, Some(b'\'' | b'"'));
+                        if is_quote(c.at()) || is_quote(c.ahead(1)) {
                             ms_dbg!(
                                 cx,
                                 9,
@@ -254,7 +267,7 @@ impl Multipart {
             cx.add(Entries::MultipartFileName, &mpp.name.value, &mpp.filename.value, mpp.filename.offset);
         }
 
-        Ok(())
+        Ok(filename_spaced)
     }
 
     /// The value of `filename*`: `charset'[language]'percent-encoded name`.
@@ -270,7 +283,13 @@ impl Multipart {
         let charset = c.take_while(|b| b.is_ascii_alphanumeric() || MIME_CHARSET_SPECIAL.contains(&b));
         if c.at() != Some(b'\'') || charset.is_empty() {
             // Must be at least one legit char before ' for start of
-            // language
+            // language. A double quote there (`filename*="UTF-8''a"`) is
+            // invalid quoting too. A single quote is not counted: it is
+            // the end of an empty charset (`filename*=''a`), which cannot
+            // be told from a value in single quotes.
+            if c.at() == Some(b'"') {
+                self.flags.invalid_quoting = true;
+            }
             return Err(Invalid::NoCharset);
         }
         mpp.filename_charset.value = charset.to_vec();
@@ -309,6 +328,10 @@ impl Multipart {
             } else if c.at().is_some_and(|b| b.is_ascii_alphanumeric() || ATTR_CHAR_SPECIAL.contains(&b)) {
                 c.p += 1;
             } else {
+                // A quote in the name: `filename*=UTF-8''"a.txt"`.
+                if matches!(c.at(), Some(b'"' | b'\'')) {
+                    self.flags.invalid_quoting = true;
+                }
                 return Err(Invalid::BadFilenameCharacter);
             }
         }
@@ -328,6 +351,7 @@ impl Multipart {
 
         c.p += 1;
         if c.at_end() {
+            self.flags.invalid_quoting = true;
             return Err(Invalid::OnlyAnOpeningQuote);
         }
 
@@ -335,6 +359,7 @@ impl Multipart {
         while let Some(mut b) = c.at() {
             if b == b'\\' {
                 let Some(escaped) = c.ahead(1) else {
+                    self.flags.invalid_quoting = true;
                     return Err(Invalid::EndsWithBackslash);
                 };
                 // Only the quote and \ can be escaped. Anything else is

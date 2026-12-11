@@ -109,7 +109,7 @@ Read from the code; nothing was built or run, and the DoS costs are estimates.
 ### C18. Lower-value notes
 - `crates/modsecurity-seclang/src/value.rs`: a second, hand-written longest-match engine emulating the flex patterns of the setting directives, beside the pest grammar (L).
 - `crates/modsecurity-operators/src/rx.rs:63-73`: an `@rx` with a macro compiles its pattern, with JIT, for every value it is applied to. Looked at, left: the expansion can differ from one value to the next (`%{TX.1}`, `%{MATCHED_VAR}`), so it would be a cache keyed by the expanded pattern and shared between threads; CRS has no `@rx` with a macro.
-- `part.rs:261-263,314-318`: a duplicate part header is dropped from `MULTIPART_PART_HEADERS`, yet a folded line after it is appended to the first header of that name.
+- Done (2026-12-11): a duplicate part header ends the parsing with an error, as in the C++ library after 3.0.17 (it was dropped from `MULTIPART_PART_HEADERS`, and a folded line after it was appended to the first header of that name).
 
 ### Checked and found fine
 `compat::json::parse` (iterative; name budgets bound growth), the multimap's index and erase fix-ups, `regex.rs` (subject padding, per-thread scratch, `search_all` advances), the LMDB wrapper's transaction and cursor lifetimes, the C API (`catch_panic` everywhere, fail-closed 500, `strdup`, null paths), multipart bounds and cursor arithmetic, the nginx context lifetime / `pool_move` / filter order / body-read accounting, `in_place::decode`, the seclang tree over pest, and the connector's rule-set merge (shares `Arc`s).

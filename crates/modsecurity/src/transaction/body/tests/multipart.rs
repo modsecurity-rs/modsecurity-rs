@@ -205,7 +205,7 @@ BINARYDATA\r\n\
             ("form-data; name=\"a\" x", "(-12): form-data; name=\"a\" x (a value is not followed by `;`)"),
             ("form-data; name x", "(-13): form-data; name x (a parameter name is not followed by `=`)"),
             ("form-data; name=\"a\"; name=\"b\"", "(-14): form-data; name=\"a\"; name=\"b\" (name is given twice)"),
-            ("form-data; name=\"a", "(-15): form-data; name=\"a (a quoted value has no closing quote)"),
+            ("form-data; name=\"a", "(-10): form-data; name=\"a (a quoted value has no closing quote)"),
             (
                 "form-data; name=\"a\"; filename=\"b\"; filename=\"c\"",
                 "(-15): form-data; name=\"a\"; filename=\"b\"; filename=\"c\" (filename is given twice)",
@@ -298,19 +298,44 @@ y\r\n\
     }
 
     /// Part header names compare in any case: a duplicate in another case
-    /// is flagged and ignored (the first value stays), folded lines extend
-    /// the header they follow, and a folded header that grows too long is
-    /// an error, its line staying as it was before the limit.
+    /// is flagged and refused, which ends the parsing with its own error.
     #[test]
-    fn part_headers_by_name_in_any_case() {
+    fn a_duplicate_part_header_in_any_case_is_refused() {
+        let ms = ModSecurity::new();
+        let rules = new_rules();
+        let ct = ct("0000");
+        let body = b"--0000\r\n\
+content-disposition: form-data; name=\"a\"\r\n\
+CONTENT-DISPOSITION: form-data; name=\"b\"\r\n\
+\r\n\
+v\r\n\
+--0000--\r\n";
+        let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
+        let l = log(&rules);
+        assert!(l.iter().any(|m| m == "Multipart: Duplicate part header: CONTENT-DISPOSITION."), "{l:?}");
+        assert_eq!(t.vars.args.resolve_first(b"a"), None);
+        assert_eq!(t.vars.args.resolve_first(b"b"), None);
+        assert_eq!(t.vars.reqbody_error.value(), b"1");
+        assert_eq!(
+            t.vars.reqbody_error_msg.value(),
+            b"Multipart parsing error: Multipart: Duplicate part header: CONTENT-DISPOSITION."
+        );
+        assert_eq!(t.vars.multipart_duplicate_part_header.value(), b"1");
+        assert_eq!(t.vars.multipart_invalid_part.value(), b"1");
+        assert_eq!(t.vars.multipart_strict_error.value(), b"1");
+    }
+
+    /// A folded header that grows too long is an error, and folded lines
+    /// extend the header they follow.
+    #[test]
+    fn folded_part_headers() {
         let ms = ModSecurity::new();
         let rules = new_rules();
         let ct = ct("0000");
         let long = "y".repeat(3000);
         let body = format!(
             "--0000\r\n\
-content-disposition: form-data; name=\"a\"\r\n\
-CONTENT-DISPOSITION: form-data; name=\"b\"\r\n\
+Content-Disposition: form-data; name=\"a\"\r\n\
 X-Folded: one\r\n\
 \ttwo\r\n\
 X-Long: x\r\n\
@@ -323,22 +348,34 @@ v\r\n\
         );
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body.as_bytes(), None);
         let l = log(&rules);
-        assert_eq!(t.vars.args.resolve_first(b"a").unwrap(), b"v", "{l:?}");
-        assert_eq!(t.vars.args.resolve_first(b"b"), None);
+        assert_eq!(l.iter().filter(|m| *m == "Multipart: Part header too long.").count(), 1, "{l:?}");
+        assert_eq!(t.vars.reqbody_error_msg.value(), b"Multipart parsing error: Multipart: Part header too long.");
+        assert_eq!(t.vars.multipart_invalid_part.value(), b"1");
         assert_eq!(t.vars.multipart_strict_error.value(), b"1");
-        assert!(l.iter().any(|m| m == "Multipart: Duplicate part header: CONTENT-DISPOSITION."));
-        assert_eq!(l.iter().filter(|m| *m == "Multipart: Part header too long.").count(), 2);
+
+        let rules = new_rules();
+        let body = b"--0000\r\n\
+Content-Disposition: form-data; name=\"a\"\r\n\
+X-Folded: one\r\n\
+\ttwo\r\n\
+\r\n\
+v\r\n\
+--0000--\r\n";
+        let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
+        assert_eq!(t.vars.reqbody_error.value(), b"0");
         let mut headers = Vec::new();
         t.vars.multipart_part_headers.resolve(&mut headers);
         let headers: Vec<_> = headers.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect();
         assert!(headers.contains(&"X-Folded: one two".to_string()), "{headers:?}");
-        assert!(headers.contains(&format!("X-Long: x {long}")), "{headers:?}");
     }
 
+    /// A part header the parser refuses ends the parsing: the body is in
+    /// error with what was wrong with the header (not with the final
+    /// boundary the parser never got to), and `MULTIPART_INVALID_PART` is
+    /// set. (The error was recorded and the parsing went on, taking the
+    /// lines after it as header lines.)
     #[test]
-    fn header_errors_do_not_stop_parsing() {
-        // An error in a part header is not fatal: it is recorded and
-        // the parser goes on.
+    fn a_part_header_error_ends_the_parsing() {
         let ms = ModSecurity::new();
         let rules = new_rules();
         let ct = ct("0000");
@@ -346,11 +383,12 @@ v\r\n\
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         let l = log(&rules);
         assert!(l.iter().any(|m| m == "Multipart: Part missing Content-Disposition header."));
-        // the part stays in the header state: "x" is a header line without
-        // colon, and the final boundary, where data should begin, too
-        assert!(l.iter().any(|m| m == "Multipart: Invalid part header (colon missing): x\r\n"));
-        assert!(l.iter().any(|m| m == "Multipart: Invalid part (data contains boundary)"));
-        assert_eq!(t.vars.reqbody_error_msg.value(), b"Multipart parsing error: Multipart: Final boundary missing.");
+        assert!(!l.iter().any(|m| m.starts_with("Multipart: Invalid part header (colon missing)")), "{l:?}");
+        assert_eq!(t.vars.reqbody_error.value(), b"1");
+        assert_eq!(
+            t.vars.reqbody_error_msg.value(),
+            b"Multipart parsing error: Multipart: Part missing Content-Disposition header."
+        );
         assert_eq!(t.vars.multipart_invalid_part.value(), b"1");
     }
 

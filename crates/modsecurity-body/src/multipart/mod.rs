@@ -292,6 +292,17 @@ impl Multipart {
         self.error = Some(message);
     }
 
+    /// Logs `message`, what is wrong with the body as a whole, and records
+    /// it as the error of the body unless a step of the parsing failed
+    /// with its own: that one says more. (A message that is not a failure,
+    /// as the one of the upload file limit, is replaced.)
+    fn fail_at_end(&mut self, cx: &dyn Context, message: &str) {
+        ms_dbg!(cx, 1, "{}", message);
+        if !self.flags.error || self.error.is_none() {
+            self.error = Some(message.to_string());
+        }
+    }
+
     /// Validates the Content-Type `header` and extracts the boundary;
     /// `false` when the body cannot be parsed.
     fn read_header(&mut self, cx: &mut dyn Context, header: &[u8]) -> bool {
@@ -358,15 +369,18 @@ impl Multipart {
                 // part header lines must be shorter than
                 // MULTIPART_BUF_SIZE bytes
                 self.flags.error = true;
+                self.flags.invalid_part = true;
                 self.fail(cx, 4, format!("Multipart: Part header line over {} bytes long", MULTIPART_BUF_SIZE));
                 None
             }
-            PartState::Headers => {
-                // A failing part header records its error but does not
-                // stop the processing.
-                self.process_part_header(cx, &mut mpp, piece, offset);
-                Some(piece.len())
-            }
+            PartState::Headers => match self.process_part_header(cx, &mut mpp, piece, offset) {
+                Ok(()) => Some(piece.len()),
+                Err(part::Refused) => {
+                    self.flags.error = true;
+                    self.flags.invalid_part = true;
+                    None
+                }
+            },
             PartState::Data => {
                 let (data, line_break) = split_line_break(piece);
                 let ok = self.process_part_data(cx, &mut mpp, data, line_break, offset);
@@ -552,7 +566,7 @@ impl Multipart {
 
         if seen_data && !self.is_complete {
             if self.boundary_count == 0 {
-                self.fail(cx, 1, "Multipart: No boundaries found in payload.");
+                self.fail_at_end(cx, "Multipart: No boundaries found in payload.");
                 return false;
             }
 
@@ -563,7 +577,7 @@ impl Multipart {
             }
 
             if !self.is_complete {
-                self.fail(cx, 1, "Multipart: Final boundary missing.");
+                self.fail_at_end(cx, "Multipart: Final boundary missing.");
                 return false;
             }
         }
@@ -741,6 +755,11 @@ impl Multipart {
                     ms_dbg!(cx, 9, "Multipart: Marking temporary file for deletion: {}", f.filename());
                 }
             }
+        }
+
+        // The part being read when the body ended (a body cut short).
+        if let Some(f) = self.mpp.as_ref().and_then(|m| m.file()).and_then(|file| file.tmp_file.as_ref()) {
+            ms_dbg!(cx, 9, "Multipart: Marking temporary file for deletion: {}", f.filename());
         }
     }
 }
