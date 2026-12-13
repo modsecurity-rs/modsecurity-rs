@@ -71,13 +71,16 @@ pub fn validate_header_params(
     errors: &mut Vec<Violation>,
 ) {
     for param in compiled_params {
-        let raw = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(&param.name)).map(|(_, v)| v.as_str());
-        match raw {
-            Some(raw) => {
-                let value = decode_simple(raw, param.explode, param.schema.as_ref(), root);
-                validate_value(value, param, Location::Header, errors);
-            }
-            None => report_missing(param, Location::Header, errors),
+        // Every header of that name: which one a backend reads when the
+        // request has several is the backend's choice.
+        let mut sent = false;
+        for (_, raw) in headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(&param.name)) {
+            sent = true;
+            let value = decode_simple(raw, param.explode, param.schema.as_ref(), root);
+            validate_value(value, param, Location::Header, errors);
+        }
+        if !sent {
+            report_missing(param, Location::Header, errors);
         }
     }
 }
@@ -90,16 +93,18 @@ pub fn validate_cookie_params(
     errors: &mut Vec<Violation>,
 ) {
     for param in compiled_params {
-        let raw = cookies.iter().find(|(k, _)| *k == param.name).map(|(_, v)| v.as_str());
-        match raw {
-            Some(raw) => {
-                // Cookie values containing commas or spaces are commonly
-                // sent quoted (RFC 6265 cookie-value).
-                let raw = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(raw);
-                let value = decode_delimited(raw, ',', param.explode == Some(true), param.schema.as_ref(), root);
-                validate_value(value, param, Location::Cookie, errors);
-            }
-            None => report_missing(param, Location::Cookie, errors),
+        // Every cookie of that name, as for the headers.
+        let mut sent = false;
+        for (_, raw) in cookies.iter().filter(|(k, _)| *k == param.name) {
+            sent = true;
+            // Cookie values containing commas or spaces are commonly
+            // sent quoted (RFC 6265 cookie-value).
+            let raw = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(raw);
+            let value = decode_delimited(raw, ',', param.explode == Some(true), param.schema.as_ref(), root);
+            validate_value(value, param, Location::Cookie, errors);
+        }
+        if !sent {
+            report_missing(param, Location::Cookie, errors);
         }
     }
 }
@@ -346,6 +351,29 @@ mod tests {
         let mut errors = Vec::new();
         validate_query_params(&pairs, std::slice::from_ref(p), &Value::Null, &mut errors);
         errors
+    }
+
+    /// A header or a cookie sent twice is validated twice: the first one
+    /// alone was, and a backend that reads the last got a value nothing
+    /// had checked.
+    #[test]
+    fn every_header_and_cookie_of_a_name_is_validated() {
+        let p = param(r#"{"type": "integer"}"#, None);
+        let pair = |value: &str| ("P".to_string(), value.to_string());
+        let mut errors = Vec::new();
+        validate_header_params(&[pair("1"), pair("2")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        validate_header_params(&[pair("1"), pair("x")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+
+        let pair = |value: &str| ("p".to_string(), value.to_string());
+        let mut errors = Vec::new();
+        validate_cookie_params(&[pair("1"), pair("x")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        // None at all is still one "missing".
+        let mut errors = Vec::new();
+        validate_cookie_params(&[], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
     }
 
     #[test]
