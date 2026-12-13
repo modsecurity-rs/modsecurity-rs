@@ -1,0 +1,31 @@
+[package]
+name = "modsecurity-openapi"
+version.workspace = true
+edition.workspace = true
+description = "Validation of HTTP requests against an OpenAPI 3.0 or 3.1 document"
+license.workspace = true
+publish = false
+
+[dependencies]
+# The OpenAPI document, read into serde_json values (the schemas are JSON
+# Schema).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# OpenAPI documents written in YAML. (serde_yaml is no longer maintained;
+# kept as the crate came, to be replaced on its own.)
+serde_yaml = "0.9"
+# The JSON Schema validator for parameters and bodies (draft 2020-12; the
+# OpenAPI 3.0 dialect is rewritten into it). Without the default features:
+# references resolve inside the document only, never over the network or
+# from files; `idna` for the internationalized hostname and email formats.
+jsonschema = { version = "0.64.0", default-features = false, features = ["idna"] }
+# The router: the request path against the document's path templates.
+matchit = "0.9"
+# Content-Type parsing and matching against the document's media types.
+mime = "0.3"
+# XML bodies (`application/xml`), turned into JSON for their schema.
+roxmltree = "0.20"
+# Query strings (query parameters).
+form_urlencoded = "1"
+# The Cookie header (cookie parameters).
+cookie = "0.18"

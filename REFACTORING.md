@@ -470,6 +470,7 @@ the owner):
 | `modsecurity-operators` | `crates/modsecurity-operators` | the 33 operators that only match, against the `Context` and `Resources` traits |
 | `modsecurity-body` | `crates/modsecurity-body` | the request body processors (multipart, JSON, XML), against context traits |
 | `modsecurity-capi` | `crates/modsecurity-capi` | the `msc_*` C API: `libmodsecurity.so.3` and `libmodsecurity.a` |
+| `modsecurity-openapi` | `crates/modsecurity-openapi` | validation of requests against an OpenAPI 3.0/3.1 document; standalone (see below) |
 
 The engine stays at the root, so the test suites, the test data and the
 scripts keep their paths. The C library is built with `cargo build -p
@@ -1513,6 +1514,26 @@ insert brings the map to twice what the last sweep left (at least 1024
 entries); readers still purge what they meet. Constant cost per write on
 average; memory stays within about twice the live entries.
 
+
+## modsecurity-openapi
+
+`crates/modsecurity-openapi` validates an HTTP request against an OpenAPI
+3.0.x or 3.1.x document: the route and method, the path, query, header and
+cookie parameters, and JSON, form-urlencoded and XML bodies against their
+schemas (`CompiledSpec`, `match_operation`, `validate_parameters`,
+`validate_body`). It was moved from OpenShield
+(https://github.com/meirdev/openshield, `crates/openshield-openapi` at
+01d92c1, renamed; the code as it was there, formatted to this
+repository's rustfmt settings), with its 418 tests; the fixtures derived
+from libopenapi-validator keep their MIT license
+(`LICENSE-libopenapi-validator.md`).
+
+Nothing uses it yet: it depends on no crate of the workspace and the engine
+and the C library do not depend on it (their builds and dependencies are
+unchanged). How rules or the nginx connector use it (an operator, a
+directive) is a later step. Its dependencies (jsonschema, serde_yaml,
+matchit, roxmltree, ...) are its own; serde_yaml is no longer maintained
+and is to be replaced.
 
 ## modsecurity-body public API
 

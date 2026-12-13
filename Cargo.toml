@@ -12,6 +12,7 @@ members = [
     "crates/modsecurity-operators",
     "crates/modsecurity-body",
     "crates/modsecurity-capi",
+    "crates/modsecurity-openapi",
     "connectors/nginx",
     "examples/axum",
 ]
@@ -32,6 +33,7 @@ default-members = [
     "crates/modsecurity-operators",
     "crates/modsecurity-body",
     "crates/modsecurity-capi",
+    "crates/modsecurity-openapi",
 ]
 # The patched nginx-sys (below) is a vendored crate, not one of ours.
 exclude = ["connectors/nginx/nginx-sys"]
