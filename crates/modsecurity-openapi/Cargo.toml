@@ -18,7 +18,7 @@ serde_yaml = "0.9"
 # OpenAPI 3.0 dialect is rewritten into it). Without the default features:
 # references resolve inside the document only, never over the network or
 # from files; `idna` for the internationalized hostname and email formats.
-jsonschema = { version = "0.64.0", default-features = false, features = ["idna"] }
+jsonschema = { version = "0.65.0", default-features = false, features = ["idna"] }
 # The router: the request path against the document's path templates.
 matchit = "0.9"
 # Content-Type parsing and matching against the document's media types.
