@@ -1,0 +1,194 @@
+# Validating requests against an OpenAPI document
+
+`SecOpenApiSpec` gives the engine an OpenAPI document of the application,
+and the engine checks every request against it: the path and the method,
+the path, query, header and cookie parameters, the `Content-Type` and the
+body. The engine reports what it finds in variables, and rules decide what
+to do with it. `rules/openapi.conf` has rules that deny a request the
+document does not allow.
+
+This is a positive security model: the CRS looks for known attacks,
+the document says what a valid request is, and the two work together.
+
+## Quick start
+
+```apache
+SecRuleEngine On
+SecRequestBodyAccess On
+SecOpenApiSpec /etc/api/openapi.yaml
+Include /etc/nginx/modsecurity/openapi.conf
+```
+
+With nginx, in a `server` or `location` (the container image has the
+rules file at `/etc/nginx/modsecurity/openapi.conf`):
+
+```nginx
+location /api/ {
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+        SecOpenApiSpec /etc/api/openapi.yaml
+        Include /etc/nginx/modsecurity/openapi.conf
+    ';
+    proxy_pass http://api;
+}
+```
+
+A request then gets:
+
+| request | status | rule |
+|---|---|---|
+| a path the document does not have | 404 | 200101 |
+| a method the path does not have | 405 | 200102 |
+| a path, query, header or cookie parameter that does not conform (wrong type, missing, out of range, ...) | 400 | 200110 |
+| a body without a `Content-Type`, or with one the operation does not take | 415 | 200120 |
+| a body over `SecRequestBodyLimit` with `SecRequestBodyLimitAction ProcessPartial` | 413 | 200121 |
+| a body that does not conform to its schema | 400 | 200122 |
+
+Each denial is logged with what was wrong, for example:
+
+```
+ModSecurity: Access denied with code 400 (phase 1). ... [id "200110"]
+[msg "OpenAPI: a parameter of the request does not conform to the document"]
+[data "OPENAPI_VIOLATIONS:query:limit=invalid_type:expected:integer: Invalid value for query parameter 'limit': \"many\" is not of type \"integer\""]
+[tag "openapi"] ...
+```
+
+To watch before blocking, run with `SecRuleEngine DetectionOnly`: the same
+rules log what they would have denied.
+
+## The directive
+
+`SecOpenApiSpec <file>` reads an OpenAPI 3.0 or 3.1 document: JSON when
+the file name ends in `.json`, YAML otherwise. A relative path is relative
+to the configuration file. The document is compiled once, when the rules
+load, and every transaction uses the compiled form. A document that cannot
+be read or compiled is a configuration error, so nginx does not start with
+a broken document.
+
+There is one document per rule set. In nginx, a `location` with its own
+`SecOpenApiSpec` uses its own document; one without uses the document of
+the enclosing block.
+
+References (`$ref`) resolve inside the document only: the engine never
+fetches a schema from the network or from another file.
+
+The directive needs the `openapi` feature, which is on by default. A build
+without it refuses the directive: "This version of ModSecurity was not
+compiled with OpenAPI support."
+
+## What is validated, and when
+
+Before the rules of phase 1, the engine finds the operation of the request
+from its method and its path. The path is taken as sent: a `%2F` does not
+separate path segments. It then validates the path, query, header and
+cookie parameters of that operation.
+
+Before the rules of phase 2, when `SecRequestBodyAccess` is `On`, the
+engine validates the request's `Content-Type` and its body against the
+operation's `requestBody`: JSON, `application/x-www-form-urlencoded` and
+XML bodies against their schemas. The body is validated from the bytes of
+the request, whichever body processor parsed it for the rules. A body cut
+at `SecRequestBodyLimit` (with `ProcessPartial`) is not validated: it is a
+`body_size` violation, so it cannot slip through unchecked.
+
+When no operation matches, nothing is validated: the request is only
+reported as unmatched.
+
+## The variables
+
+| variable | value |
+|---|---|
+| `OPENAPI_UNMATCHED` | `path` when no path of the document is the request's, `method` when the path has no operation for the method; empty when an operation matched |
+| `OPENAPI_OPERATION` | the path template of the operation that matched, such as `/pets/{petId}` |
+| `OPENAPI_ERROR` | `1` when the request does not conform to its operation, `0` when it does; empty when no operation matched |
+| `OPENAPI_ERROR_MSG` | the messages of the violations, separated by `; ` |
+| `OPENAPI_VIOLATIONS` | a collection with one entry per violation |
+
+The key of an `OPENAPI_VIOLATIONS` entry is `location:target`:
+
+| key | the violation is in |
+|---|---|
+| `path:petId` | the path parameter `petId` |
+| `query:limit` | the query parameter `limit` |
+| `header:X-Api-Key` | the header parameter, with its name as the document spells it |
+| `cookie:session` | the cookie parameter `session` |
+| `header:content-type` | the request's `Content-Type` (phase 2) |
+| `body:` | the body as a whole (phase 2) |
+| `body:/items/0/name` | a part of the body, by its JSON pointer (phase 2) |
+
+Its value is the class of the violation, then a detail after a `:` when
+there is one:
+
+| class | for example |
+|---|---|
+| `missing_required` | a required parameter, body or property is missing |
+| `invalid_type` | `invalid_type:expected:integer` |
+| `constraint_violation` | `constraint_violation:maximum`, `constraint_violation:pattern_no_match`, `constraint_violation:enum` |
+| `invalid_syntax` | `invalid_syntax:invalid_json` |
+| `invalid_encoding` | a value that cannot be decoded (its percent-encoding, its `style`, a form or XML body, `contentEncoding`) |
+| `duplicate_value` | `duplicate_value:unique_items`: an array with `uniqueItems` has an item twice |
+| `invalid_media_type` | `invalid_media_type:missing`, `invalid_media_type:malformed` |
+| `unsupported_media_type` | `unsupported_media_type:unsupported` |
+| `body_size` | the body was over the limit and not validated |
+
+Without `SecOpenApiSpec`, or with the rule engine off, the variables are
+empty.
+
+## Writing your own rules
+
+The rules file is a starting point; the variables work with any operator
+and action. For example, to add to the CRS anomaly score instead of
+denying:
+
+```apache
+SecRule OPENAPI_VIOLATIONS "@unconditionalMatch" \
+    "id:1100,phase:2,pass,log,msg:'OpenAPI violation',\
+    logdata:'%{MATCHED_VAR_NAME}=%{MATCHED_VAR}',\
+    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'"
+```
+
+To enforce only some kinds of violation, select by key or value:
+
+```apache
+# Only the body's schema, not the parameters.
+SecRule OPENAPI_VIOLATIONS:/^body:/ "@unconditionalMatch" "id:1101,phase:2,deny,status:400,log"
+# Only type errors in the query string.
+SecRule OPENAPI_VIOLATIONS:/^query:/ "@beginsWith invalid_type" "id:1102,phase:1,deny,status:400,log"
+```
+
+## Settings and exceptions of the rules file
+
+`tx.openapi_block_unmatched` (default `1`): `0` lets requests for paths or
+methods that the document does not have through, unvalidated. Use it when
+the document describes only part of the site. Set it before the `Include`:
+
+```apache
+SecAction "id:1000,phase:1,pass,nolog,setvar:tx.openapi_block_unmatched=0"
+Include /etc/nginx/modsecurity/openapi.conf
+```
+
+The rules have the ids 200100 to 200199 and the tag `openapi`. To skip
+them for some requests, remove them in an earlier phase 1 rule:
+
+```apache
+SecRule REQUEST_URI "@beginsWith /api/legacy/" \
+    "id:1001,phase:1,pass,nolog,ctl:ruleRemoveById=200100-200199"
+```
+
+To ignore one parameter, remove it from the rule's targets:
+
+```apache
+SecRuleUpdateTargetById 200110 "!OPENAPI_VIOLATIONS:query:debug"
+```
+
+(`SecRuleUpdateTargetById` goes after the `Include`.)
+
+## Performance
+
+The document is compiled once, and matching a request to its operation is
+a lookup in a routing tree. Without `SecOpenApiSpec`, the cost is a check
+that there is no document. Validating a body parses it a second time (after
+the body processor), so expect large JSON bodies to cost more than their
+parsing by the rules alone.

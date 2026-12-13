@@ -49,6 +49,36 @@ base configuration, after the `Include`, as above.
 For the OWASP Core Rule Set, mount a CRS checkout and include its
 `crs-setup.conf` and `rules/*.conf` after the base configuration.
 
+## OpenAPI
+
+The engine can check requests against an OpenAPI document of the
+application (`SecOpenApiSpec`, see [docs/openapi.md](../../docs/openapi.md)),
+and the image has rules that deny what the document does not allow,
+`/etc/nginx/modsecurity/openapi.conf`: an unknown path (404) or method
+(405), a parameter or body that does not conform (400), a `Content-Type`
+the operation does not take (415). Mount the document and include the
+rules after it:
+
+```nginx
+location /api/ {
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+        SecOpenApiSpec /etc/api/openapi.yaml
+        Include /etc/nginx/modsecurity/openapi.conf
+    ';
+    proxy_pass http://api;
+}
+```
+
+```sh
+docker run -p 8080:80 -v $PWD/default.conf:/etc/nginx/conf.d/default.conf:ro \
+    -v $PWD/openapi.yaml:/etc/api/openapi.yaml:ro ghcr.io/<owner>/nginx-modsecurity
+```
+
+A location with a `SecOpenApiSpec` of its own uses its own document.
+
 ## TLS fingerprints
 
 The image's `nginx` and `nginx-debug` are built from the nginx source with

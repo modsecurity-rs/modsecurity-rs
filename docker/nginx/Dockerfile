@@ -149,6 +149,8 @@ RUN modsec-audit-decrypt --help > /dev/null && jq --version
 # names.
 COPY modsecurity.conf-recommended /etc/nginx/modsecurity/modsecurity.conf
 COPY unicode.mapping /etc/nginx/modsecurity/unicode.mapping
+# The rules for SecOpenApiSpec (docs/openapi.md), to include after it.
+COPY rules/openapi.conf /etc/nginx/modsecurity/openapi.conf
 # Loaded for every configuration; checked here, so that an image whose
 # module nginx refuses is never built.
 RUN sed -i '1i load_module modules/ngx_http_modsecurity_module.so;' /etc/nginx/nginx.conf \

@@ -1351,9 +1351,11 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `body:/items/0/name`; value `class[:detail]`, such as
   `invalid_type:expected:integer`). Without the directive the variables
   are empty and nothing changes. Built with the `openapi` feature (on by
-  default); without it the directive is refused. *Why:* a positive
-  security model for APIs, which the rules alone cannot express.
-  Regression tests: `openapi::transaction_tests`,
+  default); without it the directive is refused. `rules/openapi.conf`
+  has rules (ids 200100-200199) that deny what the document does not
+  allow (404, 405, 400, 415, 413), described in `docs/openapi.md`. *Why:*
+  a positive security model for APIs, which the rules alone cannot
+  express. Regression tests: `openapi::transaction_tests`,
   `regression/config-openapi.json`,
   `parser::tests::openapi_spec_without_the_feature`.
  *C++:*

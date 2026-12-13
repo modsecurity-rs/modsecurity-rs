@@ -135,6 +135,7 @@ Each optional part of the C++ build is a cargo feature, on by default:
 | `ssdeep` | `@fuzzyHash` |
 | `https-client` | `SecRemoteRules`, the HTTPS audit log, remote `@pmFromFile` lists |
 | `audit-log-encryption` | parts of the JSON audit log encrypted to a public key (`SecAuditLogEncryptedParts`), and `modsec-audit-decrypt` |
+| `openapi` | `SecOpenApiSpec`: requests validated against an OpenAPI document (not in the C++ library) |
 
 `--no-default-features` builds the core alone. Off by default: `redb` (the
 persistent collections in a pure Rust store instead of LMDB), `http` and
@@ -162,6 +163,9 @@ a change.
   log with the request data encrypted to a public key
 - [docs/lua-transformation.md](docs/lua-transformation.md): transformations
   written in Lua (`t:lua:script.lua`)
+- [docs/openapi.md](docs/openapi.md): requests validated against an
+  OpenAPI document (`SecOpenApiSpec`, and the rules of
+  `rules/openapi.conf`)
 - [PLAN.md](PLAN.md): open questions and what was decided against
 
 ## License

@@ -7,8 +7,10 @@
 # repository), the entry hides the request's query string, and
 # modsec-audit-decrypt and jq in the image give it back; over TLS, nginx
 # gives the JA3, JA4 and HTTP/2 fingerprints of the client
-# (nginx-ssl-fingerprint) with ModSecurity on; nginx and nginx-debug load
-# every module of the image.
+# (nginx-ssl-fingerprint) with ModSecurity on; with an OpenAPI document
+# and the image's rules for it, a request the document does not allow is
+# denied, and a location with its own document uses it; nginx and
+# nginx-debug load every module of the image.
 #
 #   docker/nginx/smoke-test.sh IMAGE
 set -eu
@@ -65,12 +67,46 @@ server {
         return 200 "ja3=$http_ssl_ja3_hash ja4=$http_ssl_ja4 h2=$http2_fingerprint\n";
     }
 }
+# The image's rules for SecOpenApiSpec, with the document of the engine's
+# tests for the server, and a document of its own for /v2/. A request for a
+# path the server's document does not have is let through
+# (tx.openapi_block_unmatched=0), so that / serves the static page.
+server {
+    listen 8080;
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+        SecOpenApiSpec /conf/pets.yaml
+        SecAction "id:1000,phase:1,pass,nolog,setvar:tx.openapi_block_unmatched=0"
+        Include /etc/nginx/modsecurity/openapi.conf
+    ';
+    location / {
+        root /usr/share/nginx/html;
+    }
+    location /v2/ {
+        modsecurity_rules 'SecOpenApiSpec /conf/v2.yaml';
+        alias /usr/share/nginx/html/;
+    }
+}
 NGX
-cid=$(docker run -d -p 127.0.0.1::80 -p 127.0.0.1::443 \
+cp "$(dirname "$0")/../../test/test-cases/data/openapi-pets.yaml" "$conf/pets.yaml"
+cat > "$conf/v2.yaml" <<'YAML'
+openapi: 3.0.3
+info: { title: v2, version: "2" }
+paths:
+  /v2/index.html:
+    get:
+      parameters:
+        - { name: n, in: query, schema: { type: integer } }
+      responses: { "200": { description: The page } }
+YAML
+cid=$(docker run -d -p 127.0.0.1::80 -p 127.0.0.1::443 -p 127.0.0.1::8080 \
     -v "$conf/default.conf:/etc/nginx/conf.d/default.conf:ro" \
-    -v "$conf:/tls:ro" -v "$keys:/keys:ro" "$image")
+    -v "$conf:/tls:ro" -v "$conf:/conf:ro" -v "$keys:/keys:ro" "$image")
 trap 'docker rm -f "$cid" > /dev/null; rm -rf "$conf"' EXIT
 port=$(docker port "$cid" 80 | head -n 1 | sed 's/.*://')
+api_port=$(docker port "$cid" 8080 | head -n 1 | sed 's/.*://')
 tls_port=$(docker port "$cid" 443 | head -n 1 | sed 's/.*://')
 
 ready=no
@@ -82,11 +118,11 @@ if [ "$ready" != yes ]; then
     echo "nginx did not answer"; docker logs "$cid"; exit 1
 fi
 
-# check PATH STATUS [CURL OPTIONS...]
+# check PATH STATUS [CURL OPTIONS...], on port $at (80 by default)
 check() {
     path=$1 want=$2
     shift 2
-    got=$(curl -s -o /dev/null -w '%{http_code}' "$@" "http://127.0.0.1:$port$path")
+    got=$(curl -s -o /dev/null -w '%{http_code}' "$@" "http://127.0.0.1:${at:-$port}$path")
     if [ "$got" != "$want" ]; then
         echo "FAIL $path $*: $got, expected $want"; docker logs "$cid"; exit 1
     fi
@@ -124,6 +160,24 @@ if [ "$decrypted" != '/encrypted/?attack=1&token=secret-token' ]; then
     echo "FAIL modsec-audit-decrypt | jq gave '$decrypted'"; docker exec "$cid" cat /var/log/modsec_audit.log; exit 1
 fi
 echo "ok   modsec-audit-decrypt and jq read it: $decrypted"
+
+# OpenAPI: the server's document, and the one of /v2/.
+at=$api_port
+check / 200
+# (conforming: let through, and nginx has no such file)
+check '/pets?limit=5' 404 -H 'X-Api-Key: k'
+check '/pets?limit=many' 400 -H 'X-Api-Key: k'
+check '/pets?limit=5' 400
+check /pets/rex 400
+check /pets 415 -H 'Content-Type: text/plain' --data-raw 'name=Rex'
+check /pets 400 -H 'Content-Type: application/json' --data-raw '{"age": 1}'
+check '/v2/index.html?n=5' 200
+check '/v2/index.html?n=five' 400
+at=
+if ! docker logs "$cid" 2>&1 | grep -q 'OPENAPI_VIOLATIONS:query:n=invalid_type:expected:integer'; then
+    echo "FAIL the OpenAPI violation is not in the error log"; docker logs "$cid"; exit 1
+fi
+echo "ok   the OpenAPI violation is in the error log"
 
 # The fingerprints, over TLS and HTTP/2, in a server with ModSecurity on.
 fp=$(curl -sk --http2 "https://127.0.0.1:$tls_port/fp")
