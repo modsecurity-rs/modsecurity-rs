@@ -96,6 +96,19 @@ impl CompiledSpec {
     }
 }
 
+/// The byte a percent-escape stands for, from what follows its `%`: two
+/// hex digits, and nothing else. (`u8::from_str_radix` takes a sign: `%+A`
+/// was the byte 0x0A.)
+pub(crate) fn hex_escape(digits: Option<&[u8]>) -> Option<u8> {
+    match digits? {
+        &[high, low] => {
+            let digit = |b: u8| char::from(b).to_digit(16);
+            Some((digit(high)? * 16 + digit(low)?) as u8)
+        }
+        _ => None,
+    }
+}
+
 /// Percent-decode each path segment on its own, so an encoded `/` (`%2F`)
 /// does not become a segment separator. Invalid escapes are kept as written.
 fn decode_path(path: &str) -> String {
@@ -110,11 +123,7 @@ fn decode_path(path: &str) -> String {
         let bytes = segment.as_bytes();
         let mut j = 0;
         while j < bytes.len() {
-            let escape = (bytes[j] == b'%')
-                .then(|| bytes.get(j + 1..j + 3))
-                .flatten()
-                .and_then(|hex| std::str::from_utf8(hex).ok())
-                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            let escape = (bytes[j] == b'%').then(|| hex_escape(bytes.get(j + 1..j + 3))).flatten();
             match escape {
                 Some(b'/') => out.extend_from_slice(b"%2F"),
                 Some(byte) => out.push(byte),
@@ -414,6 +423,8 @@ mod unit_tests {
         assert_eq!(decode_path("/pets/4%2F2/x"), "/pets/4%2F2/x");
         assert_eq!(decode_path("/a%2fb"), "/a%2Fb");
         assert_eq!(decode_path("/a%zz/%4"), "/a%zz/%4");
+        // A sign is not a hex digit.
+        assert_eq!(decode_path("/a%+A/%-1"), "/a%+A/%-1");
         assert_eq!(decode_path("/plain"), "/plain");
 
         let spec = spec();

@@ -268,10 +268,7 @@ fn percent_decode(input: &str) -> Result<String, String> {
     while i < bytes.len() {
         match bytes[i] {
             b'%' => {
-                let hex = bytes
-                    .get(i + 1..i + 3)
-                    .and_then(|h| std::str::from_utf8(h).ok())
-                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+                let hex = crate::hex_escape(bytes.get(i + 1..i + 3))
                     .ok_or_else(|| format!("invalid percent-escape at byte {i}"))?;
                 out.push(hex);
                 i += 3;
@@ -334,6 +331,9 @@ mod tests {
         assert_eq!(percent_decode("a+b%20c").unwrap(), "a b c");
         assert!(percent_decode("%zz").is_err());
         assert!(percent_decode("%2").is_err());
+        // A sign is not a hex digit.
+        assert!(percent_decode("%+A").is_err());
+        assert!(percent_decode("%-1").is_err());
     }
 
     #[test]
