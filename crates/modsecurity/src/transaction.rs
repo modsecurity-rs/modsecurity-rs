@@ -188,10 +188,20 @@ pub struct Transaction<'a> {
     log_cb_data: Option<Box<dyn Any + Send>>,
 }
 
+/// The id of a transaction: the one given, or one made of the time in
+/// seconds and random digits (`UNIQUE_ID` is digits and one `.`, as the
+/// C++ library's). Eighteen digits after the point: the name of an entry
+/// of the concurrent audit log is made of the id, and two transactions of
+/// one second with one id would write to one file.
 fn transaction_id(id: Option<&str>, timestamp: i64) -> String {
     match id {
         Some(id) => id.to_string(),
-        None => format!("{}{:.6}", timestamp, rand::Rng::random_range(&mut rand::rng(), 0.0..100.0)),
+        None => {
+            let mut rng = rand::rng();
+            let before = rand::Rng::random_range(&mut rng, 0..100u32);
+            let after = rand::Rng::random_range(&mut rng, 0..1_000_000_000_000_000_000u64);
+            format!("{timestamp}{before}.{after:018}")
+        }
     }
 }
 
@@ -680,5 +690,18 @@ mod tests {
         assert_eq!(run_body_limits("DetectionOnly", b"abcdefghij", b"vwxyz0123"), (vec![1, 2, 3, 4], false));
         assert_eq!(run_body_limits("On", b"abcdefghij", b"vwxyz0123"), (vec![2, 4], true));
         assert_eq!(run_body_limits("DetectionOnly", b"abcde", b"vwxyz"), (vec![1, 3], false));
+    }
+
+    /// The ids generated in one second are all different. (With a hundred
+    /// million possible ids a second, two of a hundred thousand
+    /// transactions had the same one more often than not.)
+    #[test]
+    fn generated_ids_do_not_collide() {
+        let ids: std::collections::HashSet<String> =
+            (0..100_000).map(|_| super::transaction_id(None, 1_700_000_000)).collect();
+        assert_eq!(ids.len(), 100_000);
+        let id = ids.iter().next().unwrap();
+        assert!(id.starts_with("1700000000") && id.bytes().all(|b| b.is_ascii_digit() || b == b'.'), "{id}");
+        assert_eq!(super::transaction_id(Some("given"), 0), "given");
     }
 }

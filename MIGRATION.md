@@ -1345,6 +1345,19 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   *Why:* a rule file that silently does not load is protection that
   silently is not there. Regression test:
   `parser::tests::include_of_a_name_with_a_space_or_a_parenthesis`.
+- **A generated transaction id has eighteen random digits after its
+  point, not six.** *C++, and here until 2026-12-13:* the id of a
+  transaction that is given none (`UNIQUE_ID`; the nginx connector gives
+  one only with `modsecurity_transaction_id`) is the time in seconds and
+  a random number below 100 with six decimals: a hundred million ids a
+  second. At a thousand requests a second two transactions have the same
+  id about every three minutes; the concurrent audit log names an entry's
+  file after the id and appends, so the two wrote to one file, and their
+  lines in every log are told apart by nothing. *Here:*
+  `<seconds><0-99>.<18 digits>`. Still digits and one point; twelve
+  characters longer. *Why:* the id is what the logs of a transaction are
+  joined by. Regression test:
+  `transaction::tests::generated_ids_do_not_collide`.
 - **Requests can be validated against an OpenAPI document:
   `SecOpenApiSpec <file>`** (new, not in C++). The directive loads an
   OpenAPI 3.0 or 3.1 document (JSON when the file name ends in `.json`,
