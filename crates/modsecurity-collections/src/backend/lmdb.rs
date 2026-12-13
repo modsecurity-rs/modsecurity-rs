@@ -161,6 +161,18 @@ fn found<T>(looked_up: Result<T, Code>) -> Result<Option<T>, StorageError> {
     }
 }
 
+/// Deletes `pairs` (each a key with its data, as read in `txn`) and
+/// commits; how many there were. Nothing is written for none.
+fn delete_pairs(mut txn: Txn<'_>, pairs: &[(Vec<u8>, Vec<u8>)]) -> Result<usize, StorageError> {
+    for (key, data) in pairs {
+        txn.del(key, data).map_err(failed("del"))?;
+    }
+    if !pairs.is_empty() {
+        txn.commit().map_err(failed("commit"))?;
+    }
+    Ok(pairs.len())
+}
+
 /// Where the sweep of this process is.
 static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
@@ -219,7 +231,7 @@ impl Store for LmdbStore {
         limit: usize,
         mut doomed: impl FnMut(&[u8]) -> bool,
     ) -> Result<(usize, Option<Vec<u8>>), StorageError> {
-        let mut txn = txn_begin(false)?;
+        let txn = txn_begin(false)?;
         // The pairs are read first: a cursor cannot outlive a write.
         let mut pairs = Vec::new();
         let mut last = None;
@@ -240,13 +252,7 @@ impl Store for LmdbStore {
                 entry = cursor.next();
             }
         }
-        for (key, data) in &pairs {
-            txn.del(key, data).map_err(failed("del"))?;
-        }
-        if !pairs.is_empty() {
-            txn.commit().map_err(failed("commit"))?;
-        }
-        Ok((pairs.len(), last))
+        Ok((delete_pairs(txn, &pairs)?, last))
     }
 
     fn sweeps(&self) -> &std::sync::Mutex<Sweeps> {
@@ -258,7 +264,7 @@ impl Store for LmdbStore {
     }
 
     fn delete_where(&self, prefix: &[u8], mut doomed: impl FnMut(&[u8]) -> bool) -> Result<usize, StorageError> {
-        let mut txn = txn_begin(false)?;
+        let txn = txn_begin(false)?;
         // The pairs are read first: a cursor cannot outlive a write.
         let mut pairs = Vec::new();
         each(&txn, prefix, |key, data| {
@@ -266,13 +272,7 @@ impl Store for LmdbStore {
                 pairs.push((key.to_vec(), data.to_vec()));
             }
         })?;
-        for (key, data) in &pairs {
-            txn.del(key, data).map_err(failed("del"))?;
-        }
-        if !pairs.is_empty() {
-            txn.commit().map_err(failed("commit"))?;
-        }
-        Ok(pairs.len())
+        delete_pairs(txn, &pairs)
     }
 }
 

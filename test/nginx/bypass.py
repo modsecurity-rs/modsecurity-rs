@@ -158,8 +158,9 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 class Response:
     """What came back on a connection: `status` (0 when nothing did), the
-    raw bytes, and `text`, the body as the client would read it (chunks
-    joined, gzip undone as far as it goes)."""
+    raw bytes, `body`, the body as the client would read it (chunks
+    joined, gzip undone as far as it goes), and `text`, the head with that
+    body."""
 
     def __init__(self, raw):
         # The answer to `Expect: 100-continue` is not the response.
@@ -167,6 +168,7 @@ class Response:
             raw = raw.partition(b"\r\n\r\n")[2]
         self.raw = raw
         self.status = 0
+        self.body = b""
         self.text = raw
         head, sep, body = raw.partition(b"\r\n\r\n")
         if raw.startswith(b"HTTP/") and sep:
@@ -182,6 +184,7 @@ class Response:
                     body = zlib.decompressobj(31).decompress(body)
                 except zlib.error:
                     pass
+            self.body = body
             self.text = head + sep + body
 
 
@@ -577,11 +580,11 @@ def held_cases(run):
     whole = b"".join(BIG_OK)
     token = run.token()
     response = Response(exchange(run.port, get("plain", "big-ok", token), wait=20))
-    body = response.text.partition(b"\r\n\r\n")[2]
+    body = response.body
     run.report("held, a long response: comes whole", response.status == 200 and body == whole, f"status {response.status}, {len(body)} bytes of {len(whole)}")
     token = run.token()
     response = Response(exchange(run.port, get("gzip", "big-ok", token, headers=[("Accept-Encoding", "gzip")]), wait=20))
-    body = response.text.partition(b"\r\n\r\n")[2]
+    body = response.body
     zipped = b"content-encoding: gzip" in response.raw.lower()
     run.report("held, a long response with gzip: comes whole", response.status == 200 and zipped and body == whole, f"status {response.status}, gzip {zipped}, {len(body)} bytes of {len(whole)}")
     token = run.token()
@@ -592,7 +595,7 @@ def held_cases(run):
     run.report("held, a long response over HTTP/2: comes whole", out == whole + b"200", f"{len(out)} bytes of {len(whole) + 3}")
     token = run.token()
     response = Response(exchange(run.port, get("nobuf-response", "big-ok", token), wait=20))
-    body = response.text.partition(b"\r\n\r\n")[2]
+    body = response.body
     run.report("held, a long response passed on unbuffered: comes whole", response.status == 200 and body == whole, f"status {response.status}, {len(body)} bytes of {len(whole)}")
     token = run.token()
     response = Response(exchange(run.port, get("plain", "no-content", token)))
@@ -618,11 +621,11 @@ def held_cases(run):
     run.withheld("limit, ProcessPartial: refused text within the limit", get("limit-partial", "secret-body", token), SECRET_BODY)
     token = run.token()
     response = Response(exchange(run.port, get("limit-partial", "secret-late", token)))
-    body = response.text.partition(b"\r\n\r\n")[2]
+    body = response.body
     run.report("limit, ProcessPartial: a body over the limit comes whole", response.status == 200 and len(body) == 3000 + 2 + len(SECRET_BODY), f"status {response.status}, {len(body)} bytes")
     token = run.token()
     response = Response(exchange(run.port, get("limit-partial", "big-ok", token), wait=20))
-    body = response.text.partition(b"\r\n\r\n")[2]
+    body = response.body
     run.report("limit, ProcessPartial: a long body over the limit comes whole", response.status == 200 and body == whole, f"status {response.status}, {len(body)} bytes of {len(whole)}")
     # Reject: a body over the limit is refused, with a status of its own
     # and nothing of the body.

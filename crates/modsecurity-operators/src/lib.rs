@@ -137,8 +137,8 @@ pub trait Context: DebugSink {
     /// Reports a regular expression that failed to compile.
     fn regex_compile_error(&mut self, pattern: &str);
 
-    /// Reports a failed regular expression search by `op_name`
-    /// (`match_limit`: it hit the match limit).
+    /// Reports a failed regular expression search by `op_name` (`error`:
+    /// the match limit it hit, or what else went wrong).
     fn regex_search_error(&mut self, pattern: &str, error: modsecurity_native::regex::MatchError, op_name: &str);
 
     /// `SecHttpBlKey` (empty when not set), for `@rbl`.

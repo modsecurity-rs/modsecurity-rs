@@ -133,8 +133,8 @@ impl MultipartPart {
 }
 
 impl Multipart {
-    /// Handles a line of the headers of the part `mpp`. A failure only
-    /// records the error: it does not stop the processing of the body.
+    /// Handles a line of the headers of the part `mpp`. A failure is
+    /// [`Refused`]: the error is recorded, and the parsing ends.
     pub(super) fn process_part_header(
         &mut self,
         cx: &mut dyn Context,
@@ -275,9 +275,8 @@ impl Multipart {
             String::from_utf8_lossy(&line[data..])
         );
 
-        // The line is rebuilt only while the value is short: a value too
-        // long goes on growing with every folded line (as in C++), and
-        // copying it each time would make the lines cost the square of
+        // A value too long is refused before the line is rebuilt: copying
+        // it for every folded line would make the lines cost the square of
         // their number.
         if header.value.len() > MULTIPART_BUF_SIZE {
             return self.refuse(cx, "Multipart: Part header too long.");

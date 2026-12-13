@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use serde_json::{Value, json};
 
 use crate::error::{ErrorClass, Location, ValidationResult, Violation};

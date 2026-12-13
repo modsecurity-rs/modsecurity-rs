@@ -293,7 +293,6 @@ mod tests {
         assert_eq!(denied(&rules, b"/?a=%C3%A9t%C3%A9"), None);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_of_rules_that_are_not_utf8_at_a_path_that_is_not_utf8() {
         use std::os::unix::ffi::OsStrExt;

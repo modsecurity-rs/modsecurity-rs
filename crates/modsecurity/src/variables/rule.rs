@@ -41,7 +41,7 @@ fn find_in_chain<'r, T>(
 }
 
 /// Appends the value of `RULE:key`, with an empty origin, to `l`.
-fn add_variable_origin(key: &str, value: &[u8], l: &mut Vec<VariableValue>) {
+fn push_property(key: &str, value: &[u8], l: &mut Vec<VariableValue>) {
     let mut var = VariableValue::with_collection(RULE.as_bytes(), key.as_bytes(), value);
     var.add_origin(VariableOrigin::default());
     l.push(var);
@@ -50,7 +50,7 @@ fn add_variable_origin(key: &str, value: &[u8], l: &mut Vec<VariableValue>) {
 /// `RULE:id`: the id of the rule or of the nearest chain parent with one.
 fn id(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
     if let Some(id) = find_in_chain(t, rule, Rule::id) {
-        add_variable_origin(RULE_ID, id.to_string().as_bytes(), l);
+        push_property(RULE_ID, id.to_string().as_bytes(), l);
     }
 }
 
@@ -58,7 +58,7 @@ fn id(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
 /// with one.
 fn rev(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
     if let Some(rev) = find_in_chain(t, rule, |r| Some(r.metadata().rev.as_str()).filter(|rev| !rev.is_empty())) {
-        add_variable_origin(RULE_REV, rev.as_bytes(), l);
+        push_property(RULE_REV, rev.as_bytes(), l);
     }
 }
 
@@ -66,7 +66,7 @@ fn rev(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
 /// parent with one.
 fn severity(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
     if let Some(severity) = find_in_chain(t, rule, Rule::severity) {
-        add_variable_origin(RULE_SEVERITY, severity.to_string().as_bytes(), l);
+        push_property(RULE_SEVERITY, severity.to_string().as_bytes(), l);
     }
 }
 
@@ -76,7 +76,7 @@ fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>
     if let Some((r, log_data)) = find_in_chain(t, rule, |r| Some((r, r.actions().log_data()?)))
         && let Some(text) = expand_rule_text(t, || log_data.string.expand_in_rule(t, r).into_owned())
     {
-        add_variable_origin(RULE_LOGDATA, &text, l);
+        push_property(RULE_LOGDATA, &text, l);
     }
 }
 
@@ -86,7 +86,7 @@ fn msg(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
     if let Some((r, msg)) = find_in_chain(t, rule, |r| Some((r, r.actions().msg()?)))
         && let Some(text) = expand_rule_text(t, || msg.string.expand_in_rule(t, r).into_owned())
     {
-        add_variable_origin(RULE_MSG, &text, l);
+        push_property(RULE_MSG, &text, l);
     }
 }
 
@@ -116,13 +116,10 @@ pub(crate) fn evaluate(selector: &Selector, t: &Transaction<'_>, rule: Option<&R
                 property(t, rule, l);
             }
         }
-        // The element is compared case sensitively; `rev` and
-        // `severity` are only resolved inside a rule.
+        // The element is compared case sensitively. Outside of a rule no
+        // property has a value.
         Selector::Key(e) => {
-            let needs_rule = e == RULE_REV || e == RULE_SEVERITY;
-            if let Some((_, property)) = PROPERTIES.iter().find(|(name, _)| e == name)
-                && (rule.is_some() || !needs_rule)
-            {
+            if let Some((_, property)) = PROPERTIES.iter().find(|(name, _)| e == name) {
                 property(t, rule, l);
             }
         }

@@ -22,8 +22,8 @@ impl<'a> RuleRun<'_, 'a> {
 
         self.log_operator(sec_rule);
 
-        // The transaction's buffers, reused by every rule (a chained rule
-        // evaluated below gets fresh ones); given back after the loop.
+        // The transaction's buffers, reused by every rule; given back
+        // after the loop, before the next rule of the chain runs.
         let EvalScratch { mut vars, mut values, mut transformed } = std::mem::take(&mut self.t.eval.scratch);
         vars.clear();
         self.targets(sec_rule, &mut vars);

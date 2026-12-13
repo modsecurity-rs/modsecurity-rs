@@ -67,7 +67,6 @@ impl InspectFile {
 /// is captured. The program gets the environment of the process plus
 /// `envs`, what `setenv` actions set in the transaction. Returns the
 /// captured output when the program exited with status 0.
-#[cfg(unix)]
 fn run_program(file: &str, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
@@ -104,20 +103,7 @@ fn run_program(file: &str, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>
     Some(output.stdout)
 }
 
-/// The variant for the other platforms: stdout is captured, and the
-/// output is returned when the program exited with status 0.
-#[cfg(not(unix))]
-fn run_program(file: &str, arg: &[u8], _envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
-    use std::process::{Command, Stdio};
-    let arg = String::from_utf8(arg.to_vec()).ok()?;
-    let output = Command::new(file).arg(arg).stdout(Stdio::piped()).output().ok()?;
-    if output.status.code() != Some(0) {
-        return None;
-    }
-    Some(output.stdout)
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::operators::operator::Operator;
