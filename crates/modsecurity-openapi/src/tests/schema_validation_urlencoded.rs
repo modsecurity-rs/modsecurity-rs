@@ -1,6 +1,6 @@
 // Adapted from
 // libopenapi-validator/schema_validation/validate_urlencoded_test.go.
-// Upstream license is preserved in fixtures/LIBOPENAPI_VALIDATOR_LICENSE.md.
+// Upstream license is preserved in LICENSE-libopenapi-validator.md, at the root of the crate.
 
 use serde_json::json;
 
@@ -44,6 +44,11 @@ complex_case!(complex_reserved_characters_rejected, "bool=false&title&reserved=d
 complex_case!(complex_pipe_delimited_array, "bool=false&title&pipeArr=1|2|3", true);
 complex_case!(complex_space_delimited_array, "bool=false&title&spaceArr=1 2 3", true);
 complex_case!(complex_encoded_space_delimited_array, "bool=false&title&spaceArr=1%202%203", true);
+// Not from the upstream suite: a space written `+`, as a browser sends it,
+// is not a reserved character (it was refused as one).
+complex_case!(complex_plus_is_a_space, "bool=false&title=do+not+use", true);
+complex_case!(complex_plus_delimited_array, "bool=false&title&spaceArr=1+2+3", true);
+complex_case!(complex_encoded_plus_is_a_plus, "bool=false&title=1%2B1", true);
 complex_case!(complex_unexploded_array, "bool=false&title&unexplodedArr=1,2,3", true);
 
 #[test]

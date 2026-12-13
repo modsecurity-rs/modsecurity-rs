@@ -12,8 +12,10 @@ use super::spec::CompiledMediaType;
 pub(crate) const MAX_NESTING: usize = 32;
 
 /// RFC 3986 reserved characters, which a field may only contain unencoded
-/// when its encoding sets `allowReserved: true`.
-const RESERVED: &[char] = &[':', '/', '?', '#', '[', ']', '@', '!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '='];
+/// when its encoding sets `allowReserved: true`. Without `+`: in a form
+/// body it is how a space is written (a plus sign is `%2B`), and what
+/// every browser sends for one.
+const RESERVED: &[char] = &[':', '/', '?', '#', '[', ']', '@', '!', '$', '&', '\'', '(', ')', '*', ',', ';', '='];
 
 /// Decode a form body into a JSON object suitable for schema validation.
 pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Result<Value, Vec<Violation>> {
