@@ -527,11 +527,16 @@ impl Builder<'_, '_> {
         let Some(fi) = lookup.path else {
             return self.fail_to_open(file, &lookup.looked_at);
         };
-        for s in expand_env(&fi) {
-            let lookup = find_resource(&s, &current);
-            let f = lookup.path.unwrap_or_default();
+        // A name that is a file as it is written is that file, whatever a
+        // shell would make of it (a space splits it, a parenthesis is an
+        // error); any other is expanded (`*.conf`, `$DIR/rules.conf`).
+        let files = if std::path::Path::new(&fi).is_file() { vec![fi] } else { expand_env(&fi) };
+        if files.is_empty() {
+            return self.fail_to_open(file, &lookup.looked_at);
+        }
+        for f in files {
             let Ok(data) = std::fs::read(&f) else {
-                return self.fail_to_open(&s, &lookup.looked_at);
+                return self.fail_to_open(&f, &lookup.looked_at);
             };
             let idx = self.driver.add_filename(f);
             load_with(self.driver, &data, idx, true)?;

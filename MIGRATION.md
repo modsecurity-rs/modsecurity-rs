@@ -1332,6 +1332,19 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   added with the owner's approval. Regression tests:
   `rules_set::score_removal_tests`,
   `rules_set::plan::folding_tests::the_folded_steps_of_a_phase`.
+- **`Include` of a file whose name a shell would split or refuse loads
+  the file.** *C++, and here until 2026-12-13:* the name is looked for as
+  a file, then expanded with `wordexp(3)`, and each word that opens is
+  loaded. A name with a space (`Include "/etc/modsec/my rules.conf"`) or a
+  parenthesis is found as a file, then expanded into words of which none
+  is a file (or not expanded at all): nothing was loaded, and the
+  configuration loaded without an error, with the rules of that file
+  missing. *Here:* a name that is a file as it is written is that file;
+  any other is expanded as before (`*.conf`, `$DIR/rules.conf`), and an
+  expansion that names no file is the "Not able to open file" error.
+  *Why:* a rule file that silently does not load is protection that
+  silently is not there. Regression test:
+  `parser::tests::include_of_a_name_with_a_space_or_a_parenthesis`.
 - **Requests can be validated against an OpenAPI document:
   `SecOpenApiSpec <file>`** (new, not in C++). The directive loads an
   OpenAPI 3.0 or 3.1 document (JSON when the file name ends in `.json`,

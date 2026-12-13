@@ -434,6 +434,22 @@ fn line_numbers() {
     assert_eq!(rule_lines(&rules), vec![(1, 1), (2, 4), (3, 6), (4, 14), (5, 20), (6, 11)]);
 }
 
+/// `Include` of a file whose name the shell would split or refuse (a
+/// space, a parenthesis) loads the file. (It loaded nothing, without an
+/// error: the name was found as a file, then expanded into words of which
+/// none is a file.)
+#[test]
+fn include_of_a_name_with_a_space_or_a_parenthesis() {
+    let dir = std::env::temp_dir().join(format!("modsec include test {}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["my rules.conf", "rules (1).conf"] {
+        let file = dir.join(name);
+        std::fs::write(&file, "SecAction \"id:7,phase:1,pass\"\n").unwrap();
+        assert_eq!(rule_lines(&format!("Include \"{}\"\n", file.display())), vec![(7, 1)], "{name}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A rule without actions may be followed by a directive or a comment on
 /// the next line (C++: "Expecting an action"); actions on the next line
 /// are still its actions.
