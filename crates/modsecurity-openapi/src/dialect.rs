@@ -15,6 +15,34 @@ use super::error::SpecError;
 /// Keys whose values are data, not schemas, and must not be rewritten.
 const DATA_KEYS: &[&str] = &["example", "examples", "default", "const", "enum"];
 
+/// Keys whose value is a map from names the document's author chose
+/// (property names, component names, paths, media types) to objects. Such a
+/// map is not a schema, and its keys are not keywords: a property may be
+/// called `nullable`, `default` or `enum`.
+const NAME_MAP_KEYS: &[&str] = &[
+    // JSON Schema.
+    "properties",
+    "patternProperties",
+    "$defs",
+    "definitions",
+    "dependentSchemas",
+    // OpenAPI.
+    "paths",
+    "webhooks",
+    "callbacks",
+    "responses",
+    "content",
+    "encoding",
+    "headers",
+    "variables",
+    "schemas",
+    "parameters",
+    "requestBodies",
+    "securitySchemes",
+    "links",
+    "pathItems",
+];
+
 pub fn is_openapi_30(version: &str) -> bool {
     version.starts_with("3.0")
 }
@@ -112,7 +140,9 @@ where
     match value {
         Value::Object(obj) => {
             for (key, child) in obj.iter_mut() {
-                if !DATA_KEYS.contains(&key.as_str()) {
+                if NAME_MAP_KEYS.contains(&key.as_str()) {
+                    walk_name_map(child, visit)?;
+                } else if !DATA_KEYS.contains(&key.as_str()) {
                     walk_schemas(child, visit)?;
                 }
             }
@@ -125,6 +155,19 @@ where
             Ok(())
         }
         _ => Ok(()),
+    }
+}
+
+/// The value of one of [`NAME_MAP_KEYS`]: when it is a map, its values are
+/// walked whatever their names, and the map itself is not visited. (The
+/// `parameters` of an operation is a list, walked as any other.)
+fn walk_name_map<F>(value: &mut Value, visit: &mut F) -> Result<(), SpecError>
+where
+    F: FnMut(&mut Map<String, Value>) -> Result<(), SpecError>,
+{
+    match value {
+        Value::Object(named) => named.values_mut().try_for_each(|child| walk_schemas(child, visit)),
+        other => walk_schemas(other, visit),
     }
 }
 
@@ -159,6 +202,41 @@ mod tests {
         let mut doc = json!({"s": {"type": "string", "example": {"nullable": true}}});
         apply_openapi_30(&mut doc).unwrap();
         assert_eq!(doc["s"]["example"], json!({"nullable": true}));
+    }
+
+    /// The names of properties are not keywords: a property called
+    /// `nullable` is kept, one called `exclusiveMinimum` is no error, and
+    /// the schema of one called `default` or `enum` is rewritten as any
+    /// other. (They were taken for the keywords of the `properties` map.)
+    #[test]
+    fn properties_named_like_keywords() {
+        let mut doc = json!({"s": {"type": "object", "properties": {
+            "nullable": {"type": "string", "nullable": true},
+            "exclusiveMinimum": {"type": "number"},
+            "default": {"type": "string", "nullable": true},
+            "enum": {"type": "integer", "minimum": 1, "exclusiveMinimum": true},
+        }}});
+        apply_openapi_30(&mut doc).unwrap();
+        assert_eq!(
+            doc["s"]["properties"],
+            json!({
+                "nullable": {"type": ["string", "null"]},
+                "exclusiveMinimum": {"type": "number"},
+                "default": {"type": ["string", "null"]},
+                "enum": {"type": "integer", "exclusiveMinimum": 1},
+            })
+        );
+    }
+
+    /// As above for `required`: the schema of a property called `default`
+    /// is visited.
+    #[test]
+    fn read_only_under_a_property_named_like_a_keyword() {
+        let mut doc = json!({"s": {"properties": {"default": {
+            "required": ["id"], "properties": {"id": {"readOnly": true}}
+        }}}});
+        strip_read_only_required(&mut doc);
+        assert_eq!(doc["s"]["properties"]["default"]["required"], json!([]));
     }
 
     #[test]
