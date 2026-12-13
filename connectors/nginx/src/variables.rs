@@ -137,7 +137,7 @@ unsafe extern "C" fn triggered_tags(
 /// initialisation and paranoia level rules) has none. A rule with
 /// `multiMatch` has one per match, hence the deduplication.
 fn rule_ids(ctx: &Ctx) -> Vec<u8> {
-    let messages = ctx.modsec_transaction.rule_messages();
+    let messages = ctx.transaction.rule_messages();
     each_once(messages.iter().filter_map(|m| m.rule_id()), |out, id| out.extend_from_slice(id.to_string().as_bytes()))
 }
 
@@ -146,7 +146,7 @@ fn rule_ids(ctx: &Ctx) -> Vec<u8> {
 /// commas; `-` for none. An empty tag is left out; a tag with a comma is
 /// written as it is.
 fn rule_tags(ctx: &Ctx) -> Vec<u8> {
-    let messages = ctx.modsec_transaction.rule_messages();
+    let messages = ctx.transaction.rule_messages();
     let tags = messages.iter().flat_map(|m| m.tags()).filter(|tag| !tag.is_empty());
     each_once(tags, |out, tag| out.extend_from_slice(tag))
 }

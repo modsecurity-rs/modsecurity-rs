@@ -35,7 +35,7 @@ impl Intervention {
 /// not reach the log phase for it.
 pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Intervention {
     ctx.redirect = false;
-    let Some(it) = ctx.modsec_transaction.intervention() else {
+    let Some(it) = ctx.transaction.intervention() else {
         return Intervention::None;
     };
     // For the variables, also when it is too late to apply.
@@ -87,10 +87,10 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
         // Records the status for the audit log, which would otherwise lack
         // it when, for example, an `error_page` redirect follows. The rest of
         // that response, such as its headers, still does not reach it.
-        ctx.modsec_transaction.update_status_code(status);
+        ctx.transaction.update_status_code(status);
 
         if early_log {
-            ctx.modsec_transaction.process_logging();
+            ctx.transaction.process_logging();
             ctx.logged = true;
         }
 

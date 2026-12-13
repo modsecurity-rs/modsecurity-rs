@@ -4,11 +4,10 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use modsecurity::ModSecurity;
-use modsecurity::RulesSet;
-use modsecurity::Transaction;
+use modsecurity::{ModSecurity, RulesSet, Transaction};
 use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
 
+use crate::intervention::Intervention;
 use crate::module::ngx_http_modsecurity_module;
 use crate::nginx::Request;
 
@@ -29,7 +28,7 @@ pub struct Header {
 /// freed by a pool cleanup; here the context is boxed and the same pool
 /// cleanup drops it (see [`Ctx::create`]).
 pub struct Ctx {
-    pub modsec_transaction: Transaction<'static>,
+    pub transaction: Transaction<'static>,
     /// The response headers sent to ModSecurity, to compare with the headers
     /// sent to the client: other modules can change the headers after this
     /// one read them, so ModSecurity may have inspected only part of them.
@@ -37,11 +36,12 @@ pub struct Ctx {
     pub sanity_headers_out: Vec<Header>,
     pub body: RequestBody,
     /// The response headers were given to ModSecurity.
-    pub processed: bool,
+    pub response_headers_processed: bool,
     /// The transaction was logged (early, on an intervention).
     pub logged: bool,
-    /// An intervention ended the access phase: ModSecurity is not asked
-    /// about the rest of the request and response.
+    /// An intervention ended the request: ModSecurity is not asked about
+    /// the rest of the request, nor about the response that takes its
+    /// place.
     pub intervention_triggered: bool,
     /// ModSecurity handed out a disruptive intervention
     /// (`$modsecurity_intervention`).
@@ -130,7 +130,7 @@ pub struct LocConf {
 pub struct TxVar {
     pub key: Vec<u8>,
     /// Compiled in the configuration pool, which outlives the requests.
-    pub value: *mut ngx_http_complex_value_t,
+    pub value: ptr::NonNull<ngx_http_complex_value_t>,
 }
 
 /// The module's configuration of the location of `request`.
@@ -154,9 +154,20 @@ pub fn finalize_from_filter(request: &Request<'_>, rc: ngx_int_t) -> ngx_int_t {
     unsafe { request.finalize_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), rc) }
 }
 
-/// As [`finalize_from_filter`], for a redirect whose `Location` the
-/// response has: it is kept.
-pub fn finalize_redirect_from_filter(request: &Request<'_>, status: ngx_int_t) -> ngx_int_t {
+/// Ends the request from one of this module's filters with the status of
+/// an intervention, which [`crate::intervention::process_intervention`]
+/// just gave: its page, or the redirect whose `Location` the response has
+/// (it is kept).
+pub fn finalize_intervention_from_filter(request: &Request<'_>, ctx: &Ctx, status: ngx_int_t) -> ngx_int_t {
+    // nginx closes the connection of a request that a filter ended
+    // (`ngx_http_finalize_request`, for `r->filter_finalize`), after a
+    // response head it writes from `r->keepalive`: without this the client
+    // is told `Connection: keep-alive`, and loses the next request it sends
+    // on the connection.
+    request.close_after_response();
+    if !ctx.redirect {
+        return finalize_from_filter(request, status);
+    }
     // SAFETY: the callers are this module's filters.
     unsafe { request.finalize_redirect_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), status) }
 }
@@ -183,7 +194,7 @@ static CLEANUP_HANDLER: unsafe extern "C" fn(*mut c_void) = ngx_http_modsecurity
 impl Ctx {
     /// The status `intervention` ends the access phase with, if any,
     /// recording that it did.
-    pub fn triggered(&mut self, intervention: crate::intervention::Intervention) -> Option<ngx_int_t> {
+    pub fn triggered(&mut self, intervention: Intervention) -> Option<ngx_int_t> {
         let status = intervention.status()?;
         self.intervention_triggered = true;
         Some(status)
@@ -228,7 +239,7 @@ impl Ctx {
         // from an empty one.
         for var in conf.tx_vars.as_deref().unwrap_or_default() {
             // SAFETY: compiled by the `modsecurity_tx_var` directive.
-            let Some(value) = (unsafe { request.complex_value(var.value) }) else {
+            let Some(value) = (unsafe { request.complex_value(var.value.as_ptr()) }) else {
                 return ptr::null_mut();
             };
             if !value.is_empty() {
@@ -237,11 +248,11 @@ impl Ctx {
         }
 
         let ctx = Box::into_raw(Box::new(Ctx {
-            modsec_transaction: transaction,
+            transaction,
             #[cfg(feature = "sanity-checks")]
             sanity_headers_out: Vec::with_capacity(12),
             body: RequestBody::NotRequested,
-            processed: false,
+            response_headers_processed: false,
             logged: false,
             hold: Hold::No,
             intervention_triggered: false,

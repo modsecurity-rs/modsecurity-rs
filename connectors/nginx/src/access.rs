@@ -51,6 +51,13 @@ fn request_read(request: &Request<'_>) {
     }
 }
 
+/// Applies a pending intervention ([`process_intervention`]): the status
+/// it ends the access phase with, if any, which the context then records.
+fn intervene(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Option<ngx_int_t> {
+    let intervention = process_intervention(ctx, request, early_log);
+    ctx.triggered(intervention)
+}
+
 /// Connection, URI and request header processing (done once, when the
 /// context is created). Returns `Some(status)` when the handler must
 /// return immediately.
@@ -60,21 +67,15 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
     let client_addr = String::from_utf8_lossy(request.client_addr());
 
     if let Some(hostname) = request.host_name() {
-        ctx.modsec_transaction.set_request_host_name(&String::from_utf8_lossy(hostname));
+        ctx.transaction.set_request_host_name(&String::from_utf8_lossy(hostname));
     }
 
     let Some(server_addr) = request.server_addr() else {
         return Some(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
     };
 
-    ctx.modsec_transaction.process_connection(
-        &client_addr,
-        client_port,
-        &String::from_utf8_lossy(&server_addr),
-        server_port,
-    );
-    let intervention = process_intervention(ctx, request, true);
-    if let Some(status) = ctx.triggered(intervention) {
+    ctx.transaction.process_connection(&client_addr, client_port, &String::from_utf8_lossy(&server_addr), server_port);
+    if let Some(status) = intervene(ctx, request, true) {
         return Some(status);
     }
 
@@ -82,9 +83,8 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
     if uri.is_empty() {
         return Some(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
     }
-    ctx.modsec_transaction.process_uri(uri, request.method_name(), request.http_version());
-    let intervention = process_intervention(ctx, request, true);
-    if let Some(status) = ctx.triggered(intervention) {
+    ctx.transaction.process_uri(uri, request.method_name(), request.http_version());
+    if let Some(status) = intervene(ctx, request, true) {
         return Some(status);
     }
 
@@ -93,18 +93,17 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
     // a missing `Host` matched every HTTP/3 request, and `SERVER_NAME` was
     // empty.)
     if let Some(authority) = request.http3_authority_without_host() {
-        ctx.modsec_transaction.add_request_header(b"Host", authority);
+        ctx.transaction.add_request_header(b"Host", authority);
     }
-    request.for_each_header_in(|name, value| ctx.modsec_transaction.add_request_header(name, value));
+    request.for_each_header_in(|name, value| ctx.transaction.add_request_header(name, value));
 
-    ctx.modsec_transaction.process_request_headers();
+    ctx.transaction.process_request_headers();
     // Also while nginx serves an `error_page`: the page of an error nginx
     // answered with before this handler ran (a `return`, a location with
     // `modsecurity off`) is a request to its location like any other. The
     // page of an intervention does not come here again: its transaction
     // has `intervention_triggered`.
-    let intervention = process_intervention(ctx, request, true);
-    ctx.triggered(intervention)
+    intervene(ctx, request, true)
 }
 
 /// What the access handler does next for a request.
@@ -148,10 +147,10 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
         //
         // The C module ignores the result too; when the engine cannot read
         // the file, it says so in the debug log.
-        let _ = ctx.modsec_transaction.request_body_from_file(&String::from_utf8_lossy(&file_name));
+        let _ = ctx.transaction.request_body_from_file(&String::from_utf8_lossy(&file_name));
     } else {
         for buffer in request.body_buffers() {
-            ctx.modsec_transaction.append_request_body(buffer.data);
+            ctx.transaction.append_request_body(buffer.data);
             if buffer.last {
                 break;
             }
@@ -160,18 +159,16 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
             // an intervention (the body limit). It is recorded, so that the
             // `error_page` request that may follow is not given the body
             // again and its response is not inspected.
-            let intervention = process_intervention(ctx, request, false);
-            if let Some(status) = ctx.triggered(intervention) {
+            if let Some(status) = intervene(ctx, request, false) {
                 return status;
             }
         }
     }
 
-    ctx.modsec_transaction.process_request_body();
+    ctx.transaction.process_request_body();
     ctx.body = RequestBody::Inspected;
 
-    let intervention = process_intervention(ctx, request, false);
-    ctx.triggered(intervention).unwrap_or(NGX_DECLINED as ngx_int_t)
+    intervene(ctx, request, false).unwrap_or(NGX_DECLINED as ngx_int_t)
 }
 
 /// The access phase handler.

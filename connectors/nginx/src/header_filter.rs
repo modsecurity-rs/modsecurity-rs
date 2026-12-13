@@ -6,7 +6,7 @@ use nginx_sys::{
     ngx_int_t,
 };
 
-use crate::context::{Ctx, Hold, finalize_from_filter, finalize_redirect_from_filter};
+use crate::context::{Ctx, Hold, finalize_from_filter, finalize_intervention_from_filter};
 use crate::intervention::process_intervention;
 use crate::nginx::{Framing, Request, catch_panic};
 
@@ -17,7 +17,7 @@ static mut NGX_HTTP_NEXT_HEADER_FILTER: ngx_http_output_header_filter_pt = None;
 fn add_header(ctx: &mut Ctx, name: &[u8], value: &[u8]) {
     #[cfg(feature = "sanity-checks")]
     store_header(ctx, name, value);
-    ctx.modsec_transaction.add_response_header(name, value);
+    ctx.transaction.add_response_header(name, value);
 }
 
 /// Records a header sent to ModSecurity, for the sanity checks
@@ -113,7 +113,7 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     // TODO: this could be skipped when `SecResponseBodyAccess` is off; the
     // C module asks for it in every case.
     request.keep_response_in_memory();
-    ctx.processed = true;
+    ctx.response_headers_processed = true;
 
     // Not every header is in the list of response headers: nginx keeps some
     // as fields of `headers_out`, and `ngx_http_header_filter`, which writes
@@ -133,7 +133,7 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
         "HTTP 1.1"
     };
 
-    ctx.modsec_transaction.process_response_headers(u16::try_from(request.response_status()).unwrap_or(0), version);
+    ctx.transaction.process_response_headers(u16::try_from(request.response_status()).unwrap_or(0), version);
     // Also for the response of an `error_page` (see the access handler).
     let status = process_intervention(ctx, request, false).status();
 
@@ -143,7 +143,7 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     // chose, with the part headers of nginx between them, and a client
     // could take a text they refuse in two requests, or in two ranges of
     // one.
-    if status.is_none() && ctx.modsec_transaction.response_body_is_inspected() {
+    if status.is_none() && ctx.transaction.response_body_is_inspected() {
         request.send_no_ranges();
     }
     status
@@ -183,7 +183,7 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
     // nothing else uses it while this filter inspects the headers.
     let ctx = unsafe { Ctx::find(request).as_mut() };
     let ctx = match ctx {
-        Some(ctx) if !ctx.intervention_triggered && !ctx.processed => ctx,
+        Some(ctx) if !ctx.intervention_triggered && !ctx.response_headers_processed => ctx,
         Some(ctx) => {
             // A second head for the request: nginx answers with an error
             // in the place of the response that is held.
@@ -196,21 +196,12 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
     };
 
     if let Some(status) = inspect_headers(request, ctx) {
-        // nginx closes the connection of a request that a filter ended
-        // (`ngx_http_finalize_request`, for `r->filter_finalize`), after a
-        // response head it writes from `r->keepalive`: without this the
-        // client is told `Connection: keep-alive`, and loses the next
-        // request it sends on the connection.
-        request.close_after_response();
-        if ctx.redirect {
-            return finalize_redirect_from_filter(request, status);
-        }
-        return finalize_from_filter(request, status);
+        return finalize_intervention_from_filter(request, ctx, status);
     }
 
     // A response whose body the rules inspect is held until they have: the
     // head is not passed on now, the body filter does it (`Hold`).
-    if ctx.modsec_transaction.response_body_is_inspected() && !request.response_has_no_body() {
+    if ctx.transaction.response_body_is_inspected() && !request.response_has_no_body() {
         ctx.hold = Hold::Holding(Vec::new());
         return nginx_sys::NGX_OK as ngx_int_t;
     }

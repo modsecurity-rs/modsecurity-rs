@@ -25,7 +25,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_log_handler(r: *mut ngx_http_reque
             if let Some(ctx) = unsafe { Ctx::find(&request).as_mut() }
                 && !ctx.logged
             {
-                ctx.modsec_transaction.process_logging();
+                ctx.transaction.process_logging();
             }
             NGX_OK as ngx_int_t
         },

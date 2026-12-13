@@ -205,14 +205,14 @@ unsafe extern "C" fn ngx_conf_set_rules_remote(
 }
 
 /// Compiles the directive's `n`-th argument as a complex value (a string
-/// with nginx variables) in the configuration pool; null on failure (nginx
+/// with nginx variables) in the configuration pool; `None` on failure (nginx
 /// has logged why). Its values are the bytes nginx makes, without a
 /// terminating NUL byte (the C module asks for one, for a C string; here
 /// the length would count it).
 ///
 /// # Safety
 /// `cf` must be a configuration with at least `n + 1` arguments.
-unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize) -> *mut ngx_http_complex_value_t {
+unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize) -> Option<ptr::NonNull<ngx_http_complex_value_t>> {
     // SAFETY: per the contract; the compiled value is copied into the conf
     // pool, which outlives the requests that evaluate it.
     unsafe {
@@ -223,14 +223,12 @@ unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize) -> *mut ngx_http_
         ccv.value = &mut value;
         ccv.complex_value = &mut cv;
         if ngx_http_compile_complex_value(&mut ccv) != NGX_OK as ngx_int_t {
-            return ptr::null_mut();
+            return None;
         }
-        let p =
-            ngx_palloc((*cf).pool, core::mem::size_of::<ngx_http_complex_value_t>()) as *mut ngx_http_complex_value_t;
-        if !p.is_null() {
-            *p = cv;
-        }
-        p
+        let size = core::mem::size_of::<ngx_http_complex_value_t>();
+        let p = ptr::NonNull::new(ngx_palloc((*cf).pool, size) as *mut ngx_http_complex_value_t)?;
+        p.write(cv);
+        Some(p)
     }
 }
 
@@ -244,7 +242,7 @@ unsafe extern "C" fn ngx_conf_set_transaction_id(
     // SAFETY: as above.
     unsafe {
         conf_catch_panic(cf, "modsecurity_transaction_id", NGX_CONF_ERROR, || {
-            let Some(id) = ptr::NonNull::new(compile_complex_value(cf, 1)) else {
+            let Some(id) = compile_complex_value(cf, 1) else {
                 return NGX_CONF_ERROR;
             };
             (*mcf).transaction_id = Some(id);
@@ -269,10 +267,9 @@ unsafe extern "C" fn ngx_conf_set_tx_var(
             if key.is_empty() {
                 return pool_cstr((*cf).pool, "modsecurity_tx_var: the variable needs a name");
             }
-            let value = compile_complex_value(cf, 2);
-            if value.is_null() {
+            let Some(value) = compile_complex_value(cf, 2) else {
                 return NGX_CONF_ERROR;
-            }
+            };
             (*mcf).tx_vars.get_or_insert_with(Vec::new).push(TxVar { key, value });
             NGX_CONF_OK
         })
@@ -406,31 +403,23 @@ unsafe fn init(cf: *mut ngx_conf_t) -> ngx_int_t {
             return nginx_sys::NGX_ERROR as ngx_int_t;
         }
 
-        // We want to process everything in the NGX_HTTP_ACCESS_PHASE because
-        // we need to allow ngx_http_limit_*_module to run.
-        let h_access = ngx_array_push(&mut (*cmcf).phases[ngx_http_phases_NGX_HTTP_ACCESS_PHASE as usize].handlers)
-            as *mut ngx_http_handler_pt;
-        if h_access.is_null() {
-            return nginx_sys::NGX_ERROR as ngx_int_t;
+        let handlers: [(_, ngx_http_handler_pt); 3] = [
+            // The request phases of ModSecurity run in the access phase, so
+            // that the modules of the phases before it (`limit_req`,
+            // `limit_conn`) have had the request.
+            (ngx_http_phases_NGX_HTTP_ACCESS_PHASE, Some(ngx_http_modsecurity_access_handler)),
+            // For the request whose access phase ended before the handler
+            // above (`satisfy any` and a module loaded after this one).
+            (ngx_http_phases_NGX_HTTP_PRECONTENT_PHASE, Some(ngx_http_modsecurity_precontent_handler)),
+            (ngx_http_phases_NGX_HTTP_LOG_PHASE, Some(ngx_http_modsecurity_log_handler)),
+        ];
+        for (phase, handler) in handlers {
+            let slot = ngx_array_push(&mut (*cmcf).phases[phase as usize].handlers) as *mut ngx_http_handler_pt;
+            if slot.is_null() {
+                return nginx_sys::NGX_ERROR as ngx_int_t;
+            }
+            *slot = handler;
         }
-        *h_access = Some(ngx_http_modsecurity_access_handler);
-
-        // For the request whose access phase ended before the handler
-        // above (`satisfy any` and a module loaded after this one).
-        let h_precontent =
-            ngx_array_push(&mut (*cmcf).phases[ngx_http_phases_NGX_HTTP_PRECONTENT_PHASE as usize].handlers)
-                as *mut ngx_http_handler_pt;
-        if h_precontent.is_null() {
-            return nginx_sys::NGX_ERROR as ngx_int_t;
-        }
-        *h_precontent = Some(ngx_http_modsecurity_precontent_handler);
-
-        let h_log = ngx_array_push(&mut (*cmcf).phases[ngx_http_phases_NGX_HTTP_LOG_PHASE as usize].handlers)
-            as *mut ngx_http_handler_pt;
-        if h_log.is_null() {
-            return nginx_sys::NGX_ERROR as ngx_int_t;
-        }
-        *h_log = Some(ngx_http_modsecurity_log_handler);
 
         let rc = ngx_http_modsecurity_header_filter_init();
         if rc != NGX_OK as ngx_int_t {
