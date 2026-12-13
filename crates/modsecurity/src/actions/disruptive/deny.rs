@@ -47,9 +47,9 @@ mod tests {
         assert!(has_log(&t, "Running action deny"));
         assert!(t.outcome.intervention.is_disruptive() && rm.is_disruptive);
         let it = t.outcome.intervention.clone().take().unwrap();
-        assert_eq!(it.status, 403);
-        let log = it.log;
-        assert!(log.contains("ModSecurity: Access denied with code 403 (phase 1)."), "{log}");
+        // Its log is the line of the rule, once its actions have all run
+        // (`intervention::tests`).
+        assert_eq!((it.status, it.log.as_str()), (403, ""));
 
         Pass.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert!(has_log(&t, "Running action pass"));

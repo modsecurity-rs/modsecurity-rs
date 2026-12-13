@@ -108,12 +108,13 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     }
 
     /// Interrupts the transaction with `status` (and a redirection to
-    /// `url`): the rule message is marked disruptive and its log line
-    /// becomes the intervention's log.
+    /// `url`): the rule message is marked disruptive. Its log line becomes
+    /// the intervention's log when the actions of the rule have all run
+    /// (`RuleRun::log`): the ones after this one may still set the message,
+    /// its data and its severity.
     pub fn disrupt(&mut self, status: u16, url: Option<Vec<u8>>) {
         self.rm.is_disruptive = true;
-        let (before_code, after_code) = self.rm.log_around_code(self.t);
-        self.t.outcome.intervention.disrupt(status, url, InterventionLog::RuleMessage { before_code, after_code });
+        self.t.outcome.intervention.disrupt(status, url, InterventionLog::None);
     }
 
     /// Drops the pending intervention (`pass`): status, URL and log.

@@ -1358,6 +1358,18 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   characters longer. *Why:* the id is what the logs of a transaction are
   joined by. Regression test:
   `transaction::tests::generated_ids_do_not_collide`.
+- **The log of an intervention is the line of the rule when its actions
+  have all run.** *C++, and here until 2026-12-13:* the line is made when
+  the disruptive action runs. The actions `SecRuleUpdateActionById` gives
+  a rule run before the rule's own `msg`, `logdata` and `severity`, so for
+  a rule that got its `deny` that way (the usual way to make a rule of a
+  rule set block) the line the server writes had `[msg ""] [data ""]
+  [severity "0"]`, while the audit log entry of the same match had the
+  three. *Here:* the line is made at the end of the rule (of the chain),
+  where the message is complete; a rule with `nolog` makes none. *Why:*
+  the block line in the error log is what an operator reads first.
+  Regression test:
+  `intervention::tests::the_log_of_an_updated_disruptive_action_has_the_message`.
 - **Requests can be validated against an OpenAPI document:
   `SecOpenApiSpec <file>`** (new, not in C++). The directive loads an
   OpenAPI 3.0 or 3.1 document (JSON when the file name ends in `.json`,

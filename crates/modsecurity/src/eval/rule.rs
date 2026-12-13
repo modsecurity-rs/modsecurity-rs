@@ -1,6 +1,7 @@
 //! One rule being evaluated, of any kind: [`RuleRun`].
 
 use crate::actions::transformation::Transformation;
+use crate::intervention::InterventionLog;
 use crate::lua::Lua;
 use crate::rule::message::RuleMessage;
 use crate::rule::{LogPoint, Rule, RuleKind, TransformationPath, TransformationResults};
@@ -167,9 +168,16 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         let multi_match = rule.has_multi_match();
         let (server_log, audit_log) = (self.rm.server_logged(), self.rm.audit_logged());
         // The actions of the chain have run (those of its first rule
-        // last): what they said about the server log is final.
-        if point != LogPoint::EachMatch && !rule.continues_chain() && self.rm.is_disruptive && !server_log {
-            self.t.outcome.intervention.drop_log();
+        // last): the message is complete, and what they said about the
+        // server log is final.
+        if point != LogPoint::EachMatch && !rule.continues_chain() && self.rm.is_disruptive {
+            let log = if server_log {
+                let (before_code, after_code) = self.rm.log_around_code(self.t);
+                InterventionLog::RuleMessage { before_code, after_code }
+            } else {
+                InterventionLog::None
+            };
+            self.t.outcome.intervention.set_log(log);
         }
         let reported = server_log || audit_log;
         let logged_here = match point {

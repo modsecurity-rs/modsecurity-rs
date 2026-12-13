@@ -19,6 +19,9 @@ pub struct Intervention {
 /// The log of a pending intervention.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InterventionLog {
+    /// Nothing to write: the rule that interrupts has `nolog`, or its
+    /// actions are still running.
+    None,
     /// A fixed message (a body limit that rejects).
     Text(&'static str),
     /// The log line of the rule message that disrupted, in two parts: the
@@ -31,6 +34,7 @@ impl InterventionLog {
     /// The log text, with `status` as the status code of a rule message.
     pub(crate) fn render(&self, status: u16) -> String {
         match self {
+            InterventionLog::None => String::new(),
             InterventionLog::Text(text) => (*text).to_string(),
             InterventionLog::RuleMessage { before_code, after_code } => {
                 format!("{before_code} with code {status}{after_code}")
@@ -82,11 +86,11 @@ impl PendingIntervention {
         *self = PendingIntervention::None;
     }
 
-    /// The rule that interrupts keeps its line out of the server log
-    /// (`nolog`): the intervention is handed out with an empty log.
-    pub(crate) fn drop_log(&mut self) {
+    /// The log of the disruption that is pending, if one is: the line of
+    /// the rule that interrupts, once its actions have all run.
+    pub(crate) fn set_log(&mut self, new: InterventionLog) {
         if let PendingIntervention::Disruptive { log, .. } = self {
-            *log = InterventionLog::Text("");
+            *log = new;
         }
     }
 
@@ -154,5 +158,32 @@ mod tests {
         let deny = t.intervention().unwrap();
         assert_eq!((deny.status, deny.url), (403, None));
         assert!(deny.log.contains("[id \"2\"]"));
+    }
+
+    /// The log of the intervention of a rule that got its disruptive
+    /// action from `SecRuleUpdateActionById` has the rule's message, data
+    /// and severity, as the one of a rule that has `deny` itself.
+    #[test]
+    fn the_log_of_an_updated_disruptive_action_has_the_message() {
+        let rules = "SecRuleEngine On\n\
+            SecRule REQUEST_URI \"@contains x\" \"id:2,phase:1,pass,msg:'the message',logdata:'the data',severity:2\"\n\
+            SecRuleUpdateActionById 2 \"deny\"\n";
+        let ms = crate::ModSecurity::new();
+        let mut set = crate::RulesSet::new();
+        set.load(rules).unwrap();
+        let mut t = crate::Transaction::new(&ms, &set, None);
+        t.process_connection("127.0.0.1", 1, "127.0.0.1", 80);
+        t.process_uri(b"/x", b"GET", b"1.1");
+        t.process_request_headers();
+        let log = t.intervention().expect("denied").log;
+        let fields = [
+            "ModSecurity: Access denied with code 403 (phase 1).",
+            "[msg \"the message\"]",
+            "[data \"the data\"]",
+            "[severity \"2\"]",
+        ];
+        for field in fields {
+            assert!(log.contains(field), "{field} in {log}");
+        }
     }
 }
