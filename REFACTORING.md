@@ -1528,12 +1528,20 @@ repository's rustfmt settings), with its 418 tests; the fixtures derived
 from libopenapi-validator keep their MIT license
 (`LICENSE-libopenapi-validator.md`).
 
-Nothing uses it yet: it depends on no crate of the workspace and the engine
-and the C library do not depend on it (their builds and dependencies are
-unchanged). How rules or the nginx connector use it (an operator, a
-directive) is a later step. Its dependencies (jsonschema, serde_yaml,
-matchit, roxmltree, ...) are its own; serde_yaml is no longer maintained
-and is to be replaced.
+It depends on no crate of the workspace. The engine uses it for
+`SecOpenApiSpec` (feature `openapi`, on by default; module
+`crates/modsecurity/src/openapi`): the document is compiled when the rules
+load and shared by the transactions (`Settings::openapi_spec`, an `Arc`
+like the GeoIP database, inherited by a child rule set that sets none).
+The engine validates and the rules decide, as with `REQBODY_ERROR`: the
+results are variables (`OPENAPI_*`, see MIGRATION.md), filled before the
+rules of phase 1 (operation, parameters) and of phase 2 (body), so no rule
+evaluation step changes. The body is validated from the raw request body,
+whatever body processor ran. Without a document the only cost on the
+request path is the check that there is none. Its dependencies
+(jsonschema, serde_yaml, matchit, roxmltree, ...) come into the default
+build of the engine and the C library with the feature; serde_yaml is no
+longer maintained and is to be replaced.
 
 ## modsecurity-body public API
 

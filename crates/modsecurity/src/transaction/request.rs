@@ -138,6 +138,7 @@ impl Transaction<'_> {
             crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
             return;
         }
+        self.validate_openapi_parameters();
         self.evaluate_phase(Phase::RequestHeaders);
     }
 
@@ -231,6 +232,7 @@ impl Transaction<'_> {
         if self.request_body_access() {
             self.parse_request_body();
             self.set_request_body_variables();
+            self.validate_openapi_body();
         } else {
             self.body.withheld = true;
         }

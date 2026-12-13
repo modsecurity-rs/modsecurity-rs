@@ -275,6 +275,7 @@ fn directive(keyword: &str) -> Option<Directive> {
         }),
         "secunicodemapfile" => value(&[(UnicodeMap, Double)], |b, v| b.unicode_map_file(&v.text)),
         "secgeolookupdb" => value(FREE_TEXT_LINE, |b, v| b.geo_lookup_db(&v.text)),
+        "secopenapispec" => value(PATH, |b, v| b.openapi_spec(&v.text)),
         "sechttpblkey" => text(FREE_TEXT_LINE, |p, key| p.settings.httpbl_key = Some(key)),
         "seccollectiontimeout" => value(NUMBER, |b, v| match parse_config_number(&v.text) {
             Ok(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
@@ -444,6 +445,28 @@ impl Builder<'_, '_> {
             Err(err) => return self.fail(&format!("Failed to load the GeoDB from: {}. {}", file, err)),
         }
         Ok(())
+    }
+
+    /// `SecOpenApiSpec <file>`: the OpenAPI document (YAML, or JSON for a
+    /// `.json` file) the requests are validated against, compiled now.
+    #[cfg(feature = "openapi")]
+    fn openapi_spec(&mut self, v: &str) -> Res<()> {
+        let lookup = find_resource(v, &self.file_name());
+        let Some(file) = lookup.path else {
+            return self.fail_to_open(v, &lookup.looked_at);
+        };
+        match crate::openapi::OpenApiSpec::load(&file) {
+            Ok(spec) => {
+                self.driver.rules.properties.settings.openapi_spec = Some(std::sync::Arc::new(spec));
+                Ok(())
+            }
+            Err(error) => self.fail(&format!("Failed to load the OpenAPI document {file}: {error}")),
+        }
+    }
+
+    #[cfg(not(feature = "openapi"))]
+    fn openapi_spec(&mut self, _: &str) -> Res<()> {
+        self.fail("This version of ModSecurity was not compiled with OpenAPI support.")
     }
 
     /// `SecAuditLogEncryptionKey <file>`: the public key (PEM) the

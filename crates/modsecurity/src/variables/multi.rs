@@ -81,7 +81,7 @@ impl MultiVariable {
         self.entries.len()
     }
 
-    #[cfg(test)]
+    #[cfg_attr(not(any(test, feature = "openapi")), allow(dead_code))]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

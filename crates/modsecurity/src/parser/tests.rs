@@ -686,6 +686,7 @@ fn generated_lines(tmp: &str) -> Vec<String> {
         "SecDebugLog",
         "SecDebugLogLevel",
         "SecGeoLookupDb",
+        "SecOpenApiSpec",
         "SecArgumentsLimit",
         "SecRequestBodyJsonDepthLimit",
         "SecRequestBodyLimit",
@@ -1201,6 +1202,16 @@ fn a_key_in_single_quotes_is_inside_them() {
     assert_eq!(removed("ruleRemoveTargetByTag=t;ARGS:'foo'"), None);
     assert_eq!(removed("ruleRemoveTargetById=1;ARGS:foo"), None);
     assert_eq!(removed("ruleRemoveTargetById=1;ARGS:'bar'"), Some(403));
+}
+
+/// Without the `openapi` feature, `SecOpenApiSpec` is refused: the rules
+/// that read `OPENAPI_*` would otherwise never see a violation.
+#[cfg(not(feature = "openapi"))]
+#[test]
+fn openapi_spec_without_the_feature() {
+    let (n, err) = load("SecOpenApiSpec /etc/modsecurity/openapi.yaml\n", "t");
+    assert_eq!(n, -1);
+    assert!(err.contains("not compiled with OpenAPI support"), "{err}");
 }
 
 /// Without the `audit-log-encryption` feature, the directives that would

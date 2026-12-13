@@ -9,7 +9,7 @@ license.workspace = true
 # original ModSecurity's test suites and `modsec-rules-check`.
 
 [features]
-default = ["libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption"]
+default = ["libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption", "openapi"]
 # Each feature mirrors one of the optional dependencies of the C++ build
 # (WITH_LIBXML2, WITH_LUA, WITH_MAXMIND, WITH_LMDB, WITH_SSDEEP, WITH_CURL).
 libxml2 = ["modsecurity-native/libxml2", "modsecurity-body/libxml2", "modsecurity-operators/libxml2"]
@@ -38,6 +38,9 @@ tower = ["http", "dep:bytes", "dep:http-body", "dep:http-body-util", "dep:tower-
 # public key (SecAuditLogEncryptionKey, SecAuditLogEncryptedParts,
 # SecAuditLogEncryptionCipher), and `modsec-audit-decrypt`.
 audit-log-encryption = ["dep:hpke", "dep:pkcs8", "dep:sec1", "dep:sha2", "dep:base64"]
+# Not a C++ option (on by default): validation of the requests against an
+# OpenAPI document (SecOpenApiSpec, the OPENAPI_* variables).
+openapi = ["dep:modsecurity-openapi"]
 
 [dependencies]
 # Decimal numbers without a heap string (ARGS_COMBINED_SIZE, once per
@@ -79,6 +82,8 @@ modsecurity-collections = { path = "../modsecurity-collections" }
 modsecurity-body = { path = "../modsecurity-body" }
 # The operators that only match (@rx, @pm, ...).
 modsecurity-operators = { path = "../modsecurity-operators" }
+# The OpenAPI validator (the `openapi` feature).
+modsecurity-openapi = { path = "../modsecurity-openapi", optional = true }
 # The SecLang grammar and syntax tree.
 modsecurity-seclang = { path = "../modsecurity-seclang" }
 # The `http` and `tower` features: the request/response types of the Rust

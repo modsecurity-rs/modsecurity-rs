@@ -150,6 +150,12 @@ transaction_variables! {
         multipart_missing_semicolon: "MULTIPART_MISSING_SEMICOLON" { lua: false },
         multipart_strict_error: "MULTIPART_STRICT_ERROR",
         multipart_unmatched_boundary: "MULTIPART_UNMATCHED_BOUNDARY",
+        // The validation of the request against `SecOpenApiSpec` (the
+        // `openapi` module).
+        openapi_error: "OPENAPI_ERROR",
+        openapi_error_msg: "OPENAPI_ERROR_MSG",
+        openapi_operation: "OPENAPI_OPERATION",
+        openapi_unmatched: "OPENAPI_UNMATCHED",
         outbound_data_error: "OUTBOUND_DATA_ERROR",
         path_info: "PATH_INFO",
         query_string: "QUERY_STRING",
@@ -201,6 +207,7 @@ transaction_variables! {
         multipart_file_name_language: "MULTIPART_FILENAME_LANGUAGE",
         multipart_name: "MULTIPART_NAME",
         multipart_part_headers: "MULTIPART_PART_HEADERS",
+        openapi_violations: "OPENAPI_VIOLATIONS",
         request_cookies: "REQUEST_COOKIES",
         request_cookies_names: "REQUEST_COOKIES_NAMES",
         request_headers: "REQUEST_HEADERS",

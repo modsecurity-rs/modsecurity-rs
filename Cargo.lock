@@ -1598,6 +1598,7 @@ dependencies = [
  "modsecurity-collections",
  "modsecurity-compat",
  "modsecurity-native",
+ "modsecurity-openapi",
  "modsecurity-operators",
  "modsecurity-seclang",
  "modsecurity-transformations",

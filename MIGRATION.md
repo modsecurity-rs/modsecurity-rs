@@ -132,6 +132,7 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
 | — | libfuzzy | ssdeep in Rust (`modsecurity-operators/src/ssdeep.rs`), from the published description of the algorithm; its tests compare it with libfuzzy |
 | `libc`, `bstr` | — | POSIX calls; byte-string helpers |
 | `hpke`, `pkcs8`, `sec1`, `sha2`, `base64` (feature `audit-log-encryption`) | — | audit log encryption (new, not in C++): HPKE (RFC 9180) and the PEM keys of `openssl genpkey` |
+| `modsecurity-openapi` (feature `openapi`, default) | — | `SecOpenApiSpec` (new, not in C++): validation of the request against an OpenAPI document |
 | `jiff` | libc `localtime_r`/`strftime` | local time zone and timestamp formatting (C-locale output) |
 | `aho-corasick` | ACMP (`acmp.cc`) | the phrase matcher of `@pm` (an intentional deviation, see below) |
 | `prefix-trie`, `ipnet` | the crit-bit tree of `msc_tree.c` | the networks of an `@ipMatch` list (an intentional deviation, see below) |
@@ -1331,6 +1332,30 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   added with the owner's approval. Regression tests:
   `rules_set::score_removal_tests`,
   `rules_set::plan::folding_tests::the_folded_steps_of_a_phase`.
+- **Requests can be validated against an OpenAPI document:
+  `SecOpenApiSpec <file>`** (new, not in C++). The directive loads an
+  OpenAPI 3.0 or 3.1 document (JSON when the file name ends in `.json`,
+  YAML otherwise; a path relative to the configuration file), once per
+  rule set; a document that does not load is a configuration error. With
+  one, the engine finds the operation of each request and validates it
+  (crate `modsecurity-openapi`): the path, query, header and cookie
+  parameters before the rules of phase 1, the `Content-Type` and the body
+  before the rules of phase 2 when `SecRequestBodyAccess` is on (a body cut
+  at `SecRequestBodyLimit` by `ProcessPartial` is not validated: it is a
+  `body:` `body_size` violation). It blocks nothing by itself; rules decide,
+  with new variables: `OPENAPI_UNMATCHED` (`path` or `method` when no
+  operation matched; nothing is validated then), `OPENAPI_OPERATION` (the
+  path template that matched), `OPENAPI_ERROR` (`1`/`0`),
+  `OPENAPI_ERROR_MSG` (the messages, separated by `; `) and the collection
+  `OPENAPI_VIOLATIONS` (key `location:target`, such as `query:limit` or
+  `body:/items/0/name`; value `class[:detail]`, such as
+  `invalid_type:expected:integer`). Without the directive the variables
+  are empty and nothing changes. Built with the `openapi` feature (on by
+  default); without it the directive is refused. *Why:* a positive
+  security model for APIs, which the rules alone cannot express.
+  Regression tests: `openapi::transaction_tests`,
+  `regression/config-openapi.json`,
+  `parser::tests::openapi_spec_without_the_feature`.
  *C++:*
   `REQBODY_ERROR_MSG` is yajl's text with its trailing line feed ("JSON
   parsing error: parse error: trailing garbage\n", logged as `\x0a`), and

@@ -60,6 +60,7 @@ pub(crate) mod intervention;
 pub(crate) mod lua;
 #[cfg(feature = "tower")]
 pub mod middleware;
+pub(crate) mod openapi;
 pub(crate) mod operators;
 pub(crate) mod parser;
 pub(crate) mod phases;

@@ -262,6 +262,9 @@ settings! {
     httpbl_key: String,
     /// `SecGeoLookupDb`: shared with the rule sets this one is merged into.
     geo_db: Arc<GeoDb>,
+    /// `SecOpenApiSpec`: the document requests are validated against,
+    /// shared like `geo_db`.
+    openapi_spec: Arc<crate::openapi::OpenApiSpec>,
 }
 
 pub struct RulesSetProperties {

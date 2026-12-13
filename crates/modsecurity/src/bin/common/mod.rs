@@ -34,6 +34,9 @@ pub fn resources() -> Vec<&'static str> {
     if cfg!(feature = "libxml2") {
         r.push("libxml2");
     }
+    if cfg!(feature = "openapi") {
+        r.push("openapi");
+    }
     if cfg!(feature = "regex-dollar-endonly") {
         r.push("regex-dollar-endonly");
     }
