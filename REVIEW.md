@@ -404,3 +404,200 @@ link without nginx. The tests through nginx cover it.
 The Docker image as built by Docker (its nginx was built here the same way, with the patched
 OpenSSL and nginx-ssl-fingerprint, and passes the smoke and stress
 tests, also under valgrind).
+
+## Review of 2026-12-13 (readability, design, cleanliness)
+
+How it was made: five readers at `db2c781`, each of one part, reading
+and running nothing (the connector and the collections; the OpenAPI
+crate, new that day; the engine in two halves; the other crates).
+What a reader reported was read again, and a bug was reproduced by a
+test, before anything was changed. Not read: `variables/`,
+`inspection.rs`, `middleware.rs`, `http_support.rs`, `libinjection`, the
+test modules, `fuzz/`, the scripts of `test/` (except `bypass.py`).
+
+**Done** (branch `quality-13`; behavior changes in `MIGRATION.md` or, for
+the OpenAPI crate, in their commit):
+
+- Bugs, each reproduced by its test: an `Include` of a file with a space
+  or a parenthesis in its name loaded nothing, without an error; the log
+  line of a block had no `msg`, `data` or `severity` for a rule made to
+  block by `SecRuleUpdateActionById`; generated transaction ids collided
+  (one pair every three minutes at 1,000 requests a second).
+- OpenAPI: a property named like a schema keyword (`nullable`, `default`,
+  `enum`) was dropped or not rewritten; `%+A` was a percent-escape; a `+`
+  in a form value was a reserved character; only the first header or
+  cookie of a name was validated.
+- Connector: names, and three pieces of logic written once.
+- Dead code and stale comments (one commit).
+
+### R1. Bugs and gaps that are open
+
+- **A sealing failure of the audit log encryption writes an empty entry
+  and reports it saved.** `audit_log/format.rs:244-282`: the error leaves
+  `json_entry` through a captured variable and the entry becomes
+  `Vec::new()`, which the writers write (an empty file and an index line
+  in the concurrent log). Make `format::entry`/`json` return a `Result`
+  (`seal_entry(..) -> Result<SealedEntry, String>`, then an infallible
+  write), so that "Cannot save the audit log" reports it.
+- **A panic in a libxml2 callback aborts the process.**
+  `modsecurity-native/src/libxml2.rs:335-351, 486-524`: the `extern "C"`
+  trampolines call the caller's Rust (the SAX handler, the log closures)
+  and a panic at the edge of an `extern "C"` function aborts, outside of
+  what `catch_panic` of the C API and of the connector promise. No
+  reachable panic was found. `catch_unwind` in each trampoline, stop the
+  parser, `resume_unwind` after the libxml2 call.
+- **The origins of the cookies after a cookie without `=` are off.**
+  `transaction/request.rs:159-191` counts `len + 2` for such a cookie:
+  the `v<offset>,<len>` of every later cookie is one too far.
+  `sanitize::cookies` (`sanitize.rs:237-263`) has the same parsing,
+  right: one function for both.
+- **`MULTIPART_FILE_LIMIT_EXCEEDED` is computed and never set**
+  (`multipart/mod.rs:160, 614`; the variable exists in
+  `variables/table.rs:144`). Setting it shows rules a value they could
+  not see: a deliberate change.
+- **A body with a multipart content type in a build without libxml2,
+  when a rule chose XML,** is measured whole against the no-files limit
+  (`transaction/body.rs:19-34`): decide from `request_body_processor()`.
+
+### R2. Decisions for the owner
+
+- **`SecRuleEngine Off` and the rules of the connection phase.** Five
+  `process_*` functions return early when the engine is off;
+  `process_connection` does not (`transaction/request.rs:21-40`), so a
+  rule of phase 0 still runs its `setvar`, `ctl` and logging.
+- **The global `modsec` of a Lua script** (`lua/engine.rs:79-83,
+  155-157`): the registry table `luaL_msc` published as a global. No
+  upstream test reads it; only `lua/tests.rs` does. Looks like a C++
+  accident.
+- **OpenAPI:** what is its supported API. `validate_request`,
+  `ValidationResult`, the three `http_status`, `CompiledSpec::operation`
+  and `undeclared_query_parameters` are used by its own tests only (the
+  status policy is `rules/openapi.conf` here). A document of version 3.2
+  loads (`spec.rs:371`), where the docs say 3.0 and 3.1. A form field
+  `a[5]=1` is reported as `percent_encoding` (`form.rs:119`); several
+  types as `expected:(integer, null)` (`error.rs:90`): both are values a
+  rule matches.
+- **The `sanity-checks` and `ddebug` features of the connector**: two
+  compile-time switches of the C module. Neither is built or run by a
+  test.
+- **`removeWhitespace` deletes every 0xC2 byte** "as C++ does"
+  (`remove_whitespace.rs:12-15`): it damages the other two-byte UTF-8
+  characters. A transformation is detection: not touched.
+- **C++ accidents in debug log text that no test reads:** the load
+  errors written over the start of "XML: Failed to create validation
+  context." (`validate_schema.rs:146-157`), a literal `%s`
+  (`rbl.rs:158-160`).
+
+### R3. Design, by what it would simplify most
+
+Engine, request path:
+
+- **`ActionContext` has ten `ctl` setters that mirror `ctl::Change`**
+  (`actions/ctl.rs:156-195`, `actions/context.rs:154-208`): one
+  `CtlOverrides::apply(&Change)`. `parse_xml_into_args` is the one field
+  seeded from the rule set (the reason `CtlOverrides` needs `rules`), and
+  its enum exists twice (`ParseXmlIntoArgs`, body's `IntoArgs`).
+- **Whether a response body is kept or inspected: three predicates with
+  near names** (`transaction/response.rs:78-141`): one `enum
+  ResponseBodyUse { Ignored, CountedOnly, KeptForAudit, Inspected }`.
+- **"Rule engine off" written five times** (see R2): one `rules_run()`.
+- **`process_uri` and `add_request_header` are long** and mix offset
+  bases (`request.rs:44-213`): `off +` on a request line that is at 0.
+- **`phase::run` flattens a step into `(rule, chain, removed)` with an
+  empty chain as a dummy** that an `expect` of `RuleRun::new` would
+  panic on (`eval/phase.rs:31-46`). The evaluation-only types
+  (`TransformationResult`, `LogPoint`) live in `rule`.
+- **`LogProperties`**: three bits for a choice of two
+  (`instance.rs:21-34`); `enum ServerLogFormat`. A Rust API change.
+- **The two renderers of a rule message** (`rule/message/text.rs`,
+  `json.rs`): bare `200`s beside `REFERENCE_SHOWN`, `masks(t)` four
+  times a line, twelve temporary strings in `details`.
+- **`capture` and `multiMatch` are `RuleAction`s whose `evaluate` cannot
+  run**; `Sanitize::name()` has an `unreachable!` for a state its type
+  allows (`actions/sanitize.rs:78`).
+- **`SetVar::evaluate`** matches its operation twice
+  (`actions/set_var.rs:115-164`).
+- Names: `set_var::Collection` beside the storage trait; `Chain {
+  continued, is_continuation }`; `VariableSelector::{DictElement,
+  Regexp}` beside `Selector::{Key, Regex}`; the one-letter parameters of
+  `variables/` (`l`, `a`, `ke`).
+
+Engine, configuration:
+
+- **`find_resource` returns the name unexpanded**, and each caller pays
+  for it in its own words (`utils/system.rs:10-37`): return what was
+  found (a file, or the files of an expansion). The operators crate has
+  the same `ResourceLookup` struct a second time, and five operators
+  load a named resource in five ways with four wordings.
+- **Optional features are gated five ways** (lua: a disabled twin
+  module; maxmind: `cfg!`; openapi: paired functions; https-client: per
+  method; audit-log-encryption: 14 sites in 4 files, one a `#[cfg]` on
+  an `if let` in the middle of a function). The lua way for all.
+- **`AuditLog`**: `""` for "not set" in four strings and `Option` for
+  the rest; four `pub` fields and 14 one-line setters; `path1`/`path2`.
+- **Parser errors pass through four representations**
+  (`parser/build.rs`, `driver.rs`, `rules_set/mod.rs`): one `ParseError
+  { at, message }`; the joined text is pinned by upstream tests.
+- **`Link` is built in two passes with placeholder values**
+  (`rules_set/plan.rs:344-413`); its `Default` is unused.
+- **An operator is resolved by name twice** (`parser/build.rs:307-353`),
+  the second lookup with a failure that cannot happen.
+- **The analysis**: "pure" operators are a list of display names
+  (`analysis.rs:815-826`; a method of the trait); the skip a rule leaves
+  has four pairs of names (`skips_to`/`marker`/`skip_after`); `Removal`
+  takes a `bool` named `certainly`; `Walk::step` and `lint_rules` are
+  long, with tuples read as `.0`/`.2`.
+- **Three loaders of a file, two of a remote rule set**
+  (`rules_set/mod.rs:113-163`, `driver.rs:176`). The `Driver` builds
+  into a whole `RulesSet` of which it uses two fields.
+- **`DebugLog: Any`** only so that tests can downcast
+  (`debug_log.rs:16`); `test_support::Captured` shows the other way.
+- **Lua**: `&**t.borrow()` twelve times to log; `run_in` is 107 lines.
+- An `io::Error` is reported four ways, and not at all in
+  `utils/shared_files.rs:55, 92` ("Failed to open file: X", no reason).
+
+OpenAPI crate:
+
+- **`(root, schema)` through about 30 signatures, in two orders**:
+  a `SchemaRef { root, schema }` with `is_array()`, `items()`,
+  `property()`, `coerce()`. `coerce.rs` is two modules in one.
+- **A schema and its validator are two `Option`s that are both set or
+  both not**; the `encoding` object of a form is read as raw JSON for
+  every field of every request (`form.rs:96-135`), its styles compared
+  as strings where `ParamStyle` exists.
+- **`explode: Option<bool>` is read as three states at seven places**;
+  location and style are not checked together at load.
+- **The values of `OPENAPI_VIOLATIONS` are literals in six files**
+  (`"invalid_json"`, `"nesting"`, ...): one enum in `error.rs`.
+- **Everything in `spec.rs` is `pub`** in a private module, which puts
+  `jsonschema::Validator` and `mime::Mime` in the public surface.
+- **The engine matches the operation twice and splits the URI three
+  times a request** (`openapi/mod.rs:56-139`), with its own rule for an
+  absolute URI; it re-parses `Cookie` where the engine has
+  `REQUEST_COOKIES`.
+- Long functions: `compile_document` (133 lines), `decode_query`,
+  `decode_field`, `convert_object`; the four `validate_*_params` are one
+  loop four times. JSON-pointer tokens are escaped at two of seven
+  places.
+
+Other crates:
+
+- **The upload temp file is an `Arc` with a `Mutex` and two atomics for
+  no remaining reason** (`multipart/tmp_file.rs`): the parser can own
+  plain values and return them.
+- **"The parse failed" is a flag and a message, set as a pair at eight
+  places** (`multipart/mod.rs`); `fail` is also used for a notice that
+  is no error.
+- **Multipart offsets**: one value through two channels (`parse(..,
+  offset)` and `Context::offset()`), two bases in `value_offset`.
+  `Flag` (which variable) beside `Flags` (the parser's anomalies).
+- **The libxml2 wrapper is a two-step push API over input that is
+  always whole** (`libxml2.rs:431-559`): two `unsafe impl Send` go with
+  one-call functions. The external-entity policy is thread-local state
+  that two operators read back.
+- **`VariableValue::byte_summary`**: a cache slot whose meaning is a
+  convention of its one caller.
+- compat `json.rs`: a 125-line `parse` with one block six times.
+- Names from the C++ source in the body crate and the operators (`mpp`,
+  `nfiles`, `op_parm`, `cpfnumber`, ...). Test support of the body crate
+  is generic over a module for a comparison that is over.

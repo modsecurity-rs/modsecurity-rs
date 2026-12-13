@@ -50,4 +50,5 @@ maxminddb = { version = "0.32", optional = true }
 modsecurity-native = { path = "../modsecurity-native", features = ["testing", "libfuzzy"] }
 # The address families of inet_pton.
 libc = "0.2"
+# Seeded generated inputs for the tests that compare two implementations.
 rand = "0.9"

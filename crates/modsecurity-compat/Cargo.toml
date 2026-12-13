@@ -15,4 +15,5 @@ memchr = "2"
 [dev-dependencies]
 # inet_pton, which the address parsers are compared with.
 modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
+# Seeded generated inputs for the tests that compare with the C functions.
 rand = "0.9"
