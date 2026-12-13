@@ -269,11 +269,23 @@ the rules whose match is logged count: a rule with `nolog` (which implies
 `noauditlog`) is not listed. This leaves out, for instance, CRS's
 initialisation and paranoia level rules.
 
+modsecurity_triggered_tags
+--------------------------
+The tags of the rules of `$modsecurity_triggered_rules` (the rules that
+matched and are logged), separated by commas, or `-` when there are none.
+Each tag is listed once, in the order it first comes: a tag that several
+rules have, such as CRS's `OWASP_CRS` or `paranoia-level/1`, is listed once.
+A tag with a macro (`tag:'%{TX.0}'`) is listed as the match expanded it; an
+empty tag is left out, and a tag with a comma in it is listed as it is. For
+a CRS SQL injection at PL1, for instance (rules `942100,949110`):
+`application-multi,language-multi,platform-multi,attack-sqli,paranoia-level/1,OWASP_CRS,capec/1000/152/248/66,PCI/6.5.2,anomaly-evaluation`.
+
 ```nginx
 log_format modsec '$remote_addr [$time_local] "$request" $status '
                   'intervention=$modsecurity_intervention '
                   'deny=$modsecurity_deny '
-                  'rules=$modsecurity_triggered_rules';
+                  'rules=$modsecurity_triggered_rules '
+                  'tags=$modsecurity_triggered_tags';
 
 server {
     listen 8080;
@@ -286,12 +298,12 @@ server {
 Notes:
 
 * A request ModSecurity does not inspect (`modsecurity off`, a subrequest)
-  has `0`, `0` and `-`.
+  has `0`, `0`, `-` and `-`.
 * The values show what ModSecurity has done so far. In the access log that
   is everything. A variable evaluated earlier, by `add_header` for example,
   does not yet show what comes later. In a `modsecurity_tx_var` or
   `modsecurity_transaction_id`, evaluated before ModSecurity has seen the
-  request, the values are `0`, `0` and `-`.
+  request, the values are `0`, `0`, `-` and `-`.
 * After an `error_page`, the values are those of the original request,
   whose transaction the error page shares.
 

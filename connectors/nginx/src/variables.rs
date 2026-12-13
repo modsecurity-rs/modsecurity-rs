@@ -6,13 +6,14 @@
 //! | `$modsecurity_intervention` | `1` when ModSecurity interrupted the request with a disruptive action (`deny`, `drop`, `redirect`, a `block` that is one of those, a body limit that rejects), else `0` |
 //! | `$modsecurity_deny` | as `$modsecurity_intervention`, without `redirect` |
 //! | `$modsecurity_triggered_rules` | the ids of the rules that matched and were logged, in the order they first matched, separated by commas; `-` when there are none |
+//! | `$modsecurity_triggered_tags` | the tags of those rules (macros expanded), each once, in the order they first come, separated by commas; `-` when there are none |
 //!
 //! A request ModSecurity does not inspect (`modsecurity off`, a
-//! subrequest) has `0`, `0` and `-`. The values are what ModSecurity did so
+//! subrequest) has `0`, `0`, `-` and `-`. The values are what ModSecurity did so
 //! far: evaluated before the end of the request (in `add_header`, say), they
 //! do not have what comes later.
 
-use core::fmt::Write;
+use core::hash::Hash;
 use std::collections::HashSet;
 
 use nginx_sys::{
@@ -27,10 +28,11 @@ use crate::nginx::{Request, catch_panic};
 type Handler = unsafe extern "C" fn(*mut ngx_http_request_t, *mut ngx_http_variable_value_t, usize) -> ngx_int_t;
 
 /// The variables, by name.
-const VARIABLES: [(&str, Handler); 3] = [
+const VARIABLES: [(&str, Handler); 4] = [
     ("modsecurity_intervention", intervention),
     ("modsecurity_deny", deny),
     ("modsecurity_triggered_rules", triggered_rules),
+    ("modsecurity_triggered_tags", triggered_tags),
 ];
 
 /// Adds the variables to nginx's (the module's `preconfiguration`).
@@ -117,6 +119,16 @@ unsafe extern "C" fn triggered_rules(
     unsafe { get(r, v, "$modsecurity_triggered_rules", |ctx| ctx.map_or_else(|| b"-".to_vec(), rule_ids)) }
 }
 
+/// `$modsecurity_triggered_tags`
+unsafe extern "C" fn triggered_tags(
+    r: *mut ngx_http_request_t,
+    v: *mut ngx_http_variable_value_t,
+    _: usize,
+) -> ngx_int_t {
+    // SAFETY: called by nginx.
+    unsafe { get(r, v, "$modsecurity_triggered_tags", |ctx| ctx.map_or_else(|| b"-".to_vec(), rule_tags)) }
+}
+
 /// The ids of the rules whose messages the transaction kept, each once, in
 /// the order of their first message, separated by commas; `-` for none.
 ///
@@ -125,14 +137,34 @@ unsafe extern "C" fn triggered_rules(
 /// initialisation and paranoia level rules) has none. A rule with
 /// `multiMatch` has one per match, hence the deduplication.
 fn rule_ids(ctx: &Ctx) -> Vec<u8> {
-    let mut seen = HashSet::new();
-    let mut ids = String::new();
     let messages = ctx.modsec_transaction.rule_messages();
-    for id in messages.iter().filter_map(|m| m.rule_id()).filter(|&id| seen.insert(id)) {
-        if !ids.is_empty() {
-            ids.push(',');
+    each_once(messages.iter().filter_map(|m| m.rule_id()), |out, id| out.extend_from_slice(id.to_string().as_bytes()))
+}
+
+/// The tags of the rules of [`rule_ids`], as their messages have them
+/// (macros expanded), each once, in the order they first come, separated by
+/// commas; `-` for none. An empty tag is left out; a tag with a comma is
+/// written as it is.
+fn rule_tags(ctx: &Ctx) -> Vec<u8> {
+    let messages = ctx.modsec_transaction.rule_messages();
+    let tags = messages.iter().flat_map(|m| m.tags()).filter(|tag| !tag.is_empty());
+    each_once(tags, |out, tag| out.extend_from_slice(tag))
+}
+
+/// `items`, each written once by `write`, in the order they first come,
+/// separated by commas; `-` when there are none.
+fn each_once<T: Eq + Hash>(items: impl Iterator<Item = T>, mut write: impl FnMut(&mut Vec<u8>, &T)) -> Vec<u8> {
+    let mut seen = HashSet::new();
+    let mut list = Vec::new();
+    for item in items {
+        if seen.contains(&item) {
+            continue;
         }
-        let _ = write!(ids, "{id}");
+        if !list.is_empty() {
+            list.push(b',');
+        }
+        write(&mut list, &item);
+        seen.insert(item);
     }
-    if ids.is_empty() { b"-".to_vec() } else { ids.into_bytes() }
+    if list.is_empty() { b"-".to_vec() } else { list }
 }

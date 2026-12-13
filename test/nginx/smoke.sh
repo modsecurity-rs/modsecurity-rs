@@ -74,8 +74,8 @@ SecRequestBodyLimitAction Reject
 SecResponseBodyAccess On
 SecResponseBodyMimeType text/plain
 # phase 1: deny and redirect
-SecRule REQUEST_URI "@beginsWith /deny" "id:1001,phase:1,deny,status:403"
-SecRule REQUEST_URI "@beginsWith /quiet" "id:1090,phase:1,deny,status:403,nolog"
+SecRule REQUEST_URI "@beginsWith /deny" "id:1001,phase:1,deny,status:403,tag:deny-tag"
+SecRule REQUEST_URI "@beginsWith /quiet" "id:1090,phase:1,deny,status:403,nolog,tag:quiet-tag"
 SecRule REQUEST_URI "@beginsWith /redirect" "id:1002,phase:1,redirect:http://example.com/target"
 # An intervention under "satisfy any", a redirect of phase 3, a redirect
 # to a URL with the client's line ends in it.
@@ -132,9 +132,10 @@ SecRule REQUEST_URI "@beginsWith /txvar" "id:1019,phase:1,deny,status:403,chain"
     SecRule TX:tenant "@streq blocked-tenant"
 # The variables: a deny followed by an error_page
 SecRule REQUEST_URI "@beginsWith /vars-errpage/" "id:1021,phase:1,deny,status:403"
-# - a rule that matches twice (multiMatch), and another one: each id once
-SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1022,phase:1,pass,log,multiMatch,t:none,t:lowercase"
-SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1023,phase:2,pass,log"
+# - a rule that matches twice (multiMatch), and another one: each id once,
+#   and each tag once (a tag with a macro is expanded)
+SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1022,phase:1,pass,log,multiMatch,t:none,t:lowercase,tag:shared,tag:'case-%{REQUEST_HEADERS.X-Case}'"
+SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1023,phase:2,pass,log,tag:second,tag:shared"
 # - a variable of the module in a modsecurity_tx_var, evaluated before
 #   ModSecurity has a transaction
 SecRule REQUEST_URI "@beginsWith /vars-txvar/" "id:1024,phase:1,deny,status:409,chain"
@@ -170,7 +171,7 @@ error_log $work/logs/error.log info;
 events { worker_connections 64; }
 http {
     access_log $work/logs/access.log;
-    log_format vars '\$http_x_case intervention=\$modsecurity_intervention deny=\$modsecurity_deny rules=\$modsecurity_triggered_rules';
+    log_format vars '\$http_x_case intervention=\$modsecurity_intervention deny=\$modsecurity_deny rules=\$modsecurity_triggered_rules tags=\$modsecurity_triggered_tags';
     client_body_temp_path $work/tmp/client_body;
     proxy_temp_path $work/tmp/proxy;
     fastcgi_temp_path $work/tmp/fastcgi;
@@ -437,16 +438,16 @@ vars_line() {
     done
     if [ "$line" = "$1 $2" ]; then pass "variables: $1"; else fail "variables: $1" "got '$line', expected '$1 $2'"; fi
 }
-vars_line clean 'intervention=0 deny=0 rules=-'
-vars_line deny 'intervention=1 deny=1 rules=1001'
-vars_line quiet 'intervention=1 deny=1 rules=-'
-vars_line redirect 'intervention=1 deny=0 rules=1002'
-vars_line logged 'intervention=0 deny=0 rules=1020'
-vars_line errpage 'intervention=1 deny=1 rules=1021'
-vars_line off 'intervention=0 deny=0 rules=-'
-vars_line MULTI 'intervention=0 deny=0 rules=1022,1023'
-vars_line txvar 'intervention=0 deny=0 rules=-'
-vars_line bodylimit 'intervention=1 deny=1 rules=-'
+vars_line clean 'intervention=0 deny=0 rules=- tags=-'
+vars_line deny 'intervention=1 deny=1 rules=1001 tags=deny-tag'
+vars_line quiet 'intervention=1 deny=1 rules=- tags=-'
+vars_line redirect 'intervention=1 deny=0 rules=1002 tags=-'
+vars_line logged 'intervention=0 deny=0 rules=1020 tags=-'
+vars_line errpage 'intervention=1 deny=1 rules=1021 tags=-'
+vars_line off 'intervention=0 deny=0 rules=- tags=-'
+vars_line MULTI 'intervention=0 deny=0 rules=1022,1023 tags=shared,case-MULTI,second'
+vars_line txvar 'intervention=0 deny=0 rules=- tags=-'
+vars_line bodylimit 'intervention=1 deny=1 rules=- tags=-'
 
 # WebSocket, through a proxied echo backend (test/nginx/websocket.py).
 # ModSecurity inspects the handshake, a GET request, and its 101 response;
@@ -487,9 +488,9 @@ if command -v python3 > /dev/null; then
     else
         pass "WebSocket: no rule saw a message"
     fi
-    vars_line ws 'intervention=0 deny=0 rules=-'
-    vars_line ws-deny 'intervention=1 deny=1 rules=1030'
-    vars_line ws-101 'intervention=1 deny=1 rules=1032'
+    vars_line ws 'intervention=0 deny=0 rules=- tags=-'
+    vars_line ws-deny 'intervention=1 deny=1 rules=1030 tags=-'
+    vars_line ws-101 'intervention=1 deny=1 rules=1032 tags=-'
 else
     echo "skipped WebSocket: no python3"
 fi

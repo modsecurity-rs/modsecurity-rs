@@ -170,6 +170,12 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   the context is made, so that no variable handler reads the context while
   the access handler changes it. Checked by `test/nginx/smoke.sh` (the
   `variables` checks).
+- **`$modsecurity_triggered_tags` (not in the C module).** The tags of the
+  same messages (`RuleMessage::tags`, macros expanded), each once, in the
+  order they first come, separated by commas, or `-`; an empty tag is left
+  out. Checked by `test/nginx/smoke.sh` (the `variables` checks: a tag of
+  a `nolog` rule is not listed, a tag two rules share and the tags of a
+  `multiMatch` rule come once, a tag's macro is expanded).
 
 - **A response denied in phase 3 says `Connection: close`.** *C:* the 403
   (or redirect) that replaces the response is sent with `Connection:
