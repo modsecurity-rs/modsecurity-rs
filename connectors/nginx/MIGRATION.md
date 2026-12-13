@@ -176,6 +176,14 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   out. Checked by `test/nginx/smoke.sh` (the `variables` checks: a tag of
   a `nolog` rule is not listed, a tag two rules share and the tags of a
   `multiMatch` rule come once, a tag's macro is expanded).
+- **`$modsecurity_tx_<name>` (not in the C module).** A prefix variable:
+  the value of `TX:<name>` so far (`Transaction::tx_var`; names ignore
+  case), not found (`-` in a log) when it is not set or the request has no
+  context. For a score the rules compute (a bot score, CRS's anomaly
+  score) in the access log. Checked by `test/nginx/smoke.sh` (the
+  `variables` checks: a key set with another case, a value set before a
+  deny that is still there after the `error_page` redirect, `-` when it is
+  not set).
 
 - **A response denied in phase 3 says `Connection: close`.** *C:* the 403
   (or redirect) that replaces the response is sent with `Connection:

@@ -343,6 +343,20 @@ impl<'r> Request<'r> {
         true
     }
 
+    /// Sets the variable value `v` to not found (nginx writes `-` for it
+    /// in a log).
+    ///
+    /// # Safety
+    /// `v` must be the value nginx called a variable handler with, for this
+    /// request.
+    pub unsafe fn set_variable_not_found(&self, v: *mut ngx_http_variable_value_t) {
+        // SAFETY: per the contract.
+        let v = unsafe { &mut *v };
+        v.set_valid(0);
+        v.set_no_cacheable(0);
+        v.set_not_found(1);
+    }
+
     // --- The connection --------------------------------------------------
 
     /// The log of the connection.

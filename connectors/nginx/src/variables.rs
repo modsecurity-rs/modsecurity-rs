@@ -7,9 +7,10 @@
 //! | `$modsecurity_deny` | as `$modsecurity_intervention`, without `redirect` |
 //! | `$modsecurity_triggered_rules` | the ids of the rules that matched and were logged, in the order they first matched, separated by commas; `-` when there are none |
 //! | `$modsecurity_triggered_tags` | the tags of those rules (macros expanded), each once, in the order they first come, separated by commas; `-` when there are none |
+//! | `$modsecurity_tx_<key>` | the value of `TX:<key>` (keys ignore case); not found (`-` in a log) when it is not set |
 //!
 //! A request ModSecurity does not inspect (`modsecurity off`, a
-//! subrequest) has `0`, `0`, `-` and `-`. The values are what ModSecurity did so
+//! subrequest) has `0`, `0`, `-` and `-`, and no `TX`. The values are what ModSecurity did so
 //! far: evaluated before the end of the request (in `add_header`, say), they
 //! do not have what comes later.
 
@@ -17,8 +18,8 @@ use core::hash::Hash;
 use std::collections::HashSet;
 
 use nginx_sys::{
-    NGX_ERROR, NGX_HTTP_VAR_NOCACHEABLE, NGX_OK, ngx_conf_t, ngx_http_add_variable, ngx_http_request_t,
-    ngx_http_variable_value_t, ngx_int_t, ngx_str_t, ngx_uint_t,
+    NGX_ERROR, NGX_HTTP_VAR_NOCACHEABLE, NGX_HTTP_VAR_PREFIX, NGX_OK, ngx_conf_t, ngx_http_add_variable,
+    ngx_http_request_t, ngx_http_variable_value_t, ngx_int_t, ngx_str_t, ngx_uint_t,
 };
 
 use crate::context::Ctx;
@@ -27,24 +28,33 @@ use crate::nginx::{Request, catch_panic};
 /// A variable handler, as nginx calls it.
 type Handler = unsafe extern "C" fn(*mut ngx_http_request_t, *mut ngx_http_variable_value_t, usize) -> ngx_int_t;
 
-/// The variables, by name.
-const VARIABLES: [(&str, Handler); 4] = [
-    ("modsecurity_intervention", intervention),
-    ("modsecurity_deny", deny),
-    ("modsecurity_triggered_rules", triggered_rules),
-    ("modsecurity_triggered_tags", triggered_tags),
+/// The variables, by name, and whether the name is a prefix
+/// (`$modsecurity_tx_<key>`).
+const VARIABLES: [(&str, Handler, bool); 5] = [
+    ("modsecurity_intervention", intervention, false),
+    ("modsecurity_deny", deny, false),
+    ("modsecurity_triggered_rules", triggered_rules, false),
+    ("modsecurity_triggered_tags", triggered_tags, false),
+    (TX_PREFIX, tx, true),
 ];
+
+/// The prefix of `$modsecurity_tx_<key>`.
+const TX_PREFIX: &str = "modsecurity_tx_";
 
 /// Adds the variables to nginx's (the module's `preconfiguration`).
 ///
 /// # Safety
 /// `cf` must be the http configuration.
 pub unsafe fn add_variables(cf: *mut ngx_conf_t) -> ngx_int_t {
-    for (name, handler) in VARIABLES {
+    for (name, handler, prefix) in VARIABLES {
         let mut name = ngx_str_t { len: name.len(), data: name.as_ptr() as *mut u8 };
-        // SAFETY: per the contract. nginx copies the name; it only reads it.
         // Not cacheable: the values change while the request goes on.
-        let v = unsafe { ngx_http_add_variable(cf, &mut name, NGX_HTTP_VAR_NOCACHEABLE as ngx_uint_t) };
+        let mut flags = NGX_HTTP_VAR_NOCACHEABLE;
+        if prefix {
+            flags |= NGX_HTTP_VAR_PREFIX;
+        }
+        // SAFETY: per the contract. nginx copies the name; it only reads it.
+        let v = unsafe { ngx_http_add_variable(cf, &mut name, flags as ngx_uint_t) };
         if v.is_null() {
             return NGX_ERROR as ngx_int_t;
         }
@@ -65,6 +75,21 @@ unsafe fn get(
     name: &str,
     value: impl FnOnce(Option<&Ctx>) -> Vec<u8>,
 ) -> ngx_int_t {
+    // SAFETY: per the contract.
+    unsafe { get_optional(r, v, name, |ctx| Some(value(ctx))) }
+}
+
+/// As [`get`], for a variable that may have no value: nginx takes `None` as
+/// not found.
+///
+/// # Safety
+/// Called by nginx, from a variable handler, with its arguments.
+unsafe fn get_optional(
+    r: *mut ngx_http_request_t,
+    v: *mut ngx_http_variable_value_t,
+    name: &str,
+    value: impl FnOnce(Option<&Ctx>) -> Option<Vec<u8>>,
+) -> ngx_int_t {
     // SAFETY: nginx calls a variable handler with a valid request.
     let Some(request) = (unsafe { Request::new(r) }) else {
         return NGX_ERROR as ngx_int_t;
@@ -82,7 +107,11 @@ unsafe fn get(
             // values of the configuration are evaluated before the context
             // exists (`Ctx::create`).
             let ctx = unsafe { Ctx::find(&request).as_ref() };
-            let value = value(ctx);
+            let Some(value) = value(ctx) else {
+                // SAFETY: the value nginx called the handler with.
+                unsafe { request.set_variable_not_found(v) };
+                return NGX_OK as ngx_int_t;
+            };
             // SAFETY: the value nginx called the handler with.
             if unsafe { request.set_variable(v, &value) } { NGX_OK as ngx_int_t } else { NGX_ERROR as ngx_int_t }
         },
@@ -127,6 +156,26 @@ unsafe extern "C" fn triggered_tags(
 ) -> ngx_int_t {
     // SAFETY: called by nginx.
     unsafe { get(r, v, "$modsecurity_triggered_tags", |ctx| ctx.map_or_else(|| b"-".to_vec(), rule_tags)) }
+}
+
+/// `$modsecurity_tx_<key>`: nginx gives a prefix variable's handler the
+/// name it was asked for, as an `ngx_str_t *` in `data`.
+unsafe extern "C" fn tx(r: *mut ngx_http_request_t, v: *mut ngx_http_variable_value_t, data: usize) -> ngx_int_t {
+    // SAFETY: nginx calls the handler of a prefix variable with the name of
+    // the variable, which lives at least as long as the call.
+    let name = unsafe { (data as *const ngx_str_t).as_ref() };
+    let name: &[u8] = match name {
+        // SAFETY: an nginx string: `len` bytes at `data`.
+        Some(name) if !name.data.is_null() => unsafe { core::slice::from_raw_parts(name.data, name.len) },
+        _ => &[],
+    };
+    let key = name.get(TX_PREFIX.len()..).unwrap_or_default();
+    // SAFETY: called by nginx.
+    unsafe {
+        get_optional(r, v, "$modsecurity_tx_", |ctx| {
+            ctx.and_then(|ctx| ctx.transaction.tx_var(key)).map(<[u8]>::to_vec)
+        })
+    }
 }
 
 /// The ids of the rules whose messages the transaction kept, each once, in

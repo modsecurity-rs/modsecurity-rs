@@ -616,6 +616,23 @@ mod tests {
         assert!(has_log(&t, "Saving variable: TX:ssl_ja4 with value: t13d1516h2"));
     }
 
+    /// `tx_var` reads what the rules (or the connector) set in `TX`, under
+    /// any case of its key (nginx's `$modsecurity_tx_<key>`).
+    #[test]
+    fn a_tx_var_for_the_connector() {
+        let ms = ModSecurity::new();
+        let mut rules = crate::test_support::rules();
+        rules.load("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,setvar:tx.Bot_Score=+3\"\n").unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        assert_eq!(t.tx_var(b"bot_score"), None);
+        t.set_tx_var(b"ssl_ja4", b"t13d1516h2");
+        t.process_request_headers();
+        assert_eq!(t.tx_var(b"bot_score"), Some(&b"3"[..]));
+        assert_eq!(t.tx_var(b"BOT_SCORE"), Some(&b"3"[..]));
+        assert_eq!(t.tx_var(b"ssl_ja4"), Some(&b"t13d1516h2"[..]));
+    }
+
     /// Why the response body is not inspected, in words.
     #[test]
     fn response_body_disabled() {

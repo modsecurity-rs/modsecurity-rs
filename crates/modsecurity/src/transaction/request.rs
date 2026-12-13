@@ -324,4 +324,11 @@ impl Transaction<'_> {
             self.eval.tx_set_before_rules = true;
         }
     }
+
+    /// The value of `TX:key` so far (keys ignore case), for the connector
+    /// to give to the server: nginx's `$modsecurity_tx_<key>`, a score the
+    /// rules computed for the access log, for instance.
+    pub fn tx_var(&self, key: &[u8]) -> Option<&[u8]> {
+        self.collections.tx.get(key)
+    }
 }

@@ -280,12 +280,21 @@ empty tag is left out, and a tag with a comma in it is listed as it is. For
 a CRS SQL injection at PL1, for instance (rules `942100,949110`):
 `application-multi,language-multi,platform-multi,attack-sqli,paranoia-level/1,OWASP_CRS,capec/1000/152/248/66,PCI/6.5.2,anomaly-evaluation`.
 
+modsecurity_tx_*name*
+--------------------
+The value of `TX:name` as the rules have set it so far, a score for
+instance: `$modsecurity_tx_bot_score` is `TX:bot_score`. Names ignore
+case, as `TX` keys do. When the variable is not set, the nginx variable is
+not found, which a log writes as `-`. It is the other direction of
+`modsecurity_tx_var`, which gives the rules a value from nginx.
+
 ```nginx
 log_format modsec '$remote_addr [$time_local] "$request" $status '
                   'intervention=$modsecurity_intervention '
                   'deny=$modsecurity_deny '
                   'rules=$modsecurity_triggered_rules '
-                  'tags=$modsecurity_triggered_tags';
+                  'tags=$modsecurity_triggered_tags '
+                  'anomaly=$modsecurity_tx_blocking_inbound_anomaly_score';
 
 server {
     listen 8080;
@@ -298,7 +307,7 @@ server {
 Notes:
 
 * A request ModSecurity does not inspect (`modsecurity off`, a subrequest)
-  has `0`, `0`, `-` and `-`.
+  has `0`, `0`, `-` and `-`, and no `$modsecurity_tx_*name*`.
 * The values show what ModSecurity has done so far. In the access log that
   is everything. A variable evaluated earlier, by `add_header` for example,
   does not yet show what comes later. In a `modsecurity_tx_var` or
