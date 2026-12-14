@@ -242,16 +242,20 @@ fn json_headers(g: &mut JsonGen, headers: Vec<(Vec<u8>, Vec<u8>)>) {
 /// leaves the encrypted parts out (part H keeps its messages, their request
 /// data masked) and has the sealed one in `transaction.encrypted`.
 pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
-    let encrypted = t.rules.properties.audit_log.encrypted_parts() & parts;
+    let encrypted_parts = t.rules.properties.audit_log.encrypted_parts();
+    let encrypted = encrypted_parts & parts;
+    // The query string of the URI is of part B, and the URI is written
+    // with or without part B: it is hidden with B encrypted, logged or not.
+    let hidden = encrypted | (encrypted_parts & Parts::B);
     if encrypted.is_empty() {
-        return json_entry(t, parts, Parts::empty(), |_| Ok(()));
+        return json_entry(t, parts, hidden, |_| Ok(()));
     }
     #[cfg(feature = "audit-log-encryption")]
     if let Some((key, cipher)) = t.rules.properties.audit_log.encryption() {
         let whole = json_entry(t, parts, Parts::empty(), |_| Ok(()));
         let whole = whole.strip_suffix(b"\n").unwrap_or(&whole);
         let mut failed = None;
-        let entry = json_entry(t, parts, encrypted, |g| {
+        let entry = json_entry(t, parts, hidden, |g| {
             g.string(b"encrypted");
             super::encryption::write_sealed_entry(g, key, cipher, encrypted, t.id.as_bytes(), whole)
                 .map_err(|error| failed = Some(error))
@@ -269,10 +273,11 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         "Audit log parts {} are left out: SecAuditLogEncryptedParts without SecAuditLogEncryptionKey.",
         encrypted.letters()
     );
-    json_entry(t, parts, encrypted, |_| Ok(()))
+    json_entry(t, parts, hidden, |_| Ok(()))
 }
 
-/// The JSON entry with `parts`, without what `hidden` (of `parts`) has;
+/// The JSON entry with `parts`, without what `hidden` has (the parts of
+/// it that are in `parts`, and with part B the query string of the URI);
 /// `end` writes the last keys of `transaction`.
 fn json_entry(
     t: &Transaction<'_>,

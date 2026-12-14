@@ -227,6 +227,26 @@ fn the_request_body_parts_are_encrypted_together() {
     assert!(!native.contains("-C--"), "{native}");
 }
 
+/// The query string follows part B when part B is not among the parts
+/// that are logged too: the URI is written in every entry. (It was in
+/// clear then: `SecAuditLogEncryptedParts B` with the parts `AFHZ`.)
+#[test]
+fn the_query_string_follows_part_b_when_b_is_not_logged() {
+    let ms = ModSecurity::new();
+    let key = "SecAuditLogEncryptionKey KEYS/x25519-public.pem\n";
+    for (encrypted, hidden) in [("B", true), ("BC", true), ("C", false)] {
+        let rules = rules(&format!("{key}SecAuditLogEncryptedParts {encrypted}"));
+        let t = login(&ms, &rules);
+        // Without part B, with a part that is encrypted (C) and without.
+        for parts in ["AFHZ", "ACFHZ"] {
+            let entry = json(&t, parts);
+            assert_eq!(!entry.contains("secret-token"), hidden, "{encrypted} {parts}: {entry}");
+            let uri = if hidden { "\"uri\":\"/login\"" } else { "\"uri\":\"/login?token=secret-token\"" };
+            assert!(entry.contains(uri), "{encrypted} {parts}: {entry}");
+        }
+    }
+}
+
 /// The index line of a Concurrent log takes the referer, the user agent,
 /// the user and the query string from part B.
 #[test]

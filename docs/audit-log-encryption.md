@@ -86,7 +86,7 @@ What changes when a part is encrypted:
 
 | Part | Left out of the clear entry |
 |---|---|
-| B | `request.headers`; `request.uri` loses its query string |
+| B | `request.headers`; `request.uri` loses its query string (also when part B is not among the parts logged) |
 | C, I | `request.body`; C and I are both the request body, so either one encrypts both |
 | E | `response.body` |
 | F | `response.headers` |
