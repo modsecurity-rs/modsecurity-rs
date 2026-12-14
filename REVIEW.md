@@ -787,7 +787,7 @@ the request where a backend may take another, and resolves it quietly.
 - **TX-7 (fixed). The response media type is not trimmed**
   (`transaction/response.rs:45-49`): `text/html ; charset=utf-8` is not
   a listed type, and its body is not inspected.
-- **TX-8. The JSON audit log entry can be invalid UTF-8**
+- **TX-8 (fixed). The JSON audit log entry can be invalid UTF-8**
   (`audit_log/format.rs:312-346`): the URI, the response body and the
   response headers are written raw, the request's through
   `to_hex_if_needed`. A client can make its own entry unreadable to a

@@ -896,6 +896,44 @@ mod tests {
         assert!(!json.contains("\"time\":"), "{json}");
     }
 
+    /// The JSON entry is valid UTF-8 whatever bytes the client and the
+    /// backend sent: a byte that is not of a UTF-8 character is written
+    /// `\xHH`, as the request headers have it. (The URI, the response
+    /// headers, the response body and the data of a rule message were
+    /// written as they were: a client could make the entry of its own
+    /// request one that a JSON parser refuses.)
+    #[test]
+    fn the_json_entry_is_valid_utf8() {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        let conf = "SecRuleEngine On\nSecRequestBodyAccess On\nSecResponseBodyAccess On\n\
+            SecRule ARGS:a \"@rx .\" \"id:1,phase:2,pass,log,msg:'m %{MATCHED_VAR}',logdata:'%{MATCHED_VAR}'\"";
+        rules.load(conf).unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/p\xff?a=q\xfe", b"POST", b"1.1");
+        t.add_request_header(b"Host", b"h\xfd");
+        t.add_request_header(b"Content-Type", b"text/plain");
+        t.process_request_headers();
+        t.append_request_body(b"b\xfc");
+        t.process_request_body();
+        t.add_response_header(b"X-R\xfb", b"r\xfa");
+        t.process_response_headers(200, "HTTP 1.1");
+        t.append_response_body("caf\u{e9} \u{5e9} b".as_bytes());
+        t.append_response_body(b"\xf9");
+        t.append_response_body(b"\xf9");
+        t.process_response_body();
+        t.process_logging();
+        let entry = format::json(&t, Parts::all());
+        let entry = String::from_utf8(entry).unwrap_or_else(|e| panic!("{}", String::from_utf8_lossy(e.as_bytes())));
+        modsecurity_compat::json::parse_tree(entry.trim_end().as_bytes()).unwrap();
+        // What is UTF-8 is written as it is.
+        for part in
+            [r#""uri":"/p\\xff?a=q\\xfe""#, "\"body\":\"caf\u{e9} \u{5e9} b\\\\xf9\\\\xf9\"", r#""X-R\\xfb":"r\\xfa""#]
+        {
+            assert!(entry.contains(part), "{part}: {entry}");
+        }
+    }
+
     /// A header that occurs more than once is one key of the JSON audit
     /// log, where the first of them was: its values in the order they
     /// came, joined by `, ` (RFC 9110, section 5.3), under the name as it

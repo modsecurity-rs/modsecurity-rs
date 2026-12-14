@@ -2058,6 +2058,19 @@ semantics).
   Regression test:
   `transaction::response::tests::the_media_type_is_without_white_space`.
 
+- **The JSON audit log entry is UTF-8** (2026-12-14). *C++ and
+  before:* the URI, the response headers, the response body and the
+  message of a rule (`msg` with a macro) were written with the bytes
+  they have; one byte that is not UTF-8 in the URI and the entry was not
+  JSON to a parser that checks (a log shipper drops it): a client could
+  keep its request out of what reads the log. The request headers and
+  body were already written with `\xHH`. *Now:* the writer of the entry
+  writes every byte that is not of a UTF-8 character as the text
+  `\xHH`; what is UTF-8 is written as before (a response body in UTF-8
+  stays readable). Regression tests:
+  `audit_log::tests::the_json_entry_is_valid_utf8`, and
+  `json::tests::gen_writes_utf8` of `modsecurity-compat`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

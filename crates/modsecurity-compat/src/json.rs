@@ -2,8 +2,9 @@
 //! library: what it accepts, what it produces and its error texts.
 //!
 //! * [`JsonGen`] mirrors `yajl_gen` with the options used by ModSecurity
-//!   (compact output, no UTF-8 validation, `/` not escaped), producing byte
-//!   strings.
+//!   (compact output, `/` not escaped), producing byte strings. Unlike
+//!   yajl with those options, what it writes is UTF-8: a byte that is not
+//!   of a UTF-8 character is written `\xHH`.
 //! * [`parse`] mirrors `yajl_parse` + `yajl_complete_parse` with the default
 //!   options (UTF-8 validated strings, no comments, no trailing garbage, no
 //!   partial values), driving a [`JsonHandler`] like yajl's callbacks.
@@ -115,22 +116,31 @@ impl JsonGen {
     }
 }
 
-/// yajl's string escaping (`yajl_string_encode` without solidus escaping).
+/// yajl's string escaping (`yajl_string_encode` without solidus escaping),
+/// for what is UTF-8 in `s`. A byte that is not of a UTF-8 character is
+/// written as the text `\xHH` (yajl writes it as it is: the output was
+/// then not JSON, which is UTF-8).
 fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
-    for &c in s {
-        match c {
-            b'\r' => out.extend_from_slice(b"\\r"),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            b'"' => out.extend_from_slice(b"\\\""),
-            0x0c => out.extend_from_slice(b"\\f"),
-            0x08 => out.extend_from_slice(b"\\b"),
-            b'\t' => out.extend_from_slice(b"\\t"),
-            c if c < 0x20 => {
-                out.extend_from_slice(b"\\u00");
-                out.extend_from_slice(&crate::chars::hex_upper(c));
+    for chunk in s.utf8_chunks() {
+        for &c in chunk.valid().as_bytes() {
+            match c {
+                b'\r' => out.extend_from_slice(b"\\r"),
+                b'\n' => out.extend_from_slice(b"\\n"),
+                b'\\' => out.extend_from_slice(b"\\\\"),
+                b'"' => out.extend_from_slice(b"\\\""),
+                0x0c => out.extend_from_slice(b"\\f"),
+                0x08 => out.extend_from_slice(b"\\b"),
+                b'\t' => out.extend_from_slice(b"\\t"),
+                c if c < 0x20 => {
+                    out.extend_from_slice(b"\\u00");
+                    out.extend_from_slice(&crate::chars::hex_upper(c));
+                }
+                c => out.push(c),
             }
-            c => out.push(c),
+        }
+        for &c in chunk.invalid() {
+            out.extend_from_slice(b"\\\\x");
+            out.extend_from_slice(&crate::chars::hex_lower(c));
         }
     }
 }
@@ -708,6 +718,29 @@ pub fn parse_tree(input: &[u8]) -> Result<JsonValue, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A string is written as UTF-8: its characters as they are, the bytes
+    /// that are not of one as `\xHH`.
+    #[test]
+    fn gen_writes_utf8() {
+        let mut g = JsonGen::new();
+        g.string("caf\u{e9} \u{5e9} \u{1f600}".as_bytes());
+        assert_eq!(g.as_bytes(), "\"caf\u{e9} \u{5e9} \u{1f600}\"".as_bytes());
+        // A byte alone, a character cut short, an overlong form, a surrogate.
+        for (bytes, written) in [
+            (&b"a\xffb"[..], r#""a\\xffb""#),
+            (b"\xc3", r#""\\xc3""#),
+            (b"\xe2\x82", r#""\\xe2\\x82""#),
+            (b"\xc0\xaf", r#""\\xc0\\xaf""#),
+            (b"\xed\xa0\x80", r#""\\xed\\xa0\\x80""#),
+            (b"\xc3\xa9\x80\n", "\"\u{e9}\\\\x80\\n\""),
+        ] {
+            let mut g = JsonGen::new();
+            g.string(bytes);
+            assert_eq!(std::str::from_utf8(g.as_bytes()), Ok(written));
+            assert!(parse_tree(g.as_bytes()).is_ok());
+        }
+    }
 
     #[test]
     fn gen_compact() {
