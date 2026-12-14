@@ -690,10 +690,11 @@ mod tests {
     }
 
     /// A quote from the request cannot close a field of the log line (log
-    /// forging, owasp-modsecurity/ModSecurity#3601): in `msg` the values
-    /// of its macros, and the host name and the uri, write their quotes
-    /// and backslashes `\x22` and `\x5c`, as `data` does. The rule's own
-    /// text is as written, and the message the other outputs read is the
+    /// forging, owasp-modsecurity/ModSecurity#3601, GHSA-9346-fcqm-h4vp):
+    /// `msg`, the host name, the uri, the transaction id, and the variable
+    /// and value of the match message write each `"` as `\x22`, in the
+    /// text logs and in the JSON audit log. Backslashes are as they came:
+    /// the format of 3.0.18. The message the other outputs read is the
     /// value as it came. (A URI `/a"] [id "1` added a field.)
     #[test]
     fn a_quote_from_the_request_does_not_close_a_field() {
@@ -705,7 +706,7 @@ mod tests {
                  SecRule REQUEST_URI \"@contains /a\" \"id:7,phase:1,pass,msg:'seen \\\"%{REQUEST_URI}\\\" in %{REQUEST_HEADERS.Host}'\"\n",
             )
             .unwrap();
-        let mut t = Transaction::new(&ms, &rules, None);
+        let mut t = Transaction::with_id(&ms, &rules, "id\"] [id \"3", None);
         t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
         t.set_request_host_name("h\"] [id \"2");
         t.process_uri(b"/a\"]%20[id%20\"1\\", b"GET", b"1.1");
@@ -713,12 +714,16 @@ mod tests {
         t.process_request_headers();
         let rm = &t.rule_messages()[0];
         let line = rm.error_log(&t);
-        assert!(line.contains(r#"[msg "seen \"/a\x22] [id \x221\x5c\" in x\x22y"]"#), "{line}");
+        assert!(line.contains(r#"[msg "seen \\x22/a\x22] [id \x221\\\x22 in x\x22y"]"#), "{line}");
         assert!(line.contains(r#"[hostname "h\x22] [id \x222"]"#), "{line}");
-        assert!(line.contains(r#"[uri "/a\x22] [id \x221\x5c"]"#), "{line}");
-        assert!(line.contains(r#"against variable `REQUEST_URI' (Value: `/a\x22] [id \x221\x5c' )"#), "{line}");
+        assert!(line.contains(r#"[uri "/a\x22] [id \x221\"]"#), "{line}");
+        assert_eq!(line.matches(r#"[unique_id "id\x22] [id \x223"]"#).count(), 2, "{line}");
+        let matched = r#"against variable `REQUEST_URI' (Value: `/a\x22] [id \x221\' )"#;
+        assert!(line.contains(matched), "{line}");
         assert_eq!(line.matches("[id \"").count(), 1, "{line}");
         assert_eq!(rm.message(), br#"seen \"/a"] [id "1\\" in x"y"#);
+        // The JSON audit log has the same match message.
+        assert!(String::from_utf8_lossy(&rm.match_message()).contains(matched));
     }
 
     /// The reference keeps its first 200 bytes and counts the rest: the

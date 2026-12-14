@@ -2,6 +2,8 @@
 //! and splitting with the corner cases of `std::string::find` and
 //! `std::getline`, the log escaping and truncation, C string views.
 
+use std::borrow::Cow;
+
 /// Whether `x` is an octal digit.
 #[inline]
 pub fn isodigit(x: u8) -> bool {
@@ -114,6 +116,25 @@ pub fn to_hex_limited(amount: usize, s: &[u8], escape_spec: bool) -> String {
     res.truncate(amount);
     res.push_str(&format!(" ({} characters omitted)", escaped_len - amount));
     res
+}
+
+/// `value` with each `"` written `\x22`, for a value that a log line puts
+/// between quotes: a value of the request cannot close its field and add
+/// fields of its own (log forging). Backslashes stay as they are, so a
+/// value without a quote is written as it always was (the format of
+/// libmodsecurity 3.0.18, which its tests read).
+pub fn escape_quotes(value: &[u8]) -> Cow<'_, [u8]> {
+    if !value.contains(&b'"') {
+        return Cow::Borrowed(value);
+    }
+    let mut escaped = Vec::with_capacity(value.len() + 8);
+    for &byte in value {
+        match byte {
+            b'"' => escaped.extend_from_slice(b"\\x22"),
+            byte => escaped.push(byte),
+        }
+    }
+    Cow::Owned(escaped)
 }
 
 /// The position of the first `needle` in `haystack` at or after `pos`

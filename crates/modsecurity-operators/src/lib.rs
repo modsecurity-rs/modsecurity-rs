@@ -208,22 +208,40 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
     /// The text logged for a match of `value` in the variable `key`;
     /// `param` is the parameter as the message shows it.
     fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
-        match_message(self.name(), param, key, value)
+        let from_request = self.param().is_some_and(Param::is_expanded_in_message);
+        match_message(self.name(), MessageParam { shown: param, from_request }, key, value)
     }
 }
 
-/// The usual match message of an operator called `name`.
-pub fn match_message(name: &str, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
-    use modsecurity_compat::chars::{limit_to, to_hex_if_needed, to_hex_limited};
+/// The parameter of an operator in its match message.
+#[derive(Debug, Clone, Copy)]
+pub struct MessageParam<'a> {
+    /// The parameter as the message shows it.
+    pub shown: &'a [u8],
+    /// Whether it is the parameter with its macros expanded, and so can
+    /// hold values of the request.
+    pub from_request: bool,
+}
+
+/// The usual match message of an operator called `name`. What comes from
+/// the request (the variable, its value, a parameter with its macros
+/// expanded) has its quotes escaped ([`escape_quotes`]), after it is cut
+/// to its length, so that an escape is never cut; a parameter the rule
+/// wrote is as written.
+///
+/// [`escape_quotes`]: modsecurity_compat::chars::escape_quotes
+pub fn match_message(name: &str, param: MessageParam<'_>, key: &[u8], value: &[u8]) -> Vec<u8> {
+    use modsecurity_compat::chars::{escape_quotes, limit_to, to_hex_if_needed, to_hex_limited};
+    let shown = limit_to(200, param.shown);
     let mut ret = Vec::new();
     ret.extend_from_slice(b"Matched \"Operator `");
     ret.extend_from_slice(name.as_bytes());
     ret.extend_from_slice(b"' with parameter `");
-    ret.extend_from_slice(&limit_to(200, param));
+    ret.extend_from_slice(if param.from_request { escape_quotes(&shown) } else { Cow::Borrowed(&shown[..]) }.as_ref());
     ret.extend_from_slice(b"' against variable `");
-    ret.extend_from_slice(to_hex_if_needed(key, false).as_bytes());
+    ret.extend_from_slice(&escape_quotes(to_hex_if_needed(key, false).as_bytes()));
     ret.extend_from_slice(b"' (Value: `");
-    ret.extend_from_slice(to_hex_limited(100, value, false).as_bytes());
+    ret.extend_from_slice(&escape_quotes(to_hex_limited(100, value, false).as_bytes()));
     ret.extend_from_slice(b"' )");
     ret
 }

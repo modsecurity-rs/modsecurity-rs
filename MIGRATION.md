@@ -1796,6 +1796,9 @@ semantics).
   letters of the message's own words. *Why:* a log line must say what
   the rule set wrote, not what the request wrote. Regression test:
   `rule::message::tests::a_quote_from_the_request_does_not_close_a_field`.
+  *Changed on 2026-12-14* to the format 3.0.18 chose for the same fix
+  (GHSA-9346-fcqm-h4vp under "The advisories of 3.0.18"): only the quote
+  is escaped, in all of `msg`, and in the JSON audit log too.
 - **A `setvar` of `SecDefaultAction` or `SecRuleUpdateActionById` runs on
   every match.** *C++:* the `setvar`s a rule got from `SecDefaultAction`
   or `SecRuleUpdateActionById` ran with its other actions, once, when its
@@ -2216,6 +2219,26 @@ this code did not have. The connector's are in
   <line>`. Tests: upstream's `operator-ipMatch-nul.json` (6 cases
   failed), `operator-ipMatchFromFile.json` (1 failed) and
   `unit/operator-ipmatch-nul.json`; `ip_match::tests::a_value_with_a_nul_byte`.
+
+- **GHSA-9346-fcqm-h4vp, a quote from the request in a field of a log
+  line** (fixed here before, see "A quote from the request cannot close
+  a field of a log line"; the format is now the one of 3.0.18). Upstream
+  fixed the same thing another way, and its 9 tests read its format.
+  *Here, before:* `"` and `\` of request values were written `\x22` and
+  `\x5c`; in `msg` only the values of its macros; the JSON audit log had
+  the match message as it came (JSON escapes the quotes itself); the
+  transaction id was written as it is. *Now:* only `"` is written
+  `\x22`, and a backslash stays (a line without a quote is what it
+  always was); all of `msg` is escaped, the rule's own quotes too; the
+  match message is escaped where it is made, so the JSON audit log has
+  the same text as the others (variable, value, and a parameter with its
+  macros expanded, each cut to its length first); and `[unique_id "..."]`
+  is escaped, as a connector can take the id from the request. A field
+  still cannot be closed. What is lost: `\x22` in a log no longer says
+  whether the request had a quote or the four characters. Tests:
+  upstream's `issue-3601.json` (9 cases failed) and
+  `misc-escaped-quote-after-macro-expansion.json`;
+  `rule::message::tests::a_quote_from_the_request_does_not_close_a_field`.
 
 ## Verification
 

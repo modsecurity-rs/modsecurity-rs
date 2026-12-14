@@ -122,7 +122,11 @@ impl Operator {
     pub fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
         match self {
             Operator::Matcher(op) => op.resolve_match_message(param, key, value),
-            _ => modsecurity_operators::match_message(self.name(), param, key, value),
+            _ => {
+                let from_request = self.param().is_some_and(Param::is_expanded_in_message);
+                let param = modsecurity_operators::MessageParam { shown: param, from_request };
+                modsecurity_operators::match_message(self.name(), param, key, value)
+            }
         }
     }
 }
