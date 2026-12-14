@@ -364,7 +364,10 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   value is an address or it is not. Note for rules on client-supplied
   values (a forwarded-for header): a value followed by a NUL byte no
   longer matches the address before it. Regression test:
-  `ip_set::tests::nul_bytes`.
+  `ip_set::tests::nul_bytes`. *Changed for the value on 2026-12-14*
+  (GHSA-xf4x-wc54-3v5x under "The advisories of 3.0.18"): the list is as
+  described here; of a value with a NUL byte the part before it is looked
+  up, and a negated rule matches it.
 - **Which rule ids are accepted.** *C++:* the `id` action reads its
   value as a floating point number (`std::stod`) and accepts it when that
   number prints back as the same text with 40 significant digits. Of the
@@ -834,8 +837,9 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `@ipMatch`/`@ipMatchFromFile` refuse a bad pattern or entry with an
   empty error message. *Here:* all three refuse the rule with "Invalid
   regular expression: <pattern>" (as `@rx`), `@verifyCC` gives the same
-  message, and an invalid `@ipMatch` list fails with "Invalid IP address
-  or network: <first invalid entry>". *Why:* a rule that can never match
+  message, and an invalid `@ipMatch` list fails with `IPmatch: could not
+  add entry "<first invalid entry>" from: <its line>` (the wording of
+  3.0.18, which one of its tests reads). *Why:* a rule that can never match
   is a configuration mistake, and an empty message does not say what is
   wrong. Regression tests: `invalid_pattern` in verify_ssn, verify_cpf and
   verify_svnr; `verify_cc::tests::verify_cc`, `ip_match::tests::ip_match`.
@@ -2193,6 +2197,25 @@ this code did not have. The connector's are in
   (23 cases failed); `normalise_path::tests::a_name_that_ends_in_dots_is_a_name`,
   `in_place_is_the_path_of_its_segments` (the function against the path
   made of the list of its segments, on 200,000 generated paths).
+
+- **GHSA-xf4x-wc54-3v5x, `@ipMatch`, `@ipMatchFromFile` and `@ipMatchF`
+  on a value with a NUL byte** (not the same here; changed to what
+  3.0.18 does). *C++ up to 3.0.17:* the value ended at its first NUL
+  byte, so `!@ipMatch 10.0.0.0/8` (a list of allowed addresses) let
+  `10.0.0.1\0x` through. *Here, before:* a value with a NUL byte was no
+  address and matched no list: the negated rule matched it (no bypass),
+  but `@ipMatch 10.0.0.0/8` on a list of refused addresses did not match
+  `10.0.0.1\0x`, which an application that reads C strings takes as
+  10.0.0.1. *Now, as 3.0.18:* a rule that is not negated looks up the
+  part before the NUL byte, and a negated rule matches every value with
+  a NUL byte; both say so in the debug log at level 1. More is refused,
+  with one exception that upstream's test asks for: a rule that is not
+  negated and relaxes (`@ipMatch 10.0.0.0/8` with `ctl:ruleRemoveById`)
+  now applies to `10.0.0.1\0x`, as it did in C++. Also: an invalid entry
+  of a list is reported as `IPmatch: could not add entry "<entry>" from:
+  <line>`. Tests: upstream's `operator-ipMatch-nul.json` (6 cases
+  failed), `operator-ipMatchFromFile.json` (1 failed) and
+  `unit/operator-ipmatch-nul.json`; `ip_match::tests::a_value_with_a_nul_byte`.
 
 ## Verification
 

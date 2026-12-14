@@ -56,23 +56,23 @@ impl IpSet {
 
     /// Adds the comma separated entries of `entries`, without the
     /// whitespace around each (empty ones are skipped). An invalid entry
-    /// is an error that names it; the entries before it stay.
+    /// is an error that names it and `entries` (the wording is the one an
+    /// upstream regression test reads); the entries before it stay.
     fn add_entries(&mut self, entries: &[u8]) -> Result<(), String> {
-        entries
-            .split(|&c| c == b',')
-            .map(<[u8]>::trim_ascii)
-            .filter(|entry| !entry.is_empty())
-            .try_for_each(|entry| self.add_entry(entry))
-    }
-
-    /// Adds an address or a network.
-    fn add_entry(&mut self, entry: &[u8]) -> Result<(), String> {
-        match parse_entry(entry) {
-            Some(IpNet::V4(net)) => self.v4.insert(net),
-            Some(IpNet::V6(net)) => self.v6.insert(net),
-            None => return Err(format!("Invalid IP address or network: {}", String::from_utf8_lossy(entry))),
-        };
-        Ok(())
+        entries.split(|&c| c == b',').map(<[u8]>::trim_ascii).filter(|entry| !entry.is_empty()).try_for_each(|entry| {
+            match parse_entry(entry) {
+                Some(IpNet::V4(net)) => self.v4.insert(net),
+                Some(IpNet::V6(net)) => self.v6.insert(net),
+                None => {
+                    return Err(format!(
+                        "IPmatch: could not add entry \"{}\" from: {}",
+                        String::from_utf8_lossy(entry),
+                        String::from_utf8_lossy(entries)
+                    ));
+                }
+            };
+            Ok(())
+        })
     }
 
     /// Whether `ip` is one of the addresses, or in one of the networks, of
