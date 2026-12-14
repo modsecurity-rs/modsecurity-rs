@@ -72,19 +72,12 @@ impl Transaction<'_> {
         self.rules.properties.settings.response_body_access == Some(true)
     }
 
-    /// Whether the response body is kept when it is appended: with
-    /// `SecResponseBodyAccess On`, unless its content type is not one of
-    /// those listed. (After `SecResponseBodyMimeTypesClear` the body is
-    /// kept, for the audit log, but not inspected, as in C++.)
-    pub(crate) fn response_body_kept(&self) -> bool {
-        self.response_body_access() && self.response_type() != ResponseType::NotListed
-    }
-
     /// Whether the rules of phase 4 will have the body of this response:
     /// with `SecResponseBodyAccess On` and a content type of
-    /// `SecResponseBodyMimeType`. For a connector, once the response
-    /// headers are given: a body that is inspected has to come whole (not
-    /// as the ranges a client asks for).
+    /// `SecResponseBodyMimeType`. Only such a body is kept when it is
+    /// appended. For a connector, once the response headers are given: a
+    /// body that is inspected has to come whole (not as the ranges a
+    /// client asks for).
     pub fn response_body_is_inspected(&self) -> bool {
         self.response_body_access() && matches!(self.response_type(), ResponseType::Any | ResponseType::Listed)
     }
@@ -141,19 +134,25 @@ impl Transaction<'_> {
         true
     }
 
-    /// Adds `buf` to the response body, within `SecResponseBodyLimit`,
-    /// when its content type is inspected. Returns `false` when the body
-    /// limit was hit and only a part was kept
-    /// (`SecResponseBodyLimitAction ProcessPartial`); see
+    /// Adds `buf` to the response body, within `SecResponseBodyLimit`.
+    /// Returns `false` when the body limit was hit and only a part was
+    /// kept (`SecResponseBodyLimitAction ProcessPartial`); see
     /// `append_body` for the limit actions.
     ///
-    /// Without `SecResponseBodyAccess On` the bytes are not kept (the
-    /// rules and the audit log have no response body); they are counted,
-    /// and the limit applies to the count as it does to a body that is
-    /// kept.
+    /// A body no rule will be given is not kept (the audit log has no
+    /// response body either), and has no limit: with the rule engine off,
+    /// without `SecResponseBodyAccess On`, or with a content type that is
+    /// not inspected.
     pub fn append_response_body(&mut self, buf: &[u8]) -> bool {
-        let props = &self.rules.properties;
-        if self.response_type() == ResponseType::NotListed {
+        if self.rule_engine() == RuleEngine::Disabled {
+            crate::ms_dbg!(self, 4, "Not appending response body. Rule engine disabled.");
+            return true;
+        }
+        if !self.response_body_access() {
+            crate::ms_dbg!(self, 4, "Not appending response body. Response body access is disabled.");
+            return true;
+        }
+        if matches!(self.response_type(), ResponseType::NotListed | ResponseType::Cleared) {
             crate::ms_dbg!(
                 self,
                 4,
@@ -167,8 +166,8 @@ impl Transaction<'_> {
             self,
             9,
             "Appending response body: {} bytes. Limit set to: {}",
-            buf.len() + self.http.response_body.len() + self.http.response_body_not_kept,
-            props.settings.response_body_limit.unwrap_or(0)
+            buf.len() + self.http.response_body.len(),
+            self.body_limit(BodyDirection::Response)
         );
         self.append_body(BodyDirection::Response, buf)
     }
@@ -240,8 +239,10 @@ mod tests {
         let kept = !t.response_body().is_empty();
         t.process_response_body();
         let inspected = t.intervention().is_some_and(|i| i.status == 403);
-        // What the transaction says after the headers is what happens.
+        // What the transaction says after the headers is what happens,
+        // and a body is kept when it is inspected.
         assert_eq!(said, inspected, "{loads:?}");
+        assert_eq!(kept, inspected, "{loads:?}");
         (kept, inspected)
     }
 
@@ -251,9 +252,9 @@ mod tests {
         assert_eq!(kept_and_inspected(&[]), (true, true));
         assert_eq!(kept_and_inspected(&["SecResponseBodyMimeType TEXT/Plain"]), (true, true));
         assert_eq!(kept_and_inspected(&["SecResponseBodyMimeType text/html"]), (false, false));
-        // A cleared list keeps the body (for the audit log) but inspects
-        // none.
-        assert_eq!(kept_and_inspected(&["SecResponseBodyMimeTypesClear"]), (true, false));
+        // A cleared list inspects no type. (Its bodies were kept, for the
+        // audit log.)
+        assert_eq!(kept_and_inspected(&["SecResponseBodyMimeTypesClear"]), (false, false));
     }
 
     /// The type of a response is its media type without the white space
@@ -300,8 +301,8 @@ mod tests {
     /// Without `SecResponseBodyAccess On` the engine is not given the
     /// response body: it keeps none, and the audit log has none to write
     /// (part E), whatever `SecResponseBodyMimeType` lists. With access,
-    /// the listed types decide as before. (The body was kept and logged
-    /// without access; owasp-modsecurity/ModSecurity#2425.)
+    /// the listed types decide. (The body was kept and logged without
+    /// access; owasp-modsecurity/ModSecurity#2425, GHSA-chwp-3pfw-qxhq.)
     #[test]
     fn a_response_body_without_access_is_not_kept_nor_logged() {
         let with_body =
@@ -314,7 +315,7 @@ mod tests {
         };
         assert_eq!(seen("SecResponseBodyAccess On"), with_body);
         assert_eq!(seen("SecResponseBodyAccess On\nSecResponseBodyMimeType text/plain"), with_body);
-        assert_eq!(seen("SecResponseBodyAccess On\nSecResponseBodyMimeTypesClear"), with_body);
+        assert_eq!(seen("SecResponseBodyAccess On\nSecResponseBodyMimeTypesClear"), without);
         assert_eq!(seen("SecResponseBodyAccess On\nSecResponseBodyMimeType text/html"), without);
         for config in [
             "SecResponseBodyAccess Off",
@@ -326,19 +327,87 @@ mod tests {
             assert_eq!(seen(config), without, "{config}");
         }
 
-        // The limit counts the bytes that are not kept: a response over
-        // `SecResponseBodyLimit` is rejected with or without access (and
-        // not at all when its type is not listed).
-        let limit = "SecResponseBodyLimit 5\nSecResponseBodyLimitAction Reject\n";
-        assert!(kept_and_logged(&format!("{limit}SecResponseBodyAccess On")).3);
-        let (kept, .., interrupted) = kept_and_logged(&format!("{limit}SecResponseBodyAccess Off"));
-        assert_eq!((kept, interrupted), (Vec::new(), true));
-        assert!(!kept_and_logged(&format!("{limit}SecResponseBodyAccess Off\nSecResponseBodyMimeType text/html")).3);
+        // The limit is of the body that is kept: a response over
+        // `SecResponseBodyLimit` is rejected with access, when its type is
+        // inspected, and not otherwise. `Reject` is what the limit does
+        // when no action is set.
+        for limit in ["SecResponseBodyLimit 5\nSecResponseBodyLimitAction Reject\n", "SecResponseBodyLimit 5\n"] {
+            assert!(kept_and_logged(&format!("{limit}SecResponseBodyAccess On")).3);
+            let (kept, .., interrupted) = kept_and_logged(&format!("{limit}SecResponseBodyAccess Off"));
+            assert_eq!((kept, interrupted), (Vec::new(), false));
+            assert!(!kept_and_logged(&format!("{limit}SecResponseBodyAccess On\nSecResponseBodyMimeType text/html")).3);
+            assert!(!kept_and_logged(&format!("{limit}SecResponseBodyAccess On\nSecResponseBodyMimeTypesClear")).3);
+        }
         // `ProcessPartial` and a rule engine that only detects keep the
         // body up to the limit: nothing without access.
         let partial = "SecResponseBodyLimit 5\nSecResponseBodyLimitAction ProcessPartial\n";
         assert_eq!(kept_and_logged(&format!("{partial}SecResponseBodyAccess On")).0, b"a sec");
         assert_eq!(kept_and_logged(&format!("{partial}SecResponseBodyAccess Off")).0, b"");
+    }
+
+    /// The bodies of a request and of a response of `size` bytes each,
+    /// given in pieces of 64 KB under `config`: what is kept of each, and
+    /// the status of the intervention.
+    fn kept_of_bodies(config: &str, size: usize) -> (usize, usize, Option<u16>) {
+        let ms = ModSecurity::new();
+        let mut rules = RulesSet::new();
+        rules.load(config).unwrap();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"POST", b"1.1");
+        t.add_request_header(b"Content-Type", b"text/plain");
+        t.process_request_headers();
+        let body = vec![b'a'; size];
+        for piece in body.chunks(65_536) {
+            t.append_request_body(piece);
+        }
+        t.process_request_body();
+        let request = t.request_body_length();
+        t.add_response_header(b"Content-Type", b"text/plain");
+        t.process_response_headers(200, "HTTP 1.1");
+        for piece in body.chunks(65_536) {
+            t.append_response_body(piece);
+        }
+        t.process_response_body();
+        (request, t.response_body_length(), t.intervention().map(|i| i.status))
+    }
+
+    /// A limit that is not set is the default of ModSecurity v2 (128 MB
+    /// for a request, 512 KB for a response), not "no limit", and a limit
+    /// rejects unless `ProcessPartial` is asked for. A body no rule is
+    /// given (the engine off, no access) is not kept and has no limit.
+    /// (libmodsecurity 3.0.18, GHSA-chwp-3pfw-qxhq: a configuration with
+    /// `SecResponseBodyAccess On` and no limit kept responses of any size
+    /// in memory.)
+    #[test]
+    fn a_limit_that_is_not_set_is_the_default() {
+        const KB: usize = 1024;
+        let on = "SecRuleEngine On\nSecResponseBodyAccess On\n";
+        assert_eq!(kept_of_bodies(on, 512 * KB), (512 * KB, 512 * KB, None));
+        assert_eq!(kept_of_bodies(on, 512 * KB + 1), (512 * KB + 1, 512 * KB, Some(403)));
+        let partial = format!("{on}SecResponseBodyLimitAction ProcessPartial\n");
+        assert_eq!(kept_of_bodies(&partial, 600 * KB), (600 * KB, 512 * KB, None));
+        // 0 is no limit.
+        let unlimited = format!("{on}SecResponseBodyLimit 0\n");
+        assert_eq!(kept_of_bodies(&unlimited, 600 * KB), (600 * KB, 600 * KB, None));
+        // Rules that only detect see the body up to the limit.
+        let detect = "SecRuleEngine DetectionOnly\nSecResponseBodyAccess On\nSecRequestBodyLimit 10\n";
+        assert_eq!(kept_of_bodies(detect, 600 * KB), (10, 512 * KB, None));
+        // A request body limit without an action rejects.
+        let limit = "SecRuleEngine On\nSecRequestBodyLimit 10\n";
+        assert_eq!(kept_of_bodies(limit, 11).2, Some(403));
+
+        // No rule is given these bodies: none is kept, whatever the limit.
+        let small = "SecRequestBodyLimit 10\nSecResponseBodyLimit 10\n";
+        for config in [
+            format!("SecRuleEngine Off\nSecResponseBodyAccess On\n{small}"),
+            format!("SecRuleEngine On\nSecRequestBodyAccess Off\n{small}"),
+            format!(
+                "SecRuleEngine On\nSecResponseBodyAccess On\n{small}SecAction \"id:1,phase:1,pass,nolog,ctl:ruleEngine=Off\""
+            ),
+            format!("SecRuleEngine On\n{small}SecAction \"id:1,phase:1,pass,nolog,ctl:requestBodyAccess=Off\""),
+        ] {
+            assert_eq!(kept_of_bodies(&config, 600 * KB), (0, 0, None), "{config}");
+        }
     }
 
     #[test]

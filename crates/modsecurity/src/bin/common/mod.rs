@@ -17,7 +17,9 @@ pub const KWHT: &str = "\x1B[37m";
 /// The optional features this build has, named like the `resource` field of
 /// the test cases.
 pub fn resources() -> Vec<&'static str> {
-    let mut r = Vec::new();
+    // The regular expressions are PCRE2's, of a version (10.34 and later)
+    // that has the assertions written with letters, `(*plb:...)`.
+    let mut r = vec!["pcre2"];
     if cfg!(feature = "maxmind") {
         r.push("geoip-or-maxmind");
         r.push("maxmind");

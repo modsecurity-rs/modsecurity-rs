@@ -82,10 +82,18 @@ impl BodyProcessor {
 
 /// Which body a piece is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BodyDirection {
+pub(crate) enum BodyDirection {
     Request,
     Response,
 }
+
+/// `SecRequestBodyLimit` when it is not set: 128 MB, as ModSecurity v2
+/// and libmodsecurity from 3.0.18.
+const REQUEST_BODY_DEFAULT_LIMIT: u64 = 134_217_728;
+
+/// `SecResponseBodyLimit` when it is not set: 512 KB, as ModSecurity v2
+/// and libmodsecurity from 3.0.18.
+const RESPONSE_BODY_DEFAULT_LIMIT: u64 = 524_288;
 
 /// The HTTP exchange as the connector reported it, and what is derived
 /// from it directly (decoded URIs, the bodies, the status code).
@@ -105,9 +113,6 @@ pub(crate) struct HttpData {
     pub(crate) uri_no_query_string_decoded: Vec<u8>,
     pub(crate) request_body: Vec<u8>,
     pub(crate) response_body: Vec<u8>,
-    /// The bytes of the response body that were given and not kept (no
-    /// `SecResponseBodyAccess On`): they count for `SecResponseBodyLimit`.
-    pub(crate) response_body_not_kept: usize,
     /// Combined size of all arguments (`ARGS_COMBINED_SIZE`).
     pub(crate) args_combined_size: usize,
     /// The status of the response: 200 until the response headers (or
@@ -288,7 +293,6 @@ impl<'a> Transaction<'a> {
                 uri_no_query_string_decoded: Vec::new(),
                 request_body: Vec::new(),
                 response_body: Vec::new(),
-                response_body_not_kept: 0,
                 args_combined_size: 0,
                 http_code_returned: 200,
             },
@@ -352,22 +356,24 @@ impl<'a> Transaction<'a> {
         crate::eval::run_phase(self.rules, phase, folded, self);
     }
 
-    /// The length of the request body or of the response body so far:
-    /// what counts for its limit.
-    fn body_len(&self, direction: BodyDirection) -> usize {
+    /// The body of the request or of the response as kept so far.
+    fn body_mut(&mut self, direction: BodyDirection) -> &mut Vec<u8> {
         match direction {
-            BodyDirection::Request => self.http.request_body.len(),
-            BodyDirection::Response => self.http.response_body.len() + self.http.response_body_not_kept,
+            BodyDirection::Request => &mut self.http.request_body,
+            BodyDirection::Response => &mut self.http.response_body,
         }
     }
 
-    /// Adds `piece` to a body. A response body the engine has no access
-    /// to is only counted.
-    fn extend_body(&mut self, direction: BodyDirection, piece: &[u8]) {
+    /// `SecRequestBodyLimit` or `SecResponseBodyLimit` in bytes, 0 for no
+    /// limit. A limit that is not set is the default of ModSecurity v2
+    /// ([`REQUEST_BODY_DEFAULT_LIMIT`], [`RESPONSE_BODY_DEFAULT_LIMIT`]):
+    /// a configuration that says nothing does not keep a body of any size
+    /// in memory.
+    pub(crate) fn body_limit(&self, direction: BodyDirection) -> u64 {
+        let settings = &self.rules.properties.settings;
         match direction {
-            BodyDirection::Request => self.http.request_body.extend_from_slice(piece),
-            BodyDirection::Response if self.response_body_kept() => self.http.response_body.extend_from_slice(piece),
-            BodyDirection::Response => self.http.response_body_not_kept += piece.len(),
+            BodyDirection::Request => settings.request_body_limit.unwrap_or(REQUEST_BODY_DEFAULT_LIMIT),
+            BodyDirection::Response => settings.response_body_limit.unwrap_or(RESPONSE_BODY_DEFAULT_LIMIT),
         }
     }
 
@@ -387,25 +393,26 @@ impl<'a> Transaction<'a> {
         }
     }
 
-    /// Adds `buf` to a body. Past the body's limit, `INBOUND_DATA_ERROR`
-    /// (`OUTBOUND_DATA_ERROR`) is 1 and the limit action decides:
+    /// Adds `buf` to a body. Past the body's limit ([`Self::body_limit`]),
+    /// `INBOUND_DATA_ERROR` (`OUTBOUND_DATA_ERROR`) is 1 and the limit
+    /// action decides:
     ///
     /// - `ProcessPartial`: the body is kept up to the limit; returns
     ///   `false`.
-    /// - `Reject`: with the rule engine `On`, the transaction is
-    ///   interrupted with a 403. Otherwise the body is kept up to the limit,
-    ///   so that rules that only detect see what `On` would reject.
-    /// - none: the piece is dropped.
+    /// - `Reject`, and no action set (the default of ModSecurity v2): with
+    ///   the rule engine `On`, the transaction is interrupted with a 403.
+    ///   Otherwise the body is kept up to the limit, so that rules that
+    ///   only detect see what `On` would reject.
     fn append_body(&mut self, direction: BodyDirection, buf: &[u8]) -> bool {
         let settings = &self.rules.properties.settings;
-        let (limit, action, kind) = match direction {
-            BodyDirection::Request => (settings.request_body_limit, settings.request_body_limit_action, "Request"),
-            BodyDirection::Response => (settings.response_body_limit, settings.response_body_limit_action, "Response"),
+        let (action, kind) = match direction {
+            BodyDirection::Request => (settings.request_body_limit_action, "Request"),
+            BodyDirection::Response => (settings.response_body_limit_action, "Response"),
         };
-        let limit = usize::try_from(limit.unwrap_or(0)).unwrap_or(usize::MAX);
-        let current_size = self.body_len(direction);
+        let limit = usize::try_from(self.body_limit(direction)).unwrap_or(usize::MAX);
+        let current_size = self.body_mut(direction).len();
         if limit == 0 || current_size + buf.len() <= limit {
-            self.extend_body(direction, buf);
+            self.body_mut(direction).extend_from_slice(buf);
             return true;
         }
 
@@ -413,15 +420,15 @@ impl<'a> Transaction<'a> {
         crate::ms_dbg!(self, 5, "{} body is bigger than the maximum expected.", kind);
         let keep_up_to_limit = |t: &mut Self| {
             let n = limit.saturating_sub(current_size).min(buf.len());
-            t.extend_body(direction, &buf[..n]);
+            t.body_mut(direction).extend_from_slice(&buf[..n]);
         };
-        match action {
-            Some(BodyLimitAction::ProcessPartial) => {
+        match action.unwrap_or(BodyLimitAction::Reject) {
+            BodyLimitAction::ProcessPartial => {
                 keep_up_to_limit(self);
                 crate::ms_dbg!(self, 5, "{} body limit is marked to process partial", kind);
                 false
             }
-            Some(BodyLimitAction::Reject) => {
+            BodyLimitAction::Reject => {
                 crate::ms_dbg!(self, 5, "{} body limit is marked to reject the request", kind);
                 if self.rule_engine() == RuleEngine::Enabled {
                     let log = match direction {
@@ -435,7 +442,6 @@ impl<'a> Transaction<'a> {
                 }
                 true
             }
-            None => true,
         }
     }
 

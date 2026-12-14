@@ -42,9 +42,9 @@ struct RegressionTest {
     method: Vec<u8>,
     http_version: Vec<u8>,
     request_headers: Vec<(Vec<u8>, Vec<u8>)>,
-    request_body: Vec<u8>,
+    request_body: Body,
     response_headers: Vec<(Vec<u8>, Vec<u8>)>,
-    response_body: Vec<u8>,
+    response_body: Body,
     response_protocol: String,
     audit_log: String,
     debug_log: String,
@@ -54,14 +54,30 @@ struct RegressionTest {
     rules: String,
 }
 
-fn array_to_str(v: Option<&JsonValue>) -> Vec<u8> {
-    let mut out = Vec::new();
-    if let Some(JsonValue::Array(a)) = v {
-        for x in a {
-            out.extend_from_slice(&json_string(Some(x)));
+/// The body of a test's request or response: the lines of `body`, and
+/// how many times they are given (`body_repeat`).
+#[derive(Default)]
+struct Body {
+    lines: Vec<Vec<u8>>,
+    repeat: usize,
+}
+
+impl Body {
+    /// The pieces the transaction is given: the lines as one piece, or,
+    /// with `body_repeat`, each line that many times.
+    fn pieces(&self) -> Vec<Vec<u8>> {
+        match self.repeat {
+            0 => vec![self.lines.concat()],
+            repeat => self.lines.iter().cycle().take(self.lines.len() * repeat).cloned().collect(),
         }
     }
-    out
+}
+
+fn array_of_strings(v: Option<&JsonValue>) -> Vec<Vec<u8>> {
+    match v {
+        Some(JsonValue::Array(a)) => a.iter().map(|x| json_string(Some(x))).collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn object_to_pairs(v: Option<&JsonValue>) -> Vec<(Vec<u8>, Vec<u8>)> {
@@ -108,7 +124,8 @@ impl RegressionTest {
                                     }
                                 }
                                 b"headers" => u.request_headers = object_to_pairs(Some(v2)),
-                                b"body" => u.request_body = array_to_str(Some(v2)),
+                                b"body" => u.request_body.lines = array_of_strings(Some(v2)),
+                                b"body_repeat" => u.request_body.repeat = usize::from(u16_of(Some(v2))),
                                 _ => {}
                             }
                         }
@@ -119,7 +136,8 @@ impl RegressionTest {
                         for (k2, v2) in r {
                             match k2.as_slice() {
                                 b"headers" => u.response_headers = object_to_pairs(Some(v2)),
-                                b"body" => u.response_body = array_to_str(Some(v2)),
+                                b"body" => u.response_body.lines = array_of_strings(Some(v2)),
+                                b"body_repeat" => u.response_body.repeat = usize::from(u16_of(Some(v2))),
                                 b"protocol" => u.response_protocol = s(Some(v2)),
                                 _ => {}
                             }
@@ -324,7 +342,9 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         tr.process_request_headers();
         actions(&mut r, &mut tr, &server_log);
 
-        tr.append_request_body(&t.request_body);
+        for piece in t.request_body.pieces() {
+            tr.append_request_body(&piece);
+        }
         tr.process_request_body();
         actions(&mut r, &mut tr, &server_log);
 
@@ -334,7 +354,9 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         tr.process_response_headers(r.status, &t.response_protocol);
         actions(&mut r, &mut tr, &server_log);
 
-        tr.append_response_body(&t.response_body);
+        for piece in t.response_body.pieces() {
+            tr.append_response_body(&piece);
+        }
         tr.process_response_body();
         actions(&mut r, &mut tr, &server_log);
 

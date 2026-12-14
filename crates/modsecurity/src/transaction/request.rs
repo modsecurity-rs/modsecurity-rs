@@ -235,6 +235,11 @@ impl Transaction<'_> {
             self.validate_openapi_body();
             self.body.given_to_rules = Given::Yes;
         } else {
+            // No body, so no error in it: the rules that ask
+            // (`REQBODY_ERROR "!@eq 0"`) get an answer.
+            let off = self.vars.offset;
+            self.vars.reqbody_error.set_flag(false, off);
+            self.vars.reqbody_processor_error.set_flag(false, off);
             self.body.given_to_rules = Given::No;
         }
 
@@ -248,7 +253,15 @@ impl Transaction<'_> {
     /// over the limit, and the rest is cut off or rejected anyway.
     pub fn request_body_from_file(&mut self, path: &str) -> std::io::Result<bool> {
         use std::io::Read;
-        let limit = self.rules.properties.settings.request_body_limit.unwrap_or(0);
+        if self.rule_engine() == RuleEngine::Disabled || !self.has_request_body_access() {
+            crate::ms_dbg!(
+                self,
+                4,
+                "Not loading request body from file. Rule engine or request body access is disabled."
+            );
+            return Ok(true);
+        }
+        let limit = self.body_limit(BodyDirection::Request);
         let read = || -> std::io::Result<(u64, Vec<u8>)> {
             let file = std::fs::File::open(path)?;
             let size = file.metadata()?.len();
@@ -268,13 +281,25 @@ impl Transaction<'_> {
     /// Returns `false` when the body limit was hit and only a part was kept
     /// (`SecRequestBodyLimitAction ProcessPartial`); see
     /// `append_body` for the limit actions.
+    ///
+    /// A body no rule will be given is not kept, and has no limit: with
+    /// the rule engine off, or without access to the request body
+    /// (`SecRequestBodyAccess Off`, `ctl:requestBodyAccess=Off`).
     pub fn append_request_body(&mut self, buf: &[u8]) -> bool {
+        if self.rule_engine() == RuleEngine::Disabled {
+            crate::ms_dbg!(self, 4, "Not appending request body. Rule engine disabled.");
+            return true;
+        }
+        if !self.has_request_body_access() {
+            crate::ms_dbg!(self, 4, "Not appending request body. Request body access is disabled.");
+            return true;
+        }
         crate::ms_dbg!(
             self,
             9,
             "Appending request body: {} bytes. Limit set to: {}",
             buf.len(),
-            self.rules.properties.settings.request_body_limit.unwrap_or(0)
+            self.body_limit(BodyDirection::Request)
         );
         self.append_body(BodyDirection::Request, buf)
     }

@@ -1274,6 +1274,9 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   intercepted, and the body cost memory for nothing; upstream #2425.
   Regression test:
   `transaction::response::tests::a_response_body_without_access_is_not_kept_nor_logged`.
+  *Changed on 2026-12-14* (GHSA-chwp-3pfw-qxhq under "The advisories of
+  3.0.18"): a body that is not kept is not counted either, so it has no
+  limit; and a body is not kept after `SecResponseBodyMimeTypesClear`.
 - **Audit log part I has the compact request body.** *C++:* part I is a
   header and nothing (and nothing in JSON), so `SecAuditLogParts
   ABIJDEFHZ` logs no request body. *Here:* part I is the request body
@@ -1613,6 +1616,9 @@ semantics).
   the phase"; approved by the owner, including that the body's arguments
   are no longer seen by the rules of phases 3 to 5. Regression test:
   `transaction::tests::the_rules_of_a_body_phase_run_without_the_body`.
+  *Changed on 2026-12-14* (GHSA-chwp-3pfw-qxhq under "The advisories of
+  3.0.18"): without access the request body is not kept at all, and
+  `REQBODY_ERROR` and `REQBODY_PROCESSOR_ERROR` are 0.
 - **A storage failure of the persistent collections is in the server
   log.** *C++:* when the storage of `IP`, `SESSION`, `USER`, `GLOBAL` or
   `RESOURCE` failed (LMDB's file full or not writable, ...), the debug log
@@ -2274,6 +2280,52 @@ this code did not have. The connector's are in
   purpose ("Invalid regular expressions in selectors"), and the case in
   this repository expects the refusal: the one case that differs from
   upstream's file (`UPSTREAM.md`).
+
+- **GHSA-chwp-3pfw-qxhq, bodies kept without access and without a
+  limit** (here in part). Upstream's change is larger than the advisory:
+  it takes the defaults of ModSecurity v2 for the body limits, and keeps
+  a body only when a rule will be given it. All of it is here now, as 21
+  of its tests ask.
+  - *A limit that is not set.* *Before, and C++ up to 3.0.17:* no limit:
+    with `SecResponseBodyAccess On` and no `SecResponseBodyLimit`, a
+    response of any size was kept in memory; the same for a request
+    without `SecRequestBodyLimit`. *Now:* 524288 bytes (512 KB) for a
+    response and 134217728 (128 MB) for a request; `0` is no limit.
+  - *A limit without an action.* *Before:* with no
+    `SecRequestBodyLimitAction` (`SecResponseBodyLimitAction`) the piece
+    that crossed the limit was dropped and nothing else happened. *Now:*
+    `Reject`, as in v2: 403 with the engine `On`; with `DetectionOnly`
+    the body is kept up to the limit.
+  - *A body no rule is given.* *Before:* a request body was kept, and
+    its limit applied, with the rule engine off for the transaction's
+    rules or with `SecRequestBodyAccess Off`; a response body without
+    access was counted, and its limit applied to the count (C++ kept it;
+    here it was already not kept); after `SecResponseBodyMimeTypesClear`
+    it was kept for the audit log. *Now:* with `SecRuleEngine Off`
+    (`ctl:ruleEngine=Off`), without access to the request body
+    (`SecRequestBodyAccess Off`, `ctl:requestBodyAccess=Off`), without
+    `SecResponseBodyAccess On`, or with a response type that is not
+    inspected, the body is not kept, not counted and not limited, and
+    the debug log says which (`Not appending request body. Request body
+    access is disabled.`). `REQBODY_ERROR` and `REQBODY_PROCESSOR_ERROR`
+    are 0 without access, so `REQBODY_ERROR "!@eq 0"` has its answer.
+  What a deployment can see: a configuration with `SecResponseBodyAccess
+  On` and no `SecResponseBodyLimit` now refuses (403) a response over
+  512 KB of an inspected type, unless it says `SecResponseBodyLimitAction
+  ProcessPartial` (`modsecurity.conf-recommended` sets both). A request
+  over `SecRequestBodyLimit` with `SecRequestBodyAccess Off` is no longer
+  refused by the engine (the server's own limit still is). Tests:
+  upstream's `config-body_limits.json` (19 cases failed),
+  `config-secrequestbodyaccess.json` (1), `variable-INBOUND_DATA_ERROR.json`,
+  `variable-OUTBOUND_DATA_ERROR.json`;
+  `transaction::response::tests::{a_limit_that_is_not_set_is_the_default, a_response_body_without_access_is_not_kept_nor_logged, what_is_kept_and_what_is_inspected}`.
+- **GHSA-2h3m-xwfc-8qw3, the rules of phase 4 did not run when the
+  response body was not inspected** (fixed here before, see "The rules of
+  phases 2 and 4 run without access to the body"). One of upstream's ten
+  cases failed, for the reason above: a response over
+  `SecResponseBodyLimit` without access was counted, so
+  `OUTBOUND_DATA_ERROR` was 1 and the response refused. Tests: upstream's
+  `config-response_body_phase4.json`.
 
 ## Verification
 
