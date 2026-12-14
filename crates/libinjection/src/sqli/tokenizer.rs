@@ -338,18 +338,23 @@ impl<'a> Tokenizer<'a> {
 
     fn word(&mut self) -> Token {
         let pos = self.pos;
-        let len = self.span_of(pos, |b| !WORD_END[usize::from(b)]);
-        let word = &self.input[pos..pos + len];
-        let mut token = Token::new(Kind::Bareword, pos, word);
+        let in_word = |b: u8| !WORD_END[usize::from(b)];
         // `SELECT.1` and `SELECT\`x\``: a keyword glued to what follows.
-        for (i, &b) in token.text.iter().enumerate() {
+        // It is looked for in the text a token keeps, before the rest of
+        // the word is read: `NOT.NOT.NOT.` is a keyword at every fourth
+        // byte, and reading to the end of it each time is the square.
+        let start = self.input[pos..].iter().take(Text::CAPACITY).take_while(|&&b| in_word(b)).count();
+        for (i, &b) in self.input[pos..pos + start].iter().enumerate() {
             if matches!(b, b'.' | b'`')
-                && let Some(kind) = lookup(&word[..i])
+                && let Some(kind) = lookup(&self.input[pos..pos + i])
                 && kind != Kind::Bareword
             {
                 return self.produce(kind, pos, pos + i);
             }
         }
+        let len = start + self.span_of(pos + start, in_word);
+        let word = &self.input[pos..pos + len];
+        let mut token = Token::new(Kind::Bareword, pos, word);
         if len < Text::CAPACITY + 1
             && let Some(kind) = lookup(word)
         {

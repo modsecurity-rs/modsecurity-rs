@@ -1176,7 +1176,7 @@ None of the inputs below was run.
   `<!-->`, and `<![CDATA[` outside SVG. As C. The tokens of `<%` and
   CDATA are pinned by the html5 cases: keep them and read the body as
   text too.
-- **INJ-2. SQLi: `NOT.NOT.NOT...` is quadratic** (`sqli/tokenizer.rs:
+- **INJ-2 (fixed). SQLi: `NOT.NOT.NOT...` is quadratic** (`sqli/tokenizer.rs:
   339-360`): each word scans the rest and consumes three bytes; about
   2 * 10^9 steps for 128 KB. As C. Look for the split in the first 31
   bytes.

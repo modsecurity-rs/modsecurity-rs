@@ -68,3 +68,16 @@ fn folding_matches_libinjection() {
 fn verdicts_match_libinjection() {
     check("test-sqli-", verdict);
 }
+
+/// A word that is a keyword at every fourth byte is read in the time its
+/// length takes. (Each keyword read to the end of the word first: 128 KB
+/// took 0.7 s in a release build, and four times that for twice as much.)
+#[test]
+fn a_long_word_of_keywords() {
+    for unit in ["NOT.", "NOT`"] {
+        let input = unit.repeat(256 * 1024);
+        let start = std::time::Instant::now();
+        assert!(libinjection::detect_sqli(input.as_bytes()).is_none());
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{unit}: {:?}", start.elapsed());
+    }
+}
