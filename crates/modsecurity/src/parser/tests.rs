@@ -434,6 +434,33 @@ fn line_numbers() {
     assert_eq!(rule_lines(&rules), vec![(1, 1), (2, 4), (3, 6), (4, 14), (5, 20), (6, 11)]);
 }
 
+/// A file that includes itself, alone or through another file, is an error
+/// of the load. (The load never ended: the stack of the process overflowed.)
+/// A file included twice, one after the other, is loaded twice.
+#[test]
+fn include_of_a_file_that_includes_itself() {
+    let dir = std::env::temp_dir().join(format!("modsec-include-cycle-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("rules")).unwrap();
+    let at = |name: &str| dir.join(name).display().to_string();
+    // Itself by a pattern, as `Include /etc/modsecurity/*.conf` in
+    // `/etc/modsecurity/main.conf`; and by another name of the same file.
+    std::fs::write(dir.join("main.conf"), format!("SecRuleEngine On\nInclude {}\n", at("*.conf"))).unwrap();
+    std::fs::write(dir.join("rules/a.conf"), format!("Include {}\n", at("rules/b.conf"))).unwrap();
+    std::fs::write(dir.join("rules/b.conf"), format!("Include {}\n", at("rules/../rules/a.conf"))).unwrap();
+    std::fs::write(dir.join("rules/twice.conf"), "SecMarker TWICE\n").unwrap();
+    let load_file = |name: &str| Driver::new().parse_file(&at(name));
+    let load_text = |name: &str| Driver::new().parse(&format!("Include {}\n", at(name)), "text");
+    for (name, includes_itself) in [("main.conf", "main.conf"), ("rules/a.conf", "rules/../rules/a.conf")] {
+        for loaded in [load_file(name), load_text(name)] {
+            let error = loaded.expect_err(name);
+            assert!(error.contains(&format!("{}: the file includes itself", at(includes_itself))), "{error}");
+        }
+    }
+    let twice = format!("Include {0}\nInclude {0}\n", at("rules/twice.conf"));
+    assert_eq!(Driver::new().parse(&twice, "text"), Ok(()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// `Include` of a file whose name the shell would split or refuse (a
 /// space, a parenthesis) loads the file. (It loaded nothing, without an
 /// error: the name was found as a file, then expanded into words of which

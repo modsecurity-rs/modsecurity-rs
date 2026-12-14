@@ -599,8 +599,13 @@ impl Builder<'_, '_> {
             let Ok(data) = std::fs::read(&f) else {
                 return self.fail_to_open(&f, &lookup.looked_at);
             };
+            let Some(file) = self.driver.enter_file(&f) else {
+                return self.fail(&format!("{f}: the file includes itself"));
+            };
             let idx = self.driver.add_filename(f);
-            load_with(self.driver, &data, idx, true)?;
+            let loaded = load_with(self.driver, &data, idx, true);
+            self.driver.leave_file(file);
+            loaded?;
         }
         Ok(())
     }

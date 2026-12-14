@@ -1991,6 +1991,24 @@ semantics).
   `declared_tx_keys_and_the_plan`, and the check "a rule on a tx var
   alone sees it" of `test/nginx/smoke.sh`.
 
+- **A chain that names the record of a collection is evaluated without
+  a debug log too** (a fix, 2026-12-14). *Before:* the plan folded at
+  load time left out a chain whose first rule matched and had `initcol`,
+  `setsid`, `setuid` or `setrsc` and whose later rule could never match:
+  the record was not named. *Now:* a rule with one of the four is not
+  decided at load. Regression test:
+  `rules_set::plan::folding_tests::a_chain_that_names_a_record_is_not_folded_away`.
+
+- **A rules file that includes itself is an error of the load**
+  (2026-12-14). *C++ and before:* `Include /etc/modsecurity/*.conf`
+  written in `/etc/modsecurity/main.conf`, or two files that include
+  each other, loaded without end until the stack of the process
+  overflowed: nginx died at start or at a reload with no message.
+  *Now:* the load fails with "Rules error. File: ... Line: ... <file>:
+  the file includes itself". A file included twice, one after the
+  other, is loaded twice as before. Regression test:
+  `parser::tests::include_of_a_file_that_includes_itself`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

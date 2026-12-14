@@ -2,6 +2,7 @@
 //! their own: the configuration properties and the rules of every phase.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::phases::{NUMBER_OF_PHASES, Phase};
@@ -39,6 +40,10 @@ pub struct Driver {
     /// The file names referenced by the locations.
     filenames: Vec<String>,
 
+    /// The files being loaded, each included by the one before it, by the
+    /// one name each has ([`Driver::enter_file`]).
+    open_files: Vec<PathBuf>,
+
     /// The last `SecRule` added, which a chained rule attaches to.
     last_rule: Option<LastRule>,
 
@@ -52,6 +57,9 @@ pub struct Driver {
     pub(crate) default_actions_taken: [bool; NUMBER_OF_PHASES],
 }
 
+/// A file whose load [`Driver::enter_file`] started.
+pub(crate) struct OpenFile(());
+
 impl Default for Driver {
     fn default() -> Self {
         Self::new()
@@ -63,6 +71,7 @@ impl Driver {
         Driver {
             rules: RulesSet::new(),
             filenames: Vec::new(),
+            open_files: Vec::new(),
             last_rule: None,
             ids: HashSet::new(),
             default_actions_taken: [false; NUMBER_OF_PHASES],
@@ -74,6 +83,24 @@ impl Driver {
     pub(crate) fn has_default_actions(&self, phase: Phase) -> bool {
         let phase = phase.index();
         self.default_actions_taken[phase] || !self.rules.properties.default_actions[phase].is_empty()
+    }
+
+    /// Starts the load of the file `name`, to be ended with
+    /// [`Driver::leave_file`]. `None` when the file is being loaded already:
+    /// it includes itself, alone or through the files it includes, and its
+    /// load would never end.
+    pub(crate) fn enter_file(&mut self, name: &str) -> Option<OpenFile> {
+        // Two names of one file (a link, `rules/../main.conf`) are one.
+        let path = std::fs::canonicalize(name).unwrap_or_else(|_| PathBuf::from(name));
+        if self.open_files.contains(&path) {
+            return None;
+        }
+        self.open_files.push(path);
+        Some(OpenFile(()))
+    }
+
+    pub(crate) fn leave_file(&mut self, _file: OpenFile) {
+        self.open_files.pop();
     }
 
     /// Records a file name and returns its index.
@@ -176,7 +203,12 @@ impl Driver {
     pub fn parse_file(&mut self, f: &str) -> Result<(), String> {
         let content = if is_file(f) { std::fs::read(f).ok() } else { None };
         let content = content.ok_or_else(|| format!("Failed to open the file: {}\n", f))?;
-        self.parse_bytes(&content, f)
+        let Some(file) = self.enter_file(f) else {
+            return Err(format!("{f}: the file includes itself"));
+        };
+        let parsed = self.parse_bytes(&content, f);
+        self.leave_file(file);
+        parsed
     }
 
     /// The text of an error at `at`: where it is, the message `m` (with a

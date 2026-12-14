@@ -1118,7 +1118,7 @@ is small. The weak edge is what the rule set adds to a rule
 (`SecDefaultAction`, `SecRuleUpdateActionById`), stitched in at run
 time; and the loader forgives too much.
 
-- **PAR-1. An `Include` of a file that includes itself overflows the
+- **PAR-1 (fixed). An `Include` of a file that includes itself overflows the
   stack** (`parser/settings.rs:585-606`): `Include /etc/modsec/*.conf`
   inside `/etc/modsec/main.conf` aborts the process with no error.
 - **PAR-2. A failed `SecRemoteRules` download is ignored unless
