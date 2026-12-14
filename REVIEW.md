@@ -776,7 +776,7 @@ the request where a backend may take another, and resolves it quietly.
   and not logged** (`audit_log/format.rs:245-247, 311-315`):
   `SecAuditLogEncryptedParts B` with `SecAuditLogParts AFHZ` has
   `"uri":"/login?token=..."`.
-- **TX-5. The transaction id is used raw in file names**
+- **TX-5 (fixed). The transaction id is used raw in file names**
   (`audit_log/writer/parallel.rs:77`, `transaction/body.rs:251-255`):
   with `modsecurity_transaction_id "$http_x_request_id"` a request with
   a `/`, a NUL or 240 bytes there has no audit log entry; an empty id

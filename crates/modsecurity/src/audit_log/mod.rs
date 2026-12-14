@@ -759,6 +759,43 @@ mod tests {
         assert!(std::fs::read_to_string(file).unwrap().contains("\"unique_id\":\"id-par4\""));
     }
 
+    /// The id of a transaction can come from the client (nginx:
+    /// `modsecurity_transaction_id "$http_x_request_id"`). Whatever it is,
+    /// the entry is written, in a file of its own in the directory of its
+    /// minute. (The id was put in the file name as it was: with a `/`, a
+    /// NUL or 250 bytes the entry could not be written, and was lost.)
+    #[test]
+    fn parallel_writer_with_any_transaction_id() {
+        let d = temp_dir("parallel-ids");
+        let storage = d.join("par");
+        let rules = rules_with(|a| {
+            a.set_type(AuditLogType::Parallel);
+            a.set_format(AuditLogFormat::Json);
+            a.set_storage_dir(storage.to_str().unwrap());
+        });
+        let ts = crate::utils::system::now();
+        let minute = storage
+            .join(crate::utils::system::strftime_local(ts, "%Y%m%d"))
+            .join(crate::utils::system::strftime_local(ts, "%Y%m%d-%H%M"));
+        let long = "x".repeat(250);
+        let ids = ["plain-id_1.2", "a/b", "../../../escaped", "a b", "", "tab\tquote\"", long.as_str(), "a_b", "a\0b"];
+        for (n, id) in ids.iter().enumerate() {
+            run(&rules, id, |t| t.time_stamp = ts);
+            let files: Vec<_> = std::fs::read_dir(&minute).unwrap().map(|entry| entry.unwrap()).collect();
+            assert_eq!(files.len(), n + 1, "{id:?}: a file of its own");
+            assert!(files.iter().all(|entry| entry.file_type().unwrap().is_file()), "{id:?}");
+        }
+        // The id is in the entry as it is; the plain one is the file name.
+        let second = crate::utils::system::strftime_local(ts, "%Y%m%d-%H%M%S");
+        assert!(minute.join(format!("{second}-plain-id_1.2")).is_file());
+        let entries: Vec<String> =
+            std::fs::read_dir(&minute).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+        assert!(entries.iter().any(|entry| entry.contains(r#""unique_id":"../../../escaped""#)), "{entries:?}");
+        // Nothing but the days in the storage directory, nothing beside it.
+        assert_eq!(std::fs::read_dir(&storage).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+    }
+
     /// An entry that cannot be written is an error, and has no index
     /// line. (The write error was ignored, and the index named a file
     /// that was empty or cut short.)

@@ -37,6 +37,7 @@ mod sanitize;
 pub(crate) use ctl::CtlOverrides;
 pub(crate) use sanitize::{Extent, Place, Sanitize};
 use std::any::Any;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -52,6 +53,7 @@ pub use crate::variables::table::TransactionVariables;
 use modsecurity_body::multipart::MultipartPartTmpFile;
 #[cfg(feature = "libxml2")]
 use modsecurity_body::xml::Xml;
+use sha2::{Digest, Sha256};
 
 /// What parses a request body: the `Content-Type` header says it
 /// (multipart or URL-encoded), or a rule does with
@@ -221,6 +223,31 @@ impl<'a> Transaction<'a> {
     /// to the server log callback.
     pub fn new(ms: &'a ModSecurity, rules: &'a RulesSet, log_cb_data: Option<Box<dyn Any + Send>>) -> Self {
         Self::with_optional_id(ms, rules, None, log_cb_data)
+    }
+
+    /// The id of the transaction as a part of a file name (an entry of the
+    /// audit log, an uploaded file). An id can come from the client
+    /// (nginx: `modsecurity_transaction_id "$http_x_request_id"`): one of
+    /// letters, digits, `.`, `_` and `-` that is not long is the name; of
+    /// any other, the bytes that are not those become `_`, and the start
+    /// of its SHA-256 follows, which tells it from the other ids that
+    /// give the same name.
+    pub(crate) fn id_in_file_name(&self) -> Cow<'_, str> {
+        /// The longest id in a file name: a name has 255 bytes, and the
+        /// time comes before the id.
+        const LONGEST: usize = 96;
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-');
+        let id = &self.id;
+        if !id.is_empty() && id.len() <= LONGEST && id.bytes().all(plain) {
+            return Cow::Borrowed(id);
+        }
+        let mut name: String =
+            id.bytes().take(LONGEST).map(|byte| if plain(byte) { char::from(byte) } else { '_' }).collect();
+        name.push('-');
+        for byte in &Sha256::digest(id.as_bytes())[..8] {
+            name += &format!("{byte:02x}");
+        }
+        Cow::Owned(name)
     }
 
     /// A transaction with the unique id `id`.
@@ -731,5 +758,50 @@ mod tests {
         let id = ids.iter().next().unwrap();
         assert!(id.starts_with("1700000000") && id.bytes().all(|b| b.is_ascii_digit() || b == b'.'), "{id}");
         assert_eq!(super::transaction_id(Some("given"), 0), "given");
+    }
+    /// An id is a part of file names as it is only when it is plain; any
+    /// other gives a name of its own, in which nothing is a path. An upload
+    /// of a transaction with such an id is saved. (The id was put in the
+    /// name as it was: with a `/` the file could not be created.)
+    #[test]
+    fn an_id_in_a_file_name() {
+        let ms = ModSecurity::new();
+        let dir = std::env::temp_dir().join(format!("msrs-id-in-file-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut rules = RulesSet::new();
+        let conf = format!(
+            "SecRuleEngine On\nSecRequestBodyAccess On\nSecUploadDir {}\nSecTmpSaveUploadedFiles On\nSecUploadKeepFiles On\n",
+            dir.display()
+        );
+        rules.load(&conf).unwrap();
+        let name = |id: &str| Transaction::with_id(&ms, &rules, id, None).id_in_file_name().into_owned();
+        assert_eq!(name("plain-id_1.2"), "plain-id_1.2");
+        let long = "x".repeat(97);
+        let ids = ["a/b", "a_b", "a b", "a\0b", "", "../..", "..", long.as_str()];
+        let names: Vec<String> = ids.iter().map(|id| name(id)).collect();
+        assert_eq!(&names[0][..4], "a_b-");
+        assert_eq!(names[1], "a_b");
+        assert_eq!(names[5].len(), "_____-".len() + 16);
+        assert_eq!(names[6], "..");
+        assert_eq!(names[7].len(), 96 + 1 + 16);
+        for (n, name) in names.iter().enumerate() {
+            assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)), "{name}");
+            assert!(!names[..n].contains(name), "{name}");
+        }
+
+        let mut t = Transaction::with_id(&ms, &rules, "a/../b", None);
+        t.process_uri(b"/", b"POST", b"1.1");
+        t.add_request_header(b"Content-Type", b"multipart/form-data; boundary=0000");
+        t.process_request_headers();
+        t.append_request_body(
+            b"--0000\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f.txt\"\r\n\r\ncontent\r\n--0000--\r\n",
+        );
+        t.process_request_body();
+        t.process_logging();
+        drop(t);
+        let saved: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        assert!(saved[0].to_string_lossy().contains("-a_.._b-"), "{saved:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -2032,6 +2032,22 @@ semantics).
   are empty. Regression test:
   `transaction::sanitize::tests::a_body_that_did_not_reach_its_phase`.
 
+- **A transaction id that is not plain is not put in a file name as it
+  is** (2026-12-14). The id can come from the client (nginx:
+  `modsecurity_transaction_id "$http_x_request_id"`,
+  `msc_new_transaction_with_id`). *C++ and before:* the entry file of a
+  Concurrent audit log and the files of uploads are named
+  `<time>-<id>`; with a `/` or a NUL in the id, or an id of 250 bytes,
+  the file could not be created: the request had no audit log entry and
+  its upload was not saved. With an empty id every transaction of a
+  second wrote to one file. *Now:* an id of letters, digits, `.`, `_`
+  and `-` of at most 96 bytes is in the name as before; of any other,
+  the other bytes become `_` and the first 16 hex digits of its SHA-256
+  follow (`a/b` is `a_b-<hash>`). The id in the entry, in the index line
+  and in `UNIQUE_ID` is unchanged. Regression tests:
+  `audit_log::tests::parallel_writer_with_any_transaction_id`,
+  `transaction::tests::an_id_in_a_file_name`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

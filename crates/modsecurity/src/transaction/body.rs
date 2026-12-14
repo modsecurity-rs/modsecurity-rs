@@ -257,7 +257,7 @@ impl multipart::Context for Transaction<'_> {
     fn upload_file_prefix(&self) -> String {
         let time = crate::utils::system::strftime_local(crate::utils::system::now(), "/%Y%m%d-%H%M%S");
         let directory = self.rules.properties.settings.upload_directory.as_deref().unwrap_or_default();
-        format!("{}{}-{}", directory, time, self.id)
+        format!("{}{}-{}", directory, time, self.id_in_file_name())
     }
 
     fn keep_tmp_file(&mut self, file: Arc<MultipartPartTmpFile>) {

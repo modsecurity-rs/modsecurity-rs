@@ -74,7 +74,7 @@ pub(super) fn write(
     }
 
     let paths = entry_paths(transaction.time_stamp);
-    let file_name = format!("{}{}-{}", log_path, paths.second, transaction.id);
+    let file_name = format!("{}{}-{}", log_path, paths.second, transaction.id_in_file_name());
     let log = format::entry(audit, transaction, parts);
 
     let dir_mode = audit.directory_permission();
