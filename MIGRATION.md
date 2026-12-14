@@ -2009,6 +2009,17 @@ semantics).
   other, is loaded twice as before. Regression test:
   `parser::tests::include_of_a_file_that_includes_itself`.
 
+- **`@rxGlobal` finds each match once** (2026-12-14). *C++ and before:*
+  after an empty match further on than where the search started, the
+  search went on from where it had started and not from the match, so
+  the same match was found from every offset before it: `(?=b)` on
+  `aab` gave the match at 2 three times (three `TX.N`, three offsets in
+  the log reference), and `$` on a value of n bytes was n searches of
+  the whole value. *Now:* the search goes on where the match ends, as
+  `pcre2demo` does. `@rx` is not affected (it takes the first match).
+  Regression test: `modsecurity-native`,
+  `regex::tests::global_matches_once`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

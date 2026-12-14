@@ -837,7 +837,7 @@ Every `unsafe` block has a `SAFETY` comment, ownership is RAII
 throughout, and the lifetimes of the LMDB wrapper make misuse a compile
 error. Nothing found in `lua.rs`, `posix.rs` or the rest of `lmdb.rs`.
 
-- **NAT-1. `@rxGlobal`: an empty match ahead of the search start is
+- **NAT-1 (fixed). `@rxGlobal`: an empty match ahead of the search start is
   found again from every offset before it** (`regex.rs:411-464`):
   `(?=b)` on `aab` gives the match at 2 three times; a pattern that can
   match empty only at the end (`$`, `\b`, `\s*$`) on n bytes does n

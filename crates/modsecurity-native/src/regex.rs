@@ -436,13 +436,13 @@ impl Regex {
                     let len = end - start;
                     captures.push(Capture::new(first_group + i as usize, start, len));
                     if i == 0 {
-                        if len > 0 {
-                            start_offset = end;
-                            prev_match_zero_length = false;
-                        } else if start_offset == s.len() {
+                        // The search goes on where the match ends: after an
+                        // empty one, with a match that is not empty there,
+                        // or one byte further.
+                        start_offset = end;
+                        prev_match_zero_length = len == 0;
+                        if len == 0 && end == s.len() {
                             start_offset += 1;
-                        } else {
-                            prev_match_zero_length = true;
                         }
                     }
                 }
@@ -615,6 +615,30 @@ mod tests {
         let mut g = Vec::new();
         assert_eq!(r.search_global(b"aab", &mut g, None), Ok(()));
         assert_eq!(g[0].offset, 0);
+    }
+
+    /// Every match is found once, an empty one too, and the search goes on
+    /// after it. (An empty match further on than where the search started
+    /// was found again from every offset before it: `$` on a subject of n
+    /// bytes was n searches of the whole subject and n matches.)
+    #[test]
+    fn global_matches_once() {
+        let all = |pattern: &str, subject: &[u8]| {
+            let mut found = Vec::new();
+            Regex::new(pattern).unwrap().search_global(subject, &mut found, None).unwrap();
+            found.iter().map(|capture| (capture.offset, capture.length)).collect::<Vec<_>>()
+        };
+        assert_eq!(all("(?=b)", b"aab"), [(2, 0)]);
+        assert_eq!(all("$", b"abc"), [(3, 0)]);
+        assert_eq!(all(r"\s*$", b"ab  "), [(2, 2), (4, 0)]);
+        assert_eq!(all("b*", b"aab"), [(0, 0), (1, 0), (2, 1), (3, 0)]);
+        assert_eq!(all(r"\b", b"ab cd"), [(0, 0), (2, 0), (3, 0), (5, 0)]);
+        assert_eq!(all("(?m)^", b"a\nb\n"), [(0, 0), (2, 0)]);
+        assert_eq!(all("x*", b""), [(0, 0)]);
+        assert_eq!(all("(a)|$", b"ba"), [(1, 1), (1, 1), (2, 0)]);
+        let start = std::time::Instant::now();
+        assert_eq!(all("$", &vec![b'a'; 1 << 20]), [(1 << 20, 0)]);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
     }
 
     /// A NUL byte in a pattern is a byte to match: the pattern is compiled
