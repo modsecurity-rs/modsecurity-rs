@@ -4,8 +4,10 @@
 //!
 //! `@pmf` is another name of `@pmFromFile`, and `@ipMatchF` of
 //! `@ipMatchFromFile`. `@validateHash`, `@gsbLookup` and `@rsub` are
-//! recognised but not supported. `@inspectFile` is listed here but built
-//! by the engine (it runs Lua with the transaction).
+//! recognised but not supported. `@inspectFile` and `@verifyChallenge` are
+//! listed here but built by the engine (they need the transaction: the
+//! first runs Lua with it, the second checks a challenge token against its
+//! client).
 
 use crate::{Operator, Param, Resources};
 
@@ -37,8 +39,8 @@ pub struct OperatorSpec {
     /// Why this build cannot run it, when it cannot (`@geoLookup` without
     /// MaxMind).
     pub unavailable: Option<&'static str>,
-    /// How it is built; `None` for the one the engine builds
-    /// (`@inspectFile`).
+    /// How it is built; `None` for the ones the engine builds
+    /// (`@inspectFile`, `@verifyChallenge`).
     build: Option<Build>,
 }
 
@@ -146,6 +148,7 @@ static OPERATORS: &[OperatorSpec] = &[
     with_param("validateSchema", |p, file, r| built(validate_schema::ValidateSchema::new(p, file, r))),
     plain("validateUrlEncoding", |_, _, _| ready(validate_url_encoding::ValidateUrlEncoding)),
     plain("validateUtf8Encoding", |_, _, _| ready(validate_utf8_encoding::ValidateUtf8Encoding)),
+    OperatorSpec { build: None, ..plain("verifyChallenge", |_, _, _| unreachable!()) },
     with_param("verifyCC", |p, _, _| built(verify_cc::VerifyCC::new(p))),
     with_param("verifyCPF", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Cpf, p))),
     with_param("verifySSN", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Ssn, p))),
@@ -181,12 +184,13 @@ mod tests {
         assert!(seclang_operator("nosuch").is_none());
     }
 
-    /// Every operator but `@inspectFile` is built here.
+    /// Every operator but `@inspectFile` and `@verifyChallenge` is built
+    /// here.
     #[test]
     fn every_operator_is_built() {
         for op in OPERATORS {
             let built = op.build(Param::from_text("1"), "", &crate::test_support::LocalFiles);
-            assert_eq!(built.is_none(), op.name == "inspectFile", "{}", op.name);
+            assert_eq!(built.is_none(), ["inspectFile", "verifyChallenge"].contains(&op.name), "{}", op.name);
         }
     }
 }

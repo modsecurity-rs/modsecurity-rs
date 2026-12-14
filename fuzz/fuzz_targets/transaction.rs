@@ -30,6 +30,7 @@ const OPERATORS: &[&str] = &[
     "@pm select union <script", "@contains a", "@containsWord a", "@beginsWith a", "@endsWith a", "@streq a",
     "@strmatch ab", "@within abc", "@eq 1", "@gt 1", "@verifyCC \\d{13,16}", "@verifyCPF \\d{11}",
     "@verifySSN \\d{9}", "@verifySVNR \\d{10}", "@ipMatch 10.0.0.0/8,::1", "@rx (?i)(a+)(b*)",
+    "@verifyChallenge",
 ];
 
 /// Every request variable with values from the input.
@@ -110,6 +111,7 @@ fn rules(json_audit_log: bool) -> String {
          SecRule ARGS:do \"@streq drop\" \"id:52,phase:2,drop\"\n\
          SecRule ARGS:do \"@streq allow\" \"id:53,phase:1,allow:request\"\n\
          SecRule ARGS:do \"@streq skip\" \"id:54,phase:2,pass,skipAfter:END\"\n\
+         SecRule ARGS:do \"@streq challenge\" \"id:56,phase:1,deny,status:403,setvar:'tx.challenge=%{CHALLENGE_TOKEN}'\"\n\
          SecRule ARGS \"@rx a\" \"id:55,phase:2,pass,log,tag:t1,multiMatch,t:none,t:lowercase,t:urlDecodeUni\"\n\
          SecMarker END\n",
     );

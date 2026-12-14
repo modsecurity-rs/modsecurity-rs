@@ -133,6 +133,7 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
 
         "WEBAPPID" => plain("WEBAPPID", selector, Source::Computed(C::WebAppId)),
 
+        "CHALLENGE_TOKEN" => computed(selector, C::ChallengeToken),
         "DURATION" => computed(selector, C::Duration),
         "MODSEC_BUILD" => computed(selector, C::ModsecBuild),
         "HIGHEST_SEVERITY" => computed(selector, C::HighestSeverity),
@@ -287,6 +288,7 @@ mod tests {
         ("STATUS_LINE", "STATUS"),
         ("WEBAPPID", "WEBAPPID"),
         ("DURATION", "DURATION"),
+        ("CHALLENGE_TOKEN", "CHALLENGE_TOKEN"),
         ("MODSEC_BUILD", "MODSEC_BUILD"),
         ("HIGHEST_SEVERITY", "HIGHEST_SEVERITY"),
         ("REMOTE_USER", "REMOTE_USER"),

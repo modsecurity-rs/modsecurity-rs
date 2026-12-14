@@ -48,6 +48,7 @@ pub use crate::transaction::Transaction;
 
 pub(crate) mod actions;
 pub(crate) mod audit_log;
+pub(crate) mod challenge;
 /// The collections (the `modsecurity-collections` crate).
 pub(crate) use modsecurity_collections as collection;
 pub(crate) mod debug_log;

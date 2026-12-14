@@ -1,6 +1,6 @@
 //! The variables whose value is computed when they are evaluated: `TIME*`,
-//! `DURATION`, `MODSEC_BUILD`, `HIGHEST_SEVERITY`, `REMOTE_USER` and
-//! `WEBAPPID`.
+//! `DURATION`, `MODSEC_BUILD`, `HIGHEST_SEVERITY`, `REMOTE_USER`,
+//! `WEBAPPID` and `CHALLENGE_TOKEN`.
 
 use crate::instance::{MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM};
 use crate::transaction::Transaction;
@@ -10,6 +10,8 @@ use crate::variables::variable_value::VariableValue;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Computed {
+    /// A new challenge token for the client (see [`crate::challenge`]).
+    ChallengeToken,
     /// The time since the transaction was created, in seconds.
     Duration,
     ModsecBuild,
@@ -39,6 +41,7 @@ impl Computed {
             // of the system time does not. In seconds with six decimals:
             // the regression test issue-1725.json expects `0.[0-9]+`. (The
             // reference manual says milliseconds.)
+            Computed::ChallengeToken => ("CHALLENGE_TOKEN", crate::challenge::token_for(t)),
             Computed::Duration => ("DURATION", format!("{:.6}", t.created.elapsed().as_secs_f64())),
             // Each part is zero padded to two digits.
             Computed::ModsecBuild => (

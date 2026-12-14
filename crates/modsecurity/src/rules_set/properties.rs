@@ -265,6 +265,13 @@ settings! {
     /// `SecOpenApiSpec`: the document requests are validated against,
     /// shared like `geo_db`.
     openapi_spec: Arc<crate::openapi::OpenApiSpec>,
+    /// `SecChallengeKey`: the keys of the challenge tokens, the first one
+    /// signing; shared like `geo_db`.
+    challenge_keys: Arc<crate::challenge::ChallengeKeys>,
+    /// `SecChallengeLifetime`, in seconds.
+    challenge_lifetime: u32,
+    /// `SecChallengeDifficulty`, in leading zero bits.
+    challenge_difficulty: u8,
 }
 
 pub struct RulesSetProperties {

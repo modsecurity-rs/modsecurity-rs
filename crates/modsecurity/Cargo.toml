@@ -37,7 +37,7 @@ tower = ["http", "dep:bytes", "dep:http-body", "dep:http-body-util", "dep:tower-
 # Not a C++ option (on by default): audit log parts written encrypted to a
 # public key (SecAuditLogEncryptionKey, SecAuditLogEncryptedParts,
 # SecAuditLogEncryptionCipher), and `modsec-audit-decrypt`.
-audit-log-encryption = ["dep:hpke", "dep:pkcs8", "dep:sec1", "dep:sha2", "dep:base64"]
+audit-log-encryption = ["dep:hpke", "dep:pkcs8", "dep:sec1"]
 # Not a C++ option (on by default): validation of the requests against an
 # OpenAPI document (SecOpenApiSpec, the OPENAPI_* variables).
 openapi = ["dep:modsecurity-openapi"]
@@ -105,11 +105,17 @@ hpke = { version = "0.15.2", default-features = false, features = ["alloc", "get
 # ECPrivateKey inside a P-256 PKCS #8 key (sec1).
 pkcs8 = { version = "0.11", features = ["pem", "alloc"], optional = true }
 sec1 = { version = "0.8", features = ["der"], optional = true }
-# The id of an audit log encryption key: SHA-256 of its SubjectPublicKeyInfo.
-sha2 = { version = "0.11", optional = true }
-# The encrypted audit log data, in base64 in the JSON entry; already in the
-# tree through modsecurity-transformations.
-base64 = { version = "0.23", optional = true }
+# SHA-256: the id of an audit log encryption key (of its
+# SubjectPublicKeyInfo), and the proof of work and the HMAC of the challenge
+# tokens (`SecChallengeKey`, `@verifyChallenge`).
+sha2 = "0.11"
+# The HMAC-SHA256 of the challenge tokens, with a constant-time comparison;
+# already in the tree through hpke.
+hmac = "0.13"
+# The encrypted audit log data, in base64 in the JSON entry, and the mac of
+# a challenge token (base64url); already in the tree through
+# modsecurity-transformations.
+base64 = "0.23"
 
 [dev-dependencies]
 # The C functions the tests compare with (inet_pton, snprintf, strftime).

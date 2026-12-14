@@ -276,6 +276,25 @@ fn directive(keyword: &str) -> Option<Directive> {
         "secunicodemapfile" => value(&[(UnicodeMap, Double)], |b, v| b.unicode_map_file(&v.text)),
         "secgeolookupdb" => value(FREE_TEXT_LINE, |b, v| b.geo_lookup_db(&v.text)),
         "secopenapispec" => value(PATH, |b, v| b.openapi_spec(&v.text)),
+        "secchallengekey" => value(PATH, |b, v| b.challenge_key(&v.text)),
+        "secchallengelifetime" => value(NUMBER, |b, v| match parse_config_number::<u32>(&v.text) {
+            Ok(seconds) if seconds > 0 => {
+                b.driver.rules.properties.settings.challenge_lifetime = Some(seconds);
+                Ok(())
+            }
+            _ => b.fail(&format!("Invalid value for SecChallengeLifetime: {} (seconds, more than 0)", v.text)),
+        }),
+        "secchallengedifficulty" => value(NUMBER, |b, v| match parse_config_number::<u8>(&v.text) {
+            Ok(bits) if bits <= crate::challenge::MAX_DIFFICULTY => {
+                b.driver.rules.properties.settings.challenge_difficulty = Some(bits);
+                Ok(())
+            }
+            _ => b.fail(&format!(
+                "Invalid value for SecChallengeDifficulty: {} (leading zero bits, 0 to {})",
+                v.text,
+                crate::challenge::MAX_DIFFICULTY
+            )),
+        }),
         "sechttpblkey" => text(FREE_TEXT_LINE, |p, key| p.settings.httpbl_key = Some(key)),
         "seccollectiontimeout" => value(NUMBER, |b, v| match parse_config_number(&v.text) {
             Ok(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
@@ -467,6 +486,25 @@ impl Builder<'_, '_> {
     #[cfg(not(feature = "openapi"))]
     fn openapi_spec(&mut self, _: &str) -> Res<()> {
         self.fail("This version of ModSecurity was not compiled with OpenAPI support.")
+    }
+
+    /// `SecChallengeKey <file>`: a key of the challenge tokens. The first
+    /// one given signs; each one given verifies, so that a key can be
+    /// replaced without failing the tokens it signed.
+    fn challenge_key(&mut self, v: &str) -> Res<()> {
+        let lookup = find_resource(v, &self.file_name());
+        let Some(file) = lookup.path else {
+            return self.fail_to_open(v, &lookup.looked_at);
+        };
+        match crate::challenge::read_key(&file) {
+            Ok(key) => {
+                let settings = &mut self.driver.rules.properties.settings;
+                let keys = crate::challenge::ChallengeKeys::with(settings.challenge_keys.as_deref(), key);
+                settings.challenge_keys = Some(std::sync::Arc::new(keys));
+                Ok(())
+            }
+            Err(error) => self.fail(&error),
+        }
     }
 
     /// `SecAuditLogEncryptionKey <file>`: the public key (PEM) the

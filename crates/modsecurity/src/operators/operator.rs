@@ -46,6 +46,9 @@ impl<'c, 't, 'm> MatchContext<'c, 't, 'm> {
 pub enum Operator {
     Matcher(Box<dyn modsecurity_operators::Operator>),
     InspectFile(InspectFile),
+    /// `@verifyChallenge`: a challenge token solved by the client of the
+    /// transaction (see [`crate::challenge`]).
+    VerifyChallenge,
 }
 
 impl Operator {
@@ -55,6 +58,7 @@ impl Operator {
         match self {
             Operator::Matcher(op) => op.name(),
             Operator::InspectFile(_) => "InspectFile",
+            Operator::VerifyChallenge => "VerifyChallenge",
         }
     }
 
@@ -63,6 +67,7 @@ impl Operator {
         match self {
             Operator::Matcher(op) => op.param(),
             Operator::InspectFile(op) => Some(op.param()),
+            Operator::VerifyChallenge => None,
         }
     }
 
@@ -70,7 +75,26 @@ impl Operator {
     pub fn evaluate(&self, cx: &mut MatchContext<'_, '_, '_>, input: &[u8]) -> bool {
         match self {
             Operator::Matcher(op) => op.evaluate(cx, input),
-            Operator::InspectFile(op) => op.evaluate(cx.t, input),
+            _ => self.evaluate_in_engine(cx.t, input),
+        }
+    }
+
+    /// [`Operator::evaluate`] for the operators of the engine. Not
+    /// inlined: the rule loop, where `evaluate` is, then compiles as it
+    /// does for the matchers alone (with these inlined, every request of
+    /// the CRS ran about 0.6% more instructions).
+    #[inline(never)]
+    fn evaluate_in_engine(&self, t: &mut Transaction<'_>, input: &[u8]) -> bool {
+        match self {
+            Operator::Matcher(_) => unreachable!("a matcher is evaluated by `evaluate`"),
+            Operator::InspectFile(op) => op.evaluate(t, input),
+            Operator::VerifyChallenge => match crate::challenge::verify_for(t, input) {
+                Ok(()) => true,
+                Err(rejected) => {
+                    crate::ms_dbg!(t, 4, "VerifyChallenge: {}", rejected.reason());
+                    false
+                }
+            },
         }
     }
 
@@ -89,7 +113,7 @@ impl Operator {
     pub fn never_matches_plain(&self) -> bool {
         match self {
             Operator::Matcher(op) => op.never_matches_plain(),
-            Operator::InspectFile(_) => false,
+            Operator::InspectFile(_) | Operator::VerifyChallenge => false,
         }
     }
 
@@ -163,6 +187,8 @@ pub fn instantiate_with_param(op: &str, param: &RunTimeString, file: &str) -> Op
     let param = Param::new(param.text().into_owned(), param.contains_macro());
     Some(match op.to_ascii_lowercase().as_str() {
         "inspectfile" => InspectFile::new(param, file).map(Operator::InspectFile),
+        // Without a parameter (the parser refuses one).
+        "verifychallenge" => Ok(Operator::VerifyChallenge),
         name => modsecurity_operators::instantiate(name, param, file, &EngineResources)?.map(Operator::Matcher),
     })
 }

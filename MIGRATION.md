@@ -1396,6 +1396,26 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   express. Regression tests: `openapi::transaction_tests`,
   `regression/config-openapi.json`,
   `parser::tests::openapi_spec_without_the_feature`.
+- **A JavaScript challenge: `CHALLENGE_TOKEN`, `@verifyChallenge`,
+  `SecChallengeKey`, `SecChallengeLifetime`, `SecChallengeDifficulty`**
+  (new, not in C++). `CHALLENGE_TOKEN` is a new token for the client of
+  the transaction, `1.<issued>.<difficulty>.<mac>`: the mac is
+  HMAC-SHA256 (cut to 128 bits) of the other fields, the client's address
+  (an IPv6 address by its /64) and its `User-Agent`. A browser finds a
+  nonce for which SHA-256(`<token>.<nonce>`) starts with `difficulty` zero
+  bits and sends `<token>.<nonce>` back in a cookie; `@verifyChallenge`
+  (no parameter) matches such a value when the mac is right for the
+  client under any of the keys, the token is at most
+  `SecChallengeLifetime` seconds old (default 3600) and the work is done.
+  Nothing is stored on the server. `SecChallengeKey <file>` reads a key of
+  at least 32 bytes; given more than once, the first one signs and every
+  one verifies (to replace a key). Without it the process makes a random
+  key once (shared by the nginx workers and kept across reloads; a restart
+  challenges every client again). `SecChallengeDifficulty` is in bits, 0 to
+  32 (default 18). *Why:* the owner's bot defense answers suspicious
+  clients with a JavaScript challenge, which a client that runs no
+  JavaScript (curl, scripts, most scanners) cannot pass. Regression tests:
+  `challenge::tests`.
  *C++:*
   `REQBODY_ERROR_MSG` is yajl's text with its trailing line feed ("JSON
   parsing error: parse error: trailing garbage\n", logged as `\x0a`), and
