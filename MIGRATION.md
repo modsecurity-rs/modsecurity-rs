@@ -2179,6 +2179,21 @@ this code did not have. The connector's are in
   `operator-rxGlobal.json` and `operator-rx.json`;
   `regex::tests::global_matches_once`.
 
+- **GHSA-367x-ppw2-2mrv, `t:normalisePath` and `t:normalisePathWin`**
+  (here too). *Before, and C++ up to 3.0.17:* a segment that only ends
+  in `..` was a back reference and took the segment before it:
+  `/etc/passwd..` became `/etc`, `x;cat /etc/passwd #..` became `x;cat
+  /etc`, `C:\windows\win.ini..` became `C:/windows`. The application
+  gets the value as it was sent, so a rule on the normalised value (CRS
+  930120, 932160) was passed by adding `..`. *Now:* the function of
+  3.0.18: only a segment that is `..` is a back reference. With it: an
+  absolute path that comes to its root is `/` (it was empty), and a
+  relative path keeps every `..` it cannot follow (`../dir/../../secret`
+  is `../../secret`). Tests: upstream's `transformation-normalise-path.json`
+  (23 cases failed); `normalise_path::tests::a_name_that_ends_in_dots_is_a_name`,
+  `in_place_is_the_path_of_its_segments` (the function against the path
+  made of the list of its segments, on 200,000 generated paths).
+
 ## Verification
 
 - **Regression suite** (`test/test-cases/regression`, 801 cases): 788 pass,

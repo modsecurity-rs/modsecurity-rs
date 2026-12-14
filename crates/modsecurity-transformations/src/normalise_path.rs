@@ -1,112 +1,83 @@
 //! The `t:normalisePath` and `t:normalisePathWin` transformations: remove
 //! self references, back references and repeated slashes from a path.
 
-/// `t:normalisePathWin`: backslashes are separators too, so they become
-/// forward slashes first.
+/// `t:normalisePathWin`: a backslash is a separator too.
 pub fn transform_win(val: &mut Vec<u8>) {
-    for c in val.iter_mut().filter(|c| **c == b'\\') {
-        *c = b'/';
-    }
-    transform(val);
+    normalise(val, true);
 }
 
-/// `t:normalisePath`: normalises a path in place (removes self references,
-/// back references and repeated slashes).
-///
-/// The path is rewritten byte by byte: `val[..dst]` is the normalised path
-/// so far, `val[src..]` what is left of the input (`dst <= src`). A segment
-/// is handled when its last byte is read. That is what decides these
-/// cases, kept as they are:
-/// - A segment that ends in `..` is a back reference, `a..` too: `/xa../b`
-///   becomes `/b`. A segment `.` is a self reference.
-/// - An absolute path that ends in a back reference to its root keeps the
-///   root slash, but then loses it as a trailing slash: `/a/..` becomes an
-///   empty path, `/a/../` becomes `/`.
+/// `t:normalisePath`.
 pub fn transform(val: &mut Vec<u8>) {
-    let Some(&last) = val.last() else {
+    normalise(val, false);
+}
+
+/// Normalises a path in place. The path is its segments, between `/` (and
+/// `\` with `win`):
+/// - an empty segment (a repeated separator) and `.` are removed;
+/// - `..` removes the segment before it. In an absolute path it does not
+///   go above the root and is dropped; in a relative path a `..` with
+///   nothing left to remove is kept (`../a/../../b` is `../../b`). Only a
+///   segment that is `..` is one: a name that ends in two dots
+///   (`win.ini..`) is a name.
+///
+/// The result has `/` as its only separator, starts with one when the path
+/// did (an absolute path that comes to its root is `/`), and ends with
+/// one when the path did and a segment is left.
+///
+/// `val[..written]` is the result so far and `val[read..]` what is left of
+/// the path; `written <= read`, as nothing is ever added.
+fn normalise(val: &mut Vec<u8>, win: bool) {
+    let is_separator = |byte: u8| byte == b'/' || (win && byte == b'\\');
+    let (Some(&first), Some(&last)) = (val.first(), val.last()) else {
         return;
     };
-    let end = val.len() - 1;
-    let relative = val[0] != b'/';
-    let trailing = last == b'/';
-    // Whether the back references reached the start of the path: in a
-    // relative path, more of them are then kept as they are.
-    let mut hit_root = false;
-    let mut src = 0;
-    let mut dst = 0;
-
-    while src <= end {
-        let at_end = src == end;
-
-        // The last byte of a segment.
-        if at_end || val[src + 1] == b'/' {
-            let c = val[src];
-            if c == b'/' && !at_end {
-                // An empty segment: the copy below collapses the slashes.
-            } else if c == b'.' && dst > 0 && val[dst - 1] == b'.' {
-                // A back reference.
-                if relative && (hit_root || dst <= 2) {
-                    // Nothing to remove: copied as it is.
-                    hit_root = true;
-                } else {
-                    // Remove it and the previous segment, but not above
-                    // the root.
-                    dst = dst.saturating_sub(3);
-                    while dst > 0 && val[dst] != b'/' {
-                        dst -= 1;
-                    }
-                    if dst == 0 {
-                        hit_root = true;
-                        // An absolute path that ends here keeps its root.
-                        if !relative && at_end {
-                            dst = 1;
-                        }
-                    }
-                    if at_end {
-                        break;
-                    }
-                    src += 1;
-                }
-            } else if c == b'.' && dst == 0 {
-                // A self reference at the start: dropped.
-                if at_end {
-                    break;
-                }
-                src += 1;
-            } else if c == b'.' && val[dst - 1] == b'/' {
-                // A self reference after a slash: dropped with the slash.
-                if at_end {
-                    break;
-                }
-                dst -= 1;
-                src += 1;
-            } else if c != b'.' && dst > 0 {
-                // A regular segment.
-                hit_root = false;
-            }
+    let absolute = is_separator(first);
+    let trailing = is_separator(last);
+    let mut written = 0;
+    if absolute {
+        val[0] = b'/';
+        written = 1;
+    }
+    // Where the segments start, after the slash of the root.
+    let root = written;
+    let mut segments = 0;
+    // The `..` a relative path starts with: they are not removed.
+    let mut kept_back_references = 0;
+    let mut read = 0;
+    while read < val.len() {
+        if is_separator(val[read]) {
+            read += 1;
+            continue;
         }
-
-        if val[src] == b'/' {
-            // Repeated slashes: only the last one is copied.
-            while src < end && val[src + 1] == b'/' {
-                src += 1;
-            }
-            // A relative path does not start with a slash.
-            if relative && dst == 0 {
-                src += 1;
+        let start = read;
+        while read < val.len() && !is_separator(val[read]) {
+            read += 1;
+        }
+        match &val[start..read] {
+            b"." => continue,
+            b".." if segments > kept_back_references => {
+                // The last segment goes, with the slash before it.
+                segments -= 1;
+                written = root + val[root..written].iter().rposition(|&byte| byte == b'/').unwrap_or(0);
                 continue;
             }
+            b".." if absolute => continue,
+            b".." => kept_back_references += 1,
+            _ => {}
         }
-        val[dst] = val[src];
-        dst += 1;
-        src += 1;
+        if segments > 0 {
+            val[written] = b'/';
+            written += 1;
+        }
+        val.copy_within(start..read, written);
+        written += read - start;
+        segments += 1;
     }
-
-    // No trailing slash unless the input has one.
-    if !trailing && dst > 0 && val[dst - 1] == b'/' {
-        dst -= 1;
+    if trailing && segments > 0 {
+        val[written] = b'/';
+        written += 1;
     }
-    val.truncate(dst);
+    val.truncate(written);
 }
 
 #[cfg(test)]
@@ -143,10 +114,18 @@ mod tests {
     #[test]
     fn back_references_do_not_go_above_the_root() {
         assert_eq!(run(b"/a/b/../c", false), b"/a/c");
-        // Known quirk: the root slash is then removed as a trailing slash.
-        assert_eq!(run(b"/a/..", false), b"");
+        // An absolute path that comes to its root is the root. (It was
+        // an empty path, the root slash removed as a trailing one.)
+        assert_eq!(run(b"/a/..", false), b"/");
         assert_eq!(run(b"/a/../", false), b"/");
+        assert_eq!(run(b"/..", false), b"/");
+        assert_eq!(run(b"//.", false), b"/");
         assert_eq!(run(b"/../../a", false), b"/a");
+        // A relative path keeps the back references it cannot follow.
+        assert_eq!(run(b"../dir/../../secret", false), b"../../secret");
+        assert_eq!(run(b"a/../b/../secret", false), b"secret");
+        assert_eq!(run(b"a/../b/..", false), b"");
+        assert_eq!(run(b"a/../..", false), b"..");
     }
 
     #[test]
@@ -156,10 +135,19 @@ mod tests {
         assert_eq!(run(b"/a/b", false), b"/a/b");
     }
 
+    /// Only `..` is a back reference. (A name that ends in two dots was
+    /// one too, and took the segment before it: `/etc/passwd..` was `/etc`,
+    /// and a rule on the normalised path did not see `passwd`;
+    /// GHSA-367x-ppw2-2mrv.)
     #[test]
-    fn segments_ending_in_dots_are_references() {
-        assert_eq!(run(b"/xa../b", false), b"/b");
+    fn a_name_that_ends_in_dots_is_a_name() {
+        assert_eq!(run(b"/etc/passwd..", false), b"/etc/passwd..");
+        assert_eq!(run(b"x;cat /etc/passwd #..", false), b"x;cat /etc/passwd #..");
+        assert_eq!(run(b"C:\\windows\\win.ini..", true), b"C:/windows/win.ini..");
+        assert_eq!(run(b"/xa../b", false), b"/xa../b");
+        assert_eq!(run(b"/a/.../b", false), b"/a/.../b");
         assert_eq!(run(b"/a/b./c", false), b"/a/b./c");
+        assert_eq!(run(b"Thanks..", false), b"Thanks..");
     }
 
     #[test]
@@ -179,5 +167,56 @@ mod tests {
         assert_eq!(run(b"a\\\\b", true), b"a/b");
         assert_eq!(run(b"a\\..\\b", false), b"a\\..\\b");
         assert_eq!(run(b"", true), b"");
+    }
+
+    /// The path made of the list of its segments: what the function, which
+    /// works in place, is to give.
+    fn by_segments(path: &[u8], win: bool) -> Vec<u8> {
+        let is_separator = |byte: &u8| *byte == b'/' || (win && *byte == b'\\');
+        let absolute = path.first().is_some_and(is_separator);
+        let mut segments: Vec<&[u8]> = Vec::new();
+        let mut kept = 0;
+        for segment in path.split(is_separator) {
+            match segment {
+                b"" | b"." => {}
+                b".." if segments.len() > kept => drop(segments.pop()),
+                b".." if absolute => {}
+                b".." => {
+                    kept += 1;
+                    segments.push(segment);
+                }
+                _ => segments.push(segment),
+            }
+        }
+        let mut out = if absolute { b"/".to_vec() } else { Vec::new() };
+        out.extend(segments.join(&b'/'));
+        if path.last().is_some_and(is_separator) && !segments.is_empty() {
+            out.push(b'/');
+        }
+        out
+    }
+
+    #[test]
+    fn in_place_is_the_path_of_its_segments() {
+        let pieces: [&[u8]; 10] = [b"/", b"\\", b".", b"..", b"a", b"bc", b"/", b".", b"x..", b"..."];
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..200_000 {
+            let mut path = Vec::new();
+            for _ in 0..next() % 12 {
+                path.extend_from_slice(pieces[(next() % 10) as usize]);
+            }
+            for win in [false, true] {
+                let normalised = run(&path, win);
+                assert_eq!(normalised, by_segments(&path, win), "{:?} {win}", String::from_utf8_lossy(&path));
+                // Normalising again changes nothing.
+                assert_eq!(run(&normalised, win), normalised, "{:?} {win}", String::from_utf8_lossy(&path));
+            }
+        }
     }
 }
