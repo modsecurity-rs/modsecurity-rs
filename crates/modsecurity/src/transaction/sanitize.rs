@@ -24,8 +24,8 @@ use modsecurity_body::json;
 use modsecurity_compat::chars::{find_from, getline_split, hex_upper, is_space};
 use modsecurity_transformations::url::decode_form;
 
-use super::Transaction;
 use super::arguments::argument_separator;
+use super::{Given, Transaction};
 use crate::variables::variable_value::VariableValue;
 
 /// Where a value to hide is.
@@ -325,13 +325,21 @@ impl Transaction<'_> {
     /// as its processor found them (a URL-encoded or JSON body), at the
     /// place the processor reported (multipart), or wherever their value
     /// is (XML, or a multipart value not at its place). Nothing when the
-    /// rules were not given the body.
+    /// rules were not given the body; and for a request that ended before
+    /// its body phase, nothing when the phase would not have been given
+    /// it, or when an argument is hidden: the body was not parsed, so
+    /// where its arguments are is not known.
     pub(crate) fn logged_request_body(&self) -> Cow<'_, [u8]> {
         let body = &self.http.request_body;
-        if self.body.withheld {
+        let sanitize = &self.outcome.sanitize;
+        let logged = match self.body.given_to_rules {
+            Given::Yes => true,
+            Given::No => false,
+            Given::NotYet => self.has_request_body_access() && !sanitize.hides_at(Place::Argument),
+        };
+        if !logged {
             return Cow::Borrowed(&[]);
         }
-        let sanitize = &self.outcome.sanitize;
         let Some(parsed) = self.body.parsed.filter(|_| sanitize.hides_at(Place::Argument) && !body.is_empty()) else {
             return Cow::Borrowed(body);
         };
@@ -433,7 +441,7 @@ impl Transaction<'_> {
     /// not parse to its end. Any other body is
     /// [`Self::logged_request_body`].
     pub(crate) fn logged_compact_request_body(&self) -> Cow<'_, [u8]> {
-        if !matches!(self.body.parsed, Some(ParsedBody::Multipart { .. })) || self.body.withheld {
+        if !matches!(self.body.parsed, Some(ParsedBody::Multipart { .. })) {
             return self.logged_request_body();
         }
         // The fields are the arguments of the body: files are not

@@ -766,7 +766,7 @@ the request where a backend may take another, and resolves it quietly.
   cannot change `SecAuditEngine`, `SecAuditLog`, the parts or the format
   of its `http` block. As C++. This is E2 of the first review, with its
   cause.
-- **TX-2. A request body is logged unsanitized, or with
+- **TX-2 (fixed). A request body is logged unsanitized, or with
   `SecRequestBodyAccess Off`, when phase 2 never ran**
   (`transaction/sanitize.rs:329-337`): the connector appends buffers and
   stops on an intervention; `logged_request_body` returns the raw body

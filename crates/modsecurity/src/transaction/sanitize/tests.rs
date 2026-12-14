@@ -266,6 +266,44 @@ fn xml_body() {
     assert!(l.native.contains("<r><pin>****</pin><other>****5</other><x>abc</x></r>"), "{}", l.native);
 }
 
+/// A request that ends before its body phase (the body went past its
+/// limit, and the connector stopped at the intervention) has a body the
+/// rules were never given. It is logged as it is only when it could have
+/// been: with access to the body, and no argument to hide. (It was logged
+/// whole, with `SecRequestBodyAccess Off` and with the values `sanitizeArg`
+/// names.)
+#[test]
+fn a_body_that_did_not_reach_its_phase() {
+    let logged = |conf: &str, runs_phase_2: bool| {
+        let ms = ModSecurity::new();
+        let mut rules = new_rules();
+        rules.load(&format!("SecRuleEngine On\n{conf}\n")).unwrap();
+        let mut t = Transaction::with_id(&ms, &rules, "ID", None);
+        t.process_uri(b"/", b"POST", b"1.1");
+        t.add_request_header(FORM.0.as_bytes(), FORM.1.as_bytes());
+        t.process_request_headers();
+        t.append_request_body(b"password=secret&a=1");
+        if runs_phase_2 {
+            t.process_request_body();
+        }
+        t.process_logging();
+        let native = String::from_utf8(format::native(&t, Parts::from_letters("ACIZ"), "X", "")).unwrap();
+        let body = String::from_utf8(t.logged_request_body().into_owned()).unwrap();
+        assert_eq!(native.contains("secret"), body.contains("secret"), "{native}");
+        body
+    };
+    let hides = "SecAction \"id:1,phase:1,pass,nolog,sanitizeArg:password\"";
+    assert_eq!(logged("SecRequestBodyAccess On", true), "password=secret&a=1");
+    assert_eq!(logged("SecRequestBodyAccess On", false), "password=secret&a=1");
+    assert_eq!(logged(&format!("SecRequestBodyAccess On\n{hides}"), true), "password=******&a=1");
+    assert_eq!(logged(&format!("SecRequestBodyAccess On\n{hides}"), false), "");
+    assert_eq!(logged("SecRequestBodyAccess Off", true), "");
+    assert_eq!(logged("SecRequestBodyAccess Off", false), "");
+    // The body is not kept without access, unless a rule asks for it.
+    let asked = "SecRequestBodyAccess Off\nSecAction \"id:2,phase:1,pass,nolog,ctl:requestBodyAccess=On\"";
+    assert_eq!(logged(asked, false), "password=secret&a=1");
+}
+
 /// A multipart value that is not where the parser says is hidden
 /// wherever it is in the body.
 #[test]

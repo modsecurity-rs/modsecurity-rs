@@ -2020,6 +2020,18 @@ semantics).
   Regression test: `modsecurity-native`,
   `regex::tests::global_matches_once`.
 
+- **The body of a request that ended before its body phase is logged
+  only when it could have been** (2026-12-14). A request whose body goes
+  past `SecRequestBodyLimit` with `Reject` is refused while its body is
+  read: the connector stops there, and the request body phase never
+  runs. *C++ and before:* the audit log (parts C and I) had what was
+  read of the body as it was, also with `SecRequestBodyAccess Off`, and
+  with the values `sanitizeArg` names in clear, since they are found in
+  the parsed body. *Now:* that body is logged when the rules would have
+  been given it and no argument is to be hidden; otherwise parts C and I
+  are empty. Regression test:
+  `transaction::sanitize::tests::a_body_that_did_not_reach_its_phase`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

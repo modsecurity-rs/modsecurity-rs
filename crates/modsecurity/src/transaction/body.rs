@@ -159,6 +159,12 @@ impl Transaction<'_> {
 
     /// Whether the rules are given the request body: `SecRequestBodyAccess`,
     /// unless a rule changed it with `ctl:requestBodyAccess`.
+    pub(super) fn has_request_body_access(&self) -> bool {
+        self.ctl.request_body_access.or(self.rules.properties.settings.request_body_access) != Some(false)
+    }
+
+    /// [`Self::has_request_body_access`], said in the debug log: for the
+    /// request body phase.
     pub(super) fn request_body_access(&self) -> bool {
         if self.rules.properties.settings.request_body_access == Some(false) {
             if self.ctl.request_body_access != Some(true) {

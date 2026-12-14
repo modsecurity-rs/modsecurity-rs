@@ -2,7 +2,7 @@
 //! headers and the body, each step followed by the rules of its phase.
 
 use super::arguments::ArgumentOrigin;
-use super::{BodyDirection, BodyProcessor, Transaction};
+use super::{BodyDirection, BodyProcessor, Given, Transaction};
 use crate::phases::Phase;
 use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::{getline_split, is_space, split};
@@ -233,8 +233,9 @@ impl Transaction<'_> {
             self.parse_request_body();
             self.set_request_body_variables();
             self.validate_openapi_body();
+            self.body.given_to_rules = Given::Yes;
         } else {
-            self.body.withheld = true;
+            self.body.given_to_rules = Given::No;
         }
 
         self.evaluate_phase(Phase::RequestBody);

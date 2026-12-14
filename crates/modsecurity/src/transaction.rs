@@ -113,6 +113,18 @@ pub(crate) struct HttpData {
     pub(crate) http_code_returned: u16,
 }
 
+/// Whether the rules were given the request body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Given {
+    /// The request body phase has not run (and never does, for a request
+    /// that ends before it: a body past its limit, for one).
+    NotYet,
+    /// The phase ran with the body, parsed when it has a processor.
+    Yes,
+    /// The phase ran without it (`SecRequestBodyAccess Off`).
+    No,
+}
+
 /// Request body processing: the body's type, the processor chosen for it
 /// and the processors' state.
 pub(crate) struct BodyProcessing {
@@ -127,9 +139,8 @@ pub(crate) struct BodyProcessing {
     pub(crate) multipart_part_tmp_files: Vec<Arc<MultipartPartTmpFile>>,
     /// How the request body was parsed (`None`: it was not).
     pub(crate) parsed: Option<sanitize::ParsedBody>,
-    /// The request body was not given to the rules
-    /// (`SecRequestBodyAccess Off`): it is not logged either.
-    pub(crate) withheld: bool,
+    /// Whether the rules of the request body phase were given the body.
+    pub(crate) given_to_rules: Given,
     /// Whether the request body went past its limit.
     pub(crate) request_over_limit: bool,
     /// Whether the response body went past its limit.
@@ -267,7 +278,7 @@ impl<'a> Transaction<'a> {
                 xml: None,
                 multipart_part_tmp_files: Vec::new(),
                 parsed: None,
-                withheld: false,
+                given_to_rules: Given::NotYet,
                 request_over_limit: false,
                 response_over_limit: false,
             },
