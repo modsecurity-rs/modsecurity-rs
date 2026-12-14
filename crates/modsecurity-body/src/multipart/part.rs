@@ -93,6 +93,9 @@ pub(super) struct MultipartPart {
     headers: PartHeaders,
     /// The header line being read, with the lines folded into it.
     last_header_line: Vec<u8>,
+    /// Whether lines were folded into it: it is then the name and the
+    /// value of the header, where it was the line as it was read.
+    last_header_line_is_folded: bool,
     /// The complete header lines, with their offsets.
     pub(super) header_lines: Vec<(usize, Vec<u8>)>,
 
@@ -275,14 +278,21 @@ impl Multipart {
             String::from_utf8_lossy(&line[data..])
         );
 
-        // A value too long is refused before the line is rebuilt: copying
-        // it for every folded line would make the lines cost the square of
-        // their number.
+        // A value too long is refused: the folded lines of one header are
+        // kept in memory twice.
         if header.value.len() > MULTIPART_BUF_SIZE {
             return self.refuse(cx, "Multipart: Part header too long.");
         }
 
-        mpp.last_header_line = [&header.name[..], b": ", &header.value].concat();
+        // The line as it is kept: the name and the whole value. The first
+        // folded line makes it; the next ones add to it.
+        if mpp.last_header_line_is_folded {
+            mpp.last_header_line.push(b' ');
+            mpp.last_header_line.extend_from_slice(&continuation);
+        } else {
+            mpp.last_header_line = [&header.name[..], b": ", &header.value].concat();
+            mpp.last_header_line_is_folded = true;
+        }
         Ok(())
     }
 
@@ -344,6 +354,7 @@ impl Multipart {
         // The line without its line break.
         let end = line.len() - if line.ends_with(b"\r\n") { 2 } else { 1 };
         mpp.last_header_line = line[..end].to_vec();
+        mpp.last_header_line_is_folded = false;
         Ok(())
     }
 

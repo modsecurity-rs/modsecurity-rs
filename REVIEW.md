@@ -645,7 +645,7 @@ file is left on an error path.
   reports no error** (`transaction/body.rs:142`), reachable with
   `ctl:requestBodyProcessor=MULTIPART`: the parser's own "Content-Type
   header not available" cannot be reached.
-- **BODY-3. Two places do work far larger than the body.**
+- **BODY-3 (fixed). Two places do work far larger than the body.**
   `multipart/mod.rs:408-411`: every line that is not a boundary is
   searched for `--boundary` position by position (a boundary of 1,000
   hyphens: 4 MB of comparisons per 4 KB): `chars::find`.

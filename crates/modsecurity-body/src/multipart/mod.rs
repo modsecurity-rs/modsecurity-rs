@@ -232,6 +232,8 @@ struct Multipart {
 
     /// The MIME boundary: where parts begin and end.
     boundary: Vec<u8>,
+    /// `--` and the boundary: what a boundary line starts with.
+    delimiter: Vec<u8>,
     /// How many boundary lines were found.
     boundary_count: usize,
 
@@ -272,6 +274,7 @@ impl Multipart {
             parts: Vec::new(),
             nfiles: 0,
             boundary: Vec::new(),
+            delimiter: Vec::new(),
             boundary_count: 0,
             at_line_start: true,
             buf_offset: 0,
@@ -307,7 +310,10 @@ impl Multipart {
     /// `false` when the body cannot be parsed.
     fn read_header(&mut self, cx: &mut dyn Context, header: &[u8]) -> bool {
         match self.read_boundary(cx, header) {
-            Ok(()) => true,
+            Ok(()) => {
+                self.delimiter = [b"--", &self.boundary[..]].concat();
+                true
+            }
             Err(refused) => {
                 if let Some(message) = refused {
                     self.flags.error = true;
@@ -405,8 +411,7 @@ impl Multipart {
         if line.len() <= 3 || !line.starts_with(b"--") {
             // We do not think so. Look into the buffer to see if there's
             // anything there that resembles a boundary.
-            let resembles = |i: usize| has_at(buf, i, b"--") && has_at(buf, i + 2, &self.boundary);
-            if (0..buf.len()).any(resembles) {
+            if find(buf, &self.delimiter).is_some() {
                 self.flags.unmatched_boundary = 1;
             }
             return Some(false);
