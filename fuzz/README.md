@@ -9,6 +9,7 @@ workspace.
 | `seclang` | a configuration | the SecLang grammar and every directive, operator and action constructor |
 | `transaction` | a request and response (`arbitrary`) | URI, header and cookie parsing, every transformation and the input-sensitive operators on every request variable, macros and `setvar`, response inspection, logging |
 | `body` | a request body | the URL-encoded, JSON, XML (also parsed into `ARGS`) and multipart body processors, with and without saved uploads (`SecTmpSaveUploadedFiles`, written to `modsecurity-fuzz-uploads` in the temporary directory and deleted with their transaction), with the body appended in pieces |
+| `openapi` | a document (one byte: OpenAPI 3.0 or 3.1) and a request as text | the OpenAPI validator (`SecOpenApiSpec`) on the documents of `openapi/`: path matching, every parameter location and style, JSON, form and XML bodies against their schemas, and the `OPENAPI_*` variables |
 
 `seclang` skips configurations that would read or write files or use the
 network when loaded (`Include`, `SecRemoteRules`, logs, `...FromFile`,
@@ -22,6 +23,7 @@ cd fuzz
 cargo +nightly fuzz run -O seclang -- -fork=3 -max_total_time=900
 cargo +nightly fuzz run -O transaction -- -dict=transaction.dict -fork=3 -max_total_time=900
 cargo +nightly fuzz run -O body -- -dict=transaction.dict -fork=3 -max_total_time=900
+cargo +nightly fuzz run -O openapi -- -dict=openapi.dict -fork=3 -max_total_time=900
 ```
 
 Add `-ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1` to keep going
@@ -31,8 +33,8 @@ with `cargo +nightly fuzz run -O <target> artifacts/<target>/<file>`.
 Inputs that found bugs are kept in `regressions/<target>/`. `cargo test`
 replays those of `body` and `seclang`
 (`crates/modsecurity/tests/fuzz_regressions.rs`; the code of these two
-targets is in `src/`); those of `transaction` are replayed by hand:
-`cargo +nightly fuzz run -O transaction regressions/transaction/*`.
+targets is in `src/`); those of `transaction` and `openapi` are replayed by
+hand: `cargo +nightly fuzz run -O transaction regressions/transaction/*`.
 
 Seeds: the corpus directories (`corpus/<target>/`, not versioned) start
 empty. Useful seeds are the statements of OWASP CRS and of the regression

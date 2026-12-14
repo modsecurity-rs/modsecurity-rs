@@ -18,11 +18,13 @@ arbitrary = { version = "1", features = ["derive"] }
 
 # Without the features that reach outside the process: the collections
 # are in memory (LMDB writes its file next to the fuzzer), and there is no
-# HTTPS client. libxml2 is what the `body` target parses XML with.
+# HTTPS client. libxml2 is what the `body` target parses XML with, and
+# `openapi` is the validator of the `openapi` target (it reads its document
+# from `openapi/` and nothing else).
 [dependencies.modsecurity]
 path = "../crates/modsecurity"
 default-features = false
-features = ["libxml2"]
+features = ["libxml2", "openapi"]
 
 [[bin]]
 name = "seclang"
@@ -34,6 +36,13 @@ bench = false
 [[bin]]
 name = "transaction"
 path = "fuzz_targets/transaction.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openapi"
+path = "fuzz_targets/openapi.rs"
 test = false
 doc = false
 bench = false

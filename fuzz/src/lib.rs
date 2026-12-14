@@ -4,4 +4,5 @@
 //! (`crates/modsecurity/tests/fuzz_regressions.rs`).
 
 pub mod body;
+pub mod openapi;
 pub mod seclang;
