@@ -1144,6 +1144,12 @@ impl Walk<'_> {
         let Some((&(rule, link), rest)) = chain.split_first() else {
             return Err(Undecidable);
         };
+        // A match also names the record of a collection (`initcol`,
+        // `setsid`, `setuid`, `setrsc`), whatever becomes of the chain:
+        // that is not a write to `TX`, so the chain is evaluated.
+        if link.selections(rule).next().is_some() {
+            return Err(Undecidable);
+        }
         let mut run_set_vars = |tx: &mut TxState| -> Result<(), Undecidable> {
             for set_var in set_vars((rule, link)) {
                 writes.push(fold_set_var(set_var, tx)?);

@@ -1077,6 +1077,11 @@ pub(crate) fn generate(seed: u64) -> Generated {
         if random.chance(15) {
             actions += ",tag:'t1'";
         }
+        // Names the record of a collection, on every match of the rule.
+        if random.chance(5) {
+            actions +=
+                random.pick(&[",initcol:ip=generated", ",setsid:generated", ",setuid:generated", ",setrsc:generated"]);
+        }
         match random.below(60) {
             0 => actions += &format!(",ctl:ruleRemoveById={}", 100 + random.below(count)),
             1 => actions += &format!(",ctl:ruleRemoveById={}-{}", 100 + random.below(count), 100 + count),

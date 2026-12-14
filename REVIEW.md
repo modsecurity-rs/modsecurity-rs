@@ -610,7 +610,9 @@ nothing; the test tools (`src/bin/`), the fuzz targets and the challenge
 (`challenge.rs`, new that day) read here. What is marked **reproduced**
 was run before it was written down; the rest is from reading, and is to
 be reproduced by a test before it is changed. "As C++" means the C++
-library does the same; it is not a reason to keep it.
+library does the same; it is not a reason to keep it. A finding marked
+**(fixed)** was reproduced by a test that failed and is fixed on the
+branch of the review.
 
 ### K1. The challenge (`crates/modsecurity/src/challenge.rs`)
 
@@ -769,7 +771,7 @@ the request where a backend may take another, and resolves it quietly.
   stops on an intervention; `logged_request_body` returns the raw body
   when nothing was parsed.
 - **TX-3.** BODY-1, seen from the engine.
-- **TX-4. The query string is written in clear when part B is encrypted
+- **TX-4 (fixed). The query string is written in clear when part B is encrypted
   and not logged** (`audit_log/format.rs:245-247, 311-315`):
   `SecAuditLogEncryptedParts B` with `SecAuditLogParts AFHZ` has
   `"uri":"/login?token=..."`.
@@ -791,7 +793,7 @@ the request where a backend may take another, and resolves it quietly.
   strict parser.
 - **TX-9. The serial audit log and the index are created with the
   umask's mode**, not `SecAuditLogFileMode` (`writer/mod.rs:36`).
-- **TX-10. The HTTPS audit writer posts without a timeout** in the
+- **TX-10 (fixed). The HTTPS audit writer posts without a timeout** in the
   logging phase (`writer/https.rs:19`); to check against the client's
   defaults.
 - **TX-11. A step called twice adds its data twice** (a second
@@ -905,7 +907,7 @@ or "always matches" where a load error belongs.
   matches every client; `@pm %{tx.words}` has no phrases; `@verifyCC
   %{tx.re}` has the expression `.*`. A load error, from a field of the
   operator table.
-- **OP-2. `never_matches_plain` is wrong for `(?x)`** (`rx/plain.rs:
+- **OP-2 (fixed). `never_matches_plain` is wrong for `(?x)`** (`rx/plain.rs:
   39-68`): `regex-syntax` skips spaces inside a class in verbose mode,
   PCRE2 does not; `(?x)^[ -~]+$` is taken as never matching a plain
   value, and the rule skips `abc`.
@@ -971,7 +973,7 @@ connector or the C API, which drive `Transaction`). Nothing found in
   second removes `key_exclusion`, `adds_key_exclusion`,
   `belongs_to_collection`, `has_key_exclusions` and a parameter of five
   resolvers. Large; the differential decides.
-- **VAR-3. The HTTPS client has no timeout**
+- **VAR-3 (fixed). The HTTPS client has no timeout**
   (`utils/https_client.rs:44-51`; every timeout of ureq 3.5 defaults to
   none): an audit log server that accepts and never answers holds the
   nginx worker in the logging phase for good; `SecRemoteRules` hangs
@@ -1212,7 +1214,7 @@ kept by hand beside the evaluation (the `setvar`s), so an effect added
 to the evaluation later is not seen by the analysis. None of the
 inputs below was run.
 
-- **RS-1. A chain that names a collection is folded away**
+- **RS-1 (fixed). A chain that names a collection is folded away**
   (`analysis.rs:1143-1210`, `Walk::run`): a chain whose first rule
   matches and has `initcol`, `setsid`, `setuid` or `setrsc`, and whose
   later rule never matches, is reported `NeverMatches` and left out.

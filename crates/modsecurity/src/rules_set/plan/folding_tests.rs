@@ -408,7 +408,8 @@ pub(super) struct Scenario {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Seen {
     /// After each call: the intervention (taken or pending), the skip in
-    /// progress, and `TX` in the order of the collection.
+    /// progress, the records the rules named (`initcol`, `setsid`, `setuid`,
+    /// `setrsc`), and `TX` in the order of the collection.
     after_calls: Vec<String>,
     /// The rule messages: the id of the rule and the log line.
     messages: Vec<(Option<crate::rule::Id>, String)>,
@@ -466,8 +467,10 @@ pub(super) fn see(rules: &RulesSet, scenario: &Scenario) -> Seen {
         }
         let pending = format!("{:?}", t.outcome.intervention);
         let taken = if scenario.takes_interventions { t.intervention() } else { None };
+        let named = [&t.collections.ip, &t.collections.session, &t.collections.user, &t.collections.resource]
+            .map(|collection| String::from_utf8_lossy(collection.key()).into_owned());
         after_calls.push(format!(
-            "{call:?}: {pending} {taken:?} marker {:?} skip {} allow {:?} TX {:?}",
+            "{call:?}: {pending} {taken:?} marker {:?} skip {} allow {:?} records {named:?} TX {:?}",
             t.eval.marker,
             t.eval.skip_next,
             t.eval.allow_type,
@@ -601,7 +604,7 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
     );
     // The rule sets are worth the test.
     assert!(folded_sets * 10 > rule_sets * 8, "{folded_sets} of {rule_sets}");
-    assert!(folded_steps * 10 < steps * 8, "{folded_steps} of {steps}");
+    assert!(folded_steps * 100 < steps * 85, "{folded_steps} of {steps}");
     assert!(intercepted * 10 > runs && with_messages * 50 > runs, "{intercepted} {with_messages} of {runs}");
 }
 
@@ -861,4 +864,45 @@ fn declared_tx_keys_and_the_plan() {
     let mut child = RulesSet::new();
     child.merge(&rules).unwrap();
     assert!(!child.plan().is_folded());
+}
+
+/// `initcol`, `setsid`, `setuid` and `setrsc` run on every match of their
+/// rule, whatever becomes of the chain: a chain that has one is not
+/// decided when the rules load.
+#[test]
+fn a_chain_that_names_a_record_is_not_folded_away() {
+    for action in ["initcol:ip=folded-chain", "setsid:abc", "setuid:abc", "setrsc:abc"] {
+        let conf = format!(
+            r#"
+            SecRuleEngine On
+            SecAction "id:1,phase:1,pass,nolog,setvar:tx.track=1"
+            SecRule TX:track "@eq 1" "id:2,phase:1,pass,nolog,{action},chain"
+                SecRule TX:other "@eq 1" "t:none"
+            SecRule ARGS "@rx a" "id:3,phase:1,deny"
+            "#
+        );
+        assert_eq!(folded(&conf).unwrap(), ["assign 1 track=1 pass", "rule 2", "rule 3"], "{action}");
+    }
+    // Nor is a rule alone that has one.
+    let alone = r#"
+        SecAction "id:1,phase:1,pass,nolog,initcol:ip=folded-chain,setvar:tx.track=1"
+        SecRule TX:track "@eq 0" "id:2,phase:1,pass,nolog,setsid:abc"
+        SecRule ARGS "@rx a" "id:3,phase:1,deny"
+    "#;
+    assert_eq!(folded(alone), None);
+    let conf = r#"
+        SecRuleEngine On
+        SecAction "id:1,phase:1,pass,nolog,setvar:tx.track=1"
+        SecRule TX:track "@eq 1" "id:2,phase:1,pass,nolog,initcol:ip=folded-chain,chain"
+            SecRule TX:other "@eq 1" "t:none"
+    "#;
+    for folding in [Folding::Never, Folding::Unlogged] {
+        let rules = rules(conf, folding);
+        let ms = ModSecurity::new();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        assert_eq!(t.collections.ip.key(), b"folded-chain", "{folding:?}");
+    }
 }
