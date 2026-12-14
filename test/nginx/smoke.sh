@@ -7,7 +7,9 @@
 # request body nginx cannot read (an invalid chunked body) with an
 # error_page, the QUERY method (a body with GET's meaning), the response
 # headers nginx generates as the client gets them, modsecurity_tx_var, the
-# module's variables ($modsecurity_intervention, ...), and WebSocket (the
+# module's variables ($modsecurity_intervention, ...), the country and
+# autonomous system of an address (SecGeoLookupDb, SecAsnLookupDb) as
+# $modsecurity_tx_<name>, and WebSocket (the
 # handshake is inspected, the messages are not).
 #
 # It builds nothing; it needs curl and bash, and python3 for the WebSocket
@@ -64,6 +66,7 @@ printf 'before <!--# include virtual="/sendfile/secret.txt" --> after\n' > "$wor
 printf 'any\n' | tee "$work/html/any/index.txt" "$work/html/okfirst/index.txt" > /dev/null
 printf 'close\n' > "$work/html/ssi/close.txt"
 printf 'the error page\n' > "$work/html/errpage/err.txt"
+mkdir -p "$work/html/geo" && printf 'geo\n' > "$work/html/geo/index.txt"
 head -c 200000 /dev/zero | tr '\0' b > "$work/html/bigresp/big.txt"
 
 cat > "$work/rules.conf" <<'RULES'
@@ -158,6 +161,14 @@ SecRule REQUEST_URI "@beginsWith /ws/101" "id:1032,phase:3,deny,status:403,chain
 SecRule REQUEST_BODY "@contains smoke-ws-frame" "id:1033,phase:2,deny,status:403"
 SecRule RESPONSE_BODY "@contains smoke-ws-frame" "id:1034,phase:4,deny,status:403"
 RULES
+# SecGeoLookupDb and SecAsnLookupDb with the test databases: the country
+# and the autonomous system of the address in X-Geo-Addr, given to nginx as
+# $modsecurity_tx_country and $modsecurity_tx_asn (/geo/ sends them back).
+cat >> "$work/rules.conf" <<GEO
+SecGeoLookupDb $root/test/test-cases/data/GeoIP2-City-Test.mmdb
+SecAsnLookupDb $root/test/test-cases/data/GeoLite2-ASN-Test.mmdb
+SecRule REQUEST_HEADERS:X-Geo-Addr "@geoLookup" "id:1036,phase:1,pass,nolog,setvar:tx.country=%{GEO.COUNTRY_CODE},setvar:tx.asn=%{GEO.ASN}"
+GEO
 
 # HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
 # have it.
@@ -213,6 +224,10 @@ http {
             proxy_read_timeout 10s;
         }
         location /added/ { add_header X-Smoke-Added smoke-header-value; }
+        location /geo/ {
+            add_header X-Country \$modsecurity_tx_country;
+            add_header X-Asn \$modsecurity_tx_asn;
+        }
         location /protected/ { auth_request /auth; }
         location = /auth { internal; return 204; }
         location /upload/ { error_page 405 =200 \$uri; }
@@ -268,6 +283,18 @@ check() {
 }
 
 check "a request no rule matches is served" 200 "$base/static/plain.txt"
+
+# geo <name> <address> <expected X-Country>|<expected X-Asn>: the headers
+# /geo/ sends for X-Geo-Addr: <address> (empty when not sent).
+geo() {
+    got=$(curl -s -o /dev/null -D - -H "X-Geo-Addr: $2" "$base/geo/index.txt" | tr -d '\r' |
+        awk -F': ' 'tolower($1) == "x-country" { c = $2 } tolower($1) == "x-asn" { a = $2 } END { print c "|" a }')
+    if [ "$got" = "$3" ]; then pass "$1"; else fail "$1" "got '$got', expected '$3'"; fi
+}
+geo "geo: the country of SecGeoLookupDb as \$modsecurity_tx_country" 200.249.12.31 'BR|'
+geo "geo: the autonomous system of SecAsnLookupDb as \$modsecurity_tx_asn" 1.0.0.1 '|15169'
+geo "geo: an address no database knows sets neither" 10.0.0.1 '|'
+
 
 check "phase 1 deny" 403 "$base/deny"
 # A rule with nolog interrupts without a line in the error log.

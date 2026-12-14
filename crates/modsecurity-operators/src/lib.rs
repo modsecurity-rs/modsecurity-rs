@@ -128,6 +128,10 @@ pub trait Context: DebugSink {
     /// there is none.
     fn geo_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>>;
 
+    /// The database of `SecAsnLookupDb`, for `@geoLookup`; `None` when
+    /// there is none.
+    fn asn_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>>;
+
     /// Sets `GEO:<name>`, for `@geoLookup`.
     fn set_geo(&mut self, name: &[u8], value: &[u8]);
 
@@ -256,6 +260,7 @@ pub(crate) mod test_support {
         pub offsets: Vec<(usize, usize)>,
         pub httpbl_key: Vec<u8>,
         pub geo_db: Option<std::sync::Arc<geo_lookup::GeoDb>>,
+        pub asn_db: Option<std::sync::Arc<geo_lookup::GeoDb>>,
         /// The `GEO` entries set.
         pub geo: Vec<(Vec<u8>, Vec<u8>)>,
     }
@@ -282,6 +287,9 @@ pub(crate) mod test_support {
         }
         fn geo_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>> {
             self.geo_db.clone()
+        }
+        fn asn_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>> {
+            self.asn_db.clone()
         }
         fn set_geo(&mut self, name: &[u8], value: &[u8]) {
             self.geo.push((name.to_vec(), value.to_vec()));

@@ -130,7 +130,7 @@ Each optional part of the C++ build is a cargo feature, on by default:
 |---|---|
 | `libxml2` | XML request bodies, `@validateSchema`, `@validateDTD` |
 | `lua` | `SecRuleScript`, Lua scripts in `@inspectFile` and transformations written in Lua (`t:lua:script.lua`) |
-| `maxmind` | `@geoLookup` |
+| `maxmind` | `@geoLookup`, with `SecGeoLookupDb` and `SecAsnLookupDb` (the autonomous system, not in the C++ library) |
 | `lmdb` | persistent collections (`IP`, `SESSION`, `USER`, ...) shared between processes |
 | `ssdeep` | `@fuzzyHash` |
 | `https-client` | `SecRemoteRules`, the HTTPS audit log, remote `@pmFromFile` lists |

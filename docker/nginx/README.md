@@ -112,6 +112,29 @@ CRS, include `challenge.conf` after the CRS rules.
 `/etc/nginx/modsecurity/challenge/update.sh` refreshes the networks of the
 search engines' crawlers, which are let through.
 
+## Country and autonomous system
+
+`@geoLookup` reads a MaxMind database of countries or cities
+(`SecGeoLookupDb`) and one of autonomous systems (`SecAsnLookupDb`:
+GeoLite2-ASN, or GeoIP2-ISP), and fills `GEO:COUNTRY_CODE`, `GEO:ASN`,
+`GEO:ASN_ORG` and the like. The image has no database (MaxMind's licence
+does not let it be redistributed): mount them, and keep them current with
+MaxMind's `geoipupdate`. A rule that copies the values to `TX` makes them
+nginx variables:
+
+```nginx
+modsecurity_rules '
+    Include /etc/nginx/modsecurity/modsecurity.conf
+    SecRuleEngine On
+    SecGeoLookupDb /etc/geo/GeoLite2-Country.mmdb
+    SecAsnLookupDb /etc/geo/GeoLite2-ASN.mmdb
+    SecRule REMOTE_ADDR "@geoLookup" "id:100,phase:1,pass,nolog,setvar:tx.country=%{GEO.COUNTRY_CODE},setvar:tx.asn=%{GEO.ASN}"
+    # A network nobody browses from: AS14061 (DigitalOcean), say.
+    SecRule TX:asn "@eq 14061" "id:101,phase:1,deny,status:403,log"
+';
+proxy_set_header X-Country $modsecurity_tx_country;
+```
+
 ## TLS fingerprints
 
 The image's `nginx` and `nginx-debug` are built from the nginx source with

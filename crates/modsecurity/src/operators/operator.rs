@@ -263,6 +263,10 @@ impl Context for MatchContext<'_, '_, '_> {
         self.t.rules.properties.settings.geo_db.clone()
     }
 
+    fn asn_db(&self) -> Option<std::sync::Arc<modsecurity_operators::geo_lookup::GeoDb>> {
+        self.t.rules.properties.settings.asn_db.clone()
+    }
+
     fn set_geo(&mut self, name: &[u8], value: &[u8]) {
         self.t.vars.geo.set(name, value, 0);
     }

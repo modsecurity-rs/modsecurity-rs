@@ -728,6 +728,10 @@ impl Context for Constant {
         None
     }
 
+    fn asn_db(&self) -> Option<std::sync::Arc<modsecurity_operators::geo_lookup::GeoDb>> {
+        None
+    }
+
     fn set_geo(&mut self, _name: &[u8], _value: &[u8]) {
         self.failed = true;
     }

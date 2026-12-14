@@ -1396,6 +1396,24 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   express. Regression tests: `openapi::transaction_tests`,
   `regression/config-openapi.json`,
   `parser::tests::openapi_spec_without_the_feature`.
+- **`@geoLookup` also reads a database of autonomous systems:
+  `SecAsnLookupDb <file>`** (new, not in C++). The directive opens a
+  MaxMind database of autonomous systems (GeoLite2-ASN, GeoIP2-ISP, or one
+  in their format; a path relative to the configuration file), once per
+  rule set, shared with the rule sets merged from it; a file that does not
+  open is a configuration error. `@geoLookup` looks the address up in the
+  database of `SecGeoLookupDb` and in this one, and matches when either
+  knows it. From any of the two, it sets `GEO:ASN` (the number, in
+  decimal) and `GEO:ASN_ORG` (the organization) when the record has them,
+  besides the entries it set before. With `SecAsnLookupDb` alone,
+  `@geoLookup` no longer says "Database is not open". Without the
+  `maxmind` feature the directive is refused. *Why:* the autonomous system
+  tells a datacenter or a hosting provider from a home or mobile network,
+  which bot defense needs; the GeoIP databases do not have it. Regression
+  tests: `parser::settings::asn_lookup_db_tests`,
+  `geo_lookup::tests::the_asn_database` (modsecurity-operators), with
+  MaxMind's test database `test/test-cases/data/GeoLite2-ASN-Test.mmdb`
+  (Apache-2.0 or MIT, from github.com/maxmind/MaxMind-DB).
 - **A JavaScript challenge: `CHALLENGE_TOKEN`, `@verifyChallenge`,
   `SecChallengeKey`, `SecChallengeLifetime`, `SecChallengeDifficulty`**
   (new, not in C++). `CHALLENGE_TOKEN` is a new token for the client of

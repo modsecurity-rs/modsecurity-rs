@@ -1,6 +1,10 @@
 # Cargo build output
 /target
 
+# MaxMind databases downloaded for local tests (their licence does not let
+# them be redistributed; the test databases are in test/test-cases/data)
+/*.mmdb
+
 # Created in the working directory by the LMDB and redb collection backends
 # (e.g. test/ when running the regression suite)
 modsec-shared-collections

@@ -304,6 +304,19 @@ server {
 }
 ```
 
+A rule can copy what nginx should see into `TX`. The country and the
+autonomous system of the client, for the log or for the application:
+
+```nginx
+modsecurity_rules '
+    SecGeoLookupDb /etc/geo/GeoLite2-Country.mmdb
+    SecAsnLookupDb /etc/geo/GeoLite2-ASN.mmdb
+    SecRule REMOTE_ADDR "@geoLookup" "id:100,phase:1,pass,nolog,setvar:tx.country=%{GEO.COUNTRY_CODE},setvar:tx.asn=%{GEO.ASN},setvar:tx.asn_org=%{GEO.ASN_ORG}"
+';
+proxy_set_header X-Country $modsecurity_tx_country;
+proxy_set_header X-ASN     $modsecurity_tx_asn;
+```
+
 Notes:
 
 * A request ModSecurity does not inspect (`modsecurity off`, a subrequest)

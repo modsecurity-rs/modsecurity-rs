@@ -702,6 +702,7 @@ fn generated_lines(tmp: &str) -> Vec<String> {
         "SecDebugLog",
         "SecDebugLogLevel",
         "SecGeoLookupDb",
+        "SecAsnLookupDb",
         "SecOpenApiSpec",
         "SecChallengeKey",
         "SecChallengeLifetime",

@@ -275,6 +275,7 @@ fn directive(keyword: &str) -> Option<Directive> {
         }),
         "secunicodemapfile" => value(&[(UnicodeMap, Double)], |b, v| b.unicode_map_file(&v.text)),
         "secgeolookupdb" => value(FREE_TEXT_LINE, |b, v| b.geo_lookup_db(&v.text)),
+        "secasnlookupdb" => value(PATH, |b, v| b.asn_lookup_db(&v.text)),
         "secopenapispec" => value(PATH, |b, v| b.openapi_spec(&v.text)),
         "secchallengekey" => value(PATH, |b, v| b.challenge_key(&v.text)),
         "secchallengelifetime" => value(NUMBER, |b, v| match parse_config_number::<u32>(&v.text) {
@@ -464,6 +465,28 @@ impl Builder<'_, '_> {
             Err(err) => return self.fail(&format!("Failed to load the GeoDB from: {}. {}", file, err)),
         }
         Ok(())
+    }
+
+    /// `SecAsnLookupDb <file>`: a MaxMind database of autonomous systems
+    /// (GeoLite2-ASN, GeoIP2-ISP or one in their format), which
+    /// `@geoLookup` reads besides the one of `SecGeoLookupDb`. Unlike
+    /// `SecGeoLookupDb`, a file that does not open is an error even when
+    /// another one was opened before.
+    fn asn_lookup_db(&mut self, v: &str) -> Res<()> {
+        if !cfg!(feature = "maxmind") {
+            return self.fail("This version of ModSecurity was not compiled with MaxMind support.");
+        }
+        let lookup = find_resource(v, &self.file_name());
+        let Some(file) = lookup.path else {
+            return self.fail_to_open(v, &lookup.looked_at);
+        };
+        match modsecurity_operators::geo_lookup::GeoDb::open(&file) {
+            Ok(db) => {
+                self.driver.rules.properties.settings.asn_db = Some(std::sync::Arc::new(db));
+                Ok(())
+            }
+            Err(err) => self.fail(&format!("Failed to load the ASN database from: {}. {}", file, err)),
+        }
     }
 
     /// `SecOpenApiSpec <file>`: the OpenAPI document (YAML, or JSON for a
@@ -692,4 +715,104 @@ mod geo_lookup_db_tests {
         let err = rules.load(&format!("SecGeoLookupDb {}\n", bad)).unwrap_err();
         assert!(err.message().contains(&format!("Failed to load the GeoDB from: {}. Can't open: ", bad)), "{err}");
     }
+}
+
+/// `SecAsnLookupDb`: a database of autonomous systems for `@geoLookup`,
+/// alone or with the one of `SecGeoLookupDb`.
+#[cfg(all(test, feature = "maxmind"))]
+mod asn_lookup_db_tests {
+    use crate::instance::ModSecurity;
+    use crate::rules_set::RulesSet;
+    use crate::transaction::Transaction;
+
+    fn data(file: &str) -> String {
+        format!("{}/../../test/test-cases/data/{file}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// The `GEO` entries copied to TX, as a configuration gives them to
+    /// nginx (`$modsecurity_tx_asn`).
+    const RULES: &str = "SecRuleEngine On\n\
+        SecRule REMOTE_ADDR \"@geoLookup\" \"id:1,phase:1,pass,nolog,\
+        setvar:tx.asn=%{GEO.ASN},setvar:tx.asn_org=%{GEO.ASN_ORG},setvar:tx.country=%{GEO.COUNTRY_CODE},\
+        setvar:tx.matched=1\"\n";
+
+    /// TX:matched, TX:asn, TX:asn_org and TX:country after a request from
+    /// `address` (the folded plan: no debug log).
+    fn lookup(rules: &RulesSet, address: &str) -> [Option<String>; 4] {
+        let ms = ModSecurity::new();
+        let mut t = Transaction::new(&ms, rules, None);
+        t.process_connection(address, 12345, "127.0.0.1", 80);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        ["matched", "asn", "asn_org", "country"]
+            .map(|key| t.tx_var(key.as_bytes()).map(|v| String::from_utf8(v.to_vec()).unwrap()))
+    }
+
+    /// The TX values of a rule that matched (a missing `GEO` entry gives an
+    /// empty value).
+    fn some(values: [&str; 4]) -> [Option<String>; 4] {
+        values.map(|v| Some(v.to_string()))
+    }
+
+    #[test]
+    fn the_asn_database_alone() {
+        let mut rules = RulesSet::new();
+        rules.load(&format!("SecAsnLookupDb {}\n{RULES}", data("GeoLite2-ASN-Test.mmdb"))).unwrap();
+        assert_eq!(lookup(&rules, "1.0.0.1"), some(["1", "15169", "Google Inc.", ""]));
+        assert_eq!(lookup(&rules, "2001:1700::1"), some(["1", "6730", "Sunrise Communications AG", ""]));
+        // An entry with a number and no organization.
+        assert_eq!(lookup(&rules, "12.81.96.1"), some(["1", "7018", "", ""]));
+        // Not in the database: no match.
+        assert_eq!(lookup(&rules, "10.0.0.1"), [None, None, None, None]);
+    }
+
+    #[test]
+    fn both_databases() {
+        let mut rules = RulesSet::new();
+        let conf = format!(
+            "SecGeoLookupDb {}\nSecAsnLookupDb {}\n{RULES}",
+            data("GeoIP2-City-Test.mmdb"),
+            data("GeoLite2-ASN-Test.mmdb")
+        );
+        rules.load(&conf).unwrap();
+        // In the city database only, and in the ASN database only.
+        assert_eq!(lookup(&rules, "200.249.12.31"), some(["1", "", "", "BR"]));
+        assert_eq!(lookup(&rules, "81.128.0.1"), some(["1", "2856", "BTnet UK Regional network", ""]));
+        assert_eq!(lookup(&rules, "10.0.0.1"), [None, None, None, None]);
+    }
+
+    /// A merged rule set takes the database (an nginx location from its
+    /// server), and the database is not a geolocation one.
+    #[test]
+    fn a_merged_rule_set_takes_it() {
+        let mut parent = RulesSet::new();
+        parent.load(&format!("SecAsnLookupDb {}\n", data("GeoLite2-ASN-Test.mmdb"))).unwrap();
+        let mut child = RulesSet::new();
+        child.load(RULES).unwrap();
+        child.merge(&parent).unwrap();
+        assert!(child.properties.settings.geo_db.is_none());
+        assert_eq!(lookup(&child, "1.0.0.1")[1].as_deref(), Some("15169"));
+    }
+
+    #[test]
+    fn a_file_that_does_not_open() {
+        let bad = format!("{}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
+        for (conf, error) in [
+            (format!("SecAsnLookupDb {bad}\n"), format!("Failed to load the ASN database from: {bad}. Can't open: ")),
+            ("SecAsnLookupDb /nonexistent/asn.mmdb\n".to_string(), "Not able to open file".to_string()),
+        ] {
+            let mut rules = RulesSet::new();
+            let err = rules.load(&conf).unwrap_err();
+            assert!(err.message().contains(&error), "{err}");
+        }
+    }
+}
+
+/// Without the `maxmind` feature, `SecAsnLookupDb` is refused.
+#[cfg(all(test, not(feature = "maxmind")))]
+#[test]
+fn asn_lookup_db_without_maxmind() {
+    let mut rules = crate::rules_set::RulesSet::new();
+    let err = rules.load("SecAsnLookupDb /etc/asn.mmdb\n").unwrap_err();
+    assert!(err.message().contains("not compiled with MaxMind support"), "{err}");
 }

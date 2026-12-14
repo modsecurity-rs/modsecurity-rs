@@ -1,5 +1,6 @@
-//! `@geoLookup`, and the geolocation database it reads ([`GeoDb`], opened
-//! by `SecGeoLookupDb`).
+//! `@geoLookup`, and the databases it reads ([`GeoDb`]): the geolocation
+//! one of `SecGeoLookupDb` and the autonomous systems one of
+//! `SecAsnLookupDb`.
 //!
 //! Whoever loads the configuration owns the database and hands it to the
 //! operator through [`Context::geo_db`]: the ModSecurity engine keeps one
@@ -53,8 +54,9 @@ impl GeoDb {
     }
 }
 
-/// `@geoLookup`: fills the `GEO` collection with what the database of
-/// `SecGeoLookupDb` knows about the address.
+/// `@geoLookup`: fills the `GEO` collection with what the databases of
+/// `SecGeoLookupDb` and `SecAsnLookupDb` know about the address; matches
+/// when one of them knows it.
 #[derive(Debug, Default)]
 pub struct GeoLookup;
 
@@ -64,13 +66,15 @@ impl Operator for GeoLookup {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        match cx.geo_db() {
-            Some(db) => db.lookup(input, cx),
-            None => {
-                ms_dbg!(cx, 4, "Database is not open. Use: SecGeoLookupDb directive.");
-                false
-            }
+        let (geo, asn) = (cx.geo_db(), cx.asn_db());
+        if geo.is_none() && asn.is_none() {
+            ms_dbg!(cx, 4, "Database is not open. Use: SecGeoLookupDb directive.");
+            return false;
         }
+        // Both are looked up: each fills what it knows.
+        let found_geo = geo.is_some_and(|db| db.lookup(input, cx));
+        let found_asn = asn.is_some_and(|db| db.lookup(input, cx));
+        found_geo || found_asn
     }
 }
 
@@ -136,6 +140,15 @@ fn maxmind_lookup(reader: &maxminddb::Reader<Vec<u8>>, target: &[u8], cx: &mut d
         }
     }
 
+    // A database of autonomous systems (GeoLite2-ASN, GeoIP2-ISP): the
+    // number in decimal, as `@eq` and `@within` take it.
+    if let Ok(Some(v)) = r.decode_path::<u32>(&[Key("autonomous_system_number")]) {
+        cx.set_geo(b"ASN", v.to_string().as_bytes());
+    }
+    if let Ok(Some(v)) = r.decode_path::<String>(&[Key("autonomous_system_organization")]) {
+        cx.set_geo(b"ASN_ORG", v.as_bytes());
+    }
+
     let doubles: [(&[u8], &[maxminddb::PathElement<'_>]); 2] =
         [(b"LATITUDE", &[Key("location"), Key("latitude")]), (b"LONGITUDE", &[Key("location"), Key("longitude")])];
     for (name, path) in doubles {
@@ -198,6 +211,50 @@ mod tests {
             assert!(cx.geo.contains(&(b"COUNTRY_CODE".to_vec(), b"BR".to_vec())));
             assert!(!op.evaluate(&mut cx, b"127.0.0.1"));
         }
+    }
+
+    /// With the database of `SecAsnLookupDb`, alone or beside the one of
+    /// `SecGeoLookupDb`: each fills what it knows, and the operator
+    /// matches when one of them knows the address.
+    #[cfg(feature = "maxmind")]
+    #[test]
+    fn the_asn_database() {
+        let data = |file: &str| format!("{}/../../test/test-cases/data/{file}", env!("CARGO_MANIFEST_DIR"));
+        let open = |file: &str| Some(std::sync::Arc::new(GeoDb::open(&data(file)).unwrap()));
+        let op = GeoLookup;
+        let entries = |cx: &TestContext| {
+            let mut entries: Vec<(String, String)> = cx
+                .geo
+                .iter()
+                .map(|(k, v)| (String::from_utf8(k.clone()).unwrap(), String::from_utf8(v.clone()).unwrap()))
+                .collect();
+            entries.sort();
+            entries
+        };
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+
+        let mut cx = TestContext { asn_db: open("GeoLite2-ASN-Test.mmdb"), ..Default::default() };
+        assert!(op.evaluate(&mut cx, b"1.0.0.1"));
+        assert_eq!(entries(&cx), [pair("ASN", "15169"), pair("ASN_ORG", "Google Inc.")]);
+        let mut cx = TestContext { asn_db: open("GeoLite2-ASN-Test.mmdb"), ..Default::default() };
+        assert!(op.evaluate(&mut cx, b"12.81.96.1"));
+        assert_eq!(entries(&cx), [pair("ASN", "7018")]);
+        assert!(!op.evaluate(&mut cx, b"127.0.0.1"));
+
+        // Both: one address in each database only.
+        let both = || TestContext {
+            geo_db: open("GeoIP2-City-Test.mmdb"),
+            asn_db: open("GeoLite2-ASN-Test.mmdb"),
+            ..Default::default()
+        };
+        let mut cx = both();
+        assert!(op.evaluate(&mut cx, b"81.128.0.1"));
+        assert_eq!(entries(&cx), [pair("ASN", "2856"), pair("ASN_ORG", "BTnet UK Regional network")]);
+        let mut cx = both();
+        assert!(op.evaluate(&mut cx, b"200.249.12.31"));
+        assert!(entries(&cx).contains(&pair("COUNTRY_CODE", "BR")));
+        assert!(!entries(&cx).iter().any(|(k, _)| k.starts_with("ASN")));
+        assert!(!op.evaluate(&mut both(), b"10.0.0.1"));
     }
 
     /// An address is what `IpAddr` parses: the forms `inet_aton` also
