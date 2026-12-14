@@ -85,6 +85,7 @@ fn a_transaction_cannot_tell() {
             body: body.as_bytes().to_vec(),
             calls: Call::ALL.to_vec(),
             takes_interventions: true,
+            tx_vars: Vec::new(),
         };
         assert_eq!(see(&gated, &scenario), see(&every, &scenario), "{body}");
     }

@@ -55,6 +55,9 @@ pub struct RulesSet {
     plan: OnceLock<Plan>,
     /// When the plan has folded steps.
     folding: Folding,
+    /// The `TX` keys the connector sets before the rules run (in lower
+    /// case), see [`RulesSet::declare_tx_vars`].
+    pub(crate) declared_tx_vars: std::collections::BTreeSet<Vec<u8>>,
 }
 
 impl Default for RulesSet {
@@ -80,6 +83,25 @@ impl RulesSet {
             errors: String::new(),
             plan: OnceLock::new(),
             folding: Folding::default(),
+            declared_tx_vars: std::collections::BTreeSet::new(),
+        }
+    }
+
+    /// Declares the `TX` keys the connector sets in each transaction before
+    /// the rules run ([`Transaction::set_tx_var`], nginx's
+    /// `modsecurity_tx_var`). The plan folds the rules whose outcome no
+    /// request changes (`rules_set::plan`): it takes a key a rule reads as
+    /// absent until a rule writes it, unless the key is declared. A
+    /// transaction whose connector sets a key that the rules refer to and
+    /// that was not declared evaluates all the rules (right, and slower).
+    /// Keys ignore case; the declarations of a merged rule set are added.
+    ///
+    /// [`Transaction::set_tx_var`]: crate::Transaction::set_tx_var
+    pub fn declare_tx_vars<K: AsRef<[u8]>>(&mut self, keys: impl IntoIterator<Item = K>) {
+        let before = self.declared_tx_vars.len();
+        self.declared_tx_vars.extend(keys.into_iter().map(|key| key.as_ref().to_ascii_lowercase()));
+        if self.declared_tx_vars.len() != before {
+            self.plan = OnceLock::new();
         }
     }
 
@@ -194,6 +216,7 @@ impl RulesSet {
     pub fn merge(&mut self, from: &RulesSet) -> Result<usize, LoadError> {
         // The rules change: so does the plan.
         self.plan = OnceLock::new();
+        self.declared_tx_vars.extend(from.declared_tx_vars.iter().cloned());
         let appended = self.by_phase.append(&from.by_phase);
         if let Err(e) = &appended {
             self.errors.push_str(e);

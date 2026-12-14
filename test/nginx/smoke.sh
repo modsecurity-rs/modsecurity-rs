@@ -122,6 +122,9 @@ SecRule REQUEST_URI "@beginsWith /txvar" "id:1016,phase:1,deny,status:403,chain"
 # - phase 2
 SecRule REQUEST_URI "@beginsWith /txvar" "id:1017,phase:2,deny,status:403,chain"
     SecRule TX:ssl_ja4 "@streq phase-2-fingerprint"
+# - a rule on the variable alone (the plan must not fold it away as if the
+#   key were absent: the connector declares its keys)
+SecRule TX:ssl_ja4 "@streq lone-fingerprint" "id:1035,phase:1,deny,status:403"
 # - an empty value leaves the variable unset
 SecRule REQUEST_HEADERS:X-Expect-Unset "@streq 1" "id:1018,phase:1,deny,status:409,chain"
     SecRule &TX:ssl_ja4 "@eq 0"
@@ -403,6 +406,7 @@ check "the body of a QUERY request is inspected" 403 -X QUERY -H 'Content-Type: 
 check "a tx var no rule matches is served" 200 -H 'X-Ja4: good-fingerprint' "$base/txvar/index.txt"
 check "phase 1 sees a tx var, the key in any case" 403 -H 'X-Ja4: bad-fingerprint' "$base/txvar/index.txt"
 check "phase 2 sees a tx var" 403 -H 'X-Ja4: phase-2-fingerprint' "$base/txvar/index.txt"
+check "a rule on a tx var alone sees it" 403 -H 'X-Ja4: lone-fingerprint' "$base/txvar/index.txt"
 check "an empty tx var is unset" 409 -H 'X-Expect-Unset: 1' "$base/txvar/index.txt"
 check "a set tx var is set" 200 -H 'X-Expect-Unset: 1' -H 'X-Ja4: something' "$base/txvar/index.txt"
 check "a location's tx vars replace the inherited ones" 200 -H 'X-Tenant: blocked-tenant' "$base/txvar/index.txt"

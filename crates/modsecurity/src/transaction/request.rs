@@ -311,5 +311,17 @@ impl Transaction<'_> {
             String::from_utf8_lossy(value)
         );
         self.collections.tx.set(key, value);
+        // The folded steps of the plan took a key the connector did not
+        // declare (`RulesSet::declare_tx_vars`) as absent: they are not
+        // right for this transaction.
+        if !self.eval.tx_set_before_rules && self.rules.plan().relies_on(key) {
+            crate::ms_dbg!(
+                self,
+                9,
+                "TX:{} is set before the rules and was not declared: all the rules are evaluated",
+                String::from_utf8_lossy(key)
+            );
+            self.eval.tx_set_before_rules = true;
+        }
     }
 }

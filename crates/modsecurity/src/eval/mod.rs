@@ -49,6 +49,9 @@ pub(crate) struct EvalState<'a> {
     phases_evaluated: usize,
     /// They were not the first ones of [`Phase::EVALUATED`], each once.
     out_of_order: bool,
+    /// The connector set a `TX` key the folded steps take as absent
+    /// (`Transaction::set_tx_var`, `Plan::relies_on`).
+    pub(crate) tx_set_before_rules: bool,
     /// Buffers reused by rule evaluation.
     scratch: EvalScratch<'a>,
 }
@@ -65,7 +68,7 @@ impl EvalState<'_> {
         let at = self.phases_evaluated + usize::from(leaves_out_connection);
         self.out_of_order |= Phase::EVALUATED.get(at) != Some(&phase);
         self.phases_evaluated = at + 1;
-        !self.out_of_order
+        !self.out_of_order && !self.tx_set_before_rules
     }
 }
 

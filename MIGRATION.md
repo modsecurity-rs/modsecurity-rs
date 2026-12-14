@@ -1927,6 +1927,23 @@ semantics).
   tests: `eval::actions::tests::a_setvar_writes_to_the_record_its_rule_names`,
   `a_chain_reads_the_record_its_first_rule_names`.
 
+- **A rule that reads only a key from `modsecurity_tx_var` sees its
+  value without a debug log too** (a fix; `set_tx_var` is not in C++).
+  *Before:* the plan folded at load time took every TX key as absent at
+  the start of a transaction, so with no debug log (or a level below 4) a
+  rule such as `SecRule TX:ssl_ja4 "@rx ^t13d"` never matched, and one
+  with a negated operator always did, whatever value nginx gave; a rule
+  that read the key in a later link of a chain was right. *Now:* the
+  nginx connector declares its keys (`RulesSet::declare_tx_vars`) and the
+  rules that read them are evaluated; a key set by `set_tx_var` without a
+  declaration makes the transaction evaluate all the rules. *Why:* a
+  detection the configuration asked for did not happen (the README's JA4
+  example). Regression tests:
+  `rules_set::plan::folding_tests::a_tx_key_only_the_connector_sets`,
+  `a_tx_key_the_rules_write_set_by_the_connector`,
+  `declared_tx_keys_and_the_plan`, and the check "a rule on a tx var
+  alone sees it" of `test/nginx/smoke.sh`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

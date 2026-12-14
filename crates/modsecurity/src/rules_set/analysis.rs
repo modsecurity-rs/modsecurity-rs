@@ -19,7 +19,14 @@
 //! For each key of `TX`, [`Value`]: absent, a known value, or unknown.
 //! Keys compare ignoring ASCII case, as the collection does. At the start
 //! every key is absent: only rules write `TX` (`setvar`, `capture`, the
-//! flags of a failed regular expression and Lua).
+//! flags of a failed regular expression and Lua), and the connector, before
+//! the request headers phase. The keys it declared
+//! (`RulesSet::declare_tx_vars`) are unknown at the start of the
+//! connection phase and again at the start of the request headers phase
+//! (the connector may set them after the connection phase). A transaction
+//! whose connector sets another key the rules refer to
+//! ([`Report::tx_keys`]) does not follow the folded steps
+//! (`Plan::relies_on`).
 //!
 //! # What is claimed, and why it holds
 //!
@@ -441,6 +448,10 @@ pub struct Report {
     pub lints: Vec<Lint>,
     /// What is known of `TX` after the last phase.
     end: TxState,
+    /// The `TX` keys the rules name (read, in a macro, or written), in
+    /// lower case: those whose state at the start the outcomes may depend
+    /// on.
+    pub(crate) tx_keys: BTreeSet<Vec<u8>>,
 }
 
 impl Report {
@@ -489,7 +500,8 @@ pub(crate) fn analyze_plan(plan: &Plan, rules: &RulesSet) -> Report {
     let mut walk = Walk {
         pcre_match_limit,
         removals: Vec::new(),
-        live: Some(Config::default()),
+        live: Some(Config { tx: TxState::default(), only_if: None }),
+        declared: &rules.declared_tx_vars,
         skipping: Vec::new(),
         ended: Vec::new(),
         interceptable: false,
@@ -518,8 +530,8 @@ pub(crate) fn analyze_plan(plan: &Plan, rules: &RulesSet) -> Report {
         };
         lints.push(Lint::NeverRuns { rule: report.rule.clone(), reason });
     }
-    lint_rules(plan, &mut lints);
-    Report { phases, lints, end }
+    let tx_keys = lint_rules(plan, &mut lints);
+    Report { phases, lints, end, tx_keys }
 }
 
 /// A rule of a chain with its plan.
@@ -922,7 +934,10 @@ fn add_path(paths: &mut Vec<Path>, path: Path) {
 }
 
 /// The walk of a plan (see the module).
-struct Walk {
+struct Walk<'a> {
+    /// The keys the connector may set before the request headers phase
+    /// (`RulesSet::declare_tx_vars`), in lower case.
+    declared: &'a BTreeSet<Vec<u8>>,
     pcre_match_limit: Option<std::num::NonZeroU32>,
     /// The `ctl` removals of the rules evaluated so far.
     removals: Vec<Removal>,
@@ -938,8 +953,22 @@ struct Walk {
     allowed: bool,
 }
 
-impl Walk {
+impl Walk<'_> {
     fn phase(&mut self, phase: Phase, steps: &[Step]) -> PhaseReport {
+        // The connector sets its keys before the request headers phase, so
+        // before or after the connection phase: the rules of either may
+        // find any value there.
+        if matches!(phase, Phase::Connection | Phase::RequestHeaders) {
+            let configs = self
+                .live
+                .iter_mut()
+                .chain(self.skipping.iter_mut().chain(&mut self.ended).map(|path| &mut path.config));
+            for config in configs {
+                for key in self.declared {
+                    config.tx.set(key, Value::Unknown);
+                }
+            }
+        }
         // A request body over its limit may have been rejected.
         self.interceptable |= phase >= Phase::RequestBody;
         let mut rules = Vec::new();
@@ -1178,8 +1207,10 @@ impl Walk {
 }
 
 /// The lints that need no walk: `TX` keys read and never written,
-/// markers that do not exist, chains that no rule continues.
-fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) {
+/// markers that do not exist, chains that no rule continues. Returns the
+/// `TX` keys the rules name with a literal key (read, in a macro, or
+/// written), in lower case.
+fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) -> BTreeSet<Vec<u8>> {
     let steps = || Phase::ALL.iter().flat_map(|&phase| plan.for_phase(phase));
     let markers: BTreeSet<&str> = steps()
         .filter_map(|step| match step {
@@ -1264,8 +1295,9 @@ fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) {
         }
     }
 
+    let named: BTreeSet<Vec<u8>> = read.iter().map(|(key, ..)| key.clone()).chain(written.iter().cloned()).collect();
     if lua {
-        return;
+        return named;
     }
     for (key, as_written, readers) in read {
         // `capture` writes `0` to `9`, a failed regular expression the
@@ -1276,4 +1308,5 @@ fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) {
             lints.push(Lint::UnwrittenTx { key: as_written, rule: readers[0].clone(), readers: readers.len() });
         }
     }
+    named
 }

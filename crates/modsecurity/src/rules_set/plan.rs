@@ -31,6 +31,7 @@
 //! order, so the folded steps of a phase are for such a transaction only:
 //! `Transaction::evaluate_phase` decides, phase by phase.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::actions::rule_action::RuleAction;
@@ -51,6 +52,11 @@ pub(crate) struct Plan {
     phases: [Vec<Step>; NUMBER_OF_PHASES],
     /// The folded steps of each phase that has some (see the module).
     folded: [Option<Vec<Step>>; NUMBER_OF_PHASES],
+    /// The `TX` keys the folded steps may depend on the start state of (in
+    /// lower case): those the rules name, but the ones the connector
+    /// declared (`analysis::Report::tx_keys`). Empty when no phase is
+    /// folded.
+    relied_on: BTreeSet<Vec<u8>>,
 }
 
 /// When the plan of a rule set has folded steps (see the module).
@@ -224,18 +230,29 @@ impl Plan {
     pub(crate) fn compile(rules: &RulesSet) -> Plan {
         let phases = Phase::ALL
             .map(|phase| rules.by_phase.for_phase(phase).iter().map(|entry| Step::compile(entry, rules)).collect());
-        let mut plan = Plan { phases, folded: Default::default() };
+        let mut plan = Plan { phases, folded: Default::default(), relied_on: BTreeSet::new() };
         let folds = match rules.folding {
             Folding::Unlogged => !rules.properties.debug_log.enabled(4),
             Folding::Never => false,
             Folding::Always => true,
         };
         if folds {
-            for report in analysis::analyze_plan(&plan, rules).phases {
-                plan.folded[report.phase.index()] = fold(plan.for_phase(report.phase), &report.rules);
+            let report = analysis::analyze_plan(&plan, rules);
+            for phase in &report.phases {
+                plan.folded[phase.phase.index()] = fold(plan.for_phase(phase.phase), &phase.rules);
+            }
+            if plan.is_folded() {
+                plan.relied_on = report.tx_keys.difference(&rules.declared_tx_vars).cloned().collect();
             }
         }
         plan
+    }
+
+    /// Whether the folded steps may depend on `TX:key` being absent when
+    /// the rules start: a transaction whose connector sets it before
+    /// (`set_tx_var`) must follow all the steps.
+    pub(crate) fn relies_on(&self, key: &[u8]) -> bool {
+        !self.relied_on.is_empty() && self.relied_on.contains(&key.to_ascii_lowercase())
     }
 
     /// All the steps of `phase`.

@@ -45,6 +45,8 @@ rules are not in the plan.
 The pass walks the plan in the order of evaluation (phase 1 to 5, each
 in file order) with an abstract state of the TX collection: for each key,
 *absent*, *the value v*, or *unknown*. At the start every key is absent.
+(Corrected after step 2: the keys a connector sets before the rules are
+not absent. See "Keys the connector sets", below.)
 
 **A rule is decidable** when all of these hold:
 
@@ -311,6 +313,29 @@ Known cost: compiling the plan of CRS takes 11 to 15 ms instead of
 it when its rules are complete (`RulesSet::prepare`: the nginx connector
 and `msc_rules_merge` after a merge, the tower layer when it is made);
 without that, the first transaction does.
+
+## Keys the connector sets
+
+The analysis took every key as absent at the start, but a connector may
+set keys before the rules run (`Transaction::set_tx_var`, nginx's
+`modsecurity_tx_var`). A rule that read only such a key, the JA4
+fingerprint of the nginx README for instance, was folded away as never
+matching, or its `!@rx` as always matching. The tests did not see it: they
+run with the debug log at level 9, which turns folding off.
+
+Two parts make it right:
+
+- **The connector declares its keys** (`RulesSet::declare_tx_vars`, before
+  `prepare`; the nginx connector declares those of `modsecurity_tx_var`).
+  A declared key is unknown at the start of the connection phase and again
+  at the start of the request headers phase (it may be set after the
+  connection phase), so the rules that read it are kept and the others
+  are still folded.
+- **A key set without a declaration unfolds the transaction.** The
+  analysis lists every key the rules read or write (`Report::tx_keys`);
+  `set_tx_var` on one of them that was not declared makes the transaction
+  follow all the steps (`Plan::relies_on`), as a pending intervention
+  does. That is right and slower, for a connector that does not declare.
 
 ## Step 3: not built
 

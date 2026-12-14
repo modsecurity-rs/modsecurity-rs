@@ -3016,3 +3016,22 @@ and `set_expiry` of the `Collection` trait take it, and a transaction's
 `CollectionBinding` holds the one of its rule set (`Collections::new`), as
 it holds the record's key. The actions and Lua call the binding as
 before.
+
+## The folded plan and the keys a connector sets
+
+The analysis of the folded plan took every TX key as absent at the start,
+so a rule that read only a key the connector sets before the rules
+(`Transaction::set_tx_var`, nginx's `modsecurity_tx_var`) was folded as
+never matching. `RulesSet::declare_tx_vars` declares those keys: the
+analysis takes them as unknown at the start of the connection and request
+headers phases, and the plan is recompiled. The nginx connector declares
+the keys of `modsecurity_tx_var` in each merged configuration, before
+`prepare`. A transaction whose connector sets a key the rules name
+(`analysis::Report::tx_keys`) and did not declare follows all the steps
+(`Plan::relies_on`, `EvalState::tx_set_before_rules`), so a connector that
+declares nothing is right, only slower. `docs/load-time-specialization.md`
+("Keys the connector sets") has the reasoning.
+
+Compatibility: `declare_tx_vars` is a new method; nothing else of the
+public API changes. A merged rule set keeps the declarations of both.
+

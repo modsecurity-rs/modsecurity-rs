@@ -399,6 +399,9 @@ pub(super) struct Scenario {
     /// The server takes the intervention after each call; otherwise it
     /// stays pending for the next phases.
     pub(super) takes_interventions: bool,
+    /// The `TX` values the connector sets before the request headers phase
+    /// (`set_tx_var`).
+    pub(super) tx_vars: Vec<(&'static str, &'static str)>,
 }
 
 /// Everything a transaction lets a server, a rule or a log see.
@@ -447,6 +450,9 @@ pub(super) fn see(rules: &RulesSet, scenario: &Scenario) -> Seen {
             Call::RequestHeaders => {
                 for (name, value) in &scenario.headers {
                     t.add_request_header(name.as_bytes(), value.as_bytes());
+                }
+                for (key, value) in &scenario.tx_vars {
+                    t.set_tx_var(key.as_bytes(), value.as_bytes());
                 }
                 t.process_request_headers()
             }
@@ -547,6 +553,7 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
             folded_sets += usize::from(left < all);
             steps += all;
             folded_steps += left;
+            let every_phase = orders[0].clone();
             // Every order with the rule set as generated; the others with
             // every phase and with the order drawn.
             let orders: Vec<&Vec<Call>> = match kind {
@@ -561,6 +568,7 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
                         body: b"0123456789".to_vec(),
                         calls: calls.clone(),
                         takes_interventions,
+                        tx_vars: Vec::new(),
                     };
                     let seen = assert_same(&full, &folded, &scenario, &|| format!("seed {seed}\n{conf}"));
                     runs += 1;
@@ -568,6 +576,23 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
                     with_messages += u64::from(!seen.messages.is_empty());
                 }
             }
+            // A key set by the connector before the rules, one they write
+            // or not.
+            let scenario = Scenario {
+                uri: "/?x=1",
+                headers: Vec::new(),
+                body: b"0123456789".to_vec(),
+                calls: every_phase,
+                takes_interventions: false,
+                tx_vars: vec![(random.pick(&TX_VAR_KEYS), random.pick(&["0", "1", "5", "x"]))],
+            };
+            assert_same(&full, &folded, &scenario, &|| format!("seed {seed}, {:?}\n{conf}", scenario.tx_vars));
+            let mut declared = rules(conf, Folding::Unlogged);
+            declared.declare_tx_vars([scenario.tx_vars[0].0]);
+            assert_same(&full, &declared, &scenario, &|| {
+                format!("seed {seed}, declared {:?}\n{conf}", scenario.tx_vars)
+            });
+            runs += 2;
         }
     }
     println!(
@@ -579,6 +604,10 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
     assert!(folded_steps * 10 < steps * 8, "{folded_steps} of {steps}");
     assert!(intercepted * 10 > runs && with_messages * 50 > runs, "{intercepted} {with_messages} of {runs}");
 }
+
+/// The keys a generated scenario's connector sets: those of the generated
+/// rules, in another case too.
+const TX_VAR_KEYS: [&str; 5] = ["a", "b", "C", "d", "e"];
 
 // ---------------------------------------------------------------------
 // OWASP CRS
@@ -627,7 +656,14 @@ pub(super) fn crs_scenarios() -> Vec<(&'static str, Scenario)> {
             headers.push(("Content-Type", content_type.to_string()));
             headers.push(("Content-Length", body.len().to_string()));
         }
-        Scenario { uri, headers, body: body.to_vec(), calls: Call::ALL.to_vec(), takes_interventions: true }
+        Scenario {
+            uri,
+            headers,
+            body: body.to_vec(),
+            calls: Call::ALL.to_vec(),
+            takes_interventions: true,
+            tx_vars: Vec::new(),
+        }
     };
     let browser = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0";
     let form = "application/x-www-form-urlencoded";
@@ -733,4 +769,96 @@ fn folded_and_full_plans_agree_on_owasp_crs() {
             }
         }
     }
+}
+
+/// A transaction with `TX:key` set by the connector (`set_tx_var`, nginx's
+/// `modsecurity_tx_var`) before the rules of the request headers phase:
+/// what it leaves in `TX:out`, and whether it followed all the steps.
+fn out_with_tx_var(rules: &RulesSet, key: &[u8], value: &[u8]) -> (Option<Vec<u8>>, bool) {
+    let ms = ModSecurity::new();
+    let mut t = Transaction::new(&ms, rules, None);
+    t.process_connection("10.0.0.1", 1234, "10.0.0.2", 80);
+    t.process_uri(b"/", b"GET", b"1.1");
+    if !key.is_empty() {
+        t.set_tx_var(key, value);
+    }
+    t.process_request_headers();
+    (t.collections.tx.get(b"out").map(<[u8]>::to_vec), t.eval.tx_set_before_rules)
+}
+
+/// `conf` with `declared` declared as set by the connector.
+fn declared(conf: &str, folding: Folding, declared: &[&str]) -> RulesSet {
+    let mut rules = rules(conf, folding);
+    rules.declare_tx_vars(declared);
+    rules
+}
+
+/// A key no rule writes may have a value all the same: the connector's.
+/// Declared, the rules that read it are kept (the rest of the phase is
+/// still folded); not declared, they are folded away as never matching
+/// (the key taken as absent), and a transaction whose connector sets it
+/// follows all the steps.
+#[test]
+fn a_tx_key_only_the_connector_sets() {
+    let conf = "SecAction \"id:1,phase:1,pass,nolog,setvar:tx.level=1\"\n\
+                SecRule TX:level \"@eq 2\" \"id:2,phase:1,pass,nolog,setvar:tx.high=1\"\n\
+                SecRule TX:ssl_ja4 \"@rx ^t13\" \"id:3,phase:1,pass,nolog,setvar:tx.out=tls13\"\n\
+                SecRule TX:ssl_ja4 \"!@rx ^t13\" \"id:4,phase:1,pass,nolog,setvar:tx.out=other\"\n\
+                SecRule &TX:ssl_ja4 \"@eq 0\" \"id:5,phase:1,pass,nolog,setvar:tx.out=none\"";
+    let steps = |rules: &RulesSet| -> Vec<String> {
+        let steps = rules.plan().folded(Phase::RequestHeaders).unwrap();
+        steps
+            .iter()
+            .map(|step| match step {
+                Step::Rule { rule, .. } => format!("rule {}", rule.id().unwrap_or(0)),
+                Step::Assign { rule, .. } => format!("assign {}", rule.id().unwrap_or(0)),
+                _ => "other".to_string(),
+            })
+            .collect()
+    };
+    assert_eq!(steps(&declared(conf, Folding::Unlogged, &["SSL_JA4"])), ["assign 1", "rule 3", "rule 4", "rule 5"]);
+    assert_eq!(steps(&rules(conf, Folding::Unlogged)), ["assign 1", "assign 5"]);
+    for (folding, keys) in [(Folding::Always, &["ssl_ja4"][..]), (Folding::Always, &[]), (Folding::Never, &[])] {
+        let rules = declared(conf, folding, keys);
+        let unfolds = folding == Folding::Always && keys.is_empty();
+        let why = format!("{folding:?} {keys:?}");
+        assert_eq!(out_with_tx_var(&rules, b"ssl_ja4", b"t13d1516h2"), (Some(b"tls13".to_vec()), unfolds), "{why}");
+        assert_eq!(out_with_tx_var(&rules, b"SSL_JA4", b"t12d1516h2"), (Some(b"other".to_vec()), unfolds), "{why}");
+        assert_eq!(out_with_tx_var(&rules, b"", b""), (Some(b"none".to_vec()), false), "{why}");
+        // A key no rule names changes nothing.
+        assert_eq!(out_with_tx_var(&rules, b"unrelated", b"1"), (Some(b"none".to_vec()), false), "{why}");
+    }
+}
+
+/// A key the rules write, set by the connector before them: declared, the
+/// rules that read it are kept; not declared, the transaction follows all
+/// the steps. Either way the connector's paranoia level is not replaced by
+/// the default, and the rule of level 2 runs.
+#[test]
+fn a_tx_key_the_rules_write_set_by_the_connector() {
+    let conf = "SecRule &TX:level \"@eq 0\" \"id:1,phase:1,pass,nolog,setvar:tx.level=1\"\n\
+                SecRule TX:level \"@ge 2\" \"id:2,phase:1,pass,nolog,setvar:tx.out=level2\"";
+    assert_eq!(folded(conf).unwrap(), ["assign 1 level=1 pass"]);
+    assert!(declared(conf, Folding::Unlogged, &["level"]).plan().folded(Phase::RequestHeaders).is_none());
+    for (folding, keys) in [(Folding::Always, &["Level"][..]), (Folding::Always, &[]), (Folding::Never, &[])] {
+        let rules = declared(conf, folding, keys);
+        let unfolds = folding == Folding::Always && keys.is_empty();
+        let why = format!("{folding:?} {keys:?}");
+        assert_eq!(out_with_tx_var(&rules, b"Level", b"2"), (Some(b"level2".to_vec()), unfolds), "{why}");
+        assert_eq!(out_with_tx_var(&rules, b"", b""), (None, false), "{why}");
+        assert_eq!(out_with_tx_var(&rules, b"other", b"2"), (None, false), "{why}");
+    }
+}
+
+/// A declaration is kept by a merge, and a new one makes a new plan.
+#[test]
+fn declared_tx_keys_and_the_plan() {
+    let conf = "SecRule TX:ssl_ja4 \"@rx ^t13\" \"id:3,phase:1,pass,nolog,setvar:tx.out=tls13\"";
+    let mut rules = rules(conf, Folding::Unlogged);
+    assert!(rules.plan().is_folded());
+    rules.declare_tx_vars(["ssl_ja4"]);
+    assert!(!rules.plan().is_folded());
+    let mut child = RulesSet::new();
+    child.merge(&rules).unwrap();
+    assert!(!child.plan().is_folded());
 }
