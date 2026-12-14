@@ -3035,3 +3035,27 @@ declares nothing is right, only slower. `docs/load-time-specialization.md`
 Compatibility: `declare_tx_vars` is a new method; nothing else of the
 public API changes. A merged rule set keeps the declarations of both.
 
+
+## The JavaScript challenge (new, not in C++)
+
+`crate::challenge` signs and checks the tokens of a stateless JavaScript
+challenge: `CHALLENGE_TOKEN` (a computed variable) issues one,
+`@verifyChallenge` checks `<token>.<nonce>`, and `SecChallengeKey`,
+`SecChallengeDifficulty` and `SecChallengeLifetime` are settings (the keys
+an `Arc`, shared like the GeoIP database). The functions that do the work
+(`issue`, `verify`) take the key, the time and the client as arguments, so
+the tests give them a fixed time; `token_for` and `verify_for` read them
+from the transaction. `rules/challenge.conf` and `rules/challenge/` (the
+page's script, the nginx snippet, the crawlers' networks) use them, and
+`docs/challenge.md` describes the whole.
+
+`@verifyChallenge` is the second operator the engine builds itself (after
+`@inspectFile`), because it needs the transaction. `Operator::evaluate`
+handles the matchers and sends the engine's operators to
+`evaluate_in_engine`, which is not inlined: with their arms inlined, the
+rule loop compiled differently and every CRS request ran about 0.6% more
+instructions. Adding an engine operator should keep that shape.
+
+Compatibility: new directives, a new variable and a new operator; nothing
+existing changes. `sha2` and `base64` are no longer optional, and `hmac`
+is a new direct dependency (already in the tree).

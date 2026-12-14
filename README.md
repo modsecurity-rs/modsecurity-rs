@@ -161,6 +161,10 @@ a change.
 - [REFACTORING.md](REFACTORING.md): the design history
 - [docs/audit-log-encryption.md](docs/audit-log-encryption.md): the audit
   log with the request data encrypted to a public key
+- [docs/challenge.md](docs/challenge.md): a JavaScript challenge that keeps
+  clients that run no JavaScript (scripts, scanners, scrapers) away
+  (`CHALLENGE_TOKEN`, `@verifyChallenge`, and the rules of
+  `rules/challenge.conf`)
 - [docs/lua-transformation.md](docs/lua-transformation.md): transformations
   written in Lua (`t:lua:script.lua`)
 - [docs/openapi.md](docs/openapi.md): requests validated against an

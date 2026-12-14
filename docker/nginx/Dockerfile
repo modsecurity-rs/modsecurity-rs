@@ -144,13 +144,21 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends jq \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /modsec-audit-decrypt /usr/local/bin/
-RUN modsec-audit-decrypt --help > /dev/null && jq --version
+RUN modsec-audit-decrypt --help > /dev/null && jq --version && command -v curl > /dev/null
 # A base configuration to include (DetectionOnly), with the unicode map it
 # names.
 COPY modsecurity.conf-recommended /etc/nginx/modsecurity/modsecurity.conf
 COPY unicode.mapping /etc/nginx/modsecurity/unicode.mapping
 # The rules for SecOpenApiSpec (docs/openapi.md), to include after it.
 COPY rules/openapi.conf /etc/nginx/modsecurity/openapi.conf
+# The JavaScript challenge (docs/challenge.md): the rules, the nginx snippet
+# to include in a server block, the page's script, the crawlers' networks
+# and the script that refreshes them (curl, jq). The key is made at the
+# first start unless one is mounted.
+COPY rules/challenge.conf /etc/nginx/modsecurity/challenge.conf
+COPY rules/challenge/challenge.js rules/challenge/nginx.conf rules/challenge/crawlers.data rules/challenge/update.sh \
+     /etc/nginx/modsecurity/challenge/
+COPY docker/nginx/40-modsecurity-challenge-key.sh /docker-entrypoint.d/
 # Loaded for every configuration; checked here, so that an image whose
 # module nginx refuses is never built.
 RUN sed -i '1i load_module modules/ngx_http_modsecurity_module.so;' /etc/nginx/nginx.conf \

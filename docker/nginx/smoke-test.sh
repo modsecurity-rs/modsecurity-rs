@@ -9,8 +9,11 @@
 # gives the JA3, JA4 and HTTP/2 fingerprints of the client
 # (nginx-ssl-fingerprint) with ModSecurity on; with an OpenAPI document
 # and the image's rules for it, a request the document does not allow is
-# denied, and a location with its own document uses it; nginx and
-# nginx-debug load every module of the image.
+# denied, and a location with its own document uses it; with the image's
+# challenge rules and nginx snippet, a page load gets the challenge page, a
+# solved challenge (solved here with python3) gets the page, and other
+# denials stay plain 403s; nginx and nginx-debug load every module of the
+# image.
 #
 #   docker/nginx/smoke-test.sh IMAGE
 set -eu
@@ -89,6 +92,24 @@ server {
         alias /usr/share/nginx/html/;
     }
 }
+# The image's challenge: its rules, after a rule that stands for the CRS,
+# and its nginx snippet (the key is the one the image made at start).
+server {
+    listen 8081;
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+        SecChallengeKey /etc/nginx/modsecurity/challenge.key
+        SecChallengeDifficulty 12
+        SecRule ARGS:attack "@streq 1" "id:1,phase:1,deny,status:403,log"
+        Include /etc/nginx/modsecurity/challenge.conf
+    ';
+    include /etc/nginx/modsecurity/challenge/nginx.conf;
+    location / {
+        root /usr/share/nginx/html;
+    }
+}
 NGX
 cp "$(dirname "$0")/../../test/test-cases/data/openapi-pets.yaml" "$conf/pets.yaml"
 cat > "$conf/v2.yaml" <<'YAML'
@@ -101,13 +122,14 @@ paths:
         - { name: n, in: query, schema: { type: integer } }
       responses: { "200": { description: The page } }
 YAML
-cid=$(docker run -d -p 127.0.0.1::80 -p 127.0.0.1::443 -p 127.0.0.1::8080 \
+cid=$(docker run -d -p 127.0.0.1::80 -p 127.0.0.1::443 -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
     -v "$conf/default.conf:/etc/nginx/conf.d/default.conf:ro" \
     -v "$conf:/tls:ro" -v "$conf:/conf:ro" -v "$keys:/keys:ro" "$image")
 trap 'docker rm -f "$cid" > /dev/null; rm -rf "$conf"' EXIT
 port=$(docker port "$cid" 80 | head -n 1 | sed 's/.*://')
 api_port=$(docker port "$cid" 8080 | head -n 1 | sed 's/.*://')
 tls_port=$(docker port "$cid" 443 | head -n 1 | sed 's/.*://')
+challenge_port=$(docker port "$cid" 8081 | head -n 1 | sed 's/.*://')
 
 ready=no
 for _ in $(seq 30); do
@@ -178,6 +200,42 @@ if ! docker logs "$cid" 2>&1 | grep -q 'OPENAPI_VIOLATIONS:query:n=invalid_type:
     echo "FAIL the OpenAPI violation is not in the error log"; docker logs "$cid"; exit 1
 fi
 echo "ok   the OpenAPI violation is in the error log"
+
+# The challenge.
+if ! docker logs "$cid" 2>&1 | grep -q 'made /etc/nginx/modsecurity/challenge.key'; then
+    echo "FAIL the image made no challenge key"; docker logs "$cid"; exit 1
+fi
+echo "ok   the image made a challenge key"
+at=$challenge_port
+check / 403
+check /.msc/challenge.js 200
+page=$(curl -s -H 'Accept: text/html' "http://127.0.0.1:$at/")
+token=$(echo "$page" | sed -n 's/.*<meta name="msc-challenge" content="\(1\.[0-9]*\.12\.[A-Za-z0-9_-]*\)">.*/\1/p')
+if [ -z "$token" ]; then
+    echo "FAIL a page load got no challenge page: $page"; docker logs "$cid"; exit 1
+fi
+echo "ok   a page load gets the challenge page: $token"
+if curl -s "http://127.0.0.1:$at/" | grep -q msc-challenge; then
+    echo "FAIL curl got the challenge page"; exit 1
+fi
+echo "ok   other requests get a plain 403"
+# What challenge.js does: the first nonce whose SHA-256 starts with 12 zero bits.
+pass=$(python3 -c '
+import hashlib, sys
+token = sys.argv[1]
+n = 0
+while int.from_bytes(hashlib.sha256(f"{token}.{n}".encode()).digest()[:2], "big") >> 4:
+    n += 1
+print(f"{token}.{n}")' "$token")
+check / 200 -H 'Accept: text/html' -b "msc_pass=$pass"
+check /index.html 200 -b "msc_pass=$pass"
+check / 403 -H 'Accept: text/html' -b "msc_pass=$pass" -A 'another browser'
+if [ "$(curl -s -b "msc_pass=$pass" "http://127.0.0.1:$at/?attack=1" | grep -c msc-challenge)" != 0 ]; then
+    echo "FAIL a denial by another rule got the challenge page"; exit 1
+fi
+check '/?attack=1' 403 -b "msc_pass=$pass"
+echo "ok   a denial by another rule is a plain 403"
+at=
 
 # The fingerprints, over TLS and HTTP/2, in a server with ModSecurity on.
 fp=$(curl -sk --http2 "https://127.0.0.1:$tls_port/fp")

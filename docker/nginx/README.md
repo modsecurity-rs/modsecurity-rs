@@ -79,6 +79,39 @@ docker run -p 8080:80 -v $PWD/default.conf:/etc/nginx/conf.d/default.conf:ro \
 
 A location with a `SecOpenApiSpec` of its own uses its own document.
 
+## JavaScript challenge
+
+The image has the rules and the nginx side of a JavaScript challenge (see
+[docs/challenge.md](../../docs/challenge.md)). A page load without a solved
+challenge gets a page that does a short proof of work, sets a cookie and
+loads the page again. Any other request without one is denied. Browsers
+pass in a fraction of a second; curl, scripts, scanners and most scrapers
+do not.
+
+```nginx
+server {
+    listen 80;
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+        SecChallengeKey /etc/nginx/modsecurity/challenge.key
+        Include /etc/nginx/modsecurity/challenge.conf
+    ';
+    include /etc/nginx/modsecurity/challenge/nginx.conf;
+    location / {
+        proxy_pass http://app;
+    }
+}
+```
+
+The image makes `/etc/nginx/modsecurity/challenge.key` at its first start.
+Mount one (`openssl rand -hex 32`) to keep the cookies valid when the
+container is replaced, and to share them between containers. With the
+CRS, include `challenge.conf` after the CRS rules.
+`/etc/nginx/modsecurity/challenge/update.sh` refreshes the networks of the
+search engines' crawlers, which are let through.
+
 ## TLS fingerprints
 
 The image's `nginx` and `nginx-debug` are built from the nginx source with

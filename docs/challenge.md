@@ -1,0 +1,170 @@
+# The JavaScript challenge
+
+`rules/challenge.conf` keeps clients that run no JavaScript away from a
+site: curl, HTTP libraries and scripts, most vulnerability scanners
+(nikto, sqlmap, nuclei, ffuf, ...) and most scrapers. A browser loading a
+page for the first time gets a small page instead. The page does a short
+proof of work in JavaScript, stores the result in a cookie and loads the
+page again. That takes a fraction of a second. From then on, for an hour,
+every request of that browser carries the cookie and goes through.
+
+Nothing is stored on the server. The engine signs a token (HMAC-SHA256)
+and later checks the cookie against it. The cookie is bound to the
+client's address and `User-Agent`: copied to another machine or into a
+script that sends another `User-Agent`, it fails.
+
+A headless browser (Chrome driven by Puppeteer or Playwright) runs
+JavaScript and passes. The challenge makes it pay for the work once per
+address and per hour, but it does not stop it.
+
+## Quick start (nginx)
+
+The container image has the files in `/etc/nginx/modsecurity/`:
+
+```nginx
+server {
+    listen 443 ssl;
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+        SecChallengeKey /etc/nginx/modsecurity/challenge.key
+        # Include /etc/nginx/modsecurity/crs-setup.conf and the CRS rules here.
+        Include /etc/nginx/modsecurity/challenge.conf
+    ';
+    include /etc/nginx/modsecurity/challenge/nginx.conf;
+
+    location / {
+        proxy_pass http://app;
+    }
+}
+```
+
+The image makes `challenge.key` when it first starts, unless one is
+mounted. Elsewhere, make one with `openssl rand -hex 32 >
+/etc/nginx/modsecurity/challenge.key`.
+
+`challenge/nginx.conf` does two things:
+
+- It sends a 403 from ModSecurity to a named location. That location
+  answers with the challenge page when the rules issued a token
+  (`$modsecurity_tx_challenge`), and with nginx's usual 403 otherwise, for
+  a request the CRS blocked.
+- It serves the page's script, `/.msc/challenge.js`, without ModSecurity.
+
+A location that has its own `error_page 403` replaces the one of the
+snippet. Give that location the same `error_page`.
+
+## What a request gets
+
+| request | answer | rule |
+|---|---|---|
+| a cookie `msc_pass` with a challenge solved by this client, not expired | goes on to the other rules | 200301 |
+| from a network of Google's, Bing's or Apple's crawlers | goes on | 200302 |
+| `/robots.txt`, `/.well-known/...` | goes on | 200303 |
+| `GET` or `HEAD` of a page (`Sec-Fetch-Mode: navigate` or `Accept` with `text/html`) | 403 with the challenge page | 200310 |
+| anything else (an image, a script, a `fetch()`, a form `POST`, an API client) | 403 (logged) | 200320 |
+
+curl, whose `Accept` is `*/*`, gets the plain 403 of 200320.
+
+## How it works
+
+1. Rule 200310 sets `TX:challenge` to `CHALLENGE_TOKEN`, a new token for
+   this client: `1.<time>.<difficulty>.<mac>`. The mac covers the time,
+   the difficulty, the client's address (the /64 of an IPv6 address) and
+   its `User-Agent`, under the key.
+2. nginx puts the token in the page, as `<meta name="msc-challenge">`.
+3. `challenge.js` looks for the first number `n` for which
+   SHA-256(`<token>.<n>`) starts with `<difficulty>` zero bits: about
+   260,000 tries on average at 18 bits. It then sets the cookie
+   `msc_pass=<token>.<n>` (`SameSite=Lax`, `Secure` over HTTPS) and loads
+   the page again. If the cookie does not come back (cookies blocked, or an
+   address that changes on every request), the page says so after three
+   tries instead of reloading forever.
+4. Rule 200301 checks the cookie with `@verifyChallenge`. The mac must be
+   right for this client under one of the keys, the token must be younger
+   than `SecChallengeLifetime`, and the work must be done. Checking costs
+   one HMAC and one SHA-256.
+
+Once the lifetime is over, the next page load is challenged again.
+
+## Settings
+
+| directive | default | |
+|---|---|---|
+| `SecChallengeKey <file>` | a random key made when nginx starts | at least 32 bytes. Every server behind the same address needs the same key. Give the directive twice to replace a key: the first one signs, both verify. Drop the old one after a lifetime. |
+| `SecChallengeDifficulty <bits>` | 18 | 0 to 32. Each bit doubles the work. |
+| `SecChallengeLifetime <seconds>` | 3600 | |
+
+Without `SecChallengeKey`, each nginx makes its own key when it starts.
+The key lasts across reloads, but after a restart every client is
+challenged again, and two servers do not accept each other's cookies.
+
+`tx.challenge_other_requests` (set before the file is included, for
+example with `SecAction "id:1001,phase:1,pass,nolog,setvar:tx.challenge_other_requests=pass"`)
+is `deny` by default, or `pass`. With `pass`, a request that is not a page
+load goes through without a challenge. Consider `pass` if other sites
+embed this site's pictures, or if non-browser clients call it and are not
+excepted below. A browser does not send the cookie to this site from a
+page of another site.
+
+## Exceptions
+
+Put a rule like this before `challenge.conf`:
+
+```apache
+# An API with its own authentication, and a webhook.
+SecRule REQUEST_URI "@rx ^/(?:api/|hooks/)" \
+    "id:1000,phase:1,pass,nolog,ctl:ruleRemoveByTag=challenge"
+# A monitoring service, by address.
+SecRule REMOTE_ADDR "@ipMatch 203.0.113.0/24" \
+    "id:1002,phase:1,pass,nolog,ctl:ruleRemoveByTag=challenge"
+```
+
+Link previews (Slack, WhatsApp, Facebook, LinkedIn, ...) fetch a page
+without JavaScript. They get the challenge page, so a shared link shows no
+title or picture. They are not let through by `User-Agent`, since anyone
+can send one. Add an exception by `User-Agent` if previews matter more
+than that:
+
+```apache
+SecRule REQUEST_HEADERS:User-Agent "@pm Slackbot-LinkExpanding facebookexternalhit LinkedInBot WhatsApp" \
+    "id:1003,phase:1,pass,nolog,ctl:ruleRemoveByTag=challenge"
+```
+
+## Crawlers
+
+`rules/challenge/crawlers.data` has the networks Google, Microsoft and
+Apple publish for their crawlers. `rules/challenge/update.sh` refreshes the
+file; run it from cron (daily or weekly), then reload nginx. It needs curl
+and jq.
+
+## Watching it
+
+Log the challenge in the access log:
+
+```nginx
+log_format challenge '$remote_addr "$request" $status '
+                     'challenged=$modsecurity_tx_challenge';
+```
+
+A 403 with a token is a challenge page. A 403 without one is a request
+that was denied. To try the rules without blocking, run with
+`SecRuleEngine DetectionOnly`: nothing is denied, and rule 200320 logs what
+it would have denied.
+
+## Where to include it
+
+Include `challenge.conf` after the other rules, and after the OWASP CRS.
+When rules are loaded, the engine works out what the CRS's settings are
+and skips the rules that cannot match. A rule that may deny in phase 1
+before those settings stops that, and the CRS then runs about a quarter
+slower. After the CRS, the challenge costs one cookie check per request.
+
+## Other servers
+
+The engine part (`CHALLENGE_TOKEN`, `@verifyChallenge`, the directives)
+does not depend on nginx. Another server needs to do what
+`challenge/nginx.conf` does: answer a denial that has `TX:challenge` with
+a page that carries the token and loads `challenge.js`, and serve that
+script without ModSecurity.
