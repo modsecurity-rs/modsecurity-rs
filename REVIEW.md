@@ -611,8 +611,27 @@ nothing; the test tools (`src/bin/`), the fuzz targets and the challenge
 was run before it was written down; the rest is from reading, and is to
 be reproduced by a test before it is changed. "As C++" means the C++
 library does the same; it is not a reason to keep it. A finding marked
-**(fixed)** was reproduced by a test that failed and is fixed on the
-branch of the review.
+**(fixed)** was reproduced, by a test that failed or by a measurement,
+and is fixed on the branch of the review (NAT-2 is a guard: it was not
+reproduced).
+
+State on 2026-12-14, 17 findings fixed. Reproduced and fixed: the
+challenge key (K1), OP-2, VAR-3 with TX-10, TX-2, TX-4, TX-5, TX-7,
+TX-8, RS-1, PAR-1, BODY-3, OAS-15, INJ-2, INJ-3, NAT-1; NAT-2 guarded.
+One claim did not hold as written: the first half of BODY-3 (a boundary
+cannot be 1,000 hyphens times the body: the header is refused above
+1,024 bytes; the worst case measured was 7 times a plain body).
+
+Not started, no decision needed: TX-6, TX-11, OAS-1 to OAS-5, OAS-7,
+OAS-8, OAS-11, COL-1, PAR-2, PAR-5, RS-2, RS-4, RS-5, RS-6, INJ-1,
+INJ-4, INJ-5, and the design items of every part.
+
+For the owner to decide (they change what is refused, what a rule
+sees, a load error or the C API): BODY-1 (limits during the parse),
+VAR-1, TFN-1 to TFN-4, OP-1, OP-3, OP-5, OAS-6, ACT-6, COL-4, TX-1 with
+RS-3 (which configuration wins in a merge; E2), TX-9 (the mode of the
+serial log), CAPI-1, PAR-3, RS-7 and RS-8 (how a chain and a tag are
+named by exclusions).
 
 ### K1. The challenge (`crates/modsecurity/src/challenge.rs`)
 
