@@ -157,6 +157,15 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   not send writes "Cannot save the audit log: REASON" to the debug log
   (level 1), as a file that cannot be written does, and no longer
   "Request was relevant to be saved"; before, and in C++, nothing said so.
+- **An HTTPS request has a time limit** (2026-12-14): 5 seconds for the
+  post of an audit log entry (`SecAuditLogType HTTPS`), 60 seconds for a
+  download made when the rules load (`SecRemoteRules`, a remote
+  `@pmFromFile` or `@ipMatchFromFile` list), each from the connection to
+  the last byte of the answer. Before, and in C++, there was none: an
+  audit log server that accepted a connection and never answered held
+  the thread that served the request (an nginx worker) for good. An
+  entry that is not sent in time is reported as one that could not be
+  sent. Test: `utils::https_client::tests::a_server_that_never_answers`.
 - **Action names in the debug log and in two parser errors**: an action is
   named as the reference manual spells it (`deny`, `skipAfter`,
   `multiMatch`, `sanitizeArg`, `ctl`), however the rule writes it. Before,

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::audit_log::{AuditLog, AuditLogType, Parts, format};
 use crate::transaction::Transaction;
+use crate::utils::https_client::HttpsAgent;
 use crate::utils::shared_files::SharedFile;
 
 /// The length of the boundary of an entry.
@@ -23,7 +24,7 @@ pub enum Writer {
     Parallel { log: Option<Arc<SharedFile>>, log2: Option<Arc<SharedFile>> },
     /// Every entry is posted to the URL `SecAuditLog`, with the connections
     /// of `agent`.
-    Https { agent: crate::utils::https_client::HttpsAgent },
+    Https { agent: HttpsAgent },
 }
 
 impl Writer {
@@ -32,7 +33,7 @@ impl Writer {
     pub fn open(audit: &AuditLog) -> Result<Self, String> {
         match audit.audit_type {
             Some(AuditLogType::Parallel) => parallel::open(audit),
-            Some(AuditLogType::Https) => Ok(Writer::Https { agent: Default::default() }),
+            Some(AuditLogType::Https) => Ok(Writer::Https { agent: HttpsAgent::new(https::TIMEOUT) }),
             Some(AuditLogType::Serial) | None => Ok(Writer::Serial { log: SharedFile::open(&audit.path1)? }),
         }
     }

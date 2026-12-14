@@ -3,6 +3,8 @@
 //! writer. Built on `ureq` with rustls (the `https-client` feature), which
 //! trusts the certificates the platform trusts, as libcurl does.
 
+use std::time::Duration;
+
 /// What a request sends besides its URL.
 #[derive(Debug, Clone, Copy, Default)]
 #[cfg_attr(not(feature = "https-client"), allow(dead_code))] // Nothing is sent without the client.
@@ -14,9 +16,15 @@ pub struct Request<'a> {
     pub body: Option<(&'a [u8], &'a str)>,
 }
 
-/// Fetches `uri` with a connection of its own. See [`HttpsAgent::fetch`].
+/// How long a download made when the rules load may take (a remote rule
+/// set, a remote list): the whole request, from the connection to the
+/// last byte of the answer.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Fetches `uri` with a connection of its own, in [`DOWNLOAD_TIMEOUT`] at
+/// most. See [`HttpsAgent::fetch`].
 pub fn fetch(uri: &str, request: Request<'_>) -> Result<Vec<u8>, String> {
-    HttpsAgent::new().fetch(uri, request)
+    HttpsAgent::new(DOWNLOAD_TIMEOUT).fetch(uri, request)
 }
 
 /// The connections of HTTPS requests: its TLS configuration (the
@@ -34,8 +42,13 @@ pub struct HttpsAgent {
 }
 
 impl HttpsAgent {
+    /// An agent whose every request fails when it is not done in
+    /// `timeout`, from the connection to the last byte of the answer. A
+    /// server that accepts a connection and never answers would hold the
+    /// caller for good otherwise, and the caller of the audit log writer is
+    /// the thread that serves requests.
     #[cfg(feature = "https-client")]
-    pub fn new() -> Self {
+    pub fn new(timeout: Duration) -> Self {
         use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
         // rustls speaks TLS 1.2 and 1.3 only; certificates are checked
@@ -46,13 +59,14 @@ impl HttpsAgent {
             .tls_config(tls)
             .user_agent("ModSecurity3")
             .http_status_as_error(true)
+            .timeout_global(Some(timeout))
             .build()
             .new_agent();
         HttpsAgent { agent }
     }
 
     #[cfg(not(feature = "https-client"))]
-    pub fn new() -> Self {
+    pub fn new(_timeout: Duration) -> Self {
         HttpsAgent {}
     }
 
@@ -87,12 +101,6 @@ impl HttpsAgent {
         // The whole body, whatever its size (ureq limits it to 10 MB by
         // default; a rule set or a list can be larger).
         response.body_mut().with_config().limit(u64::MAX).read_to_vec()
-    }
-}
-
-impl Default for HttpsAgent {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -161,6 +169,30 @@ mod tests {
         }
     }
 
+    /// A server that accepts the connection and never answers does not
+    /// hold the caller beyond the agent's timeout. (No timeout was set:
+    /// an audit log server in that state held an nginx worker for good.)
+    #[cfg(feature = "https-client")]
+    #[test]
+    fn a_server_that_never_answers() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/log", listener.local_addr().unwrap());
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let connection = listener.accept().unwrap();
+            // Kept open, unanswered, until the client gave up.
+            let _ = wait.recv();
+            drop(connection);
+        });
+        let started = std::time::Instant::now();
+        let agent = HttpsAgent::new(Duration::from_millis(300));
+        let error = agent.fetch(&url, Request { key: None, body: Some((b"{}", "application/json")) }).unwrap_err();
+        assert!(error.contains("timeout"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        drop(done);
+        server.join().unwrap();
+    }
+
     /// The requests made with one agent share its connection: the server
     /// accepts one connection and answers two posts on it.
     #[cfg(feature = "https-client")]
@@ -194,7 +226,7 @@ mod tests {
             }
             bodies
         });
-        let agent = HttpsAgent::new();
+        let agent = HttpsAgent::new(DOWNLOAD_TIMEOUT);
         for entry in [&b"first"[..], b"second"] {
             agent.fetch(&url, Request { key: None, body: Some((entry, "application/json")) }).unwrap();
         }
