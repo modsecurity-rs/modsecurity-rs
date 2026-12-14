@@ -1201,3 +1201,76 @@ None of the inputs below was run.
   `openshield`; `libinjectionrs` and `criterion` compare with a port
   that is gone. The operators' adapter drops the XSS reason
   (`libinjection_adapter.rs:52`).
+
+### K14. The engine: `rules_set/`
+
+The plan and its analysis are the strongest code of the engine: the
+claims are written down, the abstract walk follows `eval::phase` step
+by step, and the folded plan is tested against the full one on
+generated rules. Its weak point: what a matching rule does is a list
+kept by hand beside the evaluation (the `setvar`s), so an effect added
+to the evaluation later is not seen by the analysis. None of the
+inputs below was run.
+
+- **RS-1. A chain that names a collection is folded away**
+  (`analysis.rs:1143-1210`, `Walk::run`): a chain whose first rule
+  matches and has `initcol`, `setsid`, `setuid` or `setrsc`, and whose
+  later rule never matches, is reported `NeverMatches` and left out.
+  Evaluation runs those four actions on every match of a rule
+  (`eval/actions.rs:73-76`). With a debug log below level 4 a later
+  rule reads an unnamed collection. A walk that meets a selecting
+  action is undecidable.
+- **RS-2. A declared `TX` key set after the request headers phase**
+  (`transaction/request.rs:305-326`, `analysis.rs:963-975`): the folded
+  steps were computed without it. The nginx connector sets its keys
+  before; the embedding API only says so in a comment.
+- **RS-3. Settings are merged by four rules** (`properties.rs:342-380`,
+  `audit_log/mod.rs:381-412`): `Settings`, `SecDefaultAction` and the
+  debug log: `to` wins; the audit log and `SecUnicodeMapFile`: `from`
+  wins; `SecResponseBodyMimeType`: union, with only `from`'s `Clear`
+  read; `SecRemoteRulesFailAction`: not merged. One function serves a
+  later load and a location inheriting its server, which need opposite
+  rules. A server with `SecResponseBodyMimeTypesClear` and `text/html`
+  wipes the `application/json` a location listed. Two operations
+  (`inherit(parent)`, `extend(later)`). Owner decision; it includes E2.
+- **RS-4. `SecRemoteRulesFailAction` is of one load**
+  (`properties.rs:285`, `parser/settings.rs:372-375, 617`): `Abort` in
+  one load does not reach a `SecRemoteRules` of a later load, whose
+  failed download loads nothing and reports nothing.
+- **RS-5. `merge` returns `Ok` when the properties failed to merge**
+  (`mod.rs:218-230`): the reason only goes to `errors`, and an audit log
+  failure skips the debug log merge.
+- **RS-6. A failed load leaves half its rules and all its settings**
+  (`phases.rs:21-36`): `append` checks and appends phase by phase.
+  Check every phase, then append.
+- **RS-7. A chain is named two ways** (`plan.rs:379-393` against
+  `343-375`, `transaction/ctl.rs:75-83`): removal reads the first
+  rule's id, tags and msg; target and action updates read each rule's
+  own. CRS writes id and tags on the first rule only, so
+  `SecRuleUpdateTargetByTag` and `ctl:ruleRemoveTargetByTag` never
+  reach a chained rule. Changing it hides values from chained rules:
+  owner decision.
+- **RS-8. Tags: directives compare as written, `ctl` compares
+  expanded** (`plan.rs:349-355`, `transaction/ctl.rs:68-70`): for
+  `tag:'attack-%{tx.kind}'`, `SecRuleRemoveByTag attack-` removes the
+  rule and `ctl:ruleRemoveByTag=attack-` does not. `msg_is` reads the
+  rule's own `msg` after `SecRuleUpdateActionById` replaced it.
+- Design: `Phase::Uri` can hold no rule, yet every `SecMarker` is copied
+  into it and `Phase::EVALUATED` exists to step around it (six phases);
+  the `TX` keys the folded plan relies on are a by-product of the lint
+  pass (`analysis.rs:1217-1317`; a `tx_use(plan)` with the reason it is
+  complete as its doc); `on_chain_match` rebuilds
+  `Link::added_actions()` by hand; "is this marker among the steps" is
+  written three times; `merge_properties(from, to)` is an associated
+  function in the C++ argument order; the reader of `unicode.mapping`
+  sits in `properties.rs`.
+- Dead or for tests only: `Default` of `analysis::Config`;
+  `removes_id(impl Into<Option<Id>>)` and an identity closure in
+  `exceptions.rs`; `RuleReport::removable`, `Report::final_value`,
+  `Report::rule`; `file_name` and `line_number` of a marker, held seven
+  times; `crs_dir` and `crs` twice in the tests.
+- Comments: the doc of `add_path` sits on `impl Path`; five loaders say
+  "the number of rules loaded" where a chain counts once and a marker
+  seven times.
+- Performance only: `SecDebugLogLevel 9` without `SecDebugLog` stops
+  the folding, though nothing is logged (`plan.rs:235`).
