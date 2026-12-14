@@ -2157,6 +2157,28 @@ the file descriptor and file left by a body cut short (#3632; the file is
 closed and deleted with the part). libinjection 4.0.2 and 4.0.3: see
 `UPSTREAM.md`.
 
+### The advisories of 3.0.18 (2026-12-14)
+
+libmodsecurity 3.0.18 fixes 18 security advisories (with mod_security2
+2.9.16 and ModSecurity-nginx 1.0.5: 60). Its regression tests are the
+ones in `test/test-cases` now; 90 of them failed here. Each advisory was
+checked against this code: what was the same here and is fixed, and what
+this code did not have. The connector's are in
+`connectors/nginx/MIGRATION.md`.
+
+- **GHSA-67wx-88wj-22fj, `@rxGlobal` and `\K`** (here too, in part).
+  The repeated empty match was fixed here the same day (see "`@rxGlobal`
+  finds each match once"). Left: a match that `\K` in a lookbehind ends
+  where the search started, or that starts after its end
+  (`(?<=(?&k))(?(DEFINE)(?<k>\Ka))` on `aaa`), was searched for again
+  without end: a worker that never answers. *Now:* the search is the one
+  of 3.0.18: every round moves on or tries once for a match that is not
+  empty, and a match is reported once. **`@rx`:** a match that starts
+  after its end was no match at all (the rule did not fire); it is an
+  empty match where it ends, as in 3.0.18. Tests: the upstream cases of
+  `operator-rxGlobal.json` and `operator-rx.json`;
+  `regex::tests::global_matches_once`.
+
 ## Verification
 
 - **Regression suite** (`test/test-cases/regression`, 801 cases): 788 pass,

@@ -360,13 +360,18 @@ impl Regex {
         }
     }
 
-    fn ovec(md: &MatchData, i: usize) -> (usize, usize) {
+    /// Where group `i` of the last match starts and ends. A group that did
+    /// not take part ends past every subject (`PCRE2_UNSET`). `\K` in a
+    /// lookaround can make a match start after its end (through a
+    /// subroutine call up to PCRE2 10.46): it is then empty, where it ends.
+    fn bounds(md: &MatchData, i: usize) -> (usize, usize) {
         // SAFETY: the ovector holds at least `rc` pairs for a successful
         // match and callers only read pairs below `rc`.
-        unsafe {
+        let (start, end) = unsafe {
             let ov = md.ovector();
             (*ov.add(2 * i), *ov.add(2 * i + 1))
-        }
+        };
+        (start.min(end), end)
     }
 
     /// Appends the groups of the first match in `s` to `captures` (group 0
@@ -383,12 +388,11 @@ impl Regex {
         let subject = Subject::new(s);
         self.with_match_data(match_limit, |md, ctx| {
             let rc = self.exec(&subject, 0, 0, md, ctx);
-            for i in 0..rc.max(0) {
-                let (start, end) = Self::ovec(md, i as usize);
-                if end > s.len() || start > end {
-                    continue;
+            for i in 0..rc.max(0) as usize {
+                let (start, end) = Self::bounds(md, i);
+                if end <= s.len() {
+                    captures.push(Capture::new(i, start, end - start));
                 }
-                captures.push(Capture::new(i as usize, start, end - start));
             }
             Self::to_result(rc)
         })
@@ -418,37 +422,63 @@ impl Regex {
         ctx: *mut pcre2_match_context_8,
     ) -> Result<(), MatchError> {
         let subject = Subject::new(s);
-        let mut prev_match_zero_length = false;
+        // After an empty match the search is tried again where it is, for a
+        // match that is not empty; then it moves one character on. Every
+        // round moves `start_offset` forward or turns that retry on, and
+        // the retry is not repeated at one offset: the search ends.
+        let mut retry_for_non_empty = false;
+        let mut previous = None;
         let mut start_offset = 0usize;
         while start_offset <= s.len() {
-            let options = if prev_match_zero_length { PCRE2_NOTEMPTY_ATSTART | PCRE2_ANCHORED } else { 0 };
+            let options = if retry_for_non_empty { PCRE2_NOTEMPTY_ATSTART | PCRE2_ANCHORED } else { 0 };
             // pcre2_match, not `exec`: PCRE2 still uses the JIT code itself
             // unless the options require the interpreter.
             // SAFETY: as in `exec`.
             let rc =
                 unsafe { pcre2_match_8(self.pc.as_ptr(), subject.as_ptr(), s.len(), start_offset, options, md.0, ctx) };
             Self::to_result(rc)?;
-            if rc > 0 {
-                let first_group = captures.len();
-                for i in 0..rc {
-                    let (start, end) = Self::ovec(md, i as usize);
-                    if end > s.len() || start > end {
-                        continue;
-                    }
-                    let len = end - start;
-                    captures.push(Capture::new(first_group + i as usize, start, len));
-                    if i == 0 {
-                        // The search goes on where the match ends: after an
-                        // empty one, with a match that is not empty there,
-                        // or one byte further.
-                        start_offset = end;
-                        prev_match_zero_length = len == 0;
-                        if len == 0 && end == s.len() {
-                            start_offset += 1;
+            let one_character_on = if rc > 0 {
+                let (start, end) = Self::bounds(md, 0);
+                // `\K` can also give the match before this one again, from
+                // a later offset: a match is reported once.
+                if previous != Some((start, end)) {
+                    let first_group = captures.len();
+                    for i in 0..rc as usize {
+                        let (start, end) = Self::bounds(md, i);
+                        if end <= s.len() {
+                            captures.push(Capture::new(first_group + i, start, end - start));
                         }
                     }
+                    previous = Some((start, end));
                 }
-            } else if prev_match_zero_length {
+                if end > start && end > start_offset {
+                    start_offset = end;
+                    retry_for_non_empty = false;
+                    false
+                } else if end > start {
+                    // `\K` in a lookbehind: a match that ends at or before
+                    // where the search started.
+                    true
+                } else {
+                    // An empty match: where the search started, or further
+                    // on (the search is not anchored).
+                    let at = start.max(start_offset);
+                    if retry_for_non_empty && at == start_offset {
+                        true
+                    } else if at >= s.len() {
+                        break;
+                    } else {
+                        start_offset = at;
+                        retry_for_non_empty = true;
+                        false
+                    }
+                }
+            } else if retry_for_non_empty {
+                true
+            } else {
+                break;
+            };
+            if one_character_on {
                 start_offset += 1;
                 if crlf_is_newline()
                     && start_offset < s.len()
@@ -457,9 +487,7 @@ impl Regex {
                 {
                     start_offset += 1;
                 }
-                prev_match_zero_length = false;
-            } else {
-                break;
+                retry_for_non_empty = false;
             }
         }
         Ok(())
@@ -482,7 +510,7 @@ impl Regex {
         }
         self.with_match_data(match_limit, |md, ctx| {
             let rc = self.exec(s, offset, 0, md, ctx);
-            if rc > 0 { Ok(Some(Self::ovec(md, 0))) } else { Self::to_result(rc).map(|()| None) }
+            if rc > 0 { Ok(Some(Self::bounds(md, 0))) } else { Self::to_result(rc).map(|()| None) }
         })
     }
 
@@ -653,6 +681,16 @@ mod tests {
         assert_eq!(all("(?m)^", b"a\nb\n"), [(0, 0), (2, 0)]);
         assert_eq!(all("x*", b""), [(0, 0)]);
         assert_eq!(all("(a)|$", b"ba"), [(1, 1), (1, 1), (2, 0)]);
+        // `\\K`: a match that is empty after it, one that ends where the
+        // search started, and one that starts after its end. (The first
+        // never ended; the other two went round without end.)
+        assert_eq!(all(r"id=\K\d*", b"/?id="), [(5, 0)]);
+        assert_eq!(all(r"(?=x)|xab\K", b"xab"), [(0, 0), (3, 0)]);
+        assert!(all(r"(?<=(?&k))(?(DEFINE)(?<k>\Ka))", b"aaa").len() <= 8);
+        // The first match of such a pattern is an empty one.
+        let mut one = Vec::new();
+        Regex::new(r"(?=(?1))a|(ab\K)").unwrap().search_one_match(b"abc", &mut one, None).unwrap();
+        assert!(one.first().is_none_or(|whole| whole.length == 0), "{one:?}");
         let start = std::time::Instant::now();
         assert_eq!(all("$", &vec![b'a'; 1 << 20]), [(1 << 20, 0)]);
         assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
