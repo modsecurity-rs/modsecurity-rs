@@ -43,9 +43,10 @@ impl Transaction<'_> {
         self.vars.response_headers_names.set(key, key, off);
         self.vars.response_headers.set(key, value, off);
         if key.eq_ignore_ascii_case(b"content-type") {
-            // The media type, without its parameters (`; charset=...`).
+            // The media type, without its parameters (`; charset=...`) and
+            // the white space around it (`text/html ; charset=...`).
             if let Some(v) = split(value, b';').next() {
-                self.vars.response_content_type.set(v, 0);
+                self.vars.response_content_type.set(v.trim_ascii(), 0);
             }
         }
     }
@@ -211,6 +212,12 @@ mod tests {
     /// Whether the body of a `text/plain` response is kept, and whether it
     /// is inspected, under `loads`.
     fn kept_and_inspected(loads: &[&str]) -> (bool, bool) {
+        kept_and_inspected_as(loads, "text/plain")
+    }
+
+    /// [`kept_and_inspected`] for a response with the `Content-Type` header
+    /// `content_type`.
+    fn kept_and_inspected_as(loads: &[&str], content_type: &str) -> (bool, bool) {
         let ms = ModSecurity::new();
         let mut rules = RulesSet::new();
         rules
@@ -226,7 +233,7 @@ mod tests {
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
         t.process_request_body();
-        t.add_response_header(b"Content-Type", b"text/plain");
+        t.add_response_header(b"Content-Type", content_type.as_bytes());
         t.process_response_headers(200, "HTTP 1.1");
         let said = t.response_body_is_inspected();
         t.append_response_body(b"a secret");
@@ -247,6 +254,21 @@ mod tests {
         // A cleared list keeps the body (for the audit log) but inspects
         // none.
         assert_eq!(kept_and_inspected(&["SecResponseBodyMimeTypesClear"]), (true, false));
+    }
+
+    /// The type of a response is its media type without the white space
+    /// around it. (`text/plain ; charset=utf-8` was the type `text/plain `,
+    /// which is not a listed one: the body was not inspected.)
+    #[test]
+    fn the_media_type_is_without_white_space() {
+        let listed = ["SecResponseBodyMimeType text/plain"];
+        for content_type in
+            ["text/plain; charset=utf-8", "text/plain ; charset=utf-8", " text/plain", "text/plain\t", "Text/Plain ;"]
+        {
+            assert_eq!(kept_and_inspected_as(&listed, content_type), (true, true), "{content_type:?}");
+        }
+        assert_eq!(kept_and_inspected_as(&listed, "text/plain2 ; charset=utf-8"), (false, false));
+        assert_eq!(kept_and_inspected_as(&listed, "text /plain"), (false, false));
     }
 
     /// A `text/plain` response of 8 bytes under `config`: the body the

@@ -2048,6 +2048,16 @@ semantics).
   `audit_log::tests::parallel_writer_with_any_transaction_id`,
   `transaction::tests::an_id_in_a_file_name`.
 
+- **The media type of a response is without the white space around
+  it** (2026-12-14). *C++ and before:* `RESPONSE_CONTENT_TYPE` was the
+  `Content-Type` header up to its first `;`, so `text/html ;
+  charset=utf-8` was the type `text/html ` with its space: not a type
+  `SecResponseBodyMimeType` lists, and the body of the response was not
+  inspected. *Now:* the white space around the type is left out, in the
+  variable and for the list. More is inspected, nothing less.
+  Regression test:
+  `transaction::response::tests::the_media_type_is_without_white_space`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

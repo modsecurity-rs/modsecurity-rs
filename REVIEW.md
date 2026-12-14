@@ -784,7 +784,7 @@ the request where a backend may take another, and resolves it quietly.
 - **TX-6. A body limit without a limit action leaves a hole in the
   body** (`transaction.rs:380-401`): the piece that crosses the limit is
   dropped and a later smaller one is appended. As C++.
-- **TX-7. The response media type is not trimmed**
+- **TX-7 (fixed). The response media type is not trimmed**
   (`transaction/response.rs:45-49`): `text/html ; charset=utf-8` is not
   a listed type, and its body is not inspected.
 - **TX-8. The JSON audit log entry can be invalid UTF-8**
