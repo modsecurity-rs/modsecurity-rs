@@ -81,3 +81,17 @@ fn a_long_word_of_keywords() {
         assert!(start.elapsed() < std::time::Duration::from_secs(5), "{unit}: {:?}", start.elapsed());
     }
 }
+
+/// A NUL ends the name of a variable, as white space does (and as in C).
+/// (It was part of the name: `@a\0UNION` was one variable, and the
+/// statement after it was not seen.)
+#[test]
+fn a_nul_ends_a_variable_name() {
+    for (with_nul, with_space) in
+        [(&b"@a\0UNION SELECT 1"[..], &b"@a UNION SELECT 1"[..]), (b"@@a\0UNION SELECT 1", b"@@a UNION SELECT 1")]
+    {
+        let fingerprint = |input| libinjection::detect_sqli(input).map(|found| found.fingerprint.to_string());
+        assert_eq!(fingerprint(with_space).as_deref(), Some("vUE1"));
+        assert_eq!(fingerprint(with_nul), fingerprint(with_space));
+    }
+}

@@ -25,8 +25,9 @@ pub enum Dialect {
 
 /// Bytes that end a bare word.
 const WORD_END_BYTES: &[u8] = b" []{}<>:\\?=@!#~+-*/&|^%(),';\t\n\x0b\x0c\r\"\xa0\0";
-/// Bytes that end a variable name.
-const VARIABLE_END_BYTES: &[u8] = b" <>:\\?=@!#~+-*/&|^%(),';\t\n\x0b\x0c\r'`\"";
+/// Bytes that end a variable name. The NUL is not in the list of C, where
+/// it ends the name all the same: `strchr` finds the end of the list.
+const VARIABLE_END_BYTES: &[u8] = b" <>:\\?=@!#~+-*/&|^%(),';\t\n\x0b\x0c\r'`\"\0";
 
 /// The two sets as tables indexed by the byte: one load per byte of a
 /// word. (A search of the list, `<[u8]>::contains`, reads it a byte at a

@@ -1180,7 +1180,7 @@ None of the inputs below was run.
   339-360`): each word scans the rest and consumes three bytes; about
   2 * 10^9 steps for 128 KB. As C. Look for the split in the first 31
   bytes.
-- **INJ-3. SQLi: a NUL does not end a variable name, where it does in
+- **INJ-3 (fixed). SQLi: a NUL does not end a variable name, where it does in
   C** (`tokenizer.rs:29`): `@a\0UNION SELECT 1` is not detected.
 - **INJ-4. XSS: only `//` is scheme-relative** (`xss/blocklist.rs:
   154-161`): browsers take `\` as `/`, so `action="/\evil.example"` is
