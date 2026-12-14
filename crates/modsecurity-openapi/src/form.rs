@@ -1,6 +1,8 @@
 //! Decoding of `application/x-www-form-urlencoded` bodies into JSON, driven
 //! by the media type's schema and `encoding` object.
 
+use std::collections::HashMap;
+
 use serde_json::{Map, Value};
 
 use super::coerce::{self, deref};
@@ -26,7 +28,10 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
     let encoding = media.and_then(|m| m.encoding.as_ref());
 
     // Group raw (still encoded) values by top-level field name.
+    // The fields are in the order of the body (their errors are reported
+    // in it); `positions` is where each name is among them.
     let mut fields: Vec<(String, Vec<Occurrence>)> = Vec::new();
+    let mut positions: HashMap<String, usize> = HashMap::new();
     for pair in text.split('&').filter(|p| !p.is_empty()) {
         let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
         let key = percent_decode(raw_key).map_err(|e| {
@@ -44,9 +49,12 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
                 format!("Field '{top}' is nested deeper than {MAX_NESTING} levels"),
             )]);
         }
-        match fields.iter_mut().find(|(name, _)| *name == top) {
-            Some((_, values)) => values.push((path, raw_value.to_string())),
-            None => fields.push((top, vec![(path, raw_value.to_string())])),
+        match positions.get(&top) {
+            Some(&position) => fields[position].1.push((path, raw_value.to_string())),
+            None => {
+                positions.insert(top.clone(), fields.len());
+                fields.push((top, vec![(path, raw_value.to_string())]));
+            }
         }
     }
 
@@ -297,6 +305,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// A body of fields that all have another name costs what it is long:
+    /// each pair looked for its name among all the names before it.
+    #[test]
+    fn many_field_names() {
+        let body: String = (0..150_000).map(|n| format!("f{n}=&")).collect();
+        let start = std::time::Instant::now();
+        let decoded = decode(body.as_bytes(), None, &Value::Null).unwrap();
+        assert_eq!(decoded.as_object().unwrap().len(), 150_000);
+        // 17 seconds in a release build when it was the square, 0.1 now.
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
+        // A name twice is one field.
+        let decoded = decode(b"b=1&a=2&b=3", None, &Value::Null).unwrap();
+        assert_eq!(decoded, json!({"a": 2, "b": [1, 3]}));
+    }
 
     #[test]
     fn bracket_paths() {

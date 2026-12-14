@@ -735,9 +735,10 @@ the request where a backend may take another, and resolves it quietly.
 - **OAS-14. `servers`**: a server without a path is dropped when another
   has one (`spec.rs:279-282`); only the `default` of a variable; those
   of a path or an operation are ignored.
-- **OAS-15. Quadratic work on a form body** (`form.rs:47`): a linear
-  search of the fields per pair; 1 MB of `aaaa=&` is 10^10 comparisons.
-  The body is decoded even after its content type was refused.
+- **OAS-15 (fixed). Quadratic work on a form body** (`form.rs:47`): a
+  linear search of the fields per pair; reproduced: 1.2 MB of 150,000
+  names took 17 s. Left: the body is decoded even after its content
+  type was refused.
 - **OAS-16. `split_bracket_path` drops what follows a `]`**
   (`form.rs:201-221`).
 - **OAS-17. Reproduced: a path template with two parameters in a segment
