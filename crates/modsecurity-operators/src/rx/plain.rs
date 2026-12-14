@@ -35,7 +35,10 @@ pub fn never_matches_plain(pattern: &[u8]) -> bool {
 /// something smaller than PCRE2 does: a class inside a class (`[a[b]]`,
 /// to PCRE2 the class `[a[b]` and a `]`) and the set operators (`&&`,
 /// `--`, `~~`, to PCRE2 the characters). POSIX classes (`[[:alpha:]]`)
-/// mean the same to both.
+/// mean the same to both. And any class of an expression that turns the
+/// verbose mode on (`(?x)`), in which `regex-syntax` skips the spaces and
+/// the `#` comments inside a class too, and PCRE2 outside of classes
+/// only: `(?x)[ -~]` is `[-~]` to the first.
 fn reads_differently(pattern: &str) -> bool {
     let bytes = pattern.as_bytes();
     let mut i = 0;
@@ -59,12 +62,22 @@ fn reads_differently(pattern: &str) -> bool {
             },
             b'[' => return true,
             b']' => in_class = false,
+            b'(' if !in_class && sets_verbose(&bytes[i + 1..]) => return true,
             b'&' | b'-' | b'~' if in_class && bytes.get(i + 1) == Some(&bytes[i]) => return true,
             _ => {}
         }
         i += 1;
     }
     false
+}
+
+/// Whether what follows a `(` is a group of flags with `x` among them
+/// (`?x)`, `?i-x:`; turned off counts too, which only leaves the
+/// expression undecided).
+fn sets_verbose(after_parenthesis: &[u8]) -> bool {
+    let Some(flags) = after_parenthesis.strip_prefix(b"?") else { return false };
+    let end = flags.iter().position(|b| !(b.is_ascii_alphabetic() || matches!(b, b'-' | b'^'))).unwrap_or(flags.len());
+    matches!(flags.get(end), Some(b')' | b':')) && flags[..end].contains(&b'x')
 }
 
 /// Whether some string of ASCII letters and digits may match `hir`: an
@@ -141,6 +154,9 @@ mod tests {
             r"\p{L}-",
             "caf\u{e9}-",
             r"a{,2}-",
+            r"(?x)^[ -~]+$", // to PCRE2 the class has the space; verbose mode skips it for `regex-syntax`
+            r"(?ix) [ -~] <", // (which would read `[-~]`, no letter or digit)
+            r"a(?x: [ -~])<",
         ] {
             assert!(!never_matches_plain(undecided.as_bytes()), "{undecided}");
         }
