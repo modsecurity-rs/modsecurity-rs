@@ -501,7 +501,7 @@ fn exclusions(list: Vec<Variable>) -> Result<Vec<Variable>, VariableError> {
         let mut excluded = false;
         // The last exclusion written first.
         for e in exclusions.iter().rev() {
-            excluded |= var.same_as(e);
+            excluded |= e.exclusion_base().is_some_and(|base| var.same_as(base));
             if e.belongs_to_collection(&var) {
                 var.adds_key_exclusion(e)?;
             }

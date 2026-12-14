@@ -17,7 +17,13 @@ What each row covers:
   commits after v3.0.17 were checked. `test/test-cases/regression` and
   `test/test-cases/data` are the library's of the commit in the table,
   plus this project's own files (`diff -rq` against a checkout shows
-  them); `modsecurity.conf-recommended` is the library's. What the check
+  them); `modsecurity.conf-recommended` is the library's. One case
+  differs on purpose: the last of
+  `collection-regular_expression_key_escape.json` ("a malformed pattern
+  in the rule must not crash") expects the rule `SecRule IP:/x(/` to
+  load and match nothing; here it expects the configuration to be
+  refused, as every selector whose regular expression does not compile
+  is (`MIGRATION.md`, "Invalid regular expressions in selectors"). What the check
   changed here is in `MIGRATION.md`, "Changes of the C++ library after
   3.0.17 that are here too".
 - **ModSecurity-nginx** (`connectors/nginx`). Every commit after v1.0.4

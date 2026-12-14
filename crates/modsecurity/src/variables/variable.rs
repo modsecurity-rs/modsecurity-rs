@@ -14,7 +14,7 @@ use crate::variables::variable_value::VariableValue;
 use crate::variables::{VariableError, VariableSelector, env, rule, selector_regex, xml};
 use modsecurity_native::regex::Regex;
 
-pub use modsecurity_types::key_exclusions::{KeyExclusion, KeyExclusions};
+pub use modsecurity_types::key_exclusions::{KeyExclusion, KeyExclusions, same_name};
 
 // ---------------------------------------------------------------------------
 // Variable
@@ -244,9 +244,21 @@ impl Variable {
         Ok(())
     }
 
-    /// Whether `b` is the same target: the same collection and name.
+    /// Whether `b` is the same target: the same collection and name. A
+    /// name ignores case, as its values are looked up ([`same_name`]): for
+    /// a persistent collection this is the only place a `!IP:name` can
+    /// meet its target, as the keys of its values have the record's key in
+    /// them. A regular expression is the same when it is written the same
+    /// (`\d` is not `\D`).
     pub fn same_as(&self, b: &Variable) -> bool {
-        self.full_name == b.full_name && self.collection_len == b.collection_len
+        if self.collection_len != b.collection_len {
+            return false;
+        }
+        if self.regex().is_some() || b.regex().is_some() {
+            self.full_name == b.full_name
+        } else {
+            same_name(self.full_name.as_bytes(), b.full_name.as_bytes())
+        }
     }
 
     /// Excludes `key` from this variable (test helper).

@@ -501,24 +501,15 @@ impl Link {
 
     /// Whether a `!TARGET` of a `SecRuleUpdateTarget...` directive
     /// excludes the value `v`: for `COLLECTION:/regex/`, a value of that
-    /// collection, or of its names (`ARGS_NAMES` for `ARGS`), whose key the
-    /// regex matches; otherwise by full name (ignoring case, see
-    /// [`same_name`]).
+    /// collection whose key the regex matches (`!ARGS:/regex/` excludes no
+    /// value of `ARGS_NAMES`; that is `!ARGS_NAMES:/regex/`); otherwise by
+    /// full name. Names ignore case ([`same_name`]).
     pub(crate) fn excludes_value(&self, v: &VariableValue) -> bool {
         self.excluded_targets.iter().filter_map(|e| e.exclusion_base()).any(|e| match e.regex() {
-            Some(r) => in_collection(v.collection(), e.collection_name()) && r.is_match(v.key()),
+            Some(r) => same_name(v.collection(), e.collection_name().as_bytes()) && r.is_match(v.key()),
             None => same_name(v.key_with_collection(), e.full_name().as_bytes()),
         })
     }
-}
-
-/// Whether a value of `collection` is one of `excluded`, or the name of
-/// one (`ARGS_NAMES` for `ARGS`: the regression test
-/// `config-update-target-by-id.json` excludes argument names with
-/// `!ARGS:/regex/`), ignoring case.
-fn in_collection(collection: &[u8], excluded: &str) -> bool {
-    let names = collection.strip_suffix(b"_NAMES").or_else(|| collection.strip_suffix(b"_names"));
-    same_name(collection, excluded.as_bytes()) || names.is_some_and(|c| same_name(c, excluded.as_bytes()))
 }
 
 #[cfg(test)]
@@ -813,12 +804,40 @@ mod exclusion_tests {
         assert_eq!(status("SecRuleUpdateTargetById 1 \"!args:/^id$/\"", "/?id=1", ""), None);
         assert_eq!(status("SecRuleUpdateTargetById 1 \"!ARGS:id\"", "/", "id=1"), Some(403));
 
-        // The names of the excluded collection are excluded too, not those
-        // of another one.
+        // The names of a collection are another collection
+        // (GHSA-q794-hcfq-9599: `!ARGS:/regex/` excluded `ARGS_NAMES`).
         let names = "ARGS_NAMES|REQUEST_COOKIES_NAMES";
         let update = "SecRuleUpdateTargetById 1 \"!ARGS:/^id$/\"";
+        assert_eq!(status_of(names, update, "/?id=1", ""), Some(403));
+        assert_eq!(status_of("ARGS_GET", update, "/?id=1", ""), Some(403));
+        let update = "SecRuleUpdateTargetById 1 \"!ARGS_NAMES:/^id$/\"";
         assert_eq!(status_of(names, update, "/?id=1", ""), None);
         assert_eq!(status_of(names, update, "/", "id=1"), Some(403));
-        assert_eq!(status_of("ARGS_GET", update, "/?id=1", ""), Some(403));
+        assert_eq!(status_of("ARGS", update, "/?id=1", ""), Some(403));
+    }
+
+    /// An exclusion that names a whole target of the rule removes it: a
+    /// name whatever its case, a regular expression only as it is
+    /// written. For a persistent collection there is no other way: the
+    /// keys of its values have the key of the record in them.
+    #[test]
+    fn an_exclusion_of_a_whole_target() {
+        let status = |target: &str, update: &str| {
+            let conf = format!(
+                "SecAction \"id:1,phase:1,pass,nolog,initcol:ip=%{{REMOTE_ADDR}},setvar:ip.foo=x\"\n\
+                 SecRule {target} \"@rx x\" \"id:2,phase:1,deny,status:403\"\n\
+                 SecRuleUpdateTargetById 2 \"{update}\""
+            );
+            crate::test_support::status_of(&conf, "/?a=x")
+        };
+        assert_eq!(status("IP:foo", "!IP:foo"), None);
+        assert_eq!(status("IP:foo", "!IP:FOO"), None);
+        assert_eq!(status("IP:foo", "!ip:Foo"), None);
+        assert_eq!(status("IP:foo", "!IP:fo"), Some(403));
+        assert_eq!(status("IP:foo", "!GLOBAL:foo"), Some(403));
+        assert_eq!(status("ARGS:a", "!ARGS:A"), None);
+        // `\D` is not `\d`.
+        assert_eq!(status("ARGS:/^\\D/", "!ARGS:/^\\D/"), None);
+        assert_eq!(status("ARGS:/^\\D/", "!ARGS:/^\\d/"), Some(403));
     }
 }

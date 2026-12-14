@@ -1132,6 +1132,9 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   same names in the others hid values rules should see. Regression
   test:
   `rules_set::plan::exclusion_tests::a_regex_exclusion_excludes_its_collection_only`.
+  *Changed on 2026-12-14* (GHSA-q794-hcfq-9599 under "The advisories of
+  3.0.18"): the names are no longer excluded; upstream's test now
+  expects that.
 
 - **The Rust inspection API does not ask for response bodies of types
   that are not listed.** *Before (Rust API only, no C++ counterpart):*
@@ -2239,6 +2242,38 @@ this code did not have. The connector's are in
   upstream's `issue-3601.json` (9 cases failed) and
   `misc-escaped-quote-after-macro-expansion.json`;
   `rule::message::tests::a_quote_from_the_request_does_not_close_a_field`.
+
+- **GHSA-q794-hcfq-9599, a regex exclusion of `SecRuleUpdateTargetBy*`
+  applies to any collection** (fixed here before, see "A regex exclusion
+  of `SecRuleUpdateTarget*` excludes its collection only"; two things
+  were left). *Before:* `!ARGS:/regex/` also excluded the values of
+  `ARGS_NAMES`, because upstream's test asked for it then; and an
+  exclusion that names a whole target of the rule removed it only when
+  it was written in the same case, so `SecRuleUpdateTargetById 2
+  "!IP:FOO"` left `SecRule IP:foo` as it was (for a persistent
+  collection no value can meet a plain exclusion, as the keys of its
+  values have the key of the record in them). *Now, as 3.0.18:* a regex
+  exclusion excludes the values of its own collection only
+  (`!ARGS_NAMES:/regex/` for the names), and a whole target is removed
+  by its name whatever the case; a regular expression target or
+  exclusion is the same only when written the same (`\d` is not `\D`).
+  The first inspects more; the second less, where the rule set asked
+  for it. Tests: upstream's `config-update-target-by-id.json` (2 cases
+  failed);
+  `rules_set::plan::exclusion_tests::{a_regex_exclusion_excludes_its_collection_only, an_exclusion_of_a_whole_target}`.
+- **GHSA-36c5-qm92-2fc5, the key of a persistent collection in a
+  `:/regex/` selector** (not here). C++ made one regular expression of
+  the record's key and the selector, so a key such as `.*` (from
+  `initcol:ip=%{ARGS.k}`) read the variables of other records. Here the
+  record is found by its key as bytes and the selector's expression is
+  run on the names of its variables alone. Tests: upstream's
+  `collection-regular_expression_key_escape.json` (cases 1 to 4 passed
+  as they were) and `collection-regular_expression_key_scope.json`. Its
+  fifth case expects a selector that does not compile (`IP:/x(/`) to
+  load and match nothing; this code refuses such a configuration on
+  purpose ("Invalid regular expressions in selectors"), and the case in
+  this repository expects the refusal: the one case that differs from
+  upstream's file (`UPSTREAM.md`).
 
 ## Verification
 
