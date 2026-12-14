@@ -601,3 +601,603 @@ Other crates:
 - Names from the C++ source in the body crate and the operators (`mpp`,
   `nfiles`, `op_parm`, `cpfnumber`, ...). Test support of the body crate
   is generic over a module for a comparison that is over.
+
+## Review by crate, 2026-12-14
+
+How it was made: one reader per crate (the engine in five parts), each
+reading every line of its part at `179714a`..`62144fb` and running
+nothing; the test tools (`src/bin/`), the fuzz targets and the challenge
+(`challenge.rs`, new that day) read here. What is marked **reproduced**
+was run before it was written down; the rest is from reading, and is to
+be reproduced by a test before it is changed. "As C++" means the C++
+library does the same; it is not a reason to keep it.
+
+### K1. The challenge (`crates/modsecurity/src/challenge.rs`)
+
+- **Done, reproduced: without `SecChallengeKey` each nginx worker had its
+  own key.** The key of the process was made at its first use, which is
+  a request, in a worker: a token solved for one worker did not verify in
+  another (141 of 200 requests with a solved cookie were challenged again
+  with four workers), nor after a reload. It is made with the first rule
+  set now, which nginx loads before it forks. `test/nginx/challenge.sh`
+  is new: the challenge had no test through nginx.
+- Found fine: the mac covers every field with its length, the numbers
+  are refused unless canonical, the comparison is constant-time, the
+  work is checked after the mac (a forged value costs one HMAC per key).
+
+### K2. `modsecurity-body`
+
+No out-of-bounds, overflow or reachable panic was found, and no upload
+file is left on an error path.
+
+- **BODY-1. Multipart fields skip `SecArgumentsLimit` and are not in
+  `ARGS_COMBINED_SIZE`** (`multipart/mod.rs:692-694`,
+  `transaction/body.rs:233-235`): the parser writes `ARGS` and
+  `ARGS_POST` straight into the variables; the limit and the size are in
+  `ArgumentWriter::add`, which the other three processors use. CRS
+  920390 cannot fire on multipart. As C++. One
+  `Context::add_argument(name, value, offset)` as `xml::Context` has.
+  Counting shows rules more; enforcing the limit hides arguments past
+  it: the owner's.
+- **BODY-2. A multipart body without a `Content-Type` is not parsed and
+  reports no error** (`transaction/body.rs:142`), reachable with
+  `ctl:requestBodyProcessor=MULTIPART`: the parser's own "Content-Type
+  header not available" cannot be reached.
+- **BODY-3. Two places do work far larger than the body.**
+  `multipart/mod.rs:408-411`: every line that is not a boundary is
+  searched for `--boundary` position by position (a boundary of 1,000
+  hyphens: 4 MB of comparisons per 4 KB): `chars::find`.
+  `multipart/part.rs:285`: every folded line rebuilds the whole header
+  (4,096 folds of 3 bytes: 8 MB of copying for 12 KB of body).
+- **BODY-4. Nothing bounds the parts or the headers of a part during
+  the parse**: `SecRequestBodyNoFilesLimit` is compared after it
+  (`transaction/body.rs:153-156`); a header line of 5 bytes costs a map
+  entry and three allocations.
+- **BODY-5. Three origin offsets are wrong, and the recorded trace has
+  them as expected** (`tests/data/multipart.trace`): a file's start
+  (`part.rs:124-129`, two too far), the values after a line longer than
+  a piece (`part.rs:399-403`, short by the line ends), the part headers
+  (`part.rs:108-112`) and quoted names (`content_disposition.rs:214`, one
+  too far). Log references only: the audit log sanitizer compares the
+  bytes and searches. `offset-variable.json` may pin the first.
+- **BODY-6. XML into `ARGS`: the text of an element that also has a
+  child is dropped** (`xml.rs:99-131`): `<user>PAYLOAD<x/></user>` gives
+  `xml.user.x` and nothing for `PAYLOAD`; with `SecParseXmlIntoArgs
+  OnlyArgs` no variable has it. Attributes never become arguments.
+- **BODY-7. Without `SecUploadDir`, upload files are made in `/`**
+  (`multipart/tmp_file.rs:47-53`, `transaction/body.rs:251-255`): the
+  engine gives one string and the crate splits it at the last `/`.
+- **BODY-8. A second `name`/`filename` is found by "the first is not
+  empty"** (`content_disposition.rs:404, 421, 438`): `filename="";
+  filename="x.php"` passes without `MULTIPART_DUPLICATE_PART_HEADER`.
+  `Option<Located>`.
+- **BODY-9. A line that failed is tried again as the final boundary**
+  (`multipart/mod.rs:334-336, 575-577`).
+- Dead code: "Invalid boundary (final duplicate)" (`mod.rs:440-444`), the
+  `bool` of `complete` (`:564`), two conditions that cannot hold
+  (`:680`, `:699`), an implied one (`:416`), two match arms of
+  `transaction/body.rs` (`:229`, `:281`).
+- Design: the flags are reported, then patched for a final boundary
+  without a line end (`mod.rs:565-669`); settings are trait methods read
+  for every piece (`cx.uploads()`); `add_with_len` and `set_with_len`
+  have one use each (`Parsed` could return parts and anomalies as data,
+  which removes `Flag`, `Entries` and BODY-1 with them); a temp file
+  that could not be made is a state of its type; `chomp` keeps a C++
+  accident (a header with an empty value has the value `"\r\n"`);
+  `unmatched_boundary: u8` with 1 and 2. `modsecurity-native` is a
+  dependency used under `libxml2` only.
+
+### K3. `modsecurity-openapi` (second pass)
+
+The pattern of every bypass below: the validator takes one reading of
+the request where a backend may take another, and resolves it quietly.
+
+- **OAS-1. A `#` in the request target hides the rest of the query**
+  (`openapi/mod.rs:58`): `GET /pets?x=1#&limit=999999` validates `x=1`;
+  nginx forwards the target as sent, and a backend that gives `#` no
+  meaning reads `limit`. The engine cuts `QUERY_STRING` the same way
+  (`transaction/request.rs:50-54`).
+- **OAS-2. A repeated key is validated once, in four places**: an
+  exploded form object (`params.rs:211-216`, the last wins), a
+  non-exploded one (`:221-224`, the first), a form field with a
+  `contentType` (`form.rs:105`, the last), `insert_path` of form bodies
+  and `deepObject` (`form.rs:229-262`, overwrites).
+- **OAS-3. Duplicate JSON keys: the last wins** (`body.rs:57`).
+- **OAS-4. Dot segments are path parameter values** (`lib.rs:50-64`):
+  `/files/../admin` is the operation `/files/{a}/{b}`.
+- **OAS-5. A schema without a top-level `type` (an `allOf` around a
+  `$ref`, `oneOf`, none) gets its raw value parsed as JSON**
+  (`coerce.rs:67-71`): `"abc"` with its quotes passes `pattern:
+  ^[a-z]+$`, and `?name=123` is refused as not a string.
+- **OAS-6. An operation without `requestBody` accepts any body**
+  (`lib.rs:75-77`). The owner's: it blocks more.
+- **OAS-7. A header parameter on several lines is validated line by
+  line** (`params.rs:76-81`): `maxItems` and `uniqueItems` are evaded;
+  `X-Ids: 1, 2` is refused for its space.
+- **OAS-8. XML: child elements and attributes under a scalar property
+  are dropped** (`xml.rs:86-94`).
+- **OAS-9. `explode` omitted: a comma splits an array item**
+  (`params.rs:231-246`), where the default of `form` is one item per
+  key. Pinned by the crate's own tests.
+- **OAS-10. The text `null` is the JSON null** (`coerce.rs:93`), and
+  `nullable` adds `null` to an `enum` that does not list it
+  (`dialect.rs:75-79`).
+- **OAS-11. `format` is never checked** (`spec.rs:352-355`): draft
+  2020-12 takes formats as annotations unless asked. `uuid`,
+  `date-time`, `email`, `ipv4` pass anything; `int32` has no range. The
+  docs and `error.rs` say otherwise.
+- **OAS-12. YAML merge keys (`<<: *base`) are not applied**
+  (`spec.rs:206-209`): the schema loads with no constraints.
+- **OAS-13. A parameter with `content` instead of `schema` is checked
+  for presence only** (`spec.rs:542-545`).
+- **OAS-14. `servers`**: a server without a path is dropped when another
+  has one (`spec.rs:279-282`); only the `default` of a variable; those
+  of a path or an operation are ignored.
+- **OAS-15. Quadratic work on a form body** (`form.rs:47`): a linear
+  search of the fields per pair; 1 MB of `aaaa=&` is 10^10 comparisons.
+  The body is decoded even after its content type was refused.
+- **OAS-16. `split_bracket_path` drops what follows a `]`**
+  (`form.rs:201-221`).
+- **OAS-17. Reproduced: a path template with two parameters in a segment
+  (`/files/{name}.{ext}`) does not load** ("Only one parameter is
+  allowed per path segment", of the router): a valid document, a clear
+  error, not in the docs.
+- Docs: nothing says what is not validated (multipart and other bodies,
+  undeclared parameters, `discriminator`, `security`, the XML root's
+  name); "the path is taken as sent" where each segment is decoded;
+  trailing slashes, `HEAD` as `GET`, the ignored `Accept`,
+  `Content-Type` and `Authorization` header parameters are not said.
+- To check: which regex engine `pattern` runs on, and what a hit
+  backtrack limit answers.
+- Dead: `#[derive(Serialize)]` on four types (`serde` is then a
+  dev-dependency), `impl Default for CompiledSpec`. Comments of the
+  project the crate came from (`lib.rs:208`, `params.rs:113, 233`,
+  `spec.rs:115`).
+- New: the fuzz target `openapi` (`fuzz/src/openapi.rs`, two documents
+  in `fuzz/openapi/`).
+
+### K4. The engine: `transaction/`, `audit_log/`
+
+- **TX-1. The audit log merges the other way from everything else**
+  (`audit_log/mod.rs:381-412`): the parent wins, so an nginx `location`
+  cannot change `SecAuditEngine`, `SecAuditLog`, the parts or the format
+  of its `http` block. As C++. This is E2 of the first review, with its
+  cause.
+- **TX-2. A request body is logged unsanitized, or with
+  `SecRequestBodyAccess Off`, when phase 2 never ran**
+  (`transaction/sanitize.rs:329-337`): the connector appends buffers and
+  stops on an intervention; `logged_request_body` returns the raw body
+  when nothing was parsed.
+- **TX-3.** BODY-1, seen from the engine.
+- **TX-4. The query string is written in clear when part B is encrypted
+  and not logged** (`audit_log/format.rs:245-247, 311-315`):
+  `SecAuditLogEncryptedParts B` with `SecAuditLogParts AFHZ` has
+  `"uri":"/login?token=..."`.
+- **TX-5. The transaction id is used raw in file names**
+  (`audit_log/writer/parallel.rs:77`, `transaction/body.rs:251-255`):
+  with `modsecurity_transaction_id "$http_x_request_id"` a request with
+  a `/`, a NUL or 240 bytes there has no audit log entry; an empty id
+  puts every transaction of a second in one file.
+- **TX-6. A body limit without a limit action leaves a hole in the
+  body** (`transaction.rs:380-401`): the piece that crosses the limit is
+  dropped and a later smaller one is appended. As C++.
+- **TX-7. The response media type is not trimmed**
+  (`transaction/response.rs:45-49`): `text/html ; charset=utf-8` is not
+  a listed type, and its body is not inspected.
+- **TX-8. The JSON audit log entry can be invalid UTF-8**
+  (`audit_log/format.rs:312-346`): the URI, the response body and the
+  response headers are written raw, the request's through
+  `to_hex_if_needed`. A client can make its own entry unreadable to a
+  strict parser.
+- **TX-9. The serial audit log and the index are created with the
+  umask's mode**, not `SecAuditLogFileMode` (`writer/mod.rs:36`).
+- **TX-10. The HTTPS audit writer posts without a timeout** in the
+  logging phase (`writer/https.rs:19`); to check against the client's
+  defaults.
+- **TX-11. A step called twice adds its data twice** (a second
+  `process_uri`, `process_request_body`, `process_logging`); no panic
+  for any order.
+- Quadratic at log time: a hidden argument scans the body once per
+  occurrence (`sanitize.rs:192-198, 350, 376-380`); `json_headers` and
+  `Sanitize::hide` search linearly per item.
+- Design: `Writer::Parallel { log, log2 }` opens two files and writes
+  one; `ArgumentWriter` is built field by field in three places;
+  `debug_log.rs:61-69` records the file name before the open succeeds;
+  part I is documented as not implemented (`audit_log/mod.rs:128`).
+
+### K5. `modsecurity-capi`
+
+Every `msc_*` body runs under `catch_panic`, every pointer is checked,
+every `unsafe` block has a `SAFETY` comment that holds; the 37 symbols
+are the 35 of v3.0.17 and two additions.
+
+- **CAPI-1. `msc_intervention` differs from v3.0.17**
+  (`src/transaction.rs:333-349`, `src/intervention.rs:37-44`): it
+  returns the caller's `disruptive` field (C++: the transaction's), and
+  keeps the caller's `url` when the intervention has none (C++: NULL),
+  so a struct that is reused carries a redirect into a later deny; `log`
+  is `""` where the C connector tests for NULL.
+- **CAPI-2. `msc_new_transaction_with_id` with a NULL or empty id** makes
+  a transaction with the id `""` (see TX-5).
+- **CAPI-3. `msc_request_body_from_file` takes the path as lossy text**
+  (`src/transaction.rs:193-201`), where `msc_rules_add_file` keeps the
+  bytes.
+- **CAPI-4. The ABI test checks names and the SONAME**, not signatures
+  or the layout of `ModSecurityIntervention`; the repository ships no
+  header.
+- After a panic, `msc_process_logging` is a no-op: the request has no
+  audit log entry.
+
+### K6. `modsecurity-native`
+
+Every `unsafe` block has a `SAFETY` comment, ownership is RAII
+throughout, and the lifetimes of the LMDB wrapper make misuse a compile
+error. Nothing found in `lua.rs`, `posix.rs` or the rest of `lmdb.rs`.
+
+- **NAT-1. `@rxGlobal`: an empty match ahead of the search start is
+  found again from every offset before it** (`regex.rs:411-464`):
+  `(?=b)` on `aab` gives the match at 2 three times; a pattern that can
+  match empty only at the end (`$`, `\b`, `\s*$`) on n bytes does n
+  searches of n bytes and n captures, and the match limit is per search.
+  As `pcre2demo`: after an empty match, continue from its end.
+- **NAT-2. `Regex::find_at` is a safe function that can give the JIT an
+  offset past the subject** (`regex.rs:470-483`), for a pattern that can
+  match empty. Its one caller keeps the offset inside. A check at the
+  top.
+- **NAT-3. LMDB's reader table has its default of 126 slots**
+  (`lmdb.rs:99-125`), one per reading thread of every process, kept
+  until the thread ends: `MDB_READERS_FULL` is handled nowhere.
+- **NAT-4. A failed first open of the store is kept for the life of the
+  process** (`lmdb.rs:73-86`, and `collections/backend/redb.rs:31-42`):
+  one `EMFILE` at a worker's first use ends its collections.
+- **NAT-5. `CompileError` drops PCRE2's reason and offset**
+  (`regex.rs:26-30, 245-262`). The parser's text is pinned by upstream:
+  the reason can go to the end of it or to the debug log.
+- Allocation failures of PCRE2 objects are not checked on the fallback
+  path (`regex.rs:315-359`); a null context runs a search that asked for
+  a limit without one.
+- `SaxParser` keeps the handler table alive for a requirement libxml2
+  may not have (it copies the table); the `SAFETY` comment of `Send for
+  Document` says "only read", where validation writes to it (sound: not
+  `Sync`); `SchemaError::Load` is documented as "the file cannot be
+  read", which comes out as `Parse`.
+- libxml2 is linked twice (`build.rs:13`, `libxml2.rs:175`); `libc` is
+  needed by `testing` only; `MDB_MAP_RESIZED`, `MDB_PANIC`,
+  `MDB_READERS_FULL`, `crlf_is_newline` and `Capture::new` are public
+  and unused outside.
+- `libxml2.rs` (786 lines, most of the crate's `unsafe`) has no test of
+  its own: it is tested through the body and the operators.
+
+### K7. `modsecurity-collections`
+
+- **COL-1. A plain write to an expired record that nobody read keeps
+  the stale state** (`backend/stored.rs:129-141`,
+  `in_memory_per_process.rs:47-54`): only `update` (`+N`) takes an
+  expired record as absent. `setvar:ip.x=5` after the expiry stores a 5
+  that is already expired; a lone `expirevar` brings the old value back.
+  The crate's contract test asserts the second (`backend/mod.rs:115`).
+- **COL-2. A read error in a walk is the end of the data**
+  (`backend/lmdb.rs:141-153, 243`, `redb.rs:148, 175`): a damaged file
+  gives part of the values and no error.
+- **COL-3. `resolve_key` is a prefix walk that keeps the exact key**
+  (`stored.rs:262-266`), where `get` is that key.
+- **COL-4. The owner's: `MDB_DUPSORT`**, kept so that the file could be
+  shared with the C++ library. It costs a 511-byte limit on a record and
+  a read-delete-put for every write, and the file is deleted at every
+  boot now.
+- **COL-5. Without `initcol`, `setvar:ip.x=1` is stored under the key
+  `""`**, one record for every client (`collections.rs:17-30`): an
+  `Option` would show it to the callers.
+- `Collections` has five `pub` fields and a `match` to the same five;
+  four `cfg_attr(allow(dead_code))` on the record codec; a failure of
+  the boot marker is reported with the path of the data file.
+
+### K8. `modsecurity-operators`
+
+No panic reachable from request bytes was found. The weak side is the
+parameter: what a rules file gives an operator becomes "never matches"
+or "always matches" where a load error belongs.
+
+- **OP-1. An operator that does not expand its parameter accepts a
+  macro and uses the text without it** (`operators/operator.rs:187`;
+  only `@rx`, the comparisons and the string operators expand):
+  `@ipMatch %{tx.allow}` is an empty set, so `!@ipMatch %{tx.allow}`
+  matches every client; `@pm %{tx.words}` has no phrases; `@verifyCC
+  %{tx.re}` has the expression `.*`. A load error, from a field of the
+  operator table.
+- **OP-2. `never_matches_plain` is wrong for `(?x)`** (`rx/plain.rs:
+  39-68`): `regex-syntax` skips spaces inside a class in verbose mode,
+  PCRE2 does not; `(?x)^[ -~]+$` is taken as never matching a plain
+  value, and the rule skips `abc`.
+- **OP-3. `@pmFromFile` takes lines as they are**
+  (`pm_from_file.rs:32, 51-53`): a file with CRLF line ends has phrases
+  that end in `\r` and never match; a line of spaces is a phrase.
+- **OP-4. Three operators record an offset that is not a range of the
+  value**: `@within` (a position in the parameter, `within.rs:35`),
+  `@validateUrlEncoding` and `@validateUtf8Encoding` (past the end).
+  `sanitizeMatchedBytes` then keeps nothing.
+- **OP-5. `@pm` content never fails** (`pm.rs:10-62`): an invalid hex
+  digit gives the whole parameter as a literal, an odd digit is dropped,
+  an open block is accepted, and `|20|` cannot put a space in a phrase
+  (decoded before the split).
+- **OP-6. A schema or DTD is not parsed when the rules load**: a file
+  that is no schema makes the rule match every XML body. (The test "XXE
+  2" needs the load at evaluation to stay.)
+- **OP-7. `@fuzzyHash`**: a threshold of 0 matches every value and one
+  over 100 none; the file's hashes are parsed again at every evaluation.
+- **OP-8. `@rxGlobal` with `capture` makes one `TX` entry per match**,
+  a count the client chooses, where the doc says `TX:0`..`TX:9`.
+- **OP-9. `@verifySSN \d+` on n digits is n searches of the rest**
+  (`candidates.rs:22-39`): the limit is per search.
+- **OP-10. `@rbl` takes the first `getaddrinfo` entry**: an AAAA first
+  is "Unsupported address family", no match.
+- The same logic more than once: `VerifyCC` and `VerifyNumber` (with an
+  empty-literal guard in one only, and `regex-dollar-endonly` ignored by
+  the four); "bytes to an IP address" three times with two policies for
+  `::ffff:1.2.3.4` (`@rbl` unmaps, `@ipMatch 10.0.0.0/8` does not match
+  it); the kept-or-fresh loading of a DTD and of a schema.
+- Design: the UTF-8 check is hand-written and its own test proves it is
+  `std::str::from_utf8`; `Operator` has a state it calls `unreachable!`
+  (`Engine(EngineOperator)`); `expanded_in_message` is a C++ accident
+  kept as a flag; the number checks are C-shaped and disagree on extra
+  digits; `GeoDb::open` replaces the error of the system by a sentence,
+  and with two databases the address is parsed and refused twice;
+  `Matcher::find` returns the end and its caller computes the start;
+  `@validateByteRange` records one offset per bad byte (a megabyte of
+  binary: a million entries in the message).
+- Names: the rule's file is `file`, `config` and `config_file`; `tree`,
+  `resf`, `ip_str`, `sequencial`; "Added RXL match".
+- Tests: `every_operator_is_built` takes an `Err` as built.
+
+### K9. The engine: `variables/`, the embedding API, `utils/`; `modsecurity-types`, `modsecurity-compat`
+
+The table that declares each variable once, the lazy values and
+`Source` as one enum make the data side short. `inspection` is a clean
+typestate API, used by the middleware and the examples (not by the
+connector or the C API, which drive `Transaction`). Nothing found in
+`run_time_string.rs`, `phases.rs`, `cnum.rs`, `errno.rs`.
+
+- **VAR-1. A rule's own exclusion (`!ARGS:x`) is honoured by some
+  sources and ignored by others** (`variables/variable.rs:149-186`,
+  `multi.rs:164-168`, `rule.rs:112`, `xml.rs:58`): honoured for `ARGS`,
+  `ARGS:/re/`, the `*_NAMES`, `TX` and the persistent collections;
+  ignored for `ARGS:key` (`ARGS:a|!ARGS:A` and `ARGS:a|!ARGS:/^a$/`
+  inspect `a`), `RULE`, `XML:/xpath` (it compares the key with the full
+  name) and `&VAR`. Honouring it stops inspecting a value: the owner's.
+- **VAR-2. Three exclusion mechanisms**: a rule's own `!X` is pushed
+  into every resolver of three crates (the cause of VAR-1);
+  `SecRuleUpdateTarget*` and `ctl:ruleRemoveTarget*` are each one filter
+  over resolved values. Compiling the first into the filter of the
+  second removes `key_exclusion`, `adds_key_exclusion`,
+  `belongs_to_collection`, `has_key_exclusions` and a parameter of five
+  resolvers. Large; the differential decides.
+- **VAR-3. The HTTPS client has no timeout**
+  (`utils/https_client.rs:44-51`; every timeout of ureq 3.5 defaults to
+  none): an audit log server that accepts and never answers holds the
+  nginx worker in the logging phase for good; `SecRemoteRules` hangs
+  the load the same way. (TX-10, confirmed in the client's source.)
+- **VAR-4. The middleware buffers the whole request body when no rule
+  will see it** (`middleware.rs:246-288`): with `SecRequestBodyAccess
+  Off` every upload is held in memory twice. The response side has
+  `is_inspected()`; the request side has not.
+- **VAR-5. `!VAR` is a `Source` variant whose `evaluate` cannot run**
+  (`variable.rs:72, 179`): `enum Target { Inspect, Exclude }` from the
+  parser; `exclusion_base` and half of `has_key_exclusions` go.
+- **VAR-6. `ENV:/regex/` loads and looks up a variable named like the
+  regex** (`variables/mod.rs:125-128`).
+- **VAR-7. `RULE:key` is the one key compared with case**, where
+  `RULE:/regex/` ignores it (`rule.rs:119-125`): `%{RULE.ID}` is empty.
+- **VAR-8. `inspection`: an intervention with status 200 and no URL
+  marks the transaction interrupted and loses its log line**
+  (`inspection.rs:63-68`); the middleware writes `Intervention.log`
+  nowhere.
+- **VAR-9. `JsonValue` is dropped recursively though the parser is
+  iterative** (`compat/json.rs:602-612`): reachable from
+  `modsec-audit-decrypt` and the test tools only.
+- C++ accidents in names that no upstream test reads: a computed value
+  is named in four ways (`WEBAPPID` has an empty key, so
+  `MATCHED_VAR_NAME` is empty; `REMOTE_USER` is keyed
+  `REQUEST_HEADERS:Authorization`; `SecRule time_hour` logs `time_hour`);
+  four display names (`UNIQUEID`, `STATUS` for `STATUS_LINE`, ...), with
+  which the variable-level `ctl:ruleRemoveTarget*` misses `UNIQUE_ID`;
+  three flags of the table for what C++'s Lua lookup did not find;
+  `MATCHED_VAR_NAME` has the origin of the value with the length of the
+  name.
+- The same thing twice: the name of each computed variable
+  (`variables/mod.rs:134-149`, `computed.rs:44-82`); an exclusion regex
+  compiled a second time, with an error that cannot happen; the "nothing
+  to answer" test of an intervention (`inspection.rs:68`,
+  `http_support.rs:79`).
+- Small: `computed.rs:88-90` says "the first `Authorization` header" and
+  takes the last; the tests of `chars` are in the engine
+  (`utils/string.rs:32-66`); `flush()` on a `File`; `rustix`, `nix` and
+  `mlua` have no reason in the engine's `Cargo.toml`.
+- Pinned, though it looks like an accident: a name without a separator
+  is its own directory (`operator-ipMatchFromFile.json:87`).
+
+### K10. `modsecurity-transformations`
+
+No reachable panic, out-of-bounds index or superlinear work was found;
+every transformation handles a cut escape (`%4`, `%u00`, `&#x`, `\u12`,
+`0x4`, `/*`). The four below are C++ accidents that only the crate's own
+tests pin; each changes an output, so each is the owner's.
+
+- **TFN-1. A final `9` empties the output of `t:base64DecodeExt`**
+  (`base64.rs:111-150`): the value of the digit `9` (61) is compared
+  with the code of `=` (61). `Zm9v9` gives `""` where `Zm9vA` gives
+  `foo`: a value can be hidden from the rule.
+- **TFN-2. `t:utf8toUnicode` drops every NUL byte but a last one**
+  (`utf8_to_unicode.rs:43-46`): a later `@rx \x00` in the rule never
+  sees it.
+- **TFN-3. `t:normalisePath`: `/a/..` gives `""`**, by a branch that is
+  always undone (`normalise_path.rs:60-63, 105-108`): remove the branch,
+  or make it give `/`.
+- **TFN-4. `t:parityEven7bit` and `t:parityOdd7bit` give the opposite
+  parity for a byte over 0x7f** (`parity_7bit.rs:6-18`): the parity is
+  taken over eight bits.
+- Tests: half of `round_trips` of `base64_encode.rs` asserts nothing;
+  the comment of `remove_comments_char.rs:42-46` says the opposite of
+  what happens; the entity table "to be regenerated" by a tool that is
+  not here, with nothing that checks it (44 entries, lower case).
+- Design: six modules are one-line wrappers with the tests of `base64.rs`
+  again; `remove_comments.rs` and `replace_comments.rs` are one state
+  machine twice; the escape table and the octal fold of `jsDecode` and
+  `escapeSeqDecode` twice; `low_byte_of_code_point` lives in
+  `js_decode.rs` for three users; `compress_whitespace.rs` is a 20-line
+  loop for `dedup_by`; `in_place` relies on every escape returning a
+  length over 0 and nothing says so.
+- Names: the read and write cursors are spelled five ways (`read`/
+  `write`, `s`/`d`, `i`/`j`, `src`/`dst`, `data`/`d`); `decode_forgiven`,
+  `mbedtls_dec_value`, `incomment`. `pub use chars`, `base64::encode` and
+  `decode_forgiven` are public and used inside only.
+
+### K11. The engine: `actions/`, `lua/`
+
+Plain arguments are validated in constructors when the rules load, the
+closed `RuleAction` enum with `ActionContext` keeps an action out of the
+transaction, and the Lua boundary is careful (borrows never held across
+a Lua call, a re-entrancy test). No `unsafe` in either directory.
+
+- **ACT-1. `exec:` and `t:lua:` look for a relative script in the
+  working directory, then in `/`** (`actions/exec.rs:16`,
+  `actions/transformation.rs:44-45`): `find_resource(payload, "")`, never
+  the directory of the rules file. `SecRuleScript` does no lookup at all
+  (`parser/build.rs:186`). One `lua::script_file(name, config_file)` for
+  the three and `@inspectFile`.
+- **ACT-2. `m.setvar` stores a value up to its first NUL**
+  (`lua/api.rs:86`, `lua/lauxlib.rs:133-142`), where `m.getvar` gives
+  every byte: `m.setvar("tx.a", m.getvar("ARGS.a"))` with
+  `?a=ok%00<script>` stores `ok`. The same cut on what `main` returns.
+- **ACT-3. A wrong literal `expirevar` is not a load error**
+  (`actions/expire_var.rs:18-101`): `expirevar:tx.foo=60`,
+  `expirevar:ip.foo=1h` load and do nothing, with a debug line per
+  request.
+- **ACT-4. `expirevar` and `setenv` take their structure from the
+  expanded text** (`expire_var.rs:81`, `set_env.rs:25-26`): a value with
+  `=` in `expirevar:ip.block_%{tx.id}=3600` makes it "Non-numeric" and
+  sets no expiry. `setvar` is split by the grammar at load.
+- **ACT-5. `status` accepts 0..=65535 and `severity` 0..=255**
+  (`status.rs:13-16`, `severity.rs:26`): `deny,status:0` reaches the
+  connector as `NGX_OK`.
+- **ACT-6. A script that fails at request time is "no match", told to
+  the debug log only** (`lua/engine.rs:62-72`): a `t:lua` script that
+  raises leaves the value as it was, and request data that makes it
+  raise skips the transformation. The owner's: whether a failing script
+  counts as a match; at least the server log should have it.
+- **ACT-7. `m.getvar("ARGS:a.b")` is an unknown variable**
+  (`lua/lookup.rs:15-22`): the first `.` anywhere wins over the `:`.
+- **ACT-8. `xmlns` removes the last character of an href that starts
+  with a quote**, whatever it is (`actions/xmlns.rs:21-25`).
+- **ACT-9. The `SAFETY` comment of `lua::new_state` does not hold**
+  (`native/src/lua.rs:6-10`): "the engine only loads binary chunks it
+  produced itself", and `load_file` loads a file that starts with 0x1b
+  as bytecode, which Lua does not verify.
+- **ACT-10. `ctl:ruleRemoveTargetById=1;ARGS:a;ARGS:b` drops the
+  second target**; `1;;ARGS` has the target `""`; `1;ARGZ:x` loads.
+- **ACT-11. The record key goes into the storage key unescaped**
+  (`collections/src/lib.rs:55-59`): with `setsid:%{REQUEST_COOKIES.sid}`
+  a client whose id is `victim::<app>::x` writes entries that a whole
+  read of the record `victim` lists. To check.
+- The same thing more than once: ten of the 37 files are one line of
+  behavior in three groups (`setrsc`/`setsid`/`setuid`/`initcol`; `log`/
+  `nolog`/`auditlog`/`noauditlog`; `deny`/`drop`); `m.setvar` repeats
+  `set_var::Collection`; "decimal digits only" three times.
+- Small: `block` and `xmlns` have an empty `evaluate` like `capture`;
+  five `pub string` fields nothing reads; `initcol` names its key
+  `collection_name` and has a context method only to log it; `setvar`
+  logs "Saving variable" before it stores; `lua/engine.rs:161` writes
+  an empty debug line per script; "Setting SecAuditEngine to 3".
+
+### K12. The engine: `parser/`, `rule/`, `eval/`; `modsecurity-seclang`
+
+The grammar knows shapes, `build.rs` and `settings.rs` give names their
+meaning, the plan answers what depends on the rule set once, and `eval`
+is small. The weak edge is what the rule set adds to a rule
+(`SecDefaultAction`, `SecRuleUpdateActionById`), stitched in at run
+time; and the loader forgives too much.
+
+- **PAR-1. An `Include` of a file that includes itself overflows the
+  stack** (`parser/settings.rs:585-606`): `Include /etc/modsec/*.conf`
+  inside `/etc/modsec/main.conf` aborts the process with no error.
+- **PAR-2. A failed `SecRemoteRules` download is ignored unless
+  `SecRemoteRulesFailAction Abort` was given** (`settings.rs:617-623`):
+  the manual's default is Abort; the rule set loads without its rules
+  and nothing says so.
+- **PAR-3. An action of `SecRuleUpdateActionById` runs before the
+  rule's own**, so "the disruptive action runs last" holds for the own
+  ones only (`eval/actions.rs:125-135`): `pass` given to a `deny,
+  status:400` rule leaves the status 400 pending for a later `deny`;
+  `redirect` gives a 400 with a URL; `status:429` does nothing. As C++.
+  One ordered list per rule at compile.
+- **PAR-4. `capture` and `multiMatch` in `SecRuleUpdateActionById` or
+  `SecDefaultAction` are accepted and do nothing** (`rule/mod.rs:
+  146-156`).
+- **PAR-5. An unfinished chain loads without a word, and is continued
+  by the next `SecRule`** (`parser/driver.rs:118-147`), of the next
+  included file too, whose `id` is then neither required nor recorded.
+  `SecAction "...,chain"` is accepted.
+- **PAR-6. Three load errors have no file and line** ("Rule id: N is
+  duplicated", "Disruptive actions can only be specified by chain
+  starter rules", "Rules must have an ID").
+- **PAR-7. Two settings accept a value and drop it**:
+  `SecArgumentSeparator a b`, `SecCookieFormat 2`. The seven unsupported
+  directives give "Invalid input" in place of "is not supported" when
+  they have a value.
+- **PAR-8. A commented-out `#SecRule ... \` drops the next non-blank
+  line, after blank lines too** (`seclang.pest:44-54`). To check.
+- **PAR-9. `SecUnicodeMapFile a.map  20127` (two spaces) looks for
+  `a.map `**; a key that is not UTF-8 (`ARGS:caf\xe9`) is changed
+  without a word (`parser/build.rs:108-113`).
+- Design: which logs a message goes to is computed per chain match by
+  running `log`/`nolog`/`auditlog`/`noauditlog`, and depends on the rule
+  set only; `run_action(a, default_context: bool)` serves a `block`
+  inside `SecDefaultAction`, and "disruptive or block" is written five
+  times; `Link::own_actions` and `selections` filter per match; a
+  pending `skipAfter` scans the phase for its marker; `RuleRun::
+  sec_rule` is 100 lines; `settings::directive()` rebuilds its table
+  for every directive; errors after the action list have the column of
+  the last action.
+- Dead: `Rule::severity()`, `impl Default for Driver`, `pub` on what is
+  `pub(crate)`. `tests/values.rs` of the grammar tests a hand copy of
+  the engine's table of forms.
+
+### K13. `libinjection`
+
+No panic, out-of-bounds index or loop without progress was found, and
+the SQLi tokenizer agrees with libinjection 4.0.3 function by function.
+None of the inputs below was run.
+
+- **INJ-1. XSS: three constructs are read as old browsers did, and hide
+  what follows from all five contexts** (`xss/tokenizer.rs:387-443`):
+  `<%` without `%>` (`<%<script>alert(1)</script>`), the empty comment
+  `<!-->`, and `<![CDATA[` outside SVG. As C. The tokens of `<%` and
+  CDATA are pinned by the html5 cases: keep them and read the body as
+  text too.
+- **INJ-2. SQLi: `NOT.NOT.NOT...` is quadratic** (`sqli/tokenizer.rs:
+  339-360`): each word scans the rest and consumes three bytes; about
+  2 * 10^9 steps for 128 KB. As C. Look for the split in the first 31
+  bytes.
+- **INJ-3. SQLi: a NUL does not end a variable name, where it does in
+  C** (`tokenizer.rs:29`): `@a\0UNION SELECT 1` is not detected.
+- **INJ-4. XSS: only `//` is scheme-relative** (`xss/blocklist.rs:
+  154-161`): browsers take `\` as `/`, so `action="/\evil.example"` is
+  not a cross-origin form.
+- **INJ-5. SQLi: the length of the first token is its text cut at 31
+  bytes** (`sqli/mod.rs:171`): a number of 32 digits and a comment is
+  whitelisted where `1 --` is an attack.
+- Tests: nothing checks that the keyword and fingerprint tables are
+  sorted and unique (they are: checked by a script); no fuzz target
+  calls the detectors alone; an exception of the corpus that matches no
+  sample is not reported.
+- Design: `fold` is one loop of 180 lines and `fetch` has six parameters
+  (a `Folder` struct; keep its `pop`, which the fingerprints were
+  learned with); `scan` returns a pair read as `.0`; `lookup_phrase`
+  builds the text `joined` already built; the six punctuation bytes are
+  listed twice; `strip_prefix` of the blocklist mutates a counter inside
+  `position`.
+- Records: the two whitelist rules the crate tightened and one more
+  deviation from C (`1 --` after a space) are not in `MIGRATION.md`;
+  `testdata/README.md` names a file that is two files; the bench id
+  `openshield`; `libinjectionrs` and `criterion` compare with a port
+  that is gone. The operators' adapter drops the XSS reason
+  (`libinjection_adapter.rs:52`).
