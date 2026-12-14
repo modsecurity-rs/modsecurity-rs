@@ -843,7 +843,7 @@ error. Nothing found in `lua.rs`, `posix.rs` or the rest of `lmdb.rs`.
   match empty only at the end (`$`, `\b`, `\s*$`) on n bytes does n
   searches of n bytes and n captures, and the match limit is per search.
   As `pcre2demo`: after an empty match, continue from its end.
-- **NAT-2. `Regex::find_at` is a safe function that can give the JIT an
+- **NAT-2 (fixed). `Regex::find_at` is a safe function that can give the JIT an
   offset past the subject** (`regex.rs:470-483`), for a pattern that can
   match empty. Its one caller keeps the offset inside. A check at the
   top.

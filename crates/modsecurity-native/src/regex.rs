@@ -284,7 +284,8 @@ impl Regex {
     }
 
     /// Runs one match attempt, JIT first and interpreter on JIT stack
-    /// exhaustion (or when JIT is unavailable).
+    /// exhaustion (or when JIT is unavailable). `offset` is within the
+    /// subject or at its end: the JIT code does not check it.
     fn exec(
         &self,
         s: &Subject<'_>,
@@ -297,8 +298,9 @@ impl Regex {
         let pc = self.pc.as_ptr();
         if self.jit {
             // SAFETY: pc is a valid compiled pattern, `s` is readable for
-            // its length and READ_AHEAD bytes more, md has room for all of
-            // this pattern's groups.
+            // its length and READ_AHEAD bytes more, `offset` is not past
+            // its length (the callers pass 0 or check it), md has room for
+            // all of this pattern's groups.
             rc = unsafe { pcre2_jit_match_8(pc, s.as_ptr(), s.len, offset, options, md.0, ctx) };
         }
         if !self.jit || rc == PCRE2_ERROR_JIT_STACKLIMIT {
@@ -473,7 +475,9 @@ impl Regex {
         offset: usize,
         match_limit: Option<NonZeroU32>,
     ) -> Result<Option<(usize, usize)>, MatchError> {
-        if self.too_short(s.len.saturating_sub(offset)) {
+        // An offset past the subject has no match: the JIT code does not
+        // check it, and would read from there.
+        if offset > s.len || self.too_short(s.len - offset) {
             return Ok(None);
         }
         self.with_match_data(match_limit, |md, ctx| {
@@ -615,6 +619,19 @@ mod tests {
         let mut g = Vec::new();
         assert_eq!(r.search_global(b"aab", &mut g, None), Ok(()));
         assert_eq!(g[0].offset, 0);
+    }
+
+    /// An offset past the subject has no match, for a pattern that matches
+    /// nothing too. (It was given to the JIT code, which does not check it.)
+    #[test]
+    fn find_at_an_offset_past_the_subject() {
+        let subject = Subject::new(b"ab");
+        for pattern in ["x*", "$", "b"] {
+            let re = Regex::new(pattern).unwrap();
+            assert_eq!(re.find_at(&subject, 3, None), Ok(None), "{pattern}");
+            assert_eq!(re.find_at(&subject, usize::MAX, None), Ok(None), "{pattern}");
+        }
+        assert_eq!(Regex::new("x*").unwrap().find_at(&subject, 2, None), Ok(Some((2, 2))));
     }
 
     /// Every match is found once, an empty one too, and the search goes on
