@@ -135,6 +135,9 @@ jobs:
         run: sh test/nginx/smoke.sh
       - name: bypass test
         run: sh test/nginx/bypass.sh
+      # The JavaScript challenge, with four workers.
+      - name: challenge test
+        run: sh test/nginx/challenge.sh
       # Fewer clients than by hand: the runner has four processors for
       # nginx, the backend and the clients.
       - name: stress test

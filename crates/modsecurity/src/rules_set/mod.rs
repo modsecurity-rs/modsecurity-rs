@@ -77,6 +77,8 @@ impl RulesSet {
     }
 
     fn with_properties(properties: RulesSetProperties) -> Self {
+        // Before the server forks: its processes share the key.
+        crate::challenge::make_process_key();
         RulesSet {
             properties,
             by_phase: RulesByPhase::default(),

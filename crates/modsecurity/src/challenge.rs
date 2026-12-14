@@ -80,14 +80,24 @@ impl ChallengeKeys {
 }
 
 /// The key used when no `SecChallengeKey` is given: random, made once per
-/// process. nginx loads the rules before it starts its workers, so they
-/// share it, and it lasts across reloads; a restart makes a new one (and
-/// every client is challenged again).
+/// process, when its first rule set is made ([`make_process_key`]). nginx
+/// loads the rules before it starts its workers, so they share it, and it
+/// lasts across reloads; a restart makes a new one (and every client is
+/// challenged again).
 static PROCESS_KEY: LazyLock<ChallengeKeys> = LazyLock::new(|| {
     let mut key = vec![0u8; MIN_KEY_LEN];
     rand::RngCore::fill_bytes(&mut rand::rng(), &mut key);
     ChallengeKeys::with(None, key)
 });
+
+/// Makes the process's own key now, if it is not made. A rule set calls
+/// this when it is made, which is before a server starts the processes
+/// that handle requests: made at the first request, each nginx worker
+/// would have a key of its own, and a token solved for one would not
+/// verify in another.
+pub(crate) fn make_process_key() {
+    LazyLock::force(&PROCESS_KEY);
+}
 
 /// What a token is bound to: the client's address (an IPv6 address by its
 /// /64) and its `User-Agent`.
