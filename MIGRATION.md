@@ -2411,6 +2411,17 @@ this code did not have. The connector's are in
   - *`GEO:REGION` from a NULL region name of a legacy GeoIP database.*
     The legacy GeoIP library is not supported; the cases are skipped.
 
+- **What the check changed on CRS traffic** (`test/differential/run.sh`,
+  453 requests against the C++ library 3.0.17, compared with the run
+  before the check): no status and no intervention differs. 88 lines of
+  the rule log differ, in the text only: in 83 a `"` of a rule's
+  parameter is written `\x22` (`@rx` and the operators that expand
+  macros show their parameter that way since 3.0.18), and in 5 a value
+  with quotes is cut before its quotes are escaped, so more of it is
+  shown. The audit logs have the same lines (the sizes and checksums of
+  the concurrent format's index follow). 60 lines of the debug log say
+  `Limit set to: 524288` where they said `0`.
+
 ## Verification
 
 - **Regression suite** (`test/test-cases/regression`, 801 cases): 788 pass,
