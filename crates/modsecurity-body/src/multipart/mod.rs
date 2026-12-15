@@ -56,6 +56,7 @@ pub enum Flag {
     MultipartDataAfter,
     MultipartDataBefore,
     MultipartDuplicatePartHeader,
+    MultipartFileLimitExceeded,
     MultipartHeaderFolding,
     MultipartInvalidHeaderFolding,
     MultipartInvalidPart,
@@ -664,8 +665,14 @@ impl Multipart {
         report(cx, Flag::MultipartInvalidPart, flags.invalid_part, "invalid part parsing.");
         report(cx, Flag::MultipartInvalidHeaderFolding, flags.invalid_header_folding, "invalid header folding used.");
 
-        // Known limitation: `MULTIPART_FILE_LIMIT_EXCEEDED` is never set
-        // here; the condition only shows in `MULTIPART_STRICT_ERROR`.
+        // `MULTIPART_FILE_LIMIT_EXCEEDED` is 1 for a body with more files
+        // than `SecUploadFileLimit`, and not set for any other: the
+        // regression suite of the original ModSecurity, which never set
+        // it, reads `FL %{MULTIPART_FILE_LIMIT_EXCEEDED}` as `FL ` and
+        // nothing.
+        if flags.file_limit_exceeded {
+            cx.set(Flag::MultipartFileLimitExceeded, b"1", off);
+        }
         let strict = flags.error
             || flags.boundary_quoted
             || flags.boundary_whitespace

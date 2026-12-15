@@ -289,6 +289,7 @@ impl Transaction<'_> {
             Flag::MultipartDataAfter => &mut v.multipart_data_after,
             Flag::MultipartDataBefore => &mut v.multipart_data_before,
             Flag::MultipartDuplicatePartHeader => &mut v.multipart_duplicate_part_header,
+            Flag::MultipartFileLimitExceeded => &mut v.multipart_file_limit_exceeded,
             Flag::MultipartHeaderFolding => &mut v.multipart_header_folding,
             Flag::MultipartInvalidHeaderFolding => &mut v.multipart_invalid_header_folding,
             Flag::MultipartInvalidPart => &mut v.multipart_invalid_part,

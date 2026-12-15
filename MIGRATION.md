@@ -2141,6 +2141,18 @@ semantics).
   are unchanged. Regression test:
   `parser::tests::an_unknown_cipher_is_an_invalid_value`.
 
+- **`MULTIPART_FILE_LIMIT_EXCEEDED` is 1 for a body with more files than
+  `SecUploadFileLimit`** (2026-12-15). *C++ and before:* the variable
+  exists and is never set; a body over the limit only showed in
+  `MULTIPART_STRICT_ERROR` and in `REQBODY_ERROR_MSG`, and a rule on the
+  variable (as the reference manual of v2 describes it) never matched.
+  *Now:* it is `1` for such a body. For any other body it stays not set,
+  where v2 has `0`: the regression suite of the original ModSecurity
+  reads `FL %{MULTIPART_FILE_LIMIT_EXCEEDED}` as `FL ` and nothing
+  (`request-body-parser-multipart.json`). *Why:* a documented variable
+  that no body can set. Regression test:
+  `transaction::body::tests::multipart::upload_file_limit`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

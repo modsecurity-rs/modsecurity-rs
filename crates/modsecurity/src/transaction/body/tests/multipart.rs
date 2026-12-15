@@ -556,6 +556,9 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], one, None);
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         assert_eq!(t.vars.multipart_strict_error.value(), b"0");
+        // Not set, where `0` would be expected: the regression suite of
+        // the original ModSecurity reads it so.
+        assert_eq!(t.vars.multipart_file_limit_exceeded.value(), b"");
         let name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
         assert_eq!(std::fs::read(&name).unwrap(), b"one\r\nand more");
         assert_eq!(t.vars.files_tmp_content.resolve_first(b"f1").unwrap(), b"one\r\nand more");
@@ -572,6 +575,8 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
         assert_eq!(t.vars.files_tmp_names.len(), 1);
         assert_eq!(t.vars.files_tmp_content.resolve_first(b"f1").unwrap(), b"one\r\nand more");
         assert_eq!(t.vars.multipart_strict_error.value(), b"1");
+        // (It was never set: a rule on it could not match.)
+        assert_eq!(t.vars.multipart_file_limit_exceeded.value(), b"1");
         drop(t);
         std::fs::remove_dir_all(&dir).unwrap();
     }

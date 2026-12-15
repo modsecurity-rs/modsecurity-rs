@@ -209,6 +209,7 @@ set MultipartMissingSemicolon = 0 @1000
 set MultipartInvalidQuoting = 0 @1000
 set MultipartInvalidPart = 0 @1000
 set MultipartInvalidHeaderFolding = 0 @1000
+set MultipartFileLimitExceeded = 1 @1000
 set MultipartStrictError = 1 @1000
 add FilesTmpNames <tmp> = <tmp> @2061
 add Files f1 = 1 @2061
