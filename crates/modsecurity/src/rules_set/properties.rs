@@ -54,47 +54,14 @@ pub struct ConfigUnicodeMap {
     pub map: Arc<UnicodeMap>,
 }
 
-const CODEPAGE_SEPARATORS: &[u8] = b" \t\n\r";
-
 impl ConfigUnicodeMap {
     /// Loads the map of the code page `code_page` from the file `f`
-    /// (`unicode.mapping`). A file that cannot be read or is empty is an
-    /// error.
+    /// (`unicode.mapping`; [`UnicodeMap::parse`] reads it). A file that
+    /// cannot be read or is empty is an error.
     pub fn load(f: &str, code_page: u32) -> Result<Self, String> {
-        let mut table = UnicodeMap::default();
-        // http://tools.ietf.org/html/rfc3490#section-3.1
-        table.set(0x3002, 0x2e);
-        table.set(0xff61, 0x2e);
-        table.set(0xff0e, 0x2e);
-        table.set(0x002e, 0x2e);
         let fail = || format!("Failed to open the unicode map file from: {} ", f);
-        let buf = std::fs::read(f).ok().filter(|buf| !buf.is_empty()).ok_or_else(fail)?;
-        // The file is a list of code pages: a line with the number of the
-        // page and its name, then its entries, `code:byte` in hexadecimal
-        // (`00a0:20`), until the next page. An entry that is not two such
-        // numbers is ignored.
-        let hex16 = |text: &[u8]| std::str::from_utf8(text).ok().and_then(|t| u16::from_str_radix(t, 16).ok());
-        let hex8 = |text: &[u8]| std::str::from_utf8(text).ok().and_then(|t| u8::from_str_radix(t, 16).ok());
-        let mut in_page = false;
-        let mut entries = false;
-        for token in buf.split(|c| CODEPAGE_SEPARATORS.contains(c)).filter(|t| !t.is_empty()) {
-            match token.iter().position(|&c| c == b':') {
-                // The next page begins.
-                None if entries => break,
-                None => {
-                    let number = std::str::from_utf8(token).ok().and_then(crate::utils::string::parse_digits::<u32>);
-                    in_page |= number == Some(code_page);
-                }
-                Some(colon) if in_page => {
-                    entries = true;
-                    if let (Some(code), Some(byte)) = (hex16(&token[..colon]), hex8(&token[colon + 1..])) {
-                        table.set(code, byte);
-                    }
-                }
-                Some(_) => {}
-            }
-        }
-        Ok(ConfigUnicodeMap { code_page, map: Arc::new(table) })
+        let text = std::fs::read(f).ok().filter(|text| !text.is_empty()).ok_or_else(fail)?;
+        Ok(ConfigUnicodeMap { code_page, map: Arc::new(UnicodeMap::parse(&text, code_page)) })
     }
 }
 
@@ -399,35 +366,22 @@ mod tests {
         assert_eq!(parse_octal_mode("777777777777").unwrap_err(), "Value is too big.");
     }
 
-    /// The entries of the configured code page are read, and only
-    /// well-formed ones.
+    /// The file is read by `UnicodeMap::parse` (whose tests are the
+    /// entries); one that cannot be read or is empty is an error.
     #[test]
-    fn unicode_map_entries() {
+    fn unicode_map_file() {
         let dir = std::env::temp_dir().join(format!("msrs-unicode-map-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("map.txt");
-        let table = |entries: &str| {
-            std::fs::write(&file, format!("9999 (test)\n{entries}\n\n")).unwrap();
-            ConfigUnicodeMap::load(file.to_str().unwrap(), 9999).unwrap().map
-        };
-        let at = |entries: &str, code: u16| table(entries).get(code);
-
-        assert_eq!(at("0041:42", 0x41), Some(0x42));
-        assert_eq!(at("41:42 0043:44", 0x43), Some(0x44));
-        assert_eq!(at("0041:42", 0x43), None);
-        // The entries of another page are not this page's.
-        assert_eq!(at("0041:42\n\n8888 (other)\n0043:44", 0x43), None);
-        // An entry that is not `code:byte` in hexadecimal is ignored. (C
-        // read each number as far as it could: a sign, a `0x` prefix and
-        // trailing text were accepted, and a map above ff was kept.)
-        for entry in
-            ["-41:42", "0x41:0x42", "0041:-42", "0041:142", "10041:42", "zz:42", "41:", ":42", ":::", "0041:42\0"]
-        {
-            let table = table(&format!("{entry} 0050:51"));
-            assert_eq!((table.get(0x41), table.get(0x42), table.get(0)), (None, None, None), "{entry}");
-            assert_eq!(table.get(0x50), Some(0x51), "{entry}");
-        }
+        let path = file.to_str().unwrap();
+        std::fs::write(&file, "9999 (test)\n0041:42\n").unwrap();
+        let map = ConfigUnicodeMap::load(path, 9999).unwrap();
+        assert_eq!((map.code_page, map.map.get(0x41)), (9999, Some(0x42)));
+        std::fs::write(&file, "").unwrap();
+        let error = format!("Failed to open the unicode map file from: {path} ");
+        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error);
         std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error);
     }
 
     #[test]

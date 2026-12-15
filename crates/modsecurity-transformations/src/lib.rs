@@ -46,38 +46,14 @@ mod replace_comments;
 mod replace_nulls;
 mod sql_hex_decode;
 mod trim;
+mod unicode_map;
 mod url_decode_uni;
 mod url_encode;
 mod utf8_to_unicode;
 
 pub use classes::Classes;
 use sha1::Digest;
-
-/// A unicode map (`SecUnicodeMapFile`): the byte that each code point of
-/// `%uHHHH` maps to, for the ones that have one.
-#[derive(Debug, Clone)]
-pub struct UnicodeMap {
-    /// One entry per code point (65536).
-    bytes: Box<[Option<u8>]>,
-}
-
-impl Default for UnicodeMap {
-    fn default() -> Self {
-        UnicodeMap { bytes: vec![None; 1 << 16].into_boxed_slice() }
-    }
-}
-
-impl UnicodeMap {
-    /// The byte `code` maps to, if any.
-    pub fn get(&self, code: u16) -> Option<u8> {
-        self.bytes[usize::from(code)]
-    }
-
-    /// Maps `code` to `byte`.
-    pub fn set(&mut self, code: u16, byte: u8) {
-        self.bytes[usize::from(code)] = Some(byte);
-    }
-}
+pub use unicode_map::UnicodeMap;
 
 /// What a transformation may use besides the value.
 #[derive(Debug, Clone, Copy, Default)]
