@@ -18,8 +18,8 @@ fn blank_lines_and_comments_only() {
 #[test]
 fn an_error_at_the_end_of_a_line() {
     assert_snapshot!(render(b"SecAction \"id:1\"\nSecRule ARGS \n"), @r#"
-        @0 Action
-          @11 id "id:1"
+        @0..16 Action
+          @11..15 id "id:1"
         error @30: Unexpected end of line.
     "#);
 }
@@ -28,8 +28,8 @@ fn an_error_at_the_end_of_a_line() {
 #[test]
 fn an_error_on_a_character() {
     assert_snapshot!(render(b"SecAction \"id:1\"\nSecRule ARGS \"@rx a\" \"id:2\" x\n"), @r#"
-        @0 Action
-          @11 id "id:1"
+        @0..16 Action
+          @11..15 id "id:1"
         error @45: Invalid input: x
     "#);
 }
@@ -38,11 +38,11 @@ fn an_error_on_a_character() {
 #[test]
 fn line_continuation() {
     assert_snapshot!(render(b"SecRule ARGS \\\n    \"@rx a\" \\\n    \"id:1,\\\n    pass\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx a" (quoted) param ["a"]
-          @34 id "id:1"
-          @45 pass "pass"
+        @0..50 Rule
+          @8..12 target ARGS
+          @19..26 operator @rx raw "@rx a" (quoted) param ["a"]
+          @34..38 id "id:1"
+          @45..49 pass "pass"
     "#);
 }
 
@@ -50,11 +50,11 @@ fn line_continuation() {
 #[test]
 fn crlf_line_ends() {
     assert_snapshot!(render(b"SecRuleEngine On\r\nSecAction \"id:1,pass\"\r\nSecFoo bar\r\r\n"), @r#"
-        @0 Setting SecRuleEngine rest " On"
-        @18 Action
-          @29 id "id:1"
-          @34 pass "pass"
-        @41 Setting SecFoo rest " bar"
+        @0..16 Setting SecRuleEngine rest " On"
+        @18..39 Action
+          @29..33 id "id:1"
+          @34..38 pass "pass"
+        @41..51 Setting SecFoo rest " bar"
     "#);
 }
 
@@ -62,8 +62,8 @@ fn crlf_line_ends() {
 #[test]
 fn a_commented_out_rule_comments_out_its_continuation_lines() {
     assert_snapshot!(render(b"# SecRule ARGS \"@rx a\" \\\n  \"id:1,\\\n  pass\"\nSecAction \"id:2\"\n"), @r#"
-        @43 Action
-          @54 id "id:2"
+        @43..59 Action
+          @54..58 id "id:2"
     "#);
 }
 
@@ -71,16 +71,16 @@ fn a_commented_out_rule_comments_out_its_continuation_lines() {
 #[test]
 fn a_commented_out_rule_with_blank_lines_after_it() {
     assert_snapshot!(render(b"#SecRule ARGS \"@rx a\" \\\n\n  \"id:1,pass\"\nSecAction \"id:2\"\n"), @r#"
-        @39 Action
-          @50 id "id:2"
+        @39..55 Action
+          @50..54 id "id:2"
     "#);
 }
 
 #[test]
 fn a_commented_out_action() {
     assert_snapshot!(render(b"# SecAction \\\n  \"id:1,pass\"\nSecAction \"id:2\"\n"), @r#"
-        @28 Action
-          @39 id "id:2"
+        @28..44 Action
+          @39..43 id "id:2"
     "#);
 }
 
@@ -88,8 +88,8 @@ fn a_commented_out_action() {
 #[test]
 fn another_comment_ends_at_its_line() {
     assert_snapshot!(render(b"# a note \\\nSecAction \"id:2\"\n"), @r#"
-        @11 Action
-          @22 id "id:2"
+        @11..27 Action
+          @22..26 id "id:2"
     "#);
 }
 
@@ -97,11 +97,11 @@ fn another_comment_ends_at_its_line() {
 #[test]
 fn actions_on_the_next_line() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx a\"\n  \"id:1,pass\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx a" (quoted) param ["a"]
-          @24 id "id:1"
-          @29 pass "pass"
+        @0..34 Rule
+          @8..12 target ARGS
+          @13..20 operator @rx raw "@rx a" (quoted) param ["a"]
+          @24..28 id "id:1"
+          @29..33 pass "pass"
     "#);
 }
 
@@ -109,31 +109,31 @@ fn actions_on_the_next_line() {
 #[test]
 fn a_directive_or_comment_on_the_next_line_is_not_actions() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx a\"\nSecAction \"id:2\"\nSecRule ARGS \"@rx b\"\n# id:3\nSecRule ARGS \"@rx c\"\nInclude x.conf\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx a" (quoted) param ["a"]
+        @0..20 Rule
+          @8..12 target ARGS
+          @13..20 operator @rx raw "@rx a" (quoted) param ["a"]
           (no actions)
-        @21 Action
-          @32 id "id:2"
-        @38 Rule
-          target ARGS
-          operator @rx raw "@rx b" (quoted) param ["b"]
+        @21..37 Action
+          @32..36 id "id:2"
+        @38..58 Rule
+          @46..50 target ARGS
+          @51..58 operator @rx raw "@rx b" (quoted) param ["b"]
           (no actions)
-        @66 Rule
-          target ARGS
-          operator @rx raw "@rx c" (quoted) param ["c"]
+        @66..86 Rule
+          @74..78 target ARGS
+          @79..86 operator @rx raw "@rx c" (quoted) param ["c"]
           (no actions)
-        @87 Setting Include rest " x.conf"
+        @87..101 Setting Include rest " x.conf"
     "#);
 }
 
 #[test]
 fn actions_right_after_the_operator() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx a\"\"id:1\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx a" (quoted) param ["a"]
-          @21 id "id:1"
+        @0..26 Rule
+          @8..12 target ARGS
+          @13..20 operator @rx raw "@rx a" (quoted) param ["a"]
+          @21..25 id "id:1"
     "#);
 }
 
@@ -141,15 +141,15 @@ fn actions_right_after_the_operator() {
 #[test]
 fn a_rule_without_actions() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx a\"\nSecRule ARGS \"@rx b\" \"\"\nSecAction \"\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx a" (quoted) param ["a"]
+        @0..20 Rule
+          @8..12 target ARGS
+          @13..20 operator @rx raw "@rx a" (quoted) param ["a"]
           (no actions)
-        @21 Rule
-          target ARGS
-          operator @rx raw "@rx b" (quoted) param ["b"]
+        @21..44 Rule
+          @29..33 target ARGS
+          @34..41 operator @rx raw "@rx b" (quoted) param ["b"]
           (empty action list)
-        @45 Action
+        @45..57 Action
           (empty action list)
     "#);
 }
@@ -157,13 +157,13 @@ fn a_rule_without_actions() {
 #[test]
 fn keywords_in_any_case() {
     assert_snapshot!(render(b"secrule ARGS a \"id:1\"\nSECACTION \"id:2\"\nsecruleengine On\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator (no name) raw "a" param ["a"]
-          @16 id "id:1"
-        @22 Action
-          @33 id "id:2"
-        @39 Setting secruleengine rest " On"
+        @0..21 Rule
+          @8..12 target ARGS
+          @13..14 operator (no name) raw "a" param ["a"]
+          @16..20 id "id:1"
+        @22..38 Action
+          @33..37 id "id:2"
+        @39..55 Setting secruleengine rest " On"
     "#);
 }
 
@@ -171,12 +171,12 @@ fn keywords_in_any_case() {
 #[test]
 fn sec_rule_script() {
     assert_snapshot!(render(b"SecRuleScript a.lua\nSecRuleScript \"b c.lua\" \"id:1\"\nSecRuleScript \"\'d e.lua\'\" \"id:2\"\n"), @r#"
-        @0 Script "a.lua"
+        @0..19 Script "a.lua" @14..19
           (no actions)
-        @20 Script "b c.lua" (quoted)
-          @45 id "id:1"
-        @51 Script "d e.lua" (quoted)
-          @78 id "id:2"
+        @20..50 Script "b c.lua" (quoted) @34..43
+          @45..49 id "id:1"
+        @51..83 Script "d e.lua" (quoted) @65..76
+          @78..82 id "id:2"
     "#);
 }
 
@@ -185,15 +185,15 @@ fn sec_rule_script() {
 #[test]
 fn update_target() {
     assert_snapshot!(render(b"SecRuleUpdateTargetById 1 !ARGS:x\nSecRuleUpdateTargetByTag \'a\' ARGS\nSecRuleUpdateTargetByMsg \"a msg\" \"ARGS|!ARGS:y\"\nsecruleupdatetargetbyid 2-3 ARGS\n"), @r#"
-        @0 UpdateTarget by Id "1"
-          target !ARGS key "x"
-        @34 UpdateTarget by Tag "a"
-          target ARGS
-        @68 UpdateTarget by Msg "a msg" (quoted)
-          target ARGS
-          target !ARGS key "y"
-        @116 UpdateTarget by Id "2-3"
-          target ARGS
+        @0..33 UpdateTarget by Id "1" @24..25
+          @26..33 target !ARGS key "x"
+        @34..67 UpdateTarget by Tag "a" @59..62
+          @63..67 target ARGS
+        @68..115 UpdateTarget by Msg "a msg" (quoted) @93..100
+          @102..106 target ARGS
+          @107..114 target !ARGS key "y"
+        @116..148 UpdateTarget by Id "2-3" @140..143
+          @144..148 target ARGS
     "#);
 }
 
@@ -208,18 +208,18 @@ fn a_selector_in_single_quotes_is_one_word() {
 #[test]
 fn update_by_needs_white_space_after_it() {
     assert_snapshot!(render(b"SecRuleUpdateTargetByIdx 1 ARGS\n"), @r#"
-        @0 Setting SecRuleUpdateTargetByIdx rest " 1 ARGS"
+        @0..31 Setting SecRuleUpdateTargetByIdx rest " 1 ARGS"
     "#);
 }
 
 #[test]
 fn update_action() {
     assert_snapshot!(render(b"SecRuleUpdateActionById 1 \"t:none,pass\"\nSecRuleUpdateActionById 2:3 deny\n"), @r#"
-        @0 UpdateAction "1"
-          @27 t "t:none"
-          @34 pass "pass"
-        @40 UpdateAction "2:3"
-          @68 deny "deny"
+        @0..39 UpdateAction "1" @24..25
+          @27..33 t "t:none"
+          @34..38 pass "pass"
+        @40..72 UpdateAction "2:3" @64..67
+          @68..72 deny "deny"
     "#);
 }
 
@@ -227,12 +227,12 @@ fn update_action() {
 #[test]
 fn settings() {
     assert_snapshot!(render(b"SecRuleEngine On\nSecAuditLogParts ABIJDEFHZ\nSecResponseBodyMimeTypesClear\nInclude rules/*.conf\nSecMarker \"END\"\nSecUnknown  a \"b\" \\ c  \n"), @r#"
-        @0 Setting SecRuleEngine rest " On"
-        @17 Setting SecAuditLogParts rest " ABIJDEFHZ"
-        @44 Setting SecResponseBodyMimeTypesClear rest ""
-        @74 Setting Include rest " rules/*.conf"
-        @95 Setting SecMarker rest " \"END\""
-        @111 Setting SecUnknown rest "  a \"b\" \\ c  "
+        @0..16 Setting SecRuleEngine rest " On"
+        @17..43 Setting SecAuditLogParts rest " ABIJDEFHZ"
+        @44..73 Setting SecResponseBodyMimeTypesClear rest ""
+        @74..94 Setting Include rest " rules/*.conf"
+        @95..110 Setting SecMarker rest " \"END\""
+        @111..134 Setting SecUnknown rest "  a \"b\" \\ c  "
     "#);
 }
 
@@ -240,8 +240,8 @@ fn settings() {
 #[test]
 fn a_structured_directive_that_does_not_parse_is_not_a_setting() {
     assert_snapshot!(render(b"SecRuleFoo bar\nSecActionX y\nSecAction\n"), @r#"
-        @0 Setting SecRuleFoo rest " bar"
-        @15 Setting SecActionX rest " y"
+        @0..14 Setting SecRuleFoo rest " bar"
+        @15..27 Setting SecActionX rest " y"
         error @28: Invalid input: SecAction
     "#);
 }
@@ -250,18 +250,18 @@ fn a_structured_directive_that_does_not_parse_is_not_a_setting() {
 #[test]
 fn variables() {
     assert_snapshot!(render(b"SecRule ARGS|!ARGS:a,&TX:b|TX.c x \"id:1\"\nSecRule \"REQUEST_HEADERS:User-Agent|ARGS\" x \"id:2\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          target !ARGS key "a"
-          target &TX key "b"
-          target TX key "c"
-          operator (no name) raw "x" param ["x"]
-          @35 id "id:1"
-        @41 Rule
-          target REQUEST_HEADERS key "User-Agent"
-          target ARGS
-          operator (no name) raw "x" param ["x"]
-          @86 id "id:2"
+        @0..40 Rule
+          @8..12 target ARGS
+          @13..20 target !ARGS key "a"
+          @21..26 target &TX key "b"
+          @27..31 target TX key "c"
+          @32..33 operator (no name) raw "x" param ["x"]
+          @35..39 id "id:1"
+        @41..91 Rule
+          @50..76 target REQUEST_HEADERS key "User-Agent"
+          @77..81 target ARGS
+          @83..84 operator (no name) raw "x" param ["x"]
+          @86..90 id "id:2"
     "#);
 }
 
@@ -269,19 +269,19 @@ fn variables() {
 #[test]
 fn selectors() {
     assert_snapshot!(render(b"SecRule ARGS:a\\\"b x \"id:1\"\nSecRule ARGS:\'a b,c|d\' x \"id:2\"\nSecRule ARGS:/^a/|ARGS:\'/^b/\' x \"id:3\"\n"), @r#"
-        @0 Rule
-          target ARGS key "a\\\"b"
-          operator (no name) raw "x" param ["x"]
-          @21 id "id:1"
-        @27 Rule
-          target ARGS key "a b,c|d"
-          operator (no name) raw "x" param ["x"]
-          @53 id "id:2"
-        @59 Rule
-          target ARGS regex "^a"
-          target ARGS regex "^b"
-          operator (no name) raw "x" param ["x"]
-          @92 id "id:3"
+        @0..26 Rule
+          @8..17 target ARGS key "a\\\"b"
+          @18..19 operator (no name) raw "x" param ["x"]
+          @21..25 id "id:1"
+        @27..58 Rule
+          @35..49 target ARGS key "a b,c|d"
+          @50..51 operator (no name) raw "x" param ["x"]
+          @53..57 id "id:2"
+        @59..97 Rule
+          @67..76 target ARGS regex "^a"
+          @77..88 target ARGS regex "^b"
+          @89..90 operator (no name) raw "x" param ["x"]
+          @92..96 id "id:3"
     "#);
 }
 
@@ -298,34 +298,34 @@ fn a_regular_expression_in_single_quotes_is_not_a_key() {
 #[test]
 fn operators() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx a b\" \"id:1\"\nSecRule ARGS \"!@streq x\" \"id:2\"\nSecRule ARGS @detectSQLi \"id:3\"\nSecRule ARGS !@eq 1\nSecRule ARGS ^a$ \"id:4\"\nSecRule ARGS \"@unconditionalMatch \" \"id:5\"\nSecRule ARGS \"\" \"id:6\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx a b" (quoted) param ["a b"]
-          @24 id "id:1"
-        @30 Rule
-          target ARGS
-          operator ! @streq raw "@streq x" (quoted) param ["x"]
-          @56 id "id:2"
-        @62 Rule
-          target ARGS
-          operator @detectSQLi raw "@detectSQLi \"id:3\"" param ["\"id:3\""]
+        @0..29 Rule
+          @8..12 target ARGS
+          @13..22 operator @rx raw "@rx a b" (quoted) param ["a b"]
+          @24..28 id "id:1"
+        @30..61 Rule
+          @38..42 target ARGS
+          @43..54 operator ! @streq raw "@streq x" (quoted) param ["x"]
+          @56..60 id "id:2"
+        @62..93 Rule
+          @70..74 target ARGS
+          @75..93 operator @detectSQLi raw "@detectSQLi \"id:3\"" param ["\"id:3\""]
           (no actions)
-        @94 Rule
-          target ARGS
-          operator ! @eq raw "@eq 1" param ["1"]
+        @94..113 Rule
+          @102..106 target ARGS
+          @107..113 operator ! @eq raw "@eq 1" param ["1"]
           (no actions)
-        @114 Rule
-          target ARGS
-          operator (no name) raw "^a$" param ["^a$"]
-          @132 id "id:4"
-        @138 Rule
-          target ARGS
-          operator @unconditionalMatch raw "@unconditionalMatch " (quoted) param []
-          @175 id "id:5"
-        @181 Rule
-          target ARGS
-          operator (no name) raw "" (quoted) param []
-          @198 id "id:6"
+        @114..137 Rule
+          @122..126 target ARGS
+          @127..130 operator (no name) raw "^a$" param ["^a$"]
+          @132..136 id "id:4"
+        @138..180 Rule
+          @146..150 target ARGS
+          @151..173 operator @unconditionalMatch raw "@unconditionalMatch " (quoted) param []
+          @175..179 id "id:5"
+        @181..203 Rule
+          @189..193 target ARGS
+          @194..196 operator (no name) raw "" (quoted) param []
+          @198..202 id "id:6"
     "#);
 }
 
@@ -333,14 +333,14 @@ fn operators() {
 #[test]
 fn an_at_word_not_followed_by_white_space_is_a_parameter() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx(a)\" \"id:1\"\nSecRule ARGS @rx(a) \"id:2\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator (no name) raw "@rx(a)" (quoted) param ["@rx(a)"]
-          @23 id "id:1"
-        @29 Rule
-          target ARGS
-          operator (no name) raw "@rx(a)" param ["@rx(a)"]
-          @50 id "id:2"
+        @0..28 Rule
+          @8..12 target ARGS
+          @13..21 operator (no name) raw "@rx(a)" (quoted) param ["@rx(a)"]
+          @23..27 id "id:1"
+        @29..55 Rule
+          @37..41 target ARGS
+          @42..48 operator (no name) raw "@rx(a)" param ["@rx(a)"]
+          @50..54 id "id:2"
     "#);
 }
 
@@ -348,14 +348,14 @@ fn an_at_word_not_followed_by_white_space_is_a_parameter() {
 #[test]
 fn operator_parameter_escapes() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx a\\\"b\\\\c\\%{d} 100%\" \"id:1\"\nSecRule ARGS a\\ b \"id:2\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx a\\\"b\\\\c\\%{d} 100%" (quoted) param ["a\\\"b\\\\c\\%{d} 100%"]
-          @38 id "id:1"
-        @44 Rule
-          target ARGS
-          operator (no name) raw "a\\ b" param ["a\\ b"]
-          @63 id "id:2"
+        @0..43 Rule
+          @8..12 target ARGS
+          @13..36 operator @rx raw "@rx a\\\"b\\\\c\\%{d} 100%" (quoted) param ["a\\\"b\\\\c\\%{d} 100%"]
+          @38..42 id "id:1"
+        @44..68 Rule
+          @52..56 target ARGS
+          @57..61 operator (no name) raw "a\\ b" param ["a\\ b"]
+          @63..67 id "id:2"
     "#);
 }
 
@@ -363,10 +363,10 @@ fn operator_parameter_escapes() {
 #[test]
 fn macros() {
     assert_snapshot!(render(b"SecRule ARGS \"@streq %{TX.a}x%{MATCHED_VAR}%%{ARGS:/^b/}\" \"id:1\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @streq raw "@streq %{TX.a}x%{MATCHED_VAR}%%{ARGS:/^b/}" (quoted) param [%{TX key "a"} "x" %{MATCHED_VAR} %{ARGS regex "^b"}]
-          @59 id "id:1"
+        @0..64 Rule
+          @8..12 target ARGS
+          @13..57 operator @streq raw "@streq %{TX.a}x%{MATCHED_VAR}%%{ARGS:/^b/}" (quoted) param [%{TX key "a"}@21..28 "x" %{MATCHED_VAR}@29..44 %{ARGS regex "^b"}@44..56]
+          @59..63 id "id:1"
     "#);
 }
 
@@ -374,11 +374,11 @@ fn macros() {
 #[test]
 fn an_action_list_without_its_closing_quote_ends_at_the_line_end() {
     assert_snapshot!(render(b"SecAction \"id:1,pass\nSecAction \"id:2\"\n"), @r#"
-        @0 Action
-          @11 id "id:1"
-          @16 pass "pass"
-        @21 Action
-          @32 id "id:2"
+        @0..20 Action
+          @11..15 id "id:1"
+          @16..20 pass "pass"
+        @21..37 Action
+          @32..36 id "id:2"
     "#);
 }
 
@@ -386,9 +386,9 @@ fn an_action_list_without_its_closing_quote_ends_at_the_line_end() {
 #[test]
 fn white_space_in_action_lists() {
     assert_snapshot!(render(b"SecAction \" id:1 , pass\"\nSecAction \"id:2,pass \"\n"), @r#"
-        @0 Action
-          @12 id "id:1"
-          @19 pass "pass"
+        @0..24 Action
+          @12..16 id "id:1"
+          @19..23 pass "pass"
         error @46: Invalid input: "
     "#);
 }
@@ -397,27 +397,27 @@ fn white_space_in_action_lists() {
 #[test]
 fn setvar() {
     assert_snapshot!(render(b"SecAction \"id:1,setvar:tx.a=1,setvar:tx.b=+%{tx.c},setvar:tx.d=-1,setvar:!tx.e,setvar:\'tx.f=a b\',setvar:\'!tx.g\',setvar:tx.h\'i=1,setvar:TX:j,SETVAR:tx.k\"\n"), @r#"
-        @0 Action
-          @11 id "id:1"
-          @16 setvar tx . ["a"] = ["1"]
-          @30 setvar tx . ["b"] =+ [%{tx key "c"}]
-          @51 setvar tx . ["d"] =- ["1"]
-          @66 setvar !tx . ["e"]
-          @79 setvar tx . ["f"] = ["a b"]
-          @97 setvar !tx . ["g"]
-          @112 setvar tx . ["h'i"] = ["1"]
-          @128 setvar TX . ["j"]
-          @140 setvar tx . ["k"]
+        @0..152 Action
+          @11..15 id "id:1"
+          @16..29 setvar tx . ["a"] = ["1"]
+          @30..50 setvar tx . ["b"] =+ [%{tx key "c"}@43..50]
+          @51..65 setvar tx . ["d"] =- ["1"]
+          @66..78 setvar !tx . ["e"]
+          @79..96 setvar tx . ["f"] = ["a b"]
+          @97..111 setvar !tx . ["g"]
+          @112..127 setvar tx . ["h'i"] = ["1"]
+          @128..139 setvar TX . ["j"]
+          @140..151 setvar tx . ["k"]
     "#);
 }
 
 #[test]
 fn initcol() {
     assert_snapshot!(render(b"SecAction \"id:1,initcol:ip=%{REMOTE_ADDR}_%{tx.ua_hash},INITCOL:global=global\"\n"), @r#"
-        @0 Action
-          @11 id "id:1"
-          @16 initcol ip = [%{REMOTE_ADDR} "_" %{tx key "ua_hash"}]
-          @56 initcol global = ["global"]
+        @0..78 Action
+          @11..15 id "id:1"
+          @16..55 initcol ip = [%{REMOTE_ADDR}@27..41 "_" %{tx key "ua_hash"}@42..55]
+          @56..77 initcol global = ["global"]
     "#);
 }
 
@@ -425,18 +425,18 @@ fn initcol() {
 #[test]
 fn actions_with_macros() {
     assert_snapshot!(render(b"SecAction \"id:1,msg:\'a %{TX.b} c\',MSG:x,logdata:\'%{MATCHED_VAR}\',tag:\'a,b\',setenv:x=%{tx.a},expirevar:tx.a=60,redirect:http://a/b,setuid:%{ARGS.u},setsid:s,setrsc:r\"\n"), @r#"
-        @0 Action
-          @11 id "id:1"
-          @16 msg: ["a " %{TX key "b"} " c"]
-          @34 MSG: ["x"]
-          @40 logdata: [%{MATCHED_VAR}]
-          @65 tag: ["a,b"]
-          @75 setenv: ["x=" %{tx key "a"}]
-          @92 expirevar: ["tx.a=60"]
-          @110 redirect: ["http://a/b"]
-          @130 setuid: [%{ARGS key "u"}]
-          @147 setsid: ["s"]
-          @156 setrsc: ["r"]
+        @0..165 Action
+          @11..15 id "id:1"
+          @16..33 msg: ["a " %{TX key "b"}@23..30 " c"]
+          @34..39 MSG: ["x"]
+          @40..64 logdata: [%{MATCHED_VAR}@49..63]
+          @65..74 tag: ["a,b"]
+          @75..91 setenv: ["x=" %{tx key "a"}@84..91]
+          @92..109 expirevar: ["tx.a=60"]
+          @110..129 redirect: ["http://a/b"]
+          @130..146 setuid: [%{ARGS key "u"}@137..146]
+          @147..155 setsid: ["s"]
+          @156..164 setrsc: ["r"]
     "#);
 }
 
@@ -444,15 +444,15 @@ fn actions_with_macros() {
 #[test]
 fn plain_actions_keep_their_text() {
     assert_snapshot!(render(b"SecAction \"id:1,phase:2,t:lowercase,severity:\'CRITICAL\',ctl:ruleRemoveTargetById=1;ARGS:x,deny,ver:\'OWASP_CRS/4\',chain\"\n"), @r#"
-        @0 Action
-          @11 id "id:1"
-          @16 phase "phase:2"
-          @24 t "t:lowercase"
-          @36 severity "severity:'CRITICAL'"
-          @56 ctl "ctl:ruleRemoveTargetById=1;ARGS:x"
-          @90 deny "deny"
-          @95 ver "ver:'OWASP_CRS/4'"
-          @113 chain "chain"
+        @0..119 Action
+          @11..15 id "id:1"
+          @16..23 phase "phase:2"
+          @24..35 t "t:lowercase"
+          @36..55 severity "severity:'CRITICAL'"
+          @56..89 ctl "ctl:ruleRemoveTargetById=1;ARGS:x"
+          @90..94 deny "deny"
+          @95..112 ver "ver:'OWASP_CRS/4'"
+          @113..118 chain "chain"
     "#);
 }
 
@@ -461,12 +461,12 @@ fn plain_actions_keep_their_text() {
 #[test]
 fn bytes_beyond_ascii() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx \xe9\xff\" \"id:1,msg:\'\xe0\'\"\nSecAction \"id:2\"\n"), @r#"
-        @0 Rule
-          target ARGS
-          operator @rx raw "@rx \xe9\xff" (quoted) param ["\xe9\xff"]
-          @23 id "id:1"
-          @28 msg: ["\xe0"]
-        @37 Action
-          @48 id "id:2"
+        @0..36 Rule
+          @8..12 target ARGS
+          @13..21 operator @rx raw "@rx \xe9\xff" (quoted) param ["\xe9\xff"]
+          @23..27 id "id:1"
+          @28..35 msg: ["\xe0"]
+        @37..53 Action
+          @48..52 id "id:2"
     "#);
 }

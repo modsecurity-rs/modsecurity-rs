@@ -44,11 +44,10 @@ pub(super) type Res<T> = Result<T, Failed>;
 /// by one, as after a syntax error (the tests compare both ways).
 pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_file: bool) -> Res<()> {
     let source = syntax::Source::new(data);
-    let mut lines = Lines { data, offset: 0, line: 1 };
     // The usual case: the whole file is read at once.
     if let Some(Ok(statements)) = whole_file.then(|| syntax::parse_file(&source)) {
         for statement in statements {
-            apply(driver, file, &mut lines, statement)?;
+            apply(driver, file, &source, statement)?;
         }
         return Ok(());
     }
@@ -59,14 +58,14 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
         let (statement, end) = match syntax::parse_statement(&source, from) {
             Ok(r) => r,
             Err(e) => {
-                let at = lines.location(file, e.span.start);
+                let at = position(&source, file, e.span.start);
                 return Err(Failed(driver.error_at(at, &syntax_error_message(data, &e), "")));
             }
         };
         let Some(statement) = statement else {
             return Ok(());
         };
-        apply(driver, file, &mut lines, statement)?;
+        apply(driver, file, &source, statement)?;
         from = end;
     }
 }
@@ -84,39 +83,17 @@ fn syntax_error_message(data: &[u8], e: &syntax::SyntaxError) -> String {
     }
 }
 
-fn apply(driver: &mut Driver, file: usize, lines: &mut Lines<'_>, statement: syntax::Statement<'_>) -> Res<()> {
+fn apply(driver: &mut Driver, file: usize, source: &syntax::Source<'_>, statement: syntax::Statement<'_>) -> Res<()> {
     // The line of the keyword.
-    let line = lines.line_of(statement.offset);
-    let mut b = Builder { driver, file, lines, line, at: statement.offset };
+    let line = source.position(statement.span.start).line;
+    let mut b = Builder { driver, file, source, line, at: statement.span.start };
     b.directive(statement.directive)
 }
 
-/// Line numbers of offsets of a configuration, read forward.
-pub(super) struct Lines<'a> {
-    data: &'a [u8],
-    offset: usize,
-    line: usize,
-}
-
-impl Lines<'_> {
-    /// The line of `offset`, at or after the last offset asked for.
-    fn line_of(&mut self, offset: usize) -> usize {
-        let line_feeds = |bytes: &[u8]| bytes.iter().filter(|&&b| b == b'\n').count();
-        if offset < self.offset {
-            return line_feeds(&self.data[..offset]) + 1;
-        }
-        self.line += line_feeds(&self.data[self.offset..offset]);
-        self.offset = offset;
-        self.line
-    }
-
-    /// The line and column of `offset`; the column counts the bytes of
-    /// the line.
-    pub(super) fn location(&mut self, file: usize, offset: usize) -> Position {
-        let line = self.line_of(offset);
-        let column = offset - self.data[..offset].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1) + 1;
-        Position { file, line, column }
-    }
+/// Where the offset `at` of the file `file` is.
+fn position(source: &syntax::Source<'_>, file: usize, at: usize) -> Position {
+    let syntax::Position { line, column } = source.position(at);
+    Position { file, line, column }
 }
 
 /// The text of a piece of the configuration: its bytes, shown as UTF-8.
@@ -127,7 +104,7 @@ fn string(t: Text<'_>) -> String {
 pub(super) struct Builder<'d, 't> {
     pub(super) driver: &'d mut Driver,
     pub(super) file: usize,
-    pub(super) lines: &'d mut Lines<'t>,
+    pub(super) source: &'d syntax::Source<'t>,
     /// The line of the directive keyword.
     pub(super) line: usize,
     /// Where errors are reported: the directive, or the action being built.
@@ -137,13 +114,13 @@ pub(super) struct Builder<'d, 't> {
 impl Builder<'_, '_> {
     /// Fails with `msg`, at the directive or the action being built.
     pub(super) fn fail<T>(&mut self, msg: &str) -> Res<T> {
-        let at = self.lines.location(self.file, self.at);
+        let at = position(self.source, self.file, self.at);
         Err(Failed(self.driver.error_at(at, msg, "")))
     }
 
     /// Fails because the file `name` of the directive could not be opened.
     pub(super) fn fail_to_open<T>(&mut self, name: &str, looked_at: &str) -> Res<T> {
-        let at = self.lines.location(self.file, self.at);
+        let at = position(self.source, self.file, self.at);
         Err(Failed(self.driver.error_at(at, "", &format!("{name}: Not able to open file. {looked_at}"))))
     }
 
@@ -303,7 +280,7 @@ impl Builder<'_, '_> {
         for p in pieces {
             match p {
                 Piece::Text(t) => r.append_bytes(&text(&t.bytes())),
-                Piece::Macro(v) => {
+                Piece::Macro { var: v, .. } => {
                     let var = self.var(v)?;
                     r.append_var(var);
                 }
@@ -372,7 +349,7 @@ impl Builder<'_, '_> {
     fn actions(&mut self, list: &[syntax::Action<'_>]) -> Res<Vec<ParsedAction>> {
         let mut out = Vec::with_capacity(list.len());
         for a in list {
-            self.at = a.offset;
+            self.at = a.span.start;
             let built = match &a.kind {
                 ActionKind::Plain { name, text } => {
                     let built = actions::seclang::plain(name, &string(*text));

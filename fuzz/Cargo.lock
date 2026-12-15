@@ -860,6 +860,7 @@ dependencies = [
 name = "modsecurity-seclang"
 version = "3.0.17"
 dependencies = [
+ "memchr",
  "pest",
  "pest_derive",
 ]

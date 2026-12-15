@@ -3,98 +3,98 @@ source: crates/modsecurity-seclang/tests/configurations.rs
 expression: "trees([repo().join(\"modsecurity.conf-recommended\").as_path()])"
 ---
 ## modsecurity.conf-recommended
-@245 Setting SecRuleEngine rest " DetectionOnly"
-@535 Setting SecRequestBodyAccess rest " On"
-@650 Rule
-  target REQUEST_HEADERS key "Content-Type"
-  operator (no name) raw "^(?:application(?:/soap\\+|/)|text/)xml" (quoted) param ["^(?:application(?:/soap\\+|/)|text/)xml"]
-  @736 id "id:'200000'"
-  @748 phase "phase:1"
-  @756 t "t:none"
-  @763 t "t:lowercase"
-  @775 pass "pass"
-  @780 nolog "nolog"
-  @786 ctl "ctl:requestBodyProcessor=XML"
-@983 Rule
-  target REQUEST_HEADERS key "Content-Type"
-  operator (no name) raw "^application/json" (quoted) param ["^application/json"]
-  @1048 id "id:'200001'"
-  @1060 phase "phase:1"
-  @1068 t "t:none"
-  @1075 t "t:lowercase"
-  @1087 pass "pass"
-  @1092 nolog "nolog"
-  @1098 ctl "ctl:requestBodyProcessor=JSON"
-@1867 Setting SecRequestBodyLimit rest " 13107200"
-@1896 Setting SecRequestBodyNoFilesLimit rest " 131072"
-@2274 Setting SecRequestBodyLimitAction rest " Reject"
-@2411 Setting SecRequestBodyJsonDepthLimit rest " 512"
-@2586 Setting SecArgumentsLimit rest " 1000"
-@2808 Rule
-  target &ARGS
-  operator @ge raw "@ge 1000" (quoted) param ["1000"]
-  @2836 id "id:'200007'"
-  @2849 phase "phase:2"
-  @2857 t "t:none"
-  @2864 log "log"
-  @2868 deny "deny"
-  @2873 status "status:400"
-  @2884 msg: ["Failed to fully parse request body due to large argument count"]
-  @2953 severity "severity:2"
-@3223 Rule
-  target REQBODY_ERROR
-  operator ! @eq raw "@eq 0" (quoted) param ["0"]
-  @3257 id "id:'200002'"
-  @3270 phase "phase:2"
-  @3278 t "t:none"
-  @3285 log "log"
-  @3289 deny "deny"
-  @3294 status "status:400"
-  @3305 msg: ["Failed to parse request body."]
-  @3341 logdata: [%{reqbody_error_msg}]
-  @3372 severity "severity:2"
-@3630 Rule
-  target MULTIPART_STRICT_ERROR
-  operator ! @eq raw "@eq 0" (quoted) param ["0"]
-  @3673 id "id:'200003'"
-  @3685 phase "phase:2"
-  @3693 t "t:none"
-  @3700 log "log"
-  @3704 deny "deny"
-  @3709 status "status:400"
-  @3723 msg: ["Multipart request body failed strict validation: \\\nRE " %{REQBODY_ERROR} ", \\\nBQ " %{MULTIPART_BOUNDARY_QUOTED} ", \\\nBW " %{MULTIPART_BOUNDARY_WHITESPACE} ", \\\nDB " %{MULTIPART_DATA_BEFORE} ", \\\nDA " %{MULTIPART_DATA_AFTER} ", \\\nDH " %{MULTIPART_DUPLICATE_PART_HEADER} ", \\\nHF " %{MULTIPART_HEADER_FOLDING} ", \\\nLF " %{MULTIPART_LF_LINE} ", \\\nSM " %{MULTIPART_MISSING_SEMICOLON} ", \\\nIQ " %{MULTIPART_INVALID_QUOTING} ", \\\nIP " %{MULTIPART_INVALID_PART} ", \\\nIH " %{MULTIPART_INVALID_HEADER_FOLDING} ", \\\nFL " %{MULTIPART_FILE_LIMIT_EXCEEDED}]
-@7069 Rule
-  target MULTIPART_UNMATCHED_BOUNDARY
-  operator @eq raw "@eq 1" (quoted) param ["1"]
-  @7121 id "id:'200004'"
-  @7133 phase "phase:2"
-  @7141 t "t:none"
-  @7148 log "log"
-  @7152 deny "deny"
-  @7157 msg: ["Multipart parser detected a possible unmatched boundary."]
-@7290 Setting SecPcreMatchLimit rest " 1000"
-@7313 Setting SecPcreMatchLimitRecursion rest " 1000"
-@7639 Rule
-  target TX regex "^MSC_"
-  operator ! @streq raw "@streq 0" (quoted) param ["0"]
-  @7677 id "id:'200005'"
-  @7689 phase "phase:2"
-  @7697 t "t:none"
-  @7704 log "log"
-  @7708 deny "deny"
-  @7713 msg: ["ModSecurity internal error flagged: " %{MATCHED_VAR_NAME}]
-@8117 Setting SecResponseBodyAccess rest " On"
-@8314 Setting SecResponseBodyMimeType rest " text/plain text/html text/xml"
-@8507 Setting SecResponseBodyLimit rest " 524288"
-@8819 Setting SecResponseBodyLimitAction rest " ProcessPartial"
-@9272 Setting SecTmpDir rest " /tmp/"
-@9507 Setting SecDataDir rest " /tmp/"
-@10840 Setting SecAuditEngine rest " RelevantOnly"
-@10868 Setting SecAuditLogRelevantStatus rest " \"^(?:5|4(?!04))\""
-@10958 Setting SecAuditLogParts rest " ABIJDEFHZ"
-@11118 Setting SecAuditLogType rest " Serial"
-@11141 Setting SecAuditLog rest " /var/log/modsec_audit.log"
-@11563 Setting SecArgumentSeparator rest " &"
-@11798 Setting SecCookieFormat rest " 0"
-@12055 Setting SecUnicodeMapFile rest " unicode.mapping 20127"
-@12539 Setting SecStatusEngine rest " Off"
+@245..272 Setting SecRuleEngine rest " DetectionOnly"
+@535..558 Setting SecRequestBodyAccess rest " On"
+@650..815 Rule
+  @658..686 target REQUEST_HEADERS key "Content-Type"
+  @687..727 operator (no name) raw "^(?:application(?:/soap\\+|/)|text/)xml" (quoted) param ["^(?:application(?:/soap\\+|/)|text/)xml"]
+  @736..747 id "id:'200000'"
+  @748..755 phase "phase:1"
+  @756..762 t "t:none"
+  @763..774 t "t:lowercase"
+  @775..779 pass "pass"
+  @780..785 nolog "nolog"
+  @786..814 ctl "ctl:requestBodyProcessor=XML"
+@983..1128 Rule
+  @991..1019 target REQUEST_HEADERS key "Content-Type"
+  @1020..1039 operator (no name) raw "^application/json" (quoted) param ["^application/json"]
+  @1048..1059 id "id:'200001'"
+  @1060..1067 phase "phase:1"
+  @1068..1074 t "t:none"
+  @1075..1086 t "t:lowercase"
+  @1087..1091 pass "pass"
+  @1092..1097 nolog "nolog"
+  @1098..1127 ctl "ctl:requestBodyProcessor=JSON"
+@1867..1895 Setting SecRequestBodyLimit rest " 13107200"
+@1896..1929 Setting SecRequestBodyNoFilesLimit rest " 131072"
+@2274..2306 Setting SecRequestBodyLimitAction rest " Reject"
+@2411..2443 Setting SecRequestBodyJsonDepthLimit rest " 512"
+@2586..2608 Setting SecArgumentsLimit rest " 1000"
+@2808..2964 Rule
+  @2816..2821 target &ARGS
+  @2822..2832 operator @ge raw "@ge 1000" (quoted) param ["1000"]
+  @2836..2847 id "id:'200007'"
+  @2849..2856 phase "phase:2"
+  @2857..2863 t "t:none"
+  @2864..2867 log "log"
+  @2868..2872 deny "deny"
+  @2873..2883 status "status:400"
+  @2884..2952 msg: ["Failed to fully parse request body due to large argument count"]
+  @2953..2963 severity "severity:2"
+@3223..3383 Rule
+  @3231..3244 target REQBODY_ERROR
+  @3245..3253 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @3257..3268 id "id:'200002'"
+  @3270..3277 phase "phase:2"
+  @3278..3284 t "t:none"
+  @3285..3288 log "log"
+  @3289..3293 deny "deny"
+  @3294..3304 status "status:400"
+  @3305..3340 msg: ["Failed to parse request body."]
+  @3341..3371 logdata: [%{reqbody_error_msg}@3350..3370]
+  @3372..3382 severity "severity:2"
+@3630..4222 Rule
+  @3638..3660 target MULTIPART_STRICT_ERROR
+  @3661..3669 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @3673..3684 id "id:'200003'"
+  @3685..3692 phase "phase:2"
+  @3693..3699 t "t:none"
+  @3700..3703 log "log"
+  @3704..3708 deny "deny"
+  @3709..3719 status "status:400"
+  @3723..4221 msg: ["Multipart request body failed strict validation: \\\nRE " %{REQBODY_ERROR}@3782..3798 ", \\\nBQ " %{MULTIPART_BOUNDARY_QUOTED}@3805..3833 ", \\\nBW " %{MULTIPART_BOUNDARY_WHITESPACE}@3840..3872 ", \\\nDB " %{MULTIPART_DATA_BEFORE}@3879..3903 ", \\\nDA " %{MULTIPART_DATA_AFTER}@3910..3933 ", \\\nDH " %{MULTIPART_DUPLICATE_PART_HEADER}@3940..3974 ", \\\nHF " %{MULTIPART_HEADER_FOLDING}@3981..4008 ", \\\nLF " %{MULTIPART_LF_LINE}@4015..4035 ", \\\nSM " %{MULTIPART_MISSING_SEMICOLON}@4042..4072 ", \\\nIQ " %{MULTIPART_INVALID_QUOTING}@4079..4107 ", \\\nIP " %{MULTIPART_INVALID_PART}@4114..4139 ", \\\nIH " %{MULTIPART_INVALID_HEADER_FOLDING}@4146..4181 ", \\\nFL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@4188..4220]
+@7069..7220 Rule
+  @7077..7105 target MULTIPART_UNMATCHED_BOUNDARY
+  @7106..7113 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @7121..7132 id "id:'200004'"
+  @7133..7140 phase "phase:2"
+  @7141..7147 t "t:none"
+  @7148..7151 log "log"
+  @7152..7156 deny "deny"
+  @7157..7219 msg: ["Multipart parser detected a possible unmatched boundary."]
+@7290..7312 Setting SecPcreMatchLimit rest " 1000"
+@7313..7344 Setting SecPcreMatchLimitRecursion rest " 1000"
+@7639..7775 Rule
+  @7647..7657 target TX regex "^MSC_"
+  @7658..7669 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @7677..7688 id "id:'200005'"
+  @7689..7696 phase "phase:2"
+  @7697..7703 t "t:none"
+  @7704..7707 log "log"
+  @7708..7712 deny "deny"
+  @7713..7774 msg: ["ModSecurity internal error flagged: " %{MATCHED_VAR_NAME}@7754..7773]
+@8117..8141 Setting SecResponseBodyAccess rest " On"
+@8314..8367 Setting SecResponseBodyMimeType rest " text/plain text/html text/xml"
+@8507..8534 Setting SecResponseBodyLimit rest " 524288"
+@8819..8860 Setting SecResponseBodyLimitAction rest " ProcessPartial"
+@9272..9287 Setting SecTmpDir rest " /tmp/"
+@9507..9523 Setting SecDataDir rest " /tmp/"
+@10840..10867 Setting SecAuditEngine rest " RelevantOnly"
+@10868..10910 Setting SecAuditLogRelevantStatus rest " \"^(?:5|4(?!04))\""
+@10958..10984 Setting SecAuditLogParts rest " ABIJDEFHZ"
+@11118..11140 Setting SecAuditLogType rest " Serial"
+@11141..11178 Setting SecAuditLog rest " /var/log/modsec_audit.log"
+@11563..11585 Setting SecArgumentSeparator rest " &"
+@11798..11815 Setting SecCookieFormat rest " 0"
+@12055..12094 Setting SecUnicodeMapFile rest " unicode.mapping 20127"
+@12539..12558 Setting SecStatusEngine rest " Off"

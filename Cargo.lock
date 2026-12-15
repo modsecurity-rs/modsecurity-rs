@@ -1763,6 +1763,7 @@ version = "3.0.17"
 dependencies = [
  "criterion",
  "insta",
+ "memchr",
  "modsecurity-compat",
  "pest",
  "pest_derive",

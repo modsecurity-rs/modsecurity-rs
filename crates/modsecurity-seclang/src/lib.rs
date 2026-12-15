@@ -3,9 +3,11 @@
 //!
 //! [`parse_file`] reads a whole configuration, [`parse_statement`] one
 //! directive (with the blank lines and comments before it); both return
-//! [`Statement`]s whose [`Directive`]s borrow the [`Source`]. Every offset
-//! (of a statement, an action, a syntax error) is an offset in the bytes
-//! of the file. This crate knows
+//! [`Statement`]s whose [`Directive`]s borrow the [`Source`]. Every node
+//! of the tree (a statement, a target, a variable, an operator, a value,
+//! an action, a macro) and a syntax error has a [`Span`]: offsets in the
+//! bytes of the file, which [`Source::position`] gives as a line and a
+//! column. This crate knows
 //! the shape of the language, not what its names mean: which variables,
 //! operators and actions exist is decided by whoever reads the tree (the
 //! ModSecurity engine; a linter or a formatter could be another).
@@ -50,18 +52,38 @@ pub struct Source<'a> {
     /// The offsets in the file of its bytes above 0x7f, in order: each is
     /// two bytes of `text`. Empty for an ASCII file, whose text is itself.
     high: Vec<usize>,
+    /// The offsets in the file of its line feeds, in order.
+    line_feeds: Vec<usize>,
+}
+
+/// A line and a column of a configuration, from 1. The column counts the
+/// bytes of the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
 }
 
 impl<'a> Source<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
+        let line_feeds = memchr::memchr_iter(b'\n', bytes).collect();
         // ASCII is its own Latin-1 text (the usual case): no copy.
         match std::str::from_utf8(bytes) {
-            Ok(s) if s.is_ascii() => Source { text: std::borrow::Cow::Borrowed(s), high: Vec::new() },
+            Ok(s) if s.is_ascii() => Source { text: std::borrow::Cow::Borrowed(s), high: Vec::new(), line_feeds },
             _ => Source {
                 text: std::borrow::Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
                 high: (0..bytes.len()).filter(|&i| !bytes[i].is_ascii()).collect(),
+                line_feeds,
             },
         }
+    }
+
+    /// The line and the column of the offset `at` of the file (a line feed
+    /// is the last byte of its line).
+    pub fn position(&self, at: usize) -> Position {
+        let line = self.line_feeds.partition_point(|&f| f < at);
+        let line_start = if line == 0 { 0 } else { self.line_feeds[line - 1] + 1 };
+        Position { line: line + 1, column: at - line_start + 1 }
     }
 
     /// The text the grammar reads.
@@ -160,6 +182,8 @@ pub struct Value<'a> {
     pub text: Text<'a>,
     /// Whether it is written in double quotes.
     pub quoted: bool,
+    /// The value as written, quotes included.
+    pub span: Span,
 }
 
 /// A rule target: a variable, possibly excluded (`!`) or counted (`&`).
@@ -167,6 +191,8 @@ pub struct Value<'a> {
 pub struct Target<'a> {
     pub modifier: Option<Modifier>,
     pub var: VarRef<'a>,
+    /// The target as written, the modifier included.
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +208,8 @@ pub enum Modifier {
 pub struct VarRef<'a> {
     pub name: &'a str,
     pub selector: Selector<'a>,
+    /// The name and the selector.
+    pub span: Span,
 }
 
 #[derive(Debug)]
@@ -195,7 +223,11 @@ pub enum Selector<'a> {
 #[derive(Debug)]
 pub enum Piece<'a> {
     Text(Text<'a>),
-    Macro(VarRef<'a>),
+    /// `%{VAR}`: the variable, and the macro as written.
+    Macro {
+        var: VarRef<'a>,
+        span: Span,
+    },
 }
 
 /// The operator of a `SecRule`.
@@ -208,13 +240,15 @@ pub struct Operator<'a> {
     /// The operator as written (after `!`, without the quotes).
     pub raw: Text<'a>,
     pub quoted: bool,
+    /// The operator as written, `!` and quotes included.
+    pub span: Span,
 }
 
-/// An action, with the offset where it starts.
+/// An action, and where it is written.
 #[derive(Debug)]
 pub struct Action<'a> {
     pub kind: ActionKind<'a>,
-    pub offset: usize,
+    pub span: Span,
 }
 
 #[derive(Debug)]
@@ -236,12 +270,13 @@ pub enum SetVarOp {
     Subtract,
 }
 
-/// A directive read by [`parse_file`] or [`parse_statement`]: the offset
-/// of its keyword and what it is.
+/// A directive read by [`parse_file`] or [`parse_statement`]: what it is,
+/// and where it is written (from its keyword to the end of its last line,
+/// without the line end).
 #[derive(Debug)]
 pub struct Statement<'a> {
-    pub offset: usize,
     pub directive: Directive<'a>,
+    pub span: Span,
 }
 
 /// A piece of a configuration: the offsets `start..end` in the bytes of the
@@ -317,8 +352,9 @@ fn statement_from_pair<'s>(
     let Some(inner) = inner else {
         return (None, end);
     };
-    let offset = source.file_offset(base + inner.as_span().start());
-    (Some(Statement { offset, directive: directive(inner, At { source, base }) }), end)
+    let at = At { source, base };
+    let span = at.span(&inner);
+    (Some(Statement { directive: directive(inner, at), span }), end)
 }
 
 /// Where the spans of pairs are: relative to the offset `base` of the text
@@ -330,9 +366,13 @@ struct At<'s, 'a> {
 }
 
 impl At<'_, '_> {
-    /// The offset in the file of where `pair` starts.
-    fn start(self, pair: &Pair<'_, Rule>) -> usize {
-        self.source.file_offset(self.base + pair.as_span().start())
+    /// Where `pair` is in the file.
+    fn span(self, pair: &Pair<'_, Rule>) -> Span {
+        let span = pair.as_span();
+        Span {
+            start: self.source.file_offset(self.base + span.start()),
+            end: self.source.file_offset(self.base + span.end()),
+        }
     }
 }
 
@@ -356,13 +396,13 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
     let mut inner = pair.into_inner();
     match rule {
         Rule::sec_rule => {
-            let variables = targets(inner.next().expect("variables"));
-            let operator = operator(inner.next().expect("operator"));
+            let variables = targets(inner.next().expect("variables"), at);
+            let operator = operator(inner.next().expect("operator"), at);
             let actions = inner.next().map(|a| actions(a, at));
             Directive::Rule { variables, operator, actions }
         }
         Rule::sec_rule_script => {
-            let path = value(inner.next().expect("path"));
+            let path = value(inner.next().expect("path"), at);
             let actions = inner.next().map(|a| actions(a, at));
             Directive::Script { path, actions }
         }
@@ -377,13 +417,13 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
                 _ => UpdateBy::Msg,
             };
             inner.next().expect("separator");
-            let selector = value(inner.next().expect("selector"));
-            let variables = targets(inner.next().expect("variables"));
+            let selector = value(inner.next().expect("selector"), at);
+            let variables = targets(inner.next().expect("variables"), at);
             Directive::UpdateTarget { by, selector, variables }
         }
         Rule::update_action => {
             inner.next().expect("separator");
-            let id = value(inner.next().expect("id"));
+            let id = value(inner.next().expect("id"), at);
             let actions = actions(inner.next().expect("actions"), at);
             Directive::UpdateAction { id, actions }
         }
@@ -397,19 +437,21 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
 }
 
 /// The value of a `value` or `update_value` pair.
-fn value(pair: Pair<'_, Rule>) -> Value<'_> {
+fn value<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Value<'s> {
+    let span = at.span(&pair);
     let inner = pair.into_inner().next().expect("a value");
     let quoted = inner.as_rule() == Rule::quoted;
     let text = match inner.as_rule() {
         Rule::quoted | Rule::single_quoted_word => inner.into_inner().next().map_or("", |t| t.as_str()),
         _ => inner.as_str(),
     };
-    Value { text: Text(text), quoted }
+    Value { text: Text(text), quoted, span }
 }
 
-fn targets(pair: Pair<'_, Rule>) -> Vec<Target<'_>> {
+fn targets<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Vec<Target<'s>> {
     pair.into_inner()
         .map(|target| {
+            let span = at.span(&target);
             let mut modifier = None;
             let mut var = None;
             for p in target.into_inner() {
@@ -417,16 +459,17 @@ fn targets(pair: Pair<'_, Rule>) -> Vec<Target<'_>> {
                     Rule::modifier => {
                         modifier = Some(if p.as_str() == "!" { Modifier::Exclusion } else { Modifier::Count })
                     }
-                    _ => var = Some(var_ref(p)),
+                    _ => var = Some(var_ref(p, at)),
                 }
             }
-            Target { modifier, var: var.expect("a variable") }
+            Target { modifier, var: var.expect("a variable"), span }
         })
         .collect()
 }
 
 /// The variable reference of a `var_ref` or `macro_var` pair.
-fn var_ref(pair: Pair<'_, Rule>) -> VarRef<'_> {
+fn var_ref<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> VarRef<'s> {
+    let span = at.span(&pair);
     let mut inner = pair.into_inner();
     let name = inner.next().expect("a name").as_str();
     let selector = match inner.next() {
@@ -439,20 +482,23 @@ fn var_ref(pair: Pair<'_, Rule>) -> VarRef<'_> {
             _ => Selector::Key(Text(p.as_str())),
         },
     };
-    VarRef { name, selector }
+    VarRef { name, selector, span }
 }
 
-fn pieces(pair: Pair<'_, Rule>) -> Vec<Piece<'_>> {
+fn pieces<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Vec<Piece<'s>> {
     pair.into_inner()
         .map(|p| match p.as_rule() {
-            Rule::macro_ref => Piece::Macro(var_ref(p.into_inner().next().expect("macro variable"))),
+            Rule::macro_ref => {
+                Piece::Macro { span: at.span(&p), var: var_ref(p.into_inner().next().expect("macro variable"), at) }
+            }
             _ => Piece::Text(Text(p.as_str())),
         })
         .collect()
 }
 
-fn operator(pair: Pair<'_, Rule>) -> Operator<'_> {
-    let mut op = Operator { negated: false, name: None, param: Vec::new(), raw: Text(""), quoted: false };
+fn operator<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Operator<'s> {
+    let span = at.span(&pair);
+    let mut op = Operator { negated: false, name: None, param: Vec::new(), raw: Text(""), quoted: false, span };
     for p in pair.into_inner() {
         match p.as_rule() {
             Rule::negated => op.negated = true,
@@ -462,7 +508,7 @@ fn operator(pair: Pair<'_, Rule>) -> Operator<'_> {
                 for q in p.into_inner() {
                     match q.as_rule() {
                         Rule::op_name => op.name = Some(q.into_inner().next().expect("operator name").as_str()),
-                        _ => op.param = pieces(q),
+                        _ => op.param = pieces(q, at),
                     }
                 }
             }
@@ -477,7 +523,7 @@ fn actions<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Vec<Action<'s>> {
 }
 
 fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
-    let offset = at.start(&pair);
+    let span = at.span(&pair);
     let kind = match pair.as_rule() {
         Rule::plain_action => {
             let name = pair.clone().into_inner().next().expect("an action name").as_str();
@@ -486,13 +532,13 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
         Rule::macro_action => {
             let mut inner = pair.into_inner();
             let name = inner.next().expect("an action name").as_str();
-            ActionKind::Macro { name, value: inner.next().map(pieces).unwrap_or_default() }
+            ActionKind::Macro { name, value: inner.next().map(|v| pieces(v, at)).unwrap_or_default() }
         }
         Rule::initcol => {
             let mut inner = pair.into_inner();
             inner.next().expect("initcol:");
             let collection = inner.next().expect("a collection").as_str();
-            ActionKind::InitCol { collection, value: inner.next().map(pieces).unwrap_or_default() }
+            ActionKind::InitCol { collection, value: inner.next().map(|v| pieces(v, at)).unwrap_or_default() }
         }
         Rule::setvar => {
             let body = pair.into_inner().next().expect("setvar body");
@@ -507,7 +553,7 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
                     Rule::setvar_target | Rule::setvar_target_q => {
                         let mut t = p.into_inner();
                         collection = t.next().expect("a collection").as_str();
-                        key = pieces(t.next().expect("a key"));
+                        key = pieces(t.next().expect("a key"), at);
                     }
                     Rule::setvar_op => {
                         op_kind = Some(match p.as_str() {
@@ -516,25 +562,26 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
                             _ => SetVarOp::Set,
                         })
                     }
-                    _ => op_value = pieces(p),
+                    _ => op_value = pieces(p, at),
                 }
             }
             ActionKind::SetVar { unset, collection, key, op: op_kind.map(|o| (o, op_value)) }
         }
         r => unreachable!("not an action: {r:?}"),
     };
-    Action { kind, offset }
+    Action { kind, span }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Source;
+    use super::{Position, Source};
 
     /// The offsets of the file and of the grammar's text map to each other
-    /// as counting the bytes does, on every input of up to 8 bytes over an
-    /// ASCII letter, a line feed and two bytes above 0x7f.
+    /// as counting the bytes does, and the line and column of an offset are
+    /// those counting the line feeds gives, on every input of up to 8 bytes
+    /// over an ASCII letter, a line feed and two bytes above 0x7f.
     #[test]
-    fn file_and_text_offsets() {
+    fn offsets_and_positions() {
         let alphabet = [b'a', b'\n', 0xe9, 0xff];
         for len in 0..=8u32 {
             for n in 0..alphabet.len().pow(len) {
@@ -545,6 +592,10 @@ mod tests {
                     let text = file[..at].iter().map(|&b| if b.is_ascii() { 1 } else { 2 }).sum::<usize>();
                     assert_eq!(source.text_offset(at), text, "{file:x?} at {at}");
                     assert_eq!(source.file_offset(text), at, "{file:x?} at {text}");
+                    let before = &file[..at];
+                    let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
+                    let column = at - before.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1) + 1;
+                    assert_eq!(source.position(at), Position { line, column }, "{file:x?} at {at}");
                 }
             }
         }
