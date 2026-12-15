@@ -3168,3 +3168,78 @@ within 0.1% (callgrind, instructions per request).
 Changing the parity transformations showed a C++ accident: the parity was
 counted with the high bit of the input, which the transformation then
 overwrites. It is now counted on the seven low bits (MIGRATION.md).
+
+## The SecLang crate is a syntax library
+
+`modsecurity-seclang` was the engine's grammar in a crate of its own: it
+was tested only through the engine, gave positions at statement and
+action starts only (counted in its Latin-1 text, not in the file), had
+error messages in libmodsecurity's words, two entry points between which
+each reader wrote the fallback after a syntax error, and left the values
+of the setting directives to the engine. A review of the crate asked
+for six steps, each a commit (or two) of its own:
+
+1. **Tested, fuzzed and measured on its own.** Snapshot tests (`insta`)
+   of the syntax tree of `modsecurity.conf-recommended`, the rules of
+   this repository, the test data, the rules of the whole regression
+   suite and (with `CRS_DIR`) CRS, and one named test per form or quirk
+   of the grammar (`tests/grammar.rs`). The renderer
+   (`tests/common/render.rs`) reads each input both ways and checks
+   that the reads agree and that every span is where its node is; the
+   fuzz target `seclang_syntax` runs the same renderer. A Criterion
+   bench reads CRS both ways (`benches/parse.rs`).
+2. **`SyntaxError { span, kind }`.** The words of the message ("Invalid
+   input: ...", "Unexpected end of line.") are the engine's.
+3. **The text of the tree is a `Text`.** The grammar reads one `char`
+   per byte (Latin-1); a `Text` gives its content only as the file's
+   bytes (or as UTF-8, lossily), so that no reader takes the Latin-1
+   text for the file's. Offsets are in the file's bytes (two behaviour
+   changes came with this: an error's column counts bytes, and a syntax
+   error quotes the file's text as UTF-8; MIGRATION.md).
+4. **Spans on every node** (statement, target, variable, operator,
+   value, action, macro), and `Source::position(offset)` for the line
+   and the column (a table of the file's line feeds, built with
+   `memchr` when the `Source` is). The engine's forward line counter
+   is gone. The engine still reports its errors at the directive or
+   the action being built.
+5. **One way to read a configuration:** `statements(&source)`, an
+   iterator of `Result<Statement, SyntaxError>` that reads the file at
+   once when it can and statement by statement (each when it is asked
+   for) when it cannot. `statements_one_by_one` and
+   `Statements::at_once` are hidden, for the tests. The engine's
+   `load_with` is one loop.
+6. **The forms of the setting directives** are the crate's
+   (`setting::SETTINGS`), and `Directive::Setting` has the value read in
+   its form, or why the line is not one (`Refused`: unknown directive,
+   not a value, trailing text). The engine's `settings.rs` keeps what
+   each directive does (`effect`); tests check that every directive of
+   the crate's table has an effect and that every word of a choice is
+   one the effect knows. To make the forms independent of the build,
+   `SecAuditLogEncryptionCipher` takes a cipher name in every build
+   (MIGRATION.md).
+
+And the small items: `UpdateBy` is matched by its three names;
+`ActionKind` documents that the values of plain actions (`t:`, `ctl:`,
+`id:`, ...) are left as written; the `Option` around action lists is
+documented (no list is not an empty one); the audit log part letters of
+`ctl:auditLogParts` are the engine's (`Parts::is_letter`).
+
+Kept: `pest` (the grammar is short and its quirks are documented next
+to the rules that have them); `#[non_exhaustive]` waits until the crate
+is published.
+
+Compatibility: apart from the three behaviour changes above, the parser
+builds the same. `parser::tests::dump_outcomes` (CRS, the repository's
+configurations, the regression suite's rules and the generated lines:
+13,904 outcomes) is identical between the parent of the series and its
+end in the default build, and without the default features differs in
+the 60 `SecAuditLogEncryptionCipher` lines only; step 6 was also checked
+on its own in the three builds. (The two changes for bytes beyond ASCII
+do not show in the dump, whose configurations are ASCII; they have their
+own tests.)
+
+Cost: rule load (CRS PL4, callgrind) 1,272.8M -> 1,274.0M instructions
+(+0.09%), most of it the spans; the request path is unchanged (per
+request within 0.15%, which is noise). The Criterion bench read CRS
+(v4.8.0) at about 50 MiB/s at once and 40 MiB/s statement by statement
+when it was added.
