@@ -485,7 +485,10 @@ impl<'a> Iterator for Tokenizer<'a> {
     }
 }
 
-/// HTML whitespace plus `\v`, which IE also treated as a separator.
+/// HTML whitespace plus `\v`, which IE also treated as a separator. (SQL
+/// has its own: `sqli::tokenizer::is_sql_space`, which also takes a NUL
+/// and a non-breaking space. In HTML a NUL is not a separator: IE ignored
+/// it inside a name, and so do the lookups of `blocklist`.)
 pub(crate) const fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }

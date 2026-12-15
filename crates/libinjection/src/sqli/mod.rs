@@ -24,6 +24,11 @@ pub use tokenizer::{Dialect, Quote};
 
 /// The kinds of the folded tokens, in libinjection's notation: `s&1o` is a
 /// string, a logic operator, a number and an operator, as in `' or 1=`.
+///
+/// Two kinds have the same letter, in the two cases: `t` is an SQL type
+/// and `T` a statement keyword of Transact-SQL. A fingerprint shows them
+/// as they are, but the database of known fingerprints is in upper case,
+/// as libinjection's: there the two are one symbol.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Fingerprint {
     len: u8,

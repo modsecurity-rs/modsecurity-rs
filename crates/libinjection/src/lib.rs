@@ -4,6 +4,8 @@
 //! a page reflected it into HTML, and why. [`detect_sqli`] reports whether a
 //! string would change the meaning of an SQL query it was spliced into.
 
+#![forbid(unsafe_code)]
+
 pub mod sqli;
 pub mod xss;
 

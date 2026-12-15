@@ -507,7 +507,8 @@ impl Iterator for Tokenizer<'_> {
 }
 
 /// Whitespace as SQL engines see it, including Oracle's nulls and Latin-1
-/// non-breaking spaces.
+/// non-breaking spaces. (HTML has its own: `xss::tokenizer::is_space`,
+/// without those two.)
 pub(crate) fn is_sql_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | 0xa0 | 0)
 }
