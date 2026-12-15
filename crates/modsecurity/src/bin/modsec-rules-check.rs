@@ -14,7 +14,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 
-use modsecurity::RulesSet;
+use modsecurity::RulesBuilder;
 use modsecurity::internal::{analyze, take_parser_error};
 
 fn print_help(name: &str) {
@@ -27,7 +27,7 @@ fn main() {
     let mut args: Vec<Vec<u8>> = std::env::args_os().map(|a| a.into_vec()).collect();
     let analysis = args.iter().skip(1).any(|a| a == b"--analyze");
     args.retain(|a| a != b"--analyze");
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     let mut failed = false;
 
     if args.len() < 2 {
@@ -64,6 +64,7 @@ fn main() {
 
     if analysis && !failed {
         println!();
+        let rules = rules.build();
         print!("{}", analyze(&rules));
         println!();
     }

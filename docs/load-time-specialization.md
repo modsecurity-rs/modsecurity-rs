@@ -310,9 +310,8 @@ corpus equal to the parent's; the fuzz targets; CRS through nginx.
 
 Known cost: compiling the plan of CRS takes 11 to 15 ms instead of
 0.25 ms, once per rule set (per merged nginx location). A server compiles
-it when its rules are complete (`RulesSet::prepare`: the nginx connector
-and `msc_rules_merge` after a merge, the tower layer when it is made);
-without that, the first transaction does.
+it when its rules are complete (`RulesBuilder::build`; the C API builds
+them after `msc_rules_merge`, or else for the first transaction).
 
 ## Keys the connector sets
 
@@ -325,8 +324,8 @@ run with the debug log at level 9, which turns folding off.
 
 Two parts make it right:
 
-- **The connector declares its keys** (`RulesSet::declare_tx_vars`, before
-  `prepare`; the nginx connector declares those of `modsecurity_tx_var`).
+- **The connector declares its keys** (`RulesBuilder::declare_tx_vars`, before
+  `build`; the nginx connector declares those of `modsecurity_tx_var`).
   A declared key is unknown at the start of the connection phase and again
   at the start of the request headers phase (it may be set after the
   connection phase), so the rules that read it are kept and the others

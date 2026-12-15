@@ -3,7 +3,7 @@
 //! A rule set has one [`Logger`]: the level and the file the configuration
 //! sets, and where the lines go. They go to the file, or to a [`DebugLog`]
 //! that an embedder (or a test) gave the rule set to take the messages
-//! itself. Writing happens through `&self` because one `RulesSet` (and
+//! itself. Writing happens through `&self` because one `Rules` (and
 //! therefore one debug log) is shared by concurrent transactions.
 
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::utils::shared_files::SharedFile;
 
 /// Takes the lines of the debug log in place of the file of `SecDebugLog`
-/// (`RulesSet::with_debug_log`). It is given the messages of the levels
+/// (`RulesBuilder::with_debug_log`). It is given the messages of the levels
 /// that `SecDebugLogLevel` enables.
 pub trait DebugLog: std::any::Any + Send + Sync {
     /// Logs `msg` at `level` for the transaction `id` handling `uri`.

@@ -119,7 +119,7 @@ impl Transformation {
 mod tests {
     use super::*;
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::rules_set::properties::{ConfigUnicodeMap, UnicodeMap};
     use std::sync::Arc;
 
@@ -156,13 +156,14 @@ mod tests {
     #[test]
     fn url_decode_uni_uses_the_configured_map() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let mut table = UnicodeMap::default();
         table.set(0x0391, b'A');
         let map = Arc::new(table);
         rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page: 20127, map: map.clone() });
         let tfn = Transformation::named("urlDecodeUni").unwrap();
         {
+            let rules = rules.build();
             let t = Transaction::new(&ms, &rules, None);
             let mut v = b"%u0391".to_vec();
             tfn.transform(&mut v, Some(&t));
@@ -174,7 +175,9 @@ mod tests {
         }
 
         // Without a code page the map is ignored.
+        let mut rules = RulesBuilder::new();
         rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page: 0, map });
+        let rules = rules.build();
         let t = Transaction::new(&ms, &rules, None);
         let mut v = b"%u0391".to_vec();
         tfn.transform(&mut v, Some(&t));

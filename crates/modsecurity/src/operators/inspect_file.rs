@@ -152,7 +152,7 @@ mod tests {
         } else {
             assert_eq!(e, "Lua support was not enabled.");
         }
-        let mut rules = crate::RulesSet::new();
+        let mut rules = crate::RulesBuilder::new();
         let conf = format!("SecRule FILES_TMPNAMES \"@inspectFile {}\" \"id:1,phase:2,deny\"", script.display());
         assert!(rules.load(&conf).unwrap_err().message().contains(&e));
         std::fs::remove_dir_all(&dir).unwrap();

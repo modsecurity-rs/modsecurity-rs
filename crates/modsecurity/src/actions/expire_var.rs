@@ -129,6 +129,7 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
         t.collections.ip.set_key(b"1.2.3.4".to_vec());
@@ -169,6 +170,7 @@ mod tests {
             z.append_text("=0");
             z
         };
+        let rules = rules.build();
         for (z, static_text) in [(rts("IP.foo=0"), true), (rts("Ip.foo=0"), true), (with_macro(), false)] {
             let mut t = Transaction::new(&ms, &rules, None);
             let mut rm = RuleMessage::new(&r);

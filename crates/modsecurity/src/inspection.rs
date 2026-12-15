@@ -8,13 +8,14 @@
 //!
 //! ```
 //! use modsecurity::inspection::{Blocked, Inspection};
-//! use modsecurity::{ModSecurity, RulesSet};
+//! use modsecurity::{ModSecurity, RulesBuilder};
 //!
 //! let engine = ModSecurity::new();
-//! let mut rules = RulesSet::new();
+//! let mut rules = RulesBuilder::new();
 //! rules
 //!     .load("SecRuleEngine On\nSecRule ARGS \"@contains evil\" \"id:1,phase:2,deny,status:403\"")
 //!     .unwrap();
+//! let rules = rules.build();
 //!
 //! // The status to answer with.
 //! let status = (|| {
@@ -44,7 +45,7 @@ use std::net::SocketAddr;
 
 use crate::instance::ModSecurity;
 use crate::intervention::Intervention;
-use crate::rules_set::RulesSet;
+use crate::rules_set::Rules;
 use crate::transaction::Transaction;
 
 /// The transaction of an exchange; its logging phase runs when it is
@@ -112,7 +113,7 @@ stage!(Inspection);
 
 impl<'a> Inspection<'a> {
     /// A new exchange inspected with `rules`, on behalf of `engine`.
-    pub fn new(engine: &'a ModSecurity, rules: &'a RulesSet) -> Self {
+    pub fn new(engine: &'a ModSecurity, rules: &'a Rules) -> Self {
         Inspection(Exchange(Box::new(Transaction::new(engine, rules, None))))
     }
 
@@ -284,19 +285,20 @@ impl std::fmt::Debug for Blocked<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RulesBuilder;
     use crate::audit_log::{AuditLog, AuditLogStatus, AuditLogType};
 
     const ADDRESS: &str = "192.0.2.7:4711";
 
-    fn rules(conf: &str) -> RulesSet {
-        let mut rules = RulesSet::new();
+    fn rules(conf: &str) -> Rules {
+        let mut rules = RulesBuilder::new();
         rules.load(&format!("SecRuleEngine On\nSecRequestBodyAccess On\nSecResponseBodyAccess On\n{conf}")).unwrap();
-        rules
+        rules.build()
     }
 
     /// Runs a whole exchange; the stage at which the rules interrupted
     /// it, with the status.
-    fn run(rules: &RulesSet) -> Result<(), (&'static str, u16)> {
+    fn run(rules: &Rules) -> Result<(), (&'static str, u16)> {
         let engine = ModSecurity::new();
         let at = |stage: &'static str| move |b: Blocked<'_>| (stage, b.intervention().status);
         let address = ADDRESS.parse().unwrap();
@@ -353,7 +355,7 @@ mod tests {
     fn the_exchange_is_logged_where_it_ends() {
         let dir = std::env::temp_dir().join(format!("msrs-inspection-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let logged = |name: &str, conf: &str, end: &dyn Fn(&ModSecurity, &RulesSet)| {
+        let logged = |name: &str, conf: &str, end: &dyn Fn(&ModSecurity, &Rules)| {
             let file = dir.join(name);
             let mut rules = rules(conf);
             let mut audit = AuditLog::new();
@@ -366,7 +368,7 @@ mod tests {
             let log = std::fs::read_to_string(&file).unwrap();
             (log.matches("-A--").count(), log)
         };
-        fn head<'a>(engine: &'a ModSecurity, rules: &'a RulesSet) -> Result<RequestBody<'a>, Blocked<'a>> {
+        fn head<'a>(engine: &'a ModSecurity, rules: &'a Rules) -> Result<RequestBody<'a>, Blocked<'a>> {
             let address: SocketAddr = ADDRESS.parse().unwrap();
             let head = Inspection::new(engine, rules).connection(address, address).unwrap();
             head.request_head(b"GET", b"/", b"1.1", [("Host", "example.com")])

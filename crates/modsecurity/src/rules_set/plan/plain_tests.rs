@@ -4,12 +4,14 @@
 
 use super::folding_tests::{Call, Scenario, crs, crs_dir, crs_scenarios, see};
 use super::*;
+use crate::rules_set::Rules;
 
 /// The ids of the rules of the request headers phase of `conf` that skip
 /// plain values.
 fn skipping(conf: &str) -> Vec<crate::rule::Id> {
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules.load(conf).unwrap_or_else(|e| panic!("{}: {conf}", e.message()));
+    let rules = rules.build();
     let steps = rules.plan().for_phase(Phase::RequestHeaders);
     let skips = |step: &Step| match step {
         Step::Rule { rule, chain } if chain.iter().any(|link| link.skips_plain) => rule.id(),
@@ -48,11 +50,11 @@ fn with_every_value(conf: &str) -> String {
     format!("{conf}\nSecDebugLog /dev/null\nSecDebugLogLevel 9\n")
 }
 
-fn load(conf: &str) -> RulesSet {
-    let mut rules = RulesSet::new();
+fn load(conf: &str) -> Rules {
+    let mut rules = RulesBuilder::new();
     rules.set_folding(Folding::Never);
     rules.load(conf).unwrap_or_else(|e| panic!("{}: {conf}", e.message()));
-    rules
+    rules.build()
 }
 
 #[test]

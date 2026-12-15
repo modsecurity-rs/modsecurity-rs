@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use modsecurity::{ModSecurity, RulesSet, Transaction};
+use modsecurity::{ModSecurity, RulesBuilder, Transaction};
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/audit-log-encryption/");
 
@@ -24,7 +24,7 @@ fn decrypts_a_serial_log() {
     let dir = work_dir();
     let log = dir.join("audit.log");
     let ms = ModSecurity::new();
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules
         .load(&format!(
             "SecRuleEngine On
@@ -40,6 +40,7 @@ SecRule ARGS:password \"@rx .\" \"id:1,phase:2,pass,log,logdata:'%{{MATCHED_VAR}
             log = log.display()
         ))
         .unwrap();
+    let rules = rules.build();
     for body in ["password=hunter2", "password=swordfish"] {
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);

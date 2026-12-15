@@ -13,11 +13,11 @@
 //! ```no_run
 //! use std::sync::Arc;
 //! use modsecurity::middleware::ModSecurityLayer;
-//! use modsecurity::{ModSecurity, RulesSet};
+//! use modsecurity::{ModSecurity, RulesBuilder};
 //!
-//! let mut rules = RulesSet::new();
+//! let mut rules = RulesBuilder::new();
 //! rules.load_from_uri("modsecurity.conf").expect("valid rules");
-//! let layer = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules));
+//! let layer = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules.build()));
 //! // e.g. axum: Router::new().route(...).layer(layer)
 //! ```
 //!
@@ -60,7 +60,7 @@ use tower_service::Service;
 
 use crate::inspection::{self, Blocked, Inspection};
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesSet;
+use crate::rules_set::Rules;
 
 /// The response body: the middleware's own responses, or the inner
 /// service's body.
@@ -131,14 +131,12 @@ pub struct Connection {
 #[derive(Clone)]
 pub struct ModSecurityLayer {
     engine: Arc<ModSecurity>,
-    rules: Arc<RulesSet>,
+    rules: Arc<Rules>,
 }
 
 impl ModSecurityLayer {
-    /// A layer that inspects with `rules`, on behalf of `engine`. The
-    /// plan of the rules is compiled here, not by the first request.
-    pub fn new(engine: Arc<ModSecurity>, rules: Arc<RulesSet>) -> Self {
-        rules.prepare();
+    /// A layer that inspects with `rules`, on behalf of `engine`.
+    pub fn new(engine: Arc<ModSecurity>, rules: Arc<Rules>) -> Self {
         ModSecurityLayer { engine, rules }
     }
 }
@@ -156,7 +154,7 @@ impl<S> Layer<S> for ModSecurityLayer {
 pub struct ModSecurityService<S> {
     inner: S,
     engine: Arc<ModSecurity>,
-    rules: Arc<RulesSet>,
+    rules: Arc<Rules>,
 }
 
 impl<S, ReqBody, ResBody> Service<Request<ReqBody>> for ModSecurityService<S>
@@ -266,7 +264,7 @@ async fn read_body<'a, St: BodyStage<'a>, B: Body>(
 
 async fn inspect<S, ReqBody, ResBody>(
     engine: &ModSecurity,
-    rules: &RulesSet,
+    rules: &Rules,
     mut inner: S,
     request: Request<ReqBody>,
 ) -> Result<Response<ResponseBody<ResBody>>, S::Error>
@@ -328,6 +326,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules_set::RulesBuilder;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Runs a future that never waits (the services here are synchronous).
@@ -369,7 +368,7 @@ mod tests {
     }
 
     fn setup(conf: &str) -> Setup {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\nSecRequestBodyAccess On\nSecResponseBodyAccess On\n\
@@ -378,7 +377,7 @@ mod tests {
             .unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
         let echo = Echo { calls: calls.clone(), content_type: "text/plain" };
-        let service = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules)).layer(echo);
+        let service = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules.build())).layer(echo);
         Setup { service, calls }
     }
 
@@ -459,11 +458,11 @@ mod tests {
 
     #[test]
     fn uninspected_response_bodies_stream_through() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load("SecRuleEngine On\nSecResponseBodyAccess Off\n").unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
         let echo = Echo { calls, content_type: "text/plain" };
-        let mut service = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules)).layer(echo);
+        let mut service = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules.build())).layer(echo);
         block_on(std::future::poll_fn(|cx| Service::<Request<Full<Bytes>>>::poll_ready(&mut service, cx))).unwrap();
         let response = block_on(service.call(post("/", "x"))).unwrap();
         assert!(matches!(response.body(), Either::Right(body) if body.read.is_empty()));
@@ -519,10 +518,10 @@ mod tests {
 
     #[test]
     fn unreadable_bodies() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load("SecRuleEngine On\nSecRequestBodyAccess On\nSecResponseBodyAccess On\n").unwrap();
         let calls = Arc::new(AtomicUsize::new(0));
-        let layer = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules));
+        let layer = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules.build()));
         let mut service = layer.layer(BrokenResponse(calls.clone()));
         let mut status = |body| {
             block_on(std::future::poll_fn(|cx| Service::<Request<TestBody>>::poll_ready(&mut service, cx))).unwrap();
@@ -539,7 +538,7 @@ mod tests {
     /// Sends a request with `body` through `rules`: the status, and the
     /// body the inner service answered (it echoes the request body).
     fn send_body(conf: &str, body: TestBody) -> (u16, Vec<u8>) {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\nSecRequestBodyAccess On\nSecResponseBodyAccess On\n\
@@ -547,7 +546,7 @@ mod tests {
             ))
             .unwrap();
         let echo = Echo { calls: Arc::new(AtomicUsize::new(0)), content_type: "text/plain" };
-        let mut service = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules)).layer(echo);
+        let mut service = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules.build())).layer(echo);
         block_on(std::future::poll_fn(|cx| Service::<Request<TestBody>>::poll_ready(&mut service, cx))).unwrap();
         let response = block_on(service.call(Request::post("/").body(body).unwrap())).unwrap();
         let status = response.status().as_u16();

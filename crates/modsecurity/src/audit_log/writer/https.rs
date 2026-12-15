@@ -39,6 +39,7 @@ mod tests {
         // Nothing listens on port 1.
         rules.load("SecAuditEngine On\nSecAuditLogType HTTPS\nSecAuditLog http://127.0.0.1:1/log\n").unwrap();
         let ms = ModSecurity::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();

@@ -343,7 +343,7 @@ fn values_without_what_surrounds_them() {
 
 /// The C API view of a load: the number of rules or -1, and the errors.
 fn load(rules: &str, reference: &str) -> (i32, String) {
-    let mut r = crate::rules_set::RulesSet::new();
+    let mut r = crate::rules_set::RulesBuilder::new();
     let n = r.load_with_ref(rules, reference).map_or(-1, |n| n as i32);
     (n, r.parser_error())
 }
@@ -1136,8 +1136,9 @@ fn setting_helpers() {
 /// `rules`, in phase 1; `None` when nothing intervened.
 fn status_of(rules: &str, uri: &str) -> Option<u16> {
     let ms = crate::instance::ModSecurity::new();
-    let mut set = crate::rules_set::RulesSet::new();
+    let mut set = crate::rules_set::RulesBuilder::new();
     set.load(&format!("SecRuleEngine On\n{rules}\n")).unwrap_or_else(|e| panic!("{rules}: {e}"));
+    let set = set.build();
     let mut t = crate::transaction::Transaction::new(&ms, &set, None);
     t.process_uri(uri.as_bytes(), b"GET", b"1.1");
     t.add_request_header(b"User-Agent", b"curl");
@@ -1181,7 +1182,9 @@ fn a_key_in_single_quotes_is_inside_them() {
     // space, and is then not a key either.
     assert_eq!(target("ARGS:'/^a.b$/'", "/?a%20b=x"), Some(403));
     assert!(
-        crate::rules_set::RulesSet::new().load(&format!("SecRule ARGS:'/^a b$/' \"@rx .\" \"id:1,{deny}\"")).is_err()
+        crate::rules_set::RulesBuilder::new()
+            .load(&format!("SecRule ARGS:'/^a b$/' \"@rx .\" \"id:1,{deny}\""))
+            .is_err()
     );
 
     // Exclusions and counts read it the same way.

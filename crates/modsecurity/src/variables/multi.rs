@@ -243,6 +243,7 @@ mod tests {
         }
         let names = args.names();
         let (ms, rules) = (ModSecurity::new(), rules());
+        let rules = rules.build();
         let t = Transaction::new(&ms, &rules, None);
         let ke = KeyExclusions::default();
         let run = |f: &dyn Fn(&mut Vec<VariableValue>)| {
@@ -279,6 +280,7 @@ mod tests {
         let a_latest_first: Vec<_> = in_order.iter().rev().filter(|v| v.key() == b"a").cloned().collect();
         let existing = VariableValue::new(b"existing", b"x");
         let (ms, rules) = (ModSecurity::new(), rules());
+        let rules = rules.build();
         let t = Transaction::new(&ms, &rules, None);
         let ke = KeyExclusions::default();
         let check = |resolve: &dyn Fn(&mut Vec<VariableValue>)| {

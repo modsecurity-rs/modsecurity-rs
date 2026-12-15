@@ -1,4 +1,5 @@
-//! A loaded rule set: loading and merging. `crate::eval` runs it.
+//! A configuration: loaded and merged by a [`RulesBuilder`], run as
+//! [`Rules`] by `crate::eval`.
 
 pub mod analysis;
 pub mod entry;
@@ -16,11 +17,11 @@ use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::{Folding, Plan};
 use crate::rules_set::properties::RulesSetProperties;
 use crate::utils::https_client::{self, Request};
-use std::sync::OnceLock;
+use std::collections::BTreeSet;
 
 /// Rules that could not be loaded or merged.
 ///
-/// The message holds every parser error the rule set has collected so far,
+/// The message holds every parser error the builder has collected so far,
 /// as the C API reports them (`msc_rules_add*`): loading more rules after
 /// an error reports the earlier errors again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,35 +44,47 @@ impl std::fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-/// A loaded configuration: the rules of every phase plus the configuration
-/// properties.
-pub struct RulesSet {
+/// A configuration being loaded: rules and settings are added to it, and
+/// [`RulesBuilder::build`] makes the [`Rules`] that transactions run.
+pub struct RulesBuilder {
     pub(crate) properties: RulesSetProperties,
     pub(crate) by_phase: RulesByPhase,
+    /// When the plan has folded steps.
+    pub(crate) folding: Folding,
+    /// The `TX` keys the connector sets before the rules run (in lower
+    /// case), see [`RulesBuilder::declare_tx_vars`].
+    pub(crate) declared_tx_vars: BTreeSet<Vec<u8>>,
     /// The errors of the loads and merges that failed, one after the
     /// other (what the C API reports).
-    pub(crate) errors: String,
-    /// See [`RulesSet::plan`].
-    plan: OnceLock<Plan>,
-    /// When the plan has folded steps.
-    folding: Folding,
-    /// The `TX` keys the connector sets before the rules run (in lower
-    /// case), see [`RulesSet::declare_tx_vars`].
-    pub(crate) declared_tx_vars: std::collections::BTreeSet<Vec<u8>>,
+    errors: String,
 }
 
-impl Default for RulesSet {
+/// A complete configuration, ready for transactions: the rules of every
+/// phase, the configuration properties and the plan the rules are
+/// evaluated by ([`plan`]). It does not change: to add rules, make a
+/// builder of it again ([`Rules::into_builder`]).
+pub struct Rules {
+    pub(crate) properties: RulesSetProperties,
+    pub(crate) by_phase: RulesByPhase,
+    pub(crate) declared_tx_vars: BTreeSet<Vec<u8>>,
+    folding: Folding,
+    /// The errors of the builder, kept for [`Rules::into_builder`].
+    errors: String,
+    plan: Plan,
+}
+
+impl Default for RulesBuilder {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RulesSet {
+impl RulesBuilder {
     pub fn new() -> Self {
         Self::with_properties(RulesSetProperties::new())
     }
 
-    /// An empty rule set that writes its debug log to `custom_log`.
+    /// An empty configuration that writes its debug log to `custom_log`.
     pub fn with_debug_log(custom_log: Box<dyn DebugLog>) -> Self {
         Self::with_properties(RulesSetProperties::with_debug_log(custom_log))
     }
@@ -79,13 +92,12 @@ impl RulesSet {
     fn with_properties(properties: RulesSetProperties) -> Self {
         // Before the server forks: its processes share the key.
         crate::challenge::make_process_key();
-        RulesSet {
+        RulesBuilder {
             properties,
             by_phase: RulesByPhase::default(),
-            errors: String::new(),
-            plan: OnceLock::new(),
             folding: Folding::default(),
-            declared_tx_vars: std::collections::BTreeSet::new(),
+            declared_tx_vars: BTreeSet::new(),
+            errors: String::new(),
         }
     }
 
@@ -96,26 +108,21 @@ impl RulesSet {
     /// absent until a rule writes it, unless the key is declared. A
     /// transaction whose connector sets a key that the rules refer to and
     /// that was not declared evaluates all the rules (right, and slower).
-    /// Keys ignore case; the declarations of a merged rule set are added.
+    /// Keys ignore case; the declarations of merged rules are added.
     ///
     /// [`Transaction::set_tx_var`]: crate::Transaction::set_tx_var
     pub fn declare_tx_vars<K: AsRef<[u8]>>(&mut self, keys: impl IntoIterator<Item = K>) {
-        let before = self.declared_tx_vars.len();
         self.declared_tx_vars.extend(keys.into_iter().map(|key| key.as_ref().to_ascii_lowercase()));
-        if self.declared_tx_vars.len() != before {
-            self.plan = OnceLock::new();
-        }
     }
 
     /// Sets when the plan has folded steps: for the tests, which compare
     /// the evaluation with and without them.
     pub(crate) fn set_folding(&mut self, folding: Folding) {
         self.folding = folding;
-        self.plan = OnceLock::new();
     }
 
     /// The error of a failed load or merge: all the errors collected so
-    /// far (as the C API reports them, see [`RulesSet::parser_error`]).
+    /// far (as the C API reports them, see [`RulesBuilder::parser_error`]).
     fn failed<T>(&self) -> Result<T, LoadError> {
         Err(LoadError { message: self.errors.clone() })
     }
@@ -126,7 +133,17 @@ impl RulesSet {
         self.failed()
     }
 
-    /// A driver to load rules into this rule set.
+    /// The parser errors collected so far (empty without errors).
+    pub fn parser_error(&self) -> String {
+        self.errors.clone()
+    }
+
+    /// Takes the parser errors collected so far.
+    pub(crate) fn take_parser_error(&mut self) -> String {
+        std::mem::take(&mut self.errors)
+    }
+
+    /// A driver to load rules into this configuration.
     fn driver(&self) -> Driver {
         let mut driver = Driver::new();
         driver.default_actions_taken = self.properties.default_actions.each_ref().map(|list| !list.is_empty());
@@ -137,7 +154,7 @@ impl RulesSet {
     pub fn load_from_uri(&mut self, uri: &str) -> Result<usize, LoadError> {
         let mut driver = self.driver();
         match driver.parse_file(uri) {
-            Ok(()) => self.merge(&driver.rules),
+            Ok(()) => self.append(driver.rules),
             Err(error) => self.fail(&error),
         }
     }
@@ -170,7 +187,7 @@ impl RulesSet {
     pub fn load_bytes(&mut self, rules: &[u8], reference: &str) -> Result<usize, LoadError> {
         let mut driver = self.driver();
         match driver.parse_bytes(rules, reference) {
-            Ok(()) => self.merge(&driver.rules),
+            Ok(()) => self.append(driver.rules),
             Err(error) => self.fail(&error),
         }
     }
@@ -191,42 +208,71 @@ impl RulesSet {
         self.load_with_ref(plain_rules, "")
     }
 
-    /// The parser errors collected so far (empty without errors).
-    pub fn parser_error(&self) -> String {
-        self.errors.clone()
-    }
-
-    /// Compiles the plan of the rule set now, instead of when its first
-    /// transaction evaluates a phase (working out what the rules do for
-    /// every transaction takes some milliseconds for a large rule set).
-    /// For a server to call once the rules are complete; loading or
-    /// merging more rules afterwards discards the plan.
-    pub fn prepare(&self) {
-        self.plan();
-    }
-
-    /// The plan of the rule set, compiled the first time it is needed
-    /// after the rules changed.
-    pub(crate) fn plan(&self) -> &Plan {
-        self.plan.get_or_init(|| Plan::compile(self))
-    }
-
-    /// Appends the rules of `from` and merges its properties. Returns the
-    /// number of rules appended. The properties are merged even when the
+    /// Appends the rules of `from` and merges its settings. Returns the
+    /// number of rules appended. The settings are merged even when the
     /// rules could not be (a duplicated id), and a failure to merge them is
     /// only recorded in the parser errors.
-    pub fn merge(&mut self, from: &RulesSet) -> Result<usize, LoadError> {
-        // The rules change: so does the plan.
-        self.plan = OnceLock::new();
-        self.declared_tx_vars.extend(from.declared_tx_vars.iter().cloned());
-        let appended = self.by_phase.append(&from.by_phase);
+    pub fn merge(&mut self, from: &Rules) -> Result<usize, LoadError> {
+        self.merge_parts(&from.properties, &from.by_phase, &from.declared_tx_vars)
+    }
+
+    /// Appends what a load parsed (see [`RulesBuilder::merge`]).
+    fn append(&mut self, loaded: RulesBuilder) -> Result<usize, LoadError> {
+        self.merge_parts(&loaded.properties, &loaded.by_phase, &loaded.declared_tx_vars)
+    }
+
+    fn merge_parts(
+        &mut self,
+        properties: &RulesSetProperties,
+        by_phase: &RulesByPhase,
+        declared_tx_vars: &BTreeSet<Vec<u8>>,
+    ) -> Result<usize, LoadError> {
+        self.declared_tx_vars.extend(declared_tx_vars.iter().cloned());
+        let appended = self.by_phase.append(by_phase);
         if let Err(e) = &appended {
             self.errors.push_str(e);
         }
-        if let Err(e) = RulesSetProperties::merge_properties(&from.properties, &mut self.properties) {
+        if let Err(e) = RulesSetProperties::merge_properties(properties, &mut self.properties) {
             self.errors.push_str(&e);
         }
         appended.or_else(|_| self.failed())
+    }
+
+    /// The rules, with their plan compiled (working out what the rules do
+    /// for every transaction takes some milliseconds for a large rule set).
+    pub fn build(self) -> Rules {
+        let plan = Plan::compile(&self);
+        Rules {
+            properties: self.properties,
+            by_phase: self.by_phase,
+            declared_tx_vars: self.declared_tx_vars,
+            folding: self.folding,
+            errors: self.errors,
+            plan,
+        }
+    }
+
+    pub fn dump(&self) {
+        self.by_phase.dump();
+    }
+}
+
+impl Rules {
+    /// A builder with these rules, to add more (the plan is compiled again
+    /// by [`RulesBuilder::build`]).
+    pub fn into_builder(self) -> RulesBuilder {
+        RulesBuilder {
+            properties: self.properties,
+            by_phase: self.by_phase,
+            folding: self.folding,
+            declared_tx_vars: self.declared_tx_vars,
+            errors: self.errors,
+        }
+    }
+
+    /// The plan the rules are evaluated by.
+    pub(crate) fn plan(&self) -> &Plan {
+        &self.plan
     }
 
     /// Writes `msg` to the debug log for the transaction `id` handling
@@ -246,26 +292,27 @@ mod tests {
     use crate::phases::Phase;
     use crate::transaction::Transaction;
 
-    /// `prepare` compiles the plan; more rules discard it.
+    /// The plan of built rules has a step for each of their rules, also
+    /// when more are loaded or merged into a builder made of them.
     #[test]
-    fn prepare_compiles_the_plan() {
-        let mut rules = RulesSet::new();
+    fn the_plan_is_the_one_of_the_rules_built() {
+        let steps = |rules: &Rules| rules.plan().for_phase(Phase::RequestHeaders).len();
+        let mut rules = RulesBuilder::new();
         rules.load("SecAction \"id:1,phase:1,pass,nolog,setvar:tx.a=1\"\n").unwrap();
-        assert!(rules.plan.get().is_none());
-        rules.prepare();
-        assert!(rules.plan.get().is_some());
+        let rules = rules.build();
+        assert_eq!(steps(&rules), 1);
+
+        let mut rules = rules.into_builder();
         rules.load("SecAction \"id:2,phase:1,pass,nolog\"\n").unwrap();
-        assert!(rules.plan.get().is_none());
-        let mut other = RulesSet::new();
+        let mut other = RulesBuilder::new();
         other.load("SecAction \"id:3,phase:1,pass,nolog\"\n").unwrap();
-        rules.prepare();
-        rules.merge(&other).unwrap();
-        assert!(rules.plan.get().is_none());
+        rules.merge(&other.build()).unwrap();
+        assert_eq!(steps(&rules.build()), 3);
     }
 
     #[test]
     fn load_errors() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         assert_eq!(rules.load("SecRuleEngine On\n"), Ok(0));
 
         let first = rules.load("SecRuleEngine Maybe\n").unwrap_err();
@@ -287,7 +334,7 @@ mod tests {
     /// the `LoadError` could be empty.)
     #[test]
     fn a_failed_remote_load_says_why() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let error = rules.load_remote("key", "nosuchscheme://localhost/rules.conf").unwrap_err();
         assert!(error.message().starts_with("nosuchscheme://localhost/rules.conf - Failed to download: "), "{error}");
         assert!(
@@ -301,7 +348,7 @@ mod tests {
     const LATIN1_RULES: &[u8] = b"SecRuleEngine On\nSecRule ARGS \"@rx \xe9t\xe9\" \"id:1,phase:1,deny,status:403\"\n";
 
     /// The status a `GET` of `uri` is denied with.
-    fn denied(rules: &RulesSet, uri: &[u8]) -> Option<u16> {
+    fn denied(rules: &Rules, uri: &[u8]) -> Option<u16> {
         let ms = crate::ModSecurity::new();
         let mut t = Transaction::new(&ms, rules, None);
         t.process_connection("127.0.0.1", 1, "127.0.0.1", 80);
@@ -312,8 +359,9 @@ mod tests {
 
     #[test]
     fn rules_that_are_not_utf8_load_and_match_their_bytes() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         assert_eq!(rules.load_bytes(LATIN1_RULES, "latin1.conf"), Ok(1));
+        let rules = rules.build();
         assert_eq!(denied(&rules, b"/?a=%E9t%E9"), Some(403));
         assert_eq!(denied(&rules, b"/?a=%C3%A9t%C3%A9"), None);
     }
@@ -326,11 +374,12 @@ mod tests {
         let path = dir.join(std::ffi::OsStr::from_bytes(b"r\xe8gles.conf"));
         std::fs::write(&path, LATIN1_RULES).unwrap();
 
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let loaded = rules.load_file(&path);
-        let missing = RulesSet::new().load_file(&dir.join(std::ffi::OsStr::from_bytes(b"absent\xe8.conf")));
+        let missing = RulesBuilder::new().load_file(&dir.join(std::ffi::OsStr::from_bytes(b"absent\xe8.conf")));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(loaded, Ok(1));
+        let rules = rules.build();
         assert_eq!(denied(&rules, b"/?a=%E9t%E9"), Some(403));
         let missing = missing.unwrap_err();
         assert!(missing.message().starts_with("Failed to open the file: "), "{missing}");
@@ -338,7 +387,7 @@ mod tests {
     }
 
     /// The status of the intervention after phase 2 for `/?a=x`.
-    fn status_of(rules: &RulesSet) -> Option<u16> {
+    fn status_of(rules: &Rules) -> Option<u16> {
         let ms = crate::ModSecurity::new();
         let mut t = Transaction::new(&ms, rules, None);
         t.process_uri(b"/?a=x", b"GET", b"1.1");
@@ -351,7 +400,7 @@ mod tests {
     /// only.
     #[test]
     fn a_skip_after_without_its_marker_ends_with_the_phase() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\n\
@@ -361,6 +410,7 @@ mod tests {
             )
             .unwrap();
         // Rule 2 is skipped; rule 3, in the next phase, is not.
+        let rules = rules.build();
         assert_eq!(status_of(&rules), Some(403));
     }
 
@@ -370,8 +420,9 @@ mod tests {
     #[test]
     fn ctl_rule_remove_by_id_removes_what_sec_rule_remove_by_id_removes() {
         let load = |rules_text: &str| {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules.load(&format!("SecRuleEngine On\n{rules_text}")).unwrap();
+            let rules = rules.build();
             status_of(&rules)
         };
         let chain = "SecRule ARGS \"@rx x\" \"id:10,phase:2,deny,status:403,chain\"\n\
@@ -395,7 +446,7 @@ mod tests {
     /// of the next phase.
     #[test]
     fn a_skip_ends_with_its_phase() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\n\
@@ -405,6 +456,7 @@ mod tests {
             )
             .unwrap();
         // Rule 2 is skipped; rule 3, in the next phase, is not.
+        let rules = rules.build();
         assert_eq!(status_of(&rules), Some(403));
     }
 
@@ -412,7 +464,7 @@ mod tests {
     fn a_skip_after_goes_on_to_its_marker_in_a_later_phase() {
         // The marker is before the skipping rule: in phase 2 it comes after
         // rule 3, which is skipped.
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\n\
@@ -421,6 +473,7 @@ mod tests {
                  SecAction \"id:1,phase:1,pass,nolog,skipAfter:END\"\n",
             )
             .unwrap();
+        let rules = rules.build();
         assert_eq!(status_of(&rules), None);
     }
 
@@ -430,20 +483,24 @@ mod tests {
     #[test]
     fn merged_default_actions_come_from_one_configuration() {
         let rule = "SecRuleEngine On\nSecRule ARGS \"@rx x\" \"id:1,phase:2,block\"\n";
-        let mut child = RulesSet::new();
+        let mut child = RulesBuilder::new();
         child.load(&format!("SecDefaultAction \"phase:2,log,deny,status:403\"\n{rule}")).unwrap();
-        let mut parent = RulesSet::new();
+        let mut parent = RulesBuilder::new();
         parent.load("SecDefaultAction \"phase:2,log,pass\"\n").unwrap();
+        let parent = parent.build();
         child.merge(&parent).unwrap();
+        let child = child.build();
         assert_eq!(status_of(&child), Some(403));
         assert_eq!(child.properties.default_actions[Phase::RequestBody.index()].actions.len(), 3, "log, deny, status");
 
         // Without one of its own, the child takes the parent's.
-        let mut child = RulesSet::new();
+        let mut child = RulesBuilder::new();
         child.load(rule).unwrap();
-        let mut parent = RulesSet::new();
+        let mut parent = RulesBuilder::new();
         parent.load("SecDefaultAction \"phase:2,log,deny,status:401\"\n").unwrap();
+        let parent = parent.build();
         child.merge(&parent).unwrap();
+        let child = child.build();
         assert_eq!(status_of(&child), Some(401));
     }
 
@@ -451,7 +508,7 @@ mod tests {
     /// into the same rule set as it is within one load.
     #[test]
     fn default_actions_once_per_phase_across_loads() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load("SecDefaultAction \"phase:2,log,deny,status:403\"\n").unwrap();
         // Another phase is fine.
         rules.load("SecDefaultAction \"phase:1,log,pass\"\n").unwrap();
@@ -464,6 +521,7 @@ mod tests {
         );
         // The first one stays.
         rules.load("SecRuleEngine On\nSecRule ARGS \"@rx x\" \"id:1,phase:2,block\"\n").unwrap();
+        let rules = rules.build();
         assert_eq!(status_of(&rules), Some(403));
     }
 }

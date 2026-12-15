@@ -263,7 +263,7 @@ impl ModSecurity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::RulesSet;
+    use crate::RulesBuilder;
     use modsecurity_collections::KeyExclusions;
     use modsecurity_native::regex::Regex;
     use modsecurity_types::variable_value::VariableValue;
@@ -343,7 +343,7 @@ mod tests {
                 }),
                 properties,
             );
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules
                 .load(
                     "SecRuleEngine On\n\
@@ -351,6 +351,7 @@ mod tests {
                      SecRule &IP:hits \"@eq 0\" \"id:2,phase:1,deny,status:403\"\n",
                 )
                 .unwrap();
+            let rules = rules.build();
             for _ in 0..3 {
                 let mut t = Transaction::new(&ms, &rules, None);
                 t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
@@ -378,13 +379,14 @@ mod tests {
                 sink.lock().unwrap().push(text.to_string());
             }
         }));
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\nSecAuditEngine On\nSecAuditLogType Serial\nSecAuditLog /dev/full\n\
                  SecAction \"id:1,phase:1,nolog,deny,status:403\"\n",
             )
             .unwrap();
+        let rules = rules.build();
         for _ in 0..3 {
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
@@ -414,7 +416,7 @@ mod tests {
                 sink.lock().unwrap().push(text.to_string());
             }
         }));
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\nSecDataDir {dir}\n\
@@ -423,6 +425,7 @@ mod tests {
                  SecRule IP:hits \"@ge 2\" \"id:2,phase:1,deny,status:403\"\n"
             ))
             .unwrap();
+        let rules = rules.build();
         let statuses: Vec<_> = (0..2)
             .map(|_| {
                 let mut t = Transaction::new(&ms, &rules, None);

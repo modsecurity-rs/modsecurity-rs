@@ -115,11 +115,11 @@ impl Actions {
 
 #[cfg(test)]
 mod tests {
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
 
     /// The actions of the first rule of `conf`, as they run on a match.
     fn on_match(conf: &str) -> (Vec<String>, Vec<String>) {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(conf).unwrap();
         let entry = &rules.by_phase.for_phase(crate::phases::Phase::RequestHeaders)[0];
         let actions = entry.as_rule().unwrap().actions();
@@ -143,7 +143,7 @@ mod tests {
     /// A rule has one severity, logdata, msg and disruptive action.
     #[test]
     fn the_last_one_counts() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load("SecRule ARGS \"@rx x\" \"id:1,phase:1,deny,msg:'first',severity:2,pass,msg:'second',severity:5\"")
             .unwrap();

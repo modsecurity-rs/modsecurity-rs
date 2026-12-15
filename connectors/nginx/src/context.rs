@@ -4,7 +4,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use modsecurity::{ModSecurity, RulesSet, Transaction};
+use modsecurity::{ModSecurity, Rules, RulesBuilder, Transaction};
 use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
 
 use crate::intervention::Intervention;
@@ -125,7 +125,7 @@ pub struct MainConf {
 /// `ngx_flag_t` so that nginx's `ngx_conf_set_flag_slot` sets them (and
 /// reports errors) exactly as for the C module.
 pub struct LocConf {
-    pub rules_set: RulesSet,
+    pub rules_set: LevelRules,
     pub enable: ngx_flag_t,
     pub use_error_log: ngx_flag_t,
     /// `modsecurity_transaction_id` of this level, or the one it inherits.
@@ -138,6 +138,47 @@ pub struct LocConf {
     /// (null until merged). Two locations with the same one have the same
     /// rules.
     pub rules_of: *const LocConf,
+}
+
+/// The rules of a configuration level: loaded by its `modsecurity_rules*`
+/// directives, then built when the configuration is merged (a level's own
+/// when it is enabled, a parent's when a child merges them).
+#[derive(Default)]
+pub struct LevelRules {
+    builder: Option<RulesBuilder>,
+    built: Option<Rules>,
+}
+
+impl LevelRules {
+    /// The builder, to load or merge into.
+    pub fn builder(&mut self) -> &mut RulesBuilder {
+        if let Some(rules) = self.built.take() {
+            self.builder = Some(rules.into_builder());
+        }
+        self.builder.get_or_insert_with(RulesBuilder::new)
+    }
+
+    /// The rules, built now if they are not yet.
+    pub fn build(&mut self) -> &Rules {
+        if self.built.is_none() {
+            self.built = Some(self.builder.take().unwrap_or_default().build());
+        }
+        self.built.as_ref().expect("built above")
+    }
+
+    /// The rules, when they are built.
+    pub fn built(&self) -> Option<&Rules> {
+        self.built.as_ref()
+    }
+
+    #[cfg(feature = "ddebug")]
+    pub fn dump(&self) {
+        match (&self.built, &self.builder) {
+            (Some(rules), _) => rules.dump(),
+            (None, Some(builder)) => builder.dump(),
+            (None, None) => {}
+        }
+    }
 }
 
 impl LocConf {
@@ -238,7 +279,9 @@ impl Ctx {
         // request pool cleanup, before the configuration can go away.
         let ms: &'static ModSecurity = unsafe { &*ptr::addr_of!(main.modsec) };
         // SAFETY: as above.
-        let rules: &'static RulesSet = unsafe { &*ptr::addr_of!(conf.rules_set) };
+        // An enabled level's rules are built when its configuration is
+        // merged.
+        let rules: &'static Rules = unsafe { &*ptr::addr_of!(conf.rules_set) }.built()?;
         let log = Some(Box::new(request.log()) as Box<dyn core::any::Any + Send>);
 
         // The complex values of the configuration are evaluated before the

@@ -6,7 +6,7 @@
 //! `SecRuleRemoveById`, `...ByTag` and `...ByMsg` decide whether it runs
 //! at all. All of these are directives of the rule set, so the answer is
 //! the same for every transaction: [`Plan::compile`] works it out when
-//! the rule set is first used (see [`RulesSet::plan`]) and the evaluation
+//! the rule set is first used (see [`Rules::plan`]) and the evaluation
 //! follows the plan.
 //!
 //! What a transaction changes while it runs (`ctl:ruleRemoveById`,
@@ -39,7 +39,7 @@ use crate::actions::set_var::SetVar;
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule, RuleKind, Stage, stage};
-use crate::rules_set::RulesSet;
+use crate::rules_set::RulesBuilder;
 use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
 use crate::variables::variable::Variable;
@@ -227,7 +227,7 @@ impl Replaced {
 }
 
 impl Plan {
-    pub(crate) fn compile(rules: &RulesSet) -> Plan {
+    pub(crate) fn compile(rules: &RulesBuilder) -> Plan {
         let phases = Phase::ALL
             .map(|phase| rules.by_phase.for_phase(phase).iter().map(|entry| Step::compile(entry, rules)).collect());
         let mut plan = Plan { phases, folded: Default::default(), relied_on: BTreeSet::new() };
@@ -237,7 +237,7 @@ impl Plan {
             Folding::Always => true,
         };
         if folds {
-            let report = analysis::analyze_plan(&plan, rules);
+            let report = analysis::analyze_plan(&plan, &rules.properties, &rules.declared_tx_vars);
             for phase in &report.phases {
                 plan.folded[phase.phase.index()] = fold(plan.for_phase(phase.phase), &phase.rules);
             }
@@ -340,7 +340,7 @@ fn fold(steps: &[Step], reports: &[RuleReport]) -> Option<Vec<Step>> {
 }
 
 impl Step {
-    fn compile(entry: &Entry, rules: &RulesSet) -> Step {
+    fn compile(entry: &Entry, rules: &RulesBuilder) -> Step {
         let rule = match entry {
             Entry::Marker(marker) => return Step::Marker { name: marker.name.clone() },
             Entry::Rule(rule) => rule,
@@ -376,7 +376,7 @@ impl Step {
 }
 
 impl Link {
-    pub(crate) fn compile(rule: &Rule, rules: &RulesSet) -> Link {
+    pub(crate) fn compile(rule: &Rule, rules: &RulesBuilder) -> Link {
         let transformations = Self::transformations(rule, rules);
         let skips_plain = matches!(rule.kind(), RuleKind::SecRule(r)
             if !r.operator.is_negated() && r.operator.op.never_matches_plain())
@@ -473,7 +473,7 @@ impl Link {
         rule.actions().after_tags().iter().filter(move |a| !replaced.replaces(a))
     }
 
-    fn transformations(rule: &Rule, rules: &RulesSet) -> Vec<Transformation> {
+    fn transformations(rule: &Rule, rules: &RulesBuilder) -> Vec<Transformation> {
         let mut list = Vec::new();
         let own = rule.transformations();
 
@@ -520,17 +520,18 @@ mod plain_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules_set::Rules;
     use crate::test_support::status_of;
 
-    fn rules(conf: &str) -> RulesSet {
-        let mut rules = RulesSet::new();
+    fn rules(conf: &str) -> Rules {
+        let mut rules = RulesBuilder::new();
         rules.load(conf).unwrap();
-        rules
+        rules.build()
     }
 
     /// The plan of the rules of phase 1: `removed` or the transformation
     /// path and the targets of each rule of the chain.
-    fn phase1(rules: &RulesSet) -> Vec<String> {
+    fn phase1(rules: &Rules) -> Vec<String> {
         let describe = |rule: &Rule, link: &Link| {
             let own = rule.as_sec_rule().map_or(&[][..], |r| &r.variables);
             let targets = link.targets.iter().map(|&i| own[i].full_name());
@@ -751,17 +752,18 @@ mod tests {
 
     #[test]
     fn a_new_load_makes_a_new_plan() {
-        let mut rules = rules(r#"SecRule ARGS "@rx x" "id:1,phase:1,pass""#);
+        let rules = rules(r#"SecRule ARGS "@rx x" "id:1,phase:1,pass""#);
         assert_eq!(phase1(&rules), ["[] ARGS"]);
+        let mut rules = rules.into_builder();
         rules.load("SecRuleRemoveById 1\nSecRule ARGS \"@rx x\" \"id:2,phase:1,pass,t:trim\"").unwrap();
-        assert_eq!(phase1(&rules), ["removed by an SecRuleRemove", "[t:trim] ARGS"]);
+        assert_eq!(phase1(&rules.build()), ["removed by an SecRuleRemove", "[t:trim] ARGS"]);
     }
 }
 
 #[cfg(test)]
 mod exclusion_tests {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
 
     /// The status of a request for `uri` with the cookie `cookie` under
@@ -773,13 +775,14 @@ mod exclusion_tests {
     /// The same with the targets `targets`.
     fn status_of(targets: &str, update: &str, uri: &str, cookie: &str) -> Option<u16> {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\n\
                  SecRule {targets} \"@rx .\" \"id:1,phase:1,deny,status:403\"\n{update}"
             ))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(uri.as_bytes(), b"GET", b"1.1");
         if !cookie.is_empty() {

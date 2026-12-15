@@ -10,7 +10,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use modsecurity::{ModSecurity, RulesSet, Transaction};
+use modsecurity::{ModSecurity, RulesBuilder, Transaction};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
@@ -106,7 +106,7 @@ fn bench(c: &mut Criterion) {
     std::fs::create_dir_all(&uploads).expect("the upload directory");
     let ms = ModSecurity::new();
     for case in cases() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let config = format!(
             "SecRuleEngine On\nSecRequestBodyAccess On\nSecRequestBodyLimit 134217728\n\
              SecRequestBodyNoFilesLimit 134217728\nSecUploadDir {}\n{}\n\
@@ -122,6 +122,7 @@ fn bench(c: &mut Criterion) {
             eprintln!("{}: not run: {error:?}", case.name);
             continue;
         }
+        let rules = rules.build();
         let (group, name) = case.name.split_once('/').expect("group/name");
         let mut group = c.benchmark_group(group);
         group.throughput(Throughput::Bytes(case.body.len() as u64));

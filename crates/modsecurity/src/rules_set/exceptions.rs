@@ -232,7 +232,7 @@ mod tests {
         let rule = "SecRule ARGS \"@rx x\" \"id:1,phase:1,pass\"\n";
         let updates = "SecRuleUpdateActionById 1 \"tag:'first'\"\nSecRuleUpdateActionById 1 \"tag:'second',tag:'third'\"\n\
                        SecRuleUpdateTargetById 1 \"REQUEST_URI\"\nSecRuleUpdateTargetById 1 \"REQUEST_METHOD\"\n";
-        let describe = |rules: &crate::RulesSet| {
+        let describe = |rules: &crate::Rules| {
             let ex = &rules.properties.exceptions;
             let tags: Vec<String> = ex
                 .added_actions(Some(1))
@@ -247,15 +247,18 @@ mod tests {
         };
         // In one load, in two, and merged into another rule set twice
         // over (as a connector does for nested locations).
-        let mut one = crate::RulesSet::new();
+        let mut one = crate::RulesBuilder::new();
         one.load(&format!("{rule}{updates}")).unwrap();
-        let mut two = crate::RulesSet::new();
+        let mut two = crate::RulesBuilder::new();
         two.load(rule).unwrap();
         two.load(updates).unwrap();
-        let mut outer = crate::RulesSet::new();
+        let mut outer = crate::RulesBuilder::new();
+        let two = two.build();
         outer.merge(&two).unwrap();
-        let mut inner = crate::RulesSet::new();
+        let mut inner = crate::RulesBuilder::new();
+        let outer = outer.build();
         inner.merge(&outer).unwrap();
+        let (one, inner) = (one.build(), inner.build());
         for rules in [&one, &two, &outer, &inner] {
             assert_eq!(describe(rules), ("first,second,third".to_string(), "REQUEST_URI|REQUEST_METHOD".to_string()));
         }
@@ -296,7 +299,7 @@ mod tests {
     #[test]
     fn update_action_by_id_refuses_what_makes_the_rule() {
         let load = |actions: &str| {
-            let mut rules = crate::RulesSet::new();
+            let mut rules = crate::RulesBuilder::new();
             rules.load(&format!(
                 "SecRule ARGS \"@rx x\" \"id:1,phase:1,pass\"\nSecRuleUpdateActionById 1 \"{actions}\"\n"
             ))

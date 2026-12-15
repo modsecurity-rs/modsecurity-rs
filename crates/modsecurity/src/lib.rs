@@ -1,19 +1,21 @@
 //! libmodsecurity v3, the ModSecurity web application firewall engine, in
 //! Rust.
 //!
-//! The API is a [`ModSecurity`] engine instance, the [`RulesSet`] loaded
-//! from SecLang configuration, and one inspection per HTTP exchange:
+//! The API is a [`ModSecurity`] engine instance, the [`Rules`] a
+//! [`RulesBuilder`] loads from SecLang configuration, and one inspection
+//! per HTTP exchange:
 //! [`inspection`] takes it stage by stage (the connection, the request
 //! head and body, the response head and body) and each step answers with
 //! the next stage or with the decision to interrupt the exchange.
 //!
 //! ```no_run
 //! use modsecurity::inspection::{Blocked, Inspection};
-//! use modsecurity::{ModSecurity, RulesSet};
+//! use modsecurity::{ModSecurity, RulesBuilder};
 //!
 //! let engine = ModSecurity::new();
-//! let mut rules = RulesSet::new();
+//! let mut rules = RulesBuilder::new();
 //! rules.load_from_uri("rules.conf").expect("valid rules");
+//! let rules = rules.build();
 //!
 //! let outcome = (|| {
 //!     let (client, server) = ("127.0.0.1:12345".parse().unwrap(), "127.0.0.1:80".parse().unwrap());
@@ -43,7 +45,7 @@ pub use crate::instance::{
 };
 pub use crate::intervention::Intervention;
 pub use crate::rule::message::RuleMessage;
-pub use crate::rules_set::{LoadError, RulesSet};
+pub use crate::rules_set::{LoadError, Rules, RulesBuilder};
 pub use crate::transaction::Transaction;
 
 pub(crate) mod actions;
@@ -100,7 +102,7 @@ pub mod internal {
     }
     pub use modsecurity_native::regex::Regex;
 
-    use crate::{DebugLog, RuleMessage, RulesSet, Transaction};
+    use crate::{DebugLog, RuleMessage, Rules, RulesBuilder, Transaction};
 
     /// `@detectSQLi` and `@detectXSS` with a detector whose parser fails on
     /// every input (the unit suite's `libinjection_override: error`);
@@ -134,12 +136,12 @@ pub mod internal {
 
     /// Sets when the plan of `rules` has folded steps, for the tests that
     /// compare the evaluation with and without them.
-    pub fn set_folding(rules: &mut RulesSet, folding: Folding) {
+    pub fn set_folding(rules: &mut RulesBuilder, folding: Folding) {
         rules.set_folding(folding);
     }
 
     /// Whether the plan of `rules` has folded steps.
-    pub fn plan_is_folded(rules: &RulesSet) -> bool {
+    pub fn plan_is_folded(rules: &Rules) -> bool {
         rules.plan().is_folded()
     }
 
@@ -148,23 +150,23 @@ pub mod internal {
         t.collections.tx.get(key)
     }
 
-    /// The debug log the rules were created with (`RulesSet::with_debug_log`).
-    pub fn debug_log(rules: &RulesSet) -> Option<&dyn DebugLog> {
+    /// The debug log the rules were created with (`RulesBuilder::with_debug_log`).
+    pub fn debug_log(rules: &Rules) -> Option<&dyn DebugLog> {
         rules.properties.debug_log.custom_log()
     }
 
     /// The path of `SecAuditLog`.
-    pub fn audit_log_path(rules: &RulesSet) -> &str {
+    pub fn audit_log_path(rules: &Rules) -> &str {
         &rules.properties.audit_log.path1
     }
 
     /// Takes the parser errors collected so far.
-    pub fn take_parser_error(rules: &mut RulesSet) -> String {
-        std::mem::take(&mut rules.errors)
+    pub fn take_parser_error(rules: &mut RulesBuilder) -> String {
+        rules.take_parser_error()
     }
 }
 
-/// Connectors share one `ModSecurity` and one `RulesSet` between worker
+/// Connectors share one `ModSecurity` and one `Rules` between worker
 /// threads and may move transactions between threads; this keeps those
 /// guarantees checked at compile time.
 #[cfg(test)]
@@ -173,7 +175,8 @@ fn thread_safety() {
     fn send_sync<T: Send + Sync>() {}
     fn send<T: Send>() {}
     send_sync::<instance::ModSecurity>();
-    send_sync::<rules_set::RulesSet>();
+    send_sync::<rules_set::Rules>();
+    send::<rules_set::RulesBuilder>();
     send::<transaction::Transaction<'static>>();
 }
 

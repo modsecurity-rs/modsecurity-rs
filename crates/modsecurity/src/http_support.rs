@@ -98,12 +98,12 @@ impl Intervention {
 mod tests {
     use super::*;
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::{Rules, RulesBuilder};
 
-    fn rules(conf: &str) -> RulesSet {
-        let mut rules = RulesSet::new();
+    fn rules(conf: &str) -> Rules {
+        let mut rules = RulesBuilder::new();
         rules.load(&format!("SecRuleEngine On\n{conf}")).unwrap();
-        rules
+        rules.build()
     }
 
     #[test]

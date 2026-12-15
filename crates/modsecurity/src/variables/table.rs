@@ -273,14 +273,15 @@ fn names_are_unique() {
 mod tests {
     use crate::instance::ModSecurity;
     use crate::lua::lookup::{first_value, values};
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
     use crate::variables::{VariableSelector, new_variable};
 
     #[test]
     fn seclang_and_lua_lookups_differ_as_in_cxx() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.vars.resource.set(b"setrsc-value", 0);
         t.vars.multipart_lf_line.set(b"1", 0);

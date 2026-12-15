@@ -127,10 +127,10 @@ mod tests {
     #[test]
     fn matched_var_has_the_origin_of_its_value() {
         use crate::instance::ModSecurity;
-        use crate::rules_set::RulesSet;
+        use crate::rules_set::RulesBuilder;
         use crate::transaction::Transaction;
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\n\
@@ -138,6 +138,7 @@ mod tests {
                  SecRule MATCHED_VAR \"@rx .\" \"\"\n",
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/?a=1&b=2&c=3", b"GET", b"1.1");
         t.process_request_headers();

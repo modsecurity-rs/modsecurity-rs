@@ -161,7 +161,7 @@ mod tests {
     use crate::actions::set_var::Collection;
     use crate::instance::ModSecurity;
     use crate::rule::{Rule, RuleKind};
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::test_support::rules_with_log;
     use crate::transaction::Transaction;
     use crate::variables::variable_value::VariableValue;
@@ -359,7 +359,8 @@ mod tests {
     #[test]
     fn transaction_variables() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
         t.process_uri(b"/path/file.php?a=1&b=2&a=3", b"GET", b"1.1");
@@ -412,7 +413,8 @@ mod tests {
     #[test]
     fn tx_collection() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.collections.tx.set(b"score", b"5");
         t.collections.tx.set(b"other", b"7");
@@ -434,6 +436,7 @@ mod tests {
         let ms = ModSecurity::new();
         let (mut rules, _log) = rules_with_log();
         rules.properties.settings.web_app_id = Some("app".to_string());
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         // The persistent collections may live on disk (LMDB): use keys
         // unique to this run.
@@ -471,7 +474,7 @@ mod tests {
     #[test]
     fn rule_variable_walks_the_chain() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
         use crate::actions::seclang::RuleActions;
         use crate::rule::RuleProperty;
         let properties = vec![RuleProperty::Id(10), RuleProperty::Rev("3".to_string())];
@@ -482,6 +485,7 @@ mod tests {
         parent.chain_to(child);
         let child = parent.next_in_chain().unwrap();
 
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         // Outside of the chain evaluation the child has no parent.
         assert!(eval(&var("RULE", sel_key("id")), &t, Some(child)).is_empty());
@@ -514,7 +518,8 @@ mod tests {
     #[test]
     fn env_variable() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.variable_envs.insert(b"modfoo".to_vec(), b"bar".to_vec());
         // A variable of the process: cargo sets this one for tests.
@@ -541,7 +546,8 @@ mod tests {
     #[test]
     fn remote_user() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         assert!(eval(&var("REMOTE_USER", sel_none()), &t, None).is_empty());
         assert_eq!(computed::remote_user_name(&t), b"");
@@ -560,6 +566,7 @@ mod tests {
         let ms = ModSecurity::new();
         let (mut rules, _log) = rules_with_log();
         rules.properties.settings.web_app_id = Some("bisteka".to_string());
+        let rules = rules.build();
         let t = Transaction::new(&ms, &rules, None);
 
         assert_eq!(eval(&var("MODSEC_BUILD", sel_none()), &t, None), vec![("MODSEC_BUILD".into(), "030017100".into())]);
@@ -593,7 +600,8 @@ mod tests {
     #[test]
     fn duration_is_the_elapsed_time() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let t = Transaction::new(&ms, &rules, None);
         let duration = || {
             let values = eval(&var("DURATION", sel_none()), &t, None);
@@ -616,7 +624,7 @@ mod tests {
     #[test]
     fn invalid_selector_regexes_refuse_the_configuration() {
         let refused = |conf: &str| {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             let error = rules.load(conf).expect_err(conf);
             assert!(error.message().contains("Invalid regular expression: ("), "{conf}: {error}");
         };
@@ -630,7 +638,7 @@ mod tests {
         refused("SecAuditLogRelevantStatus \"(\"");
 
         // Valid ones load; ENV and XML take the text between the slashes as a key.
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load("SecRule ARGS:/^a(b)?$/|!ARGS:/c+/|ENV:/(/|XML:/(/ \"@rx x\" \"id:1,phase:1,pass\"").unwrap();
         assert_eq!(new_variable("ARGS", sel_re("(")).unwrap_err(), VariableError::InvalidRegex("(".into()));
     }

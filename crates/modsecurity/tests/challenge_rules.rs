@@ -1,7 +1,7 @@
 //! The rules of `rules/challenge.conf`, on requests: who gets the
 //! challenge page, who is denied, and who goes through.
 
-use modsecurity::{ModSecurity, RulesSet, Transaction};
+use modsecurity::{ModSecurity, Rules, RulesBuilder, Transaction};
 use sha2::{Digest, Sha256};
 
 const RULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rules/challenge.conf");
@@ -12,11 +12,11 @@ const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 
 const GOOGLEBOT: &str = "66.249.64.1";
 
 /// `rules/challenge.conf` after `before`, with little work to solve.
-fn rules(before: &str) -> RulesSet {
-    let mut rules = RulesSet::new();
+fn rules(before: &str) -> Rules {
+    let mut rules = RulesBuilder::new();
     let conf = format!("SecRuleEngine On\nSecChallengeDifficulty 8\n{before}\nInclude {RULES}\n");
     rules.load(&conf).unwrap_or_else(|e| panic!("{conf}: {e}"));
-    rules
+    rules.build()
 }
 
 struct Request<'r> {
@@ -87,7 +87,7 @@ impl Answer {
     }
 }
 
-fn run(rules: &RulesSet, r: &Request<'_>) -> Answer {
+fn run(rules: &Rules, r: &Request<'_>) -> Answer {
     let ms = ModSecurity::new();
     let mut t = Transaction::new(&ms, rules, None);
     t.process_connection(r.ip, 40000, "10.0.0.2", 443);

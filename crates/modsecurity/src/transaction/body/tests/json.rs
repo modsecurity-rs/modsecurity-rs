@@ -13,6 +13,7 @@ mod tests {
         if let Some(l) = limit {
             rules.properties.settings.arguments_limit = Some(parse_config_number(l).unwrap());
         }
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(BodyProcessor::Json));
         let mut l = Vec::new();
         t.vars.args.resolve(&mut l);
@@ -80,6 +81,7 @@ mod tests {
                  SecRule REQBODY_ERROR \"!@eq 0\" \"id:200002,phase:2,pass,log,logdata:'%{reqbody_error_msg}'\"",
             )
             .unwrap();
+        let rules = rules.build();
         let logged = |body: &[u8]| {
             let headers: &[(&[u8], &[u8])] = &[(b"Content-Type", b"application/json")];
             let t = run(&ms, &rules, headers, body, Some(BodyProcessor::Json));
@@ -126,6 +128,7 @@ mod tests {
         let body = format!("{{\"{}\":[{values}]}}", "k".repeat(64 << 10));
         let ms = ModSecurity::new();
         let rules = new_rules();
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body.as_bytes(), Some(BodyProcessor::Json));
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
@@ -143,6 +146,7 @@ mod tests {
     fn repeated_processing_starts_from_nothing() {
         let ms = ModSecurity::new();
         let rules = new_rules();
+        let rules = rules.build();
         let mut t = run(&ms, &rules, &[], br#"{"a":[1,2"#, Some(BodyProcessor::Json));
         let error = t.vars.reqbody_error_msg.value().to_vec();
         assert_eq!(error, b"JSON parsing error: parse error: premature EOF");
@@ -163,6 +167,7 @@ mod tests {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.request_body_json_depth_limit = Some(0);
+        let rules = rules.build();
         let mut t = run(&ms, &rules, &[], b"[]", Some(BodyProcessor::Json));
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         assert!(t.vars.reqbody_error_msg.value().ends_with(b". Parsing depth limit exceeded"));

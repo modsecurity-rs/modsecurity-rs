@@ -2,17 +2,17 @@
 
 use crate::instance::ModSecurity;
 use crate::intervention::PendingIntervention;
-use crate::rules_set::RulesSet;
+use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 /// The document of the tests (`test/test-cases/data/openapi-pets.yaml`).
 const PETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/openapi-pets.yaml");
 
-fn rules(conf: &str) -> RulesSet {
+fn rules(conf: &str) -> Rules {
     let mut rules = crate::test_support::rules();
     let conf = format!("SecRuleEngine On\nSecRequestBodyAccess On\nSecOpenApiSpec {PETS}\n{conf}");
     rules.load(&conf).unwrap_or_else(|e| panic!("{conf}: {e}"));
-    rules
+    rules.build()
 }
 
 /// Runs a request up to (and including) the request body phase, as a
@@ -20,7 +20,7 @@ fn rules(conf: &str) -> RulesSet {
 /// `t.outcome`.
 fn run<'a>(
     ms: &'a ModSecurity,
-    rules: &'a RulesSet,
+    rules: &'a Rules,
     method: &str,
     uri: &str,
     headers: &[(&str, &str)],
@@ -167,6 +167,7 @@ fn without_a_document_the_variables_are_empty() {
     let ms = ModSecurity::new();
     let mut rules = crate::test_support::rules();
     rules.load("SecRuleEngine On\nSecRequestBodyAccess On").unwrap();
+    let rules = rules.build();
     let t = run(&ms, &rules, "GET", "/pets?limit=x", &[], b"");
     assert_eq!(summary(&t), ("".into(), "".into(), "".into(), vec![]));
 }
@@ -182,9 +183,10 @@ fn a_json_document() {
             "paths": {"/a": {"get": {"responses": {"200": {"description": "ok"}}}}}}"#,
     )
     .unwrap();
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules.load(&format!("SecRuleEngine On\nSecOpenApiSpec {}", file.display())).unwrap();
     let ms = ModSecurity::new();
+    let rules = rules.build();
     let t = run(&ms, &rules, "GET", "/a", &[], b"");
     assert_eq!(t.vars.openapi_operation.value(), b"/a");
     std::fs::remove_dir_all(dir).unwrap();
@@ -192,11 +194,11 @@ fn a_json_document() {
 
 #[test]
 fn a_document_that_does_not_load_is_a_configuration_error() {
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     let error = rules.load("SecOpenApiSpec /nonexistent/spec.yaml").unwrap_err().to_string();
     assert!(error.contains("/nonexistent/spec.yaml"), "{error}");
 
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let error = rules.load(&format!("SecOpenApiSpec {file}")).unwrap_err().to_string();
     assert!(error.contains("Failed to load the OpenAPI document"), "{error}");
@@ -208,7 +210,7 @@ const RULES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rules/openapi.co
 /// The status the request is denied with under the rules file, `None` when
 /// it is let through; and the intervention's log line.
 fn rules_file_status(
-    rules: &RulesSet,
+    rules: &Rules,
     method: &str,
     uri: &str,
     headers: &[(&str, &str)],

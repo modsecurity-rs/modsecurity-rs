@@ -4,8 +4,9 @@ use crate::catch_panic;
 use crate::cstr::{self, bytes};
 use crate::intervention::ModSecurityIntervention;
 use crate::modsecurity::CLogData;
+use crate::rules_set::RulesSet;
 use engine::ModSecurity;
-use engine::RulesSet;
+use engine::Rules;
 use engine::Transaction;
 use std::ffi::{c_char, c_int, c_uchar, c_void};
 use std::ptr;
@@ -65,10 +66,12 @@ unsafe fn slice<'a>(p: *const c_uchar, len: usize) -> &'a [u8] {
 ///
 /// # Safety
 /// `ms` and `rules` must be null or valid, and outlive the transaction.
-unsafe fn instance(ms: *mut ModSecurity, rules: *mut RulesSet) -> Option<(&'static ModSecurity, &'static RulesSet)> {
+unsafe fn instance(ms: *mut ModSecurity, rules: *mut RulesSet) -> Option<(&'static ModSecurity, &'static Rules)> {
     // SAFETY: per the contract; the C API caller keeps both alive for as
-    // long as the transaction (see `CTransaction`).
-    unsafe { Some((ms.as_ref()?, rules.as_ref()?)) }
+    // long as the transaction (see `CTransaction`), and does not change the
+    // rules while it is alive.
+    let (ms, rules) = unsafe { (ms.as_ref()?, rules.as_ref()?) };
+    Some((ms, rules.rules()))
 }
 
 /// Returns NULL when `ms` or `rules` is NULL.

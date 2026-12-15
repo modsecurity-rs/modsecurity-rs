@@ -134,7 +134,7 @@ pub(crate) fn evaluate(selector: &Selector, t: &Transaction<'_>, rule: Option<&R
 #[cfg(test)]
 mod tests {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
 
     /// The macros of `RULE` give the rule's properties in every string of
@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn rule_macros_in_the_strings_of_a_rule() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 r#"
@@ -159,6 +159,7 @@ mod tests {
         "#,
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();

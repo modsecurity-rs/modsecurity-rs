@@ -1,7 +1,7 @@
 //! The configuration of a rule set: the values set by the SecLang
 //! directives.
 //!
-//! The parser's `Driver` and the [`RulesSet`](super::RulesSet) each hold a
+//! The parser's `Driver` and the [`Rules`](super::Rules) each hold a
 //! [`RulesSetProperties`]; [`RulesSetProperties::merge_properties`] merges
 //! one into the other.
 

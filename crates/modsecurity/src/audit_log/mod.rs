@@ -427,8 +427,8 @@ mod tests {
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
     use crate::rule::{Rule, RuleKind};
-    use crate::rules_set::RulesSet;
     use crate::rules_set::properties::RuleEngine;
+    use crate::rules_set::{Rules, RulesBuilder};
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
@@ -447,7 +447,7 @@ mod tests {
 
     /// Runs one transaction (a POST with two request headers and a 200
     /// response) through logging; `f` is called before the logging phase.
-    fn run(rules: &RulesSet, id: &str, f: impl FnOnce(&mut Transaction<'_>)) {
+    fn run(rules: &Rules, id: &str, f: impl FnOnce(&mut Transaction<'_>)) {
         let ms = ModSecurity::new();
         let mut t = Transaction::with_id(&ms, rules, id, None);
         t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
@@ -461,15 +461,15 @@ mod tests {
         t.process_logging();
     }
 
-    fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> RulesSet {
-        let mut rules = RulesSet::new();
+    fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> Rules {
+        let mut rules = RulesBuilder::new();
         rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
         let mut from = AuditLog::new();
         from.set_status(AuditLogStatus::On);
         from.set_parts("ABFHZ");
         configure(&mut from);
         rules.properties.audit_log.merge(&from).unwrap();
-        rules
+        rules.build()
     }
 
     /// Replaces the boundary and the date so that entries can be compared.
@@ -897,7 +897,8 @@ mod tests {
     #[test]
     fn json_entry_has_the_time_in_utc_iso8601() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.time_stamp = 1_700_000_000;
         let json = String::from_utf8(format::json(&t, Parts::A)).unwrap();
@@ -914,10 +915,11 @@ mod tests {
     #[test]
     fn the_json_entry_is_valid_utf8() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let conf = "SecRuleEngine On\nSecRequestBodyAccess On\nSecResponseBodyAccess On\n\
             SecRule ARGS:a \"@rx .\" \"id:1,phase:2,pass,log,msg:'m %{MATCHED_VAR}',logdata:'%{MATCHED_VAR}'\"";
         rules.load(conf).unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/p\xff?a=q\xfe", b"POST", b"1.1");
         t.add_request_header(b"Host", b"h\xfd");
@@ -954,8 +956,9 @@ mod tests {
     #[test]
     fn repeated_headers_are_one_key_of_the_json_entry() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,sanitiseRequestHeader:X-Token\"").unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         for (name, value) in [

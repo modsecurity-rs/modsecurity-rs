@@ -98,11 +98,13 @@ Two ways:
 
 ```rust
 use modsecurity::inspection::Inspection;
-use modsecurity::{ModSecurity, RulesSet};
+use modsecurity::{ModSecurity, RulesBuilder};
 
 let engine = ModSecurity::new();
-let mut rules = RulesSet::new();
+let mut rules = RulesBuilder::new();
 rules.load_from_uri("modsecurity.conf").ok();
+// The rules transactions run: they do not change any more.
+let rules = rules.build();
 
 // Each step returns `Err(Blocked)` when the rules interrupt the exchange.
 let outcome = (|| {

@@ -2,17 +2,17 @@
 /// as the regression test harness does, with a debug log kept in memory.
 pub(crate) mod test_support {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::{Rules, RulesBuilder};
     pub use crate::test_support::CaptureLog;
     use crate::transaction::{BodyProcessor, Transaction};
 
-    /// A rule set with an in-memory debug log at level 9.
-    pub fn new_rules() -> RulesSet {
+    /// A configuration with an in-memory debug log at level 9.
+    pub fn new_rules() -> RulesBuilder {
         crate::test_support::rules()
     }
 
     /// The messages logged so far.
-    pub fn log(rules: &RulesSet) -> Vec<String> {
+    pub fn log(rules: &Rules) -> Vec<String> {
         CaptureLog::lines_of(rules)
     }
 
@@ -20,7 +20,7 @@ pub(crate) mod test_support {
     /// request body phase; `processor` mimics `ctl:requestBodyProcessor`.
     pub fn run<'a>(
         ms: &'a ModSecurity,
-        rules: &'a RulesSet,
+        rules: &'a Rules,
         headers: &[(&[u8], &[u8])],
         body: &[u8],
         processor: Option<BodyProcessor>,
@@ -69,6 +69,7 @@ BINARYDATA\r\n\
         let ms = ModSecurity::new();
         let rules = new_rules();
         let ct = ct("0000");
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
         assert_eq!(t.vars.args.resolve_first(b"name").unwrap(), b"Brian Rectanus");
         assert_eq!(t.vars.args_post.resolve_first(b"email").unwrap(), b"brian.rectanus@breach.com");
@@ -91,6 +92,7 @@ BINARYDATA\r\n\
         let rules = new_rules();
         let ct = ct("0000");
         let body = b"--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         assert_eq!(t.vars.reqbody_error_msg.value(), b"Multipart parsing error: Multipart: Final boundary missing.");
@@ -111,6 +113,7 @@ BINARYDATA\r\n\
         for (header, err) in cases {
             let ms = ModSecurity::new();
             let rules = new_rules();
+            let rules = rules.build();
             let t = run(&ms, &rules, &[(b"Content-Type", header)], b"--a\r\n", None);
             assert_eq!(
                 String::from_utf8_lossy(t.vars.reqbody_error_msg.value()),
@@ -136,6 +139,7 @@ BINARYDATA\r\n\
         ] {
             let ms = ModSecurity::new();
             let rules = new_rules();
+            let rules = rules.build();
             let t = run(&ms, &rules, &[(b"Content-Type", header)], &body(boundary), None);
             let header = String::from_utf8_lossy(header);
             assert_eq!(String::from_utf8_lossy(t.vars.reqbody_error_msg.value()), "", "{header}");
@@ -177,6 +181,7 @@ BINARYDATA\r\n\
         {
             let ms = ModSecurity::new();
             let rules = new_rules();
+            let rules = rules.build();
             let t = run(&ms, &rules, &[(b"Content-Type", header)], b"--a\r\n", None);
             let message = String::from_utf8_lossy(t.vars.reqbody_error_msg.value()).into_owned();
             let reason = message.strip_prefix("Multipart parsing error: ");
@@ -221,6 +226,7 @@ BINARYDATA\r\n\
             let ms = ModSecurity::new();
             let rules = new_rules();
             let body = format!("--0000\r\nContent-Disposition: {header}\r\n\r\nx\r\n--0000--\r\n");
+            let rules = rules.build();
             let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
             assert_eq!(t.vars.reqbody_error.value(), b"1", "{header}");
             let message = format!("Multipart: Invalid Content-Disposition header {expected}: {header}");
@@ -238,6 +244,7 @@ BINARYDATA\r\n\
             let ms = ModSecurity::new();
             let rules = new_rules();
             let body = format!("--0000\r\nContent-Disposition: {header}\r\n{}", "\r\n".repeat(empty_lines));
+            let rules = rules.build();
             let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
             assert_eq!(t.vars.reqbody_error.value(), b"1", "{header}");
             let refusals = log(&rules).iter().filter(|m| m.contains("Invalid Content-Disposition header")).count();
@@ -269,6 +276,7 @@ BINARYDATA\r\n\
         let value = |body: &str| {
             let ms = ModSecurity::new();
             let rules = new_rules();
+            let rules = rules.build();
             let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
             String::from_utf8_lossy(t.vars.multipart_unmatched_boundary.value()).into_owned()
         };
@@ -295,6 +303,7 @@ BINARYDATA\r\n\
         let header = b"multipart/form-data boundary = \"0000\"; charset=utf-8";
         // the value ` "0000"; charset=utf-8` is not quoted; cut at the `;` it
         // still has invalid characters
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", header)], NORMAL, None);
         assert_eq!(
             t.vars.reqbody_error_msg.value(),
@@ -304,6 +313,7 @@ BINARYDATA\r\n\
         let ms = ModSecurity::new();
         let rules = new_rules();
         let header = b"multipart/form-data boundary =0000;charset=utf-8";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", header)], NORMAL, None);
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         assert_eq!(t.vars.multipart_missing_semicolon.value(), b"1");
@@ -327,6 +337,7 @@ Content-Disposition: form-data;\r\n\
 \r\n\
 y\r\n\
 --0000--\r\n";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         assert_eq!(t.vars.reqbody_error.value(), b"0", "{:?}", log(&rules));
         assert_eq!(t.vars.files.resolve_first(b"a").unwrap(), b"na me.txt");
@@ -355,6 +366,7 @@ CONTENT-DISPOSITION: form-data; name=\"b\"\r\n\
 \r\n\
 v\r\n\
 --0000--\r\n";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         let l = log(&rules);
         assert!(l.iter().any(|m| m == "Multipart: Duplicate part header: CONTENT-DISPOSITION."), "{l:?}");
@@ -391,6 +403,7 @@ X-Long: x\r\n\
 v\r\n\
 --0000--\r\n"
         );
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body.as_bytes(), None);
         let l = log(&rules);
         assert_eq!(l.iter().filter(|m| *m == "Multipart: Part header too long.").count(), 1, "{l:?}");
@@ -406,6 +419,7 @@ X-Folded: one\r\n\
 \r\n\
 v\r\n\
 --0000--\r\n";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         let mut headers = Vec::new();
@@ -425,6 +439,7 @@ v\r\n\
         let rules = new_rules();
         let ct = ct("0000");
         let body = b"--0000\r\nContent-Type: text/plain\r\n\r\nx\r\n--0000--\r\n";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         let l = log(&rules);
         assert!(l.iter().any(|m| m == "Multipart: Part missing Content-Disposition header."));
@@ -443,6 +458,7 @@ v\r\n\
         let rules = new_rules();
         let ct = ct("0000");
         let body = b"junk\r\n--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--0000--\r\nafter";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         assert_eq!(t.vars.multipart_data_before.value(), b"1");
         assert_eq!(t.vars.multipart_data_after.value(), b"1");
@@ -457,6 +473,7 @@ v\r\n\
         let rules = new_rules();
         let ct = ct("0000");
         let body = b"--0000\nContent-Disposition: form-data; name=\"a\"\n\nb --0000x\n--0000--\n";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         assert_eq!(t.vars.multipart_lf_line.value(), b"1");
         assert_eq!(t.vars.multipart_crlf_lf_lines.value(), b"0");
@@ -474,6 +491,7 @@ v\r\n\
         rules.properties.settings.upload_directory = Some(dir.to_string_lossy().into_owned());
         rules.properties.settings.upload_file_mode = Some(0o600);
         let ct = ct("0000");
+        let rules = rules.build();
         let name;
         {
             let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
@@ -493,7 +511,9 @@ v\r\n\
         assert!(!std::path::Path::new(&name).exists());
 
         // SecUploadKeepFiles On keeps them
+        let mut rules = rules.into_builder();
         rules.properties.settings.upload_keep_files = Some(true);
+        let rules = rules.build();
         let name;
         {
             let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
@@ -520,6 +540,7 @@ v\r\n\
 Content-Disposition: form-data; name=\"f\"; filename=\"f.txt\"\r\n\r\n\
 first line\r\nsecond\nthird\r\n\r\n\
 --0000--\r\n";
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         let name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
         let saved = std::fs::read(&name).unwrap();
@@ -553,6 +574,7 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
         // As many files as the limit: each is written whole, and nothing
         // is wrong. (The last file allowed used to stop after its first
         // line, with the error.)
+        let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], one, None);
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         assert_eq!(t.vars.multipart_strict_error.value(), b"0");
@@ -589,7 +611,7 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
 mod regression_dump {
     use super::test_support::{log, new_rules};
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::rules_set::properties::{ParseXmlIntoArgs, parse_config_number, parse_octal_mode};
     use crate::transaction::{BodyProcessor, Transaction};
     use modsecurity_body::json::reader::{JsonValue, parse_tree};
@@ -613,7 +635,7 @@ mod regression_dump {
         }
     }
 
-    fn configure(rules: &mut RulesSet, lines: &[String]) -> (Option<BodyProcessor>, Option<ParseXmlIntoArgs>) {
+    fn configure(rules: &mut RulesBuilder, lines: &[String]) -> (Option<BodyProcessor>, Option<ParseXmlIntoArgs>) {
         let p = &mut rules.properties;
         let mut processor = None;
         let mut ctl_args = None;
@@ -743,6 +765,7 @@ mod regression_dump {
                 let mut rules = new_rules();
                 let (processor, ctl_args) = configure(&mut rules, &lines);
                 let ms = ModSecurity::new();
+                let rules = rules.build();
                 {
                     let req = test.get("request").unwrap();
                     let mut t = Transaction::new(&ms, &rules, None);

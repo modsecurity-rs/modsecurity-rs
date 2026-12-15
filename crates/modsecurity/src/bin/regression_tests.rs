@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use common::*;
 use modsecurity::internal::{Folding, JsonValue, audit_log_path, debug_log, plan_is_folded, set_folding};
-use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesSet, ServerLogEntry, Transaction};
+use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesBuilder, ServerLogEntry, Transaction};
 
 const DEFAULT_TEST_PATH: &str = "test-cases/regression";
 
@@ -291,7 +291,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
             }
         }));
     }
-    let mut rules = RulesSet::with_debug_log(Box::new(CustomDebugLog::new()));
+    let mut rules = RulesBuilder::with_debug_log(Box::new(CustomDebugLog::new()));
     if folded {
         set_folding(&mut rules, Folding::Always);
     }
@@ -319,6 +319,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         return out;
     }
 
+    let rules = rules.build();
     out.is_folded = plan_is_folded(&rules);
 
     let mut r = Status { status: 200, location: String::new() };

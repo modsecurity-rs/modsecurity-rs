@@ -8,7 +8,7 @@
 //! reports is turned into variables and log lines too.
 
 use modsecurity::ModSecurity;
-use modsecurity::RulesSet;
+use modsecurity::{Rules, RulesBuilder};
 use modsecurity::Transaction;
 
 const RULES: &str = "SecRuleEngine On
@@ -24,14 +24,14 @@ const DOCUMENTS: [&str; 2] = ["v30.yaml", "v31.yaml"];
 
 thread_local! {
     /// The engine, and a rule set for each document.
-    static ENGINE: &'static (ModSecurity, [RulesSet; 2]) = {
+    static ENGINE: &'static (ModSecurity, [Rules; 2]) = {
         let mut ms = ModSecurity::new();
         ms.set_server_log_cb(Box::new(|_, _| {}));
         let sets = DOCUMENTS.map(|document| {
-            let mut set = RulesSet::new();
+            let mut set = RulesBuilder::new();
             let spec = format!("SecOpenApiSpec {}/openapi/{document}\n", env!("CARGO_MANIFEST_DIR"));
             set.load(&format!("{spec}{RULES}")).expect("the fuzz rules load");
-            set
+            set.build()
         });
         Box::leak(Box::new((ms, sets)))
     };

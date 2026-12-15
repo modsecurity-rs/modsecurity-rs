@@ -5,7 +5,7 @@
 
 use crate::audit_log::{Parts, format};
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesSet;
+use crate::rules_set::RulesBuilder;
 use crate::test_support::{status_of, status_under};
 use crate::transaction::Transaction;
 
@@ -58,7 +58,7 @@ fn ctl_remove_score_by_id() {
 #[test]
 fn errors() {
     let error = |conf: &str| {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(conf).unwrap_err();
         rules.parser_error()
     };
@@ -73,16 +73,18 @@ fn errors() {
 /// merged with it (an nginx location and its server).
 #[test]
 fn merged_configurations() {
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules.load(&format!("SecRuleEngine On\n{RULES}")).unwrap();
-    let mut location = RulesSet::new();
+    let mut location = RulesBuilder::new();
     location.load("SecRemoveScoreById 10-11\nSecRemoveScoreByTag nothing").unwrap();
-    let mut location2 = RulesSet::new();
+    let mut location2 = RulesBuilder::new();
     location2.load("SecRemoveScoreById 12-13").unwrap();
-    rules.merge(&location).unwrap();
+    rules.merge(&location.build()).unwrap();
+    let rules = rules.build();
     assert_eq!(status_under(&rules, "/?a=1"), Some(403));
-    rules.merge(&location2).unwrap();
-    assert_eq!(status_under(&rules, "/?a=1"), None);
+    let mut rules = rules.into_builder();
+    rules.merge(&location2.build()).unwrap();
+    assert_eq!(status_under(&rules.build(), "/?a=1"), None);
 }
 
 /// A chain is named by its first rule: its scores are removed whichever
@@ -91,7 +93,7 @@ fn merged_configurations() {
 #[test]
 fn chains_defaults_updates_and_the_audit_log() {
     let ms = ModSecurity::new();
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules
         .load(
             "SecRuleEngine On\nSecAuditLogFormat JSON\n\
@@ -104,6 +106,7 @@ fn chains_defaults_updates_and_the_audit_log() {
              SecRemoveScoreById 40-42",
         )
         .unwrap();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.process_uri(b"/?a=1", b"GET", b"1.1");
     t.process_request_headers();
@@ -130,6 +133,7 @@ fn chains_defaults_updates_and_the_audit_log() {
 fn the_debug_log_names_the_score() {
     let (mut rules, captured) = crate::test_support::rules_with_log();
     rules.load(&format!("SecDebugLogLevel 9\nSecRuleEngine On\nSecRemoveScoreById 13\n{RULES}")).unwrap();
+    let rules = rules.build();
     status_under(&rules, "/?a=1");
     let text = captured.text();
     assert!(text.contains("Skipping score setvar `anomaly_score' due to SecRemoveScore directive."), "{text}");

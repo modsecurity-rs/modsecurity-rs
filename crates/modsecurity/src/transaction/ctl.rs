@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use super::Transaction;
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::rule::{Id, Rule};
-use crate::rules_set::RulesSet;
+use crate::rules_set::Rules;
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
 use modsecurity_collections::key_exclusions::same_name;
 
@@ -37,7 +37,7 @@ pub(crate) struct CtlOverrides {
 
 impl CtlOverrides {
     /// Nothing changed yet.
-    pub(crate) fn new(rules: &RulesSet) -> Self {
+    pub(crate) fn new(rules: &Rules) -> Self {
         CtlOverrides {
             rule_engine: None,
             request_body_access: None,

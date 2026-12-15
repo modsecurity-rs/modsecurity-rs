@@ -13,7 +13,7 @@
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use modsecurity::ModSecurity;
-use modsecurity::RulesSet;
+use modsecurity::{Rules, RulesBuilder};
 use modsecurity::Transaction;
 use modsecurity_transformations::Transformation;
 
@@ -149,13 +149,13 @@ struct Exchange {
 
 thread_local! {
     /// The engine, and the rule sets with the native and the JSON audit log.
-    static ENGINE: &'static (ModSecurity, [RulesSet; 2]) = {
+    static ENGINE: &'static (ModSecurity, [Rules; 2]) = {
         let mut ms = ModSecurity::new();
         ms.set_server_log_cb(Box::new(|_, _| {}));
         let sets = [false, true].map(|json| {
-            let mut set = RulesSet::new();
+            let mut set = RulesBuilder::new();
             set.load(&rules(json)).expect("the fuzz rules load");
-            set
+            set.build()
         });
         Box::leak(Box::new((ms, sets)))
     };

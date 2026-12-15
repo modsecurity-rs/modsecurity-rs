@@ -331,13 +331,14 @@ pub(crate) mod test_support {
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
     use crate::rule::{Rule, RuleKind};
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
 
     /// `op` applied to `input` in a new transaction.
     pub fn eval(op: &Operator, input: &[u8]) -> bool {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         eval_in(op, &mut t, input)
     }
@@ -352,7 +353,7 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ModSecurity, RulesSet, Transaction};
+    use crate::{ModSecurity, RulesBuilder, Transaction};
 
     /// The operators that verify a number search with `SecPcreMatchLimit`,
     /// and a search that hits it is reported as `@rx` reports it. (They
@@ -361,7 +362,7 @@ mod tests {
     fn the_verify_operators_have_the_match_limit() {
         let ms = ModSecurity::new();
         for operator in ["verifyCC", "verifySSN", "verifyCPF", "verifySVNR"] {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules
                 .load(&format!(
                     "SecRuleEngine On\nSecPcreMatchLimit 2\n\
@@ -369,6 +370,7 @@ mod tests {
                      SecRule TX:MSC_PCRE_LIMITS_EXCEEDED \"@eq 1\" \"id:2,phase:1,deny,status:403\"\n"
                 ))
                 .unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/?v=wwwwwwwwwwwwwwwwwwwwwowwwwwwwwwww", b"GET", b"1.1");
             t.process_request_headers();

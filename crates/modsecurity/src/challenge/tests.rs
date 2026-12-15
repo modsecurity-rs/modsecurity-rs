@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesSet;
+use crate::rules_set::{Rules, RulesBuilder};
 
 const NOW: i64 = 1_765_700_000;
 
@@ -181,15 +181,15 @@ const CHALLENGE: &str = "SecRuleEngine On\n\
     SecAction \"id:2,phase:1,deny,status:403,setvar:tx.challenge=%{CHALLENGE_TOKEN}\"\n\
     SecMarker END_CHALLENGE\n";
 
-fn load(conf: &str) -> RulesSet {
-    let mut rules = RulesSet::new();
+fn load(conf: &str) -> Rules {
+    let mut rules = RulesBuilder::new();
     rules.load(conf).unwrap_or_else(|e| panic!("{conf}: {e}"));
-    rules
+    rules.build()
 }
 
 /// A request from `address` with the browser's User-Agent and `cookie`;
 /// the status it was denied with, and `TX:challenge`.
-fn request(rules: &RulesSet, address: &str, cookie: Option<&str>) -> (Option<u16>, Option<String>) {
+fn request(rules: &Rules, address: &str, cookie: Option<&str>) -> (Option<u16>, Option<String>) {
     let ms = ModSecurity::new();
     let mut t = crate::transaction::Transaction::new(&ms, rules, None);
     t.process_connection(address, 40000, "10.0.0.2", 443);
@@ -253,8 +253,9 @@ fn without_a_key_the_process_has_one() {
 fn a_merged_rule_set_takes_the_key() {
     let key = key_file(&[b'c'; 32]);
     let parent = load(&format!("SecChallengeKey {key}\nSecChallengeDifficulty 4\n"));
-    let mut child = load(CHALLENGE);
+    let mut child = load(CHALLENGE).into_builder();
     child.merge(&parent).unwrap();
+    let child = child.build();
     let signed_by_key = load(&format!("SecChallengeKey {key}\nSecChallengeDifficulty 4\n{CHALLENGE}"));
     let value = solve(&request(&signed_by_key, "192.0.2.1", None).1.unwrap());
     assert_eq!(request(&child, "192.0.2.1", Some(&value)).0, None);
@@ -275,7 +276,7 @@ fn the_directives_refuse_bad_values() {
             "The operator @verifyChallenge takes no parameter.",
         ),
     ] {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let err = rules.load(&conf).expect_err(&conf);
         let err = err.to_string();
         assert!(err.contains(error), "{conf}: {err}");
@@ -287,6 +288,7 @@ fn the_debug_log_says_why_a_value_failed() {
     let (mut rules, _) = crate::test_support::rules_with_log();
     rules.load(CHALLENGE).unwrap();
     let ms = ModSecurity::new();
+    let rules = rules.build();
     let mut t = crate::transaction::Transaction::new(&ms, &rules, None);
     t.process_connection("192.0.2.1", 40000, "10.0.0.2", 443);
     t.process_uri(b"/", b"GET", b"1.1");

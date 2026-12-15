@@ -12,7 +12,7 @@ mod tests {
 
     const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/");
 
-    fn xml<'a>(ms: &'a ModSecurity, rules: &'a crate::rules_set::RulesSet, body: &[u8]) -> Transaction<'a> {
+    fn xml<'a>(ms: &'a ModSecurity, rules: &'a crate::rules_set::Rules, body: &[u8]) -> Transaction<'a> {
         run(ms, rules, &[(b"Content-Type", b"text/xml")], body, Some(BodyProcessor::Xml))
     }
 
@@ -38,6 +38,7 @@ mod tests {
     fn document_and_xpath() {
         let ms = ModSecurity::new();
         let rules = new_rules();
+        let rules = rules.build();
         let t = xml(&ms, &rules, br#"<a xmlns:p="http://x/ns"><p:b>1</p:b><p:b>2</p:b><c>3</c></a>"#);
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         assert_eq!(xpath(&t, "/a/p:b", Some(("p", "http://x/ns"))), ["1", "2"]);
@@ -62,6 +63,7 @@ mod tests {
     fn xpath_with_a_urn_namespace() {
         let ms = ModSecurity::new();
         let rules = new_rules();
+        let rules = rules.build();
         let t = xml(&ms, &rules, br#"<a xmlns:p="urn:example:ns" xmlns:s="https://x/ns"><p:b>1</p:b><s:c>2</s:c></a>"#);
         assert_eq!(xpath(&t, "/a/p:b", Some(("p", "urn:example:ns"))), ["1"]);
         assert_eq!(xpath(&t, "/a/s:c", Some(("s", "https://x/ns"))), ["2"]);
@@ -71,6 +73,7 @@ mod tests {
     fn malformed_document() {
         let ms = ModSecurity::new();
         let rules = new_rules();
+        let rules = rules.build();
         let t = xml(&ms, &rules, b"<a><b></a>");
         assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Failed to parse document.");
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
@@ -86,6 +89,7 @@ mod tests {
             let ms = ModSecurity::new();
             let mut rules = new_rules();
             rules.properties.settings.parse_xml_into_args = mode;
+            let rules = rules.build();
             let t = xml(&ms, &rules, body);
             let mut l = Vec::new();
             t.vars.args.resolve(&mut l);
@@ -115,6 +119,7 @@ mod tests {
         let mut rules = new_rules();
         rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::On);
         rules.properties.settings.arguments_limit = Some(2);
+        let rules = rules.build();
         let t = xml(&ms, &rules, b"<a><b>1</b><b>2</b><b>3</b><b>4</b></a>");
         assert_eq!(t.vars.args.len(), 2);
         assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Failed to parse document for ARGS.");
@@ -130,6 +135,7 @@ mod tests {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::OnlyArgs);
+        let rules = rules.build();
         let t = xml(&ms, &rules, body.as_bytes());
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
@@ -152,6 +158,7 @@ mod tests {
             rules.properties.settings.parse_xml_into_args = mode;
             // (The SAX handler that parses into ARGS has no entity
             // callbacks, so the document fails there.)
+            let rules = rules.build();
             let t = xml(&ms, &rules, body);
             assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Failed to parse document for ARGS.");
         }
@@ -159,6 +166,7 @@ mod tests {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::On);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("200.249.12.31", 123, "200.249.12.31", 80);
         t.process_uri(b"/", b"POST", b"1.1");
@@ -198,6 +206,7 @@ mod tests {
         let missing = dtd_op("missing.dtd");
         assert!(missing.unwrap_err().starts_with("XML: File not found: missing.dtd. Looking at:"));
 
+        let rules = rules.build();
         let mut t = xml(&ms, &rules, envelope);
         assert!(!validate(&dtd, &mut t));
         assert!(validate(&bad_dtd, &mut t));
@@ -254,6 +263,7 @@ mod tests {
         let mut rules = new_rules();
         rules.properties.settings.xml_external_entity = Some(false);
         let dtd = dtd_op(&format!("{}SoapEnvelope.dtd", DATA)).unwrap();
+        let rules = rules.build();
         let mut t = xml(&ms, &rules, body);
         // the DTD cannot be loaded either: the loader is libxml2-wide
         assert!(validate(&dtd, &mut t));
@@ -284,12 +294,14 @@ mod tests {
         let mut off = new_rules();
         off.properties.settings.xml_external_entity = Some(false);
 
+        let on = on.build();
         let mut t = xml(&ms, &on, soap);
         assert!(!validate(&xsd, &mut t), "{:?}", log(&on));
         let mut t = xml(&ms, &on, envelope);
         assert!(!validate(&dtd, &mut t), "{:?}", log(&on));
 
         // Off: nothing is loaded, the kept ones are not used.
+        let off = off.build();
         let mut t = xml(&ms, &off, soap);
         assert!(validate(&xsd, &mut t));
         assert!(log(&off).iter().any(|m| m.starts_with("XML: Failed to load Schema: ")), "{:?}", log(&off));

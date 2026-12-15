@@ -21,7 +21,7 @@
 //! every key is absent: only rules write `TX` (`setvar`, `capture`, the
 //! flags of a failed regular expression and Lua), and the connector, before
 //! the request headers phase. The keys it declared
-//! (`RulesSet::declare_tx_vars`) are unknown at the start of the
+//! (`RulesBuilder::declare_tx_vars`) are unknown at the start of the
 //! connection phase and again at the start of the request headers phase
 //! (the connector may set them after the connection phase). A transaction
 //! whose connector sets another key the rules refer to
@@ -178,8 +178,9 @@ use crate::operators::operator::Operator;
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
 use crate::rule::{Id, Rule, RuleKind};
-use crate::rules_set::RulesSet;
+use crate::rules_set::Rules;
 use crate::rules_set::plan::{Link, Plan, Step};
+use crate::rules_set::properties::RulesSetProperties;
 use crate::run_time_string::{Part, RunTimeString};
 use crate::variables::variable::{TxRead, Variable};
 
@@ -490,18 +491,23 @@ impl fmt::Display for Report {
 }
 
 /// Analyses the plan of `rules`.
-pub fn analyze(rules: &RulesSet) -> Report {
-    analyze_plan(rules.plan(), rules)
+pub fn analyze(rules: &Rules) -> Report {
+    analyze_plan(rules.plan(), &rules.properties, &rules.declared_tx_vars)
 }
 
-/// Analyses `plan`, the plan of `rules`.
-pub(crate) fn analyze_plan(plan: &Plan, rules: &RulesSet) -> Report {
-    let pcre_match_limit = rules.properties.settings.pcre_match_limit.and_then(std::num::NonZeroU32::new);
+/// Analyses `plan`, the plan of rules with `properties` for which the
+/// connector sets the `TX` keys `declared`.
+pub(crate) fn analyze_plan(
+    plan: &Plan,
+    properties: &RulesSetProperties,
+    declared: &std::collections::BTreeSet<Vec<u8>>,
+) -> Report {
+    let pcre_match_limit = properties.settings.pcre_match_limit.and_then(std::num::NonZeroU32::new);
     let mut walk = Walk {
         pcre_match_limit,
         removals: Vec::new(),
         live: Some(Config { tx: TxState::default(), only_if: None }),
-        declared: &rules.declared_tx_vars,
+        declared,
         skipping: Vec::new(),
         ended: Vec::new(),
         interceptable: false,
@@ -940,7 +946,7 @@ fn add_path(paths: &mut Vec<Path>, path: Path) {
 /// The walk of a plan (see the module).
 struct Walk<'a> {
     /// The keys the connector may set before the request headers phase
-    /// (`RulesSet::declare_tx_vars`), in lower case.
+    /// (`RulesBuilder::declare_tx_vars`), in lower case.
     declared: &'a BTreeSet<Vec<u8>>,
     pcre_match_limit: Option<std::num::NonZeroU32>,
     /// The `ctl` removals of the rules evaluated so far.

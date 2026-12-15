@@ -53,6 +53,7 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
         let a = Redirect::new(rts("https://www.example.com/"));

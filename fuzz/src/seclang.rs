@@ -4,7 +4,7 @@
 //! (`Include`, logs, `...FromFile`, scripts, ...): a configuration that
 //! names one is not loaded.
 
-use modsecurity::RulesSet;
+use modsecurity::RulesBuilder;
 
 /// Words (lower case) of the directives, operators and actions that touch
 /// files or the network when a configuration is loaded.
@@ -40,6 +40,6 @@ pub fn run(data: &[u8]) {
         return;
     }
     let text = String::from_utf8_lossy(data);
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     let _ = rules.load_with_ref(&text, "fuzz");
 }

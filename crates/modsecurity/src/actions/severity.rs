@@ -74,6 +74,7 @@ mod tests {
         let rules = rules();
         let s = Severity::new("2").unwrap();
         let r = rule(vec![]);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
         assert_eq!((t.outcome.highest_severity, t.outcome.highest_severity_value()), (None, 255));

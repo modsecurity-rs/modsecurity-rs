@@ -8,8 +8,8 @@
 //! (`SecUploadKeepFiles Off`).
 
 use modsecurity::ModSecurity;
-use modsecurity::RulesSet;
 use modsecurity::Transaction;
+use modsecurity::{Rules, RulesBuilder};
 
 const RULES: &str = "SecRuleEngine On
 SecRequestBodyAccess On
@@ -37,14 +37,14 @@ const CONTENT_TYPES: &[&[u8]] = &[
 /// The engine, and the rules without and with saved uploads.
 struct Engine {
     ms: ModSecurity,
-    rules: [RulesSet; 2],
+    rules: [Rules; 2],
 }
 
 thread_local! {
     static ENGINE: &'static Engine = {
         let mut ms = ModSecurity::new();
         ms.set_server_log_cb(Box::new(|_, _| {}));
-        let mut plain = RulesSet::new();
+        let mut plain = RulesBuilder::new();
         plain.load(RULES).expect("the fuzz rules load");
         // Two files at most, so that the limit is reached.
         let dir = std::env::temp_dir().join("modsecurity-fuzz-uploads");
@@ -53,9 +53,9 @@ thread_local! {
             "SecUploadDir {}\nSecTmpSaveUploadedFiles On\nSecUploadKeepFiles Off\nSecUploadFileLimit 2\n",
             dir.display()
         );
-        let mut saving = RulesSet::new();
+        let mut saving = RulesBuilder::new();
         saving.load(&format!("{RULES}{uploads}")).expect("the fuzz rules with uploads load");
-        Box::leak(Box::new(Engine { ms, rules: [plain, saving] }))
+        Box::leak(Box::new(Engine { ms, rules: [plain.build(), saving.build()] }))
     };
 }
 

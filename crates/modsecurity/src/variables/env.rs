@@ -46,14 +46,15 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<Variable
 #[cfg(test)]
 mod tests {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
     use crate::variables::{VariableSelector, new_variable};
 
     #[test]
     fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let value = |t: &Transaction<'_>, name: &str| {
             let mut l = Vec::new();

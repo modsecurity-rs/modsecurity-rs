@@ -609,12 +609,12 @@ mod table_tests {
 /// `SecUnicodeMapFile`: the code page is a decimal integer.
 #[cfg(test)]
 mod unicode_map_tests {
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
 
     #[test]
     fn code_page() {
         let load = |code_page: &str| {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../unicode.mapping");
             rules
                 .load(&format!("SecUnicodeMapFile {file} {code_page}\n"))
@@ -632,7 +632,7 @@ mod unicode_map_tests {
 #[cfg(all(test, feature = "maxmind"))]
 mod geo_lookup_db_tests {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::{Rules, RulesBuilder};
     use crate::transaction::Transaction;
 
     fn db() -> String {
@@ -643,7 +643,7 @@ mod geo_lookup_db_tests {
     /// against `@geoLookup`.
     const RULE: &str = "SecRuleEngine On\nSecRule REMOTE_ADDR \"@geoLookup\" \"id:1,phase:1,deny,status:403\"\n";
 
-    fn denied(rules: &RulesSet) -> bool {
+    fn denied(rules: &Rules) -> bool {
         let ms = ModSecurity::new();
         let mut t = Transaction::new(&ms, rules, None);
         t.process_connection("200.249.12.31", 12345, "127.0.0.1", 80);
@@ -654,27 +654,31 @@ mod geo_lookup_db_tests {
 
     #[test]
     fn each_rule_set_has_its_own_database() {
-        let mut with_db = RulesSet::new();
+        let mut with_db = RulesBuilder::new();
         with_db.load(&format!("SecGeoLookupDb {}\n{}", db(), RULE)).unwrap();
         assert!(with_db.properties.settings.geo_db.is_some());
+        let with_db = with_db.build();
         assert!(denied(&with_db));
 
         // C++ would use the database another rule set loaded.
-        let mut without_db = RulesSet::new();
+        let mut without_db = RulesBuilder::new();
         without_db.load(RULE).unwrap();
         assert!(without_db.properties.settings.geo_db.is_none());
+        let without_db = without_db.build();
         assert!(!denied(&without_db));
 
         // Merged rule sets inherit it (nginx locations from their parents).
-        let mut parent = RulesSet::new();
+        let mut parent = RulesBuilder::new();
         parent.load(&format!("SecGeoLookupDb {}\n", db())).unwrap();
-        let mut child = RulesSet::new();
+        let mut child = RulesBuilder::new();
         child.load(RULE).unwrap();
+        let parent = parent.build();
         child.merge(&parent).unwrap();
         assert!(std::sync::Arc::ptr_eq(
             child.properties.settings.geo_db.as_ref().unwrap(),
             parent.properties.settings.geo_db.as_ref().unwrap()
         ));
+        let child = child.build();
         assert!(denied(&child));
     }
 
@@ -683,13 +687,14 @@ mod geo_lookup_db_tests {
         // A file that is not a database.
         let bad = format!("{}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
         // The database that opened stays in use.
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let conf = format!("SecGeoLookupDb {}\nSecGeoLookupDb {}\n{}", db(), bad, RULE);
         rules.load(&conf).unwrap();
+        let rules = rules.build();
         assert!(denied(&rules));
 
         // Alone, it is an error.
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let err = rules.load(&format!("SecGeoLookupDb {}\n", bad)).unwrap_err();
         assert!(err.message().contains(&format!("Failed to load the GeoDB from: {}. Can't open: ", bad)), "{err}");
     }
@@ -700,7 +705,7 @@ mod geo_lookup_db_tests {
 #[cfg(all(test, feature = "maxmind"))]
 mod asn_lookup_db_tests {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::{Rules, RulesBuilder};
     use crate::transaction::Transaction;
 
     fn data(file: &str) -> String {
@@ -716,7 +721,7 @@ mod asn_lookup_db_tests {
 
     /// TX:matched, TX:asn, TX:asn_org and TX:country after a request from
     /// `address` (the folded plan: no debug log).
-    fn lookup(rules: &RulesSet, address: &str) -> [Option<String>; 4] {
+    fn lookup(rules: &Rules, address: &str) -> [Option<String>; 4] {
         let ms = ModSecurity::new();
         let mut t = Transaction::new(&ms, rules, None);
         t.process_connection(address, 12345, "127.0.0.1", 80);
@@ -734,8 +739,9 @@ mod asn_lookup_db_tests {
 
     #[test]
     fn the_asn_database_alone() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(&format!("SecAsnLookupDb {}\n{RULES}", data("GeoLite2-ASN-Test.mmdb"))).unwrap();
+        let rules = rules.build();
         assert_eq!(lookup(&rules, "1.0.0.1"), some(["1", "15169", "Google Inc.", ""]));
         assert_eq!(lookup(&rules, "2001:1700::1"), some(["1", "6730", "Sunrise Communications AG", ""]));
         // An entry with a number and no organization.
@@ -746,7 +752,7 @@ mod asn_lookup_db_tests {
 
     #[test]
     fn both_databases() {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let conf = format!(
             "SecGeoLookupDb {}\nSecAsnLookupDb {}\n{RULES}",
             data("GeoIP2-City-Test.mmdb"),
@@ -754,6 +760,7 @@ mod asn_lookup_db_tests {
         );
         rules.load(&conf).unwrap();
         // In the city database only, and in the ASN database only.
+        let rules = rules.build();
         assert_eq!(lookup(&rules, "200.249.12.31"), some(["1", "", "", "BR"]));
         assert_eq!(lookup(&rules, "81.128.0.1"), some(["1", "2856", "BTnet UK Regional network", ""]));
         assert_eq!(lookup(&rules, "10.0.0.1"), [None, None, None, None]);
@@ -763,12 +770,14 @@ mod asn_lookup_db_tests {
     /// server), and the database is not a geolocation one.
     #[test]
     fn a_merged_rule_set_takes_it() {
-        let mut parent = RulesSet::new();
+        let mut parent = RulesBuilder::new();
         parent.load(&format!("SecAsnLookupDb {}\n", data("GeoLite2-ASN-Test.mmdb"))).unwrap();
-        let mut child = RulesSet::new();
+        let mut child = RulesBuilder::new();
         child.load(RULES).unwrap();
+        let parent = parent.build();
         child.merge(&parent).unwrap();
         assert!(child.properties.settings.geo_db.is_none());
+        let child = child.build();
         assert_eq!(lookup(&child, "1.0.0.1")[1].as_deref(), Some("15169"));
     }
 
@@ -779,7 +788,7 @@ mod asn_lookup_db_tests {
             (format!("SecAsnLookupDb {bad}\n"), format!("Failed to load the ASN database from: {bad}. Can't open: ")),
             ("SecAsnLookupDb /nonexistent/asn.mmdb\n".to_string(), "Not able to open file".to_string()),
         ] {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             let err = rules.load(&conf).unwrap_err();
             assert!(err.message().contains(&error), "{err}");
         }
@@ -790,7 +799,7 @@ mod asn_lookup_db_tests {
 #[cfg(all(test, not(feature = "maxmind")))]
 #[test]
 fn asn_lookup_db_without_maxmind() {
-    let mut rules = crate::rules_set::RulesSet::new();
+    let mut rules = crate::rules_set::RulesBuilder::new();
     let err = rules.load("SecAsnLookupDb /etc/asn.mmdb\n").unwrap_err();
     assert!(err.message().contains("not compiled with MaxMind support"), "{err}");
 }

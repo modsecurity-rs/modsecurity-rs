@@ -5,7 +5,7 @@
 use super::encryption::{PrivateKey, decrypt_entry};
 use super::{Parts, format};
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesSet;
+use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/audit-log-encryption/");
@@ -23,16 +23,16 @@ fn private_key(curve: &str) -> PrivateKey {
 
 /// The rules, then `encryption` (loaded on its own, so that the rule's line
 /// is the same with and without it).
-fn rules(encryption: &str) -> RulesSet {
-    let mut rules = RulesSet::new();
+fn rules(encryption: &str) -> Rules {
+    let mut rules = RulesBuilder::new();
     rules.load(RULES).unwrap();
     rules.load(&encryption.replace("KEYS/", DATA)).unwrap();
-    rules
+    rules.build()
 }
 
 /// The login of `rules`: a secret in the query string, a cookie and the
 /// body; the response sets a cookie.
-fn login<'t>(ms: &'t ModSecurity, rules: &'t RulesSet) -> Transaction<'t> {
+fn login<'t>(ms: &'t ModSecurity, rules: &'t Rules) -> Transaction<'t> {
     let mut t = Transaction::with_id(ms, rules, "tx-login", None);
     t.time_stamp = 1_700_000_000;
     t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
@@ -125,7 +125,7 @@ fn the_text_logs_follow_part_h() {
 #[test]
 fn the_match_and_the_reference_are_masked_whole() {
     let ms = ModSecurity::new();
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules
         .load(
             "SecRuleEngine On\nSecAuditLogFormat JSON\n\
@@ -135,6 +135,7 @@ fn the_match_and_the_reference_are_masked_whole() {
         )
         .unwrap();
     rules.load(&format!("SecAuditLogEncryptionKey {DATA}x25519-public.pem\nSecAuditLogEncryptedParts BH")).unwrap();
+    let rules = rules.build();
     let mut t = Transaction::with_id(&ms, &rules, "tx-masked", None);
     t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
     t.process_uri(b"/?pin=4321&token=secret-token&copy=secret-token&secret-name=1", b"GET", b"1.1");
@@ -190,11 +191,12 @@ fn encrypted_parts_are_left_out_when_they_cannot_be_encrypted() {
     assert!(entry.contains(r#""data":"[encrypted]""#), "{entry}");
 
     let rules = {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(&RULES.replace("SecAuditLogFormat JSON", "SecAuditLogFormat Native")).unwrap();
         rules.load(&format!("SecAuditLogEncryptionKey {DATA}x25519-public.pem\nSecAuditLogEncryptedParts BC")).unwrap();
         rules
     };
+    let rules = rules.build();
     let t = login(&ms, &rules);
     let native =
         String::from_utf8(format::entry(&rules.properties.audit_log, &t, Parts::from_letters("ABCFHZ"))).unwrap();
@@ -217,11 +219,12 @@ fn the_request_body_parts_are_encrypted_together() {
         assert!(!entry.contains(r#""body""#), "{encrypted} of {logged}: {entry}");
     }
     let rules = {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(&RULES.replace("SecAuditLogFormat JSON", "SecAuditLogFormat Native")).unwrap();
         rules.load("SecAuditLogEncryptedParts I").unwrap();
         rules
     };
+    let rules = rules.build();
     let t = login(&ms, &rules);
     let native = String::from_utf8(format::entry(&rules.properties.audit_log, &t, Parts::from_letters("ACZ"))).unwrap();
     assert!(!native.contains("-C--"), "{native}");
@@ -279,10 +282,11 @@ fn the_index_line_follows_part_b() {
 #[test]
 fn key_and_parts_merged_from_two_configurations() {
     let ms = ModSecurity::new();
-    let mut parent = RulesSet::new();
+    let mut parent = RulesBuilder::new();
     parent.load(&format!("SecAuditLogEncryptionKey {DATA}x25519-public.pem")).unwrap();
-    let mut child = rules("SecAuditLogEncryptedParts C");
-    child.merge(&parent).unwrap();
+    let mut child = rules("SecAuditLogEncryptedParts C").into_builder();
+    child.merge(&parent.build()).unwrap();
+    let child = child.build();
     let entry = json(&login(&ms, &child), "ACZ");
     assert!(entry.contains(r#""key":"08765df7d7df1821""#), "{entry}");
     assert!(!entry.contains("hunter2"), "{entry}");
@@ -291,7 +295,7 @@ fn key_and_parts_merged_from_two_configurations() {
 #[test]
 fn configuration_errors() {
     let error = |conf: &str| {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(&conf.replace("KEYS/", DATA)).unwrap_err();
         rules.parser_error()
     };

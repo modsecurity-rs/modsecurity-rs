@@ -2,8 +2,58 @@
 
 use crate::catch_panic;
 use crate::cstr::{self, strdup};
-use engine::{LoadError, RulesSet};
+use engine::{LoadError, Rules, RulesBuilder};
 use std::ffi::{c_char, c_int};
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+/// The `RulesSet` of the C API. C programs load rules into it, create
+/// transactions with it, and may load more once those are gone; the engine
+/// loads into a [`RulesBuilder`] and runs [`Rules`]. So this holds the
+/// builder until a transaction (or a merge into another set) needs the
+/// rules, builds them then, once, and makes a builder of them again when
+/// rules are added.
+pub struct RulesSet {
+    /// The rules being loaded; `None` once they are built.
+    builder: Mutex<Option<RulesBuilder>>,
+    built: OnceLock<Rules>,
+}
+
+impl RulesSet {
+    fn new() -> Self {
+        RulesSet { builder: Mutex::new(Some(RulesBuilder::new())), built: OnceLock::new() }
+    }
+
+    /// The rules, built the first time they are needed after a change.
+    /// Transactions of other threads may ask at the same time.
+    pub(crate) fn rules(&self) -> &Rules {
+        self.built.get_or_init(|| {
+            let builder = self.builder.lock().unwrap_or_else(PoisonError::into_inner).take();
+            builder.unwrap_or_default().build()
+        })
+    }
+
+    /// The builder, to load or merge into: the rules built so far become a
+    /// builder again (no transaction of the set is alive then: the C API's
+    /// contract).
+    fn builder(&mut self) -> &mut RulesBuilder {
+        let builder = self.builder.get_mut().unwrap_or_else(PoisonError::into_inner);
+        if let Some(rules) = self.built.take() {
+            *builder = Some(rules.into_builder());
+        }
+        builder.get_or_insert_with(RulesBuilder::new)
+    }
+
+    fn dump(&self) {
+        match self.built.get() {
+            Some(rules) => rules.dump(),
+            None => {
+                if let Some(builder) = &*self.builder.lock().unwrap_or_else(PoisonError::into_inner) {
+                    builder.dump();
+                }
+            }
+        }
+    }
+}
 
 /// Where the C caller wants the message of a failed load: `*error`, when
 /// `error` is not null. Made from the raw pointer once, at the entry point.
@@ -93,10 +143,10 @@ pub unsafe extern "C" fn msc_rules_merge(
         let (Some(dst), Some(from)) = (unsafe { (rules_dst.as_mut(), rules_from.as_ref()) }) else {
             return None;
         };
-        let merged = dst.merge(from);
+        let merged = dst.builder().merge(from.rules());
         // A connector merges once the rules of a configuration are
         // complete: the plan is compiled here and not by the first request.
-        dst.prepare();
+        dst.rules();
         Some(merged)
     })
 }
@@ -119,7 +169,7 @@ pub unsafe extern "C" fn msc_rules_add_remote(
         // nothing else uses it during the call; the strings are C strings
         // or null (caller contract).
         let (rules, key, uri) = unsafe { (rules.as_mut(), cstr::bytes(key), cstr::bytes(uri)) };
-        let r = rules?;
+        let r = rules?.builder();
         // The key and the URL are text; the rules downloaded are bytes.
         Some(r.load_remote(&String::from_utf8_lossy(key), &String::from_utf8_lossy(uri)))
     })
@@ -142,7 +192,7 @@ pub unsafe extern "C" fn msc_rules_add_file(
         // nothing else uses it during the call; `file` is a C string or
         // null (caller contract).
         let (rules, file) = unsafe { (rules.as_mut(), cstr::bytes(file)) };
-        let r = rules?;
+        let r = rules?.builder();
         Some(r.load_file(&path(file)))
     })
 }
@@ -165,7 +215,7 @@ pub unsafe extern "C" fn msc_rules_add(
         // nothing else uses it during the call; `plain_rules` is a C string
         // or null (caller contract).
         let (rules, plain_rules) = unsafe { (rules.as_mut(), cstr::bytes(plain_rules)) };
-        let r = rules?;
+        let r = rules?.builder();
         Some(r.load_bytes(plain_rules, ""))
     })
 }
@@ -201,7 +251,6 @@ pub unsafe extern "C" fn msc_rules_cleanup(rules: *mut RulesSet) -> c_int {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine::RulesSet;
     use std::ffi::{CStr, CString, c_char};
 
     /// `msc_rules_add`: the number of rules, or -1 with the error text.
@@ -255,7 +304,7 @@ mod tests {
     fn denies_latin1(rules: *mut RulesSet) -> bool {
         let ms = engine::ModSecurity::new();
         // SAFETY: `rules` is live.
-        let mut t = engine::Transaction::new(&ms, unsafe { &*rules }, None);
+        let mut t = engine::Transaction::new(&ms, unsafe { &*rules }.rules(), None);
         t.process_connection("127.0.0.1", 1, "127.0.0.1", 80);
         t.process_uri(b"/?a=%E9", b"GET", b"1.1");
         t.process_request_headers();
@@ -333,7 +382,7 @@ mod tests {
         assert_eq!(add(a, "SecAction \"id:3,phase:1,deny,status:403\""), (1, None));
         let ms = engine::ModSecurity::new();
         // SAFETY: `a` is live.
-        let mut t = engine::Transaction::new(&ms, unsafe { &*a }, None);
+        let mut t = engine::Transaction::new(&ms, unsafe { &*a }.rules(), None);
         t.process_connection("127.0.0.1", 1, "127.0.0.1", 80);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();

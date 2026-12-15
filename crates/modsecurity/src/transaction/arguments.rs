@@ -7,7 +7,7 @@
 //! while the transaction's body and processor state are borrowed too.
 
 use super::{Transaction, TransactionVariables};
-use crate::rules_set::RulesSet;
+use crate::rules_set::Rules;
 use crate::utils::string::ssplit_pair;
 use crate::variables::variable_origin::VariableOrigin;
 use modsecurity_codec::url::decode_form;
@@ -43,7 +43,7 @@ impl ArgumentOrigin {
 pub(super) struct ArgumentWriter<'a> {
     pub vars: &'a mut TransactionVariables,
     pub combined_size: &'a mut usize,
-    pub rules: &'a RulesSet,
+    pub rules: &'a Rules,
     pub id: &'a str,
     pub uri: &'a [u8],
 }
@@ -110,7 +110,7 @@ impl ArgumentWriter<'_> {
 
 /// The separator of the arguments of a query string or a URL-encoded body
 /// (`SecArgumentSeparator`).
-pub(crate) fn argument_separator(rules: &RulesSet) -> u8 {
+pub(crate) fn argument_separator(rules: &Rules) -> u8 {
     let separator = rules.properties.settings.argument_separator.as_ref();
     separator.and_then(|s| s.as_bytes().first().copied()).unwrap_or(b'&')
 }
@@ -166,6 +166,7 @@ mod tests {
         let mut rules = new_rules();
         rules.properties.settings.argument_separator = Some(";".into());
         rules.properties.settings.arguments_limit = Some(2);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.vars.offset = 77;
         t.extract_arguments(ArgumentOrigin::Post, b"a%00=%ff+;bare;bad=%Q0;", 10);
@@ -200,6 +201,7 @@ mod tests {
         let ms = ModSecurity::new();
         for (body, error) in [(&b"a%zz=b"[..], true), (b"a=b%zz", true), (b"a%41=b%20", false), (b"a%=b", true)] {
             let rules = new_rules();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.extract_arguments(ArgumentOrigin::Get, body, 0);
             assert_eq!(t.vars.url_encoded_error.value() == b"1", error, "{body:?}");
@@ -211,6 +213,7 @@ mod tests {
         let ms = ModSecurity::new();
         for (body, count) in [(&b""[..], 0), (b"&", 1), (b"&&", 2), (b"a=1&", 1), (b"&a=1&&", 3)] {
             let rules = new_rules();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.extract_arguments(ArgumentOrigin::Get, body, 0);
             assert_eq!(t.vars.args.len(), count, "{body:?}");
@@ -218,6 +221,7 @@ mod tests {
         }
         // JSON arguments are only in ARGS.
         let rules = new_rules();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.argument_writer().add(ArgumentOrigin::Json, b"a", b"1", 0);
         assert_eq!(t.vars.args.resolve_first(b"a").unwrap(), b"1");
@@ -231,6 +235,7 @@ mod tests {
     fn request_line_variables_and_a_second_uri() {
         let ms = ModSecurity::new();
         let rules = new_rules();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"http://example.com/dir/file.php?a=1&b=%32#frag", b"GET", b"1.1");
         assert_eq!(t.vars.request_line.value(), b"GET http://example.com/dir/file.php?a=1&b=%32#frag HTTP/1.1");

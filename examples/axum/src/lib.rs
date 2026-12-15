@@ -7,10 +7,10 @@ use axum::Router;
 use axum::extract::{ConnectInfo, Request};
 use axum::routing::any;
 use modsecurity::middleware::{Connection, ModSecurityLayer};
-use modsecurity::{ModSecurity, RulesSet};
+use modsecurity::{ModSecurity, Rules};
 
 /// The application: echoes the request body.
-pub fn app(rules: RulesSet) -> Router {
+pub fn app(rules: Rules) -> Router {
     let layer = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules));
     Router::new()
         .route("/", any(|body: String| async move { body }))

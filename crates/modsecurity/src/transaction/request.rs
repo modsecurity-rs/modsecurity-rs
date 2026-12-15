@@ -338,7 +338,7 @@ impl Transaction<'_> {
         );
         self.collections.tx.set(key, value);
         // The folded steps of the plan took a key the connector did not
-        // declare (`RulesSet::declare_tx_vars`) as absent: they are not
+        // declare (`Rules::declare_tx_vars`) as absent: they are not
         // right for this transaction.
         if !self.eval.tx_set_before_rules && self.rules.plan().relies_on(key) {
             crate::ms_dbg!(

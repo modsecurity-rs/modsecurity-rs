@@ -26,6 +26,7 @@ fn logged(conf: &str, e: &Exchange<'_>) -> Logged {
     let ms = ModSecurity::new();
     let mut rules = new_rules();
     rules.load(&format!("SecRuleEngine On\nSecRequestBodyAccess On\n{conf}\n")).unwrap();
+    let rules = rules.build();
     let mut t = Transaction::with_id(&ms, &rules, "ID", None);
     t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
     t.process_uri(e.uri.as_bytes(), b"POST", b"1.1");
@@ -130,6 +131,7 @@ fn the_index_line_hides_headers() {
     let ms = ModSecurity::new();
     let mut rules = new_rules();
     rules.load("SecAction \"id:1,phase:1,pass,nolog,sanitizeRequestHeader:User-Agent,sanitizeArg:q\"").unwrap();
+    let rules = rules.build();
     let mut t = Transaction::with_id(&ms, &rules, "ID", None);
     t.process_uri(b"/?q=secret", b"GET", b"1.1");
     t.add_request_header(b"User-Agent", b"curl/8");
@@ -278,6 +280,7 @@ fn a_body_that_did_not_reach_its_phase() {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.load(&format!("SecRuleEngine On\n{conf}\n")).unwrap();
+        let rules = rules.build();
         let mut t = Transaction::with_id(&ms, &rules, "ID", None);
         t.process_uri(b"/", b"POST", b"1.1");
         t.add_request_header(FORM.0.as_bytes(), FORM.1.as_bytes());
@@ -312,6 +315,7 @@ fn a_multipart_value_not_at_its_place_is_hidden_where_it_is() {
     let mut rules = new_rules();
     rules.load("SecRequestBodyAccess On\nSecAction \"id:1,phase:1,pass,nolog,sanitizeArg:a\"").unwrap();
     let body = b"--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nvalue\r\n--0000--\r\n";
+    let rules = rules.build();
     let mut t = Transaction::with_id(&ms, &rules, "ID", None);
     t.process_uri(b"/", b"POST", b"1.1");
     t.add_request_header(b"Content-Type", b"multipart/form-data; boundary=0000");
@@ -350,7 +354,7 @@ fn nothing_hidden() {
 fn cookies_as_the_engine_reads_them() {
     let pieces = ["", " ", "a=1", " b=2 ", "=3", "c", "d=", "e==4", "\tf=5\t", "a=6"];
     let ms = ModSecurity::new();
-    let rules = crate::rules_set::RulesSet::new();
+    let rules = crate::rules_set::RulesBuilder::new().build();
     let mut checked = 0;
     for &x in &pieces {
         for &y in &pieces {
@@ -383,7 +387,7 @@ fn cookies_as_the_engine_reads_them() {
 fn forms_as_the_engine_reads_them() {
     let pieces = ["", "a=1", "a", "=2", "%61=3", "b=%zz", "a=x=y", "+a=4", "c=%2526", "A=5"];
     let ms = ModSecurity::new();
-    let rules = crate::rules_set::RulesSet::new();
+    let rules = crate::rules_set::RulesBuilder::new().build();
     let mut checked = 0;
     for &x in &pieces {
         for &y in &pieces {
@@ -462,7 +466,7 @@ fn extents() {
 #[test]
 fn parsing() {
     let loads = |actions: &str| {
-        let mut rules = crate::rules_set::RulesSet::new();
+        let mut rules = crate::rules_set::RulesBuilder::new();
         rules
             .load(&format!("SecAction \"id:1,phase:1,pass,{actions}\""))
             .map(|_| ())
@@ -515,6 +519,7 @@ fn messages() {
     }));
     let mut rules = new_rules();
     rules.load(conf).unwrap();
+    let rules = rules.build();
     let mut t = Transaction::with_id(&ms, &rules, "ID", None);
     t.process_uri(b"/?pin=12+AB", b"GET", b"1.1");
     t.add_request_header(b"X-Token", b"tok-123");
@@ -559,6 +564,7 @@ fn entries(conf: &str, content_type: &str, body: &[u8], parts: &str) -> (String,
     let ms = ModSecurity::new();
     let mut rules = new_rules();
     rules.load(&format!("SecRuleEngine On\n{conf}\n")).unwrap();
+    let rules = rules.build();
     let mut t = Transaction::with_id(&ms, &rules, "ID", None);
     t.process_uri(b"/upload", b"POST", b"1.1");
     t.add_request_header(b"Content-Type", content_type.as_bytes());

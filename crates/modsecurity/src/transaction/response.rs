@@ -199,7 +199,7 @@ impl Transaction<'_> {
 #[cfg(test)]
 mod tests {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
 
     /// Whether a `text/plain` response body is inspected under `types`, the
@@ -218,7 +218,7 @@ mod tests {
     /// `content_type`.
     fn kept_and_inspected_as(loads: &[&str], content_type: &str) -> (bool, bool) {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\nSecResponseBodyAccess On\n\
@@ -228,6 +228,7 @@ mod tests {
         for types in loads {
             rules.load(types).unwrap();
         }
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
@@ -279,8 +280,9 @@ mod tests {
     fn kept_and_logged(config: &str) -> (Vec<u8>, bool, String, bool) {
         use crate::audit_log::{Parts, format};
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(&format!("SecRuleEngine On\n{config}\n")).unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
@@ -349,8 +351,9 @@ mod tests {
     /// the status of the intervention.
     fn kept_of_bodies(config: &str, size: usize) -> (usize, usize, Option<u16>) {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(config).unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"POST", b"1.1");
         t.add_request_header(b"Content-Type", b"text/plain");
@@ -446,8 +449,9 @@ mod tests {
             (off_by_a_rule, false),
         ] {
             let ms = ModSecurity::new();
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules.load(config).unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"POST", b"1.1");
             t.process_request_headers();

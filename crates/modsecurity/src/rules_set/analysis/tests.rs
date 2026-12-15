@@ -6,13 +6,14 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::instance::ModSecurity;
+use crate::rules_set::RulesBuilder;
 use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 
-fn rules(conf: &str) -> RulesSet {
-    let mut rules = RulesSet::new();
+fn rules(conf: &str) -> Rules {
+    let mut rules = RulesBuilder::new();
     rules.load(conf).unwrap_or_else(|e| panic!("{}: {conf}", e.message()));
-    rules
+    rules.build()
 }
 
 fn report(conf: &str) -> Report {
@@ -1157,6 +1158,7 @@ fn run(generated: &Generated, uri: &str, takes_interventions: bool) -> Run {
     let (mut rules, log) = rules_with_log();
     rules.load(&generated.conf).unwrap_or_else(|e| panic!("{}: {}", e.message(), generated.conf));
     let ms = ModSecurity::new();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     let mut phases: [&dyn Fn(&mut Transaction<'_>); 7] = [
         &|t| t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80),
@@ -1266,8 +1268,8 @@ fn crs_dir() -> Option<PathBuf> {
 
 /// CRS with its stock setup, and `after_setup` between the setup and the
 /// rules.
-fn crs(dir: &std::path::Path, after_setup: &str) -> RulesSet {
-    let mut rules = RulesSet::new();
+fn crs(dir: &std::path::Path, after_setup: &str) -> Rules {
+    let mut rules = RulesBuilder::new();
     rules.load_file(&dir.join("crs-setup.conf.example")).unwrap();
     rules.load(after_setup).unwrap();
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir.join("rules")).unwrap().map(|e| e.unwrap().path()).collect();
@@ -1276,7 +1278,7 @@ fn crs(dir: &std::path::Path, after_setup: &str) -> RulesSet {
     for file in files {
         rules.load_file(&file).unwrap_or_else(|e| panic!("{}: {}", file.display(), e.message()));
     }
-    rules
+    rules.build()
 }
 
 /// The outcomes of two kinds of rules of CRS: the paranoia level checks
@@ -1292,7 +1294,7 @@ struct CrsCounts {
     skipped_with_chained: usize,
 }
 
-fn crs_counts(rules: &RulesSet, report: &Report) -> CrsCounts {
+fn crs_counts(rules: &Rules, report: &Report) -> CrsCounts {
     let mut counts = CrsCounts::default();
     let mut reports = report.phases.iter().flat_map(|phase| &phase.rules);
     for step in Phase::ALL.iter().flat_map(|&phase| rules.plan().for_phase(phase)) {

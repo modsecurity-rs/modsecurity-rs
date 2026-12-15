@@ -49,11 +49,14 @@ for operators, for instance). That is what lets them be tested alone.
    (`src/operators/`), actions (`src/actions/seclang.rs`).
    `src/parser/settings.rs` holds one entry per configuration directive
    and what it sets. One load is a `Driver` (`src/parser/driver.rs`): it
-   builds a `RulesSet` of its own (the rules of each phase and the
+   builds a `RulesBuilder` of its own (the rules of each phase and the
    properties) and keeps what only parsing needs (the file names, the rule
    a `chain` continues).
-3. **The rule set.** `RulesSet` (`src/rules_set/`) merges the rule set of
-   each load that succeeded (`RulesSet::merge`). Its parts:
+3. **The rule set.** A `RulesBuilder` (`src/rules_set/`) appends what
+   each load that succeeded parsed, and merges `Rules` built elsewhere
+   (`RulesBuilder::merge`, a parent level of a connector's
+   configuration); `RulesBuilder::build` makes the `Rules` transactions
+   run, which do not change. Their parts:
    - `phases.rs`: the rules, one list per phase. An entry is a rule or a
      `SecMarker`.
    - `properties.rs`: every setting (`SecRuleEngine`, body limits, audit
@@ -62,8 +65,7 @@ for operators, for instance). That is what lets them be tested alone.
      directives say about rules.
 4. **The plan.** A rule alone does not say what runs: default actions,
    updates and removals are separate directives. `plan.rs` works that out
-   once per rule set, the first time a transaction needs it, and a new
-   load or merge discards it. For each phase it gives the steps (rule,
+   once per rule set, when it is built. For each phase it gives the steps (rule,
    removed rule, marker), and for each rule of a chain a `Link`: its
    effective transformations, its targets, and the actions the rule set
    adds to it.
@@ -78,7 +80,7 @@ built (`src/rule/property.rs`); its run time actions are a `rule::Actions`
 ## A request
 
 One HTTP exchange is one `Transaction` (`src/transaction.rs`). It borrows
-the `ModSecurity` instance and the `RulesSet`, and holds:
+the `ModSecurity` instance and the `Rules`, and holds:
 
 - `http`: the exchange as reported (addresses, URI, bodies, status);
 - `vars`: the variables rules inspect, one field per variable

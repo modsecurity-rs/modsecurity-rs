@@ -2,7 +2,7 @@
 
 use crate::actions::disruptive::allow::AllowType;
 use crate::phases::Phase;
-use crate::rules_set::RulesSet;
+use crate::rules_set::Rules;
 use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
 
@@ -10,7 +10,7 @@ use crate::transaction::Transaction;
 /// the rule removals and a disruptive intervention. With `folded`, it
 /// follows the folded steps of the phase, when the plan has some (the
 /// caller says when it may: `Transaction::evaluate_phase`).
-pub(crate) fn run<'a>(rules: &'a RulesSet, phase: Phase, folded: bool, t: &mut Transaction<'a>) {
+pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Transaction<'a>) {
     crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
 
     let allowed = match t.eval.allow_type {

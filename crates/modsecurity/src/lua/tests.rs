@@ -25,6 +25,7 @@ fn temp_script(name: &str, code: &str) -> String {
 fn finalizers_can_reenter_transaction_callbacks() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     for i in 0..200 {
         t.collections.tx.set(format!("entry-{i}").as_bytes(), b"value");
@@ -92,6 +93,7 @@ fn is_compatible_errors() {
 fn run_returns_main_result() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
 
     assert!(loaded("match.lua").run(&mut t, None));
@@ -146,6 +148,7 @@ fn setvar_and_getvar() {
     let ms = ModSecurity::new();
     let (mut rules, log) = rules_with_log();
     rules.properties.settings.web_app_id = Some("app".to_string());
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     // The persistent collections may live on disk (LMDB).
     let ip_key = format!("lua-test-{}", std::process::id());
@@ -203,6 +206,7 @@ fn setvar_and_getvar() {
 fn callback_errors_match_cpp() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     let p = temp_script(
         "probe.lua",
@@ -246,6 +250,7 @@ end
 fn getvars_lists_values() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.process_uri(b"/?a=1&b=2", b"GET", b"1.1");
     assert!(!loaded("match-getvars-args.lua").run(&mut t, None));
@@ -261,7 +266,7 @@ fn getvars_lists_values() {
 #[test]
 fn a_matching_script_rule_writes_its_message() {
     let ms = ModSecurity::new();
-    let mut rules = crate::rules_set::RulesSet::new();
+    let mut rules = crate::rules_set::RulesBuilder::new();
     let no_match = temp_script("no-match.lua", "function main()\n    return nil\nend\n");
     rules
         .load(&format!(
@@ -270,6 +275,7 @@ fn a_matching_script_rule_writes_its_message() {
              SecRuleScript {no_match} \"id:2,phase:1,pass,log,msg:'not matched'\"\n"
         ))
         .unwrap();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.process_uri(b"/", b"GET", b"1.1");
     t.process_request_headers();
@@ -283,13 +289,14 @@ fn a_matching_script_rule_writes_its_message() {
 #[test]
 fn rule_macros_in_a_script_rule() {
     let ms = ModSecurity::new();
-    let mut rules = crate::rules_set::RulesSet::new();
+    let mut rules = crate::rules_set::RulesBuilder::new();
     rules
         .load(&format!(
             "SecRuleEngine On\n\
              SecRuleScript {DATA}/match.lua \"id:107,phase:1,pass,setvar:tx.rule_id=%{{RULE.id}}\"\n"
         ))
         .unwrap();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.process_uri(b"/", b"GET", b"1.1");
     t.process_request_headers();
@@ -307,11 +314,12 @@ fn a_script_in_a_chain() {
     let script = temp_script("chain.lua", "function main() m.setvar('tx.ran', '1') return 'matched' end");
     let ms = ModSecurity::new();
     let load = |text: &str| {
-        let mut rules = crate::RulesSet::new();
+        let mut rules = crate::RulesBuilder::new();
         rules.load(&format!("SecRuleEngine On\n{text}")).map(|_| rules)
     };
     let run = |text: &str, a: &str| {
         let rules = load(text).unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(format!("/?a={a}").as_bytes(), b"GET", b"1.1");
         t.process_request_headers();
@@ -346,10 +354,11 @@ fn the_setvars_of_a_script_run_when_it_matches() {
     let ms = ModSecurity::new();
     let set = |name: &str, returns: &str| {
         let script = temp_script(&format!("returns-{name}.lua"), &format!("function main() return {returns} end"));
-        let mut rules = crate::RulesSet::new();
+        let mut rules = crate::RulesBuilder::new();
         rules
             .load(&format!("SecRuleEngine On\nSecRuleScript {script} \"id:1,phase:1,pass,setvar:tx.score=+5\"\n"))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
@@ -365,6 +374,7 @@ fn the_setvars_of_a_script_run_when_it_matches() {
 fn transformation_names() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.collections.tx.set(b"v", b"aB");
     let path = temp_script(
@@ -394,6 +404,7 @@ fn transformation_names() {
 fn none_resets_and_getvars_transforms() {
     let ms = ModSecurity::new();
     let (rules, log) = rules_with_log();
+    let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.collections.tx.set(b"v", b" aB ");
     t.vars.args.set(b"one", b" aB ", 0);
@@ -438,11 +449,11 @@ fn none_resets_and_getvars_transforms() {
 
 mod transformation {
     use super::temp_script;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::test_support::{rules_with_log, status_under as status};
 
     fn load_error(conf: &str) -> String {
-        RulesSet::new().load(conf).unwrap_err().message().to_string()
+        RulesBuilder::new().load(conf).unwrap_err().message().to_string()
     }
 
     #[test]
@@ -453,7 +464,7 @@ mod transformation {
             "t-zeros.lua",
             "function main(value) if value:find('\\0', 1, true) then return (value:gsub('%z', '')) end end",
         );
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 r#"
@@ -465,6 +476,7 @@ mod transformation {
                 "#
             ))
             .unwrap_or_else(|e| panic!("{}", e.message()));
+        let rules = rules.build();
         assert_eq!(status(&rules, "/?a=/E'tc/pa%5csswd"), Some(403));
         assert_eq!(status(&rules, "/?a=/etc/group"), None);
         assert_eq!(status(&rules, "/?a=a%00%ff%00b"), Some(406));
@@ -507,6 +519,7 @@ mod transformation {
                  SecRule ARGS \"@rx ^(?:OK|raise|number|table)$\" \"id:1,phase:1,deny,status:403,t:none,t:lua:{script}\""
             ))
             .unwrap();
+        let rules = rules.build();
         assert_eq!(status(&rules, "/?a=ok"), Some(403));
         assert_eq!(status(&rules, "/?a=other"), None);
         assert!(log.text().contains(&format!("T (0) t:lua:{script}: \"OK\"")), "{}", log.text());
@@ -541,7 +554,7 @@ mod transformation {
     #[test]
     fn a_rule_with_a_script_is_not_specialized() {
         let script = temp_script("t-brackets.lua", "function main(value) return '<' .. value .. '>' end");
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\n\
@@ -550,6 +563,7 @@ mod transformation {
                  SecRule TX:v \"@streq <abc>\" \"id:3,phase:1,deny,status:406,t:none,t:lua:{script}\""
             ))
             .unwrap();
+        let rules = rules.build();
         assert_eq!(status(&rules, "/?a=abc"), Some(403));
         assert_eq!(status(&rules, "/?a=x"), Some(406));
     }

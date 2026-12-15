@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
-use modsecurity::RulesSet;
+use modsecurity::RulesBuilder;
 
 /// Sends a raw HTTP/1.1 request; returns the status code and the body.
 fn send(address: std::net::SocketAddr, request: &str) -> (u16, String) {
@@ -18,7 +18,7 @@ fn send(address: std::net::SocketAddr, request: &str) -> (u16, String) {
 
 #[test]
 fn protects_the_application() {
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules
         .load(
             "SecRuleEngine On\nSecRequestBodyAccess On\n\
@@ -31,7 +31,7 @@ fn protects_the_application() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let address = listener.local_addr().unwrap();
-    runtime.spawn(modsecurity_axum_example::serve(listener, modsecurity_axum_example::app(rules)));
+    runtime.spawn(modsecurity_axum_example::serve(listener, modsecurity_axum_example::app(rules.build())));
 
     let post = |body: &str| {
         format!(

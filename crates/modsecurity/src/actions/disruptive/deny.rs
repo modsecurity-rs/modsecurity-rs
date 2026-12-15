@@ -40,6 +40,7 @@ mod tests {
         let rules = rules();
         let r = rule(vec![RuleAction::from(Deny)]);
         assert!(r.has_disruptive_action());
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
 

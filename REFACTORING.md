@@ -3431,3 +3431,35 @@ within 0.2%: with fat LTO the crate boundaries cost nothing).
 Not done here, from the same review: the JSON writer could become
 serde_json (on hold in PLAN.md); the tree is used outside tests only to
 decrypt audit log entries.
+
+## Rules are built once: `RulesBuilder` and `Rules`
+
+`RulesSet` was loaded, merged and run as one value. Its plan was a
+`OnceLock<Plan>` that the first transaction (or `prepare()`) compiled and
+that every load, merge and `declare_tx_vars` reset, so the plan matched
+the rules only if those calls came in the right order.
+
+Now loading and running are two types. A `RulesBuilder` loads, merges
+built `Rules` (a connector's parent level is complete when a child merges
+it) and takes `declare_tx_vars`; `build(self)` compiles the plan and gives
+`Rules`, which do not change and which transactions, the inspection API
+and the tower layer take. `Rules::into_builder` gives the builder back.
+
+- The C API keeps its contract. Its `RulesSet` is a capi type: a builder
+  until a transaction or a merge needs the rules, then the rules, built
+  once (concurrent `msc_new_transaction` calls may ask), and a builder
+  again when rules are added (the contract already says that no
+  transaction of the set is alive then). It builds after
+  `msc_rules_merge`, where it compiled the plan before.
+- The nginx connector keeps a level's builder until its configuration is
+  merged: a child merges its parent's rules, built once for all its
+  children, and an enabled level builds its own. One more plan is
+  compiled at startup than before, the `http` level's.
+- The errors still accumulate in the builder, as the C API reports them;
+  a merge whose settings fail still succeeds and only records the error
+  (`Rules` keeps them for `into_builder`). Making that an error is a
+  behaviour change of its own, not done here.
+
+Compatibility: the Rust API changes (`RulesSet::new` + `load` becomes
+`RulesBuilder::new` + `load` + `build`; `prepare` is gone); the C API, its
+ABI and the nginx directives do not.

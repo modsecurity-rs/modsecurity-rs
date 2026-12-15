@@ -8,16 +8,17 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::audit_log::{Parts, format};
 use crate::instance::{ModSecurity, ServerLogEntry};
+use crate::rules_set::Rules;
 use crate::rules_set::analysis::tests::{Random, generate, seeds};
 use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 use modsecurity_collections::KeyExclusions;
 
-fn rules(conf: &str, folding: Folding) -> RulesSet {
-    let mut rules = RulesSet::new();
+fn rules(conf: &str, folding: Folding) -> Rules {
+    let mut rules = RulesBuilder::new();
     rules.set_folding(folding);
     rules.load(conf).unwrap_or_else(|e| panic!("{}: {conf}", e.message()));
-    rules
+    rules.build()
 }
 
 /// The folded steps of the request headers phase of `conf`, in short:
@@ -160,41 +161,42 @@ fn skip_counts_the_folded_steps() {
 #[test]
 fn a_rule_set_that_logs_its_rules_is_not_folded() {
     let conf = "SecAction \"id:1,phase:1,pass,nolog,setvar:tx.a=1\"\nSecRule TX:a \"@eq 2\" \"id:2,phase:1,deny\"";
-    let is_folded = |rules: &RulesSet| rules.plan().folded(Phase::RequestHeaders).is_some();
+    let is_folded = |rules: &Rules| rules.plan().folded(Phase::RequestHeaders).is_some();
     let with = |debug_log: &str| {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(&format!("{debug_log}\n{conf}")).unwrap();
         rules
     };
-    assert!(is_folded(&with("")));
+    assert!(is_folded(&with("").build()));
     for level in 0..=3 {
-        assert!(is_folded(&with(&format!("SecDebugLogLevel {level}"))), "level {level}");
+        assert!(is_folded(&with(&format!("SecDebugLogLevel {level}")).build()), "level {level}");
     }
     for level in 4..=9 {
-        assert!(!is_folded(&with(&format!("SecDebugLogLevel {level}"))), "level {level}");
+        assert!(!is_folded(&with(&format!("SecDebugLogLevel {level}")).build()), "level {level}");
     }
 
-    // The level changes with a load or a merge only, which make a new plan.
+    // A later load or merge counts.
     let mut rules = with("");
-    assert!(is_folded(&rules));
     rules.load("SecDebugLogLevel 9").unwrap();
-    assert!(!is_folded(&rules));
+    assert!(!is_folded(&rules.build()));
     let mut rules = with("");
-    assert!(is_folded(&rules));
-    let mut level = RulesSet::new();
+    let mut level = RulesBuilder::new();
     level.load("SecDebugLogLevel 4").unwrap();
-    rules.merge(&level).unwrap();
-    assert!(!is_folded(&rules));
+    rules.merge(&level.build()).unwrap();
+    assert!(!is_folded(&rules.build()));
 
     // The switches of the tests.
     let (mut logged, log) = rules_with_log();
     logged.load(conf).unwrap();
+    let logged = logged.build();
     assert!(!is_folded(&logged));
+    let mut logged = logged.into_builder();
     logged.set_folding(Folding::Always);
+    let logged = logged.build();
     assert!(is_folded(&logged));
     let mut rules = with("");
     rules.set_folding(Folding::Never);
-    assert!(!is_folded(&rules));
+    assert!(!is_folded(&rules.build()));
 
     // A folded rule leaves no line: that is why.
     let ms = ModSecurity::new();
@@ -208,7 +210,7 @@ fn a_rule_set_that_logs_its_rules_is_not_folded() {
 
 /// The steps a transaction of `rules` follows in each of `phases`,
 /// evaluated in this order: `true` for the folded ones.
-fn follows_folded(rules: &RulesSet, phases: &[Phase]) -> Vec<bool> {
+fn follows_folded(rules: &Rules, phases: &[Phase]) -> Vec<bool> {
     let ms = ModSecurity::new();
     let mut t = Transaction::new(&ms, rules, None);
     phases.iter().map(|&phase| t.eval.evaluates_in_order(phase, rules.plan())).collect()
@@ -425,7 +427,7 @@ fn tx_of(t: &Transaction<'_>) -> Vec<(String, String)> {
     values.iter().map(|v| (text(v.key()), text(v.value()))).collect()
 }
 
-pub(super) fn see(rules: &RulesSet, scenario: &Scenario) -> Seen {
+pub(super) fn see(rules: &Rules, scenario: &Scenario) -> Seen {
     let server_log = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
     let lines = server_log.clone();
@@ -487,7 +489,7 @@ pub(super) fn see(rules: &RulesSet, scenario: &Scenario) -> Seen {
 
 /// Runs `scenario` with all the steps and with the folded ones, and checks
 /// that nothing tells them apart.
-fn assert_same(full: &RulesSet, folded: &RulesSet, scenario: &Scenario, context: &dyn Fn() -> String) -> Seen {
+fn assert_same(full: &Rules, folded: &Rules, scenario: &Scenario, context: &dyn Fn() -> String) -> Seen {
     let (expected, seen) = (see(full, scenario), see(folded, scenario));
     if expected != seen {
         let differ = expected.after_calls.iter().zip(&seen.after_calls).find(|(a, b)| a != b);
@@ -590,8 +592,9 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
                 tx_vars: vec![(random.pick(&TX_VAR_KEYS), random.pick(&["0", "1", "5", "x"]))],
             };
             assert_same(&full, &folded, &scenario, &|| format!("seed {seed}, {:?}\n{conf}", scenario.tx_vars));
-            let mut declared = rules(conf, Folding::Unlogged);
+            let mut declared = rules(conf, Folding::Unlogged).into_builder();
             declared.declare_tx_vars([scenario.tx_vars[0].0]);
+            let declared = declared.build();
             assert_same(&full, &declared, &scenario, &|| {
                 format!("seed {seed}, declared {:?}\n{conf}", scenario.tx_vars)
             });
@@ -624,8 +627,8 @@ pub(super) fn crs_dir() -> Option<PathBuf> {
 
 /// CRS with its stock setup, blocking, and `after_setup` between the setup
 /// and the rules.
-pub(super) fn crs(dir: &Path, after_setup: &str, folding: Folding) -> RulesSet {
-    let mut rules = RulesSet::new();
+pub(super) fn crs(dir: &Path, after_setup: &str, folding: Folding) -> Rules {
+    let mut rules = RulesBuilder::new();
     rules.set_folding(folding);
     // The rule is the one of `modsecurity.conf-recommended`.
     let engine = r#"
@@ -644,7 +647,7 @@ pub(super) fn crs(dir: &Path, after_setup: &str, folding: Folding) -> RulesSet {
     for file in files {
         rules.load_file(&file).unwrap_or_else(|e| panic!("{}: {}", file.display(), e.message()));
     }
-    rules
+    rules.build()
 }
 
 /// Requests for CRS: benign ones and attacks.
@@ -777,7 +780,7 @@ fn folded_and_full_plans_agree_on_owasp_crs() {
 /// A transaction with `TX:key` set by the connector (`set_tx_var`, nginx's
 /// `modsecurity_tx_var`) before the rules of the request headers phase:
 /// what it leaves in `TX:out`, and whether it followed all the steps.
-fn out_with_tx_var(rules: &RulesSet, key: &[u8], value: &[u8]) -> (Option<Vec<u8>>, bool) {
+fn out_with_tx_var(rules: &Rules, key: &[u8], value: &[u8]) -> (Option<Vec<u8>>, bool) {
     let ms = ModSecurity::new();
     let mut t = Transaction::new(&ms, rules, None);
     t.process_connection("10.0.0.1", 1234, "10.0.0.2", 80);
@@ -790,10 +793,10 @@ fn out_with_tx_var(rules: &RulesSet, key: &[u8], value: &[u8]) -> (Option<Vec<u8
 }
 
 /// `conf` with `declared` declared as set by the connector.
-fn declared(conf: &str, folding: Folding, declared: &[&str]) -> RulesSet {
-    let mut rules = rules(conf, folding);
+fn declared(conf: &str, folding: Folding, declared: &[&str]) -> Rules {
+    let mut rules = rules(conf, folding).into_builder();
     rules.declare_tx_vars(declared);
-    rules
+    rules.build()
 }
 
 /// A key no rule writes may have a value all the same: the connector's.
@@ -808,7 +811,7 @@ fn a_tx_key_only_the_connector_sets() {
                 SecRule TX:ssl_ja4 \"@rx ^t13\" \"id:3,phase:1,pass,nolog,setvar:tx.out=tls13\"\n\
                 SecRule TX:ssl_ja4 \"!@rx ^t13\" \"id:4,phase:1,pass,nolog,setvar:tx.out=other\"\n\
                 SecRule &TX:ssl_ja4 \"@eq 0\" \"id:5,phase:1,pass,nolog,setvar:tx.out=none\"";
-    let steps = |rules: &RulesSet| -> Vec<String> {
+    let steps = |rules: &Rules| -> Vec<String> {
         let steps = rules.plan().folded(Phase::RequestHeaders).unwrap();
         steps
             .iter()
@@ -857,13 +860,15 @@ fn a_tx_key_the_rules_write_set_by_the_connector() {
 #[test]
 fn declared_tx_keys_and_the_plan() {
     let conf = "SecRule TX:ssl_ja4 \"@rx ^t13\" \"id:3,phase:1,pass,nolog,setvar:tx.out=tls13\"";
-    let mut rules = rules(conf, Folding::Unlogged);
+    let rules = rules(conf, Folding::Unlogged);
     assert!(rules.plan().is_folded());
+    let mut rules = rules.into_builder();
     rules.declare_tx_vars(["ssl_ja4"]);
+    let rules = rules.build();
     assert!(!rules.plan().is_folded());
-    let mut child = RulesSet::new();
+    let mut child = RulesBuilder::new();
     child.merge(&rules).unwrap();
-    assert!(!child.plan().is_folded());
+    assert!(!child.build().plan().is_folded());
 }
 
 /// `initcol`, `setsid`, `setuid` and `setrsc` run on every match of their

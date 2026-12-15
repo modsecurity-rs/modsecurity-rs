@@ -56,6 +56,7 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![RuleAction::Msg(Msg::new(rts("hello"))), RuleAction::Tag(Tag::new(rts("a/b")))]);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         assert_eq!(&*r.actions().msg().unwrap().string.expand_in_rule(&t, &r), b"hello");
         assert!(r.has_expanded_tag("a/b", &t));

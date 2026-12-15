@@ -229,6 +229,7 @@ mod tests {
     fn settings() {
         let ms = ModSecurity::new();
         let rules = rules();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         run(&["ruleEngine=DetectionOnly"], &mut t);
         assert_eq!(t.ctl.rule_engine, Some(RuleEngine::DetectionOnly));
@@ -283,6 +284,7 @@ mod tests {
     fn removals() {
         let ms = ModSecurity::new();
         let rules = rules();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         run(
             &[

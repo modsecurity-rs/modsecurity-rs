@@ -14,7 +14,7 @@ use modsecurity::internal::{
     Capture, JsonValue, Rule, RuleAction, RuleActions, RuleKind, Transformation, evaluate_operator,
     instantiate_operator, new_rule_message, operator_with_a_failing_detector, to_hex_if_needed, tx_value,
 };
-use modsecurity::{ModSecurity, RulesSet, Transaction};
+use modsecurity::{ModSecurity, RulesBuilder, Transaction};
 
 const DEFAULT_TEST_PATH: &str = "test-cases/secrules-language-tests/operators";
 
@@ -114,7 +114,7 @@ fn main() {
     }
 
     let ms = ModSecurity::new();
-    let rules = RulesSet::new();
+    let rules = RulesBuilder::new().build();
     let mut total = 0;
     let mut failed = 0;
     // Failures that are not expected, and expected ones that did not fail.

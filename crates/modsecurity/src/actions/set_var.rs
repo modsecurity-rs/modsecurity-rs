@@ -196,6 +196,7 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
         let tx = |t: &Transaction<'_>, k: &str| t.collections.tx.get(k.as_bytes()).map(<[u8]>::to_vec);
@@ -234,6 +235,7 @@ mod tests {
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
         for (previous, operand, subtract, expected) in [
@@ -262,7 +264,7 @@ mod tests {
     #[test]
     fn parsed_operations_expand_macros_before_updating() {
         let ms = ModSecurity::new();
-        let mut rules = crate::rules_set::RulesSet::new();
+        let mut rules = crate::rules_set::RulesBuilder::new();
         rules
             .load(
                 r#"
@@ -273,6 +275,7 @@ mod tests {
         "#,
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
@@ -289,7 +292,7 @@ mod tests {
     #[test]
     fn arithmetic_reads_the_key_it_writes() {
         let ms = ModSecurity::new();
-        let mut rules = crate::rules_set::RulesSet::new();
+        let mut rules = crate::rules_set::RulesBuilder::new();
         rules
             .load(
                 r#"
@@ -301,6 +304,7 @@ mod tests {
         "#,
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
@@ -318,7 +322,7 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let ip = format!("setvar-{}-{now}", std::process::id());
         let ms = ModSecurity::new();
-        let mut rules = crate::rules_set::RulesSet::new();
+        let mut rules = crate::rules_set::RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\n\
@@ -327,6 +331,7 @@ mod tests {
                  SecRule IP:hits \"@eq 401\" \"id:3,phase:1,deny,status:403,nolog\"\n"
             ))
             .unwrap();
+        let rules = rules.build();
         let request = || {
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"GET", b"1.1");
@@ -349,7 +354,7 @@ mod tests {
     #[test]
     fn default_and_update_setvars_count_every_match() {
         let ms = ModSecurity::new();
-        let mut rules = crate::rules_set::RulesSet::new();
+        let mut rules = crate::rules_set::RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\n\
@@ -360,6 +365,7 @@ mod tests {
                  SecRule ARGS:none \"@rx x\" \"setvar:tx.chained=+1\"\n",
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/?a=x&b=x&c=x", b"GET", b"1.1");
         t.process_request_headers();

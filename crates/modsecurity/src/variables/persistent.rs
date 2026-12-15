@@ -26,12 +26,12 @@ pub fn variable(collection: Persistent, selector: VariableSelector) -> Result<Va
 
 #[cfg(test)]
 mod tests {
-    use crate::{ModSecurity, RulesSet, Transaction};
+    use crate::{ModSecurity, RulesBuilder, Transaction};
 
     /// Whether a request from `client` is denied by `rule`, after the
     /// collection of `client` got `IP.id_a`.
     fn denied(ms: &ModSecurity, client: &str, rule: &str) -> bool {
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\n\
@@ -39,6 +39,7 @@ mod tests {
                  SecAction \"id:3,phase:1,pass,nolog,setvar:ip.id_a=1\"\n{rule}\n"
             ))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(ms, &rules, None);
         t.process_connection(client, 1234, "127.0.0.1", 80);
         t.process_uri(b"/", b"GET", b"1.1");
@@ -54,13 +55,14 @@ mod tests {
         let ms = ModSecurity::new();
         let rule = "SecRule Ip:id_a \"@eq 1\" \"id:2,phase:1,deny,status:403\"";
         assert!(denied(&ms, "10.0.0.3", rule));
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\n\
                  SecAction \"id:1,phase:1,pass,nolog,initcol:IP=%{{REMOTE_ADDR}},setvar:Ip.id_a=1,expirevar:IP.id_a=0\"\n{rule}\n"
             ))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("10.0.0.4", 1234, "127.0.0.1", 80);
         t.process_uri(b"/", b"GET", b"1.1");
@@ -84,20 +86,22 @@ mod tests {
         // The collection of 10.0.0.1 has the key; that of 1000001 has not,
         // although "10.0.0.1" as an expression matches "1000001".
         let other = "SecRule IP:/id_/ \"@eq 1\" \"id:2,phase:1,deny,status:403\"";
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,initcol:ip=10.0.0.1\"\n{other}\n"))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("10.0.0.2", 1234, "127.0.0.1", 80);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
         assert!(t.intervention().is_some_and(|it| it.status == 403), "the key set above is seen");
 
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,initcol:ip=10x0y0z1\"\n{other}\n"))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("10.0.0.2", 1234, "127.0.0.1", 80);
         t.process_uri(b"/", b"GET", b"1.1");
@@ -115,7 +119,7 @@ mod tests {
         // A record of its own: the storage may keep those of earlier runs.
         let record = format!("whole-{}-{now}", std::process::id());
         let status = |set: &str, rule: &str| {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules
                 .load(&format!(
                     "SecRuleEngine On\n\
@@ -124,6 +128,7 @@ mod tests {
                      SecRule {rule}\" \"id:2,phase:1,deny,status:403,msg:'%{{MATCHED_VAR_NAME}}'\"\n"
                 ))
                 .unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"GET", b"1.1");
             t.process_request_headers();
@@ -152,7 +157,7 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let record = format!("Case-{}-{now}", std::process::id());
         let status = |record: &str, set: &str, rule: &str| {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules
                 .load(&format!(
                     "SecRuleEngine On\n\
@@ -161,6 +166,7 @@ mod tests {
                      SecRule {rule}\" \"id:2,phase:1,deny,status:403\"\n"
                 ))
                 .unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"GET", b"1.1");
             t.process_request_headers();
@@ -181,7 +187,7 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let id = format!("10.{}.{now}", std::process::id());
         let status = |actions: &str, rule: &str| {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules
                 .load(&format!(
                     "SecRuleEngine On\n\
@@ -190,6 +196,7 @@ mod tests {
                      SecRule {rule}\" \"id:2,phase:1,deny,status:403\"\n"
                 ))
                 .unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"GET", b"1.1");
             t.process_request_headers();
@@ -209,7 +216,7 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let record = format!("excluded-{}-{now}", std::process::id());
         let denied = |target: &str| {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules
                 .load(&format!(
                     "SecRuleEngine On\n\
@@ -218,6 +225,7 @@ mod tests {
                      SecRule {target} \"@eq 1\" \"id:2,phase:1,deny,status:403\"\n"
                 ))
                 .unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"GET", b"1.1");
             t.process_request_headers();

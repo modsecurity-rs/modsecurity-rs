@@ -28,6 +28,7 @@ mod tests {
             let ms = ModSecurity::new();
             let mut rules = rules();
             rules.load(&format!("SecRuleEngine On\n{conf}")).unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"GET", b"1.1");
             t.process_request_headers();
@@ -59,6 +60,7 @@ mod tests {
                      SecAction \"id:1,phase:1,{block}\""
                 ))
                 .unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_uri(b"/", b"GET", b"1.1");
             t.process_request_headers();

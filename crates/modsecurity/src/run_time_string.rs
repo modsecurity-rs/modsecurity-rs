@@ -192,7 +192,7 @@ mod tests {
     use super::*;
     use crate::instance::ModSecurity;
     use crate::phases::Phase;
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::variables::{VariableSelector, new_variable};
 
     fn variable(name: &str, key: &str) -> Variable {
@@ -209,7 +209,8 @@ mod tests {
         string.append_text("z");
         assert!(!string.contains_macro());
         assert!(matches!(string.text(), Cow::Borrowed(b"a\0\xffz")));
-        let (ms, rules) = (ModSecurity::new(), RulesSet::new());
+        let (ms, rules) = (ModSecurity::new(), RulesBuilder::new());
+        let rules = rules.build();
         let transaction = Transaction::new(&ms, &rules, None);
         assert!(matches!(string.expand(&transaction), Cow::Borrowed(b"a\0\xffz")));
     }
@@ -217,7 +218,8 @@ mod tests {
     #[test]
     fn interpolation_keeps_first_value_missing_values_and_literal_order() {
         let ms = ModSecurity::new();
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut transaction = Transaction::new(&ms, &rules, None);
         transaction.vars.args.set(b"key", b"first", 0);
         transaction.vars.args.set(b"key", b"second", 0);
@@ -243,7 +245,7 @@ mod tests {
     /// owasp-modsecurity/ModSecurity#3733.)
     fn rule_macros_receive_every_kind_of_rule() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 r#"
@@ -252,6 +254,7 @@ mod tests {
         "#,
             )
             .unwrap();
+        let rules = rules.build();
         let transaction = Transaction::new(&ms, &rules, None);
         let mut string = RunTimeString::new();
         string.append_var(variable("RULE", "id"));

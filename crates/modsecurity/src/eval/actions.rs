@@ -191,6 +191,7 @@ mod tests {
             SecRule REQUEST_URI \"@contains a\" \"id:1,phase:1,DENY,Status:403,SKIPAFTER:END,AuditLog,ctl:requestBodyAccess=Off\"\n";
         rules.load(conf).unwrap();
         let ms = ModSecurity::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80);
         t.process_uri(b"/a", b"GET", b"1.1");
@@ -221,6 +222,7 @@ mod tests {
             SecRule IP:hits \"@eq 1\" \"id:4,phase:1,pass,nolog,setvar:tx.read=1\"\n";
         rules.load(conf).unwrap();
         let ms = ModSecurity::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("192.0.2.33", 1234, "127.0.0.1", 80);
         t.process_uri(b"/", b"GET", b"1.1");
@@ -255,6 +257,7 @@ mod tests {
             SecRule REQUEST_URI \"@contains nothing\" \"setvar:tx.matched=1\"\n";
         rules.load(conf).unwrap();
         let ms = ModSecurity::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80);
         t.process_uri(b"/", b"GET", b"1.1");

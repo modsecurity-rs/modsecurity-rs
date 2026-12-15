@@ -6,7 +6,7 @@ pub use crate::actions::rule_action::RuleAction;
 use crate::actions::seclang::RuleActions;
 use crate::debug_log::DebugLog;
 use crate::rule::{Rule, RuleKind};
-use crate::rules_set::RulesSet;
+use crate::rules_set::{Rules, RulesBuilder};
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use std::sync::{Arc, Mutex};
@@ -36,17 +36,17 @@ impl Captured {
 
 impl CaptureLog {
     /// The messages so far of the capture log installed in `log`.
-    pub fn lines_of(rules: &RulesSet) -> Vec<String> {
+    pub fn lines_of(rules: &Rules) -> Vec<String> {
         let any: &dyn std::any::Any = rules.properties.debug_log.custom_log().expect("a custom log");
         any.downcast_ref::<CaptureLog>().expect("a CaptureLog").lines.messages()
     }
 }
 
-/// A rule set with a capture log, and the messages of that log.
-pub fn rules_with_log() -> (RulesSet, Captured) {
+/// A configuration with a capture log, and the messages of that log.
+pub fn rules_with_log() -> (RulesBuilder, Captured) {
     let log = CaptureLog::default();
     let captured = log.lines.clone();
-    let mut rules = RulesSet::with_debug_log(Box::new(log));
+    let mut rules = RulesBuilder::with_debug_log(Box::new(log));
     rules.properties.debug_log.set_level(9);
     (rules, captured)
 }
@@ -57,7 +57,7 @@ impl DebugLog for CaptureLog {
     }
 }
 
-pub fn rules() -> RulesSet {
+pub fn rules() -> RulesBuilder {
     rules_with_log().0
 }
 
@@ -81,7 +81,7 @@ pub fn rts(s: &str) -> RunTimeString {
 
 /// The status a `GET` of `uri` is answered with under `rules`, once the
 /// request headers were processed; `None` when no rule intervened.
-pub fn status_under(rules: &RulesSet, uri: impl AsRef<[u8]>) -> Option<u16> {
+pub fn status_under(rules: &Rules, uri: impl AsRef<[u8]>) -> Option<u16> {
     let ms = crate::instance::ModSecurity::new();
     let mut t = Transaction::new(&ms, rules, None);
     t.process_uri(uri.as_ref(), b"GET", b"1.1");
@@ -91,7 +91,8 @@ pub fn status_under(rules: &RulesSet, uri: impl AsRef<[u8]>) -> Option<u16> {
 
 /// The same under the configuration `conf`, with the rule engine on.
 pub fn status_of(conf: &str, uri: impl AsRef<[u8]>) -> Option<u16> {
-    let mut rules = RulesSet::new();
+    let mut rules = RulesBuilder::new();
     rules.load(&format!("SecRuleEngine On\n{conf}")).unwrap_or_else(|e| panic!("{conf}: {e}"));
+    let rules = rules.build();
     status_under(&rules, uri)
 }

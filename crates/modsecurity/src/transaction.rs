@@ -1,7 +1,7 @@
 //! A transaction: one HTTP request and its response, fed by the connector
 //! phase by phase and inspected by the rules.
 //!
-//! A `Transaction` borrows its `ModSecurity` instance and `RulesSet` for its
+//! A `Transaction` borrows its `ModSecurity` instance and `Rules` for its
 //! whole life (`'a`): whoever creates the transaction keeps both alive
 //! for as long as it exists. The rule messages it accumulates borrow the
 //! rules for the same lifetime.
@@ -46,7 +46,7 @@ use crate::instance::ModSecurity;
 use crate::intervention::{Intervention, InterventionLog, PendingIntervention};
 use crate::phases::Phase;
 use crate::rule::message::RuleMessage;
-use crate::rules_set::RulesSet;
+use crate::rules_set::Rules;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
 pub use crate::variables::table::TransactionVariables;
 use modsecurity_body::multipart::TmpFile;
@@ -185,7 +185,7 @@ impl Outcome<'_> {
 
 pub struct Transaction<'a> {
     pub(crate) ms: &'a ModSecurity,
-    pub(crate) rules: &'a RulesSet,
+    pub(crate) rules: &'a Rules,
     /// The unique ID of the transaction (`UNIQUE_ID`).
     pub(crate) id: String,
     /// Creation time, in seconds since the epoch.
@@ -225,7 +225,7 @@ fn transaction_id(id: Option<&str>, timestamp: i64) -> String {
 impl<'a> Transaction<'a> {
     /// A transaction with a generated unique id. `log_cb_data` is handed
     /// to the server log callback.
-    pub fn new(ms: &'a ModSecurity, rules: &'a RulesSet, log_cb_data: Option<Box<dyn Any + Send>>) -> Self {
+    pub fn new(ms: &'a ModSecurity, rules: &'a Rules, log_cb_data: Option<Box<dyn Any + Send>>) -> Self {
         Self::with_optional_id(ms, rules, None, log_cb_data)
     }
 
@@ -255,18 +255,13 @@ impl<'a> Transaction<'a> {
     }
 
     /// A transaction with the unique id `id`.
-    pub fn with_id(
-        ms: &'a ModSecurity,
-        rules: &'a RulesSet,
-        id: &str,
-        log_cb_data: Option<Box<dyn Any + Send>>,
-    ) -> Self {
+    pub fn with_id(ms: &'a ModSecurity, rules: &'a Rules, id: &str, log_cb_data: Option<Box<dyn Any + Send>>) -> Self {
         Self::with_optional_id(ms, rules, Some(id), log_cb_data)
     }
 
     fn with_optional_id(
         ms: &'a ModSecurity,
-        rules: &'a RulesSet,
+        rules: &'a Rules,
         id: Option<&str>,
         log_cb_data: Option<Box<dyn Any + Send>>,
     ) -> Self {
@@ -549,7 +544,7 @@ impl crate::DebugSink for Transaction<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{ModSecurity, RulesSet, Transaction};
+    use crate::{ModSecurity, RulesBuilder, Transaction};
 
     /// What a transaction made of a request body: the result of adding it
     /// (`added`), the length kept, and the status of the intervention.
@@ -567,8 +562,9 @@ mod tests {
             "SecRequestBodyLimit 1000\nSecRequestBodyLimitAction ProcessPartial",
             "SecRequestBodyLimit 1000\nSecRequestBodyLimitAction Reject",
         ] {
-            let mut rules = RulesSet::new();
+            let mut rules = RulesBuilder::new();
             rules.load(&format!("SecRuleEngine On\nSecRequestBodyAccess On\n{config}\n")).unwrap();
+            let rules = rules.build();
             for size in [0, 999, 1000, 1001, 5000] {
                 let body: Vec<u8> = (0..size).map(|i| b'a' + (i % 26) as u8).collect();
                 let path = dir.join(format!("body-{size}"));
@@ -582,7 +578,8 @@ mod tests {
                 assert_eq!(from_file, outcome(&mut appended, added), "{config:?}, {size} bytes");
             }
         }
-        let rules = RulesSet::new();
+        let rules = RulesBuilder::new();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         assert!(t.request_body_from_file(dir.join("absent").to_str().unwrap()).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -594,8 +591,9 @@ mod tests {
     #[test]
     fn a_body_from_a_file_is_read_up_to_the_limit() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load("SecRequestBodyLimit 1000\nSecRequestBodyLimitAction ProcessPartial\n").unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let added = t.request_body_from_file("/dev/zero").unwrap();
         assert_eq!(outcome(&mut t, added), (false, 1000, None));
@@ -606,7 +604,7 @@ mod tests {
     /// transaction was interrupted.
     fn run_body_limits(engine: &str, request_body: &[u8], response_body: &[u8]) -> (Vec<crate::rule::Id>, bool) {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine {engine}\nSecRequestBodyAccess On\nSecResponseBodyAccess On\n\
@@ -618,6 +616,7 @@ mod tests {
                  SecRule OUTBOUND_DATA_ERROR \"@eq 1\" \"id:4,phase:4,pass,log\"\n"
             ))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"POST", b"1.1");
         t.process_request_headers();
@@ -648,6 +647,7 @@ mod tests {
                  SecRule &TX:tenant \"@eq 0\" \"id:3,phase:1,pass,log\"\n",
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.set_tx_var(b"ssl_ja4", b"t13d1516h2");
@@ -665,6 +665,7 @@ mod tests {
         let ms = ModSecurity::new();
         let mut rules = crate::test_support::rules();
         rules.load("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,setvar:tx.Bot_Score=+3\"\n").unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         assert_eq!(t.tx_var(b"bot_score"), None);
@@ -685,6 +686,7 @@ mod tests {
             let ms = ModSecurity::new();
             let mut rules = rules();
             rules.load(&format!("SecRuleEngine On\n{access}")).unwrap();
+            let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
             t.process_response_body();
             assert!(has_log(&t, &format!("Response body is disabled ({said}): not inspected")), "{said}");
@@ -695,7 +697,7 @@ mod tests {
     /// status of the intervention, and the body the audit log writes.
     fn run_without_bodies(config: &str) -> (Vec<crate::rule::Id>, Option<u16>, Vec<u8>) {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\n{config}\n\
@@ -706,6 +708,7 @@ mod tests {
                  SecRule RESPONSE_STATUS \"@eq 500\" \"id:5,phase:4,deny,status:403\"\n"
             ))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/evil", b"POST", b"1.1");
         t.add_request_header(b"Content-Type", b"application/x-www-form-urlencoded");
@@ -772,12 +775,13 @@ mod tests {
         let ms = ModSecurity::new();
         let dir = std::env::temp_dir().join(format!("msrs-id-in-file-name-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         let conf = format!(
             "SecRuleEngine On\nSecRequestBodyAccess On\nSecUploadDir {}\nSecTmpSaveUploadedFiles On\nSecUploadKeepFiles On\n",
             dir.display()
         );
         rules.load(&conf).unwrap();
+        let rules = rules.build();
         let name = |id: &str| Transaction::with_id(&ms, &rules, id, None).id_in_file_name().into_owned();
         assert_eq!(name("plain-id_1.2"), "plain-id_1.2");
         let long = "x".repeat(97);

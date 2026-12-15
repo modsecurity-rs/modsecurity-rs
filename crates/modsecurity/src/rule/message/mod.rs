@@ -367,7 +367,7 @@ impl<'r> RuleMessage<'r> {
 mod tests {
     use super::*;
     use crate::instance::{LogProperties, ModSecurity, ServerLogEntry};
-    use crate::rules_set::RulesSet;
+    use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
     use std::sync::{Arc, Mutex};
 
@@ -390,8 +390,9 @@ mod tests {
             }),
             properties,
         );
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules.load(&format!("SecRuleEngine On\nSecRule ARGS \"@streq x\" \"id:7,phase:1,{actions}\"\n")).unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
         t.process_uri(b"/?a=x", b"GET", b"1.1");
@@ -468,7 +469,7 @@ mod tests {
         }));
         let file = std::env::temp_dir().join(format!("modsec-rs-two-logs-{}-{name}.log", std::process::id()));
         let _ = std::fs::remove_file(&file);
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(&format!(
                 "SecRuleEngine On\nSecAuditEngine RelevantOnly\nSecAuditLogRelevantStatus ^5\n\
@@ -476,6 +477,7 @@ mod tests {
                 file.display()
             ))
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
         t.process_uri(b"/?a=x", b"GET", b"1.1");
@@ -600,7 +602,7 @@ mod tests {
             }),
             LogProperties::RULE_MESSAGE,
         );
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load_with_ref(
                 "SecRuleEngine On\n\
@@ -610,6 +612,7 @@ mod tests {
                 "events.conf",
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/?q=SELECT+1+UNION", b"GET", b"1.1");
         t.process_request_headers();
@@ -650,7 +653,7 @@ mod tests {
     #[test]
     fn no_id_and_no_severity_are_not_zero() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\n\
@@ -659,6 +662,7 @@ mod tests {
                  SecRule ARGS \"@rx x\" \"id:2,phase:1,deny,status:403\"\n",
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/?a=x", b"GET", b"1.1");
         t.process_request_headers();
@@ -698,13 +702,14 @@ mod tests {
     #[test]
     fn a_quote_from_the_request_does_not_close_a_field() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\n\
                  SecRule REQUEST_URI \"@contains /a\" \"id:7,phase:1,pass,msg:'seen \\\"%{REQUEST_URI}\\\" in %{REQUEST_HEADERS.Host}'\"\n",
             )
             .unwrap();
+        let rules = rules.build();
         let mut t = Transaction::with_id(&ms, &rules, "id\"] [id \"3", None);
         t.process_connection("192.0.2.1", 1, "127.0.0.1", 80);
         t.set_request_host_name("h\"] [id \"2");
@@ -764,7 +769,7 @@ mod tests {
     #[test]
     fn a_long_match_makes_a_short_message() {
         let ms = ModSecurity::new();
-        let mut rules = RulesSet::new();
+        let mut rules = RulesBuilder::new();
         rules
             .load(
                 "SecRuleEngine On\nSecAuditEngine On\nSecAuditLogFormat JSON\n\
@@ -772,6 +777,7 @@ mod tests {
             )
             .unwrap();
         let value = "x".repeat(300_000);
+        let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(format!("/?a={value}").as_bytes(), b"GET", b"1.1");
         t.process_request_headers();

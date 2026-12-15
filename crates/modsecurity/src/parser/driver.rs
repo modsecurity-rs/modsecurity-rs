@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule};
-use crate::rules_set::RulesSet;
+use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::rules_set::marker::Marker;
 use crate::utils::system::is_file;
@@ -35,7 +35,7 @@ struct LastRule {
 pub struct Driver {
     /// The rules and the properties the configuration gives, merged into
     /// the rule set loading them once the whole load succeeded.
-    pub(crate) rules: RulesSet,
+    pub(crate) rules: RulesBuilder,
 
     /// The file names referenced by the locations.
     filenames: Vec<String>,
@@ -69,7 +69,7 @@ impl Default for Driver {
 impl Driver {
     pub fn new() -> Self {
         Driver {
-            rules: RulesSet::new(),
+            rules: RulesBuilder::new(),
             filenames: Vec::new(),
             open_files: Vec::new(),
             last_rule: None,
