@@ -35,6 +35,11 @@ use nginx_sys::{
     ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
+/// `s` as nginx sees it through a C string: up to its first NUL byte.
+pub fn c_str(s: &[u8]) -> &[u8] {
+    s.iter().position(|&c| c == 0).map_or(s, |end| &s[..end])
+}
+
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
 /// `sizeof("unix:") - 1 + NGX_UNIX_ADDRSTRLEN`, where `NGX_UNIX_ADDRSTRLEN`
 /// is the size of `sun_path`.
@@ -78,7 +83,7 @@ impl Log {
         if !self.enabled(level) {
             return;
         }
-        let mut c = modsecurity_compat::chars::c_str(msg).to_vec();
+        let mut c = c_str(msg).to_vec();
         c.push(0);
         // SAFETY: "%s" with one NUL terminated string argument.
         unsafe { ngx_log_error_core(level, self.0, 0, c"%s".as_ptr(), c.as_ptr() as *const c_void) };

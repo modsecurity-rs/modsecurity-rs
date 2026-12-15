@@ -72,7 +72,7 @@ Raised and set aside by the owner; not to be started without asking.
 - **`@validateJsonSchema`.** An operator like `@validateSchema` for JSON
   bodies, with the `jsonschema` crate.
 - **Writing JSON with `serde_json`.** The audit log and the rule messages
-  are written by the yajl-like writer in `modsecurity-compat`.
+  are written by the yajl-like writer `utils::json_writer`.
 
 ## Decided against
 

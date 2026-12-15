@@ -21,9 +21,9 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use modsecurity_body::json;
+use modsecurity_codec::chars::{find_from, getline_split, is_space};
 use modsecurity_codec::hex;
 use modsecurity_codec::url::decode_form;
-use modsecurity_compat::chars::{find_from, getline_split, is_space};
 
 use super::arguments::argument_separator;
 use super::{Given, Transaction};

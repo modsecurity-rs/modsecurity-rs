@@ -1,8 +1,8 @@
 //! The `t:jsDecode` transformation: decodes JavaScript escape sequences.
 
+use modsecurity_codec::chars::isodigit;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
-use modsecurity_compat::chars::isodigit;
 
 /// The byte `\uHHHH` decodes to: the low byte of the code point, plus
 /// 0x20 for the full width forms of ASCII (U+FF01 to U+FF5E).

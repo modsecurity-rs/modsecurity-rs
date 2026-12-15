@@ -28,17 +28,17 @@ pub fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
 /// The configuration of each test of a regression JSON file: its rules,
 /// one per line, as the regression runner loads them.
 pub fn regression_configs(file: &Path) -> Vec<Vec<u8>> {
-    use modsecurity_compat::json::{JsonValue, parse_tree};
+    use serde_json::Value;
     let data = std::fs::read(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-    let tests = match parse_tree(&data).unwrap_or_else(|e| panic!("{}: {e}", file.display())) {
-        JsonValue::Array(a) => a,
+    let tests = match serde_json::from_slice(&data).unwrap_or_else(|e| panic!("{}: {e}", file.display())) {
+        Value::Array(a) => a,
         other => vec![other],
     };
     tests
         .iter()
         .filter_map(|t| match t.get("rules") {
-            Some(JsonValue::Array(lines)) => Some(lines.iter().fold(Vec::new(), |mut rules, l| {
-                rules.extend_from_slice(l.as_str().unwrap_or_default());
+            Some(Value::Array(lines)) => Some(lines.iter().fold(Vec::new(), |mut rules, l| {
+                rules.extend_from_slice(l.as_str().unwrap_or_default().as_bytes());
                 rules.push(b'\n');
                 rules
             })),

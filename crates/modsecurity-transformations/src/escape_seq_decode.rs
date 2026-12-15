@@ -1,9 +1,9 @@
 //! The `t:escapeSeqDecode` transformation: decodes ANSI C escape
 //! sequences (`\n`, `\x41`, `\101`, ...).
 
+use modsecurity_codec::chars::isodigit;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
-use modsecurity_compat::chars::isodigit;
 
 /// The byte the escape sequence at the start of `seq` (just after its
 /// backslash) decodes to, and the length of the sequence; `None` when it

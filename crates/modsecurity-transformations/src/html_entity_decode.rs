@@ -1,8 +1,8 @@
 //! The `t:htmlEntityDecode` transformation: decodes numeric and named HTML
 //! entities.
 
+use modsecurity_codec::cnum::strtoll;
 use modsecurity_codec::in_place;
-use modsecurity_compat::cnum::strtoll;
 
 /// The non-breaking space of ISO 8859-1 (`&nbsp;`).
 const NBSP: u8 = 0xa0;

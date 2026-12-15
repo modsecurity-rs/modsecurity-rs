@@ -3,7 +3,7 @@
 
 use crate::pm::{Matcher, Pm};
 use crate::{Param, Resources};
-use modsecurity_compat::chars::{getline_split, is_space};
+use modsecurity_codec::chars::{getline_split, is_space};
 
 impl Pm {
     /// `@pmFromFile`: reads the phrases of the files and URLs `param`

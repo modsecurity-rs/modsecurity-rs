@@ -2,7 +2,7 @@
 //! (an empty input always matches).
 
 use crate::{Context, Operator, Param};
-use modsecurity_compat::chars::find;
+use modsecurity_codec::chars::find;
 
 #[derive(Debug)]
 pub struct Within {

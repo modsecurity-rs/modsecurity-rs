@@ -28,7 +28,7 @@
 
 use std::ops::Range;
 
-use modsecurity_compat::chars::{find, is_space};
+use modsecurity_codec::chars::{find, is_space};
 use modsecurity_types::{DebugSink, ms_dbg};
 
 mod content_disposition;

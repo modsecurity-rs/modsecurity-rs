@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use modsecurity_body::multipart::{self, Entries, Flag, Uploads};
-use modsecurity_compat::chars::to_hex_if_needed;
+use modsecurity_codec::chars::to_hex_if_needed;
 use modsecurity_types::DebugSink;
 
 /// The Content-Type of the bodies: the boundary is `XyZ`.

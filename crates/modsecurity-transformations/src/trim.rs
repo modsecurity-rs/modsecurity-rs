@@ -1,7 +1,7 @@
 //! The `t:trim`, `t:trimLeft` and `t:trimRight` transformations: remove
 //! whitespace from the ends of the value.
 
-use modsecurity_compat::chars::is_space;
+use modsecurity_codec::chars::is_space;
 
 /// `t:trimLeft`: removes leading whitespace.
 pub fn left(value: &mut Vec<u8>) {

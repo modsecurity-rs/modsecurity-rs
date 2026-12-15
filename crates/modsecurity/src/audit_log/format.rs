@@ -6,10 +6,10 @@ use crate::audit_log::writer::generate_boundary;
 use crate::audit_log::{AuditLog, AuditLogFormat, Parts};
 use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
+use crate::utils::json_writer::JsonGen;
 use crate::utils::string::{dash_if_empty, to_hex_if_needed};
 use crate::utils::system::{iso8601_utc, strftime_local};
 use crate::variables::variable_value::VariableValue;
-use modsecurity_compat::json::JsonGen;
 
 /// The entry of `t` with `parts`, in the format of `audit`
 /// (`SecAuditLogFormat`): JSON, or else native with a new boundary.

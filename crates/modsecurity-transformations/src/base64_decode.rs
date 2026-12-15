@@ -2,7 +2,7 @@
 //! the value unchanged when it is not valid base64.
 
 use modsecurity_codec::base64;
-use modsecurity_compat::chars::c_str;
+use modsecurity_codec::chars::c_str;
 
 /// Transforms `value`, decoding it into `scratch` (the two are swapped).
 ///

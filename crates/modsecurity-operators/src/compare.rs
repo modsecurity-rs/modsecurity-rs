@@ -3,7 +3,7 @@
 //! with none).
 
 use crate::{Context, Operator, Param};
-use modsecurity_compat::cnum::atoll;
+use modsecurity_codec::cnum::atoll;
 
 /// Which comparison.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

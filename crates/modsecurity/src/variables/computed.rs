@@ -94,7 +94,7 @@ fn remote_user(t: &Transaction<'_>) -> Option<(VariableValue, Vec<u8>)> {
     let value = header.value();
     let base64: &[u8] = if value.starts_with(b"Basic ") { &value[6..] } else { b"" };
     // Read as a C string: up to the first NUL byte.
-    let decoded = modsecurity_codec::base64::decode(modsecurity_compat::chars::c_str(base64))?;
+    let decoded = modsecurity_codec::base64::decode(modsecurity_codec::chars::c_str(base64))?;
     let pos = decoded.iter().position(|&c| c == b':')?;
     let user = decoded[..pos].to_vec();
     Some((header, user))

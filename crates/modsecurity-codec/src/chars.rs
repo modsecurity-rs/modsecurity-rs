@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use modsecurity_codec::hex;
+use crate::hex;
 
 /// Whether `x` is an octal digit.
 #[inline]

@@ -14,10 +14,14 @@
 //!
 //! The names of the arguments of one body have a limit on their total size
 //! (`crate::names`); past it, parsing stops with an error.
+//!
+//! The JSON parser itself, with yajl's behavior, is [`reader`].
+
+pub mod reader;
 
 use std::ops::Range;
 
-use modsecurity_compat::json::JsonHandler;
+use reader::JsonHandler;
 
 use crate::names::NameBudget;
 
@@ -83,7 +87,7 @@ pub fn parse_with_spans(
         names_too_long: false,
         value_at: 0..0,
     };
-    modsecurity_compat::json::parse(body, &mut parser).map_err(|mut error| {
+    reader::parse(body, &mut parser).map_err(|mut error| {
         // The parser ends its text with a line feed, as yajl does.
         error.truncate(error.trim_end_matches('\n').len());
         if parser.depth_limit_exceeded {

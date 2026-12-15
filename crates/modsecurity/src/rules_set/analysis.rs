@@ -166,7 +166,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::RangeInclusive;
 
-use modsecurity_compat::cnum::atoll;
+use modsecurity_codec::cnum::atoll;
 use modsecurity_native::regex::MatchError;
 use modsecurity_operators::{Context, Param};
 

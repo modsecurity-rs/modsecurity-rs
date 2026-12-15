@@ -934,7 +934,7 @@ mod tests {
         t.process_logging();
         let entry = format::json(&t, Parts::all());
         let entry = String::from_utf8(entry).unwrap_or_else(|e| panic!("{}", String::from_utf8_lossy(e.as_bytes())));
-        modsecurity_compat::json::parse_tree(entry.trim_end().as_bytes()).unwrap();
+        modsecurity_body::json::reader::parse_tree(entry.trim_end().as_bytes()).unwrap();
         // What is UTF-8 is written as it is.
         for part in
             [r#""uri":"/p\\xff?a=q\\xfe""#, "\"body\":\"caf\u{e9} \u{5e9} b\\\\xf9\\\\xf9\"", r#""X-R\\xfb":"r\\xfa""#]

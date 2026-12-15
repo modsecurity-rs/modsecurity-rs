@@ -9,7 +9,7 @@ use crate::actions::context::ActionContext;
 use crate::collection::Persistent;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
-use modsecurity_compat::cnum::atoll;
+use modsecurity_codec::cnum::atoll;
 
 /// What a `setvar` does to its variable, with the operand it needs:
 /// `=value`, `=+N`, `=-N`, the name alone (sets 1), and `!` (removes).

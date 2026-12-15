@@ -113,7 +113,7 @@ impl Pm {
     pub fn new(param: Param) -> Self {
         let op_parm = parse_pm_content(&param.literal);
         // The phrases are the white space separated words of the parameter.
-        let p = Matcher::new(op_parm.split(|c| modsecurity_compat::chars::is_space(*c)));
+        let p = Matcher::new(op_parm.split(|c| modsecurity_codec::chars::is_space(*c)));
         Self::with_matcher("Pm", param, p)
     }
 

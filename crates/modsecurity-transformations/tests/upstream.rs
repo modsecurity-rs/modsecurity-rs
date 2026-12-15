@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use modsecurity_compat::json::{JsonValue, parse_tree};
 use modsecurity_transformations::{Buffers, Context, Transformation};
+use serde_json::Value;
 
 /// Transformations without vectors upstream: the crate's unit tests cover
 /// them (`simple_kinds` in `lib.rs`; `digest.rs` for `t:sha256`, which
@@ -40,7 +40,7 @@ fn upstream_vectors() {
     for path in &files {
         let file = path.file_name().unwrap().to_string_lossy();
         let data = std::fs::read(path).unwrap();
-        let Ok(JsonValue::Array(vectors)) = parse_tree(&data) else {
+        let Ok(Value::Array(vectors)) = serde_json::from_slice(&data) else {
             panic!("{file}: not an array of test cases");
         };
         for (i, vector) in vectors.iter().enumerate() {
@@ -81,15 +81,15 @@ fn upstream_vectors() {
 
 /// The string `key` of a test case, up to its first NUL byte (the
 /// original runner reads it as a C string).
-fn text(vector: &JsonValue, key: &str) -> Vec<u8> {
-    let value = vector.get(key).and_then(JsonValue::as_str).unwrap_or_default();
+fn text(vector: &Value, key: &str) -> Vec<u8> {
+    let value = vector.get(key).and_then(Value::as_str).unwrap_or_default().as_bytes();
     value.split(|&c| c == 0).next().unwrap_or_default().to_vec()
 }
 
 /// The bytes the string `key` stands for: [`text`] with its `\xHH` and
 /// `\uHHHH` escapes replaced (as `json2bin` of the original runner does,
 /// and the engine's runner in `src/bin/common`).
-fn bytes(vector: &JsonValue, key: &str) -> Vec<u8> {
+fn bytes(vector: &Value, key: &str) -> Vec<u8> {
     let mut s = text(vector, key);
     // Each pass finds the first escape and replaces all its occurrences;
     // the \x escapes are processed first, then the \u ones.

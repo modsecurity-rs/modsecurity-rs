@@ -15,7 +15,7 @@
 use std::net::IpAddr;
 
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
-use modsecurity_compat::chars::getline_split;
+use modsecurity_codec::chars::getline_split;
 
 /// The addresses and networks of an `@ipMatch` list.
 #[derive(Debug, Default)]

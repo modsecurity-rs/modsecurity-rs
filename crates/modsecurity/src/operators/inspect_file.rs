@@ -77,7 +77,7 @@ fn run_program(file: &str, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>
     // for a bare name, so make such a path explicitly relative.
     let program = if file.contains('/') { file.to_string() } else { format!("./{}", file) };
     // The argument is passed as a C string.
-    let arg = modsecurity_compat::chars::c_str(arg);
+    let arg = modsecurity_codec::chars::c_str(arg);
 
     // What the system cannot take as an environment entry is left out.
     let passable = |(name, value): &(&Vec<u8>, &Vec<u8>)| {

@@ -22,7 +22,7 @@ since (`REFACTORING.md` has each step); this is where the C++ code is now:
 | `src/engine/lua.cc` | `src/lua.rs` |
 | `src/parser/seclang-scanner.ll`, `seclang-parser.yy` | `crates/modsecurity-seclang` (a `pest` grammar, and the shapes of directive values) and `crates/modsecurity/src/parser/` (`build.rs`, `settings.rs`: what the directives mean) |
 | `src/parser/driver.cc` | `crates/modsecurity/src/parser/driver.rs` |
-| `src/utils/` | `crates/modsecurity/src/utils/` (files, the HTTPS client, digests); the GeoIP database with `@geoLookup` in `crates/modsecurity-operators`; string and number helpers, ACMP and the IP tree in `crates/modsecurity-compat`; PCRE2 in `crates/modsecurity-native` |
+| `src/utils/` | `crates/modsecurity/src/utils/` (files, the HTTPS client, digests); the GeoIP database with `@geoLookup` in `crates/modsecurity-operators`; string and number helpers in `crates/modsecurity-codec`; PCRE2 in `crates/modsecurity-native` |
 | `others/libinjection` (C submodule) | `crates/libinjection` (pure Rust crate) |
 | `others/mbedtls` | `md-5` / `sha1` crates; base64 in `crates/modsecurity-transformations` |
 | `test/regression`, `test/unit`, `test/common` | `crates/modsecurity/src/bin/` (`regression_tests`, `unit_tests`, `common`), run by `cargo test` through `crates/modsecurity/tests/suites.rs` |
@@ -138,7 +138,7 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
 | `aho-corasick` | ACMP (`acmp.cc`) | the phrase matcher of `@pm` (an intentional deviation, see below) |
 | `prefix-trie`, `ipnet` | the crit-bit tree of `msc_tree.c` | the networks of an `@ipMatch` list (an intentional deviation, see below) |
 | `rand` | `<random>`, `rand()`/`srand()` | transaction id suffix, audit log boundaries |
-| — | yajl | `src/utils/json.rs` (yajl-compatible event parser, tree and generator) |
+| — | yajl | `json::reader` of `crates/modsecurity-body` (yajl-compatible event parser and tree), `src/utils/json_writer.rs` (generator) |
 
 `unsafe` is confined to FFI (PCRE2, libxml2, LMDB, libc calls) and
 to the `extern "C"` API; every block carries a `SAFETY` comment.
@@ -335,7 +335,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `SecArgumentsLimit 18446744073709551617` and
   `SecRequestBodyJsonDepthLimit` were a limit of 1 (C++: `atoi` saturates,
   no effective limit). They now use `std::stoi` and `atoi` semantics
-  (`modsecurity_compat::cnum`), checked against the C++ library on these
+  (`modsecurity_codec::cnum`), checked against the C++ library on these
   inputs. One case goes beyond C++: `phase:` with a number beyond `int`
   crashes the C++ library (the exception is not caught); it is an
   "Unknown phase" error here (it used to give a rule that never runs).
@@ -2179,7 +2179,7 @@ semantics).
   `\xHH`; what is UTF-8 is written as before (a response body in UTF-8
   stays readable). Regression tests:
   `audit_log::tests::the_json_entry_is_valid_utf8`, and
-  `json::tests::gen_writes_utf8` of `modsecurity-compat`.
+  `utils::json_writer::tests::gen_writes_utf8`.
 
 - **`t:parityEven7bit` and `t:parityOdd7bit` give every byte the parity
   they name** (2026-12-15). *C++ and before:* the parity was counted on

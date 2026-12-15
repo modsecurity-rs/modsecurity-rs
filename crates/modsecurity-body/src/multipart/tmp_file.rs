@@ -93,7 +93,7 @@ impl TmpFile {
                     "Multipart: Failed to delete file (part) \"{}\" because {}({})",
                     self.path,
                     errno,
-                    modsecurity_compat::errno::strerror(errno)
+                    modsecurity_codec::errno::strerror(errno)
                 );
             }
             Ok(()) => ms_dbg_opt!(debug, 4, "Multipart: file deleted successfully (part) \"{}\"", self.path),

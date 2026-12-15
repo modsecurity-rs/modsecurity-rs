@@ -13,11 +13,10 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang syntax: a pest grammar and the syntax tree it gives. Knows nothing of the engine. |
 | `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), written against a small `Context` trait. |
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
-| `modsecurity-codec` | `crates/modsecurity-codec` | Byte encodings shared by the engine, the body processors and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, and the loop of the in-place decoders. |
-| `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. |
+| `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
+| `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader, which accepts what yajl does and reports its errors (`json::reader`), is here. |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend, a transaction's `TX` variables, and the key exclusions of a variable (`!ARGS:name`, `!ARGS:/regex/`). |
 | `modsecurity-types` | `crates/modsecurity-types` | What the crates above share with the engine: `VariableValue`, `VariableOrigin`, the debug log interface (`DebugSink`, `ms_dbg!`). It links no C library. |
-| `modsecurity-compat` | `crates/modsecurity-compat` | Code that reproduces a C or C++ library on purpose, because tests of the original ModSecurity depend on the result: a JSON writer and parser that behave like yajl, C number parsing, C's byte classes and error texts. |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2, libxml2, LMDB, ssdeep, Lua helpers, libc. With `modsecurity-capi` and the nginx connector, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
 | `modsecurity-nginx` | `connectors/nginx` | The nginx module. It uses the engine's Rust API directly, not the C API. |
@@ -26,7 +25,6 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 
 Dependencies point one way. `native` and `codec` are at the bottom;
 `types` is beside them, on nothing;
-`compat` (on `codec`) is on them;
 `transformations`, `operators`, `body` and `collections` are on those; the engine is on all of them and on
 `seclang`; `capi` and the nginx connector are on the engine.
 

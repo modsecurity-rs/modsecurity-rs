@@ -592,7 +592,7 @@ mod regression_dump {
     use crate::rules_set::RulesSet;
     use crate::rules_set::properties::{ParseXmlIntoArgs, parse_config_number, parse_octal_mode};
     use crate::transaction::{BodyProcessor, Transaction};
-    use modsecurity_compat::json::{JsonValue, parse_tree};
+    use modsecurity_body::json::reader::{JsonValue, parse_tree};
 
     const PREFIXES: &[&str] = &[
         "Multipart",

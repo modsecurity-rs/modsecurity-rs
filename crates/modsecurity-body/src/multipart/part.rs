@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use modsecurity_compat::chars::is_space;
+use modsecurity_codec::chars::is_space;
 use modsecurity_types::ms_dbg;
 
 use super::{Context, MULTIPART_BUF_SIZE, Parser, Refused, TmpFile, without_line_break};

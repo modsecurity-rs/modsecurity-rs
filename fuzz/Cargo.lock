@@ -756,7 +756,6 @@ dependencies = [
  "modsecurity-body",
  "modsecurity-codec",
  "modsecurity-collections",
- "modsecurity-compat",
  "modsecurity-native",
  "modsecurity-openapi",
  "modsecurity-operators",
@@ -775,7 +774,6 @@ name = "modsecurity-body"
 version = "3.0.17"
 dependencies = [
  "modsecurity-codec",
- "modsecurity-compat",
  "modsecurity-native",
  "modsecurity-types",
  "tempfile",
@@ -795,14 +793,6 @@ version = "3.0.17"
 dependencies = [
  "modsecurity-native",
  "modsecurity-types",
-]
-
-[[package]]
-name = "modsecurity-compat"
-version = "3.0.17"
-dependencies = [
- "memchr",
- "modsecurity-codec",
 ]
 
 [[package]]
@@ -850,7 +840,6 @@ dependencies = [
  "libinjection",
  "memchr",
  "modsecurity-codec",
- "modsecurity-compat",
  "modsecurity-native",
  "modsecurity-types",
  "prefix-trie",
@@ -872,7 +861,6 @@ version = "3.0.17"
 dependencies = [
  "md-5",
  "modsecurity-codec",
- "modsecurity-compat",
  "sha1",
  "sha2",
 ]
@@ -881,7 +869,6 @@ dependencies = [
 name = "modsecurity-types"
 version = "3.0.17"
 dependencies = [
- "modsecurity-native",
  "smallvec",
 ]
 

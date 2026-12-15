@@ -20,7 +20,7 @@ memchr = "2"
 # Snapshots of the syntax tree (`tests/snapshots/`).
 insta = "1"
 # The JSON files of the regression suite, whose rules the snapshots read.
-modsecurity-compat = { path = "../modsecurity-compat" }
+serde_json = "1"
 # benches/parse.rs (as the transformations' and libinjection's benches).
 criterion = "0.8"
 

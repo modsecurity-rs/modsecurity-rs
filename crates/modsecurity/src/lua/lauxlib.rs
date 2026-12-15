@@ -4,7 +4,7 @@
 
 use mlua::Value;
 
-use modsecurity_compat::chars::c_str as cstr;
+use modsecurity_codec::chars::c_str as cstr;
 
 pub(super) fn lossy(s: &[u8]) -> String {
     String::from_utf8_lossy(s).into_owned()

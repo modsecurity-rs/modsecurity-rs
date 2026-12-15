@@ -5,7 +5,7 @@ use jiff::fmt::strtime;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-pub use modsecurity_compat::errno::strerror;
+pub use modsecurity_codec::errno::strerror;
 
 /// The result of [`find_resource`].
 #[derive(Debug, Clone, PartialEq, Eq)]

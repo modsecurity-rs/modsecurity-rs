@@ -22,8 +22,6 @@ maxmind = ["dep:maxminddb"]
 modsecurity-types = { path = "../modsecurity-types" }
 # PCRE2 (@rx, @verifyCC, ...).
 modsecurity-native = { path = "../modsecurity-native" }
-# The byte helpers and the C number conversions.
-modsecurity-compat = { path = "../modsecurity-compat" }
 # The hexadecimal digits of a @pm phrase (`|41|`).
 modsecurity-codec = { path = "../modsecurity-codec" }
 # @detectSQLi and @detectXSS.
@@ -35,7 +33,7 @@ aho-corasick = "1"
 # cannot match a value of letters and digits only (PCRE2 does the matching).
 regex-syntax = { version = "0.8", default-features = false, features = ["std"] }
 # @contains, @containsWord and @strmatch: a substring searcher built once
-# for the parameter (and `chars::find` of modsecurity-compat for @within).
+# for the parameter (and `find` of modsecurity-codec for @within).
 memchr = "2"
 # @rbl: the DNS lookup of the block list, with the platform getaddrinfo.
 dns-lookup = "4.0.2"

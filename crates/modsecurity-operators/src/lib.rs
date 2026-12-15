@@ -229,9 +229,9 @@ pub struct MessageParam<'a> {
 /// to its length, so that an escape is never cut; a parameter the rule
 /// wrote is as written.
 ///
-/// [`escape_quotes`]: modsecurity_compat::chars::escape_quotes
+/// [`escape_quotes`]: modsecurity_codec::chars::escape_quotes
 pub fn match_message(name: &str, param: MessageParam<'_>, key: &[u8], value: &[u8]) -> Vec<u8> {
-    use modsecurity_compat::chars::{escape_quotes, limit_to, to_hex_if_needed, to_hex_limited};
+    use modsecurity_codec::chars::{escape_quotes, limit_to, to_hex_if_needed, to_hex_limited};
     let shown = limit_to(200, param.shown);
     let mut ret = Vec::new();
     ret.extend_from_slice(b"Matched \"Operator `");

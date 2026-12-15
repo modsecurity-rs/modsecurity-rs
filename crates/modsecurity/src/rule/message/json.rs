@@ -1,6 +1,6 @@
 //! A rule message as an entry of `messages` in the JSON audit log.
 
-use modsecurity_compat::json::JsonGen;
+use crate::utils::json_writer::JsonGen;
 
 use super::{REFERENCE_KEPT, REFERENCE_SHOWN, RuleMessage};
 use crate::transaction::Transaction;
