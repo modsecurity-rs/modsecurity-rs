@@ -6,7 +6,7 @@ use modsecurity_compat::chars::isodigit;
 
 /// The byte `\uHHHH` decodes to: the low byte of the code point, plus
 /// 0x20 for the full width forms of ASCII (U+FF01 to U+FF5E).
-pub(crate) fn low_byte_of_code_point(high: u8, low: u8) -> u8 {
+pub fn low_byte_of_code_point(high: u8, low: u8) -> u8 {
     if high == 0xff && (0x01..0x5f).contains(&low) { low + 0x20 } else { low }
 }
 

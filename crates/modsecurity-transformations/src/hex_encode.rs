@@ -15,8 +15,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::Transformation::HexEncode;
+    use crate::Transformation::{HexDecode, HexEncode};
 
     #[test]
     fn encodes_lowercase() {
@@ -29,10 +28,8 @@ mod tests {
     #[test]
     fn round_trips() {
         let all: Vec<u8> = (0..=255).collect();
-        let mut v = all.clone();
-        transform(&mut v, &mut Vec::new());
-        assert_eq!(v.len(), 512);
-        crate::hex_decode::transform(&mut v);
-        assert_eq!(v, all);
+        let encoded = HexEncode.of(&all);
+        assert_eq!(encoded.len(), 512);
+        assert_eq!(HexDecode.of(&encoded), all);
     }
 }

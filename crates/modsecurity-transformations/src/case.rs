@@ -12,27 +12,21 @@ pub fn upper(value: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::Transformation::{LowerCase, UpperCase};
 
     #[test]
     fn lower_changes_ascii_letters_only() {
-        let mut v = b"AbC-Z@[\xc4\xff".to_vec();
-        lower(&mut v);
-        assert_eq!(v, b"abc-z@[\xc4\xff");
+        assert_eq!(LowerCase.of(b"AbC-Z@[\xc4\xff"), b"abc-z@[\xc4\xff");
     }
 
     #[test]
     fn upper_changes_ascii_letters_only() {
-        let mut v = b"aBc-z`{\xe4\xff".to_vec();
-        upper(&mut v);
-        assert_eq!(v, b"ABC-Z`{\xe4\xff");
+        assert_eq!(UpperCase.of(b"aBc-z`{\xe4\xff"), b"ABC-Z`{\xe4\xff");
     }
 
     #[test]
     fn empty() {
-        let mut v: Vec<u8> = Vec::new();
-        lower(&mut v);
-        upper(&mut v);
-        assert!(v.is_empty());
+        assert_eq!(LowerCase.of(b""), b"");
+        assert_eq!(UpperCase.of(b""), b"");
     }
 }

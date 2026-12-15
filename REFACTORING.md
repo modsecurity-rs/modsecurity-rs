@@ -3169,6 +3169,22 @@ Changing the parity transformations showed a C++ accident: the parity was
 counted with the high bit of the input, which the transformation then
 overwrites. It is now counted on the seven low bits (MIGRATION.md).
 
+## Every transformation has a module, and its tests name it
+
+`t:length`, `t:md5`, `t:sha1` and `t:urlDecode` were written in
+`Transformation::apply`, with their tests in `lib.rs`; they are the
+modules `length`, `digest` and `url_decode` now, so `apply` is one line a
+transformation, in the order of `ALL`. A transformation is the
+`transform` of the module of its name; those that are forms of one
+another share a module that names each by what sets it apart
+(`case::lower`, `digest::md5`, `parity_7bit::even`, `trim::left`, was
+`trim::ltrim`). The value is `value` everywhere (was also `val` and `s`).
+
+The tests of a module call a transformation as a rule does, by its name
+(`LowerCase.of(b"A")`, and `of_with_map` for `t:urlDecodeUni` with a
+unicode map), and no longer the function of the module with a value they
+made mutable first. No behavior changes.
+
 ## The SecLang crate is a syntax library
 
 `modsecurity-seclang` was the engine's grammar in a crate of its own: it

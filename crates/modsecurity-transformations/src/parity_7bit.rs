@@ -31,35 +31,24 @@ pub fn zero(value: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::Transformation::{ParityEven7bit, ParityOdd7bit, ParityZero7bit};
 
     #[test]
     fn parity() {
-        let mut v = *b"\x01\x03\x81";
-        even(&mut v);
-        assert_eq!(v, *b"\x81\x03\x81");
-        odd(&mut v);
-        assert_eq!(v, *b"\x01\x83\x01");
-        zero(&mut v);
-        assert_eq!(v, *b"\x01\x03\x01");
-        even(&mut []);
+        assert_eq!(ParityEven7bit.of(b"\x01\x03\x81"), b"\x81\x03\x81");
+        assert_eq!(ParityOdd7bit.of(b"\x81\x03\x81"), b"\x01\x83\x01");
+        assert_eq!(ParityZero7bit.of(b"\x01\x83\x01"), b"\x01\x03\x01");
+        assert_eq!(ParityEven7bit.of(b""), b"");
     }
 
     #[test]
     fn letters() {
         // 'A' (0x41) and 'B' (0x42) have two bits set: even parity already.
-        let mut v = *b"AB";
-        even(&mut v);
-        assert_eq!(v, *b"AB");
-        odd(&mut v);
-        assert_eq!(v, [0xc1, 0xc2]);
+        assert_eq!(ParityEven7bit.of(b"AB"), b"AB");
+        assert_eq!(ParityOdd7bit.of(b"AB"), b"\xc1\xc2");
         // 'a' (0x61) has three bits set.
-        let mut v = *b"a";
-        even(&mut v);
-        assert_eq!(v, [0xe1]);
-        let mut v = *b"a";
-        odd(&mut v);
-        assert_eq!(v, *b"a");
+        assert_eq!(ParityEven7bit.of(b"a"), b"\xe1");
+        assert_eq!(ParityOdd7bit.of(b"a"), b"a");
     }
 
     /// The high bit of the input does not count: 0x80 was left as it is
@@ -67,25 +56,18 @@ mod tests {
     /// to 0x01 (odd parity too).
     #[test]
     fn a_byte_with_the_high_bit_set_gets_the_parity_asked_for() {
-        let mut v = [0x80, 0x81, 0xff];
-        even(&mut v);
-        assert_eq!(v, [0x00, 0x81, 0xff]);
-        let mut v = [0x80, 0x81, 0xff];
-        odd(&mut v);
-        assert_eq!(v, [0x80, 0x01, 0x7f]);
+        assert_eq!(ParityEven7bit.of(b"\x80\x81\xff"), b"\x00\x81\xff");
+        assert_eq!(ParityOdd7bit.of(b"\x80\x81\xff"), b"\x80\x01\x7f");
     }
 
     #[test]
     fn every_byte_gets_the_parity_asked_for() {
-        for b in 0..=0xffu8 {
-            let mut e = [b];
-            even(&mut e);
-            assert_eq!(e[0].count_ones() % 2, 0, "{b:#x}");
-            assert_eq!(e[0] & 0x7f, b & 0x7f);
-            let mut o = [b];
-            odd(&mut o);
-            assert_eq!(o[0].count_ones() % 2, 1, "{b:#x}");
-            assert_eq!(o[0] & 0x7f, b & 0x7f);
+        let all: Vec<u8> = (0..=0xff).collect();
+        for (parity, transformed) in [(0, ParityEven7bit.of(&all)), (1, ParityOdd7bit.of(&all))] {
+            for (byte, transformed) in all.iter().zip(transformed) {
+                assert_eq!(transformed.count_ones() % 2, parity, "{byte:#x}");
+                assert_eq!(transformed & 0x7f, byte & 0x7f);
+            }
         }
     }
 }

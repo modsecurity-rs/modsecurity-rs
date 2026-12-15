@@ -34,8 +34,8 @@ pub fn transform(value: &mut Vec<u8>, map: Option<&UnicodeMap>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::Transformation::UrlDecodeUni;
+    use crate::UnicodeMap;
 
     #[test]
     fn decodes_without_a_map() {
@@ -48,17 +48,12 @@ mod tests {
 
     #[test]
     fn uses_the_unicode_map() {
-        let mut table = UnicodeMap::default();
-        table.set(0x0391, b'A');
-        let mut v = b"%u0391%u00e9%uff21".to_vec();
-        transform(&mut v, Some(&table));
+        let mut map = UnicodeMap::default();
+        map.set(0x0391, b'A');
         // mapped, unmapped (lower byte), unmapped full width (+0x20)
-        assert_eq!(v, b"A\xe9A");
-
+        assert_eq!(UrlDecodeUni.of_with_map(b"%u0391%u00e9%uff21", &map), b"A\xe9A");
         // Without a map.
-        let mut v = b"%u0391".to_vec();
-        transform(&mut v, None);
-        assert_eq!(v, b"\x91");
+        assert_eq!(UrlDecodeUni.of(b"%u0391"), b"\x91");
     }
 
     #[test]

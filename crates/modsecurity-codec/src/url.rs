@@ -4,19 +4,19 @@ use crate::{hex, in_place};
 
 /// Decodes a form value in place: the `%XX` escapes, and `+` as a space.
 /// Invalid escapes are kept as they are; returns how many there are.
-pub fn decode_form(val: &mut Vec<u8>) -> usize {
-    decode(val, true)
+pub fn decode_form(value: &mut Vec<u8>) -> usize {
+    decode(value, true)
 }
 
-/// Decodes the `%XX` escapes of `val` in place; `+` stays. Invalid escapes
+/// Decodes the `%XX` escapes of `value` in place; `+` stays. Invalid escapes
 /// are kept as they are; returns how many there are.
-pub fn decode_percent(val: &mut Vec<u8>) -> usize {
-    decode(val, false)
+pub fn decode_percent(value: &mut Vec<u8>) -> usize {
+    decode(value, false)
 }
 
-fn decode(val: &mut Vec<u8>, plus_to_space: bool) -> usize {
+fn decode(value: &mut Vec<u8>, plus_to_space: bool) -> usize {
     let mut invalid_count = 0;
-    in_place::decode(val, b"%+", |s| match s {
+    in_place::decode(value, b"%+", |s| match s {
         [b'%', digits @ ..] => {
             let byte = hex::pair(digits);
             invalid_count += usize::from(byte.is_none());

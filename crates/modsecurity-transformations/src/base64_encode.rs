@@ -10,8 +10,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::Transformation::Base64Encode;
+    use crate::Transformation::{Base64Decode, Base64Encode};
 
     #[test]
     fn encodes_with_padding() {
@@ -27,17 +26,9 @@ mod tests {
     #[test]
     fn round_trips() {
         let all: Vec<u8> = (0..=255).collect();
-        for len in 1..all.len() {
-            let mut v = all[..len].to_vec();
-            transform(&mut v, &mut Vec::new());
-            crate::base64_decode::transform(&mut v, &mut Vec::new());
-            // The decoder stops at a NUL: compare from the second byte on.
-            if len > 1 {
-                let mut tail = all[1..len].to_vec();
-                transform(&mut tail, &mut Vec::new());
-                crate::base64_decode::transform(&mut tail, &mut Vec::new());
-                assert_eq!(tail, &all[1..len]);
-            }
+        for len in 0..=all.len() {
+            let value = &all[..len];
+            assert_eq!(Base64Decode.of(&Base64Encode.of(value)), value);
         }
     }
 }

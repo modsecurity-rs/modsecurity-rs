@@ -28,8 +28,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::Transformation::UrlEncode;
+    use crate::Transformation::{UrlDecode, UrlEncode};
 
     #[test]
     fn keeps_letters_digits_and_star() {
@@ -53,9 +52,6 @@ mod tests {
     #[test]
     fn round_trips() {
         let all: Vec<u8> = (0..=255).collect();
-        let mut v = all.clone();
-        transform(&mut v, &mut Vec::new());
-        modsecurity_codec::url::decode_form(&mut v);
-        assert_eq!(v, all);
+        assert_eq!(UrlDecode.of(&UrlEncode.of(&all)), all);
     }
 }

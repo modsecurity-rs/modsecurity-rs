@@ -19,6 +19,10 @@
 
 #![forbid(unsafe_code)]
 
+// A transformation is the `transform` of the module of its name. Those that
+// are forms of one another share a module, which names each by what sets it
+// apart (`case::lower`, `digest::md5`, `trim::left`). The tests of a module
+// call a transformation as a rule does, by its name: `LowerCase.of(b"A")`.
 mod base64_decode;
 mod base64_decode_ext;
 mod base64_encode;
@@ -27,11 +31,13 @@ mod classes;
 mod cmd_line;
 mod compress_whitespace;
 mod css_decode;
+mod digest;
 mod escape_seq_decode;
 mod hex_decode;
 mod hex_encode;
 mod html_entity_decode;
 mod js_decode;
+mod length;
 mod normalise_path;
 mod parity_7bit;
 mod remove_comments;
@@ -43,12 +49,12 @@ mod replace_nulls;
 mod sql_hex_decode;
 mod trim;
 mod unicode_map;
+mod url_decode;
 mod url_decode_uni;
 mod url_encode;
 mod utf8_to_unicode;
 
 pub use classes::Classes;
-use sha1::Digest;
 pub use unicode_map::UnicodeMap;
 
 /// Space a transformation may write a new value into, kept by the caller
@@ -230,25 +236,10 @@ impl Transformation {
             T::HexEncode => hex_encode::transform(value, scratch),
             T::HtmlEntityDecode => html_entity_decode::transform(value),
             T::JsDecode => js_decode::transform(value),
-            T::Length => {
-                use std::io::Write;
-                let len = value.len();
-                value.clear();
-                // Writing to a Vec cannot fail.
-                let _ = write!(value, "{len}");
-            }
+            T::Length => length::transform(value),
             T::LowerCase => case::lower(value),
-            T::UpperCase => case::upper(value),
-            T::Md5 => {
-                let digest = md5::Md5::digest(&*value);
-                value.clear();
-                value.extend_from_slice(&digest);
-            }
-            T::Sha1 => {
-                let digest = sha1::Sha1::digest(&*value);
-                value.clear();
-                value.extend_from_slice(&digest);
-            }
+            T::Md5 => digest::md5(value),
+            T::None => {}
             T::NormalisePath => normalise_path::transform(value),
             T::NormalisePathWin => normalise_path::transform_win(value),
             T::ParityEven7bit => parity_7bit::even(value),
@@ -260,17 +251,16 @@ impl Transformation {
             T::RemoveWhitespace => remove_whitespace::transform(value),
             T::ReplaceComments => replace_comments::transform(value),
             T::ReplaceNulls => replace_nulls::transform(value),
+            T::Sha1 => digest::sha1(value),
             T::SqlHexDecode => sql_hex_decode::transform(value),
-            T::Trim => trim::trim(value),
-            T::TrimLeft => trim::ltrim(value),
-            T::TrimRight => trim::rtrim(value),
-            T::UrlDecode => {
-                modsecurity_codec::url::decode_form(value);
-            }
+            T::Trim => trim::both(value),
+            T::TrimLeft => trim::left(value),
+            T::TrimRight => trim::right(value),
+            T::UpperCase => case::upper(value),
+            T::UrlDecode => url_decode::transform(value),
             T::UrlDecodeUni => url_decode_uni::transform(value, context.unicode_map),
             T::UrlEncode => url_encode::transform(value, scratch),
             T::Utf8ToUnicode => utf8_to_unicode::transform(value, scratch),
-            T::None => {}
         }
     }
 }
@@ -280,8 +270,18 @@ impl Transformation {
 impl Transformation {
     /// What the transformation gives for `input`, without a unicode map.
     pub(crate) fn of(self, input: &[u8]) -> Vec<u8> {
+        self.of_in_context(input, &Context::default())
+    }
+
+    /// What the transformation gives for `input` with the unicode map
+    /// `map`.
+    pub(crate) fn of_with_map(self, input: &[u8], map: &UnicodeMap) -> Vec<u8> {
+        self.of_in_context(input, &Context { unicode_map: Some(map) })
+    }
+
+    fn of_in_context(self, input: &[u8], context: &Context<'_>) -> Vec<u8> {
         let mut value = input.to_vec();
-        self.apply(&mut value, &mut Buffers::default(), &Context::default());
+        self.apply(&mut value, &mut Buffers::default(), context);
         value
     }
 }
@@ -311,10 +311,6 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
 
-    fn apply(name: &str, input: &[u8]) -> Vec<u8> {
-        Transformation::from_name(name).unwrap().of(input)
-    }
-
     #[test]
     fn names() {
         assert_eq!(Transformation::from_name("LowerCase"), Some(T::LowerCase));
@@ -335,17 +331,8 @@ mod tests {
     }
 
     #[test]
-    fn simple_kinds() {
-        assert_eq!(apply("length", b"abcd"), b"4");
-        assert_eq!(apply("uppercase", b"aB1"), b"AB1");
-        assert_eq!(apply("lowercase", b"ab1"), b"ab1");
-        assert_eq!(apply("trimLeft", b" a "), b"a ");
-        assert_eq!(apply("trimRight", b" a "), b" a");
-        assert_eq!(apply("urlDecode", b"a%41+"), b"aA ");
-        assert_eq!(modsecurity_codec::hex::encode(&apply("md5", b"abc")), "900150983cd24fb0d6963f7d28e17f72");
-        assert_eq!(modsecurity_codec::hex::encode(&apply("sha1", b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
-        assert_eq!(apply("none", b"x"), b"x");
-        assert_eq!(apply("normalizePathWin", b"a\\b"), b"a/b");
+    fn none_changes_nothing() {
+        assert_eq!(T::None.of(b"x \0%41"), b"x \0%41");
     }
 
     /// No transformation panics, whatever the value: empty, every byte
@@ -410,8 +397,8 @@ mod tests {
     #[test]
     fn a_chain_decodes_full_width_brackets() {
         let mut value = "＜script ＞alert(1)＜/script＞".as_bytes().to_vec();
-        for name in ["utf8toUnicode", "urlDecodeUni", "htmlEntityDecode", "jsDecode", "cssDecode", "removeNulls"] {
-            value = Transformation::from_name(name).unwrap().of(&value);
+        for t in [T::Utf8ToUnicode, T::UrlDecodeUni, T::HtmlEntityDecode, T::JsDecode, T::CssDecode, T::RemoveNulls] {
+            value = t.of(&value);
         }
         assert_eq!(value, b"<script >alert(1)</script>");
     }
@@ -440,11 +427,7 @@ mod tests {
     fn url_decode_uni_uses_the_map_of_the_context() {
         let mut map = UnicodeMap::default();
         map.set(0x0041, b'Z');
-        let mut v = b"%u0041%u0042".to_vec();
-        T::UrlDecodeUni.apply(&mut v, &mut Buffers::default(), &Context { unicode_map: Some(&map) });
-        assert_eq!(v, b"ZB");
-        let mut v = b"%u0041".to_vec();
-        T::UrlDecodeUni.apply(&mut v, &mut Buffers::default(), &Context::default());
-        assert_eq!(v, b"A");
+        assert_eq!(T::UrlDecodeUni.of_with_map(b"%u0041%u0042", &map), b"ZB");
+        assert_eq!(T::UrlDecodeUni.of(b"%u0041"), b"A");
     }
 }
