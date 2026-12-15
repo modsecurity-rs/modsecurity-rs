@@ -1,7 +1,7 @@
 // SecLang, the ModSecurity configuration language.
 //
 // A configuration is read whole (`file`). After a syntax error, it is read
-// again one `statement` at a time (`parse_statement` in `lib.rs`), and the
+// again one `statement` at a time (`statements` in `lib.rs`), and the
 // engine applies each directive before it reads the next one: the
 // directives before the error are applied (an `Include`d file is loaded in
 // place) and may fail first.

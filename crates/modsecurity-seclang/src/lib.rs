@@ -1,9 +1,9 @@
 //! The SecLang configuration syntax: the `pest` grammar in `seclang.pest`
 //! and the syntax tree it produces.
 //!
-//! [`parse_file`] reads a whole configuration, [`parse_statement`] one
-//! directive (with the blank lines and comments before it); both return
-//! [`Statement`]s whose [`Directive`]s borrow the [`Source`]. Every node
+//! [`statements`] reads a configuration: its [`Statement`]s, in order, up
+//! to the first syntax error. Their [`Directive`]s borrow the [`Source`].
+//! Every node
 //! of the tree (a statement, a target, a variable, an operator, a value,
 //! an action, a macro) and a syntax error has a [`Span`]: offsets in the
 //! bytes of the file, which [`Source::position`] gives as a line and a
@@ -21,12 +21,13 @@
 //! grammar, and plain `&str`.
 //!
 //! ```
-//! use modsecurity_seclang::{Directive, Source, parse_file};
+//! use modsecurity_seclang::{Directive, Source, statements};
 //!
 //! let source = Source::new(b"SecRule ARGS \"@rx attack\" \"id:1,deny\"\n");
-//! let mut statements = parse_file(&source).unwrap();
-//! let statement = statements.next().unwrap();
+//! let mut statements = statements(&source);
+//! let statement = statements.next().unwrap().unwrap();
 //! assert!(matches!(statement.directive, Directive::Rule { .. }));
+//! assert!(statements.next().is_none());
 //! ```
 
 #![forbid(unsafe_code)]
@@ -38,7 +39,7 @@ extern crate alloc;
 pub mod value;
 
 use pest::Parser;
-use pest::iterators::Pair;
+use pest::iterators::{Pair, Pairs};
 use pest_derive::Parser;
 
 #[derive(Parser)]
@@ -101,11 +102,6 @@ impl<'a> Source<'a> {
             if self.high[mid] + mid < at { lo = mid + 1 } else { hi = mid }
         }
         at - lo
-    }
-
-    /// The offset in the text of the offset `at` of the file.
-    fn text_offset(&self, at: usize) -> usize {
-        at + self.high.partition_point(|&h| h < at)
     }
 }
 
@@ -270,7 +266,7 @@ pub enum SetVarOp {
     Subtract,
 }
 
-/// A directive read by [`parse_file`] or [`parse_statement`]: what it is,
+/// A directive read by [`statements`]: what it is,
 /// and where it is written (from its keyword to the end of its last line,
 /// without the line end).
 #[derive(Debug)]
@@ -307,26 +303,91 @@ pub enum SyntaxErrorKind {
     InvalidInput,
 }
 
-/// Reads a whole configuration: its statements, in order. Fails at the
-/// first syntax error; [`parse_statement`] then reads the statements
-/// before it one by one.
-pub fn parse_file<'s>(source: &'s Source<'_>) -> Result<impl Iterator<Item = Statement<'s>>, SyntaxError> {
-    let text = source.text();
-    let file = SecLang::parse(Rule::file, text).map_err(|e| syntax_error(source, 0, &e))?;
-    let statements =
-        file.into_iter().next().expect("a file").into_inner().filter(|p| p.as_rule() == Rule::directive_statement);
-    Ok(statements.filter_map(|p| statement_from_pair(source, 0, p).0))
+/// Reads the statements of a configuration, in order: each is read when
+/// it is asked for, and the first syntax error ends them.
+///
+/// A whole configuration is read at once, which is the fastest. When it
+/// has a syntax error, the statements before the error are read one by
+/// one instead (with the blank lines and comments before each), each when
+/// it is asked for: a reader that applies each statement before it asks
+/// for the next applies those before the error, in order, and stops at the
+/// first that fails (as ModSecurity does, when the error is after an
+/// `Include` that fails, for instance).
+pub fn statements<'s, 'a>(source: &'s Source<'a>) -> Statements<'s, 'a> {
+    let read = match SecLang::parse(Rule::file, source.text()) {
+        Ok(file) => Read::Whole(file.into_iter().next().expect("a file").into_inner()),
+        Err(_) => Read::OneByOne { from: 0 },
+    };
+    Statements { source, read }
 }
 
-/// Reads the next statement of `source` from the offset `from` of the
-/// file. Returns the statement (`None` at the end of the file) and the
-/// offset after it.
-pub fn parse_statement<'s>(source: &'s Source<'_>, from: usize) -> Result<(Option<Statement<'s>>, usize), SyntaxError> {
-    let from = source.text_offset(from);
-    let mut pairs =
-        SecLang::parse(Rule::statement, &source.text()[from..]).map_err(|e| syntax_error(source, from, &e))?;
-    let (statement, end) = statement_from_pair(source, from, pairs.next().expect("a statement"));
-    Ok((statement, source.file_offset(end)))
+/// [`statements`], read one by one even when the configuration has no
+/// syntax error: the tests compare both reads.
+#[doc(hidden)]
+pub fn statements_one_by_one<'s, 'a>(source: &'s Source<'a>) -> Statements<'s, 'a> {
+    Statements { source, read: Read::OneByOne { from: 0 } }
+}
+
+/// The statements of a configuration ([`statements`]), and the syntax
+/// error that ends them.
+pub struct Statements<'s, 'a> {
+    source: &'s Source<'a>,
+    read: Read<'s>,
+}
+
+enum Read<'s> {
+    /// The configuration, read at once: the pairs of its statements.
+    Whole(Pairs<'s, Rule>),
+    /// The next statement is read from the offset `from` of the text.
+    OneByOne { from: usize },
+    /// After a syntax error.
+    Done,
+}
+
+impl Statements<'_, '_> {
+    /// Whether the configuration was read at once (it has no syntax
+    /// error): the tests check that reading it one by one agrees.
+    #[doc(hidden)]
+    pub fn at_once(&self) -> bool {
+        matches!(self.read, Read::Whole(_))
+    }
+}
+
+impl<'s> Iterator for Statements<'s, '_> {
+    type Item = Result<Statement<'s>, SyntaxError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let source = self.source;
+        match &mut self.read {
+            Read::Whole(pairs) => pairs
+                .by_ref()
+                .filter(|p| p.as_rule() == Rule::directive_statement)
+                .find_map(|p| statement_from_pair(source, 0, p).0)
+                .map(Ok),
+            &mut Read::OneByOne { from } => {
+                let pair = match SecLang::parse(Rule::statement, &source.text()[from..]) {
+                    Ok(mut pairs) => pairs.next().expect("a statement"),
+                    Err(e) => {
+                        self.read = Read::Done;
+                        return Some(Err(syntax_error(source, from, &e)));
+                    }
+                };
+                // A statement, or the end of the text.
+                match statement_from_pair(source, from, pair) {
+                    (Some(statement), end) => {
+                        assert!(end > from, "no progress at {from}");
+                        self.read = Read::OneByOne { from: end };
+                        Some(Ok(statement))
+                    }
+                    (None, _) => {
+                        self.read = Read::Done;
+                        None
+                    }
+                }
+            }
+            Read::Done => None,
+        }
+    }
 }
 
 /// A statement from its pair, whose spans are relative to the offset
@@ -576,8 +637,8 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
 mod tests {
     use super::{Position, Source};
 
-    /// The offsets of the file and of the grammar's text map to each other
-    /// as counting the bytes does, and the line and column of an offset are
+    /// The offsets of the grammar's text map to those of the file as
+    /// counting the bytes does, and the line and column of an offset are
     /// those counting the line feeds gives, on every input of up to 8 bytes
     /// over an ASCII letter, a line feed and two bytes above 0x7f.
     #[test]
@@ -590,7 +651,6 @@ mod tests {
                 for at in 0..=file.len() {
                     // A byte above 0x7f is two bytes of the text.
                     let text = file[..at].iter().map(|&b| if b.is_ascii() { 1 } else { 2 }).sum::<usize>();
-                    assert_eq!(source.text_offset(at), text, "{file:x?} at {at}");
                     assert_eq!(source.file_offset(text), at, "{file:x?} at {text}");
                     let before = &file[..at];
                     let line = before.iter().filter(|&&b| b == b'\n').count() + 1;

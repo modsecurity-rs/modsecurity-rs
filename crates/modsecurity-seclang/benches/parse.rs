@@ -1,6 +1,6 @@
-//! Reading OWASP CRS with the grammar: each file at once (`parse_file`, the
-//! usual case), and statement by statement (`parse_statement`, as after a
-//! syntax error), building the whole syntax tree.
+//! Reading OWASP CRS with the grammar: each file at once (`statements`, the
+//! usual case), and statement by statement (as after a syntax error),
+//! building the whole syntax tree.
 //!
 //! `CRS_DIR` names a CRS checkout (`rules/*.conf` and
 //! `crs-setup.conf.example` are read); without it, the configurations of
@@ -13,7 +13,7 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use modsecurity_seclang::{Source, parse_file, parse_statement};
+use modsecurity_seclang::{Source, Statements, statements, statements_one_by_one};
 
 fn conf_files(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -50,33 +50,18 @@ fn bench(c: &mut Criterion) {
     let sources: Vec<Source<'_>> = configs.iter().map(|data| Source::new(data)).collect();
     let mut group = c.benchmark_group(what);
     group.throughput(Throughput::Bytes(configs.iter().map(|d| d.len() as u64).sum()));
-    group.bench_function("whole_file", |b| {
-        b.iter(|| {
-            let mut statements = 0;
-            for source in &sources {
-                for s in parse_file(black_box(source)).expect("the configuration parses") {
-                    black_box(s);
-                    statements += 1;
-                }
+    let read = |read: for<'s, 'a> fn(&'s Source<'a>) -> Statements<'s, 'a>| {
+        let mut statements = 0;
+        for source in &sources {
+            for s in read(black_box(source)) {
+                black_box(s.expect("the configuration parses"));
+                statements += 1;
             }
-            statements
-        })
-    });
-    group.bench_function("statement_by_statement", |b| {
-        b.iter(|| {
-            let mut statements = 0;
-            for source in &sources {
-                let source = black_box(source);
-                let mut from = 0;
-                while let (Some(s), end) = parse_statement(source, from).expect("the configuration parses") {
-                    black_box(s);
-                    statements += 1;
-                    from = end;
-                }
-            }
-            statements
-        })
-    });
+        }
+        statements
+    };
+    group.bench_function("whole_file", |b| b.iter(|| read(statements)));
+    group.bench_function("statement_by_statement", |b| b.iter(|| read(statements_one_by_one)));
     group.finish();
 }
 

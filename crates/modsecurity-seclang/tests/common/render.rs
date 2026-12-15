@@ -1,38 +1,58 @@
 //! A rendering of the syntax tree that the snapshot tests compare, read
-//! both ways the crate reads a file, with the checks that the two reads
+//! as the engine reads a file and one statement at a time, with the checks that the two reads
 //! agree and that every span is where its node is. The fuzz target
 //! `seclang_syntax` runs it too (`fuzz/src/seclang_syntax.rs`).
 
 use std::fmt::Write;
 
 use modsecurity_seclang::{
-    Action, ActionKind, Directive, Modifier, Operator, Piece, Selector, SetVarOp, Source, Span, Statement, SyntaxError,
-    SyntaxErrorKind, Target, Text, Value, VarRef, parse_file, parse_statement,
+    Action, ActionKind, Directive, Modifier, Operator, Piece, Selector, SetVarOp, Source, Span, Statement, Statements,
+    SyntaxError, SyntaxErrorKind, Target, Text, Value, VarRef, statements, statements_one_by_one,
 };
 
 /// The syntax tree of `config`, one statement after the other, and the
 /// syntax error that ends it, if any.
 ///
-/// The configuration is read at once and statement by statement, and the
-/// two reads must agree: the same statements when the whole read succeeds,
-/// an error from both when it fails (the engine reads the statements before
-/// an error one by one, and reports the error the second read finds).
+/// The configuration is read as the engine reads it, and one statement at
+/// a time, and the two reads must agree: the same statements and the same
+/// error; no error when the configuration could be read at once, and one
+/// when it could not (otherwise the engine would apply a configuration the
+/// grammar refuses).
 pub fn render(config: &[u8]) -> String {
     let source = Source::new(config);
-    let (statements, error) = statement_by_statement(&source, config);
-    match parse_file(&source) {
-        Ok(whole) => {
-            let whole: Vec<String> = whole.map(|s| statement(config, &s)).collect();
-            assert!(error.is_none(), "read whole, but {error:?} statement by statement");
-            assert_eq!(whole, statements, "the two reads give different statements");
-        }
-        Err(e) => assert!(error.is_some(), "{e:?} when read whole, but not statement by statement"),
-    }
-    let mut out = statements.concat();
+    let read = statements(&source);
+    let at_once = read.at_once();
+    let (whole, whole_error) = rendered(read, config);
+    let (one_by_one, error) = rendered(statements_one_by_one(&source), config);
+    assert_eq!(whole, one_by_one, "the two reads give different statements");
+    assert_eq!(whole_error, error, "the two reads end differently");
+    assert_eq!(at_once, error.is_none(), "read at once: {at_once}, but {error:?} one by one");
+    let mut out = whole.concat();
     if let Some(e) = error {
         let _ = writeln!(out, "error @{}: {}", e.span.start, message(config, &e));
     }
     out
+}
+
+/// The statements of a read, rendered, and the error that ends them.
+/// Each statement comes after the one before, and the error after them.
+fn rendered(read: Statements<'_, '_>, config: &[u8]) -> (Vec<String>, Option<SyntaxError>) {
+    let mut statements = Vec::new();
+    let mut after = 0;
+    for s in read {
+        match s {
+            Ok(s) => {
+                within(s.span, Span { start: after, end: config.len() }, "the statement");
+                after = s.span.end;
+                statements.push(statement(config, &s));
+            }
+            Err(e) => {
+                within(e.span, Span { start: after, end: config.len() }, "the error");
+                return (statements, Some(e));
+            }
+        }
+    }
+    (statements, None)
 }
 
 /// The message of a syntax error, as the engine words it.
@@ -46,28 +66,6 @@ fn message(config: &[u8], e: &SyntaxError) -> String {
         SyntaxErrorKind::InvalidInput => {
             assert!(e.span.start < e.span.end, "{e:?}");
             format!("Invalid input: {}", String::from_utf8_lossy(&config[e.span.start..e.span.end]))
-        }
-    }
-}
-
-/// The statements read one by one, up to the first error. Each read
-/// moves forward, and what it finds is after where it started.
-fn statement_by_statement(source: &Source<'_>, config: &[u8]) -> (Vec<String>, Option<SyntaxError>) {
-    let mut statements = Vec::new();
-    let mut from = 0;
-    loop {
-        match parse_statement(source, from) {
-            Ok((Some(s), end)) => {
-                assert!(end > from && end <= config.len(), "no progress after {from}: {end}");
-                within(s.span, Span { start: from, end }, "the statement");
-                statements.push(statement(config, &s));
-                from = end;
-            }
-            Ok((None, _)) => return (statements, None),
-            Err(e) => {
-                within(e.span, Span { start: from, end: config.len() }, "the error");
-                return (statements, Some(e));
-            }
         }
     }
 }

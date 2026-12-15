@@ -40,34 +40,23 @@ pub(crate) struct Failed(pub(crate) String);
 pub(super) type Res<T> = Result<T, Failed>;
 
 /// Loads the configuration `data`, read from the file `file` (an index in
-/// the driver's file names). `whole_file: false` reads the statements one
-/// by one, as after a syntax error (the tests compare both ways).
+/// the driver's file names): each statement is applied before the next is
+/// read. `whole_file: false` reads the statements one by one even when
+/// the file has no syntax error, as after one (the tests compare both
+/// ways).
 pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_file: bool) -> Res<()> {
     let source = syntax::Source::new(data);
-    // The usual case: the whole file is read at once.
-    if let Some(Ok(statements)) = whole_file.then(|| syntax::parse_file(&source)) {
-        for statement in statements {
-            apply(driver, file, &source, statement)?;
-        }
-        return Ok(());
-    }
-    // A syntax error: the statements before it are applied first (they may
-    // fail before it, or load files), one by one.
-    let mut from = 0;
-    loop {
-        let (statement, end) = match syntax::parse_statement(&source, from) {
-            Ok(r) => r,
+    let statements = if whole_file { syntax::statements(&source) } else { syntax::statements_one_by_one(&source) };
+    for statement in statements {
+        match statement {
+            Ok(statement) => apply(driver, file, &source, statement)?,
             Err(e) => {
                 let at = position(&source, file, e.span.start);
                 return Err(Failed(driver.error_at(at, &syntax_error_message(data, &e), "")));
             }
-        };
-        let Some(statement) = statement else {
-            return Ok(());
-        };
-        apply(driver, file, &source, statement)?;
-        from = end;
+        }
     }
+    Ok(())
 }
 
 /// The message of a syntax error in the configuration `data`, in the
