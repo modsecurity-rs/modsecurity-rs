@@ -195,10 +195,10 @@ impl Multipart {
                 return self.refuse(
                     cx,
                     format!(
-                        "Multipart: Invalid Content-Disposition header ({}): {} ({})",
+                        "Multipart: Invalid Content-Disposition header ({}): {}: {}",
                         invalid.code(),
-                        String::from_utf8_lossy(&header_value),
-                        invalid.reason()
+                        invalid.reason(),
+                        String::from_utf8_lossy(&header_value)
                     ),
                 );
             }

@@ -134,6 +134,57 @@ pub trait Context: DebugSink {
 // Multipart
 // ---------------------------------------------------------------------------
 
+/// `MULTIPART_UNMATCHED_BOUNDARY`: whether a line looks like a boundary
+/// (it starts with `--`, or has `--` and the boundary in it) and is not
+/// this body's.
+///
+/// The data of a part may have such lines (a PEM file starts with
+/// `-----BEGIN`), so the variable tells them from a broken body: 2 when
+/// the line was in a part and a boundary of the body came after it, 1
+/// otherwise. A rule that asks `@eq 1` lets such files through; `!@eq 0`
+/// lets nothing through. (Until 3.0.18 the value was 2 for every body
+/// with two boundaries, so `!@eq 0` refused them all.)
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Unmatched {
+    /// No such line: 0.
+    #[default]
+    None,
+    /// One before the first boundary. That is not the data of a part,
+    /// whatever follows: 1.
+    BeforeTheFirstBoundary,
+    /// One in a part, and no boundary after it yet: 1.
+    InPart,
+    /// One in a part, and a boundary after it: 2.
+    InPartBeforeBoundary,
+}
+
+impl Unmatched {
+    /// A line that looks like a boundary and is not one.
+    fn line_seen(&mut self, before_the_first_boundary: bool) {
+        *self = match self {
+            Unmatched::BeforeTheFirstBoundary => Unmatched::BeforeTheFirstBoundary,
+            _ if before_the_first_boundary => Unmatched::BeforeTheFirstBoundary,
+            _ => Unmatched::InPart,
+        };
+    }
+
+    /// A boundary of the body.
+    fn boundary_follows(&mut self) {
+        if *self == Unmatched::InPart {
+            *self = Unmatched::InPartBeforeBoundary;
+        }
+    }
+
+    /// The value of the variable.
+    fn value(self) -> &'static [u8] {
+        match self {
+            Unmatched::None => b"0",
+            Unmatched::BeforeTheFirstBoundary | Unmatched::InPart => b"1",
+            Unmatched::InPartBeforeBoundary => b"2",
+        }
+    }
+}
+
 /// What the parser found unusual (the `MULTIPART_*` variables say so to
 /// the rules).
 #[derive(Debug, Default)]
@@ -147,11 +198,7 @@ struct Flags {
     boundary_quoted: bool,
     lf_line: bool,
     crlf_line: bool,
-    /// 1: a line looks like a boundary but is not this body's. 2: the
-    /// boundary of this body was found again after its first line (a
-    /// value other than 0, so that rules testing `!@eq 0` still see every
-    /// case, while `@eq 1` is the unmatched one alone).
-    unmatched_boundary: u8,
+    unmatched_boundary: Unmatched,
     boundary_whitespace: bool,
     missing_semicolon: bool,
     invalid_quoting: bool,
@@ -314,11 +361,9 @@ impl Multipart {
                 self.delimiter = [b"--", &self.boundary[..]].concat();
                 true
             }
-            Err(refused) => {
-                if let Some(message) = refused {
-                    self.flags.error = true;
-                    self.fail(cx, 4, message);
-                }
+            Err(message) => {
+                self.flags.error = true;
+                self.fail(cx, 4, message);
                 false
             }
         }
@@ -412,7 +457,7 @@ impl Multipart {
             // We do not think so. Look into the buffer to see if there's
             // anything there that resembles a boundary.
             if find(buf, &self.delimiter).is_some() {
-                self.flags.unmatched_boundary = 1;
+                self.unmatched_boundary_seen();
             }
             return Some(false);
         }
@@ -431,10 +476,6 @@ impl Multipart {
             self.flags.invalid_part = true;
             ms_dbg!(cx, 3, "Multipart: Invalid part (data contains boundary)");
             return Some(false);
-        }
-
-        if self.boundary_count > 0 {
-            self.flags.unmatched_boundary = 2;
         }
 
         // Is this the final boundary?
@@ -462,6 +503,7 @@ impl Multipart {
             self.flags.crlf_line = true;
         }
 
+        self.flags.unmatched_boundary.boundary_follows();
         self.process_boundary(cx, is_final);
         if is_final {
             self.is_complete = true;
@@ -496,8 +538,14 @@ impl Multipart {
             return None;
         }
 
-        self.flags.unmatched_boundary = 1;
+        self.unmatched_boundary_seen();
         Some(false)
+    }
+
+    /// Records a line that looks like a boundary and is not this body's.
+    fn unmatched_boundary_seen(&mut self) {
+        let before_the_first = self.boundary_count == 0;
+        self.flags.unmatched_boundary.line_seen(before_the_first);
     }
 
     /// Handles a boundary line: finishes the part being built, and starts a
@@ -603,7 +651,7 @@ impl Multipart {
             }
         };
 
-        cx.set(Flag::MultipartUnmatchedBoundary, flags.unmatched_boundary.to_string().as_bytes(), off);
+        cx.set(Flag::MultipartUnmatchedBoundary, flags.unmatched_boundary.value(), off);
         report(cx, Flag::MultipartDataBefore, flags.data_before, "seen data before first boundary.");
         report(cx, Flag::MultipartDataAfter, flags.data_after, "seen data after last boundary.");
         report(cx, Flag::MultipartDuplicatePartHeader, flags.duplicate_part_header, "seen duplicate part header.");
@@ -673,6 +721,8 @@ impl Multipart {
             ms_dbg!(cx, 4, "Multipart: Warning: invalid part parsing.");
         }
 
+        self.flags.unmatched_boundary.boundary_follows();
+        cx.set(Flag::MultipartUnmatchedBoundary, self.flags.unmatched_boundary.value(), off);
         self.process_boundary(cx, true);
         self.is_complete = true;
     }

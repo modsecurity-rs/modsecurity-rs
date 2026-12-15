@@ -25,8 +25,8 @@ pub(super) enum Invalid {
     NoEqualsAfterName,
     DuplicateName,
     NoClosingQuote,
+    /// `filename` twice, or `filename*` twice.
     DuplicateFilename,
-    DuplicateFilenameStar,
     NoCharset,
     NoEndOfLanguage,
     BadPercentEncoding,
@@ -34,9 +34,9 @@ pub(super) enum Invalid {
 }
 
 impl Invalid {
-    /// The number of the reason in the error message. The regression tests
-    /// of the original ModSecurity expect it there (`(-10)`, and `(-15)` to
-    /// `(-18)`), and -15 for a duplicate `filename`.
+    /// The number of the reason in the error message: the ones of
+    /// ModSecurity v2, which the regression tests of the original
+    /// ModSecurity read.
     pub(super) fn code(self) -> i32 {
         match self {
             Invalid::NotFormData => -1,
@@ -52,7 +52,7 @@ impl Invalid {
             Invalid::NoSemicolonAfterValue => -12,
             Invalid::NoEqualsAfterName => -13,
             Invalid::DuplicateName => -14,
-            Invalid::DuplicateFilename | Invalid::DuplicateFilenameStar => -15,
+            Invalid::DuplicateFilename => -15,
             Invalid::NoCharset => -16,
             Invalid::NoEndOfLanguage => -17,
             Invalid::BadPercentEncoding => -18,
@@ -60,27 +60,28 @@ impl Invalid {
         }
     }
 
-    /// What is wrong with the header, for the error message.
+    /// What is wrong with the header, for the error message: the words
+    /// of libmodsecurity 3.0.18, which its regression tests read.
     pub(super) fn reason(self) -> &'static str {
         match self {
-            Invalid::NotFormData => "it is not form-data",
-            Invalid::NoSemicolonAfterFormData => "form-data is not followed by `;`",
-            Invalid::NothingAfterSemicolon => "nothing after a `;`",
-            Invalid::EndsInName | Invalid::EndsAfterName => "a parameter name ends the header",
-            Invalid::NoValue => "a parameter has no value",
-            Invalid::OnlyAnOpeningQuote => "a value is an opening quote and nothing else",
-            Invalid::EndsWithBackslash => "a quoted value ends with a backslash",
-            Invalid::UnknownParameter => "a parameter other than name, filename and filename*",
-            Invalid::NoSemicolonAfterValue => "a value is not followed by `;`",
-            Invalid::NoEqualsAfterName => "a parameter name is not followed by `=`",
-            Invalid::DuplicateName => "name is given twice",
-            Invalid::NoClosingQuote => "a quoted value has no closing quote",
-            Invalid::DuplicateFilename => "filename is given twice",
-            Invalid::DuplicateFilenameStar => "filename* is given twice",
-            Invalid::NoCharset => "filename* does not start with a charset and a `'`",
-            Invalid::NoEndOfLanguage => "filename* has no `'` after the language",
-            Invalid::BadPercentEncoding => "filename* has a `%` without two hexadecimal digits",
-            Invalid::BadFilenameCharacter => "filename* has a character that is not percent-encoded",
+            Invalid::NotFormData => "disposition type is not form-data",
+            Invalid::NoSemicolonAfterFormData => "expected ';' after form-data",
+            Invalid::NothingAfterSemicolon => "missing parameter after ';'",
+            Invalid::EndsInName => "parameter has no value",
+            Invalid::EndsAfterName => "missing '=' after parameter name",
+            Invalid::NoValue => "parameter value is empty",
+            Invalid::OnlyAnOpeningQuote => "end of header after opening quote",
+            Invalid::EndsWithBackslash => "backslash at end of quoted value",
+            Invalid::UnknownParameter => "unknown parameter",
+            Invalid::NoSemicolonAfterValue => "expected ';' after parameter value",
+            Invalid::NoEqualsAfterName => "expected '=' after parameter name",
+            Invalid::DuplicateName => "duplicate name parameter",
+            Invalid::NoClosingQuote => "closing quote not found",
+            Invalid::DuplicateFilename => "duplicate filename or filename* parameter",
+            Invalid::NoCharset => "filename*: missing or invalid charset",
+            Invalid::NoEndOfLanguage => "filename*: closing quote of language not found",
+            Invalid::BadPercentEncoding => "filename*: invalid percent-encoding",
+            Invalid::BadFilenameCharacter => "filename*: invalid character",
         }
     }
 }
@@ -399,8 +400,8 @@ impl Multipart {
             b"name" => {
                 self.validate_quotes(cx, &value, double_quoted);
 
-                cx.add(Entries::MultipartName, &value, &value, value_offset);
-
+                // A second name refuses the header, and is not a name of
+                // the body (`MULTIPART_NAME`).
                 if !mpp.name.value.is_empty() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
@@ -412,6 +413,7 @@ impl Multipart {
                     );
                     return Err(Invalid::DuplicateName);
                 }
+                cx.add(Entries::MultipartName, &value, &value, value_offset);
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value));
                 mpp.name.value = value;
                 mpp.name.offset = value_offset;
@@ -443,7 +445,7 @@ impl Multipart {
                         "Multipart: Warning: Duplicate Content-Disposition filename*: {}.",
                         String::from_utf8_lossy(&value)
                     );
-                    return Err(Invalid::DuplicateFilenameStar);
+                    return Err(Invalid::DuplicateFilename);
                 }
 
                 let mut decoded_value = value;

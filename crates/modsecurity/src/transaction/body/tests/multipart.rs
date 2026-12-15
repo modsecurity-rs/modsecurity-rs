@@ -77,7 +77,7 @@ BINARYDATA\r\n\
         assert_eq!(t.vars.files_names.resolve_first(b"image").unwrap(), b"image");
         assert_eq!(t.vars.multipart_strict_error.value(), b"0");
         // 2: boundaries were seen and the final one matched
-        assert_eq!(t.vars.multipart_unmatched_boundary.value(), b"2");
+        assert_eq!(t.vars.multipart_unmatched_boundary.value(), b"0");
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         let l = log(&rules);
         assert!(l.iter().any(|m| m
@@ -184,52 +184,38 @@ BINARYDATA\r\n\
         }
     }
 
-    /// A Content-Disposition header that is refused: the message says
-    /// why in words, after the code and the header (which the regression
-    /// tests of the original ModSecurity expect).
+    /// A Content-Disposition header that is refused: the message has the
+    /// code of the reason (the ones of ModSecurity v2), the reason in
+    /// words and the header: the format of libmodsecurity 3.0.18, which
+    /// its regression tests read.
     #[test]
     fn an_invalid_content_disposition_says_what_is_wrong() {
         let cases: &[(&str, &str)] = &[
-            ("attachment; name=\"a\"", "(-1): attachment; name=\"a\" (it is not form-data)"),
-            ("form-data name=\"a\"", "(-2): form-data name=\"a\" (form-data is not followed by `;`)"),
-            ("form-data; name=\"a\"; ", "(-3): form-data; name=\"a\";  (nothing after a `;`)"),
-            ("form-data; name", "(-4): form-data; name (a parameter name ends the header)"),
-            ("form-data; name ", "(-5): form-data; name  (a parameter name ends the header)"),
-            ("form-data; name=", "(-6): form-data; name= (a parameter has no value)"),
-            ("form-data; name=\"", "(-7): form-data; name=\" (a value is an opening quote and nothing else)"),
-            ("form-data; name=\"a\\", "(-8): form-data; name=\"a\\ (a quoted value ends with a backslash)"),
-            (
-                "form-data; name=\"a\"; x=1",
-                "(-11): form-data; name=\"a\"; x=1 (a parameter other than name, filename and filename*)",
-            ),
-            ("form-data; name=\"a\" x", "(-12): form-data; name=\"a\" x (a value is not followed by `;`)"),
-            ("form-data; name x", "(-13): form-data; name x (a parameter name is not followed by `=`)"),
-            ("form-data; name=\"a\"; name=\"b\"", "(-14): form-data; name=\"a\"; name=\"b\" (name is given twice)"),
-            ("form-data; name=\"a", "(-10): form-data; name=\"a (a quoted value has no closing quote)"),
+            ("attachment; name=\"a\"", "(-1): disposition type is not form-data"),
+            ("form-data name=\"a\"", "(-2): expected ';' after form-data"),
+            ("form-data; name=\"a\"; ", "(-3): missing parameter after ';'"),
+            ("form-data; name", "(-4): parameter has no value"),
+            ("form-data; name ", "(-5): missing '=' after parameter name"),
+            ("form-data; name=", "(-6): parameter value is empty"),
+            ("form-data; name=\"", "(-7): end of header after opening quote"),
+            ("form-data; name=\"a\\", "(-8): backslash at end of quoted value"),
+            ("form-data; name=\"a\"; x=1", "(-11): unknown parameter"),
+            ("form-data; name=\"a\" x", "(-12): expected ';' after parameter value"),
+            ("form-data; name x", "(-13): expected '=' after parameter name"),
+            ("form-data; name=\"a\"; name=\"b\"", "(-14): duplicate name parameter"),
+            ("form-data; name=\"a", "(-10): closing quote not found"),
             (
                 "form-data; name=\"a\"; filename=\"b\"; filename=\"c\"",
-                "(-15): form-data; name=\"a\"; filename=\"b\"; filename=\"c\" (filename is given twice)",
+                "(-15): duplicate filename or filename* parameter",
             ),
             (
                 "form-data; name=\"a\"; filename*=UTF-8''b; filename*=UTF-8''c",
-                "(-15): form-data; name=\"a\"; filename*=UTF-8''b; filename*=UTF-8''c (filename* is given twice)",
+                "(-15): duplicate filename or filename* parameter",
             ),
-            (
-                "form-data; name=\"a\"; filename*=\"UTF-8''b\"",
-                "(-16): form-data; name=\"a\"; filename*=\"UTF-8''b\" (filename* does not start with a charset and a `'`)",
-            ),
-            (
-                "form-data; name=\"a\"; filename*=UTF-8'b",
-                "(-17): form-data; name=\"a\"; filename*=UTF-8'b (filename* has no `'` after the language)",
-            ),
-            (
-                "form-data; name=\"a\"; filename*=UTF-8''b%ZZ",
-                "(-18): form-data; name=\"a\"; filename*=UTF-8''b%ZZ (filename* has a `%` without two hexadecimal digits)",
-            ),
-            (
-                "form-data; name=\"a\"; filename*=UTF-8''b c",
-                "(-19): form-data; name=\"a\"; filename*=UTF-8''b c (filename* has a character that is not percent-encoded)",
-            ),
+            ("form-data; name=\"a\"; filename*=\"UTF-8''b\"", "(-16): filename*: missing or invalid charset"),
+            ("form-data; name=\"a\"; filename*=UTF-8'b", "(-17): filename*: closing quote of language not found"),
+            ("form-data; name=\"a\"; filename*=UTF-8''b%ZZ", "(-18): filename*: invalid percent-encoding"),
+            ("form-data; name=\"a\"; filename*=UTF-8''b c", "(-19): filename*: invalid character"),
         ];
         for (header, expected) in cases {
             let ms = ModSecurity::new();
@@ -237,10 +223,72 @@ BINARYDATA\r\n\
             let body = format!("--0000\r\nContent-Disposition: {header}\r\n\r\nx\r\n--0000--\r\n");
             let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
             assert_eq!(t.vars.reqbody_error.value(), b"1", "{header}");
-            let message = format!("Multipart: Invalid Content-Disposition header {expected}");
+            let message = format!("Multipart: Invalid Content-Disposition header {expected}: {header}");
             let lines = log(&rules);
             assert!(lines.contains(&message), "{header}: {lines:#?}");
         }
+    }
+
+    /// A header that is refused ends the parsing: the empty lines after
+    /// it do not read it again, and a second `name` of a header is not a
+    /// name of the body. (libmodsecurity up to 3.0.17 read the header
+    /// again for each empty line, GHSA-7hxp-rxw5-4wmh, and put both names
+    /// in `MULTIPART_NAME`.)
+    #[test]
+    fn a_refused_part_header_is_read_once() {
+        let names = |header: &str, empty_lines: usize| {
+            let ms = ModSecurity::new();
+            let rules = new_rules();
+            let body = format!("--0000\r\nContent-Disposition: {header}\r\n{}", "\r\n".repeat(empty_lines));
+            let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
+            assert_eq!(t.vars.reqbody_error.value(), b"1", "{header}");
+            let refusals = log(&rules).iter().filter(|m| m.contains("Invalid Content-Disposition header")).count();
+            assert_eq!(refusals, 1, "{header}");
+            let mut names = Vec::new();
+            t.vars.multipart_name.resolve(&mut names);
+            names.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(names("form-data; name=\"a\"; x", 50_000), ["a"]);
+        assert_eq!(names("form-data; name=\"a\"; name=\"b\"", 3), ["a"]);
+    }
+
+    /// An empty boundary is an error of the body, quoted or not. (It was
+    /// refused without a word: `REQBODY_ERROR` stayed 0 and the body went
+    /// by unparsed, GHSA-vpmv-338m-22vx.)
+    #[test]
+    fn an_empty_boundary_is_an_error() {
+        for header in ["multipart/form-data; boundary=", "multipart/form-data; boundary=\"\""] {
+            assert_eq!(refusal(header.as_bytes()), "Multipart: Invalid boundary in C-T (empty).", "{header}");
+        }
+    }
+
+    /// `MULTIPART_UNMATCHED_BOUNDARY`: 0 without a line that looks like a
+    /// boundary and is not one; 2 when such a line is in a part and a
+    /// boundary follows it (it was data); 1 when none follows, and when
+    /// the line is before the first boundary. (It was 2 for every body
+    /// with a second boundary line, so `!@eq 0` refused them all.)
+    #[test]
+    fn unmatched_boundary() {
+        let value = |body: &str| {
+            let ms = ModSecurity::new();
+            let rules = new_rules();
+            let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
+            String::from_utf8_lossy(t.vars.multipart_unmatched_boundary.value()).into_owned()
+        };
+        let part = "--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n";
+        assert_eq!(value(&format!("{part}b\r\n--0000--\r\n")), "0");
+        assert_eq!(value(&format!("{part}b\r\n{part}c\r\n--0000--\r\n")), "0");
+        // A line of a PEM file, in a part.
+        assert_eq!(value(&format!("{part}-----BEGIN\r\n--0000--\r\n")), "2");
+        assert_eq!(value(&format!("{part}-----BEGIN\r\n{part}c\r\n--0000--\r\n")), "2");
+        // The final boundary without a line end is a boundary too.
+        assert_eq!(value(&format!("{part}-----BEGIN\r\n--0000--")), "2");
+        // No boundary after it.
+        assert_eq!(value(&format!("{part}-----BEGIN\r\n")), "1");
+        assert_eq!(value(&format!("{part}b\r\n{part}--0001\r\n")), "1");
+        // Before the first boundary, whatever follows.
+        assert_eq!(value(&format!("--0001\r\n{part}b\r\n--0000--\r\n")), "1");
+        assert_eq!(value(&format!("--0001\r\n{part}-----BEGIN\r\n--0000--\r\n")), "1");
     }
 
     #[test]

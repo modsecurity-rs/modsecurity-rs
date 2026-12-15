@@ -16,7 +16,7 @@ lines
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @2067
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 107, length 10)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -53,7 +53,7 @@ debug[9] Multipart: Added part header line:Content-Disposition: form-data; name=
 add MultipartPartHeaders f = Content-Type: text/plain @2071
 debug[9] Multipart: Added part header line:Content-Type: text/plain
 debug[9] Multipart: Added file part to the list: name "f" file name "x.txt" (offset 95, length 22)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -98,7 +98,7 @@ debug[9] Multipart: Added data to variable: 1
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2130
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 170, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -141,7 +141,7 @@ debug[4] Multipart: Created temporary file 1 (mode 0600): <tmp>
 add MultipartPartHeaders f = Content-Disposition: form-data; name=\x22f\x22; filename=\x22x.txt\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="f"; filename="x.txt"
 debug[9] Multipart: Added file part to the list: name "f" file name "x.txt" (offset 69, length 4)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -196,7 +196,7 @@ add MultipartFileName f3 = 3 @2203
 add MultipartPartHeaders f3 = Content-Disposition: form-data; name=\x22f3\x22; filename=\x223\x22 @2153
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="f3"; filename="3"
 debug[9] Multipart: Added file part to the list: name "f3" file name "3" (offset 208, length 5)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -248,7 +248,7 @@ add MultipartFileNameLanguage f = en @2087
 add MultipartPartHeaders f = Content-Disposition: form-data; name=\x22f\x22; filename=\x22plain.txt\x22; filename*=UTF-8'en'na%C3%AFve%20file.txt @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="f"; filename="plain.txt"; filename*=UTF-8'en'na%C3%AFve%20file.txt
 debug[9] Multipart: Added file part to the list: name "f" file name "naïve file.txt" (offset 115, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -276,7 +276,7 @@ debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="a"; filename*='en'x".
 add MultipartName a = a @2046
 debug[9] Multipart: Content-Disposition name: a.
-debug[1] Multipart: Invalid Content-Disposition header (-16): form-data; name="a"; filename*='en'x (filename* does not start with a charset and a `'`)
+debug[1] Multipart: Invalid Content-Disposition header (-16): filename*: missing or invalid charset: form-data; name="a"; filename*='en'x
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -294,7 +294,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-16): form-data; name=\"a\"; filename*='en'x (filename* does not start with a charset and a `'`)")
+error: Some("Multipart: Invalid Content-Disposition header (-16): filename*: missing or invalid charset: form-data; name=\"a\"; filename*='en'x")
 no files length: 61
 --- part 2
 debug[9] Multipart: Boundary: XyZ
@@ -302,7 +302,7 @@ debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="b"
 add MultipartName b = b @2046
 debug[9] Multipart: Content-Disposition name: b.
 debug[4] Multipart: Content-Disposition filename* charset: UTF-8.
-debug[1] Multipart: Invalid Content-Disposition header (-17): form-data; name="b"; filename*=UTF-8'en (filename* has no `'` after the language)
+debug[1] Multipart: Invalid Content-Disposition header (-17): filename*: closing quote of language not found: form-data; name="b"; filename*=UTF-8'en
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -321,7 +321,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-17): form-data; name=\"b\"; filename*=UTF-8'en (filename* has no `'` after the language)")
+error: Some("Multipart: Invalid Content-Disposition header (-17): filename*: closing quote of language not found: form-data; name=\"b\"; filename*=UTF-8'en")
 no files length: 64
 --- part 3
 debug[9] Multipart: Boundary: XyZ
@@ -330,7 +330,7 @@ add MultipartName c = c @2046
 debug[9] Multipart: Content-Disposition name: c.
 debug[4] Multipart: Content-Disposition filename* charset: UTF-8.
 debug[4] Multipart: Content-Disposition filename* language: .
-debug[1] Multipart: Invalid Content-Disposition header (-18): form-data; name="c"; filename*=UTF-8''a%2 (filename* has a `%` without two hexadecimal digits)
+debug[1] Multipart: Invalid Content-Disposition header (-18): filename*: invalid percent-encoding: form-data; name="c"; filename*=UTF-8''a%2
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -348,7 +348,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-18): form-data; name=\"c\"; filename*=UTF-8''a%2 (filename* has a `%` without two hexadecimal digits)")
+error: Some("Multipart: Invalid Content-Disposition header (-18): filename*: invalid percent-encoding: form-data; name=\"c\"; filename*=UTF-8''a%2")
 no files length: 66
 --- part 4
 debug[9] Multipart: Boundary: XyZ
@@ -357,7 +357,7 @@ add MultipartName d = d @2046
 debug[9] Multipart: Content-Disposition name: d.
 debug[4] Multipart: Content-Disposition filename* charset: UTF-8.
 debug[4] Multipart: Content-Disposition filename* language: .
-debug[1] Multipart: Invalid Content-Disposition header (-19): form-data; name="d"; filename*=UTF-8''a b (filename* has a character that is not percent-encoded)
+debug[1] Multipart: Invalid Content-Disposition header (-19): filename*: invalid character: form-data; name="d"; filename*=UTF-8''a b
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -375,7 +375,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-19): form-data; name=\"d\"; filename*=UTF-8''a b (filename* has a character that is not percent-encoded)")
+error: Some("Multipart: Invalid Content-Disposition header (-19): filename*: invalid character: form-data; name=\"d\"; filename*=UTF-8''a b")
 no files length: 66
 --- part 5
 debug[9] Multipart: Boundary: XyZ
@@ -384,7 +384,7 @@ add MultipartName e = e @2046
 debug[9] Multipart: Content-Disposition name: e.
 debug[4] Multipart: Content-Disposition filename* charset: UTF-8.
 debug[4] Multipart: Content-Disposition filename* language: .
-debug[1] Multipart: Invalid Content-Disposition header (-18): form-data; name="e"; filename*=UTF-8''%zz (filename* has a `%` without two hexadecimal digits)
+debug[1] Multipart: Invalid Content-Disposition header (-18): filename*: invalid percent-encoding: form-data; name="e"; filename*=UTF-8''%zz
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -402,7 +402,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-18): form-data; name=\"e\"; filename*=UTF-8''%zz (filename* has a `%` without two hexadecimal digits)")
+error: Some("Multipart: Invalid Content-Disposition header (-18): filename*: invalid percent-encoding: form-data; name=\"e\"; filename*=UTF-8''%zz")
 no files length: 66
 === quoting
 --- part 1
@@ -414,7 +414,7 @@ debug[9] Multipart: Added data to variable: 1
 add MultipartPartHeaders single = Content-Disposition: form-data; name='single' @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name='single'
 debug[9] Multipart: Added part to the list: name "single" (offset 56, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -445,7 +445,7 @@ debug[9] Multipart: Added data to variable: 2
 add MultipartPartHeaders bare'quote = Content-Disposition: form-data; name=bare'quote @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name=bare'quote
 debug[9] Multipart: Added part to the list: name "bare'quote" (offset 58, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -475,7 +475,7 @@ debug[9] Multipart: Added data to variable: 3
 add MultipartPartHeaders esc\x22aped\x5c \x5cx = Content-Disposition: form-data; name=\x22esc\x5c\x22aped\x5c\x5c \x5cx\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="esc\"aped\\ \x"
 debug[9] Multipart: Added part to the list: name "esc"aped\ \x" (offset 64, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -498,7 +498,7 @@ no files length: 58
 --- part 4
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="open".
-debug[1] Multipart: Invalid Content-Disposition header (-10): form-data; name="open (a quoted value has no closing quote)
+debug[1] Multipart: Invalid Content-Disposition header (-10): closing quote not found: form-data; name="open
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -517,14 +517,14 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-10): form-data; name=\"open (a quoted value has no closing quote)")
+error: Some("Multipart: Invalid Content-Disposition header (-10): closing quote not found: form-data; name=\"open")
 no files length: 46
 --- part 5
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="a" x".
 add MultipartName a = a @2046
 debug[9] Multipart: Content-Disposition name: a.
-debug[1] Multipart: Invalid Content-Disposition header (-12): form-data; name="a" x (a value is not followed by `;`)
+debug[1] Multipart: Invalid Content-Disposition header (-12): expected ';' after parameter value: form-data; name="a" x
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -542,7 +542,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-12): form-data; name=\"a\" x (a value is not followed by `;`)")
+error: Some("Multipart: Invalid Content-Disposition header (-12): expected ';' after parameter value: form-data; name=\"a\" x")
 no files length: 46
 --- part 6
 debug[9] Multipart: Boundary: XyZ
@@ -550,7 +550,7 @@ debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="a"
 add MultipartName a = a @2046
 debug[9] Multipart: Content-Disposition name: a.
 debug[9] Multipart: Invalid quoting detected: "" length 2 bytes
-debug[1] Multipart: Invalid Content-Disposition header (-12): form-data; name="a"" (a value is not followed by `;`)
+debug[1] Multipart: Invalid Content-Disposition header (-12): expected ';' after parameter value: form-data; name="a""
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -569,13 +569,13 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-12): form-data; name=\"a\"\" (a value is not followed by `;`)")
+error: Some("Multipart: Invalid Content-Disposition header (-12): expected ';' after parameter value: form-data; name=\"a\"\"")
 no files length: 45
 === content-disposition errors
 --- part 1
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "attachment; name="a"".
-debug[1] Multipart: Invalid Content-Disposition header (-1): attachment; name="a" (it is not form-data)
+debug[1] Multipart: Invalid Content-Disposition header (-1): disposition type is not form-data: attachment; name="a"
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -593,12 +593,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-1): attachment; name=\"a\" (it is not form-data)")
+error: Some("Multipart: Invalid Content-Disposition header (-1): disposition type is not form-data: attachment; name=\"a\"")
 no files length: 45
 --- part 2
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data name="a"".
-debug[1] Multipart: Invalid Content-Disposition header (-2): form-data name="a" (form-data is not followed by `;`)
+debug[1] Multipart: Invalid Content-Disposition header (-2): expected ';' after form-data: form-data name="a"
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -616,12 +616,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-2): form-data name=\"a\" (form-data is not followed by `;`)")
+error: Some("Multipart: Invalid Content-Disposition header (-2): expected ';' after form-data: form-data name=\"a\"")
 no files length: 43
 --- part 3
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; ".
-debug[1] Multipart: Invalid Content-Disposition header (-3): form-data;  (nothing after a `;`)
+debug[1] Multipart: Invalid Content-Disposition header (-3): missing parameter after ';': form-data; 
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -639,12 +639,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-3): form-data;  (nothing after a `;`)")
+error: Some("Multipart: Invalid Content-Disposition header (-3): missing parameter after ';': form-data; ")
 no files length: 36
 --- part 4
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name".
-debug[1] Multipart: Invalid Content-Disposition header (-4): form-data; name (a parameter name ends the header)
+debug[1] Multipart: Invalid Content-Disposition header (-4): parameter has no value: form-data; name
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -662,12 +662,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-4): form-data; name (a parameter name ends the header)")
+error: Some("Multipart: Invalid Content-Disposition header (-4): parameter has no value: form-data; name")
 no files length: 40
 --- part 5
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name ".
-debug[1] Multipart: Invalid Content-Disposition header (-5): form-data; name  (a parameter name ends the header)
+debug[1] Multipart: Invalid Content-Disposition header (-5): missing '=' after parameter name: form-data; name 
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -685,12 +685,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-5): form-data; name  (a parameter name ends the header)")
+error: Some("Multipart: Invalid Content-Disposition header (-5): missing '=' after parameter name: form-data; name ")
 no files length: 41
 --- part 6
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name x".
-debug[1] Multipart: Invalid Content-Disposition header (-13): form-data; name x (a parameter name is not followed by `=`)
+debug[1] Multipart: Invalid Content-Disposition header (-13): expected '=' after parameter name: form-data; name x
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -708,12 +708,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-13): form-data; name x (a parameter name is not followed by `=`)")
+error: Some("Multipart: Invalid Content-Disposition header (-13): expected '=' after parameter name: form-data; name x")
 no files length: 42
 --- part 7
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name= ".
-debug[1] Multipart: Invalid Content-Disposition header (-6): form-data; name=  (a parameter has no value)
+debug[1] Multipart: Invalid Content-Disposition header (-6): parameter value is empty: form-data; name= 
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -731,12 +731,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-6): form-data; name=  (a parameter has no value)")
+error: Some("Multipart: Invalid Content-Disposition header (-6): parameter value is empty: form-data; name= ")
 no files length: 42
 --- part 8
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="".
-debug[1] Multipart: Invalid Content-Disposition header (-7): form-data; name=" (a value is an opening quote and nothing else)
+debug[1] Multipart: Invalid Content-Disposition header (-7): end of header after opening quote: form-data; name="
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -755,12 +755,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-7): form-data; name=\" (a value is an opening quote and nothing else)")
+error: Some("Multipart: Invalid Content-Disposition header (-7): end of header after opening quote: form-data; name=\"")
 no files length: 42
 --- part 9
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="a\".
-debug[1] Multipart: Invalid Content-Disposition header (-8): form-data; name="a\ (a quoted value ends with a backslash)
+debug[1] Multipart: Invalid Content-Disposition header (-8): backslash at end of quoted value: form-data; name="a\
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -779,12 +779,12 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-8): form-data; name=\"a\\ (a quoted value ends with a backslash)")
+error: Some("Multipart: Invalid Content-Disposition header (-8): backslash at end of quoted value: form-data; name=\"a\\")
 no files length: 44
 --- part 10
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; other="a"".
-debug[1] Multipart: Invalid Content-Disposition header (-11): form-data; other="a" (a parameter other than name, filename and filename*)
+debug[1] Multipart: Invalid Content-Disposition header (-11): unknown parameter: form-data; other="a"
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -802,16 +802,15 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-11): form-data; other=\"a\" (a parameter other than name, filename and filename*)")
+error: Some("Multipart: Invalid Content-Disposition header (-11): unknown parameter: form-data; other=\"a\"")
 no files length: 45
 --- part 11
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="a"; name="b"".
 add MultipartName a = a @2046
 debug[9] Multipart: Content-Disposition name: a.
-add MultipartName b = b @2056
 debug[4] Multipart: Warning: Duplicate Content-Disposition name: b. Previously: a
-debug[1] Multipart: Invalid Content-Disposition header (-14): form-data; name="a"; name="b" (name is given twice)
+debug[1] Multipart: Invalid Content-Disposition header (-14): duplicate name parameter: form-data; name="a"; name="b"
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -830,7 +829,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-14): form-data; name=\"a\"; name=\"b\" (name is given twice)")
+error: Some("Multipart: Invalid Content-Disposition header (-14): duplicate name parameter: form-data; name=\"a\"; name=\"b\"")
 no files length: 54
 --- part 12
 debug[9] Multipart: Boundary: XyZ
@@ -839,7 +838,7 @@ add MultipartName a = a @2046
 debug[9] Multipart: Content-Disposition name: a.
 debug[9] Multipart: Content-Disposition filename: b.
 debug[4] Multipart: Warning: Duplicate Content-Disposition filename: c.
-debug[1] Multipart: Invalid Content-Disposition header (-15): form-data; name="a"; filename="b"; filename="c" (filename is given twice)
+debug[1] Multipart: Invalid Content-Disposition header (-15): duplicate filename or filename* parameter: form-data; name="a"; filename="b"; filename="c"
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -858,7 +857,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-15): form-data; name=\"a\"; filename=\"b\"; filename=\"c\" (filename is given twice)")
+error: Some("Multipart: Invalid Content-Disposition header (-15): duplicate filename or filename* parameter: form-data; name=\"a\"; filename=\"b\"; filename=\"c\"")
 no files length: 72
 --- part 13
 debug[9] Multipart: Boundary: XyZ
@@ -871,7 +870,7 @@ debug[9] Multipart: Content-Disposition filename*: b.
 debug[4] Multipart: Content-Disposition filename* charset: u.
 debug[4] Multipart: Content-Disposition filename* language: .
 debug[4] Multipart: Warning: Duplicate Content-Disposition filename*: c.
-debug[1] Multipart: Invalid Content-Disposition header (-15): form-data; name="a"; filename*=u''b; filename*=u''c (filename* is given twice)
+debug[1] Multipart: Invalid Content-Disposition header (-15): duplicate filename or filename* parameter: form-data; name="a"; filename*=u''b; filename*=u''c
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -890,7 +889,7 @@ set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-15): form-data; name=\"a\"; filename*=u''b; filename*=u''c (filename* is given twice)")
+error: Some("Multipart: Invalid Content-Disposition header (-15): duplicate filename or filename* parameter: form-data; name=\"a\"; filename*=u''b; filename*=u''c")
 no files length: 76
 --- part 14
 debug[9] Multipart: Boundary: XyZ
@@ -1105,7 +1104,7 @@ debug[9] Multipart: Added data to variable: 2
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @2099
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 139, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -1146,7 +1145,7 @@ debug[9] Multipart: Added data to variable: two
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @2060
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 100, length 3)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -1183,7 +1182,7 @@ debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="b"
 add MultipartName b = b @2100
 debug[9] Multipart: Content-Disposition name: b.
 debug[9] Multipart: Added data to variable: two
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -1198,6 +1197,7 @@ set MultipartInvalidQuoting = 0 @1000
 set MultipartInvalidPart = 0 @1000
 set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 1 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @2065
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 105, length 3)
@@ -1230,6 +1230,7 @@ set MultipartInvalidQuoting = 0 @1000
 set MultipartInvalidPart = 0 @1000
 set MultipartInvalidHeaderFolding = 0 @1000
 set MultipartStrictError = 0 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 3)
@@ -1262,6 +1263,7 @@ debug[3] Multipart: Invalid part (data contains final boundary)
 set MultipartStrictError = 1 @1000
 set MultipartInvalidPart = 1 @1000
 debug[4] Multipart: Warning: invalid part parsing.
+set MultipartUnmatchedBoundary = 0 @1000
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 0, length 0)
@@ -1283,7 +1285,7 @@ more
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 11)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -1363,7 +1365,7 @@ add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @202
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 61, length 3)
 debug[4] Multipart: Ignoring data after last boundary (10bytes left)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 1 @1000
 debug[4] Multipart: Warning: seen data before first boundary.
 set MultipartDataAfter = 1 @1000
@@ -1438,7 +1440,7 @@ debug[9] Multipart: Content-Disposition name: a.
 debug[9] Multipart: Added data to variable: 1
 debug[4] Multipart: Invalid boundary: --XyZtail
 
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -1487,7 +1489,7 @@ add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @201
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 1)
 debug[4] Multipart: Ignoring data after last boundary (9bytes left)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 1 @1000
 debug[4] Multipart: Warning: seen data after last boundary.
@@ -1626,7 +1628,7 @@ debug[9] Multipart: Added data to variable: 1
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -1657,7 +1659,7 @@ debug[9] Multipart: Added data to variable: 1
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -1697,7 +1699,7 @@ debug[9] Multipart: Added data to variable:
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @2064
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 106, length 4)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2031,7 +2033,7 @@ end
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 303)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2213,7 +2215,7 @@ short
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 5007)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2247,7 +2249,7 @@ debug[4] Multipart: Created temporary file 1 (mode 00): <tmp>
 add MultipartPartHeaders f = Content-Disposition: form-data; name=\x22f\x22; filename=\x22big\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="f"; filename="big"
 debug[9] Multipart: Added file part to the list: name "f" file name "big" (offset 67, length 4108)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2351,7 +2353,7 @@ debug[9] Multipart: Added data to variable: second
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @10270
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 8306, length 6)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2397,7 +2399,7 @@ debug[9] Multipart: Added data to variable: second
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @10284
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 8320, length 6)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2444,7 +2446,7 @@ debug[9] Multipart: Added data to variable: second
 add MultipartPartHeaders b = Content-Disposition: form-data; name=\x22b\x22 @10284
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="b"
 debug[9] Multipart: Added part to the list: name "b" (offset 8320, length 6)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2604,7 +2606,7 @@ debug[9] Multipart: Added data to variable: 1
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
@@ -2729,11 +2731,14 @@ debug[4] Multipart: Cleanup started (keep files set to Not set)
 error: Some("Multipart: Invalid boundary in C-T (quote).")
 no files length: 0
 === header: empty quoted
+debug[9] Multipart: Boundary (quoted): 
+debug[4] Multipart: Invalid boundary in C-T (empty).
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000
-set MultipartBoundaryQuoted = 0 @1000
+set MultipartBoundaryQuoted = 1 @1000
+debug[4] Multipart: Warning: boundary was quoted.
 set MultipartBoundaryWhiteSpace = 0 @1000
 set MultipartHeaderFolding = 0 @1000
 set MultipartLfLine = 0 @1000
@@ -2742,11 +2747,13 @@ set MultipartMissingSemicolon = 0 @1000
 set MultipartInvalidQuoting = 0 @1000
 set MultipartInvalidPart = 0 @1000
 set MultipartInvalidHeaderFolding = 0 @1000
-set MultipartStrictError = 0 @1000
+set MultipartStrictError = 1 @1000
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: None
+error: Some("Multipart: Invalid boundary in C-T (empty).")
 no files length: 0
 === header: empty
+debug[9] Multipart: Boundary: 
+debug[4] Multipart: Invalid boundary in C-T (empty).
 set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
@@ -2760,9 +2767,9 @@ set MultipartMissingSemicolon = 0 @1000
 set MultipartInvalidQuoting = 0 @1000
 set MultipartInvalidPart = 0 @1000
 set MultipartInvalidHeaderFolding = 0 @1000
-set MultipartStrictError = 0 @1000
+set MultipartStrictError = 1 @1000
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: None
+error: Some("Multipart: Invalid boundary in C-T (empty).")
 no files length: 0
 === header: boundary in the boundary
 debug[4] Multipart: Multiple boundary parameters in C-T.
@@ -2830,7 +2837,7 @@ debug[9] Multipart: Added data to variable: 1
 add MultipartPartHeaders a = Content-Disposition: form-data; name=\x22a\x22 @2011
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="a"
 debug[9] Multipart: Added part to the list: name "a" (offset 51, length 1)
-set MultipartUnmatchedBoundary = 2 @1000
+set MultipartUnmatchedBoundary = 0 @1000
 set MultipartDataBefore = 0 @1000
 set MultipartDataAfter = 0 @1000
 set MultipartDuplicatePartHeader = 0 @1000

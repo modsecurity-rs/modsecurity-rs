@@ -1243,6 +1243,9 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `(-18)`). *Why:* the number means nothing to who reads the log (upstream
   #3655). Regression test:
   `transaction::body::tests::multipart::tests::an_invalid_content_disposition_says_what_is_wrong`.
+  *Changed on 2026-12-14*: upstream explained it too in 3.0.18, as
+  `(-7): end of header after opening quote: <header>`; the text here is
+  now that one, which its tests read.
 - **`log` / `nolog` and `auditlog` / `noauditlog` are two switches.**
   *C++:* one flag of the rule message serves both logs: `log,noauditlog`
   writes nothing to the error log, `nolog,auditlog` writes to it, and a
@@ -2327,6 +2330,48 @@ this code did not have. The connector's are in
   `OUTBOUND_DATA_ERROR` was 1 and the response refused. Tests: upstream's
   `config-response_body_phase4.json`.
 
+- **GHSA-vpmv-338m-22vx, an empty multipart boundary** (here too).
+  *Before, and C++ up to 3.0.17:* `Content-Type: multipart/form-data;
+  boundary=` (or `boundary=""`) was refused without a word: the body was
+  not parsed, `REQBODY_ERROR` stayed 0, and rule 200002 of the
+  recommended configuration let the request through with a body no rule
+  had seen as arguments or files. *Now:* it is the error `Multipart:
+  Invalid boundary in C-T (empty).`, as every other invalid boundary:
+  `REQBODY_ERROR` and `MULTIPART_STRICT_ERROR` are 1. More is refused.
+  Tests: upstream's `request-body-parser-multipart.json` (3 cases
+  failed); `multipart::tests::an_empty_boundary_is_an_error`.
+- **GHSA-7hxp-rxw5-4wmh, a refused Content-Disposition read again for
+  every empty line after it** (not here), and what came with it. A
+  header that is refused ends the parsing here, so it is read once
+  (50,000 empty lines after one: one message). Upstream's tests of the
+  fix read two things that were different here:
+  - *The words of the error.* *Before:* `Multipart: Invalid
+    Content-Disposition header (-4): <header> (a parameter name ends
+    the header)`. *Now:* `... (-4): parameter has no value: <header>`,
+    the text of 3.0.18. The numbers are the same.
+  - *A second `name` in one header.* *Before:* `form-data; name="a";
+    name="b"` was refused, with both names in `MULTIPART_NAME`. *Now:*
+    refused, and `MULTIPART_NAME` has the first only.
+  Tests: upstream's `request-body-parser-multipart-part-header-error.json`
+  (2 cases failed), `variable-MULTIPART_FILENAME.json` (2),
+  `variable-MULTIPART_STRICT_ERROR.json` (10);
+  `multipart::tests::{a_refused_part_header_is_read_once, an_invalid_content_disposition_says_what_is_wrong}`.
+- **`MULTIPART_UNMATCHED_BOUNDARY` is 0 for a body without a line that
+  looks like a boundary** (upstream #2417, #3654; no advisory). *Before,
+  and C++ up to 3.0.17:* the value was 2 as soon as the body had a
+  second boundary line, so every valid body with one part had 2, and a
+  rule with `!@eq 0` (the strict form of rule 200004) refused them all;
+  1 was a line that looks like a boundary and is not one. *Now, as
+  3.0.18:* 0 without such a line; 2 when such a line is in a part and a
+  boundary of the body follows (most likely data, a PEM file); 1 when
+  none follows, and when the line is before the first boundary,
+  whatever follows. With `@eq 1`, the rule of the recommended
+  configuration, a request is refused in the same cases as before
+  except one: a line before the first boundary that is followed by
+  boundaries had 2 and has 1 now (refused). With `!@eq 0` valid bodies
+  are no longer refused. Tests: upstream's
+  `variable-MULTIPART_UNMATCHED_BOUNDARY.json` (8 cases failed);
+  `multipart::tests::unmatched_boundary`.
 ## Verification
 
 - **Regression suite** (`test/test-cases/regression`, 801 cases): 788 pass,

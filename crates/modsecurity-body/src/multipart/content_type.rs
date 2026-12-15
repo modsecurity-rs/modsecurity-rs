@@ -5,9 +5,8 @@ use modsecurity_types::ms_dbg;
 
 use super::{Context, Multipart, find};
 
-/// Why a Content-Type header was refused: with the message to report, or
-/// silently (an empty boundary, which is refused without a message).
-pub(super) type Refused = Option<&'static str>;
+/// Why a Content-Type header was refused: the message to report.
+pub(super) type Refused = &'static str;
 
 impl Multipart {
     /// Whether `c` is an RFC 2616 token character (no control, separator or
@@ -65,28 +64,28 @@ impl Multipart {
         const NAME: &[u8] = b"boundary";
 
         if header.is_empty() {
-            return Err(Some("Multipart: Content-Type header not available."));
+            return Err("Multipart: Content-Type header not available.");
         }
         if header.len() > 1024 {
-            return Err(Some("Multipart: Invalid boundary in C-T (length)."));
+            return Err("Multipart: Invalid boundary in C-T (length).");
         }
 
         if !header.get(..MIME.len()).is_some_and(|mime| mime.eq_ignore_ascii_case(MIME)) {
-            return Err(Some("Multipart: Invalid MIME type."));
+            return Err("Multipart: Invalid MIME type.");
         }
 
         // Two boundaries: two parsers could take different ones.
         if Self::count_boundary_params(header) > 1 {
-            return Err(Some("Multipart: Multiple boundary parameters in C-T."));
+            return Err("Multipart: Multiple boundary parameters in C-T.");
         }
 
         let Some(name) = find(header, NAME) else {
             // Test for case-insensitive boundary. Allowed by the RFC but
             // highly unusual.
             if Self::count_boundary_params(header) > 0 {
-                return Err(Some("Multipart: Invalid boundary in C-T (case sensitivity)."));
+                return Err("Multipart: Invalid boundary in C-T (case sensitivity).");
             }
-            return Err(Some("Multipart: Boundary not found in C-T."));
+            return Err("Multipart: Boundary not found in C-T.");
         };
         let after_name = name + NAME.len();
 
@@ -98,7 +97,7 @@ impl Multipart {
                 continue;
             }
             if seen_semicolon || c != b';' {
-                return Err(Some("Multipart: Invalid boundary in C-T (malformed)."));
+                return Err("Multipart: Invalid boundary in C-T (malformed).");
             }
             seen_semicolon = true;
         }
@@ -107,7 +106,7 @@ impl Multipart {
         }
 
         let Some(eq) = header[after_name..].iter().position(|&c| c == b'=') else {
-            return Err(Some("Multipart: Invalid boundary in C-T (malformed)."));
+            return Err("Multipart: Invalid boundary in C-T (malformed).");
         };
         let eq = after_name + eq;
 
@@ -115,7 +114,7 @@ impl Multipart {
         // and the = character.
         for &c in &header[after_name..eq] {
             if !is_space(c) {
-                return Err(Some("Multipart: Invalid boundary in C-T (parameter name)."));
+                return Err("Multipart: Invalid boundary in C-T (parameter name).");
             }
             self.flags.boundary_whitespace = true;
         }
@@ -131,19 +130,13 @@ impl Multipart {
         // Is the boundary quoted?
         if len >= 2 && value[0] == b'"' && value[len - 1] == b'"' {
             self.boundary = value[1..len - 1].to_vec();
-            if self.boundary.is_empty() {
-                return Err(None);
-            }
             self.flags.boundary_quoted = true;
         } else {
             // Test for partial quoting.
             if value.first() == Some(&b'"') || (len >= 2 && value[len - 1] == b'"') {
-                return Err(Some("Multipart: Invalid boundary in C-T (quote)."));
+                return Err("Multipart: Invalid boundary in C-T (quote).");
             }
             self.boundary = value.to_vec();
-            if self.boundary.is_empty() {
-                return Err(None);
-            }
         }
 
         // Some frameworks are known to incorrectly include a charset=
@@ -157,7 +150,7 @@ impl Multipart {
         }
         // Validate the characters used in the boundary.
         if !Self::boundary_characters_valid(&self.boundary) {
-            return Err(Some("Multipart: Invalid boundary in C-T (characters)."));
+            return Err("Multipart: Invalid boundary in C-T (characters).");
         }
 
         ms_dbg!(
@@ -168,8 +161,11 @@ impl Multipart {
             String::from_utf8_lossy(&self.boundary)
         );
 
+        // An empty boundary is an error of the body, as every other one:
+        // a body that is not parsed and not refused is not inspected
+        // (GHSA-vpmv-338m-22vx).
         if self.boundary.is_empty() {
-            return Err(Some("Multipart: Invalid boundary in C-T (empty)."));
+            return Err("Multipart: Invalid boundary in C-T (empty).");
         }
         Ok(())
     }
