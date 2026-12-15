@@ -8,7 +8,7 @@ use super::{Context, Multipart, find};
 /// Why a Content-Type header was refused: the message to report.
 pub(super) type Refused = &'static str;
 
-impl Multipart {
+impl Multipart<'_> {
     /// Whether `c` is an RFC 2616 token character (no control, separator or
     /// non-ASCII byte).
     pub(super) fn is_token_char(c: u8) -> bool {

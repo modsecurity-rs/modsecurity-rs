@@ -2,36 +2,22 @@
 //! its headers, then its data.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::ops::Range;
 
 use modsecurity_compat::chars::is_space;
 use modsecurity_types::ms_dbg;
 
-use super::{Context, MULTIPART_BUF_SIZE, Multipart, MultipartPartTmpFile};
+use super::{Context, MULTIPART_BUF_SIZE, Multipart, Refused, TmpFile, without_line_break};
 
 /// What a part holds: a form field or a file, as its headers say.
 #[derive(Debug, Default)]
 pub(super) enum PartKind {
-    /// A form field: its value is [`MultipartPart::value`].
     #[default]
     Field,
-    File(FilePart),
-}
-
-/// A part header the parser refuses: the error of the body is recorded
-/// ([`Multipart::fail`]), and the parsing ends.
-#[derive(Debug)]
-pub(super) struct Refused;
-
-/// The data of a file part.
-#[derive(Debug, Default)]
-pub(super) struct FilePart {
-    /// The temporary file holding the data, when the data is saved.
-    pub(super) tmp_file: Option<Arc<MultipartPartTmpFile>>,
-    /// The size of the file data read so far.
-    pub(super) size: usize,
-    /// Where the file data starts in the body (0 until the first data).
-    pub(super) offset: usize,
+    File {
+        /// The file the content is written to, when it is saved.
+        tmp_file: Option<TmpFile>,
+    },
 }
 
 /// What the lines of a part are read as.
@@ -41,12 +27,12 @@ pub(super) enum PartState {
     Data,
 }
 
-/// A part header: its name as written, and where its value starts and the
-/// value.
+/// A part header: its name as written, and its value, which starts at
+/// `at` in the body.
 #[derive(Debug)]
 struct PartHeader {
     name: Vec<u8>,
-    offset: usize,
+    at: usize,
     value: Vec<u8>,
 }
 
@@ -55,11 +41,20 @@ struct PartHeader {
 /// same name, and a part can have thousands.
 type PartHeaders = HashMap<Vec<u8>, PartHeader>;
 
-/// A text of a part header and where it is in the body.
+/// A text of a part header, and where it starts in the body.
 #[derive(Debug, Default)]
 pub(super) struct Located {
     pub(super) value: Vec<u8>,
-    pub(super) offset: usize,
+    pub(super) at: usize,
+}
+
+impl Located {
+    /// Where the text is from, for the variables that have it: from where
+    /// it starts, as long as the text is. (As written in the body it may
+    /// be longer: an escaped quote, a percent-encoded byte.)
+    pub(super) fn origin(&self) -> Range<usize> {
+        self.at..self.at + self.value.len()
+    }
 }
 
 /// A part of the body: a form field or a file.
@@ -69,12 +64,11 @@ pub(super) struct MultipartPart {
 
     pub(super) name: Located,
 
-    /// The value of a form field, or the content of a file that is saved.
-    pub(super) value: Vec<u8>,
-    /// Where the value starts: for a form field, the offset of its first
-    /// buffer (the first one whose offset is not 0, since 0 means not set);
-    /// for a file, the offset of the data written last.
-    pub(super) value_offset: usize,
+    /// Where the content is in the body: the value of a form field, or
+    /// what a file holds. From the first line of data to the end of the
+    /// last one, without its line break, which belongs to the boundary.
+    /// `None` until there is a line of data.
+    pub(super) content: Option<Range<usize>>,
 
     /// The file name as supplied by the browser. The headers are read
     /// before the part is known to be a file: a file name is what makes it
@@ -91,66 +85,56 @@ pub(super) struct MultipartPart {
     /// when there is none).
     last_header_name: Vec<u8>,
     headers: PartHeaders,
-    /// The header line being read, with the lines folded into it.
+    /// The header line being read, with the lines folded into it, and
+    /// where it is in the body (to the end of the last line folded into
+    /// it).
     last_header_line: Vec<u8>,
+    last_header_line_at: Range<usize>,
     /// Whether lines were folded into it: it is then the name and the
     /// value of the header, where it was the line as it was read.
     last_header_line_is_folded: bool,
-    /// The complete header lines, with their offsets.
-    pub(super) header_lines: Vec<(usize, Vec<u8>)>,
-
-    /// Where the data starts and how long it is, as the debug log shows
-    /// them.
-    pub(super) offset: usize,
-    pub(super) length: usize,
+    /// The complete header lines, each with where it is in the body.
+    pub(super) header_lines: Vec<(Range<usize>, Vec<u8>)>,
 }
 
 impl MultipartPart {
-    /// Moves the header line being read to the complete ones; `offset` is
-    /// where it ends.
-    fn finish_header_line(&mut self, offset: usize) {
+    /// Moves the header line being read to the complete ones.
+    fn finish_header_line(&mut self) {
         if !self.last_header_line.is_empty() {
             let line = std::mem::take(&mut self.last_header_line);
-            self.header_lines.push((offset.wrapping_sub(line.len()), line));
+            self.header_lines.push((self.last_header_line_at.clone(), line));
         }
     }
 
-    /// The file, for a file part.
-    pub(super) fn file(&self) -> Option<&FilePart> {
-        match &self.kind {
-            PartKind::File(file) => Some(file),
-            PartKind::Field => None,
-        }
+    /// Where the content is in the body (nowhere, for a part without a
+    /// line of data).
+    pub(super) fn content(&self) -> Range<usize> {
+        self.content.clone().unwrap_or_default()
     }
 
-    /// Counts `n` more bytes of file data read up to `offset`.
-    fn grow_file(&mut self, n: usize, offset: usize) {
-        if let PartKind::File(file) = &mut self.kind {
-            file.size += n;
-            if file.offset == 0 {
-                file.offset = offset.wrapping_sub(file.size);
-            }
-        }
-        self.length = self.length.wrapping_add(n);
+    /// The name of the file of a file part: the one of `filename*` where
+    /// there is one (RFC 6266).
+    pub(super) fn file_name(&self) -> &Located {
+        if self.filename_star.value.is_empty() { &self.filename } else { &self.filename_star }
     }
 }
 
-impl Multipart {
-    /// Handles a line of the headers of the part `mpp`. A failure is
-    /// [`Refused`]: the error is recorded, and the parsing ends.
+impl Multipart<'_> {
+    /// Handles `line`, a line of the headers of the part `mpp`, which is
+    /// at `at` in the body.
     pub(super) fn process_part_header(
         &mut self,
         cx: &mut dyn Context,
         mpp: &mut MultipartPart,
         line: &[u8],
-        offset: usize,
+        at: usize,
     ) -> Result<(), Refused> {
         if line.contains(&0) {
-            return self.refuse(cx, "Multipart: Nul byte in part headers.");
+            return self.refuse_header(cx, "Multipart: Nul byte in part headers.");
         }
 
         // Header lines count in the length of the body without files.
-        self.reqbody_no_files_length += line.len();
+        self.no_files_length += line.len();
 
         if line.ends_with(b"\r\n") {
             self.flags.crlf_line = true;
@@ -159,53 +143,47 @@ impl Multipart {
         }
 
         if line == b"\r\n" || line == b"\n" {
-            self.end_of_part_headers(cx, mpp, offset)
+            self.end_of_part_headers(cx, mpp)
         } else if is_space(line[0]) {
-            self.folded_header_line(cx, mpp, line)
+            self.folded_header_line(cx, mpp, line, at)
         } else {
-            self.new_header_line(cx, mpp, line, offset)
+            self.new_header_line(cx, mpp, line, at)
         }
     }
 
     /// Records `message` as the error of the body: a part header the
     /// parser refuses, which ends the parsing.
-    fn refuse(&mut self, cx: &dyn Context, message: impl Into<String>) -> Result<(), Refused> {
-        self.fail(cx, 1, message);
-        Err(Refused)
+    fn refuse_header(&mut self, cx: &dyn Context, message: impl Into<String>) -> Result<(), Refused> {
+        self.refuse(cx, 1, message, Refused::PartLine)
     }
 
     /// The empty line after the headers: reads the Content-Disposition
     /// header, which says what the part is, and turns to its data.
-    fn end_of_part_headers(
-        &mut self,
-        cx: &mut dyn Context,
-        mpp: &mut MultipartPart,
-        offset: usize,
-    ) -> Result<(), Refused> {
-        mpp.finish_header_line(offset);
+    fn end_of_part_headers(&mut self, cx: &mut dyn Context, mpp: &mut MultipartPart) -> Result<(), Refused> {
+        mpp.finish_header_line();
 
-        let Some(header) = mpp.headers.get(&b"content-disposition"[..]) else {
-            return self.refuse(cx, "Multipart: Part missing Content-Disposition header.");
+        // The headers are not looked at again.
+        let Some(header) = mpp.headers.remove(&b"content-disposition"[..]) else {
+            return self.refuse_header(cx, "Multipart: Part missing Content-Disposition header.");
         };
-        let (cd_offset, header_value) = (header.offset, header.value.clone());
 
-        let filename_spaced = match self.parse_content_disposition(cx, mpp, &header_value, cd_offset) {
+        let filename_spaced = match self.parse_content_disposition(cx, mpp, &header.value, header.at) {
             Ok(filename_spaced) => filename_spaced,
             Err(invalid) => {
-                return self.refuse(
+                return self.refuse_header(
                     cx,
                     format!(
                         "Multipart: Invalid Content-Disposition header ({}): {}: {}",
                         invalid.code(),
                         invalid.reason(),
-                        String::from_utf8_lossy(&header_value)
+                        String::from_utf8_lossy(&header.value)
                     ),
                 );
             }
         };
 
         if mpp.name.value.is_empty() {
-            return self.refuse(cx, "Multipart: Content-Disposition header missing name field.");
+            return self.refuse_header(cx, "Multipart: Content-Disposition header missing name field.");
         }
 
         // Some parsers use crude methods to extract the name and filename
@@ -215,18 +193,15 @@ impl Multipart {
         // own, so the other one, or `filename=` in the value of `name`,
         // does not hide it.
         if filename_spaced {
-            return self.refuse(cx, "Multipart: Invalid Content-Disposition header (filename).");
+            return self.refuse_header(cx, "Multipart: Invalid Content-Disposition header (filename).");
         }
 
-        if !mpp.filename.value.is_empty() || !mpp.filename_star.value.is_empty() {
-            mpp.kind = PartKind::File(FilePart::default());
-        } else {
-            mpp.kind = PartKind::Field;
+        // A file name is what makes a part a file.
+        if !mpp.file_name().value.is_empty() {
+            mpp.kind = PartKind::File { tmp_file: None };
         }
 
         self.part_state = PartState::Data;
-        self.part_data_read = false;
-        mpp.last_header_name.clear();
         Ok(())
     }
 
@@ -237,6 +212,7 @@ impl Multipart {
         cx: &mut dyn Context,
         mpp: &mut MultipartPart,
         line: &[u8],
+        at: usize,
     ) -> Result<(), Refused> {
         self.flags.header_folding = true;
 
@@ -248,7 +224,7 @@ impl Multipart {
 
         if mpp.last_header_name.is_empty() {
             // we are not building a header at this moment
-            return self.refuse(cx, "Multipart: Invalid part header (folding error).");
+            return self.refuse_header(cx, "Multipart: Invalid part header (folding error).");
         }
 
         // locate the beginning of data
@@ -281,7 +257,7 @@ impl Multipart {
         // A value too long is refused: the folded lines of one header are
         // kept in memory twice.
         if header.value.len() > MULTIPART_BUF_SIZE {
-            return self.refuse(cx, "Multipart: Part header too long.");
+            return self.refuse_header(cx, "Multipart: Part header too long.");
         }
 
         // The line as it is kept: the name and the whole value. The first
@@ -293,6 +269,7 @@ impl Multipart {
             mpp.last_header_line = [&header.name[..], b": ", &header.value].concat();
             mpp.last_header_line_is_folded = true;
         }
+        mpp.last_header_line_at.end = at + without_line_break(line).len();
         Ok(())
     }
 
@@ -302,12 +279,12 @@ impl Multipart {
         cx: &mut dyn Context,
         mpp: &mut MultipartPart,
         line: &[u8],
-        offset: usize,
+        at: usize,
     ) -> Result<(), Refused> {
-        mpp.finish_header_line(offset);
+        mpp.finish_header_line();
 
         let Some(colon) = line.iter().position(|&c| c == b':') else {
-            return self.refuse(
+            return self.refuse_header(
                 cx,
                 format!("Multipart: Invalid part header (colon missing): {}", String::from_utf8_lossy(line)),
             );
@@ -315,12 +292,12 @@ impl Multipart {
 
         let name = &line[..colon];
         if name.is_empty() {
-            return self.refuse(cx, "Multipart: Invalid part header (header name missing).");
+            return self.refuse_header(cx, "Multipart: Invalid part header (header name missing).");
         }
 
         // check if multipart header contains any invalid characters
         if name.iter().any(|&ch| !(33..=126).contains(&ch)) {
-            return self.refuse(cx, "Multipart: Invalid part header (contains invalid character).");
+            return self.refuse_header(cx, "Multipart: Invalid part header (contains invalid character).");
         }
 
         // The value, after the colon and blanks.
@@ -335,7 +312,8 @@ impl Multipart {
         let key = name.to_ascii_lowercase();
         if mpp.headers.contains_key(&key) {
             self.flags.duplicate_part_header = true;
-            return self.refuse(cx, format!("Multipart: Duplicate part header: {}.", String::from_utf8_lossy(name)));
+            return self
+                .refuse_header(cx, format!("Multipart: Duplicate part header: {}.", String::from_utf8_lossy(name)));
         }
 
         mpp.last_header_name.clone_from(&key);
@@ -347,89 +325,56 @@ impl Multipart {
             String::from_utf8_lossy(name),
             String::from_utf8_lossy(&value)
         );
-        let header =
-            PartHeader { name: name.to_vec(), offset: offset.wrapping_sub(line.len()).wrapping_add(data), value };
-        mpp.headers.insert(key, header);
+        mpp.headers.insert(key, PartHeader { name: name.to_vec(), at: at + data, value });
 
-        // The line without its line break.
-        let end = line.len() - if line.ends_with(b"\r\n") { 2 } else { 1 };
-        mpp.last_header_line = line[..end].to_vec();
+        mpp.last_header_line = without_line_break(line).to_vec();
+        mpp.last_header_line_at = at..at + mpp.last_header_line.len();
         mpp.last_header_line_is_folded = false;
         Ok(())
     }
 
-    /// Adds `data`, a piece of the body without its line break, to the
-    /// data of the part `mpp` (its file or its value). The line break is
-    /// held back: it may belong to the next boundary. `false` when a file
-    /// could not be written.
+    /// Adds `data`, a piece of the body without its line break that is at
+    /// `at`, to the content of the part `mpp`. The line break is left out
+    /// until more data follows: it belongs to the next boundary if a
+    /// boundary does.
     pub(super) fn process_part_data(
         &mut self,
         cx: &mut dyn Context,
         mpp: &mut MultipartPart,
         data: &[u8],
-        line_break: &'static [u8],
-        offset: usize,
-    ) -> bool {
-        self.part_data_read = true;
-
-        // remember where we started
-        if mpp.length == 0 {
-            mpp.offset = self.buf_offset;
-        }
-
-        match mpp.kind {
-            PartKind::File(_) => {
-                if !self.add_file_data(cx, mpp, data, offset) {
-                    return false;
+        at: usize,
+    ) -> Result<(), Refused> {
+        let end = at + data.len();
+        let Some(content) = &mut mpp.content else {
+            mpp.content = Some(at..end);
+            return match &mut mpp.kind {
+                PartKind::File { tmp_file } => self.start_file(cx, tmp_file),
+                PartKind::Field => {
+                    ms_dbg!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(data));
+                    Ok(())
                 }
-            }
-            PartKind::Field => {
-                // The buffer contains data so increase the data length
-                // counter.
-                let len = self.reserve.len() + data.len();
-                self.reqbody_no_files_length += len;
-                mpp.length = mpp.length.wrapping_add(len);
-
-                ms_dbg!(
-                    cx,
-                    9,
-                    "Multipart: Added data to variable: {}{}",
-                    String::from_utf8_lossy(self.reserve),
-                    String::from_utf8_lossy(data)
-                );
-                if mpp.value_offset == 0 {
-                    mpp.value_offset = self.buf_offset;
-                }
-                mpp.value.extend_from_slice(self.reserve);
-                mpp.value.extend_from_slice(data);
-            }
+            };
+        };
+        if matches!(mpp.kind, PartKind::Field) {
+            // With the line break before it, which is data now.
+            let added = &self.body[content.end..end];
+            ms_dbg!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(added));
         }
-
-        // Keep the line break for the next data; the one kept before is
-        // part of the data now.
-        if line_break.is_empty() {
-            self.buf_offset = self.buf_offset.wrapping_sub(self.reserve.len());
-        } else {
-            self.buf_offset = self.buf_offset.wrapping_add(line_break.len());
-        }
-        self.reserve = line_break;
-
-        true
+        content.end = end;
+        Ok(())
     }
 
-    /// File data: written to the temporary file of the part if uploads are
-    /// kept or saved, and only counted otherwise.
-    fn add_file_data(&mut self, cx: &mut dyn Context, mpp: &mut MultipartPart, data: &[u8], offset: usize) -> bool {
-        let uploads = cx.uploads();
-        let mut extract = uploads.keep_files == Some(true) || uploads.tmp_save_files == Some(true);
+    /// The first data of a file part: makes the file its content is
+    /// written to, when files are saved and the body may have one more.
+    fn start_file(&mut self, cx: &mut dyn Context, tmp_file: &mut Option<TmpFile>) -> Result<(), Refused> {
+        if !self.uploads.saves_files() {
+            return Ok(());
+        }
 
-        // Check the file limit when the part needs a file: it counts the
-        // files created, so the last one allowed is written whole. (It was
-        // checked for every buffer: the last file allowed stopped being
-        // written after its first line, and set the error.)
-        let limit = uploads.file_limit;
-        let needs_file = matches!(&mpp.kind, PartKind::File(file) if file.tmp_file.is_none());
-        if extract && needs_file && limit != 0 && self.nfiles >= limit {
+        // The limit counts the files made, so the last one allowed is
+        // written whole. A file over it is counted, and not written.
+        let limit = self.uploads.file_limit;
+        if limit != 0 && self.nfiles >= limit {
             if !self.flags.file_limit_exceeded {
                 self.fail(
                     cx,
@@ -441,65 +386,19 @@ impl Multipart {
                 );
                 self.flags.file_limit_exceeded = true;
             }
-            extract = false;
+            return Ok(());
         }
 
-        // Files go to disk only when they are kept (`SecUploadKeepFiles`)
-        // or saved to be inspected (`SecTmpSaveUploadedFiles`); otherwise
-        // only their size is counted.
-        if !extract {
-            mpp.grow_file(data.len() + self.reserve.len(), offset);
-            return true;
-        }
-
-        // first create a temporary file if we don't have it already
-        let PartKind::File(file) = &mut mpp.kind else { unreachable!("file data of a form field") };
-        if file.tmp_file.is_none() {
-            let tmp = Arc::new(MultipartPartTmpFile::open(cx));
-            cx.keep_tmp_file(Arc::clone(&tmp));
-            file.tmp_file = Some(Arc::clone(&tmp));
-
-            // do we have an opened file?
-            if !tmp.is_open() {
-                self.fail(cx, 1, format!("Multipart: Failed to create file: {}", tmp.filename()));
-                return false;
+        let mode = self.uploads.file_mode;
+        match TmpFile::create(&cx.upload_file_prefix(), mode) {
+            Ok(tmp) => {
+                self.nfiles += 1;
+                ms_dbg!(cx, 4, "Multipart: Created temporary file {} (mode 0{:o}): {}", self.nfiles, mode, tmp.path());
+                *tmp_file = Some(tmp);
+                Ok(())
             }
-            // keep track of the files count
-            self.nfiles += 1;
-
-            ms_dbg!(
-                cx,
-                4,
-                "Multipart: Created temporary file {} (mode 0{:o}): {}",
-                self.nfiles,
-                cx.uploads().file_mode,
-                tmp.filename()
-            );
+            Err(path) => self.refuse(cx, 1, format!("Multipart: Failed to create file: {path}"), Refused::PartLine),
         }
-        let tmp = Arc::clone(file.tmp_file.as_ref().expect("temporary file"));
-
-        // write the reserve first: the line break held back from the last
-        // buffer, which was not the boundary's (`FILES_TMP_CONTENT` is
-        // the file, line breaks included)
-        if !self.reserve.is_empty() {
-            if !tmp.write(self.reserve) {
-                self.fail(cx, 1, format!("Multipart: writing to \"{}\" failed", tmp.filename()));
-                return false;
-            }
-            mpp.value.extend_from_slice(self.reserve);
-            mpp.grow_file(self.reserve.len(), offset);
-        }
-
-        // write data to the file
-        if !tmp.write(data) {
-            self.fail(cx, 1, format!("Multipart: writing to \"{}\" failed", tmp.filename()));
-            return false;
-        }
-
-        mpp.value.extend_from_slice(data);
-        mpp.value_offset = offset.wrapping_sub(data.len());
-        mpp.grow_file(data.len(), offset);
-        true
     }
 }
 

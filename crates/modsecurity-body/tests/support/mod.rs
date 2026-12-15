@@ -1,39 +1,49 @@
 //! A [`Recorder`] to run the multipart parser alone: it is the parser's
 //! context, and keeps everything the parser tells it (variables, debug
-//! log lines, temporary files) as lines of text.
+//! log lines) as lines of text.
 
 #![allow(dead_code)]
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use modsecurity_body::multipart::Uploads;
+use modsecurity_body::multipart::{self, Entries, Flag, Uploads};
 use modsecurity_compat::chars::to_hex_if_needed;
+use modsecurity_types::DebugSink;
+
+/// An entry the parser added to a variable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Added {
+    pub entries: Entries,
+    pub key: Vec<u8>,
+    pub value: Vec<u8>,
+    /// Where in the body the value is from.
+    pub at: Range<usize>,
+}
 
 /// What the parser reported, in order.
-pub struct Recorder<File> {
-    pub events: RefCell<Vec<String>>,
-    pub uploads: Uploads,
+pub struct Recorder {
+    events: RefCell<Vec<String>>,
+    pub added: Vec<Added>,
     /// Where the temporary files go (a directory of this recorder only).
-    pub dir: PathBuf,
+    dir: PathBuf,
     /// Temporary files cannot be created (their directory is missing).
-    pub broken: bool,
-    pub files: Vec<Arc<File>>,
+    broken: bool,
 }
 
 static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
 
-impl<File> Recorder<File> {
-    pub fn new(uploads: Uploads) -> Self {
+impl Recorder {
+    fn new(broken: bool) -> Self {
         let n = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("multipart-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temporary directory");
-        Recorder { events: RefCell::default(), uploads, dir, broken: false, files: Vec::new() }
+        Recorder { events: RefCell::default(), added: Vec::new(), dir, broken }
     }
 
-    pub fn push(&self, event: String) {
+    fn push(&self, event: String) {
         self.events.borrow_mut().push(event);
     }
 
@@ -60,109 +70,72 @@ impl<File> Recorder<File> {
     }
 }
 
-impl<File> Drop for Recorder<File> {
+impl Drop for Recorder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
-pub fn show(bytes: &[u8]) -> String {
+fn show(bytes: &[u8]) -> String {
     to_hex_if_needed(bytes, true)
 }
 
-/// Makes `Recorder` the context of the parser in module `$m`, and defines
-/// `$trace`: everything the parser of that module does for a body.
-macro_rules! recorder_for {
-    ($m:ident, $trace:ident) => {
-        impl modsecurity_types::DebugSink for $crate::support::Recorder<$m::MultipartPartTmpFile> {
-            fn debug_enabled(&self, level: u8) -> bool {
-                level <= 9
-            }
+impl DebugSink for Recorder {
+    fn debug_enabled(&self, level: u8) -> bool {
+        level <= 9
+    }
 
-            fn debug(&self, level: u8, message: &str) {
-                self.push(format!("debug[{level}] {message}"));
-            }
-        }
-
-        impl $m::Context for $crate::support::Recorder<$m::MultipartPartTmpFile> {
-            fn offset(&self) -> usize {
-                1000
-            }
-
-            fn set(&mut self, flag: $m::Flag, value: &[u8], offset: usize) {
-                self.push(format!("set {flag:?} = {} @{offset}", $crate::support::show(value)));
-            }
-
-            fn set_with_len(&mut self, flag: $m::Flag, value: &[u8], offset: usize, len: usize) {
-                self.push(format!("set {flag:?} = {} @{offset}+{len}", $crate::support::show(value)));
-            }
-
-            fn add(&mut self, entries: $m::Entries, key: &[u8], value: &[u8], offset: usize) {
-                self.push(format!(
-                    "add {entries:?} {} = {} @{offset}",
-                    $crate::support::show(key),
-                    $crate::support::show(value)
-                ));
-            }
-
-            fn add_with_len(&mut self, entries: $m::Entries, key: &[u8], value: &[u8], offset: usize, len: usize) {
-                self.push(format!(
-                    "add {entries:?} {} = {} @{offset}+{len}",
-                    $crate::support::show(key),
-                    $crate::support::show(value)
-                ));
-            }
-
-            fn uploads(&self) -> $m::Uploads {
-                let u = self.uploads;
-                $m::Uploads {
-                    keep_files: u.keep_files,
-                    tmp_save_files: u.tmp_save_files,
-                    file_limit: u.file_limit,
-                    file_mode: u.file_mode,
-                }
-            }
-
-            fn upload_file_prefix(&self) -> String {
-                let missing = if self.broken { "/missing" } else { "" };
-                format!("{}{missing}/upload", self.dir.display())
-            }
-
-            fn keep_tmp_file(&mut self, file: std::sync::Arc<$m::MultipartPartTmpFile>) {
-                self.push(format!("keep_tmp_file {}", file.filename()));
-                self.files.push(file);
-            }
-        }
-
-        /// What the parser does for `body` under the Content-Type `header`:
-        /// its calls of the context, its results, and the temporary files
-        /// it leaves. The body starts at 2000.
-        pub fn $trace(
-            header: &[u8],
-            body: &[u8],
-            uploads: modsecurity_body::multipart::Uploads,
-            broken: bool,
-        ) -> String {
-            let mut cx = $crate::support::Recorder::<$m::MultipartPartTmpFile>::new(uploads);
-            cx.broken = broken;
-            let parsed = $m::parse(&mut cx, header, body, 2000);
-            cx.push(format!("error: {:?}", parsed.error.as_deref()));
-            cx.push(format!("no files length: {}", parsed.no_files_length));
-            for file in std::mem::take(&mut cx.files) {
-                match std::fs::read(file.filename()) {
-                    Ok(content) => {
-                        cx.push(format!("file {} holds {}", file.filename(), $crate::support::show(&content)))
-                    }
-                    Err(_) => cx.push(format!("file {} is missing", file.filename())),
-                }
-                file.release(Some(&cx));
-                cx.push(format!("after release, exists: {}", std::path::Path::new(file.filename()).exists()));
-            }
-            cx.text()
-        }
-    };
+    fn debug(&self, level: u8, message: &str) {
+        self.push(format!("debug[{level}] {message}"));
+    }
 }
-pub(crate) use recorder_for;
+
+impl multipart::Context for Recorder {
+    fn set(&mut self, flag: Flag, value: &[u8]) {
+        self.push(format!("set {flag:?} = {}", show(value)));
+    }
+
+    fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>) {
+        self.push(format!("add {entries:?} {} = {} @{}+{}", show(key), show(value), at.start, at.len()));
+        self.added.push(Added { entries, key: key.to_vec(), value: value.to_vec(), at });
+    }
+
+    fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {
+        self.push(format!("set FilesCombinedSize = {size} @{}+{}", at.start, at.len()));
+    }
+
+    fn upload_file_prefix(&self) -> String {
+        let missing = if self.broken { "/missing" } else { "" };
+        format!("{}{missing}/upload", self.dir.display())
+    }
+}
+
+/// Parses `body` under the Content-Type `header`. The recorder has what
+/// the parser reported and its results, and for each temporary file what
+/// it holds and whether it is still there once the parser's value for it
+/// is deleted (a file that is kept is). `broken`: temporary files cannot
+/// be created.
+pub fn parse(header: &[u8], body: &[u8], uploads: Uploads, broken: bool) -> Recorder {
+    let mut cx = Recorder::new(broken);
+    let parsed = multipart::parse(&mut cx, uploads, header, body);
+    cx.push(format!("error: {:?}", parsed.error.as_deref()));
+    cx.push(format!("no files length: {}", parsed.no_files_length));
+    for mut file in parsed.tmp_files {
+        let path = file.path().to_string();
+        match std::fs::read(&path) {
+            Ok(content) => cx.push(format!("file {path} holds {}", show(&content))),
+            Err(_) => cx.push(format!("file {path} is missing")),
+        }
+        file.delete(Some(&cx));
+        cx.push(format!("after delete, exists: {}", std::path::Path::new(&path).exists()));
+    }
+    cx
+}
+
+/// What the parser does for `body`, as text.
+pub fn trace(header: &[u8], body: &[u8], uploads: Uploads, broken: bool) -> String {
+    parse(header, body, uploads, broken).text()
+}
 
 const CT: &[u8] = b"multipart/form-data; boundary=XyZ";
 

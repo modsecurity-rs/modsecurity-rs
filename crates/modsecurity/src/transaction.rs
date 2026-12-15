@@ -39,7 +39,6 @@ pub(crate) use sanitize::{Extent, Place, Sanitize};
 use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use crate::collection::collections::Collections;
 use crate::eval::EvalState;
@@ -50,7 +49,7 @@ use crate::rule::message::RuleMessage;
 use crate::rules_set::RulesSet;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
 pub use crate::variables::table::TransactionVariables;
-use modsecurity_body::multipart::MultipartPartTmpFile;
+use modsecurity_body::multipart::TmpFile;
 #[cfg(feature = "libxml2")]
 use modsecurity_body::xml::Xml;
 use sha2::{Digest, Sha256};
@@ -143,7 +142,7 @@ pub(crate) struct BodyProcessing {
     pub(crate) chosen: Option<BodyProcessor>,
     #[cfg(feature = "libxml2")]
     pub(crate) xml: Option<Xml>,
-    pub(crate) multipart_part_tmp_files: Vec<Arc<MultipartPartTmpFile>>,
+    pub(crate) upload_files: Vec<TmpFile>,
     /// How the request body was parsed (`None`: it was not).
     pub(crate) parsed: Option<sanitize::ParsedBody>,
     /// Whether the rules of the request body phase were given the body.
@@ -307,7 +306,7 @@ impl<'a> Transaction<'a> {
                 chosen: None,
                 #[cfg(feature = "libxml2")]
                 xml: None,
-                multipart_part_tmp_files: Vec::new(),
+                upload_files: Vec::new(),
                 parsed: None,
                 given_to_rules: Given::NotYet,
                 request_over_limit: false,
@@ -527,12 +526,11 @@ impl<'a> Transaction<'a> {
 
 impl Drop for Transaction<'_> {
     fn drop(&mut self) {
-        // Releasing a multipart temp file writes to the debug log, so the
-        // files are released here, while the transaction (and its debug
+        // Deleting the file of an upload writes to the debug log, so the
+        // files are deleted here, while the transaction (and its debug
         // log) is still alive.
-        let me: &Transaction<'_> = self;
-        for f in &me.body.multipart_part_tmp_files {
-            f.release(Some(me));
+        for mut file in std::mem::take(&mut self.body.upload_files) {
+            file.delete(Some(&*self));
         }
     }
 }

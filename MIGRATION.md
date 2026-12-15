@@ -2153,6 +2153,38 @@ semantics).
   that no body can set. Regression test:
   `transaction::body::tests::multipart::upload_file_limit`.
 
+- **The origin of a multipart variable is where its value is in the
+  body** (2026-12-15). The origin is the `v<offset>,<length>` of a value
+  in the reference of a match (audit log part H, the error log). *C++
+  and before:* the parser counted positions as it read lines, and
+  several counts were off:
+  - `FILES_SIZES` and `FILES_COMBINED_SIZE` started one byte after the
+    content of the file when the lines of the body end with CR LF;
+  - `FILES_TMP_CONTENT` of a saved file of several lines pointed at its
+    last line, and had offset 0 for a file that is not saved;
+  - a `name` or `filename` without quotes started one byte early, and so
+    did the charset and the language of `filename*`; a name with
+    escaped characters started late;
+  - every value after a line longer than 4,096 bytes was short by the
+    line ends of that line;
+  - `MULTIPART_PART_HEADERS` pointed after the start of the header line
+    (three bytes in a CR LF body, more in a part with several headers).
+
+  *Now:* the parser reports where a value is in the body as a range, and
+  the transaction adds where the body starts. The content of a part
+  (`ARGS`, `ARGS_POST`, `FILES_SIZES`, `FILES_TMP_CONTENT`,
+  `FILES_COMBINED_SIZE`) is the range from its first byte to its last; a
+  name starts at its first character; a header line is the line, to the
+  end of the last line folded into it. One count is kept as it was,
+  because `offset-variable.json` of the regression suite expects it: the
+  name of `filename*` starts at the quote before it and is as long as
+  the decoded name. *Why:* a reference that does not lead to the value.
+  No rule sees an origin, and the audit log sanitizer did not depend on
+  these (it compares the bytes and searches). Regression tests (crate
+  `modsecurity-body`, `tests/multipart.rs`):
+  `an_origin_is_where_the_value_is`,
+  `the_content_of_a_part_is_at_its_origin`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

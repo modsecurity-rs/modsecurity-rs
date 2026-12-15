@@ -1,16 +1,14 @@
 //! The multipart parser alone, against a recording context: for each of
-//! the bodies below, everything the parser reports (variables with their
-//! offsets, debug log lines, results, temporary files) must be what
-//! `tests/data/multipart.trace` says. That file was written by the parser
-//! before its internals were reworked; `UPDATE_TRACE=1 cargo test -p
-//! modsecurity-body --test multipart` rewrites it, for a deliberate change.
+//! the bodies of `support::cases`, everything the parser reports
+//! (variables with where their values are in the body, debug log lines,
+//! results, temporary files) must be what `tests/data/multipart.trace`
+//! says. `UPDATE_TRACE=1 cargo test -p modsecurity-body --test multipart`
+//! rewrites that file, for a deliberate change.
 
 mod support;
 
-use modsecurity_body::multipart;
-use support::cases;
-
-support::recorder_for!(multipart, trace);
+use modsecurity_body::multipart::{Entries, Uploads};
+use support::{Added, cases, parse, trace};
 
 /// The cases with a different mistake in the headers of each part. Such
 /// a mistake ends the parsing, so each part is parsed as a body of its
@@ -49,15 +47,87 @@ fn traces() {
     assert_eq!(text.lines().count(), expected.lines().count(), "length of the trace");
 }
 
-/// A carriage return that does not fit in a full buffer is looked at again
-/// with the next one, and counted once: the offsets after it are where the
-/// data is in the body.
+/// The entries of `entries` with `key`, as (value, what the body has at
+/// their origin).
+fn origins<'a>(added: &'a [Added], body: &'a [u8], entries: Entries, key: &str) -> Vec<(&'a str, &'a str)> {
+    let text = |bytes: &'a [u8]| std::str::from_utf8(bytes).expect("text");
+    added
+        .iter()
+        .filter(|a| a.entries == entries && a.key == key.as_bytes())
+        .map(|a| (text(&a.value), text(&body[a.at.clone()])))
+        .collect()
+}
+
+/// The origin of a value is where the value is in the body: for a value
+/// that is in the body as it is, the body has the value there.
 #[test]
-fn offsets_after_a_held_back_carriage_return() {
-    let (_, header, body, uploads) = cases().into_iter().find(|(name, ..)| *name == "long file line").unwrap();
-    let start = body.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-    let size = body.len() - start - b"\r\n--XyZ--\r\n".len();
-    let trace = trace(&header, &body, uploads, false);
-    let line = format!("add FilesSizes f = {size} @{}+{size}", 2000 + start);
-    assert!(trace.lines().any(|l| l == line), "{line}");
+fn an_origin_is_where_the_value_is() {
+    let long = "z".repeat(5000);
+    let body = [
+        "--XyZ\r\nContent-Disposition: form-data; name=\"quoted\"\r\n\r\none\r\ntwo\r\n",
+        "--XyZ\r\nContent-Disposition: form-data; name=bare\r\nX-Folded: a\r\n b\r\n\r\n",
+        &long,
+        "\r\n--XyZ\r\nContent-Disposition: form-data; name=\"up\"; filename=\"x.txt\"\r\n\r\nfile\r\nbody\r\n",
+        "--XyZ\r\nContent-Disposition: form-data; name=\"star\"; filename*=UTF-8'en'%41b\r\n\r\ns\r\n",
+        "--XyZ--\r\n",
+    ]
+    .concat();
+    let body = body.as_bytes();
+    let uploads = Uploads { tmp_save_files: Some(true), ..Uploads::default() };
+    let cx = parse(b"multipart/form-data; boundary=XyZ", body, uploads, false);
+    let at = |entries, key| origins(&cx.added, body, entries, key);
+
+    // A value of two lines, and one longer than the parser's buffer.
+    assert_eq!(at(Entries::Args, "quoted"), [("one\r\ntwo", "one\r\ntwo")]);
+    assert_eq!(at(Entries::ArgsPost, "quoted"), [("one\r\ntwo", "one\r\ntwo")]);
+    assert_eq!(at(Entries::Args, "bare"), [(&long[..], &long[..])]);
+
+    // A name in quotes and one without.
+    assert_eq!(at(Entries::MultipartName, "quoted"), [("quoted", "quoted")]);
+    assert_eq!(at(Entries::MultipartName, "bare"), [("bare", "bare")]);
+
+    // A header line, and one with a line folded into it: the origin is
+    // the lines as they are in the body.
+    let line = "Content-Disposition: form-data; name=bare";
+    assert_eq!(at(Entries::MultipartPartHeaders, "bare"), [(line, line), ("X-Folded: a b", "X-Folded: a\r\n b")]);
+
+    // A file that is saved.
+    assert_eq!(at(Entries::Files, "up"), [("x.txt", "x.txt")]);
+    assert_eq!(at(Entries::MultipartFileName, "up"), [("x.txt", "x.txt")]);
+    assert_eq!(at(Entries::FilesNames, "up"), [("up", "up")]);
+    assert_eq!(at(Entries::FilesSizes, "up"), [("10", "file\r\nbody")]);
+    assert_eq!(at(Entries::FilesTmpContent, "up"), [("file\r\nbody", "file\r\nbody")]);
+    let tmp_names: Vec<_> = cx.added.iter().filter(|a| a.entries == Entries::FilesTmpNames).collect();
+    assert_eq!(&body[tmp_names[0].at.clone()], b"x.txt");
+
+    // `filename*`: the charset and the language are where they are. The
+    // name is not in the body as it is (it is percent-decoded), and its
+    // origin starts at the quote before it, as long as the decoded name:
+    // what `offset-variable.json` of the regression suite expects.
+    assert_eq!(at(Entries::MultipartFileNameCharset, "star"), [("UTF-8", "UTF-8")]);
+    assert_eq!(at(Entries::MultipartFileNameLanguage, "star"), [("en", "en")]);
+    assert_eq!(at(Entries::Files, "star"), [("Ab", "'%")]);
+}
+
+/// In every body of the cases: the value of a form field and the content
+/// of a saved file are what the body has at their origin, and the size of
+/// a file is the length of its origin.
+#[test]
+fn the_content_of_a_part_is_at_its_origin() {
+    let mut checked = 0;
+    for (name, header, body, uploads) in cases() {
+        let cx = parse(&header, &body, uploads, false);
+        for added in &cx.added {
+            let there = &body[added.at.clone()];
+            match added.entries {
+                Entries::Args | Entries::ArgsPost | Entries::FilesTmpContent => {
+                    assert_eq!(added.value, there, "{name}: {added:?}")
+                }
+                Entries::FilesSizes => assert_eq!(added.value, there.len().to_string().as_bytes(), "{name}: {added:?}"),
+                _ => continue,
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 50, "{checked}");
 }

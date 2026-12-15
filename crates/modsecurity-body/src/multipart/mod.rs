@@ -5,6 +5,10 @@
 //! boundary, part header or part data. A NUL byte is a byte like any other
 //! in a line; in a part header it is an error.
 //!
+//! The body is whole when it is parsed, and the content of a part is one
+//! range of it: the value of a form field is read from there, and the
+//! file of an upload is written from there, at once.
+//!
 //! The parts of the parser: the boundary from the Content-Type header
 //! (`content_type`), the lines of a part (`part`), its Content-Disposition
 //! header (`content_disposition`) and the temporary files of uploads
@@ -15,8 +19,14 @@
 //! `FILES_NAMES`, `FILES_SIZES`, `FILES_TMP_CONTENT`, `FILES_TMPNAMES`
 //! and `FILES_COMBINED_SIZE`, and the anomalies found while parsing in the
 //! `MULTIPART_*` flags.
+//!
+//! A body that is not whole (its final boundary is missing, or a part of
+//! it is refused) gives no form field and no file: only the flags, the
+//! error, and the names and headers of the parts read until then. What
+//! such a body carries is seen by the rules on `REQBODY_ERROR` and
+//! `MULTIPART_STRICT_ERROR` alone.
 
-use std::sync::Arc;
+use std::ops::Range;
 
 use modsecurity_compat::chars::{find, is_space};
 use modsecurity_types::{DebugSink, ms_dbg};
@@ -27,15 +37,11 @@ mod part;
 mod tmp_file;
 
 use part::{MultipartPart, PartKind, PartState};
-pub use tmp_file::MultipartPartTmpFile;
+pub use tmp_file::TmpFile;
 
 /// The size of the parser's buffer: the longest line it looks at as a
 /// whole.
 const MULTIPART_BUF_SIZE: usize = 4096;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 /// Whether `s` has `needle` at `from` (never past its end, except for an
 /// empty `needle`).
@@ -43,11 +49,8 @@ fn has_at(s: &[u8], from: usize, needle: &[u8]) -> bool {
     s[from.min(s.len())..].starts_with(needle)
 }
 
-// ---------------------------------------------------------------------------
-// The context
-// ---------------------------------------------------------------------------
-
-/// The single valued variables the parser sets.
+/// The variables that say what is unusual about the body: `1` or `0`
+/// (`MULTIPART_UNMATCHED_BOUNDARY`: also `2`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flag {
     MultipartBoundaryQuoted,
@@ -65,7 +68,6 @@ pub enum Flag {
     MultipartMissingSemicolon,
     MultipartStrictError,
     MultipartUnmatchedBoundary,
-    FilesCombinedSize,
 }
 
 /// The multi valued variables the parser adds entries to.
@@ -98,42 +100,38 @@ pub struct Uploads {
     pub file_mode: u32,
 }
 
-/// What the multipart parser needs from the transaction it parses for: the
-/// variables it reports, the upload settings and the debug log.
+impl Uploads {
+    /// Whether the files of a body are written to disk: to be kept
+    /// (`SecUploadKeepFiles`) or to be inspected
+    /// (`SecTmpSaveUploadedFiles`). They are only counted otherwise.
+    fn saves_files(&self) -> bool {
+        self.keep_files == Some(true) || self.tmp_save_files == Some(true)
+    }
+}
+
+/// What the multipart parser needs from the transaction it parses for:
+/// the variables it reports and the debug log.
+///
+/// The parser knows the body only: where a value is from (its origin) is
+/// a range of the body, and the transaction knows where the body is in
+/// it.
 pub trait Context: DebugSink {
-    /// The offset of the request body in the transaction (the base of the
-    /// offsets of the variables).
-    fn offset(&self) -> usize;
+    /// Sets the variable `flag`, which is about the body as a whole.
+    fn set(&mut self, flag: Flag, value: &[u8]);
 
-    /// Sets the variable `flag`; its origin is at `offset`.
-    fn set(&mut self, flag: Flag, value: &[u8], offset: usize);
+    /// Adds `key` = `value` to the variable `entries`; `at` is where in
+    /// the body the value is from.
+    fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>);
 
-    /// [`Self::set`] with an origin of `len` bytes.
-    fn set_with_len(&mut self, flag: Flag, value: &[u8], offset: usize, len: usize);
-
-    /// Adds `key` = `value` to the variable `entries`; its origin is at
-    /// `offset`.
-    fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], offset: usize);
-
-    /// [`Self::add`] with an origin of `len` bytes.
-    fn add_with_len(&mut self, entries: Entries, key: &[u8], value: &[u8], offset: usize, len: usize);
-
-    /// The upload settings.
-    fn uploads(&self) -> Uploads;
+    /// Sets `FILES_COMBINED_SIZE` to `size`, the size of the files so far;
+    /// the content of the last of them is at `at` in the body.
+    fn set_files_combined_size(&mut self, size: usize, at: Range<usize>);
 
     /// The path of a temporary file for an uploaded part, up to its
     /// `-file-XXXXXX` suffix: the upload directory, the current time and
     /// the transaction id.
     fn upload_file_prefix(&self) -> String;
-
-    /// Hands over a temporary file: the transaction keeps it (and decides
-    /// about its deletion) until it is done.
-    fn keep_tmp_file(&mut self, file: Arc<MultipartPartTmpFile>);
 }
-
-// ---------------------------------------------------------------------------
-// Multipart
-// ---------------------------------------------------------------------------
 
 /// `MULTIPART_UNMATCHED_BOUNDARY`: whether a line looks like a boundary
 /// (it starts with `--`, or has `--` and the boundary in it) and is not
@@ -222,19 +220,21 @@ pub struct Parsed {
     /// The size of the body without the content of its files: what
     /// `SecRequestBodyNoFilesLimit` limits.
     pub no_files_length: usize,
+    /// The files of the uploads that were written to disk
+    /// (`FILES_TMPNAMES` has their paths): the transaction has them until
+    /// it is done.
+    pub tmp_files: Vec<TmpFile>,
 }
 
-/// Parses `body`, a request body with the Content-Type `header` that
-/// starts at `offset` in the transaction: reports its parts and the
-/// `MULTIPART_*` flags to `cx`, and hands over the temporary files of its
-/// uploads.
-pub fn parse(cx: &mut dyn Context, header: &[u8], body: &[u8], offset: usize) -> Parsed {
-    let mut parser = Multipart::new();
+/// Parses `body`, a request body with the Content-Type `header`: reports
+/// its parts and the `MULTIPART_*` flags to `cx`, and writes the files
+/// that `uploads` asks for.
+pub fn parse(cx: &mut dyn Context, uploads: Uploads, header: &[u8], body: &[u8]) -> Parsed {
+    let mut parser = Multipart::new(uploads, body);
     let seen_data = parser.read_header(cx, header) && !body.is_empty();
-    let unhandled = if seen_data { parser.process(cx, body, offset) } else { b"" };
+    let unhandled = if seen_data { parser.process(cx) } else { b"" };
     parser.complete(cx, seen_data, unhandled);
-    parser.cleanup(cx);
-    Parsed { error: parser.error, no_files_length: parser.reqbody_no_files_length }
+    parser.finish(cx)
 }
 
 /// The piece of `rest` the parser looks at next, and whether it is `full`:
@@ -254,20 +254,35 @@ fn next_piece(rest: &[u8]) -> Option<(&[u8], bool)> {
     }
 }
 
-/// `piece` without the line break it ends with, and that line break.
-fn split_line_break(piece: &[u8]) -> (&[u8], &'static [u8]) {
+/// `piece` without the line break it ends with.
+fn without_line_break(piece: &[u8]) -> &[u8] {
     match piece {
-        [line @ .., b'\r', b'\n'] => (line, b"\r\n"),
-        [line @ .., b'\n'] => (line, b"\n"),
-        _ => (piece, b""),
+        [line @ .., b'\r', b'\n'] | [line @ .., b'\n'] => line,
+        _ => piece,
     }
+}
+
+/// Why the parsing ends before the end of the body: the error of the body
+/// is recorded ([`Multipart::fail`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    /// A line that starts with the boundary and is not a boundary line,
+    /// or a part that could not be finished at its boundary.
+    Boundary,
+    /// A line of a part: a header that is refused, or the data of a file
+    /// that cannot be made.
+    PartLine,
 }
 
 /// The state of the multipart parser for one request body.
 #[derive(Debug)]
-struct Multipart {
-    /// The size of the body without the content of its files.
-    reqbody_no_files_length: usize,
+struct Multipart<'b> {
+    uploads: Uploads,
+    body: &'b [u8],
+
+    /// The size of the header lines of the parts and of the form fields
+    /// that are finished: the body without the content of its files.
+    no_files_length: usize,
     /// The most recent parsing error (`MULTIPART_*` failures and the
     /// upload file limit), reported as `REQBODY_ERROR_MSG`. A later error
     /// replaces an earlier one.
@@ -287,10 +302,6 @@ struct Multipart {
 
     /// Whether the piece being looked at starts where a line starts.
     at_line_start: bool,
-    /// Where the piece being looked at starts, as the offsets of the
-    /// parts count it: the line break held back in `reserve` moves it
-    /// (see [`Self::process_part_data`]).
-    buf_offset: usize,
     /// The previous piece ended with a line feed alone (not after a
     /// carriage return).
     after_bare_lf: bool,
@@ -298,14 +309,6 @@ struct Multipart {
     /// The part being read.
     mpp: Option<MultipartPart>,
     part_state: PartState,
-    /// While reading the data of a part: whether there was any since the
-    /// empty line after its headers.
-    part_data_read: bool,
-
-    /// The line break that ended the previous piece of data, held back:
-    /// it is data if more data follows, and belongs to the boundary if a
-    /// boundary does.
-    reserve: &'static [u8],
 
     /// The final boundary was found.
     is_complete: bool,
@@ -313,11 +316,13 @@ struct Multipart {
     flags: Flags,
 }
 
-impl Multipart {
-    /// A parser that has read nothing yet.
-    fn new() -> Self {
+impl<'b> Multipart<'b> {
+    /// A parser that has read nothing of `body` yet.
+    fn new(uploads: Uploads, body: &'b [u8]) -> Self {
         Multipart {
-            reqbody_no_files_length: 0,
+            uploads,
+            body,
+            no_files_length: 0,
             error: None,
             parts: Vec::new(),
             nfiles: 0,
@@ -325,12 +330,9 @@ impl Multipart {
             delimiter: Vec::new(),
             boundary_count: 0,
             at_line_start: true,
-            buf_offset: 0,
             after_bare_lf: false,
             mpp: None,
             part_state: PartState::Headers,
-            part_data_read: false,
-            reserve: b"",
             is_complete: false,
             flags: Flags::default(),
         }
@@ -341,6 +343,19 @@ impl Multipart {
         let message = message.into();
         ms_dbg!(cx, level, "{}", message);
         self.error = Some(message);
+    }
+
+    /// [`Self::fail`] for an error that ends the parsing.
+    fn refuse<T>(
+        &mut self,
+        cx: &dyn Context,
+        level: u8,
+        message: impl Into<String>,
+        why: Refused,
+    ) -> Result<T, Refused> {
+        self.flags.error = true;
+        self.fail(cx, level, message);
+        Err(why)
     }
 
     /// Logs `message`, what is wrong with the body as a whole, and records
@@ -370,177 +385,149 @@ impl Multipart {
         }
     }
 
-    /// Parses `data`, the body; `offset` is where it starts in the
-    /// transaction. Returns what it did not handle: the last line when it
-    /// has no line break, or what was left of the piece that failed.
-    fn process<'d>(&mut self, cx: &mut dyn Context, data: &'d [u8], offset: usize) -> &'d [u8] {
-        let mut rest = data;
-        loop {
-            let Some((piece, full)) = next_piece(rest) else {
-                return rest;
-            };
-            rest = &rest[piece.len()..];
-            // Where the piece ends in the transaction.
-            let end = offset.wrapping_add(data.len() - rest.len());
-            let handled = self.process_piece(cx, piece, full, end);
-            let Some(handled) = handled else {
-                return split_line_break(piece).0;
-            };
+    /// Whether the part being read has data: a line, also an empty one,
+    /// after the empty line that ends its headers.
+    fn part_has_data(&self) -> bool {
+        self.mpp.as_ref().is_some_and(|part| part.content.is_some())
+    }
 
-            // Where the data we are about to read starts: this is how
-            // the offsets of the files and variables are known.
-            self.buf_offset = self.buf_offset.wrapping_add(handled);
+    /// Parses the body. Returns the line it did not handle and that may
+    /// still be the final boundary ([`Self::complete`] looks): the last
+    /// line when it has no line break, or a line of a part that was
+    /// refused (`--b--` where the headers of a part are expected is
+    /// refused as a header, and ends the body all the same).
+    fn process(&mut self, cx: &mut dyn Context) -> &'b [u8] {
+        let body = self.body;
+        let mut at = 0;
+        loop {
+            let Some((piece, full)) = next_piece(&body[at..]) else {
+                return &body[at..];
+            };
+            match self.process_piece(cx, piece, at, full) {
+                Ok(()) => {}
+                Err(Refused::Boundary) => return b"",
+                Err(Refused::PartLine) => return without_line_break(piece),
+            }
+            at += piece.len();
             self.at_line_start = piece.ends_with(b"\n");
             self.after_bare_lf = self.at_line_start && !piece.ends_with(b"\r\n");
 
-            if self.is_complete && !rest.is_empty() {
+            if self.is_complete && at < body.len() {
                 self.flags.data_after = true;
-                ms_dbg!(cx, 4, "Multipart: Ignoring data after last boundary ({}bytes left)", rest.len());
+                ms_dbg!(cx, 4, "Multipart: Ignoring data after last boundary ({}bytes left)", body.len() - at);
                 return b"";
             }
         }
     }
 
-    /// Handles `piece`, a line or `full` without the end of one: as a
-    /// boundary, or as a header line or data of the part being read.
-    /// Returns how much of it was taken (part data leaves its line break,
-    /// see [`Self::process_part_data`]), or `None` on an error that ends
-    /// the parsing.
-    fn process_piece(&mut self, cx: &mut dyn Context, piece: &[u8], full: bool, offset: usize) -> Option<usize> {
+    /// Handles `piece`, which is at `at` in the body: a line, or `full`
+    /// without the end of one. It is a boundary, or a header line or data
+    /// of the part being read.
+    fn process_piece(&mut self, cx: &mut dyn Context, piece: &[u8], at: usize, full: bool) -> Result<(), Refused> {
         if self.at_line_start && self.boundary_line(cx, piece)? {
-            return Some(piece.len());
+            return Ok(());
         }
 
         let Some(mut mpp) = self.mpp.take() else {
             self.flags.data_before = true;
             ms_dbg!(cx, 4, "Multipart: Ignoring data before first boundary.");
-            return Some(piece.len());
+            return Ok(());
         };
         let handled = match self.part_state {
             PartState::Headers if full => {
                 // part header lines must be shorter than
                 // MULTIPART_BUF_SIZE bytes
-                self.flags.error = true;
                 self.flags.invalid_part = true;
-                self.fail(cx, 4, format!("Multipart: Part header line over {} bytes long", MULTIPART_BUF_SIZE));
-                None
+                let message = format!("Multipart: Part header line over {} bytes long", MULTIPART_BUF_SIZE);
+                self.refuse(cx, 4, message, Refused::PartLine)
             }
-            PartState::Headers => match self.process_part_header(cx, &mut mpp, piece, offset) {
-                Ok(()) => Some(piece.len()),
-                Err(part::Refused) => {
-                    self.flags.error = true;
+            PartState::Headers => {
+                let handled = self.process_part_header(cx, &mut mpp, piece, at);
+                if handled.is_err() {
                     self.flags.invalid_part = true;
-                    None
                 }
-            },
-            PartState::Data => {
-                let (data, line_break) = split_line_break(piece);
-                let ok = self.process_part_data(cx, &mut mpp, data, line_break, offset);
-                if !ok {
-                    self.flags.error = true;
-                }
-                ok.then_some(data.len())
+                handled
             }
+            PartState::Data => self.process_part_data(cx, &mut mpp, without_line_break(piece), at),
         };
         self.mpp = Some(mpp);
         handled
     }
 
-    /// Looks at the line `buf` as a boundary. `Some(true)`: it is one, and
-    /// the part before it is finished. `Some(false)`: it is not, or it
-    /// must not be one here. `None`: it is a malformed one, an error that
-    /// ends the parsing.
-    fn boundary_line(&mut self, cx: &mut dyn Context, buf: &[u8]) -> Option<bool> {
-        let line = buf;
-
+    /// Looks at `line` as a boundary. `Ok(true)`: it is one, and the part
+    /// before it is finished. `Ok(false)`: it is not, or it must not be
+    /// one here.
+    fn boundary_line(&mut self, cx: &mut dyn Context, line: &[u8]) -> Result<bool, Refused> {
         // Do we have something that looks like a boundary?
         if line.len() <= 3 || !line.starts_with(b"--") {
-            // We do not think so. Look into the buffer to see if there's
+            // We do not think so. Look into the line to see if there's
             // anything there that resembles a boundary.
-            if find(buf, &self.delimiter).is_some() {
+            if find(line, &self.delimiter).is_some() {
                 self.unmatched_boundary_seen();
             }
-            return Some(false);
+            return Ok(false);
         }
 
         // Does it match our boundary?
-        if line.len() < self.boundary.len() + 2 || !has_at(buf, 2, &self.boundary) {
-            return self.unmatched_boundary_line(cx, buf, line.len());
+        if !has_at(line, 2, &self.boundary) {
+            return self.unmatched_boundary_line(cx, line);
         }
 
         if self.after_bare_lf {
             self.flags.lf_line = true;
         }
-        if !self.part_data_read && self.boundary_count > 0 {
+        if !self.part_has_data() && self.boundary_count > 0 {
             // string matches our boundary, but it's where part data should
             // begin
             self.flags.invalid_part = true;
             ms_dbg!(cx, 3, "Multipart: Invalid part (data contains boundary)");
-            return Some(false);
+            return Ok(false);
         }
 
         // Is this the final boundary?
         let mut end = 2 + self.boundary.len();
-        let is_final = has_at(buf, end, b"--");
+        let is_final = has_at(line, end, b"--");
         if is_final {
             end += 2;
-            if self.is_complete {
-                self.flags.error = true;
-                self.fail(cx, 4, "Multipart: Invalid boundary (final duplicate).");
-                return None;
-            }
         }
 
         // Allow for CRLF and LF line endings.
-        let (lf, crlf) = (&buf[end..] == b"\n", &buf[end..] == b"\r\n");
-        if !lf && !crlf {
-            self.flags.error = true;
-            self.fail(cx, 4, format!("Multipart: Invalid boundary: {}", String::from_utf8_lossy(line)));
-            return None;
-        }
-        if lf {
-            self.flags.lf_line = true;
-        } else {
-            self.flags.crlf_line = true;
+        match &line[end..] {
+            b"\n" => self.flags.lf_line = true,
+            b"\r\n" => self.flags.crlf_line = true,
+            _ => {
+                let message = format!("Multipart: Invalid boundary: {}", String::from_utf8_lossy(line));
+                return self.refuse(cx, 4, message, Refused::Boundary);
+            }
         }
 
         self.flags.unmatched_boundary.boundary_follows();
-        self.process_boundary(cx, is_final);
+        self.end_part(cx)?;
         if is_final {
             self.is_complete = true;
+        } else {
+            self.start_part();
         }
         self.boundary_count += 1;
-        Some(true)
+        Ok(true)
     }
 
-    /// A line of `len` characters that starts like a boundary but is not
-    /// the boundary of this body: an error if it is the boundary in quotes
-    /// or after whitespace.
-    fn unmatched_boundary_line(&mut self, cx: &mut dyn Context, buf: &[u8], len: usize) -> Option<bool> {
+    /// A line that starts like a boundary but is not the boundary of this
+    /// body: an error if it is the boundary in quotes or after whitespace.
+    fn unmatched_boundary_line(&mut self, cx: &mut dyn Context, line: &[u8]) -> Result<bool, Refused> {
         // Check if an attempt to use quotes around the boundary was made.
-        if self.flags.boundary_quoted
-            && len >= self.boundary.len() + 3
-            && buf[2] == b'"'
-            && has_at(buf, 3, &self.boundary)
-        {
-            self.flags.error = true;
-            self.fail(cx, 4, "Multipart: Invalid boundary (quotes).");
-            return None;
+        if self.flags.boundary_quoted && line[2] == b'"' && has_at(line, 3, &self.boundary) {
+            return self.refuse(cx, 4, "Multipart: Invalid boundary (quotes).", Refused::Boundary);
         }
 
         // Check the beginning of the boundary for whitespace.
-        let mut p = 2;
-        while buf.get(p).is_some_and(|&c| is_space(c)) {
-            p += 1;
-        }
-        if p != 2 && has_at(buf, p, &self.boundary) {
-            self.flags.error = true;
-            self.fail(cx, 4, "Multipart: Invalid boundary (whitespace).");
-            return None;
+        let blanks = line[2..].iter().take_while(|&&c| is_space(c)).count();
+        if blanks > 0 && has_at(line, 2 + blanks, &self.boundary) {
+            return self.refuse(cx, 4, "Multipart: Invalid boundary (whitespace).", Refused::Boundary);
         }
 
         self.unmatched_boundary_seen();
-        Some(false)
+        Ok(false)
     }
 
     /// Records a line that looks like a boundary and is not this body's.
@@ -549,117 +536,128 @@ impl Multipart {
         self.flags.unmatched_boundary.line_seen(before_the_first);
     }
 
-    /// Handles a boundary line: finishes the part being built, and starts a
-    /// new one unless this is the last boundary.
-    fn process_boundary(&mut self, cx: &mut dyn Context, last_part: bool) {
-        if let Some(mpp) = self.mpp.take() {
-            // The header lines of the part go to `MULTIPART_PART_HEADERS`.
-            for (off, line) in &mpp.header_lines {
-                cx.add(Entries::MultipartPartHeaders, &mpp.name.value, line, *off);
-                ms_dbg!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
-            }
+    /// The part after a boundary that is not the final one.
+    fn start_part(&mut self) {
+        self.mpp = Some(MultipartPart::default());
+        self.part_state = PartState::Headers;
+    }
 
-            if let PartKind::File(file) = &mpp.kind
-                && let Some(f) = &file.tmp_file
-            {
-                f.close();
-            }
+    /// A boundary: the part being read, if there is one, is finished. Its
+    /// header lines are reported, and its file is written.
+    fn end_part(&mut self, cx: &mut dyn Context) -> Result<(), Refused> {
+        let Some(mut mpp) = self.mpp.take() else {
+            return Ok(());
+        };
 
-            if mpp.name.value.is_empty() {
-                self.flags.invalid_part = true;
-                ms_dbg!(
-                    cx,
-                    3,
-                    "Multipart: Skipping invalid part (part name missing): (offset {}, length {})",
-                    mpp.offset,
-                    mpp.length
-                );
-            } else {
-                if mpp.file().is_some() {
-                    // filename* takes precedence over filename
-                    let fname = if !mpp.filename_star.value.is_empty() {
-                        &mpp.filename_star.value
-                    } else {
-                        &mpp.filename.value
-                    };
-                    ms_dbg!(
-                        cx,
-                        9,
-                        "Multipart: Added file part to the list: name \"{}\" file name \"{}\" (offset {}, length {})",
-                        String::from_utf8_lossy(&mpp.name.value),
-                        String::from_utf8_lossy(fname),
-                        mpp.offset,
-                        mpp.length
-                    );
-                } else {
-                    ms_dbg!(
-                        cx,
-                        9,
-                        "Multipart: Added part to the list: name \"{}\" (offset {}, length {})",
-                        String::from_utf8_lossy(&mpp.name.value),
-                        mpp.offset,
-                        mpp.length
-                    );
+        // The header lines of the part go to `MULTIPART_PART_HEADERS`.
+        for (at, line) in &mpp.header_lines {
+            cx.add(Entries::MultipartPartHeaders, &mpp.name.value, line, at.clone());
+            ms_dbg!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
+        }
+
+        let content = mpp.content();
+        match &mut mpp.kind {
+            PartKind::Field => self.no_files_length += content.len(),
+            PartKind::File { tmp_file: None } => {}
+            PartKind::File { tmp_file: Some(tmp) } => {
+                if tmp.store(&self.body[content.clone()]).is_err() {
+                    let message = format!("Multipart: writing to \"{}\" failed", tmp.path());
+                    // The part is kept, for its file to be deleted.
+                    self.mpp = Some(mpp);
+                    return self.refuse(cx, 1, message, Refused::Boundary);
                 }
-                self.parts.push(mpp);
             }
         }
 
-        if !last_part {
-            self.mpp = Some(MultipartPart::default());
-            self.part_state = PartState::Headers;
-            self.part_data_read = false;
-            self.reserve = b"";
+        // A part without a name: one whose headers did not end, before
+        // the final boundary of a body that ends without a line break.
+        if mpp.name.value.is_empty() {
+            self.flags.invalid_part = true;
+            ms_dbg!(
+                cx,
+                3,
+                "Multipart: Skipping invalid part (part name missing): (offset {}, length {})",
+                content.start,
+                content.len()
+            );
+            return Ok(());
         }
+        match &mpp.kind {
+            PartKind::File { .. } => ms_dbg!(
+                cx,
+                9,
+                "Multipart: Added file part to the list: name \"{}\" file name \"{}\" (offset {}, length {})",
+                String::from_utf8_lossy(&mpp.name.value),
+                String::from_utf8_lossy(&mpp.file_name().value),
+                content.start,
+                content.len()
+            ),
+            PartKind::Field => ms_dbg!(
+                cx,
+                9,
+                "Multipart: Added part to the list: name \"{}\" (offset {}, length {})",
+                String::from_utf8_lossy(&mpp.name.value),
+                content.start,
+                content.len()
+            ),
+        }
+        self.parts.push(mpp);
+        Ok(())
     }
 
     /// The end of the body: reports the flags and, unless the body is
-    /// not whole, its parts. `seen_data`: there was a body to parse.
-    fn complete(&mut self, cx: &mut dyn Context, seen_data: bool, unhandled: &[u8]) -> bool {
-        self.report_flags(cx);
-
+    /// not whole, its parts. `seen_data`: there was a body to parse;
+    /// `unhandled`: the line [`Self::process`] left.
+    fn complete(&mut self, cx: &mut dyn Context, seen_data: bool, unhandled: &[u8]) {
+        let mut not_whole = None;
         if seen_data && !self.is_complete {
             if self.boundary_count == 0 {
-                self.fail_at_end(cx, "Multipart: No boundaries found in payload.");
-                return false;
-            }
-
-            // Check if we have the final boundary (that we haven't
-            // processed yet) in the buffer.
-            if self.at_line_start && self.is_final_boundary(unhandled) {
-                self.final_boundary_without_line_end(cx);
-            }
-
-            if !self.is_complete {
-                self.fail_at_end(cx, "Multipart: Final boundary missing.");
-                return false;
+                not_whole = Some("Multipart: No boundaries found in payload.");
+            } else {
+                if self.at_line_start && self.is_final_boundary(unhandled) {
+                    self.final_boundary_without_line_end(cx);
+                }
+                if !self.is_complete {
+                    not_whole = Some("Multipart: Final boundary missing.");
+                }
             }
         }
 
-        self.report_parts(cx);
-        true
+        self.report_flags(cx);
+        match not_whole {
+            Some(message) => self.fail_at_end(cx, message),
+            None => self.report_parts(cx),
+        }
     }
 
     /// Sets the `MULTIPART_*` variables, and logs a warning for each
     /// anomaly.
     fn report_flags(&self, cx: &mut dyn Context) {
-        let off = cx.offset();
         let flags = &self.flags;
         let report = |cx: &mut dyn Context, flag: Flag, on: bool, warning: &str| {
-            cx.set(flag, bit(on), off);
+            cx.set(flag, bit(on));
             if on {
                 ms_dbg!(cx, 4, "Multipart: Warning: {}", warning);
             }
         };
 
-        cx.set(Flag::MultipartUnmatchedBoundary, flags.unmatched_boundary.value(), off);
+        cx.set(Flag::MultipartUnmatchedBoundary, flags.unmatched_boundary.value());
         report(cx, Flag::MultipartDataBefore, flags.data_before, "seen data before first boundary.");
         report(cx, Flag::MultipartDataAfter, flags.data_after, "seen data after last boundary.");
         report(cx, Flag::MultipartDuplicatePartHeader, flags.duplicate_part_header, "seen duplicate part header.");
         report(cx, Flag::MultipartBoundaryQuoted, flags.boundary_quoted, "boundary was quoted.");
         report(cx, Flag::MultipartBoundaryWhiteSpace, flags.boundary_whitespace, "boundary whitespace in C-T header.");
         report(cx, Flag::MultipartHeaderFolding, flags.header_folding, "header folding used.");
-        self.set_line_ending_flags(cx);
+
+        cx.set(Flag::MultipartLfLine, bit(flags.lf_line));
+        let mixed = flags.crlf_line && flags.lf_line;
+        cx.set(Flag::MultipartCrlfLfLines, bit(mixed));
+        if mixed {
+            ms_dbg!(cx, 4, "Multipart: Warning: mixed line endings used (CRLF/LF).");
+        } else if flags.lf_line {
+            ms_dbg!(cx, 4, "Multipart: Warning: incorrect line endings used (LF).");
+        }
+
         report(cx, Flag::MultipartMissingSemicolon, flags.missing_semicolon, "missing semicolon in C-T header.");
         report(cx, Flag::MultipartInvalidQuoting, flags.invalid_quoting, "invalid quoting used.");
         report(cx, Flag::MultipartInvalidPart, flags.invalid_part, "invalid part parsing.");
@@ -671,7 +669,7 @@ impl Multipart {
         // it, reads `FL %{MULTIPART_FILE_LIMIT_EXCEEDED}` as `FL ` and
         // nothing.
         if flags.file_limit_exceeded {
-            cx.set(Flag::MultipartFileLimitExceeded, b"1", off);
+            cx.set(Flag::MultipartFileLimitExceeded, b"1");
         }
         let strict = flags.error
             || flags.boundary_quoted
@@ -686,21 +684,7 @@ impl Multipart {
             || flags.invalid_part
             || flags.invalid_header_folding
             || flags.file_limit_exceeded;
-        cx.set(Flag::MultipartStrictError, bit(strict), off);
-    }
-
-    /// Sets `MULTIPART_LF_LINE` / `MULTIPART_CRLF_LF_LINES` and logs the
-    /// line ending warnings.
-    fn set_line_ending_flags(&self, cx: &mut dyn Context) {
-        let off = cx.offset();
-        cx.set(Flag::MultipartLfLine, bit(self.flags.lf_line), off);
-        let mixed = self.flags.crlf_line && self.flags.lf_line;
-        cx.set(Flag::MultipartCrlfLfLines, bit(mixed), off);
-        if mixed {
-            ms_dbg!(cx, 4, "Multipart: Warning: mixed line endings used (CRLF/LF).");
-        } else if self.flags.lf_line {
-            ms_dbg!(cx, 4, "Multipart: Warning: incorrect line endings used (LF).");
-        }
+        cx.set(Flag::MultipartStrictError, bit(strict));
     }
 
     /// Whether `line` is the final boundary, without a line break after
@@ -710,92 +694,68 @@ impl Multipart {
     }
 
     /// The body ends with the final boundary and no line break: the line
-    /// was not handled yet. The flags it changes are reported again.
+    /// was not handled yet.
     fn final_boundary_without_line_end(&mut self, cx: &mut dyn Context) {
-        let off = cx.offset();
-        if self.after_bare_lf && !self.flags.lf_line {
+        if self.after_bare_lf {
             self.flags.lf_line = true;
-            self.set_line_ending_flags(cx);
-            cx.set(Flag::MultipartStrictError, b"1", off);
         }
-        if !self.part_data_read && !self.flags.invalid_part {
+        if !self.part_has_data() && !self.flags.invalid_part {
             // it looks like the final boundary, but it's where part data
             // should begin
             self.flags.invalid_part = true;
             ms_dbg!(cx, 3, "Multipart: Invalid part (data contains final boundary)");
-            cx.set(Flag::MultipartStrictError, b"1", off);
-            cx.set(Flag::MultipartInvalidPart, b"1", off);
-            ms_dbg!(cx, 4, "Multipart: Warning: invalid part parsing.");
         }
 
         self.flags.unmatched_boundary.boundary_follows();
-        cx.set(Flag::MultipartUnmatchedBoundary, self.flags.unmatched_boundary.value(), off);
-        self.process_boundary(cx, true);
-        self.is_complete = true;
+        // A file that cannot be written leaves the body not whole.
+        self.is_complete = self.end_part(cx).is_ok();
     }
 
     /// Adds the parts to the variables: form fields to `ARGS` and
     /// `ARGS_POST`, files to the `FILES*` ones.
     fn report_parts(&self, cx: &mut dyn Context) {
-        let mut file_combined_size: usize = 0;
-        for m in &self.parts {
-            if m.name.value.is_empty() {
-                continue;
-            }
-
-            let Some(file) = m.file() else {
+        let mut files_combined_size: usize = 0;
+        for part in &self.parts {
+            let name = &part.name.value;
+            let content = part.content();
+            let PartKind::File { tmp_file } = &part.kind else {
+                let value = &self.body[content.clone()];
                 ms_dbg!(
                     cx,
                     4,
                     "Adding request argument (BODY): name \"{}\", value \"{}\"",
-                    String::from_utf8_lossy(&m.name.value),
-                    String::from_utf8_lossy(&m.value)
+                    String::from_utf8_lossy(name),
+                    String::from_utf8_lossy(value)
                 );
-                let offset = (cx.offset() + 1).wrapping_add(m.value_offset);
-                cx.add(Entries::Args, &m.name.value, &m.value, offset);
-                cx.add(Entries::ArgsPost, &m.name.value, &m.value, offset);
+                cx.add(Entries::Args, name, value, content.clone());
+                cx.add(Entries::ArgsPost, name, value, content);
                 continue;
             };
 
-            if let Some(f) = &file.tmp_file
-                && !f.filename().is_empty()
-            {
-                let n = f.filename().as_bytes();
-                cx.add(Entries::FilesTmpNames, n, n, m.filename.offset);
+            let file_name = part.file_name();
+            if let Some(tmp) = tmp_file {
+                let path = tmp.path().as_bytes();
+                cx.add(Entries::FilesTmpNames, path, path, file_name.origin());
             }
+            cx.add(Entries::Files, name, &file_name.value, file_name.origin());
+            cx.add(Entries::FilesNames, name, name, part.name.origin());
+            cx.add(Entries::FilesSizes, name, content.len().to_string().as_bytes(), content.clone());
 
-            // filename* takes precedence over filename, so we set the
-            // variable accordingly
-            if !m.filename_star.value.is_empty() {
-                cx.add(Entries::Files, &m.name.value, &m.filename_star.value, m.filename_star.offset);
-            } else if !m.filename.value.is_empty() {
-                cx.add(Entries::Files, &m.name.value, &m.filename.value, m.filename.offset);
-            }
+            // The content of the file, when it was written to disk.
+            let saved = if tmp_file.is_some() { &self.body[content.clone()] } else { &b""[..] };
+            cx.add(Entries::FilesTmpContent, name, saved, content.start..content.start + saved.len());
 
-            cx.add(Entries::FilesNames, &m.name.value, &m.name.value, m.name.offset);
-
-            cx.add_with_len(
-                Entries::FilesSizes,
-                &m.name.value,
-                file.size.to_string().as_bytes(),
-                file.offset,
-                file.size,
-            );
-
-            cx.add(Entries::FilesTmpContent, &m.name.value, &m.value, m.value_offset);
-
-            file_combined_size += file.size;
-
-            cx.set_with_len(Flag::FilesCombinedSize, file_combined_size.to_string().as_bytes(), file.offset, file.size);
+            files_combined_size += content.len();
+            cx.set_files_combined_size(files_combined_size, content);
         }
     }
 
-    /// Decides what becomes of the temporary files once the transaction is
-    /// done with them: the files of the parts are kept with
-    /// `SecUploadKeepFiles On`, and deleted otherwise. The file of a part
-    /// that was never completed is always deleted.
-    fn cleanup(&self, cx: &dyn Context) {
-        let keep_files = cx.uploads().keep_files;
+    /// Hands over what the parsing gave. The temporary files of the parts
+    /// are kept with `SecUploadKeepFiles On` and deleted otherwise, when
+    /// the transaction is done with them; the file of a part that was
+    /// never finished is always deleted.
+    fn finish(self, cx: &dyn Context) -> Parsed {
+        let keep_files = self.uploads.keep_files;
         ms_dbg!(
             cx,
             4,
@@ -807,22 +767,29 @@ impl Multipart {
             }
         );
 
-        for m in &self.parts {
-            if let Some(f) = m.file().and_then(|file| file.tmp_file.as_ref()) {
-                if keep_files == Some(true) {
-                    f.keep();
-                } else {
-                    // The file stays on disk until the transaction is
-                    // complete.
-                    ms_dbg!(cx, 9, "Multipart: Marking temporary file for deletion: {}", f.filename());
+        let mut no_files_length = self.no_files_length;
+        let mut tmp_files = Vec::new();
+        let finished = self.parts.into_iter().map(|part| (part, true));
+        // The part being read when the body ended (a body cut short).
+        let unfinished = self.mpp.into_iter().map(|part| (part, false));
+        for (part, finished) in finished.chain(unfinished) {
+            let content = part.content();
+            match part.kind {
+                PartKind::Field if !finished => no_files_length += content.len(),
+                PartKind::File { tmp_file: Some(mut tmp) } => {
+                    if finished && keep_files == Some(true) {
+                        tmp.keep();
+                    } else {
+                        // The file stays on disk until the transaction is
+                        // complete.
+                        ms_dbg!(cx, 9, "Multipart: Marking temporary file for deletion: {}", tmp.path());
+                    }
+                    tmp_files.push(tmp);
                 }
+                _ => {}
             }
         }
-
-        // The part being read when the body ended (a body cut short).
-        if let Some(f) = self.mpp.as_ref().and_then(|m| m.file()).and_then(|file| file.tmp_file.as_ref()) {
-            ms_dbg!(cx, 9, "Multipart: Marking temporary file for deletion: {}", f.filename());
-        }
+        Parsed { error: self.error, no_files_length, tmp_files }
     }
 }
 
@@ -833,7 +800,7 @@ mod tests {
 
     /// A context that keeps the values of `FILES_COMBINED_SIZE`.
     #[derive(Default)]
-    struct Sizes(Vec<Vec<u8>>);
+    struct Sizes(Vec<usize>);
 
     impl DebugSink for Sizes {
         fn debug_enabled(&self, _level: u8) -> bool {
@@ -843,24 +810,14 @@ mod tests {
     }
 
     impl Context for Sizes {
-        fn offset(&self) -> usize {
-            0
-        }
-        fn set(&mut self, _flag: Flag, _value: &[u8], _offset: usize) {}
-        fn set_with_len(&mut self, flag: Flag, value: &[u8], _offset: usize, _len: usize) {
-            if flag == Flag::FilesCombinedSize {
-                self.0.push(value.to_vec());
-            }
-        }
-        fn add(&mut self, _entries: Entries, _key: &[u8], _value: &[u8], _offset: usize) {}
-        fn add_with_len(&mut self, _entries: Entries, _key: &[u8], _value: &[u8], _offset: usize, _len: usize) {}
-        fn uploads(&self) -> Uploads {
-            Uploads::default()
+        fn set(&mut self, _flag: Flag, _value: &[u8]) {}
+        fn add(&mut self, _entries: Entries, _key: &[u8], _value: &[u8], _at: Range<usize>) {}
+        fn set_files_combined_size(&mut self, size: usize, _at: Range<usize>) {
+            self.0.push(size);
         }
         fn upload_file_prefix(&self) -> String {
             String::new()
         }
-        fn keep_tmp_file(&mut self, _file: Arc<MultipartPartTmpFile>) {}
     }
 
     /// `FILES_COMBINED_SIZE` is the sum of the sizes, however large. (It
@@ -868,15 +825,17 @@ mod tests {
     /// total, as in C++.)
     #[test]
     fn combined_size_of_large_files() {
-        let mut parser = Multipart::new();
+        let mut parser = Multipart::new(Uploads::default(), b"");
         for name in [&b"a"[..], b"b"] {
             let mut part = MultipartPart::default();
             part.name.value = name.to_vec();
-            part.kind = PartKind::File(part::FilePart { tmp_file: None, size: 2_000_000_000, offset: 1 });
+            part.filename.value = b"f".to_vec();
+            part.kind = PartKind::File { tmp_file: None };
+            part.content = Some(1..2_000_000_001);
             parser.parts.push(part);
         }
         let mut cx = Sizes::default();
         parser.report_parts(&mut cx);
-        assert_eq!(cx.0, [b"2000000000".to_vec(), b"4000000000".to_vec()]);
+        assert_eq!(cx.0, [2_000_000_000, 4_000_000_000]);
     }
 }

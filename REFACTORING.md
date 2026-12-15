@@ -1546,9 +1546,9 @@ longer maintained and is to be replaced.
 ## modsecurity-body public API
 
 Only what the engine uses is public: the three processors with their
-`Context` traits, `Flag`, `Entries`, `Uploads`, `MultipartPartTmpFile`
-(`release`, `filename`) and `Multipart::reqbody_no_files_length`.
-`Xml::has_doc` is gone (use `document().is_some()`).
+`Context` traits, and for multipart `Flag`, `Entries`, `Uploads`,
+`Parsed` and `TmpFile` (`path`, `delete`). `Xml::has_doc` is gone (use
+`document().is_some()`).
 
 
 ## SecLang values without what surrounds them
@@ -3259,3 +3259,69 @@ Cost: rule load (CRS PL4, callgrind) 1,272.8M -> 1,274.0M instructions
 request within 0.15%, which is noise). The Criterion bench read CRS
 (v4.8.0) at about 50 MiB/s at once and 40 MiB/s statement by statement
 when it was added.
+
+## The content of a multipart part is a range of the body
+
+The multipart parser is given the whole body (the engine has it for
+`REQUEST_BODY` and the audit log in any case), and it treated it as a
+stream: every line of a part was appended to a buffer of the part, with
+the line break before it held back in another, and written to the file
+of an upload with one `write` for the line and one for the line break.
+The positions of the values were counted along the way, in three
+different manners.
+
+Now a part has `content: Option<Range<usize>>`, from its first line of
+data to the end of its last one. What followed from that:
+
+- **One write for a file.** `TmpFile::store` writes the range when the
+  boundary after the part is read. `write` calls of one request: 51,155
+  -> 1 (text 1 MB), 511,505 -> 1 (text 10 MB), 82,667 -> 1 (binary
+  10 MB).
+- **No copy of the content in the parser.** `ARGS` and
+  `FILES_TMP_CONTENT` are read from the body; the body of an upload was
+  in memory three times (the body, the part, the variable) and is there
+  twice.
+- **Origins are ranges of the body** (`Context::add(entries, key, value,
+  at: Range<usize>)`): the parser no longer knows where the body is in
+  the transaction (`Context::offset` is gone), and the transaction adds
+  it in one place (`multipart_origin`). The offsets that were wrong are
+  right as a consequence (MIGRATION.md); the wrapping arithmetic is
+  gone.
+- **A temporary file has one owner.** `MultipartPartTmpFile` was an
+  `Arc` with a `Mutex<Option<File>>` and two atomics, shared between the
+  part and the transaction and deleted from either. `TmpFile` is a plain
+  value: the parser makes and writes it, `Parsed::tmp_files` hands it to
+  the transaction, which deletes it when it is done (`delete`, with the
+  debug log) unless it is kept. A file that could not be made is an
+  `Err`, not a state of the type.
+- **A smaller `Context`:** `set`, `add`, `set_files_combined_size` and
+  `upload_file_prefix`. `set_with_len` and `add_with_len` (one use
+  each), `offset`, `uploads` (read for every line; `parse` is given the
+  settings) and `keep_tmp_file` are gone.
+- **The flags are reported once.** A final boundary without a line end
+  is handled before them; they were reported, then some again.
+- Gone as dead: the "Invalid boundary (final duplicate)" branch, the
+  `bool` of `complete`, an implied length check.
+
+Compatibility: the trace of the parser on the 88 bodies of
+`tests/support` (every variable, debug line and result) was compared
+before and after with the positions left out: 77 are identical, and the
+other 11 differ in what is listed here and nothing else. The debug line
+`MultipartPartTmpFile: Create filename= ...` is gone (`Multipart: Created
+temporary file N (mode ...): <path>` says the same). The file of an
+upload that is cut short is empty until it is deleted, where it had the
+lines read so far; `FILES_TMPNAMES` does not name it either way. A file
+that could not be made is not "marked for deletion" in the debug log.
+The differential run is identical.
+
+Benchmark (`cargo bench -p modsecurity --bench request_body`, median,
+before -> after): text 1 MB counted 2.08 -> 1.62 ms, saved 12.7 ->
+1.83 ms; text 10 MB saved 131 -> 20.4 ms; binary 10 MB counted 10.0 ->
+9.41 ms, saved 33.0 -> 12.4 ms; 10,000 fields 13.7 -> 11.9 ms. JSON and
+XML are not touched (17.8 -> 17.4 ms, 5.47 -> 5.67 ms, 13.3 -> 13.2 ms:
+noise).
+
+Not done, on purpose: a streaming parser fed while the body arrives. The
+engine keeps the whole body, and the rules of phase 2 run after it; and
+refusing a body during the parse (BODY-1 and BODY-4 of REVIEW.md) is the
+owner's decision.

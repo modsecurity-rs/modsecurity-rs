@@ -3,14 +3,15 @@
 //! transaction as the context of those processors (where their variables
 //! go, the settings they read).
 
-use std::sync::Arc;
+use std::ops::Range;
 
 use crate::transaction::arguments::{ArgumentOrigin, ArgumentWriter};
 use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
+use crate::variables::variable_origin::VariableOrigin;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_body::json;
-use modsecurity_body::multipart::{self, Entries, Flag, MultipartPartTmpFile, Uploads};
+use modsecurity_body::multipart::{self, Entries, Flag, Uploads};
 
 impl Transaction<'_> {
     /// The processor of the request body: the one a rule chose with
@@ -147,13 +148,13 @@ impl Transaction<'_> {
         if let Some(content_type) = self.vars.request_headers.resolve_first(b"Content-Type") {
             // The parser writes to the transaction while it reads the body.
             let body = std::mem::take(&mut self.http.request_body);
-            let off = self.vars.offset;
-            let parsed = multipart::parse(self, &content_type, &body, off);
-            no_files_length = parsed.no_files_length as u64;
-            // The parts are reported with their offsets after this.
-            self.body.parsed = Some(ParsedBody::Multipart { base: self.vars.offset + 1 });
-            error = parsed.error;
+            let uploads = self.uploads();
+            let parsed = multipart::parse(self, uploads, &content_type, &body);
             self.http.request_body = body;
+            no_files_length = parsed.no_files_length as u64;
+            error = parsed.error;
+            self.body.upload_files = parsed.tmp_files;
+            self.body.parsed = Some(ParsedBody::Multipart { base: self.multipart_body_offset() });
         }
         match (error, self.rules.properties.settings.request_body_no_files_limit) {
             (Some(error), _) => self.set_reqbody_result("Multipart parsing error: ", Err(error)),
@@ -229,42 +230,20 @@ impl Transaction<'_> {
 }
 
 impl multipart::Context for Transaction<'_> {
-    fn offset(&self) -> usize {
-        self.vars.offset
-    }
-
-    fn set(&mut self, flag: Flag, value: &[u8], offset: usize) {
+    fn set(&mut self, flag: Flag, value: &[u8]) {
+        let offset = self.vars.offset;
         self.flag(flag).set(value, offset);
     }
 
-    fn set_with_len(&mut self, flag: Flag, value: &[u8], offset: usize, len: usize) {
-        match flag {
-            // The combined size comes from every file: each adds its
-            // origin.
-            Flag::FilesCombinedSize => {
-                let origin = crate::variables::variable_origin::VariableOrigin { offset, length: len };
-                self.vars.files_combined_size.set_adding_origins(value, [origin]);
-            }
-            _ => self.flag(flag).set_with_len(value, offset, len),
-        }
+    fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>) {
+        let origin = self.multipart_origin(at);
+        self.entries(entries).set_with_len(key, value, origin.offset, origin.length);
     }
 
-    fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], offset: usize) {
-        self.entries(entries).set(key, value, offset);
-    }
-
-    fn add_with_len(&mut self, entries: Entries, key: &[u8], value: &[u8], offset: usize, len: usize) {
-        self.entries(entries).set_with_len(key, value, offset, len);
-    }
-
-    fn uploads(&self) -> Uploads {
-        let props = &self.rules.properties;
-        Uploads {
-            keep_files: props.settings.upload_keep_files,
-            tmp_save_files: props.settings.tmp_save_uploaded_files,
-            file_limit: props.settings.upload_file_limit.unwrap_or(0),
-            file_mode: props.settings.upload_file_mode.unwrap_or(0),
-        }
+    fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {
+        // The size comes from every file: each adds its origin.
+        let origin = self.multipart_origin(at);
+        self.vars.files_combined_size.set_adding_origins(size.to_string().as_bytes(), [origin]);
     }
 
     fn upload_file_prefix(&self) -> String {
@@ -272,13 +251,31 @@ impl multipart::Context for Transaction<'_> {
         let directory = self.rules.properties.settings.upload_directory.as_deref().unwrap_or_default();
         format!("{}{}-{}", directory, time, self.id_in_file_name())
     }
-
-    fn keep_tmp_file(&mut self, file: Arc<MultipartPartTmpFile>) {
-        self.body.multipart_part_tmp_files.push(file);
-    }
 }
 
 impl Transaction<'_> {
+    /// The upload settings of the configuration.
+    fn uploads(&self) -> Uploads {
+        let settings = &self.rules.properties.settings;
+        Uploads {
+            keep_files: settings.upload_keep_files,
+            tmp_save_files: settings.tmp_save_uploaded_files,
+            file_limit: settings.upload_file_limit.unwrap_or(0),
+            file_mode: settings.upload_file_mode.unwrap_or(0),
+        }
+    }
+
+    /// Where a multipart body starts, as the origins of the variables
+    /// count.
+    fn multipart_body_offset(&self) -> usize {
+        self.vars.offset + 1
+    }
+
+    /// The origin of what is at `at` in a multipart body.
+    fn multipart_origin(&self, at: Range<usize>) -> VariableOrigin {
+        VariableOrigin { offset: self.multipart_body_offset() + at.start, length: at.len() }
+    }
+
     /// The variable of a multipart [`Flag`].
     fn flag(&mut self, flag: Flag) -> &mut crate::variables::single::SingleVariable {
         let v = &mut self.vars;
@@ -298,7 +295,6 @@ impl Transaction<'_> {
             Flag::MultipartMissingSemicolon => &mut v.multipart_missing_semicolon,
             Flag::MultipartStrictError => &mut v.multipart_strict_error,
             Flag::MultipartUnmatchedBoundary => &mut v.multipart_unmatched_boundary,
-            Flag::FilesCombinedSize => &mut v.files_combined_size,
         }
     }
 
