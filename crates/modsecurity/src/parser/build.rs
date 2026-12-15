@@ -44,10 +44,9 @@ pub(super) type Res<T> = Result<T, Failed>;
 /// by one, as after a syntax error (the tests compare both ways).
 pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_file: bool) -> Res<()> {
     let source = syntax::Source::new(data);
-    let text = source.text();
-    let mut lines = Lines { text, offset: 0, line: 1 };
+    let mut lines = Lines { data, offset: 0, line: 1 };
     // The usual case: the whole file is read at once.
-    if let Some(Ok(statements)) = whole_file.then(|| syntax::parse_file(text)) {
+    if let Some(Ok(statements)) = whole_file.then(|| syntax::parse_file(&source)) {
         for statement in statements {
             apply(driver, file, &mut lines, statement)?;
         }
@@ -57,11 +56,11 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
     // fail before it, or load files), one by one.
     let mut from = 0;
     loop {
-        let (statement, end) = match syntax::parse_statement(text, from) {
+        let (statement, end) = match syntax::parse_statement(&source, from) {
             Ok(r) => r,
             Err(e) => {
                 let at = lines.location(file, e.span.start);
-                return Err(Failed(driver.error_at(at, &syntax_error_message(text, &e), "")));
+                return Err(Failed(driver.error_at(at, &syntax_error_message(data, &e), "")));
             }
         };
         let Some(statement) = statement else {
@@ -72,14 +71,16 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
     }
 }
 
-/// The message of a syntax error, in the words of libmodsecurity (the C
-/// API gives it to the server, which logs it). The text after `Invalid
-/// input:` is that of the configuration as the grammar reads it, one
-/// character per byte.
-fn syntax_error_message(text: &str, e: &syntax::SyntaxError) -> String {
+/// The message of a syntax error in the configuration `data`, in the
+/// words of libmodsecurity (the C API gives it to the server, which logs
+/// it). The text after `Invalid input:` has one character per byte.
+fn syntax_error_message(data: &[u8], e: &syntax::SyntaxError) -> String {
     match e.kind {
         syntax::SyntaxErrorKind::UnexpectedEndOfLine => "Unexpected end of line.".to_string(),
-        syntax::SyntaxErrorKind::InvalidInput => format!("Invalid input: {}", &text[e.span.start..e.span.end]),
+        syntax::SyntaxErrorKind::InvalidInput => {
+            let rest: String = data[e.span.start..e.span.end].iter().map(|&b| char::from(b)).collect();
+            format!("Invalid input: {rest}")
+        }
     }
 }
 
@@ -90,9 +91,9 @@ fn apply(driver: &mut Driver, file: usize, lines: &mut Lines<'_>, statement: syn
     b.directive(statement.directive)
 }
 
-/// Line numbers of offsets of a text, read forward.
+/// Line numbers of offsets of a configuration, read forward.
 pub(super) struct Lines<'a> {
-    text: &'a str,
+    data: &'a [u8],
     offset: usize,
     line: usize,
 }
@@ -100,17 +101,20 @@ pub(super) struct Lines<'a> {
 impl Lines<'_> {
     /// The line of `offset`, at or after the last offset asked for.
     fn line_of(&mut self, offset: usize) -> usize {
+        let line_feeds = |bytes: &[u8]| bytes.iter().filter(|&&b| b == b'\n').count();
         if offset < self.offset {
-            return self.text[..offset].bytes().filter(|&b| b == b'\n').count() + 1;
+            return line_feeds(&self.data[..offset]) + 1;
         }
-        self.line += self.text[self.offset..offset].bytes().filter(|&b| b == b'\n').count();
+        self.line += line_feeds(&self.data[self.offset..offset]);
         self.offset = offset;
         self.line
     }
 
+    /// The line and column of `offset`; the column counts the bytes of
+    /// the line.
     pub(super) fn location(&mut self, file: usize, offset: usize) -> Position {
         let line = self.line_of(offset);
-        let column = offset - self.text[..offset].rfind('\n').map_or(0, |i| i + 1) + 1;
+        let column = offset - self.data[..offset].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1) + 1;
         Position { file, line, column }
     }
 }

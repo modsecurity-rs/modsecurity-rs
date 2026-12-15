@@ -362,6 +362,29 @@ fn file_modes() {
     assert!(refused.contains("Failed to parse SecAuditLogFileMode: Invalid octal number"), "{refused}");
 }
 
+/// The column of an error counts the bytes of its line: a byte above 0x7f
+/// counts once. (It counted twice before: the column was counted in the
+/// text the grammar reads, where such a byte is two.)
+#[test]
+fn the_column_of_an_error_counts_bytes() {
+    // `é` is two bytes: `x` is the 30th byte of line 2, and `foo` starts at
+    // the 29th of line 3 (they were columns 32 and 31).
+    let config = "SecAction \"id:1\"\nSecRule ARGS \"@rx \u{e9}\" \"id:2\" x\n";
+    for whole_file in [true, false] {
+        let mut d = Driver::new();
+        let parsed = if whole_file {
+            d.parse_bytes(config.as_bytes(), "t")
+        } else {
+            d.parse_bytes_incremental(config.as_bytes(), "t")
+        };
+        let error = parsed.unwrap_err();
+        assert!(error.contains("Line: 2. Column: 30. Invalid input: x"), "{error}");
+    }
+    let config = "SecAction \"id:1\"\n\nSecRule ARGS \"@rx \u{e9}\" \"id:2,foo\"\n";
+    let error = Driver::new().parse_bytes(config.as_bytes(), "t").unwrap_err();
+    assert!(error.contains("Line: 3. Column: 29. Expecting an action, got: foo"), "{error}");
+}
+
 #[test]
 fn empty_and_comments() {
     assert_eq!(load("", "x").0, 0);

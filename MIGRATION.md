@@ -2104,6 +2104,18 @@ semantics).
   and `every_byte_gets_the_parity_asked_for` of
   `modsecurity-transformations`.
 
+- **The column of a configuration error counts bytes** (2026-12-15).
+  *Before:* the column in "Rules error. File: F. Line: L. Column: C."
+  was counted in the text the grammar reads, where each byte of the file
+  above 0x7f is two bytes: on a line with such bytes before the error,
+  the column was too large by their number (`SecRule ARGS "@rx é"
+  "id:2" x`, with `é` in UTF-8: column 32 for the `x`, the 30th byte).
+  *Now:* the column is the position of the byte in its line, counted
+  from 1. Lines are unchanged, and so is every column on an ASCII line.
+  *Why:* the syntax tree's offsets are offsets in the file now, so that
+  no reader can count them in the wrong text. Regression test:
+  `parser::tests::the_column_of_an_error_counts_bytes`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and

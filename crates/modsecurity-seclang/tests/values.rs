@@ -62,7 +62,7 @@ fn setting(form: Form, rest: &str) -> Result<String, String> {
 /// `SecRuleUpdateActionById`, or the path of a `SecRuleScript`, in `line`.
 fn directive_value(line: &str) -> String {
     let source = Source::new(line.as_bytes());
-    let (statement, _) = parse_statement(source.text(), 0).unwrap();
+    let (statement, _) = parse_statement(&source, 0).unwrap();
     let v = match statement.unwrap().directive {
         Directive::UpdateTarget { selector, .. } => selector,
         Directive::UpdateAction { id, .. } => id,
@@ -302,7 +302,7 @@ fn crlf_line_ends() {
     // setting's line.
     for text in ["SecRuleRemoveByTag a b\r\n", "SecRuleRemoveByTag a b\r", "SecRuleRemoveByTag a b\r\r\n"] {
         let source = Source::new(text.as_bytes());
-        let (statement, _) = parse_statement(source.text(), 0).unwrap();
+        let (statement, _) = parse_statement(&source, 0).unwrap();
         match statement.unwrap().directive {
             Directive::Setting { keyword, rest } => {
                 assert_eq!((keyword, &*rest.bytes()), ("SecRuleRemoveByTag", &b" a b"[..]))
@@ -312,7 +312,7 @@ fn crlf_line_ends() {
     }
     // One inside the line is.
     let source = Source::new(b"SecRuleRemoveByTag a\rb\r\n");
-    let (statement, _) = parse_statement(source.text(), 0).unwrap();
+    let (statement, _) = parse_statement(&source, 0).unwrap();
     assert!(matches!(statement.unwrap().directive, Directive::Setting { rest, .. } if *rest.bytes() == *b" a\rb"));
     assert_eq!(directive_value("SecRuleUpdateTargetByTag a ARGS\r\n"), "a");
 }

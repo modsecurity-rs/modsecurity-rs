@@ -456,16 +456,17 @@ fn plain_actions_keep_their_text() {
     "#);
 }
 
-/// A byte of the file above 0x7f is one character of the text (Latin-1); the offsets after it count the text.
+/// A byte of the file above 0x7f is one character of the text the grammar reads (Latin-1), and its
+/// own byte in the tree; offsets are offsets in the bytes of the file.
 #[test]
 fn bytes_beyond_ascii() {
     assert_snapshot!(render(b"SecRule ARGS \"@rx \xe9\xff\" \"id:1,msg:\'\xe0\'\"\nSecAction \"id:2\"\n"), @r#"
         @0 Rule
           target ARGS
           operator @rx raw "@rx \xe9\xff" (quoted) param ["\xe9\xff"]
-          @25 id "id:1"
-          @30 msg: ["\xe0"]
-        @40 Action
-          @51 id "id:2"
+          @23 id "id:1"
+          @28 msg: ["\xe0"]
+        @37 Action
+          @48 id "id:2"
     "#);
 }

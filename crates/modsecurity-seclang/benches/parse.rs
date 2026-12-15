@@ -54,7 +54,7 @@ fn bench(c: &mut Criterion) {
         b.iter(|| {
             let mut statements = 0;
             for source in &sources {
-                for s in parse_file(black_box(source.text())).expect("the configuration parses") {
+                for s in parse_file(black_box(source)).expect("the configuration parses") {
                     black_box(s);
                     statements += 1;
                 }
@@ -66,9 +66,9 @@ fn bench(c: &mut Criterion) {
         b.iter(|| {
             let mut statements = 0;
             for source in &sources {
-                let text = black_box(source.text());
+                let source = black_box(source);
                 let mut from = 0;
-                while let (Some(s), end) = parse_statement(text, from).expect("the configuration parses") {
+                while let (Some(s), end) = parse_statement(source, from).expect("the configuration parses") {
                     black_box(s);
                     statements += 1;
                     from = end;

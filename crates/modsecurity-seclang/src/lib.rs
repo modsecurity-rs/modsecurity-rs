@@ -3,7 +3,9 @@
 //!
 //! [`parse_file`] reads a whole configuration, [`parse_statement`] one
 //! directive (with the blank lines and comments before it); both return
-//! [`Statement`]s whose [`Directive`]s borrow the text. This crate knows
+//! [`Statement`]s whose [`Directive`]s borrow the [`Source`]. Every offset
+//! (of a statement, an action, a syntax error) is an offset in the bytes
+//! of the file. This crate knows
 //! the shape of the language, not what its names mean: which variables,
 //! operators and actions exist is decided by whoever reads the tree (the
 //! ModSecurity engine; a linter or a formatter could be another).
@@ -20,7 +22,7 @@
 //! use modsecurity_seclang::{Directive, Source, parse_file};
 //!
 //! let source = Source::new(b"SecRule ARGS \"@rx attack\" \"id:1,deny\"\n");
-//! let mut statements = parse_file(source.text()).unwrap();
+//! let mut statements = parse_file(&source).unwrap();
 //! let statement = statements.next().unwrap();
 //! assert!(matches!(statement.directive, Directive::Rule { .. }));
 //! ```
@@ -41,23 +43,47 @@ use pest_derive::Parser;
 #[grammar = "seclang.pest"]
 struct SecLang;
 
-/// A configuration text, one `char` per byte.
+/// A configuration: its bytes, and the text the grammar reads, with one
+/// `char` per byte.
 pub struct Source<'a> {
     text: std::borrow::Cow<'a, str>,
+    /// The offsets in the file of its bytes above 0x7f, in order: each is
+    /// two bytes of `text`. Empty for an ASCII file, whose text is itself.
+    high: Vec<usize>,
 }
 
 impl<'a> Source<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         // ASCII is its own Latin-1 text (the usual case): no copy.
-        let text = match std::str::from_utf8(bytes) {
-            Ok(s) if s.is_ascii() => std::borrow::Cow::Borrowed(s),
-            _ => std::borrow::Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
-        };
-        Source { text }
+        match std::str::from_utf8(bytes) {
+            Ok(s) if s.is_ascii() => Source { text: std::borrow::Cow::Borrowed(s), high: Vec::new() },
+            _ => Source {
+                text: std::borrow::Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
+                high: (0..bytes.len()).filter(|&i| !bytes[i].is_ascii()).collect(),
+            },
+        }
     }
 
+    /// The text the grammar reads.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The offset in the file of the offset `at` of the text.
+    fn file_offset(&self, at: usize) -> usize {
+        // The `i`th byte above 0x7f is at `high[i] + i` in the text: how
+        // many are before `at`.
+        let (mut lo, mut hi) = (0, self.high.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.high[mid] + mid < at { lo = mid + 1 } else { hi = mid }
+        }
+        at - lo
+    }
+
+    /// The offset in the text of the offset `at` of the file.
+    fn text_offset(&self, at: usize) -> usize {
+        at + self.high.partition_point(|&h| h < at)
     }
 }
 
@@ -218,7 +244,8 @@ pub struct Statement<'a> {
     pub directive: Directive<'a>,
 }
 
-/// A piece of the text: the byte offsets `start..end` in [`Source::text`].
+/// A piece of a configuration: the offsets `start..end` in the bytes of the
+/// file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub start: usize,
@@ -248,22 +275,32 @@ pub enum SyntaxErrorKind {
 /// Reads a whole configuration: its statements, in order. Fails at the
 /// first syntax error; [`parse_statement`] then reads the statements
 /// before it one by one.
-pub fn parse_file(text: &str) -> Result<impl Iterator<Item = Statement<'_>>, SyntaxError> {
-    let file = SecLang::parse(Rule::file, text).map_err(|e| syntax_error(text, 0, &e))?;
+pub fn parse_file<'s>(source: &'s Source<'_>) -> Result<impl Iterator<Item = Statement<'s>>, SyntaxError> {
+    let text = source.text();
+    let file = SecLang::parse(Rule::file, text).map_err(|e| syntax_error(source, 0, &e))?;
     let statements =
         file.into_iter().next().expect("a file").into_inner().filter(|p| p.as_rule() == Rule::directive_statement);
-    Ok(statements.filter_map(|p| statement_from_pair(0, p).0))
+    Ok(statements.filter_map(|p| statement_from_pair(source, 0, p).0))
 }
 
-/// Reads the next statement of `text` from byte offset `from`. Returns the
-/// statement (`None` at the end of the text) and the offset after it.
-pub fn parse_statement(text: &str, from: usize) -> Result<(Option<Statement<'_>>, usize), SyntaxError> {
-    let mut pairs = SecLang::parse(Rule::statement, &text[from..]).map_err(|e| syntax_error(text, from, &e))?;
-    Ok(statement_from_pair(from, pairs.next().expect("a statement")))
+/// Reads the next statement of `source` from the offset `from` of the
+/// file. Returns the statement (`None` at the end of the file) and the
+/// offset after it.
+pub fn parse_statement<'s>(source: &'s Source<'_>, from: usize) -> Result<(Option<Statement<'s>>, usize), SyntaxError> {
+    let from = source.text_offset(from);
+    let mut pairs =
+        SecLang::parse(Rule::statement, &source.text()[from..]).map_err(|e| syntax_error(source, from, &e))?;
+    let (statement, end) = statement_from_pair(source, from, pairs.next().expect("a statement"));
+    Ok((statement, source.file_offset(end)))
 }
 
-/// A statement from its pair, whose spans are relative to `base`.
-fn statement_from_pair(base: usize, statement: Pair<'_, Rule>) -> (Option<Statement<'_>>, usize) {
+/// A statement from its pair, whose spans are relative to the offset
+/// `base` of the text. The end it returns is an offset of the text.
+fn statement_from_pair<'s>(
+    source: &Source<'_>,
+    base: usize,
+    statement: Pair<'s, Rule>,
+) -> (Option<Statement<'s>>, usize) {
     let end = base + statement.as_span().end();
     let inner = statement.into_inner().find(|p| {
         matches!(
@@ -280,11 +317,29 @@ fn statement_from_pair(base: usize, statement: Pair<'_, Rule>) -> (Option<Statem
     let Some(inner) = inner else {
         return (None, end);
     };
-    let offset = base + inner.as_span().start();
-    (Some(Statement { offset, directive: directive(inner, base) }), end)
+    let offset = source.file_offset(base + inner.as_span().start());
+    (Some(Statement { offset, directive: directive(inner, At { source, base }) }), end)
 }
 
-fn syntax_error(text: &str, from: usize, e: &pest::error::Error<Rule>) -> SyntaxError {
+/// Where the spans of pairs are: relative to the offset `base` of the text
+/// of `source`.
+#[derive(Clone, Copy)]
+struct At<'s, 'a> {
+    source: &'s Source<'a>,
+    base: usize,
+}
+
+impl At<'_, '_> {
+    /// The offset in the file of where `pair` starts.
+    fn start(self, pair: &Pair<'_, Rule>) -> usize {
+        self.source.file_offset(self.base + pair.as_span().start())
+    }
+}
+
+/// The error where pest stopped, at an offset relative to the offset
+/// `from` of the text.
+fn syntax_error(source: &Source<'_>, from: usize, e: &pest::error::Error<Rule>) -> SyntaxError {
+    let text = source.text();
     let start = from
         + match e.location {
             pest::error::InputLocation::Pos(p) => p,
@@ -292,28 +347,27 @@ fn syntax_error(text: &str, from: usize, e: &pest::error::Error<Rule>) -> Syntax
         };
     let end = text[start..].find(['\n', '\r']).map_or(text.len(), |n| start + n);
     let kind = if start == end { SyntaxErrorKind::UnexpectedEndOfLine } else { SyntaxErrorKind::InvalidInput };
-    SyntaxError { span: Span { start, end }, kind }
+    SyntaxError { span: Span { start: source.file_offset(start), end: source.file_offset(end) }, kind }
 }
 
-/// The directive of a statement. `from` is the offset the pairs' spans are
-/// relative to.
-fn directive(pair: Pair<'_, Rule>, from: usize) -> Directive<'_> {
+/// The directive of a statement.
+fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
     let rule = pair.as_rule();
     let mut inner = pair.into_inner();
     match rule {
         Rule::sec_rule => {
             let variables = targets(inner.next().expect("variables"));
             let operator = operator(inner.next().expect("operator"));
-            let actions = inner.next().map(|a| actions(a, from));
+            let actions = inner.next().map(|a| actions(a, at));
             Directive::Rule { variables, operator, actions }
         }
         Rule::sec_rule_script => {
             let path = value(inner.next().expect("path"));
-            let actions = inner.next().map(|a| actions(a, from));
+            let actions = inner.next().map(|a| actions(a, at));
             Directive::Script { path, actions }
         }
         Rule::sec_action | Rule::sec_default_action => {
-            let list = actions(inner.next().expect("actions"), from);
+            let list = actions(inner.next().expect("actions"), at);
             if rule == Rule::sec_action { Directive::Action(list) } else { Directive::DefaultAction(list) }
         }
         Rule::update_target => {
@@ -330,7 +384,7 @@ fn directive(pair: Pair<'_, Rule>, from: usize) -> Directive<'_> {
         Rule::update_action => {
             inner.next().expect("separator");
             let id = value(inner.next().expect("id"));
-            let actions = actions(inner.next().expect("actions"), from);
+            let actions = actions(inner.next().expect("actions"), at);
             Directive::UpdateAction { id, actions }
         }
         Rule::setting => {
@@ -418,12 +472,12 @@ fn operator(pair: Pair<'_, Rule>) -> Operator<'_> {
     op
 }
 
-fn actions(pair: Pair<'_, Rule>, from: usize) -> Vec<Action<'_>> {
-    pair.into_inner().map(|p| action(p, from)).collect()
+fn actions<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Vec<Action<'s>> {
+    pair.into_inner().map(|p| action(p, at)).collect()
 }
 
-fn action(pair: Pair<'_, Rule>, from: usize) -> Action<'_> {
-    let offset = from + pair.as_span().start();
+fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
+    let offset = at.start(&pair);
     let kind = match pair.as_rule() {
         Rule::plain_action => {
             let name = pair.clone().into_inner().next().expect("an action name").as_str();
@@ -470,4 +524,29 @@ fn action(pair: Pair<'_, Rule>, from: usize) -> Action<'_> {
         r => unreachable!("not an action: {r:?}"),
     };
     Action { kind, offset }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Source;
+
+    /// The offsets of the file and of the grammar's text map to each other
+    /// as counting the bytes does, on every input of up to 8 bytes over an
+    /// ASCII letter, a line feed and two bytes above 0x7f.
+    #[test]
+    fn file_and_text_offsets() {
+        let alphabet = [b'a', b'\n', 0xe9, 0xff];
+        for len in 0..=8u32 {
+            for n in 0..alphabet.len().pow(len) {
+                let file: Vec<u8> = (0..len).map(|i| alphabet[n / alphabet.len().pow(i) % alphabet.len()]).collect();
+                let source = Source::new(&file);
+                for at in 0..=file.len() {
+                    // A byte above 0x7f is two bytes of the text.
+                    let text = file[..at].iter().map(|&b| if b.is_ascii() { 1 } else { 2 }).sum::<usize>();
+                    assert_eq!(source.text_offset(at), text, "{file:x?} at {at}");
+                    assert_eq!(source.file_offset(text), at, "{file:x?} at {text}");
+                }
+            }
+        }
+    }
 }

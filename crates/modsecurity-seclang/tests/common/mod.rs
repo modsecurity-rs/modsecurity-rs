@@ -20,11 +20,10 @@ use modsecurity_seclang::{
 /// an error one by one, and reports the error the second read finds).
 pub fn render(config: &[u8]) -> String {
     let source = Source::new(config);
-    let text = source.text();
-    let (statements, error) = statement_by_statement(text);
-    match parse_file(text) {
+    let (statements, error) = statement_by_statement(&source, config);
+    match parse_file(&source) {
         Ok(whole) => {
-            let whole: Vec<String> = whole.map(|s| statement(text, &s)).collect();
+            let whole: Vec<String> = whole.map(|s| statement(config, &s)).collect();
             assert!(error.is_none(), "read whole, but {error:?} statement by statement");
             assert_eq!(whole, statements, "the two reads give different statements");
         }
@@ -32,13 +31,13 @@ pub fn render(config: &[u8]) -> String {
     }
     let mut out = statements.concat();
     if let Some(e) = error {
-        let _ = writeln!(out, "error @{}: {}", e.span.start, message(text, &e));
+        let _ = writeln!(out, "error @{}: {}", e.span.start, message(config, &e));
     }
     out
 }
 
 /// The message of a syntax error, as the engine words it.
-fn message(text: &str, e: &SyntaxError) -> String {
+fn message(config: &[u8], e: &SyntaxError) -> String {
     match e.kind {
         SyntaxErrorKind::UnexpectedEndOfLine => {
             assert_eq!(e.span.start, e.span.end, "{e:?}");
@@ -46,20 +45,21 @@ fn message(text: &str, e: &SyntaxError) -> String {
         }
         SyntaxErrorKind::InvalidInput => {
             assert!(e.span.start < e.span.end, "{e:?}");
-            format!("Invalid input: {}", &text[e.span.start..e.span.end])
+            let rest: String = config[e.span.start..e.span.end].iter().map(|&b| char::from(b)).collect();
+            format!("Invalid input: {rest}")
         }
     }
 }
 
 /// The statements read one by one, up to the first error.
-fn statement_by_statement(text: &str) -> (Vec<String>, Option<SyntaxError>) {
+fn statement_by_statement(source: &Source<'_>, config: &[u8]) -> (Vec<String>, Option<SyntaxError>) {
     let mut statements = Vec::new();
     let mut from = 0;
     loop {
-        match parse_statement(text, from) {
+        match parse_statement(source, from) {
             Ok((Some(s), end)) => {
-                statements.push(statement(text, &s));
-                assert!(end > from && end <= text.len(), "no progress after {from}: {end}");
+                statements.push(statement(config, &s));
+                assert!(end > from && end <= config.len(), "no progress after {from}: {end}");
                 from = end;
             }
             Ok((None, _)) => return (statements, None),
@@ -68,8 +68,9 @@ fn statement_by_statement(text: &str) -> (Vec<String>, Option<SyntaxError>) {
     }
 }
 
-fn statement(text: &str, s: &Statement<'_>) -> String {
-    assert!(s.offset < text.len(), "statement offset {} out of {}", s.offset, text.len());
+/// A statement of `config`.
+fn statement(config: &[u8], s: &Statement<'_>) -> String {
+    assert!(s.offset < config.len(), "statement offset {} out of {}", s.offset, config.len());
     let mut out = String::new();
     let o = s.offset;
     match &s.directive {
@@ -77,19 +78,19 @@ fn statement(text: &str, s: &Statement<'_>) -> String {
             let _ = writeln!(out, "@{o} Rule");
             targets(&mut out, variables);
             operator(&mut out, op);
-            optional_actions(&mut out, text, list.as_deref());
+            optional_actions(&mut out, config, list.as_deref());
         }
         Directive::Script { path, actions: list } => {
             let _ = writeln!(out, "@{o} Script {}", value(path));
-            optional_actions(&mut out, text, list.as_deref());
+            optional_actions(&mut out, config, list.as_deref());
         }
         Directive::Action(list) => {
             let _ = writeln!(out, "@{o} Action");
-            actions(&mut out, text, list);
+            actions(&mut out, config, list);
         }
         Directive::DefaultAction(list) => {
             let _ = writeln!(out, "@{o} DefaultAction");
-            actions(&mut out, text, list);
+            actions(&mut out, config, list);
         }
         Directive::UpdateTarget { by, selector, variables } => {
             let _ = writeln!(out, "@{o} UpdateTarget by {by:?} {}", value(selector));
@@ -97,7 +98,7 @@ fn statement(text: &str, s: &Statement<'_>) -> String {
         }
         Directive::UpdateAction { id, actions: list } => {
             let _ = writeln!(out, "@{o} UpdateAction {}", value(id));
-            actions(&mut out, text, list);
+            actions(&mut out, config, list);
         }
         Directive::Setting { keyword, rest } => {
             let _ = writeln!(out, "@{o} Setting {keyword} rest {}", q(*rest));
@@ -173,19 +174,19 @@ fn operator(out: &mut String, o: &Operator<'_>) {
     );
 }
 
-fn optional_actions(out: &mut String, text: &str, list: Option<&[Action<'_>]>) {
+fn optional_actions(out: &mut String, config: &[u8], list: Option<&[Action<'_>]>) {
     match list {
-        Some(list) => actions(out, text, list),
+        Some(list) => actions(out, config, list),
         None => out.push_str("  (no actions)\n"),
     }
 }
 
-fn actions(out: &mut String, text: &str, list: &[Action<'_>]) {
+fn actions(out: &mut String, config: &[u8], list: &[Action<'_>]) {
     if list.is_empty() {
         out.push_str("  (empty action list)\n");
     }
     for a in list {
-        assert!(a.offset < text.len(), "action offset {} out of {}", a.offset, text.len());
+        assert!(a.offset < config.len(), "action offset {} out of {}", a.offset, config.len());
         let _ = write!(out, "  @{} ", a.offset);
         let _ = match &a.kind {
             ActionKind::Plain { name, text } => writeln!(out, "{name} {}", q(*text)),

@@ -8978,9 +8978,9 @@ error @133: Invalid input: ;ARGS"
 @17 Rule
   target ARGS key "x"
   operator @pm raw "@pm \xc3\xb1and\xc3\xba" (quoted) param ["\xc3\xb1and\xc3\xba"]
-  @51 phase "phase:1"
-  @59 id "id:999"
-  @66 deny "deny"
+  @47 phase "phase:1"
+  @55 id "id:999"
+  @62 deny "deny"
 
 ## operator-pm-rule-matched-phrase.json#0
 @0 Setting SecRuleEngine rest " On"
@@ -17433,13 +17433,13 @@ error @133: Invalid input: ;ARGS"
 @193 Rule
   target ARGS
   operator @rx raw "@rx \xf0\x9f\x8d\x8d" (quoted) param ["\xf0\x9f\x8d\x8d"]
-  @222 id "id:500013"
-  @232 phase "phase:2"
-  @240 t "t:none"
-  @247 t "t:lowercase"
-  @259 log "log"
-  @263 deny "deny"
-  @268 status "status:403"
+  @218 id "id:500013"
+  @228 phase "phase:2"
+  @236 t "t:none"
+  @243 t "t:lowercase"
+  @255 log "log"
+  @259 deny "deny"
+  @264 status "status:403"
 
 ## variable-XML.json#14
 @0 Setting SecRuleEngine rest " On"
