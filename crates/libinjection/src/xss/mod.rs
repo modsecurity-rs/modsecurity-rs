@@ -18,7 +18,7 @@ use std::fmt;
 
 use blocklist::AttrKind;
 pub use tokenizer::Context;
-use tokenizer::{Token, Tokenizer};
+use tokenizer::{Reading, Token, Tokenizer};
 
 /// Why an input was judged to be XSS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,9 +105,24 @@ fn scan_contexts(input: &[u8]) -> Option<Finding<'_>> {
     Context::ALL.into_iter().find_map(|context| scan(input, context).map(|reason| Finding { context, reason }))
 }
 
+/// The first finding of `input` in `context`, read as old browsers read
+/// it and, where the standard reads otherwise, as browsers do now: a
+/// comment of the first reading hides what the second runs
+/// (`tokenizer::Reading`).
 fn scan(input: &[u8], context: Context) -> Option<Reason<'_>> {
+    let mut old = Tokenizer::new(input, context, Reading::OldBrowsers);
+    first_reason(&mut old).or_else(|| {
+        // No browser of today has a value quoted with backticks to land in.
+        let read_again = old.readings_differ() && context != Context::BacktickAttribute;
+        read_again.then(|| first_reason(&mut Tokenizer::new(input, context, Reading::Standard))).flatten()
+    })
+}
+
+fn first_reason<'a>(tokens: &mut Tokenizer<'a>) -> Option<Reason<'a>> {
+    // What a comment holds ran in old browsers only.
+    let comments_run = tokens.reading() == Reading::OldBrowsers;
     let mut pending: Option<(&[u8], AttrKind)> = None;
-    for token in Tokenizer::new(input, context) {
+    for token in tokens {
         match token {
             Token::Doctype(_) => return Some(Reason::Doctype),
             Token::StartTag(name) if blocklist::is_dangerous_tag(name) => {
@@ -136,7 +151,7 @@ fn scan(input: &[u8], context: Context) -> Option<Reason<'_>> {
                 }
             }
             Token::Comment(body) => {
-                if let Some(kind) = comment_kind(body) {
+                if comments_run && let Some(kind) = comment_kind(body) {
                     return Some(Reason::Comment(kind));
                 }
             }
@@ -318,6 +333,37 @@ mod tests {
             "conditional comment in text context"
         );
         assert_eq!(reason(b"<!-- --`><img src=x onerror=alert(1)> -->"), "backtick inside comment in text context");
+    }
+
+    /// What an old browser took for a comment, a section or a quoted
+    /// value does not hide the markup that browsers run today. (It did:
+    /// none of the first six was detected, here or by libinjection.)
+    #[test]
+    fn markup_after_what_old_browsers_read_their_own_way() {
+        for (input, expected) in [
+            (&b"<%<script>alert(1)</script>"[..], "<script> tag in text context"),
+            (b"<% <script src=//evil.example/x.js></script> %>", "<script> tag in text context"),
+            (b"\"><%<img src=x onerror=alert(1)>", "onerror attribute in text context"),
+            (b"\"><![CDATA[><script>alert(1)</script>", "<script> tag in text context"),
+            (b"\"><!--><script>alert(1)</script>", "<script> tag in text context"),
+            (b"'><!---><svg onload=alert(1)>", "<svg> tag in text context"),
+            (b"`<a x=`><script>alert(1)</script>`", "<script> tag in text context"),
+            // And what only an old browser ran is found as before.
+            (b"<% foo><x foo=\"%><script>alert(1)</script>\">", "<script> tag in text context"),
+            (b"<a x=`y` onclick=alert(1)>", "onclick attribute in text context"),
+        ] {
+            assert_eq!(reason(input), expected, "{}", input.escape_ascii());
+        }
+        // A template is not markup in either reading, nor is a comment.
+        for inert in [
+            &b"<%= name %>"[..],
+            b"<% if x %>yes<% end %>",
+            b"<!-- <script>alert(1)</script> -->",
+            b"<![CDATA[ a `quoted` word ]]>",
+            b"<![CDATA[ x > y ]]>",
+        ] {
+            assert_eq!(reason(inert), "", "{}", inert.escape_ascii());
+        }
     }
 
     /// What `detect_xss` skips is what the scan finds nothing in: every

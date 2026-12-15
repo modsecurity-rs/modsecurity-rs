@@ -1,6 +1,6 @@
 //! Tokenizer conformance against libinjection's `test-html5-*.txt` suite.
 
-use super::{Context, Token, Tokenizer};
+use super::{Context, Reading, Token, Tokenizer};
 use crate::testdata::{cases, trimmed_lines};
 
 fn render(token: Token<'_>) -> String {
@@ -25,7 +25,7 @@ fn matches_libinjection_html5_suite() {
 
     let mut failures = Vec::new();
     for (file, case) in cases {
-        let got: Vec<String> = Tokenizer::new(&case.input, Context::Text).map(render).collect();
+        let got: Vec<String> = Tokenizer::new(&case.input, Context::Text, Reading::OldBrowsers).map(render).collect();
         let got = got.join("\n");
         if trimmed_lines(&got) != trimmed_lines(&case.expected) {
             failures.push(format!(

@@ -1,10 +1,14 @@
 //! A permissive HTML tokenizer.
 //!
 //! It follows the HTML5 tokenizer states, but where browsers have disagreed
-//! it accepts every reading: nulls inside names, IE's extra whitespace
-//! characters, backtick-quoted values and `<% %>` comments all tokenize the
-//! way the most lenient browser treated them. The aim is to recognize markup
-//! an attacker could get some browser to execute, not to render it.
+//! it reads as the most lenient one did: nulls inside names, IE's extra
+//! whitespace characters. The aim is to recognize markup an attacker could
+//! get some browser to execute, not to render it.
+//!
+//! Four constructs cannot be read in one way, because an old browser's
+//! reading takes as a comment, a section or a quoted value what browsers
+//! of today run: a [`Reading`] says which one a tokenizer follows, and the
+//! detector asks for both.
 //!
 //! Tokens borrow from the input and no state is allocated, so a scan is a
 //! single pass over the bytes.
@@ -32,6 +36,27 @@ impl Context {
         Context::DoubleQuotedAttribute,
         Context::BacktickAttribute,
     ];
+}
+
+/// How the tokenizer reads the four constructs that old browsers read
+/// their own way:
+///
+/// | | old browsers | the standard |
+/// |---|---|---|
+/// | `<%` | a comment, up to `%>` (IE, old Safari) | text |
+/// | `<![CDATA[` | a section, up to `]]>` | a comment, up to `>` |
+/// | `<!-->`, `<!--->` | the start of a comment | an empty comment |
+/// | `` x=`...` `` | a quoted value (IE) | an unquoted one |
+///
+/// What follows the construct is markup in one reading and hidden in the
+/// other, either way round: `<% a="%><script>` runs in an old browser, and
+/// `<%<script>` in every browser of today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    /// libinjection's reading, which its HTML5 suite pins.
+    OldBrowsers,
+    /// The HTML standard's, which browsers follow now.
+    Standard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,10 +108,13 @@ pub struct Tokenizer<'a> {
     input: &'a [u8],
     pos: usize,
     state: State,
+    reading: Reading,
+    /// Whether a construct was met that the other reading reads otherwise.
+    readings_differ: bool,
 }
 
 impl<'a> Tokenizer<'a> {
-    pub fn new(input: &'a [u8], context: Context) -> Self {
+    pub fn new(input: &'a [u8], context: Context, reading: Reading) -> Self {
         let state = match context {
             Context::Text => State::Data,
             Context::UnquotedAttribute => State::BeforeAttrName,
@@ -94,7 +122,23 @@ impl<'a> Tokenizer<'a> {
             Context::DoubleQuotedAttribute => State::QuotedAttrValue(b'"'),
             Context::BacktickAttribute => State::QuotedAttrValue(b'`'),
         };
-        Self { input, pos: 0, state }
+        Self { input, pos: 0, state, reading, readings_differ: false }
+    }
+
+    pub fn reading(&self) -> Reading {
+        self.reading
+    }
+
+    /// Whether the tokens so far would be others in the other reading.
+    pub fn readings_differ(&self) -> bool {
+        self.readings_differ
+    }
+
+    /// Whether this tokenizer reads as old browsers did. It is asked where
+    /// the readings part: the answer is also the note that they do.
+    fn as_old_browsers(&mut self) -> bool {
+        self.readings_differ = true;
+        self.reading == Reading::OldBrowsers
     }
 
     fn peek(&self) -> Option<u8> {
@@ -173,7 +217,7 @@ impl<'a> Tokenizer<'a> {
                 self.state = State::BogusComment;
             }
             // `<% %>` was a comment in old IE and Safari.
-            b'%' => {
+            b'%' if self.as_old_browsers() => {
                 self.pos += 1;
                 self.state = State::PercentComment;
             }
@@ -299,7 +343,11 @@ impl<'a> Tokenizer<'a> {
             return self.stop();
         };
         match b {
-            b'"' | b'\'' | b'`' => {
+            b'"' | b'\'' => {
+                self.pos += 1;
+                self.state = State::QuotedAttrValue(b);
+            }
+            b'`' if self.as_old_browsers() => {
                 self.pos += 1;
                 self.state = State::QuotedAttrValue(b);
             }
@@ -370,9 +418,15 @@ impl<'a> Tokenizer<'a> {
         let rest = &self.input[self.pos..];
         if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case(b"doctype") {
             self.state = State::Doctype;
-        } else if rest.starts_with(b"[CDATA[") {
+        } else if rest.starts_with(b"[CDATA[") && self.as_old_browsers() {
             self.pos += 7;
             self.state = State::Cdata;
+        } else if let Some(empty) = [&b"-->"[..], b"--->"].into_iter().find(|empty| rest.starts_with(empty))
+            && !self.as_old_browsers()
+        {
+            // The standard ends a comment that starts with its end.
+            let end = self.pos + empty.len();
+            return self.emit(Token::Comment, end, end, end, State::Data);
         } else if rest.starts_with(b"--") {
             self.pos += 2;
             self.state = State::Comment;
@@ -498,7 +552,39 @@ mod tests {
     use super::*;
 
     fn tokens(input: &str) -> Vec<Token<'_>> {
-        Tokenizer::new(input.as_bytes(), Context::Text).collect()
+        Tokenizer::new(input.as_bytes(), Context::Text, Reading::OldBrowsers).collect()
+    }
+
+    fn standard_tokens(input: &str) -> Vec<Token<'_>> {
+        Tokenizer::new(input.as_bytes(), Context::Text, Reading::Standard).collect()
+    }
+
+    /// The four constructs of `Reading`, in the two readings, and that a
+    /// tokenizer says when it met one.
+    #[test]
+    fn the_two_readings() {
+        use Token::*;
+        let cases: [(&str, &[Token<'_>], &[Token<'_>]); 6] = [
+            ("<%<b>%>", &[Comment(b"<b>")], &[Text(b"<"), Text(b"%"), StartTag(b"b"), TagEnd, Text(b"%>")]),
+            ("<![CDATA[<b>]]>x", &[Text(b"<b>"), Text(b"x")], &[Comment(b"[CDATA[<b"), Text(b"]]>x")]),
+            ("<!--><b>-->", &[Comment(b"><b>")], &[Comment(b""), StartTag(b"b"), TagEnd, Text(b"-->")]),
+            ("<!---><b>", &[Comment(b"-><b>")], &[Comment(b""), StartTag(b"b"), TagEnd]),
+            (
+                "<a x=`><b>`>",
+                &[StartTag(b"a"), AttrName(b"x"), AttrValue(b"><b>"), TagEnd],
+                &[StartTag(b"a"), AttrName(b"x"), AttrValue(b"`"), TagEnd, StartTag(b"b"), TagEnd, Text(b"`>")],
+            ),
+            ("<!-- x --><b>", &[Comment(b" x "), StartTag(b"b"), TagEnd], &[Comment(b" x "), StartTag(b"b"), TagEnd]),
+        ];
+        for (input, old, standard) in cases {
+            assert_eq!(tokens(input), old, "{input}");
+            assert_eq!(standard_tokens(input), standard, "{input}");
+            for reading in [Reading::OldBrowsers, Reading::Standard] {
+                let mut tokenizer = Tokenizer::new(input.as_bytes(), Context::Text, reading);
+                tokenizer.by_ref().for_each(drop);
+                assert_eq!(tokenizer.readings_differ(), old != standard, "{input}");
+            }
+        }
     }
 
     #[test]
@@ -551,7 +637,8 @@ mod tests {
 
     #[test]
     fn attribute_contexts_start_inside_the_value() {
-        let got: Vec<_> = Tokenizer::new(br#"x" onfocus="alert(1)"#, Context::DoubleQuotedAttribute).collect();
+        let got: Vec<_> =
+            Tokenizer::new(br#"x" onfocus="alert(1)"#, Context::DoubleQuotedAttribute, Reading::OldBrowsers).collect();
         assert_eq!(got, [Token::AttrValue(b"x"), Token::AttrName(b"onfocus"), Token::UnclosedAttrValue(b"alert(1)"),]);
     }
 
