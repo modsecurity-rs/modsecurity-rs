@@ -2394,6 +2394,23 @@ this code did not have. The connector's are in
   `operator-pm-rule-{fail-links,high-bytes,matched-phrase}.json` and
   the three unit files passed as they were.
 
+- **The advisories without a failing test** (not here), each checked by
+  reading this code or by a measurement:
+  - *The libxml2 document of the XML-into-ARGS parser was not freed.*
+    The wrapper in `modsecurity-native` frees `myDoc` with the context.
+  - *`MATCHED_VAR` kept the origin of every earlier match* (quadratic),
+    and *a lookup in a collection with 16,000 cookies was quadratic.*
+    Measured in a release build with 1,000 to 16,000 cookies, arguments
+    and headers (all matching one rule, with `MATCHED_VARS`, `capture`,
+    `logdata`, `multiMatch`, 200 rules by name, 200 exclusions): the
+    time of a request doubles when the number doubles, in every case
+    (16,000 arguments that all match: 5 ms). Upstream's
+    `offset-variable-replaced.json` passed as it was.
+  - *`whoAmI()` built its string at request time without a lock.* The
+    string is a `OnceLock` here.
+  - *`GEO:REGION` from a NULL region name of a legacy GeoIP database.*
+    The legacy GeoIP library is not supported; the cases are skipped.
+
 ## Verification
 
 - **Regression suite** (`test/test-cases/regression`, 801 cases): 788 pass,
