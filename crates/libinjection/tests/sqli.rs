@@ -49,3 +49,20 @@ fn a_nul_is_part_of_a_literal() {
     // A decimal number is not written as a set in C: a NUL ends it.
     assert_eq!(fingerprint(b"1 UNION SELECT 1\x002--"), None);
 }
+
+/// A number is judged the same whatever its length. (The byte after it
+/// was looked for at the length of the text a token keeps, 31 bytes: a
+/// number of 32 digits and a comment was let through, here and in C,
+/// where `1 --` is an attack.)
+#[test]
+fn a_long_number_is_judged_as_a_short_one() {
+    let verdict =
+        |input: String| libinjection::detect_sqli(input.as_bytes()).map(|found| found.fingerprint.to_string());
+    assert_eq!(verdict(format!("{} --", "1".repeat(32))).as_deref(), Some("1c"));
+    for after in [" --", "--", " -- x", "/**/--", "/*x*/", "-ABCDEF--", ",1--", "*1--", " union select 1"] {
+        for long in [32, 33, 64, 200] {
+            let (short, long) = (format!("{}{after}", "1".repeat(5)), format!("{}{after}", "1".repeat(long)));
+            assert_eq!(verdict(long), verdict(short), "{after}");
+        }
+    }
+}

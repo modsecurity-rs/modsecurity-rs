@@ -175,7 +175,7 @@ fn whitelisted_pair(input: &[u8], tokens: &[Token], total_tokens: usize) -> bool
         if second.text.first() == Some(&b'/') {
             return false;
         }
-        let after = first.pos + first.text.len();
+        let after = first.pos + first.len;
         if total_tokens > 2 {
             // Folding ate something after the number. `1*1--` is an attack
             // hiding arithmetic, but `1611-IioXXIG--` is an identifier and

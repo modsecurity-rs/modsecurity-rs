@@ -154,11 +154,13 @@ pub fn is_dangling_exfiltration(value: &[u8]) -> bool {
 }
 
 /// Whether a form would submit `value` to another origin: an absolute URL
-/// or a scheme-relative one.
+/// or a scheme-relative one. A browser takes a `\` for a `/` there:
+/// `/\evil.example` is another origin as `//evil.example` is.
 pub fn is_cross_origin(value: &[u8]) -> bool {
     let mut scheme = [0; 16];
+    let is_slash = |c: Option<u32>| matches!(c, Some(0x2f | 0x5c));
     let mut chars = url_chars(value);
-    if chars.next() == Some('/' as u32) && chars.next() == Some('/' as u32) {
+    if is_slash(chars.next()) && is_slash(chars.next()) {
         return true;
     }
     url_scheme(value, &mut scheme).is_some()
@@ -333,6 +335,7 @@ mod tests {
     #[test]
     fn dangling_exfiltration() {
         assert!(is_dangling_exfiltration(b"//evil.example?"));
+        assert!(is_dangling_exfiltration(b"\\\\evil.example?"));
         assert!(is_dangling_exfiltration(b"https://evil.example/log?x="));
         assert!(!is_dangling_exfiltration(b"https://example.com/a.png"));
         assert!(!is_dangling_exfiltration(b"/local?"));
@@ -342,6 +345,13 @@ mod tests {
     #[test]
     fn form_targets() {
         assert!(is_cross_origin(b"//evil.example"));
+        // A `\` is a `/` to a browser. (It was not one here: these three
+        // were forms of this origin.)
+        assert!(is_cross_origin(b"/\\evil.example"));
+        assert!(is_cross_origin(b"\\/evil.example"));
+        assert!(is_cross_origin(b" \\\\evil.example"));
+        assert!(!is_cross_origin(b"\\submit"));
+        assert!(!is_cross_origin(b"/a\\b"));
         assert!(is_cross_origin(b"https://evil.example/collect"));
         assert!(is_cross_origin(b"  HTTPS://evil.example"));
         assert!(!is_cross_origin(b"/submit"));

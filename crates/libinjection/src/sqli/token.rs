@@ -136,6 +136,9 @@ pub struct Token {
     /// Offset of the text in the input. For strings this is the content,
     /// after the opening quote.
     pub pos: usize,
+    /// The length of the token in the input: `text` keeps the start of a
+    /// long one.
+    pub len: usize,
     pub text: Text,
     /// The opening delimiter of a string, when one was present.
     pub open: Option<u8>,
@@ -147,7 +150,7 @@ pub struct Token {
 
 impl Token {
     pub(crate) fn new(kind: Kind, pos: usize, text: &[u8]) -> Self {
-        Self { kind, pos, text: Text::new(text), open: None, close: None, ats: 0 }
+        Self { kind, pos, len: text.len(), text: Text::new(text), open: None, close: None, ats: 0 }
     }
 
     pub fn is_unary_op(&self) -> bool {

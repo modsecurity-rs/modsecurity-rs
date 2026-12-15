@@ -358,5 +358,5 @@ fn merge_phrase(a: Token, b: Token) -> Option<Token> {
     }
     let text = Text::joined(&a.text, &b.text)?;
     let kind = lookup(&text)?;
-    Some(Token { kind, pos: a.pos, text, open: a.open, close: a.close, ats: a.ats })
+    Some(Token { kind, pos: a.pos, len: b.pos + b.len - a.pos, text, open: a.open, close: a.close, ats: a.ats })
 }
