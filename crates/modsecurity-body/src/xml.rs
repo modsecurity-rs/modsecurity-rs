@@ -16,10 +16,15 @@ pub fn init_parser() {
 }
 
 #[cfg(feature = "libxml2")]
-pub use with_libxml2::{Context, IntoArgs, Xml};
+pub use with_libxml2::{Context, IntoArgs, Settings, Xml};
 
 #[cfg(feature = "libxml2")]
 mod with_libxml2 {
+    use modsecurity_native::libxml2::{self, Document, PushParser, SaxHandler, SaxParser};
+    use modsecurity_types::{DebugSink, ms_dbg};
+
+    use crate::names::NameBudget;
+
     /// `SecParseXmlIntoArgs`: whether the leaf elements become arguments,
     /// and whether the document is still built.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,27 +45,32 @@ mod with_libxml2 {
         }
     }
 
-    /// What the XML processor needs from the transaction it parses for.
-    pub trait Context: DebugSink {
+    /// The XML settings of the configuration.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Settings {
         /// `SecXmlExternalEntity`: whether external entities are loaded.
-        fn external_entities(&self) -> bool;
+        pub external_entities: bool,
+        /// `SecParseXmlIntoArgs`.
+        pub into_args: IntoArgs,
+    }
 
-        /// `SecParseXmlIntoArgs` for this transaction.
-        fn args_mode(&self) -> IntoArgs;
-
+    /// What the XML processor needs from the transaction it parses for:
+    /// the arguments it reports and the debug log.
+    pub trait Context: DebugSink {
         /// Adds the argument `name` = `value` (a leaf element); `false`
         /// when the arguments limit was reached and parsing has to stop.
         fn add_argument(&mut self, name: &[u8], value: &[u8]) -> bool;
     }
 
-    use modsecurity_native::libxml2::{self, Document, PushParser, SaxHandler, SaxParser};
-    use modsecurity_types::{DebugSink, ms_dbg};
-
-    use crate::names::NameBudget;
-
     /// The error of a body whose argument names exceed their allowance
     /// (`crate::names`).
     const NAMES_TOO_LONG: &str = "XML: Argument names too long.";
+
+    /// The error `message` of a body, which the debug log has too.
+    fn fail(cx: &dyn Context, message: &str) -> Result<(), String> {
+        ms_dbg!(cx, 4, "{}", message);
+        Err(message.to_string())
+    }
 
     /// The SAX handler that turns the leaf elements into `ARGS`.
     struct ArgsHandler<'a> {
@@ -161,15 +171,15 @@ mod with_libxml2 {
         /// `OnlyArgs`, and gives the leaf elements to `cx` as arguments
         /// when it is `On` or `OnlyArgs`. The document is kept whatever
         /// the result.
-        pub fn parse(cx: &mut dyn Context, body: &[u8]) -> (Self, Result<(), String>) {
+        pub fn parse(cx: &mut dyn Context, settings: Settings, body: &[u8]) -> (Self, Result<(), String>) {
             let mut xml = Xml::default();
-            let result = xml.read(cx, body);
+            let result = xml.read(cx, settings, body);
             (xml, result)
         }
 
-        fn read(&mut self, cx: &mut dyn Context, body: &[u8]) -> Result<(), String> {
-            libxml2::allow_external_entities(cx.external_entities());
-            let mode = cx.args_mode();
+        fn read(&mut self, cx: &mut dyn Context, settings: Settings, body: &[u8]) -> Result<(), String> {
+            libxml2::allow_external_entities(settings.external_entities);
+            let mode = settings.into_args;
             let into_args = matches!(mode, IntoArgs::On | IntoArgs::OnlyArgs);
             if into_args {
                 ms_dbg!(cx, 9, "XML: SecParseXmlIntoArgs is set to {}", mode.as_str());
@@ -179,28 +189,25 @@ mod with_libxml2 {
             // The SAX parser builds no document: a push parser builds it.
             if mode != IntoArgs::OnlyArgs {
                 let Some(parser) = PushParser::new(body) else {
-                    ms_dbg!(cx, 4, "XML: Failed to create parsing context.");
-                    return Err("XML: Failed to create parsing context.".to_string());
+                    return fail(cx, "XML: Failed to create parsing context.");
                 };
                 (self.well_formed, self.doc) = parser.finish();
                 ms_dbg!(cx, 4, "XML: Parsing complete (well_formed {}).", u8::from(self.well_formed));
                 if !self.well_formed {
-                    ms_dbg!(cx, 4, "XML: Failed to parse document.");
-                    return Err("XML: Failed to parse document.".to_string());
+                    return fail(cx, "XML: Failed to parse document.");
                 }
             }
             if into_args {
                 let Some(parser) = SaxParser::new(body) else {
-                    return Err("XML: Failed to create parsing context for ARGS.".to_string());
+                    return fail(cx, "XML: Failed to create parsing context for ARGS.");
                 };
                 let mut handler = ArgsHandler::new(cx, body.len());
                 let complete = parser.finish(&mut handler);
                 if handler.names_too_long {
-                    ms_dbg!(cx, 4, "{}", NAMES_TOO_LONG);
-                    return Err(NAMES_TOO_LONG.to_string());
+                    return fail(cx, NAMES_TOO_LONG);
                 }
                 if !complete {
-                    return Err("XML: Failed to parse document for ARGS.".to_string());
+                    return fail(cx, "XML: Failed to parse document for ARGS.");
                 }
             }
             Ok(())
@@ -213,8 +220,8 @@ mod with_libxml2 {
         use crate::names::{NAMES_BASE, NAMES_PER_BODY_BYTE};
 
         /// Counts the arguments and the size of their names.
+        #[derive(Default)]
         struct Count {
-            mode: IntoArgs,
             count: usize,
             total: usize,
         }
@@ -227,12 +234,6 @@ mod with_libxml2 {
         }
 
         impl Context for Count {
-            fn external_entities(&self) -> bool {
-                false
-            }
-            fn args_mode(&self) -> IntoArgs {
-                self.mode
-            }
             fn add_argument(&mut self, name: &[u8], _value: &[u8]) -> bool {
                 self.count += 1;
                 self.total += name.len();
@@ -244,8 +245,9 @@ mod with_libxml2 {
         /// the total size of their names, and the result.
         fn names(mode: IntoArgs, body: &[u8]) -> (usize, usize, Result<(), String>) {
             super::super::init_parser();
-            let mut cx = Count { mode, count: 0, total: 0 };
-            let (_, result) = Xml::parse(&mut cx, body);
+            let mut cx = Count::default();
+            let settings = Settings { external_entities: false, into_args: mode };
+            let (_, result) = Xml::parse(&mut cx, settings, body);
             (cx.count, cx.total, result)
         }
 

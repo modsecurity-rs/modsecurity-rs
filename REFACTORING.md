@@ -3325,3 +3325,35 @@ Not done, on purpose: a streaming parser fed while the body arrives. The
 engine keeps the whole body, and the rules of phase 2 run after it; and
 refusing a body during the parse (BODY-1 and BODY-4 of REVIEW.md) is the
 owner's decision.
+
+## modsecurity-body: one way to name and to configure
+
+After the multipart rework the crate was read again as a whole, for what
+its three processors did differently for no reason:
+
+- **Settings are an argument.** `multipart::parse` takes `Uploads` and
+  `json::parse` the depth limit; `xml::Context` had `external_entities`
+  and `args_mode` as methods. `Xml::parse(cx, Settings, body)` takes
+  them, and the trait is `add_argument` alone.
+- **Names.** The multipart parser is `Parser` and a part is `Part`
+  (they were `Multipart` and `MultipartPart`, with a part in a variable
+  `mpp`, the names of the C++ classes); JSON's `JsonContainer` and
+  `JSON_*` constants lose the prefix their module already gives.
+- **Two things were called `Refused`** in the multipart parser (why a
+  line ends the parsing, and the message of a refused Content-Type
+  header): the second is a plain `&'static str` in a `Result`.
+- **Functions that use no parser are functions:** the three character
+  checks of the Content-Type and Content-Disposition headers were
+  associated functions of the parser.
+- **XML errors go through one `fail`,** which writes them in the debug
+  log; two of the five were not written there.
+- **`modsecurity-native` is an optional dependency,** with the `libxml2`
+  feature: nothing else in the crate uses it.
+- The crate documentation says how each processor reports (JSON calls a
+  closure; the other two have a context trait for the debug log) and
+  that upload files need Unix permissions.
+
+No behaviour changes, except the two debug log lines. A test pins that
+`form-data` and its parameter names are read in lower case only
+(`Form-Data`, `Name=` are refused, the body is in error), with the
+reason next to the comparison.

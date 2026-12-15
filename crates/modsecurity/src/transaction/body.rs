@@ -118,10 +118,19 @@ impl Transaction<'_> {
 
     #[cfg(feature = "libxml2")]
     fn parse_xml_body(&mut self) -> Result<(), String> {
-        use modsecurity_body::xml::Xml;
+        use crate::rules_set::properties::ParseXmlIntoArgs;
+        use modsecurity_body::xml::{IntoArgs, Settings, Xml};
+        let settings = Settings {
+            external_entities: self.rules.properties.settings.xml_external_entity == Some(true),
+            into_args: match self.ctl.parse_xml_into_args {
+                Some(ParseXmlIntoArgs::On) => IntoArgs::On,
+                Some(ParseXmlIntoArgs::OnlyArgs) => IntoArgs::OnlyArgs,
+                Some(ParseXmlIntoArgs::Off) | None => IntoArgs::Off,
+            },
+        };
         // The processor writes to the transaction while it reads the body.
         let body = std::mem::take(&mut self.http.request_body);
-        let (xml, result) = Xml::parse(self, &body);
+        let (xml, result) = Xml::parse(self, settings, &body);
         self.body.xml = Some(xml);
         self.http.request_body = body;
         result
@@ -320,20 +329,6 @@ impl Transaction<'_> {
 
 #[cfg(feature = "libxml2")]
 impl modsecurity_body::xml::Context for Transaction<'_> {
-    fn external_entities(&self) -> bool {
-        self.rules.properties.settings.xml_external_entity == Some(true)
-    }
-
-    fn args_mode(&self) -> modsecurity_body::xml::IntoArgs {
-        use crate::rules_set::properties::ParseXmlIntoArgs;
-        use modsecurity_body::xml::IntoArgs;
-        match self.ctl.parse_xml_into_args {
-            Some(ParseXmlIntoArgs::On) => IntoArgs::On,
-            Some(ParseXmlIntoArgs::OnlyArgs) => IntoArgs::OnlyArgs,
-            Some(ParseXmlIntoArgs::Off) | None => IntoArgs::Off,
-        }
-    }
-
     fn add_argument(&mut self, name: &[u8], value: &[u8]) -> bool {
         Transaction::add_argument(self, ArgumentOrigin::Xml, name, value, 0)
     }

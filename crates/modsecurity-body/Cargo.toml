@@ -8,13 +8,13 @@ publish = false
 
 [features]
 # The XML processor (the engine's feature of the same name).
-libxml2 = ["modsecurity-native/libxml2"]
+libxml2 = ["dep:modsecurity-native", "modsecurity-native/libxml2"]
 
 [dependencies]
 # The debug log interface (DebugSink, ms_dbg).
 modsecurity-types = { path = "../modsecurity-types" }
 # libxml2 (the XML processor).
-modsecurity-native = { path = "../modsecurity-native" }
+modsecurity-native = { path = "../modsecurity-native", optional = true }
 # The yajl-compatible JSON reader and the byte helpers.
 modsecurity-compat = { path = "../modsecurity-compat" }
 # URL decoding (multipart `filename*`).

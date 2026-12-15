@@ -3,11 +3,24 @@
 
 use modsecurity_types::ms_dbg;
 
-use super::part::{Located, MultipartPart};
-use super::{Context, Entries, Multipart};
+use super::part::{Located, Part};
+use super::{Context, Entries, Parser};
 
 const MIME_CHARSET_SPECIAL: &[u8] = b"!#$%&+-^_`{}~";
 const ATTR_CHAR_SPECIAL: &[u8] = b"!#$&+-.^_`~";
+
+/// Whether `c` is an RFC 2616 token character (no control, separator or
+/// non-ASCII byte).
+fn is_token_char(c: u8) -> bool {
+    // CTLs not allowed
+    if c <= 32 || c >= 127 {
+        return false;
+    }
+    !matches!(
+        c,
+        b'(' | b')' | b'<' | b'>' | b'@' | b',' | b';' | b':' | b'\\' | b'"' | b'/' | b'[' | b']' | b'?' | b'='
+    )
+}
 
 /// Why a Content-Disposition header is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +135,7 @@ impl<'a> Cursor<'a> {
     }
 }
 
-impl Multipart<'_> {
+impl Parser<'_> {
     /// Sets `MULTIPART_INVALID_QUOTING` when `data`, a value not enclosed in
     /// double quotes, contains a single quote.
     fn validate_quotes(&mut self, cx: &dyn Context, data: &[u8], double_quoted: bool) {
@@ -143,7 +156,7 @@ impl Multipart<'_> {
         }
     }
 
-    /// Parses the Content-Disposition header of the part `mpp`: `c_d_value`
+    /// Parses the Content-Disposition header of `part`: `c_d_value`
     /// is the header value, `at` where it starts in the body. Gives whether
     /// `filename` or `filename*` has blanks before its `=`
     /// (`filename ="a"`), which a parser that looks for `filename=` does
@@ -151,14 +164,19 @@ impl Multipart<'_> {
     pub(super) fn parse_content_disposition(
         &mut self,
         cx: &mut dyn Context,
-        mpp: &mut MultipartPart,
+        part: &mut Part,
         c_d_value: &[u8],
         at: usize,
     ) -> Result<bool, Invalid> {
         let cd = c_d_value;
         let mut filename_spaced = false;
 
-        // accept only what we understand
+        // Accept only what we understand. The type, and the names of
+        // the parameters below, are compared as they are written: in
+        // lower case. RFC 7578 allows any case and some servers (PHP)
+        // read any, so `Form-Data` or `Name=` is not ignored but
+        // refused, and the body is in error. No browser or HTTP library
+        // writes them so.
         if !cd.starts_with(b"form-data") {
             return Err(Invalid::NotFormData);
         }
@@ -206,7 +224,7 @@ impl Multipart<'_> {
 
             // The value, and where it starts in the header.
             let (value, double_quoted, start) = if name == b"filename*" {
-                let value = self.extended_value(cx, mpp, &mut c, at)?;
+                let value = self.extended_value(cx, part, &mut c, at)?;
                 // Its origin starts at the quote before the name: the
                 // regression suite of the original ModSecurity reads it
                 // there (`offset-variable.json`).
@@ -218,9 +236,9 @@ impl Multipart<'_> {
                 (value, double_quoted, start)
             } else {
                 let start = c.p;
-                (c.take_while(Self::is_token_char).to_vec(), false, start)
+                (c.take_while(is_token_char).to_vec(), false, start)
             };
-            self.set_parameter(cx, mpp, name, Located { value, at: at + start }, double_quoted)?;
+            self.set_parameter(cx, part, name, Located { value, at: at + start }, double_quoted)?;
 
             // After the value: the end, or a semicolon and the next
             // parameter.
@@ -252,12 +270,12 @@ impl Multipart<'_> {
 
         // filename* takes precedence over filename, so we set the variable
         // accordingly
-        let name = mpp.name();
-        if let Some(file_name) = mpp.file_name() {
+        let name = part.name();
+        if let Some(file_name) = part.file_name() {
             cx.add(Entries::MultipartFileName, name, &file_name.value, file_name.origin());
         }
-        if mpp.filename_star.as_ref().is_some_and(|name| !name.value.is_empty()) {
-            let (charset, language) = (&mpp.filename_charset, &mpp.filename_language);
+        if part.filename_star.as_ref().is_some_and(|name| !name.value.is_empty()) {
+            let (charset, language) = (&part.filename_charset, &part.filename_language);
             if !charset.value.is_empty() {
                 cx.add(Entries::MultipartFileNameCharset, name, &charset.value, charset.origin());
             }
@@ -270,12 +288,12 @@ impl Multipart<'_> {
     }
 
     /// The value of `filename*`: `charset'[language]'percent-encoded name`.
-    /// Keeps the charset and the language in `mpp`, and gives the name
+    /// Keeps the charset and the language in `part`, and gives the name
     /// still encoded.
     fn extended_value(
         &mut self,
         cx: &dyn Context,
-        mpp: &mut MultipartPart,
+        part: &mut Part,
         c: &mut Cursor<'_>,
         at: usize,
     ) -> Result<Vec<u8>, Invalid> {
@@ -291,12 +309,12 @@ impl Multipart<'_> {
             }
             return Err(Invalid::NoCharset);
         }
-        mpp.filename_charset = Located { value: charset.to_vec(), at: at + c.p - charset.len() };
+        part.filename_charset = Located { value: charset.to_vec(), at: at + c.p - charset.len() };
         ms_dbg!(
             cx,
             4,
             "Multipart: Content-Disposition filename* charset: {}.",
-            String::from_utf8_lossy(&mpp.filename_charset.value)
+            String::from_utf8_lossy(&part.filename_charset.value)
         );
         c.p += 1;
 
@@ -305,12 +323,12 @@ impl Multipart<'_> {
             self.flags.invalid_quoting = true;
             return Err(Invalid::NoEndOfLanguage);
         }
-        mpp.filename_language = Located { value: language.to_vec(), at: at + c.p - language.len() };
+        part.filename_language = Located { value: language.to_vec(), at: at + c.p - language.len() };
         ms_dbg!(
             cx,
             4,
             "Multipart: Content-Disposition filename* language: {}.",
-            String::from_utf8_lossy(&mpp.filename_language.value)
+            String::from_utf8_lossy(&part.filename_language.value)
         );
         c.p += 1;
 
@@ -382,11 +400,11 @@ impl Multipart<'_> {
         Ok((value, quote == b'"'))
     }
 
-    /// Stores the parameter `name` of the header in `mpp`.
+    /// Stores the parameter `name` of the header in `part`.
     fn set_parameter(
         &mut self,
         cx: &mut dyn Context,
-        mpp: &mut MultipartPart,
+        part: &mut Part,
         name: &[u8],
         value: Located,
         double_quoted: bool,
@@ -397,7 +415,7 @@ impl Multipart<'_> {
 
                 // A second name refuses the header, and is not a name of
                 // the body (`MULTIPART_NAME`).
-                if let Some(previous) = &mpp.name {
+                if let Some(previous) = &part.name {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
@@ -410,11 +428,11 @@ impl Multipart<'_> {
                 }
                 cx.add(Entries::MultipartName, &value.value, &value.value, value.origin());
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value.value));
-                mpp.name = Some(value);
+                part.name = Some(value);
             }
             b"filename" => {
                 // A second `filename` is refused (`filename*` is counted apart).
-                if mpp.filename.is_some() {
+                if part.filename.is_some() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
@@ -426,11 +444,11 @@ impl Multipart<'_> {
                 }
                 self.validate_quotes(cx, &value.value, double_quoted);
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition filename: {}.", String::from_utf8_lossy(&value.value));
-                mpp.filename = Some(value);
+                part.filename = Some(value);
             }
             b"filename*" => {
                 // A second `filename*` is refused (`filename` is counted apart).
-                if mpp.filename_star.is_some() {
+                if part.filename_star.is_some() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
@@ -451,7 +469,7 @@ impl Multipart<'_> {
                     "Multipart: Content-Disposition filename*: {}.",
                     String::from_utf8_lossy(&decoded.value)
                 );
-                mpp.filename_star = Some(decoded);
+                part.filename_star = Some(decoded);
             }
             _ => return Err(Invalid::UnknownParameter),
         }

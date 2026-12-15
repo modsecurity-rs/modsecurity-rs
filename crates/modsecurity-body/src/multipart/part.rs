@@ -7,7 +7,7 @@ use std::ops::Range;
 use modsecurity_compat::chars::is_space;
 use modsecurity_types::ms_dbg;
 
-use super::{Context, MULTIPART_BUF_SIZE, Multipart, Refused, TmpFile, without_line_break};
+use super::{Context, MULTIPART_BUF_SIZE, Parser, Refused, TmpFile, without_line_break};
 
 /// What a part holds: a form field or a file, as its headers say.
 #[derive(Debug, Default)]
@@ -59,7 +59,7 @@ impl Located {
 
 /// A part of the body: a form field or a file.
 #[derive(Debug, Default)]
-pub(super) struct MultipartPart {
+pub(super) struct Part {
     pub(super) kind: PartKind,
 
     /// The `name` parameter of the Content-Disposition header. `None`
@@ -98,7 +98,7 @@ pub(super) struct MultipartPart {
     pub(super) header_lines: Vec<(Range<usize>, Vec<u8>)>,
 }
 
-impl MultipartPart {
+impl Part {
     /// Moves the header line being read to the complete ones.
     fn finish_header_line(&mut self) {
         if !self.last_header_line.is_empty() {
@@ -128,13 +128,13 @@ impl MultipartPart {
     }
 }
 
-impl Multipart<'_> {
-    /// Handles `line`, a line of the headers of the part `mpp`, which is
+impl Parser<'_> {
+    /// Handles `line`, a line of the headers of `part`, which is
     /// at `at` in the body.
     pub(super) fn process_part_header(
         &mut self,
         cx: &mut dyn Context,
-        mpp: &mut MultipartPart,
+        part: &mut Part,
         line: &[u8],
         at: usize,
     ) -> Result<(), Refused> {
@@ -152,11 +152,11 @@ impl Multipart<'_> {
         }
 
         if line == b"\r\n" || line == b"\n" {
-            self.end_of_part_headers(cx, mpp)
+            self.end_of_part_headers(cx, part)
         } else if is_space(line[0]) {
-            self.folded_header_line(cx, mpp, line, at)
+            self.folded_header_line(cx, part, line, at)
         } else {
-            self.new_header_line(cx, mpp, line, at)
+            self.new_header_line(cx, part, line, at)
         }
     }
 
@@ -168,15 +168,15 @@ impl Multipart<'_> {
 
     /// The empty line after the headers: reads the Content-Disposition
     /// header, which says what the part is, and turns to its data.
-    fn end_of_part_headers(&mut self, cx: &mut dyn Context, mpp: &mut MultipartPart) -> Result<(), Refused> {
-        mpp.finish_header_line();
+    fn end_of_part_headers(&mut self, cx: &mut dyn Context, part: &mut Part) -> Result<(), Refused> {
+        part.finish_header_line();
 
         // The headers are not looked at again.
-        let Some(header) = mpp.headers.remove(&b"content-disposition"[..]) else {
+        let Some(header) = part.headers.remove(&b"content-disposition"[..]) else {
             return self.refuse_header(cx, "Multipart: Part missing Content-Disposition header.");
         };
 
-        let filename_spaced = match self.parse_content_disposition(cx, mpp, &header.value, header.at) {
+        let filename_spaced = match self.parse_content_disposition(cx, part, &header.value, header.at) {
             Ok(filename_spaced) => filename_spaced,
             Err(invalid) => {
                 return self.refuse_header(
@@ -191,7 +191,7 @@ impl Multipart<'_> {
             }
         };
 
-        if mpp.name().is_empty() {
+        if part.name().is_empty() {
             return self.refuse_header(cx, "Multipart: Content-Disposition header missing name field.");
         }
 
@@ -206,8 +206,8 @@ impl Multipart<'_> {
         }
 
         // A file name is what makes a part a file.
-        if mpp.file_name().is_some() {
-            mpp.kind = PartKind::File { tmp_file: None };
+        if part.file_name().is_some() {
+            part.kind = PartKind::File { tmp_file: None };
         }
 
         self.part_state = PartState::Data;
@@ -219,7 +219,7 @@ impl Multipart<'_> {
     fn folded_header_line(
         &mut self,
         cx: &mut dyn Context,
-        mpp: &mut MultipartPart,
+        part: &mut Part,
         line: &[u8],
         at: usize,
     ) -> Result<(), Refused> {
@@ -231,7 +231,7 @@ impl Multipart<'_> {
             self.flags.invalid_header_folding = true;
         }
 
-        if mpp.last_header_name.is_empty() {
+        if part.last_header_name.is_empty() {
             // we are not building a header at this moment
             return self.refuse_header(cx, "Multipart: Invalid part header (folding error).");
         }
@@ -251,7 +251,7 @@ impl Multipart<'_> {
         chomp(&mut continuation);
 
         // update the header value in the table
-        let header = mpp.headers.get_mut(&mpp.last_header_name).expect("header being built");
+        let header = part.headers.get_mut(&part.last_header_name).expect("header being built");
         header.value.push(b' ');
         header.value.extend_from_slice(&continuation);
 
@@ -271,14 +271,14 @@ impl Multipart<'_> {
 
         // The line as it is kept: the name and the whole value. The first
         // folded line makes it; the next ones add to it.
-        if mpp.last_header_line_is_folded {
-            mpp.last_header_line.push(b' ');
-            mpp.last_header_line.extend_from_slice(&continuation);
+        if part.last_header_line_is_folded {
+            part.last_header_line.push(b' ');
+            part.last_header_line.extend_from_slice(&continuation);
         } else {
-            mpp.last_header_line = [&header.name[..], b": ", &header.value].concat();
-            mpp.last_header_line_is_folded = true;
+            part.last_header_line = [&header.name[..], b": ", &header.value].concat();
+            part.last_header_line_is_folded = true;
         }
-        mpp.last_header_line_at.end = at + without_line_break(line).len();
+        part.last_header_line_at.end = at + without_line_break(line).len();
         Ok(())
     }
 
@@ -286,11 +286,11 @@ impl Multipart<'_> {
     fn new_header_line(
         &mut self,
         cx: &mut dyn Context,
-        mpp: &mut MultipartPart,
+        part: &mut Part,
         line: &[u8],
         at: usize,
     ) -> Result<(), Refused> {
-        mpp.finish_header_line();
+        part.finish_header_line();
 
         let Some(colon) = line.iter().position(|&c| c == b':') else {
             return self.refuse_header(
@@ -319,13 +319,13 @@ impl Multipart<'_> {
 
         // A repeated header is flagged, and refused.
         let key = name.to_ascii_lowercase();
-        if mpp.headers.contains_key(&key) {
+        if part.headers.contains_key(&key) {
             self.flags.duplicate_part_header = true;
             return self
                 .refuse_header(cx, format!("Multipart: Duplicate part header: {}.", String::from_utf8_lossy(name)));
         }
 
-        mpp.last_header_name.clone_from(&key);
+        part.last_header_name.clone_from(&key);
 
         ms_dbg!(
             cx,
@@ -334,29 +334,29 @@ impl Multipart<'_> {
             String::from_utf8_lossy(name),
             String::from_utf8_lossy(&value)
         );
-        mpp.headers.insert(key, PartHeader { name: name.to_vec(), at: at + data, value });
+        part.headers.insert(key, PartHeader { name: name.to_vec(), at: at + data, value });
 
-        mpp.last_header_line = without_line_break(line).to_vec();
-        mpp.last_header_line_at = at..at + mpp.last_header_line.len();
-        mpp.last_header_line_is_folded = false;
+        part.last_header_line = without_line_break(line).to_vec();
+        part.last_header_line_at = at..at + part.last_header_line.len();
+        part.last_header_line_is_folded = false;
         Ok(())
     }
 
     /// Adds `data`, a piece of the body without its line break that is at
-    /// `at`, to the content of the part `mpp`. The line break is left out
+    /// `at`, to the content of `part`. The line break is left out
     /// until more data follows: it belongs to the next boundary if a
     /// boundary does.
     pub(super) fn process_part_data(
         &mut self,
         cx: &mut dyn Context,
-        mpp: &mut MultipartPart,
+        part: &mut Part,
         data: &[u8],
         at: usize,
     ) -> Result<(), Refused> {
         let end = at + data.len();
-        let Some(content) = &mut mpp.content else {
-            mpp.content = Some(at..end);
-            return match &mut mpp.kind {
+        let Some(content) = &mut part.content else {
+            part.content = Some(at..end);
+            return match &mut part.kind {
                 PartKind::File { tmp_file } => self.start_file(cx, tmp_file),
                 PartKind::Field => {
                     ms_dbg!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(data));
@@ -364,7 +364,7 @@ impl Multipart<'_> {
                 }
             };
         };
-        if matches!(mpp.kind, PartKind::Field) {
+        if matches!(part.kind, PartKind::Field) {
             // With the line break before it, which is data now.
             let added = &self.body[content.end..end];
             ms_dbg!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(added));

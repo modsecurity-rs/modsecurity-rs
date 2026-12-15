@@ -3,63 +3,48 @@
 use modsecurity_compat::chars::is_space;
 use modsecurity_types::ms_dbg;
 
-use super::{Context, Multipart, find};
+use super::{Context, Parser, find};
 
-/// Why a Content-Type header was refused: the message to report.
-pub(super) type Refused = &'static str;
+/// Whether the boundary only uses the characters RFC 2046 allows (a
+/// space only before the last character).
+fn boundary_characters_valid(boundary: &[u8]) -> bool {
+    boundary.iter().enumerate().all(|(i, &c)| {
+        // Check against allowed list defined in RFC2046 page 22
+        c.is_ascii_alphanumeric()
+            // space allowed, but not as last character
+            || (c == b' ' && i + 1 < boundary.len())
+            || matches!(c, b'\'' | b'(' | b')' | b'+' | b'_' | b',' | b'-' | b'.' | b'/' | b':' | b'=' | b'?')
+    })
+}
 
-impl Multipart<'_> {
-    /// Whether `c` is an RFC 2616 token character (no control, separator or
-    /// non-ASCII byte).
-    pub(super) fn is_token_char(c: u8) -> bool {
-        // CTLs not allowed
-        if c <= 32 || c >= 127 {
-            return false;
-        }
-        !matches!(
-            c,
-            b'(' | b')' | b'<' | b'>' | b'@' | b',' | b';' | b':' | b'\\' | b'"' | b'/' | b'[' | b']' | b'?' | b'='
-        )
+/// How many times `header` names a boundary parameter: the word
+/// `boundary` (in any case) with `=` after it, with or without white
+/// space between them.
+///
+/// The word alone is not a parameter name: a boundary may have it
+/// (`boundary=----geckoformboundary4a7;charset=UTF-8` names one).
+/// What is before the word does not count, so that two are found
+/// whatever separates them, `;`, `,` (the regression test
+/// `request-body-parser-multipart.json` has both), a space or nothing
+/// (`boundary=aboundary=b`): servers do not agree on where a parameter
+/// starts, and some look for the word anywhere in the header.
+fn count_boundary_params(header: &[u8]) -> usize {
+    const NAME: &[u8] = b"boundary";
+    let lower = header.to_ascii_lowercase();
+    let mut rest = &lower[..];
+    let mut count = 0;
+    while let Some(at) = find(rest, NAME) {
+        rest = &rest[at + NAME.len()..];
+        count += usize::from(rest.iter().find(|&&c| !is_space(c)) == Some(&b'='));
     }
+    count
+}
 
-    /// Whether the boundary only uses the characters RFC 2046 allows (a
-    /// space only before the last character).
-    fn boundary_characters_valid(boundary: &[u8]) -> bool {
-        boundary.iter().enumerate().all(|(i, &c)| {
-            // Check against allowed list defined in RFC2046 page 22
-            c.is_ascii_alphanumeric()
-                // space allowed, but not as last character
-                || (c == b' ' && i + 1 < boundary.len())
-                || matches!(c, b'\'' | b'(' | b')' | b'+' | b'_' | b',' | b'-' | b'.' | b'/' | b':' | b'=' | b'?')
-        })
-    }
-
-    /// How many times `header` names a boundary parameter: the word
-    /// `boundary` (in any case) with `=` after it, with or without white
-    /// space between them.
-    ///
-    /// The word alone is not a parameter name: a boundary may have it
-    /// (`boundary=----geckoformboundary4a7;charset=UTF-8` names one).
-    /// What is before the word does not count, so that two are found
-    /// whatever separates them, `;`, `,` (the regression test
-    /// `request-body-parser-multipart.json` has both), a space or nothing
-    /// (`boundary=aboundary=b`): servers do not agree on where a parameter
-    /// starts, and some look for the word anywhere in the header.
-    fn count_boundary_params(header: &[u8]) -> usize {
-        const NAME: &[u8] = b"boundary";
-        let lower = header.to_ascii_lowercase();
-        let mut rest = &lower[..];
-        let mut count = 0;
-        while let Some(at) = find(rest, NAME) {
-            rest = &rest[at + NAME.len()..];
-            count += usize::from(rest.iter().find(|&&c| !is_space(c)) == Some(&b'='));
-        }
-        count
-    }
-
+impl Parser<'_> {
     /// Validates the Content-Type `header` and takes the boundary from
-    /// it, flagging what is unusual about how it is written.
-    pub(super) fn read_boundary(&mut self, cx: &dyn Context, header: &[u8]) -> Result<(), Refused> {
+    /// it, flagging what is unusual about how it is written. `Err`: why
+    /// the header is refused, as the message to report.
+    pub(super) fn read_boundary(&mut self, cx: &dyn Context, header: &[u8]) -> Result<(), &'static str> {
         const MIME: &[u8] = b"multipart/form-data";
         const NAME: &[u8] = b"boundary";
 
@@ -75,14 +60,14 @@ impl Multipart<'_> {
         }
 
         // Two boundaries: two parsers could take different ones.
-        if Self::count_boundary_params(header) > 1 {
+        if count_boundary_params(header) > 1 {
             return Err("Multipart: Multiple boundary parameters in C-T.");
         }
 
         let Some(name) = find(header, NAME) else {
             // Test for case-insensitive boundary. Allowed by the RFC but
             // highly unusual.
-            if Self::count_boundary_params(header) > 0 {
+            if count_boundary_params(header) > 0 {
                 return Err("Multipart: Invalid boundary in C-T (case sensitivity).");
             }
             return Err("Multipart: Boundary not found in C-T.");
@@ -142,14 +127,14 @@ impl Multipart<'_> {
         // Some frameworks are known to incorrectly include a charset=
         // parameter after the boundary. Doing so is not RFC-compliant, but
         // we will tolerate it.
-        if !Self::boundary_characters_valid(&self.boundary)
+        if !boundary_characters_valid(&self.boundary)
             && let Some(semicolon_after_boundary) = self.boundary.iter().position(|&c| c == b';')
         {
             ms_dbg!(cx, 3, "Multipart: Invalid parameter after boundary in C-T (tolerated).");
             self.boundary.truncate(semicolon_after_boundary);
         }
         // Validate the characters used in the boundary.
-        if !Self::boundary_characters_valid(&self.boundary) {
+        if !boundary_characters_valid(&self.boundary) {
             return Err("Multipart: Invalid boundary in C-T (characters).");
         }
 
@@ -176,21 +161,19 @@ mod tests {
 
     #[test]
     fn helpers() {
-        assert_eq!(Multipart::count_boundary_params(b"a; BOUNDARY=1; boundary"), 1);
-        assert_eq!(Multipart::count_boundary_params(b"boundary=1 boundary=2"), 2);
-        assert_eq!(Multipart::count_boundary_params(b"boundary=1;boundary=2"), 2);
-        assert_eq!(Multipart::count_boundary_params(b"boundary=1, Boundary \t=2"), 2);
-        assert_eq!(Multipart::count_boundary_params(b"boundary=aBoundary=2"), 2);
-        assert_eq!(Multipart::count_boundary_params(b"boundary=\"boundary=2\""), 2);
-        assert_eq!(Multipart::count_boundary_params(b"boundaryboundary=1"), 1);
+        assert_eq!(count_boundary_params(b"a; BOUNDARY=1; boundary"), 1);
+        assert_eq!(count_boundary_params(b"boundary=1 boundary=2"), 2);
+        assert_eq!(count_boundary_params(b"boundary=1;boundary=2"), 2);
+        assert_eq!(count_boundary_params(b"boundary=1, Boundary \t=2"), 2);
+        assert_eq!(count_boundary_params(b"boundary=aBoundary=2"), 2);
+        assert_eq!(count_boundary_params(b"boundary=\"boundary=2\""), 2);
+        assert_eq!(count_boundary_params(b"boundaryboundary=1"), 1);
         // The word without a `=` after it names no parameter.
-        assert_eq!(Multipart::count_boundary_params(b"boundary=----geckoformboundary4a7;charset=UTF-8"), 1);
-        assert_eq!(Multipart::count_boundary_params(b"boundary=x; charset=boundary"), 1);
-        assert_eq!(Multipart::count_boundary_params(b"boundary=x; boundary2=z; boundary"), 1);
-        assert!(Multipart::boundary_characters_valid(b"a b"));
-        assert!(!Multipart::boundary_characters_valid(b"a "));
-        assert!(!Multipart::boundary_characters_valid(b"a;b"));
-        assert!(Multipart::is_token_char(b'a'));
-        assert!(!Multipart::is_token_char(b'='));
+        assert_eq!(count_boundary_params(b"boundary=----geckoformboundary4a7;charset=UTF-8"), 1);
+        assert_eq!(count_boundary_params(b"boundary=x; charset=boundary"), 1);
+        assert_eq!(count_boundary_params(b"boundary=x; boundary2=z; boundary"), 1);
+        assert!(boundary_characters_valid(b"a b"));
+        assert!(!boundary_characters_valid(b"a "));
+        assert!(!boundary_characters_valid(b"a;b"));
     }
 }

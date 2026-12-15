@@ -21,9 +21,9 @@ use modsecurity_compat::json::JsonHandler;
 
 use crate::names::NameBudget;
 
-const JSON_DEPTH_LIMIT_DEFAULT: u32 = 10000;
-const JSON_DEPTH_LIMIT_EXCEEDED_MSG: &str = "Parsing depth limit exceeded";
-const JSON_NAMES_LIMIT_EXCEEDED_MSG: &str = "Argument names too long";
+const DEPTH_LIMIT_DEFAULT: u32 = 10000;
+const DEPTH_LIMIT_EXCEEDED: &str = "Parsing depth limit exceeded";
+const NAMES_TOO_LONG: &str = "Argument names too long";
 
 /// Adds `reason` to `error` as a sentence of its own.
 fn add_reason(error: &mut String, reason: &str) {
@@ -36,7 +36,7 @@ fn add_reason(error: &mut String, reason: &str) {
 
 /// An open array or object.
 #[derive(Debug)]
-enum JsonContainer {
+enum Container {
     /// An array: where its part of the path starts, where its element
     /// number starts (after `.array_`), and the number of elements seen.
     Array { start: usize, number: usize, element_counter: usize },
@@ -44,10 +44,10 @@ enum JsonContainer {
     Map { start: usize },
 }
 
-impl JsonContainer {
+impl Container {
     fn start(&self) -> usize {
         match self {
-            JsonContainer::Array { start, .. } | JsonContainer::Map { start } => *start,
+            Container::Array { start, .. } | Container::Map { start } => *start,
         }
     }
 }
@@ -76,7 +76,7 @@ pub fn parse_with_spans(
         containers: Vec::new(),
         path: Vec::new(),
         current_key: Vec::new(),
-        max_depth: max_depth.unwrap_or(JSON_DEPTH_LIMIT_DEFAULT),
+        max_depth: max_depth.unwrap_or(DEPTH_LIMIT_DEFAULT),
         depth_limit_exceeded: false,
         on_argument,
         names: NameBudget::for_body(body.len()),
@@ -87,10 +87,10 @@ pub fn parse_with_spans(
         // The parser ends its text with a line feed, as yajl does.
         error.truncate(error.trim_end_matches('\n').len());
         if parser.depth_limit_exceeded {
-            add_reason(&mut error, JSON_DEPTH_LIMIT_EXCEEDED_MSG);
+            add_reason(&mut error, DEPTH_LIMIT_EXCEEDED);
         }
         if parser.names_too_long {
-            add_reason(&mut error, JSON_NAMES_LIMIT_EXCEEDED_MSG);
+            add_reason(&mut error, NAMES_TOO_LONG);
         }
         error
     })
@@ -99,7 +99,7 @@ pub fn parse_with_spans(
 /// A parse in progress: the open containers, the path they make, the
 /// current key, and the caller's callback.
 struct Parser<F> {
-    containers: Vec<JsonContainer>,
+    containers: Vec<Container>,
     /// The name of the open containers, outermost first: for each, the
     /// key it was found under, then `.array_<element>` for an array or `.`
     /// for an object (`json.a.array_0.`). The name of a value is this,
@@ -120,7 +120,7 @@ struct Parser<F> {
 impl<F> Parser<F> {
     /// Whether the innermost container is an array.
     fn is_previous_array(&self) -> bool {
-        matches!(self.containers.last(), Some(JsonContainer::Array { .. }))
+        matches!(self.containers.last(), Some(Container::Array { .. }))
     }
 
     /// Takes the current key onto the path: `json` outside any container,
@@ -141,7 +141,7 @@ impl<F> Parser<F> {
     /// Counts an element of the innermost container if it is an array:
     /// the number in the path is the next element's.
     fn count_array_element(&mut self) {
-        if let Some(JsonContainer::Array { number, element_counter, .. }) = self.containers.last_mut() {
+        if let Some(Container::Array { number, element_counter, .. }) = self.containers.last_mut() {
             *element_counter += 1;
             self.path.truncate(*number);
             write_number(&mut self.path, *element_counter);
@@ -157,10 +157,10 @@ impl<F> Parser<F> {
             self.path.extend_from_slice(b".array_");
             let number = self.path.len();
             self.path.push(b'0');
-            JsonContainer::Array { start, number, element_counter: 0 }
+            Container::Array { start, number, element_counter: 0 }
         } else {
             self.path.push(b'.');
-            JsonContainer::Map { start }
+            Container::Map { start }
         });
         if self.containers.len() > self.max_depth as usize {
             self.depth_limit_exceeded = true;
@@ -186,9 +186,9 @@ fn write_number(out: &mut Vec<u8>, n: usize) {
 }
 
 impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> Parser<F> {
-    /// Passes a scalar to the sink, named after its path; `false` cancels
-    /// the parse (the sink refused it, or the name does not fit in what is
-    /// left of the allowance of names).
+    /// Gives a scalar to the caller, named after its path; `false` cancels
+    /// the parse (the caller refused it, or the name does not fit in what
+    /// is left of the allowance of names).
     fn add_argument(&mut self, value: &[u8]) -> bool {
         let containers_path = self.path.len();
         if self.is_previous_array() {

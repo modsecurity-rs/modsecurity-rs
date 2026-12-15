@@ -175,3 +175,17 @@ fn a_parameter_given_twice_is_refused_also_after_an_empty_one() {
     assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartDuplicatePartHeader)), (None, &b"0"[..]));
     assert!(cx.added.iter().any(|a| a.entries == Entries::Args && a.value == b"x"));
 }
+
+/// `form-data` and the names of its parameters are read in lower case
+/// only. Written in another case (which RFC 7578 allows, and PHP reads)
+/// they are refused, not ignored: the body is in error.
+#[test]
+fn the_disposition_and_its_parameters_are_read_in_lower_case() {
+    for disposition in ["Form-Data; name=\"a\"", "form-data; Name=\"a\"", "form-data; name=\"a\"; FileName=\"x.php\""] {
+        let cx = part_with(disposition);
+        let error = cx.error.as_deref().unwrap_or_default();
+        assert!(error.contains("Invalid Content-Disposition header"), "{disposition}: {error}");
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{disposition}");
+        assert!(!cx.added.iter().any(|a| matches!(a.entries, Entries::Args | Entries::Files)), "{disposition}");
+    }
+}
