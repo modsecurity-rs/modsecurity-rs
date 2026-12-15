@@ -3139,3 +3139,32 @@ Basic` header. What they give is unchanged.
 The hexadecimal helpers have shorter names in their own module:
 `hex::digit`, `hex::pair`, `hex::lower`, `hex::upper`, `hex::encode`
 (`hex_digit`, `hex_pair`, `hex_lower`, `hex_upper`, `string_to_hex`).
+
+## The transformations no longer read a byte at a time
+
+Several transformations kept the loop of their C++ code: a test of
+every byte against each mark or escape they look for. They now search
+(`modsecurity_codec::find::first_of`: the first four bytes one at a
+time, then `memchr`, `memchr2` or `memchr3`) and move what lies between
+in blocks:
+
+- the decoding loop of `in_place` (urlDecode, urlDecodeUni, jsDecode,
+  cssDecode, escapeSeqDecode, htmlEntityDecode, removeCommentsChar, the
+  engine's URL decoding), whose start bytes are a byte string;
+- removeComments and replaceComments, which went from a state machine
+  with an `incomment` flag to a search from one mark to the next;
+- utf8toUnicode, which copies runs of ASCII and writes `%uHHHH` with
+  `hex::lower` instead of `write!`;
+- the parity transformations, with `count_ones()` instead of the
+  `0x6996` bit trick.
+
+Each old implementation is kept in the module's tests and compared with
+the new one on generated values (`testing::every_input`, seeded
+`StdRng`). A long value with few marks costs a small fraction of what it
+did; a value made only of escapes or empty comments costs up to two
+and a half times as much (the setup of each search). On CRS traffic the change is
+within 0.1% (callgrind, instructions per request).
+
+Changing the parity transformations showed a C++ accident: the parity was
+counted with the high bit of the input, which the transformation then
+overwrites. It is now counted on the seven low bits (MIGRATION.md).
