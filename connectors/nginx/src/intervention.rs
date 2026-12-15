@@ -27,6 +27,23 @@ impl Intervention {
     }
 }
 
+/// The pending intervention of the transaction, if any: recorded for the
+/// variables and written to the error log, whether or not it can still be
+/// applied (the log phase takes it only for that).
+pub fn take_intervention(ctx: &mut Ctx, request: &Request<'_>) -> Option<modsecurity::Intervention> {
+    let it = ctx.transaction.intervention()?;
+    ctx.disrupted = true;
+    ctx.denied |= it.url.is_none();
+
+    // `modsecurity_use_error_log off` keeps the intervention out of the
+    // nginx error log, and so does `nolog` in the rule that interrupted:
+    // its intervention has no log text.
+    if loc_conf(request).is_some_and(|conf| conf.use_error_log != 0) && !it.log.is_empty() {
+        request.log().error(NGX_LOG_ERR as ngx_uint_t, it.log.as_bytes());
+    }
+    Some(it)
+}
+
 /// Applies a pending intervention to the request
 /// (`ngx_http_modsecurity_process_intervention`).
 ///
@@ -35,23 +52,12 @@ impl Intervention {
 /// not reach the log phase for it.
 pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Intervention {
     ctx.redirect = false;
-    let Some(it) = ctx.transaction.intervention() else {
+    let Some(it) = take_intervention(ctx, request) else {
         return Intervention::None;
     };
-    // For the variables, also when it is too late to apply.
-    ctx.disrupted = true;
-    ctx.denied |= it.url.is_none();
-
     let Some(conf) = loc_conf(request) else {
         return Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
     };
-
-    // `modsecurity_use_error_log off` keeps the intervention out of the
-    // nginx error log, and so does `nolog` in the rule that interrupted:
-    // its intervention has no log text.
-    if conf.use_error_log != 0 && !it.log.is_empty() {
-        request.log().error(NGX_LOG_ERR as ngx_uint_t, it.log.as_bytes());
-    }
 
     // The C connector reads the url as a C string: up to its first NUL.
     let url = it.url.as_deref().map(modsecurity_compat::chars::c_str);

@@ -199,9 +199,11 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
         return finalize_intervention_from_filter(request, ctx, status);
     }
 
+    ctx.response_has_body = !request.response_has_no_body();
+
     // A response whose body the rules inspect is held until they have: the
     // head is not passed on now, the body filter does it (`Hold`).
-    if ctx.transaction.response_body_is_inspected() && !request.response_has_no_body() {
+    if ctx.transaction.response_body_is_inspected() && ctx.response_has_body {
         ctx.hold = Hold::Holding(Vec::new());
         return nginx_sys::NGX_OK as ngx_int_t;
     }

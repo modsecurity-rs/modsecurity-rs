@@ -265,6 +265,15 @@ done
 
 status=0
 python3 "$here/bypass.py" client "$PORT" "$BACKEND_PORT" ${ACCESS_MODULE_SO:+has-access-module} || status=$?
+# A response that ended before its last buffer (the backend left) has its
+# response body phase too, when the request is logged: the client got none
+# of it (it is held), and the log says what the rules found in it.
+if grep -a 'ModSecurity: Access denied' "$work/logs/error.log" | grep -a -q '/plain/secret-cut'; then
+    echo "ok     a response the backend cut short: the response body phase ran on what came"
+else
+    echo "FAIL   a response the backend cut short: no line of the response body phase in the error log"
+    status=1
+fi
 if grep -a -E '\[(alert|emerg)\]|panicked|SIGSEGV|exited on signal' "$work/logs/error.log" | head -5 | grep -a .; then
     echo "FAIL   the error log of nginx has an alert (above)"
     status=1

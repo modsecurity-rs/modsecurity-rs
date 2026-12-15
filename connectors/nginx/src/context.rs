@@ -54,6 +54,11 @@ pub struct Ctx {
     /// The last intervention applied is a redirect, whose `Location` the
     /// response has.
     pub redirect: bool,
+    /// The response ModSecurity saw the headers of has a body (it is not
+    /// the one of a `HEAD`, nor a 204, a 304 or a 101), as the header
+    /// filter saw it: a `post_action` changes the request before the log
+    /// phase.
+    pub response_has_body: bool,
     /// The response body phase ran: what comes after the last buffer of
     /// the response is not given to ModSecurity.
     pub response_body_processed: bool,
@@ -272,6 +277,7 @@ impl Ctx {
             disrupted: false,
             denied: false,
             redirect: false,
+            response_has_body: false,
             response_body_processed: false,
             access_fallback: false,
         })

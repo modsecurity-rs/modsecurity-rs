@@ -3,10 +3,12 @@
 use nginx_sys::{NGX_ERROR, NGX_OK, ngx_http_request_t, ngx_int_t};
 
 use crate::context::Ctx;
+use crate::intervention::take_intervention;
 use crate::nginx::{Request, catch_panic};
 
 /// The log phase handler: logs the transaction, unless an intervention
-/// already did.
+/// already did, after the response body phase when the response ended
+/// before it ran.
 ///
 /// # Safety
 /// Called by nginx (log phase) with a valid request.
@@ -25,6 +27,19 @@ pub unsafe extern "C" fn ngx_http_modsecurity_log_handler(r: *mut ngx_http_reque
             if let Some(ctx) = unsafe { Ctx::find(&request).as_mut() }
                 && !ctx.logged
             {
+                // The body filter runs the response body phase at the last
+                // buffer of the response. A response that ends without one
+                // (the backend left before the end of the body, the client
+                // went away) did not get there: the phase runs here, on
+                // what came of the body. Nothing can be done about the
+                // response any more: an intervention is written to the
+                // error log, the rules that match are logged, and the audit
+                // log has the body.
+                if ctx.response_has_body && !ctx.response_body_processed && !ctx.intervention_triggered {
+                    ctx.response_body_processed = true;
+                    ctx.transaction.process_response_body();
+                    take_intervention(ctx, &request);
+                }
                 ctx.transaction.process_logging();
             }
             NGX_OK as ngx_int_t

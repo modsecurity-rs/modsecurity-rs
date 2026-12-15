@@ -430,6 +430,19 @@ the cases now). What was the same here and is fixed:
   Tests: "lax-tryfiles: ...", "lax-errorpage: ...", "lax-named: ...",
   "lax-accel: ...", "strict: ...".
 
+- **A response that is cut short has its response body phase.** The
+  body filter runs the phase at the last buffer of the response. *C
+  module up to 1.0.4, and before:* a response that ended without one (the
+  backend left before the end of the body it announced, the client went
+  away) had none: no rule of phase 4 ran on what had come, and the audit
+  log had no response body. *Now:* the phase runs when the request is
+  logged, on what came of the body; an intervention is written to the
+  error log and counted for `$modsecurity_intervention`, and nothing
+  else is done with it (the response is over; a response that is held
+  never reached the client). Not for a response without a body (`HEAD`,
+  204, 304, 101), nor after an intervention. Test: "a response the
+  backend cut short: the response body phase ran on what came".
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,
