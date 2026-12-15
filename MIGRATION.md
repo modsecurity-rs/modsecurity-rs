@@ -2372,6 +2372,10 @@ this code did not have. The connector's are in
   are no longer refused. Tests: upstream's
   `variable-MULTIPART_UNMATCHED_BOUNDARY.json` (8 cases failed);
   `multipart::tests::unmatched_boundary`.
+- **GHSA-vgfq-qpqm-wp66, `FILES_TMP_CONTENT` without the line breaks of
+  the file** (not here). The variable is read from the temporary file,
+  which has the bytes of the upload. Tests: upstream's
+  `variable-FILES_TMP_CONTENT.json` passed as it was.
 - **GHSA-w9w4-g8f2-6x2w, a body for a processor that is not built in.**
   Old: in a build without libxml2 (`--no-default-features`), a body that
   `ctl:requestBodyProcessor=XML` chose was read by its Content-Type
@@ -2384,6 +2388,11 @@ this code did not have. The connector's are in
   the error of the limit. The default build has libxml2 and is not
   changed. Tests: upstream's `request-body-parser-without-library.json`
   (five cases failed in the build without libxml2).
+- **GHSA-j87m-vm3f-93p4, `@pm` and the links of its automaton** (not
+  here). `@pm` is the `aho-corasick` crate, not the C code of ModSecurity
+  v2 (`acmp.cc`), and bytes are compared as bytes. Tests: upstream's
+  `operator-pm-rule-{fail-links,high-bytes,matched-phrase}.json` and
+  the three unit files passed as they were.
 
 ## Verification
 
