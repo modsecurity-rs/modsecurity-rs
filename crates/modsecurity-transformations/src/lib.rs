@@ -286,6 +286,27 @@ impl Transformation {
     }
 }
 
+/// Helpers for the tests of the modules.
+#[cfg(test)]
+pub(crate) mod testing {
+    /// Calls `check` with every value of up to `max_len` bytes from
+    /// `alphabet`: for comparing an implementation with a reference.
+    pub(crate) fn every_input(alphabet: &[u8], max_len: usize, mut check: impl FnMut(&[u8])) {
+        let mut value = Vec::with_capacity(max_len);
+        fn extend(value: &mut Vec<u8>, alphabet: &[u8], max_len: usize, check: &mut impl FnMut(&[u8])) {
+            check(value);
+            if value.len() < max_len {
+                for &byte in alphabet {
+                    value.push(byte);
+                    extend(value, alphabet, max_len, check);
+                    value.pop();
+                }
+            }
+        }
+        extend(&mut value, alphabet, max_len, &mut check);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
