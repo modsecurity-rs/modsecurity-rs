@@ -109,27 +109,28 @@ enum Next {
     Return(ngx_int_t),
     /// Ask nginx for the request body.
     ReadBody,
-    /// The body is read: give it to ModSecurity.
+    /// Give ModSecurity the body nginx has read.
     InspectBody,
-    /// nginx could not read the body, and ended the request with the error
-    /// whose `error_page` this is.
-    ReadFailed,
 }
 
-fn next_step(ctx: &mut Ctx, error_page: bool) -> Next {
+fn next_step(ctx: &Ctx) -> Next {
     match ctx.body {
         RequestBody::Unreadable => Next::Return(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
-        RequestBody::Inspected | RequestBody::Failed => Next::Return(NGX_DECLINED as ngx_int_t),
+        RequestBody::Inspected => Next::Return(NGX_DECLINED as ngx_int_t),
         _ if ctx.intervention_triggered => Next::Return(NGX_DECLINED as ngx_int_t),
-        // The error page of a request whose body nginx was reading: the
-        // read failed, and nginx ended the request with the error. (Waiting
-        // for the body, which will not come, left the request hanging.)
-        RequestBody::Reading if error_page => {
-            ctx.body = RequestBody::Failed;
-            Next::ReadFailed
-        }
-        RequestBody::Reading => Next::Return(NGX_DONE as ngx_int_t),
-        RequestBody::Read => Next::InspectBody,
+        // While nginx reads the body, only the handler it calls at the end
+        // of the body runs the phases again, and that handler says `Read`
+        // first. Here with `Reading`, or after `Failed`, nginx has given
+        // up on the body and sends the request somewhere else: to the
+        // `error_page` of the error (400, 413), or, when the client left,
+        // to the location of `post_action`. No more of the body will
+        // come, and that location may pass what was read on to a backend:
+        // the rules are given it, and what they say holds there too.
+        // (Before, nothing was inspected and phase 2 did not run: with
+        // `error_page 413 = @backend`, a chunked body over
+        // `client_max_body_size` took a request past every rule of phase
+        // 2.)
+        RequestBody::Reading | RequestBody::Failed | RequestBody::Read => Next::InspectBody,
         RequestBody::NotRequested => Next::ReadBody,
     }
 }
@@ -274,15 +275,16 @@ fn request_phases(request: &Request<'_>, fallback: bool) -> ngx_int_t {
     // SAFETY: the context lives until the request pool is destroyed. Each
     // reference to it below ends before nginx is asked for the body: that
     // can call `ngx_http_modsecurity_request_read`, which reads the context.
-    match next_step(unsafe { &mut *ctx }, request.error_page()) {
+    match next_step(unsafe { &*ctx }) {
         Next::Return(rc) => return rc,
+        // A body nginx refused before this handler ran is not read by the
+        // length nginx did not accept: phase 2 runs without it.
+        Next::ReadBody if request.drop_refused_body() => {}
         Next::ReadBody => {
             // SAFETY: the access phase; only `rc` and the context, which
             // the pool keeps, are used after the call.
             let rc = unsafe { request.read_body(Some(ngx_http_modsecurity_request_read)) };
             if rc == NGX_ERROR as ngx_int_t || rc >= NGX_HTTP_SPECIAL_RESPONSE as ngx_int_t {
-                // Not a body to inspect, also when the error page of `rc`
-                // runs this handler again.
                 // SAFETY: as above; nginx is done with the call.
                 unsafe { (*ctx).body = RequestBody::Failed };
                 return rc;
@@ -304,11 +306,8 @@ fn request_phases(request: &Request<'_>, fallback: bool) -> ngx_int_t {
                 return NGX_DONE as ngx_int_t;
             }
             // nginx has the whole body.
-            // SAFETY: as above; nginx is done with the call.
-            unsafe { (*ctx).body = RequestBody::Read };
         }
         Next::InspectBody => {}
-        Next::ReadFailed => return NGX_DECLINED as ngx_int_t,
     }
 
     // SAFETY: as above.

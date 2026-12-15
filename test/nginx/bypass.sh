@@ -3,9 +3,10 @@
 # auth_request, try_files, error_page, rewrite, mirror, an `if`, a body
 # passed on unbuffered, post_action, X-Accel-Redirect, the cache, another
 # module's access handler, ...) and to send it (each method, HTTP/1.0, /0.9
-# and /2, an absolute URI, chunked, in pieces, pipelined, ...), a request
-# the rules deny gets 403 and never reaches the backend, in whole or in
-# part; and for each way to build a response (the proxy, a subrequest of
+# and /2, an absolute URI, chunked, in pieces, pipelined, with a body nginx
+# gives up on or refuses, ...), a request the rules deny gets 403 and never
+# reaches the backend, in whole or in part; and for each way to build a
+# response (the proxy, a subrequest of
 # SSI or of the addition module, an error page, gzip, sub_filter, the
 # cache, a file by sendfile or a thread pool, a range, ...), a response the
 # rules deny does not reach the client. test/nginx/bypass.py has the cases
@@ -53,6 +54,7 @@ SecResponseBodyMimeType text/plain
 SecRule ARGS_GET:attack "@streq p1" "id:1,phase:1,deny,status:403"
 SecRule REQUEST_HEADERS:X-Attack "@streq p1" "id:2,phase:1,deny,status:403"
 SecRule ARGS_POST:attack "@streq p2" "id:3,phase:2,deny,status:403"
+SecRule REQUEST_HEADERS:X-Attack "@streq p2" "id:6,phase:2,deny,status:403"
 SecRule RESPONSE_HEADERS:X-Leak "@streq bypass-secret-header" "id:4,phase:3,deny,status:403"
 SecRule RESPONSE_BODY "@contains bypass-secret-body" "id:5,phase:4,deny,status:403"
 RULES
@@ -143,6 +145,12 @@ http {
         location /accel/ { proxy_pass http://be; }
         location /internal/ { internal; proxy_pass http://be; }
 
+        # A body nginx gives up on while it reads it, and an error page
+        # that is passed to a backend.
+        location /ep413/ { client_max_body_size 20k; error_page 413 = /plain/ep413; proxy_pass http://be; }
+        location /ep413-named/ { client_max_body_size 20k; error_page 413 = @be; proxy_pass http://be; }
+        location /ep400/ { error_page 400 = /plain/ep400; proxy_pass http://be; }
+
         # A body nginx has read where ModSecurity is off (into a file
         # without a name, when it is long), and a location with ModSecurity
         # that the request goes on to.
@@ -194,6 +202,17 @@ http {
         location /static/ { sendfile off; }
         location /static-sendfile/ { sendfile on; alias $work/html/static/; }
         location /static-aio/ { aio threads; sendfile off; alias $work/html/static/; }
+    }
+
+    # The errors nginx answers with before it has a location (a body with
+    # a framing it refuses), with an error page that is passed to a backend.
+    server {
+        listen 127.0.0.1:$PORT;
+        server_name refused.test;
+        modsecurity on;
+        modsecurity_rules_file $work/rules.conf;
+        error_page 400 405 501 = /plain/refused;
+        location /plain/ { proxy_pass http://be; }
     }
 }
 CONF

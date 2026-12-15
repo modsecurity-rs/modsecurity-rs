@@ -92,13 +92,13 @@ pub enum RequestBody {
     /// Asked for, and read: ModSecurity can have it.
     Read,
     /// nginx is still reading it; the access handler runs again when it
-    /// has.
+    /// has, or when it gave up (`access::next_step`).
     Reading,
     /// Given to ModSecurity, and its request body phase run.
     Inspected,
-    /// nginx could not read it (an invalid chunked body, a client that
-    /// went away): an error ended the request, and there is nothing to
-    /// give ModSecurity, also not for its `error_page`.
+    /// nginx refused it when it was asked for (an invalid chunk in what
+    /// came with the headers), and ended the request with an error. The
+    /// `error_page` of that error is given what nginx had read.
     Failed,
     /// nginx has it in a file this module could not read: the rules have
     /// not seen it, and the request is not served, also not by the

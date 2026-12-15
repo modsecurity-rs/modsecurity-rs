@@ -537,6 +537,57 @@ impl<'r> Request<'r> {
         }
     }
 
+    /// Whether nginx refused the body of the request before the access
+    /// phase, and serves an `error_page` for it: an HTTP/1.x request with
+    /// a framing nginx does not take (`Content-Length` with
+    /// `Transfer-Encoding`, `Transfer-Encoding` on HTTP/1.0, an unknown
+    /// `Transfer-Encoding`: 400, 501), or a `TRACE` or `CONNECT` with a
+    /// body (405). If so, the length of the body is dropped.
+    ///
+    /// nginx discards the body of a request it answers itself, and not
+    /// that of one it hands to an `error_page`: the location of the page
+    /// would read it by the `Content-Length` nginx refused (a chunked body
+    /// as it is on the wire, chunk sizes and all), the rules would be
+    /// given that, and a proxy would send it on. Without a length nobody
+    /// reads it: the connection is closed after the response, and what the
+    /// client still sends is read and dropped (a lingering close, in place
+    /// of a reset over the unread body).
+    pub fn drop_refused_body(&self) -> bool {
+        // SAFETY: reads and writes of a valid request, in the access phase.
+        unsafe {
+            let r = self.as_ptr();
+            // HTTP/2 and HTTP/3 frame the body themselves. A body that is
+            // read or discarded keeps the length it has.
+            if (*r).internal() == 0
+                || (*r).http_version as u32 > NGX_HTTP_VERSION_11
+                || !(*r).request_body.is_null()
+                || (*r).discard_body() != 0
+            {
+                return false;
+            }
+            let headers = ptr::addr_of_mut!((*r).headers_in);
+            // A `Transfer-Encoding` nginx accepts is `chunked`: the header
+            // without the flag is one it refused.
+            let framing = !(*headers).transfer_encoding.is_null() && (*headers).chunked() == 0;
+            // By the request line: an `error_page` with a URI makes the
+            // request a GET.
+            let line = bytes(&(*r).request_line);
+            let method = ((*headers).content_length_n > 0 || (*headers).chunked() != 0)
+                && (line.starts_with(b"TRACE ") || line.starts_with(b"CONNECT "));
+            if !framing && !method {
+                return false;
+            }
+            (*headers).content_length = ptr::null_mut();
+            (*headers).content_length_n = -1;
+            (*headers).set_chunked(0);
+            // As nginx when it serves no `error_page`: no `100 Continue`.
+            (*r).set_expect_tested(1);
+            (*r).set_keepalive(0);
+            (*r).set_lingering_close(1);
+            true
+        }
+    }
+
     /// Releases the reference `ngx_http_read_client_request_body` took on
     /// the main request (nginx >= 0.8.11).
     ///

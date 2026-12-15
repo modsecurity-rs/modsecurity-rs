@@ -366,6 +366,38 @@ the cases now). What was the same here and is fixed:
   ModSecurity is off: ..." and "fileonly: ...". Not tested: a file that
   cannot be read (it needs a worker out of descriptors).
 
+- **A body nginx gives up on is inspected where the request goes on
+  to.** When nginx stops reading a body (a chunked or HTTP/2 body over
+  `client_max_body_size`, an invalid chunk, a client that left), it sends
+  the request to the `error_page` of the error or to the location of
+  `post_action`, with the part of the body it had read. *C module up to
+  1.0.4, and before:* nothing was inspected there and phase 2 did not
+  run. With `error_page 413 = @backend` (or `= /app$uri`), a chunked
+  request with a body over the limit reached the backend past every rule
+  of phase 2, on its headers and on its body: the rules of CRS that block
+  are of phase 2. *Now:* the rules are given the part that was read (from
+  the file, then from memory), phase 2 runs, and what it says holds on
+  the error page too: the client gets the 403 in place of the page. A
+  body that was cut may not parse (a multipart body without its last
+  boundary): a rule on `REQBODY_ERROR` then denies it. Tests: "ep413:
+  ...", "ep413-named: ...", "ep400: ...".
+- **A body nginx refused before the access phase is not read on its
+  error page.** nginx refuses a framing it does not take (`Content-Length`
+  with `Transfer-Encoding`, `Transfer-Encoding` on HTTP/1.0, an unknown
+  `Transfer-Encoding`: 400, 501) and a `TRACE` or `CONNECT` with a body
+  (405); when the error has an `error_page`, it does not discard the
+  body. *C module up to 1.0.4, and before:* this module asked for the
+  body in the location of the page, and nginx read it by the
+  `Content-Length` it had refused: of `Content-Length: 9` with a chunked
+  body, the nine bytes `9\r\nattack`, which the rules were given and a
+  proxied page sent to its backend. *Now:* the length is dropped
+  (`Request::drop_refused_body`), so nobody reads the body; phase 2 runs
+  without it, the connection is closed after the response, and what the
+  client still sends is read and dropped. Tests: "Content-Length with
+  Transfer-Encoding: ...", "an unknown Transfer-Encoding: ...",
+  "Transfer-Encoding on HTTP/1.0: ...". Not tested: `TRACE` and
+  `CONNECT`.
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

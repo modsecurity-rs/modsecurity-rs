@@ -522,6 +522,59 @@ def refused_body_cases(run):
         f"the client got {raw[:20]!r}, closed: {closed}, the backend got {run.seen(token)}",
     )
 
+    # With an `error_page` for the error, nginx sends the request on to the
+    # location of the page, with what it had read of the body. The rules
+    # of phase 2 run there, on that part. (They did not run at all.)
+    over_20k = b"y" * 30_000
+    not_a_chunk = b"ZZ\r\nxx\r\n0\r\n\r\n"
+    cases = [
+        ("ep413", "over the limit", lambda body: chunked(body + over_20k, 4000)),
+        ("ep413-named", "over the limit", lambda body: chunked(body + over_20k, 4000)),
+        # Without the last chunk and the end, then a size that is not one.
+        ("ep400", "with an invalid chunk", lambda body: chunked(body + b"y" * 12_000, 4000)[:-5] + not_a_chunk),
+    ]
+    te = ("Transfer-Encoding", "chunked")
+    for prefix, what, body in cases:
+        # The control: the request does go on to the backend of the page.
+        # (nginx then waits for the backend, which waits for a body of the
+        # length nginx announced: the client is not answered.)
+        token = run.token()
+        until_closed(run.port, post(prefix, "x", token, body(b"a=1&"), [te]), wait=1.5)
+        run.report(f"{prefix}: a chunked body {what} goes to the backend of the error page (control)", bool(run.seen(token)), "the backend got nothing")
+        token = run.token()
+        raw, _ = until_closed(run.port, post(prefix, "x", token, body(b"a=1&"), [te, ("X-Attack", "p2")]))
+        seen = run.seen(token)
+        run.report(f"{prefix}: a chunked body {what}, denied by a header in phase 2", raw.startswith(b"HTTP/1.1 403") and not seen, f"the client got {raw[:20]!r}, the backend got {seen}")
+        token = run.token()
+        raw, _ = until_closed(run.port, post(prefix, "x", token, body(b"attack=p2&"), [te]))
+        seen = run.seen(token)
+        run.report(f"{prefix}: a chunked body {what}, denied by the part that was read", raw.startswith(b"HTTP/1.1 403") and not seen, f"the client got {raw[:20]!r}, the backend got {seen}")
+
+    # A body nginx refuses before it has a location: its error page is
+    # served without the body, which would be read by a length nginx did
+    # not accept (a chunked body as it is on the wire).
+    def refused(token, in_body, headers, version="HTTP/1.1"):
+        body = b"attack=p2&id=" + in_body.encode()
+        lines = [f"POST /plain/x?id={token} {version}", "Host: refused.test", "Connection: close", f"X-Id: {token}"]
+        lines += ["Content-Type: application/x-www-form-urlencoded", f"Content-Length: {len(body)}"]
+        lines += [f"{name}: {value}" for name, value in headers]
+        return ("\r\n".join(lines) + "\r\n\r\n").encode() + body
+
+    for what, headers, version in (
+        ("Content-Length with Transfer-Encoding", [te], "HTTP/1.1"),
+        ("an unknown Transfer-Encoding", [("Transfer-Encoding", "gzip")], "HTTP/1.1"),
+        ("Transfer-Encoding on HTTP/1.0", [te], "HTTP/1.0"),
+    ):
+        token, in_body = run.token(), run.token()
+        raw, _ = until_closed(run.port, refused(token, in_body, headers, version))
+        page, body = run.seen(token), run.seen(in_body)
+        ok = raw.startswith(b"HTTP/1.1 200") and bool(page) and not body
+        run.report(f"{what}: the error page is served without the body", ok, f"the client got {raw[:20]!r}; the backend got {page}, and with the body {body}")
+        token, in_body = run.token(), run.token()
+        raw, _ = until_closed(run.port, refused(token, in_body, headers + [("X-Attack", "p2")], version))
+        seen = run.seen(token)
+        run.report(f"{what}: denied by a header in phase 2", raw.startswith(b"HTTP/1.1 403") and not seen, f"the client got {raw[:20]!r}, the backend got {seen}")
+
 
 def body_file_cases(run):
     """A body nginx keeps in a file is read through the descriptor nginx
