@@ -362,6 +362,18 @@ mod tests {
         }
     }
 
+    /// The transformations of a rule of the CRS (941110) give the tag of a
+    /// script written with full-width brackets (an argument, already
+    /// URL-decoded).
+    #[test]
+    fn a_chain_decodes_full_width_brackets() {
+        let mut value = "＜script ＞alert(1)＜/script＞".as_bytes().to_vec();
+        for name in ["utf8toUnicode", "urlDecodeUni", "htmlEntityDecode", "jsDecode", "cssDecode", "removeNulls"] {
+            value = Transformation::from_name(name).unwrap().of(&value);
+        }
+        assert_eq!(value, b"<script >alert(1)</script>");
+    }
+
     #[test]
     fn url_decode_uni_uses_the_map_of_the_context() {
         let mut map = UnicodeMap::default();

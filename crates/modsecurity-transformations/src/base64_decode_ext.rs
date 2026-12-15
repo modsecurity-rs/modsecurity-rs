@@ -20,6 +20,9 @@ mod tests {
         assert_eq!(Base64DecodeExt.of(b"Zm9v.Ym Fy"), b"foobar");
         // The URL-safe alphabet.
         assert_eq!(Base64DecodeExt.of(b"-_8="), b"\xfb\xff");
+        // The header of a JWT (URL-safe, without padding).
+        let header = b"eyJwIjoieHh-IiwiYWxnIjoibm9uZSIsInR5cCI6IkpXVCJ9";
+        assert_eq!(Base64DecodeExt.of(header), br#"{"p":"xx~","alg":"none","typ":"JWT"}"#);
     }
 
     #[test]

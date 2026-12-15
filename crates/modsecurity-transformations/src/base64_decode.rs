@@ -17,6 +17,7 @@ mod tests {
     #[test]
     fn decodes_valid_base64() {
         assert_eq!(Base64Decode.of(b"Zm9vYmFy"), b"foobar");
+        assert_eq!(Base64Decode.of(b"aGVsbG8="), b"hello");
         assert_eq!(Base64Decode.of(b"Zm9vYg=="), b"foob");
         assert_eq!(Base64Decode.of(b"Zm9v\r\nYmFy"), b"foobar");
     }
@@ -24,6 +25,7 @@ mod tests {
     #[test]
     fn leaves_invalid_base64_unchanged() {
         assert_eq!(Base64Decode.of(b"Zm9"), b"Zm9");
+        assert_eq!(Base64Decode.of(b"!!!!"), b"!!!!");
         assert_eq!(Base64Decode.of(b"not base64!"), b"not base64!");
         assert_eq!(Base64Decode.of(b"Zm9v_w=="), b"Zm9v_w==");
         assert_eq!(Base64Decode.of(b""), b"");

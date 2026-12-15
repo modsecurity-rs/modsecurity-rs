@@ -85,9 +85,8 @@ mod tests {
         assert_eq!(at("0041:42", 0x43), None);
         // The entries of another page are not this page's.
         assert_eq!(at("0041:42\n\n8888 (other)\n0043:44", 0x43), None);
-        // An entry that is not `code:byte` in hexadecimal is ignored. (C
-        // read each number as far as it could: a sign, a `0x` prefix and
-        // trailing text were accepted, and a map above ff was kept.)
+        // An entry that is not `code:byte` in hexadecimal is ignored: a
+        // sign, a `0x` prefix, trailing text, a byte above ff.
         for entry in
             ["-41:42", "0x41:0x42", "0041:-42", "0041:142", "10041:42", "zz:42", "41:", ":42", ":::", "0041:42\0"]
         {

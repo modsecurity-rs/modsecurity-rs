@@ -52,6 +52,8 @@ mod tests {
         assert_eq!(RemoveComments.of(b"a/*x*/b"), b"ab");
         assert_eq!(RemoveComments.of(b"a<!--x-->b"), b"ab");
         assert_eq!(RemoveComments.of(b"un/**/ion"), b"union");
+        assert_eq!(RemoveComments.of(b"UNION/**//**/SELECT"), b"UNIONSELECT");
+        assert_eq!(RemoveComments.of(b"foo<!-- first comment --><!-- second comment -->bar"), b"foobar");
         // `--` inside a C comment does not end it.
         assert_eq!(RemoveComments.of(b"/* -- */x"), b"x");
     }

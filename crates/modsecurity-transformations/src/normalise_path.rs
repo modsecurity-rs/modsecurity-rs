@@ -108,9 +108,15 @@ mod tests {
     #[test]
     fn back_references_do_not_go_above_the_root() {
         assert_eq!(run(b"/a/b/../c", false), b"/a/c");
-        // An absolute path that comes to its root is the root. (It was
-        // an empty path, the root slash removed as a trailing one.)
+        // An absolute path that comes to its root is the root.
         assert_eq!(run(b"/a/..", false), b"/");
+        assert_eq!(run(b"/", false), b"/");
+        assert_eq!(run(b"/.", false), b"/");
+        assert_eq!(run(b"\\", true), b"/");
+        assert_eq!(run(b"\\.", true), b"/");
+        assert_eq!(run(b"\\tmp\\..", true), b"/");
+        assert_eq!(run(b"/tmp\\..", true), b"/");
+        assert_eq!(run(b"/admin/x/..", false), b"/admin");
         assert_eq!(run(b"/a/../", false), b"/");
         assert_eq!(run(b"/..", false), b"/");
         assert_eq!(run(b"//.", false), b"/");
@@ -120,6 +126,10 @@ mod tests {
         assert_eq!(run(b"a/../b/../secret", false), b"secret");
         assert_eq!(run(b"a/../b/..", false), b"");
         assert_eq!(run(b"a/../..", false), b"..");
+        assert_eq!(run(b"a/..", false), b"");
+        assert_eq!(run(b"../a/../..", false), b"../..");
+        assert_eq!(run(b"..\\dir\\..\\..\\file", true), b"../../file");
+        assert_eq!(run(b"a\\..\\b\\..\\secret\\x", true), b"secret/x");
     }
 
     #[test]
@@ -140,15 +150,22 @@ mod tests {
         assert_eq!(run(b"/a/.../b", false), b"/a/.../b");
         assert_eq!(run(b"/a/b./c", false), b"/a/b./c");
         assert_eq!(run(b"Thanks..", false), b"Thanks..");
+        assert_eq!(run(b"a..", false), b"a..");
+        assert_eq!(run(b"/a/b../../c", false), b"/a/c");
+        assert_eq!(run(b"..\\..\\windows\\win.ini..", true), b"../../windows/win.ini..");
+        assert_eq!(run(b"\\a\\...\\b", true), b"/a/.../b");
     }
 
     #[test]
     fn every_backslash_is_a_separator_on_windows() {
         assert_eq!(run(b"a\\\\b", true), b"a/b");
-        // Runs of three or more separators used to keep their last
-        // backslash, which then did not separate segments.
+        // A run of separators of any length is one.
         assert_eq!(run(b"a\\\\\\b", true), b"a/b");
         assert_eq!(run(b"a//\\b", true), b"a/b");
+        assert_eq!(run(b"a\\//b", true), b"a/b");
+        assert_eq!(run(b"a\\\\\\\\b", true), b"a/b");
+        assert_eq!(run(b"\\\\\\", true), b"/");
+        assert_eq!(run(b"c:\\\\\\windows\\\\\\system32\\\\\\config\\\\\\sam", true), b"c:/windows/system32/config/sam");
         assert_eq!(run(b"..\\\\\\..\\\\\\windows", true), b"../../windows");
         assert_eq!(run(b"\\a\\\\\\b\\..\\c", true), b"/a/c");
     }

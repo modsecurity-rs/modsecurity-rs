@@ -14,9 +14,7 @@ const NBSP: u8 = 0xa0;
 /// is not `<` followed by `est`).
 ///
 /// The contents are generated, not hand-curated: a hand-written list drifts
-/// from the specification (that is how `&lcub;`, `&excl;` and `&Hat;` came
-/// to be missing while `&caret;`, `&hyphen;` and `&tilde;` were mapped to
-/// ASCII characters the specification does not assign them). They come
+/// from the specification. They come
 /// from `tools/gen-html-entities.py` of the original ModSecurity
 /// repository, which reads <https://html.spec.whatwg.org/entities.json> and
 /// emits a C++ table, translated to the array below. Regenerate the table
@@ -140,6 +138,33 @@ mod tests {
         assert_eq!(HtmlEntityDecode.of(b"&quot;&apos;&amp;&QUOT;&Amp;"), b"\"'&\"&");
         assert_eq!(HtmlEntityDecode.of(b"&lpar;&rpar;&sol;&bsol;"), b"()/\\");
         assert_eq!(HtmlEntityDecode.of(b"&shy;"), b"\xad");
+    }
+
+    /// The names of HTML5, with the case of the specification and in
+    /// another case; names it does not have are kept.
+    #[test]
+    fn html5_names() {
+        assert_eq!(HtmlEntityDecode.of(b"javascript&colon;alert(1)"), b"javascript:alert(1)");
+        assert_eq!(HtmlEntityDecode.of(b"it&apos;s"), b"it's");
+        assert_eq!(
+            HtmlEntityDecode.of(
+                b"&num;&dollar;&percnt;&lpar;&rpar;&ast;&plus;&comma;&period;&sol;&semi;&equals;&quest;&commat;&excl;"
+            ),
+            b"#$%()*+,./;=?@!"
+        );
+        assert_eq!(
+            HtmlEntityDecode.of(b"&lbrack;&bsol;&rbrack;&lowbar;&grave;&lbrace;&verbar;&rbrace;&Hat;"),
+            b"[\\]_`{|}^"
+        );
+        assert_eq!(
+            HtmlEntityDecode.of(b"&lcub;&rcub;&lsqb;&rsqb;&vert;&VerticalLine;&midast;&UnderBar;&DiacriticalGrave;"),
+            b"{}[]||*_`"
+        );
+        assert_eq!(HtmlEntityDecode.of(b"&NewLine;&Tab;&shy;&NonBreakingSpace;"), b"\n\t\xad\xa0");
+        assert_eq!(HtmlEntityDecode.of(b"&dollar;&lcub;jndi&colon;ldap&rcub;"), b"${jndi:ldap}");
+        assert_eq!(HtmlEntityDecode.of(b"&COLON;&Apos;"), b":'");
+        assert_eq!(HtmlEntityDecode.of(b"&caret;&hyphen;&tilde;"), b"&caret;&hyphen;&tilde;");
+        assert_eq!(HtmlEntityDecode.of(b"&ltest;&amped;&gtfoo;"), b"&ltest;&amped;&gtfoo;");
     }
 
     #[test]
