@@ -147,6 +147,10 @@ impl std::fmt::Debug for Text<'_> {
 }
 
 /// One directive of a configuration.
+///
+/// The actions of `SecRule` and `SecRuleScript` are optional: `None` when
+/// the directive has no action list, which is not the same as an empty
+/// one (`""`): `SecRuleScript` needs a list, which may be empty.
 #[derive(Debug)]
 pub enum Directive<'a> {
     /// `SecRule VARIABLES OPERATOR [ACTIONS]`
@@ -251,6 +255,13 @@ pub struct Action<'a> {
     pub span: Span,
 }
 
+/// What an action is. The grammar reads the actions whose value holds
+/// macros or names a variable (`msg`, `logdata`, `setvar`, `initcol`, ...),
+/// so that their macros are in the tree. The value of every other action
+/// is left as written, a [`Plain`](ActionKind::Plain) text: `t:none`,
+/// `ctl:ruleRemoveTargetById=1;ARGS:a`, `phase:2`, `id:1`. Their syntax is
+/// each action's, which the reader of the tree knows (the engine reads
+/// them when it builds them).
 #[derive(Debug)]
 pub enum ActionKind<'a> {
     /// `name` or `name:value`; `text` is the whole action as written.
@@ -479,7 +490,8 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
             let by = match inner.next().expect("by").as_str().to_ascii_lowercase().as_str() {
                 "id" => UpdateBy::Id,
                 "tag" => UpdateBy::Tag,
-                _ => UpdateBy::Msg,
+                "msg" => UpdateBy::Msg,
+                by => unreachable!("`update_by` is Id, Tag or Msg: {by}"),
             };
             inner.next().expect("separator");
             let selector = value(inner.next().expect("selector"), at);
