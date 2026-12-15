@@ -212,6 +212,8 @@ http {
             proxy_pass http://be;
         }
         location /nobuf-response/ { proxy_buffering off; proxy_pass http://be; }
+        # A page of the site's own for the status of an intervention.
+        location /deny-page/ { error_page 403 /static/plain.txt; proxy_pass http://be; }
         location /limit-partial/ {
             modsecurity_rules 'SecResponseBodyLimit 1000
                                SecResponseBodyLimitAction ProcessPartial';
@@ -232,6 +234,7 @@ http {
     server {
         listen 127.0.0.1:$PORT;
         server_name refused.test;
+        http2 on;
         modsecurity on;
         modsecurity_rules_file $work/rules.conf;
         error_page 400 405 501 = /plain/refused;

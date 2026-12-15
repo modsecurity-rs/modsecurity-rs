@@ -443,6 +443,47 @@ the cases now). What was the same here and is fixed:
   204, 304, 101), nor after an intervention. Test: "a response the
   backend cut short: the response body phase ran on what came".
 
+What this module did not have, with the check that shows it:
+
+- **An intervention of phase 3 and the response it replaces.** A deny or
+  a redirect of phase 3 ends the response of the backend at once: the
+  client gets the page of nginx or the `error_page` of the site, whole,
+  with `Connection: close`, and nothing of the backend's head or body,
+  also while the backend is still sending (buffered or not). Tests:
+  "deny-page: ...". Not tried: a FastCGI backend.
+- **A request nginx refuses with a 413 for its `Content-Length`** has
+  no body to read (nginx discards it): its `error_page` is served by the
+  rules, without a body. Tests: "ep413: a body over the limit by its
+  length, ...".
+- **An HTTP/2 request without `:method`** has an empty method for the
+  rules, and its error page is served by them. One without `:path` has
+  no URI to give them and is answered 500. Tests: "HTTP/2 without
+  :method: ...", "HTTP/2 without :path: not served".
+- **A request line nginx does not take** (HTTP/1.x: 400, 414, 505) is
+  answered 500 where its `error_page` is in a location with ModSecurity:
+  there is no URI to give the rules. The C module 1.0.5 runs the rules
+  on such a request and does not apply what they say; here it is not
+  served.
+- **The output of a subrequest, a file sent with `sendfile`, a cached
+  response and a range** were closed on 2026-12-11 (above).
+
+What is still open:
+
+- **`103 Early Hints`.** With nginx's `early_hints` directive (1.29.0
+  and later) the headers of a 103 that a backend sends go to the client
+  before the final response, past the rules and the audit log: nginx
+  has a filter chain of its own for them, which this module is not in.
+  The C module 1.0.5 drops the 103 unless its new directive
+  `modsecurity_early_hints pass` says otherwise. A new directive needs
+  the owner's approval; until then, do not set `early_hints` where the
+  backend is not trusted with response headers.
+- **A response the backend compressed** (`Content-Encoding: gzip`, `br`,
+  ...) is given to the rules as it is, compressed: a rule on
+  `RESPONSE_BODY` does not match its text. The C module 1.0.5 does not
+  pass such a body to the library at all, and says so in its README.
+  Both leave the text unseen; `proxy_set_header Accept-Encoding "";` in
+  the locations that are inspected keeps the backend from compressing.
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,
@@ -520,7 +561,11 @@ and "limit, ..."), `test/nginx/smoke.sh` and `test/nginx/http3.sh`.
 
   Also from nginx 1.30: the chunked filter no longer chunks a successful
   `CONNECT` (a tunnel), and `Request::http1_framing` follows it.
-- `test/nginx/bypass.sh`: 186 checks. A request the rules deny (by a
+- `test/nginx/bypass.sh`: 237 checks (186 on 2026-12-11; the cases of
+  the advisories of 1.0.5 since: a body nginx gives up on or refuses, a
+  body it read for another location, a location with rules of its own
+  behind an internal redirect, HTTP/2 without a pseudo-header, a page
+  for the status of an intervention, a response the backend cut short). A request the rules deny (by a
   query argument, a header, its body) gets 403 and never reaches the
   backend through `satisfy any`, `auth_request`, `try_files`,
   `error_page`, `rewrite`, `mirror`, an `if`, `proxy_request_buffering

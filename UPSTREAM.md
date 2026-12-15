@@ -6,15 +6,16 @@ this code, so the next check knows where to start.
 
 | Project | Branch | Started from | Commits checked through | Checked on | Issues read on |
 |---|---|---|---|---|---|
-| [owasp-modsecurity/ModSecurity](https://github.com/owasp-modsecurity/ModSecurity) | `v3/master` | v3.0.17 (`1ebdc390`) | `ce17afcd0539ab4ed83a4fbe3e53a75ab394404b` (2026-12-10) | 2026-12-11 | 2026-12-01 |
-| [owasp-modsecurity/ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx) | `master` | v1.0.4 (`28bfa42`) | `e661e1231f110450a1df45e6fa258f2d2114b397` (2026-12-10) | 2026-12-11 | 2026-12-01 |
-| [libinjection/libinjection](https://github.com/libinjection/libinjection) | `main` | v4.0.3 (data and tests) | `40946c5c6a0800a6d6c77d829635e66a6353a934` (v4.0.3, 2026-11-23) | 2026-12-11 | not read |
-| [owasp-modsecurity/secrules-language-tests](https://github.com/owasp-modsecurity/secrules-language-tests) | `master` | `f73c730` | `f73c73027ef49ccf99c7911744929a71d15ff419` (2026-09-29) | 2026-12-11 | not read |
+| [owasp-modsecurity/ModSecurity](https://github.com/owasp-modsecurity/ModSecurity) | `v3/master` | v3.0.17 (`1ebdc390`) | `98f35453fc7e555bf7e2a1ed663e4b908bbada55` (v3.0.18, 2026-12-14) | 2026-12-15 | 2026-12-01 |
+| [owasp-modsecurity/ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx) | `master` | v1.0.4 (`28bfa42`) | `8fc992d721b82261831f986d76187aa57d84ec95` (v1.0.5, 2026-12-14) | 2026-12-15 | 2026-12-01 |
+| [libinjection/libinjection](https://github.com/libinjection/libinjection) | `main` | v4.0.3 (data and tests) | `40946c5c6a0800a6d6c77d829635e66a6353a934` (v4.0.3, 2026-11-23) | 2026-12-15 | not read |
+| [owasp-modsecurity/secrules-language-tests](https://github.com/owasp-modsecurity/secrules-language-tests) | `master` | `f73c730` | `f73c73027ef49ccf99c7911744929a71d15ff419` (2026-09-29) | 2026-12-15 | not read |
 
 What each row covers:
 
-- **ModSecurity** (`crates/`, except `crates/libinjection`). The 37
-  commits after v3.0.17 were checked. `test/test-cases/regression` and
+- **ModSecurity** (`crates/`, except `crates/libinjection`). The
+  commits after v3.0.17 were checked: 37 up to 2026-12-10, and the 67 of
+  3.0.18, with its 18 security advisories. `test/test-cases/regression` and
   `test/test-cases/data` are the library's of the commit in the table,
   plus this project's own files (`diff -rq` against a checkout shows
   them); `modsecurity.conf-recommended` is the library's. One case
@@ -23,14 +24,20 @@ What each row covers:
   in the rule must not crash") expects the rule `SecRule IP:/x(/` to
   load and match nothing; here it expects the configuration to be
   refused, as every selector whose regular expression does not compile
-  is (`MIGRATION.md`, "Invalid regular expressions in selectors"). What the check
+  is (`MIGRATION.md`, "Invalid regular expressions in selectors"). What the checks
   changed here is in `MIGRATION.md`, "Changes of the C++ library after
-  3.0.17 that are here too".
+  3.0.17 that are here too" and "The advisories of 3.0.18".
 - **ModSecurity-nginx** (`connectors/nginx`). Every commit after v1.0.4
   was checked: the seven before 2026-11-20 change `README.md` and
-  `SECURITY.md` only. What the check changed here is in
-  `connectors/nginx/MIGRATION.md`, "Fixes of the C module after 1.0.4
-  that are here too".
+  `SECURITY.md` only; the 102 of 1.0.5, with its 12 security
+  advisories, were each tried against this module through nginx. The
+  module's own tests (`tests/*.t`, Perl) are read for their cases and
+  not run: the cases are in `test/nginx/bypass.sh`. What the checks
+  changed here is in `connectors/nginx/MIGRATION.md`, "Fixes of the C
+  module after 1.0.4 that are here too" and "The advisories of
+  ModSecurity-nginx 1.0.5". One thing of 1.0.5 is not here: its new
+  directive `modsecurity_early_hints` (a new directive needs the
+  owner's approval).
 - **libinjection** (`crates/libinjection`). The SQL injection detector is
   a reimplementation that keeps libinjection's tokenizer, folding and
   data: its keyword table and fingerprints, the test suites in

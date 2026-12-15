@@ -79,6 +79,20 @@ class Backend(http.server.BaseHTTPRequestHandler):
             return self.reply(404, b"backend 404\n")
         if name.endswith("/secret-header"):
             return self.reply(200, b"ok\n", [("X-Leak", SECRET_HEADER.decode())])
+        if name.endswith("/secret-header-big"):
+            # The refused header, then a long body in pieces.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("X-Leak", SECRET_HEADER.decode())
+            self.end_headers()
+            try:
+                for _ in range(40):
+                    self.wfile.write(b"filler line of the long response\n" * 250)
+                    self.wfile.flush()
+                    time.sleep(0.01)
+            except OSError:
+                pass
+            return None
         if name.endswith("/secret-body"):
             return self.reply(200, b"it holds " + SECRET_BODY + b" in its text\n")
         if name.endswith("/no-content"):
@@ -552,6 +566,18 @@ def refused_body_cases(run):
         seen = run.seen(token)
         run.report(f"{prefix}: a chunked body {what}, denied by the part that was read", raw.startswith(b"HTTP/1.1 403") and not seen, f"the client got {raw[:20]!r}, the backend got {seen}")
 
+    # A body over the limit by its Content-Length is refused before it is
+    # read, and discarded: the error page is served without it, by the
+    # rules.
+    for prefix in ("ep413", "ep413-named"):
+        token = run.token()
+        response = Response(until_closed(run.port, post(prefix, "x", token, b"a=1&" + over_20k))[0])
+        run.report(f"{prefix}: a body over the limit by its length, the error page is served", response.status == 200 and bool(run.seen(token)), f"status {response.status}")
+        token = run.token()
+        response = Response(until_closed(run.port, post(prefix, "x", token, b"a=1&" + over_20k, [("X-Attack", "p2")]))[0])
+        seen = run.seen(token)
+        run.report(f"{prefix}: a body over the limit by its length, denied by a header in phase 2", response.status == 403 and not seen, f"status {response.status}, the backend got {seen}")
+
     # A body nginx refuses before it has a location: its error page is
     # served without the body, which would be read by a length nginx did
     # not accept (a chunked body as it is on the wire).
@@ -576,6 +602,61 @@ def refused_body_cases(run):
         raw, _ = until_closed(run.port, refused(token, in_body, headers + [("X-Attack", "p2")], version))
         seen = run.seen(token)
         run.report(f"{what}: denied by a header in phase 2", raw.startswith(b"HTTP/1.1 403") and not seen, f"the client got {raw[:20]!r}, the backend got {seen}")
+
+
+def http2_frames(port, headers):
+    """Sends one HTTP/2 request of `headers` (name, value pairs, as they
+    are: a pseudo-header can be left out) and gives the status of the
+    response, or None."""
+    def literal(name, value):
+        return b"\x00" + bytes([len(name)]) + name + bytes([len(value)]) + value
+
+    def frame(kind, flags, stream, payload):
+        return len(payload).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + payload
+
+    block = b"".join(literal(name.encode(), value.encode()) for name, value in headers)
+    # The preface, SETTINGS, and HEADERS with END_HEADERS and END_STREAM.
+    raw, _ = until_closed(port, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + frame(4, 0, 0, b"") + frame(1, 0x5, 1, block), wait=1.5)
+    at = 0
+    while at + 9 <= len(raw):
+        size, kind = int.from_bytes(raw[at:at + 3], "big"), raw[at + 3]
+        payload = raw[at + 9:at + 9 + size]
+        at += 9 + size
+        if kind == 1 and payload:
+            # `:status`, as nginx writes it: indexed, or a literal for
+            # index 8 (":status: 200").
+            indexed = {0x88: 200, 0x89: 204, 0x8C: 400, 0x8D: 404, 0x8E: 500}.get(payload[0])
+            if indexed:
+                return indexed
+            if payload[0] in (0x48, 0x08) and len(payload) > 2:
+                return int(payload[2:2 + payload[1]])
+    return None
+
+
+def http2_malformed_cases(run):
+    """An HTTP/2 request nginx refuses for its pseudo-headers, with an
+    error page that goes to a backend: nginx has no method (or no path)
+    for it, and the rules still run."""
+    def headers(token, without, extra=()):
+        all_of = [(":method", "GET"), (":path", f"/plain/x?id={token}"), (":scheme", "http"), (":authority", "refused.test")]
+        return [h for h in all_of if h[0] != without] + [("x-id", token)] + list(extra)
+
+    token = run.token()
+    status = http2_frames(run.port, headers(token, None))
+    run.report("HTTP/2 by hand: let through (control)", status == 200 and bool(run.seen(token)), f"status {status}")
+    token = run.token()
+    status = http2_frames(run.port, headers(token, ":method"))
+    run.report("HTTP/2 without :method: the error page is served", status == 200 and bool(run.seen(token)), f"status {status}, the backend got {run.seen(token)}")
+    token = run.token()
+    status = http2_frames(run.port, headers(token, ":method", [("x-attack", "p1")]))
+    seen = run.seen(token)
+    run.report("HTTP/2 without :method: denied by a header", status == 403 and not seen, f"status {status}, the backend got {seen}")
+    # Without a path there is no URI to give the rules: the request is not
+    # served.
+    token = run.token()
+    status = http2_frames(run.port, headers(token, ":path"))
+    seen = run.seen(token)
+    run.report("HTTP/2 without :path: not served", status == 500 and not seen, f"status {status}, the backend got {seen}")
 
 
 def other_rules_cases(run):
@@ -714,6 +795,20 @@ def response_cases(run):
     run.report("big response: the refused text itself is not sent", SECRET_BODY not in response.text, "the client got the refused text")
 
 
+def deny_page_cases(run):
+    """An intervention of phase 3 with an `error_page` for its status: the
+    client gets the page, whole, with the status, and nothing of the
+    response that was denied (its head, its body), also when the backend
+    is still sending it."""
+    page = b"a file the rules have nothing against, long enough for a range\n"
+    for path in ("secret-header", "secret-header-big"):
+        token = run.token()
+        raw, closed = until_closed(run.port, get("deny-page", path, token))
+        response = Response(raw)
+        ok = response.status == 403 and response.body == page and SECRET_HEADER not in raw and b"filler line" not in raw and closed
+        run.report(f"deny-page: {path}, the page of the site in its place", ok, f"status {response.status}, {len(raw)} bytes, closed: {closed}")
+
+
 def held_cases(run):
     """A response is held until the rules have seen its body: what they
     let through comes whole and unchanged, and what is over
@@ -785,10 +880,12 @@ def main():
         return 0
     run = Run(int(sys.argv[2]), int(sys.argv[3]))
     request_cases(run, "has-access-module" in sys.argv[4:])
+    http2_malformed_cases(run)
     other_rules_cases(run)
     refused_body_cases(run)
     body_file_cases(run)
     response_cases(run)
+    deny_page_cases(run)
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:
         print(f"FAIL   {name}: listed as known to fail, but no check has this name")
