@@ -27,6 +27,9 @@ Dependencies point one way. `native` and `codec` are at the bottom;
 `types` is beside them, on nothing;
 `transformations`, `operators`, `body` and `collections` are on those; the engine is on all of them and on
 `seclang`; `capi` and the nginx connector are on the engine.
+`crates/modsecurity/tests/dependency_graph.rs` holds this graph and fails
+when a crate gains or loses a dependency on another crate of the
+workspace.
 
 The root `Cargo.toml` is the workspace only. Below, a path that starts
 with `src/` is in the engine, `crates/modsecurity/src/`.
