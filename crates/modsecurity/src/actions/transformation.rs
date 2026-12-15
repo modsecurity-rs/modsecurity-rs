@@ -15,7 +15,7 @@ use crate::utils::system::find_resource;
 pub struct Transformation {
     /// The name as written in the rule (e.g. `t:lowerCase`), which the
     /// debug log and the transformation paths print.
-    name: String,
+    name: Box<str>,
     kind: Kind,
 }
 
@@ -28,7 +28,7 @@ enum Kind {
 
 impl Transformation {
     pub fn new(kind: TransformationKind, name: &str) -> Self {
-        Transformation { name: name.to_string(), kind: Kind::BuiltIn(kind) }
+        Transformation { name: name.into(), kind: Kind::BuiltIn(kind) }
     }
 
     /// The transformation `name` (`lowercase`, `urlDecodeUni`, ..., in any
@@ -46,7 +46,7 @@ impl Transformation {
             return Err(format!("t:lua: Script not found: {}", lookup.looked_at));
         };
         let lua = LuaTransformation::load(&script).map_err(|e| format!("t:lua: {}", e))?;
-        Ok(Transformation { name: name.to_string(), kind: Kind::Lua(lua) })
+        Ok(Transformation { name: name.into(), kind: Kind::Lua(lua) })
     }
 
     pub fn is_none(&self) -> bool {
@@ -54,10 +54,10 @@ impl Transformation {
     }
 
     /// Whether what the transformation gives for a value is known when
-    /// the rules are loaded: not `urlDecodeUni`, which depends on
-    /// `SecUnicodeMapFile`, and not a script.
+    /// the rules are loaded: not one that uses its context (`urlDecodeUni`
+    /// depends on `SecUnicodeMapFile`), and not a script.
     pub(crate) fn is_known_at_load(&self) -> bool {
-        matches!(self.kind, Kind::BuiltIn(kind) if kind != TransformationKind::UrlDecodeUni)
+        matches!(self.kind, Kind::BuiltIn(kind) if !kind.uses_context())
     }
 
     /// Whether the transformation gives back unchanged every value whose

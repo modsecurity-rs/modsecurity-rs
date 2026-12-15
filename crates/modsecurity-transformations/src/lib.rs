@@ -131,55 +131,104 @@ pub enum Transformation {
 
 use Transformation as T;
 
-/// The names a rule may give after `t:`, in lower case.
-const NAMES: &[(&str, Transformation)] = &[
-    ("base64decode", T::Base64Decode),
-    ("base64decodeext", T::Base64DecodeExt),
-    ("base64encode", T::Base64Encode),
-    ("cmdline", T::CmdLine),
-    ("compresswhitespace", T::CompressWhitespace),
-    ("cssdecode", T::CssDecode),
-    ("escapeseqdecode", T::EscapeSeqDecode),
-    ("hexdecode", T::HexDecode),
-    ("hexencode", T::HexEncode),
-    ("htmlentitydecode", T::HtmlEntityDecode),
-    ("jsdecode", T::JsDecode),
-    ("length", T::Length),
-    ("lowercase", T::LowerCase),
-    ("md5", T::Md5),
-    ("none", T::None),
-    ("normalisepath", T::NormalisePath),
-    ("normalizepath", T::NormalisePath),
-    ("normalisepathwin", T::NormalisePathWin),
-    ("normalizepathwin", T::NormalisePathWin),
-    ("parityeven7bit", T::ParityEven7bit),
-    ("parityodd7bit", T::ParityOdd7bit),
-    ("parityzero7bit", T::ParityZero7bit),
-    ("removecomments", T::RemoveComments),
-    ("removecommentschar", T::RemoveCommentsChar),
-    ("removenulls", T::RemoveNulls),
-    ("removewhitespace", T::RemoveWhitespace),
-    ("replacecomments", T::ReplaceComments),
-    ("replacenulls", T::ReplaceNulls),
-    ("sha1", T::Sha1),
-    ("sqlhexdecode", T::SqlHexDecode),
-    ("trim", T::Trim),
-    ("trimleft", T::TrimLeft),
-    ("trimright", T::TrimRight),
-    ("uppercase", T::UpperCase),
-    ("urldecode", T::UrlDecode),
-    ("urldecodeuni", T::UrlDecodeUni),
-    ("urlencode", T::UrlEncode),
-    ("utf8tounicode", T::Utf8ToUnicode),
-];
-
 impl Transformation {
+    /// Every transformation, in the order of their names.
+    pub const ALL: &[Transformation] = &[
+        T::Base64Decode,
+        T::Base64DecodeExt,
+        T::Base64Encode,
+        T::CmdLine,
+        T::CompressWhitespace,
+        T::CssDecode,
+        T::EscapeSeqDecode,
+        T::HexDecode,
+        T::HexEncode,
+        T::HtmlEntityDecode,
+        T::JsDecode,
+        T::Length,
+        T::LowerCase,
+        T::Md5,
+        T::None,
+        T::NormalisePath,
+        T::NormalisePathWin,
+        T::ParityEven7bit,
+        T::ParityOdd7bit,
+        T::ParityZero7bit,
+        T::RemoveComments,
+        T::RemoveCommentsChar,
+        T::RemoveNulls,
+        T::RemoveWhitespace,
+        T::ReplaceComments,
+        T::ReplaceNulls,
+        T::Sha1,
+        T::SqlHexDecode,
+        T::Trim,
+        T::TrimLeft,
+        T::TrimRight,
+        T::UpperCase,
+        T::UrlDecode,
+        T::UrlDecodeUni,
+        T::UrlEncode,
+        T::Utf8ToUnicode,
+    ];
+
     /// The transformation a rule names after `t:` (`lowercase`,
     /// `urlDecodeUni`, ...), whatever its case; `None` for an unknown
-    /// name.
+    /// name. `normalizePath` and `normalizePathWin` are also accepted.
     pub fn from_name(name: &str) -> Option<Transformation> {
-        let name = name.to_ascii_lowercase();
-        NAMES.iter().find(|(n, _)| *n == name).map(|&(_, t)| t)
+        let alias = [("normalizePath", T::NormalisePath), ("normalizePathWin", T::NormalisePathWin)];
+        let mut names = Self::ALL.iter().map(|&t| (t.name(), t)).chain(alias);
+        names.find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, t)| t)
+    }
+
+    /// The name of the transformation as the SecLang reference spells it
+    /// (`urlDecodeUni`, `utf8toUnicode`), without `t:`.
+    pub fn name(self) -> &'static str {
+        match self {
+            T::Base64Decode => "base64Decode",
+            T::Base64DecodeExt => "base64DecodeExt",
+            T::Base64Encode => "base64Encode",
+            T::CmdLine => "cmdLine",
+            T::CompressWhitespace => "compressWhitespace",
+            T::CssDecode => "cssDecode",
+            T::EscapeSeqDecode => "escapeSeqDecode",
+            T::HexDecode => "hexDecode",
+            T::HexEncode => "hexEncode",
+            T::HtmlEntityDecode => "htmlEntityDecode",
+            T::JsDecode => "jsDecode",
+            T::Length => "length",
+            T::LowerCase => "lowercase",
+            T::Md5 => "md5",
+            T::None => "none",
+            T::NormalisePath => "normalisePath",
+            T::NormalisePathWin => "normalisePathWin",
+            T::ParityEven7bit => "parityEven7bit",
+            T::ParityOdd7bit => "parityOdd7bit",
+            T::ParityZero7bit => "parityZero7bit",
+            T::RemoveComments => "removeComments",
+            T::RemoveCommentsChar => "removeCommentsChar",
+            T::RemoveNulls => "removeNulls",
+            T::RemoveWhitespace => "removeWhitespace",
+            T::ReplaceComments => "replaceComments",
+            T::ReplaceNulls => "replaceNulls",
+            T::Sha1 => "sha1",
+            T::SqlHexDecode => "sqlHexDecode",
+            T::Trim => "trim",
+            T::TrimLeft => "trimLeft",
+            T::TrimRight => "trimRight",
+            T::UpperCase => "uppercase",
+            T::UrlDecode => "urlDecode",
+            T::UrlDecodeUni => "urlDecodeUni",
+            T::UrlEncode => "urlEncode",
+            T::Utf8ToUnicode => "utf8toUnicode",
+        }
+    }
+
+    /// Whether what the transformation gives for a value depends on the
+    /// [`Context`] (the unicode map of `t:urlDecodeUni`), and not only on
+    /// the value.
+    pub fn uses_context(self) -> bool {
+        self == T::UrlDecodeUni
     }
 
     /// Transforms `value` in place.
@@ -244,9 +293,16 @@ mod tests {
         assert_eq!(Transformation::from_name("cmdLine"), Some(T::CmdLine));
         assert_eq!(Transformation::from_name("trimLeftX"), None);
         assert_eq!(Transformation::from_name("transformation"), None);
-        // Names are unique, and in lower case.
+        assert_eq!(Transformation::from_name("NORMALISEPATH"), Some(T::NormalisePath));
+        // Every transformation is in ALL once, and its name finds it.
         let mut seen = std::collections::HashSet::new();
-        assert!(NAMES.iter().all(|(n, _)| seen.insert(*n) && *n == n.to_ascii_lowercase()));
+        for &t in Transformation::ALL {
+            assert!(seen.insert(t), "{t:?}");
+            assert_eq!(Transformation::from_name(t.name()), Some(t));
+            assert_eq!(Transformation::from_name(&t.name().to_ascii_uppercase()), Some(t));
+        }
+        assert_eq!(Transformation::ALL.len(), 36);
+        assert!(Transformation::ALL.is_sorted_by_key(|t| t.name().to_ascii_lowercase()));
     }
 
     #[test]
@@ -307,7 +363,8 @@ mod tests {
         }
         let mut map = UnicodeMap::default();
         map.set(0x0041, b'Z');
-        for &(name, t) in NAMES {
+        for &t in Transformation::ALL {
+            let name = t.name();
             for input in &inputs {
                 for context in [Context::default(), Context { unicode_map: Some(&map) }] {
                     let mut v = input.clone();

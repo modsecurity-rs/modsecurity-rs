@@ -166,14 +166,15 @@ impl Transformation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Context, NAMES, UnicodeMap};
+    use crate::{Context, UnicodeMap};
 
     /// Applies every transformation to `value`: one that is said to leave
     /// it unchanged must.
     fn check(value: &[u8], map: &UnicodeMap, skipped: &mut [u64]) {
         let classes = Classes::of(value);
         assert_eq!(classes.is_plain(), value.iter().all(u8::is_ascii_alphanumeric));
-        for (i, &(name, t)) in NAMES.iter().enumerate() {
+        for (i, &t) in Transformation::ALL.iter().enumerate() {
+            let name = t.name();
             if classes.is_plain() && t.keeps_plain() {
                 let mut transformed = value.to_vec();
                 t.apply(&mut transformed, &Context { unicode_map: Some(map) });
@@ -195,7 +196,7 @@ mod tests {
     fn a_transformation_said_to_leave_a_value_unchanged_does() {
         let mut map = UnicodeMap::default();
         map.set(0x0391, b'A');
-        let mut skipped = vec![0u64; NAMES.len()];
+        let mut skipped = vec![0u64; Transformation::ALL.len()];
 
         // Every value of up to two bytes.
         check(b"", &map, &mut skipped);
@@ -289,7 +290,8 @@ mod tests {
 
         // The test means something: each transformation that can be
         // skipped was, on some value.
-        for (i, &(name, t)) in NAMES.iter().enumerate() {
+        for (i, &t) in Transformation::ALL.iter().enumerate() {
+            let name = t.name();
             let never = !t.leaves_unchanged(Classes(0));
             assert_eq!(skipped[i] == 0, never, "t:{name}");
         }
