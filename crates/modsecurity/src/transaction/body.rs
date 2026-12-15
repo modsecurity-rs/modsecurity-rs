@@ -17,10 +17,7 @@ impl Transaction<'_> {
     /// `ctl:requestBodyProcessor`, or the one of the Content-Type. `None`:
     /// nothing is known about the body, and it is not parsed.
     fn request_body_processor(&self) -> Option<BodyProcessor> {
-        // Without libxml2 a body chosen as XML is parsed according to its
-        // type.
-        let chosen = self.body.chosen.filter(|&p| cfg!(feature = "libxml2") || p != BodyProcessor::Xml);
-        chosen.or(self.body.from_content_type)
+        self.body.chosen.or(self.body.from_content_type)
     }
 
     /// Parses the request body with its processor, and sets `REQBODY_ERROR`
@@ -32,8 +29,16 @@ impl Transaction<'_> {
         let over_limit = self.request_body_over_no_files_limit();
         match self.request_body_processor() {
             Some(BodyProcessor::Xml | BodyProcessor::Json) if over_limit => {}
+            // Without the library the body cannot be read, and a body that
+            // was not read is an error like one that is not well-formed: left
+            // unset, every XML body would pass the rules unseen (an empty one
+            // too, which libxml2 refuses as a document).
             #[cfg(not(feature = "libxml2"))]
-            Some(BodyProcessor::Xml) => {}
+            Some(BodyProcessor::Xml) => {
+                let reason = "XML support was not enabled";
+                crate::ms_dbg!(self, 2, "XML parsing error: {}, the request body was not parsed", reason);
+                self.set_reqbody_result("XML parsing error: ", Err(reason.to_string()));
+            }
             #[cfg(feature = "libxml2")]
             Some(BodyProcessor::Xml) => {
                 self.body.parsed = Some(ParsedBody::Xml);

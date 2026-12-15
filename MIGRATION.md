@@ -2372,6 +2372,19 @@ this code did not have. The connector's are in
   are no longer refused. Tests: upstream's
   `variable-MULTIPART_UNMATCHED_BOUNDARY.json` (8 cases failed);
   `multipart::tests::unmatched_boundary`.
+- **GHSA-w9w4-g8f2-6x2w, a body for a processor that is not built in.**
+  Old: in a build without libxml2 (`--no-default-features`), a body that
+  `ctl:requestBodyProcessor=XML` chose was read by its Content-Type
+  instead: `application/xml` has no processor, so the body was not parsed,
+  `REQBODY_ERROR` stayed 0 and no rule saw its content. New: the body is
+  an error, as one that is not well-formed is: `REQBODY_ERROR` and
+  `REQBODY_PROCESSOR_ERROR` are 1 and both messages are `XML parsing
+  error: XML support was not enabled`; an empty body too, which libxml2
+  refuses as a document. A body over `SecRequestBodyNoFilesLimit` keeps
+  the error of the limit. The default build has libxml2 and is not
+  changed. Tests: upstream's `request-body-parser-without-library.json`
+  (five cases failed in the build without libxml2).
+
 ## Verification
 
 - **Regression suite** (`test/test-cases/regression`, 801 cases): 788 pass,
