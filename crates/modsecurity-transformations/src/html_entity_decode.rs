@@ -10,9 +10,8 @@ const NBSP: u8 = 0xa0;
 /// The named entities of `t:htmlEntityDecode`: `(name, character)`.
 ///
 /// A name is compared case-insensitively with the whole name in the input:
-/// the lengths must be equal. Earlier implementations compared only as many
-/// bytes as the table's name has (`strncasecmp`), which decoded prefixes:
-/// `&ltest;` became `<` and lost `est` (GHSA-cxqf-vgrr-xxrv).
+/// the lengths must be equal, so that a prefix is not decoded (`&ltest;`
+/// is not `<` followed by `est`).
 ///
 /// The contents are generated, not hand-curated: a hand-written list drifts
 /// from the specification (that is how `&lcub;`, `&excl;` and `&Hat;` came

@@ -129,10 +129,8 @@ mod tests {
         assert_eq!(run(b"/a/b", false), b"/a/b");
     }
 
-    /// Only `..` is a back reference. (A name that ends in two dots was
-    /// one too, and took the segment before it: `/etc/passwd..` was `/etc`,
-    /// and a rule on the normalised path did not see `passwd`;
-    /// GHSA-367x-ppw2-2mrv.)
+    /// Only `..` is a back reference: a name that ends in two dots is a
+    /// name, and does not take the segment before it.
     #[test]
     fn a_name_that_ends_in_dots_is_a_name() {
         assert_eq!(run(b"/etc/passwd..", false), b"/etc/passwd..");
