@@ -84,4 +84,20 @@ mod tests {
         assert!(!eval(&DetectSQLi::new(), b"hello"));
         assert!(!eval(&DetectXSS::new(), b"hello"));
     }
+
+    /// The operators say that a plain value cannot match, so that the
+    /// engine does not give them one; a detector put in their place says
+    /// nothing (the failing one matches `hello`).
+    #[test]
+    fn a_plain_value_is_not_given_to_libinjection() {
+        use crate::Operator;
+        assert!(DetectSQLi::new().never_matches_plain());
+        assert!(DetectXSS::new().never_matches_plain());
+        assert!(!DetectSQLi::with_detector(|_| Detection::ParserError).never_matches_plain());
+        assert!(!DetectXSS::with_detector(|_| Detection::ParserError).never_matches_plain());
+        for plain in [&b""[..], b"1union", b"select", b"onerror", b"0x1f", b"Zz09"] {
+            assert!(!eval(&DetectSQLi::new(), plain));
+            assert!(!eval(&DetectXSS::new(), plain));
+        }
+    }
 }

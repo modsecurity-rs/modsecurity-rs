@@ -24,6 +24,8 @@ fn the_rules_that_skip_plain_values() {
         SecRule ARGS "@rx <script" "id:1,phase:1,deny"
         SecRule ARGS "@rx (?i)union\s+select" "id:2,phase:1,deny,t:none,t:urlDecodeUni,t:lowercase,t:cmdLine"
         SecRule ARGS "@pm /etc/passwd ../" "id:3,phase:1,deny"
+        SecRule ARGS "@detectSQLi" "id:4,phase:1,deny,t:none,t:urlDecodeUni"
+        SecRule ARGS "@detectXSS" "id:5,phase:1,deny"
 
         SecRule ARGS "@rx select" "id:10,phase:1,deny"
         SecRule ARGS "!@rx <script" "id:11,phase:1,deny"
@@ -33,8 +35,10 @@ fn the_rules_that_skip_plain_values() {
         SecRule ARGS "@pm passwd ../" "id:15,phase:1,deny"
         SecRule ARGS "@contains <script" "id:16,phase:1,deny"
         SecRule ARGS "@rx ^$" "id:17,phase:1,deny"
+        SecRule ARGS "!@detectSQLi" "id:18,phase:1,deny"
+        SecRule ARGS "@detectXSS" "id:19,phase:1,deny,t:base64Decode"
     "#;
-    assert_eq!(skipping(conf), [1, 2, 3]);
+    assert_eq!(skipping(conf), [1, 2, 3, 4, 5]);
 }
 
 /// The same rules with the debug log at level 9, where every value is
@@ -64,6 +68,9 @@ fn a_transaction_cannot_tell() {
         SecRule ARGS "!@rx ^\w+$" "id:5,phase:2,pass,log,setvar:tx.odd=+1"
         SecRule &ARGS "@gt 0" "id:6,phase:2,pass,log,ctl:ruleRemoveTargetById=7;ARGS:b"
         SecRule ARGS "@rx =" "id:7,phase:2,pass,log,setvar:tx.eq=+1"
+        SecRule ARGS|ARGS_NAMES "@detectSQLi" "id:9,phase:2,pass,log,capture,setvar:tx.sqli=%{tx.0}"
+        SecRule ARGS|ARGS_NAMES "@detectXSS" "id:10,phase:2,pass,log,t:htmlEntityDecode,setvar:tx.xss=+1"
+        SecRule ARGS "!@detectXSS" "id:11,phase:2,pass,log,setvar:tx.inert=+1"
         SecRule TX:score "@ge 5" "id:8,phase:2,deny,status:403"
     "#;
     let (gated, every) = (load(conf), load(&with_every_value(conf)));
@@ -74,6 +81,7 @@ fn a_transaction_cannot_tell() {
         "a=..%2F..%2Fetc%2Fpasswd&b=x%3Dy&c=x%3Dy",
         "a=&b=%20&=c&d",
         "%3Cscript=1&a=10-20&ab=3-4",
+        "a=1%27+OR+%271%27%3D%271&b=1union&select=x+onerror%3Dalert(1)&c=union",
     ] {
         let scenario = Scenario {
             uri: "/form?q=plain&r=not%20plain",

@@ -7,6 +7,9 @@ use crate::{Context, Operator};
 #[derive(Debug)]
 pub struct DetectXSS {
     detect: XssDetector,
+    /// The detector is libinjection's, and not one a test put in its
+    /// place: what is known of libinjection's holds.
+    is_libinjection: bool,
 }
 
 impl Default for DetectXSS {
@@ -18,18 +21,26 @@ impl Default for DetectXSS {
 impl DetectXSS {
     /// The operator, detecting with libinjection.
     pub fn new() -> Self {
-        Self::with_detector(detect_xss)
+        DetectXSS { detect: detect_xss, is_libinjection: true }
     }
 
     /// The operator, detecting with `detect`.
     pub fn with_detector(detect: XssDetector) -> Self {
-        DetectXSS { detect }
+        DetectXSS { detect, is_libinjection: false }
     }
 }
 
 impl Operator for DetectXSS {
     fn name(&self) -> &'static str {
         "DetectXSS"
+    }
+
+    /// libinjection finds nothing in a value of letters and digits only:
+    /// it has no `<` and no `=`, without which the detector finds nothing
+    /// (`nothing_is_found_without_a_tag_or_an_attribute_value` in the
+    /// libinjection crate).
+    fn never_matches_plain(&self) -> bool {
+        self.is_libinjection
     }
 
     fn resolve_match_message(&self, _param: &[u8], _key: &[u8], _value: &[u8]) -> Vec<u8> {

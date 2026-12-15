@@ -6,6 +6,9 @@ use crate::{Context, Operator};
 #[derive(Debug)]
 pub struct DetectSQLi {
     detect: SqliDetector,
+    /// The detector is libinjection's, and not one a test put in its
+    /// place: what is known of libinjection's holds.
+    is_libinjection: bool,
 }
 
 impl Default for DetectSQLi {
@@ -17,18 +20,26 @@ impl Default for DetectSQLi {
 impl DetectSQLi {
     /// The operator, detecting with libinjection.
     pub fn new() -> Self {
-        Self::with_detector(detect_sqli)
+        DetectSQLi { detect: detect_sqli, is_libinjection: true }
     }
 
     /// The operator, detecting with `detect`.
     pub fn with_detector(detect: SqliDetector) -> Self {
-        DetectSQLi { detect }
+        DetectSQLi { detect, is_libinjection: false }
     }
 }
 
 impl Operator for DetectSQLi {
     fn name(&self) -> &'static str {
         "DetectSQLi"
+    }
+
+    /// libinjection finds nothing in a value of letters and digits only:
+    /// it is numbers and at most one word, which is no known fingerprint
+    /// (`a_value_of_letters_and_digits_is_never_sqli` in the libinjection
+    /// crate).
+    fn never_matches_plain(&self) -> bool {
+        self.is_libinjection
     }
 
     fn resolve_match_message(&self, _param: &[u8], _key: &[u8], _value: &[u8]) -> Vec<u8> {
