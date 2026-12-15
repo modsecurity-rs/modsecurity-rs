@@ -4,16 +4,10 @@
 /// Sets the high bit of every byte so that the byte has even
 /// (`even == true`) or odd parity.
 fn set_parity(value: &mut [u8], even: bool) {
-    for uc in value.iter_mut() {
-        let x = *uc;
-        let mut p = x ^ (x >> 4);
-        p &= 0xf;
-        let odd_ones = (0x6996u32 >> p) & 1 != 0;
-        if odd_ones == even {
-            *uc = x | 0x80;
-        } else {
-            *uc = x & 0x7f;
-        }
+    for byte in value {
+        // The high bit of the input counts too (see the tests).
+        let odd_ones = byte.count_ones() % 2 == 1;
+        *byte = if odd_ones == even { *byte | 0x80 } else { *byte & 0x7f };
     }
 }
 
@@ -72,6 +66,22 @@ mod tests {
 
     /// For 7-bit input. (The high bit of the input counts in the parity,
     /// so for bytes above 0x7f the result is the opposite: see `parity`.)
+    #[test]
+    fn gives_what_the_bit_trick_gives() {
+        fn reference(x: u8, even: bool) -> u8 {
+            let p = (x ^ (x >> 4)) & 0xf;
+            let odd_ones = (0x6996u32 >> p) & 1 != 0;
+            if odd_ones == even { x | 0x80 } else { x & 0x7f }
+        }
+        for b in 0..=0xffu8 {
+            for parity in [true, false] {
+                let mut v = [b];
+                set_parity(&mut v, parity);
+                assert_eq!(v[0], reference(b, parity), "{b:#x}");
+            }
+        }
+    }
+
     #[test]
     fn every_7bit_byte_gets_the_parity_asked_for() {
         for b in 0..=0x7fu8 {
