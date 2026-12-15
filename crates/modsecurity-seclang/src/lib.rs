@@ -10,8 +10,11 @@
 //!
 //! Configuration files are bytes. They are given to the grammar as text with
 //! one `char` per byte (Latin-1), so that any byte is accepted where the
-//! grammar accepts "any character"; [`bytes`] turns a piece of that text back
-//! into the original bytes.
+//! grammar accepts "any character". The content of the tree (values, keys,
+//! operator parameters, the text of actions) is a [`Text`], whose only way
+//! to the content is [`Text::bytes`]: the original bytes. Names (of
+//! directives, variables, operators, actions, collections) are ASCII by the
+//! grammar, and plain `&str`.
 //!
 //! ```
 //! use modsecurity_seclang::{Directive, Source, parse_file};
@@ -58,13 +61,43 @@ impl<'a> Source<'a> {
     }
 }
 
-/// The original bytes of a piece of a [`Source`].
-pub fn bytes(s: &str) -> std::borrow::Cow<'_, [u8]> {
-    if s.is_ascii() {
-        return std::borrow::Cow::Borrowed(s.as_bytes());
+/// A piece of the content of a configuration: a value, a key, an operator
+/// parameter, the text of an action. It is a piece of the text the grammar
+/// read (one `char` per byte of the file), which is not the file's text
+/// when the file is not ASCII: the content is had through [`Text::bytes`]
+/// (or [`Text::to_string_lossy`]) only.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Text<'a>(&'a str);
+
+impl<'a> Text<'a> {
+    /// The bytes of the file.
+    pub fn bytes(self) -> std::borrow::Cow<'a, [u8]> {
+        if self.0.is_ascii() {
+            return std::borrow::Cow::Borrowed(self.0.as_bytes());
+        }
+        // Every char of a `Source` is below 256.
+        std::borrow::Cow::Owned(self.0.chars().map(|c| c as u8).collect())
     }
-    // Every char of a `Source` is below 256.
-    std::borrow::Cow::Owned(s.chars().map(|c| c as u8).collect())
+
+    /// The bytes of the file as UTF-8 (each byte that is not of a UTF-8
+    /// character replaced with U+FFFD).
+    pub fn to_string_lossy(self) -> std::borrow::Cow<'a, str> {
+        if self.0.is_ascii() {
+            return std::borrow::Cow::Borrowed(self.0);
+        }
+        std::borrow::Cow::Owned(String::from_utf8_lossy(&self.bytes()).into_owned())
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for Text<'_> {
+    /// The bytes of the file, as a byte string.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "b\"{}\"", self.bytes().escape_ascii())
+    }
 }
 
 /// One directive of a configuration.
@@ -84,7 +117,7 @@ pub enum Directive<'a> {
     UpdateAction { id: Value<'a>, actions: Vec<Action<'a>> },
     /// Every other directive: a keyword and the rest of its line (after the
     /// keyword, up to the line feed), e.g. `SecRuleEngine` and ` On`.
-    Setting { keyword: &'a str, rest: &'a str },
+    Setting { keyword: &'a str, rest: Text<'a> },
 }
 
 /// What `SecRuleUpdateTargetBy...` selects rules by.
@@ -98,7 +131,7 @@ pub enum UpdateBy {
 /// A directive value, without the white space and the quotes around it.
 #[derive(Debug, Clone, Copy)]
 pub struct Value<'a> {
-    pub text: &'a str,
+    pub text: Text<'a>,
     /// Whether it is written in double quotes.
     pub quoted: bool,
 }
@@ -128,14 +161,14 @@ pub struct VarRef<'a> {
 #[derive(Debug)]
 pub enum Selector<'a> {
     None,
-    Key(&'a str),
-    Regex(&'a str),
+    Key(Text<'a>),
+    Regex(Text<'a>),
 }
 
 /// A piece of a string that may contain `%{VAR}` macros.
 #[derive(Debug)]
 pub enum Piece<'a> {
-    Text(&'a str),
+    Text(Text<'a>),
     Macro(VarRef<'a>),
 }
 
@@ -147,7 +180,7 @@ pub struct Operator<'a> {
     pub name: Option<&'a str>,
     pub param: Vec<Piece<'a>>,
     /// The operator as written (after `!`, without the quotes).
-    pub raw: &'a str,
+    pub raw: Text<'a>,
     pub quoted: bool,
 }
 
@@ -161,7 +194,7 @@ pub struct Action<'a> {
 #[derive(Debug)]
 pub enum ActionKind<'a> {
     /// `name` or `name:value`; `text` is the whole action as written.
-    Plain { name: &'a str, text: &'a str },
+    Plain { name: &'a str, text: Text<'a> },
     /// `msg:...`, `tag:...`, `logdata:...`, ...: a value with macros.
     Macro { name: &'a str, value: Vec<Piece<'a>> },
     /// `initcol:COLLECTION=VALUE`
@@ -302,7 +335,7 @@ fn directive(pair: Pair<'_, Rule>, from: usize) -> Directive<'_> {
         }
         Rule::setting => {
             let keyword = inner.next().expect("keyword").as_str();
-            let rest = inner.next().map_or("", |r| r.as_str());
+            let rest = Text(inner.next().map_or("", |r| r.as_str()));
             Directive::Setting { keyword, rest }
         }
         r => unreachable!("not a directive: {r:?}"),
@@ -317,7 +350,7 @@ fn value(pair: Pair<'_, Rule>) -> Value<'_> {
         Rule::quoted | Rule::single_quoted_word => inner.into_inner().next().map_or("", |t| t.as_str()),
         _ => inner.as_str(),
     };
-    Value { text, quoted }
+    Value { text: Text(text), quoted }
 }
 
 fn targets(pair: Pair<'_, Rule>) -> Vec<Target<'_>> {
@@ -346,10 +379,10 @@ fn var_ref(pair: Pair<'_, Rule>) -> VarRef<'_> {
         None => Selector::None,
         Some(p) => match p.as_rule() {
             Rule::regex | Rule::regex_quoted | Rule::macro_regex => {
-                Selector::Regex(p.into_inner().next().expect("regex text").as_str())
+                Selector::Regex(Text(p.into_inner().next().expect("regex text").as_str()))
             }
-            Rule::key_quoted => Selector::Key(p.into_inner().next().expect("key text").as_str()),
-            _ => Selector::Key(p.as_str()),
+            Rule::key_quoted => Selector::Key(Text(p.into_inner().next().expect("key text").as_str())),
+            _ => Selector::Key(Text(p.as_str())),
         },
     };
     VarRef { name, selector }
@@ -359,19 +392,19 @@ fn pieces(pair: Pair<'_, Rule>) -> Vec<Piece<'_>> {
     pair.into_inner()
         .map(|p| match p.as_rule() {
             Rule::macro_ref => Piece::Macro(var_ref(p.into_inner().next().expect("macro variable"))),
-            _ => Piece::Text(p.as_str()),
+            _ => Piece::Text(Text(p.as_str())),
         })
         .collect()
 }
 
 fn operator(pair: Pair<'_, Rule>) -> Operator<'_> {
-    let mut op = Operator { negated: false, name: None, param: Vec::new(), raw: "", quoted: false };
+    let mut op = Operator { negated: false, name: None, param: Vec::new(), raw: Text(""), quoted: false };
     for p in pair.into_inner() {
         match p.as_rule() {
             Rule::negated => op.negated = true,
             Rule::op_raw_q | Rule::op_raw_s => {
                 op.quoted = p.as_rule() == Rule::op_raw_q;
-                op.raw = p.as_str();
+                op.raw = Text(p.as_str());
                 for q in p.into_inner() {
                     match q.as_rule() {
                         Rule::op_name => op.name = Some(q.into_inner().next().expect("operator name").as_str()),
@@ -394,7 +427,7 @@ fn action(pair: Pair<'_, Rule>, from: usize) -> Action<'_> {
     let kind = match pair.as_rule() {
         Rule::plain_action => {
             let name = pair.clone().into_inner().next().expect("an action name").as_str();
-            ActionKind::Plain { name, text: pair.as_str() }
+            ActionKind::Plain { name, text: Text(pair.as_str()) }
         }
         Rule::macro_action => {
             let mut inner = pair.into_inner();

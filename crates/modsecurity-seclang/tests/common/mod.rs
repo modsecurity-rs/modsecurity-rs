@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use modsecurity_seclang::{
     Action, ActionKind, Directive, Modifier, Operator, Piece, Selector, SetVarOp, Source, Statement, SyntaxError,
-    SyntaxErrorKind, Target, Value, VarRef, bytes, parse_file, parse_statement,
+    SyntaxErrorKind, Target, Text, Value, VarRef, parse_file, parse_statement,
 };
 
 /// The syntax tree of `config`, one statement after the other, and the
@@ -100,7 +100,7 @@ fn statement(text: &str, s: &Statement<'_>) -> String {
             actions(&mut out, text, list);
         }
         Directive::Setting { keyword, rest } => {
-            let _ = writeln!(out, "@{o} Setting {keyword} rest {}", q(rest));
+            let _ = writeln!(out, "@{o} Setting {keyword} rest {}", q(*rest));
         }
     }
     out
@@ -108,9 +108,9 @@ fn statement(text: &str, s: &Statement<'_>) -> String {
 
 /// A piece of the text: its original bytes in quotes, printable ASCII as
 /// it is but for `\` and `"`, which are escaped as other bytes are.
-pub fn q(t: &str) -> String {
+pub fn q(t: Text<'_>) -> String {
     let mut out = String::from("\"");
-    for &b in bytes(t).iter() {
+    for &b in t.bytes().iter() {
         match b {
             b'\\' => out.push_str("\\\\"),
             b'"' => out.push_str("\\\""),
@@ -154,7 +154,7 @@ fn pieces(list: &[Piece<'_>]) -> String {
     let parts: Vec<String> = list
         .iter()
         .map(|p| match p {
-            Piece::Text(t) => q(t),
+            Piece::Text(t) => q(*t),
             Piece::Macro(v) => format!("%{{{}}}", var_ref(v)),
         })
         .collect();
@@ -188,7 +188,7 @@ fn actions(out: &mut String, text: &str, list: &[Action<'_>]) {
         assert!(a.offset < text.len(), "action offset {} out of {}", a.offset, text.len());
         let _ = write!(out, "  @{} ", a.offset);
         let _ = match &a.kind {
-            ActionKind::Plain { name, text } => writeln!(out, "{name} {}", q(text)),
+            ActionKind::Plain { name, text } => writeln!(out, "{name} {}", q(*text)),
             ActionKind::Macro { name, value } => writeln!(out, "{name}: {}", pieces(value)),
             ActionKind::InitCol { collection, value } => writeln!(out, "initcol {collection} = {}", pieces(value)),
             ActionKind::SetVar { unset, collection, key, op } => {

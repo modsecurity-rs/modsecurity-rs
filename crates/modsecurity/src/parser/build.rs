@@ -22,7 +22,7 @@ use crate::operators::operator::{RuleOperator, instantiate_with_param};
 use crate::parser::driver::Driver;
 use crate::parser::driver::Position;
 use crate::parser::syntax::{
-    self, ActionKind, Directive, Modifier, Piece, Selector, SetVarOp, Target, UpdateBy, VarRef,
+    self, ActionKind, Directive, Modifier, Piece, Selector, SetVarOp, Target, Text, UpdateBy, VarRef,
 };
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
@@ -116,11 +116,8 @@ impl Lines<'_> {
 }
 
 /// The text of a piece of the configuration: its bytes, shown as UTF-8.
-fn string(s: &str) -> String {
-    if s.is_ascii() {
-        return s.to_string();
-    }
-    String::from_utf8_lossy(&syntax::bytes(s)).into_owned()
+fn string(t: Text<'_>) -> String {
+    t.to_string_lossy().into_owned()
 }
 
 pub(super) struct Builder<'d, 't> {
@@ -187,7 +184,7 @@ impl Builder<'_, '_> {
                 self.driver.add_rule(rule);
             }
             Directive::Script { path, actions } => {
-                if !path.quoted && !syntax::bytes(path.text).iter().all(|&c| syntax::value::is_path(c)) {
+                if !path.quoted && !path.text.bytes().iter().all(|&c| syntax::value::is_path(c)) {
                     return self.fail(&format!("Invalid input: {}", string(path.text)));
                 }
                 let Some(list) = actions else {
@@ -301,7 +298,7 @@ impl Builder<'_, '_> {
         let mut r = RunTimeString::new();
         for p in pieces {
             match p {
-                Piece::Text(t) => r.append_bytes(&text(&syntax::bytes(t))),
+                Piece::Text(t) => r.append_bytes(&text(&t.bytes())),
                 Piece::Macro(v) => {
                     let var = self.var(v)?;
                     r.append_var(var);
@@ -324,13 +321,14 @@ impl Builder<'_, '_> {
                 }
                 // `"@lt' 3"`: an operator name followed by something else
                 // than a space.
-                if o.raw.strip_prefix('@').is_some_and(|w| w.starts_with(|c: char| c.is_ascii_alphabetic())) {
+                let raw = o.raw.bytes();
+                if raw.first() == Some(&b'@') && raw.get(1).is_some_and(u8::is_ascii_alphabetic) {
                     return self.fail(&format!("Unknown operator: {}", string(o.raw)));
                 }
                 ("rx", self.run_time_string(&o.param)?)
             }
             Some(None) => {
-                return self.fail(&format!("Unknown operator: @{}", string(o.name.unwrap_or(""))));
+                return self.fail(&format!("Unknown operator: @{}", o.name.unwrap_or("")));
             }
             Some(Some(SecLangOperator::NotSupported(name))) => {
                 return self.fail(&format!("Operator: {} is not yet supported.", name));
@@ -373,7 +371,7 @@ impl Builder<'_, '_> {
             self.at = a.offset;
             let built = match &a.kind {
                 ActionKind::Plain { name, text } => {
-                    let built = actions::seclang::plain(name, &string(text));
+                    let built = actions::seclang::plain(name, &string(*text));
                     // The audit log must be set up even when `SecAuditEngine`
                     // is off.
                     if let Ok(ParsedAction::Action(RuleAction::Ctl(c))) = &built
@@ -500,7 +498,7 @@ fn unescape_quotes(text: &[u8]) -> Vec<u8> {
 /// quotes) only spaces, which an operator without a parameter allows before
 /// the closing quote.
 fn blank_param(o: &syntax::Operator<'_>) -> bool {
-    o.param.iter().all(|p| matches!(p, Piece::Text(t) if o.quoted && t.bytes().all(|c| c == b' ')))
+    o.param.iter().all(|p| matches!(p, Piece::Text(t) if o.quoted && t.bytes().iter().all(|&c| c == b' ')))
 }
 
 /// Removes the excluded variables (`!ARGS:foo`) from the list, recording their

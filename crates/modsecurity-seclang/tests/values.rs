@@ -69,7 +69,7 @@ fn directive_value(line: &str) -> String {
         Directive::Script { path, .. } => path,
         d => panic!("not a directive with a value: {d:?}"),
     };
-    v.text.to_string()
+    v.text.to_string_lossy().into_owned()
 }
 
 fn ok(s: &str) -> Result<String, String> {
@@ -304,13 +304,15 @@ fn crlf_line_ends() {
         let source = Source::new(text.as_bytes());
         let (statement, _) = parse_statement(source.text(), 0).unwrap();
         match statement.unwrap().directive {
-            Directive::Setting { keyword, rest } => assert_eq!((keyword, rest), ("SecRuleRemoveByTag", " a b")),
+            Directive::Setting { keyword, rest } => {
+                assert_eq!((keyword, &*rest.bytes()), ("SecRuleRemoveByTag", &b" a b"[..]))
+            }
             d => panic!("not a setting: {d:?}"),
         }
     }
     // One inside the line is.
     let source = Source::new(b"SecRuleRemoveByTag a\rb\r\n");
     let (statement, _) = parse_statement(source.text(), 0).unwrap();
-    assert!(matches!(statement.unwrap().directive, Directive::Setting { rest: " a\rb", .. }));
+    assert!(matches!(statement.unwrap().directive, Directive::Setting { rest, .. } if *rest.bytes() == *b" a\rb"));
     assert_eq!(directive_value("SecRuleUpdateTargetByTag a ARGS\r\n"), "a");
 }

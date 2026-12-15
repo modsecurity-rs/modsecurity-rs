@@ -423,8 +423,8 @@ fn directive(keyword: &str) -> Option<Directive> {
 impl Builder<'_, '_> {
     /// Applies the directive `keyword`, whose value is in the `rest` of
     /// its line.
-    pub(super) fn setting(&mut self, keyword: &str, rest: &str) -> Res<()> {
-        let rest = syntax::bytes(rest);
+    pub(super) fn setting(&mut self, keyword: &str, rest: syntax::Text<'_>) -> Res<()> {
+        let rest = rest.bytes();
         let lossy = String::from_utf8_lossy;
         let Some(d) = directive(keyword) else {
             return self.fail(&format!("Invalid input: {}{}", keyword, lossy(&rest)));
