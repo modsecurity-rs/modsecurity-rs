@@ -6,8 +6,9 @@
 use std::fmt::Write;
 
 use modsecurity_seclang::{
-    Action, ActionKind, Directive, Modifier, Operator, Piece, Selector, SetVarOp, Source, Span, Statement, Statements,
-    SyntaxError, SyntaxErrorKind, Target, Text, Value, VarRef, statements, statements_one_by_one,
+    Action, ActionKind, Directive, Modifier, Operator, Piece, Refused, Selector, SetVarOp, SettingValue, Source, Span,
+    Statement, Statements, SyntaxError, SyntaxErrorKind, Target, Text, Value, VarRef, statements,
+    statements_one_by_one,
 };
 
 /// The syntax tree of `config`, one statement after the other, and the
@@ -121,8 +122,15 @@ fn statement(config: &[u8], s: &Statement<'_>) -> String {
             r.line(format_args!("{o} UpdateAction {id}"));
             r.actions(list);
         }
-        Directive::Setting { keyword, rest } => {
-            r.line(format_args!("{o} Setting {keyword} rest {}", q(*rest)));
+        Directive::Setting { keyword, rest, value } => {
+            let value = match value {
+                Ok(SettingValue::Text { text, form }) => format!("value {} (form {form})", q(*text)),
+                Ok(SettingValue::Word(word)) => format!("word {word:?}"),
+                Err(Refused::Unknown) => "unknown".to_string(),
+                Err(Refused::NotAValue(text)) => format!("not a value {}", q(*text)),
+                Err(Refused::Trailing(text)) => format!("trailing {}", q(*text)),
+            };
+            r.line(format_args!("{o} Setting {keyword} rest {} {value}", q(*rest)));
         }
     }
     let keyword = &config[s.span.start..s.span.end];

@@ -2,14 +2,13 @@
 //! (`SecRuleEngine On`, `SecAuditLog /var/log/audit.log`, `Include
 //! rules/*.conf`).
 //!
-//! [`directive`] has one entry per directive: how its value is written
-//! (the forms of the `modsecurity-seclang` crate's `value` module, or a
-//! choice of words) and what it does.
+//! How the value of each is written is the syntax crate's
+//! (`modsecurity-seclang`, its `setting` module), which reads it into the
+//! syntax tree; [`effect`] has what each directive does with it.
 
 use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType, Parts};
 use crate::parser::build::{Builder, Res, load_with};
-use crate::parser::syntax;
-use crate::parser::syntax::value::{self, Class::*, Pattern, Pattern::*, Quotes, Quotes::*, Refused};
+use crate::parser::syntax::{self, Refused, SettingValue};
 use crate::rules_set::properties::{
     BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction, ParseXmlIntoArgs,
     RuleEngine, RulesSetProperties, parse_config_number, parse_octal_mode,
@@ -33,15 +32,6 @@ impl Given {
     }
 }
 
-/// How the value of a directive is written.
-enum Form {
-    /// In one of these forms (their order breaks ties).
-    Value(&'static [(Pattern, Quotes)]),
-    /// One of these words (case-insensitive); none for a directive without
-    /// a value.
-    Word(Vec<&'static str>),
-}
-
 type Apply = Box<dyn Fn(&mut Builder<'_, '_>, &Given) -> Res<()>>;
 
 /// What a directive does with its value.
@@ -53,69 +43,37 @@ enum Effect {
     Unsupported(&'static str),
 }
 
-struct Directive {
-    form: Form,
-    effect: Effect,
-}
-
-const ON_OFF: &[&str] = &["On", "Off"];
-const PATH: &[(Pattern, Quotes)] = &[(Sep(Path), Double), (SepQuoted(Path), Double)];
-const NUMBER: &[(Pattern, Quotes)] = &[(Sep(Number), Double)];
-const FREE_TEXT_LINE: &[(Pattern, Quotes)] = &[(Sep(FreeTextNewLine), Double)];
-const FREE_TEXT_LINE_UNQUOTED: &[(Pattern, Quotes)] =
-    &[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(FreeTextNewLine), DoubleAndSingle)];
-/// Text right after the keyword.
-const DIRECT: &[(Pattern, Quotes)] = &[(Direct(FreeTextNewLine), Double)];
-const QUOTED_TEXT: &[(Pattern, Quotes)] = &[(SepQuoted(FreeText), DoubleAndSingle)];
-/// A directive that takes no value.
-const NOTHING: Form = Form::Word(Vec::new());
-
-/// A directive with a value.
-fn value(
-    forms: &'static [(Pattern, Quotes)],
-    apply: impl Fn(&mut Builder<'_, '_>, &Given) -> Res<()> + 'static,
-) -> Option<Directive> {
-    Some(Directive { form: Form::Value(forms), effect: Effect::Apply(Box::new(apply)) })
-}
-
-/// A directive with a choice of words.
-fn word(
-    words: &'static [&'static str],
-    apply: impl Fn(&mut Builder<'_, '_>, &Given) -> Res<()> + 'static,
-) -> Option<Directive> {
-    Some(Directive { form: Form::Word(words.to_vec()), effect: Effect::Apply(Box::new(apply)) })
+/// A directive with a value (or a word).
+fn value(apply: impl Fn(&mut Builder<'_, '_>, &Given) -> Res<()> + 'static) -> Option<Effect> {
+    Some(Effect::Apply(Box::new(apply)))
 }
 
 /// A choice of words, each with the value it stands for: `set` stores the
-/// value of the word given.
+/// value of the word given. The words are those of the directive's form.
 fn choice<T: Copy + 'static>(
     choices: &'static [(&'static str, T)],
     set: fn(&mut RulesSetProperties, T),
-) -> Option<Directive> {
-    let apply = move |b: &mut Builder<'_, '_>, v: &Given| {
+) -> Option<Effect> {
+    value(move |b: &mut Builder<'_, '_>, v: &Given| {
         let (_, value) = choices.iter().find(|(w, _)| v.is(w)).expect("the word given is one of the choices");
         set(&mut b.driver.rules.properties, *value);
         Ok(())
-    };
-    Some(Directive {
-        form: Form::Word(choices.iter().map(|&(w, _)| w).collect()),
-        effect: Effect::Apply(Box::new(apply)),
     })
 }
 
 /// `On` or `Off`.
-fn on_off(set: fn(&mut RulesSetProperties, bool)) -> Option<Directive> {
+fn on_off(set: fn(&mut RulesSetProperties, bool)) -> Option<Effect> {
     choice(&[("On", true), ("Off", false)], set)
 }
 
 /// A switch that can only be off: `On` is refused with `message`.
-fn only_off(message: &'static str) -> Option<Directive> {
-    word(ON_OFF, move |b, v| if v.is("on") { b.fail(message) } else { Ok(()) })
+fn only_off(message: &'static str) -> Option<Effect> {
+    value(move |b, v| if v.is("on") { b.fail(message) } else { Ok(()) })
 }
 
 /// A value whose text `set` stores.
-fn text(forms: &'static [(Pattern, Quotes)], set: fn(&mut RulesSetProperties, String)) -> Option<Directive> {
-    value(forms, move |b, v| {
+fn text(set: fn(&mut RulesSetProperties, String)) -> Option<Effect> {
+    value(move |b, v| {
         set(&mut b.driver.rules.properties, v.text.clone());
         Ok(())
     })
@@ -123,8 +81,8 @@ fn text(forms: &'static [(Pattern, Quotes)], set: fn(&mut RulesSetProperties, St
 
 /// A number, at most the largest `T`; `name` is the directive's name in the
 /// error message.
-fn limit<T: std::str::FromStr + 'static>(name: &'static str, set: fn(&mut RulesSetProperties, T)) -> Option<Directive> {
-    value(NUMBER, move |b, v| match parse_config_number(&v.text) {
+fn limit<T: std::str::FromStr + 'static>(name: &'static str, set: fn(&mut RulesSetProperties, T)) -> Option<Effect> {
+    value(move |b, v| match parse_config_number(&v.text) {
         Ok(n) => {
             set(&mut b.driver.rules.properties, n);
             Ok(())
@@ -134,12 +92,8 @@ fn limit<T: std::str::FromStr + 'static>(name: &'static str, set: fn(&mut RulesS
 }
 
 /// An octal file mode; `name` is the directive's name in the error message.
-fn mode(
-    forms: &'static [(Pattern, Quotes)],
-    name: &'static str,
-    set: fn(&mut RulesSetProperties, u32),
-) -> Option<Directive> {
-    value(forms, move |b, v| match parse_octal_mode(&v.text) {
+fn mode(name: &'static str, set: fn(&mut RulesSetProperties, u32)) -> Option<Effect> {
+    value(move |b, v| match parse_octal_mode(&v.text) {
         Ok(mode) => {
             set(&mut b.driver.rules.properties, mode);
             Ok(())
@@ -148,12 +102,12 @@ fn mode(
     })
 }
 
-fn ignored(forms: &'static [(Pattern, Quotes)]) -> Option<Directive> {
-    Some(Directive { form: Form::Value(forms), effect: Effect::Ignored })
+fn ignored() -> Option<Effect> {
+    Some(Effect::Ignored)
 }
 
-fn unsupported(form: Form, message: &'static str) -> Option<Directive> {
-    Some(Directive { form, effect: Effect::Unsupported(message) })
+fn unsupported(message: &'static str) -> Option<Effect> {
+    Some(Effect::Unsupported(message))
 }
 
 #[cfg(not(feature = "audit-log-encryption"))]
@@ -162,17 +116,18 @@ const NO_AUDIT_LOG_ENCRYPTION: &str = "This version of ModSecurity was not compi
 const BODY_LIMIT_ACTIONS: &[(&str, BodyLimitAction)] =
     &[("ProcessPartial", BodyLimitAction::ProcessPartial), ("Reject", BodyLimitAction::Reject)];
 
-/// The directive `keyword` (in any case).
-fn directive(keyword: &str) -> Option<Directive> {
+/// What the directive `keyword` (in any case) does: one entry per directive
+/// of the syntax crate's `setting::SETTINGS`.
+fn effect(keyword: &str) -> Option<Effect> {
     match keyword.to_ascii_lowercase().as_str() {
         // --- Audit log ---------------------------------------------------
         "secauditengine" => choice(
             &[("RelevantOnly", AuditLogStatus::RelevantOnly), ("Off", AuditLogStatus::Off), ("On", AuditLogStatus::On)],
             |p, s| p.audit_log.set_status(s),
         ),
-        "secauditlog" => text(PATH, |p, path| p.audit_log.set_file_path1(&path)),
-        "secauditlog2" => text(&[(Sep(Path), Double)], |p, path| p.audit_log.set_file_path2(&path)),
-        "secauditlogencryptedparts" => value(&[(Sep(AuditParts), Double), (SepQuoted(AuditParts), Double)], |b, v| {
+        "secauditlog" => text(|p, path| p.audit_log.set_file_path1(&path)),
+        "secauditlog2" => text(|p, path| p.audit_log.set_file_path2(&path)),
+        "secauditlogencryptedparts" => value(|b, v| {
             // A and Z say which entry it is.
             if Parts::from_letters(&v.text).intersects(Parts::A | Parts::Z) {
                 return b.fail("SecAuditLogEncryptedParts: parts A and Z cannot be encrypted.");
@@ -180,38 +135,26 @@ fn directive(keyword: &str) -> Option<Directive> {
             b.driver.rules.properties.audit_log.set_encrypted_parts(&v.text);
             Ok(())
         }),
-        "secauditlogencryptionkey" => value(PATH, |b, v| b.audit_log_encryption_key(&v.text)),
+        "secauditlogencryptionkey" => value(|b, v| b.audit_log_encryption_key(&v.text)),
         #[cfg(feature = "audit-log-encryption")]
         "secauditlogencryptioncipher" => {
             use crate::audit_log::encryption::Cipher;
             choice(&Cipher::ALL, |p, c| p.audit_log.set_encryption_cipher(c))
         }
-        // The same names without the feature: a value that is not one is
-        // invalid in every build.
         #[cfg(not(feature = "audit-log-encryption"))]
-        "secauditlogencryptioncipher" => {
-            word(&["AES-128-GCM", "AES-256-GCM", "ChaCha20-Poly1305"], |b, _| b.fail(NO_AUDIT_LOG_ENCRYPTION))
-        }
-        "secauditlogdirmode" => {
-            mode(&[(Sep(Number), Double), (SepQuoted(Number), Double)], "SecAuditLogDirMode", |p, m| {
-                p.audit_log.set_storage_dir_mode(m)
-            })
-        }
-        "secauditlogfilemode" => mode(NUMBER, "SecAuditLogFileMode", |p, m| p.audit_log.set_file_mode(m)),
+        "secauditlogencryptioncipher" => value(|b, _| b.fail(NO_AUDIT_LOG_ENCRYPTION)),
+        "secauditlogdirmode" => mode("SecAuditLogDirMode", |p, m| p.audit_log.set_storage_dir_mode(m)),
+        "secauditlogfilemode" => mode("SecAuditLogFileMode", |p, m| p.audit_log.set_file_mode(m)),
         "secauditlogformat" => choice(&[("JSON", AuditLogFormat::Json), ("Native", AuditLogFormat::Native)], |p, f| {
             p.audit_log.set_format(f)
         }),
-        "secauditlogparts" => text(&[(Sep(AuditParts), Double), (SepQuoted(AuditParts), Double)], |p, parts| {
-            p.audit_log.set_parts(&parts)
+        "secauditlogparts" => text(|p, parts| p.audit_log.set_parts(&parts)),
+        "secauditlogprefix" => text(|p, prefix| p.audit_log.set_prefix(&prefix)),
+        "secauditlogrelevantstatus" => value(|b, v| {
+            let set = b.driver.rules.properties.audit_log.set_relevant_status(&v.text);
+            set.or_else(|error| b.fail(&error))
         }),
-        "secauditlogprefix" => text(FREE_TEXT_LINE_UNQUOTED, |p, prefix| p.audit_log.set_prefix(&prefix)),
-        "secauditlogrelevantstatus" => {
-            value(&[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(Word), DoubleAndSingle)], |b, v| {
-                let set = b.driver.rules.properties.audit_log.set_relevant_status(&v.text);
-                set.or_else(|error| b.fail(&error))
-            })
-        }
-        "secauditlogstoragedir" => text(PATH, |p, dir| p.audit_log.set_storage_dir(&dir)),
+        "secauditlogstoragedir" => text(|p, dir| p.audit_log.set_storage_dir(&dir)),
         "secauditlogtype" => choice(
             &[
                 ("Serial", AuditLogType::Serial),
@@ -223,13 +166,11 @@ fn directive(keyword: &str) -> Option<Directive> {
         ),
 
         // --- Debug log ---------------------------------------------------
-        "secdebuglog" => value(&[(Sep(Path), Double), (SepQuoted(Path), Double)], |b, v| {
-            match b.driver.rules.properties.debug_log.set_file(&v.text) {
-                Ok(()) => Ok(()),
-                Err(error) => b.fail(&format!("Failed to start DebugLog: {}", error)),
-            }
+        "secdebuglog" => value(|b, v| match b.driver.rules.properties.debug_log.set_file(&v.text) {
+            Ok(()) => Ok(()),
+            Err(error) => b.fail(&format!("Failed to start DebugLog: {}", error)),
         }),
-        "secdebugloglevel" => value(NUMBER, |b, v| {
+        "secdebugloglevel" => value(|b, v| {
             // A number too large for a level asks for everything.
             b.driver.rules.properties.debug_log.set_level(parse_digits(&v.text).unwrap_or(u8::MAX));
             Ok(())
@@ -242,13 +183,13 @@ fn directive(keyword: &str) -> Option<Directive> {
         ),
         "secrequestbodyaccess" => on_off(|p, on| p.settings.request_body_access = Some(on)),
         "secresponsebodyaccess" => on_off(|p, on| p.settings.response_body_access = Some(on)),
-        "secresponsebodymimetype" => value(FREE_TEXT_LINE, |b, v| {
+        "secresponsebodymimetype" => value(|b, v| {
             let tokens: std::collections::BTreeSet<&str> = v.text.split_ascii_whitespace().collect();
             let listed = b.driver.rules.properties.response_body_mime_types.get_or_insert_with(Default::default);
             listed.types.extend(tokens.into_iter().map(str::to_ascii_lowercase));
             Ok(())
         }),
-        "secresponsebodymimetypesclear" => word(&[], |b, _| {
+        "secresponsebodymimetypesclear" => value(|b, _| {
             b.driver.rules.properties.response_body_mime_types =
                 Some(MimeTypes { cleared: true, ..Default::default() });
             Ok(())
@@ -258,38 +199,34 @@ fn directive(keyword: &str) -> Option<Directive> {
             &[("OnlyArgs", ParseXmlIntoArgs::OnlyArgs), ("Off", ParseXmlIntoArgs::Off), ("On", ParseXmlIntoArgs::On)],
             |p, x| p.settings.parse_xml_into_args = Some(x),
         ),
-        // The third form (free text up to the end of the line), which is
-        // accepted and ignored, wins when it is longer: with more text
-        // after the separator (`& ;`).
-        "secargumentseparator" => value(
-            &[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle), (Sep(FreeTextNewLine), Double)],
-            |b, v| {
-                if v.form == 2 {
-                    return Ok(());
-                }
-                if v.text.len() != 1 {
-                    return b.fail("Argument separator should be set to a single character.");
-                }
-                b.driver.rules.properties.settings.argument_separator = Some(v.text.clone());
-                Ok(())
-            },
-        ),
-        "seccookieformat" => value(NUMBER, |b, v| {
+        // The third form (free text up to the end of the line) is accepted
+        // and ignored.
+        "secargumentseparator" => value(|b, v| {
+            if v.form == 2 {
+                return Ok(());
+            }
+            if v.text.len() != 1 {
+                return b.fail("Argument separator should be set to a single character.");
+            }
+            b.driver.rules.properties.settings.argument_separator = Some(v.text.clone());
+            Ok(())
+        }),
+        "seccookieformat" => value(|b, v| {
             if parse_digits(&v.text) == Some(1u32) { b.fail("SecCookieFormat 1 is not yet supported.") } else { Ok(()) }
         }),
-        "secunicodemapfile" => value(&[(UnicodeMap, Double)], |b, v| b.unicode_map_file(&v.text)),
-        "secgeolookupdb" => value(FREE_TEXT_LINE, |b, v| b.geo_lookup_db(&v.text)),
-        "secasnlookupdb" => value(PATH, |b, v| b.asn_lookup_db(&v.text)),
-        "secopenapispec" => value(PATH, |b, v| b.openapi_spec(&v.text)),
-        "secchallengekey" => value(PATH, |b, v| b.challenge_key(&v.text)),
-        "secchallengelifetime" => value(NUMBER, |b, v| match parse_config_number::<u32>(&v.text) {
+        "secunicodemapfile" => value(|b, v| b.unicode_map_file(&v.text)),
+        "secgeolookupdb" => value(|b, v| b.geo_lookup_db(&v.text)),
+        "secasnlookupdb" => value(|b, v| b.asn_lookup_db(&v.text)),
+        "secopenapispec" => value(|b, v| b.openapi_spec(&v.text)),
+        "secchallengekey" => value(|b, v| b.challenge_key(&v.text)),
+        "secchallengelifetime" => value(|b, v| match parse_config_number::<u32>(&v.text) {
             Ok(seconds) if seconds > 0 => {
                 b.driver.rules.properties.settings.challenge_lifetime = Some(seconds);
                 Ok(())
             }
             _ => b.fail(&format!("Invalid value for SecChallengeLifetime: {} (seconds, more than 0)", v.text)),
         }),
-        "secchallengedifficulty" => value(NUMBER, |b, v| match parse_config_number::<u8>(&v.text) {
+        "secchallengedifficulty" => value(|b, v| match parse_config_number::<u8>(&v.text) {
             Ok(bits) if bits <= crate::challenge::MAX_DIFFICULTY => {
                 b.driver.rules.properties.settings.challenge_difficulty = Some(bits);
                 Ok(())
@@ -300,8 +237,8 @@ fn directive(keyword: &str) -> Option<Directive> {
                 crate::challenge::MAX_DIFFICULTY
             )),
         }),
-        "sechttpblkey" => text(FREE_TEXT_LINE, |p, key| p.settings.httpbl_key = Some(key)),
-        "seccollectiontimeout" => value(NUMBER, |b, v| match parse_config_number(&v.text) {
+        "sechttpblkey" => text(|p, key| p.settings.httpbl_key = Some(key)),
+        "seccollectiontimeout" => value(|b, v| match parse_config_number(&v.text) {
             Ok(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
                 b.driver.rules.properties.settings.collection_timeout = Some(seconds);
                 Ok(())
@@ -311,12 +248,8 @@ fn directive(keyword: &str) -> Option<Directive> {
                 v.text
             )),
         }),
-        "secwebappid" => {
-            text(&[(SepQuoted(FreeText), DoubleAndSingle), (Sep(FreeTextNewLine), DoubleAndSingle)], |p, id| {
-                p.settings.web_app_id = Some(id)
-            })
-        }
-        "seccomponentsignature" => text(QUOTED_TEXT, |p, signature| p.components.push(signature)),
+        "secwebappid" => text(|p, id| p.settings.web_app_id = Some(id)),
+        "seccomponentsignature" => text(|p, signature| p.components.push(signature)),
 
         // --- Limits ------------------------------------------------------
         "secargumentslimit" => limit("SecArgumentsLimit", |p, n| p.settings.arguments_limit = Some(n)),
@@ -337,10 +270,10 @@ fn directive(keyword: &str) -> Option<Directive> {
         }
 
         // --- Uploads -----------------------------------------------------
-        "secuploaddir" => text(PATH, |p, dir| p.settings.upload_directory = Some(dir)),
+        "secuploaddir" => text(|p, dir| p.settings.upload_directory = Some(dir)),
         "secuploadfilelimit" => limit("SecUploadFileLimit", |p, n| p.settings.upload_file_limit = Some(n)),
-        "secuploadfilemode" => mode(NUMBER, "SecUploadFileMode", |p, m| p.settings.upload_file_mode = Some(m)),
-        "secuploadkeepfiles" => word(&["On", "Off", "RelevantOnly"], |b, v| {
+        "secuploadfilemode" => mode("SecUploadFileMode", |p, m| p.settings.upload_file_mode = Some(m)),
+        "secuploadkeepfiles" => value(|b, v| {
             if v.is("relevantonly") {
                 return b
                     .fail("SecUploadKeepFiles RelevantOnly is not currently supported. Accepted values are On or Off");
@@ -351,42 +284,38 @@ fn directive(keyword: &str) -> Option<Directive> {
         "sectmpsaveuploadedfiles" => on_off(|p, on| p.settings.tmp_save_uploaded_files = Some(on)),
 
         // --- Rules -------------------------------------------------------
-        "secmarker" => value(&[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle)], |b, v| {
+        "secmarker" => value(|b, v| {
             let file = b.file_name();
             b.driver.add_sec_marker(&v.text, &file, b.line);
             Ok(())
         }),
-        "secruleremovebyid" => value(&[(Sep(FreeTextNewLine), DoubleAndSingle)], |b, v| {
-            match b.driver.rules.properties.exceptions.remove_by_id(&v.text) {
-                Ok(()) => Ok(()),
-                Err(error) => b.fail(&format!("SecRuleRemoveById: failed to load:{}. {}", v.text, error)),
-            }
+        "secruleremovebyid" => value(|b, v| match b.driver.rules.properties.exceptions.remove_by_id(&v.text) {
+            Ok(()) => Ok(()),
+            Err(error) => b.fail(&format!("SecRuleRemoveById: failed to load:{}. {}", v.text, error)),
         }),
-        "secruleremovebymsg" => text(FREE_TEXT_LINE_UNQUOTED, |p, msg| p.exceptions.remove_by_msg(&msg)),
-        "secremovescorebyid" => value(&[(Sep(FreeTextNewLine), DoubleAndSingle)], |b, v| {
-            match b.driver.rules.properties.exceptions.remove_score_by_id(&v.text) {
-                Ok(()) => Ok(()),
-                Err(error) => b.fail(&format!("SecRemoveScoreById: failed to load:{}. {}", v.text, error)),
-            }
+        "secruleremovebymsg" => text(|p, msg| p.exceptions.remove_by_msg(&msg)),
+        "secremovescorebyid" => value(|b, v| match b.driver.rules.properties.exceptions.remove_score_by_id(&v.text) {
+            Ok(()) => Ok(()),
+            Err(error) => b.fail(&format!("SecRemoveScoreById: failed to load:{}. {}", v.text, error)),
         }),
-        "secremovescorebytag" => text(FREE_TEXT_LINE_UNQUOTED, |p, tag| p.exceptions.remove_score_by_tag(&tag)),
-        "secruleremovebytag" => text(FREE_TEXT_LINE_UNQUOTED, |p, tag| p.exceptions.remove_by_tag(&tag)),
-        "include" => value(&[(Sep(Path), Double), (SepQuoted(Path), Double)], |b, v| b.include(&v.text)),
-        "secremoterules" => value(&[(Remote, Double)], |b, v| b.remote_rules(&v.text)),
+        "secremovescorebytag" => text(|p, tag| p.exceptions.remove_score_by_tag(&tag)),
+        "secruleremovebytag" => text(|p, tag| p.exceptions.remove_by_tag(&tag)),
+        "include" => value(|b, v| b.include(&v.text)),
+        "secremoterules" => value(|b, v| b.remote_rules(&v.text)),
         "secremoterulesfailaction" => {
             choice(&[("Abort", OnFailedRemoteRulesAction::Abort), ("Warn", OnFailedRemoteRulesAction::Warn)], |p, a| {
                 p.remote_rules_action_on_failed = Some(a)
             })
         }
 
-        "secdatadir" => text(PATH, |p, dir| p.settings.data_directory = Some(dir)),
+        "secdatadir" => text(|p, dir| p.settings.data_directory = Some(dir)),
 
         // --- Accepted without effect -------------------------------------
         // (`SecPcreMatchLimitRecursion` so that modsecurity.conf-recommended
         // loads.)
-        "secpcrematchlimitrecursion" => ignored(NUMBER),
-        "sectmpdir" => ignored(PATH),
-        "secstatusengine" => ignored(FREE_TEXT_LINE),
+        "secpcrematchlimitrecursion" => ignored(),
+        "sectmpdir" => ignored(),
+        "secstatusengine" => ignored(),
 
         // --- Switches that can only be off -------------------------------
         "secconnengine" => only_off("SecConnEngine is not yet supported."),
@@ -397,56 +326,56 @@ fn directive(keyword: &str) -> Option<Directive> {
         "secruleinheritance" => only_off("SecRuleInheritance is not yet supported."),
 
         // --- Not supported -----------------------------------------------
-        "seccachetransformations" => unsupported(Form::Value(DIRECT), "SecCacheTransformations is not supported."),
-        "secchrootdir" => unsupported(Form::Value(PATH), "SecChrootDir is not supported."),
-        "secconnreadstatelimit" => unsupported(Form::Value(DIRECT), "SecConnReadStateLimit is not yet supported."),
-        "secconnwritestatelimit" => unsupported(Form::Value(DIRECT), "SecConnWriteStateLimit is not yet supported."),
-        "seccookiev0separator" => unsupported(
-            Form::Value(&[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle)]),
-            "SecCookieV0Separator is not yet supported.",
-        ),
-        "secgsblookupdb" => unsupported(Form::Value(PATH), "SecGsbLookupDb is not supported."),
-        "secguardianlog" => unsupported(NOTHING, "SecGuardianLog is not supported."),
-        "sechashkey" => unsupported(NOTHING, "SecHashKey is not yet supported."),
-        "sechashmethodpm" => unsupported(NOTHING, "SecHashMethodPm is not yet supported."),
-        "sechashmethodrx" => unsupported(NOTHING, "SecHashMethodRx is not yet supported."),
-        "sechashparam" => unsupported(NOTHING, "SecHashParam is not yet supported."),
+        "seccachetransformations" => unsupported("SecCacheTransformations is not supported."),
+        "secchrootdir" => unsupported("SecChrootDir is not supported."),
+        "secconnreadstatelimit" => unsupported("SecConnReadStateLimit is not yet supported."),
+        "secconnwritestatelimit" => unsupported("SecConnWriteStateLimit is not yet supported."),
+        "seccookiev0separator" => unsupported("SecCookieV0Separator is not yet supported."),
+        "secgsblookupdb" => unsupported("SecGsbLookupDb is not supported."),
+        "secguardianlog" => unsupported("SecGuardianLog is not supported."),
+        "sechashkey" => unsupported("SecHashKey is not yet supported."),
+        "sechashmethodpm" => unsupported("SecHashMethodPm is not yet supported."),
+        "sechashmethodrx" => unsupported("SecHashMethodRx is not yet supported."),
+        "sechashparam" => unsupported("SecHashParam is not yet supported."),
         "secrequestbodyinmemorylimit" => unsupported(
-            Form::Value(NUMBER),
             "As of ModSecurity version 3.0, SecRequestBodyInMemoryLimit is no longer supported. Instead, you can use your web server configurations to control those values. ModSecurity will follow the web server decision.",
         ),
-        "secruleperftime" => unsupported(Form::Value(NUMBER), "SecRulePerfTime is not yet supported."),
-        "secsensorid" => unsupported(Form::Value(DIRECT), "SecSensorId is not yet supported."),
-        "secserversignature" => unsupported(Form::Value(QUOTED_TEXT), "SecServerSignature is not supported."),
-        "secstreaminbodyinspection" => unsupported(NOTHING, "SecStreamInBodyInspection is not supported."),
-        "secstreamoutbodyinspection" => unsupported(NOTHING, "SecStreamOutBodyInspection is not supported."),
+        "secruleperftime" => unsupported("SecRulePerfTime is not yet supported."),
+        "secsensorid" => unsupported("SecSensorId is not yet supported."),
+        "secserversignature" => unsupported("SecServerSignature is not supported."),
+        "secstreaminbodyinspection" => unsupported("SecStreamInBodyInspection is not supported."),
+        "secstreamoutbodyinspection" => unsupported("SecStreamOutBodyInspection is not supported."),
         _ => None,
     }
 }
 
 impl Builder<'_, '_> {
-    /// Applies the directive `keyword`, whose value is in the `rest` of
-    /// its line.
-    pub(super) fn setting(&mut self, keyword: &str, rest: syntax::Text<'_>) -> Res<()> {
-        let rest = rest.bytes();
-        let lossy = String::from_utf8_lossy;
-        let Some(d) = directive(keyword) else {
-            return self.fail(&format!("Invalid input: {}{}", keyword, lossy(&rest)));
-        };
-        let given = match d.form {
-            Form::Value(forms) => {
-                value::read(&rest, forms).map(|v| Given { text: lossy(v.text).into_owned(), form: v.form })
-            }
-            Form::Word(words) => value::word(&rest, &words).map(|w| Given { text: w.to_string(), form: 0 }),
-        };
-        let given = match given {
-            Ok(given) => given,
+    /// Applies the directive `keyword`, whose `value` the syntax crate read
+    /// from the `rest` of its line.
+    pub(super) fn setting(
+        &mut self,
+        keyword: &str,
+        rest: syntax::Text<'_>,
+        value: Result<SettingValue<'_>, Refused<'_>>,
+    ) -> Res<()> {
+        let unknown = format!("Invalid input: {}{}", keyword, rest.to_string_lossy());
+        let given = match value {
+            Ok(SettingValue::Text { text, form }) => Given { text: text.to_string_lossy().into_owned(), form },
+            Ok(SettingValue::Word(word)) => Given { text: word.to_string(), form: 0 },
+            Err(Refused::Unknown) => return self.fail(&unknown),
             Err(Refused::NotAValue(text)) => {
-                return self.fail(&format!("Invalid value for {}: {}", keyword, lossy(text)));
+                return self.fail(&format!("Invalid value for {}: {}", keyword, text.to_string_lossy()));
             }
-            Err(Refused::Trailing(text)) => return self.fail(&format!("Invalid input: {}", lossy(text))),
+            Err(Refused::Trailing(text)) => {
+                return self.fail(&format!("Invalid input: {}", text.to_string_lossy()));
+            }
         };
-        match d.effect {
+        // Every directive of the syntax crate's table has an effect (the
+        // tests check it).
+        let Some(effect) = effect(keyword) else {
+            return self.fail(&unknown);
+        };
+        match effect {
             Effect::Apply(apply) => apply(self, &given),
             Effect::Ignored => Ok(()),
             Effect::Unsupported(message) => self.fail(message),
@@ -634,6 +563,46 @@ impl Builder<'_, '_> {
         };
         let idx = self.driver.add_filename(url.to_string());
         load_with(self.driver, &rules, idx, true)
+    }
+}
+
+/// The syntax crate's table of setting directives, and the effects here.
+#[cfg(test)]
+mod table_tests {
+    use super::effect;
+    use crate::audit_log::Parts;
+    use crate::parser::driver::Driver;
+    use crate::parser::syntax::setting::{Form, SETTINGS};
+    use crate::parser::syntax::{Directive, Source, statements};
+
+    /// Every directive of the table has an effect, and the effect of a
+    /// directive with a choice of words knows each of them (`choice`
+    /// panics on a word it does not know).
+    #[test]
+    fn every_setting_has_an_effect() {
+        for (keyword, form) in SETTINGS {
+            assert!(effect(keyword).is_some(), "{keyword}");
+            if let Form::Words(words) = form {
+                for word in *words {
+                    let _ = Driver::new().parse(&format!("{keyword} {word}\n"), "t");
+                }
+            }
+        }
+    }
+
+    /// The letters `SecAuditLogParts` takes are those of `Parts` (which
+    /// `ctl:auditLogParts` takes).
+    #[test]
+    fn the_letters_of_audit_log_parts() {
+        for c in 0..=u8::MAX {
+            let line = [&b"SecAuditLogParts "[..], &[c], b"\n"].concat();
+            let source = Source::new(&line);
+            let accepted = match statements(&source).next() {
+                Some(Ok(s)) => matches!(s.directive, Directive::Setting { value: Ok(_), .. }),
+                _ => false,
+            };
+            assert_eq!(accepted, Parts::is_letter(c), "{c:#04x}");
+        }
     }
 }
 

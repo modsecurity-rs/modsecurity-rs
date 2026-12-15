@@ -64,7 +64,7 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @4024..4027 log "log"
   @4034..4085 msg: ["Request without a solved JavaScript challenge"]
   @4092..4107 tag: ["challenge"]
-@4110..4133 Setting SecMarker rest " END_CHALLENGE"
+@4110..4133 Setting SecMarker rest " END_CHALLENGE" value "END_CHALLENGE" (form 1)
 
 ## rules/openapi.conf
 @986..1126 Rule

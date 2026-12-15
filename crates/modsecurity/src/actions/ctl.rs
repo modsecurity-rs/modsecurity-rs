@@ -7,7 +7,6 @@ use std::ops::RangeInclusive;
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
-use crate::parser::syntax::value::is_audit_part;
 use crate::rule::Id;
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine, rule_engine_state_string};
 use crate::transaction::BodyProcessor;
@@ -58,7 +57,7 @@ pub(crate) fn parse(option: &str) -> Option<Result<Ctl, String>> {
             // Only `+` adds; `|` is accepted and removes, as `-` does (see
             // PLAN.md).
             [sign @ (b'+' | b'|' | b'-'), letters @ ..]
-                if !letters.is_empty() && letters.iter().all(|&c| is_audit_part(c)) =>
+                if !letters.is_empty() && letters.iter().all(|&c| Parts::is_letter(c)) =>
             {
                 let change = if *sign == b'+' { PartsChange::Add } else { PartsChange::Remove };
                 Change::AuditLogParts(change, Parts::from_letters(&value[1..]))

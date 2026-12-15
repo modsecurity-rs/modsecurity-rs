@@ -1,60 +1,69 @@
 //! The values directives get: what is left of the text after a directive's
 //! keyword once the white space and the quotes around the value are taken
-//! away, for the setting directives (read by `value::read`) and for the
-//! directives with a grammar of their own (`SecRuleUpdate...`,
+//! away, for the setting directives (in their forms, `setting::SETTINGS`)
+//! and for the directives with a grammar of their own (`SecRuleUpdate...`,
 //! `SecRuleScript`).
 
-use modsecurity_seclang::value::{self, Class, Pattern, Quotes, Refused};
-use modsecurity_seclang::{Directive, Source, statements};
+use modsecurity_seclang::{Directive, Refused, SettingValue, Source, statements};
 
-/// How the value of a setting is written, as the engine declares it for
-/// its directives.
+/// Directives whose values are written in each of the forms of the
+/// setting directives the tests read.
 #[derive(Debug, Clone, Copy)]
 enum Form {
-    /// A path, plain or quoted (`SecUploadDir`, `SecAuditLogStorageDir`).
+    /// A path, plain or quoted.
     Path,
-    /// `SecAuditLog`, `SecDebugLog`.
+    /// A path, plain or quoted, of a file that is written.
     LogPath,
-    /// A number (`SecRequestBodyLimit`).
+    /// A number.
     Number,
-    /// Text up to the end of the line, single quotes included
-    /// (`SecHttpBlKey`).
+    /// Text up to the end of the line, single quotes included.
     Text,
     /// Text up to the end of the line, plain or quoted, in double or
-    /// single quotes (`SecRuleRemoveByTag`).
+    /// single quotes.
     CleanText,
-    /// `SecRuleRemoveById`.
     IdList,
-    /// `SecMarker`.
     Marker,
-    /// `Include`.
     Include,
-    /// `SecComponentSignature`.
     QuotedText,
-    /// `SecWebAppId`.
     WebAppId,
 }
 
-/// The value of a setting written as `form` in `rest` (what follows the
-/// keyword), or why it is refused.
+impl Form {
+    /// A directive whose value is written in this form.
+    fn directive(self) -> &'static str {
+        match self {
+            Form::Path => "SecUploadDir",
+            Form::LogPath => "SecAuditLog",
+            Form::Number => "SecRequestBodyLimit",
+            Form::Text => "SecHttpBlKey",
+            Form::CleanText => "SecRuleRemoveByTag",
+            Form::IdList => "SecRuleRemoveById",
+            Form::Marker => "SecMarker",
+            Form::Include => "Include",
+            Form::QuotedText => "SecComponentSignature",
+            Form::WebAppId => "SecWebAppId",
+        }
+    }
+}
+
+/// The value of the setting written as `form`, with `rest` after its
+/// keyword, or why it is refused.
 fn setting(form: Form, rest: &str) -> Result<String, String> {
-    use Class::*;
-    use Pattern::*;
-    use Quotes::*;
-    let forms: &[(Pattern, Quotes)] = match form {
-        Form::Path | Form::LogPath | Form::Include => &[(Sep(Path), Double), (SepQuoted(Path), Double)],
-        Form::Number => &[(Sep(Number), Double)],
-        Form::Text => &[(Sep(FreeTextNewLine), Double)],
-        Form::CleanText => &[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(FreeTextNewLine), DoubleAndSingle)],
-        Form::IdList => &[(Sep(FreeTextNewLine), DoubleAndSingle)],
-        Form::Marker => &[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle)],
-        Form::QuotedText => &[(SepQuoted(FreeText), DoubleAndSingle)],
-        Form::WebAppId => &[(SepQuoted(FreeText), DoubleAndSingle), (Sep(FreeTextNewLine), DoubleAndSingle)],
+    let line = format!("{}{rest}\n", form.directive());
+    let source = Source::new(line.as_bytes());
+    let value = match statements(&source).next() {
+        Some(Ok(s)) => match s.directive {
+            Directive::Setting { value, .. } => value,
+            d => panic!("{line:?} is not a setting: {d:?}"),
+        },
+        r => panic!("{line:?}: {r:?}"),
     };
-    match value::read(rest.as_bytes(), forms) {
-        Ok(v) => Ok(String::from_utf8(v.text.to_vec()).unwrap()),
-        Err(Refused::NotAValue(t)) => Err(format!("not a value: {}", String::from_utf8_lossy(t))),
-        Err(Refused::Trailing(t)) => Err(format!("trailing: {}", String::from_utf8_lossy(t))),
+    match value {
+        Ok(SettingValue::Text { text, .. }) => Ok(text.to_string_lossy().into_owned()),
+        Ok(SettingValue::Word(w)) => Ok(w.to_string()),
+        Err(Refused::NotAValue(t)) => Err(format!("not a value: {}", t.to_string_lossy())),
+        Err(Refused::Trailing(t)) => Err(format!("trailing: {}", t.to_string_lossy())),
+        Err(Refused::Unknown) => Err("unknown".to_string()),
     }
 }
 
@@ -302,7 +311,7 @@ fn crlf_line_ends() {
     for text in ["SecRuleRemoveByTag a b\r\n", "SecRuleRemoveByTag a b\r", "SecRuleRemoveByTag a b\r\r\n"] {
         let source = Source::new(text.as_bytes());
         match statements(&source).next().unwrap().unwrap().directive {
-            Directive::Setting { keyword, rest } => {
+            Directive::Setting { keyword, rest, .. } => {
                 assert_eq!((keyword, &*rest.bytes()), ("SecRuleRemoveByTag", &b" a b"[..]))
             }
             d => panic!("not a setting: {d:?}"),

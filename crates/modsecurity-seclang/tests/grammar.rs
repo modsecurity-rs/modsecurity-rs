@@ -50,11 +50,11 @@ fn line_continuation() {
 #[test]
 fn crlf_line_ends() {
     assert_snapshot!(render(b"SecRuleEngine On\r\nSecAction \"id:1,pass\"\r\nSecFoo bar\r\r\n"), @r#"
-        @0..16 Setting SecRuleEngine rest " On"
+        @0..16 Setting SecRuleEngine rest " On" word "On"
         @18..39 Action
           @29..33 id "id:1"
           @34..38 pass "pass"
-        @41..51 Setting SecFoo rest " bar"
+        @41..51 Setting SecFoo rest " bar" unknown
     "#);
 }
 
@@ -123,7 +123,7 @@ fn a_directive_or_comment_on_the_next_line_is_not_actions() {
           @74..78 target ARGS
           @79..86 operator @rx raw "@rx c" (quoted) param ["c"]
           (no actions)
-        @87..101 Setting Include rest " x.conf"
+        @87..101 Setting Include rest " x.conf" value "x.conf" (form 0)
     "#);
 }
 
@@ -163,7 +163,7 @@ fn keywords_in_any_case() {
           @16..20 id "id:1"
         @22..38 Action
           @33..37 id "id:2"
-        @39..55 Setting secruleengine rest " On"
+        @39..55 Setting secruleengine rest " On" word "On"
     "#);
 }
 
@@ -208,7 +208,7 @@ fn a_selector_in_single_quotes_is_one_word() {
 #[test]
 fn update_by_needs_white_space_after_it() {
     assert_snapshot!(render(b"SecRuleUpdateTargetByIdx 1 ARGS\n"), @r#"
-        @0..31 Setting SecRuleUpdateTargetByIdx rest " 1 ARGS"
+        @0..31 Setting SecRuleUpdateTargetByIdx rest " 1 ARGS" unknown
     "#);
 }
 
@@ -227,12 +227,12 @@ fn update_action() {
 #[test]
 fn settings() {
     assert_snapshot!(render(b"SecRuleEngine On\nSecAuditLogParts ABIJDEFHZ\nSecResponseBodyMimeTypesClear\nInclude rules/*.conf\nSecMarker \"END\"\nSecUnknown  a \"b\" \\ c  \n"), @r#"
-        @0..16 Setting SecRuleEngine rest " On"
-        @17..43 Setting SecAuditLogParts rest " ABIJDEFHZ"
-        @44..73 Setting SecResponseBodyMimeTypesClear rest ""
-        @74..94 Setting Include rest " rules/*.conf"
-        @95..110 Setting SecMarker rest " \"END\""
-        @111..134 Setting SecUnknown rest "  a \"b\" \\ c  "
+        @0..16 Setting SecRuleEngine rest " On" word "On"
+        @17..43 Setting SecAuditLogParts rest " ABIJDEFHZ" value "ABIJDEFHZ" (form 0)
+        @44..73 Setting SecResponseBodyMimeTypesClear rest "" word ""
+        @74..94 Setting Include rest " rules/*.conf" value "rules/*.conf" (form 0)
+        @95..110 Setting SecMarker rest " \"END\"" value "END" (form 0)
+        @111..134 Setting SecUnknown rest "  a \"b\" \\ c  " unknown
     "#);
 }
 
@@ -240,8 +240,8 @@ fn settings() {
 #[test]
 fn a_structured_directive_that_does_not_parse_is_not_a_setting() {
     assert_snapshot!(render(b"SecRuleFoo bar\nSecActionX y\nSecAction\n"), @r#"
-        @0..14 Setting SecRuleFoo rest " bar"
-        @15..27 Setting SecActionX rest " y"
+        @0..14 Setting SecRuleFoo rest " bar" unknown
+        @15..27 Setting SecActionX rest " y" unknown
         error @28: Invalid input: SecAction
     "#);
 }
@@ -468,5 +468,20 @@ fn bytes_beyond_ascii() {
           @28..35 msg: ["\xe0"]
         @37..53 Action
           @48..52 id "id:2"
+    "#);
+}
+
+/// A setting's value is read in the form of its directive (`setting::SETTINGS`): a word, or a value in one of its forms (a path is ASCII; free text is any byte); or it is refused, which the engine reports when it applies the directive (it is not a syntax error).
+#[test]
+fn setting_values() {
+    assert_snapshot!(render(b"SecRuleEngine Maybe\nSecRequestBodyLimit 12x\nSecArgumentSeparator \"&\"\nSecArgumentSeparator & ;\nSecUploadDir \"/tmp/\xe9 \xff\"\nSecMarker 'END'\nSecHashKey x\nSecRuleRemoveByMsg \"'caf\xc3\xa9 \xff'\"\n"), @r#"
+        @0..19 Setting SecRuleEngine rest " Maybe" not a value "Maybe"
+        @20..43 Setting SecRequestBodyLimit rest " 12x" trailing "x"
+        @44..68 Setting SecArgumentSeparator rest " \"&\"" value "&" (form 0)
+        @69..93 Setting SecArgumentSeparator rest " & ;" value "& ;" (form 2)
+        @94..117 Setting SecUploadDir rest " \"/tmp/\xe9 \xff\"" not a value "\"/tmp/\xe9 \xff\""
+        @118..133 Setting SecMarker rest " 'END'" value "END" (form 1)
+        @134..146 Setting SecHashKey rest " x" trailing " x"
+        @147..177 Setting SecRuleRemoveByMsg rest " \"'caf\xc3\xa9 \xff'\"" value "caf\xc3\xa9 \xff" (form 1)
     "#);
 }

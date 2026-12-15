@@ -154,7 +154,7 @@ impl Builder<'_, '_> {
                 self.driver.add_rule(rule);
             }
             Directive::Script { path, actions } => {
-                if !path.quoted && !path.text.bytes().iter().all(|&c| syntax::value::is_path(c)) {
+                if !path.quoted && !path.text.bytes().iter().all(|&c| syntax::setting::is_path(c)) {
                     return self.fail(&format!("Invalid input: {}", string(path.text)));
                 }
                 let Some(list) = actions else {
@@ -204,7 +204,7 @@ impl Builder<'_, '_> {
                     parsed.transformations,
                 );
             }
-            Directive::Setting { keyword, rest } => self.setting(keyword, rest)?,
+            Directive::Setting { keyword, rest, value } => self.setting(keyword, rest, value)?,
         }
         Ok(())
     }

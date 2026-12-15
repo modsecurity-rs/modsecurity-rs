@@ -143,6 +143,15 @@ impl Parts {
     /// The parts logged when `SecAuditLogParts` is not set.
     pub const DEFAULT: Parts = Parts::A.union(Parts::B).union(Parts::C).union(Parts::F).union(Parts::H).union(Parts::Z);
 
+    /// The letters of the parts, in order.
+    pub const LETTERS: &'static str = "ABCDEFGHIJKZ";
+
+    /// Whether `c` is the letter of a part (in upper case, as
+    /// `ctl:auditLogParts` takes them).
+    pub fn is_letter(c: u8) -> bool {
+        Self::LETTERS.as_bytes().contains(&c)
+    }
+
     /// The parts whose letter (either case) appears anywhere in `letters`;
     /// other bytes are ignored.
     pub fn from_letters(letters: &str) -> Parts {
@@ -171,7 +180,7 @@ impl Parts {
 impl Parts {
     /// The letters of the parts, in order (`ABCFHZ`).
     pub fn letters(self) -> String {
-        "ABCDEFGHIJKZ".chars().filter(|&c| self.contains(Parts::from_letters(&c.to_string()))).collect()
+        Self::LETTERS.chars().filter(|&c| self.contains(Parts::from_letters(&c.to_string()))).collect()
     }
 }
 

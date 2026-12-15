@@ -196,7 +196,7 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @5085..5090 nolog "nolog"
   @5091..5095 pass "pass"
   @5096..5144 skipAfter "skipAfter:END-REQUEST-930-APPLICATION-ATTACK-LFI"
-@5185..5235 Setting SecMarker rest " \"END-REQUEST-930-APPLICATION-ATTACK-LFI\""
+@5185..5235 Setting SecMarker rest " \"END-REQUEST-930-APPLICATION-ATTACK-LFI\"" value "END-REQUEST-930-APPLICATION-ATTACK-LFI" (form 0)
 @5243..6061 Rule
   @5251..5267 target REQUEST_FILENAME
   @5268..5272 target ARGS
@@ -231,7 +231,7 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @5976..6060 setvar tx . [%{rule key "id"}@5986..5996 "-OWASP_CRS/WEB_ATTACK/FILE_INJECTION-" %{matched_var_name}@6033..6052] = [%{tx key "0"}@6053..6060]
 
 ## test/test-cases/data/not-so-big-file.conf
-@49..72 Setting Include rest " \"big-file.conf\""
+@49..72 Setting Include rest " \"big-file.conf\"" value "big-file.conf" (form 1)
 
 ## test/modsecurity-regression-rules.txt
 @0..198 Rule

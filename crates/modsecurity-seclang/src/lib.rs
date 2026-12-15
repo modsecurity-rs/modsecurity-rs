@@ -36,7 +36,9 @@
 // `::alloc`.
 extern crate alloc;
 
-pub mod value;
+pub mod setting;
+
+pub use setting::{Refused, SettingValue};
 
 use pest::Parser;
 use pest::iterators::{Pair, Pairs};
@@ -160,8 +162,10 @@ pub enum Directive<'a> {
     /// `SecRuleUpdateActionById ID ACTIONS`
     UpdateAction { id: Value<'a>, actions: Vec<Action<'a>> },
     /// Every other directive: a keyword and the rest of its line (after the
-    /// keyword, up to the line feed), e.g. `SecRuleEngine` and ` On`.
-    Setting { keyword: &'a str, rest: Text<'a> },
+    /// keyword, up to the line end), e.g. `SecRuleEngine` and ` On`, and
+    /// the value read from it in the form of the directive
+    /// ([`setting::SETTINGS`]), or why it is not one.
+    Setting { keyword: &'a str, rest: Text<'a>, value: Result<SettingValue<'a>, Refused<'a>> },
 }
 
 /// What `SecRuleUpdateTargetBy...` selects rules by.
@@ -491,7 +495,7 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
         Rule::setting => {
             let keyword = inner.next().expect("keyword").as_str();
             let rest = Text(inner.next().map_or("", |r| r.as_str()));
-            Directive::Setting { keyword, rest }
+            Directive::Setting { keyword, rest, value: setting::value(keyword, rest) }
         }
         r => unreachable!("not a directive: {r:?}"),
     }
