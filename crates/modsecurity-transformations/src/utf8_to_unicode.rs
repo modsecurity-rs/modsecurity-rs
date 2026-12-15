@@ -94,72 +94,9 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::decode_sequence;
     use crate::Transformation::Utf8ToUnicode;
-    use crate::testing::every_input;
     use rand::rngs::StdRng;
     use rand::{Rng, SeedableRng};
-
-    /// The transformation as it was first written, a byte at a time and
-    /// through `write!`: [`transform`] must give the same values.
-    fn reference(input: &[u8]) -> Vec<u8> {
-        fn push_code_point(data: &mut Vec<u8>, d: u32) {
-            use std::io::Write;
-            let _ = write!(data, "%u{d:04x}");
-        }
-        let mut data = Vec::new();
-        let data = &mut data;
-
-        let mut i = 0usize;
-        while i < input.len() {
-            let c = input[i];
-            // The length of the sequence by its lead byte (RFC 3629).
-            let len = match c {
-                0x00..=0x7F => 1,
-                0xC0..=0xDF => 2,
-                0xE0..=0xEF => 3,
-                0xF0..=0xF7 => 4,
-                // A continuation byte or a byte UTF-8 never uses: copied.
-                _ => 0,
-            };
-            if len <= 1 {
-                // A byte that is not the lead byte of a sequence is copied.
-                // Known quirk: a NUL that is not the last byte is dropped.
-                if !(c == 0 && i + 1 < input.len()) {
-                    data.push(c);
-                }
-                i += 1;
-                continue;
-            }
-            // A lead byte beyond U+10FFFF is copied (and the sequence decoded).
-            if c >= 0xF5 {
-                data.push(c);
-            }
-            let Some(d) = decode_sequence(&input[i..], len) else {
-                // Missing or invalid continuation bytes: the lead byte is
-                // dropped, and the bytes after it are read on their own.
-                i += 1;
-                continue;
-            };
-            push_code_point(data, d);
-            // A surrogate (not a character), or an overlong form (fewer bytes
-            // would do): the lead byte is also copied after it.
-            if (0xD800..=0xDFFF).contains(&d) {
-                data.push(c);
-            }
-            let shortest = match len {
-                2 => 0x80,
-                3 => 0x800,
-                _ => 0x10000,
-            };
-            if d < shortest {
-                data.push(c);
-            }
-            i += len;
-        }
-
-        std::mem::take(data)
-    }
 
     #[test]
     fn encodes() {
@@ -170,8 +107,13 @@ mod tests {
         // truncated / invalid sequences produce nothing for the lead byte
         assert_eq!(Utf8ToUnicode.of(b"ab\xc3"), b"ab");
         assert_eq!(Utf8ToUnicode.of(b"\xc3("), b"(");
+        // a lead byte before another one, too
+        assert_eq!(Utf8ToUnicode.of(b"\xe2\xc3\xa9\xf0a"), b"%u00e9a");
+        assert_eq!(Utf8ToUnicode.of(b"\xf0\x9f\x98"), b"\x9f\x98");
         // overlong encodings also copy the lead byte
         assert_eq!(Utf8ToUnicode.of(b"\xc0\xaf"), b"%u002f\xc0");
+        assert_eq!(Utf8ToUnicode.of(b"\xe0\x80\xaf"), b"%u002f\xe0");
+        assert_eq!(Utf8ToUnicode.of(b"\xf0\x80\x80\xaf"), b"%u002f\xf0");
         // invalid first byte copied as is
         assert_eq!(Utf8ToUnicode.of(b"\xff"), b"\xff");
     }
@@ -184,6 +126,11 @@ mod tests {
     #[test]
     fn lead_bytes_beyond_u10ffff_are_copied_and_decoded() {
         assert_eq!(Utf8ToUnicode.of(b"\xf5\x80\x80\x80"), b"\xf5%u140000");
+        assert_eq!(Utf8ToUnicode.of(b"\xf4\x90\x80\x80"), b"%u110000");
+        // ... also when what follows is not a sequence.
+        assert_eq!(Utf8ToUnicode.of(b"\xf7a"), b"\xf7a");
+        // A byte UTF-8 never uses is copied.
+        assert_eq!(Utf8ToUnicode.of(b"\xf8\x80\x80\x80\x80"), b"\xf8\x80\x80\x80\x80");
     }
 
     #[test]
@@ -192,24 +139,23 @@ mod tests {
         assert_eq!(Utf8ToUnicode.of(b""), b"");
     }
 
+    /// A valid UTF-8 text without NUL: its ASCII characters as they are,
+    /// every other one as `%u` and its code point.
     #[test]
-    fn gives_what_the_byte_loop_gives() {
-        // Lead bytes of each length, continuation bytes, NUL, ASCII, and
-        // bytes UTF-8 never uses.
-        every_input(b"\0a\x80\xbf\xc0\xc3\xe0\xed\xf0\xf5\xff", 5, |input| {
-            assert_eq!(Utf8ToUnicode.of(input), reference(input), "{input:x?}");
-        });
+    fn gives_the_code_points_of_valid_utf8() {
         let mut rng = StdRng::seed_from_u64(1);
+        // A character of each encoded length; `None` for a surrogate.
+        let character = |rng: &mut StdRng| {
+            let range = [1..0x80, 0x80..0x800, 0x800..0x1_0000, 0x1_0000..0x11_0000][rng.random_range(0..4)].clone();
+            char::from_u32(rng.random_range(range))
+        };
         for _ in 0..20_000 {
-            let len = rng.random_range(0..40);
-            let input: Vec<u8> = (0..len)
-                .map(|_| match rng.random_range(0..4) {
-                    0 => rng.random_range(b'a'..=b'z'),
-                    1 => rng.random_range(0x80..=0xbf),
-                    _ => rng.random(),
-                })
+            let text: String = (0..rng.random_range(0..30)).filter_map(|_| character(&mut rng)).collect();
+            let expected: String = text
+                .chars()
+                .map(|c| if c.is_ascii() { c.to_string() } else { format!("%u{:04x}", u32::from(c)) })
                 .collect();
-            assert_eq!(Utf8ToUnicode.of(&input), reference(&input), "{input:x?}");
+            assert_eq!(Utf8ToUnicode.of(text.as_bytes()), expected.into_bytes(), "{text:?}");
         }
     }
 

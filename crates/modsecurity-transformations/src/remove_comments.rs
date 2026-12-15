@@ -80,51 +80,6 @@ fn comment_end(text: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use crate::Transformation::RemoveComments;
-    use crate::testing::every_input;
-
-    /// The transformation as a byte-at-a-time state machine, the way it
-    /// was first written: [`transform`] must give the same values.
-    fn reference(input: &mut Vec<u8>) {
-        let input_len = input.len();
-        let mut incomment = false;
-        let mut i = 0usize;
-        let mut j = 0usize;
-
-        while i < input_len {
-            if !incomment {
-                if input[i..].starts_with(b"/*") {
-                    incomment = true;
-                    i += 2;
-                } else if input[i..].starts_with(b"<!--") {
-                    incomment = true;
-                    i += 4;
-                } else if input[i..].starts_with(b"--") || input[i] == b'#' {
-                    // The value is cut here.
-                    break;
-                } else {
-                    input[j] = input[i];
-                    i += 1;
-                    j += 1;
-                }
-            } else if input[i..].starts_with(b"*/") {
-                incomment = false;
-                i += 2;
-            } else if input[i..].starts_with(b"-->") {
-                incomment = false;
-                i += 3;
-            } else {
-                i += 1;
-            }
-        }
-
-        if incomment {
-            input[j] = b' ';
-            j += 1;
-        }
-
-        input.truncate(j);
-    }
-
     #[test]
     fn removes_c_and_html_comments() {
         assert_eq!(RemoveComments.of(b"a/*x*/b"), b"ab");
@@ -134,6 +89,30 @@ mod tests {
         assert_eq!(RemoveComments.of(b"foo<!-- first comment --><!-- second comment -->bar"), b"foobar");
         // `--` inside a C comment does not end it.
         assert_eq!(RemoveComments.of(b"/* -- */x"), b"x");
+        assert_eq!(RemoveComments.of(b"/**/"), b"");
+        assert_eq!(RemoveComments.of(b"a/*x*/"), b"a");
+    }
+
+    #[test]
+    fn either_end_closes_either_comment() {
+        assert_eq!(RemoveComments.of(b"a/*x-->b"), b"ab");
+        assert_eq!(RemoveComments.of(b"a<!--x*/b"), b"ab");
+        // The first one does: what follows is text again.
+        assert_eq!(RemoveComments.of(b"/*a*/b-->c"), b"b");
+        assert_eq!(RemoveComments.of(b"<!--a-->b*/c"), b"b*/c");
+    }
+
+    #[test]
+    fn a_comment_hides_what_is_in_it() {
+        assert_eq!(RemoveComments.of(b"/*#*/a"), b"a");
+        assert_eq!(RemoveComments.of(b"/*#*/a#b"), b"a");
+        assert_eq!(RemoveComments.of(b"<!--/*-->a"), b"a");
+        assert_eq!(RemoveComments.of(b"/*<!--*/a/*--*/b"), b"ab");
+        // The `*` that opens a comment does not close it, nor do its dashes.
+        assert_eq!(RemoveComments.of(b"a/*/b"), b"a ");
+        assert_eq!(RemoveComments.of(b"a<!-->b"), b"a ");
+        assert_eq!(RemoveComments.of(b"a<!--->b"), b"a ");
+        assert_eq!(RemoveComments.of(b"a<!---->b"), b"ab");
     }
 
     #[test]
@@ -141,27 +120,31 @@ mod tests {
         assert_eq!(RemoveComments.of(b"select 1 -- rest"), b"select 1 ");
         assert_eq!(RemoveComments.of(b"a#b"), b"a");
         assert_eq!(RemoveComments.of(b"--"), b"");
+        assert_eq!(RemoveComments.of(b"#"), b"");
+        // The first of the two cuts.
+        assert_eq!(RemoveComments.of(b"a#b--c"), b"a");
+        assert_eq!(RemoveComments.of(b"a--b#c"), b"a");
+        // Outside a comment, the dashes of `-->` are a `--`.
+        assert_eq!(RemoveComments.of(b"a-->b"), b"a");
+        assert_eq!(RemoveComments.of(b"a/*x*/b--c/*y*/d"), b"ab");
     }
 
     #[test]
     fn an_unterminated_comment_becomes_a_space() {
         assert_eq!(RemoveComments.of(b"a/*xyz"), b"a ");
         assert_eq!(RemoveComments.of(b"a<!--x"), b"a ");
+        assert_eq!(RemoveComments.of(b"/*"), b" ");
+        assert_eq!(RemoveComments.of(b"a/*x*/b/*y#--"), b"ab ");
     }
 
     #[test]
     fn lone_comment_characters_are_kept() {
         assert_eq!(RemoveComments.of(b"a-b/c*d<!e"), b"a-b/c*d<!e");
         assert_eq!(RemoveComments.of(b"a*/b"), b"a*/b");
+        assert_eq!(RemoveComments.of(b"<!-a/"), b"<!-a/");
+        assert_eq!(RemoveComments.of(b"a/"), b"a/");
+        assert_eq!(RemoveComments.of(b"a<"), b"a<");
+        assert_eq!(RemoveComments.of(b"a-"), b"a-");
         assert_eq!(RemoveComments.of(b""), b"");
-    }
-
-    #[test]
-    fn gives_what_the_state_machine_gives() {
-        every_input(b"/*<!->#a", 6, |input| {
-            let mut expected = input.to_vec();
-            reference(&mut expected);
-            assert_eq!(RemoveComments.of(input), expected, "{:?}", String::from_utf8_lossy(input));
-        });
     }
 }

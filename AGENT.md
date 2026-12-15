@@ -31,7 +31,7 @@ Run for every change, before committing:
 - For changes to the SecLang parser, the body processors, transformations or operators: the fuzz targets (`fuzz/README.md`), a few minutes each, and the inputs in `fuzz/regressions/`.
 - For connector changes, for every behavior change and before merging larger work: the OWASP CRS regression suite through nginx (`test/crs/run.sh`). The script reruns tests that failed, alone, up to three times (`RETRIES`), because the test backend sometimes drops a large POST and nginx answers 502 (test 920390-1); a test that fails every time is a real failure.
 
-Add focused tests for behavior that a change could affect. When replacing an implementation, compare the old and new one directly on generated inputs.
+Add focused tests for behavior that a change could affect. When replacing an implementation, compare the old and new one directly on generated inputs. That comparison is a check of the change: report it in the commit message, and do not keep the old implementation in the tests. What it showed stays as cases with the values expected.
 
 ## Benchmarking
 

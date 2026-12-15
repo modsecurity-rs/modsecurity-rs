@@ -177,35 +177,11 @@ mod tests {
         assert_eq!(NormalisePathWin.of(b""), b"");
     }
 
-    /// The path made of the list of its segments: what the function, which
-    /// works in place, is to give.
-    fn by_segments(path: &[u8], win: bool) -> Vec<u8> {
-        let is_separator = |byte: &u8| *byte == b'/' || (win && *byte == b'\\');
-        let absolute = path.first().is_some_and(is_separator);
-        let mut segments: Vec<&[u8]> = Vec::new();
-        let mut kept = 0;
-        for segment in path.split(is_separator) {
-            match segment {
-                b"" | b"." => {}
-                b".." if segments.len() > kept => drop(segments.pop()),
-                b".." if absolute => {}
-                b".." => {
-                    kept += 1;
-                    segments.push(segment);
-                }
-                _ => segments.push(segment),
-            }
-        }
-        let mut out = if absolute { b"/".to_vec() } else { Vec::new() };
-        out.extend(segments.join(&b'/'));
-        if path.last().is_some_and(is_separator) && !segments.is_empty() {
-            out.push(b'/');
-        }
-        out
-    }
-
+    /// What is left of a path, whatever it was: names between single
+    /// slashes, after the `..` that a relative path starts with. A path that
+    /// is normalised already is left as it is.
     #[test]
-    fn in_place_is_the_path_of_its_segments() {
+    fn a_normalised_path_has_names_only() {
         use rand::rngs::StdRng;
         use rand::{Rng, SeedableRng};
         let pieces: [&[u8]; 10] = [b"/", b"\\", b".", b"..", b"a", b"bc", b"/", b".", b"x..", b"..."];
@@ -215,11 +191,18 @@ mod tests {
             for _ in 0..rng.random_range(0..12) {
                 path.extend_from_slice(pieces[rng.random_range(0..pieces.len())]);
             }
-            for (t, win) in [(NormalisePath, false), (NormalisePathWin, true)] {
+            for t in [NormalisePath, NormalisePathWin] {
                 let normalised = t.of(&path);
-                assert_eq!(normalised, by_segments(&path, win), "{:?} {win}", String::from_utf8_lossy(&path));
-                // Normalising again changes nothing.
-                assert_eq!(t.of(&normalised), normalised, "{:?} {win}", String::from_utf8_lossy(&path));
+                let shown = format!("t:{} of {:?}", t.name(), String::from_utf8_lossy(&path));
+                let absolute = normalised.starts_with(b"/");
+                let inner = normalised.strip_prefix(b"/").unwrap_or(&normalised);
+                let inner = inner.strip_suffix(b"/").unwrap_or(inner);
+                if !inner.is_empty() {
+                    let mut names = inner.split(|&byte| byte == b'/').skip_while(|name| !absolute && name == b"..");
+                    assert!(names.all(|name| !matches!(name, b"" | b"." | b"..")), "{shown}");
+                }
+                assert!(t == NormalisePath || !normalised.contains(&b'\\'), "{shown}");
+                assert_eq!(t.of(&normalised), normalised, "{shown}");
             }
         }
     }

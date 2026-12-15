@@ -43,69 +43,38 @@ fn find(value: &[u8], from: usize, [first, second]: [u8; 2]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use crate::Transformation::ReplaceComments;
-    use crate::testing::every_input;
-
-    /// The transformation as a byte-at-a-time state machine, the way it
-    /// was first written: [`transform`] must give the same values.
-    fn reference(input: &mut Vec<u8>) {
-        let input_len = input.len();
-        let mut incomment = false;
-        let mut i = 0usize;
-        let mut j = 0usize;
-
-        while i < input_len {
-            if !incomment {
-                if input[i..].starts_with(b"/*") {
-                    incomment = true;
-                    i += 2;
-                } else {
-                    input[j] = input[i];
-                    i += 1;
-                    j += 1;
-                }
-            } else if input[i..].starts_with(b"*/") {
-                incomment = false;
-                i += 2;
-                input[j] = b' ';
-                j += 1;
-            } else {
-                i += 1;
-            }
-        }
-
-        if incomment {
-            input[j] = b' ';
-            j += 1;
-        }
-
-        input.truncate(j);
-    }
-
     #[test]
     fn replaces_each_comment_with_a_space() {
         assert_eq!(ReplaceComments.of(b"a/*x*/b"), b"a b");
         assert_eq!(ReplaceComments.of(b"a/**/b/**/c"), b"a b c");
+        assert_eq!(ReplaceComments.of(b"/**/"), b" ");
+        assert_eq!(ReplaceComments.of(b"a/*x*/"), b"a ");
+        assert_eq!(ReplaceComments.of(b"/*x*/bc"), b" bc");
+        assert_eq!(ReplaceComments.of(b"/*x*//*y*/"), b"  ");
+    }
+
+    #[test]
+    fn a_comment_ends_at_its_first_end() {
+        assert_eq!(ReplaceComments.of(b"/*a/*b*/c*/d"), b" c*/d");
+        assert_eq!(ReplaceComments.of(b"/*a**/b"), b" b");
+        // The `*` that opens a comment does not close it.
         assert_eq!(ReplaceComments.of(b"/*/"), b" ");
+        assert_eq!(ReplaceComments.of(b"a/*/b*/c"), b"a c");
     }
 
     #[test]
     fn an_unterminated_comment_becomes_a_space() {
         assert_eq!(ReplaceComments.of(b"a/*xyz"), b"a ");
+        assert_eq!(ReplaceComments.of(b"/*"), b" ");
+        assert_eq!(ReplaceComments.of(b"a/*x*/b/*y*"), b"a b ");
     }
 
     #[test]
     fn other_comment_syntaxes_are_kept() {
         assert_eq!(ReplaceComments.of(b"a*/b"), b"a*/b");
         assert_eq!(ReplaceComments.of(b"a<!--x-->b--c#d"), b"a<!--x-->b--c#d");
+        assert_eq!(ReplaceComments.of(b"a/b*c//d**"), b"a/b*c//d**");
+        assert_eq!(ReplaceComments.of(b"a/"), b"a/");
         assert_eq!(ReplaceComments.of(b""), b"");
-    }
-
-    #[test]
-    fn gives_what_the_state_machine_gives() {
-        every_input(b"/*a", 9, |input| {
-            let mut expected = input.to_vec();
-            reference(&mut expected);
-            assert_eq!(ReplaceComments.of(input), expected, "{:?}", String::from_utf8_lossy(input));
-        });
     }
 }

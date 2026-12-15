@@ -3158,9 +3158,9 @@ in blocks:
 - the parity transformations, with `count_ones()` instead of the
   `0x6996` bit trick.
 
-Each old implementation is kept in the module's tests and compared with
-the new one on generated values (`testing::every_input`, seeded
-`StdRng`). A long value with few marks costs a small fraction of what it
+Each old implementation was compared with the new one on generated
+values when it was replaced. It is not kept: the tests of each module
+hold the cases, with the values expected. A long value with few marks costs a small fraction of what it
 did; a value made only of escapes or empty comments costs up to two
 and a half times as much (the setup of each search). On CRS traffic the change is
 within 0.1% (callgrind, instructions per request).

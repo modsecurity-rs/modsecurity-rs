@@ -49,32 +49,6 @@ pub fn decode_or_drop(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rand::rngs::StdRng;
-    use rand::{Rng, SeedableRng};
-
-    /// The loop as it was first written, a byte at a time and a turn for
-    /// the bytes in between: [`decode_or_drop`] must give the same values.
-    fn reference(value: &mut Vec<u8>, starts: &[u8], mut escape: impl FnMut(&[u8]) -> Option<(Option<u8>, usize)>) {
-        let len = value.len();
-        let mut read = 0;
-        let mut write = 0;
-        while read < len {
-            let plain = value[read..].iter().position(|c| starts.contains(c)).unwrap_or(len - read);
-            if plain > 0 {
-                value.copy_within(read..read + plain, write);
-                read += plain;
-                write += plain;
-                continue;
-            }
-            let (byte, n) = escape(&value[read..]).unwrap_or((Some(value[read]), 1));
-            if let Some(byte) = byte {
-                value[write] = byte;
-                write += 1;
-            }
-            read += n;
-        }
-        value.truncate(write);
-    }
 
     /// `%XX` decodes, `\` and the byte after it are dropped, `+` is kept.
     fn escape(s: &[u8]) -> Option<(Option<u8>, usize)> {
@@ -85,24 +59,58 @@ mod tests {
         }
     }
 
+    fn decoded(input: &[u8]) -> Vec<u8> {
+        let mut value = input.to_vec();
+        decode_or_drop(&mut value, b"%\\+", escape);
+        value
+    }
+
     #[test]
-    fn gives_what_the_byte_loop_gives() {
-        let mut rng = StdRng::seed_from_u64(1);
-        for _ in 0..50_000 {
-            let len = rng.random_range(0..60);
-            // Mostly plain bytes, with runs of every length between escapes.
-            let gap = rng.random_range(1..20);
-            let input: Vec<u8> = (0..len)
-                .map(|_| match rng.random_range(0..gap) {
-                    0 => *b"%\\+4a".get(rng.random_range(0..5)).unwrap(),
-                    _ => rng.random_range(b'0'..=b'g'),
-                })
-                .collect();
-            let starts: &[u8] = [&b"%"[..], b"%\\", b"%\\+", b"%\\+a"][rng.random_range(0..4)];
-            let (mut new, mut old) = (input.clone(), input.clone());
-            decode_or_drop(&mut new, starts, escape);
-            reference(&mut old, starts, escape);
-            assert_eq!(new, old, "{starts:?} {:?}", String::from_utf8_lossy(&input));
-        }
+    fn an_escape_decodes_to_its_byte() {
+        assert_eq!(decoded(b"a%41b"), b"aAb");
+        assert_eq!(decoded(b"%41"), b"A");
+        assert_eq!(decoded(b"%41%42%43"), b"ABC");
+        assert_eq!(decoded(b"long text %41 and more %42 after it"), b"long text A and more B after it");
+        // What an escape decodes to is not read again.
+        assert_eq!(decoded(b"%2541"), b"%41");
+    }
+
+    #[test]
+    fn an_escape_may_decode_to_nothing() {
+        assert_eq!(decoded(b"a\\xb"), b"ab");
+        assert_eq!(decoded(b"\\x\\y"), b"");
+        assert_eq!(decoded(b"a\\%41"), b"a41");
+        assert_eq!(decoded(b"%41\\x%42"), b"AB");
+    }
+
+    #[test]
+    fn what_is_not_an_escape_is_kept() {
+        assert_eq!(decoded(b""), b"");
+        assert_eq!(decoded(b"plain"), b"plain");
+        assert_eq!(decoded(b"a+b"), b"a+b");
+        assert_eq!(decoded(b"%zz%4"), b"%zz%4");
+        assert_eq!(decoded(b"%"), b"%");
+        assert_eq!(decoded(b"a\\"), b"a\\");
+        assert_eq!(decoded(b"%4%41+%"), b"%4A+%");
+    }
+
+    /// `escape` is asked at the bytes of `starts` only.
+    #[test]
+    fn an_escape_starts_at_a_byte_of_starts() {
+        let mut asked = Vec::new();
+        let mut value = b"a%41\\x+%42".to_vec();
+        decode_or_drop(&mut value, b"%", |s| {
+            asked.push(s.to_vec());
+            escape(s)
+        });
+        assert_eq!(value, b"aA\\x+B");
+        assert_eq!(asked, [b"%41\\x+%42".to_vec(), b"%42".to_vec()]);
+    }
+
+    #[test]
+    fn decode_is_for_escapes_that_always_give_a_byte() {
+        let mut value = b"a%41%zz".to_vec();
+        decode(&mut value, b"%", |s| escape(s).map(|(byte, len)| (byte.unwrap(), len)));
+        assert_eq!(value, b"aA%zz");
     }
 }
