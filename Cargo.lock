@@ -1420,18 +1420,6 @@ version = "0.2.0"
 dependencies = [
  "criterion",
  "libinjection",
- "libinjectionrs",
-]
-
-[[package]]
-name = "libinjectionrs"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b35e2042f461acc92e23665eaecdee7a403e08d7aaa41935dd6cd66c84209be1"
-dependencies = [
- "bitflags",
- "serde_json",
- "smallvec",
 ]
 
 [[package]]

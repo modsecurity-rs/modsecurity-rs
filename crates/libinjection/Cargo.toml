@@ -5,16 +5,13 @@ version = "0.2.0"
 edition = "2024"
 
 [features]
-# Exposes the corpus loader used by the tests and the eval example.
+# Exposes the corpus loader used by the tests and the bench.
 testdata = []
 
 [dependencies]
 
 [dev-dependencies]
 libinjection = { path = ".", features = ["testdata"] }
-# Another Rust libinjection, compared with this one by the eval example
-# (detections on the corpora) and the detect bench (throughput).
-libinjectionrs = "0.1"
 # The detect bench.
 criterion = "0.8"
 
