@@ -45,8 +45,7 @@ fn message(config: &[u8], e: &SyntaxError) -> String {
         }
         SyntaxErrorKind::InvalidInput => {
             assert!(e.span.start < e.span.end, "{e:?}");
-            let rest: String = config[e.span.start..e.span.end].iter().map(|&b| char::from(b)).collect();
-            format!("Invalid input: {rest}")
+            format!("Invalid input: {}", String::from_utf8_lossy(&config[e.span.start..e.span.end]))
         }
     }
 }

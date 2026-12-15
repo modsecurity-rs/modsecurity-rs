@@ -73,13 +73,13 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
 
 /// The message of a syntax error in the configuration `data`, in the
 /// words of libmodsecurity (the C API gives it to the server, which logs
-/// it). The text after `Invalid input:` has one character per byte.
+/// it). The text after `Invalid input:` is the file's, as UTF-8 (as in
+/// every other message about the configuration).
 fn syntax_error_message(data: &[u8], e: &syntax::SyntaxError) -> String {
     match e.kind {
         syntax::SyntaxErrorKind::UnexpectedEndOfLine => "Unexpected end of line.".to_string(),
         syntax::SyntaxErrorKind::InvalidInput => {
-            let rest: String = data[e.span.start..e.span.end].iter().map(|&b| char::from(b)).collect();
-            format!("Invalid input: {rest}")
+            format!("Invalid input: {}", String::from_utf8_lossy(&data[e.span.start..e.span.end]))
         }
     }
 }

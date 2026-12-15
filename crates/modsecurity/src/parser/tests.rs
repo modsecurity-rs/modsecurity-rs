@@ -385,6 +385,20 @@ fn the_column_of_an_error_counts_bytes() {
     assert!(error.contains("Line: 3. Column: 29. Expecting an action, got: foo"), "{error}");
 }
 
+/// The text a syntax error quotes is the file's, as UTF-8: `é` (two
+/// bytes in UTF-8) is `é`, and a byte that is not of a UTF-8 character is
+/// U+FFFD. (It was one character per byte: `Ã©`, and `\u{ff}` for 0xff.)
+#[test]
+fn a_syntax_error_quotes_the_text_of_the_file() {
+    let config = b"SecRule ARGS \"@rx a\" \"id:1\" \xc3\xa9\xff\n";
+    for whole_file in [true, false] {
+        let mut d = Driver::new();
+        let parsed = if whole_file { d.parse_bytes(config, "t") } else { d.parse_bytes_incremental(config, "t") };
+        let error = parsed.unwrap_err();
+        assert!(error.contains("Line: 1. Column: 29. Invalid input: \u{e9}\u{fffd}"), "{error}");
+    }
+}
+
 #[test]
 fn empty_and_comments() {
     assert_eq!(load("", "x").0, 0);

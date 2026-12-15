@@ -2116,6 +2116,16 @@ semantics).
   no reader can count them in the wrong text. Regression test:
   `parser::tests::the_column_of_an_error_counts_bytes`.
 
+- **A syntax error quotes the configuration's text** (2026-12-15).
+  *Before:* the text after "Invalid input:" in a syntax error had one
+  character per byte of the file: `é` written in UTF-8 showed as `Ã©`,
+  and the byte 0xff as `ÿ`. *Now:* it is the file's text as UTF-8, a byte
+  that is not of a UTF-8 character shown as U+FFFD, as in every other
+  message about the configuration (an unknown directive, an invalid
+  value, an unknown operator). *Why:* the message is meant to show the
+  configuration as it is written. Regression test:
+  `parser::tests::a_syntax_error_quotes_the_text_of_the_file`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and
