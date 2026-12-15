@@ -1296,3 +1296,56 @@ inputs below was run.
   seven times.
 - Performance only: `SecDebugLogLevel 9` without `SecDebugLog` stops
   the folding, though nothing is logged (`plan.rs:235`).
+
+## The advisories of 3.0.18 and of ModSecurity-nginx 1.0.5, 2026-12-15
+
+libmodsecurity 3.0.18 (18 advisories) and ModSecurity-nginx 1.0.5 (12)
+were checked against this code: what was the same here is fixed
+(`MIGRATION.md`, "The advisories of 3.0.18"; `connectors/nginx/MIGRATION.md`,
+"The advisories of ModSecurity-nginx 1.0.5"), and `UPSTREAM.md` has the
+commits. What is left is the owner's to decide.
+
+### U1. Decisions for the owner
+
+- **`modsecurity_early_hints`.** With nginx's `early_hints` (1.29.0 and
+  later), the headers of a `103` of a backend reach the client past the
+  rules and the audit log (reproduced: a header a phase 3 rule denies
+  was in the 103). The C module 1.0.5 has a new directive,
+  `modsecurity_early_hints drop | pass` (default `drop`), with a warning
+  at configuration time. A directive is part of the contract.
+- **A response the backend compressed.** It is given to the rules
+  compressed, so no rule on `RESPONSE_BODY` reads its text (reproduced:
+  a gzip body with a text the rules deny reached the client). The C
+  module 1.0.5 passes no such body to the library and documents a phase
+  3 rule that refuses these responses. Options: the same; a rule in
+  `modsecurity.conf-recommended`; or decompress `gzip` and `deflate` in
+  the body filter, which neither project does.
+- **Three changes of this check that do less than before**, each
+  because a test of 3.0.18 reads it:
+  - `@ipMatch` with a NUL byte in the value: a rule that is not negated
+    looks up the part before the NUL again (`967ae2c`; the owner had
+    approved the opposite on 2026-12-08).
+  - A request over `SecRequestBodyLimit` with `SecRequestBodyAccess
+    Off` is not refused by the engine: a body no rule is given has no
+    limit (`6a51e3f`). nginx's `client_max_body_size` is the limit then.
+  - One case of upstream's tests is edited: `SecRule IP:/x(/` is refused
+    when the rules load, where 3.0.18 loads it (`e0659ad`).
+- **`SecResponseBodyAccess On` without `SecResponseBodyLimit`** now has
+  the limit of v2, 512 KB, and rejects (403) a larger response of an
+  inspected type unless `SecResponseBodyLimitAction ProcessPartial` is
+  set (`6a51e3f`). `modsecurity.conf-recommended` sets both.
+- **The version this code says it is.** The library reports `3.0.17`
+  and the connector `ModSecurity-nginx v1.0.4`
+  (`MODSECURITY_NGINX_WHOAMI`), in the audit log and to `msc_who_am_i`.
+  It now passes the tests of 3.0.18.
+
+### U2. Not tried
+
+- A request body file that cannot be read (it needs a worker out of
+  descriptors): the code answers 500; no test.
+- `TRACE` and `CONNECT` with a body and an `error_page`; `post_action`
+  after a client that left in the middle of the body.
+- A FastCGI, uwsgi or gRPC backend; the `slice` and `gzip_static`
+  modules (the test nginx is built without them).
+- The module's own Perl tests (`tests/*.t`), which are read for their
+  cases and not run.
