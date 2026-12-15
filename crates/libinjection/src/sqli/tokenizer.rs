@@ -78,6 +78,17 @@ impl<'a> Tokenizer<'a> {
         self.input[from..].iter().take_while(|&&b| accept(b)).count()
     }
 
+    /// The length of the run, from `from`, of the bytes of a set that
+    /// libinjection writes as a string (the digits of a literal, the
+    /// letters of a `$tag$`): those `in_set` takes, and NULs. `strchr`
+    /// finds a NUL in every string, at its end, so in C a NUL is part of
+    /// such a run, and `0x31\0 32` is one number. The fingerprints were
+    /// learned with it: `1 UNION SELECT 0x31\x0032--` is a known one only
+    /// so (`a_nul_is_part_of_a_literal`).
+    fn span_of_set(&self, from: usize, in_set: impl Fn(u8) -> bool) -> usize {
+        self.span_of(from, |b| b == 0 || in_set(b))
+    }
+
     fn produce(&mut self, kind: Kind, start: usize, end: usize) -> Token {
         self.pos = end;
         Token::new(kind, start, &self.input[start..end])
@@ -322,7 +333,7 @@ impl<'a> Tokenizer<'a> {
         if pos + 2 >= self.input.len() || self.byte(pos + 1) != Some(b'\'') {
             return self.word();
         }
-        let digits = self.span_of(pos + 2, digit);
+        let digits = self.span_of_set(pos + 2, digit);
         let close = pos + 2 + digits;
         if self.byte(close) != Some(b'\'') {
             return self.word();
@@ -407,7 +418,7 @@ impl<'a> Tokenizer<'a> {
         if pos + 1 == len {
             return self.produce(Kind::Bareword, pos, len);
         }
-        let digits = self.span_of(pos + 1, |b| b.is_ascii_digit() || matches!(b, b'.' | b','));
+        let digits = self.span_of_set(pos + 1, |b| b.is_ascii_digit() || matches!(b, b'.' | b','));
         if digits == 1 && self.byte(pos + 1) == Some(b'.') {
             return self.word();
         }
@@ -417,7 +428,7 @@ impl<'a> Tokenizer<'a> {
         let tag_len = if self.byte(pos + 1) == Some(b'$') {
             0
         } else {
-            let letters = self.span_of(pos + 1, |b| b.is_ascii_alphabetic());
+            let letters = self.span_of_set(pos + 1, |b| b.is_ascii_alphabetic());
             if letters == 0 || self.byte(pos + 1 + letters) != Some(b'$') {
                 return self.produce(Kind::Bareword, pos, pos + 1);
             }
@@ -448,7 +459,7 @@ impl<'a> Tokenizer<'a> {
                 _ => None,
             };
             if let Some(digit) = digit {
-                let len = self.span_of(start + 2, digit);
+                let len = self.span_of_set(start + 2, digit);
                 let kind = if len == 0 { Kind::Bareword } else { Kind::Number };
                 return Some(self.produce(kind, start, start + 2 + len));
             }

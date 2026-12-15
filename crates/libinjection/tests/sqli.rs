@@ -95,3 +95,25 @@ fn a_nul_ends_a_variable_name() {
         assert_eq!(fingerprint(with_nul), fingerprint(with_space));
     }
 }
+
+/// A NUL inside a hexadecimal, binary or money literal, or inside the tag
+/// of a `$tag$` string, is part of it, as in C (`Tokenizer::span_of_set`).
+/// (It ended the literal, as white space does: the statement had one
+/// number more than any known fingerprint, and was not detected.)
+#[test]
+fn a_nul_is_part_of_a_literal() {
+    let fingerprint = |input: &[u8]| libinjection::detect_sqli(input).map(|found| found.fingerprint.to_string());
+    for (input, expected) in [
+        (&b"1 UNION SELECT 0x31\x0032--"[..], "1UE1c"),
+        (b"1 UNION SELECT 0b1\x0001--", "1UE1c"),
+        (b"1 UNION SELECT x'31\x0032'--", "1UE1c"),
+        (b"1 UNION SELECT b'1\x0001'--", "1UE1c"),
+        (b"1 UNION SELECT $1\x0032--", "1UE1c"),
+        (b"0x31\x0033 union select 1,2,3/*", "1UE1c"),
+        (b"1 UNION SELECT $a\x00b$x$a\x00b$--", "1UEsc"),
+    ] {
+        assert_eq!(fingerprint(input).as_deref(), Some(expected), "{}", input.escape_ascii());
+    }
+    // A decimal number is not written as a set in C: a NUL ends it.
+    assert_eq!(fingerprint(b"1 UNION SELECT 1\x002--"), None);
+}
