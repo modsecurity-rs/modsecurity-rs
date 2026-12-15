@@ -54,10 +54,10 @@ pub struct Tokenizer<'a> {
     quote: Quote,
     dialect: Dialect,
     /// Tokens produced so far, comments included.
-    pub count: usize,
+    pub(super) count: usize,
     /// Whether the input had `--x` or `#`, which MySQL reads differently
     /// from ANSI SQL and so warrants a second pass in that dialect.
-    pub mysql_hint: bool,
+    pub(super) mysql_hint: bool,
 }
 
 impl<'a> Tokenizer<'a> {

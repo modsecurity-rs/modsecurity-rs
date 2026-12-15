@@ -10,12 +10,15 @@
 mod blocklist;
 mod entities;
 mod events;
+#[cfg(test)]
+mod html5_tests;
 mod tokenizer;
 
 use std::fmt;
 
 use blocklist::AttrKind;
-pub use tokenizer::{Context, Token, Tokenizer};
+pub use tokenizer::Context;
+use tokenizer::{Token, Tokenizer};
 
 /// Why an input was judged to be XSS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

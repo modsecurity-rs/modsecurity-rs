@@ -10,14 +10,17 @@
 mod fingerprints;
 mod fold;
 mod keywords;
+#[cfg(test)]
+mod suite_tests;
 mod token;
 mod tokenizer;
 
 use std::fmt;
 
-pub use fold::{Folded, MAX_TOKENS, fold};
-pub use token::{Kind, Text, Token};
-pub use tokenizer::{Dialect, Quote, Tokenizer};
+use fold::{Folded, MAX_TOKENS, fold};
+use token::{Kind, Token};
+use tokenizer::Tokenizer;
+pub use tokenizer::{Dialect, Quote};
 
 /// The kinds of the folded tokens, in libinjection's notation: `s&1o` is a
 /// string, a logic operator, a number and an operator, as in `' or 1=`.
