@@ -1,7 +1,6 @@
 //! URL (percent) decoding.
 
-use crate::in_place;
-use modsecurity_compat::chars::hex_pair;
+use crate::{hex, in_place};
 
 /// Decodes a form value in place: the `%XX` escapes, and `+` as a space.
 /// Invalid escapes are kept as they are; returns how many there are.
@@ -22,7 +21,7 @@ fn decode(val: &mut Vec<u8>, plus_to_space: bool) -> usize {
         |c| c == b'%' || c == b'+',
         |s| match s {
             [b'%', digits @ ..] => {
-                let byte = hex_pair(digits);
+                let byte = hex::pair(digits);
                 invalid_count += usize::from(byte.is_none());
                 byte.map(|byte| (byte, 3))
             }

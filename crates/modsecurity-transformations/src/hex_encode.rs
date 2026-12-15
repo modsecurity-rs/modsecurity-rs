@@ -1,14 +1,14 @@
 //! The `t:hexEncode` transformation: encodes every byte as two lowercase
 //! hex digits.
 
-use modsecurity_compat::chars::hex_lower;
+use modsecurity_codec::hex;
 
 /// Transforms `value`, encoding it into `scratch` (the two are swapped).
 pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
     scratch.clear();
     scratch.reserve(value.len() * 2);
     for &c in value.iter() {
-        scratch.extend_from_slice(&hex_lower(c));
+        scratch.extend_from_slice(&hex::lower(c));
     }
     std::mem::swap(value, scratch);
 }

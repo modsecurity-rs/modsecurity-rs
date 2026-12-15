@@ -1,7 +1,7 @@
 //! The `t:urlEncode` transformation: URL-encodes the value (a space
 //! becomes `+`).
 
-use modsecurity_compat::chars::hex_lower;
+use modsecurity_codec::hex;
 
 /// Transforms `value`, encoding it into `scratch` (the two are swapped).
 pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
@@ -19,7 +19,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
             ret.push(c);
         } else {
             ret.push(b'%');
-            ret.extend_from_slice(&hex_lower(c));
+            ret.extend_from_slice(&hex::lower(c));
         }
     }
 
@@ -55,7 +55,7 @@ mod tests {
         let all: Vec<u8> = (0..=255).collect();
         let mut v = all.clone();
         transform(&mut v, &mut Vec::new());
-        crate::url::decode_form(&mut v);
+        modsecurity_codec::url::decode_form(&mut v);
         assert_eq!(v, all);
     }
 }

@@ -4,9 +4,9 @@
 //! on `&[u8]`/`Vec<u8>`. Helpers that only ever see configuration text also
 //! have `&str` conveniences.
 
+pub use modsecurity_codec::hex::encode as string_to_hex;
 pub use modsecurity_compat::chars::{
-    escape_quotes, getline_split, is_space, limit_to, split, ssplit_pair, string_to_hex, to_hex_if_needed,
-    to_hex_limited,
+    escape_quotes, getline_split, is_space, limit_to, split, ssplit_pair, to_hex_if_needed, to_hex_limited,
 };
 
 /// The bytes of `s`, or `-` when it is missing or empty.

@@ -110,9 +110,6 @@ pub fn encode_into(data: &[u8], out: &mut Vec<u8>) {
 /// Strict (mbedtls) decoding; `None` when the input is not valid
 /// base64. Spaces at line ends and `\n` / `\r\n` line breaks are
 /// accepted.
-///
-/// The input stops at the first NUL byte: the original ModSecurity
-/// reads it as a C string, and its tests depend on that.
 pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     decode_into(data, &mut out).then_some(out)
@@ -121,7 +118,7 @@ pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
 /// [`decode`] into `out`, which is cleared first: `false` when the input
 /// is not valid base64 (and `out` is then not to be used).
 pub fn decode_into(data: &[u8], out: &mut Vec<u8>) -> bool {
-    mbedtls_decode(modsecurity_compat::chars::c_str(data), out).is_some()
+    mbedtls_decode(data, out).is_some()
 }
 
 /// Lenient decoding (`t:base64DecodeExt`): bytes that are not digits
@@ -204,8 +201,9 @@ mod tests {
         assert_eq!(decode(b"Zm9v  \nYmFy").unwrap(), b"foobar");
         // only spaces: empty output
         assert_eq!(decode(b"   ").unwrap(), b"");
-        // stops at NUL
-        assert_eq!(decode(b"Zm9v\0garbage").unwrap(), b"foo");
+        // a NUL byte is not a digit (a caller that reads a C string cuts
+        // the value there first)
+        assert!(decode(b"Zm9v\0garbage").is_none());
         // invalid inputs
         assert!(decode(b"Zm9").is_none());
         assert!(decode(b"Zm 9v").is_none());

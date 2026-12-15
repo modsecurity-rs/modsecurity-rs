@@ -1596,6 +1596,7 @@ dependencies = [
  "md-5",
  "mlua",
  "modsecurity-body",
+ "modsecurity-codec",
  "modsecurity-collections",
  "modsecurity-compat",
  "modsecurity-native",
@@ -1629,9 +1630,9 @@ dependencies = [
 name = "modsecurity-body"
 version = "3.0.17"
 dependencies = [
+ "modsecurity-codec",
  "modsecurity-compat",
  "modsecurity-native",
- "modsecurity-transformations",
  "modsecurity-types",
  "tempfile",
 ]
@@ -1642,6 +1643,13 @@ version = "3.0.17"
 dependencies = [
  "libc",
  "modsecurity",
+]
+
+[[package]]
+name = "modsecurity-codec"
+version = "3.0.17"
+dependencies = [
+ "base64",
 ]
 
 [[package]]
@@ -1658,6 +1666,7 @@ name = "modsecurity-compat"
 version = "3.0.17"
 dependencies = [
  "memchr",
+ "modsecurity-codec",
  "modsecurity-native",
  "rand 0.9.5",
 ]
@@ -1707,6 +1716,7 @@ dependencies = [
  "libinjection",
  "maxminddb",
  "memchr",
+ "modsecurity-codec",
  "modsecurity-compat",
  "modsecurity-native",
  "modsecurity-types",
@@ -1727,9 +1737,9 @@ dependencies = [
 name = "modsecurity-transformations"
 version = "3.0.17"
 dependencies = [
- "base64",
  "criterion",
  "md-5",
+ "modsecurity-codec",
  "modsecurity-compat",
  "rand 0.9.5",
  "sha1",

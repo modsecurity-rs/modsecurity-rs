@@ -754,6 +754,7 @@ dependencies = [
  "jiff",
  "md-5",
  "modsecurity-body",
+ "modsecurity-codec",
  "modsecurity-collections",
  "modsecurity-compat",
  "modsecurity-native",
@@ -773,11 +774,18 @@ dependencies = [
 name = "modsecurity-body"
 version = "3.0.17"
 dependencies = [
+ "modsecurity-codec",
  "modsecurity-compat",
  "modsecurity-native",
- "modsecurity-transformations",
  "modsecurity-types",
  "tempfile",
+]
+
+[[package]]
+name = "modsecurity-codec"
+version = "3.0.17"
+dependencies = [
+ "base64",
 ]
 
 [[package]]
@@ -793,6 +801,7 @@ name = "modsecurity-compat"
 version = "3.0.17"
 dependencies = [
  "memchr",
+ "modsecurity-codec",
 ]
 
 [[package]]
@@ -837,6 +846,7 @@ dependencies = [
  "ipnet",
  "libinjection",
  "memchr",
+ "modsecurity-codec",
  "modsecurity-compat",
  "modsecurity-native",
  "modsecurity-types",
@@ -856,8 +866,8 @@ dependencies = [
 name = "modsecurity-transformations"
 version = "3.0.17"
 dependencies = [
- "base64",
  "md-5",
+ "modsecurity-codec",
  "modsecurity-compat",
  "sha1",
 ]

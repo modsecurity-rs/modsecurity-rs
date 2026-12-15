@@ -24,6 +24,8 @@ modsecurity-types = { path = "../modsecurity-types" }
 modsecurity-native = { path = "../modsecurity-native" }
 # The byte helpers and the C number conversions.
 modsecurity-compat = { path = "../modsecurity-compat" }
+# The hexadecimal digits of a @pm phrase (`|41|`).
+modsecurity-codec = { path = "../modsecurity-codec" }
 # @detectSQLi and @detectXSS.
 libinjection = { path = "../libinjection" }
 # @pm, @pmFromFile and @pmf: the phrase matcher, in place of the C++ ACMP,

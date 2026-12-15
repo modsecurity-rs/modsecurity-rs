@@ -17,7 +17,7 @@ fn comment(s: &[u8]) -> Option<(Option<u8>, usize)> {
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    crate::in_place::decode_or_drop(value, |c| matches!(c, b'/' | b'*' | b'<' | b'-' | b'#'), comment);
+    modsecurity_codec::in_place::decode_or_drop(value, |c| matches!(c, b'/' | b'*' | b'<' | b'-' | b'#'), comment);
 }
 
 #[cfg(test)]

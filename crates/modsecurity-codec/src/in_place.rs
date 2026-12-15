@@ -9,18 +9,14 @@
 /// An escape is never shorter than what it decodes to, so the output
 /// (`value[..write]`) never catches up with the input (`value[read..]`).
 #[inline]
-pub(crate) fn decode(
-    value: &mut Vec<u8>,
-    starts: impl Fn(u8) -> bool,
-    mut escape: impl FnMut(&[u8]) -> Option<(u8, usize)>,
-) {
+pub fn decode(value: &mut Vec<u8>, starts: impl Fn(u8) -> bool, mut escape: impl FnMut(&[u8]) -> Option<(u8, usize)>) {
     decode_or_drop(value, starts, |s| escape(s).map(|(byte, len)| (Some(byte), len)));
 }
 
 /// [`decode`] for escapes that may decode to nothing: `Some((None, len))`
 /// drops the `len` bytes at the position.
 #[inline]
-pub(crate) fn decode_or_drop(
+pub fn decode_or_drop(
     value: &mut Vec<u8>,
     starts: impl Fn(u8) -> bool,
     mut escape: impl FnMut(&[u8]) -> Option<(Option<u8>, usize)>,

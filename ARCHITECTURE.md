@@ -13,6 +13,7 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang syntax: a pest grammar and the syntax tree it gives. Knows nothing of the engine. |
 | `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), written against a small `Context` trait. |
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
+| `modsecurity-codec` | `crates/modsecurity-codec` | Byte encodings shared by the engine, the body processors and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, and the loop of the in-place decoders. |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend, and a transaction's `TX` variables. |
 | `modsecurity-types` | `crates/modsecurity-types` | What the crates above share with the engine: `VariableValue`, `VariableOrigin`, key exclusions, the debug log interface (`DebugSink`, `ms_dbg!`). |
@@ -23,9 +24,9 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | `libinjection` | `crates/libinjection` | SQL injection and XSS detection, in Rust, used by `@detectSQLi` and `@detectXSS`. |
 | example | `examples/axum` | An axum server behind the tower middleware. |
 
-Dependencies point one way. `native` is at the bottom; `compat` and
-`types` are on it; `transformations`, `operators`, `body` and
-`collections` are on those; the engine is on all of them and on
+Dependencies point one way. `native` and `codec` are at the bottom;
+`compat` (on `codec`) and `types` (on `native`) are on them;
+`transformations`, `operators`, `body` and `collections` are on those; the engine is on all of them and on
 `seclang`; `capi` and the nginx connector are on the engine.
 
 The root `Cargo.toml` is the workspace only. Below, a path that starts

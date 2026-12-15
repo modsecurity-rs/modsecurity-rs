@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# The hexadecimal digits of the log escapes and of the JSON writer.
+modsecurity-codec = { path = "../modsecurity-codec" }
 # Substring search (`chars::find`), in place of a naive byte by byte
 # comparison that is quadratic on adversarial input (@contains, @within,
 # @strmatch, the multipart parser).

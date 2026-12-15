@@ -3,9 +3,9 @@
 //! one is configured.
 
 use crate::UnicodeMap;
-use crate::in_place;
 use crate::js_decode::low_byte_of_code_point;
-use modsecurity_compat::chars::hex_pair;
+use modsecurity_codec::hex;
+use modsecurity_codec::in_place;
 
 /// The escape `s` starts with: the byte it decodes to and its length.
 /// `%uHHHH` (IIS) is the byte the map gives for the code point, or its
@@ -14,14 +14,14 @@ use modsecurity_compat::chars::hex_pair;
 fn escape(s: &[u8], map: Option<&UnicodeMap>) -> Option<(u8, usize)> {
     match s {
         [b'%', b'u' | b'U', digits @ ..] => {
-            let high = hex_pair(digits)?;
-            let low = hex_pair(digits.get(2..)?)?;
+            let high = hex::pair(digits)?;
+            let low = hex::pair(digits.get(2..)?)?;
             let byte = map
                 .and_then(|map| map.get(u16::from_be_bytes([high, low])))
                 .unwrap_or_else(|| low_byte_of_code_point(high, low));
             Some((byte, 6))
         }
-        [b'%', digits @ ..] => hex_pair(digits).map(|byte| (byte, 3)),
+        [b'%', digits @ ..] => hex::pair(digits).map(|byte| (byte, 3)),
         [b'+', ..] => Some((b' ', 1)),
         _ => None,
     }

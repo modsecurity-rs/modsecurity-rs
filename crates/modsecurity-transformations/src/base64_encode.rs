@@ -1,6 +1,6 @@
 //! The `t:base64Encode` transformation: encodes the value as base64.
 
-use crate::base64;
+use modsecurity_codec::base64;
 
 /// Transforms `value`, encoding it into `scratch` (the two are swapped).
 pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {

@@ -1,0 +1,12 @@
+[package]
+name = "modsecurity-codec"
+version.workspace = true
+edition.workspace = true
+description = "Byte encodings shared by the engine, its body processors and the transformations: hexadecimal, URL (percent) and base64"
+license.workspace = true
+publish = false
+
+[dependencies]
+# Base64 encoding (standard alphabet, `=` padding: what mbedtls_base64_encode
+# gives). Decoding is hand-written: mbedtls's acceptance rules differ.
+base64 = "0.23"

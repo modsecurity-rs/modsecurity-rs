@@ -1,7 +1,8 @@
 //! The `t:jsDecode` transformation: decodes JavaScript escape sequences.
 
-use crate::in_place;
-use modsecurity_compat::chars::{hex_pair, isodigit};
+use modsecurity_codec::hex;
+use modsecurity_codec::in_place;
+use modsecurity_compat::chars::isodigit;
 
 /// The byte `\uHHHH` decodes to: the low byte of the code point, plus
 /// 0x20 for the full width forms of ASCII (U+FF01 to U+FF5E).
@@ -16,7 +17,7 @@ fn escape(s: &[u8]) -> Option<(u8, usize)> {
         return None;
     };
     // The byte of the two hex digits at `at` in `rest`.
-    let hex = |at: usize| rest.get(at..).and_then(hex_pair);
+    let hex = |at: usize| rest.get(at..).and_then(hex::pair);
     if *escape == b'u'
         && let Some(high) = hex(0)
         && let Some(low) = hex(2)

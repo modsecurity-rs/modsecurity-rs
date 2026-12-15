@@ -449,7 +449,7 @@ impl Multipart {
                 }
 
                 let mut decoded_value = value;
-                if modsecurity_transformations::url::decode_percent(&mut decoded_value) > 0 {
+                if modsecurity_codec::url::decode_percent(&mut decoded_value) > 0 {
                     self.flags.invalid_part = true;
                 }
                 mpp.filename_star.value = decoded_value;

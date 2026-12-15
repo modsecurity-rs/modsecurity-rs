@@ -1,54 +1,15 @@
-//! Byte classes, hexadecimal conversions and small string helpers: searching
+//! Byte classes and small string helpers: searching
 //! and splitting with the corner cases of `std::string::find` and
 //! `std::getline`, the log escaping and truncation, C string views.
 
 use std::borrow::Cow;
 
+use modsecurity_codec::hex;
+
 /// Whether `x` is an octal digit.
 #[inline]
 pub fn isodigit(x: u8) -> bool {
     (b'0'..=b'7').contains(&x)
-}
-
-/// The value of a hexadecimal digit (either case).
-#[inline]
-pub fn hex_digit(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// The byte written by the two hexadecimal digits that `s` starts with;
-/// `None` when it does not start with two.
-#[inline]
-pub fn hex_pair(s: &[u8]) -> Option<u8> {
-    match s {
-        [high, low, ..] => Some(hex_digit(*high)? << 4 | hex_digit(*low)?),
-        _ => None,
-    }
-}
-
-/// The two hexadecimal digits of `c`, out of `digits`.
-fn hex_of(c: u8, digits: &[u8; 16]) -> [u8; 2] {
-    [digits[usize::from(c >> 4)], digits[usize::from(c & 15)]]
-}
-
-/// The two lowercase hexadecimal digits of `c`.
-pub fn hex_lower(c: u8) -> [u8; 2] {
-    hex_of(c, b"0123456789abcdef")
-}
-
-/// The two uppercase hexadecimal digits of `c`.
-pub fn hex_upper(c: u8) -> [u8; 2] {
-    hex_of(c, b"0123456789ABCDEF")
-}
-
-/// The lowercase hexadecimal form of `input`, two digits per byte.
-pub fn string_to_hex(input: &[u8]) -> String {
-    input.iter().flat_map(|&c| hex_lower(c)).map(char::from).collect()
 }
 
 /// Whether `c` is white space (`::isspace` in the C locale).
@@ -79,7 +40,7 @@ fn push_hex_if_needed(res: &mut String, s: &[u8], escape_spec: bool) {
     for &c in s {
         if needs_hex(c, escape_spec) {
             res.push_str("\\x");
-            res.extend(hex_lower(c).map(char::from));
+            res.extend(hex::lower(c).map(char::from));
         } else {
             res.push(c as char);
         }
@@ -207,19 +168,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn hex_digits() {
-        assert_eq!(hex_digit(b'7'), Some(7));
-        assert_eq!(hex_digit(b'b'), Some(11));
-        assert_eq!(hex_digit(b'F'), Some(15));
-        assert_eq!(hex_digit(b'g'), None);
-        assert_eq!(hex_pair(b"4a"), Some(0x4a));
-        assert_eq!(hex_pair(b"ffzz"), Some(0xff));
-        assert_eq!(hex_pair(b"f"), None);
-        assert_eq!(hex_pair(b"fz"), None);
-        assert_eq!(hex_pair(b""), None);
     }
 
     /// The corner cases of `std::string::find`.

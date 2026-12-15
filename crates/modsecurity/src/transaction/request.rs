@@ -6,7 +6,7 @@ use super::{BodyDirection, BodyProcessor, Given, Transaction};
 use crate::phases::Phase;
 use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::{getline_split, is_space, split};
-use modsecurity_transformations::url::percent_decoded;
+use modsecurity_codec::url::percent_decoded;
 
 impl Transaction<'_> {
     /// [`Self::process_connection`] with socket addresses. IPv6 addresses

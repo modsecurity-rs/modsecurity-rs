@@ -21,8 +21,9 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use modsecurity_body::json;
-use modsecurity_compat::chars::{find_from, getline_split, hex_upper, is_space};
-use modsecurity_transformations::url::decode_form;
+use modsecurity_codec::hex;
+use modsecurity_codec::url::decode_form;
+use modsecurity_compat::chars::{find_from, getline_split, is_space};
 
 use super::arguments::argument_separator;
 use super::{Given, Transaction};
@@ -485,7 +486,7 @@ fn push_form_encoded(form: &mut Vec<u8>, text: &[u8]) {
             c if c.is_ascii_alphanumeric() || b"*-._".contains(&c) => form.push(c),
             c => {
                 form.push(b'%');
-                form.extend_from_slice(&hex_upper(c));
+                form.extend_from_slice(&hex::upper(c));
             }
         }
     }

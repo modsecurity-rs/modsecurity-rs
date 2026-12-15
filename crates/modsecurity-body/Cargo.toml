@@ -18,6 +18,6 @@ modsecurity-native = { path = "../modsecurity-native" }
 # The yajl-compatible JSON reader and the byte helpers.
 modsecurity-compat = { path = "../modsecurity-compat" }
 # URL decoding (multipart `filename*`).
-modsecurity-transformations = { path = "../modsecurity-transformations" }
+modsecurity-codec = { path = "../modsecurity-codec" }
 # The files of uploads: created with a name nobody else has, as mkstemp does.
 tempfile = "3"

@@ -49,8 +49,10 @@ itoa = "1"
 # The C libraries (PCRE2, libxml2, LMDB, ssdeep, Lua, libc calls) behind
 # safe APIs: all the unsafe code.
 modsecurity-native = { path = "../modsecurity-native" }
-# The transformations (t:...) and the decoders shared with them.
+# The transformations (t:...).
 modsecurity-transformations = { path = "../modsecurity-transformations" }
+# URL and base64 decoding, hexadecimal digits.
+modsecurity-codec = { path = "../modsecurity-codec" }
 # Replace mbedtls' md5/sha1.
 md-5 = "0.11"
 sha1 = "0.11"
@@ -114,7 +116,7 @@ sha2 = "0.11"
 hmac = "0.13"
 # The encrypted audit log data, in base64 in the JSON entry, and the mac of
 # a challenge token (base64url); already in the tree through
-# modsecurity-transformations.
+# modsecurity-codec.
 base64 = "0.23"
 
 [dev-dependencies]

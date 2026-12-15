@@ -2,7 +2,7 @@
 //! phrases (case insensitive).
 
 use crate::{Context, Operator, Param};
-use modsecurity_compat::chars::hex_digit;
+use modsecurity_codec::hex;
 
 /// Strips optional surrounding quotes and decodes the `|hex|` blocks and
 /// the `\:`, `\;`, `\\` and `\"` escapes. On any invalid sequence the
@@ -37,7 +37,7 @@ pub fn parse_pm_content(op_parm: &[u8]) -> Vec<u8> {
         } else if !esc && s == b'\\' {
             esc = true;
         } else if bin {
-            let Some(digit) = hex_digit(s) else {
+            let Some(digit) = hex::digit(s) else {
                 // Invalid hex character
                 return op_parm.to_vec();
             };

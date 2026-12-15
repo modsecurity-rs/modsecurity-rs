@@ -3091,10 +3091,8 @@ transformation, and is checked without the engine:
   that cannot change a value do not run"); the crate's
   `tests/fuzz_regressions.rs` replays its findings.
 
-Still open: the crate also holds the decoders that request parsing and
-the body processors use (`url`, `base64`), which is why
-`modsecurity-body` depends on it; they belong in a crate of decoders
-with compat's byte helpers.
+The decoders that request parsing and the body processors also use
+(`url`, `base64`) moved to `modsecurity-codec` (below).
 
 
 ## Transformations write into buffers the caller keeps
@@ -3113,3 +3111,31 @@ transformation needs it).
 A test applies every transformation with buffers another one has used
 and compares with fresh ones; the upstream vectors, the classes test and
 the fuzz target share one `Buffers` across all their calls.
+
+
+## The byte encodings are a crate: `modsecurity-codec`
+
+`hex` (the digits of a byte and the byte of two digits, which were in
+`modsecurity_compat::chars`), `url` (`%XX` and `+` decoding, in place),
+`base64` (strict and forgiving decoding, encoding) and `in_place` (the
+loop of the decoders whose escapes decode to at most one byte) were
+shared by the engine, the body processors and the transformations, but
+lived in the transformations crate and in compat. They are now one crate
+at the bottom of the workspace, with `base64` as its only dependency:
+
+    codec <- compat, body, operators, transformations, engine
+    transformations <- engine
+
+so `modsecurity-body` no longer depends on the transformations, and
+compat keeps what reproduces C on purpose (`is_space`, `c_str`,
+`strtoll`, the `std::string` corner cases, the log escaping).
+
+Nothing in the codec reads a value as a C string. `base64::decode` used
+to stop at the first NUL byte; that is a C habit of its two callers, so
+they cut the value themselves: `t:base64Decode` (the upstream vectors
+depend on it) and the user name of `REMOTE_USER` from an `Authorization:
+Basic` header. What they give is unchanged.
+
+The hexadecimal helpers have shorter names in their own module:
+`hex::digit`, `hex::pair`, `hex::lower`, `hex::upper`, `hex::encode`
+(`hex_digit`, `hex_pair`, `hex_lower`, `hex_upper`, `string_to_hex`).

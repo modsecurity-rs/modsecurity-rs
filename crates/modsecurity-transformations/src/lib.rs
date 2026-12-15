@@ -14,13 +14,10 @@
 //! assert_eq!(value, b"a b");
 //! ```
 //!
-//! The decoders the engine also uses elsewhere are public: [`base64`] and
-//! [`url`].
+//! The decoders the engine also uses elsewhere (URL, base64) are in
+//! `modsecurity-codec`.
 
 #![forbid(unsafe_code)]
-
-pub mod base64;
-pub mod url;
 
 mod base64_decode;
 mod base64_decode_ext;
@@ -34,7 +31,6 @@ mod escape_seq_decode;
 mod hex_decode;
 mod hex_encode;
 mod html_entity_decode;
-mod in_place;
 mod js_decode;
 mod normalise_path;
 mod parity_7bit;
@@ -269,7 +265,7 @@ impl Transformation {
             T::TrimLeft => trim::ltrim(value),
             T::TrimRight => trim::rtrim(value),
             T::UrlDecode => {
-                url::decode_form(value);
+                modsecurity_codec::url::decode_form(value);
             }
             T::UrlDecodeUni => url_decode_uni::transform(value, context.unicode_map),
             T::UrlEncode => url_encode::transform(value, scratch),
@@ -325,11 +321,8 @@ mod tests {
         assert_eq!(apply("trimLeft", b" a "), b"a ");
         assert_eq!(apply("trimRight", b" a "), b" a");
         assert_eq!(apply("urlDecode", b"a%41+"), b"aA ");
-        assert_eq!(modsecurity_compat::chars::string_to_hex(&apply("md5", b"abc")), "900150983cd24fb0d6963f7d28e17f72");
-        assert_eq!(
-            modsecurity_compat::chars::string_to_hex(&apply("sha1", b"abc")),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
-        );
+        assert_eq!(modsecurity_codec::hex::encode(&apply("md5", b"abc")), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(modsecurity_codec::hex::encode(&apply("sha1", b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
         assert_eq!(apply("none", b"x"), b"x");
         assert_eq!(apply("normalizePathWin", b"a\\b"), b"a/b");
     }

@@ -1,11 +1,15 @@
 //! The `t:base64Decode` transformation: decodes base64 strictly, leaving
 //! the value unchanged when it is not valid base64.
 
-use crate::base64;
+use modsecurity_codec::base64;
+use modsecurity_compat::chars::c_str;
 
 /// Transforms `value`, decoding it into `scratch` (the two are swapped).
+///
+/// The value is read up to its first NUL byte, as a C string: the tests of
+/// the original ModSecurity depend on it.
 pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
-    if base64::decode_into(value, scratch) {
+    if base64::decode_into(c_str(value), scratch) {
         std::mem::swap(value, scratch);
     }
 }

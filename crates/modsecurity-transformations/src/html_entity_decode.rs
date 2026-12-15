@@ -1,7 +1,7 @@
 //! The `t:htmlEntityDecode` transformation: decodes numeric and named HTML
 //! entities.
 
-use crate::in_place;
+use modsecurity_codec::in_place;
 use modsecurity_compat::cnum::strtoll;
 
 /// The non-breaking space of ISO 8859-1 (`&nbsp;`).

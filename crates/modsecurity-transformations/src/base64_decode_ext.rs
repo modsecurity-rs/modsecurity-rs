@@ -1,7 +1,7 @@
 //! The `t:base64DecodeExt` transformation: decodes base64 leniently
 //! (invalid input decodes to an empty value).
 
-use crate::base64;
+use modsecurity_codec::base64;
 
 /// Transforms `value`, decoding it into `scratch` (the two are swapped).
 pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {

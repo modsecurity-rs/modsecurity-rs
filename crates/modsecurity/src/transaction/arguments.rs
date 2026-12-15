@@ -10,7 +10,7 @@ use super::{Transaction, TransactionVariables};
 use crate::rules_set::RulesSet;
 use crate::utils::string::ssplit_pair;
 use crate::variables::variable_origin::VariableOrigin;
-use modsecurity_transformations::url::decode_form;
+use modsecurity_codec::url::decode_form;
 
 /// Where an argument comes from. Every argument is in `ARGS`; those of
 /// the query string are also in `ARGS_GET`, those of a URL-encoded form

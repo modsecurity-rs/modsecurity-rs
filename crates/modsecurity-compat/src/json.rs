@@ -133,14 +133,14 @@ fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
                 b'\t' => out.extend_from_slice(b"\\t"),
                 c if c < 0x20 => {
                     out.extend_from_slice(b"\\u00");
-                    out.extend_from_slice(&crate::chars::hex_upper(c));
+                    out.extend_from_slice(&modsecurity_codec::hex::upper(c));
                 }
                 c => out.push(c),
             }
         }
         for &c in chunk.invalid() {
             out.extend_from_slice(b"\\\\x");
-            out.extend_from_slice(&crate::chars::hex_lower(c));
+            out.extend_from_slice(&modsecurity_codec::hex::lower(c));
         }
     }
 }
