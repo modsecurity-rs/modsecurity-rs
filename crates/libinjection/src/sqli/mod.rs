@@ -104,20 +104,29 @@ pub fn detect_sqli(input: &[u8]) -> Option<Finding> {
     if input.is_empty() {
         return None;
     }
-    let scan = |quote, dialect| {
-        let mut tokenizer = Tokenizer::new(input, quote, dialect);
-        let (fingerprint, tokens) = fingerprint(&mut tokenizer);
-        let found = fingerprint.is_known_attack() && !whitelisted(input, &tokens, fingerprint, tokenizer.count);
-        (found.then_some(Finding { fingerprint, quote, dialect }), tokenizer.mysql_hint)
-    };
     let scan_both_dialects = |quote| {
-        let (finding, mysql_hint) = scan(quote, Dialect::Ansi);
-        finding.or_else(|| mysql_hint.then(|| scan(quote, Dialect::Mysql).0).flatten())
+        let ansi = scan(input, quote, Dialect::Ansi);
+        ansi.finding.or_else(|| ansi.mysql_hint.then(|| scan(input, quote, Dialect::Mysql).finding).flatten())
     };
 
     scan_both_dialects(Quote::None)
         .or_else(|| input.contains(&b'\'').then(|| scan_both_dialects(Quote::Single)).flatten())
-        .or_else(|| input.contains(&b'"').then(|| scan(Quote::Double, Dialect::Mysql).0).flatten())
+        .or_else(|| input.contains(&b'"').then(|| scan(input, Quote::Double, Dialect::Mysql).finding).flatten())
+}
+
+/// What one reading of the input gave.
+struct Scan {
+    finding: Option<Finding>,
+    /// Whether the input had `--x` or `#`, which MySQL reads otherwise.
+    mysql_hint: bool,
+}
+
+/// Reads `input` as if it landed in `quote`, with the comments of `dialect`.
+fn scan(input: &[u8], quote: Quote, dialect: Dialect) -> Scan {
+    let mut tokenizer = Tokenizer::new(input, quote, dialect);
+    let (fingerprint, tokens) = fingerprint(&mut tokenizer);
+    let found = fingerprint.is_known_attack() && !whitelisted(input, &tokens, fingerprint, tokenizer.count);
+    Scan { finding: found.then_some(Finding { fingerprint, quote, dialect }), mysql_hint: tokenizer.mysql_hint }
 }
 
 /// Folds the input and reads off its fingerprint. The folded tokens come

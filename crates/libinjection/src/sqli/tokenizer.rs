@@ -117,10 +117,6 @@ impl<'a> Tokenizer<'a> {
                 b'#' => self.hash(),
                 b'$' => self.money(),
                 b'%' | b'^' | b'+' | b'~' => self.operator1(),
-                b'(' | b')' | b',' | b';' | b'{' | b'}' => {
-                    let kind = Kind::punctuation(b).unwrap();
-                    self.produce(kind, self.pos, self.pos + 1)
-                }
                 b'-' => self.dash(),
                 b'.' | b'0'..=b'9' => match self.number() {
                     Some(token) => token,
@@ -138,7 +134,10 @@ impl<'a> Tokenizer<'a> {
                 b'[' => self.bracket_word(),
                 b'\\' => self.backslash(),
                 b'`' => self.tick(),
-                _ => self.word(),
+                _ => match Kind::punctuation(b) {
+                    Some(kind) => self.produce(kind, self.pos, self.pos + 1),
+                    None => self.word(),
+                },
             };
             return Some(token);
         }
