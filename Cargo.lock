@@ -1728,6 +1728,7 @@ name = "modsecurity-transformations"
 version = "3.0.17"
 dependencies = [
  "base64",
+ "criterion",
  "md-5",
  "modsecurity-compat",
  "rand 0.9.5",

@@ -19,3 +19,9 @@ sha1 = "0.11"
 [dev-dependencies]
 # Seeded generated inputs for the tests (as in the other crates).
 rand = "0.9"
+# benches/apply.rs (already used by libinjection's benches).
+criterion = "0.8"
+
+[[bench]]
+name = "apply"
+harness = false
