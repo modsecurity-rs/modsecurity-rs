@@ -6,7 +6,7 @@
 //! regenerating the database.
 
 use super::token::{Kind, Text, Token};
-use super::tokenizer::{Tokenizer, lookup_phrase};
+use super::tokenizer::{Tokenizer, lookup};
 
 /// Fingerprints use at most this many tokens.
 pub const MAX_TOKENS: usize = 5;
@@ -305,6 +305,6 @@ fn merge_phrase(a: Token, b: Token) -> Option<Token> {
         return None;
     }
     let text = Text::joined(&a.text, &b.text)?;
-    let kind = lookup_phrase(&a.text, &b.text)?;
+    let kind = lookup(&text)?;
     Some(Token { kind, pos: a.pos, text, open: a.open, close: a.close, ats: a.ats })
 }

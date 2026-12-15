@@ -2,8 +2,6 @@
 //! or run code, attributes that take scripts, URLs or styles, and the URL
 //! schemes and style constructs that execute.
 
-use std::cmp::Ordering;
-
 use super::entities;
 use super::events::EVENT_HANDLERS;
 use super::tokenizer::is_space;
@@ -80,57 +78,63 @@ const SCHEMES: &[&[u8]] = &[b"data", b"javascript", b"vbscript", b"view-source"]
 const STYLE_NEEDLES: &[&[u8]] =
     &[b"@import", b"behavior:", b"behaviour:", b"binding:", b"expression(", b"javascript:", b"vbscript:"];
 
-/// The bytes of a name as the lookup tables spell them: lowercase, without
-/// the nulls IE ignored inside names.
-fn letters(name: &[u8]) -> impl Iterator<Item = u8> + '_ {
-    name.iter().filter(|&&b| b != 0).map(u8::to_ascii_lowercase)
+/// A tag or attribute name as the tables spell it: lower case, without
+/// the NULs that IE ignored inside names. It is spelled once, and then
+/// compared as bytes.
+struct Name {
+    len: usize,
+    bytes: [u8; Name::CAPACITY],
 }
 
-/// Orders a lowercase table entry against a raw name, for binary search.
-fn compare(entry: &[u8], name: &[u8]) -> Ordering {
-    entry.iter().copied().cmp(letters(name))
-}
+impl Name {
+    /// More than the longest name of the tables. A longer name is cut to
+    /// this: it is then none of the names of the tables, and it still
+    /// starts as it did (`svg...`, `xmlns...`).
+    const CAPACITY: usize = 64;
 
-fn has_prefix(name: &[u8], prefix: &[u8]) -> bool {
-    letters(name).take(prefix.len()).eq(prefix.iter().copied())
-}
-
-/// Drops the leading `prefix` from a raw name, nulls included.
-fn strip_prefix<'a>(name: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
-    if !has_prefix(name, prefix) {
-        return None;
-    }
-    let mut remaining = prefix.len();
-    let end = name.iter().position(|&b| {
-        if b != 0 {
-            remaining -= 1;
+    fn new(raw: &[u8]) -> Self {
+        let mut name = Name { len: 0, bytes: [0; Name::CAPACITY] };
+        for (to, &from) in name.bytes.iter_mut().zip(raw.iter().filter(|&&b| b != 0)) {
+            *to = from.to_ascii_lowercase();
+            name.len += 1;
         }
-        remaining == 0
-    })?;
-    Some(&name[end + 1..])
+        name
+    }
+}
+
+impl std::ops::Deref for Name {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
 }
 
 pub fn is_dangerous_tag(name: &[u8]) -> bool {
-    letters(name).nth(2).is_some()
-        && (TAGS.binary_search_by(|tag| compare(tag, name)).is_ok()
-            || has_prefix(name, b"svg")
-            || has_prefix(name, b"xsl"))
+    let name = Name::new(name);
+    name.len() >= 3
+        && (TAGS.binary_search_by(|tag| tag.iter().cmp(name.iter())).is_ok()
+            || name.starts_with(b"svg")
+            || name.starts_with(b"xsl"))
 }
 
 pub fn classify_attr(name: &[u8]) -> Option<AttrKind> {
-    letters(name).nth(1)?;
-    if letters(name).nth(4).is_some() {
-        if let Some(event) = strip_prefix(name, b"on")
-            && EVENT_HANDLERS.binary_search_by(|handler| compare(handler, event)).is_ok()
+    let name = Name::new(name);
+    if name.len() < 2 {
+        return None;
+    }
+    if name.len() >= 5 {
+        if let Some(event) = name.strip_prefix(b"on")
+            && EVENT_HANDLERS.binary_search_by(|handler| handler.iter().cmp(event)).is_ok()
         {
             return Some(AttrKind::Script);
         }
         // Namespace declarations let a payload redefine what any tag means.
-        if has_prefix(name, b"xmlns") || has_prefix(name, b"xlink") {
+        if name.starts_with(b"xmlns") || name.starts_with(b"xlink") {
             return Some(AttrKind::Script);
         }
     }
-    ATTRS.binary_search_by(|(attr, _)| compare(attr, name)).ok().map(|i| ATTRS[i].1)
+    ATTRS.binary_search_by(|(attr, _)| attr.iter().cmp(name.iter())).ok().map(|i| ATTRS[i].1)
 }
 
 /// The executable scheme `value` starts with, after the decoding and
@@ -254,12 +258,35 @@ fn decode_css_escape(chars: &mut std::iter::Peekable<impl Iterator<Item = u32>>)
 mod tests {
     use super::*;
 
+    /// The tables are searched by halving, with names spelled as
+    /// `Name` spells them: each is in order, without a name twice, in
+    /// lower case, and shorter than a cut name.
     #[test]
-    fn tables_are_sorted_for_binary_search() {
-        assert!(TAGS.windows(2).all(|w| w[0] < w[1]));
-        assert!(ATTRS.windows(2).all(|w| w[0].0 < w[1].0));
+    fn the_tables_are_as_they_are_searched() {
+        let attrs: Vec<&[u8]> = ATTRS.iter().map(|(name, _)| *name).collect();
+        let on_events: Vec<Vec<u8>> = EVENT_HANDLERS.iter().map(|event| [b"on", *event].concat()).collect();
+        let on_events: Vec<&[u8]> = on_events.iter().map(Vec::as_slice).collect();
+        for table in [TAGS, &attrs, &on_events] {
+            assert!(table.windows(2).all(|w| w[0] < w[1]));
+            for name in table {
+                assert!(name.len() < Name::CAPACITY, "{}", name.escape_ascii());
+                assert_eq!(&*Name::new(name), *name, "{}", name.escape_ascii());
+            }
+        }
         assert!(SCHEMES.windows(2).all(|w| w[0] < w[1]));
-        assert!(EVENT_HANDLERS.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn a_name_longer_than_any_of_the_tables() {
+        let long = |start: &str| format!("{start}{}", "x".repeat(200)).into_bytes();
+        assert!(is_dangerous_tag(&long("svg")));
+        assert!(!is_dangerous_tag(&long("script")));
+        assert_eq!(classify_attr(&long("xmlns:")), Some(AttrKind::Script));
+        assert_eq!(classify_attr(&long("onload")), None);
+        assert_eq!(classify_attr(&long("href")), None);
+        // The NULs of a name do not count.
+        let script: Vec<u8> = b"script".iter().flat_map(|&b| [&[b][..], &[0; 20]].concat()).collect();
+        assert!(is_dangerous_tag(&script));
     }
 
     #[test]

@@ -168,7 +168,7 @@ impl<'a> Tokenizer<'a> {
 
     fn eol_comment(&mut self) -> Token {
         let start = self.pos;
-        match self.find_bytes(b"\n", start) {
+        match self.input[start..].iter().position(|&b| b == b'\n').map(|i| start + i) {
             Some(nl) => {
                 let token = self.produce(Kind::Comment, start, nl);
                 self.pos = nl + 1;
@@ -344,7 +344,7 @@ impl<'a> Tokenizer<'a> {
     /// SQL Server `[name]`.
     fn bracket_word(&mut self) -> Token {
         let pos = self.pos;
-        let end = self.find_bytes(b"]", pos).map_or(self.input.len(), |i| i + 1);
+        let end = self.input[pos..].iter().position(|&b| b == b']').map_or(self.input.len(), |i| pos + i + 1);
         self.produce(Kind::Bareword, pos, end)
     }
 
@@ -367,9 +367,7 @@ impl<'a> Tokenizer<'a> {
         let len = start + self.span_of(pos + start, in_word);
         let word = &self.input[pos..pos + len];
         let mut token = Token::new(Kind::Bareword, pos, word);
-        if len < Text::CAPACITY + 1
-            && let Some(kind) = lookup(word)
-        {
+        if let Some(kind) = lookup(word) {
             token.kind = kind;
         }
         self.pos = pos + len;
@@ -514,26 +512,32 @@ pub(crate) fn is_sql_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | 0xa0 | 0)
 }
 
-/// The kind of a keyword, function, type or operator, case-insensitively.
+/// The kind of a keyword, function, type, operator or phrase (`UNION
+/// ALL`), in any case.
 pub(crate) fn lookup(word: &[u8]) -> Option<Kind> {
-    lookup_by(|key| key.iter().copied().cmp(word.iter().map(u8::to_ascii_uppercase)))
-}
-
-/// Looks up `a`, a space and `b` as one phrase, such as `UNION ALL`.
-pub(crate) fn lookup_phrase(a: &[u8], b: &[u8]) -> Option<Kind> {
-    lookup_by(|key| {
-        let phrase = a.iter().chain(b" ").chain(b).map(u8::to_ascii_uppercase);
-        key.iter().copied().cmp(phrase)
-    })
-}
-
-fn lookup_by(compare: impl Fn(&[u8]) -> std::cmp::Ordering) -> Option<Kind> {
-    KEYWORDS.binary_search_by(|(key, _)| compare(key)).ok().map(|i| KEYWORDS[i].1)
+    let upper = word.iter().map(u8::to_ascii_uppercase);
+    KEYWORDS.binary_search_by(|(key, _)| key.iter().copied().cmp(upper.clone())).ok().map(|i| KEYWORDS[i].1)
 }
 
 #[cfg(test)]
-mod byte_set_tests {
+mod table_tests {
     use super::*;
+
+    /// The keywords are searched by halving, with the word in upper
+    /// case: they are in order, without one twice, and in upper case.
+    #[test]
+    fn the_keywords_are_as_they_are_searched() {
+        assert!(KEYWORDS.windows(2).all(|w| w[0].0 < w[1].0));
+        for (key, kind) in KEYWORDS {
+            assert_eq!(key.to_ascii_uppercase(), *key, "{}", key.escape_ascii());
+            assert_eq!(lookup(&key.to_ascii_lowercase()), Some(*kind), "{}", key.escape_ascii());
+        }
+        assert_eq!(lookup(b"select"), Some(Kind::Expression));
+        assert_eq!(lookup(b"Union All"), Some(Kind::Union));
+        assert_eq!(lookup(b"selec"), None);
+        assert_eq!(lookup(&b"SELECT".repeat(8)), None);
+        assert_eq!(lookup(b""), None);
+    }
 
     /// The tables hold the bytes of their lists, and no others.
     #[test]

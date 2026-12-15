@@ -224,6 +224,19 @@ mod tests {
         detect_sqli(input).map(|f| f.to_string()).unwrap_or_default()
     }
 
+    /// The fingerprints are searched by halving, with the symbols in
+    /// upper case: they are in order, without one twice, in upper case,
+    /// and of one to five symbols.
+    #[test]
+    fn the_fingerprints_are_as_they_are_searched() {
+        let known = fingerprints::FINGERPRINTS;
+        assert!(known.windows(2).all(|w| w[0] < w[1]));
+        for fingerprint in known {
+            assert!((1..=MAX_TOKENS).contains(&fingerprint.len()), "{}", fingerprint.escape_ascii());
+            assert_eq!(fingerprint.to_ascii_uppercase(), *fingerprint, "{}", fingerprint.escape_ascii());
+        }
+    }
+
     #[test]
     fn classic_payloads() {
         assert_eq!(reason(b"1' OR '1'='1"), "s&sos fingerprint in single-quoted context");
