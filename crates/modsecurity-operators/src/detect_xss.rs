@@ -50,8 +50,8 @@ impl Operator for DetectXSS {
         let detection = (self.detect)(input);
 
         match detection {
-            Detection::Attack(()) => {
-                crate::ms_dbg!(cx, 5, "detected XSS using libinjection.");
+            Detection::Attack(found) => {
+                crate::ms_dbg!(cx, 5, "detected XSS using libinjection: {}.", found);
                 if cx.captures() {
                     cx.set_capture(0, input);
                     crate::ms_dbg!(cx, 7, "Added DetectXSS match TX.0: {}", String::from_utf8_lossy(input));

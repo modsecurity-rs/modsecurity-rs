@@ -1,21 +1,24 @@
 //! The libinjection SQLi and XSS detectors, as `@detectSQLi` and
 //! `@detectXSS` run them.
 //!
-//! libinjection is provided by the pure Rust `libinjection` crate
-//! (`crates/libinjection`). Its SQLi detector follows
-//! libinjection's fingerprinting; its XSS detector is a different
-//! (blocklist based) design, so `@detectXSS` verdicts can differ from the C
-//! library on some inputs. The Rust detectors never report a parser error;
-//! [`Detection::ParserError`] is for a detector that can (an operator is
-//! built with its detector: `DetectSQLi::with_detector`).
+//! libinjection is the pure Rust `libinjection` crate
+//! (`crates/libinjection`). Its SQLi detector follows libinjection's
+//! fingerprinting; its XSS detector is a different (blocklist based)
+//! design, so `@detectXSS` verdicts differ from the C library on some
+//! inputs (`MIGRATION.md` lists them). The Rust detectors never report a
+//! parser error; [`Detection::ParserError`] is for a detector that can
+//! (an operator is built with its detector: `DetectSQLi::with_detector`).
+
+pub use ::libinjection::{sqli::Fingerprint, xss};
 
 /// What a detector says about an input.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Detection<F = ()> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detection<F> {
     /// No injection.
     Clean,
-    /// An injection; for SQLi, with its libinjection fingerprint (e.g.
-    /// `s&1o`).
+    /// An injection, with what the detector found: for SQLi the
+    /// libinjection fingerprint (e.g. `s&1o`), for XSS what would run and
+    /// where.
     Attack(F),
     /// The detector's parser failed (`LIBINJECTION_RESULT_ERROR` in
     /// libinjection v4), handled in fail-safe mode as an attack.
@@ -40,17 +43,17 @@ impl<F> Detection<F> {
 }
 
 /// Checks `input` for SQL injection.
-pub fn detect_sqli(input: &[u8]) -> Detection<Vec<u8>> {
+pub fn detect_sqli(input: &[u8]) -> Detection<Fingerprint> {
     match ::libinjection::detect_sqli(input) {
-        Some(finding) => Detection::Attack(finding.fingerprint.as_bytes().to_vec()),
+        Some(finding) => Detection::Attack(finding.fingerprint),
         None => Detection::Clean,
     }
 }
 
 /// Checks `input` for cross-site scripting.
-pub fn detect_xss(input: &[u8]) -> Detection {
+pub fn detect_xss(input: &[u8]) -> Detection<xss::Finding<'_>> {
     match ::libinjection::detect_xss(input) {
-        Some(_) => Detection::Attack(()),
+        Some(finding) => Detection::Attack(finding),
         None => Detection::Clean,
     }
 }
@@ -62,9 +65,9 @@ pub(crate) fn loggable_input(input: &[u8]) -> String {
 }
 
 /// An SQLi detector: what `@detectSQLi` asks.
-pub type SqliDetector = fn(&[u8]) -> Detection<Vec<u8>>;
+pub type SqliDetector = fn(&[u8]) -> Detection<Fingerprint>;
 /// An XSS detector: what `@detectXSS` asks.
-pub type XssDetector = fn(&[u8]) -> Detection;
+pub type XssDetector = for<'a> fn(&'a [u8]) -> Detection<xss::Finding<'a>>;
 
 #[cfg(test)]
 mod tests {
@@ -74,9 +77,13 @@ mod tests {
 
     #[test]
     fn detectors() {
-        assert_eq!(detect_sqli(b"1' OR '1'='1"), Detection::Attack(b"s&sos".to_vec()));
+        assert!(
+            matches!(detect_sqli(b"1' OR '1'='1"), Detection::Attack(fingerprint) if fingerprint.as_bytes() == b"s&sos")
+        );
         assert_eq!(detect_sqli(b"hello"), Detection::Clean);
-        assert!(detect_xss(b"<script>alert(1)</script>").is_malicious());
+        assert!(
+            matches!(detect_xss(b"<script>alert(1)</script>"), Detection::Attack(found) if found.to_string() == "<script> tag in text context")
+        );
 
         // A detector whose parser fails: the operators match, to fail safe.
         assert!(eval(&DetectSQLi::with_detector(|_| Detection::ParserError), b"hello"));

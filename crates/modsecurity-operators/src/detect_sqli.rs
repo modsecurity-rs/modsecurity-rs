@@ -55,13 +55,13 @@ impl Operator for DetectSQLi {
                     cx,
                     4,
                     "detected SQLi using libinjection with fingerprint '{}' at: '{}'",
-                    String::from_utf8_lossy(&fingerprint),
+                    fingerprint,
                     loggable_input(input)
                 );
 
                 if cx.captures() {
-                    cx.set_capture(0, &fingerprint);
-                    crate::ms_dbg!(cx, 7, "Added DetectSQLi match TX.0: {}", String::from_utf8_lossy(&fingerprint));
+                    cx.set_capture(0, fingerprint.as_bytes());
+                    crate::ms_dbg!(cx, 7, "Added DetectSQLi match TX.0: {}", fingerprint);
                 }
             }
             Detection::ParserError => {
