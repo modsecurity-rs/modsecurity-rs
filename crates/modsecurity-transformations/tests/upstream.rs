@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use modsecurity_compat::json::{JsonValue, parse_tree};
-use modsecurity_transformations::{Context, Transformation};
+use modsecurity_transformations::{Buffers, Context, Transformation};
 
 /// Transformations without vectors upstream: the crate's unit tests cover
 /// them (`simple_kinds` in `lib.rs`).
@@ -31,6 +31,8 @@ fn upstream_vectors() {
         .collect();
     files.sort();
 
+    // Kept from one vector to the next, as the engine keeps it.
+    let mut buffers = Buffers::default();
     let mut covered = BTreeSet::new();
     let mut failures = Vec::new();
     let mut count = 0;
@@ -54,7 +56,7 @@ fn upstream_vectors() {
 
             let mut value = bytes(vector, "input");
             let expected = bytes(vector, "output");
-            t.apply(&mut value, &Context::default());
+            t.apply(&mut value, &mut buffers, &Context::default());
             if value != expected {
                 failures.push(format!(
                     "{file} #{i}: t:{name} of \"{}\"\n  expected \"{}\"\n       got \"{}\"",

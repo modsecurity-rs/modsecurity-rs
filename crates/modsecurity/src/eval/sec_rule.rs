@@ -24,7 +24,8 @@ impl<'a> RuleRun<'_, 'a> {
 
         // The transaction's buffers, reused by every rule; given back
         // after the loop, before the next rule of the chain runs.
-        let EvalScratch { mut vars, mut values, mut transformed } = std::mem::take(&mut self.t.eval.scratch);
+        let EvalScratch { mut vars, mut values, mut transformed, mut buffers } =
+            std::mem::take(&mut self.t.eval.scratch);
         vars.clear();
         self.targets(sec_rule, &mut vars);
         // Only the rules of a chain with `sanitizeMatchedBytes` keep what
@@ -60,7 +61,7 @@ impl<'a> RuleRun<'_, 'a> {
                     continue;
                 }
 
-                self.transform(&link.transformations, value, classes, &mut transformed);
+                self.transform(&link.transformations, value, classes, &mut transformed, &mut buffers);
 
                 for (value_after_trans, path) in &transformed {
                     crate::ms_dbg!(
@@ -97,7 +98,7 @@ impl<'a> RuleRun<'_, 'a> {
             }
         }
         vars.clear();
-        self.t.eval.scratch = EvalScratch { vars, values, transformed };
+        self.t.eval.scratch = EvalScratch { vars, values, transformed, buffers };
         if keeps_matched_bytes {
             self.t.eval.match_ranges = None;
         }

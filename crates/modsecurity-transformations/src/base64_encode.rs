@@ -2,9 +2,10 @@
 
 use crate::base64;
 
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    *value = base64::encode(value);
+/// Transforms `value`, encoding it into `scratch` (the two are swapped).
+pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
+    base64::encode_into(value, scratch);
+    std::mem::swap(value, scratch);
 }
 
 #[cfg(test)]
@@ -28,13 +29,13 @@ mod tests {
         let all: Vec<u8> = (0..=255).collect();
         for len in 1..all.len() {
             let mut v = all[..len].to_vec();
-            transform(&mut v);
-            crate::base64_decode::transform(&mut v);
+            transform(&mut v, &mut Vec::new());
+            crate::base64_decode::transform(&mut v, &mut Vec::new());
             // The decoder stops at a NUL: compare from the second byte on.
             if len > 1 {
                 let mut tail = all[1..len].to_vec();
-                transform(&mut tail);
-                crate::base64_decode::transform(&mut tail);
+                transform(&mut tail, &mut Vec::new());
+                crate::base64_decode::transform(&mut tail, &mut Vec::new());
                 assert_eq!(tail, &all[1..len]);
             }
         }

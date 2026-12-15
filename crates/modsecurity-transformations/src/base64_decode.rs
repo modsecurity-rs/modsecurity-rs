@@ -3,10 +3,10 @@
 
 use crate::base64;
 
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    if let Some(transformed) = base64::decode(value) {
-        *value = transformed;
+/// Transforms `value`, decoding it into `scratch` (the two are swapped).
+pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
+    if base64::decode_into(value, scratch) {
+        std::mem::swap(value, scratch);
     }
 }
 

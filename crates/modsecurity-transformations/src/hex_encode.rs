@@ -1,11 +1,16 @@
 //! The `t:hexEncode` transformation: encodes every byte as two lowercase
 //! hex digits.
 
-use modsecurity_compat::chars::string_to_hex;
+use modsecurity_compat::chars::hex_lower;
 
-/// Transforms `value` in place.
-pub fn transform(value: &mut Vec<u8>) {
-    *value = string_to_hex(value).into_bytes();
+/// Transforms `value`, encoding it into `scratch` (the two are swapped).
+pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
+    scratch.clear();
+    scratch.reserve(value.len() * 2);
+    for &c in value.iter() {
+        scratch.extend_from_slice(&hex_lower(c));
+    }
+    std::mem::swap(value, scratch);
 }
 
 #[cfg(test)]
@@ -25,7 +30,7 @@ mod tests {
     fn round_trips() {
         let all: Vec<u8> = (0..=255).collect();
         let mut v = all.clone();
-        transform(&mut v);
+        transform(&mut v, &mut Vec::new());
         assert_eq!(v.len(), 512);
         crate::hex_decode::transform(&mut v);
         assert_eq!(v, all);

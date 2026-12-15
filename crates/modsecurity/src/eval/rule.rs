@@ -8,7 +8,7 @@ use crate::rule::{LogPoint, Rule, RuleKind, TransformationPath, TransformationRe
 use crate::rules_set::plan::Link;
 use crate::transaction::Transaction;
 use crate::utils::string::limit_to;
-use modsecurity_transformations::Classes;
+use modsecurity_transformations::{Buffers, Classes};
 
 /// Evaluates `rule` with a new rule message. `chain` is the plan of the
 /// rule and of the rules chained to it. Returns whether it matched.
@@ -101,7 +101,8 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     /// Applies `chain` (the transformations of the rule's [`Link`]) to
     /// `input`, whose bytes are of the kinds `input_classes`.
     ///
-    /// `ret` is cleared first; the buffer of its last value is reused. The
+    /// `ret` is cleared first; the buffer of its last value is reused, and
+    /// `buffers` is where a transformation writes a new value. The
     /// path of the final value (without `multiMatch`) is
     /// [`TransformationPath::Full`]: the path of the rule's [`Link`].
     pub(super) fn transform(
@@ -110,6 +111,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         input: &[u8],
         input_classes: Classes,
         ret: &mut TransformationResults,
+        buffers: &mut Buffers,
     ) {
         let t = &*self.t;
         let multi_match = self.rule.has_multi_match();
@@ -136,7 +138,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         let mut classes = Some(input_classes);
         for a in chain {
             if !a.leaves_unchanged(*classes.get_or_insert_with(|| Classes::of(&value))) {
-                a.apply(&mut value, &context, Some(t));
+                a.apply(&mut value, buffers, &context, Some(t));
                 classes = None;
             }
             // With multiMatch, every value a transformation produced is

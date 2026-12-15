@@ -41,8 +41,12 @@ fn forgiving_digit(c: u8) -> Option<u8> {
 /// digits, then at most two `=` in all, which only line breaks and
 /// spaces may follow; spaces only at the end of a line. The digits and
 /// the `=` together are a multiple of 4.
-fn mbedtls_decode(src: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(src.len() / 4 * 3);
+///
+/// The bytes are written to `out`, which is cleared first; what it holds
+/// after a failure is not to be used.
+fn mbedtls_decode(src: &[u8], out: &mut Vec<u8>) -> Option<()> {
+    out.clear();
+    out.reserve(src.len() / 4 * 3);
     // The last digits read, 6 bits each; a full group of 4 is written out.
     let mut group: u32 = 0;
     let mut digits = 0usize;
@@ -82,14 +86,25 @@ fn mbedtls_decode(src: &[u8]) -> Option<Vec<u8>> {
         3 => out.extend_from_slice(&(group << 6).to_be_bytes()[1..3]),
         _ => {}
     }
-    Some(out)
+    Some(())
 }
 
 /// Standard base64 with `=` padding, as `mbedtls_base64_encode`
 /// gives it (the `base64` crate). Encoding cannot fail.
 pub fn encode(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    encode_into(data, &mut out);
+    out
+}
+
+/// [`encode`] into `out`, which is cleared first.
+pub fn encode_into(data: &[u8], out: &mut Vec<u8>) {
     use base64::Engine;
-    base64::engine::general_purpose::STANDARD.encode(data).into_bytes()
+    let engine = &base64::engine::general_purpose::STANDARD;
+    out.clear();
+    out.resize(base64::encoded_len(data.len(), true).expect("a value that fits in memory"), 0);
+    let written = engine.encode_slice(data, out).expect("the length base64 asked for");
+    out.truncate(written);
 }
 
 /// Strict (mbedtls) decoding; `None` when the input is not valid
@@ -99,7 +114,14 @@ pub fn encode(data: &[u8]) -> Vec<u8> {
 /// The input stops at the first NUL byte: the original ModSecurity
 /// reads it as a C string, and its tests depend on that.
 pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
-    mbedtls_decode(modsecurity_compat::chars::c_str(data))
+    let mut out = Vec::new();
+    decode_into(data, &mut out).then_some(out)
+}
+
+/// [`decode`] into `out`, which is cleared first: `false` when the input
+/// is not valid base64 (and `out` is then not to be used).
+pub fn decode_into(data: &[u8], out: &mut Vec<u8>) -> bool {
+    mbedtls_decode(modsecurity_compat::chars::c_str(data), out).is_some()
 }
 
 /// Lenient decoding (`t:base64DecodeExt`): bytes that are not digits
@@ -112,8 +134,16 @@ pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
 /// the decoded value of the last digit (61 for `9`) with the code of
 /// `=` (61).
 pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    decode_forgiven_into(data, &mut out);
+    out
+}
+
+/// [`decode_forgiven`] into `out`, which is cleared first.
+pub fn decode_forgiven_into(data: &[u8], out: &mut Vec<u8>) {
     const PAD: u8 = b'=';
-    let mut out = Vec::with_capacity(data.len() / 4 * 3 + 2);
+    out.clear();
+    out.reserve(data.len() / 4 * 3 + 2);
     let mut digits = 0usize;
     // The high bits of the byte being decoded.
     let mut partial = 0u8;
@@ -121,7 +151,8 @@ pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
     for (pos, &c) in data.iter().enumerate() {
         if c == PAD {
             if digits % 4 == 1 && data.get(pos + 1) != Some(&PAD) {
-                return Vec::new();
+                out.clear();
+                return;
             }
             ends_with_padding = true;
             continue;
@@ -146,9 +177,8 @@ pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
         digits += 1;
     }
     if ends_with_padding && digits % 4 == 1 {
-        return Vec::new();
+        out.clear();
     }
-    out
 }
 
 #[cfg(test)]

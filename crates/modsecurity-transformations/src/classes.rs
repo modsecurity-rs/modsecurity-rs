@@ -172,20 +172,23 @@ impl Transformation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Context, UnicodeMap};
+    use crate::{Buffers, Context, UnicodeMap};
     use rand::rngs::StdRng;
     use rand::{Rng, SeedableRng};
 
     /// Applies every transformation to `value`: one that is said to leave
     /// it unchanged must.
     fn check(value: &[u8], map: &UnicodeMap, skipped: &mut [u64]) {
+        // Shared by every transformation below: none may depend on what
+        // the one before it left there.
+        let mut buffers = Buffers::default();
         let classes = Classes::of(value);
         assert_eq!(classes.is_plain(), value.iter().all(u8::is_ascii_alphanumeric));
         for (i, &t) in Transformation::ALL.iter().enumerate() {
             let name = t.name();
             if classes.is_plain() && t.keeps_plain() {
                 let mut transformed = value.to_vec();
-                t.apply(&mut transformed, &Context { unicode_map: Some(map) });
+                t.apply(&mut transformed, &mut buffers, &Context { unicode_map: Some(map) });
                 assert!(Classes::of(&transformed).is_plain(), "t:{name} of {value:?} is not plain");
             }
             if !t.leaves_unchanged(classes) {
@@ -194,7 +197,7 @@ mod tests {
             skipped[i] += 1;
             for context in [Context::default(), Context { unicode_map: Some(map) }] {
                 let mut transformed = value.to_vec();
-                t.apply(&mut transformed, &context);
+                t.apply(&mut transformed, &mut buffers, &context);
                 assert_eq!(transformed, value, "t:{name} changes {value:?}");
             }
         }

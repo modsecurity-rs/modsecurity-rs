@@ -3,9 +3,11 @@
 
 use modsecurity_compat::chars::hex_lower;
 
-/// Transforms the value in place.
-pub fn transform(value: &mut Vec<u8>) {
-    let mut ret = Vec::with_capacity(value.len() * 3 + 1);
+/// Transforms `value`, encoding it into `scratch` (the two are swapped).
+pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
+    let ret = scratch;
+    ret.clear();
+    ret.reserve(value.len() * 3);
 
     // Letters, digits and `*` are kept, a space becomes `+`, and every other
     // byte is encoded, including the unreserved `-`, `.`, `_` and `~` of
@@ -21,7 +23,7 @@ pub fn transform(value: &mut Vec<u8>) {
         }
     }
 
-    *value = ret;
+    std::mem::swap(value, ret);
 }
 
 #[cfg(test)]
@@ -52,7 +54,7 @@ mod tests {
     fn round_trips() {
         let all: Vec<u8> = (0..=255).collect();
         let mut v = all.clone();
-        transform(&mut v);
+        transform(&mut v, &mut Vec::new());
         crate::url::decode_form(&mut v);
         assert_eq!(v, all);
     }

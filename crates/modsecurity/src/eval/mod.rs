@@ -16,6 +16,7 @@ use crate::rule::{Rule, TransformationResults};
 use crate::rules_set::plan::Plan;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
+use modsecurity_transformations::Buffers;
 
 pub(crate) use phase::run as run_phase;
 
@@ -82,4 +83,6 @@ struct EvalScratch<'a> {
     values: Vec<VariableValue>,
     /// The transformation results of one value.
     transformed: TransformationResults,
+    /// The space the transformations write a new value into.
+    buffers: Buffers,
 }

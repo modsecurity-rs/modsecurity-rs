@@ -21,10 +21,11 @@ fn decode_sequence(bytes: &[u8], len: usize) -> Option<u32> {
     })
 }
 
-/// Transforms the value in place.
-pub fn transform(value: &mut Vec<u8>) {
-    let input = std::mem::take(value);
-    let mut data: Vec<u8> = Vec::with_capacity(input.len() * 4 + 1);
+/// Transforms `value`, decoding it into `scratch` (the two are swapped).
+pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
+    let (input, data) = (&*value, &mut *scratch);
+    data.clear();
+    data.reserve(input.len());
 
     let mut i = 0usize;
     while i < input.len() {
@@ -57,7 +58,7 @@ pub fn transform(value: &mut Vec<u8>) {
             i += 1;
             continue;
         };
-        push_code_point(&mut data, d);
+        push_code_point(data, d);
         // A surrogate (not a character), or an overlong form (fewer bytes
         // would do): the lead byte is also copied after it.
         if (0xD800..=0xDFFF).contains(&d) {
@@ -74,7 +75,7 @@ pub fn transform(value: &mut Vec<u8>) {
         i += len;
     }
 
-    *value = data;
+    std::mem::swap(value, scratch);
 }
 
 #[cfg(test)]

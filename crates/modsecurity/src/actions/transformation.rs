@@ -3,7 +3,7 @@
 //! (`t:lua:script.lua`), as an action of a rule.
 
 pub use modsecurity_transformations::Transformation as TransformationKind;
-use modsecurity_transformations::{Classes, Context};
+use modsecurity_transformations::{Buffers, Classes, Context};
 
 use crate::lua::LuaTransformation;
 use crate::transaction::Transaction;
@@ -71,12 +71,18 @@ impl Transformation {
         matches!(self.kind, Kind::BuiltIn(kind) if kind.keeps_plain())
     }
 
-    /// Transforms `value` in place, with the `context` of `t`. A script
-    /// that fails leaves the value as it is, and says so in the debug log
-    /// of `t`.
-    pub(crate) fn apply(&self, value: &mut Vec<u8>, context: &Context<'_>, t: Option<&Transaction<'_>>) {
+    /// Transforms `value`, with the `context` of `t` and the space of
+    /// `buffers`. A script that fails leaves the value as it is, and says
+    /// so in the debug log of `t`.
+    pub(crate) fn apply(
+        &self,
+        value: &mut Vec<u8>,
+        buffers: &mut Buffers,
+        context: &Context<'_>,
+        t: Option<&Transaction<'_>>,
+    ) {
         match &self.kind {
-            Kind::BuiltIn(kind) => kind.apply(value, context),
+            Kind::BuiltIn(kind) => kind.apply(value, buffers, context),
             Kind::Lua(lua) => {
                 if let (Err(error), Some(t)) = (lua.apply(value), t) {
                     crate::ms_dbg!(t, 2, "Failed to execute lua script: {}", error);
@@ -90,7 +96,7 @@ impl Transformation {
     /// `SecUnicodeMapFile`, when one is set with a code page (without a
     /// transaction no map is used).
     pub fn transform(&self, value: &mut Vec<u8>, t: Option<&Transaction<'_>>) {
-        self.apply(value, &t.map(Self::context).unwrap_or_default(), t);
+        self.apply(value, &mut Buffers::default(), &t.map(Self::context).unwrap_or_default(), t);
     }
 
     /// What the transformations of a transaction use besides the value:

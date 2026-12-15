@@ -6,11 +6,11 @@
 //! input is the [`Context`] (the unicode map of `t:urlDecodeUni`).
 //!
 //! ```
-//! use modsecurity_transformations::{Context, Transformation};
+//! use modsecurity_transformations::{Buffers, Context, Transformation};
 //!
 //! let t = Transformation::from_name("urlDecode").unwrap();
 //! let mut value = b"a%20b".to_vec();
-//! t.apply(&mut value, &Context::default());
+//! t.apply(&mut value, &mut Buffers::default(), &Context::default());
 //! assert_eq!(value, b"a b");
 //! ```
 //!
@@ -54,6 +54,17 @@ mod utf8_to_unicode;
 pub use classes::Classes;
 use sha1::Digest;
 pub use unicode_map::UnicodeMap;
+
+/// Space a transformation may write a new value into, kept by the caller
+/// from one value to the next so that its capacity is reused.
+///
+/// A transformation that cannot rewrite a value where it is (`t:hexEncode`
+/// makes it longer) writes the new value here and swaps it with the old
+/// one: both buffers keep their capacity.
+#[derive(Debug, Default)]
+pub struct Buffers {
+    scratch: Vec<u8>,
+}
 
 /// What a transformation may use besides the value.
 #[derive(Debug, Clone, Copy, Default)]
@@ -207,25 +218,41 @@ impl Transformation {
         self == T::UrlDecodeUni
     }
 
-    /// Transforms `value` in place.
-    pub fn apply(self, value: &mut Vec<u8>, context: &Context<'_>) {
+    /// Transforms `value`, with the space of `buffers` when it needs more
+    /// than the value's own.
+    pub fn apply(self, value: &mut Vec<u8>, buffers: &mut Buffers, context: &Context<'_>) {
+        let scratch = &mut buffers.scratch;
         match self {
-            T::Base64Decode => base64_decode::transform(value),
-            T::Base64DecodeExt => base64_decode_ext::transform(value),
-            T::Base64Encode => base64_encode::transform(value),
+            T::Base64Decode => base64_decode::transform(value, scratch),
+            T::Base64DecodeExt => base64_decode_ext::transform(value, scratch),
+            T::Base64Encode => base64_encode::transform(value, scratch),
             T::CmdLine => cmd_line::transform(value),
             T::CompressWhitespace => compress_whitespace::transform(value),
             T::CssDecode => css_decode::transform(value),
             T::EscapeSeqDecode => escape_seq_decode::transform(value),
             T::HexDecode => hex_decode::transform(value),
-            T::HexEncode => hex_encode::transform(value),
+            T::HexEncode => hex_encode::transform(value, scratch),
             T::HtmlEntityDecode => html_entity_decode::transform(value),
             T::JsDecode => js_decode::transform(value),
-            T::Length => *value = value.len().to_string().into_bytes(),
+            T::Length => {
+                use std::io::Write;
+                let len = value.len();
+                value.clear();
+                // Writing to a Vec cannot fail.
+                let _ = write!(value, "{len}");
+            }
             T::LowerCase => case::lower(value),
             T::UpperCase => case::upper(value),
-            T::Md5 => *value = md5::Md5::digest(&*value).to_vec(),
-            T::Sha1 => *value = sha1::Sha1::digest(&*value).to_vec(),
+            T::Md5 => {
+                let digest = md5::Md5::digest(&*value);
+                value.clear();
+                value.extend_from_slice(&digest);
+            }
+            T::Sha1 => {
+                let digest = sha1::Sha1::digest(&*value);
+                value.clear();
+                value.extend_from_slice(&digest);
+            }
             T::NormalisePath => normalise_path::transform(value),
             T::NormalisePathWin => normalise_path::transform_win(value),
             T::ParityEven7bit => parity_7bit::even(value),
@@ -245,8 +272,8 @@ impl Transformation {
                 url::decode_form(value);
             }
             T::UrlDecodeUni => url_decode_uni::transform(value, context.unicode_map),
-            T::UrlEncode => url_encode::transform(value),
-            T::Utf8ToUnicode => utf8_to_unicode::transform(value),
+            T::UrlEncode => url_encode::transform(value, scratch),
+            T::Utf8ToUnicode => utf8_to_unicode::transform(value, scratch),
             T::None => {}
         }
     }
@@ -258,7 +285,7 @@ impl Transformation {
     /// What the transformation gives for `input`, without a unicode map.
     pub(crate) fn of(self, input: &[u8]) -> Vec<u8> {
         let mut value = input.to_vec();
-        self.apply(&mut value, &Context::default());
+        self.apply(&mut value, &mut Buffers::default(), &Context::default());
         value
     }
 }
@@ -348,12 +375,13 @@ mod tests {
         }
         let mut map = UnicodeMap::default();
         map.set(0x0041, b'Z');
+        let mut buffers = Buffers::default();
         for &t in Transformation::ALL {
             let name = t.name();
             for input in &inputs {
                 for context in [Context::default(), Context { unicode_map: Some(&map) }] {
                     let mut v = input.clone();
-                    t.apply(&mut v, &context);
+                    t.apply(&mut v, &mut buffers, &context);
                     if t == T::Length {
                         assert_eq!(v, input.len().to_string().as_bytes(), "{name}");
                     }
@@ -374,15 +402,35 @@ mod tests {
         assert_eq!(value, b"<script >alert(1)</script>");
     }
 
+    /// What a transformation gives does not depend on what an earlier one
+    /// left in the buffers.
+    #[test]
+    fn used_buffers_give_the_same_value() {
+        let inputs: [&[u8]; 6] = [b"", b"a", b"Zm9vYmFy", b"\xc3\xa9 %41 &amp;", b"Zm9vY===", b"0x41/*b*/"];
+        let mut used = Buffers::default();
+        let long: Vec<u8> = (0..=255).cycle().take(3000).collect();
+        for &t in Transformation::ALL {
+            for input in inputs {
+                let mut fresh = input.to_vec();
+                t.apply(&mut fresh, &mut Buffers::default(), &Context::default());
+                // Leave a long value of another transformation in `used`.
+                T::Base64Encode.apply(&mut long.clone(), &mut used, &Context::default());
+                let mut again = input.to_vec();
+                t.apply(&mut again, &mut used, &Context::default());
+                assert_eq!(again, fresh, "t:{} of {:?}", t.name(), input.escape_ascii().to_string());
+            }
+        }
+    }
+
     #[test]
     fn url_decode_uni_uses_the_map_of_the_context() {
         let mut map = UnicodeMap::default();
         map.set(0x0041, b'Z');
         let mut v = b"%u0041%u0042".to_vec();
-        T::UrlDecodeUni.apply(&mut v, &Context { unicode_map: Some(&map) });
+        T::UrlDecodeUni.apply(&mut v, &mut Buffers::default(), &Context { unicode_map: Some(&map) });
         assert_eq!(v, b"ZB");
         let mut v = b"%u0041".to_vec();
-        T::UrlDecodeUni.apply(&mut v, &Context::default());
+        T::UrlDecodeUni.apply(&mut v, &mut Buffers::default(), &Context::default());
         assert_eq!(v, b"A");
     }
 }

@@ -3094,6 +3094,22 @@ transformation, and is checked without the engine:
 Still open: the crate also holds the decoders that request parsing and
 the body processors use (`url`, `base64`), which is why
 `modsecurity-body` depends on it; they belong in a crate of decoders
-with compat's byte helpers. Nine transformations (the three base64 ones,
-`hexEncode`, `urlEncode`, `utf8toUnicode`, `length`, `md5`, `sha1`)
-replace the caller's buffer with a new one instead of reusing it.
+with compat's byte helpers.
+
+
+## Transformations write into buffers the caller keeps
+
+`Transformation::apply(value, &mut Buffers, &Context)`: a transformation
+that cannot rewrite the value where it is (the three base64 ones,
+`hexEncode`, `urlEncode`, `utf8toUnicode`) writes the new value into the
+scratch buffer of `Buffers` and swaps the two, so both keep their
+capacity; `length`, `md5` and `sha1` write into the value after clearing
+it. They used to build a new `Vec` and drop the caller's. The engine
+keeps one `Buffers` per transaction, with its other evaluation buffers
+(`EvalScratch`); `Transformation::transform`, for the callers outside
+rule evaluation, makes an empty one (which allocates nothing until a
+transformation needs it).
+
+A test applies every transformation with buffers another one has used
+and compares with fresh ones; the upstream vectors, the classes test and
+the fuzz target share one `Buffers` across all their calls.
