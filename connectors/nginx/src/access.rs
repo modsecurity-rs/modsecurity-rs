@@ -3,9 +3,11 @@
 //! precontent phase handler that does it when the access phase ended
 //! before the first could run.
 
+use core::ops::ControlFlow;
+
 use nginx_sys::{
     NGX_AGAIN, NGX_DECLINED, NGX_DONE, NGX_ERROR, NGX_HTTP_FORBIDDEN, NGX_HTTP_INTERNAL_SERVER_ERROR,
-    NGX_HTTP_SPECIAL_RESPONSE, ngx_http_request_t, ngx_int_t,
+    NGX_HTTP_SPECIAL_RESPONSE, NGX_LOG_ERR, ngx_http_request_t, ngx_int_t, ngx_uint_t,
 };
 
 use crate::context::{Ctx, RequestBody, loc_conf};
@@ -116,6 +118,7 @@ enum Next {
 
 fn next_step(ctx: &mut Ctx, error_page: bool) -> Next {
     match ctx.body {
+        RequestBody::Unreadable => Next::Return(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
         RequestBody::Inspected | RequestBody::Failed => Next::Return(NGX_DECLINED as ngx_int_t),
         _ if ctx.intervention_triggered => Next::Return(NGX_DECLINED as ngx_int_t),
         // The error page of a request whose body nginx was reading: the
@@ -137,26 +140,32 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
 
     // TODO: ModSecurity gets the body only once nginx has read all of it;
     // it could be given each part as it arrives.
-    if let Some(file_name) = request.body_file() {
-        // nginx saved the body to a file, and may have no copy of it in
-        // memory.
-        //
-        // The C module ignores the result too; when the engine cannot read
-        // the file, it says so in the debug log.
-        let _ = ctx.transaction.request_body_from_file(&String::from_utf8_lossy(&file_name));
-    } else {
-        for buffer in request.body_buffers() {
-            ctx.transaction.append_request_body(buffer.data);
-            if buffer.last {
-                break;
+    if ctx.transaction.request_body_is_inspected() {
+        let given = request.for_each_body_piece(|piece| {
+            // `false`: ModSecurity keeps no more of the body
+            // (`SecRequestBodyLimitAction ProcessPartial`).
+            if !ctx.transaction.append_request_body(piece) {
+                return ControlFlow::Break(None);
             }
-
-            // ModSecurity may inspect this buffer as it arrives and ask for
+            // ModSecurity may inspect this piece as it arrives and ask for
             // an intervention (the body limit). It is recorded, so that the
             // `error_page` request that may follow is not given the body
             // again and its response is not inspected.
-            if let Some(status) = intervene(ctx, request, false) {
-                return status;
+            match intervene(ctx, request, false) {
+                Some(status) => ControlFlow::Break(Some(status)),
+                None => ControlFlow::Continue(()),
+            }
+        });
+        match given {
+            Ok(ControlFlow::Break(Some(status))) => return status,
+            Ok(_) => {}
+            Err(error) => {
+                // A body the rules have not seen all of is not passed on:
+                // not now, and not by the `error_page` of this 500 either.
+                let message = format!("ModSecurity: the request body nginx saved to a file cannot be read: {error}");
+                request.log().error(NGX_LOG_ERR as ngx_uint_t, message.as_bytes());
+                ctx.body = RequestBody::Unreadable;
+                return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
             }
         }
     }

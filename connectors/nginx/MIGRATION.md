@@ -346,6 +346,26 @@ the cases now). What was the same here and is fixed:
   Test: "a chunked body over the limit: 413, and the connection is
   closed".
 
+- **A request body in a file is read through the descriptor nginx
+  holds.** *C module up to 1.0.4, and before:* the file was opened again
+  by its name, and a file that could not be opened was a body the rules
+  did not see: phase 2 ran without it and the request went on. That is
+  the case of a body nginx read for another module before this one asked
+  for it: its file is unlinked when it is made. A POST to a location with
+  `modsecurity off` whose backend answers `X-Accel-Redirect` (or whose
+  error is an `error_page`) to a location with ModSecurity: a body of
+  20,000 bytes the rules of that location deny reached its backend, one
+  of 13 bytes (in memory) did not. And of a worker that is out of
+  descriptors. *Now:* the file is read with `pread` on nginx's
+  descriptor, piece by piece, until ModSecurity takes no more (the body
+  limit). When it cannot be read, the request is a 500 with an error log
+  line, also for the `error_page` of that 500. A body ModSecurity does
+  not keep (the engine off, no access to the request body) is not read
+  from the file at all. New in the engine for this:
+  `Transaction::request_body_is_inspected`. Tests: "a body read where
+  ModSecurity is off: ..." and "fileonly: ...". Not tested: a file that
+  cannot be read (it needs a worker out of descriptors).
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

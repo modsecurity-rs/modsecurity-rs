@@ -14,7 +14,13 @@
 
 use core::ffi::c_void;
 use core::marker::PhantomData;
+use core::mem::ManuallyDrop;
+use core::ops::ControlFlow;
 use core::ptr::{self, NonNull};
+use std::fs::File;
+use std::io;
+use std::os::fd::FromRawFd;
+use std::os::unix::fs::FileExt;
 
 use nginx_sys::{
     NGINX_VER, NGINX_VER_BUILD, NGX_DONE, NGX_ERROR, NGX_HTTP_CONNECT, NGX_HTTP_HEAD, NGX_HTTP_NO_CONTENT,
@@ -563,26 +569,62 @@ impl<'r> Request<'r> {
         unsafe { ngx_http_core_run_phases(self.as_ptr()) };
     }
 
-    /// The name of the file nginx saved the request body to, when it did.
-    pub fn body_file(&self) -> Option<Vec<u8>> {
-        // SAFETY: reads of a valid request body.
-        unsafe {
-            let rb = (*self.as_ptr()).request_body;
-            if rb.is_null() || (*rb).temp_file.is_null() {
-                return None;
-            }
-            Some(bytes(&(*(*rb).temp_file).file.name).to_vec())
-        }
-    }
+    /// Calls `f` with the request body nginx has read, piece by piece and
+    /// in order, until `f` breaks: the part nginx wrote to its temporary
+    /// file, then the part it has in memory. (A body that is read whole is
+    /// in one or in the other. One whose read failed half way can be in
+    /// both: the file has what was written, the memory what came since.)
+    ///
+    /// The file is read through the descriptor nginx holds, not opened by
+    /// its name: a worker that is out of descriptors cannot open it, and a
+    /// body that another module had nginx read has a file without a name
+    /// (it is unlinked when it is made, unless it was asked to stay). An
+    /// error says the file could not be read: the body is then not known.
+    pub fn for_each_body_piece<B>(&self, mut f: impl FnMut(&[u8]) -> ControlFlow<B>) -> io::Result<ControlFlow<B>> {
+        /// As much of the file as is read at once.
+        const PIECE: u64 = 64 * 1024;
 
-    /// The request body nginx holds in memory.
-    pub fn body_buffers(&self) -> Buffers<'_> {
-        // SAFETY: the chain of a read request body, which nginx keeps for
-        // the request.
+        // SAFETY: reads of the request body of a valid request, which nginx
+        // keeps for the request; the descriptor of its temporary file is
+        // open until the pool of the request is destroyed, unless nginx
+        // says it is not.
         unsafe {
             let rb = (*self.as_ptr()).request_body;
-            Buffers::new(if rb.is_null() { ptr::null_mut() } else { (*rb).bufs })
+            if rb.is_null() {
+                return Ok(ControlFlow::Continue(()));
+            }
+            let temp_file = (*rb).temp_file;
+            // `offset` is what nginx has written (`file.offset` moves when
+            // the file is read with `ngx_read_file`).
+            let written = if temp_file.is_null() { 0 } else { u64::try_from((*temp_file).offset).unwrap_or(0) };
+            if written > 0 {
+                let fd = (*temp_file).file.fd;
+                if fd < 0 {
+                    return Err(io::Error::other("nginx has closed the file"));
+                }
+                // The descriptor is nginx's: it is not closed here.
+                let file = ManuallyDrop::new(File::from_raw_fd(fd));
+                let mut piece = vec![0; written.min(PIECE) as usize];
+                let mut at = 0;
+                while at < written {
+                    let piece = &mut piece[..(written - at).min(PIECE) as usize];
+                    file.read_exact_at(piece, at)?;
+                    if let ControlFlow::Break(b) = f(piece) {
+                        return Ok(ControlFlow::Break(b));
+                    }
+                    at += piece.len() as u64;
+                }
+            }
+            // The buffer that stands for the file has no data in memory.
+            for buffer in Buffers::new((*rb).bufs) {
+                if !buffer.data.is_empty()
+                    && let ControlFlow::Break(b) = f(buffer.data)
+                {
+                    return Ok(ControlFlow::Break(b));
+                }
+            }
         }
+        Ok(ControlFlow::Continue(()))
     }
 
     // --- The response ----------------------------------------------------

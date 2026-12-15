@@ -143,6 +143,12 @@ http {
         location /accel/ { proxy_pass http://be; }
         location /internal/ { internal; proxy_pass http://be; }
 
+        # A body nginx has read where ModSecurity is off (into a file
+        # without a name, when it is long), and a location with ModSecurity
+        # that the request goes on to.
+        location /off-accel/ { modsecurity off; proxy_pass http://be/accel/; }
+        location /fileonly/ { client_body_in_file_only clean; proxy_pass http://be; }
+
         # The body, to the backend as it comes.
         location /nobuf/ { proxy_request_buffering off; proxy_http_version 1.1; proxy_pass http://be; }
 

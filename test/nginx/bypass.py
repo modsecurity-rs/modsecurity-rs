@@ -523,6 +523,27 @@ def refused_body_cases(run):
     )
 
 
+def body_file_cases(run):
+    """A body nginx keeps in a file is read through the descriptor nginx
+    holds: a file another module had nginx make has no name to open."""
+    long = b"a=" + b"x" * 20_000
+    token = run.token()
+    run.reaches("fileonly: let through", post("fileonly", "x", token, b"a=1"), token)
+    for kind, body in (("a short body", b"a=1&attack=p2"), ("a long body", long + b"&attack=p2")):
+        token = run.token()
+        run.denied(f"fileonly: denied by {kind}", post("fileonly", "x", token, body), token)
+    # The location without ModSecurity reads the body and passes it on;
+    # its backend sends the request on to /internal/, which has the rules.
+    token = run.token()
+    run.reaches("a body read where ModSecurity is off: let through", post("off-accel", "x", token, long), token, wanted=2)
+    for kind, body in (("a short body", b"a=1&attack=p2"), ("a long body, in a file without a name", long + b"&attack=p2")):
+        token = run.token()
+        response = Response(exchange(run.port, post("off-accel", "x", token, body)))
+        seen = run.seen(token)
+        ok = response.status == 403 and not any("/internal/" in line for line in seen)
+        run.report(f"a body read where ModSecurity is off: denied by {kind}", ok, f"status {response.status}, the backend got {seen}")
+
+
 def response_cases(run):
     routes = [
         "plain",
@@ -686,6 +707,7 @@ def main():
     run = Run(int(sys.argv[2]), int(sys.argv[3]))
     request_cases(run, "has-access-module" in sys.argv[4:])
     refused_body_cases(run)
+    body_file_cases(run)
     response_cases(run)
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:

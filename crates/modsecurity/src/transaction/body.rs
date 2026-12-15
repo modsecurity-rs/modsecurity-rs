@@ -162,6 +162,14 @@ impl Transaction<'_> {
         }
     }
 
+    /// Whether the request body is kept for the rules: with the rule
+    /// engine on or detecting, and access to the request body. For a
+    /// connector, once the request headers are given: a body that is not
+    /// kept need not be read from where the server has it.
+    pub fn request_body_is_inspected(&self) -> bool {
+        self.rule_engine() != crate::rules_set::properties::RuleEngine::Disabled && self.has_request_body_access()
+    }
+
     /// Whether the rules are given the request body: `SecRequestBodyAccess`,
     /// unless a rule changed it with `ctl:requestBodyAccess`.
     pub(super) fn has_request_body_access(&self) -> bool {

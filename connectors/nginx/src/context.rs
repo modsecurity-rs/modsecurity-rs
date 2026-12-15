@@ -100,6 +100,10 @@ pub enum RequestBody {
     /// went away): an error ended the request, and there is nothing to
     /// give ModSecurity, also not for its `error_page`.
     Failed,
+    /// nginx has it in a file this module could not read: the rules have
+    /// not seen it, and the request is not served, also not by the
+    /// `error_page` of the 500 it gets.
+    Unreadable,
 }
 
 /// `ngx_http_modsecurity_main_conf_t`

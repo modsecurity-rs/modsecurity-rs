@@ -433,4 +433,30 @@ mod tests {
         assert!(inspected(&["SecResponseBodyMimeType text/html", "SecResponseBodyMimeType text/plain"]));
         assert!(!inspected(&["SecResponseBodyMimeType text/plain", "SecResponseBodyMimeTypesClear"]));
     }
+
+    /// `request_body_is_inspected` says whether `append_request_body`
+    /// keeps what it is given: a connector need not read a body from
+    /// where the server has it (a file) when it says no.
+    #[test]
+    fn a_request_body_is_kept_when_it_is_said_to_be_inspected() {
+        let off_by_a_rule = "SecRuleEngine On\nSecRequestBodyAccess On\nSecAction \"id:1,phase:1,pass,nolog,ctl:requestBodyAccess=Off\"";
+        for (config, inspected) in [
+            ("SecRuleEngine On\nSecRequestBodyAccess On", true),
+            ("SecRuleEngine DetectionOnly\nSecRequestBodyAccess On", true),
+            ("SecRuleEngine On", true),
+            ("SecRuleEngine On\nSecRequestBodyAccess Off", false),
+            ("SecRuleEngine Off\nSecRequestBodyAccess On", false),
+            (off_by_a_rule, false),
+        ] {
+            let ms = ModSecurity::new();
+            let mut rules = RulesSet::new();
+            rules.load(config).unwrap();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/", b"POST", b"1.1");
+            t.process_request_headers();
+            assert_eq!(t.request_body_is_inspected(), inspected, "{config}");
+            t.append_request_body(b"a=1");
+            assert_eq!(!t.http.request_body.is_empty(), inspected, "{config}");
+        }
+    }
 }
