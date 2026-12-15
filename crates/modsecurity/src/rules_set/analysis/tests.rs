@@ -932,14 +932,17 @@ fn the_state_joins() {
 // The analysis against the evaluation, on generated rule sets
 // ---------------------------------------------------------------------
 
-/// A small generator of numbers (a linear congruential one): the rule
-/// sets of a seed are always the same.
-pub(crate) struct Random(pub(crate) u64);
+/// Numbers for the generated rule sets: those of a seed are always the
+/// same.
+pub(crate) struct Random(rand::rngs::StdRng);
 
 impl Random {
+    pub(crate) fn new(seed: u64) -> Self {
+        Random(rand::SeedableRng::seed_from_u64(seed))
+    }
+
     pub(crate) fn below(&mut self, n: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        ((self.0 >> 33) as usize) % n
+        rand::Rng::random_range(&mut self.0, 0..n)
     }
 
     pub(crate) fn chance(&mut self, percent: usize) -> bool {
@@ -1026,7 +1029,7 @@ fn condition(random: &mut Random, of_request: bool) -> String {
 }
 
 pub(crate) fn generate(seed: u64) -> Generated {
-    let mut random = Random(seed);
+    let mut random = Random::new(seed);
     let random = &mut random;
     let mut conf = "SecRuleEngine On\n".to_string();
     let mut rules = Vec::new();

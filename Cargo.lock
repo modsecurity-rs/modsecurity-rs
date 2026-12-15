@@ -1681,6 +1681,7 @@ dependencies = [
  "lmdb-master-sys",
  "mlua",
  "pcre2-sys",
+ "rand 0.9.5",
 ]
 
 [[package]]

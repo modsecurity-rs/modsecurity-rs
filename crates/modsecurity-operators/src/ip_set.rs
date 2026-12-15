@@ -120,13 +120,9 @@ mod tests {
     /// mutations of them.
     #[test]
     fn address_parsing_matches_inet_pton() {
-        let mut seed = 0x2545_f491_4f6c_dd1du64;
-        let mut next = move |n: usize| {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            (seed % n as u64) as usize
-        };
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
+        let mut next = move |n: usize| rng.random_range(0..n);
         let v4_parts =
             ["0", "1", "9", "10", "127", "255", "256", "01", "001", "0x1", "", " ", "1e1", "-1", "999", "00"];
         let v6_parts =

@@ -541,7 +541,7 @@ fn folded_and_full_plans_agree_on_generated_rule_sets() {
     let (mut intercepted, mut with_messages) = (0u64, 0u64);
     for seed in seeds(2500) {
         let generated = generate(seed);
-        let mut random = Random(seed ^ 0x9e37_79b9_7f4a_7c15);
+        let mut random = Random::new(seed ^ 0x9e37_79b9_7f4a_7c15);
         let orders = call_orders(&mut random);
         let confs = [
             generated.conf.clone(),

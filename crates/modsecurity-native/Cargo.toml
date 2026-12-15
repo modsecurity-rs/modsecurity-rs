@@ -31,3 +31,7 @@ mlua = { version = "0.12", features = ["lua54", "vendored"], optional = true }
 # LMDB through its C API, as the C++ library uses it, so that the file of
 # the persistent collections is opened with the same flags.
 lmdb-master-sys = { version = "0.2", optional = true }
+
+[dev-dependencies]
+# Seeded generated inputs for the tests (as in the other crates).
+rand = "0.9"

@@ -602,13 +602,8 @@ mod tests {
             b"r",
             b"\n",
         ];
-        let mut state = 0x2545f4914f6cdd1du64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
         let (mut skipped, mut matched) = (0, 0);
         for pattern in patterns {
             let re = Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi).unwrap();
@@ -616,8 +611,8 @@ mod tests {
             searching.min_length = 0;
             for _ in 0..2000 {
                 let mut subject = Vec::new();
-                for _ in 0..next() % 5 {
-                    subject.extend_from_slice(pieces[(next() % 16) as usize]);
+                for _ in 0..rng.random_range(0..5) {
+                    subject.extend_from_slice(pieces[rng.random_range(0..pieces.len())]);
                 }
                 let found = searches(&re, &subject);
                 assert_eq!(found, searches(&searching, &subject), "{pattern:?} in {subject:?}");

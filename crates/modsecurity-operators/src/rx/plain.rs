@@ -251,17 +251,12 @@ mod tests {
             "%",
             "&",
         ];
-        let mut state = 0x9e3779b97f4a7c15u64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
         let (mut decided, mut tried) = (0, 0);
         for _ in 0..200_000 {
-            let pattern: String =
-                (0..1 + next() % 8).map(|_| pieces[(next() % pieces.len() as u64) as usize]).collect();
+            let n = rng.random_range(1..=8);
+            let pattern: String = (0..n).map(|_| pieces[rng.random_range(0..pieces.len())]).collect();
             tried += 1;
             decided += u32::from(check(&pattern));
         }
