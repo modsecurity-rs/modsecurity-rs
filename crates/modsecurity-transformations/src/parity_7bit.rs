@@ -2,11 +2,10 @@
 //! transformations: set or clear the high bit of every byte.
 
 /// Sets the high bit of every byte so that the byte has even
-/// (`even == true`) or odd parity.
+/// (`even == true`) or odd parity: the seven low bits decide it.
 fn set_parity(value: &mut [u8], even: bool) {
     for byte in value {
-        // The high bit of the input counts too (see the tests).
-        let odd_ones = byte.count_ones() % 2 == 1;
+        let odd_ones = (*byte & 0x7f).count_ones() % 2 == 1;
         *byte = if odd_ones == even { *byte | 0x80 } else { *byte & 0x7f };
     }
 }
@@ -38,10 +37,9 @@ mod tests {
     fn parity() {
         let mut v = *b"\x01\x03\x81";
         even(&mut v);
-        // The high bit counts in the parity: 0x81 has even parity already.
-        assert_eq!(v, *b"\x81\x03\x01");
+        assert_eq!(v, *b"\x81\x03\x81");
         odd(&mut v);
-        assert_eq!(v, *b"\x81\x83\x01");
+        assert_eq!(v, *b"\x01\x83\x01");
         zero(&mut v);
         assert_eq!(v, *b"\x01\x03\x01");
         even(&mut []);
@@ -64,27 +62,22 @@ mod tests {
         assert_eq!(v, *b"a");
     }
 
-    /// For 7-bit input. (The high bit of the input counts in the parity,
-    /// so for bytes above 0x7f the result is the opposite: see `parity`.)
+    /// The high bit of the input does not count: 0x80 was left as it is
+    /// by `t:parityEven7bit` (one bit set, odd parity) and 0x81 cleared
+    /// to 0x01 (odd parity too).
     #[test]
-    fn gives_what_the_bit_trick_gives() {
-        fn reference(x: u8, even: bool) -> u8 {
-            let p = (x ^ (x >> 4)) & 0xf;
-            let odd_ones = (0x6996u32 >> p) & 1 != 0;
-            if odd_ones == even { x | 0x80 } else { x & 0x7f }
-        }
-        for b in 0..=0xffu8 {
-            for parity in [true, false] {
-                let mut v = [b];
-                set_parity(&mut v, parity);
-                assert_eq!(v[0], reference(b, parity), "{b:#x}");
-            }
-        }
+    fn a_byte_with_the_high_bit_set_gets_the_parity_asked_for() {
+        let mut v = [0x80, 0x81, 0xff];
+        even(&mut v);
+        assert_eq!(v, [0x00, 0x81, 0xff]);
+        let mut v = [0x80, 0x81, 0xff];
+        odd(&mut v);
+        assert_eq!(v, [0x80, 0x01, 0x7f]);
     }
 
     #[test]
-    fn every_7bit_byte_gets_the_parity_asked_for() {
-        for b in 0..=0x7fu8 {
+    fn every_byte_gets_the_parity_asked_for() {
+        for b in 0..=0xffu8 {
             let mut e = [b];
             even(&mut e);
             assert_eq!(e[0].count_ones() % 2, 0, "{b:#x}");

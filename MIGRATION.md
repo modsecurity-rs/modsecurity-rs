@@ -2090,6 +2090,20 @@ semantics).
   `audit_log::tests::the_json_entry_is_valid_utf8`, and
   `json::tests::gen_writes_utf8` of `modsecurity-compat`.
 
+- **`t:parityEven7bit` and `t:parityOdd7bit` give every byte the parity
+  they name** (2026-12-15). *C++ and before:* the parity was counted on
+  all eight bits of the input byte, the high bit included, and then the
+  high bit was set or cleared by it; for a byte above 0x7f the result
+  had the opposite parity (`t:parityEven7bit` left 0x80 as it is and made
+  0x81 0x01, both with odd parity). *Now:* the seven low bits decide the
+  high bit, so every byte comes out with the parity asked for; bytes up
+  to 0x7f give what they gave (the upstream vectors only have those).
+  *Why:* the name says so, and the result no longer depends on a bit the
+  transformation then overwrites. Regression tests:
+  `parity_7bit::tests::a_byte_with_the_high_bit_set_gets_the_parity_asked_for`
+  and `every_byte_gets_the_parity_asked_for` of
+  `modsecurity-transformations`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and
