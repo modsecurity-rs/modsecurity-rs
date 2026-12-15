@@ -689,8 +689,7 @@ mod tests {
         assert_eq!(chain("0-2"), None);
     }
 
-    /// A quote from the request cannot close a field of the log line (log
-    /// forging, owasp-modsecurity/ModSecurity#3601, GHSA-9346-fcqm-h4vp):
+    /// A quote from the request cannot close a field of the log line:
     /// `msg`, the host name, the uri, the transaction id, and the variable
     /// and value of the match message write each `"` as `\x22`, in the
     /// text logs and in the JSON audit log. Backslashes are as they came:

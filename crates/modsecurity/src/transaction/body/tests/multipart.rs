@@ -231,9 +231,7 @@ BINARYDATA\r\n\
 
     /// A header that is refused ends the parsing: the empty lines after
     /// it do not read it again, and a second `name` of a header is not a
-    /// name of the body. (libmodsecurity up to 3.0.17 read the header
-    /// again for each empty line, GHSA-7hxp-rxw5-4wmh, and put both names
-    /// in `MULTIPART_NAME`.)
+    /// name of the body (`MULTIPART_NAME` has the first one only).
     #[test]
     fn a_refused_part_header_is_read_once() {
         let names = |header: &str, empty_lines: usize| {
@@ -252,9 +250,8 @@ BINARYDATA\r\n\
         assert_eq!(names("form-data; name=\"a\"; name=\"b\"", 3), ["a"]);
     }
 
-    /// An empty boundary is an error of the body, quoted or not. (It was
-    /// refused without a word: `REQBODY_ERROR` stayed 0 and the body went
-    /// by unparsed, GHSA-vpmv-338m-22vx.)
+    /// An empty boundary is an error of the body, quoted or not, which
+    /// `REQBODY_ERROR_MSG` gives.
     #[test]
     fn an_empty_boundary_is_an_error() {
         for header in ["multipart/form-data; boundary=", "multipart/form-data; boundary=\"\""] {

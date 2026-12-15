@@ -301,8 +301,7 @@ mod tests {
     /// Without `SecResponseBodyAccess On` the engine is not given the
     /// response body: it keeps none, and the audit log has none to write
     /// (part E), whatever `SecResponseBodyMimeType` lists. With access,
-    /// the listed types decide. (The body was kept and logged without
-    /// access; owasp-modsecurity/ModSecurity#2425, GHSA-chwp-3pfw-qxhq.)
+    /// the listed types decide.
     #[test]
     fn a_response_body_without_access_is_not_kept_nor_logged() {
         let with_body =
@@ -374,10 +373,8 @@ mod tests {
     /// A limit that is not set is the default of ModSecurity v2 (128 MB
     /// for a request, 512 KB for a response), not "no limit", and a limit
     /// rejects unless `ProcessPartial` is asked for. A body no rule is
-    /// given (the engine off, no access) is not kept and has no limit.
-    /// (libmodsecurity 3.0.18, GHSA-chwp-3pfw-qxhq: a configuration with
-    /// `SecResponseBodyAccess On` and no limit kept responses of any size
-    /// in memory.)
+    /// given (the engine off, no access) is not kept and has no limit, so
+    /// that no configuration keeps a response of any size in memory.
     #[test]
     fn a_limit_that_is_not_set_is_the_default() {
         const KB: usize = 1024;

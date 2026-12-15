@@ -162,8 +162,7 @@ impl Multipart {
         );
 
         // An empty boundary is an error of the body, as every other one:
-        // a body that is not parsed and not refused is not inspected
-        // (GHSA-vpmv-338m-22vx).
+        // a body that is not parsed and not refused is not inspected.
         if self.boundary.is_empty() {
             return Err("Multipart: Invalid boundary in C-T (empty).");
         }

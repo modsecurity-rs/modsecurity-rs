@@ -37,8 +37,8 @@ impl Operator for IpMatch {
     /// A value with a NUL byte is not an address, but an application that
     /// reads it as a C string sees the address before the NUL: that part
     /// is looked up, so a list of refused addresses still refuses
-    /// `10.0.0.1\0x` (libmodsecurity 3.0.18, GHSA-xf4x-wc54-3v5x, and
-    /// what its tests expect).
+    /// `10.0.0.1\0x` (as libmodsecurity 3.0.18 does, and its tests
+    /// expect).
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         match input.iter().position(|&byte| byte == 0) {
             Some(nul) => {

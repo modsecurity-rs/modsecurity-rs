@@ -804,8 +804,8 @@ mod exclusion_tests {
         assert_eq!(status("SecRuleUpdateTargetById 1 \"!args:/^id$/\"", "/?id=1", ""), None);
         assert_eq!(status("SecRuleUpdateTargetById 1 \"!ARGS:id\"", "/", "id=1"), Some(403));
 
-        // The names of a collection are another collection
-        // (GHSA-q794-hcfq-9599: `!ARGS:/regex/` excluded `ARGS_NAMES`).
+        // The names of a collection are another collection:
+        // `!ARGS:/regex/` does not exclude `ARGS_NAMES`.
         let names = "ARGS_NAMES|REQUEST_COOKIES_NAMES";
         let update = "SecRuleUpdateTargetById 1 \"!ARGS:/^id$/\"";
         assert_eq!(status_of(names, update, "/?id=1", ""), Some(403));
