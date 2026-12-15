@@ -34,6 +34,17 @@ path = "../crates/modsecurity-seclang"
 [dependencies.modsecurity-transformations]
 path = "../crates/modsecurity-transformations"
 
+# The libinjection target calls the two detectors directly.
+[dependencies.libinjection]
+path = "../crates/libinjection"
+
+[[bin]]
+name = "libinjection"
+path = "fuzz_targets/libinjection.rs"
+test = false
+doc = false
+bench = false
+
 [[bin]]
 name = "seclang"
 path = "fuzz_targets/seclang.rs"
