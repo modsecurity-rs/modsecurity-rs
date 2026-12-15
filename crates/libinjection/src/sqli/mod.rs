@@ -271,6 +271,57 @@ mod tests {
         assert!(reason(b"1' or 1=1 --x").contains("single-quoted"));
     }
 
+    /// A value of ASCII letters and digits only is never SQL injection:
+    /// the engine does not give such values to `@detectSQLi` at all
+    /// (`never_matches_plain`), so this must hold.
+    ///
+    /// Why it holds: without a quote, a space or an operator, such a
+    /// value is numbers and then at most one word, which runs to its end.
+    /// The fingerprints that can come of it are `1`s, at most one `n`
+    /// before them (`0x` or `0b` without digits), and one keyword kind.
+    /// The only known one is `1U` (`1union`), and with its two tokens it
+    /// is on the whitelist. The test tries every value of up to three
+    /// characters, and up to two numbers, in every way to write one,
+    /// before every keyword of the table and before a word that is none.
+    #[test]
+    fn a_value_of_letters_and_digits_is_never_sqli() {
+        let alphabet: Vec<u8> = (b'0'..=b'9').chain(b'a'..=b'z').chain(b'A'..=b'Z').collect();
+        let mut values: Vec<Vec<u8>> = vec![Vec::new()];
+        for _ in 0..3 {
+            let longer: Vec<Vec<u8>> =
+                values.iter().flat_map(|v| alphabet.iter().map(move |&c| [&v[..], &[c]].concat())).collect();
+            for value in &longer {
+                assert_eq!(detect_sqli(value), None, "{}", value.escape_ascii());
+            }
+            values = longer;
+        }
+
+        // Numbers in every notation the tokenizer knows, and the starts
+        // of them that are not numbers.
+        let pieces: [&str; 16] =
+            ["1", "23", "0", "0b", "0b1", "0B10", "0x", "0x1f", "0XA", "1e", "1e1", "2E22", "1d", "2f", "1D", "9"];
+        let mut numbers: Vec<String> = vec![String::new()];
+        let mut last = numbers.clone();
+        for _ in 0..2 {
+            last = last.iter().flat_map(|n| pieces.iter().map(move |p| format!("{n}{p}"))).collect();
+            numbers.extend(last.iter().cloned());
+        }
+        let plain = |word: &&[u8]| word.iter().all(u8::is_ascii_alphanumeric);
+        let keywords: Vec<&[u8]> = keywords::KEYWORDS.iter().map(|(word, _)| *word).filter(plain).collect();
+        assert!(keywords.len() > 500, "{}", keywords.len());
+        let mut tried = 0;
+        for word in keywords.iter().copied().chain([&b"zz"[..], b""]) {
+            for word in [word.to_ascii_lowercase(), word.to_ascii_uppercase()] {
+                for number in &numbers {
+                    let value = [number.as_bytes(), &word[..]].concat();
+                    assert_eq!(detect_sqli(&value), None, "{}", value.escape_ascii());
+                    tried += 1;
+                }
+            }
+        }
+        assert!(tried > 250_000, "{tried}");
+    }
+
     #[test]
     fn evil_syntax_is_its_own_fingerprint() {
         assert_eq!(reason(b"1 /*! union */ select 1"), "X fingerprint in bare context");

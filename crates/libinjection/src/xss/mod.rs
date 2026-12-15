@@ -79,6 +79,26 @@ pub enum CommentKind {
 /// Returns why `input` would be XSS if a page reflected it, or `None` when
 /// it is inert in every context.
 pub fn detect_xss(input: &[u8]) -> Option<Finding<'_>> {
+    if !may_be_markup(input) {
+        return None;
+    }
+    scan_contexts(input)
+}
+
+/// Whether `input` has one of the two bytes without which nothing is
+/// found, in any context: `<`, which starts a tag, a comment or a
+/// doctype, and `=`, which gives an attribute its value. Most values of a
+/// request have neither, and are not tokenized at all.
+///
+/// A check that finds something without them (say, a URL scheme in a
+/// value that stands alone) has to change this too:
+/// `nothing_is_found_without_a_tag_or_an_attribute_value` says so.
+fn may_be_markup(input: &[u8]) -> bool {
+    input.iter().any(|&b| matches!(b, b'<' | b'='))
+}
+
+/// The first finding of `input`, tokenized in each context in turn.
+fn scan_contexts(input: &[u8]) -> Option<Finding<'_>> {
     Context::ALL.into_iter().find_map(|context| scan(input, context).map(|reason| Finding { context, reason }))
 }
 
@@ -295,6 +315,72 @@ mod tests {
             "conditional comment in text context"
         );
         assert_eq!(reason(b"<!-- --`><img src=x onerror=alert(1)> -->"), "backtick inside comment in text context");
+    }
+
+    /// What `detect_xss` skips is what the scan finds nothing in: every
+    /// sample of the corpora, attack or not, and bytes drawn from the
+    /// ones markup is written with, each without its `<` and `=`.
+    #[test]
+    fn nothing_is_found_without_a_tag_or_an_attribute_value() {
+        let without = |input: &[u8], instead: Option<u8>| -> Vec<u8> {
+            input.iter().filter_map(|&b| if matches!(b, b'<' | b'=') { instead } else { Some(b) }).collect()
+        };
+        let mut inputs = Vec::new();
+        for dir in ["xss/positive", "xss/negative", "sqli/positive", "sqli/negative"] {
+            for sample in crate::testdata::samples(dir) {
+                inputs
+                    .extend([None, Some(b' '), Some(b'>'), Some(b'"')].map(|instead| without(&sample.input, instead)));
+            }
+        }
+        // A fixed sequence of numbers (a linear congruential generator).
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |below: usize| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as usize % below
+        };
+        const BYTES: &[u8] =
+            b">/\"'`!?%-:;&#()[] \t\n\0abcdefghijklmnopqrstuvwxyzSTYLEONHREFJAVASCRIPTDOCTYPE0123456789";
+        const WORDS: &[&[u8]] = &[
+            b"onerror",
+            b"onload",
+            b"href",
+            b"src",
+            b"style",
+            b"javascript:",
+            b"script",
+            b"svg",
+            b"iframe",
+            b"!--",
+            b"!doctype",
+            b"[CDATA[",
+            b"expression(",
+            b"//evil.example?",
+            b"action",
+            b"xmlns",
+            b"attributename",
+            b"&colon;",
+            b"&#x3c;",
+            b"&#61;",
+            b"&lt;",
+            b"&equals;",
+        ];
+        for _ in 0..20_000 {
+            let mut input = Vec::new();
+            for _ in 0..next(12) {
+                if next(3) == 0 {
+                    input.extend_from_slice(WORDS[next(WORDS.len())]);
+                } else {
+                    input.push(BYTES[next(BYTES.len())]);
+                }
+            }
+            inputs.push(input);
+        }
+
+        assert!(inputs.len() > 100_000, "{}", inputs.len());
+        for input in &inputs {
+            assert!(!may_be_markup(input));
+            assert_eq!(scan_contexts(input), None, "{}", input.escape_ascii());
+        }
     }
 
     #[test]
