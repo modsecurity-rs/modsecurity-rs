@@ -113,7 +113,7 @@ fn number(s: &[u8], radix: u32) -> Option<(u8, usize)> {
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    in_place::decode(value, |c| c == b'&', entity);
+    in_place::decode(value, b"&", entity);
 }
 
 #[cfg(test)]

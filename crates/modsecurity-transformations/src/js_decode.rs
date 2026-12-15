@@ -55,7 +55,7 @@ fn escape(s: &[u8]) -> Option<(u8, usize)> {
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    in_place::decode(value, |c| c == b'\\', escape);
+    in_place::decode(value, b"\\", escape);
 }
 
 #[cfg(test)]

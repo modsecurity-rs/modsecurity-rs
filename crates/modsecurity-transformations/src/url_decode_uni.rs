@@ -29,7 +29,7 @@ fn escape(s: &[u8], map: Option<&UnicodeMap>) -> Option<(u8, usize)> {
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>, map: Option<&UnicodeMap>) {
-    in_place::decode(value, |c| c == b'%' || c == b'+', |s| escape(s, map));
+    in_place::decode(value, b"%+", |s| escape(s, map));
 }
 
 #[cfg(test)]

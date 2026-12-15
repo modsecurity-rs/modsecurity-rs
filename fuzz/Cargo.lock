@@ -786,6 +786,7 @@ name = "modsecurity-codec"
 version = "3.0.17"
 dependencies = [
  "base64",
+ "memchr",
 ]
 
 [[package]]

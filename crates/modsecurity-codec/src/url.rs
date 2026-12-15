@@ -16,19 +16,15 @@ pub fn decode_percent(val: &mut Vec<u8>) -> usize {
 
 fn decode(val: &mut Vec<u8>, plus_to_space: bool) -> usize {
     let mut invalid_count = 0;
-    in_place::decode(
-        val,
-        |c| c == b'%' || c == b'+',
-        |s| match s {
-            [b'%', digits @ ..] => {
-                let byte = hex::pair(digits);
-                invalid_count += usize::from(byte.is_none());
-                byte.map(|byte| (byte, 3))
-            }
-            [b'+', ..] if plus_to_space => Some((b' ', 1)),
-            _ => None,
-        },
-    );
+    in_place::decode(val, b"%+", |s| match s {
+        [b'%', digits @ ..] => {
+            let byte = hex::pair(digits);
+            invalid_count += usize::from(byte.is_none());
+            byte.map(|byte| (byte, 3))
+        }
+        [b'+', ..] if plus_to_space => Some((b' ', 1)),
+        _ => None,
+    });
     invalid_count
 }
 

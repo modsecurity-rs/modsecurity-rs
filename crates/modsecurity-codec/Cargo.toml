@@ -10,3 +10,10 @@ publish = false
 # Base64 encoding (standard alphabet, `=` padding: what mbedtls_base64_encode
 # gives). Decoding is hand-written: mbedtls's acceptance rules differ.
 base64 = "0.23"
+# The search for the next escape or mark (already used by modsecurity-compat
+# and modsecurity-operators).
+memchr = "2"
+
+[dev-dependencies]
+# Seeded generated inputs for the tests (as in the other crates).
+rand = "0.9"
