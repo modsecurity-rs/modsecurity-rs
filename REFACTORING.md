@@ -3391,3 +3391,43 @@ Compatibility: the verdicts changed only where `MIGRATION.md` says so
 (`@detectXSS`, `@detectSQLi`), all of them towards more detection. The
 debug log line of an XSS match has the finding after it.
 
+## The crates depend on what they use: no `modsecurity-compat`
+
+The first stage of the architecture review: each crate's dependencies are
+the ones its code needs, and a test holds the graph.
+
+- The key exclusions (`!ARGS:name`, `!ARGS:/regex/`) are in
+  `modsecurity-collections`, the only crate besides the engine that
+  filters by them. `modsecurity-types` was linking PCRE2 for them; it now
+  depends on no crate of the workspace.
+- `modsecurity-compat` grouped code by why it existed (it reproduces a C
+  or C++ library) rather than by who used it, so every crate that needed
+  a byte class also got the JSON reader, and the nginx connector depended
+  on it for one function. Its parts went to their users: `chars` and
+  `cnum` to `modsecurity-codec`; the JSON reader and its tree to
+  `modsecurity-body` (`json::reader`, beside the JSON body processor);
+  the JSON writer to the engine (`utils::json_writer`, used by the audit
+  log and the rule messages only); `strerror` to `modsecurity-codec`
+  (`errno`, beside `chars` and `cnum`: the body crate links
+  `modsecurity-native` only for libxml2). The nginx connector has its own `c_str`
+  and depends on `modsecurity` only. The syntax and transformation tests
+  read their JSON files with serde_json (a dev-dependency); for those
+  files both readers give the same strings.
+- `crates/modsecurity/tests/dependency_graph.rs` compares `cargo
+  metadata` with a table of the allowed edges between workspace crates
+  (dev-dependencies are not checked). A new edge is a change to the
+  table, made on purpose.
+- The `curl` feature, a second name of `https-client`, is gone.
+
+Compatibility: no behaviour changes; the moved code is unchanged apart
+from paths. The differential report is identical to master's. A build
+that asks for `--features curl` fails (MIGRATION.md).
+
+Cost (callgrind, instructions, master -> this series): rule load CRS PL4
+1,273.5M -> 1,273.3M; per request upstream 1,209,415 -> 1,207,321, PL1
+corpus 1,407,592 -> 1,405,398, PL4 corpus 2,646,715 -> 2,642,382 (all
+within 0.2%: with fat LTO the crate boundaries cost nothing).
+
+Not done here, from the same review: the JSON writer could become
+serde_json (on hold in PLAN.md); the tree is used outside tests only to
+decrypt audit log entries.
