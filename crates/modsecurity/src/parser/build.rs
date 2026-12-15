@@ -60,8 +60,8 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
         let (statement, end) = match syntax::parse_statement(text, from) {
             Ok(r) => r,
             Err(e) => {
-                let at = lines.location(file, e.offset);
-                return Err(Failed(driver.error_at(at, &e.message, "")));
+                let at = lines.location(file, e.span.start);
+                return Err(Failed(driver.error_at(at, &syntax_error_message(text, &e), "")));
             }
         };
         let Some(statement) = statement else {
@@ -69,6 +69,17 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
         };
         apply(driver, file, &mut lines, statement)?;
         from = end;
+    }
+}
+
+/// The message of a syntax error, in the words of libmodsecurity (the C
+/// API gives it to the server, which logs it). The text after `Invalid
+/// input:` is that of the configuration as the grammar reads it, one
+/// character per byte.
+fn syntax_error_message(text: &str, e: &syntax::SyntaxError) -> String {
+    match e.kind {
+        syntax::SyntaxErrorKind::UnexpectedEndOfLine => "Unexpected end of line.".to_string(),
+        syntax::SyntaxErrorKind::InvalidInput => format!("Invalid input: {}", &text[e.span.start..e.span.end]),
     }
 }
 

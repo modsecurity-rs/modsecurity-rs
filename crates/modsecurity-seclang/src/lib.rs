@@ -185,11 +185,31 @@ pub struct Statement<'a> {
     pub directive: Directive<'a>,
 }
 
-/// A syntax error: the offset where the grammar stopped, and what is there.
+/// A piece of the text: the byte offsets `start..end` in [`Source::text`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A syntax error: where the grammar stopped, and why. The words of an
+/// error message are the reader's (the engine's are those of
+/// libmodsecurity).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyntaxError {
-    pub offset: usize,
-    pub message: String,
+    /// From where the grammar stopped to the end of that line.
+    pub span: Span,
+    pub kind: SyntaxErrorKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyntaxErrorKind {
+    /// The line (or the text) ended where the directive needs more: the
+    /// span is empty.
+    UnexpectedEndOfLine,
+    /// The grammar takes nothing that starts here: the span is the text
+    /// that is left on the line.
+    InvalidInput,
 }
 
 /// Reads a whole configuration: its statements, in order. Fails at the
@@ -232,15 +252,14 @@ fn statement_from_pair(base: usize, statement: Pair<'_, Rule>) -> (Option<Statem
 }
 
 fn syntax_error(text: &str, from: usize, e: &pest::error::Error<Rule>) -> SyntaxError {
-    let offset = from
+    let start = from
         + match e.location {
             pest::error::InputLocation::Pos(p) => p,
             pest::error::InputLocation::Span((s, _)) => s,
         };
-    let rest: String = text[offset..].chars().take_while(|&c| c != '\n' && c != '\r').collect();
-    let message =
-        if rest.is_empty() { "Unexpected end of line.".to_string() } else { format!("Invalid input: {}", rest) };
-    SyntaxError { offset, message }
+    let end = text[start..].find(['\n', '\r']).map_or(text.len(), |n| start + n);
+    let kind = if start == end { SyntaxErrorKind::UnexpectedEndOfLine } else { SyntaxErrorKind::InvalidInput };
+    SyntaxError { span: Span { start, end }, kind }
 }
 
 /// The directive of a statement. `from` is the offset the pairs' spans are

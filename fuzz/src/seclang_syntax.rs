@@ -26,7 +26,7 @@ pub fn run(data: &[u8]) {
             assert_eq!(whole, statements, "the two reads give different statements");
         }
         Err(e) => {
-            assert!(e.offset <= text.len(), "error offset {} out of {}", e.offset, text.len());
+            assert!(e.span.start <= e.span.end && e.span.end <= text.len(), "{e:?} out of {}", text.len());
             assert!(failed, "{e:?} when read whole, but not statement by statement");
         }
     }
@@ -49,7 +49,7 @@ fn statement_by_statement(text: &str) -> (Vec<String>, bool) {
             }
             Ok((None, _)) => return (statements, false),
             Err(e) => {
-                assert!(e.offset >= from && e.offset <= text.len(), "error offset {} from {from}", e.offset);
+                assert!(e.span.start >= from && e.span.end <= text.len(), "{e:?} from {from}");
                 return (statements, true);
             }
         }

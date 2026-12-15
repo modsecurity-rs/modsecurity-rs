@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use modsecurity_seclang::{
     Action, ActionKind, Directive, Modifier, Operator, Piece, Selector, SetVarOp, Source, Statement, SyntaxError,
-    Target, Value, VarRef, bytes, parse_file, parse_statement,
+    SyntaxErrorKind, Target, Value, VarRef, bytes, parse_file, parse_statement,
 };
 
 /// The syntax tree of `config`, one statement after the other, and the
@@ -32,9 +32,23 @@ pub fn render(config: &[u8]) -> String {
     }
     let mut out = statements.concat();
     if let Some(e) = error {
-        let _ = writeln!(out, "error @{}: {}", e.offset, e.message);
+        let _ = writeln!(out, "error @{}: {}", e.span.start, message(text, &e));
     }
     out
+}
+
+/// The message of a syntax error, as the engine words it.
+fn message(text: &str, e: &SyntaxError) -> String {
+    match e.kind {
+        SyntaxErrorKind::UnexpectedEndOfLine => {
+            assert_eq!(e.span.start, e.span.end, "{e:?}");
+            "Unexpected end of line.".to_string()
+        }
+        SyntaxErrorKind::InvalidInput => {
+            assert!(e.span.start < e.span.end, "{e:?}");
+            format!("Invalid input: {}", &text[e.span.start..e.span.end])
+        }
+    }
 }
 
 /// The statements read one by one, up to the first error.
