@@ -1730,6 +1730,7 @@ dependencies = [
  "base64",
  "md-5",
  "modsecurity-compat",
+ "rand 0.9.5",
  "sha1",
 ]
 

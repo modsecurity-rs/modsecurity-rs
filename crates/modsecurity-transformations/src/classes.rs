@@ -173,6 +173,8 @@ impl Transformation {
 mod tests {
     use super::*;
     use crate::{Context, UnicodeMap};
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
 
     /// Applies every transformation to `value`: one that is said to leave
     /// it unchanged must.
@@ -278,18 +280,12 @@ mod tests {
             b"a.b",
             b"_-_",
         ];
-        let mut state = 0x9e3779b97f4a7c15u64;
-        let mut next = move || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
+        let mut rng = StdRng::seed_from_u64(1);
         let mut value = Vec::new();
         for _ in 0..200_000 {
             value.clear();
-            for _ in 0..1 + next() % 6 {
-                value.extend_from_slice(pieces[(next() % 40) as usize]);
+            for _ in 0..rng.random_range(1..=6) {
+                value.extend_from_slice(pieces[rng.random_range(0..pieces.len())]);
             }
             check(&value, &map, &mut skipped);
         }

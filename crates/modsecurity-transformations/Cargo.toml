@@ -15,3 +15,7 @@ base64 = "0.23"
 # t:md5 and t:sha1.
 md-5 = "0.11"
 sha1 = "0.11"
+
+[dev-dependencies]
+# Seeded generated inputs for the tests (as in the other crates).
+rand = "0.9"

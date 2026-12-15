@@ -190,18 +190,14 @@ mod tests {
 
     #[test]
     fn in_place_is_the_path_of_its_segments() {
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
         let pieces: [&[u8]; 10] = [b"/", b"\\", b".", b"..", b"a", b"bc", b"/", b".", b"x..", b"..."];
-        let mut seed = 0x2545_f491_4f6c_dd1du64;
-        let mut next = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed
-        };
+        let mut rng = StdRng::seed_from_u64(1);
         for _ in 0..200_000 {
             let mut path = Vec::new();
-            for _ in 0..next() % 12 {
-                path.extend_from_slice(pieces[(next() % 10) as usize]);
+            for _ in 0..rng.random_range(0..12) {
+                path.extend_from_slice(pieces[rng.random_range(0..pieces.len())]);
             }
             for win in [false, true] {
                 let normalised = run(&path, win);
