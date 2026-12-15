@@ -3059,3 +3059,41 @@ instructions. Adding an engine operator should keep that shape.
 Compatibility: new directives, a new variable and a new operator; nothing
 existing changes. `sha2` and `base64` are no longer optional, and `hmac`
 is a new direct dependency (already in the tree).
+
+
+## The transformations crate stands on its own
+
+`modsecurity-transformations` says what the engine needs to know about a
+transformation, and is checked without the engine:
+
+- `Transformation::ALL` and `name()` (the spelling of the SecLang
+  reference) replace the crate's private table of lower-case names and
+  the copy the `transaction` fuzz target had; `from_name` compares with
+  `eq_ignore_ascii_case` and does not allocate. The engine keeps the name
+  as the rule wrote it (a `Box<str>`), because the debug log prints that.
+- `uses_context()`: whether the result depends on the `Context` (only
+  `urlDecodeUni`, for the unicode map). The folding of the plan at load
+  time asked for `urlDecodeUni` by name.
+- `UnicodeMap::parse(text, code_page)` reads a code page of a
+  `SecUnicodeMapFile`, which the engine did. The engine finds and reads
+  the file, and reports a file that cannot be read or is empty.
+- `pub use modsecurity_compat::chars` is gone: nothing outside the crate
+  used compat's helpers through it.
+- `tests/upstream.rs` runs the upstream vectors
+  (`secrules-language-tests/transformations/*.json`, 368 of 34
+  transformations) on the crate; `none` and `uppercase` have none and
+  are covered by the unit tests, and the test fails if that list goes
+  out of date. The engine's `unit_tests` runner still runs them through
+  the `t:` action.
+- The `transformations` fuzz target checks, on any value, that no
+  transformation panics and that `leaves_unchanged` and `keeps_plain`
+  hold, which the engine relies on to skip work (see "Transformations
+  that cannot change a value do not run"); the crate's
+  `tests/fuzz_regressions.rs` replays its findings.
+
+Still open: the crate also holds the decoders that request parsing and
+the body processors use (`url`, `base64`), which is why
+`modsecurity-body` depends on it; they belong in a crate of decoders
+with compat's byte helpers. Nine transformations (the three base64 ones,
+`hexEncode`, `urlEncode`, `utf8toUnicode`, `length`, `md5`, `sha1`)
+replace the caller's buffer with a new one instead of reusing it.

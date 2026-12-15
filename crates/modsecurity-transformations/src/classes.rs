@@ -93,6 +93,12 @@ impl Classes {
 
     /// The kinds as a number, to keep with a value
     /// ([`Self::from_bits`] reads it back).
+    ///
+    /// This exists for the engine, which keeps the kinds of a value with
+    /// the value (`VariableValue::byte_summary` of `modsecurity-types`),
+    /// so that the rules that look at it do not each read its bytes
+    /// again. That crate cannot depend on this one, so it keeps a plain
+    /// `u32`; the number means nothing else.
     pub fn bits(self) -> u32 {
         self.0
     }
