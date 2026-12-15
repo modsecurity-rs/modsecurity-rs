@@ -1,8 +1,8 @@
 //! The `t:cssDecode` transformation: decodes CSS escape sequences.
 
-use crate::chars::{hex_digit, is_space};
 use crate::in_place;
 use crate::js_decode::low_byte_of_code_point;
+use modsecurity_compat::chars::{hex_digit, is_space};
 
 /// The escape `s` starts with (CSS, after a backslash): what it decodes
 /// to and its length.

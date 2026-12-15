@@ -14,8 +14,8 @@
 //! assert_eq!(value, b"a b");
 //! ```
 //!
-//! The decoders the engine also uses elsewhere are public: [`base64`],
-//! [`url`] and the byte helpers in [`chars`].
+//! The decoders the engine also uses elsewhere are public: [`base64`] and
+//! [`url`].
 
 #![forbid(unsafe_code)]
 
@@ -51,7 +51,6 @@ mod url_encode;
 mod utf8_to_unicode;
 
 pub use classes::Classes;
-pub use modsecurity_compat::chars;
 use sha1::Digest;
 
 /// A unicode map (`SecUnicodeMapFile`): the byte that each code point of
@@ -258,8 +257,11 @@ mod tests {
         assert_eq!(apply("trimLeft", b" a "), b"a ");
         assert_eq!(apply("trimRight", b" a "), b" a");
         assert_eq!(apply("urlDecode", b"a%41+"), b"aA ");
-        assert_eq!(chars::string_to_hex(&apply("md5", b"abc")), "900150983cd24fb0d6963f7d28e17f72");
-        assert_eq!(chars::string_to_hex(&apply("sha1", b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(modsecurity_compat::chars::string_to_hex(&apply("md5", b"abc")), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(
+            modsecurity_compat::chars::string_to_hex(&apply("sha1", b"abc")),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
         assert_eq!(apply("none", b"x"), b"x");
         assert_eq!(apply("normalizePathWin", b"a\\b"), b"a/b");
     }

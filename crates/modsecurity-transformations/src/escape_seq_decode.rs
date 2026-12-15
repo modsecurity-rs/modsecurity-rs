@@ -1,8 +1,8 @@
 //! The `t:escapeSeqDecode` transformation: decodes ANSI C escape
 //! sequences (`\n`, `\x41`, `\101`, ...).
 
-use crate::chars::{hex_pair, isodigit};
 use crate::in_place;
+use modsecurity_compat::chars::{hex_pair, isodigit};
 
 /// The byte the escape sequence at the start of `seq` (just after its
 /// backslash) decodes to, and the length of the sequence; `None` when it

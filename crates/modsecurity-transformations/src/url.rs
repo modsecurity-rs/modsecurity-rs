@@ -1,7 +1,7 @@
 //! URL (percent) decoding.
 
-use crate::chars::hex_pair;
 use crate::in_place;
+use modsecurity_compat::chars::hex_pair;
 
 /// Decodes a form value in place: the `%XX` escapes, and `+` as a space.
 /// Invalid escapes are kept as they are; returns how many there are.

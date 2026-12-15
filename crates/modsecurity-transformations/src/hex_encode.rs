@@ -1,7 +1,7 @@
 //! The `t:hexEncode` transformation: encodes every byte as two lowercase
 //! hex digits.
 
-use crate::chars::string_to_hex;
+use modsecurity_compat::chars::string_to_hex;
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {

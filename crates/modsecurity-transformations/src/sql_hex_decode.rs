@@ -1,7 +1,7 @@
 //! The `t:sqlHexDecode` transformation: decodes SQL hex literals
 //! (`0xHHHH...`).
 
-use crate::chars::hex_pair;
+use modsecurity_compat::chars::hex_pair;
 
 /// Decodes SQL hex literals (`0x` or `0X` followed by pairs of hex digits)
 /// in place; an odd last digit is kept as it is.

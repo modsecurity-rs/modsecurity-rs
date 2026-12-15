@@ -3,9 +3,9 @@
 //! one is configured.
 
 use crate::UnicodeMap;
-use crate::chars::hex_pair;
 use crate::in_place;
 use crate::js_decode::low_byte_of_code_point;
+use modsecurity_compat::chars::hex_pair;
 
 /// The escape `s` starts with: the byte it decodes to and its length.
 /// `%uHHHH` (IIS) is the byte the map gives for the code point, or its
