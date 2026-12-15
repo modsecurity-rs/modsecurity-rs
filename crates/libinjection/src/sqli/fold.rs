@@ -5,25 +5,72 @@
 //! was learned against exactly this folding, so changing a rule means
 //! regenerating the database.
 
+use std::ops::{Deref, DerefMut};
+
 use super::token::{Kind, Text, Token};
 use super::tokenizer::{Tokenizer, lookup};
 
 /// Fingerprints use at most this many tokens.
 pub const MAX_TOKENS: usize = 5;
 
-/// Folds the rest of `tokenizer` into `tokens`, which is cleared first.
-pub fn fold(tokenizer: &mut Tokenizer<'_>, tokens: &mut Vec<Token>) {
-    tokens.clear();
-    let mut last_comment = None;
+/// The tokens that folding keeps: those of a fingerprint and, while it
+/// folds, the few it has read ahead. They are kept in place, so that
+/// folding a value allocates nothing.
+#[derive(Clone, Copy)]
+pub struct Folded {
+    len: usize,
+    tokens: [Token; Folded::CAPACITY],
+}
 
-    let Some(first) =
-        tokenizer.find(|t| !(matches!(t.kind, Kind::Comment | Kind::LeftParens | Kind::SqlType) || t.is_unary_op()))
+impl Folded {
+    /// `fetch` stops at one token more than a fingerprint has.
+    const CAPACITY: usize = MAX_TOKENS + 1;
+
+    fn new() -> Self {
+        Folded { len: 0, tokens: [Token::new(Kind::Unknown, 0, b""); Folded::CAPACITY] }
+    }
+
+    pub(super) fn push(&mut self, token: Token) {
+        self.tokens[self.len] = token;
+        self.len += 1;
+    }
+
+    fn pop(&mut self) {
+        self.len -= 1;
+    }
+
+    pub(super) fn truncate(&mut self, len: usize) {
+        self.len = self.len.min(len);
+    }
+}
+
+impl Deref for Folded {
+    type Target = [Token];
+
+    fn deref(&self) -> &[Token] {
+        &self.tokens[..self.len]
+    }
+}
+
+impl DerefMut for Folded {
+    fn deref_mut(&mut self) -> &mut [Token] {
+        &mut self.tokens[..self.len]
+    }
+}
+
+/// Folds the rest of `tokenizer`.
+pub fn fold(tokenizer: &mut Tokenizer<'_>) -> Folded {
+    let mut tokens = Folded::new();
+    let mut rest = Rest { tokenizer, more: true, last_comment: None };
+
+    let Some(first) = rest
+        .tokenizer
+        .find(|t| !(matches!(t.kind, Kind::Comment | Kind::LeftParens | Kind::SqlType) || t.is_unary_op()))
     else {
-        return;
+        return tokens;
     };
     tokens.push(first);
 
-    let mut more = true;
     let mut left = 0;
     loop {
         if tokens.len() >= MAX_TOKENS && is_arithmetic_noise(&tokens[..MAX_TOKENS]) {
@@ -35,11 +82,11 @@ pub fn fold(tokenizer: &mut Tokenizer<'_>, tokens: &mut Vec<Token>) {
             }
             left = 0;
         }
-        if !more || left >= MAX_TOKENS {
+        if !rest.more || left >= MAX_TOKENS {
             break;
         }
 
-        fetch(tokenizer, tokens, &mut more, &mut last_comment, left, 2);
+        rest.fetch(&mut tokens, left, 2);
         if tokens.len() - left < 2 {
             left = tokens.len();
             continue;
@@ -132,7 +179,7 @@ pub fn fold(tokenizer: &mut Tokenizer<'_>, tokens: &mut Vec<Token>) {
             if b.text.is_empty() {
                 tokens[left + 1].kind = Kind::Evil;
                 tokens.truncate(left + 2);
-                return;
+                return tokens;
             }
             // ODBC `{fn expr}` means `expr`.
             tokens.truncate(tokens.len() - 2);
@@ -144,7 +191,7 @@ pub fn fold(tokenizer: &mut Tokenizer<'_>, tokens: &mut Vec<Token>) {
             continue;
         }
 
-        fetch(tokenizer, tokens, &mut more, &mut last_comment, left, 3);
+        rest.fetch(&mut tokens, left, 3);
         if tokens.len() - left < 3 {
             left = tokens.len();
             continue;
@@ -187,11 +234,12 @@ pub fn fold(tokenizer: &mut Tokenizer<'_>, tokens: &mut Vec<Token>) {
     }
 
     if tokens.len() < MAX_TOKENS
-        && let Some(comment) = last_comment
+        && let Some(comment) = rest.last_comment
     {
         tokens.push(comment);
     }
     tokens.truncate(MAX_TOKENS);
+    tokens
 }
 
 fn is_value(kind: Kind) -> bool {
@@ -237,23 +285,27 @@ const FUNCTION_LIKE_WORDS: &[&[u8]] = &[
     b"LOCALTIMESTAMP",
 ];
 
-/// Pulls tokens until `want` are waiting past `left`, keeping the last
-/// comment aside so it can be appended if the fingerprint ends up short.
-fn fetch(
-    tokenizer: &mut Tokenizer<'_>,
-    tokens: &mut Vec<Token>,
-    more: &mut bool,
-    last_comment: &mut Option<Token>,
-    left: usize,
-    want: usize,
-) {
-    while *more && tokens.len() <= MAX_TOKENS && tokens.len() - left < want {
-        match tokenizer.next() {
-            None => *more = false,
-            Some(t) if t.kind == Kind::Comment => *last_comment = Some(t),
-            Some(t) => {
-                *last_comment = None;
-                tokens.push(t);
+/// The tokens not read yet.
+struct Rest<'t, 'a> {
+    tokenizer: &'t mut Tokenizer<'a>,
+    /// Whether the tokenizer has not ended.
+    more: bool,
+    /// The comment that was the last token read. Comments are not folded;
+    /// the last one ends a fingerprint that is short.
+    last_comment: Option<Token>,
+}
+
+impl Rest<'_, '_> {
+    /// Reads tokens until `want` are waiting in `tokens` past `left`.
+    fn fetch(&mut self, tokens: &mut Folded, left: usize, want: usize) {
+        while self.more && tokens.len() <= MAX_TOKENS && tokens.len() - left < want {
+            match self.tokenizer.next() {
+                None => self.more = false,
+                Some(t) if t.kind == Kind::Comment => self.last_comment = Some(t),
+                Some(t) => {
+                    self.last_comment = None;
+                    tokens.push(t);
+                }
             }
         }
     }

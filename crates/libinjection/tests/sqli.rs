@@ -25,8 +25,7 @@ fn tokens(case: &Case) -> String {
 
 fn folded(case: &Case) -> String {
     let mut tokenizer = Tokenizer::new(&case.input, Quote::None, Dialect::Ansi);
-    let mut out = Vec::new();
-    fold(&mut tokenizer, &mut out);
+    let out = fold(&mut tokenizer);
     let lines: Vec<String> = out.iter().map(render).collect();
     lines.join("\n")
 }

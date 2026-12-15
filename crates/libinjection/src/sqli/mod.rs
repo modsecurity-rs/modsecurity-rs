@@ -15,7 +15,7 @@ mod tokenizer;
 
 use std::fmt;
 
-pub use fold::{MAX_TOKENS, fold};
+pub use fold::{Folded, MAX_TOKENS, fold};
 pub use token::{Kind, Text, Token};
 pub use tokenizer::{Dialect, Quote, Tokenizer};
 
@@ -96,14 +96,13 @@ pub fn detect_sqli(input: &[u8]) -> Option<Finding> {
     if input.is_empty() {
         return None;
     }
-    let mut tokens = Vec::with_capacity(MAX_TOKENS + 3);
-    let mut scan = |quote, dialect| {
+    let scan = |quote, dialect| {
         let mut tokenizer = Tokenizer::new(input, quote, dialect);
-        let fingerprint = fingerprint(&mut tokenizer, &mut tokens);
+        let (fingerprint, tokens) = fingerprint(&mut tokenizer);
         let found = fingerprint.is_known_attack() && !whitelisted(input, &tokens, fingerprint, tokenizer.count);
         (found.then_some(Finding { fingerprint, quote, dialect }), tokenizer.mysql_hint)
     };
-    let mut scan_both_dialects = |quote| {
+    let scan_both_dialects = |quote| {
         let (finding, mysql_hint) = scan(quote, Dialect::Ansi);
         finding.or_else(|| mysql_hint.then(|| scan(quote, Dialect::Mysql).0).flatten())
     };
@@ -113,13 +112,13 @@ pub fn detect_sqli(input: &[u8]) -> Option<Finding> {
         .or_else(|| input.contains(&b'"').then(|| scan(Quote::Double, Dialect::Mysql).0).flatten())
 }
 
-/// Folds the input and reads off its fingerprint, leaving the folded
-/// tokens in `tokens`.
-pub fn fingerprint(tokenizer: &mut Tokenizer<'_>, tokens: &mut Vec<Token>) -> Fingerprint {
-    fold(tokenizer, tokens);
+/// Folds the input and reads off its fingerprint. The folded tokens come
+/// with it.
+fn fingerprint(tokenizer: &mut Tokenizer<'_>) -> (Fingerprint, Folded) {
+    let mut tokens = fold(tokenizer);
     // PHP's backtick operator: an unclosed, empty backtick at the end is a
     // comment in practice.
-    if let [.., _, _, last] = tokens.as_mut_slice()
+    if let [.., _, _, last] = &mut *tokens
         && last.kind == Kind::Bareword
         && last.open == Some(b'`')
         && last.close.is_none()
@@ -128,10 +127,10 @@ pub fn fingerprint(tokenizer: &mut Tokenizer<'_>, tokens: &mut Vec<Token>) -> Fi
         last.kind = Kind::Comment;
     }
     if tokens.iter().any(|t| t.kind == Kind::Evil) {
-        tokens.clear();
+        tokens.truncate(0);
         tokens.push(Token::new(Kind::Evil, 0, b"X"));
     }
-    Fingerprint::new(tokens)
+    (Fingerprint::new(&tokens), tokens)
 }
 
 /// Whether a known-attack fingerprint is benign after all. Fingerprints of
