@@ -15,7 +15,7 @@ redb = ["dep:redb"]
 [dependencies]
 # VariableValue and the key exclusions the collections resolve with.
 modsecurity-types = { path = "../modsecurity-types" }
-# PCRE2 (regex lookups) and LMDB.
+# PCRE2 (regex lookups and the key exclusions `!ARGS:/regex/`) and LMDB.
 modsecurity-native = { path = "../modsecurity-native" }
 # A pure Rust store whose files several processes can open at once
 # (multi-writer mode, redb 4.5 and later): the shared collections without

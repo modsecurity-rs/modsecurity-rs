@@ -44,7 +44,7 @@ use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
-use modsecurity_types::key_exclusions::same_name;
+use modsecurity_collections::key_exclusions::same_name;
 
 /// The plan of a rule set: the steps of each phase, in order.
 #[derive(Debug)]

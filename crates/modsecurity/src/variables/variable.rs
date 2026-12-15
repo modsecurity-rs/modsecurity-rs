@@ -14,7 +14,7 @@ use crate::variables::variable_value::VariableValue;
 use crate::variables::{VariableError, VariableSelector, env, rule, selector_regex, xml};
 use modsecurity_native::regex::Regex;
 
-pub use modsecurity_types::key_exclusions::{KeyExclusion, KeyExclusions, same_name};
+pub use modsecurity_collections::key_exclusions::{KeyExclusion, KeyExclusions, same_name};
 
 // ---------------------------------------------------------------------------
 // Variable

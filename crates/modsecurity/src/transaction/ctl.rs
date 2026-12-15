@@ -8,7 +8,7 @@ use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::rule::{Id, Rule};
 use crate::rules_set::RulesSet;
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
-use modsecurity_types::key_exclusions::same_name;
+use modsecurity_collections::key_exclusions::same_name;
 
 /// The settings rules changed for this transaction with `ctl:` (`None`:
 /// the rule set's value applies), and the removals they asked for.

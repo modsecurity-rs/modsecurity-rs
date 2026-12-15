@@ -264,8 +264,8 @@ impl ModSecurity {
 mod tests {
     use super::*;
     use crate::RulesSet;
+    use modsecurity_collections::KeyExclusions;
     use modsecurity_native::regex::Regex;
-    use modsecurity_types::KeyExclusions;
     use modsecurity_types::variable_value::VariableValue;
     use std::sync::Arc;
 

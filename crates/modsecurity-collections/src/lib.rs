@@ -6,20 +6,24 @@
 //! synchronise internally.
 //! Transaction-owned `TX` variables use [`transaction::TxVariables`]
 //! instead: they need neither a storage backend nor shared mutation.
+//! The [`KeyExclusions`] of a variable (`!ARGS:foo`, `!ARGS:/regex/`) are
+//! here too: the collections and the engine resolve keys with them.
 
 // LMDB is called through the `modsecurity-native` crate.
 #![forbid(unsafe_code)]
 
 pub mod backend;
 pub mod collections;
+pub mod key_exclusions;
 pub mod transaction;
+
+pub use key_exclusions::{KeyExclusion, KeyExclusions};
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use modsecurity_native::regex::Regex;
-use modsecurity_types::KeyExclusions;
 use modsecurity_types::variable_value::VariableValue;
 
 /// The directory of the file of the stored collections, once one is given.

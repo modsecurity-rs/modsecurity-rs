@@ -15,10 +15,10 @@ use std::sync::RwLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use crate::KeyExclusions;
 use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
 use modsecurity_native::regex::Regex;
-use modsecurity_types::KeyExclusions;
 use modsecurity_types::variable_value::VariableValue;
 
 /// The number of entries at which the first sweep runs.

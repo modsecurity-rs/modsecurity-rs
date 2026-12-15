@@ -11,7 +11,7 @@ use crate::instance::{ModSecurity, ServerLogEntry};
 use crate::rules_set::analysis::tests::{Random, generate, seeds};
 use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
-use modsecurity_types::KeyExclusions;
+use modsecurity_collections::KeyExclusions;
 
 fn rules(conf: &str, folding: Folding) -> RulesSet {
     let mut rules = RulesSet::new();

@@ -7,8 +7,8 @@
 
 use std::borrow::Cow;
 
+use crate::KeyExclusions;
 use modsecurity_native::regex::Regex;
-use modsecurity_types::KeyExclusions;
 use modsecurity_types::variable_value::VariableValue;
 
 /// A variable.

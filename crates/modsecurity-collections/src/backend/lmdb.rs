@@ -280,8 +280,8 @@ impl Store for LmdbStore {
 pub(crate) mod tests {
     use super::*;
     use crate::Collection;
+    use crate::KeyExclusions;
     use modsecurity_native::regex::{Case, Lines, Regex};
-    use modsecurity_types::KeyExclusions;
     use modsecurity_types::variable_value::VariableValue;
 
     /// The file is kept while the boot is the one it was written in, and

@@ -20,10 +20,10 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::KeyExclusions;
 use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
 use modsecurity_native::regex::Regex;
-use modsecurity_types::KeyExclusions;
 use modsecurity_types::variable_value::VariableValue;
 
 /// A sorted key-value file: what a backend does with it.

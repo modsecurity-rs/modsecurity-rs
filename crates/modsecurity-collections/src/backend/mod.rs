@@ -11,9 +11,9 @@ pub mod stored;
 #[cfg(test)]
 mod contract {
     use crate::Collection;
+    use crate::{KeyExclusion, KeyExclusions};
     use modsecurity_native::regex::{Case, Lines, Regex};
     use modsecurity_types::variable_value::VariableValue;
-    use modsecurity_types::{KeyExclusion, KeyExclusions};
     use std::time::Duration;
 
     /// The (key with collection, value) pairs of a result, sorted: the
