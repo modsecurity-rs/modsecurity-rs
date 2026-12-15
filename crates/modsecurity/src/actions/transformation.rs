@@ -135,6 +135,24 @@ mod tests {
         assert_eq!(v, b"AB");
     }
 
+    /// `t:sha256` (not in the original ModSecurity) in a rule: the value
+    /// becomes the 32 bytes of its digest, which `t:hexEncode` writes in
+    /// hexadecimal. The name is read in any case, as every other.
+    #[test]
+    fn sha256_in_a_rule() {
+        const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        for name in ["sha256", "SHA256"] {
+            let conf = format!(
+                "SecRuleEngine On\n\
+                 SecRule ARGS:a \"@streq {ABC}\" \"id:1,phase:1,deny,status:403,t:none,t:{name},t:hexEncode\"\n\
+                 SecRule ARGS:b \"@eq 32\" \"id:2,phase:1,deny,status:402,t:none,t:{name},t:length\""
+            );
+            assert_eq!(crate::test_support::status_of(&conf, "/?a=abc"), Some(403), "{name}");
+            assert_eq!(crate::test_support::status_of(&conf, "/?a=abd"), None, "{name}");
+            assert_eq!(crate::test_support::status_of(&conf, "/?b="), Some(402), "{name}");
+        }
+    }
+
     #[test]
     fn url_decode_uni_uses_the_configured_map() {
         let ms = ModSecurity::new();

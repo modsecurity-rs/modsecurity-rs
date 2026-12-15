@@ -107,6 +107,8 @@ pub enum Transformation {
     ReplaceComments,
     ReplaceNulls,
     Sha1,
+    /// `t:sha256`: not a transformation of the original ModSecurity.
+    Sha256,
     SqlHexDecode,
     Trim,
     TrimLeft,
@@ -150,6 +152,7 @@ impl Transformation {
         T::ReplaceComments,
         T::ReplaceNulls,
         T::Sha1,
+        T::Sha256,
         T::SqlHexDecode,
         T::Trim,
         T::TrimLeft,
@@ -201,6 +204,7 @@ impl Transformation {
             T::ReplaceComments => "replaceComments",
             T::ReplaceNulls => "replaceNulls",
             T::Sha1 => "sha1",
+            T::Sha256 => "sha256",
             T::SqlHexDecode => "sqlHexDecode",
             T::Trim => "trim",
             T::TrimLeft => "trimLeft",
@@ -252,6 +256,7 @@ impl Transformation {
             T::ReplaceComments => replace_comments::transform(value),
             T::ReplaceNulls => replace_nulls::transform(value),
             T::Sha1 => digest::sha1(value),
+            T::Sha256 => digest::sha256(value),
             T::SqlHexDecode => sql_hex_decode::transform(value),
             T::Trim => trim::both(value),
             T::TrimLeft => trim::left(value),
@@ -305,7 +310,7 @@ mod tests {
             assert_eq!(Transformation::from_name(t.name()), Some(t));
             assert_eq!(Transformation::from_name(&t.name().to_ascii_uppercase()), Some(t));
         }
-        assert_eq!(Transformation::ALL.len(), 36);
+        assert_eq!(Transformation::ALL.len(), 37);
         assert!(Transformation::ALL.is_sorted_by_key(|t| t.name().to_ascii_lowercase()));
     }
 

@@ -122,6 +122,7 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
 | `pcre2-sys` | PCRE2 (same library) | used through the C API so options, JIT fallback, match limits and error codes match exactly |
 | `libinjection` (vendored, pure Rust) | libinjection (C) | pure-Rust detectors (SQLi follows libinjection's fingerprinting) |
 | `md-5`, `sha1` | mbedtls md5/sha1 | standard RustCrypto digests |
+| `sha2` | — | `t:sha256` (new, not in C++); also the challenge and the audit log encryption |
 | `base64` | mbedtls base64 encoding | `t:base64Encode` (decoding follows mbedtls's own rules, written out in `base64.rs`) |
 | `mlua` (Lua 5.4, vendored) | liblua | Lua engine (`SecRuleScript`, `exec`, `@inspectFile`) |
 | `maxminddb` | libmaxminddb | `@geoLookup` |
@@ -147,6 +148,13 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
 - **`t:lua:script.lua`** (new, not in C++): a rule can name a Lua script as
   a transformation; `main(value)` returns the new value. C++ refuses the
   action ("Expecting an action"). See `docs/lua-transformation.md`.
+- **`t:sha256`** (new, not in C++; 2026-12-15): the SHA-256 digest of the
+  value, as its 32 bytes, as `t:md5` and `t:sha1` give theirs:
+  `t:sha256,t:hexEncode` is the digest in hexadecimal. The name is read
+  in any case. C++ refuses the action, so a rule file that uses it loads
+  here only. Tests: `digest::tests::sha256_gives_the_bytes_of_the_digest`
+  (crate `modsecurity-transformations`; the vectors of FIPS 180-4) and
+  `actions::transformation::tests::sha256_in_a_rule`.
 - **`msc_rules_dump`** prints the seven phases; C++ prints an eighth,
   always empty list ("Phase: 7 (0 rules)").
 - **A failed remote load and a failed HTTPS audit upload are reported.**

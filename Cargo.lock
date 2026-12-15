@@ -1780,6 +1780,7 @@ dependencies = [
  "modsecurity-compat",
  "rand 0.9.5",
  "sha1",
+ "sha2",
 ]
 
 [[package]]

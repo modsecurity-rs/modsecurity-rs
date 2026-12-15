@@ -11,9 +11,10 @@ publish = false
 modsecurity-codec = { path = "../modsecurity-codec" }
 # The C locale classes and C strings, strtoll.
 modsecurity-compat = { path = "../modsecurity-compat" }
-# t:md5 and t:sha1.
+# t:md5, t:sha1 and t:sha256.
 md-5 = "0.11"
 sha1 = "0.11"
+sha2 = "0.11"
 
 [dev-dependencies]
 # Seeded generated inputs for the tests (as in the other crates).

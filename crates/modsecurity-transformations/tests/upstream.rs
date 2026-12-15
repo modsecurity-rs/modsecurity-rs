@@ -13,8 +13,9 @@ use modsecurity_compat::json::{JsonValue, parse_tree};
 use modsecurity_transformations::{Buffers, Context, Transformation};
 
 /// Transformations without vectors upstream: the crate's unit tests cover
-/// them (`simple_kinds` in `lib.rs`).
-const WITHOUT_VECTORS: &[Transformation] = &[Transformation::None, Transformation::UpperCase];
+/// them (`simple_kinds` in `lib.rs`; `digest.rs` for `t:sha256`, which
+/// upstream does not have).
+const WITHOUT_VECTORS: &[Transformation] = &[Transformation::None, Transformation::Sha256, Transformation::UpperCase];
 
 /// The vectors of a transformation that is not one of this crate's
 /// (libmodsecurity does not have it either).

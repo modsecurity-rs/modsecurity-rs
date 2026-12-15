@@ -161,6 +161,7 @@ impl Transformation {
             | T::Length
             | T::Md5
             | T::Sha1
+            | T::Sha256
             | T::ParityEven7bit
             | T::ParityOdd7bit
             | T::ParityZero7bit
