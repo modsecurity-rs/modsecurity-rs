@@ -29,6 +29,8 @@ pub struct Header {
 /// cleanup drops it (see [`Ctx::create`]).
 pub struct Ctx {
     pub transaction: Transaction<'static>,
+    /// Whose rules the transaction has ([`LocConf::rules_owner`]).
+    pub rules_owner: *const LocConf,
     /// The response headers sent to ModSecurity, to compare with the headers
     /// sent to the client: other modules can change the headers after this
     /// one read them, so ModSecurity may have inspected only part of them.
@@ -126,6 +128,19 @@ pub struct LocConf {
     /// The `modsecurity_tx_var` directives of this level, or the ones it
     /// inherits when it has none (`None` until merged).
     pub tx_vars: Option<Vec<TxVar>>,
+    /// The level whose rules `rules_set` has: this one when it has a
+    /// `modsecurity_rules*` directive, or else the one its parent has
+    /// (null until merged). Two locations with the same one have the same
+    /// rules.
+    pub rules_of: *const LocConf,
+}
+
+impl LocConf {
+    /// The level whose rules this one has ([`LocConf::rules_of`]): itself,
+    /// for one nothing was merged into (the `http` level).
+    pub fn rules_owner(&self) -> *const LocConf {
+        if self.rules_of.is_null() { self } else { self.rules_of }
+    }
 }
 
 /// A `modsecurity_tx_var <key> <value>`: `TX:key` is set to the value,
@@ -204,21 +219,18 @@ impl Ctx {
         Some(status)
     }
 
-    /// Creates the context of `request`, with its transaction, and gives
-    /// it to the request's pool to release (`ngx_http_modsecurity_create_ctx`).
-    /// Null when the location has no configuration of this module, when
-    /// its `modsecurity_transaction_id` or a `modsecurity_tx_var` cannot be
-    /// evaluated, or when nginx is out of memory.
-    pub fn create(request: &Request<'_>) -> *mut Ctx {
-        let (Some(main), Some(conf)) = (main_conf(request), loc_conf(request)) else {
-            return ptr::null_mut();
-        };
+    /// A context for `request`, with a transaction that has the rules of
+    /// its location. `None` when the location has no configuration of
+    /// this module, or when its `modsecurity_transaction_id` or a
+    /// `modsecurity_tx_var` cannot be evaluated.
+    fn new(request: &Request<'_>) -> Option<Ctx> {
+        let (main, conf) = (main_conf(request)?, loc_conf(request)?);
 
         // SAFETY (lifetime): the ModSecurity instance and the rule set live
         // in nginx's configuration pool, which outlives every request served
         // with that configuration (the C module relies on the same
         // guarantee with raw pointers). The transaction is dropped by the
-        // request pool cleanup below, before the configuration can go away.
+        // request pool cleanup, before the configuration can go away.
         let ms: &'static ModSecurity = unsafe { &*ptr::addr_of!(main.modsec) };
         // SAFETY: as above.
         let rules: &'static RulesSet = unsafe { &*ptr::addr_of!(conf.rules_set) };
@@ -229,9 +241,7 @@ impl Ctx {
         // handler reads the context.
         let mut transaction = if let Some(id) = conf.transaction_id {
             // SAFETY: compiled by the `modsecurity_transaction_id` directive.
-            let Some(id) = (unsafe { request.complex_value(id.as_ptr()) }) else {
-                return ptr::null_mut();
-            };
+            let id = unsafe { request.complex_value(id.as_ptr()) }?;
             Transaction::with_id(ms, rules, &String::from_utf8_lossy(&id), log)
         } else {
             Transaction::new(ms, rules, log)
@@ -243,16 +253,15 @@ impl Ctx {
         // from an empty one.
         for var in conf.tx_vars.as_deref().unwrap_or_default() {
             // SAFETY: compiled by the `modsecurity_tx_var` directive.
-            let Some(value) = (unsafe { request.complex_value(var.value.as_ptr()) }) else {
-                return ptr::null_mut();
-            };
+            let value = unsafe { request.complex_value(var.value.as_ptr()) }?;
             if !value.is_empty() {
                 transaction.set_tx_var(&var.key, &value);
             }
         }
 
-        let ctx = Box::into_raw(Box::new(Ctx {
+        Some(Ctx {
             transaction,
+            rules_owner: conf.rules_owner(),
             #[cfg(feature = "sanity-checks")]
             sanity_headers_out: Vec::with_capacity(12),
             body: RequestBody::NotRequested,
@@ -265,7 +274,18 @@ impl Ctx {
             redirect: false,
             response_body_processed: false,
             access_fallback: false,
-        }));
+        })
+    }
+
+    /// Creates the context of `request`, with its transaction, and gives
+    /// it to the request's pool to release (`ngx_http_modsecurity_create_ctx`).
+    /// Null when there is none to make ([`Ctx::new`]), or when nginx is
+    /// out of memory.
+    pub fn create(request: &Request<'_>) -> *mut Ctx {
+        let Some(ctx) = Ctx::new(request) else {
+            return ptr::null_mut();
+        };
+        let ctx = Box::into_raw(Box::new(ctx));
 
         // SAFETY: the handler drops the box, which the context is until
         // then, and nothing else frees it.
@@ -278,6 +298,32 @@ impl Ctx {
         // SAFETY: this module is an HTTP module.
         unsafe { request.set_module_ctx(ptr::addr_of!(ngx_http_modsecurity_module), ctx as *mut c_void) };
         ctx
+    }
+
+    /// Whether the request has come, by an internal redirect, to a
+    /// location with other rules than the ones the transaction has, at a
+    /// point where it can still be inspected with them: the transaction
+    /// did not disrupt it, and has seen nothing of a response.
+    pub fn has_other_rules(&self, request: &Request<'_>) -> bool {
+        loc_conf(request).is_some_and(|conf| conf.rules_owner() != self.rules_owner)
+            && !self.intervention_triggered
+            && !self.response_headers_processed
+            && !request.header_sent()
+    }
+
+    /// Starts the inspection of `request` again, with the rules of the
+    /// location it is in now: the transaction so far is logged, and a new
+    /// one takes its place. `false` when there is none to make
+    /// ([`Ctx::new`]); the context is then as it was.
+    pub fn start_again(&mut self, request: &Request<'_>) -> bool {
+        let Some(new) = Ctx::new(request) else {
+            return false;
+        };
+        if !self.logged {
+            self.transaction.process_logging();
+        }
+        *self = new;
+        true
     }
 
     /// The context of `request`, or null (`ngx_http_modsecurity_get_module_ctx`).

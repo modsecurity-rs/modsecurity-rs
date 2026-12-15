@@ -4,8 +4,8 @@
 `bypass.py backend PORT` is an HTTP server that remembers every request it
 gets and answers by the path: `.../secret-body` with a body the rules
 refuse, `.../secret-header` with a header they refuse, `.../secret-big`
-with a long body that ends with the refused text, `/accel/...` with an
-X-Accel-Redirect, `.../missing` with a 404; `/__seen?TOKEN` says whether a
+with a long body that ends with the refused text, `/accel/...` and
+`/accel-strict/...` with an X-Accel-Redirect, `.../missing` with a 404; `/__seen?TOKEN` says whether a
 request with TOKEN in it (line, headers or body) came.
 
 `bypass.py client PORT BACKEND_PORT [has-access-module]` sends, for each
@@ -71,6 +71,8 @@ class Backend(http.server.BaseHTTPRequestHandler):
         name = path.split("?", 1)[0]
         if name.startswith("/accel/"):
             return self.reply(200, b"accel\n", [("X-Accel-Redirect", "/internal/" + name.split("/", 2)[2])])
+        if name.startswith("/accel-strict/"):
+            return self.reply(200, b"accel\n", [("X-Accel-Redirect", "/strict-internal/" + name.split("/", 2)[2])])
         if name.endswith("/auth"):
             return self.reply(204, b"")
         if name.endswith("/missing"):
@@ -576,6 +578,30 @@ def refused_body_cases(run):
         run.report(f"{what}: denied by a header in phase 2", raw.startswith(b"HTTP/1.1 403") and not seen, f"the client got {raw[:20]!r}, the backend got {seen}")
 
 
+def other_rules_cases(run):
+    """A request that an internal redirect takes to a location with rules
+    of its own is inspected with those rules. (The transaction it came
+    with, which has the rules of the location it came from, went on.)"""
+    # prefix, how many requests the backend gets for one that is let through
+    for prefix, wanted in (("strict", 1), ("lax-tryfiles", 1), ("lax-errorpage", 1), ("lax-named", 1), ("lax-accel", 2)):
+        token = run.token()
+        run.reaches(f"{prefix}: let through", get(prefix, "x", token), token, wanted)
+        token = run.token()
+        response = Response(exchange(run.port, get(prefix, "x", token, "&only=strict")))
+        # (The backend of /lax-accel/ gets the request first, and sends it on.)
+        seen = [line for line in run.seen(token) if "accel-strict" not in line]
+        ok = response.status == 403 and not seen
+        run.report(f"{prefix}: denied by a rule of the location it is served in", ok, f"status {response.status}, the backend got {seen}")
+        # The rules both locations have still hold.
+        token = run.token()
+        run.denied(f"{prefix}: denied by a query argument", get(prefix, "x", token, "&attack=p1"), token)
+    # And its response, by a rule of phase 3 of that location.
+    for prefix in ("strict", "lax-tryfiles", "lax-errorpage"):
+        token = run.token()
+        response = Response(exchange(run.port, get(prefix, "x", token, "&resp=strict")))
+        run.report(f"{prefix}: a response denied by a rule of the location it is served in", response.status == 403, f"status {response.status}")
+
+
 def body_file_cases(run):
     """A body nginx keeps in a file is read through the descriptor nginx
     holds: a file another module had nginx make has no name to open."""
@@ -759,6 +785,7 @@ def main():
         return 0
     run = Run(int(sys.argv[2]), int(sys.argv[3]))
     request_cases(run, "has-access-module" in sys.argv[4:])
+    other_rules_cases(run)
     refused_body_cases(run)
     body_file_cases(run)
     response_cases(run)

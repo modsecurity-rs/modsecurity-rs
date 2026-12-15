@@ -230,9 +230,12 @@ pub unsafe extern "C" fn ngx_http_modsecurity_precontent_handler(r: *mut ngx_htt
         || {
             // A subrequest has no access phase, and no transaction. A
             // request whose phases the access handler ran, or runs (it
-            // made the context), is not this handler's.
+            // made the context), is not this handler's; one that came
+            // with its transaction to a location with other rules is,
+            // when the access handler did not run here.
             // SAFETY: the context lives until the request pool is destroyed.
-            let by_access_handler = unsafe { Ctx::find(&request).as_ref() }.is_some_and(|ctx| !ctx.access_fallback);
+            let by_access_handler = unsafe { Ctx::find(&request).as_ref() }
+                .is_some_and(|ctx| !ctx.access_fallback && !ctx.has_other_rules(&request));
             if request.is_subrequest() || by_access_handler {
                 return NGX_DECLINED as ngx_int_t;
             }
@@ -250,12 +253,33 @@ fn request_phases(request: &Request<'_>, fallback: bool) -> ngx_int_t {
     }
 
     let mut ctx = Ctx::find(request);
-    if ctx.is_null() {
-        ctx = Ctx::create(request);
-        // SAFETY: the context just made, which only this handler has.
-        let Some(new) = (unsafe { ctx.as_mut() }) else {
-            return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
-        };
+    // An internal redirect (`try_files`, `error_page`, `X-Accel-Redirect`,
+    // a named location) took the request to a location with rules of its
+    // own: the request is inspected again, with those. (It was not: the
+    // rules of the location that serves a request did not apply to one
+    // that came to it from a location with other rules.) The rules both
+    // locations inherit run in each transaction, and each is logged.
+    // SAFETY: the context lives until the request pool is destroyed, and
+    // only this handler has it now.
+    let again = unsafe { ctx.as_mut() }.filter(|ctx| ctx.has_other_rules(request));
+    let new = match again {
+        Some(ctx) => {
+            if !ctx.start_again(request) {
+                return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
+            }
+            Some(ctx)
+        }
+        None if ctx.is_null() => {
+            ctx = Ctx::create(request);
+            // SAFETY: the context just made, which only this handler has.
+            let Some(new) = (unsafe { ctx.as_mut() }) else {
+                return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
+            };
+            Some(new)
+        }
+        None => None,
+    };
+    if let Some(new) = new {
         new.access_fallback = fallback;
         if let Some(rc) = process_request_line_and_headers(request, new) {
             return rc;

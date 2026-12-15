@@ -161,6 +161,7 @@ unsafe extern "C" fn ngx_conf_set_rules(
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules", NGX_CONF_ERROR, || {
             let rules = arg(cf, 1);
+            (*mcf).rules_of = mcf;
             let res = (*mcf).rules_set.load_bytes(bytes(&rules), "");
             rules_result(cf, res, |m| &mut m.rules_inline)
         })
@@ -178,6 +179,7 @@ unsafe extern "C" fn ngx_conf_set_rules_file(
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules_file", NGX_CONF_ERROR, || {
             let file = arg(cf, 1);
+            (*mcf).rules_of = mcf;
             let res = (*mcf).rules_set.load_file(Path::new(OsStr::from_bytes(bytes(&file))));
             rules_result(cf, res, |m| &mut m.rules_file)
         })
@@ -196,6 +198,7 @@ unsafe extern "C" fn ngx_conf_set_rules_remote(
         conf_catch_panic(cf, "modsecurity_rules_remote", NGX_CONF_ERROR, || {
             let (key, server) = (arg(cf, 1), arg(cf, 2));
             // The key and the URL are text; the rules downloaded are bytes.
+            (*mcf).rules_of = mcf;
             let res = (*mcf)
                 .rules_set
                 .load_remote(&String::from_utf8_lossy(bytes(&key)), &String::from_utf8_lossy(bytes(&server)));
@@ -523,6 +526,7 @@ unsafe fn create_conf(cf: *mut ngx_conf_t) -> *mut c_void {
         use_error_log: NGX_CONF_UNSET as ngx_flag_t,
         transaction_id: None,
         tx_vars: None,
+        rules_of: ptr::null(),
     };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }
@@ -574,6 +578,10 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
 
         if let Err(error) = c.rules_set.merge(&p.rules_set) {
             return pool_cstr((*cf).pool, error.message());
+        }
+        // A level without rules of its own has the rules of its parent.
+        if c.rules_of.is_null() {
+            c.rules_of = p.rules_owner();
         }
         // The keys `modsecurity_tx_var` sets may have any value: the plan
         // must not fold the rules that read them as if they were absent.

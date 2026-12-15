@@ -145,6 +145,29 @@ http {
         location /accel/ { proxy_pass http://be; }
         location /internal/ { internal; proxy_pass http://be; }
 
+        # A location with rules of its own, and the ways into it from a
+        # location that has the rules of the server only.
+        location /strict/ {
+            modsecurity_rules '
+                SecRule ARGS_GET:only "@streq strict" "id:50,phase:1,deny,status:403"
+                SecRule ARGS_GET:resp "@streq strict" "id:51,phase:3,deny,status:403,chain"
+                SecRule RESPONSE_STATUS "@streq 200"';
+            proxy_pass http://be;
+        }
+        location /strict-internal/ {
+            internal;
+            modsecurity_rules 'SecRule ARGS_GET:only "@streq strict" "id:50,phase:1,deny,status:403"';
+            proxy_pass http://be;
+        }
+        location @strict {
+            modsecurity_rules 'SecRule ARGS_GET:only "@streq strict" "id:50,phase:1,deny,status:403"';
+            proxy_pass http://be;
+        }
+        location /lax-tryfiles/ { try_files \$uri /strict/x\$is_args\$args; }
+        location /lax-errorpage/ { error_page 404 = /strict/x\$is_args\$args; }
+        location /lax-named/ { try_files \$uri @strict; }
+        location /lax-accel/ { proxy_pass http://be/accel-strict/; }
+
         # A body nginx gives up on while it reads it, and an error page
         # that is passed to a backend.
         location /ep413/ { client_max_body_size 20k; error_page 413 = /plain/ep413; proxy_pass http://be; }

@@ -398,6 +398,38 @@ the cases now). What was the same here and is fixed:
   "Transfer-Encoding on HTTP/1.0: ...". Not tested: `TRACE` and
   `CONNECT`.
 
+- **A request is inspected with the rules of the location that serves
+  it.** *C module up to 1.0.4, and before:* a transaction has the rules
+  of the location it was made in, and went with the request through an
+  internal redirect (`try_files`, `error_page`, `X-Accel-Redirect`, a
+  named location). The rules a location has of its own
+  (`modsecurity_rules*` in it) did not apply to a request that came to
+  it from a location with other rules: with rules in `location ~
+  \.php$` and `try_files $uri /index.php?$args` in `location /`, the
+  request for `/anything` ran the PHP script past them. *Now:* when the
+  request comes to a location whose rules are another level's
+  (`LocConf::rules_of`: the level that has the `modsecurity_rules*`
+  directives, so two locations that only inherit have the same), the
+  transaction so far is logged and a new one, with the rules of that
+  location, inspects the request from phase 1; its phases 3 and 4 and
+  its logging are that transaction's. What this means for a
+  configuration:
+  - The rules both locations inherit run in each transaction: a counter
+    in a persistent collection (`ip`, `global`) is counted twice for
+    such a request, and the audit log has a record of each (the first
+    without a response; with `modsecurity_transaction_id` both have the
+    same id).
+  - Exclusions and tuning that only the first location has
+    (`SecRuleRemoveById`, `ctl:` of its rules) do not hold in the second
+    transaction: a request the first location lets through can be
+    denied where it is served. Put them in the location that serves the
+    request, or at the `server` or `http` level.
+  - Nothing starts again after an intervention, once ModSecurity has
+    seen the response headers, or in a location with `modsecurity off`:
+    there the transaction the request came with goes on.
+  Tests: "lax-tryfiles: ...", "lax-errorpage: ...", "lax-named: ...",
+  "lax-accel: ...", "strict: ...".
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,
