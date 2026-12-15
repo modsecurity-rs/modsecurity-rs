@@ -217,10 +217,93 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.
-- **`@detectXSS`** uses the vendored libinjection crate's XSS detector, which is not
-  libinjection's algorithm. It agrees with C++ on every unit and regression
-  case and on the CRS differential corpus, but may differ on other inputs.
-  libinjection's "parser error" result never occurs (only via the test hooks).
+- **`@detectXSS`** uses the XSS detector of `crates/libinjection`, which
+  is not libinjection's algorithm. It agrees with C++ on every unit and
+  regression case and on the CRS differential corpus. libinjection's
+  "parser error" result never occurs (only via the test hooks). Compared
+  once (2026-12-15) with the C libinjection 4.0.3 on the 3,659 XSS
+  samples of `crates/libinjection/testdata` and on 498,000 generated
+  values, it differs in what follows, and in nothing else that was found.
+
+  *Detected by libinjection and not here* (39 of the 2,965 attack
+  samples, 11 of the 694 benign ones, 12,504 of the generated values).
+  **These narrow detection; they were made with the detector, before the
+  rule that such a change needs the owner's approval was applied to
+  them. Awaiting that approval (asked 2026-12-15).**
+  1. *A `style` attribute.* libinjection flags every one. Here, only one
+     with a construct that ran script in some browser: `expression(`,
+     `behavior:`, `behaviour:`, `binding:`, `@import`, `javascript:`,
+     `vbscript:`, looked for after references, CSS escapes, comments and
+     white space are undone. `<div style="color: red">` is not flagged;
+     neither is CSS that only restyles the page (27 of the 39 samples).
+  2. *A URL that starts like a scheme.* libinjection flags a URL
+     attribute whose value starts with `java`, `vbscript`, `data` or
+     `view-source`. Here the value is decoded as a browser decodes it,
+     and the whole scheme and its `:` are required: `href="data-sheet.pdf"`
+     and `href="javascript#alert(1)"` are not flagged.
+  3. *An attribute that starts like an event handler.* libinjection
+     flags `on` and a name that starts with a known event (`onloadx`).
+     Here the name must be a known event. The list is libinjection's of
+     2025 and more; an event a browser adds later, whose name starts
+     with an older one, is found by libinjection and not here until the
+     list has it.
+  4. *A comment that starts like `<?xml`, `<?import`, `<!ENTITY` or
+     `[if`.* Here the keyword must end there: `<!important>` and
+     `<?xmlfoo` are not flagged.
+  5. *An end tag.* libinjection reads `</script >` as a start tag and
+     flags it. Here an end tag is never flagged.
+
+  *Detected here and not by libinjection* (20 of the attack samples,
+  1,266 of the generated values; these widen detection):
+  - named character references in a scheme (`java&Tab;script&colon;`),
+    and NULs and control characters inside one;
+  - a form that submits to another origin (`action`, `formaction`), and
+    an unclosed URL attribute that points to one and ends in `?`, `&` or
+    `=` (dangling markup); a `\` counts as a `/` in both;
+  - the `srcdoc` and `data` attributes, and event handlers that
+    libinjection's list lacks;
+  - **markup after what old browsers read their own way.** libinjection
+    reads `<%` as a comment up to `%>`, `<![CDATA[` as a section up to
+    `]]>`, `<!-->` as the start of a comment and a backtick as a quote,
+    as IE did. Browsers of today do not, and run what follows:
+    `<%<script>alert(1)</script>`, `"><!--><script>alert(1)</script>`
+    and `"><![CDATA[><script>alert(1)</script>` were not detected, there
+    or here. Here a value with one of these is now also read as the
+    HTML standard says (`xss::tokenizer::Reading`).
+- **`@detectSQLi`** follows libinjection 4.0.3: its tokenizer, folding,
+  keywords and fingerprints. Compared once (2026-12-15) with the C
+  library on the 24,170 samples of the corpora and on 997,634 generated
+  values, the verdict and the fingerprint are the same except in what
+  follows.
+
+  *Detected by libinjection and not here* (4 of the samples, all of
+  libinjection's own list of false positives; 241 of the generated
+  values). **These narrow detection, and await the owner's approval as
+  those of `@detectXSS` above.**
+  1. *A number, something that folds away, and a comment at the end.*
+     libinjection takes `1c` for an attack whenever folding removed
+     something (to catch `1*1--`). Here it is not one when the number is
+     followed by `,`, or by `-` or `/` and a letter:
+     `1611-IioXXIG1ti8rspL2vbXFy--` (an identifier) and `1,1--` (a list)
+     are not flagged, and neither are `-2,5 --` and `1001-true --x`.
+     `1 --`, `1*1--` and `1-1--` are flagged as before.
+  2. *`NOT` between two strings.* `x' NOT 'y` is `sos`, which is an
+     attack when the input closes one string and opens another. Here it
+     is not one when the operator is `NOT` alone, which no SQL takes
+     between two values: `CHRISTMAS STOCKING "NOT" STUFFER`. `NOT LIKE`
+     and every other operator are flagged as before.
+
+  *Detected here and not by libinjection* (62 of the generated values;
+  these widen detection):
+  - *white space before a number and a comment* (` 1 --`): C looks for
+    the byte after the number at the number's length, as if the number
+    started the input;
+  - *a number of 32 digits or more and a comment*: C cuts the length of
+    a token at 31 bytes and looks there.
+
+  A NUL inside a hexadecimal, binary or money literal is part of the
+  literal here as in C (it was not until 2026-12-15, and
+  `1 UNION SELECT 0x31<NUL>32--` was not detected).
 - **`@detectSQLi` knows MySQL's newer charset introducers** (libinjection
   4.0.2, libinjection/libinjection#98). *C++:* its bundled libinjection
   lists `_UTF8` but not `_UTF8MB4`, `_UTF8MB3`, `_UCS2` (misspelled `_USC2`),

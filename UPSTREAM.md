@@ -48,7 +48,11 @@ What each row covers:
   is this project's own algorithm, so a fix of libinjection's XSS code is
   checked by its test inputs, not by its diff: the cases of 4.0.2 and
   4.0.3 (TAB, LF and CR inside a URL scheme, `&Tab;` and `&NewLine;`,
-  character references above 255) give the same verdict here.
+  character references above 255) give the same verdict here. On
+  2026-12-15 the verdicts of both detectors were compared with the C
+  library of that commit on the corpora and on 1.5 million generated
+  values; `MIGRATION.md` lists every difference (`@detectXSS`,
+  `@detectSQLi`).
 - **secrules-language-tests** (`test/test-cases/secrules-language-tests`,
   the unit tests of operators and transformations). The files here are
   identical to the commit in the table, which is the one the C++ library

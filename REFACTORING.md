@@ -3357,3 +3357,37 @@ No behaviour changes, except the two debug log lines. A test pins that
 `form-data` and its parameter names are read in lower case only
 (`Form-Data`, `Name=` are refused, the body is in error), with the
 reason next to the comparison.
+
+
+## libinjection: the detectors are the API, and plain values skip them
+
+After an outside review of `crates/libinjection` (2026-12-15; what
+became of each point is in `REVIEW.md`, K13):
+
+- **The API is `detect_sqli`, `detect_xss` and their findings.** The
+  tokenizers, tokens and `fold` were public for libinjection's suites,
+  which were integration tests; the suites are unit tests
+  (`sqli::suite_tests`, `xss::html5_tests`).
+- **`fold` returns its tokens** (`Folded`: at most six, in place), and
+  `detect_sqli` allocates nothing. The tokens not read yet are a `Rest`.
+- **An HTML name is spelled once** (`blocklist::Name`: lower case, no
+  NULs), and the tables are searched for it. The SQL keyword lookup is
+  one function. Neither is faster: see the commit for what was measured.
+- **A value that cannot match is not looked at.** `detect_xss` answers
+  a value without `<` and `=` at once, and the two operators say
+  `never_matches_plain`, as `@rx` and `@pm` do: the engine does not
+  give them a value of ASCII letters and digits. Each claim has a test
+  in the crate. An operator built with another detector
+  (`with_detector`, the unit suite's) is given every value.
+- **A tokenizer of HTML follows a `Reading`:** the old browsers', which
+  libinjection's suite pins, or the standard's. `scan` asks for the
+  second when the first met a construct they read differently.
+- **The operators keep the finding** (`Detection<Fingerprint>`,
+  `Detection<xss::Finding>`), and `@detectXSS` writes it in the debug
+  log.
+- **A fuzz target, `libinjection`,** calls the two detectors alone.
+
+Compatibility: the verdicts changed only where `MIGRATION.md` says so
+(`@detectXSS`, `@detectSQLi`), all of them towards more detection. The
+debug log line of an XSS match has the finding after it.
+

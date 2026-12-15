@@ -76,18 +76,26 @@ was checked against both the positive corpora and the benign corpora.
 
 ### More attacks caught
 
+- **Markup after what old browsers read their own way.** libinjection
+  reads `<%` as a comment up to `%>`, `<![CDATA[` as a section up to
+  `]]>`, `<!-->` as the start of a comment, and a backtick as a quote, as
+  IE and old Safari did. Browsers of today read `<%` as text, `<![CDATA[`
+  as a comment up to the next `>`, `<!-->` as an empty comment and a
+  backtick as part of a value, and run what follows:
+  `<%<script>alert(1)</script>` and `"><!--><script>alert(1)</script>`.
+  A value with one of the four is read both ways.
 - **Current event list.** All handlers libinjection collected from WebKit,
   Blink and Gecko in 2025, plus IE's `onbounce` and `onfilterchange` and the
-  Firefox OS device events from the PortSwigger cheat sheet. The
-  libinjectionrs port we replaced had an older list.
+  Firefox OS device events from the PortSwigger cheat sheet.
 - **Named character references.** `java&Tab;script&colon;` decodes like a
   browser does; libinjection only decoded numeric references.
 - **Nulls and control characters inside schemes.** `javas\x01cript:` and
   `javascript&\0colon;` are recognized.
 - **Dangling markup.** A `form action` or `formaction` pointing at another
   origin, and an unclosed URL attribute ending in `?`, `&` or `=` that points
-  at another origin (`<img src="//evil?`), are flagged. libinjection had no
-  notion of exfiltration without script.
+  at another origin (`<img src="//evil?`), are flagged; `/\evil` is another
+  origin as `//evil` is. libinjection had no notion of exfiltration without
+  script.
 - **`srcdoc` and `data`** are treated as dangerous attributes.
 
 ### Behaviour kept on purpose
@@ -99,7 +107,8 @@ was checked against both the positive corpora and the benign corpora.
   IE comment quirks (backtick, `[if`, `<?xml`, `<?import`, `<!ENTITY`).
 - Lenient tokenization: nulls inside names, IE whitespace, `<% %>` comments,
   `--!>` comment ends. The upstream HTML5 conformance suite passes with the
-  single end-tag deviation noted above.
+  single end-tag deviation noted above (it pins the old browsers' reading,
+  which is the first of the two).
 
 ### Out of scope
 
@@ -114,12 +123,9 @@ The SQLi detector is a faithful reimplementation rather than a redesign:
 the fingerprint database was learned against libinjection's exact
 tokenizer and folding rules, so both are kept, and libinjection's own
 tokenizer, folding and verdict suites (421 cases) pass unchanged. The
-keyword table and fingerprint database are libinjection 4.0.3's; the
-libinjectionrs crate this replaced shipped older data, which is why this
-detector catches payloads it misses from the same corpora (`1.e`
-obfuscation, `INTO OUTFILE`, `IN BOOLEAN MODE` and the like): about 100 of
-the 19,900 vendored samples, and about 1,800 before the two sqlmap corpora
-were sampled down.
+keyword table and fingerprint database are libinjection 4.0.3's. Compared
+with the C library on the corpora and on a million generated values, the
+verdict and the fingerprint are the same except for the four rules below.
 
 Two whitelist rules were tightened, each checked against the positive
 corpora:
@@ -134,10 +140,19 @@ corpora:
   an operator between two strings stays an attack. `NOT` is the one operator
   that can never sit between two values, so `STOCKING "NOT" STUFFER` is prose.
 
+Two rules were widened, because the C code reads the byte after a number
+at the wrong place: a number and a comment is an attack also after white
+space (` 1 --`), and also when the number has 32 digits or more.
+
 Everything else, including the 17 inputs in libinjection's own
 false-positive list that are still flagged (runnable SQL such as
 `select x from y where`, and quoted operators MySQL would evaluate), is
 listed in `testdata/sqli/exceptions/` with the reason.
+
+Each difference from libinjection, with what it lets through or adds, is
+listed in the project's `MIGRATION.md` (`@detectXSS`, `@detectSQLi`). The
+libinjection commit the data and the suites come from, and the day newer
+commits were last checked, are in `UPSTREAM.md`.
 
 ## Testing
 
@@ -148,6 +163,10 @@ listed in `testdata/sqli/exceptions/` with the reason.
   `exceptions/positive-exceptions.txt`, and every negative must be clean
   unless listed in `exceptions/negative-exceptions.txt`; stale entries fail
   the test, so the lists only shrink.
+- `cargo bench -p libinjection` measures both detectors on values shaped
+  like a request's (short values, headers, prose, JSON) and on the corpora.
+- The fuzz target `libinjection` (`fuzz/README.md`) runs both detectors on
+  generated values.
 
 ## License
 

@@ -621,15 +621,17 @@ cannot be 1,000 hyphens times the body: the header is refused above
 1,024 bytes; the worst case measured was 7 times a plain body).
 
 Not started, no decision needed: TX-6, TX-11, OAS-1 to OAS-5, OAS-7,
-OAS-8, OAS-11, COL-1, PAR-2, PAR-5, RS-2, RS-4, RS-5, RS-6, INJ-1,
-INJ-4, INJ-5, and the design items of every part.
+OAS-8, OAS-11, COL-1, PAR-2, PAR-5, RS-2, RS-4, RS-5, RS-6, and the
+design items of every part. (INJ-1, INJ-4 and INJ-5 were fixed on
+2026-12-15, with INJ-6, found then.)
 
 For the owner to decide (they change what is refused, what a rule
 sees, a load error or the C API): BODY-1 (limits during the parse),
 VAR-1, TFN-1 to TFN-4, OP-1, OP-3, OP-5, OAS-6, ACT-6, COL-4, TX-1 with
 RS-3 (which configuration wins in a merge; E2), TX-9 (the mode of the
 serial log), CAPI-1, PAR-3, RS-7 and RS-8 (how a chain and a tag are
-named by exclusions).
+named by exclusions), INJ-7 (the detections libinjection has and this
+detector narrowed) and INJ-8 (the license of the crate).
 
 ### K1. The challenge (`crates/modsecurity/src/challenge.rs`)
 
@@ -1242,42 +1244,107 @@ time; and the loader forgives too much.
 
 No panic, out-of-bounds index or loop without progress was found, and
 the SQLi tokenizer agrees with libinjection 4.0.3 function by function.
-None of the inputs below was run.
+The inputs below were not run on 2026-12-14; they were on 2026-12-15,
+with the C library next to this one, and the bugs among them are fixed.
 
-- **INJ-1. XSS: three constructs are read as old browsers did, and hide
-  what follows from all five contexts** (`xss/tokenizer.rs:387-443`):
-  `<%` without `%>` (`<%<script>alert(1)</script>`), the empty comment
-  `<!-->`, and `<![CDATA[` outside SVG. As C. The tokens of `<%` and
-  CDATA are pinned by the html5 cases: keep them and read the body as
-  text too.
+- **INJ-1 (fixed). XSS: four constructs are read as old browsers did,
+  and hide what follows from all five contexts:** `<%` (a comment up to
+  `%>`), `<![CDATA[` outside SVG, `<!-->` and `<!--->`, and a backtick
+  as a quote. Browsers of today run what follows:
+  `<%<script>alert(1)</script>`, `"><!--><script>alert(1)</script>`,
+  `"><![CDATA[><script>alert(1)</script>` were not detected, as in C.
+  A value with one of them is now read both ways (`Reading`); the HTML5
+  suite pins the old reading, unchanged.
 - **INJ-2 (fixed). SQLi: `NOT.NOT.NOT...` is quadratic** (`sqli/tokenizer.rs:
   339-360`): each word scans the rest and consumes three bytes; about
   2 * 10^9 steps for 128 KB. As C. Look for the split in the first 31
   bytes.
 - **INJ-3 (fixed). SQLi: a NUL does not end a variable name, where it does in
   C** (`tokenizer.rs:29`): `@a\0UNION SELECT 1` is not detected.
-- **INJ-4. XSS: only `//` is scheme-relative** (`xss/blocklist.rs:
-  154-161`): browsers take `\` as `/`, so `action="/\evil.example"` is
-  not a cross-origin form.
-- **INJ-5. SQLi: the length of the first token is its text cut at 31
-  bytes** (`sqli/mod.rs:171`): a number of 32 digits and a comment is
-  whitelisted where `1 --` is an attack.
-- Tests: nothing checks that the keyword and fingerprint tables are
-  sorted and unique (they are: checked by a script); no fuzz target
-  calls the detectors alone; an exception of the corpus that matches no
-  sample is not reported.
-- Design: `fold` is one loop of 180 lines and `fetch` has six parameters
-  (a `Folder` struct; keep its `pop`, which the fingerprints were
-  learned with); `scan` returns a pair read as `.0`; `lookup_phrase`
-  builds the text `joined` already built; the six punctuation bytes are
-  listed twice; `strip_prefix` of the blocklist mutates a counter inside
-  `position`.
-- Records: the two whitelist rules the crate tightened and one more
-  deviation from C (`1 --` after a space) are not in `MIGRATION.md`;
-  `testdata/README.md` names a file that is two files; the bench id
-  `openshield`; `libinjectionrs` and `criterion` compare with a port
-  that is gone. The operators' adapter drops the XSS reason
-  (`libinjection_adapter.rs:52`).
+- **INJ-4 (fixed). XSS: only `//` is scheme-relative:** browsers take
+  `\` as `/`, so `action="/\evil.example"` was not a cross-origin form.
+- **INJ-5 (fixed). SQLi: the length of the first token is its text cut
+  at 31 bytes:** a number of 32 digits and a comment was whitelisted
+  where `1 --` is an attack. As C. A token knows its length now.
+- **INJ-6 (fixed). SQLi: a NUL ended a hexadecimal, binary or money
+  literal, where it is part of one in C** (the digits are a C string,
+  and `strchr` finds a NUL in every string): `1 UNION SELECT
+  0x31\x0032--` was not detected. Found by the comparison with C.
+- **INJ-7. For the owner: the detections that were narrowed when the
+  crate was written.** Five for XSS (a `style` attribute, a URL that
+  starts like a scheme, an attribute that starts like an event handler,
+  a comment that starts like a keyword, an end tag) and two for SQLi (a
+  number, `,` or `-`/`/` and a letter, and a comment; `NOT` between two
+  strings). `MIGRATION.md` lists each with what it lets through, and
+  the counts of the comparison with C. They are reasoned and measured
+  on the corpora, but no one approved them. The one with a cost over
+  time is the event handler: a name must be in the list, so the list
+  must follow the browsers.
+- **INJ-8. For the owner: the license of the crate** is written as
+  `Apache-2.0 AND BSD-3-Clause` (the code, and what comes from
+  libinjection). The manifest had none.
+- Tests (done): the keyword, fingerprint and HTML tables are checked
+  for order and for a name twice; the fuzz target `libinjection` calls
+  the detectors alone; an exception of the corpus that is no sample is
+  reported.
+- Design (done): `fold` returns its tokens (`Folded`, no allocation)
+  and `fetch` is a method of `Rest`; `scan` returns a `Scan`;
+  `lookup_phrase` is gone; the punctuation bytes are listed once; an
+  HTML name is spelled once (`Name`), without the counter of
+  `strip_prefix`. `fold` is still one loop of 180 lines: its rules and
+  their order are libinjection's, and the fingerprints were learned
+  with them.
+- Records (done): `MIGRATION.md` lists every difference from
+  libinjection; `testdata/README.md` names the two PortSwigger files;
+  the bench measures values shaped like a request's and no longer
+  compares with `libinjectionrs`; the operators keep the finding, and
+  `@detectXSS` writes it in the debug log.
+
+#### The outside review of 2026-12-15
+
+A review of the crate from outside the project (by reading, at
+`85069ff`). What became of each of its points:
+
+- **1.1 XSS: five passes and no early exit:** done. No finding is
+  possible without `<` or `=` (proven by reading `scan`, and by a test
+  over the corpora with those bytes removed): such a value is answered
+  at once. `@detectXSS` and `@detectSQLi` say `never_matches_plain`, so
+  the engine does not give them a value of letters and digits.
+- **1.2 SQLi: an allocation for every call:** done (`Folded`), 5 to 12%
+  less time. The claim to verify, that a value of letters and digits is
+  never SQLi, holds: 138 million values tried, and a test that stays.
+  The five scans of a value are libinjection's and stay.
+- **1.3 Lookups spell the word again for every comparison:** measured,
+  and not a cost: a comparison of the search ends at the first byte
+  that differs. Spelling the word once and comparing slices made SQLi
+  30 to 85% slower (`memcmp`); with a comparison byte by byte it was
+  the same as before. Kept for the XSS names only, where it replaces
+  four helpers.
+- **1.4:** a new line and a `]` are looked for as a byte.
+- **1.5 The bench does not measure a request's values:** done; the id
+  `openshield` and the comparison with `libinjectionrs` are gone.
+- **2.1 The public surface:** done by another way than proposed. The
+  suites of libinjection are unit tests, so nothing but the two
+  detectors and their findings is public (no hidden module, no
+  feature).
+- **2.2 Two whitespace predicates:** each says why the other differs.
+  One lookup mechanism for all tables: see 1.3.
+- **2.3:** `forbid(unsafe_code)`, a license (INJ-8), and why the crate
+  has its own version. `Detection::ParserError` stays: the upstream
+  unit suite needs an operator whose detector fails.
+- **2.4 The adapter copies the fingerprint:** done, and the XSS finding
+  is kept too.
+- **2.5:** `Fingerprint` says that `t` and `T` are one symbol in the
+  database.
+- **3.1, 3.2 The narrowed detections are not listed, nor approved:**
+  listed in `MIGRATION.md`, with counts from a comparison with the C
+  library (INJ-7). The approval is the owner's.
+- **3.3 `UPSTREAM.md` should record the libinjection commit:** it did;
+  the README points to it.
+- **4 Tests:** the two properties, as tests; the fuzz target.
+
+Not in the review, found by comparing with the C library: INJ-6, and
+that INJ-1 was real.
 
 ### K14. The engine: `rules_set/`
 
