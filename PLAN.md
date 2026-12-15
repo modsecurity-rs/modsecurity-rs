@@ -71,6 +71,13 @@ Raised and set aside by the owner; not to be started without asking.
 
 - **`@validateJsonSchema`.** An operator like `@validateSchema` for JSON
   bodies, with the `jsonschema` crate.
+- **Stricter loading** (architecture review, 2026-12-15, set aside for
+  now). `severity:` accepts any number (`severity:200` loads and is
+  logged as written), where 0-7 are the levels; and an XML schema or DTD
+  (`@validateSchema`, `@validateDTD`) is read at the first request that
+  uses it, so a missing file fails that request rather than the load.
+  Rejecting either at load is a behaviour change: a configuration that
+  loads today would not.
 - **Writing JSON with `serde_json`.** The audit log and the rule messages
   are written by the yajl-like writer `utils::json_writer`.
 
@@ -93,6 +100,10 @@ Raised and set aside by the owner; not to be started without asking.
   report", in the audit log setup) is typed now: `audit_log::SetupError`.
   Errors that callers do tell apart are enums (`StorageError`,
   `Utf8Error`, `UrlEncodingError`, ...).
+  Raised again by the architecture review (2026-12-15: a `Diagnostic`
+  with a location and a kind for every error, and a load that reports
+  all of them); the owner kept this decision, and a load still stops at
+  its first error.
 
 ## Other open items
 
