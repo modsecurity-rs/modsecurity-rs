@@ -4,7 +4,8 @@
 //! Usage (from the `test/` directory, with the command line of the original
 //! `unit_tests` utility):
 //! `unit_tests [path ...]`; without arguments the operators and
-//! transformations suites are run. Exit status: number of failures.
+//! transformations suites are run, and `test-cases/unit`. Exit status:
+//! number of failures.
 
 mod common;
 
@@ -107,6 +108,9 @@ fn main() {
     if paths.is_empty() {
         paths.push(DEFAULT_TEST_PATH.to_string());
         paths.push("test-cases/secrules-language-tests/transformations".to_string());
+        // The cases of this repository and of libmodsecurity 3.0.18 in the
+        // same format.
+        paths.push("test-cases/unit".to_string());
     }
 
     let ms = ModSecurity::new();
