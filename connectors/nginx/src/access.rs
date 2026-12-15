@@ -34,10 +34,6 @@ pub unsafe extern "C" fn ngx_http_modsecurity_request_read(r: *mut ngx_http_requ
 fn request_read(request: &Request<'_>) {
     let ctx = Ctx::find(request);
 
-    // SAFETY: nginx calls this handler once the body it was asked for is
-    // read: the reference of that read.
-    unsafe { request.release_body_reference() };
-
     // SAFETY: the context lives until the request pool is destroyed. No
     // reference to it is held here: the access handler may be the caller
     // (when the body was already read), and it is the next one to run.
@@ -282,6 +278,17 @@ fn request_phases(request: &Request<'_>, fallback: bool) -> ngx_int_t {
                 unsafe { (*ctx).body = RequestBody::Failed };
                 return rc;
             }
+            // The reference to the request that the read took is given
+            // back here, as `ngx_http_finalize_request(r, NGX_DONE)` does
+            // for a content handler, and not once the body is read: nginx
+            // does not call the handler when it refuses the body while it
+            // reads it (a chunked or HTTP/2 body over
+            // `client_max_body_size`, an invalid chunk), and a request that
+            // ends with a reference nobody gives back is never freed, nor
+            // its connection.
+            // SAFETY: the reference of the read above, which nginx still
+            // holds for these results.
+            unsafe { request.release_body_reference() };
             if rc == NGX_AGAIN as ngx_int_t {
                 // SAFETY: as above; nginx is done with the call.
                 unsafe { (*ctx).body = RequestBody::Reading };
@@ -292,15 +299,7 @@ fn request_phases(request: &Request<'_>, fallback: bool) -> ngx_int_t {
             unsafe { (*ctx).body = RequestBody::Read };
         }
         Next::InspectBody => {}
-        Next::ReadFailed => {
-            // The reference to the request that reading the body took is
-            // released by `ngx_http_modsecurity_request_read`, which nginx
-            // does not call when the read fails: it is released here, or the
-            // request is never freed.
-            // SAFETY: the reference of the read that failed.
-            unsafe { request.release_body_reference() };
-            return NGX_DECLINED as ngx_int_t;
-        }
+        Next::ReadFailed => return NGX_DECLINED as ngx_int_t,
     }
 
     // SAFETY: as above.

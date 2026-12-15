@@ -326,6 +326,26 @@ each way it has to build one. The C module (1.0.4 and its master of
   too (nginx writes nothing: the response is over). Requests that were
   not disrupted go there as before.
 
+### The advisories of ModSecurity-nginx 1.0.5 (2026-12-15)
+
+ModSecurity-nginx 1.0.5 (2026-12-14) fixes 12 security advisories. Each
+was tried against this module through nginx (`test/nginx/bypass.sh` has
+the cases now). What was the same here and is fixed:
+
+- **A request whose body nginx refuses while it reads it is freed.**
+  *C module up to 1.0.4, and before:* the reference to the request that
+  `ngx_http_read_client_request_body` takes was given back by the handler
+  nginx calls once the body is read. nginx does not call it when it
+  refuses the body half way (a chunked or HTTP/2 body over
+  `client_max_body_size`): the client got its 413, and the request, its
+  connection and its transaction stayed until the worker left (`open
+  socket left in connection` at shutdown). Ten such requests held ten
+  connections; `worker_connections` of them, and the worker serves no
+  one. *Now:* the reference is given back when the read call returns, as
+  `ngx_http_finalize_request(r, NGX_DONE)` does for a content handler.
+  Test: "a chunked body over the limit: 413, and the connection is
+  closed".
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

@@ -535,8 +535,9 @@ impl<'r> Request<'r> {
     /// the main request (nginx >= 0.8.11).
     ///
     /// # Safety
-    /// Once for each reference taken by [`Self::read_body`]: a count that
-    /// reaches zero too early lets nginx free a request still in use.
+    /// Once for each call of [`Self::read_body`] that nginx did not answer
+    /// with an error (it gives the reference back itself then): a count
+    /// that reaches zero too early lets nginx free a request still in use.
     pub unsafe fn release_body_reference(&self) {
         // SAFETY: a request has a main request.
         unsafe {

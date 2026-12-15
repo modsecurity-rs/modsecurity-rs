@@ -236,6 +236,31 @@ def exchange(port, request, wait=5.0, pause_before=None):
     return data
 
 
+def until_closed(port, request, wait=4.0):
+    """Sends `request` (as much of it as the server takes) and reads until
+    the server closes the connection: what came, and whether it closed
+    within `wait` seconds."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=wait)
+    data = b""
+    try:
+        try:
+            s.sendall(request)
+        except OSError:
+            pass
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                return data, True
+            data += chunk
+    except ConnectionError:
+        # A reset: the server closed with a part of the request unread.
+        return data, True
+    except OSError:
+        return data, False
+    finally:
+        s.close()
+
+
 def get(prefix, path, token, extra="", headers=(), method="GET", version="HTTP/1.1"):
     lines = [f"{method} /{prefix}/{path}?id={token}{extra} {version}", "Host: bypass.test", "Connection: close", f"X-Id: {token}"]
     lines += [f"{name}: {value}" for name, value in headers]
@@ -481,6 +506,23 @@ def request_cases(run, has_access_module):
     run.reaches("off: a denied query argument is let through (control)", get("off", "x", token, "&attack=p1"), token)
 
 
+def refused_body_cases(run):
+    """A body nginx stops reading: over `client_max_body_size` (which a
+    chunked body shows only while it is read), or with a chunk that is not
+    one."""
+    too_large = chunked(b"y" * 1_200_000, 60_000)
+    # nginx answers and ends the request. (It was never freed: the
+    # reference the body read took was given back only once the body was
+    # read, and the connection stayed open until the worker left.)
+    token = run.token()
+    raw, closed = until_closed(run.port, post("plain", "x", token, too_large, [("Transfer-Encoding", "chunked")]))
+    run.report(
+        "a chunked body over the limit: 413, and the connection is closed",
+        raw.startswith(b"HTTP/1.1 413") and closed and not run.seen(token),
+        f"the client got {raw[:20]!r}, closed: {closed}, the backend got {run.seen(token)}",
+    )
+
+
 def response_cases(run):
     routes = [
         "plain",
@@ -643,6 +685,7 @@ def main():
         return 0
     run = Run(int(sys.argv[2]), int(sys.argv[3]))
     request_cases(run, "has-access-module" in sys.argv[4:])
+    refused_body_cases(run)
     response_cases(run)
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:
