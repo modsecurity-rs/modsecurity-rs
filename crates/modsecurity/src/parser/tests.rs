@@ -1298,6 +1298,16 @@ fn openapi_spec_without_the_feature() {
     assert!(err.contains("not compiled with OpenAPI support"), "{err}");
 }
 
+/// `SecAuditLogEncryptionCipher` takes the name of a cipher, also in a
+/// build without the `audit-log-encryption` feature (which then refuses
+/// the directive).
+#[test]
+fn an_unknown_cipher_is_an_invalid_value() {
+    let (n, err) = load("SecAuditLogEncryptionCipher AES-192-GCM\n", "t");
+    assert_eq!(n, -1);
+    assert!(err.contains("Invalid value for SecAuditLogEncryptionCipher: AES-192-GCM"), "{err}");
+}
+
 /// Without the `audit-log-encryption` feature, the directives that would
 /// encrypt the audit log are refused: a configuration that asks for
 /// encryption does not load and write the entries in clear.

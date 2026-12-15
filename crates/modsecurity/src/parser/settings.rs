@@ -186,8 +186,12 @@ fn directive(keyword: &str) -> Option<Directive> {
             use crate::audit_log::encryption::Cipher;
             choice(&Cipher::ALL, |p, c| p.audit_log.set_encryption_cipher(c))
         }
+        // The same names without the feature: a value that is not one is
+        // invalid in every build.
         #[cfg(not(feature = "audit-log-encryption"))]
-        "secauditlogencryptioncipher" => value(FREE_TEXT_LINE, |b, _| b.fail(NO_AUDIT_LOG_ENCRYPTION)),
+        "secauditlogencryptioncipher" => {
+            word(&["AES-128-GCM", "AES-256-GCM", "ChaCha20-Poly1305"], |b, _| b.fail(NO_AUDIT_LOG_ENCRYPTION))
+        }
         "secauditlogdirmode" => {
             mode(&[(Sep(Number), Double), (SepQuoted(Number), Double)], "SecAuditLogDirMode", |p, m| {
                 p.audit_log.set_storage_dir_mode(m)

@@ -2126,6 +2126,21 @@ semantics).
   configuration as it is written. Regression test:
   `parser::tests::a_syntax_error_quotes_the_text_of_the_file`.
 
+- **`SecAuditLogEncryptionCipher` takes a cipher name in every build**
+  (2026-12-15; the directive is not in C++). *Before:* a build without
+  the `audit-log-encryption` feature took any text as its value and
+  refused the directive as not compiled in (`SecAuditLogEncryptionCipher
+  AES-192-GCM`: "This version of ModSecurity was not compiled with audit
+  log encryption support."). *Now:* the value is one of the cipher names
+  in every build, as with the feature: a value that is not one is an
+  invalid value ("Invalid value for SecAuditLogEncryptionCipher:
+  AES-192-GCM"), and a build without the feature still refuses a valid
+  one as not compiled in. *Why:* how a directive is written does not
+  depend on the features of the build, so that the syntax crate can
+  read every setting's value. Builds with the feature (a default one)
+  are unchanged. Regression test:
+  `parser::tests::an_unknown_cipher_is_an_invalid_value`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and
