@@ -451,10 +451,8 @@ the OpenAPI crate, in their commit):
   the `v<offset>,<len>` of every later cookie is one too far.
   `sanitize::cookies` (`sanitize.rs:237-263`) has the same parsing,
   right: one function for both.
-- **`MULTIPART_FILE_LIMIT_EXCEEDED` is computed and never set**
-  (`multipart/mod.rs:160, 614`; the variable exists in
-  `variables/table.rs:144`). Setting it shows rules a value they could
-  not see: a deliberate change.
+- **(fixed 2026-12-15) `MULTIPART_FILE_LIMIT_EXCEEDED` is computed and
+  never set.** It is 1 for a body over the limit (MIGRATION.md).
 - **A body with a multipart content type in a build without libxml2,
   when a rule chose XML,** is measured whole against the no-files limit
   (`transaction/body.rs:19-34`): decide from `request_body_processor()`.
@@ -674,8 +672,9 @@ file is left on an error path.
   the parse**: `SecRequestBodyNoFilesLimit` is compared after it
   (`transaction/body.rs:153-156`); a header line of 5 bytes costs a map
   entry and three allocations.
-- **BODY-5. Three origin offsets are wrong, and the recorded trace has
-  them as expected** (`tests/data/multipart.trace`): a file's start
+- **BODY-5 (fixed 2026-12-15: every origin is a range of the body;
+  MIGRATION.md). Three origin offsets are wrong, and the recorded trace
+  has them as expected** (`tests/data/multipart.trace`): a file's start
   (`part.rs:124-129`, two too far), the values after a line longer than
   a piece (`part.rs:399-403`, short by the line ends), the part headers
   (`part.rs:108-112`) and quoted names (`content_disposition.rs:214`, one
@@ -688,25 +687,81 @@ file is left on an error path.
 - **BODY-7. Without `SecUploadDir`, upload files are made in `/`**
   (`multipart/tmp_file.rs:47-53`, `transaction/body.rs:251-255`): the
   engine gives one string and the crate splits it at the last `/`.
-- **BODY-8. A second `name`/`filename` is found by "the first is not
-  empty"** (`content_disposition.rs:404, 421, 438`): `filename="";
+- **BODY-8 (fixed 2026-12-15; MIGRATION.md). A second
+  `name`/`filename` is found by "the first is not empty"** (`content_disposition.rs:404, 421, 438`): `filename="";
   filename="x.php"` passes without `MULTIPART_DUPLICATE_PART_HEADER`.
   `Option<Located>`.
 - **BODY-9. A line that failed is tried again as the final boundary**
   (`multipart/mod.rs:334-336, 575-577`).
-- Dead code: "Invalid boundary (final duplicate)" (`mod.rs:440-444`), the
-  `bool` of `complete` (`:564`), two conditions that cannot hold
-  (`:680`, `:699`), an implied one (`:416`), two match arms of
-  `transaction/body.rs` (`:229`, `:281`).
-- Design: the flags are reported, then patched for a final boundary
-  without a line end (`mod.rs:565-669`); settings are trait methods read
-  for every piece (`cx.uploads()`); `add_with_len` and `set_with_len`
-  have one use each (`Parsed` could return parts and anomalies as data,
-  which removes `Flag`, `Entries` and BODY-1 with them); a temp file
-  that could not be made is a state of its type; `chomp` keeps a C++
-  accident (a header with an empty value has the value `"\r\n"`);
-  `unmatched_boundary: u8` with 1 and 2. `modsecurity-native` is a
-  dependency used under `libxml2` only.
+- (done 2026-12-15) Dead code: "Invalid boundary (final duplicate)",
+  the `bool` of `complete`, an implied length check. (The "part name
+  missing" branch is not dead: a final boundary without a line end
+  reaches it while the headers of a part are not finished.) The unused
+  match arms of `transaction/body.rs` went with the trait methods.
+- (done 2026-12-15) Design: the flags are reported once; the upload
+  settings are an argument of `parse`; `add_with_len` and
+  `set_with_len` are gone; a temp file that could not be made is an
+  `Err`; `unmatched_boundary` is an enum; `modsecurity-native` is an
+  optional dependency. Still open: `Parsed` could return the parts and
+  the anomalies as data, which removes `Flag`, `Entries` and BODY-1
+  with them.
+- **BODY-10. `chomp` keeps a C++ accident** (`multipart/part.rs`): a
+  header value, or a folded line, that is only a line break keeps the
+  line break (`X:\r\n` has the value `"\r\n"`, and a blank folded line
+  puts a CR LF in the middle of `MULTIPART_PART_HEADERS`). Removing it
+  takes two bytes away from what a rule on that variable sees: the
+  owner's.
+
+#### The outside review of 2026-12-15
+
+A review of the crate from outside the project (by reading, at
+`1956af4`). What became of each of its points:
+
+- **1.1 Origins use different bases:** not as described (the bases were
+  one; the pinned cases of `offset-variable.json` agree), but BODY-5
+  was real. Fixed: the parser reports ranges of the body and the
+  transaction adds where the body is. The audit log sanitizer never
+  depended on them.
+- **1.2 `MULTIPART_FILE_LIMIT_EXCEEDED` never set:** fixed (1 over the
+  limit; not set otherwise, because ten upstream cases read it as
+  nothing).
+- **1.3 A broken body gives no parts:** documented on the module.
+  Reporting the parts read so far changes what rules see: the owner's.
+- **1.4 `form-data` and parameter names are case-sensitive:** kept (the
+  body is refused, not misread), with a comment and a test.
+- **1.5 The libxml2 entity loader is set for every parse:** it is
+  thread-local in a libxml2 built with threads (every distribution's);
+  `xmlCtxtSetResourceLoader` needs libxml2 2.14. Open, low.
+- **1.6 Unix only:** so is `modsecurity-native`; said in the crate
+  documentation.
+- **2.1 One write for each line of an upload:** fixed, one write for a
+  file (511,505 -> 1 for 10 MB of text).
+- **2.2 The content of a file is copied:** the parser keeps no copy
+  now. `FILES_TMP_CONTENT` with `SecUploadKeepFiles On` alone stays as
+  it is: the reference manual says the variable needs one of the two.
+- **2.3 Work for every line:** the settings are read once; the search
+  for the delimiter in a data line was bounded earlier (BODY-3).
+- **2.4 XML is parsed twice with `SecParseXmlIntoArgs On`:** true (13.2
+  ms against 5.7 ms for 10,000 elements in the benchmark). One parse
+  needs a walk of the libxml2 tree in `modsecurity-native` that gives
+  what SAX gives, text between child elements included (BODY-6). Open,
+  size M.
+- **2.5 JSON is parsed again for sanitizing:** kept. Recording spans in
+  the first parse costs every JSON request for the few with a
+  `sanitise*` action.
+- **3.1 A streaming parser:** not done. The engine keeps the whole body
+  for `REQUEST_BODY` and the audit log, phase 2 runs after it, and
+  refusing a body during the parse is BODY-1 and BODY-4, the owner's.
+- **3.2 Shared temp files:** fixed, `TmpFile` has one owner.
+- **3.3 The `Context` trait:** fixed (four methods; no `offset`, no
+  `_with_len` pairs, no `uploads`).
+- **3.4 Errors are strings:** kept. The texts are what the regression
+  suite and `REQBODY_ERROR_MSG` rules read, and nothing matches on a
+  kind.
+- **3.5:** the Content-Disposition value is taken, not cloned.
+- **4 Tests:** origins, the file limit, the case variants and a
+  benchmark (`benches/request_body.rs`) are there. The chunking
+  property belongs to a streaming parser.
 
 ### K3. `modsecurity-openapi` (second pass)
 
