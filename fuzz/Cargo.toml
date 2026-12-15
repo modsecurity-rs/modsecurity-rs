@@ -26,6 +26,10 @@ path = "../crates/modsecurity"
 default-features = false
 features = ["libxml2", "openapi"]
 
+# The transformations target calls the crate directly, without a rule.
+[dependencies.modsecurity-transformations]
+path = "../crates/modsecurity-transformations"
+
 [[bin]]
 name = "seclang"
 path = "fuzz_targets/seclang.rs"
@@ -50,6 +54,13 @@ bench = false
 [[bin]]
 name = "body"
 path = "fuzz_targets/body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transformations"
+path = "fuzz_targets/transformations.rs"
 test = false
 doc = false
 bench = false

@@ -802,6 +802,7 @@ dependencies = [
  "arbitrary",
  "libfuzzer-sys",
  "modsecurity",
+ "modsecurity-transformations",
 ]
 
 [[package]]

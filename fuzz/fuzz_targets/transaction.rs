@@ -15,15 +15,7 @@ use libfuzzer_sys::fuzz_target;
 use modsecurity::ModSecurity;
 use modsecurity::RulesSet;
 use modsecurity::Transaction;
-
-const TRANSFORMATIONS: &[&str] = &[
-    "base64Decode", "base64DecodeExt", "base64Encode", "cmdLine", "compressWhitespace", "cssDecode",
-    "escapeSeqDecode", "hexDecode", "hexEncode", "htmlEntityDecode", "jsDecode", "length", "lowercase", "md5",
-    "normalisePath", "normalisePathWin", "parityEven7bit", "parityOdd7bit", "parityZero7bit", "removeComments",
-    "removeCommentsChar", "removeNulls", "removeWhitespace", "replaceComments", "replaceNulls", "sha1",
-    "sqlHexDecode", "trim", "trimLeft", "trimRight", "uppercase", "urlDecode", "urlDecodeUni", "urlEncode",
-    "utf8toUnicode",
-];
+use modsecurity_transformations::Transformation;
 
 const OPERATORS: &[&str] = &[
     "@detectSQLi", "@detectXSS", "@validateUrlEncoding", "@validateUtf8Encoding", "@validateByteRange 1-9,11-255",
@@ -58,8 +50,9 @@ fn rules(json_audit_log: bool) -> String {
          SecRule REQUEST_HEADERS:Content-Type \"@rx (?i)xml\" \"id:2,phase:1,pass,nolog,ctl:requestBodyProcessor=XML\"\n",
     );
     let mut id = 100;
-    for t in TRANSFORMATIONS {
+    for t in Transformation::ALL.iter().filter(|&&t| t != Transformation::None) {
         id += 1;
+        let t = t.name();
         r.push_str(&format!("SecRule {TARGETS} \"@rx ^(?:a|<)\" \"id:{id},phase:2,pass,log,t:none,t:{t}\"\n"));
     }
     for o in OPERATORS {
