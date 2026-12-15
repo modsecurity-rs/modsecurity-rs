@@ -812,6 +812,7 @@ dependencies = [
  "arbitrary",
  "libfuzzer-sys",
  "modsecurity",
+ "modsecurity-seclang",
  "modsecurity-transformations",
 ]
 

@@ -1,0 +1,157 @@
+---
+source: crates/modsecurity-seclang/tests/configurations.rs
+expression: trees(paths.iter().map(|p| p.as_path()))
+---
+## rules/challenge.conf
+@2458 Rule
+  target &TX key "challenge_other_requests"
+  operator @eq raw "@eq 0" (quoted) param ["0"]
+  @2510 id "id:200300"
+  @2526 phase "phase:1"
+  @2540 pass "pass"
+  @2551 nolog "nolog"
+  @2563 tag: ["challenge"]
+  @2585 setvar tx . ["challenge_other_requests"] = ["deny"]
+@2681 Rule
+  target REQUEST_COOKIES key "msc_pass"
+  operator @verifyChallenge raw "@verifyChallenge" (quoted) param []
+  @2740 id "id:200301"
+  @2756 phase "phase:1"
+  @2770 pass "pass"
+  @2781 nolog "nolog"
+  @2793 tag: ["challenge"]
+  @2815 skipAfter "skipAfter:END_CHALLENGE"
+@3012 Rule
+  target REMOTE_ADDR
+  operator @ipMatchFromFile raw "@ipMatchFromFile challenge/crawlers.data" (quoted) param ["challenge/crawlers.data"]
+  @3082 id "id:200302"
+  @3098 phase "phase:1"
+  @3112 pass "pass"
+  @3123 nolog "nolog"
+  @3135 tag: ["challenge"]
+  @3157 skipAfter "skipAfter:END_CHALLENGE"
+@3280 Rule
+  target REQUEST_FILENAME
+  operator @rx raw "@rx ^/(?:robots\\.txt$|\\.well-known/)" (quoted) param ["^/(?:robots\\.txt$|\\.well-known/)"]
+  @3351 id "id:200303"
+  @3367 phase "phase:1"
+  @3381 pass "pass"
+  @3392 nolog "nolog"
+  @3404 tag: ["challenge"]
+  @3426 skipAfter "skipAfter:END_CHALLENGE"
+@3568 Rule
+  target REQUEST_METHOD
+  operator @rx raw "@rx ^(?:GET|HEAD)$" (quoted) param ["^(?:GET|HEAD)$"]
+  @3619 id "id:200310"
+  @3635 phase "phase:1"
+  @3649 deny "deny"
+  @3660 status "status:403"
+  @3677 nolog "nolog"
+  @3689 tag: ["challenge"]
+  @3711 chain "chain"
+@3722 Rule
+  target REQUEST_HEADERS key "Sec-Fetch-Mode"
+  target REQUEST_HEADERS key "Accept"
+  operator @rx raw "@rx ^navigate$|text/html" (quoted) param ["^navigate$|text/html"]
+  @3822 setvar tx . ["challenge"] = [%{CHALLENGE_TOKEN}]
+@3909 Rule
+  target TX key "challenge_other_requests"
+  operator @streq raw "@streq deny" (quoted) param ["deny"]
+  @3966 id "id:200320"
+  @3982 phase "phase:1"
+  @3996 deny "deny"
+  @4007 status "status:403"
+  @4024 log "log"
+  @4034 msg: ["Request without a solved JavaScript challenge"]
+  @4092 tag: ["challenge"]
+@4110 Setting SecMarker rest " END_CHALLENGE"
+
+## rules/openapi.conf
+@986 Rule
+  target &TX key "openapi_block_unmatched"
+  operator @eq raw "@eq 0" (quoted) param ["0"]
+  @1037 id "id:200100"
+  @1053 phase "phase:1"
+  @1067 pass "pass"
+  @1078 nolog "nolog"
+  @1090 setvar tx . ["openapi_block_unmatched"] = ["1"]
+@1160 Rule
+  target OPENAPI_UNMATCHED
+  operator @streq raw "@streq path" (quoted) param ["path"]
+  @1207 id "id:200101"
+  @1223 phase "phase:1"
+  @1237 deny "deny"
+  @1248 status "status:404"
+  @1265 log "log"
+  @1275 msg: ["OpenAPI: no path of the document matches the request"]
+  @1340 tag: ["openapi"]
+  @1360 severity "severity:'WARNING'"
+  @1385 chain "chain"
+@1396 Rule
+  target TX key "openapi_block_unmatched"
+  operator @eq raw "@eq 1" (quoted) param ["1"]
+  @1440 t "t:none"
+@1449 Rule
+  target OPENAPI_UNMATCHED
+  operator @streq raw "@streq method" (quoted) param ["method"]
+  @1498 id "id:200102"
+  @1514 phase "phase:1"
+  @1528 deny "deny"
+  @1539 status "status:405"
+  @1556 log "log"
+  @1566 msg: ["OpenAPI: the path of the request has no operation for its method"]
+  @1643 logdata: [%{REQUEST_METHOD}]
+  @1677 tag: ["openapi"]
+  @1697 severity "severity:'WARNING'"
+  @1722 chain "chain"
+@1733 Rule
+  target TX key "openapi_block_unmatched"
+  operator @eq raw "@eq 1" (quoted) param ["1"]
+  @1777 t "t:none"
+@1883 Rule
+  target OPENAPI_VIOLATIONS
+  operator @unconditionalMatch raw "@unconditionalMatch" (quoted) param []
+  @1939 id "id:200110"
+  @1955 phase "phase:1"
+  @1969 deny "deny"
+  @1980 status "status:400"
+  @1997 log "log"
+  @2007 msg: ["OpenAPI: a parameter of the request does not conform to the document"]
+  @2088 logdata: [%{MATCHED_VAR_NAME} "=" %{MATCHED_VAR} ": " %{OPENAPI_ERROR_MSG}]
+  @2161 tag: ["openapi"]
+  @2181 severity "severity:'ERROR'"
+@2299 Rule
+  target OPENAPI_VIOLATIONS regex "^header:content-type$"
+  operator @rx raw "@rx ^(?:invalid|unsupported)_media_type(?::|$)" (quoted) param ["^(?:invalid|unsupported)_media_type(?::|$)"]
+  @2406 id "id:200120"
+  @2422 phase "phase:2"
+  @2436 deny "deny"
+  @2447 status "status:415"
+  @2464 log "log"
+  @2474 msg: ["OpenAPI: the Content-Type of the request is not one of the operation"]
+  @2555 logdata: [%{MATCHED_VAR} ": " %{OPENAPI_ERROR_MSG}]
+  @2608 tag: ["openapi"]
+  @2628 severity "severity:'ERROR'"
+@2857 Rule
+  target OPENAPI_VIOLATIONS regex "^body:"
+  operator @streq raw "@streq body_size" (quoted) param ["body_size"]
+  @2919 id "id:200121"
+  @2935 phase "phase:2"
+  @2949 deny "deny"
+  @2960 status "status:413"
+  @2977 log "log"
+  @2987 msg: ["OpenAPI: the request body is over SecRequestBodyLimit and was not validated"]
+  @3075 tag: ["openapi"]
+  @3095 severity "severity:'ERROR'"
+@3114 Rule
+  target OPENAPI_VIOLATIONS regex "^body:"
+  operator @unconditionalMatch raw "@unconditionalMatch" (quoted) param []
+  @3179 id "id:200122"
+  @3195 phase "phase:2"
+  @3209 deny "deny"
+  @3220 status "status:400"
+  @3237 log "log"
+  @3247 msg: ["OpenAPI: the request body does not conform to the document"]
+  @3318 logdata: [%{MATCHED_VAR_NAME} "=" %{MATCHED_VAR} ": " %{OPENAPI_ERROR_MSG}]
+  @3391 tag: ["openapi"]
+  @3411 severity "severity:'ERROR'"

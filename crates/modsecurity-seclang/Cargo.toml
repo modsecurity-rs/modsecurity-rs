@@ -12,3 +12,15 @@ publish = false
 # grammar has no recursive rules.
 pest = { version = "2.9", default-features = false, features = ["memchr"] }
 pest_derive = { version = "2.9", default-features = false }
+
+[dev-dependencies]
+# Snapshots of the syntax tree (`tests/snapshots/`).
+insta = "1"
+# The JSON files of the regression suite, whose rules the snapshots read.
+modsecurity-compat = { path = "../modsecurity-compat" }
+# benches/parse.rs (as the transformations' and libinjection's benches).
+criterion = "0.8"
+
+[[bench]]
+name = "parse"
+harness = false

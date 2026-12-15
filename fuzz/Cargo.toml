@@ -26,6 +26,10 @@ path = "../crates/modsecurity"
 default-features = false
 features = ["libxml2", "openapi"]
 
+# The seclang_syntax target reads configurations with the grammar alone.
+[dependencies.modsecurity-seclang]
+path = "../crates/modsecurity-seclang"
+
 # The transformations target calls the crate directly, without a rule.
 [dependencies.modsecurity-transformations]
 path = "../crates/modsecurity-transformations"
@@ -33,6 +37,13 @@ path = "../crates/modsecurity-transformations"
 [[bin]]
 name = "seclang"
 path = "fuzz_targets/seclang.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seclang_syntax"
+path = "fuzz_targets/seclang_syntax.rs"
 test = false
 doc = false
 bench = false
