@@ -122,6 +122,12 @@ base64 = "0.23"
 [dev-dependencies]
 # The C functions the tests compare with (inet_pton, snprintf, strftime).
 modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
+# The request body benchmark (`benches/request_body.rs`).
+criterion = "0.8"
+
+[[bench]]
+name = "request_body"
+harness = false
 
 [[bin]]
 name = "modsec-audit-decrypt"

@@ -1615,6 +1615,7 @@ dependencies = [
  "base64",
  "bitflags",
  "bytes",
+ "criterion",
  "hmac",
  "hpke",
  "http",
