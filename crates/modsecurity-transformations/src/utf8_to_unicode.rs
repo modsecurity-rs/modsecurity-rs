@@ -79,42 +79,36 @@ pub fn transform(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::Utf8ToUnicode;
 
     #[test]
     fn encodes() {
-        assert_eq!(run("aé€😀".as_bytes()), b"a%u00e9%u20ac%u1f600");
-        assert_eq!(run(b"plain"), b"plain");
+        assert_eq!(Utf8ToUnicode.of("aé€😀".as_bytes()), b"a%u00e9%u20ac%u1f600");
+        assert_eq!(Utf8ToUnicode.of(b"plain"), b"plain");
         // NUL inside the value is dropped, a final NUL is kept
-        assert_eq!(run(b"a\0b\0"), b"ab\0");
+        assert_eq!(Utf8ToUnicode.of(b"a\0b\0"), b"ab\0");
         // truncated / invalid sequences produce nothing for the lead byte
-        assert_eq!(run(b"ab\xc3"), b"ab");
-        assert_eq!(run(b"\xc3("), b"(");
+        assert_eq!(Utf8ToUnicode.of(b"ab\xc3"), b"ab");
+        assert_eq!(Utf8ToUnicode.of(b"\xc3("), b"(");
         // overlong encodings also copy the lead byte
-        assert_eq!(run(b"\xc0\xaf"), b"%u002f\xc0");
+        assert_eq!(Utf8ToUnicode.of(b"\xc0\xaf"), b"%u002f\xc0");
         // invalid first byte copied as is
-        assert_eq!(run(b"\xff"), b"\xff");
+        assert_eq!(Utf8ToUnicode.of(b"\xff"), b"\xff");
     }
 
     #[test]
     fn surrogates_also_copy_the_lead_byte() {
-        assert_eq!(run(b"\xed\xa0\x80"), b"%ud800\xed");
+        assert_eq!(Utf8ToUnicode.of(b"\xed\xa0\x80"), b"%ud800\xed");
     }
 
     #[test]
     fn lead_bytes_beyond_u10ffff_are_copied_and_decoded() {
-        assert_eq!(run(b"\xf5\x80\x80\x80"), b"\xf5%u140000");
+        assert_eq!(Utf8ToUnicode.of(b"\xf5\x80\x80\x80"), b"\xf5%u140000");
     }
 
     #[test]
     fn stray_continuation_bytes_are_copied() {
-        assert_eq!(run(b"a\x80b"), b"a\x80b");
-        assert_eq!(run(b""), b"");
+        assert_eq!(Utf8ToUnicode.of(b"a\x80b"), b"a\x80b");
+        assert_eq!(Utf8ToUnicode.of(b""), b"");
     }
 }

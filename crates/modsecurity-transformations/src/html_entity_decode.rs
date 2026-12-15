@@ -122,48 +122,43 @@ pub fn transform(value: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::HtmlEntityDecode;
 
     #[test]
     fn decodes() {
-        assert_eq!(run(b"&lt;&#65;&#x42&LT"), b"<AB<");
-        assert_eq!(run(b"&ltest;"), b"&ltest;");
-        assert_eq!(run(b"&#;&#x;&"), b"&#;&#x;&");
-        assert_eq!(run(b"&nbsp;"), vec![NBSP]);
+        assert_eq!(HtmlEntityDecode.of(b"&lt;&#65;&#x42&LT"), b"<AB<");
+        assert_eq!(HtmlEntityDecode.of(b"&ltest;"), b"&ltest;");
+        assert_eq!(HtmlEntityDecode.of(b"&#;&#x;&"), b"&#;&#x;&");
+        assert_eq!(HtmlEntityDecode.of(b"&nbsp;"), vec![NBSP]);
         // strtol saturates at LONG_MAX -> 0xff
-        assert_eq!(run(b"&#99999999999999999999999;"), vec![0xff]);
-        assert_eq!(run(b"&#x1ffffffffffffffff;"), vec![0xff]);
-        assert_eq!(run(b"&#321;"), vec![321u32 as u8]);
+        assert_eq!(HtmlEntityDecode.of(b"&#99999999999999999999999;"), vec![0xff]);
+        assert_eq!(HtmlEntityDecode.of(b"&#x1ffffffffffffffff;"), vec![0xff]);
+        assert_eq!(HtmlEntityDecode.of(b"&#321;"), vec![321u32 as u8]);
     }
 
     #[test]
     fn named_entities_ignore_case() {
-        assert_eq!(run(b"&quot;&apos;&amp;&QUOT;&Amp;"), b"\"'&\"&");
-        assert_eq!(run(b"&lpar;&rpar;&sol;&bsol;"), b"()/\\");
-        assert_eq!(run(b"&shy;"), b"\xad");
+        assert_eq!(HtmlEntityDecode.of(b"&quot;&apos;&amp;&QUOT;&Amp;"), b"\"'&\"&");
+        assert_eq!(HtmlEntityDecode.of(b"&lpar;&rpar;&sol;&bsol;"), b"()/\\");
+        assert_eq!(HtmlEntityDecode.of(b"&shy;"), b"\xad");
     }
 
     #[test]
     fn the_semicolon_is_optional() {
-        assert_eq!(run(b"&amp x"), b"& x");
-        assert_eq!(run(b"&#65abc"), b"Aabc");
-        assert_eq!(run(b"&#X41;"), b"A");
+        assert_eq!(HtmlEntityDecode.of(b"&amp x"), b"& x");
+        assert_eq!(HtmlEntityDecode.of(b"&#65abc"), b"Aabc");
+        assert_eq!(HtmlEntityDecode.of(b"&#X41;"), b"A");
     }
 
     #[test]
     fn unknown_or_incomplete_entities_are_kept() {
-        assert_eq!(run(b"&ampx;"), b"&ampx;");
-        assert_eq!(run(b"&nosuch;"), b"&nosuch;");
-        assert_eq!(run(b"&;"), b"&;");
-        assert_eq!(run(b"a&"), b"a&");
-        assert_eq!(run(b"&#"), b"&#");
-        assert_eq!(run(b"&#x"), b"&#x");
-        assert_eq!(run(b"&#xg;"), b"&#xg;");
-        assert_eq!(run(b""), b"");
+        assert_eq!(HtmlEntityDecode.of(b"&ampx;"), b"&ampx;");
+        assert_eq!(HtmlEntityDecode.of(b"&nosuch;"), b"&nosuch;");
+        assert_eq!(HtmlEntityDecode.of(b"&;"), b"&;");
+        assert_eq!(HtmlEntityDecode.of(b"a&"), b"a&");
+        assert_eq!(HtmlEntityDecode.of(b"&#"), b"&#");
+        assert_eq!(HtmlEntityDecode.of(b"&#x"), b"&#x");
+        assert_eq!(HtmlEntityDecode.of(b"&#xg;"), b"&#xg;");
+        assert_eq!(HtmlEntityDecode.of(b""), b"");
     }
 }

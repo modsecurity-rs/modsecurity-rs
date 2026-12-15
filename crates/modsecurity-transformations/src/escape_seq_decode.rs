@@ -48,46 +48,40 @@ pub fn transform(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::EscapeSeqDecode;
 
     #[test]
     fn decodes() {
-        assert_eq!(run(b"\\n\\x41\\101"), b"\nAA");
+        assert_eq!(EscapeSeqDecode.of(b"\\n\\x41\\101"), b"\nAA");
         // octal above one byte wraps (strtol result truncated to a byte)
-        assert_eq!(run(b"\\777"), vec![0xff]);
-        assert_eq!(run(b"\\xZ"), b"xZ");
-        assert_eq!(run(b"abc\\"), b"abc\\");
+        assert_eq!(EscapeSeqDecode.of(b"\\777"), vec![0xff]);
+        assert_eq!(EscapeSeqDecode.of(b"\\xZ"), b"xZ");
+        assert_eq!(EscapeSeqDecode.of(b"abc\\"), b"abc\\");
     }
 
     #[test]
     fn simple_escapes() {
-        assert_eq!(run(b"\\a\\b\\f\\n\\r\\t\\v"), b"\x07\x08\x0c\n\r\t\x0b");
-        assert_eq!(run(b"\\\\\\?\\'\\\""), b"\\?'\"");
+        assert_eq!(EscapeSeqDecode.of(b"\\a\\b\\f\\n\\r\\t\\v"), b"\x07\x08\x0c\n\r\t\x0b");
+        assert_eq!(EscapeSeqDecode.of(b"\\\\\\?\\'\\\""), b"\\?'\"");
     }
 
     #[test]
     fn hex_escapes() {
-        assert_eq!(run(b"\\X41\\x6a"), b"Aj");
+        assert_eq!(EscapeSeqDecode.of(b"\\X41\\x6a"), b"Aj");
         // One digit is not enough.
-        assert_eq!(run(b"\\x4"), b"x4");
+        assert_eq!(EscapeSeqDecode.of(b"\\x4"), b"x4");
     }
 
     #[test]
     fn octal_escapes_take_up_to_three_digits() {
-        assert_eq!(run(b"\\0"), b"\0");
-        assert_eq!(run(b"\\12x"), b"\nx");
-        assert_eq!(run(b"\\1234"), b"S4");
+        assert_eq!(EscapeSeqDecode.of(b"\\0"), b"\0");
+        assert_eq!(EscapeSeqDecode.of(b"\\12x"), b"\nx");
+        assert_eq!(EscapeSeqDecode.of(b"\\1234"), b"S4");
     }
 
     #[test]
     fn unknown_escapes_keep_the_character() {
-        assert_eq!(run(b"\\q\\8"), b"q8");
-        assert_eq!(run(b""), b"");
+        assert_eq!(EscapeSeqDecode.of(b"\\q\\8"), b"q8");
+        assert_eq!(EscapeSeqDecode.of(b""), b"");
     }
 }

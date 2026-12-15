@@ -17,26 +17,20 @@ pub fn transform(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::RemoveWhitespace;
 
     #[test]
     fn removes_whitespace() {
-        assert_eq!(run(b" a\tb\r\nc\x0b\x0c "), b"abc");
-        assert_eq!(run(b""), b"");
+        assert_eq!(RemoveWhitespace.of(b" a\tb\r\nc\x0b\x0c "), b"abc");
+        assert_eq!(RemoveWhitespace.of(b""), b"");
     }
 
     #[test]
     fn removes_the_bytes_of_a_non_breaking_space() {
-        assert_eq!(run(b"a\xc2\xa0b\xa0c"), b"abc");
+        assert_eq!(RemoveWhitespace.of(b"a\xc2\xa0b\xa0c"), b"abc");
         // Both bytes are removed wherever they appear, also inside other
         // UTF-8 characters (U+00A9 is C2 A9).
-        assert_eq!(run(b"\xc2\xa9"), b"\xa9");
-        assert_eq!(run(b"\xc3\xa9"), b"\xc3\xa9");
+        assert_eq!(RemoveWhitespace.of(b"\xc2\xa9"), b"\xa9");
+        assert_eq!(RemoveWhitespace.of(b"\xc3\xa9"), b"\xc3\xa9");
     }
 }

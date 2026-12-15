@@ -59,49 +59,43 @@ pub fn transform(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::JsDecode;
 
     #[test]
     fn decodes() {
-        assert_eq!(run(b"\\u0041\\uff21\\x42"), b"AAB");
-        assert_eq!(run(b"\\101\\477"), b"A'7");
-        assert_eq!(run(b"\\q\\"), b"q\\");
-        assert_eq!(run(b"plain"), b"plain");
+        assert_eq!(JsDecode.of(b"\\u0041\\uff21\\x42"), b"AAB");
+        assert_eq!(JsDecode.of(b"\\101\\477"), b"A'7");
+        assert_eq!(JsDecode.of(b"\\q\\"), b"q\\");
+        assert_eq!(JsDecode.of(b"plain"), b"plain");
     }
 
     #[test]
     fn simple_escapes() {
-        assert_eq!(run(b"\\a\\b\\f\\n\\r\\t\\v"), b"\x07\x08\x0c\n\r\t\x0b");
-        assert_eq!(run(b"\\\\\\'\\\""), b"\\'\"");
+        assert_eq!(JsDecode.of(b"\\a\\b\\f\\n\\r\\t\\v"), b"\x07\x08\x0c\n\r\t\x0b");
+        assert_eq!(JsDecode.of(b"\\\\\\'\\\""), b"\\'\"");
     }
 
     #[test]
     fn incomplete_hex_escapes_keep_the_letter() {
-        assert_eq!(run(b"\\xZZ"), b"xZZ");
-        assert_eq!(run(b"\\u12"), b"u12");
-        assert_eq!(run(b"\\u12zz"), b"u12zz");
+        assert_eq!(JsDecode.of(b"\\xZZ"), b"xZZ");
+        assert_eq!(JsDecode.of(b"\\u12"), b"u12");
+        assert_eq!(JsDecode.of(b"\\u12zz"), b"u12zz");
     }
 
     #[test]
     fn octal_escapes_stay_within_a_byte() {
-        assert_eq!(run(b"\\0"), b"\0");
-        assert_eq!(run(b"\\12"), b"\n");
-        assert_eq!(run(b"\\377"), b"\xff");
+        assert_eq!(JsDecode.of(b"\\0"), b"\0");
+        assert_eq!(JsDecode.of(b"\\12"), b"\n");
+        assert_eq!(JsDecode.of(b"\\377"), b"\xff");
         // `\400` would not fit: two digits are used.
-        assert_eq!(run(b"\\400"), b" 0");
+        assert_eq!(JsDecode.of(b"\\400"), b" 0");
     }
 
     #[test]
     fn full_width_ascii() {
-        assert_eq!(run(b"\\uff41"), b"a");
+        assert_eq!(JsDecode.of(b"\\uff41"), b"a");
         // Not a full width form: the low byte.
-        assert_eq!(run(b"\\u0391"), b"\x91");
-        assert_eq!(run(b""), b"");
+        assert_eq!(JsDecode.of(b"\\u0391"), b"\x91");
+        assert_eq!(JsDecode.of(b""), b"");
     }
 }

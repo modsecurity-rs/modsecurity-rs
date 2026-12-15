@@ -252,14 +252,23 @@ impl Transformation {
     }
 }
 
+/// For the tests of the modules.
+#[cfg(test)]
+impl Transformation {
+    /// What the transformation gives for `input`, without a unicode map.
+    pub(crate) fn of(self, input: &[u8]) -> Vec<u8> {
+        let mut value = input.to_vec();
+        self.apply(&mut value, &Context::default());
+        value
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn apply(name: &str, input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        Transformation::from_name(name).unwrap().apply(&mut v, &Context::default());
-        v
+        Transformation::from_name(name).unwrap().of(input)
     }
 
     #[test]

@@ -35,20 +35,15 @@ pub fn transform(value: &mut Vec<u8>, map: Option<&UnicodeMap>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v, None);
-        v
-    }
+    use crate::Transformation::UrlDecodeUni;
 
     #[test]
     fn decodes_without_a_map() {
-        assert_eq!(run(b"%41+%u0042%uff21"), b"A BA");
-        assert_eq!(run(b"%u00"), b"%u00");
-        assert_eq!(run(b"%uzzzz"), b"%uzzzz");
-        assert_eq!(run(b"%4"), b"%4");
-        assert_eq!(run(b"%zz"), b"%zz");
+        assert_eq!(UrlDecodeUni.of(b"%41+%u0042%uff21"), b"A BA");
+        assert_eq!(UrlDecodeUni.of(b"%u00"), b"%u00");
+        assert_eq!(UrlDecodeUni.of(b"%uzzzz"), b"%uzzzz");
+        assert_eq!(UrlDecodeUni.of(b"%4"), b"%4");
+        assert_eq!(UrlDecodeUni.of(b"%zz"), b"%zz");
     }
 
     #[test]
@@ -68,20 +63,20 @@ mod tests {
 
     #[test]
     fn upper_case_u() {
-        assert_eq!(run(b"%U0041"), b"A");
+        assert_eq!(UrlDecodeUni.of(b"%U0041"), b"A");
     }
 
     #[test]
     fn incomplete_sequences_are_kept() {
-        assert_eq!(run(b"%u004"), b"%u004");
-        assert_eq!(run(b"%u"), b"%u");
-        assert_eq!(run(b"%u0041%"), b"A%");
-        assert_eq!(run(b"%"), b"%");
-        assert_eq!(run(b""), b"");
+        assert_eq!(UrlDecodeUni.of(b"%u004"), b"%u004");
+        assert_eq!(UrlDecodeUni.of(b"%u"), b"%u");
+        assert_eq!(UrlDecodeUni.of(b"%u0041%"), b"A%");
+        assert_eq!(UrlDecodeUni.of(b"%"), b"%");
+        assert_eq!(UrlDecodeUni.of(b""), b"");
     }
 
     #[test]
     fn plus_is_a_space() {
-        assert_eq!(run(b"a+b%2B"), b"a b+");
+        assert_eq!(UrlDecodeUni.of(b"a+b%2B"), b"a b+");
     }
 }

@@ -19,31 +19,25 @@ pub fn transform(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::HexDecode;
 
     #[test]
     fn decodes_pairs_of_digits() {
-        assert_eq!(run(b"414243"), b"ABC");
-        assert_eq!(run(b"6a6B"), b"jk");
-        assert_eq!(run(b"00ff"), b"\0\xff");
-        assert_eq!(run(b""), b"");
+        assert_eq!(HexDecode.of(b"414243"), b"ABC");
+        assert_eq!(HexDecode.of(b"6a6B"), b"jk");
+        assert_eq!(HexDecode.of(b"00ff"), b"\0\xff");
+        assert_eq!(HexDecode.of(b""), b"");
     }
 
     #[test]
     fn a_trailing_odd_digit_is_dropped() {
-        assert_eq!(run(b"41a"), b"A");
-        assert_eq!(run(b"4"), b"");
+        assert_eq!(HexDecode.of(b"41a"), b"A");
+        assert_eq!(HexDecode.of(b"4"), b"");
     }
 
     #[test]
     fn other_bytes_decode_by_the_same_arithmetic() {
         // `transformations/hexDecode.json` of the unit suite expects it.
-        assert_eq!(run(b"0z"), b"#");
+        assert_eq!(HexDecode.of(b"0z"), b"#");
     }
 }

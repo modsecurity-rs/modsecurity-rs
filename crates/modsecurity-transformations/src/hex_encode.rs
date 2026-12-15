@@ -11,18 +11,13 @@ pub fn transform(value: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::HexEncode;
 
     #[test]
     fn encodes_lowercase() {
-        assert_eq!(run(b"AB"), b"4142");
-        assert_eq!(run(b"\0\xff\n"), b"00ff0a");
-        assert_eq!(run(b""), b"");
+        assert_eq!(HexEncode.of(b"AB"), b"4142");
+        assert_eq!(HexEncode.of(b"\0\xff\n"), b"00ff0a");
+        assert_eq!(HexEncode.of(b""), b"");
     }
 
     /// `t:hexDecode` reverses it, for every byte value.

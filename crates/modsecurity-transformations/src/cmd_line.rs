@@ -42,36 +42,30 @@ pub fn transform(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::CmdLine;
 
     #[test]
     fn drops_quotes_backslashes_and_carets() {
-        assert_eq!(run(b"w\\h\"o\'a^m\\i"), b"whoami");
+        assert_eq!(CmdLine.of(b"w\\h\"o\'a^m\\i"), b"whoami");
     }
 
     #[test]
     fn collapses_separators_into_one_space() {
-        assert_eq!(run(b"a ,;\t\r\nb"), b"a b");
-        assert_eq!(run(b"  a"), b" a");
-        assert_eq!(run(b"a "), b"a ");
+        assert_eq!(CmdLine.of(b"a ,;\t\r\nb"), b"a b");
+        assert_eq!(CmdLine.of(b"  a"), b" a");
+        assert_eq!(CmdLine.of(b"a "), b"a ");
     }
 
     #[test]
     fn removes_a_space_before_slash_or_parenthesis() {
-        assert_eq!(run(b"cat /etc/passwd"), b"cat/etc/passwd");
-        assert_eq!(run(b"echo (x)"), b"echo(x)");
-        assert_eq!(run(b"\"Ca^t\" /etc/pass\'wd"), b"cat/etc/passwd");
+        assert_eq!(CmdLine.of(b"cat /etc/passwd"), b"cat/etc/passwd");
+        assert_eq!(CmdLine.of(b"echo (x)"), b"echo(x)");
+        assert_eq!(CmdLine.of(b"\"Ca^t\" /etc/pass\'wd"), b"cat/etc/passwd");
     }
 
     #[test]
     fn lowercases() {
-        assert_eq!(run(b"CMD.EXE /C DIR"), b"cmd.exe/c dir");
-        assert_eq!(run(b""), b"");
+        assert_eq!(CmdLine.of(b"CMD.EXE /C DIR"), b"cmd.exe/c dir");
+        assert_eq!(CmdLine.of(b""), b"");
     }
 }

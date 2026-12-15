@@ -38,30 +38,24 @@ pub fn transform(input: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::ReplaceComments;
 
     #[test]
     fn replaces_each_comment_with_a_space() {
-        assert_eq!(run(b"a/*x*/b"), b"a b");
-        assert_eq!(run(b"a/**/b/**/c"), b"a b c");
-        assert_eq!(run(b"/*/"), b" ");
+        assert_eq!(ReplaceComments.of(b"a/*x*/b"), b"a b");
+        assert_eq!(ReplaceComments.of(b"a/**/b/**/c"), b"a b c");
+        assert_eq!(ReplaceComments.of(b"/*/"), b" ");
     }
 
     #[test]
     fn an_unterminated_comment_becomes_a_space() {
-        assert_eq!(run(b"a/*xyz"), b"a ");
+        assert_eq!(ReplaceComments.of(b"a/*xyz"), b"a ");
     }
 
     #[test]
     fn other_comment_syntaxes_are_kept() {
-        assert_eq!(run(b"a*/b"), b"a*/b");
-        assert_eq!(run(b"a<!--x-->b--c#d"), b"a<!--x-->b--c#d");
-        assert_eq!(run(b""), b"");
+        assert_eq!(ReplaceComments.of(b"a*/b"), b"a*/b");
+        assert_eq!(ReplaceComments.of(b"a<!--x-->b--c#d"), b"a<!--x-->b--c#d");
+        assert_eq!(ReplaceComments.of(b""), b"");
     }
 }

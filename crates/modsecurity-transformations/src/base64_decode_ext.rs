@@ -10,27 +10,21 @@ pub fn transform(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn run(input: &[u8]) -> Vec<u8> {
-        let mut v = input.to_vec();
-        transform(&mut v);
-        v
-    }
+    use crate::Transformation::Base64DecodeExt;
 
     #[test]
     fn decodes_leniently() {
-        assert_eq!(run(b"Zm9vYmFy"), b"foobar");
+        assert_eq!(Base64DecodeExt.of(b"Zm9vYmFy"), b"foobar");
         // Missing padding and bytes that are not digits are fine.
-        assert_eq!(run(b"Zm9vYg"), b"foob");
-        assert_eq!(run(b"Zm9v.Ym Fy"), b"foobar");
+        assert_eq!(Base64DecodeExt.of(b"Zm9vYg"), b"foob");
+        assert_eq!(Base64DecodeExt.of(b"Zm9v.Ym Fy"), b"foobar");
         // The URL-safe alphabet.
-        assert_eq!(run(b"-_8="), b"\xfb\xff");
+        assert_eq!(Base64DecodeExt.of(b"-_8="), b"\xfb\xff");
     }
 
     #[test]
     fn invalid_input_gives_an_empty_value() {
-        assert_eq!(run(b"Zm9vY="), b"");
-        assert_eq!(run(b""), b"");
+        assert_eq!(Base64DecodeExt.of(b"Zm9vY="), b"");
+        assert_eq!(Base64DecodeExt.of(b""), b"");
     }
 }

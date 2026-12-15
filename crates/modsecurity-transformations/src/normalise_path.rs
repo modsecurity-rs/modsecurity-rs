@@ -82,16 +82,10 @@ fn normalise(val: &mut Vec<u8>, win: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::Transformation;
 
     fn run(input: &[u8], win: bool) -> Vec<u8> {
-        let mut v = input.to_vec();
-        if win {
-            transform_win(&mut v)
-        } else {
-            transform(&mut v)
-        }
-        v
+        if win { Transformation::NormalisePathWin } else { Transformation::NormalisePath }.of(input)
     }
 
     #[test]
