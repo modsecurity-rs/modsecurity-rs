@@ -252,12 +252,11 @@ impl Multipart<'_> {
 
         // filename* takes precedence over filename, so we set the variable
         // accordingly
-        let name = &mpp.name.value;
-        let file_name = mpp.file_name();
-        if !file_name.value.is_empty() {
+        let name = mpp.name();
+        if let Some(file_name) = mpp.file_name() {
             cx.add(Entries::MultipartFileName, name, &file_name.value, file_name.origin());
         }
-        if !mpp.filename_star.value.is_empty() {
+        if mpp.filename_star.as_ref().is_some_and(|name| !name.value.is_empty()) {
             let (charset, language) = (&mpp.filename_charset, &mpp.filename_language);
             if !charset.value.is_empty() {
                 cx.add(Entries::MultipartFileNameCharset, name, &charset.value, charset.origin());
@@ -398,24 +397,24 @@ impl Multipart<'_> {
 
                 // A second name refuses the header, and is not a name of
                 // the body (`MULTIPART_NAME`).
-                if !mpp.name.value.is_empty() {
+                if let Some(previous) = &mpp.name {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
                         4,
                         "Multipart: Warning: Duplicate Content-Disposition name: {}. Previously: {}",
                         String::from_utf8_lossy(&value.value),
-                        String::from_utf8_lossy(&mpp.name.value)
+                        String::from_utf8_lossy(&previous.value)
                     );
                     return Err(Invalid::DuplicateName);
                 }
                 cx.add(Entries::MultipartName, &value.value, &value.value, value.origin());
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value.value));
-                mpp.name = value;
+                mpp.name = Some(value);
             }
             b"filename" => {
                 // A second `filename` is refused (`filename*` is counted apart).
-                if !mpp.filename.value.is_empty() {
+                if mpp.filename.is_some() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
@@ -427,11 +426,11 @@ impl Multipart<'_> {
                 }
                 self.validate_quotes(cx, &value.value, double_quoted);
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition filename: {}.", String::from_utf8_lossy(&value.value));
-                mpp.filename = value;
+                mpp.filename = Some(value);
             }
             b"filename*" => {
                 // A second `filename*` is refused (`filename` is counted apart).
-                if !mpp.filename_star.value.is_empty() {
+                if mpp.filename_star.is_some() {
                     self.flags.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
@@ -446,13 +445,13 @@ impl Multipart<'_> {
                 if modsecurity_codec::url::decode_percent(&mut decoded.value) > 0 {
                     self.flags.invalid_part = true;
                 }
-                mpp.filename_star = decoded;
                 ms_dbg!(
                     cx,
                     9,
                     "Multipart: Content-Disposition filename*: {}.",
-                    String::from_utf8_lossy(&mpp.filename_star.value)
+                    String::from_utf8_lossy(&decoded.value)
                 );
+                mpp.filename_star = Some(decoded);
             }
             _ => return Err(Invalid::UnknownParameter),
         }

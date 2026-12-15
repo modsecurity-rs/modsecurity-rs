@@ -62,7 +62,10 @@ impl Located {
 pub(super) struct MultipartPart {
     pub(super) kind: PartKind,
 
-    pub(super) name: Located,
+    /// The `name` parameter of the Content-Disposition header. `None`
+    /// until the header has one: a second one is refused, also after an
+    /// empty one.
+    pub(super) name: Option<Located>,
 
     /// Where the content is in the body: the value of a form field, or
     /// what a file holds. From the first line of data to the end of the
@@ -70,13 +73,11 @@ pub(super) struct MultipartPart {
     /// `None` until there is a line of data.
     pub(super) content: Option<Range<usize>>,
 
-    /// The file name as supplied by the browser. The headers are read
-    /// before the part is known to be a file: a file name is what makes it
-    /// one.
-    pub(super) filename: Located,
-    /// The file name of the `filename*` parameter, percent-decoded. Where
-    /// it is set, it takes precedence over [`Self::filename`] (RFC 6266).
-    pub(super) filename_star: Located,
+    /// The `filename` parameter: the file name as supplied by the
+    /// browser.
+    pub(super) filename: Option<Located>,
+    /// The `filename*` parameter, percent-decoded.
+    pub(super) filename_star: Option<Located>,
     /// The charset and the language of the `filename*` parameter.
     pub(super) filename_charset: Located,
     pub(super) filename_language: Located,
@@ -112,10 +113,18 @@ impl MultipartPart {
         self.content.clone().unwrap_or_default()
     }
 
-    /// The name of the file of a file part: the one of `filename*` where
-    /// there is one (RFC 6266).
-    pub(super) fn file_name(&self) -> &Located {
-        if self.filename_star.value.is_empty() { &self.filename } else { &self.filename_star }
+    /// The name of the part (empty when its headers gave none).
+    pub(super) fn name(&self) -> &[u8] {
+        self.name.as_ref().map_or(b"", |name| &name.value)
+    }
+
+    /// The file name of the part: the one of `filename*` where there is
+    /// one, which takes precedence (RFC 6266), or the one of `filename`.
+    /// `None` when the part has no file name that is not empty: it is a
+    /// form field then, as the file input of a browser that nothing was
+    /// chosen for (`filename=""`).
+    pub(super) fn file_name(&self) -> Option<&Located> {
+        [&self.filename_star, &self.filename].into_iter().flatten().find(|name| !name.value.is_empty())
     }
 }
 
@@ -182,7 +191,7 @@ impl Multipart<'_> {
             }
         };
 
-        if mpp.name.value.is_empty() {
+        if mpp.name().is_empty() {
             return self.refuse_header(cx, "Multipart: Content-Disposition header missing name field.");
         }
 
@@ -197,7 +206,7 @@ impl Multipart<'_> {
         }
 
         // A file name is what makes a part a file.
-        if !mpp.file_name().value.is_empty() {
+        if mpp.file_name().is_some() {
             mpp.kind = PartKind::File { tmp_file: None };
         }
 

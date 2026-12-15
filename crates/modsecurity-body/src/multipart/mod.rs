@@ -36,6 +36,8 @@ mod content_type;
 mod part;
 mod tmp_file;
 
+#[cfg(test)]
+use part::Located;
 use part::{MultipartPart, PartKind, PartState};
 pub use tmp_file::TmpFile;
 
@@ -551,7 +553,7 @@ impl<'b> Multipart<'b> {
 
         // The header lines of the part go to `MULTIPART_PART_HEADERS`.
         for (at, line) in &mpp.header_lines {
-            cx.add(Entries::MultipartPartHeaders, &mpp.name.value, line, at.clone());
+            cx.add(Entries::MultipartPartHeaders, mpp.name(), line, at.clone());
             ms_dbg!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
         }
 
@@ -571,7 +573,7 @@ impl<'b> Multipart<'b> {
 
         // A part without a name: one whose headers did not end, before
         // the final boundary of a body that ends without a line break.
-        if mpp.name.value.is_empty() {
+        if mpp.name().is_empty() {
             self.flags.invalid_part = true;
             ms_dbg!(
                 cx,
@@ -587,8 +589,8 @@ impl<'b> Multipart<'b> {
                 cx,
                 9,
                 "Multipart: Added file part to the list: name \"{}\" file name \"{}\" (offset {}, length {})",
-                String::from_utf8_lossy(&mpp.name.value),
-                String::from_utf8_lossy(&mpp.file_name().value),
+                String::from_utf8_lossy(mpp.name()),
+                String::from_utf8_lossy(mpp.file_name().map_or(&b""[..], |name| &name.value)),
                 content.start,
                 content.len()
             ),
@@ -596,7 +598,7 @@ impl<'b> Multipart<'b> {
                 cx,
                 9,
                 "Multipart: Added part to the list: name \"{}\" (offset {}, length {})",
-                String::from_utf8_lossy(&mpp.name.value),
+                String::from_utf8_lossy(mpp.name()),
                 content.start,
                 content.len()
             ),
@@ -716,9 +718,10 @@ impl<'b> Multipart<'b> {
     fn report_parts(&self, cx: &mut dyn Context) {
         let mut files_combined_size: usize = 0;
         for part in &self.parts {
-            let name = &part.name.value;
+            let Some(part_name) = &part.name else { continue };
+            let name = &part_name.value;
             let content = part.content();
-            let PartKind::File { tmp_file } = &part.kind else {
+            let (PartKind::File { tmp_file }, Some(file_name)) = (&part.kind, part.file_name()) else {
                 let value = &self.body[content.clone()];
                 ms_dbg!(
                     cx,
@@ -732,13 +735,12 @@ impl<'b> Multipart<'b> {
                 continue;
             };
 
-            let file_name = part.file_name();
             if let Some(tmp) = tmp_file {
                 let path = tmp.path().as_bytes();
                 cx.add(Entries::FilesTmpNames, path, path, file_name.origin());
             }
             cx.add(Entries::Files, name, &file_name.value, file_name.origin());
-            cx.add(Entries::FilesNames, name, name, part.name.origin());
+            cx.add(Entries::FilesNames, name, name, part_name.origin());
             cx.add(Entries::FilesSizes, name, content.len().to_string().as_bytes(), content.clone());
 
             // The content of the file, when it was written to disk.
@@ -828,8 +830,8 @@ mod tests {
         let mut parser = Multipart::new(Uploads::default(), b"");
         for name in [&b"a"[..], b"b"] {
             let mut part = MultipartPart::default();
-            part.name.value = name.to_vec();
-            part.filename.value = b"f".to_vec();
+            part.name = Some(Located { value: name.to_vec(), at: 0 });
+            part.filename = Some(Located { value: b"f".to_vec(), at: 0 });
             part.kind = PartKind::File { tmp_file: None };
             part.content = Some(1..2_000_000_001);
             parser.parts.push(part);

@@ -7,8 +7,8 @@
 
 mod support;
 
-use modsecurity_body::multipart::{Entries, Uploads};
-use support::{Added, cases, parse, trace};
+use modsecurity_body::multipart::{Entries, Flag, Uploads};
+use support::{Added, CONTENT_TYPE, Recorder, cases, parse, trace};
 
 /// The cases with a different mistake in the headers of each part. Such
 /// a mistake ends the parsing, so each part is parsed as a body of its
@@ -74,7 +74,7 @@ fn an_origin_is_where_the_value_is() {
     .concat();
     let body = body.as_bytes();
     let uploads = Uploads { tmp_save_files: Some(true), ..Uploads::default() };
-    let cx = parse(b"multipart/form-data; boundary=XyZ", body, uploads, false);
+    let cx = parse(CONTENT_TYPE, body, uploads, false);
     let at = |entries, key| origins(&cx.added, body, entries, key);
 
     // A value of two lines, and one longer than the parser's buffer.
@@ -130,4 +130,48 @@ fn the_content_of_a_part_is_at_its_origin() {
         }
     }
     assert!(checked > 50, "{checked}");
+}
+
+/// What the parser reports for a body of one part with the
+/// Content-Disposition header `disposition` and the content `x`.
+fn part_with(disposition: &str) -> Recorder {
+    let body = format!("--XyZ\r\nContent-Disposition: {disposition}\r\n\r\nx\r\n--XyZ--\r\n");
+    parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false)
+}
+
+/// The value of the flag `flag`.
+fn flag(cx: &Recorder, flag: Flag) -> &[u8] {
+    let (_, value) = cx.flags.iter().rfind(|(f, _)| *f == flag).expect("the flag is set");
+    value
+}
+
+/// A parameter given twice is refused, and so it is when the first one
+/// is empty: a server that takes the first reads `filename=""` (a form
+/// field, whose content is an argument) where this parser, taking the
+/// second, would read a file (whose content is in no argument).
+#[test]
+fn a_parameter_given_twice_is_refused_also_after_an_empty_one() {
+    for disposition in [
+        "form-data; name=\"a\"; name=\"b\"",
+        "form-data; name=\"\"; name=\"b\"",
+        "form-data; name=\"a\"; filename=\"x\"; filename=\"y.php\"",
+        "form-data; name=\"a\"; filename=\"\"; filename=\"y.php\"",
+        "form-data; name=\"a\"; filename*=UTF-8''x; filename*=UTF-8''y.php",
+        "form-data; name=\"a\"; filename*=UTF-8''; filename*=UTF-8''y.php",
+    ] {
+        let cx = part_with(disposition);
+        let error = cx.error.as_deref().unwrap_or_default();
+        assert!(error.contains("Invalid Content-Disposition header"), "{disposition}: {error}");
+        assert_eq!(flag(&cx, Flag::MultipartDuplicatePartHeader), b"1", "{disposition}");
+        assert!(!cx.added.iter().any(|a| matches!(a.entries, Entries::Args | Entries::Files)), "{disposition}");
+    }
+
+    // One of each is a part as any other: `filename` and `filename*` are
+    // two parameters, and an empty file name is a form field (what a
+    // browser sends for a file input nothing was chosen for).
+    let cx = part_with("form-data; name=\"a\"; filename=\"x\"; filename*=UTF-8''y");
+    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartDuplicatePartHeader)), (None, &b"0"[..]));
+    let cx = part_with("form-data; name=\"a\"; filename=\"\"");
+    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartDuplicatePartHeader)), (None, &b"0"[..]));
+    assert!(cx.added.iter().any(|a| a.entries == Entries::Args && a.value == b"x"));
 }

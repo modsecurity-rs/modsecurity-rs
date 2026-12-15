@@ -2185,6 +2185,22 @@ semantics).
   `an_origin_is_where_the_value_is`,
   `the_content_of_a_part_is_at_its_origin`.
 
+- **Multipart: a parameter of Content-Disposition given twice is refused
+  also when the first one is empty** (2026-12-15). *C++ and before:* a
+  second `name`, `filename` or `filename*` was found by looking whether
+  the first had a value, so `filename=""; filename="x.php"` (and
+  `name=""; name="a"`) was accepted, with the second value. A server
+  that takes the first reads a form field there, whose content is an
+  argument; this parser read a file, whose content is in no argument
+  that a rule inspects. *Now:* the header is refused as any repeated
+  parameter is: `MULTIPART_DUPLICATE_PART_HEADER` and
+  `MULTIPART_STRICT_ERROR` are 1 and the body is in error
+  (`REQBODY_ERROR`). One `filename=""` is still a form field (what a
+  browser sends for a file input nothing was chosen for), and `filename`
+  with `filename*` is still one of each. *Why:* two readings of one
+  part. Regression test (crate `modsecurity-body`, `tests/multipart.rs`):
+  `a_parameter_given_twice_is_refused_also_after_an_empty_one`.
+
 ### Changes of the C++ library after 3.0.17 that are here too
 
 The C++ library's `v3/master` got 37 commits between 3.0.17 and
