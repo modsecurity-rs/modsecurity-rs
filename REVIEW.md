@@ -627,11 +627,12 @@ design items of every part. (INJ-1, INJ-4 and INJ-5 were fixed on
 
 For the owner to decide (they change what is refused, what a rule
 sees, a load error or the C API): BODY-1 (limits during the parse),
-VAR-1, TFN-1 to TFN-4, OP-1, OP-3, OP-5, OAS-6, ACT-6, COL-4, TX-1 with
+VAR-1, TFN-1 to TFN-4, OAS-6, ACT-6, COL-4, TX-1 with
 RS-3 (which configuration wins in a merge; E2), TX-9 (the mode of the
 serial log), CAPI-1, PAR-3, RS-7 and RS-8 (how a chain and a tag are
 named by exclusions), INJ-7 (the detections libinjection has and this
-detector narrowed) and INJ-8 (the license of the crate).
+detector narrowed) and INJ-8 (the license of the crate). OP-1, OP-3 and
+OP-5 were decided on 2026-12-16 (K8).
 
 ### K1. The challenge (`crates/modsecurity/src/challenge.rs`)
 
@@ -1027,6 +1028,50 @@ or "always matches" where a load error belongs.
 - Names: the rule's file is `file`, `config` and `config_file`; `tree`,
   `resf`, `ip_str`, `sequencial`; "Added RXL match".
 - Tests: `every_operator_is_built` takes an `Err` as built.
+
+A second review of the crate (2026-12-16, at `370a141`) confirmed the
+above (OP-2 stays fixed) and found more:
+
+- **OP-11. `never_matches_plain` took PCRE2's `[[:<:]]` and
+  `[[:>:]]` (word boundaries) for classes of characters**: `@rx
+  [[:<:]]admin[[:>:]]` skipped the plain value `admin`.
+- **OP-12. Client-sized side effects**: `@validateByteRange` records one
+  offset per bad byte (with OP-8).
+- **OP-13. `@validateDTD` and `@validateSchema` hold a lock for the whole
+  validation**: every transaction that evaluates the rule waits on it.
+- **OP-14. `@rbl` finds its provider by a substring of the zone**
+  (`nothttpbl.org.example` is httpbl), and resolves on the request path
+  with no timeout.
+- **OP-15. `@ipMatch` and `@geoLookup` do not unmap `::ffff:a.b.c.d`**,
+  `@rbl` does: `!@ipMatch 10.0.0.0/8` matches `::ffff:10.0.0.1`.
+- **OP-16. Without libxml2, `@validateDTD` and `@validateSchema` load and
+  match every value.**
+- Design: `Context` mixes read-only settings with what a match records
+  (and has an item that exists only with the `libxml2` feature);
+  `evaluate_negatable` stands for a third result; the operator table does
+  not enforce what it knows (parameter, availability) and four tables
+  name the operators; the match message shows the literal of some
+  operators, which is the parameter with its macros removed.
+
+Decided by the owner on 2026-12-16, each to be its own commit with an
+entry in `MIGRATION.md`:
+
+- OP-1: a macro in the parameter of an operator that does not expand it
+  is a load error.
+- OP-3: `@pmFromFile` drops a trailing `\r` and skips blank lines; other
+  spaces stay part of the phrase.
+- OP-5: invalid `@pm` content is a load error, and the phrases are split
+  before the hexadecimal is decoded.
+- OP-7: the threshold of `@fuzzyHash` is 1 to 100, and a line of its file
+  that is not a hash is a load error.
+- OP-8: `@rxGlobal` captures `TX:0` to `TX:9`. The offsets an operator
+  records are ranges inside the value, merged and bounded in number; past
+  the bound one range covers the first to the last, so that
+  `sanitizeMatchedBytes` hides no less than before.
+- OP-15: `@ipMatch` and `@geoLookup` unmap `::ffff:a.b.c.d`, after it is
+  checked what address nginx gives when it listens on both families.
+- OP-16: without libxml2, `@validateDTD` and `@validateSchema` are a load
+  error.
 
 ### K9. The engine: `variables/`, the embedding API, `utils/`; `modsecurity-types`, `modsecurity-compat`
 
