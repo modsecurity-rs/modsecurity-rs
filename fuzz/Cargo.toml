@@ -38,6 +38,17 @@ path = "../crates/modsecurity-transformations"
 [dependencies.libinjection]
 path = "../crates/libinjection"
 
+# The fingerprint target calls the readers of the nginx module directly.
+[dependencies.client-fingerprint]
+path = "../crates/client-fingerprint"
+
+[[bin]]
+name = "fingerprint"
+path = "fuzz_targets/fingerprint.rs"
+test = false
+doc = false
+bench = false
+
 [[bin]]
 name = "libinjection"
 path = "fuzz_targets/libinjection.rs"

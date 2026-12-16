@@ -140,6 +140,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
+name = "client-fingerprint"
+version = "0.1.0"
+dependencies = [
+ "md-5",
+ "sha2",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -800,6 +808,7 @@ name = "modsecurity-fuzz"
 version = "0.0.0"
 dependencies = [
  "arbitrary",
+ "client-fingerprint",
  "libfuzzer-sys",
  "libinjection",
  "modsecurity",
