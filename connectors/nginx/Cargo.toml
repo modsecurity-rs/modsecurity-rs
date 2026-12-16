@@ -29,5 +29,7 @@ ddebug = []
 # nginx bindings (of ngx-rust); NGINX_SOURCE_DIR / NGINX_BUILD_DIR select
 # the nginx tree the module is built for.
 nginx-sys = "0.5.0"
+# What the nginx modules here share.
+nginx-common = { path = "../nginx-common" }
 # The libmodsecurity Rust port, linked in directly.
 modsecurity = { path = "../../crates/modsecurity" }

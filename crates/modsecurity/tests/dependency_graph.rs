@@ -3,7 +3,8 @@
 //! design: the crates at the bottom (`native`, `codec`, `types`) depend on
 //! no other crate of the workspace, the crates that hold rule logic do not
 //! see the engine, and the connectors and the C API depend on the engine
-//! only. A change to it is a change to this table, made on purpose.
+//! only (the nginx one on nginx-common too). A change to it is a change to
+//! this table, made on purpose.
 //!
 //! Dev-dependencies are not checked: a test may compare with anything.
 
@@ -40,7 +41,8 @@ const GRAPH: &[(&str, &[&str])] = &[
         ],
     ),
     ("modsecurity-capi", &["modsecurity"]),
-    ("modsecurity-nginx", &["modsecurity"]),
+    ("nginx-common", &[]),
+    ("modsecurity-nginx", &["modsecurity", "nginx-common"]),
     ("modsecurity-axum-example", &["modsecurity"]),
 ];
 

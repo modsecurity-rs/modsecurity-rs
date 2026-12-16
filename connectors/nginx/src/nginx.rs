@@ -31,14 +31,9 @@ use nginx_sys::{
     ngx_http_complex_value_t, ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases,
     ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request, ngx_http_max_module, ngx_http_read_client_request_body,
     ngx_http_request_t, ngx_http_special_response_handler, ngx_http_time, ngx_http_variable_value_t, ngx_inet_get_port,
-    ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_log_error_core, ngx_log_t, ngx_module_t, ngx_pcalloc, ngx_pnalloc,
-    ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_module_t, ngx_pcalloc, ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t,
+    ngx_table_elt_t, ngx_uint_t,
 };
-
-/// `s` as nginx sees it through a C string: up to its first NUL byte.
-pub fn c_str(s: &[u8]) -> &[u8] {
-    s.iter().position(|&c| c == 0).map_or(s, |end| &s[..end])
-}
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
 /// `sizeof("unix:") - 1 + NGX_UNIX_ADDRSTRLEN`, where `NGX_UNIX_ADDRSTRLEN`
@@ -46,80 +41,12 @@ pub fn c_str(s: &[u8]) -> &[u8] {
 const NGX_SOCKADDR_STRLEN: usize =
     5 + core::mem::size_of::<nginx_sys::sockaddr_un>() - core::mem::offset_of!(nginx_sys::sockaddr_un, sun_path);
 
-/// The bytes of an `ngx_str_t` (empty for a null one).
-pub fn bytes(s: &ngx_str_t) -> &[u8] {
-    if s.len == 0 || s.data.is_null() { &[] } else { s.as_bytes() }
-}
+pub use nginx_common::{Log, bytes, c_str, cycle_log, ngx_string, pool_move};
 
-/// An nginx log (`r->connection->log`), or none.
-#[derive(Clone, Copy)]
-pub struct Log(*mut ngx_log_t);
-
-// SAFETY: the pointer is only dereferenced on the worker thread that owns
-// the request (the engine calls the log callback synchronously from the
-// transaction methods the connector invokes); `Send` is only needed because
-// the transaction's callback data must be `Send`.
-unsafe impl Send for Log {}
-
-impl Log {
-    /// The log `log` points to.
-    ///
-    /// # Safety
-    /// `log` must be null, or valid for as long as this value is used.
-    pub unsafe fn new(log: *mut ngx_log_t) -> Self {
-        Log(log)
-    }
-
-    /// Whether messages of `level` are written (the log's level is at least
-    /// as verbose).
-    pub fn enabled(self, level: ngx_uint_t) -> bool {
-        // SAFETY: a valid log, by the contract of `new`.
-        !self.0.is_null() && level <= unsafe { (*self.0).log_level }
-    }
-
-    /// `ngx_log_error(level, log, 0, "%s", msg)`: logs a byte string
-    /// (truncated at the first NUL, like the C string it replaces).
-    pub fn error(self, level: ngx_uint_t, msg: &[u8]) {
-        if !self.enabled(level) {
-            return;
-        }
-        let mut c = c_str(msg).to_vec();
-        c.push(0);
-        // SAFETY: "%s" with one NUL terminated string argument.
-        unsafe { ngx_log_error_core(level, self.0, 0, c"%s".as_ptr(), c.as_ptr() as *const c_void) };
-    }
-}
-
-/// Runs `f`, the body of a function nginx calls. A panic in `f` does not
-/// unwind into nginx (which aborts the worker process): it is logged on
-/// `log`, naming `handler`, and `on_panic` gives the result instead.
+/// [`nginx_common::catch_panic`] for a handler of this module, which the
+/// log message names.
 pub fn catch_panic<T>(log: Log, handler: &str, on_panic: impl FnOnce() -> T, f: impl FnOnce() -> T) -> T {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-        Ok(v) => v,
-        Err(payload) => {
-            let message = payload
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("no message");
-            log.error(
-                nginx_sys::NGX_LOG_ERR as ngx_uint_t,
-                format!("ModSecurity: internal error in {handler}: {message}").as_bytes(),
-            );
-            on_panic()
-        }
-    }
-}
-
-/// The log of the running cycle (`ngx_cycle->log`), for code that has no
-/// request or configuration at hand.
-pub fn cycle_log() -> Log {
-    // SAFETY: nginx sets ngx_cycle before it loads modules, and the log of a
-    // cycle lives as long as the cycle.
-    unsafe {
-        let cycle = ptr::read_volatile(ptr::addr_of!(nginx_sys::ngx_cycle));
-        Log::new(if cycle.is_null() { ptr::null_mut() } else { (*cycle).log })
-    }
+    nginx_common::catch_panic(log, format_args!("ModSecurity: internal error in {handler}"), on_panic, f)
 }
 
 /// A buffer of a chain: its data, and whether it is the last of the body.

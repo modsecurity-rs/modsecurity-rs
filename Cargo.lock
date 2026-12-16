@@ -1696,6 +1696,7 @@ name = "modsecurity-nginx"
 version = "1.0.4"
 dependencies = [
  "modsecurity",
+ "nginx-common",
  "nginx-sys",
 ]
 
@@ -1764,6 +1765,13 @@ name = "modsecurity-types"
 version = "3.0.17"
 dependencies = [
  "smallvec",
+]
+
+[[package]]
+name = "nginx-common"
+version = "0.0.0"
+dependencies = [
+ "nginx-sys",
 ]
 
 [[package]]
