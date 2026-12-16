@@ -41,6 +41,8 @@ mod pm_from_file;
 mod rbl;
 mod rx;
 mod seclang;
+#[cfg(test)]
+mod side_effects;
 #[cfg(feature = "ssdeep")]
 mod ssdeep;
 mod str_eq;
