@@ -34,11 +34,13 @@ pub fn never_matches_plain(pattern: &[u8]) -> bool {
 /// Whether `regex-syntax` may read a character class of `pattern` as
 /// something smaller than PCRE2 does: a class inside a class (`[a[b]]`,
 /// to PCRE2 the class `[a[b]` and a `]`) and the set operators (`&&`,
-/// `--`, `~~`, to PCRE2 the characters). POSIX classes (`[[:alpha:]]`)
-/// mean the same to both. And any class of an expression that turns the
-/// verbose mode on (`(?x)`), in which `regex-syntax` skips the spaces and
-/// the `#` comments inside a class too, and PCRE2 outside of classes
-/// only: `(?x)[ -~]` is `[-~]` to the first.
+/// `--`, `~~`, to PCRE2 the characters). The POSIX classes both have
+/// (`[[:alpha:]]`) mean the same to both; PCRE2 has two more, which are
+/// assertions (`[[:<:]]`, [`is_posix_class`]). And any class of an
+/// expression that turns the verbose mode on (`(?x)`), in which
+/// `regex-syntax` skips the spaces and the `#` comments inside a class
+/// too, and PCRE2 outside of classes only: `(?x)[ -~]` is `[-~]` to the
+/// first.
 fn reads_differently(pattern: &str) -> bool {
     let bytes = pattern.as_bytes();
     let mut i = 0;
@@ -57,8 +59,8 @@ fn reads_differently(pattern: &str) -> bool {
                 }
             }
             b'[' if bytes.get(i + 1) == Some(&b':') => match pattern[i + 2..].find(":]") {
-                Some(end) => i += 2 + end + 1,
-                None => return true,
+                Some(end) if is_posix_class(&pattern[i + 2..i + 2 + end]) => i += 2 + end + 1,
+                _ => return true,
             },
             b'[' => return true,
             b']' => in_class = false,
@@ -69,6 +71,17 @@ fn reads_differently(pattern: &str) -> bool {
         i += 1;
     }
     false
+}
+
+/// Whether `[:name:]` is a POSIX class that both read as the same set of
+/// bytes (`alpha`, `^alpha`, ...). Others are not: `[:<:]` and `[:>:]` are
+/// the start and end of a word to PCRE2 and characters to `regex-syntax`.
+fn is_posix_class(name: &str) -> bool {
+    const BOTH: [&str; 14] = [
+        "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper",
+        "word", "xdigit",
+    ];
+    BOTH.contains(&name.strip_prefix('^').unwrap_or(name))
 }
 
 /// Whether what follows a `(` is a group of flags with `x` among them
@@ -119,6 +132,8 @@ mod tests {
             r"(?i)(?:a|b)+=",
             r#"[\x5c'"]+"#,
             r"[[:punct:]]x",
+            r"[[:^alnum:]]",
+            r"[[:space:][:punct:]]+",
             r"x{2,3}-",
         ] {
             assert!(never_matches_plain(needs_more.as_bytes()), "{needs_more}");
@@ -157,6 +172,10 @@ mod tests {
             r"(?x)^[ -~]+$", // to PCRE2 the class has the space; verbose mode skips it for `regex-syntax`
             r"(?ix) [ -~] <", // (which would read `[-~]`, no letter or digit)
             r"a(?x: [ -~])<",
+            r"[[:<:]]admin[[:>:]]", // to PCRE2 `\badmin\b`; to `regex-syntax` a class of `:` and `<`
+            r"[[:>:]]-",
+            r"[[:^<:]]-",
+            r"[[:alpha]]-", // no `:]`
         ] {
             assert!(!never_matches_plain(undecided.as_bytes()), "{undecided}");
         }
@@ -226,6 +245,14 @@ mod tests {
             r"[\w-]",
             "[[:alpha:]]",
             "[[:punct:]]",
+            "[[:^alpha:]]",
+            "[[:word:]]",
+            "[[:digit:][:punct:]]",
+            // PCRE2's word boundaries, which `regex-syntax` reads as a
+            // class of `:`, `<` or `>`.
+            "[[:<:]]",
+            "[[:>:]]",
+            "[[:foo:]]",
             "[]a]",
             "[^]a]",
             r"\x41",

@@ -39,6 +39,7 @@ fn the_rules_that_skip_plain_values() {
         SecRule ARGS "@rx ^$" "id:17,phase:1,deny"
         SecRule ARGS "!@detectSQLi" "id:18,phase:1,deny"
         SecRule ARGS "@detectXSS" "id:19,phase:1,deny,t:base64Decode"
+        SecRule ARGS "@rx [[:<:]]admin[[:>:]]" "id:20,phase:1,deny"
     "#;
     assert_eq!(skipping(conf), [1, 2, 3, 4, 5]);
 }
@@ -73,6 +74,7 @@ fn a_transaction_cannot_tell() {
         SecRule ARGS|ARGS_NAMES "@detectSQLi" "id:9,phase:2,pass,log,capture,setvar:tx.sqli=%{tx.0}"
         SecRule ARGS|ARGS_NAMES "@detectXSS" "id:10,phase:2,pass,log,t:htmlEntityDecode,setvar:tx.xss=+1"
         SecRule ARGS "!@detectXSS" "id:11,phase:2,pass,log,setvar:tx.inert=+1"
+        SecRule ARGS "@rx [[:<:]]admin[[:>:]]" "id:12,phase:2,pass,log,setvar:tx.admin=+1"
         SecRule TX:score "@ge 5" "id:8,phase:2,deny,status:403"
     "#;
     let (gated, every) = (load(conf), load(&with_every_value(conf)));
@@ -84,6 +86,7 @@ fn a_transaction_cannot_tell() {
         "a=&b=%20&=c&d",
         "%3Cscript=1&a=10-20&ab=3-4",
         "a=1%27+OR+%271%27%3D%271&b=1union&select=x+onerror%3Dalert(1)&c=union",
+        "u=admin&v=admin+x",
     ] {
         let scenario = Scenario {
             uri: "/form?q=plain&r=not%20plain",

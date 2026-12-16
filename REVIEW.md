@@ -1032,9 +1032,10 @@ or "always matches" where a load error belongs.
 A second review of the crate (2026-12-16, at `370a141`) confirmed the
 above (OP-2 stays fixed) and found more:
 
-- **OP-11. `never_matches_plain` took PCRE2's `[[:<:]]` and
+- **OP-11 (fixed). `never_matches_plain` took PCRE2's `[[:<:]]` and
   `[[:>:]]` (word boundaries) for classes of characters**: `@rx
-  [[:<:]]admin[[:>:]]` skipped the plain value `admin`.
+  [[:<:]]admin[[:>:]]` skipped the plain value `admin`. Only the POSIX
+  names both libraries have are read through now.
 - **OP-12. Client-sized side effects**: `@validateByteRange` records one
   offset per bad byte (with OP-8).
 - **OP-13. `@validateDTD` and `@validateSchema` hold a lock for the whole
