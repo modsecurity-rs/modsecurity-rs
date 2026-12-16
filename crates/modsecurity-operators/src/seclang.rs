@@ -115,7 +115,7 @@ fn built(op: Result<impl Operator + 'static, String>) -> Result<Box<dyn Operator
 
 use crate::*;
 
-static OPERATORS: &[OperatorSpec] = &[
+pub(crate) static OPERATORS: &[OperatorSpec] = &[
     with_param("beginsWith", |p, _, _| ready(begins_with::BeginsWith::new(p))),
     with_param("contains", |p, _, _| ready(contains::Contains::new(p))),
     with_param("containsWord", |p, _, _| ready(contains_word::ContainsWord::new(p))),

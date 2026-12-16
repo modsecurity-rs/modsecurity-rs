@@ -46,6 +46,8 @@ mod ssdeep;
 mod str_eq;
 mod str_match;
 mod unconditional_match;
+#[cfg(test)]
+mod upstream_vectors;
 mod validate_byte_range;
 mod validate_dtd;
 mod validate_schema;

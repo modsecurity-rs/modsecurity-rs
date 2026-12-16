@@ -56,3 +56,5 @@ modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
 libc = "0.2"
 # Seeded generated inputs for the tests that compare two implementations.
 rand = "0.9"
+# The test vectors of the original project (`test/vectors/read.rs`).
+serde_json = "1"
