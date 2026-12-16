@@ -125,31 +125,38 @@ fn the_text_logs_follow_part_h() {
 #[test]
 fn the_match_and_the_reference_are_masked_whole() {
     let ms = ModSecurity::new();
-    let mut rules = RulesBuilder::new();
-    rules
-        .load(
-            "SecRuleEngine On\nSecAuditLogFormat JSON\n\
-             SecRule ARGS:pin \"@streq 4321\" \"id:1,phase:1,pass,log,msg:'PIN'\"\n\
-             SecRule ARGS:copy \"@streq %{ARGS.token}\" \"id:2,phase:1,pass,log,msg:'Copy'\"\n\
-             SecRule ARGS_NAMES \"@rx ^secret-name$\" \"id:3,phase:1,pass,log,msg:'Name'\"",
-        )
-        .unwrap();
-    rules.load(&format!("SecAuditLogEncryptionKey {DATA}x25519-public.pem\nSecAuditLogEncryptedParts BH")).unwrap();
-    let rules = rules.build();
-    let mut t = Transaction::with_id(&ms, &rules, "tx-masked", None);
-    t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
-    t.process_uri(b"/?pin=4321&token=secret-token&copy=secret-token&secret-name=1", b"GET", b"1.1");
-    t.process_request_headers();
-    t.process_logging();
-    assert_eq!(t.outcome.rule_messages.len(), 3);
-    // B too: the values are in the query string.
-    let entry = json(&t, "ABHZ");
-    let lines: Vec<String> = t.outcome.rule_messages.iter().map(|m| m.error_log(&t)).collect();
-    for secret in ["4321", "secret-token", "secret-name", "v5,4", "pin"] {
+    // The entry and the error log lines: B too, as the values are in the
+    // query string.
+    let logged = |encryption: &str| {
+        let mut rules = RulesBuilder::new();
+        rules
+            .load(
+                "SecRuleEngine On\nSecAuditLogFormat JSON\n\
+                 SecRule ARGS:secret-pin \"@streq pin-4321\" \"id:1,phase:1,pass,log,msg:'PIN'\"\n\
+                 SecRule ARGS:copy \"@streq %{ARGS.token}\" \"id:2,phase:1,pass,log,msg:'Copy'\"\n\
+                 SecRule ARGS_NAMES \"@rx ^secret-name$\" \"id:3,phase:1,pass,log,msg:'Name'\"",
+            )
+            .unwrap();
+        rules.load(&encryption.replace("KEYS/", DATA)).unwrap();
+        let rules = rules.build();
+        let mut t = Transaction::with_id(&ms, &rules, "tx-masked", None);
+        t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
+        t.process_uri(b"/?secret-pin=pin-4321&token=secret-token&copy=secret-token&secret-name=1", b"GET", b"1.1");
+        t.process_request_headers();
+        t.process_logging();
+        assert_eq!(t.outcome.rule_messages.len(), 3);
+        let lines: Vec<String> = t.outcome.rule_messages.iter().map(|m| m.error_log(&t)).collect();
+        (json(&t, "ABHZ"), lines.join("\n"))
+    };
+    let (entry, lines) = logged("SecAuditLogEncryptionKey KEYS/x25519-public.pem\nSecAuditLogEncryptedParts BH");
+    let (plain_entry, plain_lines) = logged("");
+    // None of them can be in the sealed entry by chance: each has a
+    // character that is not in base64.
+    for secret in ["pin-4321", "secret-token", "secret-name", "secret-pin", "v17,8"] {
         assert!(!entry.contains(secret), "{secret} in {entry}");
-        for line in &lines {
-            assert!(!line.contains(secret), "{secret} in {line}");
-        }
+        assert!(!lines.contains(secret), "{secret} in {lines}");
+        assert!(plain_entry.contains(secret), "{secret} not in {plain_entry}");
+        assert!(plain_lines.contains(secret), "{secret} not in {plain_lines}");
     }
     for id in ["1", "2", "3"] {
         assert!(
