@@ -1,8 +1,9 @@
 #!/bin/sh
-# Builds what test/nginx/smoke.sh, test/nginx/stress.sh and
-# test/nginx/http3.sh need: an nginx with the modules they use, and the
-# connector for that nginx. CI runs it (.github/workflows/ci.yml); by hand
-# it is the short way to the three tests.
+# Builds what test/nginx/smoke.sh, test/nginx/stress.sh,
+# test/nginx/http3.sh and test/nginx/fingerprint.sh need: an nginx with the
+# modules they use, and the connector and the fingerprint module for it. CI
+# runs it (.github/workflows/ci.yml); by hand it is the short way to the
+# tests.
 #
 # It needs curl, a C compiler, make, the headers of PCRE2, zlib and OpenSSL
 # (libpcre2-dev, zlib1g-dev, libssl-dev), and what the connector needs.
@@ -14,8 +15,8 @@
 #   WORK_DIR       where everything goes (default target/nginx-test)
 #
 # An nginx that is built already (same version, same options) is kept.
-# What is printed sets NGINX_BIN, MODULE_SO and ACCESS_MODULE_SO (a module
-# of the smoke test, test/nginx/access-module):
+# What is printed sets NGINX_BIN, MODULE_SO, FINGERPRINT_MODULE_SO and
+# ACCESS_MODULE_SO (a module of the smoke test, test/nginx/access-module):
 #   eval "$(sh test/nginx/build.sh)"
 #   sh test/nginx/smoke.sh && bash test/nginx/stress.sh && sh test/nginx/http3.sh
 set -eu
@@ -31,6 +32,7 @@ fi
 options="--with-compat --with-threads --with-http_ssl_module --with-http_v2_module
     --with-http_v3_module --with-http_realip_module --with-http_auth_request_module --with-http_sub_module
     --with-http_addition_module --with-http_gunzip_module
+    --with-stream --with-stream_ssl_module
     --add-dynamic-module=$here/access-module"
 
 mkdir -p "$work"
@@ -60,11 +62,12 @@ if [ ! -x "$objs/nginx" ] || [ "$(cat "$stamp" 2> /dev/null)" != "$options" ]; t
     printf '%s\n' "$options" > "$stamp"
 fi
 
-# The connector, for that nginx; apart from the other builds of the
+# The two modules, for that nginx; apart from the other builds of the
 # workspace, which are for the nginx that nginx-sys ships.
 CARGO_TARGET_DIR="$work/cargo" NGINX_SOURCE_DIR="$source" NGINX_BUILD_DIR="$objs" \
-    cargo build --release -p modsecurity-nginx >&2
+    cargo build --release -p modsecurity-nginx -p nginx-fingerprint >&2
 
 echo "export NGINX_BIN=$objs/nginx"
 echo "export ACCESS_MODULE_SO=$objs/ngx_http_test_ok_access_module.so"
 echo "export MODULE_SO=$work/cargo/release/libngx_http_modsecurity_module.so"
+echo "export FINGERPRINT_MODULE_SO=$work/cargo/release/libngx_ssl_fingerprint_module.so"

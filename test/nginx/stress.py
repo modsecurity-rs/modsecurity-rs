@@ -646,7 +646,7 @@ def probe_threads(port, rng):
 
 
 def probe_fp(port, rng):
-    # The TLS and HTTP/2 fingerprints of nginx-ssl-fingerprint: nginx has
+    # The TLS and HTTP/2 fingerprints of the fingerprint module: nginx has
     # them, and a rule that reads them as TX variables matches.
     curl = ["curl", "-s", "-k", "--http2", "--max-time", str(TIMEOUT), "-o", "/dev/null"]
     base = "https://127.0.0.1:%d" % TLS_PORT

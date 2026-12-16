@@ -26,10 +26,11 @@
 #              and (for the HTTP/2 part) --with-http_v2_module
 #   MODULE_SO  the connector, built against that nginx
 # What nginx has more is used too: TLS (--with-http_ssl_module), sub_filter,
-# add_before_body, a thread pool, nginx-ssl-fingerprint.
-# Optional: SECONDS_TO_RUN (30), THREADS (16), SEED (1), RELOADS (3),
-# WORK_DIR (target/nginx-stress), PORT (18309; the backend is PORT + 1 and
-# TLS PORT + 2),
+# add_before_body, a thread pool.
+# Optional: FINGERPRINT_MODULE_SO (the fingerprint module, built against
+# that nginx: used with the connector, over TLS), SECONDS_TO_RUN (30),
+# THREADS (16), SEED (1), RELOADS (3), WORK_DIR (target/nginx-stress),
+# PORT (18309; the backend is PORT + 1 and TLS PORT + 2),
 # VALGRIND=1 (one worker in the foreground under valgrind: slow, so fewer
 # threads are a good idea), KEEP=1 (leave the work directory).
 set -u
@@ -122,9 +123,12 @@ if has threads; then
     extra="$extra location /threads/ { alias $work/html/static/; aio threads; sendfile off; output_buffers 2 16k; }"
     kinds="$kinds,threads"
 fi
-# nginx-ssl-fingerprint (the Docker image has it): the fingerprints of the
-# client as nginx variables, which reach the rules as TX variables.
-if "$NGINX_BIN" -V 2>&1 | grep -q ssl-fingerprint && [ -n "$tls" ] && [ -n "$http2" ]; then
+# The fingerprint module: the fingerprints of the client as nginx
+# variables, which reach the rules as TX variables.
+load_fingerprint=
+if [ -n "${FINGERPRINT_MODULE_SO:-}" ] && [ -n "$tls" ] && [ -n "$http2" ]; then
+    cp "$FINGERPRINT_MODULE_SO" "$work/ngx_ssl_fingerprint_module.so"
+    load_fingerprint="load_module $work/ngx_ssl_fingerprint_module.so;"
     extra="$extra location /fp/ { modsecurity_tx_var ja4 \$http_ssl_ja4; modsecurity_tx_var h2fp \$http2_fingerprint; add_header X-FP \"ja4=\$http_ssl_ja4 h2=\$http2_fingerprint\"; proxy_pass http://backend; }"
     kinds="$kinds,fp"
 fi
@@ -137,6 +141,7 @@ fi
 
 cat > "$work/nginx.conf" <<NGX
 load_module $work/ngx_http_modsecurity_module.so;
+$load_fingerprint
 $process
 pid $work/nginx.pid;
 error_log $work/logs/error.log info;

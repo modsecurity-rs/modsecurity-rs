@@ -65,7 +65,7 @@ jobs:
   # serves on a loopback port).
   others:
     runs-on: ubuntu-latest
-    name: nginx connector, axum example, fuzz targets
+    name: nginx modules, axum example, fuzz targets
     steps:
       - uses: actions/checkout@v4
       # The engine's libraries (as above), and what nginx-sys's `vendored`
@@ -94,6 +94,8 @@ jobs:
         run: cargo clippy -p modsecurity-nginx --features nginx-sys/vendored --all-targets -- -D warnings
       - name: clippy (nginx connector, all features)
         run: cargo clippy -p modsecurity-nginx --features nginx-sys/vendored --all-features --all-targets -- -D warnings
+      - name: clippy (nginx fingerprint module)
+        run: cargo clippy -p nginx-fingerprint --features nginx-sys/vendored --all-targets -- -D warnings
       - name: clippy (axum example)
         run: cargo clippy -p modsecurity-axum-example --all-targets -- -D warnings
       - name: test (axum example)
@@ -104,15 +106,16 @@ jobs:
         working-directory: fuzz
         run: cargo check --bins
 
-  # The connector in an nginx: test/nginx/build.sh builds an nginx and the
-  # connector for it, test/nginx/smoke.sh checks one request at a time,
+  # The modules in an nginx: test/nginx/build.sh builds an nginx and the
+  # modules for it, test/nginx/smoke.sh checks one request at a time,
   # test/nginx/bypass.sh that a denied request or response does not get
   # through by another directive of nginx, test/nginx/stress.sh concurrent
-  # clients, abuse and reloads, and test/nginx/http3.sh HTTP/3. The logs of
-  # a test that failed are kept with the run.
+  # clients, abuse and reloads, test/nginx/http3.sh HTTP/3, and
+  # test/nginx/fingerprint.sh the fingerprint module. The logs of a test
+  # that failed are kept with the run.
   nginx:
     runs-on: ubuntu-latest
-    name: nginx connector in nginx (smoke, bypass, stress and HTTP/3 tests)
+    name: nginx modules in nginx (smoke, bypass, stress, HTTP/3 and fingerprint tests)
     steps:
       - uses: actions/checkout@v4
       # The engine's libraries, and what nginx is built with.
@@ -129,7 +132,7 @@ jobs:
             target/nginx-test
           key: cargo-${{ runner.os }}-nginx-${{ hashFiles('Cargo.lock', 'test/nginx/build.sh') }}
           restore-keys: cargo-${{ runner.os }}-nginx-
-      - name: build nginx and the connector
+      - name: build nginx and the modules
         run: sh test/nginx/build.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - name: smoke test
         run: sh test/nginx/smoke.sh
@@ -148,6 +151,8 @@ jobs:
           python3 -m venv target/http3-venv
           target/http3-venv/bin/pip install --quiet aioquic
           PYTHON=target/http3-venv/bin/python sh test/nginx/http3.sh
+      - name: fingerprint test
+        run: PYTHON=target/http3-venv/bin/python sh test/nginx/fingerprint.sh
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -157,4 +162,5 @@ jobs:
             target/nginx-bypass/logs
             target/nginx-stress/logs
             target/nginx-http3/logs
+            target/nginx-fingerprint/logs
           if-no-files-found: ignore

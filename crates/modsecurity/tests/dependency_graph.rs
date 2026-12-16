@@ -2,9 +2,10 @@
 //! metadata` gives them, are the ones below. The graph is part of the
 //! design: the crates at the bottom (`native`, `codec`, `types`) depend on
 //! no other crate of the workspace, the crates that hold rule logic do not
-//! see the engine, and the connectors and the C API depend on the engine
-//! only (the nginx one on nginx-common too). A change to it is a change to
-//! this table, made on purpose.
+//! see the engine, the connectors and the C API depend on the engine only
+//! (and the nginx modules on what they share), and the fingerprint module
+//! does not see the engine. A change to it is a change to this table, made
+//! on purpose.
 //!
 //! Dev-dependencies are not checked: a test may compare with anything.
 
@@ -44,6 +45,7 @@ const GRAPH: &[(&str, &[&str])] = &[
     ("modsecurity-capi", &["modsecurity"]),
     ("nginx-common", &[]),
     ("modsecurity-nginx", &["modsecurity", "nginx-common"]),
+    ("nginx-fingerprint", &["client-fingerprint", "nginx-common"]),
     ("modsecurity-axum-example", &["modsecurity"]),
 ];
 

@@ -182,7 +182,8 @@ modsecurity_tx_var
 Gives the rules a value from nginx as `TX:<key>`, as if a
 `setvar:tx.<key>=<value>` action had set it. The value may contain nginx
 variables, so the rules can use what nginx knows and the request alone does
-not, such as a TLS fingerprint.
+not, such as a TLS fingerprint (here the one of
+[nginx-fingerprint](../nginx-fingerprint/README.md)).
 
 The directive may be given several times, one per variable:
 

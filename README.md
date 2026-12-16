@@ -96,6 +96,11 @@ Two ways:
   one `.so` with the engine inside it, and the same `modsecurity*`
   directives. See [connectors/nginx/README.md](connectors/nginx/README.md).
 
+Beside it, `connectors/nginx-fingerprint` gives the JA3, JA4 and HTTP/2
+fingerprints of clients as nginx variables, without a patch to nginx or
+OpenSSL. See
+[connectors/nginx-fingerprint/README.md](connectors/nginx-fingerprint/README.md).
+
 ### From Rust
 
 ```rust

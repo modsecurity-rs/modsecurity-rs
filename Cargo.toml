@@ -16,13 +16,14 @@ members = [
     "crates/client-fingerprint",
     "connectors/nginx",
     "connectors/nginx-common",
+    "connectors/nginx-fingerprint",
     "examples/axum",
 ]
 # The members in connectors/ need an nginx source/build tree
 # (NGINX_SOURCE_DIR, NGINX_BUILD_DIR) to build, so plain `cargo
 # build`/`cargo test` skip them; build them with `cargo build --release -p
-# modsecurity-nginx`. The axum example is skipped too (it pulls in axum and
-# tokio): `cargo test -p modsecurity-axum-example`.
+# modsecurity-nginx -p nginx-fingerprint`. The axum example is skipped too
+# (it pulls in axum and tokio): `cargo test -p modsecurity-axum-example`.
 default-members = [
     "crates/modsecurity",
     "crates/libinjection",

@@ -1783,6 +1783,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nginx-fingerprint"
+version = "0.1.0"
+dependencies = [
+ "client-fingerprint",
+ "nginx-common",
+ "nginx-sys",
+]
+
+[[package]]
 name = "nginx-sys"
 version = "0.5.0"
 dependencies = [

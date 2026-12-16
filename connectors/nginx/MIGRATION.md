@@ -12,7 +12,7 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
 | `src/ngx_http_modsecurity_header_filter.c` | `src/header_filter.rs` |
 | `src/ngx_http_modsecurity_body_filter.c` | `src/body_filter.rs` |
 | `src/ngx_http_modsecurity_log.c` | `src/log.rs` |
-| the accesses to nginx's structures, throughout the C files | `src/nginx.rs` (`Request`, `Log`, `Buffers`) |
+| the accesses to nginx's structures, throughout the C files | `src/nginx.rs` (`Request`, `Buffers`), and `connectors/nginx-common` for what the fingerprint module uses too (`Log`, `catch_panic`, `pool_move`) |
 | `config` (nginx build glue) | `Cargo.toml` + `build.rs` (ngx-rust / nginx-sys) |
 | `src/ddebug.h` | the `ddebug` cargo feature (rule set dumps while merging) |
 
