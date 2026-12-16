@@ -2485,8 +2485,9 @@ GPL-2.0-or-later licence, which would make the library and the nginx
 module GPL.
 
 The module's tests compare it with libfuzzy (through
-`modsecurity_native::testing`, the `libfuzzy` feature, which only they
-enable): the hashes of values of every length to 2000 bytes and of
+`modsecurity_native::testing`, the `libfuzzy` feature, which only the
+`compare-libfuzzy` feature of the operators enables, so that the tests
+need libfuzzy only when asked to; `--all-features` does): the hashes of values of every length to 2000 bytes and of
 generated values to 400 KB, the scores of similar, re-sized and unrelated
 values and of hash file lines (`hash,"file"`, `\r`), and the answers to
 40,000 generated malformed hashes. A wider run of the same comparison

@@ -13,6 +13,10 @@ publish = false
 libxml2 = ["modsecurity-native/libxml2"]
 # @fuzzyHash (ssdeep, in Rust: the `ssdeep` module).
 ssdeep = []
+# The tests that compare the `ssdeep` module with libfuzzy, the C library
+# of ssdeep, which must be installed (`--all-features` turns them on, as
+# CI does). Without it the module is checked by the cases they gave.
+compare-libfuzzy = ["ssdeep", "modsecurity-native/libfuzzy"]
 regex-dollar-endonly = []
 # @geoLookup with MaxMind databases (without it no database opens).
 maxmind = ["dep:maxminddb"]
@@ -45,9 +49,9 @@ ipnet = "2"
 maxminddb = { version = "0.32", optional = true }
 
 [dev-dependencies]
-# inet_pton, which the address parsers of @ipMatch are compared with, and
-# libfuzzy, which the ssdeep module is compared with.
-modsecurity-native = { path = "../modsecurity-native", features = ["testing", "libfuzzy"] }
+# inet_pton, which the address parsers of @ipMatch are compared with
+# (libfuzzy too, with `compare-libfuzzy`).
+modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
 # The address families of inet_pton.
 libc = "0.2"
 # Seeded generated inputs for the tests that compare two implementations.

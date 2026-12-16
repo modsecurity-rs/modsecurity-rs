@@ -6,7 +6,8 @@
 //! hashing", DFRWS 2006, and the ssdeep documentation), and checked against
 //! libfuzzy, the C library of ssdeep 2.14, on generated inputs: the same
 //! hashes, the same scores, and the same answers to malformed hashes
-//! (`tests` here, with libfuzzy from `modsecurity_native::testing`).
+//! (`compared_with_libfuzzy` here, with libfuzzy from
+//! `modsecurity_native::testing`, when the `compare-libfuzzy` feature is on).
 //!
 //! A hash is `blocksize:digest1:digest2`. A rolling hash of the last seven
 //! bytes ends a piece of the input wherever its value, at the block size,
@@ -312,6 +313,73 @@ pub(crate) fn compare(x: &[u8], y: &[u8]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
+
+    /// `n` words of a request, picked at random.
+    fn words(n: usize) -> Vec<u8> {
+        let mut rng = StdRng::seed_from_u64(7);
+        let words =
+            ["select", "union", "from", "where", "id", "=", "1", "or", "and", "<script>", "alert", "(", ")", "'"];
+        (0..n).map(|_| words[rng.random_range(0..words.len())]).collect::<Vec<_>>().join(" ").into_bytes()
+    }
+
+    const FOX: &[u8] = b"the quick brown fox jumps over the lazy dog, again and again and again";
+
+    /// Hashes that libfuzzy gives (`compared_with_libfuzzy` checks every
+    /// other).
+    #[test]
+    fn hashes() {
+        let text = words(2000);
+        let mut edited = text.clone();
+        edited.splice(5000..5010, b"0123456789xyz".iter().copied());
+        let mut rng = StdRng::seed_from_u64(8);
+        let random: Vec<u8> = (0..20_000).map(|_| rng.random()).collect();
+        for (value, expected) in [
+            (&b""[..], "3::"),
+            (b"abc", "3:uG:uG"),
+            (FOX, "3:UkLKKIUKacyClxmEsLFmEsLn:UAIGGlUEsUEsL"),
+            (&text, "192:HrTij6snNRedxwcZzfVGcnT14LCYHYyyq:LAn4ZtT6b4yyq"),
+            (&edited, "192:HrTij6snNRedxwcZzfVGlnT14LCYHYyyq:LAn4Ztw6b4yyq"),
+            (
+                &text[..text.len() * 3 / 4],
+                "96:zLyo54fmdiHMEFGfHatWC1+sOINr6B4D8VZOWSUwwEetu7EZzD7xbGRCUIkgNfIC:HrTij6snNRedxwcZzfVGcnT13",
+            ),
+            (&random, "384:f+W/4DcNiHTYBcBSwCKjVauA9WREH8/1syflk9LTe5C0JTAgR6:G83PcBSwCKjouA9329M+A66"),
+        ] {
+            assert_eq!(String::from_utf8(hash(value)).unwrap(), expected, "{} bytes", value.len());
+        }
+    }
+
+    /// Scores that libfuzzy gives, malformed hashes included (-1).
+    #[test]
+    fn scores() {
+        let text = b"192:HrTij6snNRedxwcZzfVGcnT14LCYHYyyq:LAn4ZtT6b4yyq";
+        let fox = b"3:UkLKKIUKacyClxmEsLFmEsLn:UAIGGlUEsUEsL";
+        for (x, y, expected) in [
+            (&text[..], &b"192:HrTij6snNRedxwcZzfVGlnT14LCYHYyyq:LAn4Ztw6b4yyq"[..], 99),
+            (
+                text,
+                b"96:zLyo54fmdiHMEFGfHatWC1+sOINr6B4D8VZOWSUwwEetu7EZzD7xbGRCUIkgNfIC:HrTij6snNRedxwcZzfVGcnT13",
+                83,
+            ),
+            (text, text, 100),
+            (text, fox, 0),
+            (b"6:abcdefgh:abcd", b"3:xxxxx:abcdefgh", 16),
+            (b"3:abc:def:ghi", b"3:abc:def:ghi", 100),
+            (b"3:abc", fox, -1),
+            (b"", fox, -1),
+        ] {
+            assert_eq!(compare(x, y), expected, "{} / {}", x.escape_ascii(), y.escape_ascii());
+        }
+    }
+}
+
+/// The Rust ssdeep against libfuzzy on generated inputs (`compare-libfuzzy`
+/// feature, with libfuzzy installed).
+#[cfg(all(test, feature = "compare-libfuzzy"))]
+mod compared_with_libfuzzy {
     use super::*;
     use modsecurity_native::testing::{fuzzy_compare, fuzzy_hash_buf};
     use rand::rngs::StdRng;
