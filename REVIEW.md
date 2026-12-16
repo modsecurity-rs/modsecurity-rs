@@ -401,9 +401,9 @@ does not touch an nginx structure is a few lines (`next_step`,
 `rule_ids`, `merge_value`), and a test binary of the module does not
 link without nginx. The tests through nginx cover it.
 
-The Docker image as built by Docker (its nginx was built here the same way, with the patched
-OpenSSL and nginx-ssl-fingerprint, and passes the smoke and stress
-tests, also under valgrind).
+(Done, 2026-12-16: the Docker image as built by Docker. Its nginx is the
+official one since the fingerprint module of this repository took the
+place of nginx-ssl-fingerprint; it was built and passes its smoke test.)
 
 ## Review of 2026-12-13 (readability, design, cleanliness)
 

@@ -3464,3 +3464,35 @@ and the tower layer take. `Rules::into_builder` gives the builder back.
 Compatibility: the Rust API changes (`RulesSet::new` + `load` becomes
 `RulesBuilder::new` + `load` + `build`; `prepare` is gone); the C API, its
 ABI and the nginx directives do not.
+
+## Client fingerprints without patches to nginx and OpenSSL
+
+The container image had its nginx and OpenSSL built from source, with the
+patches of nginx-ssl-fingerprint, for the JA3, JA4 and HTTP/2 fingerprints
+of clients. An OpenSSL fix then waited for a new image, the patches had to
+fit each release, and their C code parses what any client sends.
+
+Now a module of this repository has the same variables and directives
+(`connectors/nginx-fingerprint`), and the image has the official nginx and
+Debian's OpenSSL. Three parts:
+
+- `crates/client-fingerprint` reads a ClientHello and the first HTTP/2
+  frames. It has no `unsafe` code and no nginx, so it is tested by `cargo
+  test` and fuzzed alone.
+- `connectors/nginx-fingerprint` is how the bytes get there: OpenSSL's
+  message callback, and the function pointer nginx reads a connection with.
+  Nothing in nginx tells a module when a TLS handshake is complete, and
+  nginx reads at once when one did not have to wait; `http2.rs` says how
+  the module gets in between.
+- `connectors/nginx-common` is what both modules need of nginx (the log,
+  panics in a handler, values in a pool), moved out of the ModSecurity
+  module.
+
+It is a module of its own, not a part of the ModSecurity one: who needs
+the fingerprints only does not load a rule engine, and the two change for
+different reasons. The rules get a value through `modsecurity_tx_var`.
+
+What is different from nginx-ssl-fingerprint is in the module's
+`README.md`.
+
+Not done: a build against BoringSSL or LibreSSL.

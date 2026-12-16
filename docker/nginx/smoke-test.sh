@@ -7,7 +7,7 @@
 # repository), the entry hides the request's query string, and
 # modsec-audit-decrypt and jq in the image give it back; over TLS, nginx
 # gives the JA3, JA4 and HTTP/2 fingerprints of the client
-# (nginx-ssl-fingerprint) with ModSecurity on; with an OpenAPI document
+# with ModSecurity on; with an OpenAPI document
 # and the image's rules for it, a request the document does not allow is
 # denied, and a location with its own document uses it; with the image's
 # challenge rules and nginx snippet, a page load gets the challenge page, a
@@ -249,17 +249,16 @@ if [ "$got" != 403 ]; then
 fi
 echo "ok   https /?attack=1: 403"
 
-# Every module of the image loads into the nginx it is for (the official
-# ones take OpenSSL from the rebuilt nginx).
+# Every module of the image loads into the nginx it is for.
 docker run --rm "$image" sh -ec '
     for bin in nginx nginx-debug; do
         conf=/tmp/$bin.conf; : > "$conf"
-        # nginx-debug: the -debug modules, and the ModSecurity module (the
-        # one there is).
+        # nginx-debug: the -debug modules, and the modules of this repository
+        # (one file for both).
         for m in /usr/lib/nginx/modules/*.so; do
             case $m in
                 *-debug.so) for_bin=nginx-debug ;;
-                */ngx_http_modsecurity_module.so) for_bin=$bin ;;
+                */ngx_http_modsecurity_module.so | */ngx_ssl_fingerprint_module.so) for_bin=$bin ;;
                 *) for_bin=nginx ;;
             esac
             [ "$for_bin" != "$bin" ] || echo "load_module $m;" >> "$conf"

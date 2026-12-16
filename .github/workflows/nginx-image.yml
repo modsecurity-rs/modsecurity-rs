@@ -1,7 +1,7 @@
-# Builds the nginx image with the ModSecurity module
+# Builds the nginx image with the modules of this repository
 # (docker/nginx/Dockerfile) for amd64 and arm64, each on a runner of its
 # own architecture (no emulation), checks each image (nginx loads the
-# module and it blocks: docker/nginx/smoke-test.sh), and publishes them
+# modules and ModSecurity blocks: docker/nginx/smoke-test.sh), and publishes them
 # under one multi-platform tag in the GitHub Container Registry as
 # ghcr.io/<owner>/nginx-modsecurity:
 #   - master: `latest`, `nginx-<nginx version>` and `sha-<commit>`;
@@ -20,7 +20,7 @@ on:
     paths:
       - ".github/workflows/nginx-image.yml"
       - "docker/**"
-      - "connectors/nginx/**"
+      - "connectors/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"

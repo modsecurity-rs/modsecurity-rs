@@ -2,10 +2,11 @@
 
 The official [nginx image](https://hub.docker.com/_/nginx) with the
 ModSecurity module of this repository: the Rust port of ModSecurity-nginx
-with the engine linked in, loaded by `/etc/nginx/nginx.conf`, and nginx
-rebuilt with the TLS fingerprint module nginx-ssl-fingerprint (see [TLS
-fingerprints](#tls-fingerprints)). ModSecurity is off until a configuration
-turns it on.
+with the engine linked in, and the module for the fingerprints of clients
+(see [Client fingerprints](#client-fingerprints)), both loaded by
+`/etc/nginx/nginx.conf`. nginx itself, its other modules and OpenSSL are
+those of the official image. ModSecurity is off until a configuration turns
+it on.
 
 The workflow `.github/workflows/nginx-image.yml` builds it for `linux/amd64`
 and `linux/arm64`, each on a GitHub runner of its own architecture, checks
@@ -135,13 +136,10 @@ modsecurity_rules '
 proxy_set_header X-Country $modsecurity_tx_country;
 ```
 
-## TLS fingerprints
+## Client fingerprints
 
-The image's `nginx` and `nginx-debug` are built from the nginx source with
-the configure arguments of the official binary (`nginx -V`) and
-[nginx-ssl-fingerprint](https://github.com/phuslu/nginx-ssl-fingerprint)
-(license in `/usr/share/doc/nginx-ssl-fingerprint/`), which gives the
-fingerprints of a TLS client as variables:
+The module [nginx-fingerprint](../../connectors/nginx-fingerprint/README.md)
+gives the fingerprints of a client as variables:
 
 | Variable | |
 | --- | --- |
@@ -153,7 +151,8 @@ fingerprints of a TLS client as variables:
 
 The directives `ja3`, `ja4` and `ja3_hash_sorted` turn them off or change
 the JA3 order. The variables are nginx's, for logs, `map`s and the request
-to the upstream; ModSecurity rules do not see them:
+to the upstream; `modsecurity_tx_var ssl_ja4 $http_ssl_ja4;` gives one to
+the ModSecurity rules (as `TX:ssl_ja4`):
 
 ```nginx
 log_format fp '$remote_addr "$request" $status ja4=$http_ssl_ja4 h2=$http2_fingerprint';
@@ -169,14 +168,6 @@ server {
     }
 }
 ```
-
-The module needs patches to nginx and to OpenSSL: OpenSSL (the 3.5 LTS
-release the official image runs) is built from source with its patch and
-linked into nginx, in the place of Debian's `libssl3`, so an OpenSSL fix
-comes with a rebuild of the image (`OPENSSL_VERSION`), not from Debian. The
-other modules of the image (acme, njs, geoip, image-filter, xslt) still
-load; they use nginx's OpenSSL. Upgrading the `nginx` package inside a
-container puts the official binaries, without the module, back.
 
 ## Encrypted audit log
 
@@ -205,10 +196,3 @@ the module is built for and shipped with. The engine needs libxml2 2.14,
 newer than Debian's: the build compiles it (`LIBXML2_VERSION`, checked
 against `LIBXML2_SHA256`) and the image ships it as `libxml2.so.16`, beside
 the system's `libxml2.so.2`.
-
-nginx-ssl-fingerprint is pinned to a commit (`SSL_FINGERPRINT_COMMIT`), and
-its patches are chosen by `SSL_FINGERPRINT_NGINX_PATCH` and
-`SSL_FINGERPRINT_OPENSSL_PATCH` (names of files in its `patches/`); OpenSSL
-is `OPENSSL_VERSION`, checked against `OPENSSL_SHA256`. With another
-`NGINX_VERSION`, choose a patch made for its branch if the default one does
-not apply.
