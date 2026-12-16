@@ -8,8 +8,11 @@
 //! number of failures.
 
 mod common;
+#[path = "../../../../test/vectors/json2bin.rs"]
+mod json2bin;
 
 use common::*;
+use json2bin::json2bin;
 use modsecurity::internal::{
     Capture, JsonValue, Rule, RuleAction, RuleActions, RuleKind, Transformation, evaluate_operator,
     instantiate_operator, new_rule_message, operator_with_a_failing_detector, to_hex_if_needed, tx_value,
