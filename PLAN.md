@@ -1,6 +1,6 @@
 # Plan
 
-What is planned, on hold, or decided against, and what was learned
+What is planned or decided against, and what was learned
 verifying changes. `ARCHITECTURE.md` describes the code as it is;
 `REFACTORING.md` records each finished step (the crate split, which ended
 on 2026-11-16, and the redesigns since); `MIGRATION.md` lists the
@@ -64,22 +64,6 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   read would save a copy of the body per request; it means taking it out
   of the variable table (which Lua resolves through) for a computed
   variable that remembers its offset.
-
-## On hold
-
-Raised and set aside by the owner; not to be started without asking.
-
-- **`@validateJsonSchema`.** An operator like `@validateSchema` for JSON
-  bodies, with the `jsonschema` crate.
-- **Stricter loading** (architecture review, 2026-12-15, set aside for
-  now). `severity:` accepts any number (`severity:200` loads and is
-  logged as written), where 0-7 are the levels; and an XML schema or DTD
-  (`@validateSchema`, `@validateDTD`) is read at the first request that
-  uses it, so a missing file fails that request rather than the load.
-  Rejecting either at load is a behaviour change: a configuration that
-  loads today would not.
-- **Writing JSON with `serde_json`.** The audit log and the rule messages
-  are written by the yajl-like writer `utils::json_writer`.
 
 ## Decided against
 
