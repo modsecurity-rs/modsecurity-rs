@@ -175,7 +175,6 @@ From reading; check against the code before changing.
 
 ### Engine (`crates/modsecurity/src/`)
 
-- **R3 (request line)** `process_uri` and `add_request_header` are long and mix offset bases (`transaction/request.rs`).
 - **R3 (features)** Optional features are gated five ways; the lua way for all.
 - **VAR-2** Three exclusion mechanisms; a rule's own `!X` compiled into the filter of `SecRuleUpdateTarget*` would remove VAR-1's cause. Large.
 - **K12** Log targets computed per chain match; per-match filters; `settings::directive()` rebuilt per directive.

@@ -68,6 +68,19 @@ pub enum BodyProcessor {
 }
 
 impl BodyProcessor {
+    /// The processor of the bodies with this `Content-Type`, whatever its
+    /// parameters. JSON and XML have none here: a rule chooses theirs.
+    fn from_content_type(value: &[u8]) -> Option<Self> {
+        let is = |ty: &[u8]| value.get(..ty.len()).is_some_and(|start| start.eq_ignore_ascii_case(ty));
+        if is(b"multipart/form-data") {
+            Some(BodyProcessor::Multipart)
+        } else if is(b"application/x-www-form-urlencoded") {
+            Some(BodyProcessor::UrlEncoded)
+        } else {
+            None
+        }
+    }
+
     /// The name in `REQBODY_PROCESSOR`.
     pub fn name(self) -> &'static str {
         match self {

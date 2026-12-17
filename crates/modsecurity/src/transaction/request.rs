@@ -49,90 +49,53 @@ impl Transaction<'_> {
         crate::ms_dbg!(self, 4, "Starting phase URI. (SecRules 0 + 1/2)");
         self.http.http_version = String::from_utf8_lossy(http_version).into_owned();
         self.http.uri = uri.to_vec();
-        let mut uri_s: &[u8] = uri;
+
+        // The request line is what the request starts with: at offset 0.
+        let uri_at = method.len() + 1;
+        let protocol_at = uri_at + uri.len() + 1;
+        let request_line = [method, b" ", uri, b" HTTP/", http_version].concat();
+        self.vars.request_method.set(method, 0);
+        self.vars.request_line.set(&request_line, 0);
+        self.vars.request_protocol.set(&request_line[protocol_at..], protocol_at);
+        self.vars.request_uri_raw.set(uri, uri_at);
+        self.vars.offset = request_line.len();
 
         // A URI fragment is kept only in `http.uri`, `REQUEST_URI_RAW` and
         // `REQUEST_LINE`.
-        if let Some(pos) = uri_s.iter().position(|&c| c == b'#') {
-            uri_s = &uri_s[..pos];
+        let uri = uri.split(|&c| c == b'#').next().unwrap_or_default();
+        let path_len = uri.iter().position(|&c| c == b'?').unwrap_or(uri.len());
+        self.set_uri_path(&uri[..path_len], uri_at);
+
+        let decoded = percent_decoded(uri);
+        self.vars.request_uri.set_with_len(&decoded[path_start(&decoded)..], uri_at, uri.len());
+        self.http.uri_decoded = decoded;
+
+        if let Some(query) = uri.get(path_len + 1..) {
+            self.vars.query_string.set(query, uri_at + path_len + 1);
         }
-
-        let pos_raw_query = uri_s.iter().position(|&c| c == b'?');
-        let path_info_raw = match pos_raw_query {
-            None => uri_s,
-            Some(p) => &uri_s[..p],
-        };
-        let path_info = percent_decoded(path_info_raw);
-        self.http.uri_decoded = percent_decoded(uri_s);
-
-        // The request line is what the request starts with: at offset 0.
-        self.vars.request_method.set(method, 0);
-
-        // `METHOD URI HTTP/VERSION`: REQUEST_LINE, and REQUEST_PROTOCOL at
-        // its end.
-        let request_line_len = method.len() + 1 + uri.len();
-        let mut rl = Vec::with_capacity(request_line_len + 6 + http_version.len());
-        rl.extend_from_slice(method);
-        rl.push(b' ');
-        rl.extend_from_slice(uri);
-        rl.extend_from_slice(b" HTTP/");
-        rl.extend_from_slice(http_version);
-        self.vars.request_line.set(&rl, 0);
-        self.vars.request_protocol.set(&rl[request_line_len + 1..], request_line_len + 1);
-
-        let query = pos_raw_query.map(|p| (&uri_s[p + 1..], p + 1 + method.len() + 1));
-        if let Some((qry, qry_offset)) = query {
-            self.vars.query_string.set(qry, qry_offset);
-        }
-
-        let var_size = pos_raw_query.unwrap_or(uri_s.len());
-        self.vars.path_info.set_with_len(&path_info, method.len() + 1, var_size);
-        self.vars.request_filename.set_with_len(&path_info, method.len() + 1, var_size);
-
-        if let Some(o) = path_info.iter().rposition(|&c| c == b'/' || c == b'\\')
-            && path_info.len() > o + 1
-        {
-            self.vars.request_basename.set(&path_info[o + 1..], method.len() + 1 + o + 1);
-        }
-        self.http.uri_no_query_string_decoded = path_info;
-        self.vars.offset = self.vars.request_line.value().len();
-
-        // REQUEST_URI: the decoded URI without its scheme and host, when it
-        // has them (most URIs start with the path).
-        let d = &self.http.uri_decoded;
-        // `scheme://host/path`: the first `:` is followed by `//`, and
-        // the path starts at the next `/`.
-        let path_start = if d.first().is_some_and(|&c| c != b'/')
-            && let Some(colon) = d.iter().position(|&c| c == b':')
-            && let Some(host) = d[colon + 1..].strip_prefix(b"//")
-            && let Some(path) = host.iter().position(|&c| c == b'/')
-        {
-            colon + 3 + path
-        } else {
-            0
-        };
-        self.vars.request_uri.set_with_len(&self.http.uri_decoded[path_start..], method.len() + 1, uri_s.len());
-        self.vars.request_uri_raw.set(uri, method.len() + 1);
-
-        match query {
-            // The query string of this URI, as QUERY_STRING has it.
-            Some((qry, qry_offset)) => {
-                if !qry.is_empty() {
-                    self.extract_arguments(ArgumentOrigin::Get, qry, qry_offset);
-                }
-            }
-            // No query string: QUERY_STRING keeps what an earlier URI of
-            // the transaction set, and its arguments are added again.
-            None => {
-                if !self.vars.query_string.value().is_empty() {
-                    let qs = self.vars.query_string.value().to_vec();
-                    let qo = self.vars.query_string.offset();
-                    self.extract_arguments(ArgumentOrigin::Get, &qs, qo);
-                }
-            }
+        // Without a query string, QUERY_STRING keeps what an earlier URI of
+        // the transaction set, and its arguments are added again.
+        let query = self.vars.query_string.value().to_vec();
+        if !query.is_empty() {
+            let query_at = self.vars.query_string.offset();
+            self.extract_arguments(ArgumentOrigin::Get, &query, query_at);
         }
 
         self.vars.offset += 1;
+    }
+
+    /// The variables of the path of the URI, which is at `at` (a decoded
+    /// value has the place and the length of what was decoded).
+    fn set_uri_path(&mut self, raw: &[u8], at: usize) {
+        let path = percent_decoded(raw);
+        self.vars.path_info.set_with_len(&path, at, raw.len());
+        self.vars.request_filename.set_with_len(&path, at, raw.len());
+        if let Some(separator) = path.iter().rposition(|&c| c == b'/' || c == b'\\')
+            && path.len() > separator + 1
+        {
+            self.vars.request_basename.set(&path[separator + 1..], at + separator + 1);
+        }
+        self.http.uri_no_query_string_decoded = path;
     }
 
     /// Phase 1: runs the request headers rules.
@@ -167,19 +130,11 @@ impl Transaction<'_> {
             }
         }
 
-        if is(b"content-type") {
-            let l = value.to_ascii_lowercase();
-            let processor = if l.starts_with(b"multipart/form-data") {
-                Some(BodyProcessor::Multipart)
-            } else if l.starts_with(b"application/x-www-form-urlencoded") {
-                Some(BodyProcessor::UrlEncoded)
-            } else {
-                None
-            };
-            if let Some(processor) = processor {
-                self.body.from_content_type = Some(processor);
-                self.vars.reqbody_processor.set(processor.name().as_bytes(), off);
-            }
+        if is(b"content-type")
+            && let Some(processor) = BodyProcessor::from_content_type(value)
+        {
+            self.body.from_content_type = Some(processor);
+            self.vars.reqbody_processor.set(processor.name().as_bytes(), off);
         }
 
         if is(b"host") {
@@ -333,6 +288,18 @@ impl Transaction<'_> {
     pub fn tx_var(&self, key: &[u8]) -> Option<&[u8]> {
         self.collections.tx.get(key)
     }
+}
+
+/// Where the path of `uri` starts: after the scheme and the host of an
+/// absolute URI (`scheme://host/path`: the first `:` is followed by `//`,
+/// and the path starts at the next `/`). Most URIs start with the path.
+fn path_start(uri: &[u8]) -> usize {
+    let after_host = || {
+        let colon = uri.iter().position(|&c| c == b':')?;
+        let host = uri[colon + 1..].strip_prefix(b"//")?;
+        Some(colon + 3 + host.iter().position(|&c| c == b'/')?)
+    };
+    if uri.starts_with(b"/") { 0 } else { after_host().unwrap_or(0) }
 }
 
 /// The cookies of a `Cookie` header: where the name and the value of each
