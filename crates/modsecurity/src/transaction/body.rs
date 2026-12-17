@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use crate::transaction::arguments::{ArgumentOrigin, ArgumentWriter};
+use crate::transaction::arguments::ArgumentOrigin;
 use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
 use crate::variables::variable_origin::VariableOrigin;
@@ -59,14 +59,7 @@ impl Transaction<'_> {
                 if !over_limit {
                     self.body.parsed = Some(ParsedBody::UrlEncoded);
                     let off = self.vars.offset;
-                    ArgumentWriter {
-                        vars: &mut self.vars,
-                        combined_size: &mut self.http.args_combined_size,
-                        rules: self.rules,
-                        id: &self.id,
-                        uri: &self.http.uri,
-                    }
-                    .extract(ArgumentOrigin::Post, &self.http.request_body, off);
+                    self.read_request_body(|t, body| t.extract_arguments(ArgumentOrigin::Post, body, off));
                 }
             }
             None => self.set_reqbody_result("", Ok(())),
@@ -123,24 +116,25 @@ impl Transaction<'_> {
             external_entities: self.rules.properties.settings.xml_external_entity == Some(true),
             into_args: self.ctl.parse_xml_into_args.unwrap_or(ParseXmlIntoArgs::Off),
         };
-        // The processor writes to the transaction while it reads the body.
-        let body = std::mem::take(&mut self.http.request_body);
-        let (xml, result) = Xml::parse(self, settings, &body);
+        let (xml, result) = self.read_request_body(|t, body| Xml::parse(t, settings, body));
         self.body.xml = Some(xml);
-        self.http.request_body = body;
         result
     }
 
     fn parse_json_body(&mut self) -> Result<(), String> {
-        let mut arguments = ArgumentWriter {
-            vars: &mut self.vars,
-            combined_size: &mut self.http.args_combined_size,
-            rules: self.rules,
-            id: &self.id,
-            uri: &self.http.uri,
-        };
         let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
-        json::parse(&self.http.request_body, max_depth, |key, value| arguments.add(ArgumentOrigin::Json, key, value, 0))
+        self.read_request_body(|t, body| {
+            json::parse(body, max_depth, |key, value| t.add_argument(ArgumentOrigin::Json, key, value, 0))
+        })
+    }
+
+    /// Gives the request body to a processor, which writes to the
+    /// transaction while it reads it.
+    fn read_request_body<T>(&mut self, read: impl FnOnce(&mut Self, &[u8]) -> T) -> T {
+        let body = std::mem::take(&mut self.http.request_body);
+        let result = read(self, &body);
+        self.http.request_body = body;
+        result
     }
 
     /// Parses a `multipart/form-data` body and reports its result: an
@@ -150,11 +144,8 @@ impl Transaction<'_> {
         let mut error = None;
         let mut no_files_length: u64 = 0;
         if let Some(content_type) = self.vars.request_headers.resolve_first(b"Content-Type") {
-            // The parser writes to the transaction while it reads the body.
-            let body = std::mem::take(&mut self.http.request_body);
             let uploads = self.uploads();
-            let parsed = multipart::parse(self, uploads, &content_type, &body);
-            self.http.request_body = body;
+            let parsed = self.read_request_body(|t, body| multipart::parse(t, uploads, &content_type, body));
             no_files_length = parsed.no_files_length as u64;
             error = parsed.error;
             self.body.upload_files = parsed.tmp_files;

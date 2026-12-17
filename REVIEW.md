@@ -185,7 +185,7 @@ From reading; check against the code before changing.
 - **R3 (Lua)** `&**t.borrow()` to log, a long `run_in` (`lua/api.rs`, `lua/engine.rs`).
 - **R3 (io errors)** An `io::Error` reported four ways, without its reason in `utils/shared_files.rs:55`.
 - **VAR-2** Three exclusion mechanisms; a rule's own `!X` compiled into the filter of `SecRuleUpdateTarget*` would remove VAR-1's cause. Large.
-- **K4** `Writer::Parallel` opens two files and writes one (`audit_log/writer/mod.rs:24, 45-46`); `ArgumentWriter` built field by field.
+- **K4** `Writer::Parallel` opens two files and writes one (`audit_log/writer/mod.rs:24, 45-46`).
 - **K12** Log targets computed per chain match; per-match filters; `settings::directive()` rebuilt per directive; `impl Default for Driver`.
 - **K14** `Phase::Uri` holds no rule but gets every `SecMarker`; the `TX` keys of the folded plan are a by-product of the lint pass; `merge_properties(from, to)` in the C++ order; test-only items in `rules_set/analysis.rs`.
 - **C12** `parser_error_matches` accepts any error when the expected text names a syntax error (`bin/regression_tests.rs:184-188`).

@@ -1,12 +1,8 @@
 //! The request arguments (`ARGS`, `ARGS_GET`, `ARGS_POST`), as the query
 //! string, a URL-encoded form body and the JSON and XML body processors add
 //! them.
-//!
-//! [`ArgumentWriter`] borrows only the argument variables and the rule set
-//! (the limit, the debug log), so that a body processor can add arguments
-//! while the transaction's body and processor state are borrowed too.
 
-use super::{Transaction, TransactionVariables};
+use super::Transaction;
 use crate::rules_set::Rules;
 use crate::utils::string::ssplit_pair;
 use crate::variables::variable_origin::VariableOrigin;
@@ -40,18 +36,11 @@ impl ArgumentOrigin {
     }
 }
 
-pub(super) struct ArgumentWriter<'a> {
-    pub vars: &'a mut TransactionVariables,
-    pub combined_size: &'a mut usize,
-    pub rules: &'a Rules,
-    pub id: &'a str,
-    pub uri: &'a [u8],
-}
-
-impl ArgumentWriter<'_> {
+impl Transaction<'_> {
     /// Adds the argument `key` = `value`; `offset` is where the key is in
-    /// the request. `false` when the arguments limit was reached.
-    pub fn add(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
+    /// the request. `false` when the arguments limit
+    /// (`SecArgumentsLimit`) was reached.
+    pub(crate) fn add_argument(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
         crate::ms_dbg!(
             self,
             4,
@@ -74,9 +63,9 @@ impl ArgumentWriter<'_> {
             ArgumentOrigin::Post => self.vars.args_post.set(key, value, value_offset),
             ArgumentOrigin::Json | ArgumentOrigin::Xml => {}
         }
-        *self.combined_size += key.len() + value.len();
+        self.http.args_combined_size += key.len() + value.len();
         let mut size = itoa::Buffer::new();
-        let size = size.format(*self.combined_size);
+        let size = size.format(self.http.args_combined_size);
         // The size comes from every argument: each adds its name and value
         // to the origins.
         let origins = [
@@ -87,7 +76,8 @@ impl ArgumentWriter<'_> {
         true
     }
 
-    pub fn extract(&mut self, origin: ArgumentOrigin, body: &[u8], mut offset: usize) {
+    /// Adds the arguments of a query string or a URL-encoded form body.
+    pub(crate) fn extract_arguments(&mut self, origin: ArgumentOrigin, body: &[u8], mut offset: usize) {
         let separator = argument_separator(self.rules);
         // An empty input or a trailing separator produces no extra
         // argument. Each part is borrowed from the input; only its name and
@@ -102,7 +92,7 @@ impl ArgumentWriter<'_> {
             }
             // Form decoding keeps scanning after an argument limit is hit,
             // so a later invalid escape still sets URLENCODED_ERROR.
-            self.add(origin, &key, &value, offset);
+            self.add_argument(origin, &key, &value, offset);
             offset = offset + part.len() + 1;
         }
     }
@@ -113,43 +103,6 @@ impl ArgumentWriter<'_> {
 pub(crate) fn argument_separator(rules: &Rules) -> u8 {
     let separator = rules.properties.settings.argument_separator.as_ref();
     separator.and_then(|s| s.as_bytes().first().copied()).unwrap_or(b'&')
-}
-
-/// The debug log of the transaction whose arguments are written.
-impl crate::DebugSink for ArgumentWriter<'_> {
-    fn debug_enabled(&self, level: u8) -> bool {
-        self.rules.properties.debug_log.enabled(level)
-    }
-
-    fn debug(&self, level: u8, message: &str) {
-        self.rules.debug(level, self.id, &String::from_utf8_lossy(self.uri), message);
-    }
-}
-
-/// The transaction's side of the arguments.
-impl Transaction<'_> {
-    fn argument_writer(&mut self) -> ArgumentWriter<'_> {
-        ArgumentWriter {
-            vars: &mut self.vars,
-            combined_size: &mut self.http.args_combined_size,
-            rules: self.rules,
-            id: &self.id,
-            uri: &self.http.uri,
-        }
-    }
-
-    /// Adds the arguments of a query string or URL-encoded form body.
-    pub(crate) fn extract_arguments(&mut self, origin: ArgumentOrigin, buf: &[u8], offset: usize) {
-        self.argument_writer().extract(origin, buf, offset);
-    }
-
-    #[cfg_attr(not(feature = "libxml2"), allow(dead_code))] // Used by the XML body processor.
-    /// Adds one argument to `ARGS` and to `ARGS_GET` or `ARGS_POST`
-    /// according to `origin`. Returns `false` when `SecArgumentsLimit` was
-    /// reached.
-    pub(crate) fn add_argument(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
-        self.argument_writer().add(origin, key, value, offset)
-    }
 }
 
 #[cfg(test)]
@@ -223,7 +176,7 @@ mod tests {
         let rules = new_rules();
         let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
-        t.argument_writer().add(ArgumentOrigin::Json, b"a", b"1", 0);
+        t.add_argument(ArgumentOrigin::Json, b"a", b"1", 0);
         assert_eq!(t.vars.args.resolve_first(b"a").unwrap(), b"1");
         assert!(t.vars.args_get.is_empty() && t.vars.args_post.is_empty());
     }
