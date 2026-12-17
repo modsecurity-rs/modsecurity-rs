@@ -162,6 +162,8 @@ fn skip_counts_the_folded_steps() {
 fn a_rule_set_that_logs_its_rules_is_not_folded() {
     let conf = "SecAction \"id:1,phase:1,pass,nolog,setvar:tx.a=1\"\nSecRule TX:a \"@eq 2\" \"id:2,phase:1,deny\"";
     let is_folded = |rules: &Rules| rules.plan().folded(Phase::RequestHeaders).is_some();
+    // The level counts with a file to write to.
+    let with_log = |level: &str| format!("SecDebugLog /dev/null\n{level}");
     let with = |debug_log: &str| {
         let mut rules = RulesBuilder::new();
         rules.load(&format!("{debug_log}\n{conf}")).unwrap();
@@ -169,19 +171,21 @@ fn a_rule_set_that_logs_its_rules_is_not_folded() {
     };
     assert!(is_folded(&with("").build()));
     for level in 0..=3 {
-        assert!(is_folded(&with(&format!("SecDebugLogLevel {level}")).build()), "level {level}");
+        assert!(is_folded(&with(&with_log(&format!("SecDebugLogLevel {level}"))).build()), "level {level}");
     }
     for level in 4..=9 {
-        assert!(!is_folded(&with(&format!("SecDebugLogLevel {level}")).build()), "level {level}");
+        assert!(!is_folded(&with(&with_log(&format!("SecDebugLogLevel {level}"))).build()), "level {level}");
     }
+
+    assert!(is_folded(&with("SecDebugLogLevel 9").build()), "a level without a file");
 
     // A later load or merge counts.
     let mut rules = with("");
-    rules.load("SecDebugLogLevel 9").unwrap();
+    rules.load(&with_log("SecDebugLogLevel 9")).unwrap();
     assert!(!is_folded(&rules.build()));
     let mut rules = with("");
     let mut level = RulesBuilder::new();
-    level.load("SecDebugLogLevel 4").unwrap();
+    level.load(&with_log("SecDebugLogLevel 4")).unwrap();
     rules.merge(&level.build()).unwrap();
     assert!(!is_folded(&rules.build()));
 

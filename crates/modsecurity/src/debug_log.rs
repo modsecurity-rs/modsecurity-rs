@@ -58,14 +58,16 @@ impl Logger {
         self.file_name.as_deref()
     }
 
+    /// Without a file when it cannot be opened.
     pub fn set_file(&mut self, file_name: &str) -> Result<(), String> {
-        self.file_name = Some(file_name.to_string());
+        self.file_name = None;
         if !matches!(self.sink, Sink::Custom(_)) {
             // The previous file is released before the new one is opened
             // (it is reopened if it is the same and nothing else holds it).
             self.sink = Sink::None;
             self.sink = Sink::File(SharedFile::open(file_name)?);
         }
+        self.file_name = Some(file_name.to_string());
         Ok(())
     }
 
@@ -78,9 +80,10 @@ impl Logger {
     }
 
     /// Whether messages of `level` are logged (what the `ms_dbg` macros
-    /// check before formatting a message).
+    /// check before formatting a message): never without a place to write
+    /// them to.
     pub fn enabled(&self, level: u8) -> bool {
-        self.level.is_some_and(|l| l >= level)
+        self.level.is_some_and(|l| l >= level) && !matches!(self.sink, Sink::None)
     }
 
     /// Logs `msg` at `level` for the transaction `id` handling `uri`.
@@ -105,5 +108,24 @@ impl Logger {
             self.level = Some(level);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_a_file_nothing_is_logged() {
+        let mut log = Logger::default();
+        log.set_level(9);
+        assert!(!log.enabled(1));
+        // One that cannot be opened is none, and a merge can give another.
+        assert!(log.set_file("/nonexistent-dir/debug.log").is_err());
+        assert!(!log.enabled(1) && log.file().is_none());
+        let mut from = Logger::default();
+        from.set_file("/dev/null").unwrap();
+        log.merge(&from).unwrap();
+        assert!(log.enabled(9) && log.file() == Some("/dev/null"));
     }
 }
