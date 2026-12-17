@@ -10,72 +10,35 @@ engine's own reads and writes.
 ## SecLang front end: a `pest` grammar
 
 The SecLang parser was a port of the C++ flex scanner and bison parser: a
-table-driven LALR(1) automaton (`seclang_parser.rs`, ~3,500 lines) and a
-flex engine with 35 start conditions (`seclang_scanner.rs`, ~2,000 lines).
-It was hard to change and carried scanner bugs (e.g. upstream PR 3753). It
-is replaced by:
+table-driven LALR(1) automaton (~3,500 lines) and a flex engine with 35
+start conditions (~2,000 lines). It was hard to change and carried scanner
+bugs (e.g. upstream PR 3753). It is replaced by a `pest` grammar
+(`crates/modsecurity-seclang/src/seclang.pest`), which reads a
+configuration into a syntax tree, and `crates/modsecurity/src/parser/build.rs`,
+which applies each statement (names, values, rules, `Include`).
 
-- `src/parser/seclang.pest`: the grammar of directives, variables, operators
-  and actions (~230 lines).
-- `src/parser/syntax.rs`: reads one statement at a time into a small syntax
-  tree that borrows the configuration text.
-- `crates/modsecurity/src/parser/build.rs`: applies each statement (names, values, rules,
-  `Include`) through the same constructors as before. Directive values are
-  read as the C++ scanner reads them (first separator, `parserSanitizer`,
-  longest match between its rules), so properties and rules are the same.
+The replacement was first added behind a feature (commit 4a83876),
+compared with the old parser, then made the only parser; the owner
+accepted the load-time cost (about +4 to +7 ms per CRS load then).
 
-The replacement was first added behind a `pest-parser` feature (commit
-4a83876), compared with the old parser as below, and then made the only
-parser (the owner accepted the load-time cost). The comparison harness was
-removed with the old parser; `crates/modsecurity/src/parser/tests.rs` keeps the configuration
-corpus and checks that both ways of reading a file build the same.
-
-Compatibility:
-
-- What a configuration builds is identical on real configurations, compared
-  by `src/parser/equivalence.rs` (rules of every phase, all properties,
-  default actions, exceptions): OWASP CRS 4.8 (each file and the whole set
-  through `Include`), `modsecurity.conf-recommended`, the rules of every
-  regression test, the downloaded regression rule file and the `.conf` files
-  of `test/test-cases/data` — 831 configurations.
-- C++ quirks kept by this change (fixed afterwards, each in its own commit;
-  see `MIGRATION.md`):
-  rule line numbers as the C++ scanner counts them (fixed since: they are
-  the line of the rule's keyword);
-  a `%` right after a macro is dropped (kept on purpose: `%{VAR}%` is a
-  form the regression tests use; a lone `%` elsewhere was fixed since); the escaped quote of PR 3753 keeps
-  its backslash (fixed since for operators); an action list may miss its closing quote at the end of a
-  line (kept: made an error for a while, then restored, since configurations
-  rely on it: four upstream regression test files, and the CRS google-oauth2
-  plugin 1.0.0); a directive on the line right after a rule without actions is an
-  error (fixed since); a whole collection followed by a plain regular expression
-  (`SecRule TX "foo"`) is an error (fixed since); an unknown `@operator` is a regular
-  expression (fixed since); `phase:'request'` builds an `allow` action (fixed since).
-- Syntax error messages and their line/column differ (approved: not part of
-  the contract). The regression runner compares only that a syntax error
-  happens, and the other errors without their position.
-- The whole regression suite passes; the differential
-  test against C++ (60 requests, CRS PL4, 582,671 debug log lines, and the
-  pass without the debug log) is identical; the CRS suite through nginx
-  passes (3,876/3,876).
-- A file is read at once; after a syntax error it is read again statement
-  by statement, so the statements before the error are applied first (as
-  in C++). Both reads build the same on every real configuration (tested).
-- Performance (7 interleaved runs against the flex parser, CRS with
-  `modsecurity.conf-recommended`): transactions/s, p99 and RSS unchanged
-  (PL1 3,560 → 3,555 tx/s median, PL4 2,199 → 2,214; RSS −1 MB); rule load
-  time PL1 43.9 → 48.1 ms best (44.4 → 51.7 median), PL4 44.1 → 48.4 best
-  (44.3 → 49.2 median), i.e. about +4 to +7 ms per CRS load. The text
-  classes are written so that pest skips plain runs with `memchr`
-  (`(!"x" ~ ANY)*` inside atomic rules), pest is built without its stack
-  guard, and ASCII configurations are parsed without copying.
+- What a configuration builds was identical on 831 real configurations
+  (OWASP CRS 4.8, `modsecurity.conf-recommended`, the rules of every
+  regression test, the `.conf` files of `test/test-cases/data`): rules of
+  every phase, all properties, default actions, exceptions. The quirks of
+  the C++ scanner it kept were fixed later, each in its own commit
+  (`MIGRATION.md`), except two that configurations rely on: a `%` right
+  after a macro (`%{VAR}%`), and an action list that misses its closing
+  quote at the end of a line.
+- Syntax error messages and their line/column differ (approved: not part
+  of the contract). The regression runner compares only that a syntax
+  error happens, and the other errors without their position.
 - On 1,004,685 single-character mutations of 1,000 configuration lines,
-  the new parser never accepts what the old one rejects. 10,169 mutations
-  are rejected by the new parser only: junk at token boundaries that the
-  flex scanner silently skips (its default rule echoes unmatched bytes to
-  stdout; that output is gone) or misreads, e.g. `SecRule% ARGS`, `"@lt 3""`, `"@lt' 3"`,
-  `!"@rx a"`. 4 build differently: `setvar:tx.a=\%{x}`, where flex makes
-  `=\%{x}` part of the key.
+  the new parser never accepted what the old one rejected. 10,169 were
+  rejected by the new parser only: junk at token boundaries that the flex
+  scanner silently skipped (echoing it to stdout) or misread, e.g.
+  `SecRule% ARGS`, `"@lt 3""`, `!"@rx a"`.
+- The text classes are written so that pest skips plain runs with
+  `memchr` (`(!"x" ~ ANY)*` inside atomic rules).
 
 ## Owned state instead of process globals
 
@@ -86,30 +49,28 @@ code gives it to the object it belongs to.
   through a registry by name, and closed them by name: a writer released
   whatever its configuration named at the time it was dropped, which after
   a merge was the new configuration's files (fixed first, see MIGRATION.md).
-  `SharedFile::open` now returns an `Arc<SharedFile>` that the log keeps
-  (`DefaultDebugLog::file`, the audit `Writer` enum); the file is closed with
+  `SharedFile::open` returns an `Arc<SharedFile>` that the log keeps (the
+  debug log's `Logger`, the audit log writers); the file is closed with
   its last handle. The registry remains, with weak entries, so that the logs
   of one process that name the same path still share one descriptor and one
-  mutex (the `fcntl` lock does not exclude threads). No behavior change.
+  mutex (the `fcntl` lock does not exclude threads).
 - **GeoIP database.** `GeoLookup::instance()` was replaced by `GeoDb`, owned
-  by the rule set (`RulesSetProperties::geo_db`, an `Arc` shared by the rule
+  by the rule set (`geo_db` of its `Settings`, an `Arc` shared by the rule
   sets it is merged into). The C API creates rule sets without a
   `ModSecurity`, so the rule set, not the engine, is the owner. This changes
   which database a rule set without `SecGeoLookupDb` uses (MIGRATION.md). The
-  database is read into memory, as before; one per `SecGeoLookupDb` loaded,
-  where C++ replaced (and leaked) a memory map. Memory-mapping it would need
-  `maxminddb`'s `mmap` feature.
+  database is read into memory, one per `SecGeoLookupDb` loaded.
+  Memory-mapping it would need `maxminddb`'s `mmap` feature.
 - **`msc_who_am_i`** returned a string cached in a process-wide static (the
   first instance's). Each `ModSecurity` now keeps its own C string, which
   lives as long as the instance, as the C++ API documents. Same text.
 
 Kept as process state, on purpose:
 - The LMDB environment of the persistent collections: LMDB forbids opening
-  one environment twice in a process, and its path is fixed
-  (`./modsec-shared-collections`).
+  one environment twice in a process.
 - The `SharedFile` registry (weak entries, see above), the per-machine
-  `UNIQUE_ID`, and the per-thread PCRE2 match scratch and libinjection test
-  hooks, which are caches or test aids rather than configuration.
+  `UNIQUE_ID`, and the per-thread PCRE2 match scratch, which are caches
+  rather than configuration.
 
 ## Documentation describes the Rust code
 
@@ -122,31 +83,15 @@ and the functions of the libraries called.
 
 The crate exposed nearly every module (`actions`, `operators`, `variables`,
 `utils`, ...) and the internals of its main types (133 public fields on
-`Transaction`). The API is now the types re-exported at the crate root:
+`Transaction`). The API is now the types re-exported at the crate root
+(`crates/modsecurity/src/lib.rs`), plus the `inspection` and `middleware`
+modules; everything else is `pub(crate)`: the modules, the fields of the
+API types and their engine-internal methods. The test utilities of the
+repository reach the internals they drive (operators, transformations, the
+JSON tree parser) via `modsecurity::internal`, which is `#[doc(hidden)]`
+and not an API.
 
-- `ModSecurity`, `RulesSet`, `Transaction`, `Intervention`;
-- the server log callback: `ModSecLogCb`, `ServerLogEntry`, `RuleMessage`
-  (with the `LogProperties` and `LogParts` flag sets);
-- the `DebugLog` trait, for `RulesSet::with_debug_log`;
-- the version constants, and `ModSecurity::process_content_offset`;
-- `LoadError`, the error of `RulesSet::load*` and `RulesSet::merge`
-  (a `std::error::Error` holding the parser errors the C API reports).
-
-Everything else is `pub(crate)`: the modules, the fields of the API types
-and their engine-internal methods (rule evaluation, merging a parser
-driver, audit log rendering, ...). The C API (`capi`) is unchanged: same
-39 exported `msc_*` symbols. The test utilities of the repository reach the
-internals they drive (operators, transformations, the JSON tree parser) via
-`modsecurity::internal`, which is `#[doc(hidden)]` and not an API.
-
-Making the modules private surfaced code nothing used, removed:
-`Collection::{name, update_first, resolve_single_match}` (and the LMDB
-`MDB_NEXT_DUP` walk the last one needed), the regex resolution helpers
-of the anchored variables, unused constants (`ACMP_FLAG_*`, `OVECCOUNT`,
-`IPV4_LEN`, ...), and a few unused wrappers. Helpers only the unit tests
-used are `#[cfg(test)]`; code only an optional feature uses (Lua, LMDB,
-libxml2, curl) or that an opt-in feature replaces (ACMP, the crit-bit IP
-tree) says so where it is declared.
+Making the modules private surfaced code nothing used, which was removed.
 
 ## Embedding in Rust HTTP servers
 
@@ -174,334 +119,145 @@ application behind the layer and tests it over real sockets.
 
 ## Workspace: engine, native wrappers, C API
 
-The single crate is split along its two boundaries with C (approved by
-the owner):
+The single crate was split along its two boundaries with C (approved by
+the owner), then into the crates that `ARCHITECTURE.md` lists, which also
+says where the `unsafe` code is. What stays from the split:
 
-| Crate | Path | Contents |
-|---|---|---|
-| `modsecurity` | `.` | the engine and its Rust API (rlib); `#![forbid(unsafe_code)]` |
-| `modsecurity-native` | `crates/modsecurity-native` | the C libraries behind safe APIs: PCRE2, libxml2, LMDB, ssdeep, Lua, libc calls |
-| `modsecurity-transformations` | `crates/modsecurity-transformations` | the `t:` transformations as pure functions, and the decoders shared with the engine |
-| `modsecurity-seclang` | `crates/modsecurity-seclang` | the SecLang grammar (`seclang.pest`) and its syntax tree |
-| `modsecurity-compat` | `crates/modsecurity-compat` | what reproduces C++ behavior: ACMP, the crit-bit IP tree, the libstdc++-ordered multimap, the yajl-compatible JSON |
-| `modsecurity-operators` | `crates/modsecurity-operators` | the 33 operators that only match, against the `Context` and `Resources` traits |
-| `modsecurity-body` | `crates/modsecurity-body` | the request body processors (multipart, JSON, XML), against context traits |
-| `modsecurity-capi` | `crates/modsecurity-capi` | the `msc_*` C API: `libmodsecurity.so.3` and `libmodsecurity.a` |
-| `modsecurity-openapi` | `crates/modsecurity-openapi` | validation of requests against an OpenAPI 3.0/3.1 document; standalone (see below) |
+- The C library is `modsecurity-capi`; its library target is still named
+  `modsecurity`, so the files keep their names, and its features forward
+  to the engine's. The exported symbols, the SONAME and the linked
+  libraries were identical to the single crate's (compared with `nm -D`
+  and `readelf -d`). The C API uses only the engine's public API.
+- `modsecurity-native` holds the engine's calls into C, behind safe
+  functions, so the engine crate forbids `unsafe` (`forbid`, which no
+  module can lift). The PCRE2 calls crossing a crate boundary cost
+  nothing measurable (library benchmark, interleaved against the parent
+  commit).
+- `modsecurity-seclang` knows the shape of the language, not its names:
+  the engine's `parser::build` decides which variables, operators and
+  actions exist, so the crate also suits tools that only read
+  configurations. The engine refers to it as `parser::syntax`.
 
-The engine stays at the root, so the test suites, the test data and the
-scripts keep their paths. The C library is built with `cargo build -p
-modsecurity-capi` (part of the default members); its library target is
-still named `modsecurity`, so the files keep their names, and its
-features forward to the engine's. The exported symbols, the SONAME and
-the linked libraries are identical to the single crate's (compared with
-`nm -D` and `readelf -d`). The C API uses only the engine's public API;
-it needed two accessors, `Transaction::rule_messages` and
-`RuleMessage::rule_id` (for `msc_get_rules_messages_*`), and
-`ModSecurity::who_am_i_c` became public.
-
-`modsecurity-native` holds all the engine's `unsafe` code, so the engine
-crate forbids it (`forbid`, which no module can lift):
-
-- moved as they were: the PCRE2 wrapper (`regex`) and the libxml2 one
-  (`libxml2`); the engine re-exports them as `utils::regex` and
-  `utils::libxml2`;
-- `posix`: `setenv`, `mkstemp`, `wordexp` and `gai_strerror`, taken out
-  of `utils::system` and the GeoIP lookup;
-- `lmdb`: the shared environment, transactions (`get`/`put`/`del`/
-  `commit`, aborted on drop) and cursors, with borrows that tie returned
-  values to their transaction; the collection backend uses them;
-- `ssdeep` (`hash`, `compare`) and `lua::new_state` (the one `unsafe`
-  `mlua` constructor);
-- `testing` (a feature, enabled by the engine's dev-dependency): the C
-  functions tests compare with (`inet_pton`, `snprintf`, `strftime`,
-  `strerror`).
-
-The native crate links libxml2 and libfuzzy (its build script); the
-engine's features enable its features. The C library's symbols, SONAME
-and NEEDED entries are again identical. The library benchmark,
-interleaved against the parent commit (5 rounds, and 10 for `upstream`),
-shows no difference beyond noise (best throughput `upstream` 4182 → 4175
-tx/s, `corpus_pl1` 3613 → 3569, `corpus_pl4` 2252 → 2249; medians
-+3.3%, +2.7%, +1.1%), so the PCRE2 calls crossing a crate boundary cost
-nothing measurable.
-
-### The transformations crate
-
-`modsecurity-transformations` holds the 38 transformations as functions on
-bytes: `Transformation` (an enum) with `apply(value, &Context)`. Nothing in
-it knows rules or transactions; the one outside input, the unicode map of
-`t:urlDecodeUni`, comes in the `Context`. The engine's action
-(`actions::transformation::Transformation`: the name as written plus the
-kind) builds the context from the transaction.
-
-- The two name lookups live together: `from_name` (what a rule writes
-  after `t:`, any case; the parser's table, which moved here) and
-  `from_name_prefix` (the C++ factory's case-sensitive prefix match, still
-  used by Lua and `process_content_offset`). They differ on purpose
-  (`cmdLine` vs `cmd_line`, prefixes, unknown names), so they stay two.
-- The decoders the engine uses elsewhere moved with them and are
-  re-exported under their old paths: `base64`, `url` (`utils::decode`) and
-  the byte helpers `chars` (part of `utils::string`).
-- `[profile.release] lto = "thin"`: without it the split measured 1-2% of
-  throughput (calls into the crate are not inlined); with it the build is
-  at parity or ahead, and rule loading is about 6% faster. A from-scratch
-  release build of the C library takes about 20 s either way.
-
-### The SecLang syntax crate
-
-`modsecurity-seclang` is the grammar and the syntax tree (`Statement`,
-`Directive`, ...) that used to be `parser::syntax`; it depends only on
-`pest`. It knows the shape of the language, not its names: the engine's
-`parser::build` still decides which variables, operators and actions exist,
-so the crate also suits tools that only read configurations. The engine
-refers to it as `parser::syntax`.
-
-### The compat crate, and whole-program optimization
-
-`modsecurity-compat` holds the four modules that exist to reproduce what
-the C++ library does, quirks included, and that depend on nothing else:
-`acmp` (`@pm`), `msc_tree` (`@ipMatch` and its address parsing),
-`unordered_multimap` (the iteration order of `ARGS` & co.) and `json`
-(yajl's reader and writer). The engine re-exports them under `utils::`.
-The `ipmatch-prefix-trie` feature forwards to the crate, which now owns the
-`prefix-trie` and `ipnet` dependencies.
-
-The release profile is now `lto = "fat"` with `codegen-units = 1`. Thin
-LTO left this split about 1% slower (an A/A control put the noise floor at
-0.5%); whole-program optimization makes crate boundaries free and is about
-2% faster than before any split. A release build takes about 30 s.
+The release profile is `lto = "fat"` with `codegen-units = 1`. Without
+LTO the first split measured 1-2% of throughput (calls into the crates
+are not inlined); thin LTO left the later splits about 1% slower (an A/A
+control put the noise floor at 0.5%); whole-program optimization makes
+crate boundaries free and was about 2% faster than before any split. A
+release build takes about 30 s.
 
 ## Operators see a `MatchContext`, not the transaction
 
 `Operator::evaluate` took the transaction, the rule and the rule message.
-It now takes a `MatchContext` and the input. The context offers what a
-matcher needs and nothing else: the parameter expanded for the
-transaction, whether the rule captures, `set_capture`, `matched`,
-`offset`, the PCRE match limit and error reports, and the debug log
-(`op_dbg!`). 33 of the 38 operators use only that. The five that are part
-of the engine rather than matchers (`@geoLookup`, `@inspectFile`, `@rbl`,
-`@validateDTD`, `@validateSchema`) reach the transaction through
-`MatchContext::transaction`, which marks them. This is the step before
-moving the matchers to their own crate: the context becomes that crate's
-trait.
+It now takes a context and the input. The context offers what a matcher
+needs and nothing else: the parameter expanded for the transaction,
+whether the rule captures, `set_capture`, `offset`, the PCRE match limit
+and error reports, and the debug log. This was the step before moving the
+matchers to their own crate: the context became that crate's trait.
 
 ### The operators crate
 
-`modsecurity-operators` holds the 33 operators that only match. Its
-`Context` trait is what `MatchContext` offered (the engine implements it
-for `MatchContext`), and `Operator::init` gets a `Resources` for the files
-and URLs a parameter names (`@pmFromFile`, `@ipMatchFromFile`,
-`@fuzzyHash`); the engine supplies its resource lookup and HTTPS client.
-An operator's `Param` is plain data (the text without macros, and whether
-it has any); the engine's `RuleOperator` keeps the macro string and the
-context expands it.
-
-The engine keeps its own `Operator` trait, which takes the `MatchContext`:
-the five operators that need the transaction implement it directly
-(`@geoLookup`, `@inspectFile`, `@rbl`, `@validateDTD`, `@validateSchema`),
-and a `Matcher` wrapper runs the crate's operators behind it. The crate's
-tests run against a recording context, without a transaction. The byte and
-string helpers both sides use (`find`, `limit_to`, `to_hex_if_needed`,
-`split`, the hex digits) are in `modsecurity_compat::chars`.
+`modsecurity-operators` holds the operators that only match. Its `Context`
+trait is what the engine's `MatchContext` implements, and an operator's
+constructor gets a `Resources` for the files and URLs a parameter names
+(`@pmFromFile`, `@ipMatchFromFile`, `@fuzzyHash`, the DTD and schema
+files); the engine supplies its resource lookup and HTTPS client. An
+operator's `Param` is plain data (the text without macros, and whether it
+has any); the engine's `RuleOperator` keeps the macro string and the
+context expands it. The crate's tests run against a recording context
+(`TestContext`), without a transaction.
 
 ### The body processors crate
 
 `modsecurity-body` holds the three request body processors. Each reports
 what it parses through a trait the transaction implements
-(`transaction/body.rs`):
-
-- `multipart::Context`: `set` / `add` for the 27 variables the parser
-  reports (named by the `Flag` and `Entries` enums), the upload settings
-  (`Uploads`), the name prefix of a temporary upload file, `keep_tmp_file`
-  and the debug log;
-- `xml::Context`: the two XML settings, `add_argument` and the debug log;
-- `json`: it already took a callback for the arguments.
-
-Their tests that run a whole transaction stayed in the engine
-(`request_body_processor/tests/`). `chomp`, `lossy` and `strerror`
-(`compat::errno`) moved to `modsecurity-compat`.
-
+(`transaction/body.rs`); their tests that run a whole transaction stayed
+in the engine.
 
 ## `Transaction` state grouped by purpose
 
-The 41 loose fields of `Transaction` are now five structs, one per
-concern (the first step of splitting the transaction, see `PLAN.md`):
+The 41 loose fields of `Transaction` became five structs, one per
+concern: `http` (`HttpData`: the exchange as the connector reported it),
+`body` (`BodyProcessing`: the body processor and its state), `ctl`
+(`CtlOverrides`: what `ctl:` changed for this transaction), `eval`
+(`EvalState`: skips, markers, `allow`, captures, the reused buffers) and
+`outcome` (`Outcome`: the rule messages, the intervention, the highest
+severity). The audit-log `ctl` settings are in `ctl` because `ctl:` sets
+them like the others.
 
-| Field | Type | Holds |
-|---|---|---|
-| `http` | `HttpData` | the exchange as the connector reported it: addresses and ports, host name, HTTP version, the raw and decoded URIs, the request and response bodies, `ARGS_COMBINED_SIZE`, the status code |
-| `body` | `BodyProcessing` | the body type and the processor chosen, the XML and JSON processors, the multipart temporary files |
-| `ctl` | `CtlOverrides` | what `ctl:` changed for this transaction: rule engine, body access, XML into `ARGS`, audit engine and parts, the five `ruleRemove*` lists |
-| `eval` | `EvalState<'a>` | `skip_next`, the `SecMarker` being skipped to, `allow`, the chain being evaluated, captures, the reused buffers |
-| `outcome` | `Outcome<'a>` | the rule messages, the intervention, `is_interrupted`, the highest severity |
-
-`ms`, `rules`, `id`, the two timestamps, `vars`, `collections`,
-`variable_envs` and `log_cb_data` stay on `Transaction`. `PLAN.md` put
-the audit-log `ctl` settings with logging; they are in `ctl` because
-`ctl:` sets them like the others. Field names are unchanged except where
-the group repeats them: `eval_scratch` → `eval.scratch`,
-`sec_rule_engine` → `ctl.rule_engine`, `sec_xml_parse_xml_into_args` →
-`ctl.parse_xml_into_args`, `ctl_audit_engine` → `ctl.audit_engine`.
-
-The accesses were rewritten from the compiler's errors (a script turned
-each "no field `x` on type `Transaction`" into `x`'s new path), so no
-statement changed place. Drop order changed only among fields whose drop
-has no visible effect: the temporary files are still released, with
-their debug messages, by `Transaction::drop` before any field is
-dropped. The differential test is identical (582,671 debug log lines;
-outputs with and without the debug log), and the C library's symbols,
-SONAME and NEEDED are unchanged.
+The accesses were rewritten from the compiler's errors, so no statement
+changed place. The temporary files are still released, with their debug
+messages, before any field is dropped.
 
 ## Actions see an `ActionContext`, not the transaction
 
 `Action::evaluate` takes one `&mut ActionContext` instead of the rule, the
-transaction and the rule message (`crates/modsecurity/src/actions/context.rs`; the second
-step of splitting the transaction, see `PLAN.md`). The context offers what
-actions do, as typed operations:
+transaction and the rule message (`crates/modsecurity/src/actions/context.rs`).
+The context offers what actions do, as typed operations: the debug log,
+macro expansion, the parts of the rule message, the intervention, skips
+and `allow`, one setter per `ctl:` setting, the persistent collections'
+keys and `setenv`. Each operation is the statements the action ran
+itself before, in the same order; `disrupt` is what `deny`, `drop` and
+`redirect` shared.
 
-| Operations | Used by |
-|---|---|
-| `debug_enabled`, `debug` (the `act_dbg!` macro) | most actions |
-| `expand` (macros of the action's text) | `msg`, `logdata`, `tag`, `redirect`, `setenv`, `setsid`/`setuid`/`setrsc`, `initcol`, `expirevar` |
-| `set_server_log`, `set_audit_log` (then `set_save_message`, `set_no_audit_log`), `set_message`, `set_log_data`, `add_tag`, `set_severity` (the rule message) | `log`, `nolog`, `auditlog`, `noauditlog`, `msg`, `logdata`, `tag`, `severity` |
-| `intervention_status`, `set_intervention_status`, `set_intervention_url`, `disrupt`, `reset_intervention`, `highest_severity`, `set_highest_severity` | `deny`, `drop`, `redirect`, `pass`, `status`, `severity` |
-| `skip_next`, `skip_after`, `allow` | `skip`, `skipAfter`, `allow` |
-| one setter per `ctl:` setting, `set_request_body_processor` / `set_request_body_type` | the 13 `ctl:` actions |
-| `set_resource`, `set_session_id`, `set_user_id`, `init_collection`, `collection_key`, `expire`, `set_env` | `setrsc`, `setsid`, `setuid`, `initcol`, `expirevar`, `setenv` |
-
-Each operation is the statements the action ran itself before, in the
-same order; `disrupt` is the three statements `deny`, `drop` and
-`redirect` shared (disruptive intervention, disruptive rule message, the
-intervention's log line). `ctl:requestBodyProcessor=URLENCODED` keeps
-setting the body *type* where JSON and XML set the processor, as in C++.
-
-Three actions are part of the engine and reach the transaction with
+The actions that are part of the engine reach the transaction with
 `ActionContext::engine()`: `setvar` (resolves and writes any variable),
-`exec` (runs Lua with the transaction) and `block` (runs the phase's
-default disruptive actions in the same context). Everything else is
-written against the context only, which is what lets those actions move
-to a crate later (step 2 of `PLAN.md`).
-
-The call sites were rewritten from the compiler's errors. The
-differential test is identical (582,671 debug log lines; outputs with
-and without the debug log), and so are the C library's symbols, SONAME
-and NEEDED.
+`exec` (runs Lua with the transaction). Everything else is written
+against the context only.
 
 ## Audit log rendering in `audit_log::format`
 
-The three renderers moved out of `transaction.rs` (third step of
-splitting the transaction, see `PLAN.md`) into `crates/modsecurity/src/audit_log/format.rs`,
-as functions of the transaction they read:
-
-| Was (`Transaction` method) | Now |
-|---|---|
-| `to_old_audit_log_format` | `format::native(t, parts, trailer, prefix)` |
-| `to_old_audit_log_format_index` | `format::native_index_line(t, filename, size, md5)` |
-| `to_json` | `format::json(t, parts)` |
-
-The bodies moved statement for statement (`self` became `t`), with their
-helper `cstr_prefix`. The three writers (`serial`, `parallel`, `https`)
-call them; `transaction.rs` lost about 290 lines.
-
-Before the move, the differential test gained an audit log pass (commit
-"Compare the audit logs in the differential test"): Serial native with
-every part, Serial JSON, and Concurrent (index and entries), compared
-with C++ after normalizing dates, boundaries, storage paths and the
-entry md5. It was identical before the move and is identical after; the
-parent's and this build's logs are also identical to each other.
+The renderers moved out of `transaction.rs` into
+`crates/modsecurity/src/audit_log/format.rs`, as functions of the
+transaction they read (`native`, `native_index_line`, `json`, and `entry`,
+which chooses between them for the writers). Before the move, the
+differential test gained an audit log pass: Serial native with every
+part, Serial JSON, and Concurrent (index and entries), compared with C++
+after normalizing dates, boundaries, storage paths and the entry md5.
 
 ## Actions are a closed enum
 
-`RuleAction` (`crates/modsecurity/src/actions/rule_action.rs`) has one variant per action
-type, 49 in all; it replaces `Box<dyn Action>` / `Arc<dyn Action>` in
-rules, `SecDefaultAction` lists and `SecRuleUpdateActionById`, and the
-parser enum of the same name, whose `Other(Box<dyn Action>)` held
-everything without a slot of its own. A macro declares the variants and
-generates the `From` conversions (the parser's `other(x)` is
-`x.into()`), `Debug` (the action's own, so printed configurations are
-unchanged) and the dispatch of `name`, `kind`, `is_disruptive`,
-`configure` and `evaluate`, as a `match`.
-
-The `Action` trait stays as the interface each action type implements,
-without its three downcast hooks; their callers match instead:
-
-| Hook | Now |
-|---|---|
-| `as_transformation` | `RuleAction::Transformation(t)` (`as_transformation()`, `is_transformation_none()` on the enum) |
-| `is_block` | `matches!(a, RuleAction::Block(_))` |
-| `xml_namespace` | `RuleAction::XmlNs(x)`, through `RuleWithActions::xml_namespaces`, which replaces `actions_by_name` (its only caller looked for `xmlns`) and keeps its order and its test of the name as written |
-
-Rule evaluation order, the slots of `RuleWithActions` and every action's
-behavior are unchanged. The differential test is identical (debug log,
-outputs, audit logs), as are the C library's symbols, SONAME and NEEDED.
+`RuleAction` (`crates/modsecurity/src/actions/rule_action.rs`) has one
+variant per action type; it replaces `Box<dyn Action>` / `Arc<dyn Action>`
+in rules, `SecDefaultAction` lists and `SecRuleUpdateActionById`. A macro
+declares the variants and generates the `From` conversions, `Debug` and
+the dispatch of the `Action` methods as a `match`. The `Action` trait
+stays as the interface each action type implements, without downcast
+hooks: their callers match on the enum instead (`RuleAction::XmlNs(x)`,
+through `Rule::xml_namespaces`).
 
 ## `@rbl`, `@validateDTD` and `@validateSchema` in the operators crate
 
-Three of the five operators left in the engine needed the transaction
-for one thing each, which the operators' `Context` now offers:
-
-| Operator | Needed | `Context` method |
-|---|---|---|
-| `@rbl` | `SecHttpBlKey` (the key of httpbl.org lookups) | `httpbl_key()` (empty when not set) |
-| `@validateDTD`, `@validateSchema` | the document the XML body processor parsed | `xml_document()` (the document and its well-formedness flag; with the `libxml2` feature) |
-
-They moved in two commits, as the other extractions: first the
-methods on the engine's `MatchContext` and the operators rewritten
-against them (`@rbl`'s logging helpers take the context instead of an
-optional transaction), then the files into `modsecurity-operators`, whose
-`Context` trait gained the two methods. The crate gains a `libxml2`
-feature (enabled by the engine's) and the `dns-lookup` dependency
-(`getaddrinfo`, as before). Their `init` finds the DTD or schema
-through `Resources::find`, which the engine implements with the same
-lookup as before.
-
-`@geoLookup` (fills the `GEO` collection from the rule set's database)
-and `@inspectFile` (runs Lua with the transaction) stay in the engine;
-the engine's `op_dbg!` macro, now unused, is gone. The tests that need
-an XML document parsed by a transaction stay in the engine and build
-the operators through `operators::operator::instantiate`; `@rbl`'s test
-runs against the crate's `TestContext` and now also checks the
-`SecHttpBlKey` prefix.
+Three of the operators left in the engine needed the transaction for one
+thing each, which the operators' `Context` now offers: `httpbl_key()`
+(`SecHttpBlKey`, empty when not set) for `@rbl`, and `xml_document()`
+(the document the XML body processor parsed, and its well-formedness
+flag; with the `libxml2` feature) for `@validateDTD` and
+`@validateSchema`. The crate has a `libxml2` feature (enabled by the
+engine's) and the `dns-lookup` dependency (`getaddrinfo`). `@geoLookup`
+followed later (below).
 
 ## Collections in their own crate, on a shared-types crate
 
-Two crates below the engine (PLAN.md step 3):
+Two crates below the engine: `modsecurity-types` (`VariableValue`,
+`VariableOrigin`, and later the debug log interface) and
+`modsecurity-collections` (the `Collection` trait, `Persistent`,
+`compartment_key`, the in-memory, LMDB and redb backends, the
+per-transaction bindings and the `TX` variables). Their dependencies
+changed since: see "The crates depend on what they use".
 
-| Crate | Contents | Depends on |
-|---|---|---|
-| `modsecurity-types` | `VariableValue`, `VariableOrigin`, `KeyExclusion` / `KeyExclusions` (from `variables/variable.rs`) | `modsecurity-native` (the regex exclusions) |
-| `modsecurity-collections` | all of `src/collection`: the `Collection` trait, `Persistent`, `compartment_key`, the in-memory and LMDB backends (`lmdb` feature), the per-transaction bindings (`Collections`) and the `TX` variables | `modsecurity-types`, `modsecurity-native` (regex, LMDB), `modsecurity-compat` (the multimap), `libc` (LMDB errno values, with `lmdb`) |
-
-The engine keeps its paths: `crate::variable_value`,
-`crate::variable_origin` and `crate::collection` are the crates'
-modules (`pub(crate) use`), and `variables::variable` re-exports the key
-exclusions, so the rest of the engine did not change. The files moved as
-they were, except:
-
-- methods the engine calls became `pub` (they were `pub(crate)`), and the
-  `allow(dead_code)` markers for items only the `lua` or `lmdb` builds
-  used are gone (public items of a library are not dead code);
-  `Persistent::from_name` is no longer behind the `lua` feature;
-- `Persistent::variable` (builds the engine's `COL`, `COL:key`, ...
-  targets) cannot be an inherent method of a type of another crate: it
-  is `variables::persistent::variable(collection, selector)`;
-- a test of the LMDB backend names its keys with the time from `std`
-  rather than the engine's `utils::system::now`.
-
-The persistent collection format (`CollectionData::serialize`) moved
-unchanged. The key exclusions got their first test.
+`Persistent::variable` (builds the engine's `COL`, `COL:key`, ...
+targets) cannot be an inherent method of a type of another crate: it is
+`variables::persistent::variable(collection, selector)`. The persistent
+collection format moved unchanged.
 
 ## Typed log flags
 
-The Rust API took the C++ `LogProperty` and `LogMessageInfo` values as
-`i32` constants, and `RuleMessage::log` a status code where -1 meant "keep
-the `%d` placeholder". They are `bitflags` types now:
-`LogProperties` (`TEXT`, `RULE_MESSAGE`, `INCLUDE_FULL_HIGHLIGHT`) for
-`ModSecurity::set_server_log_cb_with_properties`, and `LogParts`
-(`CLIENT`, `ERROR_LOG_TAIL`) with an `Option<i32>` code for
-`RuleMessage::log`. The bits are those of the C++ enumerations. The C API
-never passed these values, so it is unchanged.
+The Rust API took the C++ `LogProperty` values as `i32` constants. They
+are a `bitflags` type, `LogProperties` (`TEXT`, `RULE_MESSAGE`,
+`INCLUDE_FULL_HIGHLIGHT`), for
+`ModSecurity::set_server_log_cb_with_properties`; the bits are those of
+the C++ enumeration. The C API never passed these values, so it is
+unchanged.
 
 ## Settings declared once
 
@@ -511,7 +267,7 @@ merged each with a hand-written line: a new setting could be added without
 its merge. They are now `RulesSetProperties::settings`, a `Settings` struct
 declared by the `settings!` macro, which generates the fields and
 `merge_unset` from one list. `SecRemoteRulesFailAction` stays outside: it
-is not merged (as in C++).
+is not merged.
 
 ## `Rule`, and the entries of a rule set
 
@@ -520,14 +276,12 @@ after the C++ class, and `Rule` was an enum of that and `RuleMarker`. A
 marker is not a rule (no actions, never chained): it is a position in the
 rule list. So:
 
-- `Rule` (`crates/modsecurity/src/rule/mod.rs`) is a `SecRule`, `SecAction` or
-  `SecRuleScript`, told apart by `RuleKind::{SecRule, SecAction,
-  SecRuleScript}`; `SecRule` (variables and operator) and `Script` are the
-  parts only those kinds have (`rule::sec_rule`, `rule::sec_rule_script`).
+- `Rule` (`crates/modsecurity/src/rule/mod.rs`) is a `SecRule`, `SecAction`
+  or `SecRuleScript`, told apart by `RuleKind`, which holds what only
+  that kind has (`rule::sec_rule::SecRule`: variables and operator; the
+  Lua script).
 - `rules_set::entry::Entry` is what a rule set lists: `Entry::Rule` or
   `Entry::Marker` (`rules_set::marker::Marker`).
-
-Names only; no behavior change.
 
 ## One debug log interface
 
@@ -543,25 +297,18 @@ one of each, in `modsecurity-types` (`debug.rs`):
   logged, and takes the sink by value or by reference; `ms_dbg_opt!` takes
   an `Option`.
 
-The operators and body crates depend on `modsecurity-types` for it. The
-messages and their order are unchanged (the differential test compares
-the debug log line by line).
-
 ## Typed audit log parts
 
-The parts of an audit log entry were `i32` bit masks
-(`AuditLog::A_AUDIT_LOG_PART` ... `Z_AUDIT_LOG_PART`, tested with
-`parts & X != 0`). They are `audit_log::Parts` now, a `bitflags` type with
-the same bit values (`Parts::A` ... `Parts::Z`, `Parts::DEFAULT`,
-`Parts::from_letters`); the debug log still shows a set as its number
-(`parts.bits()`).
+The parts of an audit log entry were `i32` bit masks. They are
+`audit_log::Parts` now, a `bitflags` type with the same bit values
+(`Parts::A` ... `Parts::Z`, `Parts::DEFAULT`, `Parts::from_letters`); the
+debug log still shows a set as its number (`parts.bits()`).
 
 - `ctl:auditLogParts` reads its letters when the rule is loaded, and a
-  transaction keeps `(PartsChange, Parts)` instead of the text;
-  `PartsChange::apply` replaces `AuditLog::add_parts` / `remove_parts`.
+  transaction keeps `(PartsChange, Parts)` instead of the text.
 - `AuditLog::save_if_relevant` takes the parts. It took an `Option`, whose
   `None` meant "the configured parts, or all of them when none are
-  configured" (C++ `m_parts` of -1); the one caller always passed them.
+  configured"; the one caller always passed them.
 - The file and directory modes are `u32`, converted where the directive
   is read instead of where the files are created.
 
@@ -570,53 +317,35 @@ the same bit values (`Parts::A` ... `Parts::Z`, `Parts::DEFAULT`,
 - The crates of the engine take `version`, `edition` and `license` from
   `[workspace.package]` (the nginx connector and the vendored libinjection
   keep their own versions).
-- `modsecurity-collections` forbids `unsafe_code` like the other crates
-  without C calls; it was the one that did not say so.
-- `.github/workflows/ci.yml` runs `cargo fmt --check`, and clippy and the
-  tests for the default, `--no-default-features` and `--all-features`
-  builds. The differential test, the CRS suite, the fuzz targets and the
-  benchmarks stay manual (they need the C++ library, nginx or an idle
-  machine).
 
 Not done: `[workspace.lints]` for `unsafe_code`. Cargo applies a package's
 lints to all its targets, and the engine's regression runner
-(`crates/modsecurity/src/bin/regression_tests.rs`) sets an environment variable, which is
-`unsafe`; the `#![forbid(unsafe_code)]` attribute on each library says
-exactly what is meant.
+(`crates/modsecurity/src/bin/regression_tests.rs`) sets an environment
+variable, which is `unsafe`; the `#![forbid(unsafe_code)]` attribute on
+each library says exactly what is meant.
 
 ## The multipart parser, reworked inside
 
 The parser was the C++ one transcribed: 15 `flag_*` integers used as
-booleans, integer states, a fixed buffer with a write position and a
-"bytes left" counter, a four byte `reserve` whose first byte was a count,
-and five functions of 180 to 300 lines. It is the same line-oriented
-state machine with the same C string rules, written with Rust types:
+booleans, integer states, a fixed buffer with a write position, and five
+functions of 180 to 300 lines. It became the same line-oriented state
+machine written with Rust types (`crates/modsecurity-body/src/multipart/`:
+the state machine, the Content-Type and Content-Disposition headers, a
+part, a temporary file); the flags are a `Flags` struct of `bool`s and
+the states enums. Later sections took it further ("The content of a
+multipart part is a range of the body").
 
-- `multipart/` is a directory: `mod.rs` (the state machine over the lines,
-  and what is reported when the body ends), `content_type.rs` (the
-  boundary from the Content-Type header), `part.rs` (a part: its header
-  lines and its data), `content_disposition.rs`, `tmp_file.rs`.
-- The flags are a `Flags` struct of `bool`s (`unmatched_boundary` keeps its
-  0/1/2), the states are `PartState` and `LineEnd`, the buffer is a
-  `Vec<u8>` holding the line, and the line break held back between pieces
-  of data is a `&'static [u8]` (`b""`, `b"\n"` or `b"\r\n"`).
-- `Multipart::fail` logs an error and records it, where each of about 30
-  places formatted the message twice. The flags are reported from a list.
-- The longest function is 120 lines (`read_boundary`); the others are
-  under 75.
+How a rework of the parser is checked, then and since:
 
-`count_boundary_params` returns `usize`. The parser's behavior is
-unchanged, checked three ways:
-
-- `tests/multipart.rs` runs the parser alone with a recording context
-  (`tests/support`) on 54 bodies and compares everything it reports with
-  `tests/data/multipart.trace`, written by the parser before the rework.
+- `crates/modsecurity-body/tests/multipart.rs` runs the parser alone with
+  a recording context (`tests/support`) and compares everything it reports
+  with `tests/data/multipart.trace`, written by the parser before the
+  first rework.
 - While reworking, a copy of the old parser ran next to the new one on
-  the body fuzz corpus (2555 inputs) and on mutations of it, in one piece
-  and in chunks, with uploads off, saved, kept, limited and failing:
-  613,040 bodies, then 313,045 more after the last change, all with
-  identical traces. (That comparison was a scratch test; it is not in the
-  repository, since it needs the old code.)
+  the body fuzz corpus and on mutations of it, with uploads off, saved,
+  kept, limited and failing: 613,040 bodies, then 313,045 more after the
+  last change, all with identical traces. (That comparison was a scratch
+  test; it is not in the repository, since it needs the old code.)
 - The differential test against C++ and the `body` fuzz target.
 
 ## The setting directives, declared once
@@ -626,44 +355,26 @@ the parser's builder: a table from the keyword to an `Effect` and the
 patterns of its value, the `Effect` enum (60 variants), and two long
 `match`es from the `Effect` to what it does. And the patterns themselves
 (a second, hand-written lexer next to the grammar) had no tests.
+`crates/modsecurity/src/parser/settings.rs` has one entry per directive:
+what it does (a function, `Ignored` or `Unsupported`). How its value is
+written became the SecLang crate's later (`setting::SETTINGS`, see "The
+SecLang crate is a syntax library").
 
-- `modsecurity_seclang::value` has the shapes of values: `Class`,
-  `Pattern`, `Extract`, and `read` / `word`, which give the value or say
-  what is wrong with the text (`Refused::NotAValue`, `Refused::Trailing`).
-  The helpers that trim a value (`sanitize`, `remove_brackets_if_needed`)
-  moved there from the engine's `utils::string`. Nine unit tests cover the
-  shapes and the quirks they keep from the C++ scanner (`SecWebAppId "my
-  app"` is `my app"`, checked against the C++ library).
-- `crates/modsecurity/src/parser/settings.rs` has one entry per directive: how its value is
-  written, and what it does (a function, `Ignored` or `Unsupported`). The
-  `Effect` enum, `apply_choice` and `apply_value` are gone.
-- `crates/modsecurity/src/parser/build.rs` went from 1604 to 551 lines, with the
-  table of actions moved out of it the step before.
-
-`parser::tests::dump_outcomes` is byte-identical before and after; a
-planted change in one setting changes 147 lines of it.
+`parser::tests::dump_outcomes` (what every real configuration and 9,915
+generated lines build) was byte-identical before and after; a planted
+change in one setting changes 147 lines of it. It is the check of every
+later change to the parser.
 
 ## Request body processing in steps
 
 `Transaction::process_request_body` was one function of 202 lines: it
 chose a processor, ran it, reported its result in four copies of the same
 few lines, checked whether the rules get the body, and set the body
-variables. It is 20 lines now, and `transaction/body.rs` has the steps:
-
-- `request_body_processor` says which `Processor` parses the body (`Xml`,
-  `Json`, `Multipart`, `UrlEncoded`, `Missing` for a known type without a
-  processor, `None`);
-- `parse_xml_body` and `parse_json_body` return `Result<(), String>`, and
-  `set_reqbody_result` reports any of them (`REQBODY_ERROR`,
-  `REQBODY_PROCESSOR_ERROR` and their messages); `parse_multipart_body`
-  also reports form data over `SecRequestBodyNoFilesLimit`;
-- `request_body_access` and `set_request_body_variables` are the two
-  steps after parsing.
-
-The XML and multipart processors write to the transaction while they read
-the body, so the body was copied for them. It is taken out of the
-transaction for the call and put back instead (nothing reads it
-meanwhile).
+variables. `transaction/body.rs` has the steps: which `BodyProcessor`
+parses the body, `parse_xml_body` and `parse_json_body` returning
+`Result<(), String>` and `set_reqbody_result` reporting any of them,
+`parse_multipart_body`, then `request_body_access` and
+`set_request_body_variables`.
 
 Checked by running the old function (kept as a test-only method for the
 comparison, then removed) and the new one on the body fuzz corpus as each
@@ -713,10 +424,10 @@ the same name enables. The operator's `Context` has two more methods:
 still owns the database (the parser opens it, merged rule sets share
 it); the tests of that are with the directive, in `parser/settings.rs`.
 
-The engine's `Operator` is a matcher of the crate or `@inspectFile`,
-which stays: its Lua half runs the engine's Lua binding with the
-transaction. The engine no longer depends on `maxminddb` and
-`dns-lookup` itself.
+The engine's `Operator` is a matcher of the crate or one of the operators
+that need the transaction: `@inspectFile` (its Lua half runs the engine's
+Lua binding) and, later, `@verifyChallenge`. The engine no longer depends
+on `maxminddb` and `dns-lookup` itself.
 
 ## `@ipMatch` without the C++ crit-bit tree
 
@@ -732,7 +443,7 @@ only user, and holds what `ip_tree::IpTree` and `msc_tree::TreeRoot` did.
 `prefix-trie` and `ipnet` are dependencies of the operators crate; the
 compat crate has no dependency left. The seven functions that read an
 entry (four of them public, for the two implementations in two crates)
-are three private ones: `parse_entry`, `parse_v4`, `parse_v6`.
+are two private ones.
 
 The entries of a list are no longer read as C++ reads them either: an
 entry is an address or `address/length`, parsed with the standard library
@@ -745,18 +456,11 @@ with that (`/0` and `::1/128` are accepted, `/24abc` is not): the second
 "The bytes up to the first NUL byte" was written out in 21 places: four
 named helpers (`cstr`, `cstr_prefix`, two `c_str`) and seventeen inline
 `position(|&c| c == 0)`. There is one now,
-`modsecurity_compat::chars::c_str`, used by the engine and the operators,
-body and transformations crates. `modsecurity-native` (below the compat
-crate) and the nginx connector (a C boundary of its own) have one private
-copy each, and the C API's `strdup` keeps its own cut.
-
-No behavior changed. Each remaining use is a place where C++ hands a
-string to C code, so what follows a NUL byte is ignored there: the audit
-log, Lua, `@inspectFile`'s argument, `@rbl`, `@geoLookup`, `@fuzzyHash`
-lists, `@detectSQLi`'s fingerprint, the multipart parser, base64
-decoding, regular expression patterns, the unicode map file, downloaded
-rules, the HTTPS audit log body. Whether each of those should keep that
-is a question of behavior, case by case.
+`modsecurity_codec::chars::c_str`, used by the engine and the other
+crates; the nginx connectors (a C boundary of their own) have theirs in
+`nginx-common`, and the C API's `strdup` keeps its own cut. No behavior
+changed; which uses should keep the cut was decided case by case after
+("A NUL byte is a byte").
 
 ## `@pm` without the C++ matcher
 
@@ -785,21 +489,22 @@ generic type of the SHA-1 file, are `utils/hash.rs` with two functions,
 Kept, because they are not a standard call: `isodigit` (the standard
 `is_ascii_octdigit` is not stable), `is_space` (C's `isspace` includes
 the vertical tab, `is_ascii_whitespace` does not), `find` / `find_from`
-(a search in bytes), `x2c`, `hex2dec`, `chomp`, `limit_to`, and the C
-number conversions of `cnum`.
+(a search in bytes), `limit_to`, and the C number conversions of `cnum`
+(all in `modsecurity_codec`).
 
 ## Rule ids are integers
 
 The `id` action kept its value as an `f64`, parsed like C++ `std::stod`
 and checked by printing it back with `%.40g`, for which
 `cnum::format_g` (and a test helper calling `snprintf`) existed. It is
-an `i64` parsed by the standard library; `format_g` is gone. Which ids
+an integer parsed by the standard library (a `u64` since "A rule id is a
+`u64`"); `format_g` is gone. Which ids
 are accepted changes at the edges: see "Intentional deviations from C++"
 in `MIGRATION.md`.
 
 ## One way to read a rule id
 
-`rule::Id::parse` reads an id for the `id` action,
+`rule::id::parse` reads an id for the `id` action,
 `SecRuleUpdateTargetById` and `SecRuleUpdateActionById`; the two
 directives kept a C++ `double` (`cnum::stod`), and their tables were keyed
 by its bit pattern. They are keyed by `rule::Id` now, the code page of
@@ -829,19 +534,16 @@ every rule of every transaction (`Rule::for_each_transformation`,
 `rules_set::plan` works it out once per rule set: `Plan::compile` gives,
 for each phase, the steps (`Step::Marker`, `Step::Rule` with a `Link` per
 rule of the chain, `Step::Removed`), and a `Link` holds the rule's
-effective transformations, their path, and its targets. `RulesSet::plan`
-compiles it the first time a transaction needs it and a new load or merge
-discards it. The evaluation follows the plan and only looks at what a
-transaction can change (`ctl:` actions).
+effective transformations, their path, and its targets. The plan is
+compiled once, by `RulesBuilder::build()` (see "Rules are built once").
+The evaluation follows the plan and only looks at what a transaction can
+change (`ctl:` actions).
 
 Step 2 added what the rule set contributes to a rule's actions: a `Link`
 also holds the `SecDefaultAction` actions that run on a match, the
 disruptive one (which is what `block` runs: `Block` has no behavior of
 its own any more, the rule runs `Link::block_actions`), and the actions
-`SecRuleUpdateActionById` adds. Whether a rule "contains block" is the
-rule's own flag: the code that looked for a `block` among the
-transformations that `SecRuleUpdateActionById` adds could never find one
-and is gone.
+`SecRuleUpdateActionById` adds.
 
 Not in the plan: the rule's own actions stay in the rule, in the slots
 `Rule::new` sorts them into, and the variables and operators themselves.
@@ -851,11 +553,11 @@ Not in the plan: the rule's own actions stay in the rule, in the slots
 A rule kept its run time actions in seven fields (the disruptive action,
 `logdata`, `msg`, `severity`, the tags, the `setvar`s and the rest), and
 the order they run in was spelled out by the function that ran them.
-`rule::Actions` (`crates/modsecurity/src/rule/actions.rs`) holds them as they run: the
-`setvar`s, which run on every match of the operator, and one list for a
-matched chain, kept in order (tags, `severity`, `logdata`, `msg`, the
-others as written, the disruptive action). The functions that run the
-actions moved there from `rule/mod.rs`. No behavior change.
+`rule::Actions` (`crates/modsecurity/src/rule/actions.rs`) holds them as
+they run: the `setvar`s, which run on every match of the operator, and one
+list for a matched chain, kept in order (tags, `severity`, `logdata`,
+`msg`, the others as written, the disruptive action). The functions that
+run the actions moved there from `rule/mod.rs`. No behavior change.
 
 ## A rule message is data; the logs render it
 
@@ -938,15 +640,15 @@ expression parsed (`Expiry`) when it has no macro.
 
 ## Optional rule id and severity
 
-`Rule::rule_id: Option<Id>`, `Rule::severity() -> Option<u8>`,
-`RuleMessage::{rule_id, severity}` return `Option`; `Rule::logged_id()`
-gives what logs print (0 for none). `IdMultimap::for_rule` and
-`RulesExceptions::contains` take `impl Into<Option<Id>>`.
+`Rule::id()`, `Rule::severity()` and `RuleMessage::{rule_id, severity}`
+return `Option`; `Rule::logged_id()` gives what logs print (0 for none).
+`IdMultimap::for_rule` and `RulesExceptions::removes_id` take
+`impl Into<Option<Id>>`.
 
 
 ## SecDefaultAction across loads
 
-`RulesSet::driver()` seeds each load's `Driver` with the phases that
+`RulesBuilder::driver()` seeds each load's `Driver` with the phases that
 already have a `SecDefaultAction`, so a second one for a phase is refused
 across loads as within one.
 
@@ -958,27 +660,27 @@ and `ngx_module_order` (as `auto/module` generates them for the C module)
 instead of `ngx::ngx_modules!`, whose order list is empty. The order is
 that of the C module's `config`: the filters run after copy, headers and
 postpone, and before gzip. The `ngx` crate is no longer a dependency;
-configurations are moved into the nginx pool by `module::pool_move`, which
+configurations are moved into the nginx pool by `nginx_common::pool_move`, which
 checks both allocations before writing. `test/nginx/smoke.sh` checks the
 order in a running nginx.
 
 
 ## Panics stop at the C boundary
 
-Every function nginx calls in the connector runs under
-`nginx::catch_panic` (log, then a 500 or a configuration error), and every
+Every function nginx calls in the connector runs under `catch_panic`
+(`nginx-common`: log, then a 500 or a configuration error), and every
 `msc_*` function under `capi::catch_panic` (its error value). A
-`CTransaction` wraps the engine's transaction with a `failed` flag: after a
-panic, later calls do nothing and `msc_intervention` reports a disruptive
-500 (fail closed). The C API
-crate denies `clippy::undocumented_unsafe_blocks`. `msc_new_transaction*`
-check for NULL, and `msc_rules_merge(x, x)` is a no-op returning 0.
+`CTransaction` wraps the engine's transaction with a `failed` flag: after
+a panic, later calls do nothing and `msc_intervention` reports a
+disruptive 500 (fail closed). The C API crate denies
+`clippy::undocumented_unsafe_blocks`. `msc_new_transaction*` check for
+NULL, and `msc_rules_merge(x, x)` is a no-op returning 0.
 
 
 ## Rules are loaded as bytes
 
-`RulesSet::load_bytes(&[u8], reference)` is the loading entry point
-(`load`/`load_with_ref` are str wrappers), `RulesSet::load_file(&Path)`
+`RulesBuilder::load_bytes(&[u8], reference)` is the loading entry point
+(`load`/`load_with_ref` are str wrappers), `RulesBuilder::load_file(&Path)`
 takes file names that are not UTF-8, and `load_remote` loads the
 downloaded bytes. The C API and the nginx directives use them.
 `Driver::parse(&str)` is test-only.
@@ -986,12 +688,13 @@ downloaded bytes. The C API and the nginx directives use them.
 
 ## Hex digits are `Option`s; decoders without C sentinels
 
-`modsecurity_compat::chars::{hex_digit, hex_pair}` replace `hex2dec` (-1),
-`xsingle2c` and `x2c`. Every decoder that checks its digits uses them;
-only t:hexDecode keeps its unchecked arithmetic, in hex_decode.rs, because
-the unit suite expects it. `Base64::decode_forgiven` is one pass and
-returns `Vec<u8>`. t:escapeSeqDecode decodes to `Option<(byte, len)>`.
-`urldecode_nonstrict_inplace(_ext)` returns the invalid-escape count.
+`modsecurity_codec::hex::{digit, pair}` (named `hex_digit` and
+`hex_pair` at first) replace `hex2dec` (-1), `xsingle2c` and `x2c`. Every
+decoder that checks its digits uses them; only `t:hexDecode` keeps its
+unchecked arithmetic, because the unit suite expects it.
+`base64::decode_forgiven` is one pass and returns `Vec<u8>`.
+`t:escapeSeqDecode` decodes to `Option<(byte, len)>`. The URL decoder
+returns the invalid-escape count (`url::decode_form`, `decode_percent`).
 Outputs were compared with the old code on 1.57M generated inputs per
 decoder before the old code was removed.
 
@@ -1017,21 +720,19 @@ With external entities off they load, and fail, per evaluation as before.
 
 ## libinjection results are a `Detection` enum
 
-`libinjection_adapter::{detect_sqli, detect_xss}` return `Detection<F>
-{Clean, Attack(F), ParserError}`. The per-thread overrides that force
-parser errors in the unit suite are in the `#[doc(hidden)]
-libinjection_adapter::testing` module, re-exported through
-`modsecurity::internal::libinjection_testing`. libinjection_utils is
-merged into the adapter.
+`modsecurity_operators::libinjection_adapter` returns a `Detection<F>`
+(`Clean`, `Attack(F)`, `ParserError`) instead of integers. The unit
+suite's forced parser errors went through per-thread overrides first, and
+later through the detector an operator is built with (see "No test hooks
+in the operators and transformations").
 
 
 ## Body processors: argument-name allowance
 
 `crates/modsecurity-body/src/names.rs` (`NameBudget`) bounds the total
 size of the argument names a JSON or XML body may produce: 1 MiB plus 64
-bytes per body byte. JSON takes it per `Json::parse` call; XML grows it
-with each `process_chunk`. Exceeding it is a processor error (see
-MIGRATION.md).
+bytes per body byte, given to each parse of a body. Exceeding it is a
+processor error (see MIGRATION.md).
 
 
 ## In-memory collection sweep
@@ -1077,8 +778,8 @@ quotes around them and then cleaned afterwards, as Strings (`sanitize`,
 `remove_brackets_if_needed`), in five places: the setting reader,
 SecMarker, `build.rs`'s SecRuleUpdate.../SecRuleScript paths (which first
 re-attached `Value::lead`), `rule::id::parse_list`, and Include. Now each
-pattern of `value::read` captures its value as a slice of the line
-(`value::Match`). The only choice left is `value::Quotes` (whether single
+pattern captures its value as a slice of the line (in the SecLang crate's
+`setting` module since). The only choice left is `Quotes` (whether single
 quotes are quotes). The grammar gives update selectors and script paths
 unquoted. The cleaning helpers, `Extract`/`Part`, `Value::lead` and
 `parser_sanitizer` are gone. The refactor commit was checked against the
@@ -1150,11 +851,11 @@ cleared by `RulesSet::clean_matched_vars`, each reaching into the
 transaction's variables. They are `TransactionVariables::record_match`
 and `clear_matches` now.
 
-`CtlOverrides` moved to `crates/modsecurity/src/transaction/ctl.rs` with its constructor
-and the three questions its callers asked by reading its lists:
-`removes_rule_id`, `removes_rule_by_tag` and `removes_target`. The
-target predicate was written twice in `sec_rule.rs` (for a target and
-for a value); it is written once.
+`CtlOverrides` moved to `crates/modsecurity/src/transaction/ctl.rs` with
+its constructor and the three questions its callers asked by reading its
+lists: `removes_rule_id`, `removes_rule_by_tag` and `removes_target`. The
+target predicate was written twice in `sec_rule.rs` (for a target and for
+a value); it is written once.
 
 
 ## Rule evaluation in `crate::eval`
@@ -1190,16 +891,16 @@ before it, as before: only `SecRule` and `SecAction` clear them.
 A rule's place in a chain was three fields: `is_chained` (the `chain`
 action), `chained_rule_child` and `chained_rule_parent`, a bool whose C++
 name (a pointer there) suggested a rule. They are one `Chain`:
-`continued`, `next` and `is_continuation`. What a rule says about itself
-for the logs (`rev`, `ver`, `accuracy`, `maturity`) is a `Metadata`.
-Renames only.
+`continued`, `next` and `is_continuation` (private since, see "Small
+items of the design review"). What a rule says about itself for the logs
+(`rev`, `ver`, `accuracy`, `maturity`) is a `Metadata`. Renames only.
 
 
 ## A redb backend for the persistent collections
 
 `modsecurity-collections` has a third backend, `backend::redb::Redb`,
 behind the opt-in `redb` feature (the engine's feature of the same name).
-It keeps the collections in `./modsec-shared-collections.redb`, opened in
+It keeps the collections in `modsec-shared-collections.redb`, opened in
 redb's multi-writer mode (stable since redb 4.5): any number of
 processes read and write it, one write transaction at a time, as nginx's
 workers do with LMDB's file. Records are `CollectionData::serialize`,
@@ -1212,9 +913,9 @@ in production-like use.
 that a backend reports what its storage said; LMDB's is `code N`, the
 same debug log line as before.
 
-Measured on 2026-11-24 (WSL2, ext4; 100 keys x 10 rounds of
-`resolve_first` then `store_or_update_first` per process, as
-`setvar:ip.x=+1` does; durability is a sync on every commit in both):
+Measured on 2026-11-24 (WSL2, ext4; 100 keys x 10 rounds of a read then
+a write per process, as `setvar:ip.x=+1` does; durability is a sync on
+every commit in both):
 
 | | LMDB | redb |
 |---|---|---|
@@ -1258,47 +959,50 @@ from the environment. One difference: `ureq` takes the first of
 `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` that is set, whatever the
 scheme, where libcurl picks by scheme.
 
-The cargo feature is `https-client`; `curl` stays as its alias in the
-engine and the C API, so that existing build commands keep working.
+The cargo feature is `https-client` (its alias `curl` was removed later).
+
+An HTTPS request has a time limit, from the connection to the last byte
+of the answer: `HttpsAgent::new(timeout)` sets it for every request of
+the agent (5 seconds for the HTTPS audit log writer, 60 for a download
+when the rules load). libcurl was given none, so a server that accepted
+a connection and never answered held the thread that served the request
+for good. `MIGRATION.md` has the behaviour.
 
 
 ## Rule properties are not actions
 
-`id`, `phase`, `rev`, `ver`, `accuracy`, `maturity` and `chain` were
-seven action types of `Kind::Configuration`: they never ran, and
-`Rule::new` called their `configure(&mut Rule)` to set a field. They
-are one `rule::Property` now (with the name as written, `RuleProperty`),
-which the parser builds in their place and `Rule::new` applies. With
-them gone, an action was either a transformation or ran on a match, so
-`Kind`, `Action::kind` and `Action::configure` are gone too:
-`RuleAction::is_transformation` tells the two apart.
-`SecDefaultAction` takes the `phase` property and refuses the others,
-and `SecRuleUpdateActionById` refuses all of them, with the messages as
-before (the parser checks them now, where the update list was checked).
-`capture` and `multiMatch` stay actions: the two directives accept them
-(they have no effect there), and making them properties would refuse
-configurations that load today.
+`id`, `phase`, `rev`, `ver`, `accuracy`, `maturity` and `chain` were seven
+action types of `Kind::Configuration`: they never ran, and `Rule::new`
+called their `configure(&mut Rule)` to set a field. They are one
+`RuleProperty` now (`rule/property.rs`), which the parser builds in their
+place and `Rule::new` applies; `Kind`, `Action::kind` and
+`Action::configure` are gone. `SecDefaultAction` takes the `phase`
+property and refuses the others, and `SecRuleUpdateActionById` refuses all
+of them, with the messages as before (the parser checks them now, where
+the update list was checked). `capture` and `multiMatch` stay actions: the
+two directives accept them (they have no effect there), and making them
+properties would refuse configurations that load today.
 
 
-## One load builds a `RulesSet`
+## One load builds a rule set
 
-The parser's `Driver` held the same two parts as `RulesSet`
-(`RulesSetProperties` and `RulesSetPhases`), and a rule set merged a
-driver through `merge_driver`, a rule set through `merge`, both through
-`merge_parts`. A `Driver` holds a `RulesSet` now (`rules`), next to what
-only parsing needs (the file names, the last rule for `chain`, the
-phases that have a `SecDefaultAction` already), and a successful load is
-merged with `RulesSet::merge`: one way to merge.
+The parser's `Driver` held the same two parts as a rule set (its
+properties and its phases), and a rule set merged a driver and a rule set
+two ways. A `Driver` holds a rule set now (`rules`, a `RulesBuilder`
+since "Rules are built once"), next to what only parsing needs (the file
+names, the last rule for `chain`, the phases that have a
+`SecDefaultAction` already), and a successful load is merged the way
+another rule set is (`merge_parts`).
 
 
 ## `lua.rs` is a module
 
-`src/lua.rs` (909 lines) is `crates/modsecurity/src/lua/`: `engine.rs` compiles a script
-once and runs it in a fresh Lua state; `api.rs` has the `m.*` functions;
-`lauxlib.rs` reproduces what Lua's C API does for them (the argument
-checks and their messages, `lua_tostring`, `lua_type`); `disabled.rs` is
-the engine of a build without the `lua` feature; the tests are in
-`tests.rs`. Moves only.
+`src/lua.rs` (909 lines) is `crates/modsecurity/src/lua/`: `engine.rs`
+compiles a script once and runs it in a fresh Lua state; `api.rs` has the
+`m.*` functions; `lauxlib.rs` reproduces what Lua's C API does for them
+(the argument checks and their messages, `lua_tostring`, `lua_type`);
+`disabled.rs` is the engine of a build without the `lua` feature; the
+tests are in `tests.rs`. Moves only.
 
 
 ## Settings declared with typed helpers
@@ -1311,20 +1015,18 @@ drift apart unnoticed. It is declared with helpers now: `choice` (each
 word with the value it stands for), `on_off`, `limit` (a number, with
 the directive's name in its error), `mode` (an octal file mode), `text`
 and `only_off`; the directives with logic of their own keep a closure.
-`Effect::Apply` is a boxed closure, so that a helper can carry its
-table. Compared with the previous table on 70 directives x 33 values
+Compared with the previous table on 70 directives x 33 values
 (every setting and error message): identical.
 
 
 ## `RunTimeString`: `expand` and `text`
 
-A string with macros had five ways to be read: `evaluate_rule(t, rule)`,
-`evaluate(t)`, `evaluate_cow(t)`, `evaluate_static()` and
-`evaluate_static_string()`, the transaction an `Option` throughout. Two
-things are asked of it: the string in a transaction, and the string by
-itself (a tag as written, a configuration value). They are
-`expand(&Transaction, Option<&Rule>)` and `text()`, both a `Cow`, which
-borrows a string without macros. The `SecRule` debug line that shows a
+A string with macros had five ways to be read, the transaction an
+`Option` throughout. Two things are asked of it: the string in a
+transaction, and the string by itself (a tag as written, a configuration
+value). They are `expand(t)` (and `expand_in_rule(t, rule)`, for the
+`RULE` macros of a `SecRule`) and `text()`, each a `Cow`, which borrows a
+string without macros. The `SecRule` debug line that shows a
 parameter with macros builds its text once.
 
 
@@ -1354,14 +1056,15 @@ was rewritten and compared with the previous code on every string over
 a small alphabet up to a length, plus millions of random ones; the
 outputs are identical.
 
-- `base64.rs` (`t:base64Decode`): the strict decoder made two passes
-  (validate and count, then decode) with a cursor and flags. It reads
-  the input once, line by line, and decodes as it goes. 14 million inputs
-  (alphabet `Az0+/= \r\n-` to 7 bytes, every byte at every position of
-  a valid input).
+- `t:base64Decode` (now `modsecurity_codec::base64`): the strict decoder
+  made two passes (validate and count, then decode) with a cursor and
+  flags. It reads the input once, line by line, and decodes as it goes. 14
+  million inputs (alphabet `Az0+/= \r\n-` to 7 bytes, every byte at every
+  position of a valid input).
 - `html_entity_decode.rs` and `js_decode.rs`: each was a loop with read
   and write cursors, labelled breaks (HTML) and a count of bytes to copy.
-  The loop is now `in_place::decode`, shared; each decoder only says
+  The loop is now `in_place::decode` (in `modsecurity-codec` since),
+  shared; each decoder only says
   which escape starts at a position, what it decodes to and how long it
   is (`entity`, `escape`). 113 million inputs for HTML (entities,
   numbers, names), 42 million for JavaScript, and every byte after each
@@ -1380,19 +1083,17 @@ outputs are identical.
 
 The `ctl:` options were twelve action types in `src/actions/ctl/`, each a
 variant of `RuleAction`. The parser checked an option's value
-(`ctl_action` in `crates/modsecurity/src/actions/seclang.rs`), then each type parsed the
-payload again: `auditLogParts` by fixed byte offsets (the sign at 14,
-the length of `auditLogParts=`), the removals by splitting on `=` again,
-with errors that the first check made unreachable. Now `ctl::parse`
-reads the option once into a `Change` (`RuleEngine`, `AuditLogParts`,
-`RemoveTargetById`, ...), and one `Ctl` action applies it; `RuleAction`
-has one `Ctl` variant. The debug log keeps its names: `ctl` for
-`ruleEngine`, `auditEngine` and `parseXmlIntoArgs`, the name as written
-for the others, as in C++. Every option name (in three cases) with 52
-values, plain, quoted and without a value, as `ctl` and `CTL` (11,232
-actions), built and run with the old code and the new: the same names,
-the same changes to the transaction, the same debug log lines and the
-same errors.
+(`ctl_action` in `crates/modsecurity/src/actions/seclang.rs`), then each
+type parsed the payload again: `auditLogParts` by fixed byte offsets (the
+sign at 14, the length of `auditLogParts=`), the removals by splitting on
+`=` again, with errors that the first check made unreachable. Now
+`ctl::parse` reads the option once into a `Change` (`RuleEngine`,
+`AuditLogParts`, `RemoveTargetById`, ...), and one `Ctl` action applies
+it; `RuleAction` has one `Ctl` variant. Every option name (in three cases)
+with 52 values, plain, quoted and without a value, as `ctl` and `CTL`
+(11,232 actions), built and run with the old code and the new: the same
+names, the same changes to the transaction, the same debug log lines and
+the same errors.
 
 
 ## Transformations are not actions
@@ -1405,10 +1106,9 @@ actions, and the plan filtered them out again (`is_transformation`,
 
 - a phase's `SecDefaultAction` is a `PhaseDefaults { transformations,
   actions }`, sorted when it is parsed;
-- `SecRuleUpdateActionById` fills `update_transformations_by_id` and
-  `update_actions_by_id`. They were `action_pre_update_target_by_id` and
-  `action_pos_update_target_by_id`, C++ names that said "target" for
-  actions;
+- `SecRuleUpdateActionById` records the transformations and the actions
+  apart (`RulesExceptions::update_actions_by_id`, read with
+  `added_transformations` and `added_actions`);
 - `RuleAction` has no transformation variant, and `Rule::new` takes its
   properties, actions and transformations as three lists.
 
@@ -1539,8 +1239,9 @@ log callback's line is made in one allocation instead of two.
 variant for escapes that decode to nothing (`decode_or_drop`), and takes
 an `FnMut` (to count). On it: `t:escapeSeqDecode`, `t:urlDecodeUni`,
 `t:cssDecode`, `t:removeCommentsChar` and the URL decoder of the
-arguments and of multipart (`urldecode_nonstrict_inplace_ext`, which
-counts the invalid escapes); `uri_decode` is that decoder on a copy.
+arguments and of multipart (`url::decode_form` and `decode_percent`
+now, which count the invalid escapes; `percent_decoded` is that decoder
+on a copy).
 Each says which escape starts at a position, with slice patterns instead
 of index arithmetic (`removeCommentsChar` had six `s + 1 < e && ...`
 chains). Compared with the old code on every string up to 7 to 9 bytes
@@ -1563,10 +1264,10 @@ count of invalid escapes: identical.
   forward the `Context` method to it. It implements `Context` directly.
 - A plan `Step` held an `Arc<Entry>` whatever the entry was, and the
   phase walker skipped a step whose entry was not of the kind it
-  expected. A marker step holds the marker's name; a rule step a
-  `RuleEntry`, which only a rule makes.
+  expected. A marker step holds the marker's name; a rule step the
+  rule.
 - `initcol`: the grammar parses the collection name, and the syntax
-  tree now gives it (`ActionKind::InitCol { name, collection, value }`)
+  tree now gives it (`ActionKind::InitCol { collection, value }`)
   instead of the text the engine split again, with two errors the
   grammar made impossible.
 - The unit suite passed when its runner exited with 11 failures in a
@@ -1601,39 +1302,18 @@ deep 84% less.
 Two structures that a request fills cost the square of their size.
 
 - **The multimap** (`ARGS` & co., `TX`, the in-memory collections) found
-  a key the way libstdc++ does, by walking the key's bucket, and its
-  hash, which decides the order, is the sum of the key's bytes: keys
-  that are permutations of each other, or numbered keys, fall into a few
-  buckets. A urlencoded body of 40,000 permuted names (520 KB) took
-  18.5 s to parse, with no rules, and 40,000 numbered names 3.2 s. The
-  buckets still place the elements, so the order is the same, but the
-  first insertion that walks more than 8 elements of a bucket builds an
-  index, kept up from then on: a `hashbrown::HashTable` of the first
-  element of each key, with a SipHash of the lowercased key under a key
-  random for each process, and the list's links back, so that the
-  element before a key's is known without a walk. The same bodies take
-  63 ms and 56 ms. The index is built only then because an index from
-  the start (hashing every key twice, keeping links back) cost ordinary
-  requests, whose buckets are short, 3 to 8% more instructions
-  (upstream 2,452,276 -> 2,639,006 per request, `corpus_pl4` 5,247,321 ->
-  5,414,878). Without an index, insertions, lookups and removals run the
-  previous code, plus the test for an index and a counter: about 1% more
-  instructions (upstream 2,451,150 -> 2,474,940), within the noise of the
-  wall clock (20 interleaved rounds: median throughput 1.009x upstream,
-  1.002x `corpus_pl1`, with master against itself 0.996x and 0.969x).
+  a key by walking a bucket chosen by the sum of the key's bytes, as
+  libstdc++ does: a urlencoded body of 40,000 permuted names (520 KB) took
+  18.5 s to parse, with no rules. It was given an index first, then
+  replaced ("No libstdc++ hash table", in "Code quality pass").
 - **Multipart part headers** were a list, searched for an earlier header
   of the same name on every header line (25,000 headers, 314 KB: 584 ms),
   and each folded line copied the whole value before checking its length
   (200,000 folded lines, 400 KB: 343 ms). The headers are a map by
   lowercased name, and a folded value is copied only while it is under
-  the limit: 16 ms and 9 ms.
-
-Tests: the multimap keeps matching the libstdc++ fixtures, and a test of
-colliding keys (permutations, case variants, trailing NULs, non-ASCII
-bytes) checks after every insertion, removal and clear that the links
-back, the index and the lookups agree with the list. The multipart test
-of header names in any case, duplicates, folding and an over-long folded
-header passes on the previous parser too.
+  the limit: 16 ms and 9 ms. The multipart test of header names in any
+  case, duplicates, folding and an over-long folded header passes on the
+  previous parser too.
 
 
 ## Cleanups after the second survey
@@ -1649,32 +1329,24 @@ is identical, the CRS suite passes):
 - The split at a delimiter as `std::getline` does it was written four
   times, one returning a `Vec<Vec<u8>>` for every Cookie header:
   `getline_split` returns slices, and `split` is built on it. The Cookie
-  header is parsed on slices (a key's leading whitespace was removed one
-  byte at a time from a copy). Compared with the previous code on every
+  header is parsed on slices. Compared with the previous code on every
   string of up to 6 bytes and on 200,000 random Cookie headers.
 - A match message, the "Target value" debug line and libinjection's
   debug input escaped a whole value before keeping its first 100 or 80
   bytes: `to_hex_limited` escapes only what is kept (equal to `limit_to`
   of `to_hex_if_needed` on every value of up to 6 bytes, at every limit).
+  It must stay one function: a helper per byte that was not inlined cost
+  `corpus_pl4` 1.2%, as `to_hex_if_needed` runs for the key of every
+  match.
 - `@validateUrlEncoding` made a lossy copy of each value for debug
   messages that are formatted only when logged; the JSON processor
   allocated a buffer per object key; `t:utf8toUnicode` formatted a
   `String` per character.
 - Every transaction allocated the XML parser state; it is made when an
   XML body is parsed.
-- `RulesSet::merge` takes the rule set it merges by shared reference.
-- `modsecurity-seclang` had two public `Value` types: `value::read`
-  returns a `ReadValue`.
 - The serial and parallel audit log writers each chose the format:
   `format::entry`.
 - `ArgumentWriter` is a `DebugSink` and logs with `ms_dbg!`.
-
-Instructions per request (callgrind, before -> after): upstream
-2,474,975 -> 2,469,060 (-0.24%), `corpus_pl1` 3,191,702 -> 3,177,773 to
-3,189,455, `corpus_pl4` 5,280,142 to 5,297,019 -> 5,283,571 to 5,283,708;
-rule load +0.12%. A first version of `to_hex_limited` called a helper per
-byte that was not inlined: `corpus_pl4` +1.2%, as `to_hex_if_needed`
-runs for the key of every match; the loop is in one function again.
 
 
 ## Design items after the second survey
@@ -1725,7 +1397,7 @@ and where they differ from v2; this is how.
   `Cookie` header is split as `add_request_header` splits it (both
   compared with the engine's own `ARGS` and `REQUEST_COOKIES` on
   generated input). A JSON body is parsed again with the place of each
-  value (`Json::parse_with_spans`, from the parser's `value_at`). A
+  value (`json::parse_with_spans`, from the parser's `value_at`). A
   multipart value is at the offset the parser reported, relative to
   `ParsedBody::Multipart { base }`; the offsets of the other variables
   are those of C++ (decoded lengths), not places in the text, so nothing
@@ -1753,7 +1425,7 @@ Cost (callgrind, instructions per request, master -> branch): upstream
 or redb) kept its entries in `UnorderedMultimap`, the container that
 reproduces libstdc++'s iteration order with a case-insensitive hash and
 equality. Neither property helped it: it never holds two entries for a
-key (`store_or_update_first` updates the first), its order showed only
+key (a write updates the first), its order showed only
 in which order `IP:/regex/` reports values, and ignoring case in the
 whole key merged records that differ in case. It is now a
 `BTreeMap<Vec<u8>, CollectionData>` with exact keys: the case rule is
@@ -1807,12 +1479,11 @@ key), behind eight `#[cfg(feature = "lua")]`. It is `lua::lookup` now
 ## Upload files are made by `tempfile`
 
 `modsecurity_native::posix::mkstemp` (an unsafe call and a descriptor
-turned into a `File`) is gone: `MultipartPartTmpFile` creates its file
-with `tempfile::Builder` (the same name shape, `<prefix>-file-` and six
-random characters, mode 0600) and keeps it, since `release` decides
-whether the file is deleted. Its `created` and `released` flags are one
-`on_disk` flag. `wordexp` stays hand-declared: the `libc` crate does not
-have it.
+turned into a `File`) is gone: the upload's temporary file (`TmpFile` now)
+is created with `tempfile::Builder` (the same name shape, `<prefix>-file-`
+and six random characters, mode 0600) and kept, since the transaction
+decides whether the file is deleted. `wordexp` stays hand-declared: the
+`libc` crate does not have it.
 
 
 ## Typed arguments in the operator and regex interfaces
@@ -1845,8 +1516,7 @@ public through them. The engine builds operators with `instantiate` and
 uses them through the `Operator` and `Context` traits, so the modules are
 private; `geo_lookup` (the database type), `libinjection_adapter` and the
 two detector operators (built with another detector by the unit runner)
-stay public. `Multipart::no_files_length()` replaces a public field, and
-`CollectionData` is private to the collection backends.
+stay public. `CollectionData` is private to the collection backends.
 
 
 ## Small items of the design review (E18)
@@ -1873,9 +1543,9 @@ stay public. `Multipart::no_files_length()` replaces a public field, and
   `xml_external_entity`, `parse_xml_into_args`, `argument_separator`,
   `web_app_id`); `rules_set_phases: RulesSetPhases` is `by_phase:
   RulesByPhase`; `Outcome::rules_messages` is `rule_messages`;
-  `creation_time_stamp` is `cpu_time_at_creation`; `SetENV` / `SetRSC` /
-  `SetSID` / `SetUID` / `XmlNS` are `SetEnv` / `SetRsc` / `SetSid` /
-  `SetUid` / `XmlNs`. Earlier sections of this file use the old names.
+  `creation_time_stamp` is `created`; `SetENV` / `SetRSC` / `SetSID` /
+  `SetUID` / `XmlNS` are `SetEnv` / `SetRsc` / `SetSid` / `SetUid` /
+  `XmlNs`. Earlier sections of this file use the old names.
 - `EvalScratch` and `EvalState::scratch` are private to `eval`.
 
 None of these is in the public API or the C API; no behavior, log text or
@@ -1892,50 +1562,34 @@ variable are one `Selector { All, Key, Regex }` for the multi valued
 variables, `RULE`, TX and the persistent collections (`CollectionKey`,
 whose `Key` held no key, is gone). `Variable::new(collection, name,
 source)` takes the two parts of the name; callers no longer format
-`"COLLECTION:name"` for it to split again, and `new_variable` builds its
-cases with two helpers (`plain`, `keyed`).
+`"COLLECTION:name"` for it to split again.
 
 
 ## The plan is folded at load time
 
-(`docs/load-time-specialization.md` has the design, its corrections and
-the measurements.)
-
-`rules_set::analysis` walks a compiled `Plan` with what is known of the
-TX collection and says of each rule whether it always matches, never
-matches, is never evaluated, or depends on the transaction. `Plan` keeps,
-next to the steps of each phase, its folded steps: a rule that never
-matches or is never evaluated is left out, and a rule that always matches
-is a `Step::Assign` (its TX writes with their values, its `skipAfter`
-marker, its `skip` count in folded steps, and whether it has `pass`).
-`eval::phase::run` has one gate (skip to a marker, `skip`, `allow`,
-`ctl:ruleRemoveByTag/ById`) and two kinds of step that pass it: a rule is
-evaluated; an assignment applies its writes, sets the skip and, with
-`pass` and the rule engine On, drops a pending intervention (the code of
-the `pass` action).
+`docs/load-time-specialization.md` is the full record: the design, its
+corrections and the measurements. In short: `rules_set::analysis` walks a
+compiled plan with what is known of the TX collection and says of each
+rule whether it always matches, never matches, is never evaluated, or
+depends on the transaction. The plan keeps, next to the steps of each
+phase, its folded steps: a rule that never matches or is never evaluated
+is left out, and a rule that always matches is a `Step::Assign` (its TX
+writes, its `skipAfter` marker, its `skip` count, its `pass`).
+`eval::phase::run` follows the folded steps while a transaction evaluated
+the phases in order, each once, with no intervention pending at the
+start of the phase; otherwise it follows all the steps.
 
 Outputs do not change (interventions, rule messages, server log, audit
 log, TX). The debug log would lack the lines of folded rules, so a rule
-set is folded only without a debug log or with a level below 4. A phase
-with an evaluated `skip:N` rule is not folded. A transaction follows the
-folded steps of a phase only while it evaluated the phases in order, each
-once, and no intervention is pending when the phase starts
-(`Transaction::evaluate_phase`); otherwise it follows all the steps.
+set is folded only without a debug log or with a level below 4. OWASP
+CRS 4.8: 300 of 593 steps at paranoia level 1, 400 of 594 at level 4;
+16 to 30% more transactions per second. Compiling the plan of CRS takes
+11 to 15 ms instead of 0.25 ms, once per rule set, in
+`RulesBuilder::build()`.
 
-OWASP CRS 4.8: 300 of 593 steps at paranoia level 1, 400 of 594 at level
-4; 30% (upstream), 24% (corpus, level 1) and 16% (corpus, level 4) more
-transactions per second than the parent commit. Compiling the plan of CRS
-takes 11 to 15 ms instead of 0.25 ms, once per rule set:
-`RulesSet::prepare` does it when a server has its rules complete (the
-nginx connector and `msc_rules_merge` after a merge, the tower layer when
-it is made), and the first transaction otherwise.
-
-`modsec-rules-check --analyze` prints the analysis as a linter: rules
-that never run, TX keys read and never written, missing markers, open
-chains. `modsecurity::internal::{Folding, set_folding, plan_is_folded}`
-are for the test tools. The tests compare both plans on generated rule
-sets (`GENERATED_SEEDS=first..last` for more) and on CRS (`CRS_DIR`), and
-the upstream regression suite runs a second time with folding forced
+`modsec-rules-check --analyze` prints the analysis as a linter. The tests
+compare both plans on generated rule sets and on CRS (`CRS_DIR`), and the
+upstream regression suite runs a second time with folding forced
 (`REGRESSION_FOLDING=always`).
 
 
@@ -1957,11 +1611,12 @@ module GPL.
 The module's tests compare it with libfuzzy (through
 `modsecurity_native::testing`, the `libfuzzy` feature, which only the
 `compare-libfuzzy` feature of the operators enables, so that the tests
-need libfuzzy only when asked to; `--all-features` does): the hashes of values of every length to 2000 bytes and of
-generated values to 400 KB, the scores of similar, re-sized and unrelated
-values and of hash file lines (`hash,"file"`, `\r`), and the answers to
-40,000 generated malformed hashes. A wider run of the same comparison
-(six seeds, 1.4 million comparisons, 90,000 hashes) found no difference.
+need libfuzzy only when asked to; `--all-features` does): the hashes of
+values of every length to 2000 bytes and of generated values to 400 KB,
+the scores of similar, re-sized and unrelated values and of hash file
+lines (`hash,"file"`, `\r`), and the answers to 40,000 generated malformed
+hashes. A wider run of the same comparison (six seeds, 1.4 million
+comparisons, 90,000 hashes) found no difference.
 
 Speed against libfuzzy (release, one core): a hash of 256 bytes takes
 0.6 times its time, of 4 KB 1.1, of 64 KB 1.1 to 1.3 (two block sizes
@@ -2089,22 +1744,18 @@ configuration, which a server gets back in about 1,300 requests.
 
 ## A transformation can be a Lua script
 
-`t:lua:script.lua` (upstream issue #1238, `docs/lua-transformation.md`).
-`actions::Transformation` was a name and a built-in kind with the kind
-public; it is now a name and a private `Kind` (`BuiltIn` or `Lua`), and
-what the engine asks of a transformation goes through it: `apply`,
-`leaves_unchanged`, `keeps_plain` and `is_known_at_load` (which replaces
-the comparison with `urlDecodeUni` in the load-time analysis). For a
-script every answer is the careful one: it runs for every value, the rule
-is given plain values, and the rule is not decided at load.
+`t:lua:script.lua` (upstream issue #1238); `docs/lua-transformation.md`
+is the user's guide. `actions::Transformation` is a name and a private
+`Kind` (`BuiltIn` or `Lua`), and what the engine asks of a
+transformation goes through it (`apply`, `leaves_unchanged`,
+`keeps_plain`, `is_known_at_load`). For a script every answer is the
+careful one: it runs for every value, the rule is given plain values,
+and the rule is not decided at load.
 
-The script runs in `lua/transformation.rs`. Unlike `SecRuleScript`, whose
-script gets a new Lua state for every run because it talks to one
-transaction, a transformation is a function of the value, so each thread
-keeps a state per script (a thread local list, keyed by the script of the
-rule set; entries of rule sets that are gone leave when a script is
-added). mlua's state is not `Sync`, which is why the state is per thread
-and not in the rule set.
+The script runs in `lua/transformation.rs`. A transformation is a
+function of the value, so each thread keeps a state per script, where
+`SecRuleScript` makes one per run; mlua's state is not `Sync`, which is
+why the state is per thread and not in the rule set.
 
 A declared form (`SecTransformation NAME delete|replace ...`) was built
 first and given up (branch `sec-transformation`, not merged): on the CRS
@@ -2133,14 +1784,14 @@ on all 125 bit fields of the structures the connector uses, on nginx
 
 One commit per item; none changes behavior unless it says so.
 
-- **A Lua script is compiled or does not exist (E9).** `Lua::compile(path)`
+- **A Lua script is compiled or does not exist (E9).** `Lua::compile(script)`
   is the constructor (`Lua::from_script` adds the `.lua` check of `exec`
   and `@inspectFile`); `Lua::default()`, `new()` + `load()` and the
   `Script { name, lua }` wrapper with its `init()` are gone, so
   `RuleKind::SecRuleScript` holds the `Lua` and the parser builds the rule
   after the script compiled. `run` takes `Option<&[u8]>` for the argument
   of `main`, not an empty slice for "none". `InspectFile` is a parameter
-  and an enum (`Script(Lua)` or `Program(path)`). Without the `lua`
+  and a `Check` (`Script(Lua)` or `Program(path)`). Without the `lua`
   feature `Lua` is an empty enum: there is no script to run, and no code
   that pretends to.
 - **One "status of a request under these rules" for the tests (E17).**
@@ -2155,7 +1806,8 @@ One commit per item; none changes behavior unless it says so.
   error, so "the first error writes the position header" was always true
   and is now just how the message is made (`Driver::error_at`). The text
   a rule set accumulates over its failed loads (what `msc_rules_error`
-  reports) is `RulesSet::errors`, no longer a field of the settings.
+  reports) is the builder's (`RulesBuilder::parser_error`), no longer a
+  field of the settings.
 - **A rule set stores `Arc<Rule>` (E8).** `Entry` is `Marker(Marker)` or
   `Rule(Arc<Rule>)` and the lists hold entries, not `Arc<Entry>`; a
   `Step` of the plan holds the `Arc<Rule>`, so `RuleEntry` and its
@@ -2215,7 +1867,7 @@ One commit per item; none changes behavior unless it says so.
   the file of `SecDebugLog` / `SecDebugLogLevel` are fields of
   `debug_log::Logger`, the `debug_log` of the rule set's properties, which
   also holds the sink: the file, or the `DebugLog` given to
-  `RulesSet::with_debug_log`. `DefaultDebugLog` is gone. A custom log gets
+  `RulesBuilder::with_debug_log`. `DefaultDebugLog` is gone. A custom log gets
   the lines of the levels the configuration enables, as before. Behavior:
   none; an embedder's `DebugLog` loses five methods.
 - **Setting up the audit log fails with a message (E12, first part).**
@@ -2281,41 +1933,14 @@ One commit per item; none changes behavior unless it says so.
   test that gave a body one byte at a time is gone with the pieces. The
   golden trace lost its `init ->`, `process ->` and `complete ->` lines
   (120) and nothing else.
-- Second review pass (2026-12-07, the `R`/`G`/`S` items of `REVIEW.md`),
-  all without a behavior change. Public Rust names that changed:
-  `modsecurity_seclang::parse_file` yields `Statement`s (not
-  `(Option<Statement>, end)`); `Rule::chain()` iterates a chain;
-  `Rule::has_capture` / `has_multi_match` / `has_block` (were
-  `has_capture_action`, `has_multimatch`, `has_block_action`), and
-  `Rule::has_severity` / `has_log_data` / `has_msg` / `log_data` / `msg`
-  / `is_sec_rule` are gone (ask `rule.actions()`); the actions made of a
-  string with macros are built by `new` (was `with_rts`), and `status` is
-  `actions::status`; `MultiVariable::select(&Selector, ..)` replaces the
-  `resolve_with_exclusions` family; `Pm::from_files` and
+- Second review pass (2026-12-07, the `R`/`G`/`S` items of `REVIEW.md`):
+  renames and narrower interfaces, all without a behavior change; the
+  commits list the public Rust names that changed. Among them: the
+  storage trait `Collection` has `set` / `update` / `get` / `remove`;
+  `MultiVariable::select(&Selector, ..)`; `Pm::from_files` and
   `IpMatch::from_file` replace the `PmFromFile` and `IpMatchFromFile`
-  types; `modsecurity_transformations::base64` is a module of functions
-  (was the unit struct `Base64`); the libxml2 parsers of
-  `modsecurity-native` take the whole input (`parse_chunk` is gone);
-  `UnicodeMap` (was the alias `UnicodeMapHolder`). The nginx connector
-  keeps `modsecurity_transaction_id` as an `Option`.
-- Second review pass, continued (2026-12-07), all without a behavior
-  change. Public Rust names that changed: the storage trait `Collection`
-  has `set` / `update` / `get` / `remove` (were `store_or_update_first`,
-  `update_first`, `resolve_first`, `del`), and `compartment_key` takes
-  the application; `TxVariables::resolve_all` and `resolve_key` (was
-  `TransactionVariables::resolve_multi_matches` with an empty key for
-  "all"); `url::decode_form`, `decode_percent` and `percent_decoded`
-  (were `urldecode_nonstrict_inplace(.., bool)` and `uri_decode`); six
-  transformations have one `transform` function (no `inplace` wrapper),
-  and `normalise_path::transform` / `transform_win` replace
-  `normalize_path_inplace(value, win)`; the operators that are unit
-  structs are used as values (no `new()`); `detect_utf8_character` and
-  `validate_url_encoding` are functions; `Collections::new` takes a
-  function that gives the storage of a collection
-  (`ModSecurity::collection`); `RuleMessage::log(t, code)` and
-  `error_log(t)` replace `log(t, LogParts, code)`, and `LogParts` is
-  gone (the nginx connector calls `log(t, None)`); `Rule::new` takes
-  `RuleActions`.
+  types; `url::decode_form`, `decode_percent` and `percent_decoded`;
+  `RuleMessage::log(t, code)` and `error_log(t)`, with `LogParts` gone.
 - **The multipart parser reads the body in place (C13).** `process`
   pushed the body into a 4096-byte buffer one byte at a time and handed
   the buffer over at a line feed or when it was full, with the state of
@@ -2343,7 +1968,7 @@ One commit per item; none changes behavior unless it says so.
   for transformations that would change nothing reads a value once and
   not once per rule. `TxVariables` keeps each variable as the
   `VariableValue` a rule reads and shares it; `TxVariables::set`,
-  `Collection::store` and `OperatorContext::set_capture` take slices.
+  `Collection::set` and `Context::set_capture` take slices.
   `MATCHED_VAR`, `MATCHED_VAR_NAME`, `MATCHED_VARS` and
   `MATCHED_VARS_NAMES` are no fields of `TransactionVariables`: a match
   is recorded in `TransactionVariables::matches`
@@ -2396,8 +2021,8 @@ directives, rather than a per-field scheme:
   the entry is OpenSSL's SHA-256 fingerprint of the public key, so key
   rotation is a matter of keeping old private keys.
 - **Behind a feature.** `audit-log-encryption` (default on) brings `hpke`,
-  `pkcs8`, `sec1`, `sha2` and `base64`; without it the key and cipher
-  directives are refused. `modsec-audit-decrypt` (a binary of the engine
+  `pkcs8` and `sec1`; without it the key and cipher directives are
+  refused. `modsec-audit-decrypt` (a binary of the engine
   crate) opens the entries; the C API is unchanged.
 
 Not done yet: the native format, and `ctl:auditLogEncryptedParts`.
@@ -2492,21 +2117,18 @@ before.
 
 ## The folded plan and the keys a connector sets
 
-The analysis of the folded plan took every TX key as absent at the start,
-so a rule that read only a key the connector sets before the rules
+The analysis took every TX key as absent at the start, so a rule that
+read only a key the connector sets before the rules
 (`Transaction::set_tx_var`, nginx's `modsecurity_tx_var`) was folded as
-never matching. `RulesSet::declare_tx_vars` declares those keys: the
+never matching. `RulesBuilder::declare_tx_vars` declares those keys: the
 analysis takes them as unknown at the start of the connection and request
-headers phases, and the plan is recompiled. The nginx connector declares
-the keys of `modsecurity_tx_var` in each merged configuration, before
-`prepare`. A transaction whose connector sets a key the rules name
-(`analysis::Report::tx_keys`) and did not declare follows all the steps
-(`Plan::relies_on`, `EvalState::tx_set_before_rules`), so a connector that
-declares nothing is right, only slower. `docs/load-time-specialization.md`
-("Keys the connector sets") has the reasoning.
-
-Compatibility: `declare_tx_vars` is a new method; nothing else of the
-public API changes. A merged rule set keeps the declarations of both.
+headers phases. The nginx connector declares the keys of
+`modsecurity_tx_var` before it builds its rules. A transaction whose
+connector sets a key the rules name and did not declare follows all the
+steps (`EvalState::tx_set_before_rules`), so a connector that declares
+nothing is right, only slower. `docs/load-time-specialization.md` ("Keys
+the connector sets") has the reasoning. A merged rule set keeps the
+declarations of both.
 
 
 ## The JavaScript challenge (new, not in C++)
@@ -2575,11 +2197,11 @@ that cannot rewrite the value where it is (the three base64 ones,
 `hexEncode`, `urlEncode`, `utf8toUnicode`) writes the new value into the
 scratch buffer of `Buffers` and swaps the two, so both keep their
 capacity; `length`, `md5` and `sha1` write into the value after clearing
-it. They used to build a new `Vec` and drop the caller's. The engine
-keeps one `Buffers` per transaction, with its other evaluation buffers
-(`EvalScratch`); `Transformation::transform`, for the callers outside
-rule evaluation, makes an empty one (which allocates nothing until a
-transformation needs it).
+it. They used to build a new `Vec` and drop the caller's. The engine keeps
+one `Buffers` per transaction, with its other evaluation buffers
+(`EvalScratch`); the engine's `Transformation::transform`, for the callers
+outside rule evaluation, makes an empty one (which allocates nothing until
+a transformation needs it).
 
 A test applies every transformation with buffers another one has used
 and compares with fresh ones; the upstream vectors, the classes test and
@@ -2594,14 +2216,9 @@ the fuzz target share one `Buffers` across all their calls.
 loop of the decoders whose escapes decode to at most one byte) were
 shared by the engine, the body processors and the transformations, but
 lived in the transformations crate and in compat. They are now one crate
-at the bottom of the workspace, with `base64` as its only dependency:
-
-    codec <- compat, body, operators, transformations, engine
-    transformations <- engine
-
-so `modsecurity-body` no longer depends on the transformations, and
-compat keeps what reproduces C on purpose (`is_space`, `c_str`,
-`strtoll`, the `std::string` corner cases, the log escaping).
+at the bottom of the workspace, with `base64` as its only dependency, so
+`modsecurity-body` no longer depends on the transformations. (The rest of
+compat went to its users later: "The crates depend on what they use".)
 
 Nothing in the codec reads a value as a C string. `base64::decode` used
 to stop at the first NUL byte; that is a C habit of its two callers, so
@@ -2631,12 +2248,13 @@ in blocks:
 - the parity transformations, with `count_ones()` instead of the
   `0x6996` bit trick.
 
-Each old implementation was compared with the new one on generated
-values when it was replaced. It is not kept: the tests of each module
-hold the cases, with the values expected. A long value with few marks costs a small fraction of what it
-did; a value made only of escapes or empty comments costs up to two
-and a half times as much (the setup of each search). On CRS traffic the change is
-within 0.1% (callgrind, instructions per request).
+Each old implementation was compared with the new one on generated values
+when it was replaced. It is not kept: the tests of each module hold the
+cases, with the values expected. A long value with few marks costs a small
+fraction of what it did; a value made only of escapes or empty comments
+costs up to two and a half times as much (the setup of each search). On
+CRS traffic the change is within 0.1% (callgrind, instructions per
+request).
 
 Changing the parity transformations showed a C++ accident: the parity was
 counted with the high bit of the input, which the transformation then
@@ -2874,18 +2492,18 @@ the ones its code needs, and a test holds the graph.
   filters by them. `modsecurity-types` was linking PCRE2 for them; it now
   depends on no crate of the workspace.
 - `modsecurity-compat` grouped code by why it existed (it reproduces a C
-  or C++ library) rather than by who used it, so every crate that needed
-  a byte class also got the JSON reader, and the nginx connector depended
-  on it for one function. Its parts went to their users: `chars` and
-  `cnum` to `modsecurity-codec`; the JSON reader and its tree to
-  `modsecurity-body` (`json::reader`, beside the JSON body processor);
-  the JSON writer to the engine (`utils::json_writer`, used by the audit
-  log and the rule messages only); `strerror` to `modsecurity-codec`
-  (`errno`, beside `chars` and `cnum`: the body crate links
-  `modsecurity-native` only for libxml2). The nginx connector has its own `c_str`
-  and depends on `modsecurity` only. The syntax and transformation tests
-  read their JSON files with serde_json (a dev-dependency); for those
-  files both readers give the same strings.
+  or C++ library) rather than by who used it, so every crate that needed a
+  byte class also got the JSON reader, and the nginx connector depended on
+  it for one function. Its parts went to their users: `chars` and `cnum`
+  to `modsecurity-codec`; the JSON reader and its tree to
+  `modsecurity-body` (`json::reader`, beside the JSON body processor); the
+  JSON writer to the engine (`utils::json_writer`, used by the audit log
+  and the rule messages only); `strerror` to `modsecurity-codec` (`errno`,
+  beside `chars` and `cnum`: the body crate links `modsecurity-native`
+  only for libxml2). The nginx connector has its own `c_str` (in
+  `nginx-common` since) and depends on `modsecurity`, not on its parts. The syntax and transformation tests read their
+  JSON files with serde_json (a dev-dependency); for those files both
+  readers give the same strings.
 - `crates/modsecurity/tests/dependency_graph.rs` compares `cargo
   metadata` with a table of the allowed edges between workspace crates
   (dev-dependencies are not checked). A new edge is a change to the
@@ -2902,8 +2520,8 @@ corpus 1,407,592 -> 1,405,398, PL4 corpus 2,646,715 -> 2,642,382 (all
 within 0.2%: with fat LTO the crate boundaries cost nothing).
 
 Not done here, from the same review: the JSON writer could become
-serde_json (on hold in PLAN.md); the tree is used outside tests only to
-decrypt audit log entries.
+serde_json; the tree is used outside tests only to decrypt audit log
+entries.
 
 ## Rules are built once: `RulesBuilder` and `Rules`
 
