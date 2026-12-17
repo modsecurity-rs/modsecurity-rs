@@ -66,7 +66,9 @@ http {
 
     server {
         listen 127.0.0.1:$PORT ssl;
-        listen 127.0.0.1:$PORT quic;
+        # reuseport: without it, the two workers read from one socket, and a
+        # packet that the wrong one gets ends the connection.
+        listen 127.0.0.1:$PORT quic reuseport;
         listen 127.0.0.1:$((PORT + 2)) ssl proxy_protocol;
         server_name fp.test;
         location / { return 200 "$all\n"; }
