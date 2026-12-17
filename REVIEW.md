@@ -159,7 +159,6 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **INJ-8** The license of the libinjection crate, `Apache-2.0 AND BSD-3-Clause`.
 - **#3766** `SecDefaultAction` applies to earlier rules of its phase (`crates/modsecurity/src/rules_set/plan.rs:399`); a snapshot at load changes behaviour both ways.
 - **#2970** `@verifySSN` refuses areas above 740; `test/test-cases/secrules-language-tests/operators/verifyssn.json` pins it.
-- **#3782** Multipart: padding after the boundary (`--abc \r\n`), legal by the RFC, is "Invalid boundary".
 - **#3694** The unit of `DURATION` (seconds with six decimals; `test/test-cases/regression/issue-1725.json`).
 - **#2672** `chain` with `multiMatch` logs the matches of a chain that fails; CRS's nginx overrides expect it (942131).
 - **#3554** A negated operator is logged without its `!` (`test/test-cases/regression/operator-rx.json` pins it).

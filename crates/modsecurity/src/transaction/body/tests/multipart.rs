@@ -286,6 +286,53 @@ BINARYDATA\r\n\
         assert_eq!(value(&format!("--0001\r\n{part}-----BEGIN\r\n--0000--\r\n")), "1");
     }
 
+    /// `REQBODY_ERROR`, `MULTIPART_STRICT_ERROR`, `MULTIPART_DATA_AFTER` and
+    /// the argument `a` of a body with the boundary `0000`.
+    fn outcome(body: &str) -> (String, String, String, Option<String>) {
+        let ms = ModSecurity::new();
+        let rules = new_rules().build();
+        let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
+        let text = |value: &[u8]| String::from_utf8_lossy(value).into_owned();
+        (
+            text(t.vars.reqbody_error.value()),
+            text(t.vars.multipart_strict_error.value()),
+            text(t.vars.multipart_data_after.value()),
+            t.vars.args.resolve_first(b"a").map(|value| text(&value)),
+        )
+    }
+
+    #[test]
+    fn padding_after_the_final_boundary() {
+        let part = "--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n";
+        let accepted = ("0".into(), "0".into(), "0".into(), Some("b".into()));
+        for end in ["--0000--", "--0000-- ", "--0000--\t", "--0000-- \t \t"] {
+            assert_eq!(outcome(&format!("{part}{end}\r\n")), accepted, "{end:?} and a line break");
+            assert_eq!(outcome(&format!("{part}{end}")), accepted, "{end:?}");
+        }
+        // What follows is data after the final boundary, as without padding.
+        let followed = ("0".into(), "1".into(), "1".into(), Some("b".into()));
+        assert_eq!(outcome(&format!("{part}--0000--\r\n{part}")), followed);
+        assert_eq!(outcome(&format!("{part}--0000-- \r\n{part}")), followed);
+        // Not padding.
+        for end in ["--0000--x", "--0000-- x", "--0000--\x0b", "--0000--\r", "--0000 --", "--0000- -"] {
+            assert_eq!(outcome(&format!("{part}{end}\r\n")), ("1".into(), "1".into(), "0".into(), None), "{end:?}");
+        }
+    }
+
+    /// Ruby's Rack reads the line with padding as data of `a`: the content
+    /// of the file `f` would be in a form field that no rule saw.
+    #[test]
+    fn padding_after_another_boundary_is_refused() {
+        for padding in [" ", "\t"] {
+            let body = format!(
+                "--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n\
+                 --0000{padding}\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f\"\r\n\r\nattack\r\n\
+                 --0000--\r\n"
+            );
+            assert_eq!(outcome(&body), ("1".into(), "1".into(), "0".into(), None), "{padding:?}");
+        }
+    }
+
     #[test]
     fn tolerated_parameter_after_boundary_and_flags() {
         let ms = ModSecurity::new();

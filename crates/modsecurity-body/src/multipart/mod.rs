@@ -257,6 +257,11 @@ fn next_piece(rest: &[u8]) -> Option<(&[u8], bool)> {
     }
 }
 
+/// The padding that RFC 2046 allows between a boundary and its line break.
+fn is_padding(c: &u8) -> bool {
+    matches!(c, b' ' | b'\t')
+}
+
 /// `piece` without the line break it ends with.
 fn without_line_break(piece: &[u8]) -> &[u8] {
     match piece {
@@ -457,7 +462,11 @@ impl<'b> Parser<'b> {
         handled
     }
 
-    /// Looks at `line` as a boundary. `Ok(true)`: it is one, and the part
+    /// Looks at `line` as a boundary. RFC 2046 allows padding after any
+    /// boundary, and here only the final one may have it: for a server that
+    /// does not know of padding, the line of another one is data of the part
+    /// before it, and what is read here as the content of a file, which no
+    /// rule inspects, can be the value of a form field there. `Ok(true)`: it is one, and the part
     /// before it is finished. `Ok(false)`: it is not, or it must not be
     /// one here.
     fn boundary_line(&mut self, cx: &mut dyn Context, line: &[u8]) -> Result<bool, Refused> {
@@ -492,6 +501,7 @@ impl<'b> Parser<'b> {
         let is_final = has_at(line, end, b"--");
         if is_final {
             end += 2;
+            end += line[end..].iter().take_while(|c| is_padding(c)).count();
         }
 
         // Allow for CRLF and LF line endings.
@@ -693,6 +703,8 @@ impl<'b> Parser<'b> {
     /// Whether `line` is the final boundary, without a line break after
     /// it.
     fn is_final_boundary(&self, line: &[u8]) -> bool {
+        let padding = line.iter().rev().take_while(|c| is_padding(c)).count();
+        let line = &line[..line.len() - padding];
         line.strip_prefix(b"--").and_then(|line| line.strip_suffix(b"--")) == Some(&self.boundary[..])
     }
 

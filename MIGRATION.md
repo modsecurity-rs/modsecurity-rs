@@ -1210,6 +1210,19 @@ marked with a comment where the code keeps it.
 
 ### Request and response bodies
 
+- **Multipart: padding after the final boundary.** *C++:* a space or a tab
+  between `--boundary--` and the line break (`--abc-- \r\n`) is "Invalid
+  boundary", and at the end of a body without a line break "Final boundary
+  missing": `REQBODY_ERROR` is 1. *Here:* spaces and tabs are accepted
+  there. *Why:* RFC 2046 allows them (upstream #3782), and what follows the
+  final boundary is still `MULTIPART_DATA_AFTER`. *Kept:* padding after a
+  boundary between two parts (`--abc \r\n`), which the RFC allows too, is
+  "Invalid boundary". Servers differ about it: Go and Python begin a part
+  there, and Ruby's Rack goes on with the part before it, so that the
+  content of a file for this engine would be a form field for the
+  application. Regression tests:
+  `transaction::body::tests::multipart::tests::padding_after_the_final_boundary`,
+  `padding_after_another_boundary_is_refused`.
 - **Multipart: the word `boundary` inside a boundary is not a second
   parameter.** *C++:* "Multiple boundary parameters in C-T" counts the
   word `boundary` whenever a `=` follows it anywhere later in the header,
