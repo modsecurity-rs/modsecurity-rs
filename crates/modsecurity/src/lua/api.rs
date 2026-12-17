@@ -14,7 +14,7 @@ pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiVal
     // A level out of the range of a `u8` is the nearest bound.
     let level = check_number(lua, args.front(), 1)? as u8;
     let text = check_string(lua, args.get(1), 2)?;
-    crate::ms_dbg!(&**t.borrow(), level, "{}", lossy(&text));
+    crate::ms_dbg!(t, level, "{}", lossy(&text));
     Ok(())
 }
 
@@ -26,12 +26,7 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     let mut var = match lookup::first_value(&t.borrow(), &lossy(&varname)) {
         Ok(v) => v,
         Err(_) => {
-            crate::ms_dbg!(
-                &**t.borrow(),
-                2,
-                "Lua: m.getvar(): unknown variable: {}.",
-                to_hex_if_needed(&varname, false)
-            );
+            crate::ms_dbg!(t, 2, "Lua: m.getvar(): unknown variable: {}.", to_hex_if_needed(&varname, false));
             return Ok(MultiValue::from_iter([Value::Nil]));
         }
     };
@@ -53,7 +48,7 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
     let varname = check_string(lua, args.front(), 1)?;
 
     let Ok(l) = lookup::values(&t.borrow(), &lossy(&varname)) else {
-        crate::ms_dbg!(&**t.borrow(), 2, "Lua: m.getvars(): unknown variable: {}.", to_hex_if_needed(&varname, false));
+        crate::ms_dbg!(t, 2, "Lua: m.getvars(): unknown variable: {}.", to_hex_if_needed(&varname, false));
         return lua.create_table();
     };
 
@@ -77,23 +72,19 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
 /// collection variable.
 pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<()> {
     if args.len() != 2 {
-        crate::ms_dbg!(&**t.borrow(), 8, "m.setvar: Failed m.setvar function must have 2 arguments");
+        crate::ms_dbg!(t, 8, "m.setvar: Failed m.setvar function must have 2 arguments");
         // Logged, and the script gets no value and no error.
         return Ok(());
     }
     // A string or a number (`lua_tostring`). Anything else is logged and
     // not raised as a Lua error, as the other mistakes of a call are.
     let (Ok(var_value), Ok(var_name)) = (check_string(lua, args.get(1), 2), check_string(lua, args.front(), 1)) else {
-        crate::ms_dbg!(&**t.borrow(), 8, "m.setvar: Failed m.setvar arguments must be strings");
+        crate::ms_dbg!(t, 8, "m.setvar: Failed m.setvar arguments must be strings");
         return Ok(());
     };
 
     let Some(pos) = var_name.iter().position(|&c| c == b'.') else {
-        crate::ms_dbg!(
-            &**t.borrow(),
-            8,
-            "m.setvar: Must specify a collection using dot character - ie m.setvar(tx.myvar,mydata)"
-        );
+        crate::ms_dbg!(t, 8, "m.setvar: Must specify a collection using dot character - ie m.setvar(tx.myvar,mydata)");
         return Ok(());
     };
     let collection = &var_name[..pos];
@@ -107,7 +98,7 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
             t.collections.persistent(collection).set(variable_name, t.rules.properties.web_app_id(), &var_value);
         t.stored(stored);
     } else {
-        crate::ms_dbg!(&**t, 8, "m.setvar: Unknown collection: {}.", to_hex_if_needed(collection, false));
+        crate::ms_dbg!(&*t, 8, "m.setvar: Unknown collection: {}.", to_hex_if_needed(collection, false));
     }
     Ok(())
 }
@@ -141,7 +132,7 @@ fn transformations(
             // name of Lua type 2), whatever was found; the number is
             // the real type.
             crate::ms_dbg!(
-                &**t.borrow(),
+                t,
                 8,
                 "SecRuleScript: Transformation parameter must be a transformation name or array of \
                  transformation names, but found userdata (type {})",
@@ -158,7 +149,7 @@ fn transformations(
             Some(transformation) => list.push(transformation),
             None => {
                 crate::ms_dbg!(
-                    &**t.borrow(),
+                    t,
                     2,
                     "Lua: {}(): unknown transformation: {}.",
                     function,

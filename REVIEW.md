@@ -178,7 +178,6 @@ From reading; check against the code before changing.
 - **R3 (request line)** `process_uri` and `add_request_header` are long and mix offset bases (`transaction/request.rs`).
 - **R3 (features)** Optional features are gated five ways; the lua way for all.
 - **R3 (DebugLog)** `DebugLog: Any` only for tests (`debug_log.rs:16`).
-- **R3 (Lua)** `&**t.borrow()` to log, a long `run_in` (`lua/api.rs`, `lua/engine.rs`).
 - **VAR-2** Three exclusion mechanisms; a rule's own `!X` compiled into the filter of `SecRuleUpdateTarget*` would remove VAR-1's cause. Large.
 - **K12** Log targets computed per chain match; per-match filters; `settings::directive()` rebuilt per directive.
 - **K14** `Phase::Uri` holds no rule but gets every `SecMarker` (the number of rules `msc_rules_add*` returns counts them); test-only items in `rules_set/analysis.rs`.

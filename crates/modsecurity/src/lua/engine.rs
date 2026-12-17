@@ -2,7 +2,7 @@
 
 use mlua::chunk::ChunkMode;
 use mlua::{Function, IntoLuaMulti, MultiValue, Table, Value};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell, RefMut};
 
 use super::api::{getvar, getvars, log, setvar};
 use super::lauxlib::{lossy, lua_tostring, mlua_error_text};
@@ -13,7 +13,28 @@ use crate::utils::system::io_reason;
 // passed in) through a `RefCell`. Borrow it only for the engine's reads
 // and writes, never across a Lua API call: an allocation can run a
 // finalizer that calls `m.*` again.
-pub(super) type ScriptTransaction<'scope, 'rules> = RefCell<&'scope mut Transaction<'rules>>;
+pub(super) struct ScriptTransaction<'scope, 'rules>(RefCell<&'scope mut Transaction<'rules>>);
+
+impl<'scope, 'rules> ScriptTransaction<'scope, 'rules> {
+    pub(super) fn borrow(&self) -> Ref<'_, Transaction<'rules>> {
+        Ref::map(self.0.borrow(), |t| &**t)
+    }
+
+    pub(super) fn borrow_mut(&self) -> RefMut<'_, Transaction<'rules>> {
+        RefMut::map(self.0.borrow_mut(), |t| &mut **t)
+    }
+}
+
+/// The debug log of the transaction.
+impl crate::DebugSink for ScriptTransaction<'_, '_> {
+    fn debug_enabled(&self, level: u8) -> bool {
+        self.borrow().debug_enabled(level)
+    }
+
+    fn debug(&self, level: u8, message: &str) {
+        self.borrow().debug(level, message);
+    }
+}
 
 /// Wraps the Rust implementation of an `m.*` function (which returns
 /// `true, results...` or `false, message`) so that its errors are raised
@@ -72,8 +93,21 @@ impl Lua {
         }
     }
 
+    /// The chunk of the script; the error is what the debug log says.
+    fn load(&self, lua: &mlua::Lua) -> Result<Function, String> {
+        let chunk = lua.load(self.blob.as_slice()).set_name(self.script_name.as_str()).set_mode(ChunkMode::Binary);
+        chunk.into_function().map_err(|e| {
+            let what = match &e {
+                mlua::Error::SyntaxError { .. } => "Syntax error. ".to_string(),
+                mlua::Error::MemoryError(_) => "Memory error. ".to_string(),
+                _ => format!("Failed to execute lua script: {}. ", self.script_name),
+            };
+            what + &mlua_error_text(&e)
+        })
+    }
+
     fn run_in(&self, lua: &mlua::Lua, t: &mut Transaction<'_>, argument: Option<&[u8]>) -> mlua::Result<bool> {
-        let t = RefCell::new(t);
+        let t = &ScriptTransaction(RefCell::new(t));
         lua.scope(|scope| {
             let globals = lua.globals();
 
@@ -83,54 +117,15 @@ impl Lua {
             msc.set("__name", "luaL_msc")?;
             lua.set_named_registry_value("luaL_msc", &msc)?;
 
-            let m = lua.create_table()?;
-            // The errors of these functions (bad arguments) are raised
-            // as strings, as luaL_error raises them. Errors returned by
-            // mlua callbacks are userdata, so each function is wrapped
-            // in a small Lua function that re-raises them as strings
-            // (see `arg_error` for how the message is built).
-            let wrap: Function = lua.load(WRAPPER).set_name("=m").eval()?;
-            macro_rules! register {
-                ($name:literal, $f:ident) => {{
-                    let imp = scope.create_function(|lua, args: MultiValue| {
-                        match $f(lua, &t, args).and_then(|r| r.into_lua_multi(lua)) {
-                            Ok(mut v) => {
-                                v.push_front(Value::Boolean(true));
-                                Ok(v)
-                            }
-                            Err(e) => Ok(MultiValue::from_iter([
-                                Value::Boolean(false),
-                                Value::String(lua.create_string(mlua_error_text(&e))?),
-                            ])),
-                        }
-                    })?;
-                    m.set($name, wrap.call::<Function>(imp)?)?;
-                }};
-            }
-            register!("log", log);
-            register!("getvar", getvar);
-            register!("getvars", getvars);
-            register!("setvar", setvar);
-            globals.set("m", m)?;
+            globals.set("m", functions(lua, scope, t)?)?;
 
             // Lua's own pcall keeps the error object as is.
             let pcall: Function = globals.get("pcall")?;
 
-            let chunk = match lua
-                .load(self.blob.as_slice())
-                .set_name(self.script_name.as_str())
-                .set_mode(ChunkMode::Binary)
-                .into_function()
-            {
-                Ok(f) => f,
-                Err(e) => {
-                    let mut msg = match &e {
-                        mlua::Error::SyntaxError { .. } => "Syntax error. ".to_string(),
-                        mlua::Error::MemoryError(_) => "Memory error. ".to_string(),
-                        _ => format!("Failed to execute lua script: {}. ", self.script_name),
-                    };
-                    msg.push_str(&mlua_error_text(&e));
-                    crate::ms_dbg!(&**t.borrow(), 2, "{}", msg);
+            let chunk = match self.load(lua) {
+                Ok(chunk) => chunk,
+                Err(message) => {
+                    crate::ms_dbg!(t, 2, "{}", message);
                     return Ok(false);
                 }
             };
@@ -144,7 +139,7 @@ impl Lua {
                     e.push_str(" - ");
                     e.push_str(&lossy(&luaerr));
                 }
-                crate::ms_dbg!(&**t.borrow(), 2, "{}", e);
+                crate::ms_dbg!(t, 2, "{}", e);
             };
 
             let mut res = pcall.call::<MultiValue>(chunk)?.into_iter();
@@ -159,7 +154,7 @@ impl Lua {
 
             let main: Value = globals.get("main")?;
 
-            crate::ms_dbg!(&**t.borrow(), 9, "{}", lossy(argument.unwrap_or_default()));
+            crate::ms_dbg!(t, 9, "{}", lossy(argument.unwrap_or_default()));
 
             let mut args = MultiValue::new();
             args.push_back(main);
@@ -175,11 +170,48 @@ impl Lua {
             // One result, as lua_pcall(L, nargs, 1, 0) asks for.
             let lua_ret = lua_tostring(lua, res.next().unwrap_or(Value::Nil)).unwrap_or_default();
 
-            crate::ms_dbg!(&**t.borrow(), 9, "Returning from lua script: {}", lossy(&lua_ret));
+            crate::ms_dbg!(t, 9, "Returning from lua script: {}", lossy(&lua_ret));
 
             Ok(!lua_ret.is_empty())
         })
     }
+}
+
+/// The `m` table: the functions of a script, for the transaction `t`.
+///
+/// Their errors (bad arguments) are raised as strings, as luaL_error raises
+/// them. Errors returned by mlua callbacks are userdata, so each function is
+/// wrapped in a small Lua function that re-raises them as strings (see
+/// `arg_error` for how the message is built).
+fn functions<'scope, 'env>(
+    lua: &mlua::Lua,
+    scope: &'scope mlua::Scope<'scope, 'env>,
+    t: &'env ScriptTransaction<'_, '_>,
+) -> mlua::Result<Table> {
+    let m = lua.create_table()?;
+    let wrap: Function = lua.load(WRAPPER).set_name("=m").eval()?;
+    macro_rules! register {
+        ($name:literal, $f:ident) => {{
+            let imp = scope.create_function(|lua, args: MultiValue| {
+                match $f(lua, t, args).and_then(|r| r.into_lua_multi(lua)) {
+                    Ok(mut v) => {
+                        v.push_front(Value::Boolean(true));
+                        Ok(v)
+                    }
+                    Err(e) => Ok(MultiValue::from_iter([
+                        Value::Boolean(false),
+                        Value::String(lua.create_string(mlua_error_text(&e))?),
+                    ])),
+                }
+            })?;
+            m.set($name, wrap.call::<Function>(imp)?)?;
+        }};
+    }
+    register!("log", log);
+    register!("getvar", getvar);
+    register!("getvars", getvars);
+    register!("setvar", setvar);
+    Ok(m)
 }
 
 /// `luaL_loadfile`: reads `script`, skipping a UTF-8 BOM and a first
