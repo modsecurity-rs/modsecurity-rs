@@ -2,146 +2,16 @@
 
 Source: libmodsecurity v3.0.17 (`ModSecurity` repository, commit `1ebdc390`).
 
-## Layout
+## From C++ to Rust
 
-The port started as the C++ tree file by file. It has been reorganized
-since (`REFACTORING.md` has each step); this is where the C++ code is now:
-
-| C++ | Rust |
-|---|---|
-| `headers/modsecurity/*.h` (public API) | the `modsecurity` crate (`crates/modsecurity/src/`): `instance` (`ModSecurity`), `transaction`, `rules_set/` (`RulesBuilder`, which loads, and `Rules`, which it builds; `properties`, `exceptions`, `entry`, `marker`), `rule/` (`Rule`; `sec_rule`, `sec_action`, `sec_rule_script`, `message`), `intervention`, `phases` |
-| the C API (`msc_*`) | `crates/modsecurity-capi` (`libmodsecurity.so.3`) |
-| `headers/modsecurity/actions/action.h`, `src/actions/{,ctl,data,disruptive}/` | `crates/modsecurity/src/actions/` (same subdirectories; `rule_action.rs` is the closed set of actions, `seclang.rs` builds them by name) |
-| `src/actions/transformations/` | `crates/modsecurity-transformations` |
-| `src/operators/` | `crates/modsecurity-operators`; `@inspectFile` in `crates/modsecurity/src/operators/` |
-| `src/variables/*.h` (one header per variable) | `crates/modsecurity/src/variables/`: `variable.rs` (the target type), `names.rs` (the table of variables), and `persistent`, `rule`, `env`, `xml`, `computed` for the ones with logic of their own; `VariableValue` and `VariableOrigin` in `crates/modsecurity-types` |
-| `headers/modsecurity/collection/*.h`, `src/collection/` | `crates/modsecurity-collections` |
-| `headers/modsecurity/audit_log.h`, `src/audit_log/` | `crates/modsecurity/src/audit_log/` |
-| `headers/modsecurity/debug_log.h` | `crates/modsecurity/src/debug_log.rs` |
-| `src/request_body_processor/` | `crates/modsecurity-body` |
-| `src/engine/lua.cc` | `src/lua.rs` |
-| `src/parser/seclang-scanner.ll`, `seclang-parser.yy` | `crates/modsecurity-seclang` (a `pest` grammar, and the shapes of directive values) and `crates/modsecurity/src/parser/` (`build.rs`, `settings.rs`: what the directives mean) |
-| `src/parser/driver.cc` | `crates/modsecurity/src/parser/driver.rs` |
-| `src/utils/` | `crates/modsecurity/src/utils/` (files, the HTTPS client, digests); the GeoIP database with `@geoLookup` in `crates/modsecurity-operators`; string and number helpers in `crates/modsecurity-codec`; PCRE2 in `crates/modsecurity-native` |
-| `others/libinjection` (C submodule) | `crates/libinjection` (pure Rust crate) |
-| `others/mbedtls` | `md-5` / `sha1` crates; base64 in `crates/modsecurity-transformations` |
-| `test/regression`, `test/unit`, `test/common` | `crates/modsecurity/src/bin/` (`regression_tests`, `unit_tests`, `common`), run by `cargo test` through `crates/modsecurity/tests/suites.rs` |
-| `tools/rules-check` | `crates/modsecurity/src/bin/modsec-rules-check.rs` |
-| ModSecurity-nginx v1.0.4 (separate repository) | `connectors/nginx` (workspace member; see its MIGRATION.md) |
-
-Not ported: `src/debug_log_writer_agent.h` (declared, never defined or used),
-`headers/modsecurity/rules_properties.h` (compatibility include),
-`src/compat/msvc.h`, the `examples/` programs and the C++-only API (C++
-connectors cannot link a Rust library; the C API is provided instead), and
-the benchmark/fuzzer/valgrind tooling under `test/`, and
-`tools/gen-html-entities.py` (it generates the C++ entity table; the Rust
-table in `html_entity_decode.rs` was translated from its output).
-
-Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
-`m_variableArgs` → `t.vars.args`). The C API keeps the exact C names.
-
-## How C++ constructs were expressed
-
-- **Byte strings.** `std::string` holds arbitrary bytes, so request data
-  (keys, values, bodies, matches, collection contents) is `Vec<u8>`/`&[u8]`;
-  configuration identifiers are `String`.
-- **Class hierarchies.** No Rust type emulates a C++ base class (a trait
-  with `base()` accessors over an embedded struct):
-  - *Actions* are an `Action` trait (`name`, `kind`, `configure`,
-    `evaluate`); each action owns what it parsed from its payload, and its
-    constructor does the parsing and returns `Result` (C++: construct, then
-    `init(&error)`). A rule keeps the actions it treats specially in typed
-    slots (`RuleAction`).
-  - *Transformations* are one `Transformation { name, kind }` with a match
-    over `TransformationKind`.
-  - *Operators* are an `Operator` trait (`name`, `param`, `init`,
-    `evaluate`); an operator with a parameter owns a `Param`. Negation
-    (`!@op`) belongs to the rule (`RuleOperator`), not to the operator.
-  - *Variables* (rule targets) are one `Variable` struct: its name, its key
-    exclusions and a `Source` enum (transaction field, `*_NAMES` proxy, `TX`,
-    persistent collection, `RULE`, `ENV`, `XML`, computed value, `!VAR`,
-    `&VAR`). The ~100 classes the C++ `DEFINE_VARIABLE*` macros generate
-    are rows of the table in `variables::new_variable`.
-  - `Collection`, `DebugLog` and the Lua/libxml2 backends are traits or
-    feature-gated modules; `Rule` (`Marker` | `WithActions`),
-    `RuleWithActionsKind` (`Operator` | `Unconditional` | `Script`) and the
-    audit log `Writer` are enums.
-- **Sentinels and codes.** "Not set" is `Option` (configuration values,
-  audit log settings, a rule's phase after an unknown `phase:<name>`);
-  phases are the `Phase` enum; fallible operations return `Result`. The C
-  API keeps its integer codes. Numbers that C++ prints are kept as numbers
-  (`AuditLogStatus`, the multipart Content-Disposition error codes).
-- **Macros.** `ms_dbg_a` became `ms_dbg!` (`modsecurity_types::ms_dbg`).
-- **Ownership and lifetimes.** `Transaction<'a>` borrows its `ModSecurity`
-  and `Rules` for `'a` (C++ keeps raw pointers that must outlive it).
-  Rules are `Arc<Rule>` because `RulesBuilder::merge` shares them between sets
-  (C++ `shared_ptr`); default actions and rule-exception entries are `Arc`
-  for the same reason. A chained rule owns its child (`Box`); the C++ child →
-  parent back pointer became a flag plus the transaction's stack of chain
-  ancestors (`t.chained_rule_parents`), which the `RULE` variable walks.
-- **Self-reference.** C++ `RuleMessage` references both the rule and the
-  transaction, and copies are stored in that transaction. The Rust
-  `RuleMessage<'a>` borrows only the rule; the transaction is passed to its
-  formatting methods.
-- **Shared mutable state.** Persistent collections and the log files are
-  shared across transactions/threads, so they synchronise internally
-  (`Mutex`/`RwLock`),
-  as the C++ code does with mutexes. The only other interior mutability is
-  a per-thread cache of PCRE2 match data/contexts (`utils::regex`; C++
-  allocates them for every match).
-- **Resolved values.** C++ resolution hands out heap-allocated
-  `VariableValue` copies; here a `VariableValue` shares its data behind an
-  `Arc` (copy-on-write for the rare changes), so resolving `ARGS` & co.
-  for every rule does not copy the strings. `ARGS*` entries also keep their
-  `ARGS*_NAMES` value, built when the argument is set instead of on every
-  resolution of the proxy, and rule evaluation reuses per-transaction
-  buffers. Results are unchanged (checked by
-  the differential run); these only remove allocations.
-- **Container iteration order.** `ARGS`, headers, cookies, ... and the
-  in-memory `TX`/`IP`/... collections are C++
-  `std::unordered_multimap<string, T, MyHash, MyEqual>`; their iteration
-  order decides which target is evaluated first (and thus `MATCHED_VAR` and
-  log contents). That order is not reproduced: see "The request
-  collections are visited in the order of the request" and "The whole
-  `TX` collection is visited in the order of its names" below.
-- **Parser.** Flex/bison are not used. The scanner is a hand-written engine
-  that executes the transcribed flex rules (start conditions, longest match,
-  `yyless`, include stack). The parser runs bison's LALR(1) algorithm
-  (`lalr1.cc`) with the grammar's semantic actions written by hand; its
-  tables are the ones bison computed for `seclang-parser.yy` (copied from the
-  generated C++ parser) so that syntax-error locations and "expecting ..."
-  lists are identical. Regenerating them after a grammar change requires
-  running bison on the `.yy` and copying the tables again.
-- **Optional dependencies** are cargo features mirroring the C++ `WITH_*`
-  options (see README).
-
-## Dependencies
-
-| crate / library | replaces | why |
-|---|---|---|
-| `pcre2-sys` | PCRE2 (same library) | used through the C API so options, JIT fallback, match limits and error codes match exactly |
-| `libinjection` (vendored, pure Rust) | libinjection (C) | pure-Rust detectors (SQLi follows libinjection's fingerprinting) |
-| `md-5`, `sha1` | mbedtls md5/sha1 | standard RustCrypto digests |
-| `sha2` | — | `t:sha256` (new, not in C++); also the challenge and the audit log encryption |
-| `base64` | mbedtls base64 encoding | `t:base64Encode` (decoding follows mbedtls's own rules, written out in `base64.rs`) |
-| `mlua` (Lua 5.4, vendored) | liblua | Lua engine (`SecRuleScript`, `exec`, `@inspectFile`) |
-| `maxminddb` | libmaxminddb | `@geoLookup` |
-| `lmdb-master-sys` | liblmdb | persistent collections |
-| `redb` (opt-in `redb` feature) | liblmdb | persistent collections in pure Rust: a file that every process (nginx worker) opens in redb's multi-writer mode; a different file (`modsec-shared-collections.redb`), so what LMDB stored is not read |
-| `ureq` (rustls, the platform trust store) | libcurl | remote rules, remote `@pmFromFile`/`@ipMatchFromFile` lists, HTTPS audit log (feature `https-client`; its former name `curl` is no longer accepted) |
-| system libxml2 | same | thin `extern "C"` bindings in the modules that use them |
-| — | libfuzzy | ssdeep in Rust (`modsecurity-operators/src/ssdeep.rs`), from the published description of the algorithm; its tests compare it with libfuzzy |
-| `libc`, `bstr` | — | POSIX calls; byte-string helpers |
-| `hpke`, `pkcs8`, `sec1`, `sha2`, `base64` (feature `audit-log-encryption`) | — | audit log encryption (new, not in C++): HPKE (RFC 9180) and the PEM keys of `openssl genpkey` |
-| `modsecurity-openapi` (feature `openapi`, default) | — | `SecOpenApiSpec` (new, not in C++): validation of the request against an OpenAPI document |
-| `jiff` | libc `localtime_r`/`strftime` | local time zone and timestamp formatting (C-locale output) |
-| `aho-corasick` | ACMP (`acmp.cc`) | the phrase matcher of `@pm` (an intentional deviation, see below) |
-| `prefix-trie`, `ipnet` | the crit-bit tree of `msc_tree.c` | the networks of an `@ipMatch` list (an intentional deviation, see below) |
-| `rand` | `<random>`, `rand()`/`srand()` | transaction id suffix, audit log boundaries |
-| — | yajl | `json::reader` of `crates/modsecurity-body` (yajl-compatible event parser and tree), `src/utils/json_writer.rs` (generator) |
-
-`unsafe` is confined to FFI (PCRE2, libxml2, LMDB, libc calls) and
-to the `extern "C"` API; every block carries a `SAFETY` comment.
+`ARCHITECTURE.md` describes where the code is now. Names are snake_case
+without the `m_` prefixes (`m_ruleId` is `rule_id`); the C API keeps the
+C names. The C++ `RulesSet` is `RulesBuilder` (it loads and merges) and
+`Rules` (what it builds, which a `Transaction` borrows with its
+`ModSecurity`); `ms_dbg_a` is `ms_dbg!`. Not ported: the C++-only API (see
+"Known gaps"), the `examples/` programs, the benchmark, fuzzer and
+valgrind tooling under `test/`, and `tools/gen-html-entities.py` (the
+table of `html_entity_decode.rs` was translated from its output).
 
 ## Intentional deviations from C++
 
@@ -154,8 +24,8 @@ marked with a comment where the code keeps it.
 ### Configuration and the SecLang parser
 
 - **SecLang parser** (`crates/modsecurity-seclang/src/seclang.pest`, see
-  `REFACTORING.md`): every real configuration builds the same rules as with the C++
-  flex/bison parser, with these differences:
+  `REFACTORING.md`): every real configuration builds the same rules as
+  with the C++ flex/bison parser, with these differences:
   - Syntax error messages and their line/column differ.
   - Junk that the flex scanner skipped (printing the bytes to stdout) or
     misread is rejected, e.g. `SecRule% ARGS ...`, `"@lt 3""`,
@@ -2544,37 +2414,18 @@ Directives, variables, operators and transformations that the C++ library does n
 
 ## Verification
 
-- **Regression suite** (`test/test-cases/regression`, 801 cases): 788 pass,
-  13 skipped — identical to the C++ reference build; the skipped cases are the
-  same (legacy GeoIP and `regex-dollar-endonly` builds).
-- **Unit suite** (secrules-language-tests): 4336 cases, the same 11 failures
-  as C++ (all `phpArgsNames.json`, a transformation libmodsecurity does not
-  have), 5 skipped (legacy GeoIP).
-- **Differential testing** against the C++ library built from the same
-  source with all optional dependencies:
-  - `test/differential/run.sh`: one C program using only the C API, linked
-    once against each library, runs 60 requests (benign traffic, SQLi, XSS,
-    LFI, RCE, Log4Shell, SSRF, multipart/JSON/XML bodies, protocol anomalies)
-    through OWASP CRS v4.8.0 at paranoia level 4: interventions, matched rule
-    ids and error-log lines are identical, and the 582,672-line level-9 debug
-    logs are identical up to the UTF-8 rendering noted above.
-  - `test/crs/run.sh`: the OWASP CRS v4.8.0 regression suite (go-ftw 1.0.3,
-    CRS's `nginx-overrides.yaml`, the configuration of CRS's own
-    `modsec3-nginx` CI service) through nginx 1.28.0 and the unchanged
-    ModSecurity-nginx C connector: 3876/3876 pass with this library, as with
-    the C++ one. The ModSecurity alerts of the two full runs (27,230 lines)
-    are identical except for one `@detectXSS` verdict (an argument name
-    `pay=div style="` flagged by C libinjection, not by the Rust detector;
-    the CRS test passes either way). The same suite also passes through the
-    Rust port of the connector (`connectors/nginx`).
-  - During the port: all 36 transformations on ~836k random inputs (output and
-    "changed" flag), ~20k generated operator cases, the parser on all
-    regression rule sets, CRS and ~19k mutated configurations (acceptance,
-    error text and a dump of the built rules), audit log output (serial,
-    parallel, JSON), LMDB behaviour, Lua callbacks, and the body processors on
-    the regression requests.
-- `cargo test`, `cargo clippy --all-targets` (default, no-default-features,
-  `regex-dollar-endonly`) and `cargo fmt --check` are clean.
+What is run for a change is in `CLAUDE.md` ("Verification"). `cargo
+test` runs the two suites of the original ModSecurity
+(`crates/modsecurity/tests/suites.rs`): the regression suite passes
+whole (a case that needs a feature the build does not have is skipped),
+and the unit suite fails, as the C++ library does, the 11 cases of
+`phpArgsNames.json` (a transformation libmodsecurity does not have),
+which the runner expects. `test/differential/run.sh` compares the
+outputs, the debug log and the audit logs with those of the C++ library
+on CRS traffic. During the port, the transformations, the operators, the
+parser (the regression rule sets, CRS and mutated configurations), the
+audit log writers, LMDB, the Lua callbacks and the body processors were
+also compared with the C++ code on generated inputs.
 
 ## Known gaps
 
