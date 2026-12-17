@@ -157,7 +157,7 @@ pub mod internal {
 
     /// The path of `SecAuditLog`.
     pub fn audit_log_path(rules: &Rules) -> &str {
-        &rules.properties.audit_log.path1
+        rules.properties.audit_log.log()
     }
 
     /// Takes the parser errors collected so far.

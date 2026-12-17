@@ -28,7 +28,12 @@ pub(crate) fn entry(audit: &AuditLog, t: &Transaction<'_>, parts: Parts) -> Vec<
                     encrypted.letters()
                 );
             }
-            native(t, parts - encrypted, &format!("-{}--", generate_boundary()), &audit.prefix)
+            native(
+                t,
+                parts - encrypted,
+                &format!("-{}--", generate_boundary()),
+                audit.prefix.as_deref().unwrap_or_default(),
+            )
         }
     }
 }

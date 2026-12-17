@@ -19,9 +19,9 @@ pub(super) fn write(
     transaction: &Transaction<'_>,
     parts: Parts,
 ) -> Result<(), String> {
-    crate::ms_dbg!(transaction, 7, "Sending logs to: {}", audit.path1);
+    crate::ms_dbg!(transaction, 7, "Sending logs to: {}", audit.log());
     let entry = format::json(transaction, parts);
-    agent.fetch(&audit.path1, Request { key: None, body: Some((&entry, "application/json")) }).map(drop)
+    agent.fetch(audit.log(), Request { key: None, body: Some((&entry, "application/json")) }).map(drop)
 }
 
 #[cfg(test)]

@@ -34,7 +34,7 @@ impl Writer {
         match audit.audit_type {
             Some(AuditLogType::Parallel) => parallel::open(audit),
             Some(AuditLogType::Https) => Ok(Writer::Https { agent: HttpsAgent::new(https::TIMEOUT) }),
-            Some(AuditLogType::Serial) | None => Ok(Writer::Serial { log: SharedFile::open(&audit.path1)? }),
+            Some(AuditLogType::Serial) | None => Ok(Writer::Serial { log: SharedFile::open(audit.log())? }),
         }
     }
 

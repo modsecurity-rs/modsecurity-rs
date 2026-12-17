@@ -361,7 +361,7 @@ mod tests {
             audit.set_status(AuditLogStatus::On);
             audit.set_type(AuditLogType::Serial);
             audit.set_parts("ABFHZ");
-            audit.set_file_path1(file.to_str().unwrap());
+            audit.set_log(file.to_str().unwrap());
             rules.properties.audit_log.merge(&audit).unwrap();
             end(&ModSecurity::new(), &rules);
             let log = std::fs::read_to_string(&file).unwrap();

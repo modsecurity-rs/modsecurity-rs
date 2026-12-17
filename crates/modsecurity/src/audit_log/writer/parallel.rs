@@ -49,12 +49,12 @@ fn write_index(transaction: &Transaction<'_>, index: &SharedFile, file_name: &st
 }
 
 pub(super) fn open(audit: &AuditLog) -> Result<Writer, String> {
-    let open = |path: &str| (!path.is_empty()).then(|| SharedFile::open(path)).transpose();
-    let log = open(&audit.path1)?;
-    let log2 = open(&audit.path2)?;
+    let open = |path: &Option<String>| path.as_deref().map(SharedFile::open).transpose();
+    let log = open(&audit.log)?;
+    let log2 = open(&audit.log2)?;
 
-    if !audit.storage_dir.is_empty() {
-        create_dir(&audit.storage_dir, audit.directory_permission())?;
+    if let Some(dir) = &audit.storage_dir {
+        create_dir(dir, audit.directory_permission())?;
     }
 
     Ok(Writer::Parallel { log, log2 })
@@ -68,18 +68,17 @@ pub(super) fn write(
     transaction: &Transaction<'_>,
     parts: Parts,
 ) -> Result<(), String> {
-    let log_path = &audit.storage_dir;
-    if log_path.is_empty() {
+    let Some(storage_dir) = &audit.storage_dir else {
         return Err("Log path is not valid.".to_string());
-    }
+    };
 
     let paths = entry_paths(transaction.time_stamp);
-    let file_name = format!("{}{}-{}", log_path, paths.second, transaction.id_in_file_name());
+    let file_name = format!("{}{}-{}", storage_dir, paths.second, transaction.id_in_file_name());
     let log = format::entry(audit, transaction, parts);
 
     let dir_mode = audit.directory_permission();
-    create_dir(&format!("{}{}", log_path, paths.day), dir_mode)?;
-    create_dir(&format!("{}{}", log_path, paths.minute), dir_mode)?;
+    create_dir(&format!("{}{}", storage_dir, paths.day), dir_mode)?;
+    create_dir(&format!("{}{}", storage_dir, paths.minute), dir_mode)?;
 
     let mut file = OpenOptions::new()
         .create(true)

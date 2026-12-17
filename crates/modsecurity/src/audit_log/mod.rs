@@ -61,16 +61,27 @@ impl RelevantStatus {
     }
 }
 
+/// The value of a directive; an empty one is a directive that was not
+/// given.
+fn given(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| value.to_string())
+}
+
 /// The audit log configuration (`SecAuditEngine`, `SecAuditLog*`) and the
 /// writer that saves the relevant transactions.
 #[derive(Debug, Default)]
 pub struct AuditLog {
-    pub path1: String,
-    pub path2: String,
-    pub storage_dir: String,
-    pub prefix: String,
+    /// `SecAuditLog`: the file (or the URL) of the log.
+    log: Option<String>,
+    /// `SecAuditLog2`: the file of the index of a parallel log, in place
+    /// of `SecAuditLog`.
+    log2: Option<String>,
+    /// `SecAuditLogStorageDir`: where a parallel log has its entries.
+    storage_dir: Option<String>,
+    /// `SecAuditLogPrefix`: what the lines of a native entry start with.
+    prefix: Option<String>,
     /// `SecAuditLogFormat` (native when not set).
-    pub format: Option<AuditLogFormat>,
+    format: Option<AuditLogFormat>,
 
     /// `SecAuditLogParts`, when set.
     parts: Option<Parts>,
@@ -223,20 +234,25 @@ impl AuditLog {
         Ok(())
     }
 
-    pub fn set_file_path1(&mut self, path: &str) {
-        self.path1 = path.to_string();
+    pub fn set_log(&mut self, path: &str) {
+        self.log = given(path);
     }
 
-    pub fn set_file_path2(&mut self, path: &str) {
-        self.path2 = path.to_string();
+    /// `SecAuditLog` (empty when not set).
+    pub fn log(&self) -> &str {
+        self.log.as_deref().unwrap_or_default()
+    }
+
+    pub fn set_log2(&mut self, path: &str) {
+        self.log2 = given(path);
     }
 
     pub fn set_storage_dir(&mut self, path: &str) {
-        self.storage_dir = path.to_string();
+        self.storage_dir = given(path);
     }
 
     pub fn set_prefix(&mut self, prefix: &str) {
-        self.prefix = prefix.to_string();
+        self.prefix = given(prefix);
     }
 
     pub fn set_format(&mut self, format: AuditLogFormat) {
@@ -388,32 +404,28 @@ impl AuditLog {
     /// Overrides this configuration with the values set in `from`, then
     /// re-initialises the writer.
     pub fn merge(&mut self, from: &AuditLog) -> Result<(), String> {
-        // A string set in `from` (not empty) replaces this one.
-        fn merge_string(from: &str, to: &mut String) {
-            if !from.is_empty() {
-                *to = from.to_string();
+        fn replace<T: Clone>(to: &mut Option<T>, from: &Option<T>) {
+            if from.is_some() {
+                to.clone_from(from);
             }
         }
-        merge_string(&from.path1, &mut self.path1);
-        merge_string(&from.path2, &mut self.path2);
-        merge_string(&from.storage_dir, &mut self.storage_dir);
-        if let Some(r) = &from.relevant {
-            self.relevant = Some(r.clone());
-        }
-        merge_string(&from.prefix, &mut self.prefix);
-
-        self.file_permission = from.file_permission.or(self.file_permission);
-        self.directory_permission = from.directory_permission.or(self.directory_permission);
-        self.audit_type = from.audit_type.or(self.audit_type);
-        self.status = from.status.or(self.status);
-        self.parts = from.parts.or(self.parts);
-        self.format = from.format.or(self.format);
+        replace(&mut self.log, &from.log);
+        replace(&mut self.log2, &from.log2);
+        replace(&mut self.storage_dir, &from.storage_dir);
+        replace(&mut self.prefix, &from.prefix);
+        replace(&mut self.relevant, &from.relevant);
+        replace(&mut self.file_permission, &from.file_permission);
+        replace(&mut self.directory_permission, &from.directory_permission);
+        replace(&mut self.audit_type, &from.audit_type);
+        replace(&mut self.status, &from.status);
+        replace(&mut self.parts, &from.parts);
+        replace(&mut self.format, &from.format);
         #[cfg(feature = "audit-log-encryption")]
         {
-            self.encryption_key = from.encryption_key.clone().or(self.encryption_key.take());
-            self.encryption_cipher = from.encryption_cipher.or(self.encryption_cipher);
+            replace(&mut self.encryption_key, &from.encryption_key);
+            replace(&mut self.encryption_cipher, &from.encryption_cipher);
         }
-        self.encrypted_parts = from.encrypted_parts.or(self.encrypted_parts);
+        replace(&mut self.encrypted_parts, &from.encrypted_parts);
 
         self.ctl_audit_engine_active |= from.ctl_audit_engine_active;
 
@@ -528,18 +540,18 @@ mod tests {
         assert_eq!(a.directory_permission(), 0o750);
 
         let mut from = AuditLog::new();
-        from.set_file_path1("p1");
+        from.set_log("p1");
         from.set_prefix("pre");
         from.set_file_mode(0o600);
         from.set_relevant_status("^5").unwrap();
         from.set_format(AuditLogFormat::Json);
         // Status not set: the merge succeeds without creating a writer.
-        a.set_file_path2("keep");
+        a.set_log2("keep");
         a.set_parts("AZ");
         a.merge(&from).unwrap();
-        assert_eq!(a.path1, "p1");
-        assert_eq!(a.path2, "keep");
-        assert_eq!(a.prefix, "pre");
+        assert_eq!(a.log(), "p1");
+        assert_eq!(a.log2.as_deref(), Some("keep"));
+        assert_eq!(a.prefix.as_deref(), Some("pre"));
         assert_eq!(a.file_permission(), 0o600);
         assert_eq!(a.directory_permission(), 0o750);
         assert_eq!(a.parts(), Parts::A | Parts::Z);
@@ -548,15 +560,17 @@ mod tests {
         assert!(a.is_relevant(500));
         assert!(!a.is_relevant(404));
 
-        // Empty strings / unset values do not override.
-        a.merge(&AuditLog::new()).unwrap();
-        assert_eq!(a.path1, "p1");
+        // What is not set, or is empty, does not override.
+        let mut empty = AuditLog::new();
+        empty.set_log("");
+        a.merge(&empty).unwrap();
+        assert_eq!(a.log(), "p1");
         assert_eq!(a.parts(), Parts::A | Parts::Z);
 
         // A serial writer needs a file it can open.
         let mut from = AuditLog::new();
         from.set_status(AuditLogStatus::On);
-        from.set_file_path1("/nonexistent-dir/x/audit.log");
+        from.set_log("/nonexistent-dir/x/audit.log");
         assert_eq!(a.merge(&from).unwrap_err(), "Failed to open file: /nonexistent-dir/x/audit.log");
         assert!(a.writer.is_none());
 
@@ -565,7 +579,7 @@ mod tests {
         let mut a = AuditLog::new();
         let mut from = AuditLog::new();
         from.set_ctl_audit_engine_active();
-        from.set_file_path1(&p(&d, "a.log"));
+        from.set_log(&p(&d, "a.log"));
         a.merge(&from).unwrap();
         assert!(a.writer.is_some());
     }
@@ -585,7 +599,7 @@ mod tests {
         let rules = rules_with(|a| {
             a.set_status(AuditLogStatus::RelevantOnly);
             a.set_relevant_status("^5").unwrap();
-            a.set_file_path1(&log);
+            a.set_log(&log);
         });
         // 200: not relevant, nothing written.
         run(&rules, "not-relevant", |_| {});
@@ -622,7 +636,7 @@ mod tests {
         let json = p(&d, "serial.json");
         let rules = rules_with(|a| {
             a.set_type(AuditLogType::Serial);
-            a.set_file_path1(&native);
+            a.set_log(&native);
         });
         run(&rules, "id-serial", |_| {});
         let out = std::fs::read_to_string(&native).unwrap();
@@ -633,7 +647,7 @@ mod tests {
 
         let rules = rules_with(|a| {
             a.set_format(AuditLogFormat::Json);
-            a.set_file_path1(&json);
+            a.set_log(&json);
         });
         run(&rules, "id-json", |_| {});
         let out = std::fs::read_to_string(&json).unwrap();
@@ -664,7 +678,7 @@ mod tests {
         let native = p(&d, "nul.log");
         let rules = rules_with(|a| {
             a.set_type(AuditLogType::Serial);
-            a.set_file_path1(&native);
+            a.set_log(&native);
         });
         run(&rules, "id-nul", |t| {
             t.add_request_header(b"X-Request", b"before\0after");
@@ -710,11 +724,11 @@ mod tests {
         let storage = d.join("par");
         let before = crate::utils::system::now();
 
-        // SecAuditLog only: index into path1, custom modes.
+        // SecAuditLog only: index into SecAuditLog, custom modes.
         let rules = rules_with(|a| {
             a.set_type(AuditLogType::Parallel);
             a.set_storage_dir(storage.to_str().unwrap());
-            a.set_file_path1(&p(&d, "index1.log"));
+            a.set_log(&p(&d, "index1.log"));
             a.set_file_mode(0o600);
             a.set_storage_dir_mode(0o700);
         });
@@ -732,12 +746,12 @@ mod tests {
         );
         check_index(&p(&d, "index1.log"), "id-par1", &file);
 
-        // SecAuditLog and SecAuditLog2: index into path2 only.
+        // SecAuditLog and SecAuditLog2: index into SecAuditLog2 only.
         let rules = rules_with(|a| {
             a.set_type(AuditLogType::Parallel);
             a.set_storage_dir(storage.to_str().unwrap());
-            a.set_file_path1(&p(&d, "index1b.log"));
-            a.set_file_path2(&p(&d, "index2.log"));
+            a.set_log(&p(&d, "index1b.log"));
+            a.set_log2(&p(&d, "index2.log"));
         });
         run(&rules, "id-par2", |t| t.time_stamp = ts);
         let file = check_parallel_entry(&storage, "id-par2", ts, 0o640 & !umask);
@@ -748,7 +762,7 @@ mod tests {
         let rules = rules_with(|a| {
             a.set_type(AuditLogType::Parallel);
             a.set_storage_dir(storage.to_str().unwrap());
-            a.set_file_path2(&p(&d, "index2b.log"));
+            a.set_log2(&p(&d, "index2b.log"));
         });
         run(&rules, "id-par3", |t| t.time_stamp = ts);
         let file = check_parallel_entry(&storage, "id-par3", ts, 0o640 & !umask);
@@ -814,7 +828,7 @@ mod tests {
         let (index, storage) = (p(&d, "index.log"), d.join("entries"));
         let rules = rules_with(|a| {
             a.set_type(AuditLogType::Parallel);
-            a.set_file_path1(&index);
+            a.set_log(&index);
             a.set_storage_dir(storage.to_str().unwrap());
         });
         let ms = ModSecurity::new();
@@ -865,9 +879,9 @@ mod tests {
         let (first, second) = (p(&d, "first.log"), p(&d, "second.log"));
         let mut a = AuditLog::new();
         a.set_status(AuditLogStatus::On);
-        a.set_file_path1(&first);
+        a.set_log(&first);
         a.init().unwrap();
-        a.set_file_path1(&second);
+        a.set_log(&second);
         a.init().unwrap();
         use crate::utils::shared_files::SharedFile;
         assert!(SharedFile::is_open(&second));
@@ -882,7 +896,7 @@ mod tests {
         let log = p(&d, "a.log");
         let mut a = AuditLog::new();
         a.set_status(AuditLogStatus::On);
-        a.set_file_path1(&log);
+        a.set_log(&log);
         a.init().unwrap();
         // Re-initialising keeps the file open (new writer opened first).
         a.init().unwrap();

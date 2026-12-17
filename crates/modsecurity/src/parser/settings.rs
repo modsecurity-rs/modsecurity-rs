@@ -125,8 +125,8 @@ fn effect(keyword: &str) -> Option<Effect> {
             &[("RelevantOnly", AuditLogStatus::RelevantOnly), ("Off", AuditLogStatus::Off), ("On", AuditLogStatus::On)],
             |p, s| p.audit_log.set_status(s),
         ),
-        "secauditlog" => text(|p, path| p.audit_log.set_file_path1(&path)),
-        "secauditlog2" => text(|p, path| p.audit_log.set_file_path2(&path)),
+        "secauditlog" => text(|p, path| p.audit_log.set_log(&path)),
+        "secauditlog2" => text(|p, path| p.audit_log.set_log2(&path)),
         "secauditlogencryptedparts" => value(|b, v| {
             // A and Z say which entry it is.
             if Parts::from_letters(&v.text).intersects(Parts::A | Parts::Z) {
