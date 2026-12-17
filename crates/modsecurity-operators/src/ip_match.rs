@@ -37,8 +37,8 @@ impl Operator for IpMatch {
     /// A value with a NUL byte is not an address, but an application that
     /// reads it as a C string sees the address before the NUL: that part
     /// is looked up, so a list of refused addresses still refuses
-    /// `10.0.0.1\0x` (as libmodsecurity 3.0.18 does, and its tests
-    /// expect).
+    /// `10.0.0.1\0x` (the unit tests of `operator-ipmatch-nul.json`
+    /// expect it).
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         match input.iter().position(|&byte| byte == 0) {
             Some(nul) => {
@@ -55,9 +55,8 @@ impl Operator for IpMatch {
     }
 
     /// A negated rule (`!@ipMatch`, a list of allowed addresses) matches
-    /// every value with a NUL byte, whatever is before the NUL. No one
-    /// answer is right for a rule that refuses and for a rule that
-    /// relaxes; this is the choice of 3.0.18.
+    /// every value with a NUL byte, whatever is before the NUL: such a
+    /// value is not an address, so it is not one of those allowed.
     fn evaluate_negatable(&self, negated: bool, cx: &mut dyn Context, input: &[u8]) -> bool {
         if negated && input.contains(&0) {
             ms_dbg!(cx, 1, "{}: value with a NUL byte is not an address; the negated rule matches", self.name);

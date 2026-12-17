@@ -8,9 +8,8 @@ use crate::{Context, Operator, Param};
 use modsecurity_native::regex::{Capture, Case, Lines, Regex};
 
 /// Whether patterns are multi-line (`^` and `$` also match at line
-/// breaks). With the cargo feature `regex-dollar-endonly` (C++:
-/// `MODSEC_REGEX_DOLLAR_ENDONLY`) they are not, and `$` only matches at the
-/// very end of the subject.
+/// breaks). With the cargo feature `regex-dollar-endonly` they are not,
+/// and `$` only matches at the very end of the subject.
 const LINES: Lines = if cfg!(feature = "regex-dollar-endonly") { Lines::EndOnly } else { Lines::Multi };
 
 /// The regular expression of the parameter.

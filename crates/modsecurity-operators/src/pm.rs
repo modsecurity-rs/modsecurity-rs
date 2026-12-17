@@ -64,14 +64,8 @@ pub fn parse_pm_content(op_parm: &[u8]) -> Vec<u8> {
 /// The phrase matcher behind `@pm`: an Aho-Corasick automaton (the
 /// `aho-corasick` crate). The first match is the one that ends first,
 /// matching is ASCII case insensitive, and empty phrases are ignored.
-///
-/// This deviates from C++ on purpose (see "Intentional deviations from
-/// C++" in `MIGRATION.md`). Its matcher, ACMP, misses some matches (its
-/// fail links only look one level up), can report a phrase that is not
-/// one of the phrases (the text of the trie node it stopped on), cuts the
-/// reported phrase at a NUL byte, and never matches phrase bytes >= 0x80
-/// where C `char` is signed. Here every occurrence is found and the
-/// reported phrase is always the phrase that matched.
+/// Every occurrence is found, and the phrase reported is the one that
+/// matched, whole.
 #[derive(Debug)]
 pub(crate) struct Matcher {
     patterns: Vec<Vec<u8>>,
@@ -191,18 +185,17 @@ mod tests {
         assert_eq!(matcher_of(&[b"he", b"she"]).find(b"she"), Some((2, &b"she"[..])));
     }
 
-    /// Where the C++ matcher (ACMP) is wrong: see "Intentional deviations
-    /// from C++" in MIGRATION.md. (Its results are in the comments.)
+    /// Every occurrence is found, and the phrase reported is the one that
+    /// matched, whole.
     #[test]
-    fn where_acmp_differs() {
-        // ACMP misses it: "B" occurs in the input.
+    fn every_occurrence_and_the_whole_phrase() {
+        // "B" occurs in the input, after the start of "aaBa".
         assert_eq!(matcher_of(&[b"aaBa", b"B", b"bcbA", b"ccc"]).find(b"AAAb"), Some((3, &b"B"[..])));
-        // ACMP reports "abc", which is not a phrase.
+        // "bc", not the start of "abcd" that the input has.
         assert_eq!(matcher_of(&[b"abcd", b"bc"]).find(b"abcx"), Some((2, &b"bc"[..])));
-        // ACMP reports "a": the phrase up to its NUL byte.
+        // A phrase with a NUL byte.
         assert_eq!(matcher_of(&[b"a\0b"]).find(b"xa\0b"), Some((3, &b"a\0b"[..])));
-        // Bytes that are not ASCII are compared as they are (ACMP never
-        // matches them where C `char` is signed).
+        // Bytes that are not ASCII are compared as they are.
         assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xc9t\xe9"), None);
         assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xe9t\xe9"), Some((3, &b"\xe9t\xe9"[..])));
     }

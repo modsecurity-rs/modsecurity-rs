@@ -283,8 +283,7 @@ mod tests {
     }
 
     /// An address of a listed network matches whatever other networks are
-    /// listed. (The C++ crit-bit tree misses the last two addresses: see
-    /// "Intentional deviations from C++" in MIGRATION.md.)
+    /// listed.
     #[test]
     fn overlapping_networks() {
         let t = tree("10.0.23.108/31,10.0.42.94/18,10.0.49.87/16,10.0.146.197/26,10.0.149.150/25");

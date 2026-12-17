@@ -9,7 +9,7 @@ publish = false
 [features]
 # Enabled by the engine's features of the same names.
 # @validateDTD and @validateSchema (without it they log that they are not
-# implemented and match, as in C++).
+# implemented and match).
 libxml2 = ["modsecurity-native/libxml2"]
 # @fuzzyHash (ssdeep, in Rust: the `ssdeep` module).
 ssdeep = []
@@ -30,8 +30,7 @@ modsecurity-native = { path = "../modsecurity-native" }
 modsecurity-codec = { path = "../modsecurity-codec" }
 # @detectSQLi and @detectXSS.
 libinjection = { path = "../libinjection" }
-# @pm, @pmFromFile and @pmf: the phrase matcher, in place of the C++ ACMP,
-# which misses matches and reports phrases that are not in the list.
+# @pm, @pmFromFile and @pmf: the phrase matcher (Aho-Corasick).
 aho-corasick = "1"
 # @rx: the syntax tree of an expression, to tell at load time that it
 # cannot match a value of letters and digits only (PCRE2 does the matching).
@@ -41,9 +40,7 @@ regex-syntax = { version = "0.8", default-features = false, features = ["std"] }
 memchr = "2"
 # @rbl: the DNS lookup of the block list, with the platform getaddrinfo.
 dns-lookup = "4.0.2"
-# The networks of an @ipMatch list: a set with longest-prefix lookups, in
-# place of the C++ crit-bit tree, which misses addresses when networks
-# overlap.
+# The networks of an @ipMatch list: a set with longest-prefix lookups.
 prefix-trie = { version = "0.10", default-features = false, features = ["ipnet"] }
 ipnet = "2"
 maxminddb = { version = "0.32", optional = true }

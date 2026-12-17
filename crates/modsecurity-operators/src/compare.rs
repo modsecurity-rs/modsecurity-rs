@@ -23,8 +23,7 @@ pub struct Compare {
 
 impl Compare {
     pub fn new(comparison: Comparison, param: Param) -> Self {
-        // The match message shows the expanded parameter, except for `@eq`
-        // (as in C++).
+        // The match message shows the expanded parameter, except for `@eq`.
         let param = if comparison == Comparison::Eq { param } else { param.expanded_in_message() };
         Compare { comparison, param }
     }
@@ -82,10 +81,8 @@ mod tests {
         }
     }
 
-    /// The numbers are 64 bit integers. (C++ reads both sides with
-    /// `std::stoi`, and a number that does not fit an `int` counts as 0:
-    /// `@eq 0` matched 99999999999, and `@eq 3000000000` matched anything
-    /// that was not a small number.)
+    /// The numbers are 64 bit integers: `@eq 0` does not match
+    /// 99999999999, nor `@eq 3000000000` any small number.
     #[test]
     fn numbers_beyond_the_int_range() {
         let eq = |param: &str, input: &str| compare(Comparison::Eq, param, input);

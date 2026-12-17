@@ -394,7 +394,8 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `pm-aho-corasick` feature, which no longer exists. The C++ regression
   and unit suites pass, and on the differential test (CRS, 60 requests)
   the results are identical to C++. Regression test:
-  `pm::tests::where_acmp_differs` in `modsecurity-operators`.
+  `pm::tests::every_occurrence_and_the_whole_phrase` in
+  `modsecurity-operators`.
 - **`@ipMatch`, `@ipMatchFromFile`, `@ipMatchF` with overlapping networks.**
   *C++:* the networks are kept in a crit-bit tree inherited from
   ModSecurity v2. Its netmask arrays are reset whenever a netmask is added
@@ -592,7 +593,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   numbers as the other comparisons do. Note for rules: a rule with `@eq
   0` no longer matches a value that is a number too large for an `int`.
   The tests of the original ModSecurity (`eq.json`) pass. Regression
-  test: `eq::tests::numbers_beyond_the_int_range`.
+  test: `compare::tests::numbers_beyond_the_int_range`.
 - **`setvar` arithmetic is 64 bit.** *C++:* `setvar:tx.n=+5` and
   `=-5` read both numbers with `std::stoi` and compute in `int`. A value
   that does not fit an `int` counts as 0 (a counter at 3000000000 plus 1

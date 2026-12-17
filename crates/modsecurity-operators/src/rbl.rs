@@ -257,9 +257,8 @@ impl Operator for Rbl {
 mod tests {
     use super::*;
 
-    /// A value is an address only when it is exactly one; C++ read it with
-    /// `sscanf("%d.%d.%d.%d")`, which also took spaces, signs, numbers
-    /// above 255 and text after the address.
+    /// A value is an address only when it is exactly one: no spaces,
+    /// signs, numbers above 255 or text after the address.
     #[test]
     fn only_a_whole_ipv4_address_is_an_address() {
         let ipv4_address = |value: &[u8]| match ip_address(value) {
@@ -354,9 +353,8 @@ mod tests {
     }
 
     /// Only answers in 127.0.0.0/8 are listings, and the error codes of
-    /// uribl.com and spamhaus.org are not. (C++ took any answer as a
-    /// listing: through a public resolver, uribl.com answers 127.0.0.1 to
-    /// every query, so every value matched.)
+    /// uribl.com and spamhaus.org are not (through a public resolver,
+    /// uribl.com answers 127.0.0.1 to every query).
     #[test]
     fn refusals_and_foreign_answers_are_not_listings() {
         let read = |provider, a: [u8; 4]| read_answer(provider, Ipv4Addr::from(a));

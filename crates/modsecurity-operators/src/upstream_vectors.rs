@@ -29,7 +29,7 @@ const SKIPPED_RESOURCE: &str = "geoip";
 
 /// The vectors whose `re_groups` leave out the empty matches of an
 /// `@rxGlobal`, and what it captures: an empty match is captured as an
-/// empty value (as in C++, whose runner does not check `re_groups`).
+/// empty value.
 const EMPTY_MATCHES: &[(&str, usize, &[&str])] =
     &[("rxGlobal.json", 17, &["aaa", "", "bbb", ""]), ("rxGlobal.json", 18, &["aaa", "", "", "bbb", ""])];
 
