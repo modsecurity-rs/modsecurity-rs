@@ -15,6 +15,7 @@ use crate::audit_log::AuditLog;
 use crate::debug_log::{DebugLog, Logger};
 use crate::phases::NUMBER_OF_PHASES;
 use crate::rules_set::exceptions::RulesExceptions;
+pub use modsecurity_body::xml::ParseXmlIntoArgs;
 use modsecurity_operators::geo_lookup::GeoDb;
 
 /// The number of a numeric directive (`SecRequestBodyLimit 131072`):
@@ -65,15 +66,6 @@ impl ConfigUnicodeMap {
     }
 }
 
-/// `SecParseXmlIntoArgs`: whether the XML body is also parsed into
-/// `ARGS`. A configuration that does not set it holds `None`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseXmlIntoArgs {
-    On,
-    Off,
-    OnlyArgs,
-}
-
 /// The state of the rule engine (`SecRuleEngine`, `ctl:ruleEngine`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleEngine {
@@ -113,17 +105,6 @@ pub fn rule_engine_state_string(i: Option<RuleEngine>) -> &'static str {
         Some(RuleEngine::Enabled) => "Enabled",
         Some(RuleEngine::DetectionOnly) => "DetectionOnly",
         None => "PropertyNotSet/DetectionOnly",
-    }
-}
-
-impl ParseXmlIntoArgs {
-    /// The name of the value as the debug log prints it.
-    pub fn name(self) -> &'static str {
-        match self {
-            ParseXmlIntoArgs::On => "True",
-            ParseXmlIntoArgs::Off => "False",
-            ParseXmlIntoArgs::OnlyArgs => "OnlyArgs",
-        }
     }
 }
 

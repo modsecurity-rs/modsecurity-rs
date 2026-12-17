@@ -15,35 +15,37 @@ pub fn init_parser() {
     modsecurity_native::libxml2::init_parser();
 }
 
+/// `SecParseXmlIntoArgs`: whether the leaf elements of an XML body become
+/// arguments, and whether the document is still built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseXmlIntoArgs {
+    On,
+    Off,
+    /// The arguments without the document.
+    OnlyArgs,
+}
+
+impl ParseXmlIntoArgs {
+    /// The setting as the debug log shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ParseXmlIntoArgs::On => "True",
+            ParseXmlIntoArgs::Off => "False",
+            ParseXmlIntoArgs::OnlyArgs => "OnlyArgs",
+        }
+    }
+}
+
 #[cfg(feature = "libxml2")]
-pub use with_libxml2::{Context, IntoArgs, Settings, Xml};
+pub use with_libxml2::{Context, Settings, Xml};
 
 #[cfg(feature = "libxml2")]
 mod with_libxml2 {
     use modsecurity_native::libxml2::{self, Document, PushParser, SaxHandler, SaxParser};
     use modsecurity_types::{DebugSink, ms_dbg};
 
+    use super::ParseXmlIntoArgs;
     use crate::names::NameBudget;
-
-    /// `SecParseXmlIntoArgs`: whether the leaf elements become arguments,
-    /// and whether the document is still built.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum IntoArgs {
-        Off,
-        On,
-        OnlyArgs,
-    }
-
-    impl IntoArgs {
-        /// The setting as the debug log shows it.
-        fn as_str(self) -> &'static str {
-            match self {
-                IntoArgs::On => "True",
-                IntoArgs::Off => "False",
-                IntoArgs::OnlyArgs => "OnlyArgs",
-            }
-        }
-    }
 
     /// The XML settings of the configuration.
     #[derive(Debug, Clone, Copy)]
@@ -51,7 +53,7 @@ mod with_libxml2 {
         /// `SecXmlExternalEntity`: whether external entities are loaded.
         pub external_entities: bool,
         /// `SecParseXmlIntoArgs`.
-        pub into_args: IntoArgs,
+        pub into_args: ParseXmlIntoArgs,
     }
 
     /// What the XML processor needs from the transaction it parses for:
@@ -180,14 +182,14 @@ mod with_libxml2 {
         fn read(&mut self, cx: &mut dyn Context, settings: Settings, body: &[u8]) -> Result<(), String> {
             libxml2::allow_external_entities(settings.external_entities);
             let mode = settings.into_args;
-            let into_args = matches!(mode, IntoArgs::On | IntoArgs::OnlyArgs);
+            let into_args = matches!(mode, ParseXmlIntoArgs::On | ParseXmlIntoArgs::OnlyArgs);
             if into_args {
-                ms_dbg!(cx, 9, "XML: SecParseXmlIntoArgs is set to {}", mode.as_str());
+                ms_dbg!(cx, 9, "XML: SecParseXmlIntoArgs is set to {}", mode.name());
             }
             ms_dbg!(cx, 4, "XML: Initialising parser.");
 
             // The SAX parser builds no document: a push parser builds it.
-            if mode != IntoArgs::OnlyArgs {
+            if mode != ParseXmlIntoArgs::OnlyArgs {
                 let Some(parser) = PushParser::new(body) else {
                     return fail(cx, "XML: Failed to create parsing context.");
                 };
@@ -243,7 +245,7 @@ mod with_libxml2 {
 
         /// Parses `body` (given whole) into ARGS: the number of arguments,
         /// the total size of their names, and the result.
-        fn names(mode: IntoArgs, body: &[u8]) -> (usize, usize, Result<(), String>) {
+        fn names(mode: ParseXmlIntoArgs, body: &[u8]) -> (usize, usize, Result<(), String>) {
             super::super::init_parser();
             let mut cx = Count::default();
             let settings = Settings { external_entities: false, into_args: mode };
@@ -263,7 +265,7 @@ mod with_libxml2 {
         /// that only gives some of its arguments always reports an error.
         #[test]
         fn total_size_of_names_is_bounded() {
-            for mode in [IntoArgs::On, IntoArgs::OnlyArgs] {
+            for mode in [ParseXmlIntoArgs::On, ParseXmlIntoArgs::OnlyArgs] {
                 let body = document(&["a".repeat(40_000), "b".repeat(40_000)], 10_000);
                 let (count, total, result) = names(mode, &body);
                 assert_eq!(result.unwrap_err(), NAMES_TOO_LONG);

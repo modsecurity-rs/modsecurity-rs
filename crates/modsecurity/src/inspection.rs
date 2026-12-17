@@ -230,9 +230,8 @@ impl<'a> ResponseBody<'a> {
     /// body need not be given to [`Self::write`] and can be sent as it
     /// comes.
     pub fn is_inspected(&self) -> bool {
-        use crate::rules_set::properties::RuleEngine;
         let t = self.transaction();
-        t.rule_engine() != RuleEngine::Disabled && t.response_body_is_inspected()
+        t.rules_run() && t.response_body_is_inspected()
     }
 
     /// A piece of the response body.

@@ -175,8 +175,6 @@ From reading; check against the code before changing.
 ### Engine (`crates/modsecurity/src/`)
 
 - **R3 (ctl)** `ActionContext` setters mirror `ctl::Change` (`actions/context.rs`); `ParseXmlIntoArgs` exists twice.
-- **R3 (response body)** `response_body_is_inspected` beside `response_body_inspected` (`transaction/response.rs:81, 108`).
-- **R3 (engine off)** "Rule engine off" written at each `process_*`: one `rules_run()`.
 - **R3 (request line)** `process_uri` and `add_request_header` are long and mix offset bases (`transaction/request.rs`).
 - **R3 (phase::run)** A step is flattened with an empty chain as a dummy (`eval/phase.rs`).
 - **R3 (LogProperties)** Three bits for a choice of two (`instance.rs:26`).

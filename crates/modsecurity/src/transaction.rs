@@ -449,8 +449,7 @@ impl<'a> Transaction<'a> {
     pub fn process_logging(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase LOGGING. (SecRules 5)");
 
-        if self.rule_engine() == RuleEngine::Disabled {
-            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+        if !self.phase_runs() {
             return;
         }
 
@@ -516,6 +515,21 @@ impl<'a> Transaction<'a> {
     /// their disruptive actions do not: `DetectionOnly`.
     pub(crate) fn rule_engine(&self) -> RuleEngine {
         self.rule_engine_state().unwrap_or(RuleEngine::DetectionOnly)
+    }
+
+    /// Whether rules are evaluated: the rule engine is not `Off`.
+    pub(crate) fn rules_run(&self) -> bool {
+        self.rule_engine() != RuleEngine::Disabled
+    }
+
+    /// [`Self::rules_run`] for a phase that starts, which the debug log
+    /// tells when its rules do not.
+    fn phase_runs(&self) -> bool {
+        let runs = self.rules_run();
+        if !runs {
+            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+        }
+        runs
     }
 }
 

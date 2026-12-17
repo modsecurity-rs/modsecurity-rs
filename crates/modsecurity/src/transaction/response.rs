@@ -3,21 +3,7 @@
 
 use super::{BodyDirection, Transaction};
 use crate::phases::Phase;
-use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::split;
-
-/// What the configured types say of a response's content type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ResponseType {
-    /// No `SecResponseBodyMimeType*` directive: every type is inspected.
-    Any,
-    /// One of the listed types.
-    Listed,
-    /// Not one of the listed types.
-    NotListed,
-    /// The list was cleared and nothing listed after.
-    Cleared,
-}
 
 impl Transaction<'_> {
     /// Phase 3: records the response status and protocol and runs the
@@ -29,8 +15,7 @@ impl Transaction<'_> {
         self.vars.response_status.set(code.to_string().as_bytes(), off);
         self.vars.response_protocol.set(proto.as_bytes(), off);
 
-        if self.rule_engine() == RuleEngine::Disabled {
-            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+        if !self.phase_runs() {
             return;
         }
         self.evaluate_phase(Phase::ResponseHeaders);
@@ -51,18 +36,13 @@ impl Transaction<'_> {
         }
     }
 
-    /// What `SecResponseBodyMimeType` and `SecResponseBodyMimeTypesClear`
-    /// say of the response's content type.
-    fn response_type(&self) -> ResponseType {
+    /// Whether the response's content type is one `SecResponseBodyMimeType`
+    /// lists (in lower case), which every type is without such a directive.
+    fn response_type_is_listed(&self) -> bool {
         let content_type = self.vars.response_content_type.value();
         match &self.rules.properties.response_body_mime_types {
-            None => ResponseType::Any,
-            Some(listed) if listed.types.is_empty() => ResponseType::Cleared,
-            // The listed types are in lower case.
-            Some(listed) if listed.types.iter().any(|t| t.as_bytes().eq_ignore_ascii_case(content_type)) => {
-                ResponseType::Listed
-            }
-            Some(_) => ResponseType::NotListed,
+            None => true,
+            Some(listed) => listed.types.iter().any(|t| t.as_bytes().eq_ignore_ascii_case(content_type)),
         }
     }
 
@@ -79,7 +59,7 @@ impl Transaction<'_> {
     /// body that is inspected has to come whole (not as the ranges a
     /// client asks for).
     pub fn response_body_is_inspected(&self) -> bool {
-        self.response_body_access() && matches!(self.response_type(), ResponseType::Any | ResponseType::Listed)
+        self.response_body_access() && self.response_type_is_listed()
     }
 
     /// Phase 4: runs the response body rules, with the response body when
@@ -88,24 +68,25 @@ impl Transaction<'_> {
     pub fn process_response_body(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase RESPONSE_BODY. (SecRules 4)");
 
-        if self.rule_engine() == RuleEngine::Disabled {
-            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+        if !self.phase_runs() {
             return;
         }
 
-        if self.response_body_inspected() {
+        if self.response_body_is_inspected() {
             let off = self.vars.offset;
             if self.vars.outbound_data_error.value().is_empty() {
                 self.vars.outbound_data_error.set_flag(false, off);
             }
             self.vars.response_body.set(&self.http.response_body, off);
             self.vars.response_content_length.set(self.http.response_body.len().to_string().as_bytes(), off);
+        } else {
+            self.log_not_inspected();
         }
         self.evaluate_phase(Phase::ResponseBody);
     }
 
-    /// Whether the rules are given the response body; says why not.
-    fn response_body_inspected(&self) -> bool {
+    /// Says in the debug log why the rules are not given the response body.
+    fn log_not_inspected(&self) {
         let props = &self.rules.properties;
         if !self.response_body_access() {
             let setting = match props.settings.response_body_access {
@@ -113,25 +94,21 @@ impl Transaction<'_> {
                 None => "no SecResponseBodyAccess",
             };
             crate::ms_dbg!(self, 4, "Response body is disabled ({}): not inspected", setting);
-            return false;
+            return;
         }
-
-        if matches!(self.response_type(), ResponseType::NotListed | ResponseType::Cleared) {
-            crate::ms_dbg!(
-                self,
-                5,
-                "Response Content-Type is {}. It is not marked to be inspected.",
-                String::from_utf8_lossy(self.vars.response_content_type.value())
-            );
-            let mut valid = String::new();
-            for i in props.response_body_mime_types.iter().flat_map(|listed| &listed.types) {
-                valid.push_str(i);
-                valid.push(' ');
-            }
-            crate::ms_dbg!(self, 8, "Content-Type(s) marked to be inspected: {}", valid);
-            return false;
-        }
-        true
+        crate::ms_dbg!(
+            self,
+            5,
+            "Response Content-Type is {}. It is not marked to be inspected.",
+            String::from_utf8_lossy(self.vars.response_content_type.value())
+        );
+        let listed = props.response_body_mime_types.iter().flat_map(|listed| &listed.types);
+        crate::ms_dbg!(
+            self,
+            8,
+            "Content-Type(s) marked to be inspected: {}",
+            listed.flat_map(|t| [t, " "]).collect::<String>()
+        );
     }
 
     /// Adds `buf` to the response body, within `SecResponseBodyLimit`.
@@ -144,7 +121,7 @@ impl Transaction<'_> {
     /// without `SecResponseBodyAccess On`, or with a content type that is
     /// not inspected.
     pub fn append_response_body(&mut self, buf: &[u8]) -> bool {
-        if self.rule_engine() == RuleEngine::Disabled {
+        if !self.rules_run() {
             crate::ms_dbg!(self, 4, "Not appending response body. Rule engine disabled.");
             return true;
         }
@@ -152,7 +129,7 @@ impl Transaction<'_> {
             crate::ms_dbg!(self, 4, "Not appending response body. Response body access is disabled.");
             return true;
         }
-        if matches!(self.response_type(), ResponseType::NotListed | ResponseType::Cleared) {
+        if !self.response_type_is_listed() {
             crate::ms_dbg!(
                 self,
                 4,

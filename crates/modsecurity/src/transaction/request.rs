@@ -6,7 +6,6 @@ use std::ops::Range;
 use super::arguments::ArgumentOrigin;
 use super::{BodyDirection, BodyProcessor, Given, Transaction};
 use crate::phases::Phase;
-use crate::rules_set::properties::RuleEngine;
 use crate::utils::string::{getline_split, is_space, split};
 use modsecurity_codec::url::percent_decoded;
 
@@ -38,8 +37,7 @@ impl Transaction<'_> {
         self.vars.server_addr.set(self.http.server_ip_address.as_bytes(), off);
         self.vars.server_port.set(self.http.server_port.to_string().as_bytes(), off);
         self.vars.remote_port.set(self.http.client_port.to_string().as_bytes(), off);
-        if self.rule_engine() == RuleEngine::Disabled {
-            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+        if !self.phase_runs() {
             return;
         }
         self.evaluate_phase(Phase::Connection);
@@ -140,8 +138,7 @@ impl Transaction<'_> {
     /// Phase 1: runs the request headers rules.
     pub fn process_request_headers(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase REQUEST_HEADERS.  (SecRules 1)");
-        if self.rule_engine() == RuleEngine::Disabled {
-            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+        if !self.phase_runs() {
             return;
         }
         self.validate_openapi_parameters();
@@ -200,8 +197,7 @@ impl Transaction<'_> {
     pub fn process_request_body(&mut self) {
         crate::ms_dbg!(self, 4, "Starting phase REQUEST_BODY. (SecRules 2)");
 
-        if self.rule_engine() == RuleEngine::Disabled {
-            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+        if !self.phase_runs() {
             return;
         }
 
@@ -233,7 +229,7 @@ impl Transaction<'_> {
     /// over the limit, and the rest is cut off or rejected anyway.
     pub fn request_body_from_file(&mut self, path: &str) -> std::io::Result<bool> {
         use std::io::Read;
-        if self.rule_engine() == RuleEngine::Disabled || !self.has_request_body_access() {
+        if !self.rules_run() || !self.has_request_body_access() {
             crate::ms_dbg!(
                 self,
                 4,
@@ -266,7 +262,7 @@ impl Transaction<'_> {
     /// the rule engine off, or without access to the request body
     /// (`SecRequestBodyAccess Off`, `ctl:requestBodyAccess=Off`).
     pub fn append_request_body(&mut self, buf: &[u8]) -> bool {
-        if self.rule_engine() == RuleEngine::Disabled {
+        if !self.rules_run() {
             crate::ms_dbg!(self, 4, "Not appending request body. Rule engine disabled.");
             return true;
         }

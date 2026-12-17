@@ -118,15 +118,10 @@ impl Transaction<'_> {
 
     #[cfg(feature = "libxml2")]
     fn parse_xml_body(&mut self) -> Result<(), String> {
-        use crate::rules_set::properties::ParseXmlIntoArgs;
-        use modsecurity_body::xml::{IntoArgs, Settings, Xml};
+        use modsecurity_body::xml::{ParseXmlIntoArgs, Settings, Xml};
         let settings = Settings {
             external_entities: self.rules.properties.settings.xml_external_entity == Some(true),
-            into_args: match self.ctl.parse_xml_into_args {
-                Some(ParseXmlIntoArgs::On) => IntoArgs::On,
-                Some(ParseXmlIntoArgs::OnlyArgs) => IntoArgs::OnlyArgs,
-                Some(ParseXmlIntoArgs::Off) | None => IntoArgs::Off,
-            },
+            into_args: self.ctl.parse_xml_into_args.unwrap_or(ParseXmlIntoArgs::Off),
         };
         // The processor writes to the transaction while it reads the body.
         let body = std::mem::take(&mut self.http.request_body);
@@ -177,7 +172,7 @@ impl Transaction<'_> {
     /// connector, once the request headers are given: a body that is not
     /// kept need not be read from where the server has it.
     pub fn request_body_is_inspected(&self) -> bool {
-        self.rule_engine() != crate::rules_set::properties::RuleEngine::Disabled && self.has_request_body_access()
+        self.rules_run() && self.has_request_body_access()
     }
 
     /// Whether the rules are given the request body: `SecRequestBodyAccess`,
