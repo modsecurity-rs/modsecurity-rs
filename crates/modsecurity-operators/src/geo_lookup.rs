@@ -5,9 +5,8 @@
 //! Whoever loads the configuration owns the database and hands it to the
 //! operator through [`Context::geo_db`]: the ModSecurity engine keeps one
 //! per rule set. MaxMind databases are read with the `maxminddb` crate
-//! when the `maxmind` feature is enabled. The legacy GeoIP library is not
-//! supported: without the feature no database can be opened and the
-//! operator never matches.
+//! when the `maxmind` feature is enabled; without it no database can be
+//! opened and the operator never matches.
 
 use crate::{Context, Operator, ms_dbg};
 
