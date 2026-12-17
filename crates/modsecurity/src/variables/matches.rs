@@ -76,6 +76,12 @@ impl Matches {
     }
 
     /// `MATCHED_VAR_NAME`: the name of the last match.
+    ///
+    /// Its origin is the value's offset with the length of the name. The
+    /// name (`ARGS:a`) is not in the request, but the regression suite
+    /// (`offset-variable-replaced.json`) expects a reference
+    /// `v<offset>,<length of the name>` for it. `MATCHED_VARS_NAMES` is
+    /// the same.
     pub fn var_name(&self) -> &SingleVariable {
         self.variables.var_name.get_or_init(|| self.last("MATCHED_VAR_NAME", |name, _| name))
     }
