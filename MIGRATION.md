@@ -1951,6 +1951,12 @@ marked with a comment where the code keeps it.
   destructor read the paths after the merge): the new log was closed, so
   nothing was audited, and the old file stayed open. Each writer now
   releases the files it opened.
+- **A parallel audit log opens the index it writes**: with both
+  `SecAuditLog` and `SecAuditLog2`, the index lines go to `SecAuditLog2`,
+  and C++ opens `SecAuditLog` as well: an empty file nothing is written
+  to, or a configuration refused because it cannot be opened. It is not
+  opened (nor created) any more. *Why:* a file that is not used need not
+  be there. Regression test: `audit_log::tests::parallel_writer`.
 - **A `SecAuditLogStorageDir` with a NUL byte is a configuration error**:
   "Not able to create directory: DIR: REASON.", as for any directory that
   cannot be created. Before, and in C++, the configuration was accepted

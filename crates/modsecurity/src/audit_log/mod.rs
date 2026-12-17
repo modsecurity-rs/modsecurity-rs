@@ -746,7 +746,8 @@ mod tests {
         );
         check_index(&p(&d, "index1.log"), "id-par1", &file);
 
-        // SecAuditLog and SecAuditLog2: index into SecAuditLog2 only.
+        // SecAuditLog and SecAuditLog2: index into SecAuditLog2; the other
+        // is not opened.
         let rules = rules_with(|a| {
             a.set_type(AuditLogType::Parallel);
             a.set_storage_dir(storage.to_str().unwrap());
@@ -755,7 +756,7 @@ mod tests {
         });
         run(&rules, "id-par2", |t| t.time_stamp = ts);
         let file = check_parallel_entry(&storage, "id-par2", ts, 0o640 & !umask);
-        assert_eq!(std::fs::read_to_string(p(&d, "index1b.log")).unwrap(), "");
+        assert!(!d.join("index1b.log").exists());
         check_index(&p(&d, "index2.log"), "id-par2", &file);
 
         // SecAuditLog2 only.
@@ -855,7 +856,7 @@ mod tests {
             a.set_type(AuditLogType::Parallel);
         });
         let t = Transaction::with_id(&ms, &rules, "x", None);
-        let w = Writer::Parallel { log: None, log2: None };
+        let w = Writer::Parallel { index: None };
         assert_eq!(w.write(&rules.properties.audit_log, &t, ABFHZ).unwrap_err(), "Log path is not valid.");
         // Not able to create the storage directory.
         let mut a = AuditLog::new();

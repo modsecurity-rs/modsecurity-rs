@@ -9,8 +9,6 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use crate::utils::hash::md5_hex;
 
-use std::sync::Arc;
-
 use crate::audit_log::writer::Writer;
 use crate::audit_log::{AuditLog, Parts};
 use crate::transaction::Transaction;
@@ -49,21 +47,19 @@ fn write_index(transaction: &Transaction<'_>, index: &SharedFile, file_name: &st
 }
 
 pub(super) fn open(audit: &AuditLog) -> Result<Writer, String> {
-    let open = |path: &Option<String>| path.as_deref().map(SharedFile::open).transpose();
-    let log = open(&audit.log)?;
-    let log2 = open(&audit.log2)?;
+    let index = audit.log2.as_ref().or(audit.log.as_ref());
+    let index = index.map(|path| SharedFile::open(path)).transpose()?;
 
     if let Some(dir) = &audit.storage_dir {
         create_dir(dir, audit.directory_permission())?;
     }
 
-    Ok(Writer::Parallel { log, log2 })
+    Ok(Writer::Parallel { index })
 }
 
-/// Saves the entry, and its index line into `index` (`SecAuditLog2`, or
-/// else `SecAuditLog`).
+/// Saves the entry, and its index line into `index`.
 pub(super) fn write(
-    index: Option<&Arc<SharedFile>>,
+    index: Option<&SharedFile>,
     audit: &AuditLog,
     transaction: &Transaction<'_>,
     parts: Parts,

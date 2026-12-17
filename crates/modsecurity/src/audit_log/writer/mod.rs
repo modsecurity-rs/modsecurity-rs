@@ -19,9 +19,9 @@ const BOUNDARY_LENGTH: usize = 8;
 pub enum Writer {
     /// Every entry goes to `SecAuditLog`.
     Serial { log: Arc<SharedFile> },
-    /// Every entry goes to its own file; the index lines to `SecAuditLog2`,
-    /// or else `SecAuditLog` (both are opened when set).
-    Parallel { log: Option<Arc<SharedFile>>, log2: Option<Arc<SharedFile>> },
+    /// Every entry goes to its own file; the index lines to `index`:
+    /// `SecAuditLog2`, or else `SecAuditLog` (none without either).
+    Parallel { index: Option<Arc<SharedFile>> },
     /// Every entry is posted to the URL `SecAuditLog`, with the connections
     /// of `agent`.
     Https { agent: HttpsAgent },
@@ -42,9 +42,7 @@ impl Writer {
     pub fn write(&self, audit: &AuditLog, transaction: &Transaction<'_>, parts: Parts) -> Result<(), String> {
         match self {
             Writer::Serial { log } => log.write(&format::entry(audit, transaction, parts)),
-            Writer::Parallel { log, log2 } => {
-                parallel::write(log2.as_ref().or(log.as_ref()), audit, transaction, parts)
-            }
+            Writer::Parallel { index } => parallel::write(index.as_deref(), audit, transaction, parts),
             Writer::Https { agent } => https::write(agent, audit, transaction, parts),
         }
     }
