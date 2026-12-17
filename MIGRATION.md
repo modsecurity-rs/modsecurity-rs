@@ -1579,6 +1579,18 @@ marked with a comment where the code keeps it.
   them compare the collection and the key ignoring case. *Why:* approved
   by the owner; CRS exclusions gave false positives. Regression test:
   `rules_set::plan::tests::target_removals_ignore_case`.
+- **`ctl:ruleRemoveTarget*` names a variable as a rule does**
+  (2026-12-17). *C++ and before:* the target was compared, as written,
+  with the name of each value, so a variable whose values have another
+  name than the one written was never removed: `UNIQUE_ID` (its values
+  are named `UNIQUEID`), `REQBODY_PROCESSOR_ERROR_MSG`
+  (`PROCESSOR_ERROR_MSG`), and the aliases `STATUS_LINE` (`STATUS`) and
+  `MULTIPART_SEMICOLON_MISSING` (`MULTIPART_MISSING_SEMICOLON`).
+  `SecRuleUpdateTarget*` and `!VAR` in a rule already read the name as a
+  rule target. *Now:* the variable of the target is looked up as a rule
+  target is, and compared under the name its values have. *Why:* a
+  removal the configuration asks for that did nothing. Regression test:
+  `actions::ctl::tests::a_target_is_named_as_rules_name_it`.
 - **A regex exclusion of `SecRuleUpdateTarget*` excludes its collection
   only.** *C++:* `SecRuleUpdateTargetById 1 "!ARGS:/^id$/"` ran the
   regular expression against the key of every value the rule inspected,

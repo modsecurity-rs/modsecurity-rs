@@ -128,16 +128,19 @@ fn rule_and_target(value: &str, what: &str) -> Result<(String, String), String> 
 }
 
 /// The variable a `ctl:ruleRemoveTarget*` action names, as a rule's
-/// targets read it: a key in single quotes is inside them (`ARGS:'a'` is
-/// `ARGS:a`).
+/// targets read it: the variable under the name its values have (an
+/// alias such as `STATUS_LINE` is `STATUS`), and a key in single quotes is
+/// inside them (`ARGS:'a'` is `ARGS:a`).
 fn target_name(target: String) -> String {
-    let Some(sep) = target.find([':', '.']) else {
-        return target;
+    let sep = target.find([':', '.']).unwrap_or(target.len());
+    let (variable, rest) = target.split_at(sep);
+    let variable = crate::variables::new_variable(variable, crate::variables::VariableSelector::None)
+        .map_or_else(|_| variable.to_string(), |v| v.full_name().to_string());
+    let rest = match rest.get(1..).and_then(|k| k.strip_prefix('\'')).and_then(|k| k.strip_suffix('\'')) {
+        Some(key) if !key.is_empty() => format!("{}{key}", &rest[..1]),
+        _ => rest.to_string(),
     };
-    match target[sep + 1..].strip_prefix('\'').and_then(|k| k.strip_suffix('\'')) {
-        Some(key) if !key.is_empty() => format!("{}{}", &target[..=sep], key),
-        _ => target,
-    }
+    variable + &rest
 }
 
 impl Ctl {
@@ -223,6 +226,42 @@ mod tests {
         for option in options {
             ctl(option).evaluate(&mut ActionContext::new(t, &r, &mut rm));
         }
+    }
+
+    /// A target is named as a rule's targets name it: through an alias,
+    /// or under the name its values have.
+    #[test]
+    fn a_target_is_named_as_rules_name_it() {
+        let target = |t: &str| target_name(t.to_string());
+        assert_eq!(target("ARGS:'a'"), "ARGS:a");
+        assert_eq!(target("args:b"), "ARGS:b");
+        assert_eq!(target("TX.score"), "TX.score");
+        assert_eq!(target("STATUS_LINE"), target("STATUS"));
+        assert_eq!(target("MULTIPART_SEMICOLON_MISSING"), target("MULTIPART_MISSING_SEMICOLON"));
+        assert_eq!(target("UNIQUE_ID"), target("unique_id"));
+        assert_eq!(target("NOT_A_VARIABLE:x"), "NOT_A_VARIABLE:x");
+        // Before, a removal of `UNIQUE_ID` did not reach the values of
+        // `UNIQUE_ID`, which have another name.
+        let conf = |target: &str| {
+            format!(
+                "SecAction \"id:10,phase:1,pass,nolog,ctl:ruleRemoveTargetById=20;{target}\"\n\
+                 SecRule UNIQUE_ID \"@rx .\" \"id:20,phase:1,deny,status:403\"\n"
+            )
+        };
+        let status = |target: &str| {
+            let mut rules = crate::rules_set::RulesBuilder::new();
+            rules.load(&format!("SecRuleEngine On\n{}", conf(target))).unwrap();
+            let rules = rules.build();
+            let ms = ModSecurity::new();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_connection("10.0.0.7", 1234, "10.0.0.1", 80);
+            t.process_uri(b"/", b"GET", b"1.1");
+            t.process_request_headers();
+            t.intervention().map(|it| it.status)
+        };
+        assert_eq!(status("ARGS:a"), Some(403));
+        assert_eq!(status("UNIQUE_ID"), None);
+        assert_eq!(status("unique_id"), None);
     }
 
     #[test]
