@@ -574,8 +574,8 @@ mod tests {
             eval(&var("HIGHEST_SEVERITY", sel_none()), &t, None),
             vec![("HIGHEST_SEVERITY".into(), "255".into())]
         );
-        // Sic: WEBAPPID values have an empty name.
-        assert_eq!(eval(&var("WEBAPPID", sel_none()), &t, None), vec![("".into(), "bisteka".into())]);
+        // Before, the value had an empty name.
+        assert_eq!(eval(&var("WEBAPPID", sel_none()), &t, None), vec![("WEBAPPID".into(), "bisteka".into())]);
 
         let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
         for (tok, len) in

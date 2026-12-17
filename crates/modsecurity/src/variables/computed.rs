@@ -65,9 +65,7 @@ impl Computed {
                 return;
             }
             Computed::WebAppId => {
-                // Sic: the value is named with the part of the name after
-                // the `:`, which is empty for `WEBAPPID`.
-                l.push(VariableValue::new(var.name().as_bytes(), t.rules.properties.web_app_id()));
+                l.push(VariableValue::new(b"WEBAPPID", t.rules.properties.web_app_id()));
                 return;
             }
             Computed::Time => ("TIME", local("%H:%M:%S")),

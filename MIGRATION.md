@@ -818,6 +818,13 @@ marked with a comment where the code keeps it.
   can write; no test of the original suites depends on it. Regression
   tests: `variables::table::tests::seclang_and_lua_lookups_differ_as_in_cxx`,
   `variables::tests::factory_single_and_runtime_variables`.
+- **The value of `WEBAPPID` is named `WEBAPPID`** (2026-12-17). *C++
+  and before:* it was named with the part of the variable's name after
+  a `:`, which is empty: the logs said `against variable `'`,
+  `MATCHED_VAR_NAME` was empty, and `ctl:ruleRemoveTarget*` could not
+  name it. *Now:* `WEBAPPID`. *Why:* an empty name says nothing, and a
+  removal of the target did nothing. Regression test:
+  `variables::tests::computed_variables`.
 - **`DURATION` is elapsed time.** *C++:* the CPU time the whole process
   used since the transaction was created (`CLOCK_PROCESS_CPUTIME_ID`), in
   seconds with six decimals: it does not advance while a request waits and
