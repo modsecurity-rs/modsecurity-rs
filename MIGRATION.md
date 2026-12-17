@@ -192,6 +192,12 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   score 20. Case: Suspicious IP", and an empty case for an unknown type).
   The line of a capture is "Added RBL match TX.0: ..." (before: "RXL").
   Test: `rbl::tests::listings_and_their_log_text`.
+- **`@validateSchema` in the debug log**: when no validation context can
+  be made, the errors of loading the schema follow the line ("XML: Failed
+  to create validation context. XML Error: ..."). Before, and in C++,
+  they were written over its start (" XML Error: no rootte validation
+  context."). Test:
+  `validate_schema::tests::the_load_errors_follow_the_context_failure`.
 - **An action says why it refuses a value**: a value written the way the
   action takes it, and that the action then refuses, is reported with the
   action's message: `allow:foo` "Allow: if specified, the parameter must

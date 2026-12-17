@@ -80,6 +80,14 @@ pub(crate) fn message(m: modsecurity_native::libxml2::Message<'_>) -> Option<Str
     Some(format!("{}{}", base_msg, String::from_utf8_lossy(text)))
 }
 
+/// The debug log line when no validation context could be made, with the
+/// errors of loading the schema after it.
+#[cfg(feature = "libxml2")]
+fn context_failure(load_errors: &str) -> String {
+    let line = "XML: Failed to create validation context.";
+    if load_errors.is_empty() { line.to_string() } else { format!("{line} {load_errors}") }
+}
+
 impl Operator for ValidateSchema {
     fn name(&self) -> &'static str {
         "ValidateSchema"
@@ -143,17 +151,7 @@ impl Operator for ValidateSchema {
         });
         match result {
             None => {
-                // " " + the load errors is written over the start of the
-                // message, not appended to it: the debug log text of the
-                // original ModSecurity, kept as it is.
-                let mut err = b"XML: Failed to create validation context.".to_vec();
-                if !loaded.load_errors.is_empty() {
-                    let over = format!(" {}", loaded.load_errors).into_bytes();
-                    let n = over.len().min(err.len());
-                    err[..n].copy_from_slice(&over[..n]);
-                    err.extend_from_slice(&over[n..]);
-                }
-                crate::ms_dbg!(cx, 4, "{}", String::from_utf8_lossy(&err));
+                crate::ms_dbg!(cx, 4, "{}", context_failure(&loaded.load_errors));
                 true
             }
             Some(false) => {
@@ -165,5 +163,19 @@ impl Operator for ValidateSchema {
                 false
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "libxml2"))]
+mod tests {
+    use super::context_failure;
+
+    #[test]
+    fn the_load_errors_follow_the_context_failure() {
+        assert_eq!(context_failure(""), "XML: Failed to create validation context.");
+        assert_eq!(
+            context_failure("XML Error: no root"),
+            "XML: Failed to create validation context. XML Error: no root"
+        );
     }
 }
