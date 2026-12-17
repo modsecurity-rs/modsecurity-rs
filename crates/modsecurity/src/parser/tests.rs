@@ -84,7 +84,7 @@ fn run(data: &[u8], reference: &str, whole_file: bool) -> Outcome {
     let parsed = if whole_file { d.parse_bytes(data, reference) } else { d.parse_bytes_incremental(data, reference) };
     match parsed {
         Ok(()) => Outcome::Accepted(without_addresses(&dump(&d))),
-        Err(error) => Outcome::Rejected(error),
+        Err(failed) => Outcome::Rejected(failed.0),
     }
 }
 
@@ -377,11 +377,11 @@ fn the_column_of_an_error_counts_bytes() {
         } else {
             d.parse_bytes_incremental(config.as_bytes(), "t")
         };
-        let error = parsed.unwrap_err();
+        let error = parsed.unwrap_err().0;
         assert!(error.contains("Line: 2. Column: 30. Invalid input: x"), "{error}");
     }
     let config = "SecAction \"id:1\"\n\nSecRule ARGS \"@rx \u{e9}\" \"id:2,foo\"\n";
-    let error = Driver::new().parse_bytes(config.as_bytes(), "t").unwrap_err();
+    let error = Driver::new().parse_bytes(config.as_bytes(), "t").unwrap_err().0;
     assert!(error.contains("Line: 3. Column: 29. Expecting an action, got: foo"), "{error}");
 }
 
@@ -394,7 +394,7 @@ fn a_syntax_error_quotes_the_text_of_the_file() {
     for whole_file in [true, false] {
         let mut d = Driver::new();
         let parsed = if whole_file { d.parse_bytes(config, "t") } else { d.parse_bytes_incremental(config, "t") };
-        let error = parsed.unwrap_err();
+        let error = parsed.unwrap_err().0;
         assert!(error.contains("Line: 1. Column: 29. Invalid input: \u{e9}\u{fffd}"), "{error}");
     }
 }
@@ -485,7 +485,7 @@ fn include_of_a_file_that_includes_itself() {
     std::fs::write(dir.join("rules/a.conf"), format!("Include {}\n", at("rules/b.conf"))).unwrap();
     std::fs::write(dir.join("rules/b.conf"), format!("Include {}\n", at("rules/../rules/a.conf"))).unwrap();
     std::fs::write(dir.join("rules/twice.conf"), "SecMarker TWICE\n").unwrap();
-    let load_file = |name: &str| Driver::new().parse_file(&at(name));
+    let load_file = |name: &str| Driver::new().parse_file(&dir.join(name)).map_err(|failed| failed.0);
     let load_text = |name: &str| Driver::new().parse(&format!("Include {}\n", at(name)), "text");
     for (name, includes_itself) in [("main.conf", "main.conf"), ("rules/a.conf", "rules/../rules/a.conf")] {
         for loaded in [load_file(name), load_text(name)] {

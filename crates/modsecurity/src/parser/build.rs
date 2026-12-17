@@ -19,8 +19,7 @@ use crate::actions::{self};
 use crate::audit_log::AuditLogStatus;
 use crate::lua::Lua;
 use crate::operators::operator::{RuleOperator, instantiate_with_param};
-use crate::parser::driver::Driver;
-use crate::parser::driver::Position;
+use crate::parser::driver::{Driver, Failed, Position, Res};
 use crate::parser::syntax::{
     self, ActionKind, Directive, Modifier, Piece, Selector, SetVarOp, Target, Text, UpdateBy, VarRef,
 };
@@ -32,12 +31,6 @@ use crate::run_time_string::RunTimeString;
 use crate::variables::variable::{Targets, Variable};
 use crate::variables::{VariableError, WrittenKey, new_variable};
 use modsecurity_operators::{SecLangOperator, seclang_operator};
-
-/// The load stopped, with this error message.
-#[derive(Debug)]
-pub(crate) struct Failed(pub(crate) String);
-
-pub(super) type Res<T> = Result<T, Failed>;
 
 /// Loads the configuration `data`, read from the file `file` (an index in
 /// the driver's file names): each statement is applied before the next is

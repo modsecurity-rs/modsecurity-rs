@@ -43,6 +43,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **PAR-8** A commented-out `#SecRule ... \` drops the next non-blank line. To check: the grammar changed on 2026-12-15.
 - **RS-2** A declared `TX` key set after the request headers phase is missed by the folded plan (`rules_set/analysis.rs`); only a comment of the embedding API says so.
 - **RS-4** `SecRemoteRulesFailAction` is of one load: `Abort` does not reach a `SecRemoteRules` of a later load.
+- **RS-9** `Include /etc/rules/*.conf` skips the files it cannot open without an error (`utils/system.rs`, `expand_env`): rules that silently are not there. An error would be a behaviour change of its own.
 - **RS-5** A merge whose settings fail returns `Ok`, and an audit log failure skips the debug log merge (`rules_set/mod.rs:224-239`, `rules_set/properties.rs:344-346`); a behaviour change of its own ("Rules are built once" in `DESIGN.md`).
 - **RS-6** A failed load keeps the phases appended before the duplicate id, and its settings (`rules_set/phases.rs:21-36`).
 
@@ -176,15 +177,13 @@ From reading; check against the code before changing.
 
 - **R3 (request line)** `process_uri` and `add_request_header` are long and mix offset bases (`transaction/request.rs`).
 - **R3 (features)** Optional features are gated five ways; the lua way for all.
-- **R3 (parser errors)** Four representations of a parse error (`parser/build.rs`, `parser/driver.rs`, `rules_set/mod.rs`).
 - **R3 (plan)** `Link` built in two passes with placeholders (`rules_set/plan.rs`); an operator resolved by name twice (`parser/build.rs`).
 - **R3 (analysis)** Pure operators as a list of names, four pairs of names for a skip, `Removal`'s `bool`, long `Walk::step` and `lint_rules` (`rules_set/analysis.rs`).
-- **R3 (loaders)** Three loaders of a file, two of a remote rule set (`rules_set/mod.rs`, `parser/driver.rs`).
 - **R3 (DebugLog)** `DebugLog: Any` only for tests (`debug_log.rs:16`).
 - **R3 (Lua)** `&**t.borrow()` to log, a long `run_in` (`lua/api.rs`, `lua/engine.rs`).
 - **VAR-2** Three exclusion mechanisms; a rule's own `!X` compiled into the filter of `SecRuleUpdateTarget*` would remove VAR-1's cause. Large.
-- **K12** Log targets computed per chain match; per-match filters; `settings::directive()` rebuilt per directive; `impl Default for Driver`.
-- **K14** `Phase::Uri` holds no rule but gets every `SecMarker`; the `TX` keys of the folded plan are a by-product of the lint pass; `merge_properties(from, to)` in the C++ order; test-only items in `rules_set/analysis.rs`.
+- **K12** Log targets computed per chain match; per-match filters; `settings::directive()` rebuilt per directive.
+- **K14** `Phase::Uri` holds no rule but gets every `SecMarker`; the `TX` keys of the folded plan are a by-product of the lint pass; test-only items in `rules_set/analysis.rs`.
 
 ### Crates
 

@@ -2,7 +2,7 @@
 //! directives.
 //!
 //! The parser's `Driver` and the [`Rules`](super::Rules) each hold a
-//! [`RulesSetProperties`]; [`RulesSetProperties::merge_properties`] merges
+//! [`RulesSetProperties`]; [`RulesSetProperties::merge`] merges
 //! one into the other.
 
 use std::collections::BTreeSet;
@@ -291,26 +291,27 @@ impl RulesSetProperties {
         }
     }
 
-    /// Merges `from` into `to`: values set in `to` win, lists (exceptions,
-    /// components, ...) are appended. The default actions of a phase come
-    /// from one configuration: `to`'s when it has some for that phase,
-    /// `from`'s otherwise. A failure (audit log or debug log file) stops the
+    /// Merges `from` into this configuration: the values set here win, lists
+    /// (exceptions, components, ...) are appended. The default actions of a
+    /// phase come from one configuration: this one when it has some for that
+    /// phase, `from` otherwise. The audit log and the unicode map of `from`
+    /// replace the ones here. A failure (audit log or debug log file) stops the
     /// merge of the remaining logging properties.
-    pub fn merge_properties(from: &RulesSetProperties, to: &mut RulesSetProperties) -> Result<(), String> {
-        to.settings.merge_unset(&from.settings);
-        // The map of `from` replaces the one of `to`.
+    pub fn merge(&mut self, from: &RulesSetProperties) -> Result<(), String> {
+        self.settings.merge_unset(&from.settings);
+        // The map of `from` replaces the one here.
         if from.unicode_map.is_some() {
-            to.unicode_map.clone_from(&from.unicode_map);
+            self.unicode_map.clone_from(&from.unicode_map);
         }
-        to.exceptions.merge(&from.exceptions);
-        to.components.extend(from.components.iter().cloned());
+        self.exceptions.merge(&from.exceptions);
+        self.components.extend(from.components.iter().cloned());
 
         if let Some(from) = &from.response_body_mime_types {
-            let to = to.response_body_mime_types.get_or_insert_with(MimeTypes::default);
+            let to = self.response_body_mime_types.get_or_insert_with(MimeTypes::default);
             if from.cleared {
                 // `SecResponseBodyMimeTypesClear` emptied the list of `from`
                 // where it was written: what `from` lists now came after
-                // it, and replaces the list of `to`.
+                // it, and replaces the list here.
                 to.types.clone_from(&from.types);
             } else {
                 to.types.extend(from.types.iter().cloned());
@@ -320,15 +321,15 @@ impl RulesSetProperties {
         // A phase's SecDefaultAction is one list with one disruptive action:
         // two lists put together would run both, and the disruptive action
         // of `from` would be the one `block` uses.
-        for (to, from) in to.default_actions.iter_mut().zip(&from.default_actions) {
+        for (to, from) in self.default_actions.iter_mut().zip(&from.default_actions) {
             if to.is_empty() {
                 to.clone_from(from);
             }
         }
 
-        to.audit_log.merge(&from.audit_log)?;
+        self.audit_log.merge(&from.audit_log)?;
 
-        to.debug_log.merge(&from.debug_log)
+        self.debug_log.merge(&from.debug_log)
     }
 }
 
@@ -377,7 +378,7 @@ mod tests {
         from.settings.request_body_limit = Some(10);
         from.settings.web_app_id = Some("a".into());
         to.settings.request_body_limit = Some(20);
-        RulesSetProperties::merge_properties(&from, &mut to).unwrap();
+        to.merge(&from).unwrap();
         assert_eq!(to.settings.rule_engine, Some(RuleEngine::Enabled));
         assert_eq!(to.settings.request_body_limit, Some(20));
         assert_eq!(to.web_app_id(), b"a");
@@ -388,7 +389,7 @@ mod tests {
         let hours = |n: u64| Some(Duration::from_secs(3600 * n));
         assert_eq!(to.collection_timeout(), hours(1));
         from.settings.collection_timeout = Some(7200);
-        RulesSetProperties::merge_properties(&from, &mut to).unwrap();
+        to.merge(&from).unwrap();
         assert_eq!(to.collection_timeout(), hours(2));
         from.settings.collection_timeout = Some(0);
         assert_eq!(from.collection_timeout(), None);
@@ -403,7 +404,7 @@ mod tests {
         let mut from = RulesSetProperties::new();
         from.remote_rules_action_on_failed = Some(OnFailedRemoteRulesAction::Warn);
         let mut to = RulesSetProperties::new();
-        RulesSetProperties::merge_properties(&from, &mut to).unwrap();
+        to.merge(&from).unwrap();
         assert!(to.remote_rules_action_on_failed.is_none());
     }
 

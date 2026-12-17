@@ -2,15 +2,23 @@
 //! their own: the configuration properties and the rules of every phase.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::parser::build::load_with;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::rules_set::marker::Marker;
-use crate::utils::system::is_file;
+use crate::utils::https_client::{self, Request};
+use crate::utils::system::io_reason;
+
+/// The load stopped, with this error message.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Failed(pub(crate) String);
+
+pub(crate) type Res<T> = Result<T, Failed>;
 
 /// A position in a configuration file, for error messages: the file (an
 /// index in the driver's file names), and 1-based line and column.
@@ -41,7 +49,7 @@ pub struct Driver {
     filenames: Vec<String>,
 
     /// The files being loaded, each included by the one before it, by the
-    /// one name each has ([`Driver::enter_file`]).
+    /// one name each has ([`Driver::load_file`]).
     open_files: Vec<PathBuf>,
 
     /// The last `SecRule` added, which a chained rule attaches to.
@@ -57,13 +65,25 @@ pub struct Driver {
     pub(crate) default_actions_taken: [bool; NUMBER_OF_PHASES],
 }
 
-/// A file whose load [`Driver::enter_file`] started.
-pub(crate) struct OpenFile(());
+/// What the message of [`FileError::IncludesItself`] says after the name
+/// of the file.
+pub(crate) const INCLUDES_ITSELF: &str = "the file includes itself";
 
-impl Default for Driver {
-    fn default() -> Self {
-        Self::new()
-    }
+/// A file of rules that could not be loaded.
+pub(crate) enum FileError {
+    Unreadable(std::io::Error),
+    /// The file is being loaded already: it includes itself, alone or
+    /// through the files it includes, and its load would never end.
+    IncludesItself,
+    /// A directive of the file was refused.
+    Refused(Failed),
+}
+
+/// Downloads the rules `url`, sending `key` as `SecRemoteRules` does (an
+/// empty one is not sent).
+pub(crate) fn download_rules(key: &str, url: &str) -> Result<Vec<u8>, String> {
+    let key = Some(key).filter(|key| !key.is_empty());
+    https_client::fetch(url, Request { key, body: None }).map_err(|e| format!("{url} - Failed to download: {e}"))
 }
 
 impl Driver {
@@ -85,22 +105,20 @@ impl Driver {
         self.default_actions_taken[phase] || !self.rules.properties.default_actions[phase].is_empty()
     }
 
-    /// Starts the load of the file `name`, to be ended with
-    /// [`Driver::leave_file`]. `None` when the file is being loaded already:
-    /// it includes itself, alone or through the files it includes, and its
-    /// load would never end.
-    pub(crate) fn enter_file(&mut self, name: &str) -> Option<OpenFile> {
+    /// Loads the rules of the file at `path` in place: after the directives
+    /// applied so far.
+    pub(crate) fn load_file(&mut self, path: &Path) -> Result<(), FileError> {
+        let data = std::fs::read(path).map_err(FileError::Unreadable)?;
         // Two names of one file (a link, `rules/../main.conf`) are one.
-        let path = std::fs::canonicalize(name).unwrap_or_else(|_| PathBuf::from(name));
-        if self.open_files.contains(&path) {
-            return None;
+        let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if self.open_files.contains(&file) {
+            return Err(FileError::IncludesItself);
         }
-        self.open_files.push(path);
-        Some(OpenFile(()))
-    }
-
-    pub(crate) fn leave_file(&mut self, _file: OpenFile) {
+        self.open_files.push(file);
+        let name = self.add_filename(path.to_string_lossy().into_owned());
+        let loaded = load_with(self, &data, name, true);
         self.open_files.pop();
+        loaded.map_err(FileError::Refused)
     }
 
     /// Records a file name and returns its index.
@@ -178,37 +196,37 @@ impl Driver {
     /// that was refused; the load stops there.
     #[cfg(test)]
     pub fn parse(&mut self, f: &str, reference: &str) -> Result<(), String> {
-        self.parse_bytes(f.as_bytes(), reference)
+        self.parse_bytes(f.as_bytes(), reference).map_err(|failed| failed.0)
     }
 
-    pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> Result<(), String> {
+    pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> Res<()> {
         self.parse_bytes_with(f, reference, true)
     }
 
-    fn parse_bytes_with(&mut self, f: &[u8], reference: &str, whole_file: bool) -> Result<(), String> {
+    fn parse_bytes_with(&mut self, f: &[u8], reference: &str, whole_file: bool) -> Res<()> {
         self.last_rule = None;
         let name = if reference.is_empty() { "<<reference missing or not informed>>" } else { reference };
         let idx = self.add_filename(name.to_string());
-        crate::parser::build::load_with(self, f, idx, whole_file).map_err(|failed| failed.0)
+        load_with(self, f, idx, whole_file)
     }
 
     /// `parse_bytes`, reading the statements of the top file one by one (the
     /// way used after a syntax error), for the tests.
     #[cfg(test)]
-    pub(crate) fn parse_bytes_incremental(&mut self, f: &[u8], reference: &str) -> Result<(), String> {
+    pub(crate) fn parse_bytes_incremental(&mut self, f: &[u8], reference: &str) -> Res<()> {
         self.parse_bytes_with(f, reference, false)
     }
 
-    /// Parses the rules of the file `f`.
-    pub fn parse_file(&mut self, f: &str) -> Result<(), String> {
-        let content = if is_file(f) { std::fs::read(f).ok() } else { None };
-        let content = content.ok_or_else(|| format!("Failed to open the file: {}\n", f))?;
-        let Some(file) = self.enter_file(f) else {
-            return Err(format!("{f}: the file includes itself"));
-        };
-        let parsed = self.parse_bytes(&content, f);
-        self.leave_file(file);
-        parsed
+    /// Parses the rules of the file at `path`, which need not be UTF-8 (the
+    /// messages show it with its invalid bytes replaced).
+    pub(crate) fn parse_file(&mut self, path: &Path) -> Res<()> {
+        self.load_file(path).map_err(|error| match error {
+            FileError::Unreadable(e) => {
+                Failed(format!("Failed to open the file: {}: {}\n", path.display(), io_reason(&e)))
+            }
+            FileError::IncludesItself => Failed(format!("{}: {INCLUDES_ITSELF}", path.display())),
+            FileError::Refused(failed) => failed,
+        })
     }
 
     /// The text of an error at `at`: where it is, the message `m` (with a

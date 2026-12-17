@@ -7,15 +7,16 @@
 //! syntax tree; [`effect`] has what each directive does with it.
 
 use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType, Parts};
-use crate::parser::build::{Builder, Res, load_with};
+use crate::parser::build::{Builder, load_with};
+use crate::parser::driver::{FileError, INCLUDES_ITSELF, Res, download_rules};
 use crate::parser::syntax::{self, Refused, SettingValue};
 use crate::rules_set::properties::{
     BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction, ParseXmlIntoArgs,
     RuleEngine, RulesSetProperties, parse_config_number, parse_octal_mode,
 };
-use crate::utils::https_client::{self, Request};
 use crate::utils::string::parse_digits;
-use crate::utils::system::{expand_env, find_resource};
+use crate::utils::system::{expand_env, find_resource, io_reason};
+use std::path::Path;
 
 /// The value of a setting directive, as its effect gets it.
 struct Given {
@@ -522,21 +523,17 @@ impl Builder<'_, '_> {
         // A name that is a file as it is written is that file, whatever a
         // shell would make of it (a space splits it, a parenthesis is an
         // error); any other is expanded (`*.conf`, `$DIR/rules.conf`).
-        let files = if std::path::Path::new(&fi).is_file() { vec![fi] } else { expand_env(&fi) };
+        let files = if Path::new(&fi).is_file() { vec![fi] } else { expand_env(&fi) };
         if files.is_empty() {
             return self.fail_to_open(file, &lookup.looked_at);
         }
         for f in files {
-            let Ok(data) = std::fs::read(&f) else {
-                return self.fail_to_open(&f, &lookup.looked_at);
-            };
-            let Some(file) = self.driver.enter_file(&f) else {
-                return self.fail(&format!("{f}: the file includes itself"));
-            };
-            let idx = self.driver.add_filename(f);
-            let loaded = load_with(self.driver, &data, idx, true);
-            self.driver.leave_file(file);
-            loaded?;
+            match self.driver.load_file(Path::new(&f)) {
+                Ok(()) => {}
+                Err(FileError::Unreadable(e)) => return self.fail_to_open(&f, &io_reason(&e)),
+                Err(FileError::IncludesItself) => return self.fail(&format!("{f}: {INCLUDES_ITSELF}")),
+                Err(FileError::Refused(failed)) => return Err(failed),
+            }
         }
         Ok(())
     }
@@ -546,14 +543,10 @@ impl Builder<'_, '_> {
         let Some((key, url)) = v.split_once(' ') else {
             return self.fail("SecRemoteRules demands a key and a URI");
         };
-        // An empty key is not sent.
-        let key = Some(key).filter(|key| !key.is_empty());
-        let rules = match https_client::fetch(url, Request { key, body: None }) {
+        let rules = match download_rules(key, url) {
             Ok(rules) => rules,
             Err(error) => match self.driver.rules.properties.remote_rules_action_on_failed {
-                Some(OnFailedRemoteRulesAction::Abort) => {
-                    return self.fail(&format!("{} - Failed to download: {}", url, error));
-                }
+                Some(OnFailedRemoteRulesAction::Abort) => return self.fail(&error),
                 // Known limitation: the failed download is not reported in
                 // the server log.
                 _ => return Ok(()),

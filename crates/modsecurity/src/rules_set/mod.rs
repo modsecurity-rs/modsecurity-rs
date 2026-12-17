@@ -12,12 +12,12 @@ pub mod properties;
 mod score_removal_tests;
 
 use crate::debug_log::DebugLog;
-use crate::parser::driver::Driver;
+use crate::parser::driver::{Driver, Res, download_rules};
 use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::{Folding, Plan};
 use crate::rules_set::properties::RulesSetProperties;
-use crate::utils::https_client::{self, Request};
 use std::collections::BTreeSet;
+use std::path::Path;
 
 /// Rules that could not be loaded or merged.
 ///
@@ -143,35 +143,26 @@ impl RulesBuilder {
         std::mem::take(&mut self.errors)
     }
 
-    /// A driver to load rules into this configuration.
-    fn driver(&self) -> Driver {
+    /// Adds what `parse` loads, when nothing of it is refused.
+    fn add(&mut self, parse: impl FnOnce(&mut Driver) -> Res<()>) -> Result<usize, LoadError> {
         let mut driver = Driver::new();
         driver.default_actions_taken = self.properties.default_actions.each_ref().map(|list| !list.is_empty());
-        driver
+        match parse(&mut driver) {
+            Ok(()) => self.append(driver.rules),
+            Err(failed) => self.fail(&failed.0),
+        }
     }
 
     /// Loads the rules of a file. Returns the number of rules loaded.
     pub fn load_from_uri(&mut self, uri: &str) -> Result<usize, LoadError> {
-        let mut driver = self.driver();
-        match driver.parse_file(uri) {
-            Ok(()) => self.append(driver.rules),
-            Err(error) => self.fail(&error),
-        }
+        self.load_file(Path::new(uri))
     }
 
     /// Loads the rules of the file at `path`, which need not be UTF-8 (the
     /// messages show it with its invalid bytes replaced). Returns the number
     /// of rules loaded.
-    pub fn load_file(&mut self, path: &std::path::Path) -> Result<usize, LoadError> {
-        if let Some(uri) = path.to_str() {
-            return self.load_from_uri(uri);
-        }
-        let reference = path.to_string_lossy();
-        let content = if path.is_file() { std::fs::read(path).ok() } else { None };
-        let Some(content) = content else {
-            return self.fail(&format!("Failed to open the file: {}\n", reference));
-        };
-        self.load_bytes(&content, &reference)
+    pub fn load_file(&mut self, path: &Path) -> Result<usize, LoadError> {
+        self.add(|driver| driver.parse_file(path))
     }
 
     /// Loads rules from text; `reference` names their origin in messages
@@ -185,21 +176,15 @@ impl RulesBuilder {
     /// names their origin in messages (a file name or URL). Returns the
     /// number of rules loaded.
     pub fn load_bytes(&mut self, rules: &[u8], reference: &str) -> Result<usize, LoadError> {
-        let mut driver = self.driver();
-        match driver.parse_bytes(rules, reference) {
-            Ok(()) => self.append(driver.rules),
-            Err(error) => self.fail(&error),
-        }
+        self.add(|driver| driver.parse_bytes(rules, reference))
     }
 
     /// Downloads rules from `uri`, sending `key` as `SecRemoteRules` does,
     /// and loads them. Returns the number of rules loaded.
     pub fn load_remote(&mut self, key: &str, uri: &str) -> Result<usize, LoadError> {
-        // An empty key is not sent.
-        let key = Some(key).filter(|key| !key.is_empty());
-        match https_client::fetch(uri, Request { key, body: None }) {
+        match download_rules(key, uri) {
             Ok(rules) => self.load_bytes(&rules, uri),
-            Err(error) => self.fail(&format!("{} - Failed to download: {}\n", uri, error)),
+            Err(error) => self.fail(&format!("{error}\n")),
         }
     }
 
@@ -232,7 +217,7 @@ impl RulesBuilder {
         if let Err(e) = &appended {
             self.errors.push_str(e);
         }
-        if let Err(e) = RulesSetProperties::merge_properties(properties, &mut self.properties) {
+        if let Err(e) = self.properties.merge(properties) {
             self.errors.push_str(&e);
         }
         appended.or_else(|_| self.failed())
@@ -383,7 +368,16 @@ mod tests {
         assert_eq!(denied(&rules, b"/?a=%E9t%E9"), Some(403));
         let missing = missing.unwrap_err();
         assert!(missing.message().starts_with("Failed to open the file: "), "{missing}");
-        assert!(missing.message().ends_with("absent\u{fffd}.conf\n"), "{missing}");
+        assert!(missing.message().ends_with("absent\u{fffd}.conf: No such file or directory\n"), "{missing}");
+    }
+
+    /// A rules file is whatever can be read: a pipe, a device. (It had to
+    /// be a regular file, but an included one did not.)
+    #[test]
+    fn a_rules_file_that_is_not_a_regular_file() {
+        assert_eq!(RulesBuilder::new().load_from_uri("/dev/null"), Ok(0));
+        let error = RulesBuilder::new().load_from_uri("/").unwrap_err();
+        assert_eq!(error.message(), "Failed to open the file: /: Is a directory\n");
     }
 
     /// The status of the intervention after phase 2 for `/?a=x`.

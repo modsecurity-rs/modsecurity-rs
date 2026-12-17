@@ -203,6 +203,13 @@ marked with a comment where the code keeps it.
   the file includes itself". A file included twice, one after the
   other, is loaded twice as before. Regression test:
   `parser::tests::include_of_a_file_that_includes_itself`.
+- **A rules file is whatever can be read** (2026-12-17). *C++ and before:*
+  the file given to the engine (`modsecurity_rules_file`) had to be a
+  regular file, an `Include`d one did not. *Now:* both are read the same
+  way, so a pipe or `/dev/null` is a file of rules; and a file at a path
+  that is not UTF-8 (the Rust API) that includes itself is found to do so.
+  Regression test:
+  `rules_set::tests::a_rules_file_that_is_not_a_regular_file`.
 - **SecDefaultAction of merged configurations.** *C++:* merging appends
   the parent's default actions to the child's for each phase, so a child
   with `phase:2,deny` merged with a parent `phase:2,pass` runs both, and
@@ -1961,8 +1968,8 @@ marked with a comment where the code keeps it.
 - **A file that cannot be used: the error says why.** C++ and, until
   2026-12-17, this engine left the reason out of "Failed to open file"
   (a log, an `@ipMatchFromFile` list), "failed to write" (a log) and
-  "Failed to open the unicode map file", and a multipart file that could
-  not be written. It follows the name: "Failed to open file: FILE:
+  "Failed to open the unicode map file", "Failed to open the file" (rules)
+  and a multipart file that could not be written. It follows the name: "Failed to open file: FILE:
   Permission denied". *Why:* whoever reads it needs it.
 - **A parallel audit log opens the index it writes**: with both
   `SecAuditLog` and `SecAuditLog2`, the index lines go to `SecAuditLog2`,

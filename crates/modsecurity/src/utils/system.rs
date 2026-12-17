@@ -63,14 +63,6 @@ pub fn create_dir(dir: &str, mode: u32) -> Result<(), String> {
     }
 }
 
-/// Whether `f` is a regular file that can be opened for reading.
-pub fn is_file(f: &str) -> bool {
-    match std::fs::metadata(f) {
-        Ok(m) => std::fs::File::open(f).is_ok() && m.is_file(),
-        Err(_) => false,
-    }
-}
-
 /// `t` (seconds since the epoch) in the local time zone: `localtime_r`.
 ///
 /// The zone comes from `TZ` or the system configuration (`/etc/localtime`),
