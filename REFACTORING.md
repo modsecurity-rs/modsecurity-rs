@@ -2453,7 +2453,7 @@ reason next to the comparison.
 ## libinjection: the detectors are the API, and plain values skip them
 
 After an outside review of `crates/libinjection` (2026-12-15; what
-became of each point is in `REVIEW.md`, K13):
+became of each point is in the `REVIEW.md` of e94f39f, K13):
 
 - **The API is `detect_sqli`, `detect_xss` and their findings.** The
   tokenizers, tokens and `fold` were public for libinjection's suites,

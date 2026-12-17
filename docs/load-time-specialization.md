@@ -26,10 +26,11 @@ marker apply. Before them, 21 rules of REQUEST-901 give a default to each
 setting the configuration left out (`SecRule &TX:x "@eq 0" ...
 setvar:tx.x=...`).
 
-In the profile of one benign request at paranoia level 1 (REVIEW.md), 44
-of the 85 rules that match are such checks, 236 further rules are stepped
-over one at a time because of them, and reads of TX are about 8% of the
-time. The engine interprets the same decisions again for each request.
+In the profile of one benign request at paranoia level 1 (in the
+`REVIEW.md` of e94f39f), 44 of the 85 rules that match are such checks,
+236 further rules are stepped over one at a time because of them, and
+reads of TX are about 8% of the time. The engine interprets the same
+decisions again for each request.
 
 The plan (`rules_set::plan`) is already compiled once per rule set. The
 proposal is a pass after that compilation that works out what is constant
