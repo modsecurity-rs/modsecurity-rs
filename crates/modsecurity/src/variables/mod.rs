@@ -552,8 +552,14 @@ mod tests {
         assert!(eval(&var("REMOTE_USER", sel_none()), &t, None).is_empty());
         assert_eq!(computed::remote_user_name(&t), b"");
         t.add_request_header(b"Authorization", b"Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        // Before, named `REQUEST_HEADERS:Authorization`.
         let got = eval(&var("REMOTE_USER", sel_none()), &t, None);
-        assert_eq!(got, vec![("REQUEST_HEADERS:Authorization".into(), "Aladdin".into())]);
+        assert_eq!(got, vec![("REMOTE_USER".into(), "Aladdin".into())]);
+        let mut l = Vec::new();
+        var("REMOTE_USER", sel_none()).evaluate(&t, None, &mut l);
+        let mut header = Vec::new();
+        var("REQUEST_HEADERS", sel_key("Authorization")).evaluate(&t, None, &mut header);
+        assert_eq!(l[0].origin(), header[0].origin());
         assert_eq!(computed::remote_user_name(&t), b"Aladdin");
 
         let mut t = Transaction::new(&ms, &rules, None);

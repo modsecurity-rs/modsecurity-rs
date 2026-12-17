@@ -54,8 +54,10 @@ impl Computed {
             // This one is named as written in the rule.
             Computed::HighestSeverity => (var.full_name(), t.outcome.highest_severity_value().to_string()),
             Computed::RemoteUser => {
+                // Named `REMOTE_USER`, at the place of the header it is
+                // decoded from.
                 if let Some((header, user)) = remote_user(t) {
-                    let mut value = VariableValue::new(header.key_with_collection(), &user);
+                    let mut value = VariableValue::new(b"REMOTE_USER", &user);
                     value.reserve_origin(header.origin().len());
                     for origin in header.origin() {
                         value.add_origin(*origin);

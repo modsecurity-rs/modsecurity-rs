@@ -825,6 +825,15 @@ marked with a comment where the code keeps it.
   name it. *Now:* `WEBAPPID`. *Why:* an empty name says nothing, and a
   removal of the target did nothing. Regression test:
   `variables::tests::computed_variables`.
+- **The value of `REMOTE_USER` is named `REMOTE_USER`** (2026-12-17).
+  *C++ and before:* it was named `REQUEST_HEADERS:Authorization`, the
+  header it is decoded from: the logs and `MATCHED_VAR_NAME` said so,
+  `ctl:ruleRemoveTarget*=...;REMOTE_USER` and `!REMOTE_USER` in
+  `SecRuleUpdateTarget*` did not remove it, and a removal of
+  `REQUEST_HEADERS:Authorization` removed it too. *Now:* it is named
+  `REMOTE_USER`, at the place of the header (its origin is the
+  header's). *Why:* the name of another variable. Regression test:
+  `variables::tests::remote_user`.
 - **`DURATION` is elapsed time.** *C++:* the CPU time the whole process
   used since the transaction was created (`CLOCK_PROCESS_CPUTIME_ID`), in
   seconds with six decimals: it does not advance while a request waits and
