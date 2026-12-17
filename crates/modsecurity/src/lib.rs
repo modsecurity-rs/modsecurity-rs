@@ -180,7 +180,7 @@ fn thread_safety() {
     send::<transaction::Transaction<'static>>();
 }
 
-/// Compiles the example of the README as a doctest.
+/// Compiles the Rust example of `docs/building.md` as a doctest.
 #[cfg(doctest)]
-#[doc = include_str!("../../../README.md")]
-struct ReadmeDoctests;
+#[doc = include_str!("../../../docs/building.md")]
+struct BuildingDocDoctests;
