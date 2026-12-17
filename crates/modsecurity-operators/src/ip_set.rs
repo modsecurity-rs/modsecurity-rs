@@ -5,12 +5,6 @@
 //! with the address syntax of `inet_pton`. The networks are kept in prefix
 //! tries (the `prefix-trie` and `ipnet` crates), and an address matches
 //! whenever a listed network contains it.
-//!
-//! Both differ from C++ on purpose (see "Intentional deviations from C++"
-//! in `MIGRATION.md`): C++ keeps the networks in a crit-bit tree inherited
-//! from ModSecurity v2 that misses addresses when networks overlap, and
-//! reads entries with C habits (`atoi`, fixed buffers) that refuse `/0`
-//! and `::1/128` and accept `/24abc`.
 
 use std::net::IpAddr;
 
