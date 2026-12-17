@@ -854,10 +854,7 @@ fn actions_fold(chain: &[RuleLink<'_>]) -> bool {
         matches!(
             a,
             RuleAction::Pass(_)
-                | RuleAction::Log(_)
-                | RuleAction::AuditLog(_)
-                | RuleAction::NoLog(_)
-                | RuleAction::NoAuditLog(_)
+                | RuleAction::Logging(_)
                 | RuleAction::Msg(_)
                 | RuleAction::LogData(_)
                 | RuleAction::Skip(_)
@@ -874,17 +871,14 @@ fn actions_fold(chain: &[RuleLink<'_>]) -> bool {
     // chained rules left it, or on, or for the server log as the audit
     // log's: the rule is kept, and whether it logs then depends on its
     // kind and its `msg`.)
-    let mut switches: (Option<bool>, Option<bool>) = (None, None);
+    let (mut server_log, mut audit_log) = (None, None);
     for a in on_chain_match(chain[0]) {
-        match a {
-            RuleAction::Log(_) => switches = (Some(true), Some(true)),
-            RuleAction::NoLog(_) => switches = (Some(false), Some(false)),
-            RuleAction::AuditLog(_) => switches.1 = Some(true),
-            RuleAction::NoAuditLog(_) => switches.1 = Some(false),
-            _ => {}
+        if let RuleAction::Logging(a) = a {
+            server_log = a.server_log().or(server_log);
+            audit_log = Some(a.audit_log());
         }
     }
-    switches == (Some(false), Some(false))
+    (server_log, audit_log) == (Some(false), Some(false))
 }
 
 /// What is known where the evaluation may be: the `TX` collection, and
@@ -1294,9 +1288,7 @@ fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) -> BTreeSet<Vec<u8>> {
                     RuleAction::LogData(a) => strings.push(&a.string),
                     RuleAction::SetEnv(a) => strings.push(&a.string),
                     RuleAction::InitCol(a) => strings.push(&a.string),
-                    RuleAction::SetRsc(a) => strings.push(&a.string),
-                    RuleAction::SetSid(a) => strings.push(&a.string),
-                    RuleAction::SetUid(a) => strings.push(&a.string),
+                    RuleAction::SetIdentifier(a) => strings.push(&a.string),
                     RuleAction::SkipAfter(a) if !markers.contains(a.marker()) => {
                         lints.push(Lint::UnknownMarker { marker: a.marker().to_string(), rule: RuleRef::of(first) })
                     }

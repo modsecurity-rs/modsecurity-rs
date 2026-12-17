@@ -1,29 +1,50 @@
-//! `setsid:'...'` — sets the session id (SESSION collection key and SESSIONID).
+//! `setsid:'...'`, `setuid:'...'` and `setrsc:'...'`: who or what the
+//! transaction is for. Each sets its variable (`SESSIONID`, `USERID`,
+//! `RESOURCE`) and the record of its persistent collection (`SESSION`,
+//! `USER`, `RESOURCE`).
 
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::run_time_string::RunTimeString;
 
+/// What a [`SetIdentifier`] identifies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Identifier {
+    Session,
+    User,
+    Resource,
+}
+
 #[derive(Debug)]
-pub struct SetSid {
+pub struct SetIdentifier {
+    identifier: Identifier,
     pub string: RunTimeString,
 }
 
-impl SetSid {
-    pub fn new(string: RunTimeString) -> Self {
-        SetSid { string }
+impl SetIdentifier {
+    pub fn new(identifier: Identifier, string: RunTimeString) -> Self {
+        SetIdentifier { identifier, string }
     }
 }
 
-impl Action for SetSid {
+impl Action for SetIdentifier {
     fn name(&self) -> &'static str {
-        "setsid"
+        match self.identifier {
+            Identifier::Session => "setsid",
+            Identifier::User => "setuid",
+            Identifier::Resource => "setrsc",
+        }
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        let session_id = cx.expand(&self.string);
-        crate::ms_dbg!(cx, 8, "Session ID initiated with value: '{}'.", String::from_utf8_lossy(&session_id));
-        cx.set_session_id(session_id);
+        let value = cx.expand(&self.string);
+        let what = match self.identifier {
+            Identifier::Session => "Session ID",
+            Identifier::User => "User collection",
+            Identifier::Resource => "RESOURCE",
+        };
+        crate::ms_dbg!(cx, 8, "{} initiated with value: '{}'.", what, String::from_utf8_lossy(&value));
+        cx.set_identifier(self.identifier, value);
     }
 }
 
@@ -31,8 +52,6 @@ impl Action for SetSid {
 mod tests {
     use super::*;
     use crate::actions::init_col::InitCol;
-    use crate::actions::set_rsc::SetRsc;
-    use crate::actions::set_uid::SetUid;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
     use crate::test_support::*;
@@ -48,13 +67,13 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         let mut rm = RuleMessage::new(&r);
 
-        SetSid::new(rts("s1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetIdentifier::new(Identifier::Session, rts("s1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.session.key(), b"s1");
         assert!(has_log(&t, "Session ID initiated with value: 's1'."));
-        SetUid::new(rts("u1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetIdentifier::new(Identifier::User, rts("u1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.user.key(), b"u1");
         assert!(has_log(&t, "User collection initiated with value: 'u1'."));
-        SetRsc::new(rts("r1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        SetIdentifier::new(Identifier::Resource, rts("r1")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!(t.collections.resource.key(), b"r1");
         assert!(has_log(&t, "RESOURCE initiated with value: 'r1'."));
 

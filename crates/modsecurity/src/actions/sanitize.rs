@@ -20,6 +20,7 @@
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::transaction::{Extent, Place};
+use crate::utils::string::parse_digits;
 
 /// What a `sanitize*` action hides.
 #[derive(Debug)]
@@ -35,25 +36,39 @@ enum Hides {
 
 #[derive(Debug)]
 pub struct Sanitize {
+    name: &'static str,
     hides: Hides,
 }
 
 impl Sanitize {
-    /// `sanitizeArg:name` (`place` an argument), `sanitizeRequestHeader:name`
-    /// or `sanitizeResponseHeader:name`.
-    pub(crate) fn named(place: Place, name: &str) -> Self {
-        Sanitize { hides: Hides::Named(place, name.as_bytes().to_vec()) }
+    /// `sanitizeArg:name`.
+    pub(crate) fn argument(name: &str) -> Self {
+        Self::named("sanitizeArg", Place::Argument, name)
+    }
+
+    /// `sanitizeRequestHeader:name`.
+    pub(crate) fn request_header(name: &str) -> Self {
+        Self::named("sanitizeRequestHeader", Place::RequestHeader, name)
+    }
+
+    /// `sanitizeResponseHeader:name`.
+    pub(crate) fn response_header(name: &str) -> Self {
+        Self::named("sanitizeResponseHeader", Place::ResponseHeader, name)
+    }
+
+    fn named(action: &'static str, place: Place, name: &str) -> Self {
+        Sanitize { name: action, hides: Hides::Named(place, name.as_bytes().to_vec()) }
     }
 
     /// `sanitizeMatched`.
     pub(crate) fn matched() -> Self {
-        Sanitize { hides: Hides::Matched }
+        Sanitize { name: "sanitizeMatched", hides: Hides::Matched }
     }
 
     /// `sanitizeMatchedBytes` (nothing kept) or
     /// `sanitizeMatchedBytes:start/end`.
     pub(crate) fn matched_bytes(keep_start: usize, keep_end: usize) -> Self {
-        Sanitize { hides: Hides::MatchedBytes { keep_start, keep_end } }
+        Sanitize { name: "sanitizeMatchedBytes", hides: Hides::MatchedBytes { keep_start, keep_end } }
     }
 
     /// Whether the rules of its chain must keep what their operators match.
@@ -65,20 +80,12 @@ impl Sanitize {
 /// The `start/end` of `sanitizeMatchedBytes`: two numbers.
 pub(crate) fn keep_counts(payload: &str) -> Option<(usize, usize)> {
     let (start, end) = payload.split_once('/')?;
-    let number = |n: &str| n.bytes().all(|c| c.is_ascii_digit()).then(|| n.parse().ok()).flatten();
-    Some((number(start)?, number(end)?))
+    Some((parse_digits(start)?, parse_digits(end)?))
 }
 
 impl Action for Sanitize {
     fn name(&self) -> &'static str {
-        match self.hides {
-            Hides::Named(Place::Argument, _) => "sanitizeArg",
-            Hides::Named(Place::RequestHeader, _) => "sanitizeRequestHeader",
-            Hides::Named(Place::ResponseHeader, _) => "sanitizeResponseHeader",
-            Hides::Named(Place::Cookie, _) => unreachable!("no action names a cookie"),
-            Hides::Matched => "sanitizeMatched",
-            Hides::MatchedBytes { .. } => "sanitizeMatchedBytes",
-        }
+        self.name
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {

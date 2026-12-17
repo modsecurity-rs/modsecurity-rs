@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
+use crate::actions::ctl::Change;
 use crate::actions::disruptive::allow::AllowType;
-use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
+use crate::actions::set_identifier::Identifier;
 use crate::collection::Persistent;
 use crate::intervention::InterventionLog;
 use crate::rule::Rule;
 use crate::rule::message::RuleMessage;
-use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
 use crate::run_time_string::RunTimeString;
 use crate::transaction::{BodyProcessor, Extent, Place, Transaction};
 
@@ -154,51 +154,32 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
 
     // --- ctl: ------------------------------------------------------------
 
-    pub fn set_rule_engine(&mut self, state: RuleEngine) {
-        self.t.ctl.rule_engine = Some(state);
-    }
-
-    pub fn set_request_body_access(&mut self, access: bool) {
-        self.t.ctl.request_body_access = Some(access);
-    }
-
-    pub fn set_parse_xml_into_args(&mut self, value: ParseXmlIntoArgs) {
-        self.t.ctl.parse_xml_into_args = Some(value);
-    }
-
-    pub fn set_audit_engine(&mut self, status: AuditLogStatus) {
-        self.t.ctl.audit_engine = Some(status);
-    }
-
-    pub fn change_audit_log_parts(&mut self, change: PartsChange, parts: Parts) {
-        self.t.ctl.audit_log_modifier.push((change, parts));
-    }
-
-    pub fn remove_rules_by_id(&mut self, ids: &[std::ops::RangeInclusive<crate::rule::Id>]) {
-        self.t.ctl.rule_remove_by_id.extend_from_slice(ids);
-    }
-
-    pub fn remove_scores_by_id(&mut self, ids: &[std::ops::RangeInclusive<crate::rule::Id>]) {
-        self.t.ctl.score_remove_by_id.extend_from_slice(ids);
-    }
-
-    pub fn remove_rules_by_tag(&mut self, tag: String) {
-        self.t.ctl.rule_remove_by_tag.push(tag);
-    }
-
-    pub fn remove_target_by_id(&mut self, id: crate::rule::Id, target: String) {
-        self.t.ctl.rule_remove_target_by_id.push((id, target));
-    }
-
-    pub fn remove_target_by_tag(&mut self, tag: String, target: String) {
-        self.t.ctl.rule_remove_target_by_tag.push((tag, target));
+    /// Makes `change` for the rest of the transaction.
+    pub fn change(&mut self, change: &Change) {
+        let ctl = &mut self.t.ctl;
+        match change {
+            Change::RuleEngine(state) => ctl.rule_engine = Some(*state),
+            Change::AuditEngine(status) => ctl.audit_engine = Some(*status),
+            Change::AuditLogParts(change, parts) => ctl.audit_log_modifier.push((*change, *parts)),
+            Change::ParseXmlIntoArgs(value) => ctl.parse_xml_into_args = Some(*value),
+            Change::RequestBodyAccess(access) => ctl.request_body_access = Some(*access),
+            Change::RequestBodyProcessor(processor) => self.set_request_body_processor(*processor),
+            Change::ForceRequestBodyVariable => {}
+            Change::RemoveById(ids) => ctl.rule_remove_by_id.extend_from_slice(ids),
+            Change::RemoveByTag(tag) => ctl.rule_remove_by_tag.push(tag.clone()),
+            Change::RemoveTargetById(id, target) => ctl.rule_remove_target_by_id.push((*id, target.clone())),
+            Change::RemoveTargetByTag(tag, target) => {
+                ctl.rule_remove_target_by_tag.push((tag.clone(), target.clone()));
+            }
+            Change::RemoveScoreById(ids) => ctl.score_remove_by_id.extend_from_slice(ids),
+        }
     }
 
     /// `ctl:requestBodyProcessor`: the processor, and `REQBODY_PROCESSOR`
     /// set to its name. JSON and XML are chosen over what the
     /// `Content-Type` says; `URLENCODED` only replaces what it says, so it
     /// does not undo a JSON or XML chosen before (as in C++).
-    pub fn set_request_body_processor(&mut self, processor: BodyProcessor) {
+    fn set_request_body_processor(&mut self, processor: BodyProcessor) {
         let body = &mut self.t.body;
         match processor {
             BodyProcessor::Json | BodyProcessor::Xml => body.chosen = Some(processor),
@@ -210,25 +191,17 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
 
     // --- collections and identifiers -----------------------------------
 
-    /// `setrsc`: `RESOURCE` and the key of the resource collection.
-    pub fn set_resource(&mut self, key: Vec<u8>) {
-        let offset = self.t.vars.offset;
-        self.t.vars.resource.set(&key, offset);
-        self.t.collections.resource.set_key(key);
-    }
-
-    /// `setsid`: `SESSIONID` and the key of the session collection.
-    pub fn set_session_id(&mut self, key: Vec<u8>) {
-        let offset = self.t.vars.offset;
-        self.t.vars.session_id.set(&key, offset);
-        self.t.collections.session.set_key(key);
-    }
-
-    /// `setuid`: `USERID` and the key of the user collection.
-    pub fn set_user_id(&mut self, key: Vec<u8>) {
-        let offset = self.t.vars.offset;
-        self.t.vars.user_id.set(&key, offset);
-        self.t.collections.user.set_key(key);
+    /// `setsid`, `setuid`, `setrsc`: the variable and the key of the
+    /// collection of `identifier`.
+    pub fn set_identifier(&mut self, identifier: Identifier, key: Vec<u8>) {
+        let (vars, collections) = (&mut self.t.vars, &mut self.t.collections);
+        let (variable, collection) = match identifier {
+            Identifier::Session => (&mut vars.session_id, &mut collections.session),
+            Identifier::User => (&mut vars.user_id, &mut collections.user),
+            Identifier::Resource => (&mut vars.resource, &mut collections.resource),
+        };
+        variable.set(&key, vars.offset);
+        collection.set_key(key);
     }
 
     /// `initcol`: the key of a persistent collection.
@@ -252,6 +225,7 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     pub fn set_env(&mut self, name: Vec<u8>, value: Vec<u8>) {
         self.t.variable_envs.insert(name, value);
     }
+
     // --- audit log -----------------------------------------------------
 
     /// `sanitize*`: the audit log hides `extent` of the values named

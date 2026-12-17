@@ -5,13 +5,14 @@
 //! [`with_macros`] the ones whose value is a string with macros. `setvar`
 //! and `initcol` have a grammar of their own and are built by the parser.
 
+use crate::actions::logging::Logging;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::sanitize::Sanitize;
+use crate::actions::set_identifier::{Identifier, SetIdentifier};
 use crate::actions::transformation::{Transformation, TransformationKind};
 use crate::actions::{self, ctl, disruptive};
 use crate::rule::RuleProperty;
 use crate::run_time_string::RunTimeString;
-use crate::transaction::Place;
 
 /// An action of a rule as the parser builds it: a property of the rule
 /// (`id`, `phase`, ...), a transformation, or any other action.
@@ -70,9 +71,9 @@ pub(crate) fn with_macros(name: &str, z: RunTimeString) -> Result<ParsedAction, 
         "msg" => RuleAction::Msg(actions::msg::Msg::new(z)),
         "redirect" => disruptive::redirect::Redirect::new(z).into(),
         "setenv" => actions::set_env::SetEnv::new(z).into(),
-        "setrsc" => actions::set_rsc::SetRsc::new(z).into(),
-        "setsid" => actions::set_sid::SetSid::new(z).into(),
-        "setuid" => actions::set_uid::SetUid::new(z).into(),
+        "setrsc" => SetIdentifier::new(Identifier::Resource, z).into(),
+        "setsid" => SetIdentifier::new(Identifier::Session, z).into(),
+        "setuid" => SetIdentifier::new(Identifier::User, z).into(),
         "tag" => RuleAction::Tag(actions::tag::Tag::new(z)),
         _ => return Err(format!("Expecting an action, got: {name}")),
     };
@@ -169,7 +170,7 @@ fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, R
         "accuracy" => Property(RuleProperty::accuracy(text(value)?)?),
         "allow" => other(disruptive::allow::Allow::new(value.map(|v| word(Some(v))).transpose()?)?),
         "append" => unsupported(value, "Append")?,
-        "auditlog" => bare(value, actions::audit_log::AuditLog)?,
+        "auditlog" => bare(value, Logging::AuditLog)?,
         "block" => bare(value, actions::block::Block)?,
         "capture" => bare(value, actions::capture::Capture)?,
         "chain" if value.is_none() => Property(RuleProperty::Chain),
@@ -179,11 +180,11 @@ fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, R
         "drop" => bare(value, disruptive::drop::Drop)?,
         "exec" => other(actions::exec::Exec::new(quoted(value).or_else(|_| word(value))?)?),
         "id" => Property(RuleProperty::id(text(value)?)?),
-        "log" => bare(value, actions::log::Log)?,
+        "log" => bare(value, Logging::Log)?,
         "maturity" => Property(RuleProperty::maturity(text(value)?)?),
         "multimatch" => bare(value, actions::multi_match::MultiMatch)?,
-        "noauditlog" => bare(value, actions::no_audit_log::NoAuditLog)?,
-        "nolog" => bare(value, actions::no_log::NoLog)?,
+        "noauditlog" => bare(value, Logging::NoAuditLog)?,
+        "nolog" => bare(value, Logging::NoLog)?,
         "pass" => bare(value, disruptive::pass::Pass)?,
         "pause" => unsupported(value, "Pause")?,
         "phase" => Property(RuleProperty::phase(text(value)?)?),
@@ -193,7 +194,7 @@ fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, R
             rev if rev.contains([',', '\'']) => return Err(Refused::Unexpected),
             rev => Property(RuleProperty::Rev(rev.to_string())),
         },
-        "sanitisearg" | "sanitizearg" => other(Sanitize::named(Place::Argument, text(value)?)),
+        "sanitisearg" | "sanitizearg" => other(Sanitize::argument(text(value)?)),
         "sanitisematched" | "sanitizematched" => bare(value, Sanitize::matched())?,
         "sanitisematchedbytes" | "sanitizematchedbytes" => {
             let (keep_start, keep_end) = match value {
@@ -202,10 +203,8 @@ fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, R
             };
             other(Sanitize::matched_bytes(keep_start, keep_end))
         }
-        "sanitiserequestheader" | "sanitizerequestheader" => other(Sanitize::named(Place::RequestHeader, text(value)?)),
-        "sanitiseresponseheader" | "sanitizeresponseheader" => {
-            other(Sanitize::named(Place::ResponseHeader, text(value)?))
-        }
+        "sanitiserequestheader" | "sanitizerequestheader" => other(Sanitize::request_header(text(value)?)),
+        "sanitiseresponseheader" | "sanitizeresponseheader" => other(Sanitize::response_header(text(value)?)),
         "severity" => other(actions::severity::Severity::new(text(value)?)?),
         "skip" => other(actions::skip::Skip::new(number(value)?)?),
         "skipafter" => other(actions::skip_after::SkipAfter::new(word(value)?)),

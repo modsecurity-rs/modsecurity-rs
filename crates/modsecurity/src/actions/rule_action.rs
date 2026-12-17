@@ -43,7 +43,7 @@ macro_rules! rule_actions {
             /// `setuid`, `setrsc`). These run on every match of their
             /// rule, before its `setvar`s, which may write to the record.
             pub fn selects_a_record(&self) -> bool {
-                matches!(self, Self::InitCol(_) | Self::SetSid(_) | Self::SetUid(_) | Self::SetRsc(_))
+                matches!(self, Self::InitCol(_) | Self::SetIdentifier(_))
             }
 
             /// Runs the action.
@@ -63,7 +63,6 @@ macro_rules! rule_actions {
 
 rule_actions! {
     Allow(disruptive::allow::Allow),
-    AuditLog(actions::audit_log::AuditLog),
     Block(actions::block::Block),
     Capture(actions::capture::Capture),
     Ctl(ctl::Ctl),
@@ -72,19 +71,15 @@ rule_actions! {
     Exec(actions::exec::Exec),
     ExpireVar(actions::expire_var::ExpireVar),
     InitCol(actions::init_col::InitCol),
-    Log(actions::log::Log),
     LogData(actions::log_data::LogData),
+    Logging(actions::logging::Logging),
     Msg(actions::msg::Msg),
     MultiMatch(actions::multi_match::MultiMatch),
-    NoAuditLog(actions::no_audit_log::NoAuditLog),
-    NoLog(actions::no_log::NoLog),
     Pass(disruptive::pass::Pass),
     Redirect(disruptive::redirect::Redirect),
     Sanitize(actions::sanitize::Sanitize),
     SetEnv(actions::set_env::SetEnv),
-    SetRsc(actions::set_rsc::SetRsc),
-    SetSid(actions::set_sid::SetSid),
-    SetUid(actions::set_uid::SetUid),
+    SetIdentifier(actions::set_identifier::SetIdentifier),
     SetVar(actions::set_var::SetVar),
     Severity(actions::severity::Severity),
     Skip(actions::skip::Skip),

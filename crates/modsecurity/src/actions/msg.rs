@@ -39,11 +39,8 @@ impl Action for Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::audit_log::AuditLog;
-    use crate::actions::log::Log;
     use crate::actions::log_data::LogData;
-    use crate::actions::no_audit_log::NoAuditLog;
-    use crate::actions::no_log::NoLog;
+    use crate::actions::logging::Logging;
     use crate::actions::tag::Tag;
     use crate::instance::ModSecurity;
     use crate::rule::message::RuleMessage;
@@ -72,19 +69,19 @@ mod tests {
         assert_eq!(rm.tags, vec![b"t1".to_vec(), b"t2".to_vec()]);
         assert!(has_log(&t, "Rule tag: t2"));
 
-        NoLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Logging::NoLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (false, false));
-        AuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Logging::AuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (false, true));
-        Log.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Logging::Log.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (true, true));
         assert!(has_log(&t, "Saving transaction to logs"));
-        NoAuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Logging::NoAuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (true, false));
         // Without a `log` or a `nolog`, the server log follows the audit log.
         let mut rm = RuleMessage::new(&r);
         assert_eq!((rm.server_logged(), rm.audit_logged()), (true, true));
-        NoAuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
+        Logging::NoAuditLog.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
         assert_eq!((rm.server_logged(), rm.audit_logged()), (false, false));
     }
 }

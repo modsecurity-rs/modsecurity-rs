@@ -115,56 +115,51 @@ impl Action for SetVar {
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
         // Part of the engine: resolves and writes any variable.
         let (t, rule) = cx.engine();
-        let operand = match &self.operation {
-            SetVarOperation::Set(s) | SetVarOperation::Add(s) | SetVarOperation::Subtract(s) => {
-                s.expand_in_rule(t, rule)
-            }
-            SetVarOperation::SetToOne | SetVarOperation::Unset => Cow::Borrowed(&b""[..]),
-        };
         let key = self.key.expand_in_rule(t, rule);
-
-        let value: Cow<'_, [u8]> = match &self.operation {
-            SetVarOperation::Set(_) => operand,
-            SetVarOperation::SetToOne => Cow::Borrowed(b"1"),
-            SetVarOperation::Unset => {
-                self.collection.remove(t, &key);
-                return;
+        let value = match &self.operation {
+            SetVarOperation::Set(value) => value.expand_in_rule(t, rule),
+            SetVarOperation::SetToOne => Cow::Borrowed(&b"1"[..]),
+            SetVarOperation::Unset => return self.collection.remove(t, &key),
+            // The result stops at the ends of the 64 bit range.
+            SetVarOperation::Add(amount) => {
+                let amount = atoll(&amount.expand_in_rule(t, rule));
+                return self.update(t, &key, |value| value.saturating_add(amount));
             }
-            SetVarOperation::Add(_) | SetVarOperation::Subtract(_) => {
-                // A value counts as the integer it starts with, 0 when it
-                // starts with none.
-                let amount = atoll(&operand);
-                // The result stops at the ends of the 64 bit range.
-                let add = matches!(self.operation, SetVarOperation::Add(_));
-                let apply = |value: i64| if add { value.saturating_add(amount) } else { value.saturating_sub(amount) };
-
-                match self.collection {
-                    Collection::Tx => {
-                        apply(t.collections.tx.get(&key).map_or(0, atoll)).to_string().into_bytes().into()
-                    }
-                    // A persistent collection is shared with the other
-                    // transactions, threads and processes: it reads and
-                    // writes the value in one step, so that no other
-                    // one's change in between is lost.
-                    Collection::Persistent(collection) => {
-                        let app = t.rules.properties.web_app_id();
-                        let mut compute = |v: Option<&[u8]>| apply(v.map_or(0, atoll)).to_string().into_bytes();
-                        let updated = t.collections.persistent(collection).update(&key, app, &mut compute);
-                        if let Some(value) = t.stored(updated.map(Some)) {
-                            self.log_saved(t, &key, &value);
-                        }
-                        return;
-                    }
-                }
+            SetVarOperation::Subtract(amount) => {
+                let amount = atoll(&amount.expand_in_rule(t, rule));
+                return self.update(t, &key, |value| value.saturating_sub(amount));
             }
         };
-
         self.log_saved(t, &key, &value);
         self.collection.store(t, &key, &value);
     }
 }
 
 impl SetVar {
+    /// Sets the variable to what `change` makes of its value, which counts
+    /// as the integer it starts with, 0 when it starts with none.
+    fn update(&self, t: &mut Transaction<'_>, key: &[u8], change: impl Fn(i64) -> i64) {
+        let changed = |value: Option<&[u8]>| change(value.map_or(0, atoll)).to_string().into_bytes();
+        match self.collection {
+            Collection::Tx => {
+                let value = changed(t.collections.tx.get(key));
+                self.log_saved(t, key, &value);
+                self.collection.store(t, key, &value);
+            }
+            // A persistent collection is shared with the other
+            // transactions, threads and processes: it reads and writes the
+            // value in one step, so that no other one's change in between
+            // is lost.
+            Collection::Persistent(collection) => {
+                let app = t.rules.properties.web_app_id();
+                let updated = t.collections.persistent(collection).update(key, app, &mut |value| changed(value));
+                if let Some(value) = t.stored(updated.map(Some)) {
+                    self.log_saved(t, key, &value);
+                }
+            }
+        }
+    }
+
     fn log_saved(&self, t: &Transaction<'_>, key: &[u8], value: &[u8]) {
         crate::ms_dbg!(
             t,

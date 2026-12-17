@@ -495,7 +495,7 @@ impl Builder<'_, '_> {
             return self.fail(&format!("Failed to process unicode map, missing parameter: {} ", v));
         };
         let f = f.trim_end_matches(' ');
-        let Some(num) = last.parse::<u32>().ok().filter(|_| last.bytes().all(|c| c.is_ascii_digit())) else {
+        let Some(num) = parse_digits(last) else {
             return self
                 .fail(&format!("Failed to process unicode map, last parameter is expected to be a number: {} ", last));
         };

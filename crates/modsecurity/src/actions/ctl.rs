@@ -157,43 +157,27 @@ impl Action for Ctl {
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
         match &self.change {
-            Change::RuleEngine(state) => {
-                crate::ms_dbg!(
-                    cx,
-                    8,
-                    "Setting SecRuleEngine to {} as requested by a ctl:ruleEngine action",
-                    rule_engine_state_string(Some(*state))
-                );
-                cx.set_rule_engine(*state);
-            }
-            Change::AuditEngine(status) => {
-                crate::ms_dbg!(
-                    cx,
-                    8,
-                    "Setting SecAuditEngine to {} as requested by a ctl:auditEngine action",
-                    *status as i32
-                );
-                cx.set_audit_engine(*status);
-            }
-            Change::AuditLogParts(change, parts) => cx.change_audit_log_parts(*change, *parts),
-            Change::ParseXmlIntoArgs(value) => {
-                crate::ms_dbg!(
-                    cx,
-                    8,
-                    "Setting SecParseXmlIntoArgs to {} as requested by a ctl:parseXmlIntoArgs action",
-                    value.name()
-                );
-                cx.set_parse_xml_into_args(*value);
-            }
-            Change::RequestBodyAccess(access) => cx.set_request_body_access(*access),
-            Change::RequestBodyProcessor(processor) => cx.set_request_body_processor(*processor),
-            Change::ForceRequestBodyVariable => {}
-            Change::RemoveById(ids) => cx.remove_rules_by_id(ids),
-            Change::RemoveByTag(tag) => cx.remove_rules_by_tag(tag.clone()),
-            Change::RemoveTargetById(id, target) => cx.remove_target_by_id(*id, target.clone()),
-            Change::RemoveTargetByTag(tag, target) => cx.remove_target_by_tag(tag.clone(), target.clone()),
-            Change::RemoveScoreById(ids) => cx.remove_scores_by_id(ids),
+            Change::RuleEngine(state) => crate::ms_dbg!(
+                cx,
+                8,
+                "Setting SecRuleEngine to {} as requested by a ctl:ruleEngine action",
+                rule_engine_state_string(Some(*state))
+            ),
+            Change::AuditEngine(status) => crate::ms_dbg!(
+                cx,
+                8,
+                "Setting SecAuditEngine to {} as requested by a ctl:auditEngine action",
+                *status as i32
+            ),
+            Change::ParseXmlIntoArgs(value) => crate::ms_dbg!(
+                cx,
+                8,
+                "Setting SecParseXmlIntoArgs to {} as requested by a ctl:parseXmlIntoArgs action",
+                value.name()
+            ),
+            _ => {}
         }
+        cx.change(&self.change);
     }
 }
 

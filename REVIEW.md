@@ -174,12 +174,10 @@ From reading; check against the code before changing.
 
 ### Engine (`crates/modsecurity/src/`)
 
-- **R3 (ctl)** `ActionContext` setters mirror `ctl::Change` (`actions/context.rs`); `ParseXmlIntoArgs` exists twice.
 - **R3 (request line)** `process_uri` and `add_request_header` are long and mix offset bases (`transaction/request.rs`).
 - **R3 (phase::run)** A step is flattened with an empty chain as a dummy (`eval/phase.rs`).
 - **R3 (LogProperties)** Three bits for a choice of two (`instance.rs:26`).
 - **R3 (messages)** The two renderers of a rule message repeat themselves (`rule/message/`).
-- **R3 (actions)** `capture`/`multiMatch` have an `evaluate` that cannot run; `Sanitize::name()` has an `unreachable!` (`actions/sanitize.rs:78`); `SetVar::evaluate` matches twice.
 - **R3 (names)** `set_var::Collection`; `Chain { continued, is_continuation }`; `VariableSelector` beside `Selector`; one-letter parameters in `variables/`.
 - **R3 (features)** Optional features are gated five ways; the lua way for all.
 - **R3 (AuditLog)** `""` for "not set" beside `Option`; `pub` fields and setters; `path1`/`path2` (`audit_log/mod.rs`).
@@ -194,7 +192,6 @@ From reading; check against the code before changing.
 - **VAR-5** `!VAR` is a `Source` variant whose `evaluate` should not run (`variables/variable.rs:72, 179`).
 - **K4** `Writer::Parallel` opens two files and writes one (`audit_log/writer/mod.rs:24, 45-46`); `ArgumentWriter` built field by field; `debug_log.rs` records a file name before the open succeeds.
 - **K9** Computed variable names written twice (`variables/mod.rs`, `variables/computed.rs`); an exclusion regex compiled twice; `variables/computed.rs:88` says "first" and takes the last `Authorization`; `rustix` and `nix` have no reason in `Cargo.toml`.
-- **K11** Ten action files in three groups of one behaviour; "decimal digits only" three times; small log wording.
 - **K12** Log targets computed per chain match; `run_action(a, default_context: bool)`; per-match filters; `settings::directive()` rebuilt per directive; dead `Rule::severity()`, `impl Default for Driver`.
 - **K14** `Phase::Uri` holds no rule but gets every `SecMarker`; the `TX` keys of the folded plan are a by-product of the lint pass; `merge_properties(from, to)` in the C++ order; test-only items in `rules_set/analysis.rs`.
 - **K14 (performance)** `SecDebugLogLevel 9` without `SecDebugLog` stops the folding (`rules_set/plan.rs`).
