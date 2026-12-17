@@ -2,12 +2,12 @@
 
 What is planned or decided against, and what was learned
 verifying changes. `ARCHITECTURE.md` describes the code as it is;
-`REFACTORING.md` records each finished step (the crate split, which ended
-on 2026-11-16, and the redesigns since); `MIGRATION.md` lists the
+`DESIGN.md` has the decisions that shape it; `MIGRATION.md` lists the
 intentional behavior changes.
 
-When a step here is done, move its record to `REFACTORING.md` (or
-`MIGRATION.md`) and remove it from this file.
+When a step here is done, remove it from this file: its record is its
+commit message, and a decision that will keep shaping the code gets an
+entry in `DESIGN.md` (a behavior change, one in `MIGRATION.md`).
 
 ## Next
 

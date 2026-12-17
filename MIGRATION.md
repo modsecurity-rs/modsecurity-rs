@@ -24,7 +24,7 @@ marked with a comment where the code keeps it.
 ### Configuration and the SecLang parser
 
 - **SecLang parser** (`crates/modsecurity-seclang/src/seclang.pest`, see
-  `REFACTORING.md`): every real configuration builds the same rules as
+  `DESIGN.md`): every real configuration builds the same rules as
   with the C++ flex/bison parser, with these differences:
   - Syntax error messages and their line/column differ.
   - Junk that the flex scanner skipped (printing the bytes to stdout) or
@@ -1609,7 +1609,7 @@ marked with a comment where the code keeps it.
   to nothing: `SecRuleRemoveByTag attack-sqli` no longer removes a rule
   tagged `%{tx.kind}-sqli` when `tx.kind` happens to be `attack`. *Why:*
   which rules a configuration removes or retargets is a property of the
-  configuration (it is part of the rule plan, see `REFACTORING.md`), not
+  configuration (it is part of the rule plan, see `DESIGN.md`), not
   of a request. Tags and messages of CRS that these directives are used
   with have no macros. `ctl:ruleRemoveByTag` and
   `ctl:ruleRemoveTargetByTag`, which act during a transaction, still

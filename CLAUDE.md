@@ -47,8 +47,8 @@ Benchmark every change that can affect performance: the request-processing path 
 ## Workflow
 
 - One coherent change per branch and commit series; keep the build and tests green at every commit. Do not push or merge without the owner's go-ahead.
-- More than one agent may be working on this repository. Start from the current `master`, check `git log` and `REFACTORING.md` for work in progress, and keep each change to the area it is about.
-- Record design changes and their compatibility notes in `REFACTORING.md` and intentional behavior changes in `MIGRATION.md`.
+- More than one agent may be working on this repository. Start from the current `master`, check `git log`, `PLAN.md` (planned work) and `REVIEW.md` (open findings) for work in progress, and keep each change to the area it is about.
+- The reasoning and the numbers of a design change go in its commit message. A decision that will keep shaping the code gets a short entry in `DESIGN.md`, and a change to the public Rust API a line under its "Changes to the Rust API". Intentional behavior changes stay in `MIGRATION.md`.
 - `UPSTREAM.md` records the last commit of each original project (the C++ library, the C nginx module, libinjection, the unit tests) that was checked against this code. When you check their newer commits for fixes this code needs, update it.
 - Make routine decisions independently. Ask the owner before anything that changes the compatibility contract or reorganizes the whole project.
 - Report what changed, how it was verified (with numbers), and what was not verified. Do not claim completion if functionality is missing, stubbed or untested.

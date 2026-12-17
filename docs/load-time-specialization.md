@@ -183,7 +183,7 @@ The folded plan and the full plan must be indistinguishable:
    result below).
 3. Macro parameters with known keys (not built, see below; chains and
    `skip:N` came with steps 1 and 2).
-4. Record the numbers and the limits in `REFACTORING.md`.
+4. Record the numbers and the limits in the commit message.
 
 ## Step 0: result
 

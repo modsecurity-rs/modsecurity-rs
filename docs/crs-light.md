@@ -296,7 +296,7 @@ loaded, the engine proves from its regex (or its phrase list) that a
 value of ASCII letters and digits only cannot match it; such a value is
 then skipped by that rule before any transformation. 252 of the 715
 rules of the CRS get the proof. See "A plain value is not given to a
-rule that cannot match one" in `REFACTORING.md`.
+rule that cannot match one" in `DESIGN.md`.
 
 It applies to the CRS as it is, and to the light rule set on top of
 step A:

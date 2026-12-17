@@ -1,7 +1,7 @@
 # Architecture
 
 How the code is organised today and what happens to a configuration and
-to a request. For how it got here, see `REFACTORING.md`; for what differs
+to a request. For why it has this shape, see `DESIGN.md`; for what differs
 from the C++ library, `MIGRATION.md`; for the rules of working on it,
 `CLAUDE.md`.
 
