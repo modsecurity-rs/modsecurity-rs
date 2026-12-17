@@ -12,6 +12,8 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
 | `src/ngx_http_modsecurity_header_filter.c` | `src/header_filter.rs` |
 | `src/ngx_http_modsecurity_body_filter.c` | `src/body_filter.rs` |
 | `src/ngx_http_modsecurity_log.c` | `src/log.rs` |
+| — | `src/variables.rs` (the nginx variables `$modsecurity_*`, new) |
+| — | `src/lib.rs` (the crate root: its modules and the module's documentation) |
 | the accesses to nginx's structures, throughout the C files | `src/nginx.rs` (`Request`, `Buffers`), and `connectors/nginx-common` for what the fingerprint module uses too (`Log`, `catch_panic`, `pool_move`) |
 | `config` (nginx build glue) | `Cargo.toml` + `build.rs` (ngx-rust / nginx-sys) |
 | `src/ddebug.h` | the `ddebug` cargo feature (rule set dumps while merging) |
@@ -27,17 +29,20 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   the Rust API of the libmodsecurity port directly (same operations, same
   order). The module therefore embeds the engine instead of linking
   `libmodsecurity.so.3`.
-- **Ownership**: the `ModSecurity` instance (main conf) and each location's
-  `RulesSet` are allocated in nginx's configuration pool and dropped by pool
+- **Ownership**: the `ModSecurity` instance (main conf) and the rules of
+  each level (http, server, location: `LevelRules { builder:
+  Option<RulesBuilder>, built: Option<Rules> }`, the rules being loaded
+  and merged, then the rules built from them) are
+  allocated in nginx's configuration pool and dropped by pool
   cleanups (C: `cleanup_instance`/`cleanup_rules`). The per-request context
   (with its `Transaction`) is boxed and dropped by a request pool cleanup,
   which is also how the context is found again after nginx resets module
   contexts (C: the realip-style lookup in
   `ngx_http_modsecurity_get_module_ctx`).
 - **Lifetimes**: a Rust `Transaction` borrows its `ModSecurity` and
-  `RulesSet`; they live in the configuration pool, which outlives every
+  `Rules`; they live in the configuration pool, which outlives every
   request of the cycle, so the borrow is extended to `'static` in
-  `create_ctx` (documented `SAFETY` there) — the same contract the C module
+  `Ctx::new` (documented `SAFETY` there) — the same contract the C module
   relies on with raw pointers.
 - **Logging**: the transaction's log callback data is the request's
   connection log, as in C; messages are written with
@@ -243,8 +248,9 @@ needed, all checked by `test/nginx/smoke.sh`:
   handler that admits the client; the handler of a module loaded after
   this one runs before this one's, and the request was served without a
   rule having run. A handler in the precontent phase now runs the request
-  phases for such a request (`access::precontent`). What stays open, as
-  in C: a module that ends the precontent phase first.
+  phases for such a request (`ngx_http_modsecurity_precontent_handler`).
+  What stays open, as in C: a module that ends the precontent phase
+  first.
 - **A redirect of phase 3 is sent with its `Location`** (C #385).
   `ngx_http_filter_finalize_request` drops the headers of the response it
   replaces, the `Location` just set with them: the client got a 302
@@ -545,10 +551,11 @@ and "limit, ..."), `test/nginx/smoke.sh` and `test/nginx/http3.sh`.
   module on the same library (27,231 lines; the only differences seen came
   from the test backend occasionally resetting connections on large request
   bodies, which happens with either module).
-- nginx 1.30.8 (the stable branch since; the Docker image's default): the
-  same suite passes, 3876/3876, and so does `test/nginx/smoke.sh`, with the
-  module built against 1.30.8; built against 1.28.0, it still passes both
-  there. Two things were needed:
+- nginx 1.30 (the stable branch since; 1.30.9 is the default of
+  `test/nginx/build.sh` and of the Docker image): the same suite passes,
+  3876/3876, and so does `test/nginx/smoke.sh`, with the module built
+  against 1.30.8 and against 1.30.9; built against 1.28.0, it still passes
+  both on 1.30.8. Two things were needed:
   - `nginx-sys` built with bindgen 0.73 (`nginx-sys/PATCHED.md`). With
     the published crate (bindgen 0.72), the flags of `ngx_http_request_t`
     from `uri_changes` on are 2 bits off on nginx 1.29.3 and later, and

@@ -9,7 +9,7 @@ since (`REFACTORING.md` has each step); this is where the C++ code is now:
 
 | C++ | Rust |
 |---|---|
-| `headers/modsecurity/*.h` (public API) | the `modsecurity` crate (`crates/modsecurity/src/`): `instance` (`ModSecurity`), `transaction`, `rules_set/` (`RulesSet`; `properties`, `exceptions`, `entry`, `marker`), `rule/` (`Rule`; `sec_rule`, `sec_action`, `sec_rule_script`, `message`), `intervention`, `phases` |
+| `headers/modsecurity/*.h` (public API) | the `modsecurity` crate (`crates/modsecurity/src/`): `instance` (`ModSecurity`), `transaction`, `rules_set/` (`RulesBuilder`, which loads, and `Rules`, which it builds; `properties`, `exceptions`, `entry`, `marker`), `rule/` (`Rule`; `sec_rule`, `sec_action`, `sec_rule_script`, `message`), `intervention`, `phases` |
 | the C API (`msc_*`) | `crates/modsecurity-capi` (`libmodsecurity.so.3`) |
 | `headers/modsecurity/actions/action.h`, `src/actions/{,ctl,data,disruptive}/` | `crates/modsecurity/src/actions/` (same subdirectories; `rule_action.rs` is the closed set of actions, `seclang.rs` builds them by name) |
 | `src/actions/transformations/` | `crates/modsecurity-transformations` |
@@ -73,8 +73,8 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
   (`AuditLogStatus`, the multipart Content-Disposition error codes).
 - **Macros.** `ms_dbg_a` became `ms_dbg!` (`modsecurity_types::ms_dbg`).
 - **Ownership and lifetimes.** `Transaction<'a>` borrows its `ModSecurity`
-  and `RulesSet` for `'a` (C++ keeps raw pointers that must outlive it).
-  Rules are `Arc<Rule>` because `RulesSet::merge` shares them between sets
+  and `Rules` for `'a` (C++ keeps raw pointers that must outlive it).
+  Rules are `Arc<Rule>` because `RulesBuilder::merge` shares them between sets
   (C++ `shared_ptr`); default actions and rule-exception entries are `Arc`
   for the same reason. A chained rule owns its child (`Box`); the C++ child →
   parent back pointer became a flag plus the transaction's stack of chain
@@ -95,7 +95,7 @@ Naming: snake_case, `m_` prefixes dropped (`m_ruleId` → `rule_id`,
   for every rule does not copy the strings. `ARGS*` entries also keep their
   `ARGS*_NAMES` value, built when the argument is set instead of on every
   resolution of the proxy, and rule evaluation reuses per-transaction
-  buffers (`Transaction::eval_scratch`). Results are unchanged (checked by
+  buffers. Results are unchanged (checked by
   the differential run); these only remove allocations.
 - **Container iteration order.** `ARGS`, headers, cookies, ... and the
   in-memory `TX`/`IP`/... collections are C++
@@ -158,7 +158,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
 - **`msc_rules_dump`** prints the seven phases; C++ prints an eighth,
   always empty list ("Phase: 7 (0 rules)").
 - **A failed remote load and a failed HTTPS audit upload are reported.**
-  `RulesSet::load_remote` (`msc_rules_add_remote`, nginx's
+  `RulesBuilder::load_remote` (`msc_rules_add_remote`, nginx's
   `modsecurity_rules_remote`) puts the reason in its error: "URL - Failed
   to download: REASON", the text of `SecRemoteRules`; the error could be
   empty before, as in C++. An audit log entry that the HTTPS writer could
@@ -490,7 +490,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   want the accidents of the C++ code kept where its tests do not need
   them; the C++ suites and CRS only use plain integers. The C++ library
   was run on the eight ids of this entry and differs exactly as said.
-  Regression test: `actions::rule_id::tests::init_and_configure`.
+  Regression test: `rule::property::tests::ids`.
 - **`FILES_COMBINED_SIZE` is the sum of the file sizes, however large.**
   *C++* adds the sizes in an `int`: past 2 GB in total the variable
   wraps around and turns negative, so a rule such as
@@ -536,8 +536,8 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   entry is up to four hexadecimal digits, a colon and up to two, and any
   other is ignored. All 6,522 entries of the shipped `unicode.mapping`
   are of that form. (This replaces the earlier note on "unusual entries"
-  above.) Regression test:
-  `rules_set::properties::tests::unicode_map_entries`.
+  above.) Regression tests: `unicode_map::tests::entries` and `pages`
+  (modsecurity-transformations), `rules_set::properties::tests::unicode_map_file`.
 - **A list file that cannot be read is an error.** *C++* (and this
   engine until now): `@pmFromFile`, `@ipMatchFromFile` and `@fuzzyHash`
   open their file and use what could be read of it; a read that fails
@@ -547,7 +547,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   `ip_set::tests::a_file_that_cannot_be_read`.
 - **Persistent collections: a storage that fails is reported.** With the
   LMDB backend, a write or read that fails is written to the debug log
-  (level 1, "Persistent collection: put failed (code ...)"); the
+  (level 1, "Persistent collection: put failed (REASON)"); the
   transaction goes on as before (nothing stored, nothing found). An LMDB
   file whose database cannot be opened is not used.
 - **The temporary file of an upload that was cut short is deleted.**
@@ -635,7 +635,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   *Here:* `phase:` takes exactly `0` to `5` or one of the three names
   (in any case); anything else is refused with "Unknown phase". *Why:* a
   typing mistake should not silently switch a rule off. Regression test:
-  `actions::phase::tests::init_and_configure`.
+  `rule::property::tests::phases`.
 - **The numbers of `status`, `severity`, `accuracy`, `maturity` and
   `skip` are decimal digits.** *C++:* each is read with `std::stoi`: the
   longest numeric prefix, with an optional sign (`severity:2x` is 2,
@@ -669,7 +669,8 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   needs `first <= last`; a rule is removed by its own id only. A list
   with an invalid item is refused as a whole. The tests of the original
   ModSecurity pass. Regression tests:
-  `rules_set::exceptions::tests::load_ids`, `rule::id::tests::lists`.
+  `rules_set::exceptions::tests::remove_by_id_reads_ids_and_ranges`,
+  `rule::id::tests::lists`.
 - **`SecRuleUpdateActionById` and `SecRuleUpdateTargetById`: several
   for one rule apply in the order of the configuration.** *C++:* they
   are kept in a hash table that puts a new entry in front of the others
@@ -772,8 +773,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
     or a host name (C++ looks up what precedes it).
   - *Read or sent whole:* a `SecUnicodeMapFile`, the rules downloaded
     by `SecRemoteRules`, the audit log entry posted by the HTTPS writer,
-    the content given to `ModSecurity::process_content_offset`, and the
-    names looked up in an LMDB collection.
+    and the names looked up in an LMDB collection.
   - *Kept:* `t:base64Decode` still stops at a NUL byte (a test of the
     original suite expects it), and so do the values handed to C
     libraries and the system as C strings (libxml2, ssdeep, the
@@ -799,8 +799,8 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   glibc's across 1970–2040 in several zones.
 - `xmlCleanupParser()` is not called when a `ModSecurity` instance is
   dropped (unsafe with several instances).
-- **SecLang parser** (`src/parser/seclang.pest`, see `REFACTORING.md`):
-  every real configuration builds the same rules as with the C++
+- **SecLang parser** (`crates/modsecurity-seclang/src/seclang.pest`, see
+  `REFACTORING.md`): every real configuration builds the same rules as with the C++
   flex/bison parser, with these differences:
   - Syntax error messages and their line/column differ.
   - Junk that the flex scanner skipped (printing the bytes to stdout) or
@@ -947,8 +947,8 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   add entry "<first invalid entry>" from: <its line>` (the wording of
   3.0.18, which one of its tests reads). *Why:* a rule that can never match
   is a configuration mistake, and an empty message does not say what is
-  wrong. Regression tests: `invalid_pattern` in verify_ssn, verify_cpf and
-  verify_svnr; `verify_cc::tests::verify_cc`, `ip_match::tests::ip_match`.
+  wrong. Regression tests: `verify_number::tests::invalid_pattern`,
+  `verify_cc::tests::verify_cc`, `ip_match::tests::ip_match`.
 - **`@verifySVNR` known bad numbers, NUL bytes in
   `@verifyCPF`/`@verifySVNR` candidates.** *C++:* `@verifySVNR` compares a
   candidate with only the first 10 of its 12 known bad numbers, so
@@ -1016,7 +1016,8 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   *Here:* the end of a buffer is the number of bytes taken so far, so
   offsets are where the data is; values and detection are unchanged.
   *Why:* an artifact of the loop that no test depended on. Regression
-  test: `offsets_after_a_held_back_carriage_return`
+  tests: `an_origin_is_where_the_value_is`,
+  `the_content_of_a_part_is_at_its_origin`
   (crates/modsecurity-body/tests/multipart.rs).
 - **A quoted SecComponentSignature or SecWebAppId is the text between its
   quotes.** *C++:* the value started two bytes after the first space
@@ -1144,7 +1145,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   and redb alike), so a per-address limit did not limit. *Here:* the
   read and the write are one write transaction of LMDB or redb (one
   writer at a time, across processes) or one hold of the in-memory
-  backend's lock (`Collection::update_first`); the same test lets exactly
+  backend's lock (`Collection::update`); the same test lets exactly
   100 pass. An expired value still starts over at 0 and a live one keeps
   its expiry. `TX` belongs to one transaction and is unchanged; so are
   `=value` and removal. The debug line "Saving variable: ..." now comes
@@ -1562,7 +1563,7 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   clients with a JavaScript challenge, which a client that runs no
   JavaScript (curl, scripts, most scanners) cannot pass. Regression tests:
   `challenge::tests`.
- *C++:*
+- **The JSON body processor's error is one line.** *C++:*
   `REQBODY_ERROR_MSG` is yajl's text with its trailing line feed ("JSON
   parsing error: parse error: trailing garbage\n", logged as `\x0a`), and
   "Parsing depth limit exceeded" follows the line feed. *Here:* the text
@@ -1572,9 +1573,9 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   part of the request; upstream #2278. Regression test:
   `transaction::body::tests::json::tests::the_error_message_is_one_line`.
 
-Faithfully *kept* C++ quirks are documented at their site (e.g.
-`SecRuleRemoveById` compares range bounds as strings, setvar/`stoi`
-semantics).
+C++ behaviour kept because a test of the original suites needs it is
+marked with a comment where the code keeps it.
+
 - **A `skip` ends with its phase.** *C++:* the rules `skip:N` had not
   skipped by the end of its phase were skipped at the start of the next
   one: a phase 1 `skip:5` with two rules after it also skipped the first
@@ -1626,7 +1627,7 @@ semantics).
   *Here:* it is deleted like any other temporary file (it is still not
   written to). *Why:* a leftover upload holds request data nobody asked to
   keep. Regression test:
-  `multipart::tmp_file::tests::a_file_without_its_permissions_is_deleted`.
+  `multipart::tmp_file::tests::a_file_that_cannot_be_made_leaves_nothing`.
 - **A matching `SecRuleScript` writes its message.** *C++:* a script rule
   that matched ran its actions but never wrote its message: a `log` rule
   with `msg` and `logdata` left nothing in the error log, the audit log's
@@ -1752,8 +1753,7 @@ semantics).
   (`MDB_MAP_FULL: Environment mapsize limit reached`, the reason the file
   could not be opened) instead of `code -30792`, and a record too long
   for the file says so. The file stays `MDB_DUPSORT`, as libmodsecurity
-  opens it, so the two can share it; this limits a record to 511 bytes
-  (a value of about 470). *Why:* records are stored that were refused.
+  opens it, which limits a record to 511 bytes (a value of about 470). *Why:* records are stored that were refused.
   Regression tests: `lmdb::tests::the_file_holds_more_than_lmdbs_default`
   (modsecurity-native), `backend::lmdb::tests` (modsecurity-collections).
 - **`SecDataDir` is the directory of the persistent collections' file.**
@@ -1938,13 +1938,15 @@ semantics).
   megabytes for each rule, in memory and time, whatever was logged. The
   text logs showed its first 200 bytes; the JSON audit log wrote it whole,
   and `data` (`logdata`, which CRS fills with the matched value, e.g. the
-  whole request body) whole too. *Here:* the message keeps the first 200
-  bytes of the reference (1024 since the changes of the C++ library after
-  3.0.17, below) and counts the length of the rest, without writing it; the text logs are as before (the first 200 bytes and `(N
-  characters omitted)`, with the same N). The JSON audit log writes
-  `reference` and `data` as the text logs do: 200 bytes and how many more
-  there were. `RuleMessage::reference` (Rust) has the first 200 bytes,
-  `RuleMessage::reference_len` the whole length. *Why:* a request must not
+  whole request body) whole too. *Here:* the message keeps the first 1024
+  bytes of the reference (the size C++ #3756 bounds it at, see the changes
+  of the C++ library after 3.0.17, below) and counts the length of the
+  rest, without writing it; the text logs are as before (the first 200
+  bytes and `(N characters omitted)`, with the same N). The JSON audit log
+  writes the 1024 bytes of `reference` and the first 200 of `data`, each
+  followed by how many more there were. `RuleMessage::reference` (Rust)
+  has up to 1024 bytes, `RuleMessage::reference_len` the whole length.
+  *Why:* a request must not
   be able to make each alert as large as itself (log storage) nor make the
   engine build it (memory, time). Regression tests:
   `rule::message::tests::a_long_match_makes_a_short_message`,
@@ -2106,7 +2108,7 @@ semantics).
   rule such as `SecRule TX:ssl_ja4 "@rx ^t13d"` never matched, and one
   with a negated operator always did, whatever value nginx gave; a rule
   that read the key in a later link of a chain was right. *Now:* the
-  nginx connector declares its keys (`RulesSet::declare_tx_vars`) and the
+  nginx connector declares its keys (`RulesBuilder::declare_tx_vars`) and the
   rules that read them are evaluated; a key set by `set_tx_var` without a
   declaration makes the transaction evaluate all the rules. *Why:* a
   detection the configuration asked for did not happen (the README's JA4
@@ -2257,7 +2259,7 @@ semantics).
   reads `FL %{MULTIPART_FILE_LIMIT_EXCEEDED}` as `FL ` and nothing
   (`request-body-parser-multipart.json`). *Why:* a documented variable
   that no body can set. Regression test:
-  `transaction::body::tests::multipart::upload_file_limit`.
+  `transaction::body::tests::multipart::tests::upload_file_limit`.
 
 - **The origin of a multipart variable is where its value is in the
   body** (2026-12-15). The origin is the `v<offset>,<length>` of a value
@@ -2427,8 +2429,7 @@ this code did not have. The connector's are in
   relative path keeps every `..` it cannot follow (`../dir/../../secret`
   is `../../secret`). Tests: upstream's `transformation-normalise-path.json`
   (23 cases failed); `normalise_path::tests::a_name_that_ends_in_dots_is_a_name`,
-  `in_place_is_the_path_of_its_segments` (the function against the path
-  made of the list of its segments, on 200,000 generated paths).
+  `a_normalised_path_has_names_only` (on 200,000 generated paths).
 
 - **GHSA-xf4x-wc54-3v5x, `@ipMatch`, `@ipMatchFromFile` and `@ipMatchF`
   on a value with a NUL byte** (not the same here; changed to what
