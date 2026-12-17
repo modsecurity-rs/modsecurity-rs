@@ -40,8 +40,8 @@ pub(crate) use modsecurity_types::{DebugSink, ms_dbg};
 
 pub use crate::debug_log::DebugLog;
 pub use crate::instance::{
-    LogProperties, MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_VERSION, ModSecLogCb,
-    ModSecurity, ServerLogEntry,
+    MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_VERSION, ModSecLogCb, ModSecurity,
+    ServerLogEntry, ServerLogFormat,
 };
 pub use crate::intervention::Intervention;
 pub use crate::rule::message::RuleMessage;

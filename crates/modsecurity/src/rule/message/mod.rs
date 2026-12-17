@@ -5,7 +5,7 @@
 //! matched. An embedder reads it from
 //! [`Transaction::rule_messages`](crate::Transaction::rule_messages), or
 //! receives it from the server log callback
-//! ([`LogProperties::RULE_MESSAGE`](crate::LogProperties)).
+//! ([`ServerLogFormat::RuleMessage`](crate::ServerLogFormat)).
 //!
 //! The logs are renderings of it: the error log line and the `H` part of
 //! the native audit log (`text.rs`), and the `messages` of the JSON audit
@@ -366,19 +366,20 @@ impl<'r> RuleMessage<'r> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::{LogProperties, ModSecurity, ServerLogEntry};
+    use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
     use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
     use std::sync::{Arc, Mutex};
 
     /// Runs a request that the rule `actions` matches; returns what the
-    /// server log callback received with `properties`, and the log of the
+    /// server log callback received in `format`, and the log of the
     /// intervention.
-    fn logged(properties: LogProperties, actions: &str) -> (Vec<String>, Option<String>) {
+    fn logged(format: ServerLogFormat, actions: &str) -> (Vec<String>, Option<String>) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut ms = ModSecurity::new();
         let sink = seen.clone();
-        ms.set_server_log_cb_with_properties(
+        ms.set_server_log_cb(
+            format,
             Box::new(move |_, entry| {
                 let line = match entry {
                     ServerLogEntry::Text(text) => format!("text: {text}"),
@@ -388,7 +389,6 @@ mod tests {
                 };
                 sink.lock().unwrap().push(line);
             }),
-            properties,
         );
         let mut rules = RulesBuilder::new();
         rules.load(&format!("SecRuleEngine On\nSecRule ARGS \"@streq x\" \"id:7,phase:1,{actions}\"\n")).unwrap();
@@ -404,16 +404,12 @@ mod tests {
     }
 
     #[test]
-    fn log_properties_and_parts() {
+    fn the_formats_of_the_server_log() {
         // Messages that do not disrupt go to the server log.
-        let (text, _) = logged(LogProperties::TEXT, "pass,log");
+        let (text, _) = logged(ServerLogFormat::Text, "pass,log");
         assert_eq!(text.len(), 1);
         assert!(text[0].starts_with("text: ModSecurity: Warning. Matched "), "{text:?}");
-        // The text wins when both are asked for.
-        let (both, _) = logged(LogProperties::TEXT | LogProperties::RULE_MESSAGE, "pass,log");
-        assert!(both.len() == 1 && both[0].starts_with("text: "), "{both:?}");
-
-        let (message, _) = logged(LogProperties::RULE_MESSAGE, "pass,log");
+        let (message, _) = logged(ServerLogFormat::RuleMessage, "pass,log");
         assert_eq!(message.len(), 1);
         let parts: Vec<&str> = message[0].split(" | ").collect();
         assert!(parts[0].starts_with("message 7: ModSecurity: Warning. Matched "), "{message:?}");
@@ -421,11 +417,9 @@ mod tests {
         let line = parts[0].strip_prefix("message 7: ").unwrap();
         assert!(parts[1].starts_with(&format!("[client 192.0.2.1] {line} [hostname ")), "{message:?}");
 
-        assert!(logged(LogProperties::empty(), "pass,log").0.is_empty());
-
         // A disruptive message is the log of the intervention: the client
         // part, and the status in place of the `%d` left without a code.
-        let (lines, intervention) = logged(LogProperties::TEXT, "deny,status:403,log");
+        let (lines, intervention) = logged(ServerLogFormat::Text, "deny,status:403,log");
         assert!(lines.is_empty());
         let intervention = intervention.unwrap();
         assert!(
@@ -435,23 +429,13 @@ mod tests {
 
         // A `%d` of the rule's message (or of the request, through a macro)
         // is text: only the status part of the line has the status code.
-        let (_, intervention) = logged(LogProperties::TEXT, "deny,status:403,log,msg:'100%d sure, %{ARGS.a} %d'");
+        let (_, intervention) = logged(ServerLogFormat::Text, "deny,status:403,log,msg:'100%d sure, %{ARGS.a} %d'");
         let intervention = intervention.unwrap();
         assert!(
             intervention.starts_with("[client 192.0.2.1] ModSecurity: Access denied with code 403 (phase 1). "),
             "{intervention}"
         );
         assert!(intervention.contains("[msg \"100%d sure, x %d\"]"), "{intervention}");
-
-        // The bit values are fixed.
-        assert_eq!(
-            (
-                LogProperties::TEXT.bits(),
-                LogProperties::RULE_MESSAGE.bits(),
-                LogProperties::INCLUDE_FULL_HIGHLIGHT.bits()
-            ),
-            (1, 2, 4)
-        );
     }
 
     /// What a rule with `actions` that matches gives: the lines of the
@@ -462,11 +446,14 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut ms = ModSecurity::new();
         let sink = seen.clone();
-        ms.set_server_log_cb(Box::new(move |_, entry| {
-            if let ServerLogEntry::Text(text) = entry {
-                sink.lock().unwrap().push(text.to_string());
-            }
-        }));
+        ms.set_server_log_cb(
+            ServerLogFormat::Text,
+            Box::new(move |_, entry| {
+                if let ServerLogEntry::Text(text) = entry {
+                    sink.lock().unwrap().push(text.to_string());
+                }
+            }),
+        );
         let file = std::env::temp_dir().join(format!("modsec-rs-two-logs-{}-{name}.log", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let mut rules = RulesBuilder::new();
@@ -594,13 +581,13 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut ms = ModSecurity::new();
         let sink = seen.clone();
-        ms.set_server_log_cb_with_properties(
+        ms.set_server_log_cb(
+            ServerLogFormat::RuleMessage,
             Box::new(move |_, entry| {
                 if let ServerLogEntry::RuleMessage(rm, _) = entry {
                     sink.lock().unwrap().push((rm.rule_id(), rm.message().to_vec(), rm.severity()));
                 }
             }),
-            LogProperties::RULE_MESSAGE,
         );
         let mut rules = RulesBuilder::new();
         rules

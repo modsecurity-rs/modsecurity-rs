@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::audit_log::{Parts, format};
-use crate::instance::{ModSecurity, ServerLogEntry};
+use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
 use crate::rules_set::Rules;
 use crate::rules_set::analysis::tests::{Random, generate, seeds};
 use crate::test_support::rules_with_log;
@@ -431,13 +431,16 @@ pub(super) fn see(rules: &Rules, scenario: &Scenario) -> Seen {
     let server_log = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
     let lines = server_log.clone();
-    ms.set_server_log_cb(Box::new(move |_, entry| {
-        let line = match entry {
-            ServerLogEntry::Text(text) => text.to_string(),
-            ServerLogEntry::RuleMessage(message, t) => message.error_log(t),
-        };
-        lines.lock().unwrap().push(line);
-    }));
+    ms.set_server_log_cb(
+        ServerLogFormat::Text,
+        Box::new(move |_, entry| {
+            let line = match entry {
+                ServerLogEntry::Text(text) => text.to_string(),
+                ServerLogEntry::RuleMessage(message, t) => message.error_log(t),
+            };
+            lines.lock().unwrap().push(line);
+        }),
+    );
     // The same id and time: they are in the logs.
     let mut t = Transaction::with_id(&ms, rules, "folding", None);
     t.time_stamp = 1_700_000_000;

@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use common::*;
 use modsecurity::internal::{Folding, JsonValue, audit_log_path, debug_log, plan_is_folded, set_folding};
-use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesBuilder, ServerLogEntry, Transaction};
+use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesBuilder, ServerLogEntry, ServerLogFormat, Transaction};
 
 const DEFAULT_TEST_PATH: &str = "test-cases/regression";
 
@@ -283,13 +283,16 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
     ms.set_connector_information("ModSecurity-regression v0.0.1-alpha (ModSecurity regression test utility)");
     {
         let sl = server_log.clone();
-        ms.set_server_log_cb(Box::new(move |_data, entry| {
-            if let ServerLogEntry::Text(s) = entry {
-                let mut l = sl.lock().unwrap();
-                l.push_str(s);
-                l.push('\n');
-            }
-        }));
+        ms.set_server_log_cb(
+            ServerLogFormat::Text,
+            Box::new(move |_data, entry| {
+                if let ServerLogEntry::Text(s) = entry {
+                    let mut l = sl.lock().unwrap();
+                    l.push_str(s);
+                    l.push('\n');
+                }
+            }),
+        );
     }
     let mut rules = RulesBuilder::with_debug_log(Box::new(CustomDebugLog::new()));
     if folded {

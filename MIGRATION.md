@@ -1089,7 +1089,7 @@ marked with a comment where the code keeps it.
   reported. The rules still go on without the storage (nothing stored,
   nothing found). An LMDB file whose database cannot be opened is not
   used. A Rust callback that takes rule messages
-  (`LogProperties::RULE_MESSAGE`) gets it as text (`ServerLogEntry::Text`),
+  (`ServerLogFormat::RuleMessage`) gets it as text (`ServerLogEntry::Text`),
   and the nginx connector writes it to the error log at `warn`. *Why:* a
   failing storage disables rate limiting and the other uses of the
   collections, and nobody looks at the debug log in production.

@@ -18,23 +18,19 @@ pub const MODSECURITY_VERSION: &str = "3.0.17";
 #[cfg_attr(not(feature = "https-client"), allow(dead_code))] // Sent by the HTTPS client.
 pub const MODSECURITY_VERSION_NUM: u64 = 30170100;
 
-bitflags::bitflags! {
-    /// What the server log callback receives
-    /// ([`ModSecurity::set_server_log_cb_with_properties`]). The bit values
-    /// are those of libmodsecurity's `LogProperty` enumeration.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub struct LogProperties: u8 {
-        /// The text of the log entry.
-        const TEXT = 1;
-        /// The rule message itself, instead of the text.
-        const RULE_MESSAGE = 2;
-        /// The highlight information of the rule message (no effect).
-        const INCLUDE_FULL_HIGHLIGHT = 4;
-    }
+/// How the server log callback receives the message of a rule
+/// ([`ModSecurity::set_server_log_cb`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerLogFormat {
+    /// The text of the log entry.
+    Text,
+    /// The rule message itself.
+    RuleMessage,
 }
 
-/// What the server log callback receives: the text of the entry or the rule
-/// message, depending on the log properties.
+/// What the server log callback receives: the message of a rule, in the
+/// [`ServerLogFormat`] the callback was set with, or the text of an entry
+/// that is no rule's message.
 pub enum ServerLogEntry<'m, 't> {
     Text(&'m str),
     RuleMessage(&'m RuleMessage<'m>, &'m Transaction<'t>),
@@ -55,8 +51,7 @@ pub struct ModSecurity {
     connector: String,
     /// NUL terminated for `msc_who_am_i`.
     whoami: OnceLock<CString>,
-    log_cb: Option<ModSecLogCb>,
-    log_properties: LogProperties,
+    log_cb: Option<(ModSecLogCb, ServerLogFormat)>,
     storage_failures: Mutex<FailureReports>,
     audit_log_failures: Mutex<FailureReports>,
 }
@@ -124,7 +119,6 @@ impl ModSecurity {
             connector: String::new(),
             whoami: OnceLock::new(),
             log_cb: None,
-            log_properties: LogProperties::empty(),
             storage_failures: Mutex::default(),
             audit_log_failures: Mutex::default(),
         }
@@ -185,25 +179,17 @@ impl ModSecurity {
         &self.connector
     }
 
-    /// Sets the server log callback; it receives text log entries.
-    pub fn set_server_log_cb(&mut self, cb: ModSecLogCb) {
-        self.set_server_log_cb_with_properties(cb, LogProperties::TEXT);
+    /// Sets the server log callback, which receives the messages of the
+    /// rules in `format`. Entries that are no rule's message (a failure of
+    /// the persistent collections' storage) are text in either case.
+    pub fn set_server_log_cb(&mut self, format: ServerLogFormat, cb: ModSecLogCb) {
+        self.log_cb = Some((cb, format));
     }
 
     /// Removes the server log callback: rule messages are only in the audit
     /// log and in [`Transaction::rule_messages`] from then on.
     pub fn remove_server_log_cb(&mut self) {
         self.log_cb = None;
-    }
-
-    /// Sets the server log callback and what it receives: with
-    /// [`LogProperties::TEXT`] the text of each entry, otherwise with
-    /// [`LogProperties::RULE_MESSAGE`] the rule message. Entries that are
-    /// no rule's message (a failure of the persistent collections'
-    /// storage) are text in either case.
-    pub fn set_server_log_cb_with_properties(&mut self, cb: ModSecLogCb, properties: LogProperties) {
-        self.log_cb = Some(cb);
-        self.log_properties = properties;
     }
 
     /// Reports a failure of the persistent collections' storage to the
@@ -225,14 +211,14 @@ impl ModSecurity {
 
     /// Writes a warning about a failure to the server log, at most one a
     /// minute for its kind, see [`FailureReports`]. It is text whatever the
-    /// log properties: it is no rule's message.
+    /// format of the callback: it is no rule's message.
     fn report_failure(
         &self,
         reports: &Mutex<FailureReports>,
         data: Option<&(dyn Any + Send)>,
         what: std::fmt::Arguments<'_>,
     ) {
-        let Some(cb) = &self.log_cb else { return };
+        let Some((cb, _)) = &self.log_cb else { return };
         let Some(not_reported) = reports.lock().unwrap_or_else(|e| e.into_inner()).report_at(Instant::now()) else {
             return;
         };
@@ -243,19 +229,14 @@ impl ModSecurity {
         cb(data, ServerLogEntry::Text(&line));
     }
 
-    /// Sends a rule message to the server log callback, as text or as the
-    /// message itself depending on the log properties. Without a callback
-    /// there is no server log: the message is in the audit log and in
-    /// [`Transaction::rule_messages`].
+    /// Sends a rule message to the server log callback, in the format it was
+    /// set with. Without a callback there is no server log: the message is
+    /// in the audit log and in [`Transaction::rule_messages`].
     pub(crate) fn server_log(&self, data: Option<&(dyn Any + Send)>, rm: &RuleMessage<'_>, t: &Transaction<'_>) {
-        let Some(cb) = &self.log_cb else { return };
-        if self.log_properties.contains(LogProperties::TEXT) {
-            let d = rm.log(t, None);
-            cb(data, ServerLogEntry::Text(&d));
-            return;
-        }
-        if self.log_properties.contains(LogProperties::RULE_MESSAGE) {
-            cb(data, ServerLogEntry::RuleMessage(rm, t));
+        match &self.log_cb {
+            Some((cb, ServerLogFormat::Text)) => cb(data, ServerLogEntry::Text(&rm.log(t, None))),
+            Some((cb, ServerLogFormat::RuleMessage)) => cb(data, ServerLogEntry::RuleMessage(rm, t)),
+            None => {}
         }
     }
 }
@@ -330,18 +311,18 @@ mod tests {
     /// what it holds.
     #[test]
     fn a_storage_that_fails_is_in_the_server_log() {
-        for properties in [LogProperties::TEXT, LogProperties::RULE_MESSAGE] {
+        for format in [ServerLogFormat::Text, ServerLogFormat::RuleMessage] {
             let seen = Arc::new(Mutex::new(Vec::new()));
             let mut ms = ModSecurity::new();
             ms.ip_collection = Box::new(Broken);
             let sink = seen.clone();
-            ms.set_server_log_cb_with_properties(
+            ms.set_server_log_cb(
+                format,
                 Box::new(move |_, entry| {
                     if let ServerLogEntry::Text(text) = entry {
                         sink.lock().unwrap().push(text.to_string());
                     }
                 }),
-                properties,
             );
             let mut rules = RulesBuilder::new();
             rules
@@ -361,7 +342,7 @@ mod tests {
             }
             let expected =
                 ["ModSecurity: Warning. The persistent collections cannot be used: put failed (the disk is full)"];
-            assert_eq!(*seen.lock().unwrap(), expected, "{properties:?}");
+            assert_eq!(*seen.lock().unwrap(), expected, "{format:?}");
         }
     }
 
@@ -374,11 +355,14 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut ms = ModSecurity::new();
         let sink = seen.clone();
-        ms.set_server_log_cb(Box::new(move |_, entry| {
-            if let ServerLogEntry::Text(text) = entry {
-                sink.lock().unwrap().push(text.to_string());
-            }
-        }));
+        ms.set_server_log_cb(
+            ServerLogFormat::Text,
+            Box::new(move |_, entry| {
+                if let ServerLogEntry::Text(text) = entry {
+                    sink.lock().unwrap().push(text.to_string());
+                }
+            }),
+        );
         let mut rules = RulesBuilder::new();
         rules
             .load(
@@ -411,11 +395,14 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut ms = ModSecurity::new();
         let sink = seen.clone();
-        ms.set_server_log_cb(Box::new(move |_, entry| {
-            if let ServerLogEntry::Text(text) = entry {
-                sink.lock().unwrap().push(text.to_string());
-            }
-        }));
+        ms.set_server_log_cb(
+            ServerLogFormat::Text,
+            Box::new(move |_, entry| {
+                if let ServerLogEntry::Text(text) = entry {
+                    sink.lock().unwrap().push(text.to_string());
+                }
+            }),
+        );
         let mut rules = RulesBuilder::new();
         rules
             .load(&format!(

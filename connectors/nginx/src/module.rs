@@ -9,7 +9,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use modsecurity::{
-    LoadError, LogProperties, MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, ModSecurity, ServerLogEntry,
+    LoadError, MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, ModSecurity, ServerLogEntry,
+    ServerLogFormat,
 };
 use nginx_sys::{
     NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF, NGX_HTTP_LOC_CONF_OFFSET,
@@ -427,7 +428,7 @@ unsafe fn create_main_conf(cf: *mut ngx_conf_t) -> *mut c_void {
             ServerLogEntry::Text(text) => log.error(NGX_LOG_WARN as ngx_uint_t, text.as_bytes()),
         }
     };
-    modsec.set_server_log_cb_with_properties(Box::new(log_rule_message), LogProperties::RULE_MESSAGE);
+    modsec.set_server_log_cb(ServerLogFormat::RuleMessage, Box::new(log_rule_message));
     let conf = MainConf { modsec, rules_inline: 0, rules_file: 0, rules_remote: 0 };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }

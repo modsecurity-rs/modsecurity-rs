@@ -1,7 +1,7 @@
 use super::*;
 use crate::audit_log::Parts;
 use crate::audit_log::format;
-use crate::instance::ModSecurity;
+use crate::instance::{ModSecurity, ServerLogFormat};
 use crate::transaction::body::tests::multipart::test_support::{log, new_rules};
 
 /// A request and its response.
@@ -512,11 +512,14 @@ fn messages() {
     let ms_lines = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
     let sink = ms_lines.clone();
-    ms.set_server_log_cb(Box::new(move |_, entry| {
-        if let crate::instance::ServerLogEntry::Text(line) = entry {
-            sink.lock().unwrap().push(line.to_string());
-        }
-    }));
+    ms.set_server_log_cb(
+        ServerLogFormat::Text,
+        Box::new(move |_, entry| {
+            if let crate::instance::ServerLogEntry::Text(line) = entry {
+                sink.lock().unwrap().push(line.to_string());
+            }
+        }),
+    );
     let mut rules = new_rules();
     rules.load(conf).unwrap();
     let rules = rules.build();

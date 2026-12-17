@@ -9,7 +9,7 @@
 
 use modsecurity::ModSecurity;
 use modsecurity::Transaction;
-use modsecurity::{Rules, RulesBuilder};
+use modsecurity::{Rules, RulesBuilder, ServerLogFormat};
 
 const RULES: &str = "SecRuleEngine On
 SecRequestBodyAccess On
@@ -43,7 +43,7 @@ struct Engine {
 thread_local! {
     static ENGINE: &'static Engine = {
         let mut ms = ModSecurity::new();
-        ms.set_server_log_cb(Box::new(|_, _| {}));
+        ms.set_server_log_cb(ServerLogFormat::Text, Box::new(|_, _| {}));
         let mut plain = RulesBuilder::new();
         plain.load(RULES).expect("the fuzz rules load");
         // Two files at most, so that the limit is reached.

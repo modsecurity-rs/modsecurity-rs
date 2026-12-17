@@ -1,7 +1,7 @@
 //! The libmodsecurity C API for the engine instance.
 
 use crate::catch_panic;
-use engine::{ModSecurity, ServerLogEntry};
+use engine::{ModSecurity, ServerLogEntry, ServerLogFormat};
 use std::ffi::{CStr, c_char, c_void};
 
 /// `ModSecLogCb` of the C API.
@@ -71,15 +71,18 @@ pub unsafe extern "C" fn msc_set_log_cb(msc: *mut ModSecurity, cb: CModSecLogCb)
             m.remove_server_log_cb();
             return;
         };
-        m.set_server_log_cb(Box::new(move |data, entry| {
-            let d = data.and_then(|d| d.downcast_ref::<CLogData>()).map(|d| d.0).unwrap_or(std::ptr::null_mut());
-            if let ServerLogEntry::Text(s) = entry {
-                let c = crate::cstr::without_nuls(s);
-                // SAFETY: calling the connector's callback with its own data
-                // pointer and a NUL terminated string, as libmodsecurity does.
-                unsafe { cb(d, c.as_ptr() as *const c_void) };
-            }
-        }));
+        m.set_server_log_cb(
+            ServerLogFormat::Text,
+            Box::new(move |data, entry| {
+                let d = data.and_then(|d| d.downcast_ref::<CLogData>()).map(|d| d.0).unwrap_or(std::ptr::null_mut());
+                if let ServerLogEntry::Text(s) = entry {
+                    let c = crate::cstr::without_nuls(s);
+                    // SAFETY: calling the connector's callback with its own data
+                    // pointer and a NUL terminated string, as libmodsecurity does.
+                    unsafe { cb(d, c.as_ptr() as *const c_void) };
+                }
+            }),
+        );
     })
 }
 

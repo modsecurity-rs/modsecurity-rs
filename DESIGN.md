@@ -315,11 +315,11 @@ when the level is logged. The public `DebugLog` trait is one method,
 
 **A rule message is data; the logs render it.** `RuleMessage` has
 accessors, so an embedder does not parse text; `rule/message/text.rs`
-and `json.rs` render it. nginx takes messages (`LogProperties::RULE_MESSAGE`)
+and `json.rs` render it. nginx takes messages (`ServerLogFormat::RuleMessage`)
 and formats one only when the request's error log keeps `info`.
 
-**Flags are `bitflags` types.** `LogProperties` and `audit_log::Parts`
-keep the C++ bit values.
+**A set of flags is a `bitflags` type** (`audit_log::Parts`, with the C++
+bit values); a choice of one is an enum.
 
 **Sanitizing changes the logs, not the transaction.** The sanitize
 actions record marks (`transaction::sanitize::Sanitize`); rules keep
@@ -437,6 +437,9 @@ Newest first. Only names of the `modsecurity` crate's public API.
   `inspection` and the tower layer take; `Rules::into_builder` goes back.
   `RulesSet::prepare` is gone.
 - 2026-12-15: the cargo feature `curl` is gone; use `https-client`.
+- 2026-12-17: `ModSecurity::set_server_log_cb(format, callback)` says what
+  the callback receives, a `ServerLogFormat` (`Text` or `RuleMessage`);
+  `set_server_log_cb_with_properties` and `LogProperties` are gone.
 - 2026-12-07: `DebugLog` has one method, `write(level, id, uri, msg)`;
   `level`, `set_level`, `file`, `set_file`, the `write` without a
   transaction and `DefaultDebugLog` are gone.

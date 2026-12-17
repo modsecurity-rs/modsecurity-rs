@@ -8,8 +8,8 @@
 //! reports is turned into variables and log lines too.
 
 use modsecurity::ModSecurity;
-use modsecurity::{Rules, RulesBuilder};
 use modsecurity::Transaction;
+use modsecurity::{Rules, RulesBuilder, ServerLogFormat};
 
 const RULES: &str = "SecRuleEngine On
 SecRequestBodyAccess On
@@ -26,7 +26,7 @@ thread_local! {
     /// The engine, and a rule set for each document.
     static ENGINE: &'static (ModSecurity, [Rules; 2]) = {
         let mut ms = ModSecurity::new();
-        ms.set_server_log_cb(Box::new(|_, _| {}));
+        ms.set_server_log_cb(ServerLogFormat::Text, Box::new(|_, _| {}));
         let sets = DOCUMENTS.map(|document| {
             let mut set = RulesBuilder::new();
             let spec = format!("SecOpenApiSpec {}/openapi/{document}\n", env!("CARGO_MANIFEST_DIR"));

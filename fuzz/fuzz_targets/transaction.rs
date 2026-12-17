@@ -13,15 +13,32 @@
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use modsecurity::ModSecurity;
-use modsecurity::{Rules, RulesBuilder};
 use modsecurity::Transaction;
+use modsecurity::{Rules, RulesBuilder, ServerLogFormat};
 use modsecurity_transformations::Transformation;
 
 const OPERATORS: &[&str] = &[
-    "@detectSQLi", "@detectXSS", "@validateUrlEncoding", "@validateUtf8Encoding", "@validateByteRange 1-9,11-255",
-    "@pm select union <script", "@contains a", "@containsWord a", "@beginsWith a", "@endsWith a", "@streq a",
-    "@strmatch ab", "@within abc", "@eq 1", "@gt 1", "@verifyCC \\d{13,16}", "@verifyCPF \\d{11}",
-    "@verifySSN \\d{9}", "@verifySVNR \\d{10}", "@ipMatch 10.0.0.0/8,::1", "@rx (?i)(a+)(b*)",
+    "@detectSQLi",
+    "@detectXSS",
+    "@validateUrlEncoding",
+    "@validateUtf8Encoding",
+    "@validateByteRange 1-9,11-255",
+    "@pm select union <script",
+    "@contains a",
+    "@containsWord a",
+    "@beginsWith a",
+    "@endsWith a",
+    "@streq a",
+    "@strmatch ab",
+    "@within abc",
+    "@eq 1",
+    "@gt 1",
+    "@verifyCC \\d{13,16}",
+    "@verifyCPF \\d{11}",
+    "@verifySSN \\d{9}",
+    "@verifySVNR \\d{10}",
+    "@ipMatch 10.0.0.0/8,::1",
+    "@rx (?i)(a+)(b*)",
     "@verifyChallenge",
 ];
 
@@ -151,7 +168,7 @@ thread_local! {
     /// The engine, and the rule sets with the native and the JSON audit log.
     static ENGINE: &'static (ModSecurity, [Rules; 2]) = {
         let mut ms = ModSecurity::new();
-        ms.set_server_log_cb(Box::new(|_, _| {}));
+        ms.set_server_log_cb(ServerLogFormat::Text, Box::new(|_, _| {}));
         let sets = [false, true].map(|json| {
             let mut set = RulesBuilder::new();
             set.load(&rules(json)).expect("the fuzz rules load");
