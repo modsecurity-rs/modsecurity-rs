@@ -10,6 +10,13 @@ use crate::rules_set::RulesBuilder;
 use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 
+impl Report {
+    /// The report of the rule `id`.
+    fn rule(&self, id: Id) -> Option<&RuleReport> {
+        self.phases.iter().flat_map(|phase| &phase.rules).find(|report| report.rule.id == Some(id))
+    }
+}
+
 fn rules(conf: &str) -> Rules {
     let mut rules = RulesBuilder::new();
     rules.load(conf).unwrap_or_else(|e| panic!("{}: {conf}", e.message()));

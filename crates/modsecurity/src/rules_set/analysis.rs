@@ -482,11 +482,6 @@ impl Report {
     pub fn final_value(&self, key: &[u8]) -> Value {
         self.end.get(key)
     }
-
-    /// The report of the rule `id`.
-    pub fn rule(&self, id: Id) -> Option<&RuleReport> {
-        self.phases.iter().flat_map(|phase| &phase.rules).find(|report| report.rule.id == Some(id))
-    }
 }
 
 /// The totals of each phase that has rules and of all, then the lints.

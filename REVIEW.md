@@ -176,8 +176,7 @@ From reading; check against the code before changing.
 ### Engine (`crates/modsecurity/src/`)
 
 - **VAR-2** Three exclusion mechanisms; a rule's own `!X` compiled into the filter of `SecRuleUpdateTarget*` would remove VAR-1's cause. Large.
-- **K12** Log targets computed per chain match; per-match filters; `settings::directive()` rebuilt per directive.
-- **K14** `Phase::Uri` holds no rule but gets every `SecMarker` (the number of rules `msc_rules_add*` returns counts them); test-only items in `rules_set/analysis.rs`.
+- **K14** `Phase::Uri` holds no rule but gets every `SecMarker` (the number of rules `msc_rules_add*` returns counts them).
 
 ### Crates
 
