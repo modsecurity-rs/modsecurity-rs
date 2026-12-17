@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use super::api::{getvar, getvars, log, setvar};
 use super::lauxlib::{lossy, lua_tostring, mlua_error_text};
 use crate::transaction::Transaction;
+use crate::utils::system::io_reason;
 
 // The `m.*` callbacks share the transaction (the `&mut` the engine
 // passed in) through a `RefCell`. Borrow it only for the engine's reads
@@ -186,12 +187,7 @@ impl Lua {
 /// is the Lua error message.
 fn load_file(lua: &mlua::Lua, script: &str) -> Result<Function, String> {
     use std::io::Read;
-    let errfile = |what: &str, e: std::io::Error| match e.raw_os_error() {
-        Some(errno) if errno != 0 => {
-            format!("cannot {} {}: {}", what, script, crate::utils::system::strerror(errno))
-        }
-        _ => format!("cannot {} {}", what, script),
-    };
+    let errfile = |what: &str, e: std::io::Error| format!("cannot {} {}: {}", what, script, io_reason(&e));
     let mut f = std::fs::File::open(script).map_err(|e| errfile("open", e))?;
     let mut data = Vec::new();
     f.read_to_end(&mut data).map_err(|e| errfile("read", e))?;

@@ -13,7 +13,7 @@ use crate::audit_log::writer::Writer;
 use crate::audit_log::{AuditLog, Parts};
 use crate::transaction::Transaction;
 use crate::utils::shared_files::SharedFile;
-use crate::utils::system::{create_dir, strerror, strftime_local};
+use crate::utils::system::{create_dir, io_reason, strftime_local};
 
 /// Where the entry of a transaction is stored: a directory per day, in
 /// it a directory per minute, and in that a file named after the second
@@ -81,9 +81,9 @@ pub(super) fn write(
         .append(true)
         .mode(audit.file_permission())
         .open(&file_name)
-        .map_err(|e| format!("Not able to open: {}. {}", file_name, strerror(e.raw_os_error().unwrap_or(0))))?;
+        .map_err(|e| format!("Not able to open: {}. {}", file_name, io_reason(&e)))?;
     // No index line for an entry that is not in its file.
-    file.write_all(&log).map_err(|e| format!("Not able to write: {}. {}", file_name, e))?;
+    file.write_all(&log).map_err(|e| format!("Not able to write: {}. {}", file_name, io_reason(&e)))?;
     drop(file);
 
     if let Some(index) = index {

@@ -85,17 +85,13 @@ impl TmpFile {
             return;
         }
         match std::fs::remove_file(&self.path) {
-            Err(e) => {
-                let errno = e.raw_os_error().unwrap_or(0);
-                ms_dbg_opt!(
-                    debug,
-                    1,
-                    "Multipart: Failed to delete file (part) \"{}\" because {}({})",
-                    self.path,
-                    errno,
-                    modsecurity_codec::errno::strerror(errno)
-                );
-            }
+            Err(e) => ms_dbg_opt!(
+                debug,
+                1,
+                "Multipart: Failed to delete file (part) \"{}\": {}",
+                self.path,
+                modsecurity_codec::errno::io_reason(&e)
+            ),
             Ok(()) => ms_dbg_opt!(debug, 4, "Multipart: file deleted successfully (part) \"{}\"", self.path),
         }
     }

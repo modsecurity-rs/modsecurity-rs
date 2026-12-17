@@ -12,7 +12,8 @@
 //!   counterparts;
 //! - [`cnum`]: the integer a text starts with, as C's `strtoll` and
 //!   `atoll` read it;
-//! - [`errno`]: the text of an error number, as C's `strerror` gives it.
+//! - [`errno`]: the text of an error number, as C's `strerror` gives it,
+//!   and of an `io::Error`.
 //!
 //! Nothing here reads a value as a C string: a caller that must stop at a
 //! NUL byte cuts the value first ([`chars::c_str`]).

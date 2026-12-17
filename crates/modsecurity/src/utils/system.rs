@@ -5,7 +5,7 @@ use jiff::fmt::strtime;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-pub use modsecurity_codec::errno::strerror;
+pub use modsecurity_codec::errno::io_reason;
 
 /// The result of [`find_resource`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,12 +59,7 @@ pub fn create_dir(dir: &str, mode: u32) -> Result<(), String> {
     match std::fs::DirBuilder::new().mode(mode).create(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-        // What the system refused, or what never reached it (a name with
-        // a NUL byte).
-        Err(e) => {
-            let reason = e.raw_os_error().map_or_else(|| e.to_string(), strerror);
-            Err(format!("Not able to create directory: {}: {}.", dir, reason))
-        }
+        Err(e) => Err(format!("Not able to create directory: {}: {}.", dir, io_reason(&e))),
     }
 }
 

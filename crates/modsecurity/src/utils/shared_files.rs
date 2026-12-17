@@ -18,6 +18,7 @@ use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
+use crate::utils::system::io_reason;
 use rustix::fs::{FlockOperation, fcntl_lock};
 
 /// A file open for appending, shared by the handles to it.
@@ -52,7 +53,11 @@ impl Drop for FileLock<'_> {
 }
 
 fn open_append(name: &str) -> Result<File, String> {
-    OpenOptions::new().append(true).create(true).open(name).map_err(|_| format!("Failed to open file: {}", name))
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(name)
+        .map_err(|e| format!("Failed to open file: {}: {}", name, io_reason(&e)))
 }
 
 /// Whether `name` is still the path of `file`.
@@ -89,7 +94,7 @@ impl SharedFile {
             }
         }
         let _lock = FileLock::exclusive(&file);
-        let ret = (&*file).write_all(msg).map_err(|_| format!("failed to write: {}", self.name));
+        let ret = (&*file).write_all(msg).map_err(|e| format!("failed to write: {}: {}", self.name, io_reason(&e)));
         let _ = (&*file).flush();
         ret
     }
@@ -150,7 +155,10 @@ mod tests {
 
         let missing = dir.join("no/such/dir.txt");
         let missing = missing.to_str().unwrap();
-        assert_eq!(SharedFile::open(missing).unwrap_err(), format!("Failed to open file: {}", missing));
+        assert_eq!(
+            SharedFile::open(missing).unwrap_err(),
+            format!("Failed to open file: {missing}: No such file or directory")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

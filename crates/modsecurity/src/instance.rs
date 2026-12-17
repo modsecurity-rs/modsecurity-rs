@@ -379,7 +379,9 @@ mod tests {
             assert_eq!(t.intervention().map(|it| it.status), Some(403));
             t.process_logging();
         }
-        let expected = ["ModSecurity: Warning. The audit log cannot be written: failed to write: /dev/full"];
+        let expected = [
+            "ModSecurity: Warning. The audit log cannot be written: failed to write: /dev/full: No space left on device",
+        ];
         assert_eq!(*seen.lock().unwrap(), expected);
     }
 

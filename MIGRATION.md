@@ -1958,6 +1958,12 @@ marked with a comment where the code keeps it.
   destructor read the paths after the merge): the new log was closed, so
   nothing was audited, and the old file stayed open. Each writer now
   releases the files it opened.
+- **A file that cannot be used: the error says why.** C++ and, until
+  2026-12-17, this engine left the reason out of "Failed to open file"
+  (a log, an `@ipMatchFromFile` list), "failed to write" (a log) and
+  "Failed to open the unicode map file", and a multipart file that could
+  not be written. It follows the name: "Failed to open file: FILE:
+  Permission denied". *Why:* whoever reads it needs it.
 - **A parallel audit log opens the index it writes**: with both
   `SecAuditLog` and `SecAuditLog2`, the index lines go to `SecAuditLog2`,
   and C++ opens `SecAuditLog` as well: an empty file nothing is written

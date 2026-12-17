@@ -571,7 +571,10 @@ mod tests {
         let mut from = AuditLog::new();
         from.set_status(AuditLogStatus::On);
         from.set_log("/nonexistent-dir/x/audit.log");
-        assert_eq!(a.merge(&from).unwrap_err(), "Failed to open file: /nonexistent-dir/x/audit.log");
+        assert_eq!(
+            a.merge(&from).unwrap_err(),
+            "Failed to open file: /nonexistent-dir/x/audit.log: No such file or directory"
+        );
         assert!(a.writer.is_none());
 
         // ctl:auditEngine alone enables the writer.

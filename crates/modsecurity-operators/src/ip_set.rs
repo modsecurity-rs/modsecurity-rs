@@ -10,6 +10,7 @@ use std::net::IpAddr;
 
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use modsecurity_codec::chars::getline_split;
+use modsecurity_codec::errno::io_reason;
 
 /// The addresses and networks of an `@ipMatch` list.
 #[derive(Debug, Default)]
@@ -42,9 +43,7 @@ impl IpSet {
     /// Adds the entries of the file `file`.
     pub fn add_from_file(&mut self, file: &str) -> Result<(), String> {
         // A file that cannot be read completely is not used at all.
-        let Ok(content) = std::fs::read(file) else {
-            return Err(format!("Failed to open file: {}", file));
-        };
+        let content = std::fs::read(file).map_err(|e| format!("Failed to open file: {}: {}", file, io_reason(&e)))?;
         self.add_from_buffer(&content)
     }
 
@@ -394,6 +393,9 @@ mod tests {
     #[test]
     fn missing_file() {
         let mut t = IpSet::new();
-        assert_eq!(t.add_from_file("/nonexistent/ips.txt"), Err("Failed to open file: /nonexistent/ips.txt".into()));
+        assert_eq!(
+            t.add_from_file("/nonexistent/ips.txt"),
+            Err("Failed to open file: /nonexistent/ips.txt: No such file or directory".into())
+        );
     }
 }

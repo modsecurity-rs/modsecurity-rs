@@ -29,6 +29,7 @@
 use std::ops::Range;
 
 use modsecurity_codec::chars::{find, is_space};
+use modsecurity_codec::errno::io_reason;
 use modsecurity_types::{DebugSink, ms_dbg};
 
 mod content_disposition;
@@ -562,8 +563,8 @@ impl<'b> Parser<'b> {
             PartKind::Field => self.no_files_length += content.len(),
             PartKind::File { tmp_file: None } => {}
             PartKind::File { tmp_file: Some(tmp) } => {
-                if tmp.store(&self.body[content.clone()]).is_err() {
-                    let message = format!("Multipart: writing to \"{}\" failed", tmp.path());
+                if let Err(error) = tmp.store(&self.body[content.clone()]) {
+                    let message = format!("Multipart: writing to \"{}\" failed: {}", tmp.path(), io_reason(&error));
                     // The part is kept, for its file to be deleted.
                     self.part = Some(part);
                     return self.refuse(cx, 1, message, Refused::Boundary);

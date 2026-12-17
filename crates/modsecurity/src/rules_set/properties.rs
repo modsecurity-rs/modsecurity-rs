@@ -15,6 +15,7 @@ use crate::audit_log::AuditLog;
 use crate::debug_log::{DebugLog, Logger};
 use crate::phases::NUMBER_OF_PHASES;
 use crate::rules_set::exceptions::RulesExceptions;
+use crate::utils::system::io_reason;
 pub use modsecurity_body::xml::ParseXmlIntoArgs;
 use modsecurity_operators::geo_lookup::GeoDb;
 
@@ -60,8 +61,11 @@ impl ConfigUnicodeMap {
     /// (`unicode.mapping`; [`UnicodeMap::parse`] reads it). A file that
     /// cannot be read or is empty is an error.
     pub fn load(f: &str, code_page: u32) -> Result<Self, String> {
-        let fail = || format!("Failed to open the unicode map file from: {} ", f);
-        let text = std::fs::read(f).ok().filter(|text| !text.is_empty()).ok_or_else(fail)?;
+        let fail = |reason: &str| format!("Failed to open the unicode map file from: {f}: {reason}");
+        let text = std::fs::read(f).map_err(|e| fail(&io_reason(&e)))?;
+        if text.is_empty() {
+            return Err(fail("the file is empty"));
+        }
         Ok(ConfigUnicodeMap { code_page, map: Arc::new(UnicodeMap::parse(&text, code_page)) })
     }
 }
@@ -359,10 +363,10 @@ mod tests {
         let map = ConfigUnicodeMap::load(path, 9999).unwrap();
         assert_eq!((map.code_page, map.map.get(0x41)), (9999, Some(0x42)));
         std::fs::write(&file, "").unwrap();
-        let error = format!("Failed to open the unicode map file from: {path} ");
-        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error);
+        let error = |reason: &str| format!("Failed to open the unicode map file from: {path}: {reason}");
+        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error("the file is empty"));
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error);
+        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error("No such file or directory"));
     }
 
     #[test]
