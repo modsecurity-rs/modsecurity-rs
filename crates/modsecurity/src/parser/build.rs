@@ -230,10 +230,20 @@ impl Builder<'_, '_> {
     fn var(&mut self, v: &VarRef<'_>) -> Res<Variable> {
         let selector = match v.selector {
             Selector::None => VariableSelector::None,
-            Selector::Key(k) => VariableSelector::DictElement(string(k)),
-            Selector::Regex(r) => VariableSelector::Regexp(string(r)),
+            Selector::Key(k) => VariableSelector::DictElement(self.utf8(v.name, k)?),
+            Selector::Regex(r) => VariableSelector::Regexp(self.utf8(v.name, r)?),
         };
         self.new_var(v.name, selector)
+    }
+
+    /// The key or the regular expression of a target, which must be
+    /// UTF-8: keys are compared as text, and a byte that is not of a UTF-8
+    /// character would be replaced with U+FFFD, a key no request has.
+    fn utf8(&mut self, name: &str, t: Text<'_>) -> Res<String> {
+        match std::str::from_utf8(&t.bytes()) {
+            Ok(text) => Ok(text.to_string()),
+            Err(_) => self.fail(&format!("The key of {name}:{} is not UTF-8", string(t))),
+        }
     }
 
     fn new_var(&mut self, name: &str, selector: VariableSelector) -> Res<Variable> {

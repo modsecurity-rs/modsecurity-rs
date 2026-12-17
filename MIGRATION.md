@@ -227,6 +227,16 @@ marked with a comment where the code keeps it.
   are of that form. Regression tests: `unicode_map::tests::entries` and
   `pages` (modsecurity-transformations),
   `rules_set::properties::tests::unicode_map_file`.
+- **A target key that is not UTF-8 is a load error** (2026-12-17). *C++
+  and before:* in a rules file that is not UTF-8 (`ARGS:caf\xe9` in
+  Latin-1), each byte of the key or the regular expression of a target
+  that is not of a UTF-8 character was replaced with U+FFFD, without a
+  word: the rule loaded and never saw the key it names. *Now:* the
+  configuration is refused, with `The key of ARGS:caf� is not UTF-8`;
+  the same in `!ARGS:...`, `ARGS:/regex/` and a macro (`%{ARGS.key}`).
+  *Why:* the owner chose an error over a rule that silently never
+  matches; keys are text all through the engine. Regression test:
+  `parser::tests::a_target_key_that_is_not_utf8_is_refused`.
 - **The spaces before the code page of `SecUnicodeMapFile` are not
   part of the file name** (2026-12-17). *C++ and before:* the value was
   split at each space and the file name put back together without the

@@ -1238,3 +1238,24 @@ fn audit_log_encryption_without_the_feature() {
         assert!(err.contains("not compiled with audit log encryption support"), "{err}");
     }
 }
+
+/// A target whose key or regular expression is not UTF-8 is refused.
+/// Before, each byte that is not of a UTF-8 character was replaced with
+/// U+FFFD without a word, and the rule never saw the key it names.
+#[test]
+fn a_target_key_that_is_not_utf8_is_refused() {
+    let load = |rules: &[u8]| {
+        let mut b = crate::rules_set::RulesBuilder::new();
+        b.load_bytes(rules, "test").map(|_| ()).map_err(|e| e.to_string())
+    };
+    assert_eq!(load(b"SecRule ARGS:caf\xc3\xa9 \"@rx x\" \"id:1,phase:1,pass\"\n"), Ok(()));
+    for rule in [
+        &b"SecRule ARGS:caf\xe9 \"@rx x\" \"id:1,phase:1,pass\"\n"[..],
+        b"SecRule ARGS:/caf\xe9/ \"@rx x\" \"id:1,phase:1,pass\"\n",
+        b"SecRule ARGS|!ARGS:caf\xe9 \"@rx x\" \"id:1,phase:1,pass\"\n",
+        b"SecAction \"id:1,phase:1,pass,setvar:tx.a=%{ARGS.caf\xe9}\"\n",
+    ] {
+        let error = load(rule).unwrap_err();
+        assert!(error.contains("is not UTF-8"), "{}: {error}", String::from_utf8_lossy(rule));
+    }
+}
