@@ -14,7 +14,7 @@ use crate::rules_set::properties::{
     RuleEngine, RulesSetProperties, parse_config_number, parse_octal_mode,
 };
 use crate::utils::https_client::{self, Request};
-use crate::utils::string::{getline_split, parse_digits};
+use crate::utils::string::parse_digits;
 use crate::utils::system::{expand_env, find_resource};
 
 /// The value of a setting directive, as its effect gets it.
@@ -488,20 +488,18 @@ impl Builder<'_, '_> {
         self.fail(NO_AUDIT_LOG_ENCRYPTION)
     }
 
-    /// `SecUnicodeMapFile <file> <code page>`
+    /// `SecUnicodeMapFile <file> <code page>`: the code page is the last
+    /// word, and the spaces before it are not part of the file name.
     fn unicode_map_file(&mut self, v: &str) -> Res<()> {
-        let mut param: Vec<String> =
-            getline_split(v.as_bytes(), b' ').map(|p| String::from_utf8_lossy(p).into_owned()).collect();
-        if param.len() <= 1 {
+        let Some((f, last)) = v.trim_end_matches(' ').rsplit_once(' ') else {
             return self.fail(&format!("Failed to process unicode map, missing parameter: {} ", v));
-        }
-        let last = param.pop().unwrap_or_default();
+        };
+        let f = f.trim_end_matches(' ');
         let Some(num) = last.parse::<u32>().ok().filter(|_| last.bytes().all(|c| c.is_ascii_digit())) else {
             return self
                 .fail(&format!("Failed to process unicode map, last parameter is expected to be a number: {} ", last));
         };
-        let f = param.join(" ");
-        let lookup = find_resource(&f, &self.file_name());
+        let lookup = find_resource(f, &self.file_name());
         let Some(file) = lookup.path else {
             return self.fail(&format!("Failed to locate the unicode map file from: {} {}", f, lookup.looked_at));
         };
@@ -621,6 +619,10 @@ mod unicode_map_tests {
                 .map(|_| rules.properties.unicode_map.as_ref().unwrap().code_page)
         };
         assert_eq!(load("20127").ok(), Some(20127));
+        // Spaces between the file and the code page are not part of the
+        // file name; before, `a.map  20127` looked for `a.map `.
+        assert_eq!(load(" 20127").ok(), Some(20127));
+        assert_eq!(load("   20127").ok(), Some(20127));
         // C++ reads the longest floating point prefix of each of these.
         for code_page in ["20127x", "20127.0", "2.0127e4", "+20127", "-1", "0x4e9f", "4294967296"] {
             assert!(load(code_page).is_err(), "{code_page}");

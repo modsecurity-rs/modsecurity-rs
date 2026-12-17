@@ -227,6 +227,15 @@ marked with a comment where the code keeps it.
   are of that form. Regression tests: `unicode_map::tests::entries` and
   `pages` (modsecurity-transformations),
   `rules_set::properties::tests::unicode_map_file`.
+- **The spaces before the code page of `SecUnicodeMapFile` are not
+  part of the file name** (2026-12-17). *C++ and before:* the value was
+  split at each space and the file name put back together without the
+  last word, so `SecUnicodeMapFile unicode.mapping  20127` (two spaces)
+  looked for `unicode.mapping ` and failed to load. *Now:* the code page
+  is the last word, and the spaces before it end the file name. A space
+  inside the file name is kept. *Why:* the grammar takes any number of
+  spaces there. Regression test:
+  `parser::settings::unicode_map_tests::code_page`.
 - **A `SecUnicodeMapFile` that fails to load sets nothing**: the load
   reports its error as before. Before, and in C++, the rule set was left
   with the code page and a map of the four full stops only, which a
