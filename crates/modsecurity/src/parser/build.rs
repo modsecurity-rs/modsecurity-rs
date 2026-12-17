@@ -18,7 +18,7 @@ use crate::actions::seclang::{ParsedAction, RuleActions, other, split_actions};
 use crate::actions::{self};
 use crate::audit_log::AuditLogStatus;
 use crate::lua::Lua;
-use crate::operators::operator::{RuleOperator, instantiate_with_param};
+use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Position, Res};
 use crate::parser::syntax::{
     self, ActionKind, Directive, Modifier, Piece, Selector, SetVarOp, Target, Text, UpdateBy, VarRef,
@@ -30,7 +30,7 @@ use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
 use crate::variables::variable::{Targets, Variable};
 use crate::variables::{VariableError, WrittenKey, new_variable};
-use modsecurity_operators::{SecLangOperator, seclang_operator};
+use modsecurity_operators::{OperatorSpec, SecLangOperator, seclang_operator};
 
 /// Loads the configuration `data`, read from the file `file` (an index in
 /// the driver's file names): each statement is applied before the next is
@@ -282,7 +282,7 @@ impl Builder<'_, '_> {
     // -----------------------------------------------------------------------
 
     fn operator(&mut self, o: &syntax::Operator<'_>) -> Res<RuleOperator> {
-        let (name, param) = match o.name.map(seclang_operator) {
+        let (op, param) = match o.name.map(seclang_operator) {
             // A bare parameter is a regular expression.
             None => {
                 if o.param.is_empty() {
@@ -294,7 +294,7 @@ impl Builder<'_, '_> {
                 if raw.first() == Some(&b'@') && raw.get(1).is_some_and(u8::is_ascii_alphabetic) {
                     return self.fail(&format!("Unknown operator: {}", string(o.raw)));
                 }
-                ("rx", self.run_time_string(&o.param)?)
+                (OperatorSpec::rx(), self.run_time_string(&o.param)?)
             }
             Some(None) => {
                 return self.fail(&format!("Unknown operator: @{}", o.name.unwrap_or("")));
@@ -319,15 +319,13 @@ impl Builder<'_, '_> {
                 } else {
                     self.param(o, &o.param)?
                 };
-                (op.name, param)
+                (op, param)
             }
         };
-        let o2 = match instantiate_with_param(name, &param, &self.file_name()) {
-            None => return self.fail(&format!("Unknown operator: {}", name)),
-            Some(Err(error)) => return self.fail(&error),
-            Some(Ok(o2)) => o2,
-        };
-        Ok(RuleOperator::new(o2, param, o.negated))
+        match operator::build(op, &param, &self.file_name()) {
+            Ok(op) => Ok(RuleOperator::new(op, param, o.negated)),
+            Err(error) => self.fail(&error),
+        }
     }
 
     // -----------------------------------------------------------------------

@@ -326,15 +326,13 @@ fn fold(steps: &[Step], reports: &[RuleReport]) -> Option<Vec<Step>> {
     };
 
     let folded = (0..steps.len()).filter(|&at| stays(at)).map(|at| match (&steps[at], outcomes[at]) {
-        (Step::Rule { rule, .. }, Some(Outcome::AlwaysMatches { writes, skips_to, skips_next, pass })) => {
-            Step::Assign {
-                rule: rule.clone(),
-                writes: writes.clone(),
-                skip_after: skips_to.as_deref().map(Arc::from),
-                skip: skipped(at, skips_to, *skips_next),
-                pass: *pass,
-            }
-        }
+        (Step::Rule { rule, .. }, Some(Outcome::AlwaysMatches { writes, skip_after, skip, pass })) => Step::Assign {
+            rule: rule.clone(),
+            writes: writes.clone(),
+            skip_after: skip_after.as_deref().map(Arc::from),
+            skip: skipped(at, skip_after, *skip),
+            pass: *pass,
+        },
         (step, _) => step.clone(),
     });
     Some(folded.collect())
@@ -359,25 +357,52 @@ impl Step {
         if let Some(by) = by {
             return Step::Removed { rule: rule.clone(), by };
         }
-        let mut chain: Vec<Link> = rule.chain().map(|r| Link::compile(r, rules)).collect();
-        let first = &chain[0];
-        let own = rule.actions().after_tags().iter();
-        let keeps_matched_bytes = own
-            .chain(first.default_actions.iter().map(|a| &**a))
-            .chain(first.update_actions.iter().map(|a| &**a))
-            .any(|a| matches!(a, RuleAction::Sanitize(s) if s.keeps_matched_bytes()));
-        let removed = ex.removes_score_of(rule);
-        for link in &mut chain {
-            link.keeps_matched_bytes = keeps_matched_bytes;
-            link.score.id = rule.id();
-            link.score.removed = removed;
+        let of_chain = OfChain::compile(rule, rules);
+        let chain = rule.chain().map(|r| Link::compile(r, &of_chain, rules)).collect();
+        Step::Rule { rule: rule.clone(), chain }
+    }
+}
+
+/// The `setvar`s of a rule, in the order they run ([`Link::set_vars`]).
+fn set_vars<'a>(
+    defaults: &'a [Arc<RuleAction>],
+    rule: &'a Rule,
+    updates: &'a [Arc<RuleAction>],
+) -> impl Iterator<Item = &'a SetVar> + use<'a> {
+    let of = |actions: &'a [Arc<RuleAction>]| {
+        actions.iter().filter_map(|a| match &**a {
+            RuleAction::SetVar(set_var) => Some(set_var),
+            _ => None,
+        })
+    };
+    of(defaults).chain(rule.actions().set_vars()).chain(of(updates))
+}
+
+/// What the first rule of a chain says for all of its rules.
+struct OfChain {
+    /// [`Link::keeps_matched_bytes`].
+    keeps_matched_bytes: bool,
+    /// The id of the rule.
+    id: Option<Id>,
+    /// Whether a directive removes the scores the chain sets.
+    score_removed: bool,
+}
+
+impl OfChain {
+    fn compile(first: &Rule, rules: &RulesBuilder) -> OfChain {
+        let (defaults, ex) = (&rules.properties.default_actions[first.phase().index()], &rules.properties.exceptions);
+        let added = defaults.actions.iter().chain(ex.added_actions(first.id())).map(|a| &**a);
+        OfChain {
+            keeps_matched_bytes: (first.actions().after_tags().iter().chain(added))
+                .any(|a| matches!(a, RuleAction::Sanitize(s) if s.keeps_matched_bytes())),
+            id: first.id(),
+            score_removed: ex.removes_score_of(first),
         }
-        Step::Rule { rule: rule.clone(), chain: chain.into() }
     }
 }
 
 impl Link {
-    pub(crate) fn compile(rule: &Rule, rules: &RulesBuilder) -> Link {
+    fn compile(rule: &Rule, of_chain: &OfChain, rules: &RulesBuilder) -> Link {
         let transformations = Self::transformations(rule, rules);
         let skips_plain = matches!(rule.kind(), RuleKind::SecRule(r)
             if !r.operator.is_negated() && r.operator.op.never_matches_plain())
@@ -407,12 +432,16 @@ impl Link {
             defaults.actions.iter().cloned().partition(|a| a.is_disruptive());
         // A `setvar` runs on every match, as the rule's own do.
         let is_set_var = |a: &Arc<RuleAction>| matches!(**a, RuleAction::SetVar(_));
-        let (default_set_vars, default_actions) = default_actions.into_iter().partition(is_set_var);
+        let (default_set_vars, default_actions): (Vec<_>, Vec<_>) = default_actions.into_iter().partition(is_set_var);
         let (update_set_vars, update_actions): (Vec<_>, Vec<_>) =
             ex.added_actions(rule.id()).iter().cloned().partition(is_set_var);
         let replaced = Replaced::by(&update_actions);
 
-        let mut link = Link {
+        let added = || default_actions.iter().chain(&update_actions).map(|a| &**a);
+        let selects_a_record = added().chain(rule.actions().after_tags()).any(RuleAction::selects_a_record);
+        let sets_a_score = set_vars(&default_set_vars, rule, &update_set_vars).any(SetVar::sets_a_score);
+
+        Link {
             transformations,
             transformation_path,
             targets,
@@ -424,29 +453,18 @@ impl Link {
             update_actions,
             update_set_vars,
             replaced,
-            selects_a_record: false,
-            keeps_matched_bytes: false,
+            selects_a_record,
+            keeps_matched_bytes: of_chain.keeps_matched_bytes,
             skips_plain,
-            score: Score::default(),
-        };
-        let set = link.set_vars(rule).any(SetVar::sets_a_score);
-        link.score.set = set;
-        let selects = link.added_actions().chain(rule.actions().after_tags()).any(RuleAction::selects_a_record);
-        link.selects_a_record = selects;
-        link
+            score: Score { set: sets_a_score, id: of_chain.id, removed: of_chain.score_removed },
+        }
     }
 
     /// The `setvar`s that run on every match of `rule` (the rule of this
     /// plan), in the order they run: the ones of `SecDefaultAction`, the
     /// rule's own, then the ones of `SecRuleUpdateActionById`.
     pub(crate) fn set_vars<'a>(&'a self, rule: &'a Rule) -> impl Iterator<Item = &'a SetVar> + use<'a> {
-        let of = |actions: &'a [Arc<RuleAction>]| {
-            actions.iter().filter_map(|a| match &**a {
-                RuleAction::SetVar(set_var) => Some(set_var),
-                _ => None,
-            })
-        };
-        of(&self.default_set_vars).chain(rule.actions().set_vars()).chain(of(&self.update_set_vars))
+        set_vars(&self.default_set_vars, rule, &self.update_set_vars)
     }
 
     /// What the rule set adds to the actions of the rule that are not

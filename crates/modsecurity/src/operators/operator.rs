@@ -6,7 +6,9 @@ use std::borrow::Cow;
 
 use modsecurity_native::regex::MatchError;
 pub use modsecurity_operators::Param;
-use modsecurity_operators::{Context, ResourceLookup, Resources};
+use modsecurity_operators::{
+    Build, Context, EngineOperator, OperatorSpec, ResourceLookup, Resources, SecLangOperator, seclang_operator,
+};
 
 use crate::operators::inspect_file::InspectFile;
 use crate::rule::Rule;
@@ -182,19 +184,24 @@ impl RuleOperator {
 /// names; `file` is the configuration file of the rule. `None` when there
 /// is no such operator, `Some(Err(message))` when it cannot be built.
 pub fn instantiate(op: &str, param_str: &str, file: &str) -> Option<Result<Operator, String>> {
-    instantiate_with_param(op, &RunTimeString::from_text(param_str), file)
+    if let Some(SecLangOperator::Supported(op)) = seclang_operator(op) {
+        return Some(build(op, &RunTimeString::from_text(param_str), file));
+    }
+    // `noMatch`, of the unit suite.
+    let built = modsecurity_operators::instantiate(op, Param::from_text(param_str), file, &EngineResources)?;
+    Some(built.map(Operator::Matcher))
 }
 
-/// Like [`instantiate`] but with an already parsed (possibly macro bearing)
-/// parameter, as built by the configuration parser.
-pub fn instantiate_with_param(op: &str, param: &RunTimeString, file: &str) -> Option<Result<Operator, String>> {
+/// Builds the operator `op` of a rule of the configuration file `file`,
+/// with the parameter `param`.
+pub(crate) fn build(op: &OperatorSpec, param: &RunTimeString, file: &str) -> Result<Operator, String> {
     let param = Param::new(param.text().into_owned(), param.contains_macro());
-    Some(match op.to_ascii_lowercase().as_str() {
-        "inspectfile" => InspectFile::new(param, file).map(Operator::InspectFile),
+    match op.build {
+        Build::Operator(build) => build(param, file, &EngineResources).map(Operator::Matcher),
+        Build::Engine(EngineOperator::InspectFile) => InspectFile::new(param, file).map(Operator::InspectFile),
         // Without a parameter (the parser refuses one).
-        "verifychallenge" => Ok(Operator::VerifyChallenge),
-        name => modsecurity_operators::instantiate(name, param, file, &EngineResources)?.map(Operator::Matcher),
-    })
+        Build::Engine(EngineOperator::VerifyChallenge) => Ok(Operator::VerifyChallenge),
+    }
 }
 
 /// How the matchers get files and URLs: the engine's resource lookup and

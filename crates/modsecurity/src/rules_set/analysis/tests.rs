@@ -27,7 +27,7 @@ fn show(outcome: &Outcome) -> String {
         Outcome::Kept => "kept".to_string(),
         Outcome::NeverMatches => "never".to_string(),
         Outcome::Skipped => "skipped".to_string(),
-        Outcome::AlwaysMatches { writes, skips_to, skips_next, .. } => {
+        Outcome::AlwaysMatches { writes, skip_after, skip, .. } => {
             let mut text = "always".to_string();
             for write in writes {
                 let key = String::from_utf8_lossy(&write.key);
@@ -36,11 +36,11 @@ fn show(outcome: &Outcome) -> String {
                     None => text += &format!(" !{key}"),
                 }
             }
-            if let Some(marker) = skips_to {
+            if let Some(marker) = skip_after {
                 text += &format!(" >{marker}");
             }
-            if *skips_next > 0 {
-                text += &format!(" +{skips_next}");
+            if *skip > 0 {
+                text += &format!(" +{skip}");
             }
             text
         }
@@ -1309,7 +1309,7 @@ fn crs_counts(rules: &Rules, report: &Report) -> CrsCounts {
         let effects = Effects::of(&links(rule, chain));
         match first.tx_read() {
             Some(TxRead::Value(key))
-                if key.eq_ignore_ascii_case("detection_paranoia_level") && effects.marker.is_some() =>
+                if key.eq_ignore_ascii_case("detection_paranoia_level") && effects.skip_after.is_some() =>
             {
                 counts.checks.count(&report.outcome)
             }

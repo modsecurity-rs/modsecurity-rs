@@ -187,11 +187,6 @@ use crate::variables::variable::{TxRead, Variable};
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// The operators a rule is decided with: their result depends on the value
-/// and the parameter only (by [`Operator::name`]).
-const CONSTANT_OPERATORS: [&str; 11] =
-    ["Eq", "Lt", "Le", "Gt", "Ge", "StrEq", "Within", "Contains", "BeginsWith", "EndsWith", "Rx"];
-
 /// What is known of a key of `TX` at a point of the evaluation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
@@ -244,6 +239,24 @@ impl TxState {
         if !self.unknown_prefixes.iter().any(|known| prefix.starts_with(known)) {
             self.unknown_prefixes.retain(|other| !other.starts_with(&prefix));
             self.unknown_prefixes.push(prefix);
+        }
+    }
+
+    /// Makes every key the rules of `chain` may write unknown: they may
+    /// match or not.
+    fn forget_writes(&mut self, chain: &[RuleLink<'_>]) {
+        for &(rule, link) in chain {
+            for key in set_vars((rule, link)).filter(|s| s.destination() == Destination::Tx).map(SetVar::key) {
+                match key.contains_macro() {
+                    true => self.forget_prefix(key.literal_prefix()),
+                    false => self.set(key.literal_prefix(), Value::Unknown),
+                }
+            }
+            if rule.has_capture() {
+                for group in b'0'..=b'9' {
+                    self.set(&[group], Value::Unknown);
+                }
+            }
         }
     }
 
@@ -311,9 +324,9 @@ pub enum Outcome {
         /// Its writes to `TX`, in order.
         writes: Vec<Write>,
         /// Its `skipAfter` marker.
-        skips_to: Option<String>,
+        skip_after: Option<String>,
         /// The count of its `skip` (0 without one).
-        skips_next: usize,
+        skip: usize,
         /// It has a `pass`, which drops a pending intervention when the
         /// rule engine is `On`.
         pass: bool,
@@ -536,8 +549,10 @@ pub(crate) fn analyze_plan(
         };
         lints.push(Lint::NeverRuns { rule: report.rule.clone(), reason });
     }
-    let tx_keys = lint_rules(plan, &mut lints);
-    Report { phases, lints, end, tx_keys }
+    lints.extend(lint_chains(plan));
+    let tx_use = TxUse::of(plan);
+    lints.extend(tx_use.unwritten());
+    Report { phases, lints, end, tx_keys: tx_use.keys() }
 }
 
 /// A rule of a chain with its plan.
@@ -579,14 +594,16 @@ enum Removal {
     ScoresOfIds(RangeInclusive<Id>),
 }
 
-/// Whether `rule` has the tag `name`, as `Rule::has_expanded_tag` finds it
-/// in a transaction: `certainly` leaves out the tags with macros, which
-/// otherwise count as any name.
-fn has_tag(rule: &Rule, name: &str, certainly: bool) -> bool {
-    rule.actions().tags().any(|tag| match tag.string.contains_macro() {
-        true => !certainly,
-        false => *tag.string.text() == *name.as_bytes(),
-    })
+/// Whether `rule` has the tag `name` in every transaction, as
+/// `Rule::has_expanded_tag` finds it.
+fn has_tag(rule: &Rule, name: &str) -> bool {
+    rule.actions().tags().any(|tag| !tag.string.contains_macro() && *tag.string.text() == *name.as_bytes())
+}
+
+/// Whether `rule` has the tag `name` in some transaction: one with macros
+/// may be any name.
+fn may_have_tag(rule: &Rule, name: &str) -> bool {
+    has_tag(rule, name) || rule.actions().tags().any(|tag| tag.string.contains_macro())
 }
 
 impl Removal {
@@ -610,22 +627,26 @@ impl Removal {
         removals
     }
 
-    /// Whether it removes the rule `first` (the first of its chain), as
-    /// `eval::phase` asks: `certainly` in every transaction it ran in,
-    /// otherwise in some.
-    fn removes(&self, first: &Rule, certainly: bool) -> bool {
+    /// Whether it removes the rule `first` (the first of its chain) in
+    /// every transaction it ran in, as `eval::phase` asks.
+    fn removes(&self, first: &Rule) -> bool {
         match self {
             Removal::Ids(ids) => first.id().is_some_and(|id| ids.contains(&id)),
-            Removal::Tag(tag) => has_tag(first, tag, certainly),
+            Removal::Tag(tag) => has_tag(first, tag),
             Removal::TargetsOfId(_) | Removal::TargetsOfTag(_) | Removal::ScoresOfIds(_) => false,
         }
+    }
+
+    /// Whether it removes the rule `first` in some transaction.
+    fn may_remove(&self, first: &Rule) -> bool {
+        self.removes(first) || matches!(self, Removal::Tag(tag) if may_have_tag(first, tag))
     }
 
     /// Whether it may remove a target of a rule of `chain`.
     fn removes_targets(&self, chain: &[RuleLink<'_>]) -> bool {
         match self {
             Removal::TargetsOfId(id) => chain.iter().any(|(rule, _)| rule.id() == Some(*id)),
-            Removal::TargetsOfTag(tag) => chain.iter().any(|(rule, _)| has_tag(rule, tag, false)),
+            Removal::TargetsOfTag(tag) => chain.iter().any(|(rule, _)| may_have_tag(rule, tag)),
             Removal::Ids(_) | Removal::Tag(_) | Removal::ScoresOfIds(_) => false,
         }
     }
@@ -657,7 +678,7 @@ struct Effects<'a> {
     disrupts: bool,
     /// The marker it skips after: of the `skipAfter`s of its chain, the
     /// one that runs last.
-    marker: Option<&'a str>,
+    skip_after: Option<&'a str>,
     /// The count of the `skip` that runs last.
     skip: usize,
     /// It has a `pass`.
@@ -666,7 +687,7 @@ struct Effects<'a> {
 
 impl<'a> Effects<'a> {
     fn of(chain: &[RuleLink<'a>]) -> Self {
-        let mut effects = Effects { lua: false, allow: false, disrupts: false, marker: None, skip: 0, pass: false };
+        let mut effects = Effects { lua: false, allow: false, disrupts: false, skip_after: None, skip: 0, pass: false };
         for &(rule, _) in chain {
             let inspects_file = rule.as_sec_rule().is_some_and(|r| matches!(r.operator.op, Operator::InspectFile(_)));
             effects.lua |= inspects_file || matches!(rule.kind(), RuleKind::SecRuleScript(_));
@@ -677,7 +698,7 @@ impl<'a> Effects<'a> {
                 match a {
                     RuleAction::Exec(_) => effects.lua = true,
                     RuleAction::Allow(_) => effects.allow = true,
-                    RuleAction::SkipAfter(skip_after) => effects.marker = Some(skip_after.marker()),
+                    RuleAction::SkipAfter(skip_after) => effects.skip_after = Some(skip_after.marker()),
                     RuleAction::Skip(skip) => effects.skip = skip.count(),
                     // `block` is the disruptive action of `SecDefaultAction`.
                     RuleAction::Block(_) => {
@@ -832,14 +853,13 @@ fn fold_set_var(set_var: &SetVar, tx: &mut TxState) -> Result<Write, Undecidable
     Ok(Write { key: key.to_vec(), value })
 }
 
-/// The operator of `sec_rule` when a rule can be decided with it: one of
-/// [`CONSTANT_OPERATORS`] with a parameter without macros.
+/// The operator of `sec_rule` when a rule can be decided with it: one
+/// whose result depends on the value only, with a parameter without macros.
 fn constant_operator(sec_rule: &SecRule) -> Result<&dyn modsecurity_operators::Operator, Undecidable> {
     let operator = &sec_rule.operator;
     match &operator.op {
         Operator::Matcher(op)
-            if CONSTANT_OPERATORS.contains(&op.name())
-                && !operator.param.as_ref().is_some_and(RunTimeString::contains_macro) =>
+            if op.depends_on_value_only() && !operator.param.as_ref().is_some_and(RunTimeString::contains_macro) =>
         {
             Ok(&**op)
         }
@@ -913,25 +933,25 @@ fn join_into(to: &mut Option<Config>, config: Config) {
 }
 
 /// A way the evaluation may be at a step without evaluating it: skipping
-/// to `marker` (which comes first, as in `eval::phase`), then `skip` more
-/// rules. Without either it goes on with the next step.
+/// to the marker `skip_after` (which comes first, as in `eval::phase`),
+/// then `skip` more rules. Without either it goes on with the next step.
 #[derive(Debug, Clone)]
 struct Path {
-    marker: Option<String>,
+    skip_after: Option<String>,
     skip: usize,
     config: Config,
 }
 
-/// Adds `path` to `paths`: paths that skip alike are one.
 impl Path {
     /// Whether the path skips nothing more: it goes on with the next step.
     fn has_landed(&self) -> bool {
-        self.marker.is_none() && self.skip == 0
+        self.skip_after.is_none() && self.skip == 0
     }
 }
 
+/// Adds `path` to `paths`: paths that skip alike are one.
 fn add_path(paths: &mut Vec<Path>, path: Path) {
-    match paths.iter_mut().find(|p| p.marker == path.marker && p.skip == path.skip) {
+    match paths.iter_mut().find(|p| p.skip_after == path.skip_after && p.skip == path.skip) {
         Some(same) => same.config.join(path.config),
         None => paths.push(path),
     }
@@ -981,8 +1001,8 @@ impl Walk<'_> {
             let (rule, chain) = match step {
                 Step::Marker { name } => {
                     for path in &mut self.skipping {
-                        if path.marker.as_deref() == Some(name.as_str()) {
-                            path.marker = None;
+                        if path.skip_after.as_deref() == Some(name.as_str()) {
+                            path.skip_after = None;
                         }
                     }
                     self.land();
@@ -994,7 +1014,7 @@ impl Walk<'_> {
                 Step::Assign { .. } => continue,
             };
             // A `skip` counts the rule, removed by a directive or not.
-            for path in self.skipping.iter_mut().filter(|path| path.marker.is_none()) {
+            for path in self.skipping.iter_mut().filter(|path| path.skip_after.is_none()) {
                 path.skip -= 1;
             }
             match chain {
@@ -1018,10 +1038,10 @@ impl Walk<'_> {
         let paths: Vec<Path> = self.skipping.drain(..).chain(self.ended.drain(..)).collect();
         for mut path in paths {
             path.skip = 0;
-            if path.marker.as_deref().is_some_and(|marker| !has_marker(marker)) {
-                path.marker = None;
+            if path.skip_after.as_deref().is_some_and(|marker| !has_marker(marker)) {
+                path.skip_after = None;
             }
-            match path.marker {
+            match path.skip_after {
                 Some(_) => add_path(&mut self.skipping, path),
                 None => join_into(&mut self.live, path.config),
             }
@@ -1042,7 +1062,7 @@ impl Walk<'_> {
     /// after it.
     fn step(&mut self, rule: &Rule, chain: &[RuleLink<'_>]) -> RuleReport {
         let may_remove: BTreeSet<usize> =
-            (0..self.removals.len()).filter(|&i| self.removals[i].removes(rule, false)).collect();
+            (0..self.removals.len()).filter(|&i| self.removals[i].may_remove(rule)).collect();
         let removable = !may_remove.is_empty();
         let report = |outcome| RuleReport { rule: RuleRef::of(rule), outcome, removable };
 
@@ -1052,7 +1072,7 @@ impl Walk<'_> {
         // The evaluation is only here because one of these removals ran,
         // and each of them removes this rule.
         if let Some(only_if) = &config.only_if
-            && only_if.iter().all(|&i| self.removals[i].removes(rule, true))
+            && only_if.iter().all(|&i| self.removals[i].removes(rule))
         {
             self.live = Some(config);
             return report(Outcome::Skipped);
@@ -1070,8 +1090,9 @@ impl Walk<'_> {
             true => Err(Undecidable),
             false => self.run(chain, &mut after, &mut writes),
         };
-        let skips = |config: Config| Path { marker: effects.marker.map(str::to_string), skip: effects.skip, config };
-        let goes_on = |config: Config| Path { marker: None, skip: 0, config };
+        let skips =
+            |config: Config| Path { skip_after: effects.skip_after.map(str::to_string), skip: effects.skip, config };
+        let goes_on = |config: Config| Path { skip_after: None, skip: 0, config };
 
         let (outcome, paths) = match decided {
             // Not evaluating it is the same.
@@ -1079,8 +1100,8 @@ impl Walk<'_> {
             Ok(true) if actions_fold(chain) => {
                 let outcome = Outcome::AlwaysMatches {
                     writes,
-                    skips_to: effects.marker.map(str::to_string),
-                    skips_next: effects.skip,
+                    skip_after: effects.skip_after.map(str::to_string),
+                    skip: effects.skip,
                     pass: effects.pass,
                 };
                 let mut paths = vec![skips(Config { tx: after, only_if: config.only_if.clone() })];
@@ -1095,20 +1116,7 @@ impl Walk<'_> {
                 if effects.lua || effects.allow {
                     tx = TxState::unknown();
                 } else {
-                    for &(rule, link) in chain {
-                        for set_var in set_vars((rule, link)).filter(|s| s.destination() == Destination::Tx) {
-                            let key = set_var.key();
-                            match key.contains_macro() {
-                                true => tx.forget_prefix(key.literal_prefix()),
-                                false => tx.set(key.literal_prefix(), Value::Unknown),
-                            }
-                        }
-                        if rule.has_capture() {
-                            for group in b'0'..=b'9' {
-                                tx.set(&[group], Value::Unknown);
-                            }
-                        }
-                    }
+                    tx.forget_writes(chain);
                 }
                 self.allowed |= effects.allow;
                 // What it removes, it removes for the rules after it. (A
@@ -1117,7 +1125,7 @@ impl Walk<'_> {
                 self.interceptable |= effects.disrupts;
                 let after = Config { tx, only_if: config.only_if };
                 let mut paths = vec![goes_on(after.clone())];
-                if effects.marker.is_some() || effects.skip > 0 {
+                if effects.skip_after.is_some() || effects.skip > 0 {
                     paths.push(skips(after));
                 }
                 (Outcome::Kept, paths)
@@ -1216,105 +1224,142 @@ impl Walk<'_> {
     }
 }
 
-/// The lints that need no walk: `TX` keys read and never written,
-/// markers that do not exist, chains that no rule continues. Returns the
-/// `TX` keys the rules name with a literal key (read, in a macro, or
-/// written), in lower case.
-fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) -> BTreeSet<Vec<u8>> {
-    let steps = || Phase::ALL.iter().flat_map(|&phase| plan.for_phase(phase));
-    let markers: BTreeSet<&str> = steps()
+/// The steps of all the phases.
+fn steps(plan: &Plan) -> impl Iterator<Item = &Step> {
+    Phase::ALL.iter().flat_map(|&phase| plan.for_phase(phase))
+}
+
+/// The rules that run of all the phases, each with the links of its chain.
+fn chains(plan: &Plan) -> impl Iterator<Item = (&Rule, Vec<RuleLink<'_>>)> {
+    steps(plan).filter_map(|step| match step {
+        Step::Rule { rule, chain } => Some((&**rule, links(rule, chain))),
+        _ => None,
+    })
+}
+
+/// The chains that no rule continues, and the markers that do not exist.
+fn lint_chains(plan: &Plan) -> Vec<Lint> {
+    let markers: BTreeSet<&str> = steps(plan)
         .filter_map(|step| match step {
             Step::Marker { name } => Some(name.as_str()),
             _ => None,
         })
         .collect();
-
-    // The keys written (in lower case), and the prefixes of the keys
-    // written with macros.
-    let mut written: BTreeSet<Vec<u8>> = BTreeSet::new();
-    let mut written_prefixes: Vec<Vec<u8>> = Vec::new();
-    // A script may write any key.
-    let mut lua = false;
-    // The keys read, with the rules that read them, in order.
-    let mut read: Vec<(Vec<u8>, String, Vec<RuleRef>)> = Vec::new();
-
-    for step in steps() {
-        let Step::Rule { rule, chain } = step else { continue };
-        let first = &**rule;
-        let chain = links(first, chain);
-        lua |= Effects::of(&chain).lua;
-        let mut reads = |variable: &Variable| {
-            let Some(TxRead::Value(key) | TxRead::Count(key)) = variable.tx_read() else { return };
-            let lower = key.as_bytes().to_ascii_lowercase();
-            let readers = match read.iter().position(|(k, ..)| *k == lower) {
-                Some(at) => &mut read[at].2,
-                None => {
-                    read.push((lower, key.to_string(), Vec::new()));
-                    &mut read.last_mut().expect("just pushed").2
-                }
-            };
-            let reader = RuleRef::of(first);
-            if readers.last() != Some(&reader) {
-                readers.push(reader);
-            }
-        };
+    let mut lints = Vec::new();
+    for (first, chain) in chains(plan) {
         for &(rule, link) in &chain {
             if rule.has_chain_action() && rule.next_in_chain().is_none() {
                 lints.push(Lint::OpenChain { rule: RuleRef::of(first) });
             }
-            let mut strings: Vec<&RunTimeString> = Vec::new();
-            if let Some(sec_rule) = rule.as_sec_rule() {
-                sec_rule.variables.iter().chain(link.added_targets.iter().map(|v| &**v)).for_each(&mut reads);
-                strings.extend(&sec_rule.operator.param);
-            }
-            for set_var in set_vars((rule, link)) {
-                strings.push(set_var.key());
-                match set_var.operation() {
-                    SetVarOperation::Set(s) | SetVarOperation::Add(s) | SetVarOperation::Subtract(s) => strings.push(s),
-                    SetVarOperation::SetToOne | SetVarOperation::Unset => {}
-                }
-                if set_var.destination() == Destination::Tx {
-                    let key = set_var.key();
-                    match key.contains_macro() {
-                        true => written_prefixes.push(key.literal_prefix().to_ascii_lowercase()),
-                        false => drop(written.insert(key.literal_prefix().to_ascii_lowercase())),
-                    }
-                }
-            }
-            strings.extend(rule.actions().tags().map(|tag| &tag.string));
             for a in on_chain_match((rule, link)) {
-                match a {
-                    RuleAction::Msg(a) => strings.push(&a.string),
-                    RuleAction::LogData(a) => strings.push(&a.string),
-                    RuleAction::SetEnv(a) => strings.push(&a.string),
-                    RuleAction::InitCol(a) => strings.push(&a.string),
-                    RuleAction::SetIdentifier(a) => strings.push(&a.string),
-                    RuleAction::SkipAfter(a) if !markers.contains(a.marker()) => {
-                        lints.push(Lint::UnknownMarker { marker: a.marker().to_string(), rule: RuleRef::of(first) })
+                if let RuleAction::SkipAfter(a) = a
+                    && !markers.contains(a.marker())
+                {
+                    lints.push(Lint::UnknownMarker { marker: a.marker().to_string(), rule: RuleRef::of(first) });
+                }
+            }
+        }
+    }
+    lints
+}
+
+/// The text with macros of a rule of a chain, wherever it has some.
+fn strings<'a>((rule, link): RuleLink<'a>) -> Vec<&'a RunTimeString> {
+    let mut strings: Vec<&RunTimeString> = Vec::new();
+    strings.extend(rule.as_sec_rule().and_then(|sec_rule| sec_rule.operator.param.as_ref()));
+    for set_var in set_vars((rule, link)) {
+        strings.push(set_var.key());
+        match set_var.operation() {
+            SetVarOperation::Set(s) | SetVarOperation::Add(s) | SetVarOperation::Subtract(s) => strings.push(s),
+            SetVarOperation::SetToOne | SetVarOperation::Unset => {}
+        }
+    }
+    strings.extend(rule.actions().tags().map(|tag| &tag.string));
+    strings.extend(on_chain_match((rule, link)).filter_map(|a| match a {
+        RuleAction::Msg(a) => Some(&a.string),
+        RuleAction::LogData(a) => Some(&a.string),
+        RuleAction::SetEnv(a) => Some(&a.string),
+        RuleAction::InitCol(a) => Some(&a.string),
+        RuleAction::SetIdentifier(a) => Some(&a.string),
+        _ => None,
+    }));
+    strings
+}
+
+/// The rules that read a key of `TX`, as a target or in a macro.
+struct TxReaders {
+    /// The key as the first of them writes it.
+    key: String,
+    /// The first rules of their chains, in order.
+    rules: Vec<RuleRef>,
+}
+
+/// The keys of `TX` the rules name with a literal key, all in lower case.
+#[derive(Default)]
+struct TxUse {
+    /// The keys read, in the order they are first read.
+    read: Vec<(Vec<u8>, TxReaders)>,
+    written: BTreeSet<Vec<u8>>,
+    /// The literal prefixes of the keys written with macros.
+    written_prefixes: Vec<Vec<u8>>,
+    /// A rule may run Lua, which may write any key.
+    lua: bool,
+}
+
+impl TxUse {
+    fn of(plan: &Plan) -> TxUse {
+        let mut tx = TxUse::default();
+        for (first, chain) in chains(plan) {
+            tx.lua |= Effects::of(&chain).lua;
+            for &(rule, link) in &chain {
+                let own = rule.as_sec_rule().map_or(&[][..], |sec_rule| &sec_rule.variables);
+                let targets = own.iter().chain(link.added_targets.iter().map(|v| &**v));
+                targets.for_each(|variable| tx.add_read(variable, first));
+                for part in strings((rule, link)).into_iter().flat_map(RunTimeString::parts) {
+                    if let Part::Macro(variable) = part {
+                        tx.add_read(variable, first);
                     }
-                    _ => {}
+                }
+                for set_var in set_vars((rule, link)).filter(|s| s.destination() == Destination::Tx) {
+                    let key = set_var.key().literal_prefix().to_ascii_lowercase();
+                    match set_var.key().contains_macro() {
+                        true => tx.written_prefixes.push(key),
+                        false => drop(tx.written.insert(key)),
+                    }
                 }
             }
-            for part in strings.into_iter().flat_map(RunTimeString::parts) {
-                if let Part::Macro(variable) = part {
-                    reads(variable);
-                }
-            }
+        }
+        tx
+    }
+
+    /// Adds what `variable` reads, in the chain of the rule `first`.
+    fn add_read(&mut self, variable: &Variable, first: &Rule) {
+        let Some(TxRead::Value(key) | TxRead::Count(key)) = variable.tx_read() else { return };
+        let reader = RuleRef::of(first);
+        let lower = key.as_bytes().to_ascii_lowercase();
+        match self.read.iter_mut().find(|(read, _)| *read == lower) {
+            Some((_, readers)) if readers.rules.last() == Some(&reader) => {}
+            Some((_, readers)) => readers.rules.push(reader),
+            None => self.read.push((lower, TxReaders { key: key.to_string(), rules: vec![reader] })),
         }
     }
 
-    let named: BTreeSet<Vec<u8>> = read.iter().map(|(key, ..)| key.clone()).chain(written.iter().cloned()).collect();
-    if lua {
-        return named;
+    /// The keys read or written.
+    fn keys(&self) -> BTreeSet<Vec<u8>> {
+        self.read.iter().map(|(key, _)| key).chain(&self.written).cloned().collect()
     }
-    for (key, as_written, readers) in read {
-        // `capture` writes `0` to `9`, a failed regular expression the
-        // two flags.
-        let by_the_engine = matches!(key.as_slice(), [b'0'..=b'9']) || key.starts_with(b"msc_pcre_");
-        let is_written = written.contains(&key) || written_prefixes.iter().any(|prefix| key.starts_with(prefix));
-        if !by_the_engine && !is_written {
-            lints.push(Lint::UnwrittenTx { key: as_written, rule: readers[0].clone(), readers: readers.len() });
-        }
+
+    /// The keys read that nothing writes.
+    fn unwritten(&self) -> impl Iterator<Item = Lint> {
+        // `capture` writes `0` to `9`, a failed regular expression the two
+        // flags.
+        let by_the_engine = |key: &[u8]| matches!(key, [b'0'..=b'9']) || key.starts_with(b"msc_pcre_");
+        let by_a_rule = |key: &Vec<u8>| {
+            self.lua || self.written.contains(key) || self.written_prefixes.iter().any(|prefix| key.starts_with(prefix))
+        };
+        self.read.iter().filter(move |(key, _)| !by_the_engine(key) && !by_a_rule(key)).map(|(_, readers)| {
+            let TxReaders { key, rules } = readers;
+            Lint::UnwrittenTx { key: key.clone(), rule: rules[0].clone(), readers: rules.len() }
+        })
     }
-    named
 }

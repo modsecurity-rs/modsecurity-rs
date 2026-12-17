@@ -21,9 +21,24 @@ pub enum SecLangOperator {
     NotSupported(&'static str),
 }
 
-/// How an operator is built from its parameter, the configuration file of
-/// its rule and the resources.
-type Build = fn(Param, &str, &dyn Resources) -> Result<Box<dyn Operator>, String>;
+/// Builds an operator from its parameter, the configuration file of its
+/// rule and the resources.
+pub type BuildOperator = fn(Param, &str, &dyn Resources) -> Result<Box<dyn Operator>, String>;
+
+/// How an operator is built.
+#[derive(Clone, Copy)]
+pub enum Build {
+    Operator(BuildOperator),
+    /// The engine builds it: it needs the transaction.
+    Engine(EngineOperator),
+}
+
+/// The operators the engine builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineOperator {
+    InspectFile,
+    VerifyChallenge,
+}
 
 /// An operator of SecLang.
 pub struct OperatorSpec {
@@ -39,9 +54,7 @@ pub struct OperatorSpec {
     /// Why this build cannot run it, when it cannot (`@geoLookup` without
     /// MaxMind).
     pub unavailable: Option<&'static str>,
-    /// How it is built; `None` for the ones the engine builds
-    /// (`@inspectFile`, `@verifyChallenge`).
-    build: Option<Build>,
+    pub build: Build,
 }
 
 impl std::fmt::Debug for OperatorSpec {
@@ -51,14 +64,9 @@ impl std::fmt::Debug for OperatorSpec {
 }
 
 impl OperatorSpec {
-    /// Builds the operator; `None` when the engine builds it.
-    pub fn build(
-        &self,
-        param: Param,
-        file: &str,
-        resources: &dyn Resources,
-    ) -> Option<Result<Box<dyn Operator>, String>> {
-        self.build.map(|build| build(param, file, resources))
+    /// `@rx`, which a bare parameter is (`SecRule ARGS "foo"`).
+    pub fn rx() -> &'static OperatorSpec {
+        find("rx").expect("@rx is in the table")
     }
 
     /// Whether `name` (lower case) is one of its names.
@@ -94,13 +102,39 @@ const GEO_UNAVAILABLE: Option<&str> = if cfg!(feature = "maxmind") {
 };
 
 /// An operator without a parameter.
-const fn plain(name: &'static str, build: Build) -> OperatorSpec {
-    OperatorSpec { name, aliases: &[], takes_param: false, regex_param: false, unavailable: None, build: Some(build) }
+const fn plain(name: &'static str, build: BuildOperator) -> OperatorSpec {
+    OperatorSpec {
+        name,
+        aliases: &[],
+        takes_param: false,
+        regex_param: false,
+        unavailable: None,
+        build: Build::Operator(build),
+    }
 }
 
 /// An operator with a parameter.
-const fn with_param(name: &'static str, build: Build) -> OperatorSpec {
-    OperatorSpec { name, aliases: &[], takes_param: true, regex_param: false, unavailable: None, build: Some(build) }
+const fn with_param(name: &'static str, build: BuildOperator) -> OperatorSpec {
+    OperatorSpec {
+        name,
+        aliases: &[],
+        takes_param: true,
+        regex_param: false,
+        unavailable: None,
+        build: Build::Operator(build),
+    }
+}
+
+/// An operator the engine builds.
+const fn engine(name: &'static str, takes_param: bool, operator: EngineOperator) -> OperatorSpec {
+    OperatorSpec {
+        name,
+        aliases: &[],
+        takes_param,
+        regex_param: false,
+        unavailable: None,
+        build: Build::Engine(operator),
+    }
 }
 
 /// An operator that cannot fail to be built.
@@ -127,7 +161,7 @@ pub(crate) static OPERATORS: &[OperatorSpec] = &[
     with_param("ge", |p, _, _| ready(compare::Compare::new(compare::Comparison::Ge, p))),
     OperatorSpec { unavailable: GEO_UNAVAILABLE, ..plain("geoLookup", |_, _, _| ready(geo_lookup::GeoLookup)) },
     with_param("gt", |p, _, _| ready(compare::Compare::new(compare::Comparison::Gt, p))),
-    OperatorSpec { build: None, ..with_param("inspectFile", |_, _, _| unreachable!()) },
+    engine("inspectFile", true, EngineOperator::InspectFile),
     with_param("ipMatch", |p, _, _| built(ip_match::IpMatch::new(p))),
     OperatorSpec {
         aliases: &["ipmatchfromfile"],
@@ -148,7 +182,7 @@ pub(crate) static OPERATORS: &[OperatorSpec] = &[
     with_param("validateSchema", |p, file, r| built(validate_schema::ValidateSchema::new(p, file, r))),
     plain("validateUrlEncoding", |_, _, _| ready(validate_url_encoding::ValidateUrlEncoding)),
     plain("validateUtf8Encoding", |_, _, _| ready(validate_utf8_encoding::ValidateUtf8Encoding)),
-    OperatorSpec { build: None, ..plain("verifyChallenge", |_, _, _| unreachable!()) },
+    engine("verifyChallenge", false, EngineOperator::VerifyChallenge),
     with_param("verifyCC", |p, _, _| built(verify_cc::VerifyCC::new(p))),
     with_param("verifyCPF", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Cpf, p))),
     with_param("verifySSN", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Ssn, p))),
@@ -184,13 +218,15 @@ mod tests {
         assert!(seclang_operator("nosuch").is_none());
     }
 
-    /// Every operator but `@inspectFile` and `@verifyChallenge` is built
-    /// here.
+    /// The operators a rule can be decided with when it is loaded.
     #[test]
-    fn every_operator_is_built() {
-        for op in OPERATORS {
-            let built = op.build(Param::from_text("1"), "", &crate::test_support::LocalFiles);
-            assert_eq!(built.is_none(), ["inspectFile", "verifyChallenge"].contains(&op.name), "{}", op.name);
-        }
+    fn operators_that_depend_on_the_value_only() {
+        let names = OPERATORS.iter().filter_map(|op| match op.build {
+            Build::Operator(build) => build(Param::from_text("1"), "", &crate::test_support::LocalFiles).ok(),
+            Build::Engine(_) => None,
+        });
+        let names: Vec<_> = names.filter(|op| op.depends_on_value_only()).map(|op| op.name()).collect();
+        let expected = ["BeginsWith", "Contains", "EndsWith", "Eq", "Ge", "Gt", "Le", "Lt", "Rx", "StrEq", "Within"];
+        assert_eq!(names, expected);
     }
 }

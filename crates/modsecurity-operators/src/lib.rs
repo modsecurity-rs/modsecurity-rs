@@ -110,7 +110,7 @@ impl Param {
     }
 }
 
-pub use seclang::{SecLangOperator, seclang_operator};
+pub use seclang::{Build, EngineOperator, OperatorSpec, SecLangOperator, seclang_operator};
 
 /// What an operator may do while it evaluates a value.
 pub trait Context: DebugSink {
@@ -209,6 +209,15 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
         false
     }
 
+    /// Whether the result depends on the value and the parameter only, so
+    /// that a rule without macros in its parameter can be decided when it
+    /// is loaded. What such an operator reports to its [`Context`] is the
+    /// match (`set_capture`, `offset`) and the failure of a regular
+    /// expression.
+    fn depends_on_value_only(&self) -> bool {
+        false
+    }
+
     /// The text logged for a match of `value` in the variable `key`;
     /// `param` is the parameter as the message shows it.
     fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
@@ -267,7 +276,10 @@ pub fn instantiate(
     if name == "nomatch" {
         return Some(Ok(Box::new(no_match::NoMatch)));
     }
-    seclang::find(&name)?.build(param, file, resources)
+    match seclang::find(&name)?.build {
+        Build::Operator(build) => Some(build(param, file, resources)),
+        Build::Engine(_) => None,
+    }
 }
 
 /// Evaluating operators in tests, against a context that records nothing.

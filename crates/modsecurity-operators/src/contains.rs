@@ -21,6 +21,10 @@ impl Operator for Contains {
         "Contains"
     }
 
+    fn depends_on_value_only(&self) -> bool {
+        true
+    }
+
     fn param(&self) -> Option<&Param> {
         Some(&self.param)
     }

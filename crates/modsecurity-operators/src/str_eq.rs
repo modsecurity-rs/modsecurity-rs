@@ -18,6 +18,10 @@ impl Operator for StrEq {
         "StrEq"
     }
 
+    fn depends_on_value_only(&self) -> bool {
+        true
+    }
+
     fn param(&self) -> Option<&Param> {
         Some(&self.param)
     }
