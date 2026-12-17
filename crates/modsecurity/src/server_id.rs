@@ -7,8 +7,6 @@ use std::sync::OnceLock;
 
 use crate::utils::hash::sha1_hex;
 
-const MAX_MACHINE_NAME_SIZE: usize = 256;
-
 /// The identifier of the machine, computed once per process.
 pub fn server_id() -> &'static str {
     static SERVER_ID: OnceLock<String> = OnceLock::new();
@@ -17,12 +15,7 @@ pub fn server_id() -> &'static str {
 
 /// The machine name: the `uname` node name.
 fn machine_name() -> String {
-    let uname = rustix::system::uname();
-    let name = uname.nodename().to_bytes();
-    // At most `MAX_MACHINE_NAME_SIZE - 2` bytes, as C++'s
-    // `snprintf(machine_name, MAX_MACHINE_NAME_SIZE - 1, "%s", ...)` keeps.
-    let max = MAX_MACHINE_NAME_SIZE - 2;
-    String::from_utf8_lossy(&name[..name.len().min(max)]).into_owned()
+    String::from_utf8_lossy(rustix::system::uname().nodename().to_bytes()).into_owned()
 }
 
 /// The hardware address of the first interface with an IPv4 address

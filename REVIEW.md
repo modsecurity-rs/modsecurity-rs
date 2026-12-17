@@ -26,7 +26,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **VAR-7** `RULE:key` is the one key compared with case: `%{RULE.ID}` is empty (`variables/rule.rs`).
 - **VAR-8** `inspection`: an intervention with status 200 and no URL marks the transaction interrupted and loses its log line (`inspection.rs:62-68`, `transaction.rs:480-484`).
 - **G7** `wrapping_sub` in `translate` needs a proof that no origin is smaller than the key (`variables/multi.rs:222`).
-- **G13** The machine name is cut to 254 bytes to copy `snprintf` (`server_id.rs:22-25`).
 - **ACT-1 / R3 (find_resource)** `exec:` and `t:lua:` look for a relative script in the working directory, then `/`, never beside the rules file (`actions/exec.rs:16`, `actions/transformation.rs:44`); `find_resource` (`utils/system.rs`) returns the name unexpanded, and five operators load a resource in five ways.
 - **ACT-2** `m.setvar` stores a value up to its first NUL (`lua/api.rs`, `lua/lauxlib.rs`); also what `main` returns.
 - **ACT-3** A wrong literal `expirevar` (`expirevar:tx.foo=60`) loads and does nothing (`actions/expire_var.rs`).
