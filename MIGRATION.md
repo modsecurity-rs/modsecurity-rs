@@ -821,6 +821,17 @@ marked with a comment where the code keeps it.
   *Why:* memory grew with the number of matches, and the reference was
   wrong. Regression test:
   `variables::single::tests::matched_var_has_the_origin_of_its_value`.
+- **The request line is at the start of the request** (2026-12-17). The
+  origins of `REQUEST_LINE`, `REQUEST_PROTOCOL`, `PATH_INFO`,
+  `REQUEST_FILENAME` and `REQUEST_BASENAME` are offsets in a request that
+  starts with its request line, as those of `REQUEST_URI` and
+  `QUERY_STRING` are. *C++ and before:* they were counted from what the
+  transaction had so far, so a connector that gives the URI after a
+  header, or twice, got some of the references of a match
+  (`v<offset>,<length>`) further on. *Why:* one request line has one
+  place. No rule sees an origin; nginx gives the URI once, first.
+  Regression test:
+  `transaction::request::tests::the_request_line_is_at_the_start`.
 - **The origin of a cookie is where it is in the `Cookie` header**
   (2026-12-17). The origins of `REQUEST_COOKIES` and
   `REQUEST_COOKIES_NAMES` are the `v<offset>,<length>` of a match's

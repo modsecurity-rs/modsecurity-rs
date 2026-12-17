@@ -65,7 +65,7 @@ impl Transaction<'_> {
         let path_info = percent_decoded(path_info_raw);
         self.http.uri_decoded = percent_decoded(uri_s);
 
-        let off = self.vars.offset;
+        // The request line is what the request starts with: at offset 0.
         self.vars.request_method.set(method, 0);
 
         // `METHOD URI HTTP/VERSION`: REQUEST_LINE, and REQUEST_PROTOCOL at
@@ -77,8 +77,8 @@ impl Transaction<'_> {
         rl.extend_from_slice(uri);
         rl.extend_from_slice(b" HTTP/");
         rl.extend_from_slice(http_version);
-        self.vars.request_line.set(&rl, off);
-        self.vars.request_protocol.set(&rl[request_line_len + 1..], off + request_line_len + 1);
+        self.vars.request_line.set(&rl, 0);
+        self.vars.request_protocol.set(&rl[request_line_len + 1..], request_line_len + 1);
 
         let query = pos_raw_query.map(|p| (&uri_s[p + 1..], p + 1 + method.len() + 1));
         if let Some((qry, qry_offset)) = query {
@@ -86,13 +86,13 @@ impl Transaction<'_> {
         }
 
         let var_size = pos_raw_query.unwrap_or(uri_s.len());
-        self.vars.path_info.set_with_len(&path_info, off + method.len() + 1, var_size);
-        self.vars.request_filename.set_with_len(&path_info, off + method.len() + 1, var_size);
+        self.vars.path_info.set_with_len(&path_info, method.len() + 1, var_size);
+        self.vars.request_filename.set_with_len(&path_info, method.len() + 1, var_size);
 
         if let Some(o) = path_info.iter().rposition(|&c| c == b'/' || c == b'\\')
             && path_info.len() > o + 1
         {
-            self.vars.request_basename.set(&path_info[o + 1..], off + method.len() + 1 + o + 1);
+            self.vars.request_basename.set(&path_info[o + 1..], method.len() + 1 + o + 1);
         }
         self.http.uri_no_query_string_decoded = path_info;
         self.vars.offset = self.vars.request_line.value().len();
@@ -436,6 +436,27 @@ mod tests {
                 (text(v.key()), text(v.value()), at_name, at_value)
             })
             .collect()
+    }
+
+    /// The request line is at offset 0 also when it is given after a
+    /// header, or again. Before, some of its variables were placed after
+    /// what the transaction had, and others (`QUERY_STRING`, `REQUEST_URI`)
+    /// at the start.
+    #[test]
+    fn the_request_line_is_at_the_start() {
+        let ms = ModSecurity::new();
+        let rules = RulesBuilder::new().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.add_request_header(b"Host", b"example.com");
+        for _ in 0..2 {
+            t.process_uri(b"/a/b?c=d", b"GET", b"1.1");
+            let v = &t.vars;
+            assert_eq!((v.request_method.offset(), v.request_line.offset()), (0, 0));
+            assert_eq!((v.request_uri.offset(), v.request_uri_raw.offset()), (4, 4));
+            assert_eq!((v.path_info.offset(), v.request_filename.offset()), (4, 4));
+            assert_eq!((v.request_basename.offset(), v.query_string.offset()), (7, 9));
+            assert_eq!(v.request_protocol.offset(), 13);
+        }
     }
 
     /// Each cookie is found where it is in the header. Before, the cookies
