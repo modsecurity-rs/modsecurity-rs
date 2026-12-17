@@ -178,13 +178,13 @@ impl RegressionTest {
 /// Whether the parser error `s` is the expected one.
 ///
 /// The test cases expect the wording and position the C++ parser gives to
-/// syntax errors, which are not part of the compatibility contract: a syntax
-/// error only has to be one, and the other errors are compared without
-/// their position.
+/// syntax errors, which are not part of the compatibility contract: where
+/// it has a syntax error there only has to be an error, on the line
+/// expected, and the other errors are compared without their position.
 fn parser_error_matches(s: &str, expected: &str) -> bool {
-    const SYNTAX: [&str; 4] = ["Expecting an action", "Expecting a variable", "Invalid input", "syntax error"];
-    if SYNTAX.iter().any(|e| expected.contains(e)) {
-        return true;
+    if ["Expecting an action", "Invalid input"].iter().any(|e| expected.contains(e)) {
+        let line = |e: &str| e.split_once("Line: ").and_then(|(_, rest)| Some(rest.split_once('.')?.0.to_string()));
+        return line(expected).is_none_or(|expected| line(s) == Some(expected));
     }
     // `Rules error. File: X. Line: L. Column: C. ` (or the end of it).
     let message = |e: &str| {
