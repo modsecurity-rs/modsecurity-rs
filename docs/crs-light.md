@@ -1,9 +1,11 @@
 # A lighter CRS: inventory of paranoia level 1
 
 A first step toward a rule set that protects like the OWASP CRS at
-paranoia level 1 (PL1) and costs much less per request. This note is
-analysis only: what PL1 contains, what each part costs in this engine,
-and what a lighter form of each part could be. Nothing here is built.
+paranoia level 1 (PL1) and costs much less per request. The note starts
+with the analysis: what PL1 contains, what each part costs in this
+engine, and what a lighter form of each part could be. "Results" says
+what was built since: step A in `crs-light/build.py`, and the first part
+of step C in the engine.
 
 CRS checkout: `21a3cd813` (4 Dec 2026). Engine: `7ca658c`.
 

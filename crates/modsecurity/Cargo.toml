@@ -45,8 +45,8 @@ openapi = ["dep:modsecurity-openapi"]
 # Decimal numbers without a heap string (ARGS_COMBINED_SIZE, once per
 # argument); already in the dependency tree through `http`.
 itoa = "1"
-# The C libraries (PCRE2, libxml2, LMDB, ssdeep, Lua, libc calls) behind
-# safe APIs: all the unsafe code.
+# The C libraries (PCRE2, libxml2, LMDB, Lua, libc calls) behind safe
+# APIs: all the unsafe code.
 modsecurity-native = { path = "../modsecurity-native" }
 # The transformations (t:...).
 modsecurity-transformations = { path = "../modsecurity-transformations" }
@@ -60,8 +60,9 @@ mlua = { version = "0.12", features = ["lua54", "vendored"], optional = true }
 # files) in Rust, in place of libcurl: rustls, and the platform's trust store
 # (as libcurl uses it) through rustls-platform-verifier.
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
-# Typed flag sets for the log options of the Rust API (LogProperties,
-# LogParts), instead of i32 constants.
+# Typed flag sets instead of i32 constants: the properties of the server
+# log callback (LogProperties) and the parts of an audit log entry
+# (audit_log::Parts).
 bitflags = "2.13"
 # Random numbers (transaction id suffix, audit log boundaries); replaces the
 # C++ <random> engine and libc rand()/srand().

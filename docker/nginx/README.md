@@ -139,20 +139,11 @@ proxy_set_header X-Country $modsecurity_tx_country;
 ## Client fingerprints
 
 The module [nginx-fingerprint](../../connectors/nginx-fingerprint/README.md)
-gives the fingerprints of a client as variables:
-
-| Variable | |
-| --- | --- |
-| `$http_ssl_ja3`, `$http_ssl_ja3_hash` | JA3 (extensions sorted, see the module's README) and its MD5 |
-| `$http_ssl_ja4` | JA4 |
-| `$http_ssl_greased` | whether the ClientHello has GREASE values |
-| `$http2_fingerprint` | the HTTP/2 fingerprint (HTTP/2 connections) |
-| `$stream_ssl_ja3`, `$stream_ssl_ja3_hash`, `$stream_ssl_ja4`, `$stream_ssl_greased` | the same in `stream` |
-
-The directives `ja3`, `ja4` and `ja3_hash_sorted` turn them off or change
-the JA3 order. The variables are nginx's, for logs, `map`s and the request
-to the upstream; `modsecurity_tx_var ssl_ja4 $http_ssl_ja4;` gives one to
-the ModSecurity rules (as `TX:ssl_ja4`):
+gives the JA3, JA4 and HTTP/2 fingerprints of a client as nginx variables
+(`$http_ssl_ja4`, `$http2_fingerprint`, ...; its README lists them and
+its directives), for logs, `map`s and the request to the upstream;
+`modsecurity_tx_var ssl_ja4 $http_ssl_ja4;` gives one to the ModSecurity
+rules (as `TX:ssl_ja4`):
 
 ```nginx
 log_format fp '$remote_addr "$request" $status ja4=$http_ssl_ja4 h2=$http2_fingerprint';

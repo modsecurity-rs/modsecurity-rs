@@ -1,10 +1,13 @@
-# ModSecurity-nginx (Rust port)
+# ModSecurity-nginx, in Rust
 
-A Rust port of [ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx)
-v1.0.4, the nginx connector for libmodsecurity. It is built as a dynamic
-nginx module on top of the Rust port of libmodsecurity (this
-repository's `crates/modsecurity`), which it links in directly, so the module is a
-single `.so` with no dependency on `libmodsecurity.so.3`.
+The nginx connector of this repository, in Rust. It started as a port of
+[ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx)
+v1.0.4, the nginx connector for libmodsecurity, and the C module's
+commits through v1.0.5 were checked against it (see
+[UPSTREAM.md](../../UPSTREAM.md)). It is built as a dynamic nginx module
+on top of the engine (this repository's `crates/modsecurity`), which it
+links in directly, so the module is a single `.so` with no dependency on
+`libmodsecurity.so.3`.
 
 The directives, their semantics and the request processing (access phase,
 header and body filters, log phase, interventions, configuration merging)
@@ -41,7 +44,8 @@ Cargo features: `sanity-checks` (C `MODSECURITY_SANITY_CHECKS`) and `ddebug`
 # Usage
 
 ModSecurity for nginx extends your nginx configuration directives.
-It adds four new directives and they are:
+It has seven directives: the six of the C module v1.0.4, and
+`modsecurity_tx_var`.
 
 modsecurity
 -----------
@@ -218,7 +222,7 @@ Notes:
 This directive is not in the C module (ModSecurity-nginx).
 
 modsecurity_use_error_log
------------
+-------------------------
 **syntax:** *modsecurity_use_error_log on | off*
 
 **context:** *http, server, location*
@@ -332,6 +336,10 @@ Notes:
 
 # Testing
 
+* `test/nginx/build.sh` builds an nginx with the modules the tests below
+  use, and the connector and the fingerprint module for it; it prints
+  `NGINX_BIN`, `MODULE_SO` and the other variables the scripts take (see
+  the script header).
 * A smoke test of the module with `SecRuleEngine On` (interventions in each
   phase, the response headers rules see, the variables, WebSocket):
   `test/nginx/smoke.sh`, with `NGINX_BIN` and `MODULE_SO` (see the script
@@ -340,6 +348,17 @@ Notes:
   break the protocol, and reloads, with a check of the error log and of what
   is left on disk afterwards; under valgrind with `VALGRIND=1`:
   `test/nginx/stress.sh` (see the script header).
+* The ways around the module: each way nginx has to route, send or build
+  a request or a response, with a request or response the rules deny:
+  `test/nginx/bypass.sh` (its cases include those of the C module's own
+  tests).
+* The JavaScript challenge through nginx with several workers and
+  reloads: `test/nginx/challenge.sh`.
+* HTTP/3 (QUIC): `test/nginx/http3.sh`.
+* The fingerprint module (`connectors/nginx-fingerprint`):
+  `test/nginx/fingerprint.sh`.
+* CI (`.github/workflows/ci.yml`) runs `build.sh`, then the smoke,
+  bypass, challenge, stress, HTTP/3 and fingerprint tests.
 * OWASP CRS regression suite through a real nginx:
   `test/crs/run.sh` (at the repository root) with `MODULE_SO` set to the built
   module (see the script header).

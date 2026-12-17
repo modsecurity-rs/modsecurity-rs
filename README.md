@@ -133,7 +133,9 @@ the firewall in front of any tower service (axum, hyper, ...): see
 
 ## Features
 
-Each optional part of the C++ build is a cargo feature, on by default:
+The optional parts are cargo features, on by default. The first six are
+the optional dependencies of the C++ build; the last two are not in the
+C++ library:
 
 | Feature | What it enables |
 |---|---|
@@ -142,13 +144,15 @@ Each optional part of the C++ build is a cargo feature, on by default:
 | `maxmind` | `@geoLookup`, with `SecGeoLookupDb` and `SecAsnLookupDb` (the autonomous system, not in the C++ library) |
 | `lmdb` | persistent collections (`IP`, `SESSION`, `USER`, ...) shared between processes |
 | `ssdeep` | `@fuzzyHash` |
-| `https-client` | `SecRemoteRules`, the HTTPS audit log, remote `@pmFromFile` lists |
+| `https-client` | `SecRemoteRules`, the HTTPS audit log, remote `@pmFromFile` and `@ipMatchFromFile` lists |
 | `audit-log-encryption` | parts of the JSON audit log encrypted to a public key (`SecAuditLogEncryptedParts`), and `modsec-audit-decrypt` |
-| `openapi` | `SecOpenApiSpec`: requests validated against an OpenAPI document (not in the C++ library) |
+| `openapi` | `SecOpenApiSpec`: requests validated against an OpenAPI document |
 
 `--no-default-features` builds the core alone. Off by default: `redb` (the
 persistent collections in a pure Rust store instead of LMDB), `http` and
-`tower` (the Rust middleware).
+`tower` (the Rust middleware), and `regex-dollar-endonly` (`$` in `@rx`
+matches only at the end of the value, as with the C++ build option
+`MODSEC_REGEX_DOLLAR_ENDONLY`).
 
 ## Testing
 
@@ -174,6 +178,8 @@ a change.
   clients that run no JavaScript (scripts, scanners, scrapers) away
   (`CHALLENGE_TOKEN`, `@verifyChallenge`, and the rules of
   `rules/challenge.conf`)
+- [docs/crs-light.md](docs/crs-light.md): a lighter OWASP CRS at
+  paranoia level 1, generated from a CRS checkout by `crs-light/build.py`
 - [docs/lua-transformation.md](docs/lua-transformation.md): transformations
   written in Lua (`t:lua:script.lua`)
 - [docs/openapi.md](docs/openapi.md): requests validated against an

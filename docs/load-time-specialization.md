@@ -1,12 +1,16 @@
 # Design note: specializing the rule plan at load time
 
-Status: 2026-12-02. Step 0 (the measurement) is done and says to go on:
-see "Step 0: result". Step 1 (the analysis, reporting only) is done:
-`crates/modsecurity/src/rules_set/analysis.rs`, whose module documentation is the soundness
-argument, and `modsec-rules-check --analyze`. It corrected this note in
-several places: see "Step 1: result, and what it corrected". Step 2 (the
-evaluation follows a folded plan) is done: see "Step 2: result". Step 3
-is closed without being built: see "Step 3: not built".
+Status: done; this note is the record of the work. Step 0 (the
+measurement) said to go on: see "Step 0: result". Step 1 (the analysis,
+reporting only) is `crates/modsecurity/src/rules_set/analysis.rs`, whose
+module documentation is the soundness argument, and
+`modsec-rules-check --analyze`. It corrected this note in several
+places: see "Step 1: result, and what it corrected". Step 2 (the
+evaluation follows a folded plan) is built: see "Step 2: result". Step 3
+is closed without being built: see "Step 3: not built". All four are of
+2026-12-02. On 2026-12-14 the keys a connector sets were taken into
+account: see "Keys the connector sets". The open questions at the end
+are answered.
 
 ## The idea
 
@@ -310,8 +314,13 @@ corpus equal to the parent's; the fuzz targets; CRS through nginx.
 
 Known cost: compiling the plan of CRS takes 11 to 15 ms instead of
 0.25 ms, once per rule set (per merged nginx location). A server compiles
-it when its rules are complete (`RulesBuilder::build`; the C API builds
-them after `msc_rules_merge`, or else for the first transaction).
+it when its rules are complete: `RulesBuilder::build` gives the `Rules`
+with their plan. The C API's rule set (`RulesSet` of
+`crates/modsecurity-capi/src/rules_set.rs`, not an engine type) holds a
+`RulesBuilder` and builds it the first time the rules are needed: at the
+end of `msc_rules_merge`, or else when the first transaction is created.
+Adding rules to it afterwards makes it a builder again, built again when
+next needed.
 
 ## Keys the connector sets
 
@@ -356,10 +365,17 @@ measured, and estimated under 2%.
 
 ## Open questions
 
-- The debug-level rule above (full plan from level 4): or always fold
-  and write one line per folded rule when the rules are loaded?
+None is left open:
+
+- The debug-level rule above (full plan from level 4), or always fold and
+  write one line per folded rule at load? The rule stayed: a rule set
+  whose debug log is at level 4 or above is not folded
+  (`Folding::Unlogged` in `rules_set::plan`).
 - Should a rule set that the pass could not fold at all say so at load
-  (for example "a Lua script makes TX unknown from rule 1000")?
-- `SecRuleUpdateTargetById` and friends are applied before the plan is
-  compiled, so they need nothing here; `ctl:ruleRemoveTargetBy*` only
-  removes targets of rules that are kept. To confirm when implementing.
+  (for example "a Lua script makes TX unknown from rule 1000")? Not done:
+  loading says nothing, and `modsec-rules-check --analyze` prints what
+  the analysis found for each phase.
+- `SecRuleUpdateTargetById` and friends: confirmed, they are applied when
+  the plan is compiled (the targets of a rule's `Link`), so they need
+  nothing more. `ctl:ruleRemoveTargetBy*` with a `TX` target keeps the
+  rules it may name (item 7 of "Step 1: result, and what it corrected").

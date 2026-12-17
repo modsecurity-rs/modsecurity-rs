@@ -45,9 +45,9 @@ replays those of `body` and `seclang`
 `seclang_syntax` (`crates/modsecurity-seclang/tests/fuzz_regressions.rs`),
 of `libinjection` (`crates/libinjection/tests/fuzz_regressions.rs`) and of
 `fingerprint` (`crates/client-fingerprint/tests/fuzz_regressions.rs`);
-the code of these six targets is in `src/`. Those of `transaction` and `openapi`
-are replayed by hand:
-`cargo +nightly fuzz run -O transaction regressions/transaction/*`.
+the code of these six targets and of `openapi` is in `src/`. Those of
+`transaction` and `openapi` are replayed by hand:
+`cargo +nightly fuzz run -O <target> regressions/<target>/*`.
 
 Seeds: the corpus directories (`corpus/<target>/`, not versioned) start
 empty. Useful seeds are the statements of OWASP CRS and of the regression
