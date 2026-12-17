@@ -24,16 +24,10 @@ The open questions below are behavior decisions, independent of that.
 These are behavior questions, not refactors: each needs a decision first,
 then a commit of its own with a test and an entry in `MIGRATION.md`.
 
-- **`MULTIPART_FILE_LIMIT_EXCEEDED` is never set.** The multipart parser
-  records the condition (`file_limit_exceeded` in
-  `crates/modsecurity-body/src/multipart/`) and it counts towards
-  `MULTIPART_STRICT_ERROR`, but the variable itself stays 0. Setting it
-  would let rules see what they cannot see now.
 - **`ctl:auditLogParts` accepts `|` as a sign.** Only `+` and `-` mean
-  anything (add or remove parts), but the check in
-  `crates/modsecurity/src/actions/seclang.rs` also lets `|` through, and the action
-  (`src/actions/ctl/audit_log_parts.rs`) treats it as `-`: it removes
-  the parts.
+  anything (add or remove parts), but `crates/modsecurity/src/actions/ctl.rs`
+  also lets `|` through, and the action treats it as `-`: it removes the
+  parts.
 - **Multipart header lines made of line ends.** `chomp` in
   `crates/modsecurity-body/src/multipart/part.rs` removes the trailing
   `\r` and `\n` of a header line, except when the line has nothing else
@@ -48,17 +42,11 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   (`setvar:'tx.a=x,y'`), a double quote in an unquoted one
   (`setvar:tx.a=a\"b`) and a space in a `ctl:ruleRemoveTarget*` key are
   refused, as in C++.
-
 - **`capture` and `multiMatch` added by `SecRuleUpdateActionById` or
   `SecDefaultAction`** are accepted and have no effect (as in C++): the
   rule's flags are set from its own actions only. Applying them would
   make such rules capture or match each value; refusing them would refuse
   configurations that load today.
-- **No timeout for HTTPS requests.** The HTTPS audit log writer (and
-  `SecRemoteRules`, the remote files of operators) waits as long as the
-  server takes, as libcurl without `CURLOPT_TIMEOUT` does in C++: an audit
-  log server that hangs holds the request. A timeout needs a value (and,
-  for the audit log, a decision on what a timed out entry is).
 - **`FULL_REQUEST` is built for every request** (the request headers and
   a copy of the body), though CRS does not read it. Building it when it is
   read would save a copy of the body per request; it means taking it out
