@@ -17,16 +17,25 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader, which accepts what yajl does and reports its errors (`json::reader`), is here. |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend, a transaction's `TX` variables, and the key exclusions of a variable (`!ARGS:name`, `!ARGS:/regex/`). |
 | `modsecurity-types` | `crates/modsecurity-types` | What the crates above share with the engine: `VariableValue`, `VariableOrigin`, the debug log interface (`DebugSink`, `ms_dbg!`). It links no C library. |
-| `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2, libxml2, LMDB, ssdeep, Lua helpers, libc. With `modsecurity-capi` and the nginx connector, the only places with `unsafe`. |
+| `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2, libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
 | `modsecurity-nginx` | `connectors/nginx` | The nginx module. It uses the engine's Rust API directly, not the C API. |
 | `libinjection` | `crates/libinjection` | SQL injection and XSS detection, in Rust, used by `@detectSQLi` and `@detectXSS`. |
+| `modsecurity-openapi` | `crates/modsecurity-openapi` | Validation of a request against an OpenAPI 3.0 or 3.1 document, for `SecOpenApiSpec` (the engine's `openapi` feature). Knows nothing of the engine. |
+| `client-fingerprint` | `crates/client-fingerprint` | JA3 and JA4 of a TLS ClientHello, and the fingerprint of how a client opens an HTTP/2 connection, from the bytes it sends. |
+| `nginx-common` | `connectors/nginx-common` | What the two nginx modules share: the log, panics in a function nginx calls, strings, Rust values in an nginx pool. |
+| `nginx-fingerprint` | `connectors/nginx-fingerprint` | An nginx module that gives the fingerprints of `client-fingerprint` as nginx variables, without patches to nginx or OpenSSL. It does not use the engine. |
 | example | `examples/axum` | An axum server behind the tower middleware. |
 
-Dependencies point one way. `native` and `codec` are at the bottom;
-`types` is beside them, on nothing;
-`transformations`, `operators`, `body` and `collections` are on those; the engine is on all of them and on
-`seclang`; `capi` and the nginx connector are on the engine.
+Dependencies point one way. `native`, `codec` and `types` are at the
+bottom, on nothing, and so are `seclang`, `openapi`, `libinjection` and
+`client-fingerprint`. `transformations`, `operators`, `body` and
+`collections` are on the first three (`operators` on `libinjection`
+too); the engine is on all of these but `libinjection` and
+`client-fingerprint` (on `openapi` with its `openapi` feature only);
+`capi`, the nginx connector and the axum example are on the engine.
+`nginx-common` is on nothing; the nginx connector is on it, and
+`nginx-fingerprint` is on it and on `client-fingerprint`.
 `crates/modsecurity/tests/dependency_graph.rs` holds this graph and fails
 when a crate gains or loses a dependency on another crate of the
 workspace.
@@ -160,9 +169,12 @@ outcome; the caller reads it after the phase.
 ## Where the boundaries are
 
 - **`unsafe`** is only in `modsecurity-native` (calls into C libraries),
-  `modsecurity-capi` (pointers from C callers) and the nginx connector
-  (`connectors/nginx`, the nginx C structures; its handlers are safe code
-  on top of `nginx.rs`). The engine crate forbids it.
+  `modsecurity-capi` (pointers from C callers) and the nginx modules
+  (`connectors/nginx`, `connectors/nginx-common` and
+  `connectors/nginx-fingerprint`: the C structures of nginx, and of
+  OpenSSL for the fingerprints; the connector's handlers are safe code on
+  top of `nginx.rs`). The libraries of the other crates, the engine's
+  included, forbid it.
 - **The C API** is a thin layer: `crates/modsecurity-capi/src/` has one
   file per C object (`modsecurity.rs`, `rules_set.rs`, `transaction.rs`,
   `intervention.rs`), each converting arguments and calling the engine.
@@ -180,8 +192,9 @@ outcome; the caller reads it after the phase.
 | Comparison with the C++ library on CRS traffic (a report, not a gate) | `test/differential/` | `test/differential/run.sh` |
 | OWASP CRS regression suite through nginx | `test/crs/` | `test/crs/run.sh` |
 | Benchmarks | `test/benchmark/` | `run_library.sh`, `run_nginx.sh` |
-| Fuzz targets (`seclang`, `transaction`, `body`) | `fuzz/` | `cargo +nightly fuzz run` |
+| Fuzz targets (`seclang`, `seclang_syntax`, `transaction`, `body`, `openapi`, `libinjection`, `fingerprint`, `transformations`) | `fuzz/` | `cargo +nightly fuzz run` (`fuzz/README.md`) |
 | A configuration checker | `src/bin/modsec-rules-check.rs` | `modsec-rules-check` |
+| The encrypted parts of a JSON audit log, decrypted | `src/bin/modsec-audit-decrypt.rs` (the `audit-log-encryption` feature) | `modsec-audit-decrypt` |
 
 ## Where to look
 
