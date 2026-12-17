@@ -148,6 +148,21 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   out for a rule with `nolog` (the server log and the audit log are two
   switches; see the engine's `MIGRATION.md`). Checked by
   `test/nginx/smoke.sh` ("a deny with nolog writes no error log line").
+- **Subrequests are not the client's request.** *C module:* the header
+  and body filters of a subrequest (`auth_request`, SSI) find the main
+  request's transaction, so an `auth_request` answering 204 runs phase 3
+  of the client's request with status 204. *Here:* a subrequest has no
+  context and its response passes untouched; SSI and `add_*_body` content
+  still reaches phase 4 through the postpone filter. *Why:* the
+  transaction describes the client's request and response. Regression
+  test: `test/nginx/smoke.sh` "a 204 auth_request subrequest is not the
+  response's status".
+- **The default Server header has no NUL byte.** *C module:* the
+  connector passes `sizeof("nginx")` bytes, so RESPONSE_HEADERS:Server is
+  "nginx\0" (or "nginx/1.x.y\0"). *Here:* "nginx", the value the client
+  receives. *Why:* `@streq nginx` must match what is sent. Regression
+  test: `test/nginx/smoke.sh` "phase 3 sees the Server header without a
+  NUL byte".
 
 - **`modsecurity_transaction_id` gives the id without a NUL byte.** The C
   module compiles the value with a terminating NUL, for the C string it
