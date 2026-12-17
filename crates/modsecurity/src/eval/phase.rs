@@ -2,6 +2,7 @@
 
 use crate::actions::disruptive::allow::AllowType;
 use crate::phases::Phase;
+use crate::rule::Rule;
 use crate::rules_set::Rules;
 use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
@@ -31,7 +32,7 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Tran
     let plan = rules.plan();
     let folded = if folded { plan.folded(phase) } else { None };
     for step in folded.unwrap_or(plan.for_phase(phase)) {
-        let (rule, chain, removed) = match step {
+        let rule = match step {
             Step::Marker { name } => {
                 // The marker the transaction is skipping to ends the skip
                 // (not written to the debug log).
@@ -40,52 +41,38 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Tran
                 }
                 continue;
             }
-            Step::Rule { rule, chain } => (&**rule, &chain[..], None),
-            Step::Removed { rule, by } => (&**rule, &[][..], Some(*by)),
-            Step::Assign { rule, .. } => (&**rule, &[][..], None),
+            Step::Rule { rule, .. } | Step::Removed { rule, .. } | Step::Assign { rule, .. } => &**rule,
         };
-
-        if let Some(marker) = &t.eval.marker {
-            crate::ms_dbg!(t, 9, "Skipped rule id '{}' due to a SecMarker: {}", rule.reference(), marker);
-        } else if t.eval.skip_next > 0 {
-            t.eval.skip_next -= 1;
-            crate::ms_dbg!(
-                t,
-                9,
-                "Skipped rule id '{}' due to a `skip' action. Still {} to be skipped.",
-                rule.reference(),
-                t.eval.skip_next
-            );
-        } else if t.eval.allow_type.is_some() {
-            // Sic: "trough". The regression test action-allow.json
-            // looks for this text in the debug log.
-            crate::ms_dbg!(
-                t,
-                9,
-                "Skipped rule id '{}' as request trough the utilization of an `allow' action.",
-                rule.reference()
-            );
-        } else if let Some(by) = removed {
-            crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Removed by {} directive.", rule.reference(), by.directive());
-        } else if t.ctl.removes_rule_by_tag(rule, t) {
-            crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Skipped due to a ruleRemoveByTag action.", rule.reference());
-        } else if t.ctl.removes_rule_id(rule.id()) {
-            // A rule of any kind, as `SecRuleRemoveById` removes them; the
-            // rules of a chain go with its first one.
-            crate::ms_dbg!(t, 9, "Rule id: {} was skipped due to a ruleRemoveById action...", rule.logged_id());
-        } else if let Step::Assign { writes, skip_after, skip, pass, .. } = step {
+        if skips(t, rule) {
+            continue;
+        }
+        match step {
+            Step::Marker { .. } => {}
+            Step::Removed { by, .. } => {
+                crate::ms_dbg!(
+                    t,
+                    9,
+                    "Skipped rule id '{}'. Removed by {} directive.",
+                    rule.reference(),
+                    by.directive()
+                );
+            }
+            Step::Rule { .. } | Step::Assign { .. } if removed_by_ctl(t, rule) => {}
             // The rule would run here, and it always matches. (The folded
             // steps are followed in a phase that started without an
             // intervention, and this makes none: the phase goes on.)
-            super::actions::assign(t, writes, skip_after.as_ref(), *skip, *pass);
-        } else {
-            super::rule::run(rule, chain, t);
-            crate::ms_dbg!(t, 9, "Matched vars cleaned.");
-            t.vars.clear_matches();
+            Step::Assign { writes, skip_after, skip, pass, .. } => {
+                super::actions::assign(t, writes, skip_after.as_ref(), *skip, *pass);
+            }
+            Step::Rule { chain, .. } => {
+                super::rule::run(rule, chain, t);
+                crate::ms_dbg!(t, 9, "Matched vars cleaned.");
+                t.vars.clear_matches();
 
-            if t.outcome.intervention.is_disruptive() {
-                crate::ms_dbg!(t, 8, "Skipping this phase as this request was already intercepted.");
-                break;
+                if t.outcome.intervention.is_disruptive() {
+                    crate::ms_dbg!(t, 8, "Skipping this phase as this request was already intercepted.");
+                    break;
+                }
             }
         }
     }
@@ -110,4 +97,48 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Tran
         crate::ms_dbg!(t, 9, "The skip of {} more rule(s) ends with this phase.", t.eval.skip_next);
         t.eval.skip_next = 0;
     }
+}
+
+/// Whether the transaction skips `rule` (`skipAfter`, `skip`, which counts
+/// it, or `allow`); the debug log says why.
+fn skips(t: &mut Transaction<'_>, rule: &Rule) -> bool {
+    if let Some(marker) = &t.eval.marker {
+        crate::ms_dbg!(t, 9, "Skipped rule id '{}' due to a SecMarker: {}", rule.reference(), marker);
+    } else if t.eval.skip_next > 0 {
+        t.eval.skip_next -= 1;
+        crate::ms_dbg!(
+            t,
+            9,
+            "Skipped rule id '{}' due to a `skip' action. Still {} to be skipped.",
+            rule.reference(),
+            t.eval.skip_next
+        );
+    } else if t.eval.allow_type.is_some() {
+        // Sic: "trough". The regression test action-allow.json looks for
+        // this text in the debug log.
+        crate::ms_dbg!(
+            t,
+            9,
+            "Skipped rule id '{}' as request trough the utilization of an `allow' action.",
+            rule.reference()
+        );
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Whether a `ctl` action removed `rule` from this transaction; the debug
+/// log says which.
+fn removed_by_ctl(t: &Transaction<'_>, rule: &Rule) -> bool {
+    if t.ctl.removes_rule_by_tag(rule, t) {
+        crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Skipped due to a ruleRemoveByTag action.", rule.reference());
+    } else if t.ctl.removes_rule_id(rule.id()) {
+        // A rule of any kind, as `SecRuleRemoveById` removes them; the
+        // rules of a chain go with its first one.
+        crate::ms_dbg!(t, 9, "Rule id: {} was skipped due to a ruleRemoveById action...", rule.logged_id());
+    } else {
+        return false;
+    }
+    true
 }

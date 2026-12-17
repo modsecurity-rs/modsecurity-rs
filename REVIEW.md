@@ -175,7 +175,6 @@ From reading; check against the code before changing.
 ### Engine (`crates/modsecurity/src/`)
 
 - **R3 (request line)** `process_uri` and `add_request_header` are long and mix offset bases (`transaction/request.rs`).
-- **R3 (phase::run)** A step is flattened with an empty chain as a dummy (`eval/phase.rs`).
 - **R3 (LogProperties)** Three bits for a choice of two (`instance.rs:26`).
 - **R3 (messages)** The two renderers of a rule message repeat themselves (`rule/message/`).
 - **R3 (names)** `set_var::Collection`; `Chain { continued, is_continuation }`; `VariableSelector` beside `Selector`; one-letter parameters in `variables/`.

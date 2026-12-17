@@ -19,6 +19,11 @@ fn disruptive_actions_run(t: &Transaction<'_>) -> bool {
     t.rule_engine() == RuleEngine::Enabled
 }
 
+/// Whether `a` is a disruptive action, or `block`, which stands for one.
+fn is_disruptive(a: &RuleAction) -> bool {
+    a.is_disruptive() || matches!(a, RuleAction::Block(_))
+}
+
 /// What a rule that always matches does (`Step::Assign` of the plan),
 /// without evaluating it: the writes of its `setvar`s to `TX`, its
 /// `skipAfter` and its `skip` (`skip` steps), and with `pass`, what `pass`
@@ -107,14 +112,19 @@ impl<'a> RuleRun<'_, 'a> {
     }
 
     /// Runs the actions of a rule whose chain matched, with what the rule
-    /// set adds to them (the rule's `Link`): the `SecDefaultAction` ones,
+    /// set adds to them (the rule's `Link`): the `SecDefaultAction` ones
+    /// (a disruptive one only when the rule has `block`),
     /// `tag`, the `SecRuleUpdateActionById` ones, then the rest in their
     /// order, but the ones a `SecRuleUpdateActionById` action replaces
     /// (the plan says which: `Link::own_actions`).
     pub(super) fn run_actions_on_chain_match(&mut self) {
         let (link, rule, actions) = (self.link, self.rule, self.rule.actions());
         for a in &link.default_actions {
-            self.run_action(a, true);
+            if is_disruptive(a) && !rule.has_block() {
+                crate::ms_dbg!(self.t, 4, "Ignoring action: {} (rule does not contain block)", a.name());
+            } else {
+                self.run_action(a);
+            }
         }
 
         for a in actions.tags() {
@@ -123,32 +133,28 @@ impl<'a> RuleRun<'_, 'a> {
         }
 
         for a in &link.update_actions {
-            self.run_action(a, false);
+            self.run_action(a);
         }
 
         for a in link.own_actions(rule) {
             match stage(a) {
                 // What the rule says about the match.
                 Stage::Severity | Stage::LogData | Stage::Msg => a.evaluate(&mut self.context()),
-                _ => self.run_action(a, false),
+                _ => self.run_action(a),
             }
         }
     }
 
     /// Runs one action. A disruptive action (or `block`) runs only when
-    /// the rule engine is `On`, and one of `SecDefaultAction`
-    /// (`default_context`) only when the rule has `block`.
-    fn run_action(&mut self, a: &RuleAction, default_context: bool) {
+    /// the rule engine is `On`.
+    fn run_action(&mut self, a: &RuleAction) {
         let t = &*self.t;
         if a.selects_a_record() {
             // It ran on the match.
             return;
         }
-        if !a.is_disruptive() && !matches!(a, RuleAction::Block(_)) {
+        if !is_disruptive(a) {
             crate::ms_dbg!(t, 9, "Running action: {}", a.name());
-        } else if default_context && !self.rule.has_block() {
-            crate::ms_dbg!(t, 4, "Ignoring action: {} (rule does not contain block)", a.name());
-            return;
         } else if disruptive_actions_run(t) {
             crate::ms_dbg!(t, 4, "Running (disruptive)     action: {}.", a.name());
         } else {
