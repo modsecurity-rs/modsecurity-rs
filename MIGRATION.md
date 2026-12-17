@@ -1439,6 +1439,20 @@ marked with a comment where the code keeps it.
 
 ### Rules, actions and evaluation
 
+- **`SecRuleEngine Off` skips the rules of phase 0 too.** *C++:*
+  `msc_process_connection` runs the `phase:0` rules without looking at
+  the engine's state, which every later phase does. With the engine off
+  such a rule blocked nothing, but its match was written to the server's
+  log, its other actions ran, and `ctl:ruleEngine=On` turned the engine on
+  for the transaction. *Here:* no rule runs with the engine off. *Why:*
+  `Off` says that the rules are not processed. *What a deployment can
+  see:* a configuration that is `Off` and turns the engine on in phase 0,
+  for some addresses say, no longer does, and what was denied then is let
+  through: use `SecRuleEngine DetectionOnly` with the same rule (the
+  others are then inspected and logged, and not blocked). Rules of phase 0
+  can turn the engine off, or from `DetectionOnly` to `On`, as before.
+  Approved by the owner. Regression test:
+  `transaction::request::tests::the_engine_off_skips_phase_0`.
 - **A `skipAfter` without its `SecMarker` ends with its phase.** *C++:*
   `skipAfter:NAME` with no `SecMarker NAME` anywhere in the rule set skips
   every later rule of every phase: one mistyped marker turns off the rest

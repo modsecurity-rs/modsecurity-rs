@@ -151,7 +151,6 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **RS-8** Tags: the directives compare them as written, `ctl` expanded; `msg_is` reads a `msg` that `SecRuleUpdateActionById` replaced.
 - **OAS-6** An operation without `requestBody` accepts any body (`crates/modsecurity-openapi/src/lib.rs`).
 - **R2 (OpenAPI)** The crate's supported API (several items used by its tests only); version 3.2 loads; the violation names `percent_encoding` and `expected:(integer, null)` that rules match.
-- **R2 (engine off)** With `SecRuleEngine Off` the rules of phase 0 still run (`crates/modsecurity/src/transaction/request.rs:21-40`).
 - **R2 (Lua `modsec`)** The registry table published as the global `modsec` (`crates/modsecurity/src/lua/engine.rs:155-157`).
 - **R2 (features)** The connector's `sanity-checks` and `ddebug` features: no test builds them (`connectors/nginx/Cargo.toml`).
 - **R2 (removeWhitespace)** `t:removeWhitespace` deletes every 0xC2 byte (`crates/modsecurity-transformations/src/remove_whitespace.rs`).

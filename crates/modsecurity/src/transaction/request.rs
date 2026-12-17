@@ -38,6 +38,10 @@ impl Transaction<'_> {
         self.vars.server_addr.set(self.http.server_ip_address.as_bytes(), off);
         self.vars.server_port.set(self.http.server_port.to_string().as_bytes(), off);
         self.vars.remote_port.set(self.http.client_port.to_string().as_bytes(), off);
+        if self.rule_engine() == RuleEngine::Disabled {
+            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+            return;
+        }
         self.evaluate_phase(Phase::Connection);
     }
 
@@ -370,6 +374,47 @@ pub(super) fn cookies(header: &[u8]) -> impl Iterator<Item = (Range<usize>, Rang
 #[cfg(test)]
 mod tests {
     use crate::{ModSecurity, RulesBuilder, Transaction};
+
+    /// The rules that matched a request from 1.2.3.4, and the status it was
+    /// denied with, under `SecRuleEngine <engine>`: rule 1 is a rule of
+    /// phase 0 with `actions`, and rule 2 denies in phase 1.
+    fn run_phase_0(engine: &str, actions: &str) -> (Vec<crate::rule::Id>, Option<u16>) {
+        let ms = ModSecurity::new();
+        let mut rules = RulesBuilder::new();
+        rules
+            .load(&format!(
+                "SecRuleEngine {engine}\n\
+                 SecRule REMOTE_ADDR \"@ipMatch 1.2.3.4\" \"id:1,phase:0,log,{actions}\"\n\
+                 SecRule REQUEST_METHOD \"@streq GET\" \"id:2,phase:1,log,deny,status:403\"\n"
+            ))
+            .unwrap();
+        let rules = rules.build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_connection("1.2.3.4", 1234, "5.6.7.8", 80);
+        assert_eq!(t.vars.remote_addr.value(), b"1.2.3.4", "{engine}");
+        // As a connector does: a denied connection goes no further.
+        let mut denied = t.intervention();
+        if denied.is_none() {
+            t.process_uri(b"/", b"GET", b"1.1");
+            t.process_request_headers();
+            denied = t.intervention();
+        }
+        (t.rule_messages().iter().filter_map(|m| m.rule_id()).collect(), denied.map(|it| it.status))
+    }
+
+    /// With the engine off no rule runs, the ones of phase 0 included: in
+    /// C++ rule 1 was logged, and could turn the engine on.
+    #[test]
+    fn the_engine_off_skips_phase_0() {
+        for actions in ["deny,status:401", "pass,ctl:ruleEngine=On"] {
+            assert_eq!(run_phase_0("Off", actions), (vec![], None), "{actions}");
+        }
+        assert_eq!(run_phase_0("On", "deny,status:401"), (vec![1], Some(401)));
+        assert_eq!(run_phase_0("DetectionOnly", "deny,status:401"), (vec![1, 2], None));
+        // A rule of phase 0 can still turn the engine off, or fully on.
+        assert_eq!(run_phase_0("On", "pass,ctl:ruleEngine=Off"), (vec![1], None));
+        assert_eq!(run_phase_0("DetectionOnly", "pass,ctl:ruleEngine=On"), (vec![1, 2], Some(403)));
+    }
 
     /// The cookies of a `Cookie` header as `REQUEST_COOKIES` and
     /// `REQUEST_COOKIES_NAMES` have them: (name, value, where the name is,
