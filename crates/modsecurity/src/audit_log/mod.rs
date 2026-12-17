@@ -3,7 +3,6 @@
 
 #[cfg(all(test, feature = "audit-log-encryption"))]
 mod encrypted_entry_tests;
-#[cfg(feature = "audit-log-encryption")]
 pub mod encryption;
 pub mod format;
 pub mod writer;
@@ -103,12 +102,10 @@ pub struct AuditLog {
     ctl_audit_engine_active: bool,
 
     /// `SecAuditLogEncryptionKey`, when set.
-    #[cfg(feature = "audit-log-encryption")]
     encryption_key: Option<Arc<encryption::PublicKey>>,
     /// `SecAuditLogEncryptedParts`, when set.
     encrypted_parts: Option<Parts>,
     /// `SecAuditLogEncryptionCipher`, when set.
-    #[cfg(feature = "audit-log-encryption")]
     encryption_cipher: Option<encryption::Cipher>,
 }
 
@@ -280,7 +277,6 @@ impl AuditLog {
         self.audit_type = Some(audit_type);
     }
 
-    #[cfg(feature = "audit-log-encryption")]
     pub fn set_encryption_key(&mut self, key: encryption::PublicKey) {
         self.encryption_key = Some(Arc::new(key));
     }
@@ -294,7 +290,6 @@ impl AuditLog {
         self.encrypted_parts = Some(Parts::from_letters(parts));
     }
 
-    #[cfg(feature = "audit-log-encryption")]
     pub fn set_encryption_cipher(&mut self, cipher: encryption::Cipher) {
         self.encryption_cipher = Some(cipher);
     }
@@ -309,7 +304,6 @@ impl AuditLog {
     }
 
     /// The key and the cipher to encrypt with, when parts are encrypted.
-    #[cfg(feature = "audit-log-encryption")]
     pub(crate) fn encryption(&self) -> Option<(&encryption::PublicKey, encryption::Cipher)> {
         let key = self.encryption_key.as_deref().filter(|_| !self.encrypted_parts().is_empty())?;
         Some((key, self.encryption_cipher.unwrap_or_default()))
@@ -420,11 +414,8 @@ impl AuditLog {
         replace(&mut self.status, &from.status);
         replace(&mut self.parts, &from.parts);
         replace(&mut self.format, &from.format);
-        #[cfg(feature = "audit-log-encryption")]
-        {
-            replace(&mut self.encryption_key, &from.encryption_key);
-            replace(&mut self.encryption_cipher, &from.encryption_cipher);
-        }
+        replace(&mut self.encryption_key, &from.encryption_key);
+        replace(&mut self.encryption_cipher, &from.encryption_cipher);
         replace(&mut self.encrypted_parts, &from.encrypted_parts);
 
         self.ctl_audit_engine_active |= from.ctl_audit_engine_active;

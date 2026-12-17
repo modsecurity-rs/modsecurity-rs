@@ -43,18 +43,15 @@ mod rx;
 mod seclang;
 #[cfg(test)]
 mod side_effects;
-#[cfg(feature = "ssdeep")]
-mod ssdeep;
 mod str_eq;
 mod str_match;
 mod unconditional_match;
 #[cfg(test)]
 mod upstream_vectors;
 mod validate_byte_range;
-mod validate_dtd;
-mod validate_schema;
 mod validate_url_encoding;
 mod validate_utf8_encoding;
+mod validate_xml;
 mod verify_cc;
 mod verify_cpf;
 mod verify_number;
@@ -155,7 +152,6 @@ pub trait Context: DebugSink {
     /// The document the XML request body processor parsed and whether it
     /// is well formed, for `@validateDTD` and
     /// `@validateSchema`; `None` without a document.
-    #[cfg(feature = "libxml2")]
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)>;
 }
 
@@ -342,7 +338,6 @@ pub(crate) mod test_support {
         fn httpbl_key(&self) -> &[u8] {
             &self.httpbl_key
         }
-        #[cfg(feature = "libxml2")]
         fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
             None
         }

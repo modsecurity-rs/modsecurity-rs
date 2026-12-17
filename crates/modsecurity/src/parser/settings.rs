@@ -6,7 +6,7 @@
 //! (`modsecurity-seclang`, its `setting` module), which reads it into the
 //! syntax tree; [`effect`] has what each directive does with it.
 
-use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType, Parts};
+use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType, Parts, encryption};
 use crate::parser::build::{Builder, load_with};
 use crate::parser::driver::{FileError, INCLUDES_ITSELF, Res, download_rules};
 use crate::parser::syntax::{self, Refused, SettingValue};
@@ -16,6 +16,7 @@ use crate::rules_set::properties::{
 };
 use crate::utils::string::parse_digits;
 use crate::utils::system::{expand_env, find_resource, io_reason};
+use modsecurity_operators::geo_lookup;
 use std::path::Path;
 
 /// The value of a setting directive, as its effect gets it.
@@ -111,9 +112,6 @@ fn unsupported(message: &'static str) -> Option<Effect> {
     Some(Effect::Unsupported(message))
 }
 
-#[cfg(not(feature = "audit-log-encryption"))]
-const NO_AUDIT_LOG_ENCRYPTION: &str = "This version of ModSecurity was not compiled with audit log encryption support.";
-
 const BODY_LIMIT_ACTIONS: &[(&str, BodyLimitAction)] =
     &[("ProcessPartial", BodyLimitAction::ProcessPartial), ("Reject", BodyLimitAction::Reject)];
 
@@ -137,13 +135,10 @@ fn effect(keyword: &str) -> Option<Effect> {
             Ok(())
         }),
         "secauditlogencryptionkey" => value(|b, v| b.audit_log_encryption_key(&v.text)),
-        #[cfg(feature = "audit-log-encryption")]
-        "secauditlogencryptioncipher" => {
-            use crate::audit_log::encryption::Cipher;
-            choice(&Cipher::ALL, |p, c| p.audit_log.set_encryption_cipher(c))
-        }
-        #[cfg(not(feature = "audit-log-encryption"))]
-        "secauditlogencryptioncipher" => value(|b, _| b.fail(NO_AUDIT_LOG_ENCRYPTION)),
+        "secauditlogencryptioncipher" => match encryption::UNAVAILABLE {
+            None => choice(&encryption::Cipher::ALL, |p, c| p.audit_log.set_encryption_cipher(c)),
+            Some(error) => value(move |b, _| b.fail(error)),
+        },
         "secauditlogdirmode" => mode("SecAuditLogDirMode", |p, m| p.audit_log.set_storage_dir_mode(m)),
         "secauditlogfilemode" => mode("SecAuditLogFileMode", |p, m| p.audit_log.set_file_mode(m)),
         "secauditlogformat" => choice(&[("JSON", AuditLogFormat::Json), ("Native", AuditLogFormat::Native)], |p, f| {
@@ -385,14 +380,14 @@ impl Builder<'_, '_> {
 
     /// `SecGeoLookupDb <file>`
     fn geo_lookup_db(&mut self, v: &str) -> Res<()> {
-        if !cfg!(feature = "maxmind") {
-            return self.fail("This version of ModSecurity was not compiled with GeoIP or MaxMind support.");
+        if let Some(error) = geo_lookup::UNAVAILABLE {
+            return self.fail(error);
         }
         let lookup = find_resource(v, &self.file_name());
         let Some(file) = lookup.path else {
             return self.fail(&format!("Failed to load locate the GeoDB file from: {} {}", v, lookup.looked_at));
         };
-        match modsecurity_operators::geo_lookup::GeoDb::open(&file) {
+        match geo_lookup::GeoDb::open(&file) {
             Ok(db) => self.driver.rules.properties.settings.geo_db = Some(std::sync::Arc::new(db)),
             // A database opened before stays in use.
             Err(_) if self.driver.rules.properties.settings.geo_db.is_some() => {}
@@ -407,14 +402,14 @@ impl Builder<'_, '_> {
     /// `SecGeoLookupDb`, a file that does not open is an error even when
     /// another one was opened before.
     fn asn_lookup_db(&mut self, v: &str) -> Res<()> {
-        if !cfg!(feature = "maxmind") {
-            return self.fail("This version of ModSecurity was not compiled with MaxMind support.");
+        if let Some(error) = geo_lookup::UNAVAILABLE {
+            return self.fail(error);
         }
         let lookup = find_resource(v, &self.file_name());
         let Some(file) = lookup.path else {
             return self.fail_to_open(v, &lookup.looked_at);
         };
-        match modsecurity_operators::geo_lookup::GeoDb::open(&file) {
+        match geo_lookup::GeoDb::open(&file) {
             Ok(db) => {
                 self.driver.rules.properties.settings.asn_db = Some(std::sync::Arc::new(db));
                 Ok(())
@@ -425,8 +420,10 @@ impl Builder<'_, '_> {
 
     /// `SecOpenApiSpec <file>`: the OpenAPI document (YAML, or JSON for a
     /// `.json` file) the requests are validated against, compiled now.
-    #[cfg(feature = "openapi")]
     fn openapi_spec(&mut self, v: &str) -> Res<()> {
+        if let Some(error) = crate::openapi::UNAVAILABLE {
+            return self.fail(error);
+        }
         let lookup = find_resource(v, &self.file_name());
         let Some(file) = lookup.path else {
             return self.fail_to_open(v, &lookup.looked_at);
@@ -438,11 +435,6 @@ impl Builder<'_, '_> {
             }
             Err(error) => self.fail(&format!("Failed to load the OpenAPI document {file}: {error}")),
         }
-    }
-
-    #[cfg(not(feature = "openapi"))]
-    fn openapi_spec(&mut self, _: &str) -> Res<()> {
-        self.fail("This version of ModSecurity was not compiled with OpenAPI support.")
     }
 
     /// `SecChallengeKey <file>`: a key of the challenge tokens. The first
@@ -466,15 +458,15 @@ impl Builder<'_, '_> {
 
     /// `SecAuditLogEncryptionKey <file>`: the public key (PEM) the
     /// encrypted parts of the audit log are encrypted to.
-    #[cfg(feature = "audit-log-encryption")]
     fn audit_log_encryption_key(&mut self, v: &str) -> Res<()> {
+        if let Some(error) = encryption::UNAVAILABLE {
+            return self.fail(error);
+        }
         let lookup = find_resource(v, &self.file_name());
         let Some(file) = lookup.path else {
             return self.fail_to_open(v, &lookup.looked_at);
         };
-        let key = std::fs::read(&file)
-            .map_err(|e| e.to_string())
-            .and_then(|pem| crate::audit_log::encryption::PublicKey::from_pem(&pem));
+        let key = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|pem| encryption::PublicKey::from_pem(&pem));
         match key {
             Ok(key) => {
                 self.driver.rules.properties.audit_log.set_encryption_key(key);
@@ -482,11 +474,6 @@ impl Builder<'_, '_> {
             }
             Err(error) => self.fail(&format!("Failed to load the audit log encryption key {file}: {error}")),
         }
-    }
-
-    #[cfg(not(feature = "audit-log-encryption"))]
-    fn audit_log_encryption_key(&mut self, _: &str) -> Res<()> {
-        self.fail(NO_AUDIT_LOG_ENCRYPTION)
     }
 
     /// `SecUnicodeMapFile <file> <code page>`: the code page is the last
@@ -796,5 +783,5 @@ mod asn_lookup_db_tests {
 fn asn_lookup_db_without_maxmind() {
     let mut rules = crate::rules_set::RulesBuilder::new();
     let err = rules.load("SecAsnLookupDb /etc/asn.mmdb\n").unwrap_err();
-    assert!(err.message().contains("not compiled with MaxMind support"), "{err}");
+    assert!(err.message().contains("not compiled with GeoIP or MaxMind support"), "{err}");
 }

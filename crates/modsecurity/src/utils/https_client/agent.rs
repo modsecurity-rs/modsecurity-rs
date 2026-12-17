@@ -1,43 +1,20 @@
-//! A minimal HTTP(S) client used by `SecRemoteRules`, the remote
-//! `@pmFromFile`/`@ipMatchFromFile` resources and the HTTPS audit log
-//! writer. Built on `ureq` with rustls (the `https-client` feature), which
-//! trusts the certificates the platform trusts, as libcurl does.
+//! The HTTPS client: `ureq` with rustls, which trusts the certificates the
+//! platform trusts, as libcurl does.
 
 use std::time::Duration;
 
-/// What a request sends besides its URL.
-#[derive(Debug, Clone, Copy, Default)]
-#[cfg_attr(not(feature = "https-client"), allow(dead_code))] // Nothing is sent without the client.
-pub struct Request<'a> {
-    /// The value of the `ModSec-key` header.
-    pub key: Option<&'a str>,
-    /// A body to POST, and its content type. Without one the request is a
-    /// GET.
-    pub body: Option<(&'a [u8], &'a str)>,
-}
-
-/// How long a download made when the rules load may take (a remote rule
-/// set, a remote list): the whole request, from the connection to the
-/// last byte of the answer.
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Fetches `uri` with a connection of its own, in [`DOWNLOAD_TIMEOUT`] at
-/// most. See [`HttpsAgent::fetch`].
-pub fn fetch(uri: &str, request: Request<'_>) -> Result<Vec<u8>, String> {
-    HttpsAgent::new(DOWNLOAD_TIMEOUT).fetch(uri, request)
-}
+use super::Request;
 
 /// The connections of HTTPS requests: its TLS configuration (the
 /// platform's trust store, loaded once) and the connections it keeps open
 /// between requests. A writer that sends many requests keeps one (the HTTPS
-/// audit log); [`fetch`] makes one for a single request.
+/// audit log); [`fetch`](super::fetch) makes one for a single request.
 ///
 /// It opens no connection until the first request, so one made before a
 /// process forks (nginx loads its configuration, then starts its workers)
 /// shares no connection with the children.
 #[derive(Debug)]
 pub struct HttpsAgent {
-    #[cfg(feature = "https-client")]
     agent: ureq::Agent,
 }
 
@@ -47,7 +24,6 @@ impl HttpsAgent {
     /// server that accepts a connection and never answers would hold the
     /// caller for good otherwise, and the caller of the audit log writer is
     /// the thread that serves requests.
-    #[cfg(feature = "https-client")]
     pub fn new(timeout: Duration) -> Self {
         use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
@@ -65,26 +41,13 @@ impl HttpsAgent {
         HttpsAgent { agent }
     }
 
-    #[cfg(not(feature = "https-client"))]
-    pub fn new(_timeout: Duration) -> Self {
-        HttpsAgent {}
-    }
-
     /// The body of the response to a GET of `uri`, or to a POST of the
     /// request's body. An HTTP error status fails it too; the error says
     /// why.
-    #[cfg(feature = "https-client")]
     pub fn fetch(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, String> {
         self.perform(uri, request).map_err(|e| e.to_string())
     }
 
-    /// Without the HTTPS client nothing can be fetched.
-    #[cfg(not(feature = "https-client"))]
-    pub fn fetch(&self, _uri: &str, _request: Request<'_>) -> Result<Vec<u8>, String> {
-        Err("Not compiled with HTTPS client support".to_string())
-    }
-
-    #[cfg(feature = "https-client")]
     fn perform(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, ureq::Error> {
         let server_id = crate::server_id::server_id();
         let status = crate::instance::MODSECURITY_VERSION_NUM.to_string();
@@ -106,20 +69,11 @@ impl HttpsAgent {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{DOWNLOAD_TIMEOUT, fetch};
     use super::*;
-
-    #[cfg(not(feature = "https-client"))]
-    #[test]
-    fn nothing_is_fetched_without_the_client() {
-        assert_eq!(
-            fetch("https://localhost/", Request::default()).unwrap_err(),
-            "Not compiled with HTTPS client support"
-        );
-    }
 
     /// A server for one request: answers `status` with `body`, and gives
     /// back the request it read (head and body).
-    #[cfg(feature = "https-client")]
     fn serve_once(status: &str, body: Vec<u8>) -> (String, std::thread::JoinHandle<Vec<u8>>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -153,7 +107,6 @@ mod tests {
 
     /// A GET sends the `ModSec-*` headers and the user agent, and the
     /// whole body is kept, beyond `ureq`'s default limit of 10 MB.
-    #[cfg(feature = "https-client")]
     #[test]
     fn download() {
         let body = vec![b'x'; 11 << 20];
@@ -172,7 +125,6 @@ mod tests {
     /// A server that accepts the connection and never answers does not
     /// hold the caller beyond the agent's timeout. (No timeout was set:
     /// an audit log server in that state held an nginx worker for good.)
-    #[cfg(feature = "https-client")]
     #[test]
     fn a_server_that_never_answers() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -195,7 +147,6 @@ mod tests {
 
     /// The requests made with one agent share its connection: the server
     /// accepts one connection and answers two posts on it.
-    #[cfg(feature = "https-client")]
     #[test]
     fn an_agent_keeps_its_connection() {
         use std::io::{BufRead, BufReader, Read, Write};
@@ -235,7 +186,6 @@ mod tests {
 
     /// A request body is POSTed with its type, without `Expect:
     /// 100-continue`.
-    #[cfg(feature = "https-client")]
     #[test]
     fn post() {
         let (url, server) = serve_once("200 OK", b"ok".to_vec());
@@ -250,7 +200,6 @@ mod tests {
 
     /// An HTTP error status fails the download, as a scheme the client
     /// does not know does.
-    #[cfg(feature = "https-client")]
     #[test]
     fn failures() {
         let (url, server) = serve_once("404 Not Found", b"missing".to_vec());

@@ -255,7 +255,6 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     if encrypted.is_empty() {
         return json_entry(t, parts, hidden, |_| Ok(()));
     }
-    #[cfg(feature = "audit-log-encryption")]
     if let Some((key, cipher)) = t.rules.properties.audit_log.encryption() {
         let whole = json_entry(t, parts, Parts::empty(), |_| Ok(()));
         let whole = whole.strip_suffix(b"\n").unwrap_or(&whole);

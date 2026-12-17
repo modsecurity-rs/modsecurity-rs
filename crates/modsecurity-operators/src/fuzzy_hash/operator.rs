@@ -1,28 +1,21 @@
-//! The `@fuzzyHash` operator: matches when the ssdeep hash of the input is
-//! similar enough to one of the hashes listed in a file.
-//!
-//! The hashes are ssdeep's (`crate::ssdeep`), with the `ssdeep` feature.
-//! Without it the operator cannot be built.
+//! The operator, with ssdeep.
 
+use super::ssdeep;
 use crate::{Context, Operator, Param, Resources};
-#[cfg(feature = "ssdeep")]
 use modsecurity_codec::chars::getline_split;
 
 #[derive(Debug)]
 pub struct FuzzyHash {
     param: Param,
-    #[cfg(feature = "ssdeep")]
     threshold: i32,
     /// The hashes of the file, one per line (each up to its first NUL
     /// byte, as the C string libfuzzy read).
-    #[cfg(feature = "ssdeep")]
     chunks: Vec<Vec<u8>>,
 }
 
 impl FuzzyHash {
     /// Reads the hashes of the file `param` names (`file threshold`);
     /// `config_file` is the configuration file of the rule.
-    #[cfg(feature = "ssdeep")]
     pub fn new(param: Param, config_file: &str, resources: &dyn Resources) -> Result<Self, String> {
         let Some(pos) = param.literal.iter().rposition(|&c| c == b' ') else {
             return Err("Please use @fuzzyHash with filename and value".to_string());
@@ -51,12 +44,6 @@ impl FuzzyHash {
 
         Ok(FuzzyHash { param, threshold, chunks })
     }
-
-    /// Without ssdeep there is no such operator.
-    #[cfg(not(feature = "ssdeep"))]
-    pub fn new(_param: Param, _config_file: &str, _resources: &dyn Resources) -> Result<Self, String> {
-        Err("@fuzzyHash: SSDEEP support was not enabled during the compilation.".to_string())
-    }
 }
 
 impl Operator for FuzzyHash {
@@ -68,11 +55,10 @@ impl Operator for FuzzyHash {
         Some(&self.param)
     }
 
-    #[cfg(feature = "ssdeep")]
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let result = crate::ssdeep::hash(input);
+        let result = ssdeep::hash(input);
         for chunk in &self.chunks {
-            let i = crate::ssdeep::compare(chunk, &result);
+            let i = ssdeep::compare(chunk, &result);
             if i >= self.threshold {
                 crate::ms_dbg!(cx, 4, "Fuzzy hash: matched with score: {}.", i);
                 return true;
@@ -81,15 +67,9 @@ impl Operator for FuzzyHash {
 
         false
     }
-
-    /// Never called: without ssdeep the operator cannot be built.
-    #[cfg(not(feature = "ssdeep"))]
-    fn evaluate(&self, _cx: &mut dyn Context, _input: &[u8]) -> bool {
-        false
-    }
 }
 
-#[cfg(all(test, feature = "ssdeep"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::{LocalFiles, eval};

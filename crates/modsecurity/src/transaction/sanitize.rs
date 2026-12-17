@@ -248,7 +248,6 @@ pub(crate) enum ParsedBody {
         base: usize,
     },
     Json,
-    #[cfg(feature = "libxml2")]
     Xml,
 }
 
@@ -355,7 +354,6 @@ impl Transaction<'_> {
                 }
                 hid
             }
-            #[cfg(feature = "libxml2")]
             ParsedBody::Xml => {
                 let mut hid = false;
                 for v in self.hidden_arguments(|t, l| t.vars.args.resolve(l)) {

@@ -8,18 +8,15 @@ use crate::{Context, Operator, Param, Resources};
 #[derive(Debug)]
 pub struct ValidateSchema {
     param: Param,
-    #[cfg(feature = "libxml2")]
     resource: String,
     /// The schema, parsed by the first evaluation that could load it. Each
     /// validation holds this lock: libxml2 does not say that a schema can
     /// be used by several validations at once.
-    #[cfg(feature = "libxml2")]
     schema: std::sync::Mutex<Option<LoadedSchema>>,
 }
 
 /// A schema parsed once, with the messages of loading it (the message of
 /// a failed validation context shows them).
-#[cfg(feature = "libxml2")]
 #[derive(Debug)]
 struct LoadedSchema {
     schema: modsecurity_native::libxml2::Schema,
@@ -29,7 +26,6 @@ struct LoadedSchema {
 impl ValidateSchema {
     /// Finds the file `param` names; `file` is the configuration file of
     /// the rule.
-    #[cfg(feature = "libxml2")]
     pub fn new(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
         let name = param.literal_lossy();
         let lookup = resources.find(&name, file);
@@ -39,7 +35,6 @@ impl ValidateSchema {
         Ok(ValidateSchema { param, resource, schema: Default::default() })
     }
 
-    #[cfg(feature = "libxml2")]
     /// Parses the schema, keeping the messages of the schema code (not
     /// those of the parser reading the schema document) in `load_errors`.
     fn load(&self, load_errors: &mut String) -> Result<modsecurity_native::libxml2::Schema, String> {
@@ -57,18 +52,11 @@ impl ValidateSchema {
             SchemaError::Parse => format!("XML: Failed to load Schema: {}. {}", self.resource, load_errors),
         })
     }
-
-    /// Without libxml2 the file is not looked for.
-    #[cfg(not(feature = "libxml2"))]
-    pub fn new(param: Param, _file: &str, _resources: &dyn Resources) -> Result<Self, String> {
-        Ok(ValidateSchema { param })
-    }
 }
 
 /// Formats a libxml2 message for the log (shared with `@validateDTD`):
 /// the message (its first 1023 bytes at most) prefixed by its level;
 /// `None` when it is empty.
-#[cfg(feature = "libxml2")]
 pub(crate) fn message(m: modsecurity_native::libxml2::Message<'_>) -> Option<String> {
     const PREFIX_WARNING: &str = "XML Warning: ";
     const PREFIX_ERROR: &str = "XML Error: ";
@@ -82,7 +70,6 @@ pub(crate) fn message(m: modsecurity_native::libxml2::Message<'_>) -> Option<Str
 
 /// The debug log line when no validation context could be made, with the
 /// errors of loading the schema after it.
-#[cfg(feature = "libxml2")]
 fn context_failure(load_errors: &str) -> String {
     let line = "XML: Failed to create validation context.";
     if load_errors.is_empty() { line.to_string() } else { format!("{line} {load_errors}") }
@@ -97,15 +84,6 @@ impl Operator for ValidateSchema {
         Some(&self.param)
     }
 
-    /// Without libxml2 the operator logs that it is not implemented and
-    /// matches.
-    #[cfg(not(feature = "libxml2"))]
-    fn evaluate(&self, cx: &mut dyn Context, _input: &[u8]) -> bool {
-        crate::ms_dbg!(cx, 2, "Operator: {} is not implemented or malfunctioning.", self.name());
-        true
-    }
-
-    #[cfg(feature = "libxml2")]
     fn evaluate(&self, cx: &mut dyn Context, _input: &[u8]) -> bool {
         use modsecurity_native::libxml2;
 
@@ -166,7 +144,7 @@ impl Operator for ValidateSchema {
     }
 }
 
-#[cfg(all(test, feature = "libxml2"))]
+#[cfg(test)]
 mod tests {
     use super::context_failure;
 

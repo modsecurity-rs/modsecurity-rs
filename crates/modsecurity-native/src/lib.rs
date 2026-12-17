@@ -7,6 +7,10 @@
 pub mod posix;
 pub mod regex;
 
+#[cfg(not(feature = "libxml2"))]
+mod disabled;
+#[cfg(not(feature = "libxml2"))]
+pub use disabled::libxml2;
 #[cfg(feature = "libxml2")]
 pub mod libxml2;
 #[cfg(feature = "lmdb")]

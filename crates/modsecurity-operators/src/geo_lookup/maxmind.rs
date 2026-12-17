@@ -1,84 +1,34 @@
-//! `@geoLookup`, and the databases it reads ([`GeoDb`]): the geolocation
-//! one of `SecGeoLookupDb` and the autonomous systems one of
-//! `SecAsnLookupDb`.
-//!
-//! Whoever loads the configuration owns the database and hands it to the
-//! operator through [`Context::geo_db`]: the ModSecurity engine keeps one
-//! per rule set. MaxMind databases are read with the `maxminddb` crate
-//! when the `maxmind` feature is enabled; without it no database can be
-//! opened and the operator never matches.
+//! The databases, read with the `maxminddb` crate.
 
-use crate::{Context, Operator, ms_dbg};
+use crate::{Context, ms_dbg};
 
 /// An open geolocation database.
 #[derive(Debug)]
 pub struct GeoDb {
-    #[cfg(feature = "maxmind")]
     reader: maxminddb::Reader<Vec<u8>>,
 }
 
 impl GeoDb {
     /// Opens the database at `file_path`.
     pub fn open(file_path: &str) -> Result<GeoDb, String> {
-        #[cfg(feature = "maxmind")]
-        let int_max = match maxminddb::Reader::open_readfile(file_path) {
-            Ok(reader) => return Ok(GeoDb { reader }),
-            Err(e) => format!("libMaxMind: Can't open: {}.", mmdb_open_strerror(&e)),
-        };
-
-        let mut err = format!("Can't open:  {}. ", file_path);
-        err.push_str("Support enabled for:");
-        #[cfg(feature = "maxmind")]
-        {
-            err.push_str(" libMaxMind.");
-            err.push(' ');
-            err.push_str(&int_max);
+        match maxminddb::Reader::open_readfile(file_path) {
+            Ok(reader) => Ok(GeoDb { reader }),
+            Err(e) => Err(format!(
+                "Can't open:  {}. Support enabled for: libMaxMind. libMaxMind: Can't open: {}.",
+                file_path,
+                mmdb_open_strerror(&e)
+            )),
         }
-        #[cfg(not(feature = "maxmind"))]
-        err.push('.');
-        Err(err)
     }
 
     /// Looks `target` (an address) up and gives what the database knows
     /// about it to `cx` ([`Context::set_geo`]); whether it was found.
     pub fn lookup(&self, target: &[u8], cx: &mut dyn Context) -> bool {
-        #[cfg(feature = "maxmind")]
-        return maxmind_lookup(&self.reader, target, cx);
-        #[cfg(not(feature = "maxmind"))]
-        {
-            // No database can be opened without a library.
-            let _ = (target, cx);
-            false
-        }
-    }
-}
-
-/// `@geoLookup`: fills the `GEO` collection with what the databases of
-/// `SecGeoLookupDb` and `SecAsnLookupDb` know about the address; matches
-/// when one of them knows it.
-#[derive(Debug, Default)]
-pub struct GeoLookup;
-
-impl Operator for GeoLookup {
-    fn name(&self) -> &'static str {
-        "GeoLookup"
-    }
-
-    fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let (geo, asn) = (cx.geo_db(), cx.asn_db());
-        if geo.is_none() && asn.is_none() {
-            ms_dbg!(cx, 4, "Database is not open. Use: SecGeoLookupDb directive.");
-            return false;
-        }
-        // Both are looked up: each fills what it knows.
-        let found_geo = geo.is_some_and(|db| db.lookup(input, cx));
-        let found_asn = asn.is_some_and(|db| db.lookup(input, cx));
-        found_geo || found_asn
+        lookup(&self.reader, target, cx)
     }
 }
 
 /// `MMDB_strerror` of the status `MMDB_open` would have returned.
-#[cfg(feature = "maxmind")]
 fn mmdb_open_strerror(e: &maxminddb::MaxMindDbError) -> &'static str {
     match e {
         maxminddb::MaxMindDbError::Io(_) => "Error opening the specified MaxMind DB file",
@@ -91,13 +41,11 @@ fn mmdb_open_strerror(e: &maxminddb::MaxMindDbError) -> &'static str {
 
 /// The address `target` is: an IPv4 address in dotted decimal or an IPv6
 /// address, and nothing else.
-#[cfg(feature = "maxmind")]
 fn parse_address(target: &[u8]) -> Option<std::net::IpAddr> {
     std::str::from_utf8(target).ok()?.parse().ok()
 }
 
-#[cfg(feature = "maxmind")]
-fn maxmind_lookup(reader: &maxminddb::Reader<Vec<u8>>, target: &[u8], cx: &mut dyn Context) -> bool {
+fn lookup(reader: &maxminddb::Reader<Vec<u8>>, target: &[u8], cx: &mut dyn Context) -> bool {
     use maxminddb::PathElement::Key;
 
     let Some(ip) = parse_address(target) else {
@@ -162,60 +110,47 @@ fn maxmind_lookup(reader: &maxminddb::Reader<Vec<u8>>, target: &[u8], cx: &mut d
 
 #[cfg(test)]
 mod tests {
+    use super::super::GeoLookup;
     use super::*;
+    use crate::Operator;
     use crate::test_support::TestContext;
+
+    const CITY_DB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/GeoIP2-City-Test.mmdb");
 
     #[test]
     fn open_and_lookup() {
-        let err = GeoDb::open("/nonexistent/db.mmdb").unwrap_err();
-        assert!(err.starts_with("Can't open:  /nonexistent/db.mmdb. Support enabled for:"));
-        #[cfg(feature = "maxmind")]
-        assert!(err.ends_with(" libMaxMind. libMaxMind: Can't open: Error opening the specified MaxMind DB file."));
-        #[cfg(not(feature = "maxmind"))]
-        assert!(err.ends_with("Support enabled for:."));
+        assert_eq!(
+            GeoDb::open("/nonexistent/db.mmdb").unwrap_err(),
+            "Can't open:  /nonexistent/db.mmdb. Support enabled for: libMaxMind. \
+             libMaxMind: Can't open: Error opening the specified MaxMind DB file."
+        );
 
-        #[cfg(feature = "maxmind")]
-        {
-            let db = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/GeoIP2-City-Test.mmdb");
-            let g = GeoDb::open(db).unwrap();
+        let g = GeoDb::open(CITY_DB).unwrap();
+        let mut cx = TestContext::default();
+        assert!(g.lookup(b"200.249.12.31", &mut cx));
+        let get = |k: &[u8]| cx.geo.iter().find(|(name, _)| name == k).map(|(_, v)| v.clone());
+        assert_eq!(get(b"COUNTRY_NAME"), Some(b"Brazil".to_vec()));
+        assert_eq!(get(b"COUNTRY_CODE"), Some(b"BR".to_vec()));
 
-            let mut cx = TestContext::default();
-            assert!(g.lookup(b"200.249.12.31", &mut cx));
-            let get = |k: &[u8]| cx.geo.iter().find(|(name, _)| name == k).map(|(_, v)| v.clone());
-            assert_eq!(get(b"COUNTRY_NAME"), Some(b"Brazil".to_vec()));
-            assert_eq!(get(b"COUNTRY_CODE"), Some(b"BR".to_vec()));
-
-            let mut cx = TestContext::default();
-            assert!(!g.lookup(b"www.modsecurity.org", &mut cx));
-            assert!(!g.lookup(b"127.0.0.1", &mut cx));
-            assert!(cx.geo.is_empty());
-        }
+        let mut cx = TestContext::default();
+        assert!(!g.lookup(b"www.modsecurity.org", &mut cx));
+        assert!(!g.lookup(b"127.0.0.1", &mut cx));
+        assert!(cx.geo.is_empty());
     }
 
     /// The operator asks its context for the database.
     #[test]
     fn the_operator() {
-        let op = GeoLookup;
-        assert_eq!((op.name(), op.param().is_none()), ("GeoLookup", true));
-        // No `SecGeoLookupDb`.
-        let mut cx = TestContext::default();
-        assert!(!op.evaluate(&mut cx, b"200.249.12.31"));
-
-        #[cfg(feature = "maxmind")]
-        {
-            let db = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/GeoIP2-City-Test.mmdb");
-            let mut cx =
-                TestContext { geo_db: Some(std::sync::Arc::new(GeoDb::open(db).unwrap())), ..Default::default() };
-            assert!(op.evaluate(&mut cx, b"200.249.12.31"));
-            assert!(cx.geo.contains(&(b"COUNTRY_CODE".to_vec(), b"BR".to_vec())));
-            assert!(!op.evaluate(&mut cx, b"127.0.0.1"));
-        }
+        let geo_db = Some(std::sync::Arc::new(GeoDb::open(CITY_DB).unwrap()));
+        let mut cx = TestContext { geo_db, ..Default::default() };
+        assert!(GeoLookup.evaluate(&mut cx, b"200.249.12.31"));
+        assert!(cx.geo.contains(&(b"COUNTRY_CODE".to_vec(), b"BR".to_vec())));
+        assert!(!GeoLookup.evaluate(&mut cx, b"127.0.0.1"));
     }
 
     /// With the database of `SecAsnLookupDb`, alone or beside the one of
     /// `SecGeoLookupDb`: each fills what it knows, and the operator
     /// matches when one of them knows the address.
-    #[cfg(feature = "maxmind")]
     #[test]
     fn the_asn_database() {
         let data = |file: &str| format!("{}/../../test/test-cases/data/{file}", env!("CARGO_MANIFEST_DIR"));
@@ -258,7 +193,6 @@ mod tests {
 
     /// An address is what `IpAddr` parses: the forms `inet_aton` also
     /// reads (`1.2.3`, `0x7f.1`, a leading zero) and a zone are not one.
-    #[cfg(feature = "maxmind")]
     #[test]
     fn addresses() {
         assert_eq!(parse_address(b"127.0.0.1"), Some("127.0.0.1".parse().unwrap()));

@@ -357,6 +357,12 @@ and the nginx connector use.
 `middleware::ModSecurityLayer`, which streams bodies frame by frame up to
 the limit and passes them on as `InspectedBody`.
 
+**An optional feature is a pair of modules.** The module that needs a
+library has a `disabled.rs` beside it with the same API: a type that
+cannot exist (`enum Lua {}`) or does nothing, and constructors that fail.
+`mod.rs` chooses between them, and nobody else asks whether the feature
+is on. `UNAVAILABLE` there is what a directive that needs it answers.
+
 **Panics stop at the C boundary.** Every `msc_*` function and every
 function nginx calls runs under `catch_panic`. After a panic a
 `CTransaction` does nothing and reports a disruptive 500 (fail closed).

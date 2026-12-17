@@ -8,19 +8,16 @@ use crate::{Context, Operator, Param, Resources};
 #[derive(Debug)]
 pub struct ValidateDTD {
     param: Param,
-    #[cfg(feature = "libxml2")]
     resource: String,
     /// The DTD, parsed by the first evaluation that could load it. Each
     /// validation holds this lock: validating changes the DTD (it builds
     /// the content models of its element declarations).
-    #[cfg(feature = "libxml2")]
     dtd: std::sync::Mutex<Option<modsecurity_native::libxml2::Dtd>>,
 }
 
 impl ValidateDTD {
     /// Finds the file `param` names; `file` is the configuration file of
     /// the rule.
-    #[cfg(feature = "libxml2")]
     pub fn new(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
         let name = param.literal_lossy();
         let lookup = resources.find(&name, file);
@@ -28,12 +25,6 @@ impl ValidateDTD {
             return Err(format!("XML: File not found: {}. {}", name, lookup.looked_at));
         };
         Ok(ValidateDTD { param, resource, dtd: Default::default() })
-    }
-
-    /// Without libxml2 the file is not looked for.
-    #[cfg(not(feature = "libxml2"))]
-    pub fn new(param: Param, _file: &str, _resources: &dyn Resources) -> Result<Self, String> {
-        Ok(ValidateDTD { param })
     }
 }
 
@@ -46,17 +37,8 @@ impl Operator for ValidateDTD {
         Some(&self.param)
     }
 
-    /// Without libxml2 the operator logs that it is not implemented and
-    /// matches.
-    #[cfg(not(feature = "libxml2"))]
     fn evaluate(&self, cx: &mut dyn Context, _input: &[u8]) -> bool {
-        crate::ms_dbg!(cx, 2, "Operator: {} is not implemented or malfunctioning.", self.name());
-        true
-    }
-
-    #[cfg(feature = "libxml2")]
-    fn evaluate(&self, cx: &mut dyn Context, _input: &[u8]) -> bool {
-        use crate::validate_schema::message;
+        use super::schema::message;
         use modsecurity_native::libxml2::{self, Dtd};
 
         // The DTD is read where it is used: with `SecXMLExternalEntity Off`

@@ -9,15 +9,8 @@ use crate::transaction::Transaction;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 
-/// `XML:/xpath`: without libxml2 there is no document, so nothing is
-/// resolved.
-#[cfg(not(feature = "libxml2"))]
-pub(crate) fn evaluate_xpath(_var: &Variable, _t: &Transaction<'_>, _rule: Option<&Rule>, _l: &mut Vec<VariableValue>) {
-}
-
 /// `XML:/xpath`: the content of the nodes the expression (the variable's
 /// name) selects.
-#[cfg(feature = "libxml2")]
 pub(crate) fn evaluate_xpath(
     var: &Variable,
     t: &Transaction<'_>,

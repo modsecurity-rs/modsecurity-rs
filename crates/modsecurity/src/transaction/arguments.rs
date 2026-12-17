@@ -20,7 +20,6 @@ pub(crate) enum ArgumentOrigin {
     /// A JSON body.
     Json,
     /// An XML body (`SecParseXmlIntoArgs`).
-    #[cfg_attr(not(feature = "libxml2"), allow(dead_code))]
     Xml,
 }
 

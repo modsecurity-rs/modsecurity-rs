@@ -60,7 +60,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 
 Each is a place where the validator reads a request one way and a backend may read it another.
 
-- **OAS-1** A `#` in the target hides the rest of the query (`crates/modsecurity/src/openapi/mod.rs:58`); the engine cuts `QUERY_STRING` the same way (`crates/modsecurity/src/transaction/request.rs:52`).
+- **OAS-1** A `#` in the target hides the rest of the query (`crates/modsecurity/src/openapi/validate.rs:41`); the engine cuts `QUERY_STRING` the same way (`crates/modsecurity/src/transaction/request.rs:65`).
 - **OAS-2** A repeated key is validated once (first or last), in four places (`params.rs`, `form.rs`).
 - **OAS-3** Duplicate JSON keys: the last wins (`body.rs`).
 - **OAS-4** Dot segments are path parameter values: `/files/../admin` is `/files/{a}/{b}` (`lib.rs`).
@@ -82,10 +82,10 @@ Each is a place where the validator reads a request one way and a backend may re
 ### Operators (`crates/modsecurity-operators/src/`)
 
 - **OP-4** `@within`, `@validateUrlEncoding` and `@validateUtf8Encoding` record an offset outside the value (`within.rs`); the decision on OP-8 covers it.
-- **OP-6** A schema or DTD is read at the first request that uses it, not at load (`validate_schema.rs`, `validate_dtd.rs`): a bad file matches every XML body. The test "XXE 2" needs the late load.
+- **OP-6** A schema or DTD is read at the first request that uses it, not at load (`crates/modsecurity-operators/src/validate_xml/`): a bad file matches every XML body. The test "XXE 2" needs the late load.
 - **OP-9** `@verifySSN \d+` on n digits is n searches of the rest; the match limit is per search (`candidates.rs`).
 - **OP-10** `@rbl` takes the first `getaddrinfo` entry: an AAAA first is no match (`rbl.rs:203`).
-- **OP-13** `@validateDTD` and `@validateSchema` hold a lock for the whole validation (`validate_dtd.rs:66`, `validate_schema.rs:125`).
+- **OP-13** `@validateDTD` and `@validateSchema` hold a lock for the whole validation (`crates/modsecurity-operators/src/validate_xml/`).
 - **OP-14** `@rbl` finds its provider by a substring of the zone (`rbl.rs:59-63`) and resolves with no timeout.
 
 ### C API (`crates/modsecurity-capi/`)
@@ -175,7 +175,6 @@ From reading; check against the code before changing.
 
 ### Engine (`crates/modsecurity/src/`)
 
-- **R3 (features)** Optional features are gated five ways; the lua way for all.
 - **VAR-2** Three exclusion mechanisms; a rule's own `!X` compiled into the filter of `SecRuleUpdateTarget*` would remove VAR-1's cause. Large.
 - **K12** Log targets computed per chain match; per-match filters; `settings::directive()` rebuilt per directive.
 - **K14** `Phase::Uri` holds no rule but gets every `SecMarker` (the number of rules `msc_rules_add*` returns counts them); test-only items in `rules_set/analysis.rs`.

@@ -95,12 +95,6 @@ pub(crate) fn find(name: &str) -> Option<&'static OperatorSpec> {
 const NOT_SUPPORTED: &[(&str, &str)] =
     &[("gsblookup", "GsbLookup"), ("rsub", "Rsub"), ("validatehash", "ValidateHash")];
 
-const GEO_UNAVAILABLE: Option<&str> = if cfg!(feature = "maxmind") {
-    None
-} else {
-    Some("This version of ModSecurity was not compiled with GeoIP or MaxMind support.")
-};
-
 /// An operator without a parameter.
 const fn plain(name: &'static str, build: BuildOperator) -> OperatorSpec {
     OperatorSpec {
@@ -159,7 +153,7 @@ pub(crate) static OPERATORS: &[OperatorSpec] = &[
     with_param("eq", |p, _, _| ready(compare::Compare::new(compare::Comparison::Eq, p))),
     with_param("fuzzyHash", |p, file, r| built(fuzzy_hash::FuzzyHash::new(p, file, r))),
     with_param("ge", |p, _, _| ready(compare::Compare::new(compare::Comparison::Ge, p))),
-    OperatorSpec { unavailable: GEO_UNAVAILABLE, ..plain("geoLookup", |_, _, _| ready(geo_lookup::GeoLookup)) },
+    OperatorSpec { unavailable: geo_lookup::UNAVAILABLE, ..plain("geoLookup", |_, _, _| ready(geo_lookup::GeoLookup)) },
     with_param("gt", |p, _, _| ready(compare::Compare::new(compare::Comparison::Gt, p))),
     engine("inspectFile", true, EngineOperator::InspectFile),
     with_param("ipMatch", |p, _, _| built(ip_match::IpMatch::new(p))),
@@ -178,8 +172,8 @@ pub(crate) static OPERATORS: &[OperatorSpec] = &[
     with_param("strmatch", |p, _, _| ready(str_match::StrMatch::new(p))),
     plain("unconditionalMatch", |_, _, _| ready(unconditional_match::UnconditionalMatch)),
     with_param("validateByteRange", |p, _, _| built(validate_byte_range::ValidateByteRange::new(p))),
-    with_param("validateDTD", |p, file, r| built(validate_dtd::ValidateDTD::new(p, file, r))),
-    with_param("validateSchema", |p, file, r| built(validate_schema::ValidateSchema::new(p, file, r))),
+    with_param("validateDTD", |p, file, r| built(validate_xml::ValidateDTD::new(p, file, r))),
+    with_param("validateSchema", |p, file, r| built(validate_xml::ValidateSchema::new(p, file, r))),
     plain("validateUrlEncoding", |_, _, _| ready(validate_url_encoding::ValidateUrlEncoding)),
     plain("validateUtf8Encoding", |_, _, _| ready(validate_utf8_encoding::ValidateUtf8Encoding)),
     engine("verifyChallenge", false, EngineOperator::VerifyChallenge),

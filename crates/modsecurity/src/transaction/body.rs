@@ -30,17 +30,6 @@ impl Transaction<'_> {
         let over_limit = self.request_body_over_no_files_limit();
         match self.request_body_processor() {
             Some(BodyProcessor::Xml | BodyProcessor::Json) if over_limit => {}
-            // Without the library the body cannot be read, and a body that
-            // was not read is an error like one that is not well-formed: left
-            // unset, every XML body would pass the rules unseen (an empty one
-            // too, which libxml2 refuses as a document).
-            #[cfg(not(feature = "libxml2"))]
-            Some(BodyProcessor::Xml) => {
-                let reason = "XML support was not enabled";
-                crate::ms_dbg!(self, 2, "XML parsing error: {}, the request body was not parsed", reason);
-                self.set_reqbody_result("XML parsing error: ", Err(reason.to_string()));
-            }
-            #[cfg(feature = "libxml2")]
             Some(BodyProcessor::Xml) => {
                 self.body.parsed = Some(ParsedBody::Xml);
                 let result = self.parse_xml_body();
@@ -109,7 +98,6 @@ impl Transaction<'_> {
         }
     }
 
-    #[cfg(feature = "libxml2")]
     fn parse_xml_body(&mut self) -> Result<(), String> {
         use modsecurity_body::xml::{ParseXmlIntoArgs, Settings, Xml};
         let settings = Settings {
@@ -313,7 +301,6 @@ impl Transaction<'_> {
     }
 }
 
-#[cfg(feature = "libxml2")]
 impl modsecurity_body::xml::Context for Transaction<'_> {
     fn add_argument(&mut self, name: &[u8], value: &[u8]) -> bool {
         Transaction::add_argument(self, ArgumentOrigin::Xml, name, value, 0)

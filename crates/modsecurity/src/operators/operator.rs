@@ -325,7 +325,6 @@ impl Context for MatchContext<'_, '_, '_> {
     /// The document the XML request body processor parsed and whether it
     /// is well formed, for `@validateDTD` and
     /// `@validateSchema`; `None` without a document.
-    #[cfg(feature = "libxml2")]
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
         self.t.body.xml.as_ref().and_then(|x| Some((x.document()?, x.well_formed())))
     }

@@ -50,7 +50,6 @@ use crate::rules_set::Rules;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
 pub use crate::variables::table::TransactionVariables;
 use modsecurity_body::multipart::TmpFile;
-#[cfg(feature = "libxml2")]
 use modsecurity_body::xml::Xml;
 use sha2::{Digest, Sha256};
 
@@ -153,7 +152,6 @@ pub(crate) struct BodyProcessing {
     /// The JSON or XML processor a rule chose with
     /// `ctl:requestBodyProcessor`, which comes first.
     pub(crate) chosen: Option<BodyProcessor>,
-    #[cfg(feature = "libxml2")]
     pub(crate) xml: Option<Xml>,
     pub(crate) upload_files: Vec<TmpFile>,
     /// How the request body was parsed (`None`: it was not).
@@ -312,7 +310,6 @@ impl<'a> Transaction<'a> {
             body: BodyProcessing {
                 from_content_type: None,
                 chosen: None,
-                #[cfg(feature = "libxml2")]
                 xml: None,
                 upload_files: Vec::new(),
                 parsed: None,

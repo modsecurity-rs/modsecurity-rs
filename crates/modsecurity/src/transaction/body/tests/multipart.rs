@@ -680,7 +680,6 @@ mod regression_dump {
 
     /// Emulates the `SecRule XML...` rules of a test: XPath targets (with
     /// the rule's `xmlns` actions) and the validation operators.
-    #[cfg(feature = "libxml2")]
     fn xml_rules(t: &mut Transaction<'_>, lines: &[String]) {
         use crate::actions::xmlns::XmlNs;
         use crate::operators::operator::Operator;
@@ -779,7 +778,6 @@ mod regression_dump {
                     }
                     t.append_request_body(&body);
                     t.process_request_body();
-                    #[cfg(feature = "libxml2")]
                     xml_rules(&mut t, &lines);
                     let mut vars = Vec::new();
                     t.vars.args.resolve(&mut vars);

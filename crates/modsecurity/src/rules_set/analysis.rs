@@ -779,7 +779,6 @@ impl Context for Constant {
         b""
     }
 
-    #[cfg(feature = "libxml2")]
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
         None
     }
