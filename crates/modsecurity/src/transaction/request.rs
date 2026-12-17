@@ -1,6 +1,8 @@
 //! The request as the connector reports it: the connection, the URI, the
 //! headers and the body, each step followed by the rules of its phase.
 
+use std::ops::Range;
+
 use super::arguments::ArgumentOrigin;
 use super::{BodyDirection, BodyProcessor, Given, Transaction};
 use crate::phases::Phase;
@@ -157,36 +159,10 @@ impl Transaction<'_> {
         }
 
         if is(b"cookie") {
-            let mut local_offset = off;
-            let mut cookies = getline_split(value, b';').peekable();
-            while let Some(mut c) = cookies.next() {
-                if cookies.peek().is_none() {
-                    // Whitespace after the last cookie is dropped.
-                    let end = c.iter().rposition(|&ch| !is_space(ch)).map_or(0, |p| p + 1);
-                    c = &c[..end];
-                }
-                // An empty pair, as in `Cookie: ;;foo=bar`, is skipped.
-                if c.is_empty() {
-                    local_offset += 1;
-                    continue;
-                }
-                let (ckey, cval) = match c.iter().position(|&x| x == b'=') {
-                    None => (c, &b""[..]),
-                    Some(p) => (&c[..p], &c[p + 1..]),
-                };
-                // Leading whitespace is trimmed from the key, as ModSecurity v2
-                // does.
-                let blanks = ckey.iter().take_while(|&&ch| is_space(ch)).count();
-                let ckey = &ckey[blanks..];
-                local_offset += blanks;
-                if ckey.is_empty() {
-                    local_offset = local_offset + c.len() + 1;
-                    continue;
-                }
-                self.vars.request_cookies_names.set(ckey, ckey, local_offset);
-                local_offset = local_offset + ckey.len() + 1;
-                self.vars.request_cookies.set(ckey, cval, local_offset);
-                local_offset = local_offset + cval.len() + 1;
+            for (name, val) in cookies(value) {
+                let ckey = &value[name.clone()];
+                self.vars.request_cookies_names.set(ckey, ckey, off + name.start);
+                self.vars.request_cookies.set(ckey, &value[val.clone()], off + val.start);
             }
         }
 
@@ -356,5 +332,83 @@ impl Transaction<'_> {
     /// rules computed for the access log, for instance.
     pub fn tx_var(&self, key: &[u8]) -> Option<&[u8]> {
         self.collections.tx.get(key)
+    }
+}
+
+/// The cookies of a `Cookie` header: where the name and the value of each
+/// are in it. The header is split at `;`; whitespace before a name and
+/// after the last cookie is dropped, a piece with no name is skipped, and
+/// a piece without `=` is a name with an empty value (at the end of the
+/// name). Both `REQUEST_COOKIES` and the audit log's hiding of cookie
+/// values read the header with it.
+pub(super) fn cookies(header: &[u8]) -> impl Iterator<Item = (Range<usize>, Range<usize>)> + '_ {
+    let mut pieces = getline_split(header, b';').peekable();
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let piece = pieces.next()?;
+            let at = start;
+            start += piece.len() + 1;
+            let len = if pieces.peek().is_none() {
+                piece.iter().rposition(|&ch| !is_space(ch)).map_or(0, |p| p + 1)
+            } else {
+                piece.len()
+            };
+            let piece = &piece[..len];
+            let (name, value) = match piece.iter().position(|&c| c == b'=') {
+                None => (0..len, len..len),
+                Some(p) => (0..p, p + 1..len),
+            };
+            let blanks = piece[name.clone()].iter().take_while(|&&ch| is_space(ch)).count();
+            if name.len() > blanks {
+                return Some((at + blanks..at + name.end, at + value.start..at + value.end));
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{ModSecurity, RulesBuilder, Transaction};
+
+    /// The cookies of a `Cookie` header as `REQUEST_COOKIES` and
+    /// `REQUEST_COOKIES_NAMES` have them: (name, value, where the name is,
+    /// where the value is), counted from the start of the header's value.
+    fn cookies(header: &str) -> Vec<(String, String, usize, usize)> {
+        let ms = ModSecurity::new();
+        let rules = RulesBuilder::new().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.add_request_header(b"Cookie", header.as_bytes());
+        let (mut headers, mut names, mut values) = (Vec::new(), Vec::new(), Vec::new());
+        t.vars.request_headers.resolve(&mut headers);
+        t.vars.request_cookies_names.resolve(&mut names);
+        t.vars.request_cookies.resolve(&mut values);
+        let base = headers[0].origin()[0].offset;
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
+        names
+            .iter()
+            .zip(&values)
+            .map(|(n, v)| {
+                let (at_name, at_value) = (n.origin()[0].offset - base, v.origin()[0].offset - base);
+                assert!(header.as_bytes()[at_name..].starts_with(n.value()), "{header:?}");
+                assert!(header.as_bytes()[at_value..].starts_with(v.value()), "{header:?}");
+                (text(v.key()), text(v.value()), at_name, at_value)
+            })
+            .collect()
+    }
+
+    /// Each cookie is found where it is in the header. Before, the cookies
+    /// after one without `=` were placed one byte too far, and so were
+    /// those after a piece of whitespace only (by the length of its
+    /// whitespace), and the empty value of a cookie without `=` was
+    /// placed one byte after its name.
+    #[test]
+    fn cookies_are_found_where_they_are() {
+        let s = |n: &str, v: &str, a: usize, b: usize| (n.to_string(), v.to_string(), a, b);
+        assert_eq!(cookies("a=1;b=2"), [s("a", "1", 0, 2), s("b", "2", 4, 6)]);
+        assert_eq!(cookies("foo; bar=1"), [s("foo", "", 0, 3), s("bar", "1", 5, 9)]);
+        assert_eq!(cookies(" ; a=b"), [s("a", "b", 3, 5)]);
+        assert_eq!(cookies(" c ;d=4 "), [s("c ", "", 1, 3), s("d", "4", 4, 6)]);
+        assert_eq!(cookies(";;e=5;"), [s("e", "5", 2, 4)]);
     }
 }

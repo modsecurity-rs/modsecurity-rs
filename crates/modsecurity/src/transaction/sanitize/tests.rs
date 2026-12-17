@@ -368,7 +368,7 @@ fn cookies_as_the_engine_reads_them() {
                         l.iter().map(|v| (v.key().to_vec(), v.value().to_vec())).collect();
                     let h = header.as_bytes();
                     let mut found: Vec<(Vec<u8>, Vec<u8>)> =
-                        cookies(h).into_iter().map(|(n, v)| (h[n].to_vec(), h[v].to_vec())).collect();
+                        cookies(h).map(|(n, v)| (h[n].to_vec(), h[v].to_vec())).collect();
                     engine.sort();
                     found.sort();
                     assert_eq!(found, engine, "{header:?}");

@@ -795,6 +795,21 @@ marked with a comment where the code keeps it.
   *Why:* memory grew with the number of matches, and the reference was
   wrong. Regression test:
   `variables::single::tests::matched_var_has_the_origin_of_its_value`.
+- **The origin of a cookie is where it is in the `Cookie` header**
+  (2026-12-17). The origins of `REQUEST_COOKIES` and
+  `REQUEST_COOKIES_NAMES` are the `v<offset>,<length>` of a match's
+  reference. *C++ and before:* the header was read with a running count
+  that added the length of a value even where there is none: the empty
+  value of a cookie without `=` (`foo` in `foo; bar=1`) started one
+  byte after its name, and every cookie after it one byte too far; a
+  piece of whitespace only (`" ; a=b"`) put the cookies after it too
+  far by the length of its whitespace. *Now:* the header is read once,
+  by the function that also finds the cookie values the audit log hides
+  (`sanitize*`), and each name and value is at its place in the header.
+  Names and values are as before. *Why:* a reference that does not lead
+  to the value, and two readings of the header that had to be kept in
+  step. Regression test:
+  `transaction::request::tests::cookies_are_found_where_they_are`.
 - **`DURATION` is elapsed time.** *C++:* the CPU time the whole process
   used since the transaction was created (`CLOCK_PROCESS_CPUTIME_ID`), in
   seconds with six decimals: it does not advance while a request waits and

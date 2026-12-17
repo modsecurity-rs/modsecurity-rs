@@ -21,11 +21,12 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use modsecurity_body::json;
-use modsecurity_codec::chars::{find_from, getline_split, is_space};
+use modsecurity_codec::chars::find_from;
 use modsecurity_codec::hex;
 use modsecurity_codec::url::decode_form;
 
 use super::arguments::argument_separator;
+use super::request::cookies;
 use super::{Given, Transaction};
 use crate::variables::variable_value::VariableValue;
 
@@ -180,7 +181,8 @@ impl Sanitize {
     /// is marked. Returns whether it hid something.
     fn apply_to_cookies(&self, header: &mut [u8]) -> bool {
         let mut hid = false;
-        for (name, value) in cookies(header) {
+        let found: Vec<_> = cookies(header).collect();
+        for (name, value) in found {
             let name = header[name].to_vec();
             hid |= self.apply(Place::Cookie, &name, &mut header[value]);
         }
@@ -231,34 +233,6 @@ fn occurrences(haystack: &[u8], needle: &[u8]) -> Vec<Range<usize>> {
     while let Some(start) = find_from(haystack, needle, from) {
         found.push(start..start + needle.len());
         from = start + needle.len();
-    }
-    found
-}
-
-/// The cookies of a `Cookie` header as `add_request_header` reads them:
-/// where the name and the value of each are in `header`.
-fn cookies(header: &[u8]) -> Vec<(Range<usize>, Range<usize>)> {
-    let mut found = Vec::new();
-    let mut start = 0;
-    let mut pieces = getline_split(header, b';').peekable();
-    while let Some(piece) = pieces.next() {
-        let mut len = piece.len();
-        let next = start + len + 1;
-        if pieces.peek().is_none() {
-            // Whitespace after the last cookie is dropped.
-            len = piece.iter().rposition(|&ch| !is_space(ch)).map_or(0, |p| p + 1);
-        }
-        let piece = &piece[..len];
-        let (name, value) = match piece.iter().position(|&c| c == b'=') {
-            None => (0..len, len..len),
-            Some(p) => (0..p, p + 1..len),
-        };
-        // Leading whitespace is trimmed from the name.
-        let blanks = piece[name.clone()].iter().take_while(|&&ch| is_space(ch)).count();
-        if name.len() > blanks {
-            found.push((start + blanks..start + name.end, start + value.start..start + value.end));
-        }
-        start = next;
     }
     found
 }

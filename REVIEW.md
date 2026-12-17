@@ -17,7 +17,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 ### Engine (`crates/modsecurity/src/`)
 
 - **R1 (seal)** An audit log entry that cannot be sealed is written empty and reported saved (`audit_log/format.rs:244-268`): return a `Result`.
-- **R1 (cookies)** The origins of the cookies after one without `=` are one too far (`transaction/request.rs:159-190`); `transaction/sanitize.rs` parses them right: one function for both.
 - **TX-11** A step called twice (`process_uri`, `process_request_body`, `process_logging`) adds its data twice.
 - **K4 (log time)** Quadratic at log time: a hidden argument scans the body once per occurrence (`transaction/sanitize.rs`); `json_headers` and `Sanitize::hide` search linearly.
 - **#2684 / #3109** Audit log parts J and K are a header and nothing (`audit_log/format.rs:186-196`); the doc of part I still says "not implemented" (`audit_log/mod.rs:128-136`).
