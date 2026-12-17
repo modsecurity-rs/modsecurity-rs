@@ -561,6 +561,23 @@ fn messages() {
     assert!(json.contains(r#""tags":["t-*****"]"#), "{json}");
 }
 
+/// A hidden value is hidden in the match message before the message cuts
+/// it, escapes its quotes or writes its bytes as `\x..`: after that it is
+/// not in there as the request had it.
+#[test]
+fn the_match_message_of_a_value_it_does_not_show_as_it_is() {
+    let conf = r#"SecRule ARGS:pw "@rx ." "id:1,phase:2,pass,log,sanitizeArg:pw""#;
+    let long = "k3y-".repeat(50);
+    let cut = format!("{} (100 characters omitted)", "*".repeat(100));
+    for (value, logged) in [(long.as_str(), cut.as_str()), ("se%22cret", "*******"), ("se%e9cret", "*******")] {
+        let body = format!("pw={value}");
+        let (native, json) = entries(conf, "application/x-www-form-urlencoded", body.as_bytes(), "AHZ");
+        for log in [&native, &json] {
+            assert!(log.contains(&format!("against variable `ARGS:pw' (Value: `{logged}' )")), "{log}");
+        }
+    }
+}
+
 /// The audit log entries of a POST of `body` with `parts`: native and
 /// JSON.
 fn entries(conf: &str, content_type: &str, body: &[u8], parts: &str) -> (String, String) {

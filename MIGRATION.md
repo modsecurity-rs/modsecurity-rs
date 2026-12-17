@@ -1795,7 +1795,14 @@ marked with a comment where the code keeps it.
   take the id from the request. The Rust API's `RuleMessage::message` is
   the text as it came. The `sanitise*` actions hide values in each part
   of the match message rather than in the whole of it, so a short hidden
-  value does not hide letters of the message's own words. What is lost:
+  value does not hide letters of the message's own words, and one that the
+  message cuts or escapes (more than 100 bytes, a quote, a byte that is
+  not ASCII) is hidden too. (Until 2026-12-17 the JSON audit log hid them
+  in the whole message, and had the start of such a value in clear; and
+  the quotes of `msg` were not escaped with part H encrypted.) Regression
+  tests: `transaction::sanitize::tests::the_match_message_of_a_value_it_does_not_show_as_it_is`,
+  `audit_log::encrypted_entry_tests::the_quotes_of_a_masked_message`.
+  What is lost:
   `\x22` in a log does not say whether the request had a quote or the
   four characters. *Why:* a log line must say what the rule set wrote,
   not what the request wrote. Regression test:

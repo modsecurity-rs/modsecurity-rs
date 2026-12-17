@@ -117,6 +117,21 @@ fn the_text_logs_follow_part_h() {
     }
 }
 
+/// The quotes of `msg` are escaped in a text log when its macros are
+/// masked too.
+#[test]
+fn the_quotes_of_a_masked_message() {
+    let mut rules = RulesBuilder::new();
+    rules.load("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,log,msg:'a \\\"b\\\" %{REQUEST_METHOD}'\"").unwrap();
+    rules.load("SecAuditLogEncryptedParts H").unwrap();
+    let (ms, rules) = (ModSecurity::new(), rules.build());
+    let mut t = Transaction::new(&ms, &rules, None);
+    t.process_uri(b"/", b"GET", b"1.1");
+    t.process_request_headers();
+    let line = t.rule_messages()[0].log(&t, None);
+    assert!(line.contains(r#"[msg "a \\x22b\\x22 [encrypted]"]"#), "{line}");
+}
+
 /// The match message is masked whole: the operator's parameter gives the
 /// value away when the operator tests for one value (`@streq 1`), and is
 /// request data when a macro made it; the variable's name is the client's.

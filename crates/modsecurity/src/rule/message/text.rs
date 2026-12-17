@@ -4,7 +4,7 @@
 //! masked when part H of the audit log is encrypted (its values are then
 //! only in the encrypted entry).
 
-use super::{REFERENCE_SHOWN, RuleMessage};
+use super::{REFERENCE_SHOWN, RuleMessage, Shown};
 use crate::transaction::Transaction;
 use crate::utils::string::{escape_quotes, limit_to, to_hex_if_needed};
 
@@ -48,27 +48,14 @@ impl RuleMessage<'_> {
         } else {
             "ModSecurity: Warning. "
         };
-        after.extend_from_slice(&self.logged_match_message(t));
-        after.extend_from_slice(&self.details(t));
+        let shown = self.shown(t, t.rules.properties.audit_log.masks_message_data(), REFERENCE_SHOWN);
+        after.extend_from_slice(&shown.matched);
+        after.extend_from_slice(&self.details(t, &shown));
         (before.to_string(), to_hex_if_needed(&after, false))
     }
 
-    /// The match message as the text logs write it: the hidden values
-    /// hidden in each of its parts.
-    fn logged_match_message(&self, t: &Transaction<'_>) -> Vec<u8> {
-        if masks(t) {
-            return self.masked_match().to_vec();
-        }
-        self.matched.as_ref().map_or_else(Vec::new, |m| {
-            let param = t.logged_text(&m.param);
-            let key = t.logged_text(m.value.key_with_collection());
-            let value = t.logged_text(m.value.value());
-            m.operator.resolve_match_message(&param, &key, &value)
-        })
-    }
-
     /// The details of the log line: ` [file "..."] [line "..."] ...`.
-    fn details(&self, t: &Transaction<'_>) -> Vec<u8> {
+    fn details(&self, t: &Transaction<'_>, shown: &Shown<'_>) -> Vec<u8> {
         let r = self.rule;
         let mut msg: Vec<u8> = Vec::new();
         let mut push = |s: &[u8]| msg.extend_from_slice(s);
@@ -77,15 +64,10 @@ impl RuleMessage<'_> {
         push(format!(" [id \"{}\"]", r.logged_id()).as_bytes());
         push(format!(" [rev \"{}\"]", to_hex_if_needed(r.metadata().rev.as_bytes(), true)).as_bytes());
         push(b" [msg \"");
-        if masks(t) {
-            push(&t.logged_text(&self.masked_message()));
-        } else {
-            // All of it: the values of its macros come from the request.
-            push(&escape_quotes(&t.logged_text(&self.message)));
-        }
+        // All of it: the values of its macros come from the request.
+        push(&escape_quotes(&shown.message));
         push(b"\"]");
-        let data = t.logged_text(if masks(t) { self.masked_data() } else { &self.data });
-        push(format!(" [data \"{}\"]", to_hex_if_needed(&limit_to(200, &data), true)).as_bytes());
+        push(format!(" [data \"{}\"]", to_hex_if_needed(&shown.data, true)).as_bytes());
         // 0 without a severity.
         push(format!(" [severity \"{}\"]", self.severity.unwrap_or(0)).as_bytes());
         push(format!(" [ver \"{}\"]", to_hex_if_needed(r.metadata().ver.as_bytes(), true)).as_bytes());
@@ -105,11 +87,7 @@ impl RuleMessage<'_> {
         push(b" [unique_id \"");
         push(&escape_quotes(t.id.as_bytes()));
         push(b"\"] [ref \"");
-        if masks(t) {
-            push(self.masked_reference());
-        } else {
-            push(&self.logged_reference(REFERENCE_SHOWN));
-        }
+        push(&shown.reference);
         push(b"\"]");
         msg
     }
@@ -127,12 +105,6 @@ impl RuleMessage<'_> {
         msg.extend_from_slice(b"\"]");
         msg
     }
-}
-
-/// Whether the request data of the messages of `t` is masked: part H of
-/// the audit log is encrypted.
-fn masks(t: &Transaction<'_>) -> bool {
-    t.rules.properties.audit_log.masks_message_data()
 }
 
 /// How a line that names the client starts.

@@ -24,6 +24,8 @@ use std::io::Write;
 
 use crate::operators::operator::Operator;
 use crate::rule::Rule;
+use crate::transaction::Transaction;
+use crate::utils::string::limit_to;
 use crate::variables::variable_origin::VariableOrigin;
 use crate::variables::variable_value::VariableValue;
 
@@ -44,13 +46,34 @@ pub struct Matched<'r> {
 const MASK: &[u8] = b"[encrypted]";
 
 /// [`MASK`], or nothing in the place of nothing.
-fn mask_unless_empty(present: bool) -> &'static [u8] {
-    if present { MASK } else { b"" }
+fn mask_unless_empty(present: bool) -> Cow<'static, [u8]> {
+    Cow::Borrowed(if present { MASK } else { b"" })
 }
 
-/// The bytes of a reference and of `logdata` the text logs show (the rest
-/// is counted: `(12 characters omitted)`).
-pub(crate) const REFERENCE_SHOWN: usize = 200;
+/// The request data of a message as a log shows it
+/// ([`RuleMessage::shown`]).
+struct Shown<'m> {
+    /// `msg`, with its macros expanded.
+    message: Cow<'m, [u8]>,
+    /// The match message. Masked, it is all of it: besides the value it
+    /// names the variable (`ARGS:name`: the name is the client's) and the
+    /// operator's parameter, which can hold request data (its macros are
+    /// expanded at match time) or give the value away (`@streq 1`).
+    matched: Cow<'m, [u8]>,
+    /// Where the match is. Masked, as its offsets and lengths tell where
+    /// the matched values are in the request and how long they are.
+    reference: Cow<'m, [u8]>,
+    /// `logdata`, cut to [`DATA_SHOWN`] bytes: all of it is made of the
+    /// request.
+    data: Cow<'m, [u8]>,
+}
+
+/// The bytes of `logdata` the logs show (the rest is counted:
+/// `(12 characters omitted)`).
+const DATA_SHOWN: usize = 200;
+
+/// The bytes of a reference the text logs show.
+const REFERENCE_SHOWN: usize = 200;
 
 /// The bytes of a reference a message keeps, and the JSON audit log shows:
 /// the limit of the C++ library (its `MAX_REFERENCE_SIZE`), whose tests
@@ -141,10 +164,38 @@ impl<'r> RuleMessage<'r> {
         })
     }
 
-    /// The request data of the message masked, as the logs write it when
-    /// part H of the audit log is encrypted (`SecAuditLogEncryptedParts`):
+    /// The request data of the message as a log shows it: with the values
+    /// the `sanitize*` actions hide hidden, and the first `reference_shown`
+    /// bytes of the reference; or `masked`, when part H of the audit log is
+    /// encrypted (`SecAuditLogEncryptedParts`).
+    fn shown(&self, t: &Transaction<'_>, masked: bool, reference_shown: usize) -> Shown<'_> {
+        if masked {
+            return Shown {
+                message: Cow::Owned(t.logged_text(&self.masked_message()).into_owned()),
+                matched: mask_unless_empty(self.matched.is_some()),
+                reference: mask_unless_empty(!self.reference.is_empty()),
+                data: mask_unless_empty(!self.data.is_empty()),
+            };
+        }
+        // The values are hidden in the parts of the match message: the
+        // message cuts them and escapes what is in them, and a short one
+        // would hide letters of the message's own words.
+        let matched = self.matched.as_ref().map_or_else(Vec::new, |m| {
+            let param = t.logged_text(&m.param);
+            let key = t.logged_text(m.value.key_with_collection());
+            let value = t.logged_text(m.value.value());
+            m.operator.resolve_match_message(&param, &key, &value)
+        });
+        Shown {
+            message: t.logged_text(&self.message),
+            matched: Cow::Owned(matched),
+            reference: Cow::Owned(self.logged_reference(reference_shown)),
+            data: Cow::Owned(limit_to(DATA_SHOWN, &t.logged_text(&self.data))),
+        }
+    }
+
     /// `msg` with the values of its macros masked.
-    pub(crate) fn masked_message(&self) -> Vec<u8> {
+    fn masked_message(&self) -> Vec<u8> {
         let mut masked = Vec::with_capacity(self.message.len());
         let mut at = 0;
         for range in &self.message_expanded {
@@ -154,26 +205,6 @@ impl<'r> RuleMessage<'r> {
         }
         masked.extend_from_slice(&self.message[at..]);
         masked
-    }
-
-    /// `logdata` masked (see [`Self::masked_message`]): all of it, as it
-    /// is made of the request; empty when it is.
-    pub(crate) fn masked_data(&self) -> &[u8] {
-        mask_unless_empty(!self.data.is_empty())
-    }
-
-    /// The match message masked: all of it. Besides the value, it names
-    /// the variable (`ARGS:name`: the name is the client's) and the
-    /// operator's parameter, which can hold request data (its macros are
-    /// expanded at match time) or give the value away (`@streq 1`).
-    pub(crate) fn masked_match(&self) -> &[u8] {
-        mask_unless_empty(self.matched.is_some())
-    }
-
-    /// The reference masked: its offsets and lengths tell where the
-    /// matched values are in the request and how long they are.
-    pub(crate) fn masked_reference(&self) -> &[u8] {
-        mask_unless_empty(!self.reference.is_empty())
     }
 
     // --- the rule ---

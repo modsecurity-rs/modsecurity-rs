@@ -175,7 +175,6 @@ From reading; check against the code before changing.
 ### Engine (`crates/modsecurity/src/`)
 
 - **R3 (request line)** `process_uri` and `add_request_header` are long and mix offset bases (`transaction/request.rs`).
-- **R3 (messages)** The two renderers of a rule message repeat themselves (`rule/message/`).
 - **R3 (features)** Optional features are gated five ways; the lua way for all.
 - **R3 (parser errors)** Four representations of a parse error (`parser/build.rs`, `parser/driver.rs`, `rules_set/mod.rs`).
 - **R3 (plan)** `Link` built in two passes with placeholders (`rules_set/plan.rs`); an operator resolved by name twice (`parser/build.rs`).
