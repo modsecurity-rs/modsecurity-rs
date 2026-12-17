@@ -1,248 +1,11 @@
-This phase separates the Rust design from the original C++ class layout.
-The compatibility target is the existing engine's inputs, configuration,
-diagnostics, persistence format and C API. It does not reinterpret legacy
-quirks as bugs to fix during a refactor.
-
-The first pass identified these concrete changes, in implementation order:
-
-| Component | Previous representation | Rust representation and benefit |
-|---|---|---|
-| Collection records | `has_value`, `has_expiry_time`, an always-present byte vector and an optional timestamp; an in-place decoder with `invalid`/`done` flags | Independent `Option` fields distinguish absent and empty values. A pure decoder uses slices and early returns, eliminating stale state and duplicated presence flags. |
-| LMDB traversal | Manual cursor close and a raw-value helper with an unconstrained output lifetime | A cursor guard borrows its transaction and closes on drop, including unwinding. Returned slices borrow the cursor until its next step. Raw-value conversion also borrows the transaction. Only the two supported forward traversal operations are expressible. |
-| `setvar` | An operation tag plus a separate optional predicate, allowing missing or irrelevant operands | `Set`, `Add` and `Subtract` own their operands; `SetToOne` and `Unset` carry none. The parser constructs valid operations directly. |
-| Phase storage | A `Rules` class wrapping a public vector, with `insert`, `size` and `at` forwarding methods | Phase storage owns vectors and exposes slices. Duplicate checking, ordered merging and dumping stay together in `rules_set_phases.rs`; the redundant `rules.rs` module is removed. |
-| Runtime strings | A publicly mutable macro flag alongside a vector of literal/variable holders | A private literal/interpolated enum determines macro presence. Adjacent literal fragments are joined while building the string, so plain text can be borrowed during evaluation. |
-| Transaction collections | A boxed concrete `TX` collection despite exclusive ownership by its transaction | The transaction owns the collection directly, avoiding an allocation without changing collection behavior or synchronization. |
-
-The C entry points and ABI are unchanged. The normal Rust embedding API
-(`ModSecurity`, `RulesSet`, `Transaction`) remains the same. Low-level Rust
-construction/access APIs for collection records, `SetVar` and phase storage
-change with their representations; repository callers are updated together.
-No dependencies or blanket lint suppressions were added.
-
-Compatibility details covered by focused tests include:
-
-- Persistence retains unescaped arbitrary bytes, field order, exact ten-digit
-  expiry decoding, zero-expiry quirks, pre-epoch serialization and whole-input
-  fallback on malformed records. Empty values differ from absent values.
-- Expiry uses the same inclusive boundary and signed-second arithmetic,
-  including `i32::MIN`. Updating a value retains its expiry.
-- Collection iteration, duplicate resolution and deletion order remain intact.
-  LMDB's single-match traversal still starts at the first database entry,
-  rather than seeking to the requested key.
-- `setvar` keeps prefix integer parsing, invalid/out-of-range operands as zero,
-  wrapping arithmetic, operand/name expansion order and existing log text.
-- Merges check a whole phase before appending it. On duplicates, earlier
-  phases remain appended; later phases do not. Only operator-rule IDs are
-  checked, and rules remain shared with the source set.
-- Macro expansion retains arbitrary bytes, first-value selection, missing
-  values and the restriction that only operator rules reach `RULE` macros.
-
-Baseline checks passed with default and minimal features. Default library
-tests initially had 179 passes and two ignored diagnostic helpers. The suite
-wrapper deliberately accepts the same 11 upstream `phpArgsNames` failures;
-these are not newly introduced failures. Formatting and strict Clippy also
-passed before changes.
-
-Verification includes default/minimal tests, tests with both opt-in matcher
-features, strict Clippy, and the normally ignored parser-error suite run in
-isolation. A temporary differential decoder harness compared 1,901,526
-generated inputs against the original decoder, including all single-byte
-substitutions of representative records; value presence, expiry presence,
-values and serialized bytes matched. The existing C-API differential harness
-also compared the saved pre-refactor release library with the refactored
-library: all 60 CRS requests matched with debug logging on and off, and all
-582,671 debug-log lines matched byte-for-byte. This checks the refactor
-against its Rust baseline, not a newly built C++ reference.
-
-Performance was measured against the release library from commit `562e655`,
-using `test/benchmark/bench_capi.c`, the existing CRS configuration/corpus,
-Rust 1.98.1 on aarch64, and CPU 3 affinity. Five repetitions alternated the
-old and new libraries (reversing which ran first on alternate repetitions).
-The scenarios used 10,000 upstream transactions, 50 PL1 corpus iterations
-and 30 PL4 corpus iterations per run. Median transactions per second:
-
-| Scenario | Before | After | Change |
-|---|---:|---:|---:|
-| Upstream request | 3,933.7 | 3,831.7 | -2.6% |
-| CRS corpus, PL1 | 3,298.7 | 3,518.9 | +6.7% |
-| CRS corpus, PL4 | 2,143.9 | 2,129.0 | -0.7% |
-
-These short, noisy runs show no large regression; they do not establish a
-general speedup or measure persistent-collection-heavy workloads.
-
-Checks used (at the time; the `pm-aho-corasick` and `ipmatch-prefix-trie`
-features were removed later):
-
-```sh
-cargo build --release --lib
-cargo test
-cargo test --no-default-features
-cargo test --features pm-aho-corasick,ipmatch-prefix-trie
-cargo test --lib regression_parser_errors -- --ignored
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo clippy --no-default-features --all-targets -- -D warnings
-cargo clippy --all-targets --features pm-aho-corasick,ipmatch-prefix-trie -- -D warnings
-```
-
-Some C++-derived patterns are retained deliberately:
-
-- `Arc<Rule>` supports sharing across merged rule sets; `VariableValue` uses
-  copy-on-write sharing to avoid repeatedly copying request data during rule
-  evaluation. Boxed macro variables keep literal fragments small.
-- Action/operator traits and collection/debug-log interfaces support runtime
-  selection and extension. Converting all of them to large enums would not
-  provide a demonstrated benefit.
-- The compatibility multimap reproduces observable iteration order. Native
-  `HashMap` iteration is not a substitute. The default ACMP/IP-tree algorithms
-  keep their documented quirks; their opt-in alternatives remain opt-in.
-- The shared-file registry and audit-writer lifecycle retain their by-name
-  reopen/failure semantics. (Since replaced by owned handles, see "Owned
-  state instead of process globals".)
-- Remaining unsafe code is concentrated in the C ABI, external libraries and
-  platform compatibility functions. The touched LMDB operations document
-  handle validity, ownership and lifetime requirements. PCRE2 flags/errors,
-  C allocation conventions, numeric formatting and platform parsing were not
-  replaced with superficially similar APIs.
-
-The nginx workspace member requires a separately configured nginx source/build
-tree and is excluded from the default Cargo checks. This phase does not change
-connector code. The CRS comparison and performance checks exercise the library
-through its C API, rather than through a running nginx deployment.
-
-The second pass starts from `7d3d2c4` and changes collection ownership across
-actions, operators, variable resolution and Lua callbacks. Its baseline had
-190 passing library tests and the same two ignored diagnostic helpers; the
-full default suites, strict Clippy and release build passed before changes.
-
-| Inspected issue | Change and practical benefit |
-|---|---|
-| TX reused a shared persistent backend, including an `RwLock`, expiry records and write-through-`&self` methods | `TransactionVariables` is owned by its transaction. Reads return borrowed byte slices; writes require `&mut` and accept owned buffers. `setvar` and Lua transfer their computed values without another copy. SecLang already rejects TX expiry, so the native TX type does not carry expiry machinery. |
-| Five backend pointers and five independent selected keys were paired manually in several callers | `CollectionBinding` pairs a private backend reference with its transaction's selected key. The `Persistent` enum belongs to the collection domain and selects a binding. The binding owns compartment construction; the backend trait no longer duplicates every operation with a `_c` compartment overload. |
-| Dynamic variable name, store and delete hooks independently repeated inheritance-style type checks | `Variable::write_target` returns one explicit target carrying its name expression and destination. Ordinary targets cannot perform writes. Persistent deletion retains the SESSION/IP-compartment exception in one place. |
-| Lua downgraded the mutable transaction to a shared reference and relied on the backend's interior mutability for writes | Scoped callbacks use a temporary `RefCell<&mut Transaction>`. Native reads/writes borrow only for their duration; Lua allocations, conversions and calls run without a transaction borrow. This keeps foreign callback coordination at the boundary, while native engine code uses ordinary ownership. |
-| Collection-selection actions copied an expanded key and kept string tags to rediscover the collection later | `initcol` stores its validated enum. Selection actions move the expanded key into the binding after updating the anchored variables that also need it. |
-
-The normal embedding entry points and C ABI remain unchanged. The low-level
-Rust collection API deliberately changes: `t.collections.tx` provides
-`get`, `set` and `remove`; persistent selections use fields such as
-`t.collections.ip.key` and binding methods. The old TX backend/expiry methods,
-dynamic write hooks and `_c` trait overloads are removed rather than retained
-as a second mutation interface. All repository callers are updated.
-
-The compatibility container remains in TX because its ordering is observable.
-A regression test compares the new TX implementation against the previous
-in-memory backend through more than 1,400 keys, rehashing, case aliases,
-binary keys, updates, deletions, exclusions and regex selection. Another
-checks empty values, empty keys and original key spelling. Existing tests
-continue to cover collection compartments, case rules, expiry rejection,
-SESSION deletion and arithmetic/macro behavior. A Lua regression test forces
-garbage-collection finalizers to re-enter `m.getvar` and `m.setvar` while
-another callback produces Lua values, then verifies subsequent access after
-a caught Lua argument error.
-
-The default library suite now has 193 passing tests. Default, minimal-feature
-and opt-in matcher test suites and strict Clippy checks pass, along with
-formatting and the release build. The known 11 upstream unit-suite failures
-remain exactly as before. Comparing the saved `7d3d2c4` release library with
-this pass through the C API gives identical output for all 60 CRS requests
-with debug logging enabled and disabled; all 582,671 debug-log lines match
-byte-for-byte.
-
-Release benchmarks compare this pass with the saved `7d3d2c4` library using
-the same C API harness and rule files. Five runs per workload alternate the
-before/after order and pin execution to CPU 3. Median throughput was:
-
-| Workload | Before (transactions/s) | After (transactions/s) | Change |
-|---|---:|---:|---:|
-| Upstream request, PL1 | 4,137.1 | 4,239.9 | +2.48% |
-| 60-request corpus, PL1 | 3,573.8 | 3,660.3 | +2.42% |
-| 60-request corpus, PL4 | 2,226.4 | 2,272.1 | +2.05% |
-
-Each run processes 10,000 upstream requests, 3,000 PL1 corpus requests or
-1,800 PL4 corpus requests. These local measurements show no material
-throughput regression in the exercised paths; they are not a guarantee for
-other deployments or workloads.
-
-This pass does not redesign the main transaction pipeline, the complete
-action-construction hierarchy or shared-file/audit-writer lifecycles. Shared
-persistent backends retain synchronization, and existing external-library
-unsafe boundaries remain. The new TX store and binding code use no unsafe
-code or interior mutability; the scoped Lua borrow cell is the deliberate
-exception at the callback boundary.
-
-The third pass starts from `7f9a09b` and narrows ownership in request argument
-and JSON parsing. Its default baseline had 193 passing library tests and two
-ignored diagnostic helpers; full tests and strict Clippy passed before edits.
-
-| Inspected issue | Change and practical benefit |
-|---|---|
-| JSON retained a yajl-style `process_chunk`/`complete` interface, copying the already buffered request into another buffer | `Json::parse` borrows the body and calls an argument sink directly. There is no second input buffer or intermediate list of parsed arguments. Cancellation still stops at the same scalar and preserves earlier arguments. |
-| JSON callbacks borrowed the entire transaction; the transaction temporarily removed an `Option<Box<Json>>` to call them | `ArgumentWriter` borrows variable state plus logging/configuration context. The transaction can independently borrow its body and plain owned `Json` state. There is no temporary missing parser or allocation for the parser object. |
-| JSON stored both a container stack and a signed depth counter, comparing depth against a floating-point limit | The stack length is the depth, and the configured limit remains an integer. The existing sticky depth-error flag and partial path state are retained across repeated processing. |
-| Form parsing first copied every input segment into an owned vector, then copied keys and values for decoding | A borrowed `split_inclusive` traversal retains `std::getline` empty/trailing-separator semantics. Only the key and value being decoded need owned buffers. |
-| Request/response variable population cloned whole bodies before copying them into anchored variables | Independent field borrows remove those temporary copies. The body snapshots required by rule variables are still owned. XML and multipart retain their existing parser paths and their temporary input copy. |
-
-`Transaction::add_argument` and `extract_arguments` retain their existing
-signatures and return behavior. The low-level `Transaction::json` field is now
-a `Json` value, and its parser uses the borrowed-input API. Normal embedding
-entry points and the C ABI are unchanged. No dependencies or unsafe code were
-added.
-
-Four regression tests cover repeated JSON processing after errors, empty-body
-error handling, sticky depth errors, binary argument values, decoded-key
-offsets, custom separators, empty arguments, origin case sensitivity and
-continued form decoding after an argument limit. The repeated-processing
-tests were also run against the original implementation before refactoring.
-Error text, `ARGS_COMBINED_SIZE` floating-point formatting, insertion order
-and debug logging are deliberately preserved.
-
-Default, minimal-feature and opt-in matcher suites pass, with 197, 181 and
-198 library tests respectively (two diagnostic helpers remain ignored in each).
-Strict Clippy passes for all three configurations. The known 11 upstream
-unit-suite failures remain unchanged. The release C API comparison matches
-all 60 CRS requests with logging enabled and disabled and all 582,671 debug
-lines byte-for-byte.
-
-A separate C API comparison exercises 27 JSON/form requests under seven
-configurations: normal parsing, an argument limit, depth limits of zero and
-two, a body-size limit, disabled body access and a custom separator. All 189
-request outputs and 12,718 debug lines match the saved baseline byte-for-byte,
-including malformed input, duplicate/empty keys, raw numeric spelling and
-invalid UTF-8.
-
-Five alternating, CPU-3-pinned release benchmark runs compare this pass with
-`7f9a09b`. The three CRS workloads use the same harness and iteration counts
-as the previous pass. Two additional workloads process 500 requests per run,
-each with a single 512 KiB value in a JSON object or URL-encoded form. Those
-use body access enabled, 1 MiB body limits and one JSON-selection rule, without
-CRS or debug logging, to exercise parsing and copying directly.
-
-| Workload | Before (transactions/s) | After (transactions/s) | Change |
-|---|---:|---:|---:|
-| Upstream request, PL1 | 4,135.9 | 4,246.6 | +2.68% |
-| 60-request corpus, PL1 | 3,672.0 | 3,681.3 | +0.25% |
-| 60-request corpus, PL4 | 2,270.1 | 2,286.2 | +0.71% |
-| 512 KiB JSON value | 619.2 | 632.9 | +2.21% |
-| 512 KiB form value | 1,044.2 | 1,116.4 | +6.91% |
-
-These local median throughput measurements show no material regression in
-the exercised paths. Formatting, whitespace checks and the release build
-also pass. The broader phase orchestrator, XML/multipart parser ownership,
-action construction and shared-file/logging lifecycles remain unchanged;
-this pass introduces no new unsafe code or suppression attributes.
-
-The content-offset renderer also no longer carries private emulations of
-`std::stoi` and `std::string::substr`. Its offset tokens come from decimal
-regex captures, so standard `parse::<i32>()` supplies the required range
-checking without a general prefix parser. Checked offsets and borrowed byte
-slices replace substring allocation. The public renderer retains its error
-text and error precedence, end-of-content truncation, NUL termination and
-existing output quirks. Two regression tests covering integer boundaries,
-leading zeros, empty ranges and binary content passed before and after the
-change. Full default tests (199 library tests), strict Clippy and formatting
-pass; the known upstream failures and ignored diagnostics are unchanged.
+The first passes over the port, before the workspace was split, gave
+state to the code that owns it. A transaction owns its `TX` variables
+(`TxVariables`): reads borrow, writes take `&mut`. A `CollectionBinding`
+pairs a shared persistent collection with the key the transaction
+selected. A `setvar` operation (`SetVarOperation`) owns its operand. Lua's
+`m.*` callbacks reach the transaction through a scoped
+`RefCell<&mut Transaction>` (`lua/engine.rs`), borrowed only for the
+engine's own reads and writes.
 
 ## SecLang front end: a `pest` grammar
 
@@ -314,47 +77,6 @@ Compatibility:
   `!"@rx a"`. 4 build differently: `setvar:tx.a=\%{x}`, where flex makes
   `=\%{x}` part of the key.
 
-## Unsafe code only at the boundaries
-
-`unsafe` is confined to the modules where Rust meets C, and the compiler
-enforces it: the crate has `#![deny(unsafe_code)]`, and only these modules
-allow it (where they are declared):
-
-| Module | Boundary |
-|---|---|
-| `capi` | the C API (`msc_*`, `ModSecurityIntervention`); since moved to the `modsecurity-capi` crate |
-| `utils::regex` | PCRE2 |
-| `utils::libxml2` | libxml2 |
-| `utils::system` | libc (`wordexp`, `mkstemp`, `setenv`, time, `strerror`) |
-| `utils::geo_lookup` | MaxMind DB |
-| `utils::https_client` | curl |
-| `collection::backend::lmdb` | LMDB |
-| `engine::lua` | Lua |
-| `operators::fuzzy_hash` | ssdeep |
-
-(plus three tests that compare with C functions).
-These modules have since become the `modsecurity-capi` and
-`modsecurity-native` crates (see "Workspace" below).
-
-Steps:
-- The C API moved from `c_api` submodules of `transaction.rs`,
-  `rules_set.rs` and `modsecurity.rs`, and the C half of `intervention.rs`,
-  to `src/capi/`. The exported symbols are unchanged (39 `msc_*`, compared
-  with `nm`).
-- `@verifyCC` used a private PCRE2 binding: it uses `utils::regex`
-  (`Regex::find_at`). `id:` validation used `snprintf("%.40g")`: `format_g`
-  does it in safe Rust (compared with `snprintf` on 60,000 doubles).
-  `setenv` and `mkstemp` moved to `utils::system`.
-- libxml2: the FFI moved from the request body processor to
-  `utils::libxml2`, with a safe API (`PushParser`, `SaxParser` +
-  `SaxHandler`, `Document::{xpath, validate_dtd, validate_schema}`, `Dtd`)
-  that the body processor, the `XML` variable and the validation operators
-  use.
-
-No behavior change (regression and unit suites, differential test, CRS);
-`Transaction` stays `Send`, `ModSecurity` and `RulesSet` `Send + Sync`
-(tested).
-
 ## Owned state instead of process globals
 
 C++ keeps some configuration state in process-wide singletons. The Rust
@@ -391,15 +113,10 @@ Kept as process state, on purpose:
 
 ## Documentation describes the Rust code
 
-The module headers no longer start with "Port of `file.cc`" (161 files),
-and doc comments that only named the C++ counterpart (`` /// `resolveFirst` ``,
-`` /// `luhnVerify`: ... ``) now say what the item does (about 400). Names
-that mean something to users stay: SecLang directives, actions, operators
-and variables, `msc_*`, and library functions (`luaL_checkstring`,
-`getaddrinfo`); so do the notes on how the code relates to C++ behavior
-(quirks kept, "as in C++"), since C++ remains the behavioral reference.
-Comments only: checked by comparing the code with comments stripped, and
-`cargo doc` gives the same warnings as before (all new links resolve).
+Comments and doc comments say what the Rust code does; they do not
+describe the C++ code or compare with it. Names that mean something to
+users stay: SecLang directives, actions, operators and variables, `msc_*`,
+and the functions of the libraries called.
 
 ## A small public Rust API
 
@@ -775,85 +492,6 @@ they were, except:
 The persistent collection format (`CollectionData::serialize`) moved
 unchanged. The key exclusions got their first test.
 
-## One name table per family
-
-PLAN.md step 4. Each family's names now live in one place; where two
-lookups remain, they differ on purpose (as in C++) and sit side by side.
-
-**Operators.** The parser's `operator_name` table became
-`modsecurity_operators::seclang_operator`, next to `instantiate`: for each
-name of the grammar, the name to build it by, whether it takes a
-parameter, and the ones recognised but "not yet supported". The two stay
-distinct, as the C++ grammar and `Operator::instantiate` are: `@pmf` is
-`@pmFromFile` for the grammar but the `PmF` operator for `instantiate`,
-`@noMatch` is not a SecLang operator, `@validateHash` / `@gsbLookup` /
-`@rsub` are rejected by the grammar only. A crate test checks that every
-operator the grammar accepts can be built.
-
-**Variables.** `src/variables/names.rs` has the variables of the
-transaction once: `SINGLE` (token, the name SecLang shows, the field,
-whether SecLang and Lua know it), `SETS` (22 multi valued variables) and
-`NAMES` (the three `*_NAMES` proxies). `new_variable` and Lua's lookups
-by name (`string_match_resolve`, `string_match_resolve_multi`) read them
-instead of three hand-written lists (the multi valued variables were
-written out three times, the single ones twice). The differences of the
-C++ lookups are columns of the table or stated in the code:
-
-- Lua knows neither six `MULTIPART_*` flags nor `STATUS`; its `RESOURCE`
-  is `setrsc`'s single variable, SecLang's the persistent collection;
-- SecLang names `UNIQUE_ID` `UNIQUEID` and `REQBODY_PROCESSOR_ERROR_MSG`
-  `PROCESSOR_ERROR_MSG` (the C++ class names);
-- Lua compares `REQUEST_HEADERS_NAMES` / `RESPONSE_HEADERS_NAMES` with the
-  whole name, key included (so only the keyless form is found), and its
-  single-value lookup never finds the `ARGS*_NAMES` proxies (same
-  comparison); `AnchoredSetVariableTranslationProxy::resolve_first`, used
-  only by that unreachable branch, is gone.
-
-Before the old lookups were deleted, a test ran both old and new on
-every name of the tables and of the special variables (101 names), as
-written, lower case and mixed case, with no key, `:k`, `.k`, `:x` and
-`:`, for both Lua lookups (values and errors) and for `new_variable` with
-the four kinds of selector (variable name and values), in a transaction
-where every variable has a distinct value: identical. (A flag flipped in
-the table makes it fail.) A smaller test of the differences above stays.
-
-## Engine modules grouped (PLAN.md step 5)
-
-The crate root had 25 files, one per C++ header. Four moves, each
-rewriting paths only (no code changed; the public API and
-`modsecurity::internal` are unchanged):
-
-| Was | Now |
-|---|---|
-| `rule.rs`, `rule_marker`, `rule_message`, `rule_script`, `rule_unconditional`, `rule_with_actions`, `rule_with_operator` | `rule/` (`mod`, `marker`, `message`, `script`, `unconditional`, `with_actions`, `with_operator`) |
-| `rules_set.rs`, `rules_set_phases`, `rules_set_properties`, `rules_exceptions` | `rules_set/` (`mod`, `phases`, `properties`, `exceptions`) |
-| `anchored_variable`, `anchored_set_variable`, `anchored_set_variable_translation_proxy`; the `variable_value` / `variable_origin` re-exports | `variables/` |
-| `modsecurity.rs` (`modsecurity::modsecurity`) | `instance.rs` (`ModSecurity`, the log callback types, version and log-property constants) and `phases.rs` (`Phases`, `NUMBER_OF_PHASES`) |
-
-Ten files remain at the root: `lib`, `instance`, `phases`, `transaction`,
-`intervention`, `debug_log`, `run_time_string`, `unique_id`,
-`http_support`, `middleware`.
-
-## `Regex` without integer results (PLAN.md step 6)
-
-The PCRE2 wrapper (`modsecurity_native::regex`) answered with integers
-and an error state the caller had to check:
-
-| Was | Now |
-|---|---|
-| `Regex::with_options(..)` then `has_error()` | `Regex::compile(pattern, ignore_case, multi_line) -> Result<Regex, CompileError>` (the pattern as text, for the messages); `has_error` is private |
-| `search(s) -> i32` (1 or 0), compared with `> 0`, `!= 0` or `<= 0`; the free function `regex_search` | `is_match(s) -> bool` |
-| `search_one_match` / `search_global` -> `RegexResult { Ok, ErrorMatchLimit, ErrorOther }` | `-> Result<(), MatchError>` (`MatchLimit`, `Other`); a `Result` cannot be ignored silently |
-| `search_match` (no callers) | removed |
-
-`Regex::new`, `new_case` and `with_options` stay for the patterns of the
-configuration whose errors the C++ code ignores (key exclusions,
-`ARGS:/re/` selectors, `SecAuditLogRelevantStatus`, ...): an invalid
-pattern still gives a regex that never matches, as documented on them.
-`@rx` and `@rxGlobal` keep `Option<Result<Regex, CompileError>>`, so a
-pattern that fails to compile is still reported when the operator runs;
-`@verifyCC` fails its `init`, as before.
-
 ## Typed log flags
 
 The Rust API took the C++ `LogProperty` and `LogMessageInfo` values as
@@ -891,18 +529,6 @@ rule list. So:
 
 Names only; no behavior change.
 
-## An explicit "fails without a report"
-
-Setting up the audit log could return an empty error string, which the
-rule-set merge took to mean "failed, but C++ says nothing here; accept the
-configuration" (a storage directory name with a NUL byte, which C++ cannot
-pass to `mkdir`). That is now `audit_log::SetupError::{Reported(message),
-Unreported}`, and `create_dir` returns `Option<String>` as its error. A
-check for an empty error from the unicode map loader, which never returns
-one, is gone. The other `String` errors stay strings: see "Decided
-against" in `PLAN.md`.
-
-
 ## One debug log interface
 
 Each extraction left its own copy of the debug log macro (`ms_dbg_a!`,
@@ -938,17 +564,6 @@ the same bit values (`Parts::A` ... `Parts::Z`, `Parts::DEFAULT`,
   configured" (C++ `m_parts` of -1); the one caller always passed them.
 - The file and directory modes are `u32`, converted where the directive
   is read instead of where the files are created.
-
-## One `Operator` trait
-
-After the operators moved to their crate the engine still had its own
-`Operator` trait, implemented by `@geoLookup`, `@inspectFile` and a
-`Matcher` wrapper that forwarded every method to the crate's trait. The
-engine's `operators::operator::Operator` is now an enum of those three
-cases (`Matcher(Box<dyn modsecurity_operators::Operator>)`, `GeoLookup`,
-`InspectFile`), so there is one operator trait, in the crate. The two
-engine operators take the transaction directly, and
-`MatchContext::transaction` (the way around the context) is gone.
 
 ## Workspace housekeeping
 
@@ -1004,28 +619,6 @@ unchanged, checked three ways:
   repository, since it needs the old code.)
 - The differential test against C++ and the `body` fuzz target.
 
-## The actions by name, in the actions family
-
-The parser built the actions with a plain value in a 173-line `match` of
-its builder (`plain_action`, with `ctl` and `macro_action` next to it): the
-last name table that was not with its family. It is
-`actions::seclang` now:
-
-- `PLAIN` is a table: for each action name, the values it takes (`bare`,
-  `number`, `quoted_text`, `word`, ...: the token shapes of the C++
-  scanner, each a small function) and how it is built.
-- `plain(name, text)` and `with_macros(name, string)` return the action or
-  the message to report. `ParsedAction` and `split_actions` moved with
-  them.
-- `ctl:auditEngine=On|RelevantOnly` makes the audit log set itself up even
-  when `SecAuditEngine` is off. The parser still does that, from the
-  action built (`AuditEngine::status`), where the table used to reach into
-  the parser's properties.
-
-Compared with `parser::tests::dump_outcomes` (see its documentation): the
-real configurations and 9915 generated lines build the same, byte for
-byte, before and after.
-
 ## The setting directives, declared once
 
 A directive that is a keyword and a value was spread over three places of
@@ -1044,24 +637,11 @@ patterns of its value, the `Effect` enum (60 variants), and two long
 - `crates/modsecurity/src/parser/settings.rs` has one entry per directive: how its value is
   written, and what it does (a function, `Ignored` or `Unsupported`). The
   `Effect` enum, `apply_choice` and `apply_value` are gone.
-- `crates/modsecurity/src/parser/build.rs` went from 1604 to 551 lines over this and the
-  previous section.
+- `crates/modsecurity/src/parser/build.rs` went from 1604 to 551 lines, with the
+  table of actions moved out of it the step before.
 
 `parser::tests::dump_outcomes` is byte-identical before and after; a
 planted change in one setting changes 147 lines of it.
-
-## Leftovers of the extractions
-
-- The engine's manifest listed `bstr` and `libinjection`, which nothing
-  in it uses any more.
-- Three modules were shells. `engine/` held only Lua: it is `src/lua.rs`.
-  `request_body_processor/` re-exported the `modsecurity-body` crate and
-  held the tests through a transaction: the engine names the crate, and
-  the tests are `transaction/body/tests/`. `utils` re-exported `regex`,
-  `libxml2`, `base64`, the URL decoder, `json` and `unordered_multimap`
-  from three crates: their users name the crates.
-- The layout table of `MIGRATION.md` described the tree as first ported;
-  it shows where the C++ code is now.
 
 ## Request body processing in steps
 
@@ -1090,40 +670,6 @@ comparison, then removed) and the new one on the body fuzz corpus as each
 of six content types and none, with the body limit and body access
 settings and `ctl:requestBodyAccess` varied: 76,636 requests with the
 same debug log at level 9 and the same intervention.
-
-## Actions are given their name and payload
-
-The text of an action was split twice: the parser's table checked the
-shape of `name:value`, then each action's constructor split the same text
-again (`name_and_payload` or `name_of`, in about 50 constructors). The
-constructors now take what they need: `Skip::new(name, payload)`,
-`Deny::new(name)`, `InitCol::with_rts(name, payload, string)`. The text is
-split in two places, `actions::seclang::plain` and the parser's `initcol`;
-`name_of` is gone.
-
-An action still keeps its name as written (`DENY` stays `DENY`): the
-debug log prints it, and `block` and `setvar` are recognised by it.
-
-`parser::tests::dump_outcomes` is byte-identical before and after.
-
-## A type for rule ids
-
-A rule's id was an `i64` compared in five places with the `i32` ids of
-the `ctl:` actions through `as i64`, looked up as an `f64` for the
-`SecRuleUpdate...ById` directives, and narrowed with an unexplained `as
-i32` for `SecRuleRemoveById`. `rule::Id` wraps the `i64` and has each of
-those comparisons as a method that says what C++ does there (`is`,
-`is_within`, `as_number`, `narrowed`). Its `Debug` and `Display` print
-the number, so logs and dumps are unchanged.
-
-The narrowing is C++ behavior (`RulesExceptions::contains(int)` is given
-the 64 bit id): rule 4294967297 is removed by `SecRuleRemoveById 1`, but
-not by `ctl:ruleRemoveById=1`. Checked against the C++ library; a test
-keeps it.
-
-Severities, status codes and skip counts stay `i32`: the directives
-accept any `int` for them, as in C++, so a narrower type would change
-what is accepted.
 
 ## The nginx connector: handlers as safe code
 
@@ -1479,16 +1025,6 @@ libinjection_adapter::testing` module, re-exported through
 merged into the adapter.
 
 
-## Benchmarks compare named builds
-
-`test/benchmark/build_variant.sh NAME [REV]` builds the C API library of a
-commit (in its own worktree) or of the working tree into
-`target/benchmark/variants/NAME`; `run_library.sh` runs the `VARIANTS` it
-is given, interleaved over `REPS` rounds, and `summarize.py` prints best
-and median per scenario against the first variant. `run_nginx.sh` checks
-the status of every response and fails on an unexpected one.
-
-
 ## Body processors: argument-name allowance
 
 `crates/modsecurity-body/src/names.rs` (`NameBudget`) bounds the total
@@ -1496,15 +1032,6 @@ size of the argument names a JSON or XML body may produce: 1 MiB plus 64
 bytes per body byte. JSON takes it per `Json::parse` call; XML grows it
 with each `process_chunk`. Exceeding it is a processor error (see
 MIGRATION.md).
-
-
-## Multipart field values
-
-`PartKind::Field` holds nothing: a field's data goes straight into
-`MultipartPart::value` as it is read, instead of one allocation per line
-joined at the part's end. `Multipart::process` takes the body in pieces
-with each piece's offset and gives the same results as the whole body
-(test `one_byte_at_a_time`).
 
 
 ## In-memory collection sweep
@@ -1543,14 +1070,6 @@ request path is the check that there is none. Its dependencies
 build of the engine and the C library with the feature; serde_yaml is no
 longer maintained and is to be replaced.
 
-## modsecurity-body public API
-
-Only what the engine uses is public: the three processors with their
-`Context` traits, and for multipart `Flag`, `Entries`, `Uploads`,
-`Parsed` and `TmpFile` (`path`, `delete`). `Xml::has_doc` is gone (use
-`document().is_some()`).
-
-
 ## SecLang values without what surrounds them
 
 Directive values used to be matched together with the white space and
@@ -1580,15 +1099,6 @@ and `intervention_status() -> Option<u16>`. The C API sets `disruptive =
 1` when it fills its struct.
 
 
-## AnchoredVariable
-
-Fields are private; the value lives only in its `VariableValue`, and
-`value()`/`offset()` read it. `set*` replaces the origin;
-`set_adding_origins` is for values computed from several places
-(ARGS_COMBINED_SIZE, FILES_COMBINED_SIZE). `VariableValue::clear_origins`
-was added.
-
-
 ## Body append
 
 `Transaction::append_body(BodyDirection, buf)` holds the limit logic for
@@ -1604,15 +1114,6 @@ on as `middleware::InspectedBody<B>`, which is the frames read and then
 the rest. The inner service takes `Request<InspectedBody<ReqBody>>`, and
 `ResponseBody<B> = Either<Full<Bytes>, InspectedBody<B>>`. Trailers are
 forwarded.
-
-
-## Types
-
-`ArgumentOrigin` {Get, Post, Json, Xml}; `Option<RequestBodyType>`
-{Multipart, UrlEncoded} for the Content-Type and
-`Option<RequestBodyProcessor>` {Json, Xml} for `ctl:requestBodyProcessor`;
-`Outcome::highest_severity: Option<u8>` with `highest_severity_value()`
-giving 255 when none.
 
 
 ## Transaction variables declared once
@@ -1844,7 +1345,6 @@ two, all three copied again by `!` and `&`. It keeps the full name and
 the length of its collection part; `name()` and `collection_name()` are
 slices of it. Compared with the previous split on 200,000 generated
 names (`:`, `.`, case, multi-byte characters): identical.
-
 
 
 ## Decoders without C-style indices
@@ -2096,7 +1596,6 @@ Parsing a flat array of 200,000 numbers takes 61% less time, five arrays
 deep 84% less.
 
 
-
 ## Lookups in constant time, whatever the keys
 
 Two structures that a request fills cost the square of their size.
@@ -2246,35 +1745,6 @@ Cost (callgrind, instructions per request, master -> branch): upstream
 2,456,277 -> 2,460,855 (+0.19%), corpus PL4 5,233,069 -> 5,244,665
 (+0.22%), corpus PL1 within the run-to-run spread (3,158,135 /
 3,170,427 -> 3,163,767 / 3,163,094); rule load (PL4) +0.08%.
-
-
-## Stored collections sweep their file
-
-The LMDB and redb files kept every record until a reader met it expired:
-with `initcol:ip=%{REMOTE_ADDR}` and `expirevar`, a client seen once
-stayed for good, and LMDB's file filled up. A walk that met expired
-records also deleted them one write transaction each.
-
-`Store` has one more operation, `delete_where(prefix, doomed)`: delete,
-in one write transaction, the records under a key prefix whose data the
-test accepts (LMDB reads the pairs with a cursor, then deletes them;
-redb uses `retain_in` over the prefix's range). `Stored` uses it twice:
-
-- a sweep of the whole file for expired records, run by a write when
-  this process has not swept for five minutes; a write that fails because
-  the file is full (`StorageError::full`, LMDB's `MDB_MAP_FULL`) sweeps
-  when the last sweep is ten seconds old or more, and writes again if the
-  sweep deleted something;
-- a walk that met expired records deletes those of its prefix in one
-  transaction.
-
-The schedule belongs to the file (`Store::sweeps`, one per backend for
-the process), so that the five collections sharing it do not sweep five
-times. Each process sweeps on its own schedule; the first write of a
-process sweeps, which cleans the file after a restart. A sweep holds the
-write lock for one scan of the file (nginx workers' writes wait for it);
-one a few minutes per worker is the cost. Rules see no difference:
-expired records were already invisible.
 
 
 ## The in-memory collections on a sorted map
@@ -2749,12 +2219,11 @@ One commit per item; none changes behavior unless it says so.
   the lines of the levels the configuration enables, as before. Behavior:
   none; an embedder's `DebugLog` loses five methods.
 - **Setting up the audit log fails with a message (E12, first part).**
-  `create_dir` returns `Result<(), String>` and `audit_log::SetupError`
-  is gone (`AuditLog::init` and `merge` return the message): the
-  "fails without a report" case it existed for, a storage directory name
-  with a NUL byte, is reported like any directory that cannot be created.
-  This replaces the section "An explicit 'fails without a report'" above.
-  Behavior: see `MIGRATION.md`.
+  `create_dir` returns `Result<(), String>`, and `AuditLog::init` and
+  `merge` return the message: a storage directory name with a NUL byte,
+  which used to fail without a report (`audit_log::SetupError`), is
+  reported like any directory that cannot be created. Behavior: see
+  `MIGRATION.md`.
 - **A parallel entry that is not written is an error (E12, second
   part).** See `MIGRATION.md`. The third part of the item is not done and
   cannot be: `save_if_relevant` returns `true` with the audit engine off,
@@ -2958,8 +2427,11 @@ in MIGRATION.md. What differs is where the work is done:
 
 ## Stored collections are swept a part at a time, and LMDB keeps a reserve
 
-The sweep of the whole file in one transaction (above, "Stored
-collections sweep their file") did not hold for a large file. Measured
+The LMDB and redb files kept every record until a reader met it expired,
+so a client seen once (`initcol:ip=%{REMOTE_ADDR}` with `expirevar`)
+stayed for good. A sweep of the whole file in one write transaction, run
+every five minutes and when the file was full, did not hold for a large
+file. Measured
 through nginx with a new key per request and `expirevar` of 60 seconds,
 on the 1 GiB LMDB file: 8 million records fill it in a few minutes; the
 sweep then copies every expired pair into memory (500 MB per worker),
