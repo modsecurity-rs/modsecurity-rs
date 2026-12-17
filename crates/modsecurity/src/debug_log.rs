@@ -13,7 +13,7 @@ use crate::utils::shared_files::SharedFile;
 /// Takes the lines of the debug log in place of the file of `SecDebugLog`
 /// (`RulesBuilder::with_debug_log`). It is given the messages of the levels
 /// that `SecDebugLogLevel` enables.
-pub trait DebugLog: std::any::Any + Send + Sync {
+pub trait DebugLog: Send + Sync {
     /// Logs `msg` at `level` for the transaction `id` handling `uri`.
     fn write(&self, level: u8, id: &str, uri: &str, msg: &str);
 }
@@ -27,6 +27,9 @@ enum Sink {
     /// The file of `SecDebugLog`.
     File(Arc<SharedFile>),
     Custom(Box<dyn DebugLog>),
+    /// Kept in memory, for the tests.
+    #[cfg(test)]
+    Captured(crate::test_support::Captured),
 }
 
 /// The debug log of a rule set.
@@ -41,6 +44,21 @@ impl Logger {
     /// A debug log whose lines go to `log`, whatever `SecDebugLog` says.
     pub fn custom(log: Box<dyn DebugLog>) -> Self {
         Logger { sink: Sink::Custom(log), ..Logger::default() }
+    }
+
+    /// A debug log of level 9 kept in memory.
+    #[cfg(test)]
+    pub fn captured(lines: crate::test_support::Captured) -> Self {
+        Logger { sink: Sink::Captured(lines), level: Some(9), ..Logger::default() }
+    }
+
+    /// The lines of [`Self::captured`].
+    #[cfg(test)]
+    pub fn captured_lines(&self) -> Option<&crate::test_support::Captured> {
+        match &self.sink {
+            Sink::Captured(lines) => Some(lines),
+            _ => None,
+        }
     }
 
     /// `SecDebugLogLevel`, when set.
@@ -61,7 +79,7 @@ impl Logger {
     /// Without a file when it cannot be opened.
     pub fn set_file(&mut self, file_name: &str) -> Result<(), String> {
         self.file_name = None;
-        if !matches!(self.sink, Sink::Custom(_)) {
+        if matches!(self.sink, Sink::None | Sink::File(_)) {
             // The previous file is released before the new one is opened
             // (it is reopened if it is the same and nothing else holds it).
             self.sink = Sink::None;
@@ -69,14 +87,6 @@ impl Logger {
         }
         self.file_name = Some(file_name.to_string());
         Ok(())
-    }
-
-    /// The [`DebugLog`] the rule set was given, if it was given one.
-    pub fn custom_log(&self) -> Option<&dyn DebugLog> {
-        match &self.sink {
-            Sink::Custom(log) => Some(log.as_ref()),
-            _ => None,
-        }
     }
 
     /// Whether messages of `level` are logged (what the `ms_dbg` macros
@@ -96,6 +106,8 @@ impl Logger {
             // Write errors are ignored.
             Sink::File(file) => drop(file.write(format!("[{}] [{}] [{}] {}\n", id, uri, level, msg).as_bytes())),
             Sink::Custom(log) => log.write(level, id, uri, msg),
+            #[cfg(test)]
+            Sink::Captured(lines) => lines.push(level, msg),
         }
     }
 

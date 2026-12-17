@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use modsecurity::DebugLog;
 use modsecurity::internal::{JsonValue, parse_tree};
@@ -107,16 +107,13 @@ pub fn json_int(v: Option<&JsonValue>) -> i64 {
 }
 
 /// `CustomDebugLog`: keeps every line in memory so tests can match it.
-#[derive(Default)]
+/// A clone is the same log: one is given to the rules.
+#[derive(Default, Clone)]
 pub struct CustomDebugLog {
-    log: Mutex<String>,
+    log: Arc<Mutex<String>>,
 }
 
 impl CustomDebugLog {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     pub fn log_messages(&self) -> String {
         self.log.lock().unwrap().clone()
     }

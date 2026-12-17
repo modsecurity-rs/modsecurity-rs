@@ -2,19 +2,9 @@
 /// as the regression test harness does, with a debug log kept in memory.
 pub(crate) mod test_support {
     use crate::instance::ModSecurity;
-    use crate::rules_set::{Rules, RulesBuilder};
-    pub use crate::test_support::CaptureLog;
+    use crate::rules_set::Rules;
+    pub use crate::test_support::{log, rules as new_rules};
     use crate::transaction::{BodyProcessor, Transaction};
-
-    /// A configuration with an in-memory debug log at level 9.
-    pub fn new_rules() -> RulesBuilder {
-        crate::test_support::rules()
-    }
-
-    /// The messages logged so far.
-    pub fn log(rules: &Rules) -> Vec<String> {
-        CaptureLog::lines_of(rules)
-    }
 
     /// Runs a request with `headers` and `body` up to (and including) the
     /// request body phase; `processor` mimics `ctl:requestBodyProcessor`.

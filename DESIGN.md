@@ -437,6 +437,7 @@ Newest first. Only names of the `modsecurity` crate's public API.
   `inspection` and the tower layer take; `Rules::into_builder` goes back.
   `RulesSet::prepare` is gone.
 - 2026-12-15: the cargo feature `curl` is gone; use `https-client`.
+- 2026-12-17: a `DebugLog` need not be `Any` (it was a supertrait).
 - 2026-12-17: `ModSecurity::set_server_log_cb(format, callback)` says what
   the callback receives, a `ServerLogFormat` (`Text` or `RuleMessage`);
   `set_server_log_cb_with_properties` and `LogProperties` are gone.

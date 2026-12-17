@@ -102,7 +102,7 @@ pub mod internal {
     }
     pub use modsecurity_native::regex::Regex;
 
-    use crate::{DebugLog, RuleMessage, Rules, RulesBuilder, Transaction};
+    use crate::{RuleMessage, Rules, RulesBuilder, Transaction};
 
     /// `@detectSQLi` and `@detectXSS` with a detector whose parser fails on
     /// every input (the unit suite's `libinjection_override: error`);
@@ -148,11 +148,6 @@ pub mod internal {
     /// The value of `TX:key`.
     pub fn tx_value<'t>(t: &'t Transaction<'_>, key: &[u8]) -> Option<&'t [u8]> {
         t.collections.tx.get(key)
-    }
-
-    /// The debug log the rules were created with (`RulesBuilder::with_debug_log`).
-    pub fn debug_log(rules: &Rules) -> Option<&dyn DebugLog> {
-        rules.properties.debug_log.custom_log()
     }
 
     /// The path of `SecAuditLog`.

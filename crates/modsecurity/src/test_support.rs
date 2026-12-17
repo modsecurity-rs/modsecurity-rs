@@ -4,25 +4,23 @@
 
 pub use crate::actions::rule_action::RuleAction;
 use crate::actions::seclang::RuleActions;
-use crate::debug_log::DebugLog;
+use crate::debug_log::Logger;
 use crate::rule::{Rule, RuleKind};
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use std::sync::{Arc, Mutex};
 
-/// A debug log for tests: keeps every message (level 9) with its level.
-#[derive(Debug, Default)]
-pub struct CaptureLog {
-    lines: Captured,
-}
-
-/// The messages of a [`CaptureLog`], readable after the log is given
-/// to a rule set.
+/// The messages of a debug log kept in memory, with their levels
+/// (`Logger::captured`).
 #[derive(Debug, Default, Clone)]
 pub struct Captured(Arc<Mutex<Vec<(u8, String)>>>);
 
 impl Captured {
+    pub fn push(&self, level: u8, message: &str) {
+        self.0.lock().unwrap().push((level, message.to_string()));
+    }
+
     /// The messages so far.
     pub fn messages(&self) -> Vec<String> {
         self.0.lock().unwrap().iter().map(|(_, m)| m.clone()).collect()
@@ -34,27 +32,18 @@ impl Captured {
     }
 }
 
-impl CaptureLog {
-    /// The messages so far of the capture log installed in `log`.
-    pub fn lines_of(rules: &Rules) -> Vec<String> {
-        let any: &dyn std::any::Any = rules.properties.debug_log.custom_log().expect("a custom log");
-        any.downcast_ref::<CaptureLog>().expect("a CaptureLog").lines.messages()
-    }
-}
-
-/// A configuration with a capture log, and the messages of that log.
+/// A configuration whose debug log (level 9) is kept in memory, and the
+/// messages of that log.
 pub fn rules_with_log() -> (RulesBuilder, Captured) {
-    let log = CaptureLog::default();
-    let captured = log.lines.clone();
-    let mut rules = RulesBuilder::with_debug_log(Box::new(log));
-    rules.properties.debug_log.set_level(9);
+    let captured = Captured::default();
+    let mut rules = RulesBuilder::new();
+    rules.properties.debug_log = Logger::captured(captured.clone());
     (rules, captured)
 }
 
-impl DebugLog for CaptureLog {
-    fn write(&self, level: u8, _id: &str, _uri: &str, msg: &str) {
-        self.lines.0.lock().unwrap().push((level, msg.to_string()));
-    }
+/// The messages so far of the log of `rules` ([`rules_with_log`]).
+pub fn log(rules: &Rules) -> Vec<String> {
+    rules.properties.debug_log.captured_lines().expect("a captured log").messages()
 }
 
 pub fn rules() -> RulesBuilder {
@@ -63,7 +52,7 @@ pub fn rules() -> RulesBuilder {
 
 /// The debug messages logged so far.
 pub fn logs(t: &Transaction<'_>) -> Vec<String> {
-    CaptureLog::lines_of(t.rules)
+    log(t.rules)
 }
 
 pub fn has_log(t: &Transaction<'_>, msg: &str) -> bool {

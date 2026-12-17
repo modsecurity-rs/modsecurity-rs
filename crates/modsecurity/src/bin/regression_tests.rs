@@ -22,7 +22,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use modsecurity::internal::{Folding, JsonValue, audit_log_path, debug_log, plan_is_folded, set_folding};
+use modsecurity::internal::{Folding, JsonValue, audit_log_path, plan_is_folded, set_folding};
 use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesBuilder, ServerLogEntry, ServerLogFormat, Transaction};
 
 const DEFAULT_TEST_PATH: &str = "test-cases/regression";
@@ -294,7 +294,8 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
             }),
         );
     }
-    let mut rules = RulesBuilder::with_debug_log(Box::new(CustomDebugLog::new()));
+    let debug_log = CustomDebugLog::default();
+    let mut rules = RulesBuilder::with_debug_log(Box::new(debug_log.clone()));
     if folded {
         set_folding(&mut rules, Folding::Always);
     }
@@ -367,11 +368,9 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
         tr.process_logging();
     }
 
-    let d: &dyn std::any::Any = debug_log(&rules).expect("custom debug log");
-    let d = d.downcast_ref::<CustomDebugLog>().expect("custom debug log");
     let server_log_s = server_log.lock().unwrap().clone();
-    out.debug_log = d.log_messages();
-    let debug_log_matches = d.contains(&t.debug_log);
+    out.debug_log = debug_log.log_messages();
+    let debug_log_matches = debug_log.contains(&t.debug_log);
     if !debug_log_matches && !out.is_folded {
         out.reason =
             format!("Debug log was not matching the expected results.\n{}Expecting: {}{}", KWHT, RESET, t.debug_log);
@@ -393,7 +392,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], folded: bool) -> Outcome {
             "\n{}Debug log:{}\n{}\n{}Error log:{}\n{}\n{}Audit log:{}\n{}\n",
             KWHT,
             RESET,
-            d.log_messages(),
+            debug_log.log_messages(),
             KWHT,
             RESET,
             server_log_s,
