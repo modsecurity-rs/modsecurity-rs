@@ -184,6 +184,14 @@ to the `extern "C"` API; every block carries a `SAFETY` comment.
   rule cannot be updated" and "The action 'NAME' is not suitable to be part
   of the SecDefaultActions". A transformation is still named as written
   (`t:lowercase`). `ctl:forceRequestBodyVariable` is named `ctl` too.
+- **`@rbl` in the debug log**: an httpbl.org listing is logged as "RBL
+  lookup of ADDRESS succeeded (3 days since last activity, threat score
+  20, Suspicious IP).", in the form of the other lists' lines, and a type
+  the list does not define is "unknown type". Before, and in C++, the
+  line had a literal `%s` (". %s: 3 days since last activity, threat
+  score 20. Case: Suspicious IP", and an empty case for an unknown type).
+  The line of a capture is "Added RBL match TX.0: ..." (before: "RXL").
+  Test: `rbl::tests::listings_and_their_log_text`.
 - **An action says why it refuses a value**: a value written the way the
   action takes it, and that the action then refuses, is reported with the
   action's message: `allow:foo` "Allow: if specified, the parameter must

@@ -153,11 +153,9 @@ fn read_answer(provider: RblProvider, answer: Ipv4Addr) -> Result<(u8, String), 
                 5 => "Suspicious comment spammer IP",
                 6 => "Harvester and comment spammer IP",
                 7 => "Suspicious harvester comment spammer IP",
-                _ => " ",
+                _ => "unknown type",
             };
-            // The literal "%s" is part of the message: the debug log text of
-            // the original ModSecurity, kept as it is.
-            format!(". %s: {second} days since last activity, threat score {third}. Case: {kind}")
+            format!(" ({second} days since last activity, threat score {third}, {kind}).")
         }
         RblProvider::Uribl => match last {
             1 => return Err("uribl.com refused the query (127.0.0.1)"),
@@ -246,7 +244,7 @@ impl Operator for Rbl {
 
         if cx.captures() {
             cx.set_capture(0, ip_str);
-            crate::ms_dbg!(cx, 7, "Added RXL match TX.0: {}", ip_s);
+            crate::ms_dbg!(cx, 7, "Added RBL match TX.0: {}", ip_s);
         }
 
         true
@@ -380,7 +378,11 @@ mod tests {
         assert_eq!(read(RblProvider::Spamhaus, [127, 0, 0, 10]).1, " (Delivering unauthenticated SMTP email).");
         assert_eq!(
             read(RblProvider::Httpbl, [127, 3, 20, 1]).1,
-            ". %s: 3 days since last activity, threat score 20. Case: Suspicious IP"
+            " (3 days since last activity, threat score 20, Suspicious IP)."
+        );
+        assert_eq!(
+            read(RblProvider::Httpbl, [127, 1, 0, 9]).1,
+            " (1 days since last activity, threat score 0, unknown type)."
         );
     }
 }
