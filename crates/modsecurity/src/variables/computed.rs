@@ -32,61 +32,87 @@ pub(crate) enum Computed {
 }
 
 impl Computed {
-    pub(crate) fn evaluate(self, var: &Variable, t: &Transaction<'_>, l: &mut Vec<VariableValue>) {
+    /// Each by its name.
+    const NAMES: [(&str, Computed); 15] = [
+        ("CHALLENGE_TOKEN", Computed::ChallengeToken),
+        ("DURATION", Computed::Duration),
+        ("HIGHEST_SEVERITY", Computed::HighestSeverity),
+        ("MODSEC_BUILD", Computed::ModsecBuild),
+        ("REMOTE_USER", Computed::RemoteUser),
+        ("TIME", Computed::Time),
+        ("TIME_DAY", Computed::TimeDay),
+        ("TIME_EPOCH", Computed::TimeEpoch),
+        ("TIME_HOUR", Computed::TimeHour),
+        ("TIME_MIN", Computed::TimeMin),
+        ("TIME_MON", Computed::TimeMon),
+        ("TIME_SEC", Computed::TimeSec),
+        ("TIME_WDAY", Computed::TimeWDay),
+        ("TIME_YEAR", Computed::TimeYear),
+        ("WEBAPPID", Computed::WebAppId),
+    ];
+
+    /// The variable named `name`, in upper case.
+    pub(crate) fn parse(name: &str) -> Option<Computed> {
+        Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, computed)| *computed)
+    }
+
+    fn name(self) -> &'static str {
+        Self::NAMES.iter().find(|(_, computed)| *computed == self).map_or("", |(name, _)| name)
+    }
+
+    /// Adds the value to `values`, under the name of the variable whatever
+    /// its spelling in the rule.
+    pub(crate) fn evaluate(self, var: &Variable, t: &Transaction<'_>, values: &mut Vec<VariableValue>) {
         let local = |fmt: &str| strftime_local(now(), fmt);
-        // The value is named with a constant, whatever the spelling of the
-        // variable in the rule.
-        let (key, value): (&str, String) = match self {
+        let value = match self {
+            Computed::ChallengeToken => crate::challenge::token_for(t),
             // Elapsed time on the monotonic clock: waiting counts, a change
             // of the system time does not. In seconds with six decimals:
             // the regression test issue-1725.json expects `0.[0-9]+`. (The
             // reference manual says milliseconds.)
-            Computed::ChallengeToken => ("CHALLENGE_TOKEN", crate::challenge::token_for(t)),
-            Computed::Duration => ("DURATION", format!("{:.6}", t.created.elapsed().as_secs_f64())),
+            Computed::Duration => format!("{:.6}", t.created.elapsed().as_secs_f64()),
             // Each part is zero padded to two digits.
-            Computed::ModsecBuild => (
-                "MODSEC_BUILD",
-                format!(
-                    "{:0>2}{:0>2}{:0>2}{:0>2}",
-                    MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM
-                ),
+            Computed::ModsecBuild => format!(
+                "{:0>2}{:0>2}{:0>2}{:0>2}",
+                MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM
             ),
             // This one is named as written in the rule.
-            Computed::HighestSeverity => (var.full_name(), t.outcome.highest_severity_value().to_string()),
+            Computed::HighestSeverity => {
+                let severity = t.outcome.highest_severity_value().to_string();
+                return values.push(VariableValue::new(var.full_name().as_bytes(), severity.as_bytes()));
+            }
             Computed::RemoteUser => {
-                // Named `REMOTE_USER`, at the place of the header it is
-                // decoded from.
+                // At the place of the header it is decoded from.
                 if let Some((header, user)) = remote_user(t) {
-                    let mut value = VariableValue::new(b"REMOTE_USER", &user);
+                    let mut value = VariableValue::new(self.name().as_bytes(), &user);
                     value.reserve_origin(header.origin().len());
                     for origin in header.origin() {
                         value.add_origin(*origin);
                     }
-                    l.push(value);
+                    values.push(value);
                 }
                 return;
             }
             Computed::WebAppId => {
-                l.push(VariableValue::new(b"WEBAPPID", t.rules.properties.web_app_id()));
-                return;
+                return values.push(VariableValue::new(self.name().as_bytes(), t.rules.properties.web_app_id()));
             }
-            Computed::Time => ("TIME", local("%H:%M:%S")),
-            Computed::TimeDay => ("TIME_DAY", local("%d")),
-            Computed::TimeEpoch => ("TIME_EPOCH", now().to_string()),
-            Computed::TimeHour => ("TIME_HOUR", local("%H")),
-            Computed::TimeMin => ("TIME_MIN", local("%M")),
+            Computed::Time => local("%H:%M:%S"),
+            Computed::TimeDay => local("%d"),
+            Computed::TimeEpoch => now().to_string(),
+            Computed::TimeHour => local("%H"),
+            Computed::TimeMin => local("%M"),
             // jiff months are 1 to 12.
-            Computed::TimeMon => ("TIME_MON", localtime(now()).month().to_string()),
-            Computed::TimeSec => ("TIME_SEC", local("%S")),
-            Computed::TimeWDay => ("TIME_WDAY", local("%u")),
-            Computed::TimeYear => ("TIME_YEAR", local("%Y")),
+            Computed::TimeMon => localtime(now()).month().to_string(),
+            Computed::TimeSec => local("%S"),
+            Computed::TimeWDay => local("%u"),
+            Computed::TimeYear => local("%Y"),
         };
-        l.push(VariableValue::new(key.as_bytes(), value.as_bytes()));
+        values.push(VariableValue::new(self.name().as_bytes(), value.as_bytes()));
     }
 }
 
-/// The first `Authorization` header and the user name decoded from it
-/// (HTTP Basic authentication).
+/// The `Authorization` header (the last one of a request with several) and
+/// the user name decoded from it (HTTP Basic authentication).
 fn remote_user(t: &Transaction<'_>) -> Option<(VariableValue, Vec<u8>)> {
     let mut headers = Vec::new();
     t.vars.request_headers.resolve_key(b"authorization", &mut headers);

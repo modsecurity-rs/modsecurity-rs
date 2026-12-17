@@ -9,13 +9,13 @@
 //! removed where it was stored (`MIGRATION.md`).
 
 use crate::variables::variable::{Selector, Source, Variable};
-use crate::variables::{VariableError, VariableSelector};
+use crate::variables::{VariableError, WrittenKey};
 
 pub use crate::collection::Persistent;
 
 /// The variable of `collection` with `selector`: `COL`, `COL:key` or
 /// `COL:/regex/`.
-pub fn variable(collection: Persistent, selector: VariableSelector) -> Result<Variable, VariableError> {
+pub fn variable(collection: Persistent, selector: WrittenKey) -> Result<Variable, VariableError> {
     let (mut name, selector) = Selector::new(selector)?;
     // Sic: the regex variable of RESOURCE is named `RESOURCE::regex(..)`.
     if collection == Persistent::Resource && matches!(selector, Selector::Regex(_)) {

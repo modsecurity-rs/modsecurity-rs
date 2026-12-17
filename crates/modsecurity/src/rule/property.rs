@@ -86,7 +86,7 @@ impl RuleProperty {
             RuleProperty::Ver(ver) => rule.metadata.ver.clone_from(ver),
             RuleProperty::Accuracy(accuracy) => rule.metadata.accuracy = *accuracy,
             RuleProperty::Maturity(maturity) => rule.metadata.maturity = *maturity,
-            RuleProperty::Chain => rule.chain.continued = true,
+            RuleProperty::Chain => rule.chain.has_action = true,
         }
     }
 }
@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(r.metadata.maturity, 9);
         assert_eq!(r.metadata.rev, "2.1.3");
         assert_eq!(r.metadata.ver, "CRS/3");
-        assert!(r.chain.continued);
+        assert!(r.chain.has_action);
 
         assert_eq!(RuleProperty::accuracy("x").unwrap_err(), "Accuracy: The input \"x\" is not a number.");
         assert_eq!(RuleProperty::maturity("").unwrap_err(), "Maturity: The input \"\" is not a number.");

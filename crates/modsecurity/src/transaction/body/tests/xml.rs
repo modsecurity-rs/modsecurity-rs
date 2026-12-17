@@ -8,7 +8,7 @@ mod tests {
     use crate::transaction::body::tests::multipart::test_support::{log, new_rules, run};
     use crate::transaction::{BodyProcessor, Transaction};
     use crate::variables::variable_value::VariableValue;
-    use crate::variables::{VariableSelector, new_variable};
+    use crate::variables::{WrittenKey, new_variable};
 
     const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/");
 
@@ -23,7 +23,7 @@ mod tests {
             actions.push(RuleAction::from(x));
         }
         let rule = crate::test_support::rule(actions);
-        let v = new_variable("XML", VariableSelector::DictElement(expr.to_string())).unwrap();
+        let v = new_variable("XML", WrittenKey::Name(expr.to_string())).unwrap();
         let mut l: Vec<VariableValue> = Vec::new();
         v.evaluate(t, Some(&rule), &mut l);
         l.iter()
@@ -53,7 +53,7 @@ mod tests {
 
         // XML (no element) is the whole tree, keyed by its empty name.
         let mut l = Vec::new();
-        new_variable("XML", VariableSelector::None).unwrap().evaluate(&t, None, &mut l);
+        new_variable("XML", WrittenKey::None).unwrap().evaluate(&t, None, &mut l);
         assert_eq!(l[0].key(), b"");
         assert_eq!(l[0].value(), b"[XML document tree]");
     }

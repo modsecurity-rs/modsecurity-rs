@@ -42,6 +42,7 @@ use crate::rule::{Id, Rule, RuleKind, Stage, stage};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
+use crate::rules_set::exceptions::TargetUpdate;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_collections::key_exclusions::same_name;
@@ -389,11 +390,16 @@ impl Link {
         let by_tag = ex.target_updates_by_tag().iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, v)| v);
         let by_msg = ex.target_updates_by_msg().iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, v)| v);
         let by_id = ex.target_updates_by_id(rule.id()).iter();
-        let (excluded_targets, added_targets): (Vec<_>, Vec<_>) =
-            by_tag.chain(by_msg).chain(by_id).cloned().partition(|v| v.exclusion_base().is_some());
+        let (mut added_targets, mut excluded_targets) = (Vec::new(), Vec::new());
+        for update in by_tag.chain(by_msg).chain(by_id) {
+            match update {
+                TargetUpdate::Add(target) => added_targets.push(Arc::clone(target)),
+                TargetUpdate::Exclude(target) => excluded_targets.push(Arc::clone(target)),
+            }
+        }
 
         let own = rule.as_sec_rule().map_or(&[][..], |r| &r.variables);
-        let excluded = |v: &Variable| excluded_targets.iter().filter_map(|e| e.exclusion_base()).any(|e| v.same_as(e));
+        let excluded = |v: &Variable| excluded_targets.iter().any(|e: &Arc<Variable>| v.same_as(e));
         let targets = (0..own.len()).filter(|&i| !excluded(&own[i])).collect();
 
         let defaults = &rules.properties.default_actions[rule.phase().index()];
@@ -505,7 +511,7 @@ impl Link {
     /// value of `ARGS_NAMES`; that is `!ARGS_NAMES:/regex/`); otherwise by
     /// full name. Names ignore case ([`same_name`]).
     pub(crate) fn excludes_value(&self, v: &VariableValue) -> bool {
-        self.excluded_targets.iter().filter_map(|e| e.exclusion_base()).any(|e| match e.regex() {
+        self.excluded_targets.iter().any(|e| match e.regex() {
             Some(r) => same_name(v.collection(), e.collection_name().as_bytes()) && r.is_match(v.key()),
             None => same_name(v.key_with_collection(), e.full_name().as_bytes()),
         })

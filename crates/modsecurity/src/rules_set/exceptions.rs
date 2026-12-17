@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::actions::rule_action::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::rule::Id;
-use crate::variables::variable::Variable;
+use crate::variables::variable::{Targets, Variable};
 
 /// What `SecRuleUpdate...ById` directives give to rules: per rule id, in
 /// the order of the configuration.
@@ -46,16 +46,30 @@ impl<V: Clone> IdMultimap<V> {
     }
 }
 
-/// A target that `SecRuleUpdateTargetByTag` or `...ByMsg` gives to the
-/// rules with a tag or message: the tag or message (one allocation for
-/// all the targets of a directive) and the target.
-pub type TargetUpdate = (Arc<str>, Arc<Variable>);
+/// What a `SecRuleUpdateTarget...` directive does to the targets of the
+/// rules it names.
+#[derive(Debug, Clone)]
+pub enum TargetUpdate {
+    /// `TARGET`.
+    Add(Arc<Variable>),
+    /// `!TARGET`.
+    Exclude(Arc<Variable>),
+}
+
+impl TargetUpdate {
+    fn of(targets: Targets) -> impl Iterator<Item = TargetUpdate> {
+        let added = targets.inspected.into_iter().map(|v| TargetUpdate::Add(Arc::new(v)));
+        added.chain(targets.excluded.into_iter().map(|v| TargetUpdate::Exclude(Arc::new(v))))
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct RulesExceptions {
-    target_updates_by_tag: Vec<TargetUpdate>,
-    target_updates_by_msg: Vec<TargetUpdate>,
-    target_updates_by_id: IdMultimap<Arc<Variable>>,
+    /// `SecRuleUpdateTargetByTag` and `...ByMsg`: the tag or the message
+    /// (one allocation for all the targets of a directive), and the update.
+    target_updates_by_tag: Vec<(Arc<str>, TargetUpdate)>,
+    target_updates_by_msg: Vec<(Arc<str>, TargetUpdate)>,
+    target_updates_by_id: IdMultimap<TargetUpdate>,
     /// `SecRuleUpdateActionById`: the transformations it adds to a rule.
     added_transformations: IdMultimap<Transformation>,
     /// `SecRuleUpdateActionById`: the actions it adds to a rule, run on a
@@ -99,22 +113,22 @@ impl RulesExceptions {
 
     /// `SecRuleUpdateTargetByMsg`: changes the targets of the rules whose
     /// `msg` is `msg`.
-    pub fn update_targets_by_msg(&mut self, msg: &str, vars: Vec<Variable>) {
+    pub fn update_targets_by_msg(&mut self, msg: &str, targets: Targets) {
         let msg: Arc<str> = Arc::from(msg);
-        self.target_updates_by_msg.extend(vars.into_iter().map(|v| (Arc::clone(&msg), Arc::new(v))));
+        self.target_updates_by_msg.extend(TargetUpdate::of(targets).map(|update| (Arc::clone(&msg), update)));
     }
 
     /// `SecRuleUpdateTargetByTag`: changes the targets of the rules with
     /// the `tag` `tag`.
-    pub fn update_targets_by_tag(&mut self, tag: &str, vars: Vec<Variable>) {
+    pub fn update_targets_by_tag(&mut self, tag: &str, targets: Targets) {
         let tag: Arc<str> = Arc::from(tag);
-        self.target_updates_by_tag.extend(vars.into_iter().map(|v| (Arc::clone(&tag), Arc::new(v))));
+        self.target_updates_by_tag.extend(TargetUpdate::of(targets).map(|update| (Arc::clone(&tag), update)));
     }
 
     /// `SecRuleUpdateTargetById`: changes the targets of the rule `id`.
-    pub fn update_targets_by_id(&mut self, id: Id, vars: Vec<Variable>) {
-        for v in vars {
-            self.target_updates_by_id.push(id, Arc::new(v));
+    pub fn update_targets_by_id(&mut self, id: Id, targets: Targets) {
+        for update in TargetUpdate::of(targets) {
+            self.target_updates_by_id.push(id, update);
         }
     }
 
@@ -163,18 +177,18 @@ impl RulesExceptions {
     }
 
     /// The targets of `SecRuleUpdateTargetByTag`, each with its tag.
-    pub fn target_updates_by_tag(&self) -> &[TargetUpdate] {
+    pub fn target_updates_by_tag(&self) -> &[(Arc<str>, TargetUpdate)] {
         &self.target_updates_by_tag
     }
 
     /// The targets of `SecRuleUpdateTargetByMsg`, each with its message.
-    pub fn target_updates_by_msg(&self) -> &[TargetUpdate] {
+    pub fn target_updates_by_msg(&self) -> &[(Arc<str>, TargetUpdate)] {
         &self.target_updates_by_msg
     }
 
     /// The targets `SecRuleUpdateTargetById` gives the rule `id` (none
     /// for a rule without an id).
-    pub fn target_updates_by_id(&self, id: Option<Id>) -> &[Arc<Variable>] {
+    pub fn target_updates_by_id(&self, id: Option<Id>) -> &[TargetUpdate] {
         self.target_updates_by_id.for_rule(id)
     }
 
@@ -242,7 +256,14 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            let targets: Vec<&str> = ex.target_updates_by_id(Some(1)).iter().map(|v| v.full_name()).collect();
+            let targets: Vec<&str> = ex
+                .target_updates_by_id(Some(1))
+                .iter()
+                .map(|update| match update {
+                    TargetUpdate::Add(target) => target.full_name(),
+                    TargetUpdate::Exclude(target) => panic!("!{}", target.full_name()),
+                })
+                .collect();
             (tags.join(","), targets.join("|"))
         };
         // In one load, in two, and merged into another rule set twice

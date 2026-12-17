@@ -27,10 +27,10 @@ use variable::{Selector, Source, Variable};
 /// How a variable is selected in a rule target: `ARGS`, `ARGS:foo` or
 /// `ARGS:/regex/`.
 #[derive(Debug)]
-pub enum VariableSelector {
+pub enum WrittenKey {
     None,
-    DictElement(String),
-    Regexp(String),
+    Name(String),
+    Regex(String),
 }
 
 /// Why [`new_variable`] gives no variable.
@@ -69,11 +69,11 @@ pub(crate) fn selector_regex(pattern: &str) -> Result<Regex, VariableError> {
 /// errors. The `!` / `&` modifiers are applied by the caller.
 ///
 /// `name` is matched case insensitively. The computed variables
-/// (`DURATION`, `MODSEC_BUILD`, `HIGHEST_SEVERITY`, `REMOTE_USER`, `TIME*`)
-/// are named with the text as written in the rule, so `name` is used
+/// (`DURATION`, `MODSEC_BUILD`, `HIGHEST_SEVERITY`, `REMOTE_USER`, `TIME*`,
+/// ...) are named with the text as written in the rule, so `name` is used
 /// verbatim for those.
 ///
-/// | token(s) | `None` | `DictElement(e)` | `Regexp(r)` |
+/// | token(s) | `None` | `Name(e)` | `Regex(r)` |
 /// |---|---|---|---|
 /// | the multi valued variables (`ARGS`, `REQUEST_HEADERS`, `FILES`, ..., and their `*_NAMES`), `RULE` | all entries | one key | keys matching |
 /// | `TX`, `IP`, `GLOBAL`, `SESSION`, `USER`, `RESOURCE` | all entries | one key | keys matching |
@@ -83,23 +83,21 @@ pub(crate) fn selector_regex(pattern: &str) -> Result<Regex, VariableError> {
 ///
 /// (The `ENV:/regex/` and `XML:/regex/` forms are not regular
 /// expressions: the text between the slashes is used as the key.)
-pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, VariableError> {
-    use VariableSelector as S;
-    use computed::Computed as C;
+pub fn new_variable(name: &str, selector: WrittenKey) -> Result<Variable, VariableError> {
+    use WrittenKey as K;
+    use computed::Computed;
     use persistent::Persistent;
 
     // A variable without keys, called `name`.
-    let plain = |name: &str, selector: VariableSelector, source: Source| match selector {
-        S::None => Ok(Variable::new(name, None, source)),
+    let plain = |name: &str, selector: WrittenKey, source: Source| match selector {
+        K::None => Ok(Variable::new(name, None, source)),
         _ => Err(VariableError::Unknown),
     };
     // A variable with keys.
-    let keyed = |collection: &str, selector: VariableSelector, source: fn(Selector) -> Source| {
+    let keyed = |collection: &str, selector: WrittenKey, source: fn(Selector) -> Source| {
         let (key, selector) = Selector::new(selector)?;
         Ok(Variable::new(collection, key.as_deref(), source(selector)))
     };
-    // A computed variable, named after the text as written in the rule.
-    let computed = |selector: VariableSelector, c: C| plain(name, selector, Source::Computed(c));
 
     let token = name.to_ascii_uppercase();
     // The variables of the transaction (the shared table).
@@ -117,36 +115,23 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
     if let Some(collection) = Persistent::parse(token.as_bytes()) {
         return persistent::variable(collection, selector);
     }
+    // Named as the rule writes it.
+    if let Some(computed) = Computed::parse(&token) {
+        return plain(name, selector, Source::Computed(computed));
+    }
     match token.as_str() {
         "RULE" => keyed(rule::RULE, selector, Source::Rule),
         "TX" => keyed("TX", selector, Source::Tx),
 
         // `ENV` and `XML`: a regex selector is taken as a key.
         "ENV" => match selector {
-            S::None => Ok(Variable::new("ENV", None, Source::Env)),
-            S::DictElement(e) | S::Regexp(e) => Ok(Variable::new("ENV", Some(&e), Source::Env)),
+            K::None => Ok(Variable::new("ENV", None, Source::Env)),
+            K::Name(e) | K::Regex(e) => Ok(Variable::new("ENV", Some(&e), Source::Env)),
         },
         "XML" => match selector {
-            S::None => Ok(Variable::new("XML", None, Source::XmlDocument)),
-            S::DictElement(e) | S::Regexp(e) => Ok(Variable::new("XML", Some(&e), Source::XmlPath)),
+            K::None => Ok(Variable::new("XML", None, Source::XmlDocument)),
+            K::Name(e) | K::Regex(e) => Ok(Variable::new("XML", Some(&e), Source::XmlPath)),
         },
-
-        "WEBAPPID" => plain("WEBAPPID", selector, Source::Computed(C::WebAppId)),
-
-        "CHALLENGE_TOKEN" => computed(selector, C::ChallengeToken),
-        "DURATION" => computed(selector, C::Duration),
-        "MODSEC_BUILD" => computed(selector, C::ModsecBuild),
-        "HIGHEST_SEVERITY" => computed(selector, C::HighestSeverity),
-        "REMOTE_USER" => computed(selector, C::RemoteUser),
-        "TIME" => computed(selector, C::Time),
-        "TIME_DAY" => computed(selector, C::TimeDay),
-        "TIME_EPOCH" => computed(selector, C::TimeEpoch),
-        "TIME_HOUR" => computed(selector, C::TimeHour),
-        "TIME_MIN" => computed(selector, C::TimeMin),
-        "TIME_MON" => computed(selector, C::TimeMon),
-        "TIME_SEC" => computed(selector, C::TimeSec),
-        "TIME_WDAY" => computed(selector, C::TimeWDay),
-        "TIME_YEAR" => computed(selector, C::TimeYear),
 
         // `WEBSERVER_ERROR_LOG` is rejected by the parser ("not
         // supported by libModSecurity"); anything else is unknown.
@@ -156,9 +141,9 @@ pub fn new_variable(name: &str, selector: VariableSelector) -> Result<Variable, 
 
 #[cfg(test)]
 mod tests {
-    use super::variable::{KeyExclusion, Variable};
+    use super::variable::Variable;
     use super::*;
-    use crate::actions::set_var::Collection;
+    use crate::actions::set_var::Destination;
     use crate::instance::ModSecurity;
     use crate::rule::{Rule, RuleKind};
     use crate::rules_set::RulesBuilder;
@@ -167,9 +152,10 @@ mod tests {
     use crate::variables::variable_value::VariableValue;
 
     fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, String)> {
-        let mut l: Vec<VariableValue> = Vec::new();
-        v.evaluate(t, rule, &mut l);
-        l.iter()
+        let mut values: Vec<VariableValue> = Vec::new();
+        v.evaluate(t, rule, &mut values);
+        values
+            .iter()
             .map(|v| {
                 (
                     String::from_utf8_lossy(v.key_with_collection()).into_owned(),
@@ -179,20 +165,20 @@ mod tests {
             .collect()
     }
 
-    fn var(token: &str, sel: VariableSelector) -> Variable {
+    fn var(token: &str, sel: WrittenKey) -> Variable {
         new_variable(token, sel).unwrap_or_else(|e| panic!("no variable for {}: {e}", token))
     }
 
-    fn sel_none() -> VariableSelector {
-        VariableSelector::None
+    fn sel_none() -> WrittenKey {
+        WrittenKey::None
     }
 
-    fn sel_key(k: &str) -> VariableSelector {
-        VariableSelector::DictElement(k.to_string())
+    fn sel_key(k: &str) -> WrittenKey {
+        WrittenKey::Name(k.to_string())
     }
 
-    fn sel_re(k: &str) -> VariableSelector {
-        VariableSelector::Regexp(k.to_string())
+    fn sel_re(k: &str) -> WrittenKey {
+        WrittenKey::Regex(k.to_string())
     }
 
     const DICTS: &[&str] = &[
@@ -382,7 +368,7 @@ mod tests {
 
         // Exclusions (`!ARGS:a`).
         let mut args = var("ARGS", sel_none());
-        args.exclude(KeyExclusion::string("a"));
+        args.exclude(&var("ARGS", sel_key("a")));
         assert_eq!(eval(&args, &t, None), vec![("ARGS:b".into(), "2".into())]);
 
         // The `*_NAMES` variables.
@@ -453,7 +439,7 @@ mod tests {
         t.collections.resource.set_key(format!("res-{}", nonce).into_bytes());
 
         for c in ["IP", "GLOBAL", "SESSION", "USER", "RESOURCE"] {
-            let collection = Collection::parse(c).unwrap();
+            let collection = Destination::parse(c).unwrap();
             collection.store(&mut t, b"key1", b"v1");
             let got = eval(&var(c, sel_key("key1")), &t, None);
             assert_eq!(got.len(), 1, "{}", c);
@@ -463,11 +449,11 @@ mod tests {
         assert_eq!(ms.ip_collection.get(format!("{}::app::key1", ip_key).as_bytes()), Ok(Some(b"v1".to_vec())));
 
         // IP del uses the same compartments.
-        Collection::parse("IP").unwrap().remove(&mut t, b"key1");
+        Destination::parse("IP").unwrap().remove(&mut t, b"key1");
         assert!(eval(&var("IP", sel_key("key1")), &t, None).is_empty());
         // SESSION too. (C++ deletes under the key of the IP collection
         // instead of the web application's, which removes nothing.)
-        Collection::parse("SESSION").unwrap().remove(&mut t, b"key1");
+        Destination::parse("SESSION").unwrap().remove(&mut t, b"key1");
         assert!(eval(&var("SESSION", sel_key("key1")), &t, None).is_empty());
     }
 
@@ -510,9 +496,9 @@ mod tests {
         );
         // No rule: id is still looked up (finds nothing), rev needs a rule.
         assert!(eval(&var("RULE", sel_key("id")), &t, None).is_empty());
-        let mut l = Vec::new();
-        var("RULE", sel_key("id")).evaluate(&t, Some(&parent), &mut l);
-        assert_eq!(l[0].origin().len(), 1);
+        let mut values = Vec::new();
+        var("RULE", sel_key("id")).evaluate(&t, Some(&parent), &mut values);
+        assert_eq!(values[0].origin().len(), 1);
     }
 
     #[test]
@@ -539,7 +525,7 @@ mod tests {
         assert_eq!(eval(&var("ENV", sel_key(process_name)), &t, None)[0].1, "mine");
         // Exclusions.
         let mut e = var("ENV", sel_none());
-        e.exclude(KeyExclusion::string("modfoo"));
+        e.exclude(&var("ENV", sel_key("modfoo")));
         assert!(!eval(&e, &t, None).iter().any(|(k, _)| k == "ENV:modfoo"));
     }
 
@@ -555,11 +541,11 @@ mod tests {
         // Before, named `REQUEST_HEADERS:Authorization`.
         let got = eval(&var("REMOTE_USER", sel_none()), &t, None);
         assert_eq!(got, vec![("REMOTE_USER".into(), "Aladdin".into())]);
-        let mut l = Vec::new();
-        var("REMOTE_USER", sel_none()).evaluate(&t, None, &mut l);
+        let mut values = Vec::new();
+        var("REMOTE_USER", sel_none()).evaluate(&t, None, &mut values);
         let mut header = Vec::new();
         var("REQUEST_HEADERS", sel_key("Authorization")).evaluate(&t, None, &mut header);
-        assert_eq!(l[0].origin(), header[0].origin());
+        assert_eq!(values[0].origin(), header[0].origin());
         assert_eq!(computed::remote_user_name(&t), b"Aladdin");
 
         let mut t = Transaction::new(&ms, &rules, None);

@@ -276,7 +276,7 @@ mod tests {
     use crate::lua::lookup::{first_value, values};
     use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
-    use crate::variables::{VariableSelector, new_variable};
+    use crate::variables::{WrittenKey, new_variable};
 
     #[test]
     fn seclang_and_lua_lookups_differ_as_in_cxx() {
@@ -290,7 +290,7 @@ mod tests {
         t.vars.args.set(b"k", b"v", 0);
         t.vars.request_headers_names.set(b"k", b"Host", 0);
 
-        let seclang = |n: &str| new_variable(n, VariableSelector::None).ok().map(|v| v.full_name().to_string());
+        let seclang = |n: &str| new_variable(n, WrittenKey::None).ok().map(|v| v.full_name().to_string());
         // RESOURCE: the persistent collection in SecLang, `setrsc`'s value
         // in Lua.
         assert_eq!(seclang("RESOURCE").as_deref(), Some("RESOURCE"));

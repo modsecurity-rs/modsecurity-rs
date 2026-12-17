@@ -40,53 +40,53 @@ fn find_in_chain<'r, T>(
     std::iter::successors(rule, |r| chained_rule_parent(t, r)).find_map(get)
 }
 
-/// Appends the value of `RULE:key`, with an empty origin, to `l`.
-fn push_property(key: &str, value: &[u8], l: &mut Vec<VariableValue>) {
+/// Appends the value of `RULE:key`, with an empty origin, to `values`.
+fn push_property(key: &str, value: &[u8], values: &mut Vec<VariableValue>) {
     let mut var = VariableValue::with_collection(RULE.as_bytes(), key.as_bytes(), value);
     var.add_origin(VariableOrigin::default());
-    l.push(var);
+    values.push(var);
 }
 
 /// `RULE:id`: the id of the rule or of the nearest chain parent with one.
-fn id(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+fn id(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     if let Some(id) = find_in_chain(t, rule, Rule::id) {
-        push_property(RULE_ID, id.to_string().as_bytes(), l);
+        push_property(RULE_ID, id.to_string().as_bytes(), values);
     }
 }
 
 /// `RULE:rev`: the revision of the rule or of the nearest chain parent
 /// with one.
-fn rev(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+fn rev(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     if let Some(rev) = find_in_chain(t, rule, |r| Some(r.metadata().rev.as_str()).filter(|rev| !rev.is_empty())) {
-        push_property(RULE_REV, rev.as_bytes(), l);
+        push_property(RULE_REV, rev.as_bytes(), values);
     }
 }
 
 /// `RULE:severity`: the severity of the rule or of the nearest chain
 /// parent with one.
-fn severity(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+fn severity(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     if let Some(severity) = find_in_chain(t, rule, Rule::severity) {
-        push_property(RULE_SEVERITY, severity.to_string().as_bytes(), l);
+        push_property(RULE_SEVERITY, severity.to_string().as_bytes(), values);
     }
 }
 
 /// `RULE:logdata`: the expanded `logdata` of the rule or of the nearest
 /// chain parent with one.
-fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     if let Some((r, log_data)) = find_in_chain(t, rule, |r| Some((r, r.actions().log_data()?)))
         && let Some(text) = expand_rule_text(t, || log_data.string.expand_in_rule(t, r).into_owned())
     {
-        push_property(RULE_LOGDATA, &text, l);
+        push_property(RULE_LOGDATA, &text, values);
     }
 }
 
 /// `RULE:msg`: the expanded `msg` of the rule or of the nearest chain
 /// parent with one.
-fn msg(t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+fn msg(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     if let Some((r, msg)) = find_in_chain(t, rule, |r| Some((r, r.actions().msg()?)))
         && let Some(text) = expand_rule_text(t, || msg.string.expand_in_rule(t, r).into_owned())
     {
-        push_property(RULE_MSG, &text, l);
+        push_property(RULE_MSG, &text, values);
     }
 }
 
@@ -109,23 +109,23 @@ const PROPERTIES: [(&str, Property); 5] =
 
 /// `RULE` (all the properties), `RULE:name` or `RULE:/regex/` (the first
 /// property whose name the regex matches).
-pub(crate) fn evaluate(selector: &Selector, t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+pub(crate) fn evaluate(selector: &Selector, t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     match selector {
         Selector::All => {
             for (_, property) in PROPERTIES {
-                property(t, rule, l);
+                property(t, rule, values);
             }
         }
         // The element is compared case sensitively. Outside of a rule no
         // property has a value.
         Selector::Key(e) => {
             if let Some((_, property)) = PROPERTIES.iter().find(|(name, _)| e == name) {
-                property(t, rule, l);
+                property(t, rule, values);
             }
         }
         Selector::Regex(r) => {
             if let Some((_, property)) = PROPERTIES.iter().find(|(name, _)| r.is_match(name.as_bytes())) {
-                property(t, rule, l);
+                property(t, rule, values);
             }
         }
     }

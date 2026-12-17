@@ -124,15 +124,15 @@ mod tests {
     use crate::variables::variable_value::VariableValue;
 
     fn single(v: &SingleVariable) -> VariableValue {
-        let mut l = Vec::new();
-        v.evaluate_into(&mut l);
-        l.remove(0)
+        let mut values = Vec::new();
+        v.evaluate_into(&mut values);
+        values.remove(0)
     }
 
     fn multi(v: &MultiVariable) -> Vec<VariableValue> {
-        let mut l = Vec::new();
-        v.resolve(&mut l);
-        l
+        let mut values = Vec::new();
+        v.resolve(&mut values);
+        values
     }
 
     /// The four variables are what was recorded, with where the value is
@@ -157,9 +157,9 @@ mod tests {
         assert_eq!(name.origin(), &[VariableOrigin { offset: 0, length: 11 }]);
 
         let vars = multi(matches.vars());
-        let seen = |l: &[VariableValue]| -> Vec<(String, String)> {
+        let seen = |values: &[VariableValue]| -> Vec<(String, String)> {
             let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-            l.iter().map(|v| (text(v.key_with_collection()), text(v.value()))).collect()
+            values.iter().map(|v| (text(v.key_with_collection()), text(v.value()))).collect()
         };
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(

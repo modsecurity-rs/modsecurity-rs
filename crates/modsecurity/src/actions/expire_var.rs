@@ -159,14 +159,14 @@ mod tests {
     /// persistent storage may be shared by tests running at once.
     #[test]
     fn collection_names_ignore_case() {
-        use crate::variables::{VariableSelector, new_variable};
+        use crate::variables::{WrittenKey, new_variable};
         let ms = ModSecurity::new();
         let rules = rules();
         let r = rule(vec![]);
         let app = rules.properties.settings.web_app_id.clone().unwrap_or_default();
         let with_macro = || {
             let mut z = rts("IP.");
-            z.append_var(new_variable("TX", VariableSelector::DictElement("name".into())).unwrap());
+            z.append_var(new_variable("TX", WrittenKey::Name("name".into())).unwrap());
             z.append_text("=0");
             z
         };

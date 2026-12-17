@@ -18,7 +18,12 @@ pub(crate) fn evaluate_xpath(_var: &Variable, _t: &Transaction<'_>, _rule: Optio
 /// `XML:/xpath`: the content of the nodes the expression (the variable's
 /// name) selects.
 #[cfg(feature = "libxml2")]
-pub(crate) fn evaluate_xpath(var: &Variable, t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+pub(crate) fn evaluate_xpath(
+    var: &Variable,
+    t: &Transaction<'_>,
+    rule: Option<&Rule>,
+    values: &mut Vec<VariableValue>,
+) {
     use modsecurity_native::libxml2::XPathError;
 
     // Without a document tree there is nothing to resolve.
@@ -57,7 +62,7 @@ pub(crate) fn evaluate_xpath(var: &Variable, t: &Transaction<'_>, rule: Option<&
             let full_name = var.full_name().as_bytes();
             if !var.key_exclusion().excludes(full_name) {
                 for content in contents {
-                    l.push(VariableValue::new(full_name, &content));
+                    values.push(VariableValue::new(full_name, &content));
                 }
             }
         }

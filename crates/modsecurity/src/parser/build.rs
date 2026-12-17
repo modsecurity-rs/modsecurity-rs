@@ -29,8 +29,8 @@ use crate::rule::sec_rule::SecRule;
 use crate::rule::{Rule, RuleKind, RuleProperty};
 use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
-use crate::variables::variable::Variable;
-use crate::variables::{VariableError, VariableSelector, new_variable};
+use crate::variables::variable::{Targets, Variable};
+use crate::variables::{VariableError, WrittenKey, new_variable};
 use modsecurity_operators::{SecLangOperator, seclang_operator};
 
 /// The load stopped, with this error message.
@@ -135,11 +135,7 @@ impl Builder<'_, '_> {
     fn directive(&mut self, directive: Directive<'_>) -> Res<()> {
         match directive {
             Directive::Rule { variables, operator, actions } => {
-                let vars = self.targets(&variables)?;
-                let vars = match exclusions(vars) {
-                    Ok(vars) => vars,
-                    Err(e) => return self.fail(&e.to_string()),
-                };
+                let vars = self.targets(&variables)?.of_rule();
                 let op = self.operator(&operator)?;
                 let parsed = match actions {
                     Some(list) => split_actions(self.actions(&list)?),
@@ -213,15 +209,15 @@ impl Builder<'_, '_> {
     // Variables
     // -----------------------------------------------------------------------
 
-    fn targets(&mut self, targets: &[Target<'_>]) -> Res<Vec<Variable>> {
-        let mut list = Vec::with_capacity(targets.len());
+    fn targets(&mut self, targets: &[Target<'_>]) -> Res<Targets> {
+        let mut list = Targets::default();
         for t in targets {
             let var = self.var(&t.var)?;
-            list.push(match t.modifier {
-                Some(Modifier::Exclusion) => Variable::exclusion(var),
-                Some(Modifier::Count) => Variable::count(var),
-                None => var,
-            });
+            match t.modifier {
+                Some(Modifier::Exclusion) => list.excluded.push(var),
+                Some(Modifier::Count) => list.inspected.push(Variable::count(var)),
+                None => list.inspected.push(var),
+            }
         }
         Ok(list)
     }
@@ -229,9 +225,9 @@ impl Builder<'_, '_> {
     /// A rule target or a macro variable.
     fn var(&mut self, v: &VarRef<'_>) -> Res<Variable> {
         let selector = match v.selector {
-            Selector::None => VariableSelector::None,
-            Selector::Key(k) => VariableSelector::DictElement(self.utf8(v.name, k)?),
-            Selector::Regex(r) => VariableSelector::Regexp(self.utf8(v.name, r)?),
+            Selector::None => WrittenKey::None,
+            Selector::Key(k) => WrittenKey::Name(self.utf8(v.name, k)?),
+            Selector::Regex(r) => WrittenKey::Regex(self.utf8(v.name, r)?),
         };
         self.new_var(v.name, selector)
     }
@@ -246,7 +242,7 @@ impl Builder<'_, '_> {
         }
     }
 
-    fn new_var(&mut self, name: &str, selector: VariableSelector) -> Res<Variable> {
+    fn new_var(&mut self, name: &str, selector: WrittenKey) -> Res<Variable> {
         if name.eq_ignore_ascii_case("WEBSERVER_ERROR_LOG") {
             return self.fail("Variable VARIABLE_WEBSERVER_ERROR_LOG is not supported by libModSecurity");
         }
@@ -386,8 +382,8 @@ impl Builder<'_, '_> {
         key: &[Piece<'_>],
         op: &Option<(SetVarOp, Vec<Piece<'_>>)>,
     ) -> Res<ParsedAction> {
-        use crate::actions::set_var::{Collection, SetVar, SetVarOperation};
-        let Some(collection) = Collection::parse(collection) else {
+        use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
+        let Some(collection) = Destination::parse(collection) else {
             return self.fail(&format!("Expecting a variable, got: {}", collection));
         };
         let key = self.run_time_string(key)?;
@@ -479,25 +475,4 @@ fn unescape_quotes(text: &[u8]) -> Vec<u8> {
 /// the closing quote.
 fn blank_param(o: &syntax::Operator<'_>) -> bool {
     o.param.iter().all(|p| matches!(p, Piece::Text(t) if o.quoted && t.bytes().iter().all(|&c| c == b' ')))
-}
-
-/// Removes the excluded variables (`!ARGS:foo`) from the list, recording their
-/// keys as exclusions of the variables of the same collection.
-fn exclusions(list: Vec<Variable>) -> Result<Vec<Variable>, VariableError> {
-    let (exclusions, variables): (Vec<_>, Vec<_>) = list.into_iter().partition(|v| v.exclusion_base().is_some());
-    let mut kept = Vec::with_capacity(variables.len());
-    for mut var in variables {
-        let mut excluded = false;
-        // The last exclusion written first.
-        for e in exclusions.iter().rev() {
-            excluded |= e.exclusion_base().is_some_and(|base| var.same_as(base));
-            if e.belongs_to_collection(&var) {
-                var.adds_key_exclusion(e)?;
-            }
-        }
-        if !excluded {
-            kept.push(var);
-        }
-    }
-    Ok(kept)
 }

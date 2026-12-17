@@ -1,6 +1,8 @@
 //! The keys excluded from a variable (`!ARGS:foo`, `!ARGS:/regex/`).
 
-use modsecurity_native::regex::{Case, CompileError, Lines, Regex};
+use std::sync::Arc;
+
+use modsecurity_native::regex::Regex;
 
 /// Whether `a` and `b` name the same target or key: `ARGS:password`,
 /// `args:Password` and `ARGS:PASSWORD` are one (keys are looked up
@@ -14,19 +16,14 @@ pub fn same_name(a: &[u8], b: &[u8]) -> bool {
 /// A key excluded from a variable (`!ARGS:foo` or `!ARGS:/regex/`).
 #[derive(Debug)]
 pub enum KeyExclusion {
-    /// The keys a regular expression matches (case insensitive).
-    Regex(Regex),
+    /// The keys a regular expression matches: the one of the target that
+    /// was written.
+    Regex(Arc<Regex>),
     /// One key, compared with [`same_name`].
     String(Vec<u8>),
 }
 
 impl KeyExclusion {
-    /// The keys `re` matches, ignoring case; fails when `re` does not
-    /// compile.
-    pub fn regex(re: &str) -> Result<Self, CompileError> {
-        Ok(KeyExclusion::Regex(Regex::compile(re.as_bytes(), Case::Insensitive, Lines::Multi)?))
-    }
-
     pub fn string(a: &str) -> Self {
         KeyExclusion::String(a.as_bytes().to_vec())
     }
@@ -71,6 +68,7 @@ impl FromIterator<KeyExclusion> for KeyExclusions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use modsecurity_native::regex::{Case, Lines};
 
     #[test]
     fn keys_and_regexes_are_case_insensitive() {
@@ -78,12 +76,11 @@ mod tests {
         assert!(ke.is_empty());
         assert!(!ke.excludes(b"id"));
         ke.push(KeyExclusion::string("Id"));
-        ke.push(KeyExclusion::regex("^pass").unwrap());
+        ke.push(KeyExclusion::Regex(Arc::new(Regex::compile(b"^pass", Case::Insensitive, Lines::Multi).unwrap())));
         assert!(ke.excludes(b"id"));
         assert!(ke.excludes(b"ID"));
         assert!(!ke.excludes(b"idx"));
         assert!(ke.excludes(b"PASSWORD"));
         assert!(!ke.excludes(b"xpass"));
-        assert_eq!(KeyExclusion::regex("(").unwrap_err().pattern, "(");
     }
 }

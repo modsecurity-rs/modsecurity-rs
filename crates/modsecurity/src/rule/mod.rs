@@ -87,13 +87,13 @@ pub struct Metadata {
 #[derive(Debug, Default)]
 struct Chain {
     /// The rule has the `chain` action.
-    continued: bool,
+    has_action: bool,
     /// The rule that continues it: `None` until the parser reads it, and
     /// for good when the configuration ends first (the chain then does not
     /// match).
     next: Option<Box<Rule>>,
     /// The rule continues another one (it is not the first of its chain).
-    is_continuation: bool,
+    continues_another: bool,
 }
 
 /// A rule of a configuration.
@@ -185,7 +185,7 @@ impl Rule {
     /// Whether the rule has the `chain` action: the rule that comes next
     /// in the configuration continues it.
     pub fn has_chain_action(&self) -> bool {
-        self.chain.continued
+        self.chain.has_action
     }
 
     /// The rule that continues this one. `None` for a rule without the
@@ -207,12 +207,12 @@ impl Rule {
     /// Whether the rule continues another one (it is not the first of its
     /// chain).
     pub fn continues_chain(&self) -> bool {
-        self.chain.is_continuation
+        self.chain.continues_another
     }
 
     /// Makes `next` the rule that continues this one.
     pub(crate) fn chain_to(&mut self, mut next: Rule) {
-        next.chain.is_continuation = true;
+        next.chain.continues_another = true;
         self.chain.next = Some(Box::new(next));
     }
 

@@ -134,7 +134,7 @@ fn rule_and_target(value: &str, what: &str) -> Result<(String, String), String> 
 fn target_name(target: String) -> String {
     let sep = target.find([':', '.']).unwrap_or(target.len());
     let (variable, rest) = target.split_at(sep);
-    let variable = crate::variables::new_variable(variable, crate::variables::VariableSelector::None)
+    let variable = crate::variables::new_variable(variable, crate::variables::WrittenKey::None)
         .map_or_else(|_| variable.to_string(), |v| v.full_name().to_string());
     let rest = match rest.get(1..).and_then(|k| k.strip_prefix('\'')).and_then(|k| k.strip_suffix('\'')) {
         Some(key) if !key.is_empty() => format!("{}{key}", &rest[..1]),

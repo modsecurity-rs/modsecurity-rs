@@ -12,7 +12,7 @@ use crate::variables::variable_value::VariableValue;
 
 /// `ENV` (every variable) or `ENV:<name>`: the process environment plus
 /// what `setenv` set in the transaction.
-pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<VariableValue>) {
+pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, values: &mut Vec<VariableValue>) {
     let collection = var.collection_name().as_bytes();
     let name = var.name().as_bytes();
     if !name.is_empty() {
@@ -22,7 +22,7 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<Variable
         if let Some(value) = value
             && !var.key_exclusion().excludes(name)
         {
-            l.push(VariableValue::with_collection(collection, name, &value));
+            values.push(VariableValue::with_collection(collection, name, &value));
         }
         return;
     }
@@ -38,7 +38,7 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, l: &mut Vec<Variable
     }
     for (k, v) in &envs {
         if !var.key_exclusion().excludes(k) {
-            l.push(VariableValue::with_collection(collection, k, v));
+            values.push(VariableValue::with_collection(collection, k, v));
         }
     }
 }
@@ -48,7 +48,7 @@ mod tests {
     use crate::instance::ModSecurity;
     use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
-    use crate::variables::{VariableSelector, new_variable};
+    use crate::variables::{WrittenKey, new_variable};
 
     #[test]
     fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
@@ -57,9 +57,9 @@ mod tests {
         let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         let value = |t: &Transaction<'_>, name: &str| {
-            let mut l = Vec::new();
-            new_variable("ENV", VariableSelector::DictElement(name.into())).unwrap().evaluate(t, None, &mut l);
-            l.into_iter().map(|v| (v.key_with_collection().to_vec(), v.value().to_vec())).collect::<Vec<_>>()
+            let mut values = Vec::new();
+            new_variable("ENV", WrittenKey::Name(name.into())).unwrap().evaluate(t, None, &mut values);
+            values.into_iter().map(|v| (v.key_with_collection().to_vec(), v.value().to_vec())).collect::<Vec<_>>()
         };
         // PATH is set in the environment of every test run.
         let path = std::env::var("PATH").unwrap().into_bytes();
@@ -72,7 +72,7 @@ mod tests {
 
         // Without a name: every variable once, in the order of the names.
         let mut all = Vec::new();
-        new_variable("ENV", VariableSelector::None).unwrap().evaluate(&t, None, &mut all);
+        new_variable("ENV", WrittenKey::None).unwrap().evaluate(&t, None, &mut all);
         let names: Vec<Vec<u8>> = all.iter().map(|v| v.key().to_vec()).collect();
         assert!(names.is_sorted() && names.iter().filter(|n| *n == b"PATH").count() == 1);
         assert!(names.contains(&b"MSRS_SET".to_vec()));

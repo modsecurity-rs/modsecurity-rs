@@ -112,25 +112,25 @@ impl MultiVariable {
         self.insert(var);
     }
 
-    /// Appends every value to `l`, in the order they were added (the
+    /// Appends every value to `values`, in the order they were added (the
     /// first one is the value of a macro such as `%{ARGS}`). A keyed
     /// resolution ([`Self::resolve_key`]) appends the most recent first.
-    pub fn resolve(&self, l: &mut Vec<VariableValue>) {
-        self.resolve_pick(Pick::Value, l)
+    pub fn resolve(&self, values: &mut Vec<VariableValue>) {
+        self.resolve_pick(Pick::Value, values)
     }
 
-    fn resolve_pick(&self, pick: Pick, l: &mut Vec<VariableValue>) {
-        l.extend(self.entries.iter().map(|e| e.get(pick).clone()));
+    fn resolve_pick(&self, pick: Pick, values: &mut Vec<VariableValue>) {
+        values.extend(self.entries.iter().map(|e| e.get(pick).clone()));
     }
 
-    /// Appends the values stored under `key` to `l`, the most recent first.
-    pub fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) {
-        self.resolve_key_pick(Pick::Value, key, l)
+    /// Appends the values stored under `key` to `values`, the most recent first.
+    pub fn resolve_key(&self, key: &[u8], values: &mut Vec<VariableValue>) {
+        self.resolve_key_pick(Pick::Value, key, values)
     }
 
-    fn resolve_key_pick(&self, pick: Pick, key: &[u8], l: &mut Vec<VariableValue>) {
+    fn resolve_key_pick(&self, pick: Pick, key: &[u8], values: &mut Vec<VariableValue>) {
         for e in self.entries.iter().rev().filter(|e| e.key().eq_ignore_ascii_case(key)) {
-            l.push(e.get(pick).clone());
+            values.push(e.get(pick).clone());
         }
     }
 
@@ -139,7 +139,7 @@ impl MultiVariable {
         self.entries.iter().rev().find(|e| e.key().eq_ignore_ascii_case(key)).map(|e| e.value.value().to_vec())
     }
 
-    /// Appends what `selector` selects to `l`: every value or the values
+    /// Appends what `selector` selects to `values`: every value or the values
     /// whose key matches the expression, in the order they were added and
     /// without the keys excluded by `ke`; or the values under a key, the
     /// most recent first.
@@ -148,9 +148,9 @@ impl MultiVariable {
         selector: &Selector,
         ke: &KeyExclusions,
         t: &Transaction<'_>,
-        l: &mut Vec<VariableValue>,
+        values: &mut Vec<VariableValue>,
     ) {
-        self.select_pick(Pick::Value, selector, ke, t, l)
+        self.select_pick(Pick::Value, selector, ke, t, values)
     }
 
     fn select_pick(
@@ -159,12 +159,12 @@ impl MultiVariable {
         selector: &Selector,
         ke: &KeyExclusions,
         t: &Transaction<'_>,
-        l: &mut Vec<VariableValue>,
+        values: &mut Vec<VariableValue>,
     ) {
         let regex = match selector {
             Selector::All => None,
             Selector::Regex(regex) => Some(regex),
-            Selector::Key(key) => return self.resolve_key_pick(pick, key.as_bytes(), l),
+            Selector::Key(key) => return self.resolve_key_pick(pick, key.as_bytes(), values),
         };
         for e in self.entries.iter() {
             let k = e.key();
@@ -174,7 +174,7 @@ impl MultiVariable {
             if ke.excludes(k) {
                 crate::ms_dbg!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
             } else {
-                l.push(e.get(pick).clone());
+                values.push(e.get(pick).clone());
             }
         }
     }
@@ -191,13 +191,13 @@ pub struct Names<'v> {
 
 impl Names<'_> {
     #[cfg_attr(not(feature = "lua"), allow(dead_code))] // Used by the Lua engine.
-    pub fn resolve(&self, l: &mut Vec<VariableValue>) {
-        self.of.resolve_pick(Pick::Name, l)
+    pub fn resolve(&self, values: &mut Vec<VariableValue>) {
+        self.of.resolve_pick(Pick::Name, values)
     }
 
     #[cfg_attr(not(feature = "lua"), allow(dead_code))] // Used by the Lua engine.
-    pub fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) {
-        self.of.resolve_key_pick(Pick::Name, key, l)
+    pub fn resolve_key(&self, key: &[u8], values: &mut Vec<VariableValue>) {
+        self.of.resolve_key_pick(Pick::Name, key, values)
     }
 
     /// [`MultiVariable::select`], of the names.
@@ -206,9 +206,9 @@ impl Names<'_> {
         selector: &Selector,
         ke: &KeyExclusions,
         t: &Transaction<'_>,
-        l: &mut Vec<VariableValue>,
+        values: &mut Vec<VariableValue>,
     ) {
-        self.of.select_pick(Pick::Name, selector, ke, t, l)
+        self.of.select_pick(Pick::Name, selector, ke, t, values)
     }
 }
 
@@ -232,6 +232,7 @@ mod tests {
     use crate::instance::ModSecurity;
     use crate::test_support::rules;
     use modsecurity_native::regex::Regex;
+    use std::sync::Arc;
 
     /// Each resolution of the names is the variable's resolution with every
     /// value translated.
@@ -247,25 +248,28 @@ mod tests {
         let t = Transaction::new(&ms, &rules, None);
         let ke = KeyExclusions::default();
         let run = |f: &dyn Fn(&mut Vec<VariableValue>)| {
-            let mut l = Vec::new();
-            f(&mut l);
-            l
+            let mut values = Vec::new();
+            f(&mut values);
+            values
         };
-        let translated = |l: Vec<VariableValue>| l.iter().map(|v| translate("ARGS_NAMES", v)).collect::<Vec<_>>();
+        let translated =
+            |values: Vec<VariableValue>| values.iter().map(|v| translate("ARGS_NAMES", v)).collect::<Vec<_>>();
 
-        let all = run(&|l| names.resolve(l));
+        let all = run(&|values| names.resolve(values));
         assert_eq!(all.len(), 4);
         assert!(all.iter().all(|v| v.collection() == b"ARGS_NAMES" && v.key() == v.value()));
-        assert_eq!(all, translated(run(&|l| args.resolve(l))));
-        for selector in [Selector::All, Selector::Key("a".to_string()), Selector::Regex(Regex::new("^a").unwrap())] {
+        assert_eq!(all, translated(run(&|values| args.resolve(values))));
+        for selector in
+            [Selector::All, Selector::Key("a".to_string()), Selector::Regex(Arc::new(Regex::new("^a").unwrap()))]
+        {
             assert_eq!(
-                run(&|l| names.select(&selector, &ke, &t, l)),
-                translated(run(&|l| args.select(&selector, &ke, &t, l)))
+                run(&|values| names.select(&selector, &ke, &t, values)),
+                translated(run(&|values| args.select(&selector, &ke, &t, values)))
             );
         }
     }
 
-    /// The resolutions append: what `l` held stays first, then the values
+    /// The resolutions append: what `values` held stays first, then the values
     /// in the order they were added (a keyed resolution: the most recent
     /// first).
     #[test]
@@ -284,18 +288,18 @@ mod tests {
         let t = Transaction::new(&ms, &rules, None);
         let ke = KeyExclusions::default();
         let check = |resolve: &dyn Fn(&mut Vec<VariableValue>)| {
-            let mut l = vec![existing.clone()];
-            resolve(&mut l);
-            assert_eq!(l[0], existing);
-            assert!(l[1..].iter().eq(in_order.iter()));
+            let mut values = vec![existing.clone()];
+            resolve(&mut values);
+            assert_eq!(values[0], existing);
+            assert!(values[1..].iter().eq(in_order.iter()));
         };
-        check(&|l| args.resolve(l));
-        check(&|l| args.select(&Selector::All, &ke, &t, l));
-        check(&|l| args.select(&Selector::Regex(Regex::new(".").unwrap()), &ke, &t, l));
-        let mut l = vec![existing.clone()];
-        args.resolve_key(b"A", &mut l);
-        assert_eq!(l[0], existing);
-        assert_eq!(l[1..], a_latest_first[..]);
+        check(&|values| args.resolve(values));
+        check(&|values| args.select(&Selector::All, &ke, &t, values));
+        check(&|values| args.select(&Selector::Regex(Arc::new(Regex::new(".").unwrap())), &ke, &t, values));
+        let mut values = vec![existing.clone()];
+        args.resolve_key(b"A", &mut values);
+        assert_eq!(values[0], existing);
+        assert_eq!(values[1..], a_latest_first[..]);
         assert_eq!(a_latest_first.len(), 2);
         assert_eq!(args.resolve_first(b"A"), Some(b"3".to_vec()));
     }

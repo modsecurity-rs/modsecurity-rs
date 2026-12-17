@@ -172,7 +172,7 @@ use modsecurity_operators::{Context, Param};
 
 use crate::actions::ctl::Change;
 use crate::actions::rule_action::RuleAction;
-use crate::actions::set_var::{Collection, SetVar, SetVarOperation};
+use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
 use crate::actions::transformation::Transformation;
 use crate::operators::operator::Operator;
 use crate::phases::Phase;
@@ -806,7 +806,7 @@ fn known_value(variable: &Variable, tx: &TxState) -> Result<Option<Vec<u8>>, Und
 /// it writes `TX` with a literal key and a value [`expand`] gives.
 fn fold_set_var(set_var: &SetVar, tx: &mut TxState) -> Result<Write, Undecidable> {
     let key = set_var.key();
-    if set_var.collection() != Collection::Tx || key.contains_macro() || key.literal_prefix().is_empty() {
+    if set_var.destination() != Destination::Tx || key.contains_macro() || key.literal_prefix().is_empty() {
         return Err(Undecidable);
     }
     let key = key.literal_prefix();
@@ -1096,7 +1096,7 @@ impl Walk<'_> {
                     tx = TxState::unknown();
                 } else {
                     for &(rule, link) in chain {
-                        for set_var in set_vars((rule, link)).filter(|s| s.collection() == Collection::Tx) {
+                        for set_var in set_vars((rule, link)).filter(|s| s.destination() == Destination::Tx) {
                             let key = set_var.key();
                             match key.contains_macro() {
                                 true => tx.forget_prefix(key.literal_prefix()),
@@ -1273,7 +1273,7 @@ fn lint_rules(plan: &Plan, lints: &mut Vec<Lint>) -> BTreeSet<Vec<u8>> {
                     SetVarOperation::Set(s) | SetVarOperation::Add(s) | SetVarOperation::Subtract(s) => strings.push(s),
                     SetVarOperation::SetToOne | SetVarOperation::Unset => {}
                 }
-                if set_var.collection() == Collection::Tx {
+                if set_var.destination() == Destination::Tx {
                     let key = set_var.key();
                     match key.contains_macro() {
                         true => written_prefixes.push(key.literal_prefix().to_ascii_lowercase()),

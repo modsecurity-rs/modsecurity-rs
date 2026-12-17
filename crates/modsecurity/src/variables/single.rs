@@ -86,10 +86,10 @@ impl SingleVariable {
         }
     }
 
-    /// Appends the variable to `l`.
-    pub fn evaluate_into(&self, l: &mut Vec<VariableValue>) {
+    /// Appends the variable to `values`.
+    pub fn evaluate_into(&self, values: &mut Vec<VariableValue>) {
         // Shares the value (a reference count).
-        l.push(self.var().clone());
+        values.push(self.var().clone());
     }
 
     #[cfg_attr(not(feature = "lua"), allow(dead_code))] // Used by the Lua engine.
@@ -110,16 +110,16 @@ mod tests {
         for i in 0..1000 {
             v.set(format!("value {i}").as_bytes(), i);
         }
-        let mut l = Vec::new();
-        v.evaluate_into(&mut l);
-        assert_eq!((l[0].key(), l[0].value()), (&b"MATCHED_VAR"[..], &b"value 999"[..]));
-        assert_eq!(l[0].origin(), &[VariableOrigin { offset: 999, length: 9 }]);
+        let mut values = Vec::new();
+        v.evaluate_into(&mut values);
+        assert_eq!((values[0].key(), values[0].value()), (&b"MATCHED_VAR"[..], &b"value 999"[..]));
+        assert_eq!(values[0].origin(), &[VariableOrigin { offset: 999, length: 9 }]);
         assert_eq!((v.value(), v.offset()), (&b"value 999"[..], 999));
 
         v.set_with_len(b"abc", 5, 7);
-        l.clear();
-        v.evaluate_into(&mut l);
-        assert_eq!(l[0].origin(), &[VariableOrigin { offset: 5, length: 7 }]);
+        values.clear();
+        v.evaluate_into(&mut values);
+        assert_eq!(values[0].origin(), &[VariableOrigin { offset: 5, length: 7 }]);
     }
 
     /// A rule that matches `MATCHED_VAR` reports where its current value
@@ -155,9 +155,9 @@ mod tests {
         let v = SingleVariable::new("REQUEST_BODY");
         assert!(v.var.get().is_none());
         assert_eq!((v.value(), v.offset(), v.resolve_first()), (&b""[..], 0, None));
-        let mut l = Vec::new();
-        v.evaluate_into(&mut l);
-        assert_eq!((l[0].key(), l[0].value(), l[0].origin().len()), (&b"REQUEST_BODY"[..], &b""[..], 0));
+        let mut values = Vec::new();
+        v.evaluate_into(&mut values);
+        assert_eq!((values[0].key(), values[0].value(), values[0].origin().len()), (&b"REQUEST_BODY"[..], &b""[..], 0));
         assert!(v.var.get().is_some());
 
         let mut w = SingleVariable::new("REQUEST_METHOD");
@@ -171,10 +171,10 @@ mod tests {
         let mut v = SingleVariable::new("ARGS_COMBINED_SIZE");
         v.set_adding_origins(b"2", [VariableOrigin { offset: 0, length: 1 }, VariableOrigin { offset: 2, length: 1 }]);
         v.set_adding_origins(b"4", [VariableOrigin { offset: 4, length: 1 }, VariableOrigin { offset: 6, length: 1 }]);
-        let mut l = Vec::new();
-        v.evaluate_into(&mut l);
-        assert_eq!(l[0].value(), b"4");
-        assert_eq!(l[0].origin().len(), 4);
+        let mut values = Vec::new();
+        v.evaluate_into(&mut values);
+        assert_eq!(values[0].value(), b"4");
+        assert_eq!(values[0].origin().len(), 4);
         assert_eq!(v.offset(), 6);
     }
 }

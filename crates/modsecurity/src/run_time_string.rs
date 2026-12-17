@@ -193,10 +193,10 @@ mod tests {
     use crate::instance::ModSecurity;
     use crate::phases::Phase;
     use crate::rules_set::RulesBuilder;
-    use crate::variables::{VariableSelector, new_variable};
+    use crate::variables::{WrittenKey, new_variable};
 
     fn variable(name: &str, key: &str) -> Variable {
-        new_variable(name, VariableSelector::DictElement(key.into())).unwrap()
+        new_variable(name, WrittenKey::Name(key.into())).unwrap()
     }
 
     #[test]

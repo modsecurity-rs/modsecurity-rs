@@ -714,9 +714,7 @@ mod regression_dump {
             if target != "XML" {
                 let v = crate::variables::new_variable(
                     "XML",
-                    crate::variables::VariableSelector::DictElement(
-                        target.strip_prefix("XML:").unwrap_or(&target).to_string(),
-                    ),
+                    crate::variables::WrittenKey::Name(target.strip_prefix("XML:").unwrap_or(&target).to_string()),
                 )
                 .unwrap();
                 let mut values = Vec::new();

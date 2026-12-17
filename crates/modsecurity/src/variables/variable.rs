@@ -11,8 +11,9 @@ use crate::variables::multi::MultiVariable;
 use crate::variables::persistent::Persistent;
 use crate::variables::single::SingleVariable;
 use crate::variables::variable_value::VariableValue;
-use crate::variables::{VariableError, VariableSelector, env, rule, selector_regex, xml};
+use crate::variables::{VariableError, WrittenKey, env, rule, selector_regex, xml};
 use modsecurity_native::regex::Regex;
+use std::sync::Arc;
 
 pub use modsecurity_collections::key_exclusions::{KeyExclusion, KeyExclusions, same_name};
 
@@ -29,17 +30,17 @@ type Vars = TransactionVariables;
 pub(crate) enum Selector {
     All,
     Key(String),
-    Regex(Regex),
+    Regex(Arc<Regex>),
 }
 
 impl Selector {
     /// The selector a rule wrote, and the name it gives the variable after
     /// its collection: none, the key, or `regex(<expression>)`.
-    pub(crate) fn new(selector: VariableSelector) -> Result<(Option<String>, Selector), VariableError> {
+    pub(crate) fn new(selector: WrittenKey) -> Result<(Option<String>, Selector), VariableError> {
         Ok(match selector {
-            VariableSelector::None => (None, Selector::All),
-            VariableSelector::DictElement(key) => (Some(key.clone()), Selector::Key(key)),
-            VariableSelector::Regexp(r) => (Some(format!("regex({r})")), Selector::Regex(selector_regex(&r)?)),
+            WrittenKey::None => (None, Selector::All),
+            WrittenKey::Name(key) => (Some(key.clone()), Selector::Key(key)),
+            WrittenKey::Regex(r) => (Some(format!("regex({r})")), Selector::Regex(Arc::new(selector_regex(&r)?))),
         })
     }
 }
@@ -68,8 +69,6 @@ pub(crate) enum Source {
     XmlPath,
     /// A value computed on evaluation (`TIME`, `DURATION`, ...).
     Computed(Computed),
-    /// `!VAR`: evaluates like `VAR`; rules subtract it from their targets.
-    Exclusion(Box<Variable>),
     /// `&VAR`: the number of values of `VAR`.
     Count(Box<Variable>),
 }
@@ -106,23 +105,13 @@ impl Variable {
         Variable { full_name, collection_len: collection.len(), key_exclusion: KeyExclusions::new(), source }
     }
 
-    /// `!var`, named like `var`.
-    pub fn exclusion(var: Variable) -> Self {
-        Self::wrapping(var, Source::Exclusion)
-    }
-
     /// `&var`, named like `var`.
     pub fn count(var: Variable) -> Self {
-        Self::wrapping(var, Source::Count)
-    }
-
-    /// A variable named like `var` (without its key exclusions).
-    fn wrapping(var: Variable, source: fn(Box<Variable>) -> Source) -> Self {
         Variable {
             full_name: var.full_name.clone(),
             collection_len: var.collection_len,
             key_exclusion: KeyExclusions::new(),
-            source: source(Box::new(var)),
+            source: Source::Count(Box::new(var)),
         }
     }
 
@@ -144,20 +133,20 @@ impl Variable {
         &self.key_exclusion
     }
 
-    /// Resolves the variable for `t`, appending the values to `l`. `rule`
+    /// Resolves the variable for `t`, appending the values to `values`. `rule`
     /// is the rule being evaluated, when there is one.
-    pub fn evaluate(&self, t: &Transaction<'_>, rule: Option<&Rule>, l: &mut Vec<VariableValue>) {
+    pub fn evaluate(&self, t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
         let ke = &self.key_exclusion;
         match &self.source {
-            Source::Single(get) => get(&t.vars).evaluate_into(l),
-            Source::Multi(get, selector) => get(&t.vars).select(selector, ke, t, l),
-            Source::Names(get, selector) => get(&t.vars).names().select(selector, ke, t, l),
+            Source::Single(get) => get(&t.vars).evaluate_into(values),
+            Source::Multi(get, selector) => get(&t.vars).select(selector, ke, t, values),
+            Source::Names(get, selector) => get(&t.vars).names().select(selector, ke, t, values),
             Source::Tx(key) => {
                 let tx = &t.collections.tx;
                 match key {
-                    Selector::All => tx.resolve_all(l, ke),
-                    Selector::Key(key) => tx.resolve_key(key.as_bytes(), l, ke),
-                    Selector::Regex(r) => tx.resolve_regex(r, l, ke),
+                    Selector::All => tx.resolve_all(values, ke),
+                    Selector::Key(key) => tx.resolve_key(key.as_bytes(), values, ke),
+                    Selector::Regex(r) => tx.resolve_regex(r, values, ke),
                 }
             }
             Source::Persistent(collection, key) => {
@@ -165,22 +154,21 @@ impl Variable {
                 let app = t.rules.properties.web_app_id();
                 match key {
                     // Every variable of the record (`IP`, `&IP`).
-                    Selector::All => t.stored(binding.resolve_names(None, app, l, ke)),
-                    Selector::Key(key) => t.stored(binding.resolve(key.as_bytes(), app, l, ke)),
-                    Selector::Regex(regex) => t.stored(binding.resolve_names(Some(regex), app, l, ke)),
+                    Selector::All => t.stored(binding.resolve_names(None, app, values, ke)),
+                    Selector::Key(key) => t.stored(binding.resolve(key.as_bytes(), app, values, ke)),
+                    Selector::Regex(regex) => t.stored(binding.resolve_names(Some(regex), app, values, ke)),
                 }
             }
-            Source::Rule(selector) => rule::evaluate(selector, t, rule, l),
-            Source::Env => env::evaluate(self, t, l),
+            Source::Rule(selector) => rule::evaluate(selector, t, rule, values),
+            Source::Env => env::evaluate(self, t, values),
             // The key is the variable's (empty) name.
-            Source::XmlDocument => l.push(VariableValue::new(self.name().as_bytes(), b"[XML document tree]")),
-            Source::XmlPath => xml::evaluate_xpath(self, t, rule, l),
-            Source::Computed(c) => c.evaluate(self, t, l),
-            Source::Exclusion(var) => var.evaluate(t, rule, l),
+            Source::XmlDocument => values.push(VariableValue::new(self.name().as_bytes(), b"[XML document tree]")),
+            Source::XmlPath => xml::evaluate_xpath(self, t, rule, values),
+            Source::Computed(c) => c.evaluate(self, t, values),
             Source::Count(var) => {
-                let mut values = Vec::new();
-                var.evaluate(t, rule, &mut values);
-                l.push(VariableValue::new(self.full_name.as_bytes(), values.len().to_string().as_bytes()));
+                let mut counted = Vec::new();
+                var.evaluate(t, rule, &mut counted);
+                values.push(VariableValue::new(self.full_name.as_bytes(), counted.len().to_string().as_bytes()));
             }
         }
     }
@@ -206,7 +194,7 @@ impl Variable {
     }
 
     /// The selection regex, if this is a `COLLECTION:/regex/` variable.
-    pub fn regex(&self) -> Option<&Regex> {
+    pub fn regex(&self) -> Option<&Arc<Regex>> {
         match &self.source {
             Source::Multi(_, Selector::Regex(r))
             | Source::Names(_, Selector::Regex(r))
@@ -217,31 +205,16 @@ impl Variable {
         }
     }
 
-    /// The variable `!var` excludes, if this is an exclusion.
-    pub fn exclusion_base(&self) -> Option<&Variable> {
-        match &self.source {
-            Source::Exclusion(var) => Some(var),
-            _ => None,
+    /// Excludes the key of `excluded` (or the keys its regular expression
+    /// matches) from this variable, when both are of one collection (names
+    /// ignore case): what `!ARGS:foo` does to `ARGS`.
+    pub fn exclude(&mut self, excluded: &Variable) {
+        if self.collection_name().eq_ignore_ascii_case(excluded.collection_name()) {
+            self.key_exclusion.push(match excluded.regex() {
+                None => KeyExclusion::string(excluded.name()),
+                Some(regex) => KeyExclusion::Regex(Arc::clone(regex)),
+            });
         }
-    }
-
-    /// Whether `var` is in the same collection (names ignore case).
-    pub fn belongs_to_collection(&self, var: &Variable) -> bool {
-        self.collection_name().eq_ignore_ascii_case(var.collection_name())
-    }
-
-    /// If `v` is an exclusion (`!ARGS:foo`), records its key (or regex) as
-    /// excluded from this variable.
-    pub fn adds_key_exclusion(&mut self, v: &Variable) -> Result<(), VariableError> {
-        let Some(base) = v.exclusion_base() else {
-            return Ok(());
-        };
-        let r = match base.regex() {
-            None => KeyExclusion::string(v.name()),
-            Some(re) => KeyExclusion::regex(re.pattern()).map_err(|e| VariableError::InvalidRegex(e.pattern))?,
-        };
-        self.key_exclusion.push(r);
-        Ok(())
     }
 
     /// Whether `b` is the same target: the same collection and name. A
@@ -260,11 +233,29 @@ impl Variable {
             same_name(self.full_name.as_bytes(), b.full_name.as_bytes())
         }
     }
+}
 
-    /// Excludes `key` from this variable (test helper).
-    #[cfg(test)]
-    pub(crate) fn exclude(&mut self, key: KeyExclusion) {
-        self.key_exclusion.push(key);
+/// The targets a directive names: the variables to inspect, and the ones
+/// it excludes (`!ARGS:id`), each in the order they are written.
+#[derive(Debug, Default)]
+pub struct Targets {
+    pub inspected: Vec<Variable>,
+    pub excluded: Vec<Variable>,
+}
+
+impl Targets {
+    /// The variables a rule with these targets inspects: without the ones
+    /// excluded by name, and with the keys excluded from the others.
+    pub fn of_rule(self) -> Vec<Variable> {
+        let mut variables = self.inspected;
+        variables.retain(|variable| !self.excluded.iter().any(|excluded| variable.same_as(excluded)));
+        for variable in &mut variables {
+            // The last exclusion written first.
+            for excluded in self.excluded.iter().rev() {
+                variable.exclude(excluded);
+            }
+        }
+        variables
     }
 }
 

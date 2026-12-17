@@ -7,7 +7,7 @@ use super::rule::RuleRun;
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::actions::rule_action::RuleAction;
-use crate::actions::set_var::Collection;
+use crate::actions::set_var::Destination;
 use crate::rule::{Stage, stage};
 use crate::rules_set::analysis::Write;
 use crate::rules_set::properties::RuleEngine;
@@ -37,8 +37,8 @@ pub(super) fn assign(
 ) {
     for write in writes {
         match &write.value {
-            Some(value) => Collection::Tx.store(t, &write.key, value),
-            None => Collection::Tx.remove(t, &write.key),
+            Some(value) => Destination::Tx.store(t, &write.key, value),
+            None => Destination::Tx.remove(t, &write.key),
         }
     }
     t.eval.marker = skip_after.cloned();

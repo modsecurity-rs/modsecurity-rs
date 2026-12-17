@@ -22,33 +22,33 @@ pub enum SetVarOperation {
     Unset,
 }
 
-/// The collection a `setvar` writes to.
+/// Where a `setvar` writes: `TX` or a persistent collection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Collection {
+pub enum Destination {
     Tx,
     Persistent(Persistent),
 }
 
-impl Collection {
+impl Destination {
     /// The collection named `name` (`tx`, `ip`, ..., in any case).
     pub fn parse(name: &str) -> Option<Self> {
         if name.eq_ignore_ascii_case("TX") {
-            return Some(Collection::Tx);
+            return Some(Destination::Tx);
         }
-        Persistent::parse(name.as_bytes()).map(Collection::Persistent)
+        Persistent::parse(name.as_bytes()).map(Destination::Persistent)
     }
 
     fn name(self) -> &'static str {
         match self {
-            Collection::Tx => "TX",
-            Collection::Persistent(collection) => collection.name(),
+            Destination::Tx => "TX",
+            Destination::Persistent(collection) => collection.name(),
         }
     }
 
     pub(crate) fn store(self, t: &mut Transaction<'_>, key: &[u8], value: &[u8]) {
         match self {
-            Collection::Tx => t.collections.tx.set(key, value),
-            Collection::Persistent(collection) => {
+            Destination::Tx => t.collections.tx.set(key, value),
+            Destination::Persistent(collection) => {
                 let stored = t.collections.persistent(collection).set(key, t.rules.properties.web_app_id(), value);
                 t.stored(stored);
             }
@@ -57,8 +57,8 @@ impl Collection {
 
     pub(crate) fn remove(self, t: &mut Transaction<'_>, key: &[u8]) {
         match self {
-            Collection::Tx => t.collections.tx.remove(key),
-            Collection::Persistent(collection) => {
+            Destination::Tx => t.collections.tx.remove(key),
+            Destination::Persistent(collection) => {
                 let removed = t.collections.persistent(collection).remove(key, t.rules.properties.web_app_id());
                 t.stored(removed);
             }
@@ -70,7 +70,7 @@ impl Collection {
 /// done to its value.
 #[derive(Debug)]
 pub struct SetVar {
-    collection: Collection,
+    destination: Destination,
     key: RunTimeString,
     operation: SetVarOperation,
     /// Whether it sets a score (see [`SetVar::sets_a_score`]).
@@ -78,9 +78,9 @@ pub struct SetVar {
 }
 
 impl SetVar {
-    pub fn new(collection: Collection, key: RunTimeString, operation: SetVarOperation) -> Self {
+    pub fn new(destination: Destination, key: RunTimeString, operation: SetVarOperation) -> Self {
         let score = key.text().to_ascii_lowercase().windows(5).any(|w| w == b"score");
-        Self { collection, key, operation, score }
+        Self { destination, key, operation, score }
     }
 
     /// Whether it sets a score, which `SecRemoveScoreById`,
@@ -92,8 +92,8 @@ impl SetVar {
     }
 
     /// The collection it writes to.
-    pub(crate) fn collection(&self) -> Collection {
-        self.collection
+    pub(crate) fn destination(&self) -> Destination {
+        self.destination
     }
 
     /// The key it writes, as written (it may hold macros).
@@ -119,7 +119,7 @@ impl Action for SetVar {
         let value = match &self.operation {
             SetVarOperation::Set(value) => value.expand_in_rule(t, rule),
             SetVarOperation::SetToOne => Cow::Borrowed(&b"1"[..]),
-            SetVarOperation::Unset => return self.collection.remove(t, &key),
+            SetVarOperation::Unset => return self.destination.remove(t, &key),
             // The result stops at the ends of the 64 bit range.
             SetVarOperation::Add(amount) => {
                 let amount = atoll(&amount.expand_in_rule(t, rule));
@@ -131,7 +131,7 @@ impl Action for SetVar {
             }
         };
         self.log_saved(t, &key, &value);
-        self.collection.store(t, &key, &value);
+        self.destination.store(t, &key, &value);
     }
 }
 
@@ -140,17 +140,17 @@ impl SetVar {
     /// as the integer it starts with, 0 when it starts with none.
     fn update(&self, t: &mut Transaction<'_>, key: &[u8], change: impl Fn(i64) -> i64) {
         let changed = |value: Option<&[u8]>| change(value.map_or(0, atoll)).to_string().into_bytes();
-        match self.collection {
-            Collection::Tx => {
+        match self.destination {
+            Destination::Tx => {
                 let value = changed(t.collections.tx.get(key));
                 self.log_saved(t, key, &value);
-                self.collection.store(t, key, &value);
+                self.destination.store(t, key, &value);
             }
             // A persistent collection is shared with the other
             // transactions, threads and processes: it reads and writes the
             // value in one step, so that no other one's change in between
             // is lost.
-            Collection::Persistent(collection) => {
+            Destination::Persistent(collection) => {
                 let app = t.rules.properties.web_app_id();
                 let updated = t.collections.persistent(collection).update(key, app, &mut |value| changed(value));
                 if let Some(value) = t.stored(updated.map(Some)) {
@@ -165,7 +165,7 @@ impl SetVar {
             t,
             8,
             "Saving variable: {}:{} with value: {}",
-            self.collection.name(),
+            self.destination.name(),
             String::from_utf8_lossy(key),
             String::from_utf8_lossy(value)
         );
@@ -183,7 +183,7 @@ mod tests {
     use SetVarOperation::{Add, Set, SetToOne, Subtract, Unset};
 
     fn setvar(name: &str, operation: SetVarOperation) -> SetVar {
-        SetVar::new(Collection::Tx, rts(name), operation)
+        SetVar::new(Destination::Tx, rts(name), operation)
     }
 
     #[test]
