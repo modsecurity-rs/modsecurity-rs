@@ -22,8 +22,9 @@ pub(crate) struct Single {
     /// The name in rules and Lua (upper case). It is also the key of the
     /// variable's value.
     pub(crate) token: &'static str,
-    /// The name of the SecLang variable, as it shows in the logs. For a
-    /// few it differs from the token (sic: `UNIQUEID`, `PROCESSOR_ERROR_MSG`).
+    /// The name of the SecLang variable, as it shows in the logs: the
+    /// token, but for an alias, which has the name of the variable it
+    /// stands for (`STATUS_LINE` is `STATUS`).
     pub(crate) name: &'static str,
     pub(crate) get: fn(&Vars) -> &SingleVariable,
     /// Whether SecLang targets know it.
@@ -166,7 +167,7 @@ transaction_variables! {
         reqbody_error_msg: "REQBODY_ERROR_MSG",
         reqbody_processor: "REQBODY_PROCESSOR",
         reqbody_processor_error: "REQBODY_PROCESSOR_ERROR",
-        reqbody_processor_error_msg: "REQBODY_PROCESSOR_ERROR_MSG" { name: "PROCESSOR_ERROR_MSG" },
+        reqbody_processor_error_msg: "REQBODY_PROCESSOR_ERROR_MSG",
         request_basename: "REQUEST_BASENAME",
         request_body: "REQUEST_BODY",
         request_body_length: "REQUEST_BODY_LENGTH",
@@ -188,7 +189,7 @@ transaction_variables! {
         server_name: "SERVER_NAME",
         server_port: "SERVER_PORT",
         session_id: "SESSIONID",
-        unique_id: "UNIQUE_ID" { name: "UNIQUEID" },
+        unique_id: "UNIQUE_ID",
         url_encoded_error: "URLENCODED_ERROR",
         user_id: "USERID",
     }
@@ -299,9 +300,9 @@ mod tests {
         assert!(first_value(&t, "MULTIPART_LF_LINE").is_err());
         assert_eq!(seclang("STATUS_LINE").as_deref(), Some("STATUS"));
         assert!(first_value(&t, "STATUS").is_err());
-        // Names that differ from the token (sic).
-        assert_eq!(seclang("UNIQUE_ID").as_deref(), Some("UNIQUEID"));
-        assert_eq!(seclang("REQBODY_PROCESSOR_ERROR_MSG").as_deref(), Some("PROCESSOR_ERROR_MSG"));
+        // Named as written; before, `UNIQUEID` and `PROCESSOR_ERROR_MSG`.
+        assert_eq!(seclang("UNIQUE_ID").as_deref(), Some("UNIQUE_ID"));
+        assert_eq!(seclang("REQBODY_PROCESSOR_ERROR_MSG").as_deref(), Some("REQBODY_PROCESSOR_ERROR_MSG"));
         assert_eq!(first_value(&t, "unique_id").unwrap(), b"uid");
         // Lua compares REQUEST_HEADERS_NAMES with the whole name, key
         // included: found without a key only.

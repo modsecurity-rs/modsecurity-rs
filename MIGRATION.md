@@ -810,6 +810,14 @@ marked with a comment where the code keeps it.
   to the value, and two readings of the header that had to be kept in
   step. Regression test:
   `transaction::request::tests::cookies_are_found_where_they_are`.
+- **`UNIQUE_ID` and `REQBODY_PROCESSOR_ERROR_MSG` have their own
+  names** (2026-12-17). *C++ and before:* their values were named
+  `UNIQUEID` and `PROCESSOR_ERROR_MSG`: in the logs (`against variable
+  `UNIQUEID'`), in `MATCHED_VAR_NAME` and `MATCHED_VARS_NAMES`, and to
+  Lua. *Now:* they are named as rules write them. *Why:* a name no rule
+  can write; no test of the original suites depends on it. Regression
+  tests: `variables::table::tests::seclang_and_lua_lookups_differ_as_in_cxx`,
+  `variables::tests::factory_single_and_runtime_variables`.
 - **`DURATION` is elapsed time.** *C++:* the CPU time the whole process
   used since the transaction was created (`CLOCK_PROCESS_CPUTIME_ID`), in
   seconds with six decimals: it does not advance while a request waits and
