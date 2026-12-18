@@ -214,6 +214,15 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
         false
     }
 
+    /// The result for `input` of an operator that needs nothing else to
+    /// give it: a parameter without macros, and nothing to ask of its
+    /// [`Context`] or to report to it. A rule that tests one variable with
+    /// such an operator is decided without being evaluated. `None` for
+    /// any other operator.
+    fn evaluate_alone(&self, _input: &[u8]) -> Option<bool> {
+        None
+    }
+
     /// The text logged for a match of `value` in the variable `key`;
     /// `param` is the parameter as the message shows it.
     fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {

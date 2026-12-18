@@ -127,9 +127,12 @@ impl<'a> RuleRun<'_, 'a> {
             }
         }
 
-        for a in actions.tags() {
-            crate::ms_dbg!(self.t, 4, "Running (non-disruptive) action: {}", a.name());
-            a.evaluate(&mut self.context());
+        // The tags are for the message, and for the debug log.
+        if !link.unreported || crate::DebugSink::debug_enabled(&*self.t, 4) {
+            for a in actions.tags() {
+                crate::ms_dbg!(self.t, 4, "Running (non-disruptive) action: {}", a.name());
+                a.evaluate(&mut self.context());
+            }
         }
 
         for a in &link.update_actions {

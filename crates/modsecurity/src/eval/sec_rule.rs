@@ -10,6 +10,7 @@ use crate::rule::sec_rule::SecRule;
 use crate::rule::{LogPoint, TransformationPath};
 use crate::utils::string::to_hex_limited;
 use crate::variables::variable::{Variable, variables_to_string};
+use crate::variables::variable_value::VariableValue;
 
 impl<'a> RuleRun<'_, 'a> {
     /// Evaluates a `SecRule`: runs the operator on every transformed
@@ -19,6 +20,16 @@ impl<'a> RuleRun<'_, 'a> {
         let rule = self.rule;
         let link = self.link;
         let mut matched = false;
+
+        // A test of a `TX` variable that does not match does nothing
+        // (`TxTest`), but write the lines of a rule to the debug log.
+        let logs_rules = modsecurity_types::DebugSink::debug_enabled(&*self.t, 4);
+        if let Some(test) = &link.tx_test
+            && !logs_rules
+            && !test.matches(sec_rule, &self.t.collections.tx)
+        {
+            return false;
+        }
 
         self.log_operator(sec_rule);
 
@@ -75,15 +86,8 @@ impl<'a> RuleRun<'_, 'a> {
                         ranges.clear();
                     }
                     if sec_rule.operator.evaluate(self.t, rule, value_after_trans, self.rm) {
-                        let operator = &sec_rule.operator.op;
-                        let param = sec_rule.operator.message_param(self.t, rule);
-                        self.rm.matched = Some(Matched { operator, param, value: v.clone() });
-                        for &origin in v.origin() {
-                            self.rm.push_origin(origin);
-                        }
-                        match path {
-                            TransformationPath::Step(p) => self.rm.push_reference(p.as_bytes()),
-                            TransformationPath::Full => self.rm.push_reference(link.transformation_path.as_bytes()),
+                        if !link.unreported {
+                            self.describe_match(sec_rule, &v, path);
                         }
                         crate::ms_dbg!(self.t, 9, "Matched vars updated.");
                         self.t.vars.record_match(key, value_after_trans);
@@ -118,6 +122,21 @@ impl<'a> RuleRun<'_, 'a> {
         // message (see `log`).
         self.log(LogPoint::RuleEnd);
         true
+    }
+
+    /// Writes to the message what matched and where: the value `v`, with
+    /// the operator, and the transformations it went through.
+    fn describe_match(&mut self, sec_rule: &'a SecRule, v: &VariableValue, path: &TransformationPath) {
+        let operator = &sec_rule.operator.op;
+        let param = sec_rule.operator.message_param(self.t, self.rule);
+        self.rm.matched = Some(Matched { operator, param, value: v.clone() });
+        for &origin in v.origin() {
+            self.rm.push_origin(origin);
+        }
+        match path {
+            TransformationPath::Step(p) => self.rm.push_reference(p.as_bytes()),
+            TransformationPath::Full => self.rm.push_reference(self.link.transformation_path.as_bytes()),
+        }
     }
 
     /// Keeps the bytes of `value` (of the variable `key`) the operator

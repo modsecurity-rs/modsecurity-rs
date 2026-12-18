@@ -416,9 +416,9 @@ pub(super) struct Seen {
     /// After each call: the intervention (taken or pending), the skip in
     /// progress, the records the rules named (`initcol`, `setsid`, `setuid`,
     /// `setrsc`), and `TX` in the order of the collection.
-    after_calls: Vec<String>,
+    pub(super) after_calls: Vec<String>,
     /// The rule messages: the id of the rule and the log line.
-    messages: Vec<(Option<crate::rule::Id>, String)>,
+    pub(super) messages: Vec<(Option<crate::rule::Id>, String)>,
     server_log: Vec<String>,
     /// The audit log entry with every part, in both formats.
     audit: (String, String),
@@ -514,7 +514,7 @@ fn assert_same(full: &Rules, folded: &Rules, scenario: &Scenario, context: &dyn 
 /// The ways a server calls a transaction of a generated rule set: every
 /// phase, phases left out (the connection's, one in the middle, the last
 /// ones), a phase twice, and one order drawn for the seed.
-fn call_orders(random: &mut Random) -> Vec<Vec<Call>> {
+pub(super) fn call_orders(random: &mut Random) -> Vec<Vec<Call>> {
     use Call::*;
     let mut drawn: Vec<Call> = Call::ALL.into_iter().filter(|_| random.chance(75)).collect();
     if random.chance(40) && !drawn.is_empty() {

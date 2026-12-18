@@ -168,6 +168,16 @@ impl RuleOperator {
         matched
     }
 
+    /// The result of the rule's operator for `input`, when the operator
+    /// gives one alone (`modsecurity_operators::Operator::evaluate_alone`).
+    /// Such an operator does not fail: negated, the result is the opposite.
+    pub(crate) fn evaluate_alone(&self, input: &[u8]) -> Option<bool> {
+        match &self.op {
+            Operator::Matcher(op) => op.evaluate_alone(input).map(|matched| matched != self.negated),
+            Operator::InspectFile(_) | Operator::VerifyChallenge => None,
+        }
+    }
+
     /// The parameter as the match message shows it: expanded for `t` (as a
     /// string of `rule`) or the literal, depending on the operator.
     pub fn message_param(&self, t: &Transaction<'_>, rule: &Rule) -> Cow<'_, [u8]> {

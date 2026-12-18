@@ -38,14 +38,16 @@ use crate::actions::rule_action::RuleAction;
 use crate::actions::set_var::SetVar;
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
+use crate::rule::sec_rule::SecRule;
 use crate::rule::{Id, Rule, RuleKind, Stage, stage};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::analysis::{self, Outcome, RuleReport, Write};
 use crate::rules_set::entry::Entry;
 use crate::rules_set::exceptions::TargetUpdate;
-use crate::variables::variable::Variable;
+use crate::variables::variable::{TxRead, Variable};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_collections::key_exclusions::same_name;
+use modsecurity_collections::transaction::TxVariables;
 
 /// The plan of a rule set: the steps of each phase, in order.
 #[derive(Debug)]
@@ -172,6 +174,73 @@ pub struct Link {
     pub(crate) skips_plain: bool,
     /// What removes the scores the rule sets.
     pub(crate) score: Score,
+    /// The `TX` variable that decides whether the rule matches, when one
+    /// does.
+    pub(crate) tx_test: Option<TxTest>,
+    /// Whether no message of the rule is ever reported: it is a rule of
+    /// no chain, without `multiMatch`, and the logging actions that run
+    /// when it matches leave the server log and the audit log off
+    /// ([`reports`]). What only describes the match in the message is
+    /// then left out: the tags, what matched and where.
+    pub(crate) unreported: bool,
+}
+
+/// A rule that tests one `TX` variable: `SecRule TX:key "@lt 2"` or
+/// `SecRule &TX:key "@eq 0"`, as the paranoia checks and the defaults of
+/// OWASP CRS. The variable is the only thing the rule reads, as it is
+/// stored (no transformation), and the operator gives its result alone
+/// (`RuleOperator::evaluate_alone`). So the variable says whether the rule
+/// matches, and one that does not match is not evaluated
+/// (`RuleRun::sec_rule`): it would do nothing.
+#[derive(Debug)]
+pub(crate) struct TxTest {
+    /// The key, in lower case: a lookup does not have to lower it.
+    key: Vec<u8>,
+    /// `&TX:key`: the rule tests how many values the key has, 0 or 1.
+    counted: bool,
+}
+
+impl TxTest {
+    /// The test `variable` is, when it is `TX:key` or `&TX:key`.
+    fn of(variable: &Variable) -> Option<TxTest> {
+        if variable.has_key_exclusions() {
+            return None;
+        }
+        let (key, counted) = match variable.tx_read()? {
+            TxRead::Value(key) => (key, false),
+            TxRead::Count(key) => (key, true),
+        };
+        Some(TxTest { key: key.to_ascii_lowercase().into_bytes(), counted })
+    }
+
+    /// Whether the rule `sec_rule` of this test matches with the
+    /// variables `tx`. (What a transaction removed from the rule's targets
+    /// is not looked at: a rule said to match is evaluated.)
+    pub(crate) fn matches(&self, sec_rule: &SecRule, tx: &TxVariables) -> bool {
+        let input: &[u8] = match (self.counted, tx.get(&self.key)) {
+            (true, Some(_)) => b"1",
+            (true, None) => b"0",
+            (false, Some(value)) => value,
+            // Without a value the operator is not asked.
+            (false, None) => return false,
+        };
+        sec_rule.operator.evaluate_alone(input).unwrap_or(true)
+    }
+}
+
+/// Whether a rule whose logging actions are those of `actions` (`log`,
+/// `nolog`, `auditlog`, `noauditlog`), in the order they run, reports its
+/// message: to the server log or to the audit log, as
+/// `RuleMessage::server_logged` and `audit_logged` say after them.
+fn reports<'a>(actions: impl Iterator<Item = &'a RuleAction>) -> bool {
+    let (mut server_log, mut audit_log) = (None, true);
+    for a in actions {
+        if let RuleAction::Logging(a) = a {
+            server_log = a.server_log().or(server_log);
+            audit_log = a.audit_log();
+        }
+    }
+    server_log.unwrap_or(audit_log) || audit_log
 }
 
 /// The scores of a rule (the `setvar`s that set one, see
@@ -440,6 +509,26 @@ impl Link {
         let added = || default_actions.iter().chain(&update_actions).map(|a| &**a);
         let selects_a_record = added().chain(rule.actions().after_tags()).any(RuleAction::selects_a_record);
         let sets_a_score = set_vars(&default_set_vars, rule, &update_set_vars).any(SetVar::sets_a_score);
+        let alone = !rule.has_chain_action() && !rule.continues_chain() && !rule.has_multi_match();
+        let unreported = alone && !reports(added().chain(rule.actions().after_tags()));
+
+        // The one target is all the rule reads, and evaluating the rule
+        // does nothing before its operator matches (a chain that keeps
+        // what it matched first forgets what the chain before it kept).
+        let tx_test = match rule.as_sec_rule() {
+            Some(SecRule { variables, operator, .. })
+                if added_targets.is_empty()
+                    && transformations.is_empty()
+                    && !of_chain.keeps_matched_bytes
+                    && operator.evaluate_alone(b"").is_some() =>
+            {
+                match &variables[..] {
+                    [variable] => TxTest::of(variable),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
 
         Link {
             transformations,
@@ -456,6 +545,8 @@ impl Link {
             selects_a_record,
             keeps_matched_bytes: of_chain.keeps_matched_bytes,
             skips_plain,
+            tx_test,
+            unreported,
             score: Score { set: sets_a_score, id: of_chain.id, removed: of_chain.score_removed },
         }
     }
@@ -540,6 +631,8 @@ impl Link {
 mod folding_tests;
 #[cfg(test)]
 mod plain_tests;
+#[cfg(test)]
+mod shortcut_tests;
 
 #[cfg(test)]
 mod tests {
