@@ -168,6 +168,9 @@ http {
         location /lax-errorpage/ { error_page 404 = /strict/x\$is_args\$args; }
         location /lax-named/ { try_files \$uri @strict; }
         location /lax-accel/ { proxy_pass http://be/accel-strict/; }
+        # A request the rules inspected, served by a location with
+        # `modsecurity off`.
+        location /on-to-off/ { try_files \$uri /off/secret-body\$is_args\$args; }
         # The values of a location are evaluated for a request that comes
         # to it with a transaction: a variable of the module in them is
         # that transaction's.

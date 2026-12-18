@@ -231,6 +231,44 @@ modsecurity_use_error_log
 
 Turns on or off ModSecurity error log functionality.
 
+## Responses
+
+* **A response whose body the rules inspect is held.** With
+  `SecResponseBodyAccess On`, a rule engine that is not off and a content
+  type of `SecResponseBodyMimeType`, the client gets nothing of the
+  response until the rules of phase 4 have run, so that a rule of that
+  phase can still answer with a status of its own. They run at the end of
+  the body, or when the body passes `SecResponseBodyLimit` (512 KB when it
+  is not set). At the limit, a response the engine does not reject
+  (`SecResponseBodyLimitAction ProcessPartial`, or a rule engine that only
+  detects) is sent, and the rest of it follows as it comes; with `Reject`
+  and `SecRuleEngine On` the client gets a 403.
+* **A response that comes slowly is delayed.** The client gets the first
+  byte after the rules read the last one they take. A response that is a
+  stream (server-sent events, long polling, NDJSON, a page the backend
+  flushes in parts) waits for its end or for the limit. Keep the content
+  types of such responses out of `SecResponseBodyMimeType` (the
+  recommended configuration lists `text/plain text/html text/xml`), or
+  turn response body inspection off where they are served:
+  `modsecurity_rules 'SecResponseBodyAccess Off';` in the location.
+* **Memory.** A response that is held is copied, up to the limit and one
+  buffer of nginx. `SecResponseBodyLimit 0` is no limit, for the copy too.
+* **Other responses pass as they come:** those without a body, those of a
+  content type that is not listed, and all of them with
+  `SecResponseBodyAccess Off`. A rule of phase 4 that denies one of them
+  (on something else than the body) cuts the connection: the head is with
+  the client.
+* **`modsecurity off` starts no inspection; it does not end one.** A
+  request that was inspected where it arrived and comes to a location
+  with `modsecurity off` by an internal redirect (`try_files`,
+  `error_page`, `X-Accel-Redirect`) keeps its transaction: its response
+  is inspected with the rules of the location it came from, held as
+  above, and logged. The C module does the same. To serve such a location
+  without response inspection, give it `modsecurity on` and rules of its
+  own that say so (`SecResponseBodyAccess Off`, or `SecRuleEngine Off`):
+  a request that comes to a location with other rules is inspected again,
+  with those.
+
 ## WebSocket
 
 A WebSocket connection proxied by nginx (`proxy_pass` with the `Upgrade`

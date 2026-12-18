@@ -725,6 +725,14 @@ def other_rules_cases(run):
         token = run.token()
         response = Response(exchange(run.port, get(prefix, "x", token, "&resp=strict")))
         run.report(f"{prefix}: a response denied by a rule of the location it is served in", response.status == 403, f"status {response.status}")
+    # A location with `modsecurity off` starts no inspection. A request
+    # that comes to it with a transaction keeps it: the response is that
+    # transaction's to inspect, as it is in the C module.
+    token = run.token()
+    run.withheld("on-to-off: the response of a request that was inspected is inspected", get("on-to-off", "x", token), SECRET_BODY)
+    token = run.token()
+    response = Response(exchange(run.port, get("off", "secret-body", token)))
+    run.report("off: a refused response is let through (control)", response.status == 200 and SECRET_BODY in response.body, f"status {response.status}")
     # The transaction id and the `modsecurity_tx_var` of the location it
     # is served in are evaluated while the request has the transaction it
     # came with: a variable of the module in them has that one's value.
