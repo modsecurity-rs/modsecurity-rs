@@ -30,9 +30,11 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   order). The module therefore embeds the engine instead of linking
   `libmodsecurity.so.3`.
 - **Ownership**: the `ModSecurity` instance (main conf) and the rules of
-  each level (http, server, location: `LevelRules { builder:
-  Option<RulesBuilder>, built: Option<Rules> }`, the rules being loaded
-  and merged, then the rules built from them) are
+  each level (http, server, location: `LevelRules { own:
+  Option<RulesBuilder>, built: Option<Arc<Rules>> }`, the rules of the
+  level's own directives, then the rules built from them and from its
+  parent's; a level without directives of its own shares the rules of
+  its parent) are
   allocated in nginx's configuration pool and dropped by pool
   cleanups (C: `cleanup_instance`/`cleanup_rules`). The per-request context
   (with its `Transaction`) is boxed and dropped by a request pool cleanup,
@@ -429,8 +431,8 @@ the cases now). What was the same here and is fixed:
   \.php$` and `try_files $uri /index.php?$args` in `location /`, the
   request for `/anything` ran the PHP script past them. *Now:* when the
   request comes to a location whose rules are another level's
-  (`LocConf::rules_of`: the level that has the `modsecurity_rules*`
-  directives, so two locations that only inherit have the same), the
+  (a level has its own when it has a `modsecurity_rules*` directive; two
+  locations that only inherit have the same, `LevelRules`), the
   transaction so far is logged and a new one, with the rules of that
   location, inspects the request from phase 1; its phases 3 and 4 and
   its logging are that transaction's. What this means for a

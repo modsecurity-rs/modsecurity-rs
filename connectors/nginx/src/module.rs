@@ -127,8 +127,7 @@ unsafe extern "C" fn ngx_conf_set_rules(
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules", NGX_CONF_ERROR, || {
             let rules = arg(cf, 1);
-            (*mcf).rules_of = mcf;
-            let res = (*mcf).rules_set.builder().load_bytes(bytes(&rules), "");
+            let res = (*mcf).rules.builder().load_bytes(bytes(&rules), "");
             rules_result(cf, res, |m| &mut m.rules_inline)
         })
     }
@@ -145,8 +144,7 @@ unsafe extern "C" fn ngx_conf_set_rules_file(
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules_file", NGX_CONF_ERROR, || {
             let file = arg(cf, 1);
-            (*mcf).rules_of = mcf;
-            let res = (*mcf).rules_set.builder().load_file(Path::new(OsStr::from_bytes(bytes(&file))));
+            let res = (*mcf).rules.builder().load_file(Path::new(OsStr::from_bytes(bytes(&file))));
             rules_result(cf, res, |m| &mut m.rules_file)
         })
     }
@@ -164,9 +162,8 @@ unsafe extern "C" fn ngx_conf_set_rules_remote(
         conf_catch_panic(cf, "modsecurity_rules_remote", NGX_CONF_ERROR, || {
             let (key, server) = (arg(cf, 1), arg(cf, 2));
             // The key and the URL are text; the rules downloaded are bytes.
-            (*mcf).rules_of = mcf;
             let res = (*mcf)
-                .rules_set
+                .rules
                 .builder()
                 .load_remote(&String::from_utf8_lossy(bytes(&key)), &String::from_utf8_lossy(bytes(&server)));
             rules_result(cf, res, |m| &mut m.rules_remote)
@@ -484,12 +481,11 @@ unsafe fn create_conf(cf: *mut ngx_conf_t) -> *mut c_void {
     // SAFETY: called by nginx with a valid configuration.
     let pool = unsafe { (*cf).pool };
     let conf = LocConf {
-        rules_set: LevelRules::default(),
+        rules: LevelRules::default(),
         enable: NGX_CONF_UNSET as ngx_flag_t,
         use_error_log: NGX_CONF_UNSET as ngx_flag_t,
         transaction_id: None,
         tx_vars: None,
-        rules_of: ptr::null(),
     };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }
@@ -502,9 +498,9 @@ fn merge_value(conf: &mut ngx_flag_t, prev: ngx_flag_t, default: ngx_flag_t) {
     }
 }
 
-/// `ngx_http_modsecurity_merge_conf`: inherits the flags and appends the
-/// parent's rules, built, to the child's ([`modsecurity::RulesBuilder::merge`]), and
-/// builds the child's when it is enabled.
+/// `ngx_http_modsecurity_merge_conf`: inherits the flags and the rules of
+/// the parent ([`LevelRules::inherit`]), and builds the child's rules when
+/// it is enabled.
 unsafe extern "C" fn ngx_http_modsecurity_merge_conf(
     cf: *mut ngx_conf_t,
     parent: *mut c_void,
@@ -538,28 +534,22 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
 
         #[cfg(feature = "ddebug")]
         {
-            p.rules_set.dump();
-            c.rules_set.dump();
+            p.rules.dump();
+            c.rules.dump();
         }
 
-        // The parent's configuration is complete: its rules are built (once,
-        // for all its children).
-        if let Err(error) = c.rules_set.builder().merge(p.rules_set.build()) {
+        if let Err(error) = c.rules.inherit(&mut p.rules) {
             return pool_cstr((*cf).pool, error.message());
-        }
-        // A level without rules of its own has the rules of its parent.
-        if c.rules_of.is_null() {
-            c.rules_of = p.rules_owner();
         }
         // The rules of this configuration are complete: their plan is
         // compiled here, once, in the master process, and not by the first
         // request of each worker.
         if c.enable == 1 {
-            c.rules_set.build();
+            c.rules.build();
         }
 
         #[cfg(feature = "ddebug")]
-        c.rules_set.dump();
+        c.rules.dump();
     }
     NGX_CONF_OK
 }

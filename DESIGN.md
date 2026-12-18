@@ -398,6 +398,16 @@ said otherwise). Now the calls that can come back take the request
 compiler refuses such a call while the context is in use. A filter
 decides with the context (`Head`, `Outcome`) and acts on nginx after.
 
+**A level without rules of its own shares its parent's.** nginx makes a
+configuration for every `server` and `location` and merges each with
+its parent. Only a level with a `modsecurity_rules*` directive builds
+rules (its own after its parent's); the others hold the same
+`Arc<Rules>` as their parent (`LevelRules`). Before 2026-12-18 each
+level had a copy with its own plan: 490 MB for CRS and 1,000 locations,
+now 24. Two locations have the same rules when they have the same
+`Rules`, which is how a request that an internal redirect takes to
+other rules is told.
+
 **The module exports its own module tables.** `ngx_modules`,
 `ngx_module_names` and `ngx_module_order` are written out, because
 `ngx_modules!` gives an empty order list; the filters run after copy,

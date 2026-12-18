@@ -59,6 +59,7 @@ SecRule REQUEST_HEADERS:X-Attack "@streq p2" "id:6,phase:2,deny,status:403"
 SecRule RESPONSE_HEADERS:X-Leak "@streq bypass-secret-header" "id:4,phase:3,deny,status:403"
 SecRule RESPONSE_BODY "@contains bypass-secret-body" "id:5,phase:4,deny,status:403"
 SecRule REQUEST_URI "@beginsWith /lax-carry/" "id:7,phase:1,pass,nolog,setvar:tx.from=lax"
+SecRule REQUEST_HEADERS:X-Count "@rx ." "id:8,phase:1,pass,log,msg:'counted'"
 RULES
 
 access_module=${ACCESS_MODULE_SO:+load_module $ACCESS_MODULE_SO;}
@@ -169,6 +170,9 @@ http {
         location /lax-errorpage/ { error_page 404 = /strict/x\$is_args\$args; }
         location /lax-named/ { try_files \$uri @strict; }
         location /lax-accel/ { proxy_pass http://be/accel-strict/; }
+        # Two locations that have the rules of the server, both: a request
+        # that goes from one to the other keeps its transaction.
+        location /same-tryfiles/ { try_files \$uri /plain/x\$is_args\$args; }
         # A request the rules inspected, served by a location with
         # `modsecurity off`.
         location /on-to-off/ { try_files \$uri /off/secret-body\$is_args\$args; }
@@ -317,6 +321,18 @@ else
     echo "FAIL   limit, DetectionOnly: no line of the response body phase in the error log"
     status=1
 fi
+# A request is inspected again where the rules are other ones, and only
+# there: the rule that logs each transaction of a request with X-Count.
+for case in "same 1" "other 2"; do
+    set -- $case
+    lines=$(grep -a 'ModSecurity: Warning' "$work/logs/error.log" | grep -a -c "count-$1" || true)
+    if [ "$lines" = "$2" ]; then
+        echo "ok     a request that comes to a location with the $1 rules: $2 transaction(s)"
+    else
+        echo "FAIL   a request that comes to a location with the $1 rules: $lines transaction(s) logged, not $2"
+        status=1
+    fi
+done
 if grep -a -E '\[(alert|emerg)\]|panicked|SIGSEGV|exited on signal' "$work/logs/error.log" | head -5 | grep -a .; then
     echo "FAIL   the error log of nginx has an alert (above)"
     status=1

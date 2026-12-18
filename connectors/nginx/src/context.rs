@@ -3,8 +3,9 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use std::sync::Arc;
 
-use modsecurity::{ModSecurity, Rules, RulesBuilder, Transaction};
+use modsecurity::{LoadError, ModSecurity, Rules, RulesBuilder, Transaction};
 use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
 
 use crate::intervention::Intervention;
@@ -29,8 +30,8 @@ pub struct Header {
 /// cleanup drops it (see [`Ctx::start`]).
 pub struct Ctx {
     pub transaction: Transaction<'static>,
-    /// Whose rules the transaction has ([`LocConf::rules_owner`]).
-    pub rules_owner: *const LocConf,
+    /// The rules the transaction has ([`LevelRules::built`]).
+    pub rules: *const Rules,
     /// The response headers sent to ModSecurity, to compare with the headers
     /// sent to the client: other modules can change the headers after this
     /// one read them, so ModSecurity may have inspected only part of them.
@@ -125,7 +126,7 @@ pub struct MainConf {
 /// `ngx_flag_t` so that nginx's `ngx_conf_set_flag_slot` sets them (and
 /// reports errors) exactly as for the C module.
 pub struct LocConf {
-    pub rules_set: LevelRules,
+    pub rules: LevelRules,
     pub enable: ngx_flag_t,
     pub use_error_log: ngx_flag_t,
     /// `modsecurity_transaction_id` of this level, or the one it inherits.
@@ -133,59 +134,63 @@ pub struct LocConf {
     /// The `modsecurity_tx_var` directives of this level, or the ones it
     /// inherits when it has none (`None` until merged).
     pub tx_vars: Option<Vec<TxVar>>,
-    /// The level whose rules `rules_set` has: this one when it has a
-    /// `modsecurity_rules*` directive, or else the one its parent has
-    /// (null until merged). Two locations with the same one have the same
-    /// rules.
-    pub rules_of: *const LocConf,
 }
 
-/// The rules of a configuration level: loaded by its `modsecurity_rules*`
-/// directives, then built when the configuration is merged (a level's own
-/// when it is enabled, a parent's when a child merges them).
+/// The rules of a configuration level (`http`, a `server`, a `location`).
+/// Its `modsecurity_rules*` directives load into a builder. When nginx
+/// merges the level with its parent, the rules of the parent are added and
+/// the whole is built. A level without such a directive has the rules of
+/// its parent, the very same ones: a thousand locations that inherit their
+/// rules have one rule set and one plan. (Each had a copy, 0.5 MB with
+/// CRS.)
 #[derive(Default)]
 pub struct LevelRules {
-    builder: Option<RulesBuilder>,
-    built: Option<Rules>,
+    /// The rules of the level's own directives, until they are built.
+    own: Option<RulesBuilder>,
+    built: Option<Arc<Rules>>,
 }
 
 impl LevelRules {
-    /// The builder, to load or merge into.
+    /// The builder of the level's own rules, for a directive to load into.
     pub fn builder(&mut self) -> &mut RulesBuilder {
-        if let Some(rules) = self.built.take() {
-            self.builder = Some(rules.into_builder());
+        // nginx merges a level, which builds its rules, when it has read
+        // all its directives.
+        assert!(self.built.is_none(), "a directive after the rules of its level were built");
+        self.own.get_or_insert_with(RulesBuilder::new)
+    }
+
+    /// Completes the rules of the level with those of `parent`, whose
+    /// configuration is complete: its rules are built (once, for all its
+    /// children).
+    pub fn inherit(&mut self, parent: &mut LevelRules) -> Result<(), LoadError> {
+        let parent = parent.build();
+        match &mut self.own {
+            Some(own) => own.merge(&parent).map(drop),
+            None => {
+                self.built = Some(parent);
+                Ok(())
+            }
         }
-        self.builder.get_or_insert_with(RulesBuilder::new)
     }
 
     /// The rules, built now if they are not yet.
-    pub fn build(&mut self) -> &Rules {
-        if self.built.is_none() {
-            self.built = Some(self.builder.take().unwrap_or_default().build());
-        }
-        self.built.as_ref().expect("built above")
+    pub fn build(&mut self) -> Arc<Rules> {
+        let own = self.own.take();
+        Arc::clone(self.built.get_or_insert_with(|| Arc::new(own.unwrap_or_default().build())))
     }
 
     /// The rules, when they are built.
     pub fn built(&self) -> Option<&Rules> {
-        self.built.as_ref()
+        self.built.as_deref()
     }
 
     #[cfg(feature = "ddebug")]
     pub fn dump(&self) {
-        match (&self.built, &self.builder) {
+        match (&self.built, &self.own) {
             (Some(rules), _) => rules.dump(),
             (None, Some(builder)) => builder.dump(),
             (None, None) => {}
         }
-    }
-}
-
-impl LocConf {
-    /// The level whose rules this one has ([`LocConf::rules_of`]): itself,
-    /// for one nothing was merged into (the `http` level).
-    pub fn rules_owner(&self) -> *const LocConf {
-        if self.rules_of.is_null() { self } else { self.rules_of }
     }
 }
 
@@ -282,7 +287,7 @@ impl Ctx {
         // SAFETY: as above.
         // An enabled level's rules are built when its configuration is
         // merged.
-        let rules: &'static Rules = unsafe { &*ptr::addr_of!(conf.rules_set) }.built()?;
+        let rules: &'static Rules = unsafe { &*ptr::addr_of!(conf.rules) }.built()?;
         let log = Some(Box::new(request.log()) as Box<dyn core::any::Any + Send>);
 
         // The values of the configuration may hold a variable of this
@@ -311,7 +316,7 @@ impl Ctx {
 
         Some(Ctx {
             transaction,
-            rules_owner: conf.rules_owner(),
+            rules,
             #[cfg(feature = "sanity-checks")]
             sanity_headers_out: Vec::with_capacity(12),
             body: RequestBody::NotRequested,
@@ -367,7 +372,8 @@ impl Ctx {
     /// point where it can still be inspected with them: the transaction
     /// did not disrupt it, and has seen nothing of a response.
     pub fn has_other_rules(&self, request: &Request<'_>) -> bool {
-        loc_conf(request).is_some_and(|conf| conf.rules_owner() != self.rules_owner)
+        let rules = loc_conf(request).and_then(|conf| conf.rules.built());
+        rules.is_some_and(|rules| !ptr::eq(rules, self.rules))
             && !self.intervention_triggered
             && !self.response_headers_processed
             && !request.header_sent()

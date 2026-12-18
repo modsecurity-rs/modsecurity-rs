@@ -725,6 +725,12 @@ def other_rules_cases(run):
         token = run.token()
         response = Response(exchange(run.port, get(prefix, "x", token, "&resp=strict")))
         run.report(f"{prefix}: a response denied by a rule of the location it is served in", response.status == 403, f"status {response.status}")
+    # How many transactions a request has is counted in the error log
+    # (test/nginx/bypass.sh): one when the location it comes to has the
+    # same rules (both inherit them), two when it has rules of its own.
+    for prefix, name in (("same-tryfiles", "same"), ("lax-tryfiles", "other")):
+        token = run.token()
+        run.reaches(f"{prefix}: counted", get(prefix, "x", token, headers=[("X-Count", f"count-{name}")]), token)
     # A location with `modsecurity off` starts no inspection. A request
     # that comes to it with a transaction keeps it: the response is that
     # transaction's to inspect, as it is in the C module.
