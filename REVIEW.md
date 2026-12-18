@@ -7,7 +7,7 @@ A fixed item is removed in the commit that fixes it, which names the id.
 Reviews: 2026-12-01 (E, C, P, U), 12-07 (G, S), 12-10/11 (nginx under
 load, S1-S5), 12-13 (R1-R3), 12-14 by crate (K1-K14), 12-15 (outside
 reviews of two crates; the advisories of 3.0.18), 12-16 (the operators
-again). Their full text, and what became of each item, is in git: `git
+again), 12-18 (the nginx connector, NGX-1.1 to NGX-2.4). Their full text, and what became of each item, is in git: `git
 show e94f39f:REVIEW.md`, `git log --grep=OP-2`. Paths are relative to the
 heading's directory unless they start with `crates/`, `connectors/` or
 `test/`; line numbers were checked on 2026-12-17.
@@ -112,7 +112,7 @@ Each is a place where the validator reads a request one way and a backend may re
 
 ### nginx connector (`connectors/nginx/src/`)
 
-- **#3022 / #2273 / nginx-343 / nginx-206** With the request body not inspected nginx still reads and buffers it (`access.rs:304-330`); the engine no longer keeps it (6a51e3f).
+- **#3022 / #2273 / nginx-343 / nginx-206** With the request body not inspected nginx still reads and buffers it (`access.rs:285-310`); the engine no longer keeps it (6a51e3f).
 - **S1** A phase 4 deny of a response whose body is not inspected still cuts the connection; over HTTP/3 the stream is reset after the 403.
 - **S4 / S5** A location that answers in the rewrite phase (`return`, `rewrite ... redirect`) is not inspected; listed as known in `test/nginx/bypass.py`.
 - **S5 / advisory (not tried)** No test covers FastCGI, uwsgi, gRPC, SCGI, the stream module, `slice`, `gzip_static`, `auth_request` with a body, a backend's own `206`, `TRACE`/`CONNECT` with a body and an `error_page`, an unreadable body file; the Perl tests of the C module are read, not run.
@@ -165,7 +165,8 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **Advisory (compressed responses)** A compressed response is given to the rules compressed: as 1.0.5, a recommended rule, or decompress.
 - **Advisory (narrowed checks)** Three checks do less, because tests of 3.0.18 read it: `@ipMatch` on a value with a NUL (967ae2c), no limit for a body with `SecRequestBodyAccess Off` (6a51e3f), `SecRule IP:/x(/` refused at load (e0659ad).
 - **Advisory (512 KB)** `SecResponseBodyAccess On` without a limit now refuses a response over 512 KB unless `ProcessPartial` (6a51e3f).
-- **Advisory (version)** The library says `3.0.17` and the connector `v1.0.4` (`connectors/nginx/src/context.rs:15`).
+- **Advisory (version) / NGX-2.4** The library says `3.0.17` and the connector `v1.0.4` (`connectors/nginx/src/context.rs:15`, `connectors/nginx/Cargo.toml`), while `UPSTREAM.md` has both checked against 3.0.18 and 1.0.5.
+- **NGX-1.8** A response whose body is inspected is held until its end or `SecResponseBodyLimit`, which delays a stream. A switch per location (`modsecurity_response_hold off`, say) is a new directive; until then `connectors/nginx/README.md`, "Responses", says how to keep a stream out.
 
 ## Design
 
@@ -178,6 +179,7 @@ From reading; check against the code before changing.
 
 ### Crates
 
+- **NGX-2.3** The connector has no unit tests (`test = false`: a test binary does not link without nginx). What in it does not need nginx is small (`LevelRules`, `next_step`); the rest is tested through nginx (`test/nginx/`).
 - **R3 (body)** `Flag` beside `Flags` (`crates/modsecurity-body/src/multipart/mod.rs:57, 192`); `Parsed` could return parts and anomalies as data; the C++ names `nfiles` and `op_parm` (`crates/modsecurity-operators/src/pm.rs`).
 - **R3 (JSON) / VAR-9** `crates/modsecurity-body/src/json/reader.rs`: a long `parse` with one block six times; `JsonValue` is dropped recursively.
 - **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; `explode` as three states; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
