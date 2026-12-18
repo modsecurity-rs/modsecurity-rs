@@ -181,12 +181,12 @@ unsafe fn inspect(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_t)
     inspect_body(request, ctx, unsafe { Buffers::new(input) })
 }
 
-/// The body filter for a response that is held ([`Response::Holding`]): gives `input`
-/// to ModSecurity and keeps it. Once the response body phase has run (at
-/// the end of the body, or when ModSecurity has all it takes of it: a
-/// body over `SecResponseBodyLimit` that is not rejected), the head and
-/// what was kept go to the next filters, or the status of an intervention
-/// does in their place.
+/// The body filter for a response that is held ([`Response::Holding`]):
+/// gives `input` to ModSecurity and keeps it. Once the response body
+/// phase has run (at the end of the body, or when ModSecurity has all it
+/// takes of it: a body over `SecResponseBodyLimit` that is not rejected),
+/// the head and what was kept go to the next filters, or the status of an
+/// intervention does in their place.
 ///
 /// # Safety
 /// `input` must be the non-null chain the filter was called with.

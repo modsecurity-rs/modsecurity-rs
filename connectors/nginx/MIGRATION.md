@@ -545,8 +545,9 @@ in the logs (`test/nginx/bypass.sh`, six forms).
 *Now:* for a response whose body the transaction inspects
 (`SecResponseBodyAccess On` and a content type of
 `SecResponseBodyMimeType`), the header filter does not pass the head on,
-and the body filter keeps the body (`context::Response::Holding`). When the response
-body phase has run, the head and the body go to the next filters as they
+and the body filter keeps the body (`context::Response::Holding`). When
+the response body phase has run, the head and the body go to the next
+filters as they
 were, or the intervention is the response: a 403 (or the status or the
 redirect of the rule) with nginx's page or the `error_page` of the
 location, and nothing of what was held. No directive: it follows what
