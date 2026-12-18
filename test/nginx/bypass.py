@@ -725,6 +725,14 @@ def other_rules_cases(run):
         token = run.token()
         response = Response(exchange(run.port, get(prefix, "x", token, "&resp=strict")))
         run.report(f"{prefix}: a response denied by a rule of the location it is served in", response.status == 403, f"status {response.status}")
+    # The transaction id and the `modsecurity_tx_var` of the location it
+    # is served in are evaluated while the request has the transaction it
+    # came with: a variable of the module in them has that one's value.
+    token = run.token()
+    response = Response(exchange(run.port, get("lax-carry", "x", token)))
+    run.report("lax-carry: the values of the location have the variables of the transaction so far", response.status == 418, f"status {response.status}")
+    token = run.token()
+    run.reaches("strict-carry: let through", get("strict-carry", "x", token), token)
 
 
 def body_file_cases(run):
@@ -881,6 +889,13 @@ def held_cases(run):
     token = run.token()
     response = Response(exchange(run.port, get("plain", "no-content", token)))
     run.report("a response without a body (204): passes", response.status == 204, f"status {response.status}")
+    # A header nginx adds with a variable of the module, to a response
+    # that was held and to the 403 in the place of one.
+    for path, status, header in [("x", 200, b"x-denied: denied=0"), ("secret-body", 403, b"x-denied: denied=1")]:
+        token = run.token()
+        response = Response(exchange(run.port, get("held-vars", path, token)))
+        ok = response.status == status and header in response.raw.lower()
+        run.report(f"held, a header with a variable of the module ({status})", ok, f"status {response.status}, {response.raw[:300]!r}")
     # The rules never see the end of this body, so they have not let it
     # through: the client gets nothing of it.
     for location in ["plain", "nobuf-response"]:

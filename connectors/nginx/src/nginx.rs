@@ -43,10 +43,19 @@ const NGX_SOCKADDR_STRLEN: usize =
 
 pub use nginx_common::{Log, bytes, c_str, cycle_log, ngx_string, pool_move};
 
-/// [`nginx_common::catch_panic`] for a handler of this module, which the
-/// log message names.
-pub fn catch_panic<T>(log: Log, handler: &str, on_panic: impl FnOnce() -> T, f: impl FnOnce() -> T) -> T {
-    nginx_common::catch_panic(log, format_args!("ModSecurity: internal error in {handler}"), on_panic, f)
+/// Runs `f`, the body of a handler nginx called with `request`. A panic in
+/// it does not unwind into nginx ([`nginx_common::catch_panic`]): it is
+/// logged as an internal error in `handler`, and `on_panic` gives the
+/// result.
+pub fn catch_panic<'r, T>(
+    request: &mut Request<'r>,
+    handler: &str,
+    on_panic: impl FnOnce(&mut Request<'r>) -> T,
+    f: impl FnOnce(&mut Request<'r>) -> T,
+) -> T {
+    let what = format_args!("ModSecurity: internal error in {handler}");
+    let result = nginx_common::catch_panic(request.log(), what, || None, || Some(f(request)));
+    result.unwrap_or_else(|| on_panic(request))
 }
 
 /// A buffer of a chain: its data, and whether it is the last of the body.
@@ -137,6 +146,17 @@ unsafe fn for_each_header(mut part: *const ngx_list_part_t, mut f: impl FnMut(&n
 }
 
 /// The request a handler of this module was called for.
+///
+/// Some of what a handler asks of nginx makes nginx call another handler
+/// of this module for the same request before it returns: evaluating a
+/// string of the configuration reads the variables in it, the next filters
+/// read variables too and may end the request, an error page goes through
+/// the filters, the phases go on to the next handler. The methods that do
+/// so take the request `&mut` (and so do the functions that pass it to
+/// the next filter). The context of the request is borrowed from the
+/// request (`Ctx::of`), so the compiler refuses such a call while a
+/// reference to the context is live: the handler nginx calls takes the
+/// context too, and two references to it would be undefined behavior.
 pub struct Request<'r> {
     r: NonNull<ngx_http_request_t>,
     _request: PhantomData<&'r ngx_http_request_t>,
@@ -147,7 +167,8 @@ impl<'r> Request<'r> {
     ///
     /// # Safety
     /// `r` must be the request nginx called a handler of an HTTP module
-    /// with, and `'r` must end before that handler returns.
+    /// with, and `'r` must end before that handler returns. The handler
+    /// makes one `Request` for it.
     pub unsafe fn new(r: *mut ngx_http_request_t) -> Option<Self> {
         Some(Request { r: NonNull::new(r)?, _request: PhantomData })
     }
@@ -239,7 +260,7 @@ impl<'r> Request<'r> {
     ///
     /// # Safety
     /// `value` must be a compiled complex value.
-    pub unsafe fn complex_value(&self, value: *mut ngx_http_complex_value_t) -> Option<Vec<u8>> {
+    pub unsafe fn complex_value(&mut self, value: *mut ngx_http_complex_value_t) -> Option<Vec<u8>> {
         let mut s = ngx_str_t::empty();
         // SAFETY: a valid request and complex value.
         if unsafe { ngx_http_complex_value(self.as_ptr(), value, &mut s) } != NGX_OK as ngx_int_t {
@@ -406,13 +427,6 @@ impl<'r> Request<'r> {
         unsafe { for_each_header(&(*self.as_ptr()).headers_in.headers.part, |h| f(bytes(&h.key), bytes(&h.value))) };
     }
 
-    /// The request of the client that `self` is, or is a subrequest of.
-    pub fn main(&self) -> Request<'r> {
-        // SAFETY: a valid request has a valid main request, which lives as
-        // long.
-        unsafe { Request { r: NonNull::new_unchecked((*self.as_ptr()).main), _request: PhantomData } }
-    }
-
     /// Whether the location lets one access module admit the request
     /// (`satisfy any`): the access phase then takes a 401 or 403 of a
     /// handler as that handler's vote, and asks the others.
@@ -452,7 +466,7 @@ impl<'r> Request<'r> {
     /// The request must be in a phase where its body can be read. nginx
     /// may call `handler` before this returns, and may end the request:
     /// nothing borrowed from the request may be used after the call.
-    pub unsafe fn read_body(&self, handler: ngx_http_client_body_handler_pt) -> ngx_int_t {
+    pub unsafe fn read_body(&mut self, handler: ngx_http_client_body_handler_pt) -> ngx_int_t {
         // SAFETY: a valid request, in a phase where its body can be read.
         unsafe {
             let r = self.as_ptr();
@@ -547,7 +561,7 @@ impl<'r> Request<'r> {
     /// # Safety
     /// The phases can end the request and destroy its pool: nothing
     /// borrowed from the request may be used after the call.
-    pub unsafe fn run_phases(&self) {
+    pub unsafe fn run_phases(&mut self) {
         // SAFETY: a valid request.
         unsafe { ngx_http_core_run_phases(self.as_ptr()) };
     }
@@ -1005,7 +1019,7 @@ impl<'r> Request<'r> {
     /// # Safety
     /// This can destroy the request's pool: nothing borrowed from the
     /// request may be used after the call.
-    pub unsafe fn finalize(&self, rc: ngx_int_t) {
+    pub unsafe fn finalize(&mut self, rc: ngx_int_t) {
         // SAFETY: a valid request.
         unsafe { nginx_sys::ngx_http_finalize_request(self.as_ptr(), rc) }
     }
@@ -1015,7 +1029,7 @@ impl<'r> Request<'r> {
     ///
     /// # Safety
     /// `module` must be the module the filter belongs to.
-    pub unsafe fn finalize_from_filter(&self, module: *mut ngx_module_t, rc: ngx_int_t) -> ngx_int_t {
+    pub unsafe fn finalize_from_filter(&mut self, module: *mut ngx_module_t, rc: ngx_int_t) -> ngx_int_t {
         // SAFETY: a valid request, in a filter of `module`.
         unsafe { ngx_http_filter_finalize_request(self.as_ptr(), module, rc) }
     }
@@ -1027,7 +1041,7 @@ impl<'r> Request<'r> {
     ///
     /// # Safety
     /// `module` must be the module the filter belongs to.
-    pub unsafe fn finalize_redirect_from_filter(&self, module: *mut ngx_module_t, status: ngx_int_t) -> ngx_int_t {
+    pub unsafe fn finalize_redirect_from_filter(&mut self, module: *mut ngx_module_t, status: ngx_int_t) -> ngx_int_t {
         // SAFETY: a valid request, in a filter of `module`; what follows is
         // `ngx_http_filter_finalize_request` with the `Location` put back
         // after the headers are cleared.

@@ -387,6 +387,17 @@ structure is a method of `connectors/nginx/src/nginx.rs` with its
 it holds. State is types: `RequestBody`, and `Intervention` for what
 `process_intervention` answers.
 
+**The context is borrowed from the request.** nginx calls a handler of
+the module from inside another one: a variable of the module in a string
+of the configuration or in an `add_header`, the head of an error page
+that goes through the filters, the body handler when the body is already
+read. Each takes the context, so a handler that still held a reference
+to it had two (2026-12-18: in four places, with SAFETY comments that
+said otherwise). Now the calls that can come back take the request
+`&mut`, and `Ctx::of(&mut request)` is the only way to the context: the
+compiler refuses such a call while the context is in use. A filter
+decides with the context (`Head`, `Outcome`) and acts on nginx after.
+
 **The module exports its own module tables.** `ngx_modules`,
 `ngx_module_names` and `ngx_module_order` are written out, because
 `ngx_modules!` gives an empty order list; the filters run after copy,

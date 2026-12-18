@@ -91,23 +91,18 @@ unsafe fn get_optional(
     value: impl FnOnce(Option<&Ctx>) -> Option<Vec<u8>>,
 ) -> ngx_int_t {
     // SAFETY: nginx calls a variable handler with a valid request.
-    let Some(request) = (unsafe { Request::new(r) }) else {
+    let Some(mut request) = (unsafe { Request::new(r) }) else {
         return NGX_ERROR as ngx_int_t;
     };
     catch_panic(
-        request.log(),
+        &mut request,
         name,
-        || NGX_ERROR as ngx_int_t,
-        || {
-            // SAFETY: the context lives until the request pool is
-            // destroyed. Nothing holds a mutable reference to it while
-            // nginx evaluates a variable: the handlers of this module let
-            // theirs go before they hand nginx the request (to the next
-            // filter, to read the body, to finalize it), and the complex
-            // values of the configuration are evaluated before the context
-            // exists (`Ctx::create`).
-            let ctx = unsafe { Ctx::find(&request).as_ref() };
-            let Some(value) = value(ctx) else {
+        |_| NGX_ERROR as ngx_int_t,
+        |request| {
+            // Whoever had nginx evaluate the variable holds no reference
+            // to the context (`Ctx::of`).
+            let value = value(Ctx::of(request).map(|(ctx, _)| &*ctx));
+            let Some(value) = value else {
                 // SAFETY: the value nginx called the handler with.
                 unsafe { request.set_variable_not_found(v) };
                 return NGX_OK as ngx_int_t;

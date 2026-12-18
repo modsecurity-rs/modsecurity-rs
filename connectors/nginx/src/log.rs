@@ -14,17 +14,15 @@ use crate::nginx::{Request, catch_panic};
 /// Called by nginx (log phase) with a valid request.
 pub unsafe extern "C" fn ngx_http_modsecurity_log_handler(r: *mut ngx_http_request_t) -> ngx_int_t {
     // SAFETY: nginx calls the handler with a valid request.
-    let Some(request) = (unsafe { Request::new(r) }) else {
+    let Some(mut request) = (unsafe { Request::new(r) }) else {
         return NGX_OK as ngx_int_t;
     };
     catch_panic(
-        request.log(),
+        &mut request,
         "the log handler",
-        || NGX_ERROR as ngx_int_t,
-        || {
-            // SAFETY: the context lives until the request pool is destroyed,
-            // and nothing else uses it while this handler runs.
-            if let Some(ctx) = unsafe { Ctx::find(&request).as_mut() }
+        |_| NGX_ERROR as ngx_int_t,
+        |request| {
+            if let Some((ctx, request)) = Ctx::of(request)
                 && !ctx.logged
             {
                 // The body filter runs the response body phase at the last
@@ -38,7 +36,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_log_handler(r: *mut ngx_http_reque
                 if ctx.response_has_body && !ctx.response_body_processed && !ctx.intervention_triggered {
                     ctx.response_body_processed = true;
                     ctx.transaction.process_response_body();
-                    take_intervention(ctx, &request);
+                    take_intervention(ctx, request);
                 }
                 ctx.transaction.process_logging();
             }

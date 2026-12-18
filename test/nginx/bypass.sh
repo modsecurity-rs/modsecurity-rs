@@ -57,6 +57,7 @@ SecRule ARGS_POST:attack "@streq p2" "id:3,phase:2,deny,status:403"
 SecRule REQUEST_HEADERS:X-Attack "@streq p2" "id:6,phase:2,deny,status:403"
 SecRule RESPONSE_HEADERS:X-Leak "@streq bypass-secret-header" "id:4,phase:3,deny,status:403"
 SecRule RESPONSE_BODY "@contains bypass-secret-body" "id:5,phase:4,deny,status:403"
+SecRule REQUEST_URI "@beginsWith /lax-carry/" "id:7,phase:1,pass,nolog,setvar:tx.from=lax"
 RULES
 
 access_module=${ACCESS_MODULE_SO:+load_module $ACCESS_MODULE_SO;}
@@ -167,6 +168,24 @@ http {
         location /lax-errorpage/ { error_page 404 = /strict/x\$is_args\$args; }
         location /lax-named/ { try_files \$uri @strict; }
         location /lax-accel/ { proxy_pass http://be/accel-strict/; }
+        # The values of a location are evaluated for a request that comes
+        # to it with a transaction: a variable of the module in them is
+        # that transaction's.
+        location /lax-carry/ { try_files \$uri /strict-carry/x\$is_args\$args; }
+        location /strict-carry/ {
+            modsecurity_rules '
+                SecRule TX:carried "@streq lax" "id:52,phase:1,deny,status:418,chain"
+                SecRule UNIQUE_ID "@streq carry-lax"';
+            modsecurity_tx_var carried \$modsecurity_tx_from;
+            modsecurity_transaction_id "carry-\$modsecurity_tx_from";
+            proxy_pass http://be;
+        }
+        # A variable of the module in a header nginx adds to a response
+        # this module held, or put its own in the place of.
+        location /held-vars/ {
+            add_header X-Denied "denied=\$modsecurity_deny" always;
+            proxy_pass http://be;
+        }
 
         # A body nginx gives up on while it reads it, and an error page
         # that is passed to a backend.

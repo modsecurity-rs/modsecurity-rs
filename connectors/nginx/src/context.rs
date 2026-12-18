@@ -26,7 +26,7 @@ pub struct Header {
 ///
 /// The C struct is allocated from the request pool and its transaction is
 /// freed by a pool cleanup; here the context is boxed and the same pool
-/// cleanup drops it (see [`Ctx::create`]).
+/// cleanup drops it (see [`Ctx::start`]).
 pub struct Ctx {
     pub transaction: Transaction<'static>,
     /// Whose rules the transaction has ([`LocConf::rules_owner`]).
@@ -214,23 +214,23 @@ fn main_conf<'r>(request: &Request<'r>) -> Option<&'r MainConf> {
 
 /// `ngx_http_filter_finalize_request(r, &ngx_http_modsecurity_module, rc)`:
 /// ends the request from one of this module's filters, with `rc`.
-pub fn finalize_from_filter(request: &Request<'_>, rc: ngx_int_t) -> ngx_int_t {
+pub fn finalize_from_filter(request: &mut Request<'_>, rc: ngx_int_t) -> ngx_int_t {
     // SAFETY: the callers are this module's filters.
     unsafe { request.finalize_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), rc) }
 }
 
 /// Ends the request from one of this module's filters with the status of
 /// an intervention, which [`crate::intervention::process_intervention`]
-/// just gave: its page, or the redirect whose `Location` the response has
-/// (it is kept).
-pub fn finalize_intervention_from_filter(request: &Request<'_>, ctx: &Ctx, status: ngx_int_t) -> ngx_int_t {
+/// just gave: its page, or with `redirect` ([`Ctx::redirect`]) the
+/// redirect whose `Location` the response has (it is kept).
+pub fn finalize_intervention_from_filter(request: &mut Request<'_>, redirect: bool, status: ngx_int_t) -> ngx_int_t {
     // nginx closes the connection of a request that a filter ended
     // (`ngx_http_finalize_request`, for `r->filter_finalize`), after a
     // response head it writes from `r->keepalive`: without this the client
     // is told `Connection: keep-alive`, and loses the next request it sends
     // on the connection.
     request.close_after_response();
-    if !ctx.redirect {
+    if !redirect {
         return finalize_from_filter(request, status);
     }
     // SAFETY: the callers are this module's filters.
@@ -241,12 +241,13 @@ pub fn finalize_intervention_from_filter(request: &Request<'_>, ctx: &Ctx, statu
 /// transaction (`ngx_http_modsecurity_cleanup`).
 ///
 /// # Safety
-/// Called by nginx with the context pointer registered in [`Ctx::create`].
+/// Called by nginx with the context pointer registered in [`Ctx::start`].
 pub unsafe extern "C" fn ngx_http_modsecurity_cleanup(data: *mut c_void) {
     if !data.is_null() {
         // SAFETY: data is the Box<Ctx> leaked by `create`, released once.
         let ctx = unsafe { Box::from_raw(data as *mut Ctx) };
-        crate::nginx::catch_panic(crate::nginx::cycle_log(), "the request cleanup", || (), || drop(ctx));
+        let what = "ModSecurity: internal error in the request cleanup";
+        nginx_common::catch_panic(nginx_common::cycle_log(), what, || (), || drop(ctx));
     }
 }
 
@@ -269,7 +270,7 @@ impl Ctx {
     /// its location. `None` when the location has no configuration of
     /// this module, or when its `modsecurity_transaction_id` or a
     /// `modsecurity_tx_var` cannot be evaluated.
-    fn new(request: &Request<'_>) -> Option<Ctx> {
+    fn new(request: &mut Request<'_>) -> Option<Ctx> {
         let (main, conf) = (main_conf(request)?, loc_conf(request)?);
 
         // SAFETY (lifetime): the ModSecurity instance and the rule set live
@@ -284,9 +285,10 @@ impl Ctx {
         let rules: &'static Rules = unsafe { &*ptr::addr_of!(conf.rules_set) }.built()?;
         let log = Some(Box::new(request.log()) as Box<dyn core::any::Any + Send>);
 
-        // The complex values of the configuration are evaluated before the
-        // context exists: one may hold a variable of this module, whose
-        // handler reads the context.
+        // The values of the configuration may hold a variable of this
+        // module, whose handler reads the context the request has now:
+        // none, or after an internal redirect the one whose transaction
+        // inspected the request so far.
         let mut transaction = if let Some(id) = conf.transaction_id {
             // SAFETY: compiled by the `modsecurity_transaction_id` directive.
             let id = unsafe { request.complex_value(id.as_ptr()) }?;
@@ -326,27 +328,38 @@ impl Ctx {
         })
     }
 
-    /// Creates the context of `request`, with its transaction, and gives
-    /// it to the request's pool to release (`ngx_http_modsecurity_create_ctx`).
-    /// Null when there is none to make ([`Ctx::new`]), or when nginx is
-    /// out of memory.
-    pub fn create(request: &Request<'_>) -> *mut Ctx {
-        let Some(ctx) = Ctx::new(request) else {
-            return ptr::null_mut();
+    /// Starts the inspection of `request` with the rules of the location
+    /// it is in: a context with a new transaction, which the request's
+    /// pool releases (`ngx_http_modsecurity_create_ctx`). A request that
+    /// has a context (it came to a location with other rules,
+    /// [`Ctx::has_other_rules`]) keeps it: the transaction so far is
+    /// logged, and the new one takes its place. `false` when there is no
+    /// context to make ([`Ctx::new`]) or nginx is out of memory; the
+    /// request is then as it was.
+    pub fn start(request: &mut Request<'_>) -> bool {
+        let Some(new) = Ctx::new(request) else {
+            return false;
         };
-        let ctx = Box::into_raw(Box::new(ctx));
+        if let Some((ctx, _)) = Ctx::of(request) {
+            if !ctx.logged {
+                ctx.transaction.process_logging();
+            }
+            *ctx = new;
+            return true;
+        }
+        let ctx = Box::into_raw(Box::new(new));
 
         // SAFETY: the handler drops the box, which the context is until
         // then, and nothing else frees it.
         if !unsafe { request.add_cleanup(CLEANUP_HANDLER, ctx as *mut c_void) } {
             // SAFETY: the box made above, which nothing else has.
             drop(unsafe { Box::from_raw(ctx) });
-            return ptr::null_mut();
+            return false;
         }
 
         // SAFETY: this module is an HTTP module.
         unsafe { request.set_module_ctx(ptr::addr_of!(ngx_http_modsecurity_module), ctx as *mut c_void) };
-        ctx
+        true
     }
 
     /// Whether the request has come, by an internal redirect, to a
@@ -360,19 +373,28 @@ impl Ctx {
             && !request.header_sent()
     }
 
-    /// Starts the inspection of `request` again, with the rules of the
-    /// location it is in now: the transaction so far is logged, and a new
-    /// one takes its place. `false` when there is none to make
-    /// ([`Ctx::new`]); the context is then as it was.
-    pub fn start_again(&mut self, request: &Request<'_>) -> bool {
-        let Some(new) = Ctx::new(request) else {
-            return false;
-        };
-        if !self.logged {
-            self.transaction.process_logging();
-        }
-        *self = new;
-        true
+    /// The context of `request`, and the request for what the context is
+    /// used with; `None` when ModSecurity does not inspect the request.
+    ///
+    /// The context is borrowed from the request: while it is in use, the
+    /// request cannot be used `&mut`, which is how nginx is asked for what
+    /// can call another handler of this module ([`Request`]). That
+    /// handler takes the context here too.
+    pub fn of<'a, 'r>(request: &'a mut Request<'r>) -> Option<(&'a mut Ctx, &'a Request<'r>)> {
+        let ctx = Ctx::find(request);
+        // SAFETY: the context is a box the pool of the request drops,
+        // which is after the handler that has `request`. No other
+        // reference to it is live: a handler has one `Request`
+        // (`Request::new`), whose borrow the reference holds, and the
+        // handlers nginx calls from this one run inside a call that needs
+        // that borrow.
+        unsafe { ctx.as_mut() }.map(|ctx| (ctx, &*request))
+    }
+
+    /// Whether the main request of `request`, a subrequest, has a context.
+    pub fn of_main_request(request: &Request<'_>) -> bool {
+        // A subrequest is in the pool of its main request.
+        request.cleanup_data(CLEANUP_HANDLER).is_some()
     }
 
     /// The context of `request`, or null (`ngx_http_modsecurity_get_module_ctx`).
@@ -381,7 +403,7 @@ impl Ctx {
     /// and a subrequest (an `auth_request`, an SSI include) is not that
     /// request. It shares the pool of its main request, so the lookup of
     /// the pool cleanup below would find the main request's context.
-    pub fn find(request: &Request<'_>) -> *mut Ctx {
+    fn find(request: &Request<'_>) -> *mut Ctx {
         // SAFETY: this module is an HTTP module.
         let ctx = unsafe { request.module_ctx(ptr::addr_of!(ngx_http_modsecurity_module)) } as *mut Ctx;
         if !ctx.is_null() || request.is_subrequest() {

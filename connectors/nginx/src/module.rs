@@ -27,7 +27,7 @@ use crate::body_filter::ngx_http_modsecurity_body_filter_init;
 use crate::context::{LevelRules, LocConf, MODSECURITY_NGINX_WHOAMI, MainConf, TxVar};
 use crate::header_filter::ngx_http_modsecurity_header_filter_init;
 use crate::log::ngx_http_modsecurity_log_handler;
-use crate::nginx::{Log, bytes, catch_panic, ngx_string, pool_move};
+use crate::nginx::{Log, bytes, ngx_string, pool_move};
 
 /// `NGX_CONF_OK`
 const NGX_CONF_OK: *mut c_char = ptr::null_mut();
@@ -70,15 +70,15 @@ unsafe fn pool_cstr(pool: *mut nginx_sys::ngx_pool_t, s: &str) -> *mut c_char {
     }
 }
 
-/// [`catch_panic`] for a configuration callback: a panic is logged on the
-/// configuration's log and gives `on_panic`.
+/// [`nginx_common::catch_panic`] for a configuration callback: a panic is
+/// logged on the configuration's log and gives `on_panic`.
 ///
 /// # Safety
 /// `cf` must be the configuration nginx called the callback with.
 unsafe fn conf_catch_panic<T>(cf: *mut ngx_conf_t, handler: &str, on_panic: T, f: impl FnOnce() -> T) -> T {
     // SAFETY: a configuration has a log, valid while nginx configures.
     let log = unsafe { Log::new((*cf).log) };
-    catch_panic(log, handler, || on_panic, f)
+    nginx_common::catch_panic(log, format_args!("ModSecurity: internal error in {handler}"), || on_panic, f)
 }
 
 // ---------------------------------------------------------------------------

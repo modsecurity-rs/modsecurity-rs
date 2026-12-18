@@ -96,7 +96,7 @@ pub unsafe fn ngx_http_modsecurity_header_filter_init() -> ngx_int_t {
     nginx_sys::NGX_OK as ngx_int_t
 }
 
-pub(crate) fn next_header_filter(request: &Request<'_>) -> ngx_int_t {
+pub(crate) fn next_header_filter(request: &mut Request<'_>) -> ngx_int_t {
     // SAFETY: the next filter was saved at init, and is given the request
     // this filter was called with.
     unsafe {
@@ -155,18 +155,29 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
 /// Called by nginx with a valid request.
 pub unsafe extern "C" fn ngx_http_modsecurity_header_filter(r: *mut ngx_http_request_t) -> ngx_int_t {
     // SAFETY: nginx calls the filter with a valid request.
-    let Some(request) = (unsafe { Request::new(r) }) else {
+    let Some(mut request) = (unsafe { Request::new(r) }) else {
         return nginx_sys::NGX_ERROR as ngx_int_t;
     };
     catch_panic(
-        request.log(),
+        &mut request,
         "the header filter",
-        || finalize_from_filter(&request, NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
-        || header_filter(&request),
+        |request| finalize_from_filter(request, NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+        header_filter,
     )
 }
 
-fn header_filter(request: &Request<'_>) -> ngx_int_t {
+/// What the filter does with the head of a response.
+enum Head {
+    /// Pass it to the next filter.
+    Pass,
+    /// Keep it until the body is inspected ([`Hold`]).
+    Hold,
+    /// End the request with the status of an intervention, a redirect or
+    /// not ([`Ctx::redirect`]).
+    Refuse { status: ngx_int_t, redirect: bool },
+}
+
+fn header_filter(request: &mut Request<'_>) -> ngx_int_t {
     // The response of a subrequest is not the response to the client: its
     // headers pass untouched. Its body may become part of the response (an
     // SSI include, `add_after_body`), which the body filter then sees as
@@ -174,29 +185,36 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
     // response is. (With `sendfile`, an included file was a buffer without
     // data, and passed the response body rules unseen.)
     if request.is_subrequest() {
-        if !Ctx::find(&request.main()).is_null() {
+        if Ctx::of_main_request(request) {
             request.keep_response_in_memory();
         }
         return next_header_filter(request);
     }
-    // SAFETY: the context lives until the request pool is destroyed, and
-    // nothing else uses it while this filter inspects the headers.
-    let ctx = unsafe { Ctx::find(request).as_mut() };
-    let ctx = match ctx {
-        Some(ctx) if !ctx.intervention_triggered && !ctx.response_headers_processed => ctx,
-        Some(ctx) => {
-            // A second head for the request: nginx answers with an error
-            // in the place of the response that is held.
-            if matches!(ctx.hold, Hold::Holding(_)) {
-                ctx.hold = Hold::Abandoned;
-            }
-            return next_header_filter(request);
-        }
-        None => return next_header_filter(request),
+    let head = match Ctx::of(request) {
+        Some((ctx, request)) => inspect_head(request, ctx),
+        None => Head::Pass,
     };
+    match head {
+        Head::Pass => next_header_filter(request),
+        Head::Hold => nginx_sys::NGX_OK as ngx_int_t,
+        Head::Refuse { status, redirect } => finalize_intervention_from_filter(request, redirect, status),
+    }
+}
+
+/// Gives the head of the response to ModSecurity, when it is the response
+/// the transaction inspects.
+fn inspect_head(request: &Request<'_>, ctx: &mut Ctx) -> Head {
+    if ctx.intervention_triggered || ctx.response_headers_processed {
+        // A second head for the request: nginx answers with an error in
+        // the place of the response that is held.
+        if matches!(ctx.hold, Hold::Holding(_)) {
+            ctx.hold = Hold::Abandoned;
+        }
+        return Head::Pass;
+    }
 
     if let Some(status) = inspect_headers(request, ctx) {
-        return finalize_intervention_from_filter(request, ctx, status);
+        return Head::Refuse { status, redirect: ctx.redirect };
     }
 
     ctx.response_has_body = !request.response_has_no_body();
@@ -205,12 +223,12 @@ fn header_filter(request: &Request<'_>) -> ngx_int_t {
     // head is not passed on now, the body filter does it (`Hold`).
     if ctx.transaction.response_body_is_inspected() && ctx.response_has_body {
         ctx.hold = Hold::Holding(Vec::new());
-        return nginx_sys::NGX_OK as ngx_int_t;
+        return Head::Hold;
     }
 
     // The content length is left as it is, so the response body cannot be
     // changed in size. (The C module has the line that would unset it,
     // `r->headers_out.content_length_n = -1;`, commented out for its spdy
     // test.)
-    next_header_filter(request)
+    Head::Pass
 }
