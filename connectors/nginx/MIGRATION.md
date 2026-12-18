@@ -564,6 +564,24 @@ the rules are configured to inspect.
   body (`HEAD`, 204, 304) pass as before. A content type that is a
   stream without an end (`text/event-stream`) must not be listed in
   `SecResponseBodyMimeType`: it would be held until the limit.
+- **Only a body the rules inspect is read into memory (2026-12-18).**
+  *C module, and before:* the header filter set `filter_need_in_memory`
+  for every response of a request with a transaction, so nginx read each
+  file into buffers and none went out by `sendfile`, also where no rule
+  would see the body (a download, an image, everything with
+  `SecResponseBodyAccess Off`). *Now:* only for a response whose body
+  the transaction inspects, with the flag the filters of nginx use for
+  it (`main_filter_need_in_memory`, as gzip), which the subrequests made
+  later take over: a file an SSI page includes is part of that page's
+  body. A response that is held and gets a buffer that is a file not in
+  memory all the same (a filter that makes one) is not sent: 500, and a
+  line in the error log. (Before, such a buffer was dropped from the
+  body without a word.) `test/benchmark/run_nginx.sh`, scenario `file`
+  (a 1 MB file of `application/octet-stream` with `sendfile on`, CRS
+  PL1, 5 rounds interleaved): 5,930 → 6,733 requests a second, p50 4.80
+  → 2.58 ms (nginx without the module: 7,057). Tests: "static-sendfile,
+  a file that is not inspected: comes whole", "ssi-page, a file sent by
+  sendfile that the page includes: refused body".
 - **A response that does not end.** When the backend leaves before the
   end of the body, the client gets nothing of what was held and nginx
   closes the connection (before: what had arrived).

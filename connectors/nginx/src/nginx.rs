@@ -62,6 +62,10 @@ pub fn catch_panic<'r, T>(
 pub struct Buffer<'c> {
     pub data: &'c [u8],
     pub last: bool,
+    /// The buffer is a part of a file that nginx did not read into memory
+    /// (it would send it with `sendfile`): `data` is empty, and the buffer
+    /// is not.
+    pub file_only: bool,
 }
 
 /// The buffers of an nginx chain, in order.
@@ -96,7 +100,9 @@ impl<'c> Iterator for Buffers<'c> {
             let len = (*buf).last.offset_from(data) as usize;
             let data = if len == 0 || data.is_null() { &[][..] } else { core::slice::from_raw_parts(data, len) };
             self.chain = (*self.chain).next;
-            Some(Buffer { data, last: (*buf).last_buf() != 0 })
+            let in_memory = (*buf).temporary() != 0 || (*buf).memory() != 0 || (*buf).mmap() != 0;
+            let file_only = (*buf).in_file() != 0 && !in_memory && (*buf).file_last > (*buf).file_pos;
+            Some(Buffer { data, last: (*buf).last_buf() != 0, file_only })
         }
     }
 }
@@ -670,10 +676,14 @@ impl<'r> Request<'r> {
         unsafe { (*self.as_ptr()).set_keepalive(0) };
     }
 
-    /// Asks nginx to keep the response body in memory for the body filter.
+    /// Asks nginx to give the body filters the response body in memory:
+    /// a file is read, and not left to `sendfile`. As the filters of nginx
+    /// that need the same (gzip, xslt, image), for the main request: the
+    /// subrequests made from here on (an SSI include, `add_after_body`),
+    /// whose output is part of the response, take it over.
     pub fn keep_response_in_memory(&self) {
         // SAFETY: a write of a valid request.
-        unsafe { (*self.as_ptr()).set_filter_need_in_memory(1) };
+        unsafe { (*self.as_ptr()).set_main_filter_need_in_memory(1) };
     }
 
     /// Whether the response has a head and no body: a `HEAD` request, a

@@ -43,6 +43,7 @@ printf 'a file the rules have nothing against, long enough for a range\n' > "$wo
 printf 'a file of a type the rules do not inspect: bypass-secret-body\n' > "$work/html/static/data.bin"
 printf 'the page\n' > "$work/html/addition/page.txt"
 printf 'before <!--# include virtual="/plain/secret-body" --> after\n' > "$work/html/ssi-page/page.txt"
+printf 'before <!--# include virtual="/static-sendfile/data.bin" --> after\n' > "$work/html/ssi-page/file.txt"
 # user:password
 printf 'user:{PLAIN}password\n' > "$work/htpasswd"
 

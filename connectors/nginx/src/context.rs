@@ -391,12 +391,6 @@ impl Ctx {
         unsafe { ctx.as_mut() }.map(|ctx| (ctx, &*request))
     }
 
-    /// Whether the main request of `request`, a subrequest, has a context.
-    pub fn of_main_request(request: &Request<'_>) -> bool {
-        // A subrequest is in the pool of its main request.
-        request.cleanup_data(CLEANUP_HANDLER).is_some()
-    }
-
     /// The context of `request`, or null (`ngx_http_modsecurity_get_module_ctx`).
     ///
     /// A subrequest has none: the transaction is the client's request's,

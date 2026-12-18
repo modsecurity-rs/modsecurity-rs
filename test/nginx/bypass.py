@@ -805,6 +805,14 @@ def response_cases(run):
         run.withheld(f"{prefix}, a range with the text: refused body", get(prefix, "secret.txt", token, headers=[("Range", "bytes=5-60")]), SECRET_BODY)
         token = run.token()
         run.withheld(f"{prefix}, two ranges: refused body", get(prefix, "secret.txt", token, headers=[("Range", "bytes=0-20,21-80")]), SECRET_BODY)
+    # A file of a type the rules do not inspect is nginx's to send
+    # (`sendfile`), and comes whole. Included in a page they do inspect,
+    # it is a part of that page's body.
+    token = run.token()
+    response = Response(exchange(run.port, get("static-sendfile", "data.bin", token)))
+    run.report("static-sendfile, a file that is not inspected: comes whole", response.status == 200 and response.body.endswith(SECRET_BODY + b"\n"), f"status {response.status}, {response.body[-40:]!r}")
+    token = run.token()
+    run.withheld("ssi-page, a file sent by sendfile that the page includes: refused body", get("ssi-page", "file.txt", token), SECRET_BODY)
     # A body the rules inspect comes whole; one they do not keeps its ranges.
     token = run.token()
     response = Response(exchange(run.port, get("static", "plain.txt", token, headers=[("Range", "bytes=2-5")])))

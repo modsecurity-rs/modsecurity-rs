@@ -1,8 +1,8 @@
 //! The body filter, which feeds the response body to ModSecurity.
 
 use nginx_sys::{
-    NGX_HTTP_INTERNAL_SERVER_ERROR, ngx_chain_t, ngx_http_output_body_filter_pt, ngx_http_request_t,
-    ngx_http_top_body_filter, ngx_int_t,
+    NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_LOG_ERR, ngx_chain_t, ngx_http_output_body_filter_pt, ngx_http_request_t,
+    ngx_http_top_body_filter, ngx_int_t, ngx_uint_t,
 };
 
 use crate::context::{Ctx, Hold, finalize_from_filter, finalize_intervention_from_filter};
@@ -193,6 +193,17 @@ unsafe fn hold_body(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_
     let mut last = false;
     // SAFETY: nginx's chain, unchanged until it is consumed below.
     for buffer in unsafe { Buffers::new(input) } {
+        // The header filter asked for the body in memory. A filter that
+        // puts a part of a file in the chain all the same has made a body
+        // the rules cannot be given: it is not sent, rather than sent
+        // without that part (which is what keeping the data comes to) or
+        // without the rules.
+        if buffer.file_only {
+            let message = b"ModSecurity: a buffer of the response body is a file that is not in memory: \
+                            the response cannot be inspected";
+            request.log().error(NGX_LOG_ERR as ngx_uint_t, message);
+            return Outcome::Finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
+        }
         if !ctx.response_body_processed {
             ctx.transaction.append_response_body(buffer.data);
             // The body limit, with `Reject` and the rule engine on.

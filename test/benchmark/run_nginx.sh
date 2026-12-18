@@ -13,7 +13,10 @@
 # Scenarios (SecRuleEngine On, CRS PL1): a benign GET of a static page, an
 # SQLi GET blocked with 403, and a 1 KB urlencoded POST (answered 405 by the
 # static handler after ModSecurity inspected the body); SCENARIOS picks
-# some of them (default: the three). DUR per run, REPS rounds (default 5)
+# some of them (default: the three). One more, `file`, is not in the
+# default: a GET of a 1 MB file of a type the rules do not inspect
+# (`application/octet-stream`), in a location with `sendfile on`, for
+# changes to how the response body gets to the client. DUR per run, REPS rounds (default 5)
 # that run every variant in turn. A variant without
 # ModSecurity gives the nginx baseline. Every response is checked: the GET
 # must answer 200, the SQLi GET 403 and the POST 405; a run with any other
@@ -77,6 +80,7 @@ module_of() {
 setup() {
   v=$1; p=$W/ng-$v; rm -rf "$p"; mkdir -p "$p/conf" "$p/logs" "$p/html" "$p/tmp"
   head -c 600 /dev/zero | tr '\0' 'x' | sed 's/^/<html><body>/; s/$/<\/body><\/html>/' > "$p/html/index.html"
+  mkdir -p "$p/html/files"; head -c 1048576 /dev/zero > "$p/html/files/data.bin"
   mod=$(module_of "$v")
   {
     [ -n "$mod" ] && echo "load_module $mod;"
@@ -85,7 +89,7 @@ setup() {
     echo "http { access_log off; include $MIME_TYPES; keepalive_requests 1000000;"
     echo "  client_body_temp_path $p/tmp/cb; proxy_temp_path $p/tmp/p; fastcgi_temp_path $p/tmp/f; uwsgi_temp_path $p/tmp/u; scgi_temp_path $p/tmp/s;"
     [ -n "$mod" ] && echo "  modsecurity on; modsecurity_rules_file $W/pl1_on.conf;"
-    echo "  server { listen 18080; root $p/html; location / { } } }"
+    echo "  server { listen 18080; root $p/html; location / { } location /files/ { sendfile on; } } }"
   } > "$p/conf/nginx.conf"
 }
 
@@ -93,6 +97,7 @@ run_wrk() {
   case $1 in
     get) EXPECT=200 taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -s "$W/status.lua" -H "User-Agent: $UA" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-us,en;q=0.5' -H 'Cookie: PHPSESSID=r2t5uvjq435r4q7ib3vtdjq120' 'http://127.0.0.1:18080/index.html?param1=test&para2=test2' ;;
     attack) EXPECT=$attack_status taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -s "$W/status.lua" -H "User-Agent: $UA" 'http://127.0.0.1:18080/index.html?id=1%27%20OR%20%271%27%3D%271' ;;
+    file) EXPECT=200 taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -s "$W/status.lua" -H "User-Agent: $UA" 'http://127.0.0.1:18080/files/data.bin' ;;
     post) EXPECT=405 taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -H "User-Agent: $UA" -s "$W/post.lua" 'http://127.0.0.1:18080/index.html' ;;
   esac
 }

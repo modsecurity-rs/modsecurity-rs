@@ -110,9 +110,6 @@ pub(crate) fn next_header_filter(request: &mut Request<'_>) -> ngx_int_t {
 /// Gives the response headers and status to ModSecurity and runs its
 /// response headers phase. `Some(status)`: the request ends with it.
 fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
-    // TODO: this could be skipped when `SecResponseBodyAccess` is off; the
-    // C module asks for it in every case.
-    request.keep_response_in_memory();
     ctx.response_headers_processed = true;
 
     // Not every header is in the list of response headers: nginx keeps some
@@ -137,13 +134,18 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
     // Also for the response of an `error_page` (see the access handler).
     let status = process_intervention(ctx, request, false).status();
 
-    // A body the rules inspect goes out whole. nginx cuts the ranges of a
-    // `Range` request out of a file or a cached response before the body
-    // filter of this module: the rules would see the pieces the client
-    // chose, with the part headers of nginx between them, and a client
-    // could take a text they refuse in two requests, or in two ranges of
-    // one.
     if status.is_none() && ctx.transaction.response_body_is_inspected() {
+        // The body filter is given the body in memory. Only for a body
+        // the rules inspect: any other file is nginx's to send as it does
+        // best (`sendfile`). (Before, every response of a request that is
+        // inspected was read into memory, as in the C module.)
+        request.keep_response_in_memory();
+        // A body the rules inspect goes out whole. nginx cuts the ranges
+        // of a `Range` request out of a file or a cached response before
+        // the body filter of this module: the rules would see the pieces
+        // the client chose, with the part headers of nginx between them,
+        // and a client could take a text they refuse in two requests, or
+        // in two ranges of one.
         request.send_no_ranges();
     }
     status
@@ -179,17 +181,13 @@ enum Head {
 
 fn header_filter(request: &mut Request<'_>) -> ngx_int_t {
     // The response of a subrequest is not the response to the client: its
-    // headers pass untouched. Its body may become part of the response (an
-    // SSI include, `add_after_body`), which the body filter then sees as
-    // output of the main request: it is kept in memory as the main
-    // response is. (With `sendfile`, an included file was a buffer without
-    // data, and passed the response body rules unseen.)
-    if request.is_subrequest() {
-        if Ctx::of_main_request(request) {
-            request.keep_response_in_memory();
-        }
-        return next_header_filter(request);
-    }
+    // headers pass untouched (it has no context). Its body may become
+    // part of the response (an SSI include, `add_after_body`), which the
+    // body filter then sees as output of the main request: it is in
+    // memory when the main response is
+    // ([`Request::keep_response_in_memory`]). (With `sendfile`, an
+    // included file was a buffer without data, and passed the response
+    // body rules unseen.)
     let head = match Ctx::of(request) {
         Some((ctx, request)) => inspect_head(request, ctx),
         None => Head::Pass,
