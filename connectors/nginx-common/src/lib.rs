@@ -46,16 +46,16 @@ impl Log {
         !self.0.is_null() && level <= unsafe { (*self.0).log_level }
     }
 
-    /// `ngx_log_error(level, log, 0, "%s", msg)`: logs a byte string
+    /// `ngx_log_error(level, log, 0, "%*s", len, msg)`: logs a byte string
     /// (truncated at the first NUL, like the C string it replaces).
     pub fn error(self, level: ngx_uint_t, msg: &[u8]) {
         if !self.enabled(level) {
             return;
         }
-        let mut c = c_str(msg).to_vec();
-        c.push(0);
-        // SAFETY: "%s" with one NUL terminated string argument.
-        unsafe { ngx_log_error_core(level, self.0, 0, c"%s".as_ptr(), c.as_ptr() as *const c_void) };
+        let msg = c_str(msg);
+        // SAFETY: "%*s" takes a length (`size_t`) and a pointer to that
+        // many bytes.
+        unsafe { ngx_log_error_core(level, self.0, 0, c"%*s".as_ptr(), msg.len(), msg.as_ptr()) };
     }
 }
 

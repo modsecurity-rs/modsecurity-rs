@@ -47,7 +47,12 @@ pub mod variables;
 /// before the copy filter reads static files into memory. The order below is
 /// the one of the C module's `config`: nginx places the module before every
 /// module listed after its own name, which puts its filters after the copy,
-/// headers and postpone filters and before gzip.
+/// headers and postpone filters and before gzip. Only the names after the
+/// module's own count (`ngx_add_module`), so a filter nginx has got since
+/// (`ngx_http_v3_filter_module`) is not missing from the ones before it.
+/// `test/nginx/bypass.sh` has a response through each filter the order is
+/// about (SSI, addition, sub, gzip, a file by the copy filter), on the
+/// nginx versions of `connectors/nginx/MIGRATION.md`, "Verification".
 #[cfg(feature = "export-modules")]
 mod exports {
     use core::ffi::c_char;
