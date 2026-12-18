@@ -242,6 +242,21 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   issue ModSecurity-nginx #401. Checked by `test/nginx/http3.sh` ("what
   the rules see", "the rules see the :authority as the Host header").
 
+- **The page of an intervention of phase 3 is not inspected
+  (2026-12-18).** *Before (the C module was not tried for it):* an
+  intervention of phases 1 and 2 ends the inspection, and the page nginx answers with (its own,
+  or the `error_page` of the site) is not given to the rules. After one
+  of phase 3 it was: the body filter took the page for the body of the
+  response the transaction had seen the head of, the rules of phase 4
+  ran on it, and the audit log had it as the response body. A rule of
+  phase 4 that denies what the page says (an `error_page 403` of the
+  site with a text an outbound rule matches) closed the connection, and
+  the client got no answer at all. *Now:* as after phases 1 and 2. The
+  request is denied either way; what changes is that the rules of phase
+  4 do not see the page, and the audit log has no response body for the
+  transaction. Tests: "deny-page: the page of an intervention of phase
+  1 / phase 3 is not inspected".
+
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), and `Content-Length`
 is not cleared (commented out in C).

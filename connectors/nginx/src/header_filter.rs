@@ -211,6 +211,9 @@ fn inspect_head(request: &Request<'_>, ctx: &mut Ctx) -> Head {
 
     ctx.response = Response::Passing { has_body: false };
     if let Intervention::Status { status, redirect } = inspect_headers(request, ctx) {
+        // The page nginx sends in its place is the site's answer, and no
+        // response for the rules.
+        ctx.intervention_triggered = true;
         return Head::Refuse { status, redirect };
     }
     let has_body = !request.response_has_no_body();

@@ -241,6 +241,8 @@ http {
         location /nobuf-response/ { proxy_buffering off; proxy_pass http://be; }
         # A page of the site's own for the status of an intervention.
         location /deny-page/ { error_page 403 /static/plain.txt; proxy_pass http://be; }
+        # A page of the site's own with a text the rules of phase 4 refuse.
+        location /deny-page-own/ { error_page 403 /static/secret.txt; proxy_pass http://be; }
         location /limit-partial/ {
             modsecurity_rules 'SecResponseBodyLimit 1000
                                SecResponseBodyLimitAction ProcessPartial';

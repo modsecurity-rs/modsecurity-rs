@@ -881,6 +881,16 @@ def deny_page_cases(run):
         response = Response(raw)
         ok = response.status == 403 and response.body == page and SECRET_HEADER not in raw and b"filler line" not in raw and closed
         run.report(f"deny-page: {path}, the page of the site in its place", ok, f"status {response.status}, {len(raw)} bytes, closed: {closed}")
+    # The page of an intervention is the site's answer, and no response
+    # for the rules to inspect: whatever it says, it comes whole, after an
+    # intervention of phase 3 as after one of phase 1. (After one of
+    # phase 3 the rules of phase 4 ran on the page, and their deny cut it.)
+    own = b"a file that holds bypass-secret-body in its text, and some more text after it to make ranges of\n"
+    for name, path, extra in (("phase 1", "x", "&attack=p1"), ("phase 3", "secret-header", "")):
+        token = run.token()
+        response = Response(exchange(run.port, get("deny-page-own", path, token, extra)))
+        ok = response.status == 403 and response.body == own
+        run.report(f"deny-page: the page of an intervention of {name} is not inspected", ok, f"status {response.status}, {response.body[:60]!r}")
 
 
 def held_cases(run):
