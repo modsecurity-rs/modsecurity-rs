@@ -86,12 +86,15 @@ http {
     limit_req_zone \$binary_remote_addr zone=bypass_rate:1m rate=1000r/s;
     upstream be { server 127.0.0.1:$BACKEND_PORT; }
 
+    log_format time '\$http_x_time \$modsecurity_time \$request_time';
+
     server {
         listen 127.0.0.1:$PORT;
         http2 on;
         root $work/html;
         modsecurity on;
         modsecurity_rules_file $work/rules.conf;
+        access_log $work/logs/time.log time if=\$http_x_time;
 
         rewrite ^/srv-rewrite/(.*)\$ /plain/\$1 last;
 
@@ -335,6 +338,24 @@ for case in "same 1" "other 2"; do
         status=1
     fi
 done
+# \$modsecurity_time, from the access log of the requests with X-Time: the
+# time ModSecurity spent on the request, in seconds with six decimals.
+time_line() {
+    awk -v name="$1" '$1 == name { print $2, $3 }' "$work/logs/time.log"
+}
+time_check() {
+    if [ "$2" = yes ]; then echo "ok     \$modsecurity_time: $1"; else echo "FAIL   \$modsecurity_time: $1 (got '$3')"; status=1; fi
+}
+line=$(time_line time-plain)
+time_check "a request that is inspected has a time, and it is short" \
+    "$(echo "$line" | awk '$1 ~ /^[0-9]+\.[0-9][0-9][0-9][0-9][0-9][0-9]$/ && $1 > 0 && $1 < 0.5 { print "yes" }')" "$line"
+# A response the backend takes three seconds for, held all that time:
+# the wait is nginx's and the backend's.
+line=$(time_line time-slow)
+time_check "the time a held response waits for its backend does not count" \
+    "$(echo "$line" | awk '$1 > 0 && $1 < 0.5 && $2 >= 3 { print "yes" }')" "$line"
+line=$(time_line time-off)
+time_check "a request that is not inspected has none" "$([ "${line%% *}" = - ] && echo yes)" "$line"
 if grep -a -E '\[(alert|emerg)\]|panicked|SIGSEGV|exited on signal' "$work/logs/error.log" | head -5 | grep -a .; then
     echo "FAIL   the error log of nginx has an alert (above)"
     status=1

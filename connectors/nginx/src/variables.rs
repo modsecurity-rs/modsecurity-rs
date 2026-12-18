@@ -8,9 +8,10 @@
 //! | `$modsecurity_triggered_rules` | the ids of the rules that matched and were logged, in the order they first matched, separated by commas; `-` when there are none |
 //! | `$modsecurity_triggered_tags` | the tags of those rules (macros expanded), each once, in the order they first come, separated by commas; `-` when there are none |
 //! | `$modsecurity_tx_<key>` | the value of `TX:<key>` (keys ignore case); not found (`-` in a log) when it is not set |
+//! | `$modsecurity_time` | the time ModSecurity spent on the request, in seconds with six decimals; not found for a request it does not inspect |
 //!
 //! A request ModSecurity does not inspect (`modsecurity off`, a
-//! subrequest) has `0`, `0`, `-` and `-`, and no `TX`. The values are what ModSecurity did so
+//! subrequest) has `0`, `0`, `-` and `-`, no `TX` and no time. The values are what ModSecurity did so
 //! far: evaluated before the end of the request (in `add_header`, say), they
 //! do not have what comes later.
 
@@ -30,11 +31,12 @@ type Handler = unsafe extern "C" fn(*mut ngx_http_request_t, *mut ngx_http_varia
 
 /// The variables, by name, and whether the name is a prefix
 /// (`$modsecurity_tx_<key>`).
-const VARIABLES: [(&str, Handler, bool); 5] = [
+const VARIABLES: [(&str, Handler, bool); 6] = [
     ("modsecurity_intervention", intervention, false),
     ("modsecurity_deny", deny, false),
     ("modsecurity_triggered_rules", triggered_rules, false),
     ("modsecurity_triggered_tags", triggered_tags, false),
+    ("modsecurity_time", time, false),
     (TX_PREFIX, tx, true),
 ];
 
@@ -151,6 +153,18 @@ unsafe extern "C" fn triggered_tags(
 ) -> ngx_int_t {
     // SAFETY: called by nginx.
     unsafe { get(r, v, "$modsecurity_triggered_tags", |ctx| ctx.map_or_else(|| b"-".to_vec(), rule_tags)) }
+}
+
+/// `$modsecurity_time`: as `$request_time` is written, with microseconds
+/// (the rules of a request take a tenth of a millisecond).
+unsafe extern "C" fn time(r: *mut ngx_http_request_t, v: *mut ngx_http_variable_value_t, _: usize) -> ngx_int_t {
+    // SAFETY: called by nginx.
+    unsafe {
+        get_optional(r, v, "$modsecurity_time", |ctx| {
+            let spent = ctx?.spent;
+            Some(format!("{}.{:06}", spent.as_secs(), spent.subsec_micros()).into_bytes())
+        })
+    }
 }
 
 /// `$modsecurity_tx_<key>`: nginx gives a prefix variable's handler the

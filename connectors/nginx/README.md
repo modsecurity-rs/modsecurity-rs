@@ -333,13 +333,25 @@ case, as `TX` keys do. When the variable is not set, the nginx variable is
 not found, which a log writes as `-`. It is the other direction of
 `modsecurity_tx_var`, which gives the rules a value from nginx.
 
+modsecurity_time
+----------------
+The time ModSecurity spent on the request so far, in seconds with six
+decimals (`0.000184`), to read next to `$request_time`. It is the time of
+the work, not of the wait: giving the request and the response to the
+engine, running the rules of phases 1 to 4, and holding a response. The
+time nginx reads the request body or waits for the backend is not in it.
+Phase 5 and the audit log are not in it either: nginx writes its access
+log before them. For a request ModSecurity does not inspect, the variable
+is not found, which a log writes as `-`.
+
 ```nginx
 log_format modsec '$remote_addr [$time_local] "$request" $status '
                   'intervention=$modsecurity_intervention '
                   'deny=$modsecurity_deny '
                   'rules=$modsecurity_triggered_rules '
                   'tags=$modsecurity_triggered_tags '
-                  'anomaly=$modsecurity_tx_blocking_inbound_anomaly_score';
+                  'anomaly=$modsecurity_tx_blocking_inbound_anomaly_score '
+                  'time=$request_time waf=$modsecurity_time';
 
 server {
     listen 8080;
@@ -365,10 +377,12 @@ proxy_set_header X-ASN     $modsecurity_tx_asn;
 Notes:
 
 * A request ModSecurity does not inspect (`modsecurity off`, a subrequest)
-  has `0`, `0`, `-` and `-`, and no `$modsecurity_tx_*name*`.
+  has `0`, `0`, `-` and `-`, no `$modsecurity_tx_*name*` and no
+  `$modsecurity_time`.
 * The values show what ModSecurity has done so far. In the access log that
-  is everything. A variable evaluated earlier, by `add_header` for example,
-  does not yet show what comes later. In a `modsecurity_tx_var` or
+  is everything but phase 5, which runs after nginx has written the log. A
+  variable evaluated earlier, by `add_header` for example, does not yet
+  show what comes later. In a `modsecurity_tx_var` or
   `modsecurity_transaction_id`, evaluated before ModSecurity has seen the
   request, the values are `0`, `0`, `-` and `-`.
 * After an `error_page`, the values are those of the original request,

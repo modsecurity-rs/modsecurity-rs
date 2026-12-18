@@ -206,6 +206,19 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   `variables` checks: a key set with another case, a value set before a
   deny that is still there after the `error_page` redirect, `-` when it is
   not set).
+- **`$modsecurity_time` (not in the C module).** The time the module spent
+  on the request so far, in seconds with six decimals, not found (`-` in a
+  log) when the request has no context. The module measures each piece of
+  its work with the transaction (`Ctx::timed`: the access handler before
+  and after the body is read, the header filter, the body filter) and adds
+  them up, so the time nginx reads the body or waits for the backend is
+  not in it. A request inspected again after an internal redirect keeps
+  the time of its first transaction. nginx writes its access log before
+  this module's log handler, so phase 5 and the audit log are not in the
+  value a log has. Checked by `test/nginx/bypass.sh` (the
+  `$modsecurity_time` checks: a short time for an inspected request, the
+  three seconds a held response waits for its backend are not in it, `-`
+  for `modsecurity off`).
 
 - **A response denied in phase 3 says `Connection: close`.** *C:* the 403
   (or redirect) that replaces the response is sent with `Connection:

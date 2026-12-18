@@ -928,6 +928,15 @@ def held_cases(run):
         response = Response(exchange(run.port, get("held-vars", path, token)))
         ok = response.status == status and header in response.raw.lower()
         run.report(f"held, a header with a variable of the module ({status})", ok, f"status {response.status}, {response.raw[:300]!r}")
+    # `$modsecurity_time` of three requests, which test/nginx/bypass.sh
+    # reads in the access log: one that is inspected, one whose response
+    # is held for the three seconds its backend takes, one that is not
+    # inspected.
+    for location, path, name in (("plain", "x", "plain"), ("plain", "slow", "slow"), ("off", "x", "off")):
+        token = run.token()
+        _, raw = starts_within(run.port, get(location, path, token, headers=[("X-Time", f"time-{name}")]), 0.1)
+        response = Response(raw)
+        run.report(f"$modsecurity_time, {name}: the request is served", response.status == 200, f"status {response.status}")
     # The rules never see the end of this body, so they have not let it
     # through: the client gets nothing of it.
     for location in ["plain", "nobuf-response"]:

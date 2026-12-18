@@ -4,6 +4,7 @@
 use core::ffi::c_void;
 use core::ptr;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use modsecurity::{LoadError, ModSecurity, Rules, RulesBuilder, Transaction};
 use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
@@ -47,6 +48,11 @@ pub struct Ctx {
     /// The request phases run in the precontent phase: the access phase
     /// ended before this module's handler (see `access::precontent`).
     pub access_fallback: bool,
+    /// The time this module spent on the request so far
+    /// (`$modsecurity_time`, [`Ctx::timed`]). The log handler is not
+    /// timed: nginx has written its access log by then, and nothing reads
+    /// the variable after it.
+    pub spent: Duration,
 }
 
 /// How an intervention ended a request.
@@ -270,6 +276,7 @@ impl Ctx {
     /// this module, or when its `modsecurity_transaction_id` or a
     /// `modsecurity_tx_var` cannot be evaluated.
     fn new(request: &mut Request<'_>) -> Option<Ctx> {
+        let started = Instant::now();
         let (main, conf) = (main_conf(request)?, loc_conf(request)?);
 
         // SAFETY (lifetime): the ModSecurity instance and the rule set live
@@ -318,6 +325,7 @@ impl Ctx {
             logged: false,
             ended: None,
             access_fallback: false,
+            spent: started.elapsed(),
         })
     }
 
@@ -330,13 +338,15 @@ impl Ctx {
     /// context to make ([`Ctx::new`]) or nginx is out of memory; the
     /// request is then as it was.
     pub fn start(request: &mut Request<'_>) -> bool {
-        let Some(new) = Ctx::new(request) else {
+        let Some(mut new) = Ctx::new(request) else {
             return false;
         };
         if let Some((ctx, _)) = Ctx::of(request) {
             if !ctx.logged {
-                ctx.transaction.process_logging();
+                ctx.timed(|ctx| ctx.transaction.process_logging());
             }
+            // The time is the request's, whatever its transactions.
+            new.spent += ctx.spent;
             *ctx = new;
             return true;
         }
@@ -353,6 +363,19 @@ impl Ctx {
         // SAFETY: this module is an HTTP module.
         unsafe { request.set_module_ctx(ptr::addr_of!(ngx_http_modsecurity_module), ctx as *mut c_void) };
         true
+    }
+
+    /// Runs `work`, a piece of what this module does for the request with
+    /// ModSecurity (giving it the request or the response, running a
+    /// phase), and adds the time it takes to [`Ctx::spent`]. Not for what
+    /// nginx does meanwhile: the callers ask nginx for nothing that takes
+    /// time (the next filters, the body of the request) with the context
+    /// in hand.
+    pub fn timed<T>(&mut self, work: impl FnOnce(&mut Ctx) -> T) -> T {
+        let started = Instant::now();
+        let result = work(self);
+        self.spent += started.elapsed();
+        result
     }
 
     /// Whether the request has come, by an internal redirect, to a

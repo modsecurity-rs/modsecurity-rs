@@ -141,7 +141,9 @@ unsafe fn body_filter(request: &mut Request<'_>, input: *mut ngx_chain_t) -> ngx
     // untouched: the transaction is the main request's.
     let outcome = match Ctx::of(request) {
         // SAFETY: the chain the filter was called with.
-        Some((ctx, request)) if !input.is_null() && !request.is_subrequest() => unsafe { inspect(request, ctx, input) },
+        Some((ctx, request)) if !input.is_null() && !request.is_subrequest() => {
+            ctx.timed(|ctx| unsafe { inspect(request, ctx, input) })
+        }
         _ => Outcome::Pass,
     };
     match outcome {

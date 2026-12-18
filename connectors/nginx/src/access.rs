@@ -132,6 +132,34 @@ fn next_step(ctx: &Ctx) -> Next {
     }
 }
 
+/// What the access handler does next for the request. One that is `new`
+/// (with whether the precontent handler is the caller) first goes through
+/// the phases of the request line and the headers.
+fn before_body(request: &Request<'_>, ctx: &mut Ctx, new: Option<bool>) -> Next {
+    if let Some(fallback) = new {
+        ctx.access_fallback = fallback;
+        if let Some(rc) = process_request_line_and_headers(request, ctx) {
+            return Next::Return(rc);
+        }
+    }
+
+    // `post_action` sends the request again, after its response, to a
+    // location of its own (to count it, to log it). A request ModSecurity
+    // disrupted does not go there: that location's backend would get the
+    // headers and the body the rules refused. nginx writes nothing for
+    // the status (the response is over).
+    if request.post_action() && ctx.ended.is_some() {
+        return Next::Return(NGX_HTTP_FORBIDDEN as ngx_int_t);
+    }
+
+    match next_step(ctx) {
+        // A body nginx refused before this handler ran is not read by the
+        // length nginx did not accept: phase 2 runs without it.
+        Next::ReadBody if request.drop_refused_body() => Next::InspectBody,
+        next => next,
+    }
+}
+
 /// Gives the request body to ModSecurity and runs its request body phase.
 fn inspect_body(request: &Request<'_>, ctx: &mut Ctx) -> ngx_int_t {
     request.run_phases_on_write();
@@ -254,62 +282,42 @@ fn request_phases(request: &mut Request<'_>, fallback: bool) -> ngx_int_t {
     if new && !Ctx::start(request) {
         return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
     }
-    let read = {
-        let Some((ctx, request)) = Ctx::of(request) else {
-            return NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t;
-        };
-        if new {
-            ctx.access_fallback = fallback;
-            if let Some(rc) = process_request_line_and_headers(request, ctx) {
+    let next = match Ctx::of(request) {
+        Some((ctx, request)) => ctx.timed(|ctx| before_body(request, ctx, new.then_some(fallback))),
+        None => Next::Return(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+    };
+    match next {
+        Next::Return(rc) => return rc,
+        Next::InspectBody => {}
+        Next::ReadBody => {
+            // SAFETY: the access phase; nothing borrowed from the request is
+            // in use. nginx may call `ngx_http_modsecurity_request_read`
+            // before it returns.
+            let rc = unsafe { request.read_body(Some(ngx_http_modsecurity_request_read)) };
+            if rc == NGX_ERROR as ngx_int_t || rc >= NGX_HTTP_SPECIAL_RESPONSE as ngx_int_t {
+                set_body(request, RequestBody::Failed);
                 return rc;
             }
+            // The reference to the request that the read took is given back
+            // here, as `ngx_http_finalize_request(r, NGX_DONE)` does for a
+            // content handler, and not once the body is read: nginx does not
+            // call the handler when it refuses the body while it reads it (a
+            // chunked or HTTP/2 body over `client_max_body_size`, an invalid
+            // chunk), and a request that ends with a reference nobody gives
+            // back is never freed, nor its connection.
+            // SAFETY: the reference of the read above, which nginx still
+            // holds for these results.
+            unsafe { request.release_body_reference() };
+            if rc == NGX_AGAIN as ngx_int_t {
+                set_body(request, RequestBody::Reading);
+                return NGX_DONE as ngx_int_t;
+            }
+            // nginx has the whole body.
         }
-
-        // `post_action` sends the request again, after its response, to a
-        // location of its own (to count it, to log it). A request
-        // ModSecurity disrupted does not go there: that location's backend
-        // would get the headers and the body the rules refused. nginx
-        // writes nothing for the status (the response is over).
-        if request.post_action() && ctx.ended.is_some() {
-            return NGX_HTTP_FORBIDDEN as ngx_int_t;
-        }
-
-        match next_step(ctx) {
-            Next::Return(rc) => return rc,
-            // A body nginx refused before this handler ran is not read by
-            // the length nginx did not accept: phase 2 runs without it.
-            Next::ReadBody => !request.drop_refused_body(),
-            Next::InspectBody => false,
-        }
-    };
-    if read {
-        // SAFETY: the access phase; nothing borrowed from the request is
-        // in use. nginx may call `ngx_http_modsecurity_request_read`
-        // before it returns.
-        let rc = unsafe { request.read_body(Some(ngx_http_modsecurity_request_read)) };
-        if rc == NGX_ERROR as ngx_int_t || rc >= NGX_HTTP_SPECIAL_RESPONSE as ngx_int_t {
-            set_body(request, RequestBody::Failed);
-            return rc;
-        }
-        // The reference to the request that the read took is given back
-        // here, as `ngx_http_finalize_request(r, NGX_DONE)` does for a
-        // content handler, and not once the body is read: nginx does not
-        // call the handler when it refuses the body while it reads it (a
-        // chunked or HTTP/2 body over `client_max_body_size`, an invalid
-        // chunk), and a request that ends with a reference nobody gives
-        // back is never freed, nor its connection.
-        // SAFETY: the reference of the read above, which nginx still
-        // holds for these results.
-        unsafe { request.release_body_reference() };
-        if rc == NGX_AGAIN as ngx_int_t {
-            set_body(request, RequestBody::Reading);
-            return NGX_DONE as ngx_int_t;
-        }
-        // nginx has the whole body.
     }
 
     match Ctx::of(request) {
-        Some((ctx, request)) => inspect_body(request, ctx),
+        Some((ctx, request)) => ctx.timed(|ctx| inspect_body(request, ctx)),
         None => NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t,
     }
 }

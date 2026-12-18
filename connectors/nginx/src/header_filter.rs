@@ -187,7 +187,7 @@ fn header_filter(request: &mut Request<'_>) -> ngx_int_t {
     // included file was a buffer without data, and passed the response
     // body rules unseen.)
     let head = match Ctx::of(request) {
-        Some((ctx, request)) => inspect_head(request, ctx),
+        Some((ctx, request)) => ctx.timed(|ctx| inspect_head(request, ctx)),
         None => Head::Pass,
     };
     match head {
