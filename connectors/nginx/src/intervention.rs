@@ -10,8 +10,9 @@ use crate::nginx::Request;
 pub enum Intervention {
     /// Nothing to do.
     None,
-    /// End the request with this HTTP status.
-    Status(ngx_int_t),
+    /// End the request with this HTTP status; `redirect`: it is one of a
+    /// redirect, whose `Location` the response has now.
+    Status { status: ngx_int_t, redirect: bool },
     /// A status or a redirection, too late: the response headers were
     /// already sent.
     HeadersSent,
@@ -21,7 +22,7 @@ impl Intervention {
     /// The status to end the request with, if any.
     pub fn status(self) -> Option<ngx_int_t> {
         match self {
-            Intervention::Status(status) => Some(status),
+            Intervention::Status { status, .. } => Some(status),
             _ => None,
         }
     }
@@ -51,12 +52,12 @@ pub fn take_intervention(ctx: &mut Ctx, request: &Request<'_>) -> Option<modsecu
 /// intervention has a status other than 200 and no redirection: nginx may
 /// not reach the log phase for it.
 pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Intervention {
-    ctx.redirect = false;
+    let error = Intervention::Status { status: NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t, redirect: false };
     let Some(it) = take_intervention(ctx, request) else {
         return Intervention::None;
     };
     let Some(conf) = loc_conf(request) else {
-        return Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
+        return error;
     };
 
     // The C connector reads the url as a C string: up to its first NUL.
@@ -72,21 +73,17 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
                 let message = b"ModSecurity: the redirect URL contains CR or LF, not redirecting";
                 request.log().error(NGX_LOG_ERR as ngx_uint_t, message);
             }
-            return match request.header_sent() {
-                true => Intervention::HeadersSent,
-                false => Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
-            };
+            return if request.header_sent() { Intervention::HeadersSent } else { error };
         }
         if request.header_sent() {
             return Intervention::HeadersSent;
         }
         let Some(_location) = request.set_location(url) else {
-            return Intervention::Status(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
+            return error;
         };
         #[cfg(feature = "sanity-checks")]
         crate::header_filter::store_header(ctx, _location.0, _location.1);
-        ctx.redirect = true;
-        return Intervention::Status(status as ngx_int_t);
+        return Intervention::Status { status: status as ngx_int_t, redirect: true };
     }
 
     if status != 200 {
@@ -103,7 +100,7 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
         if request.header_sent() {
             return Intervention::HeadersSent;
         }
-        return Intervention::Status(status as ngx_int_t);
+        return Intervention::Status { status: status as ngx_int_t, redirect: false };
     }
     Intervention::None
 }

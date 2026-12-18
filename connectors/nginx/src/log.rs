@@ -2,7 +2,7 @@
 
 use nginx_sys::{NGX_ERROR, NGX_OK, ngx_http_request_t, ngx_int_t};
 
-use crate::context::Ctx;
+use crate::context::{Ctx, Response};
 use crate::intervention::take_intervention;
 use crate::nginx::{Request, catch_panic};
 
@@ -33,8 +33,9 @@ pub unsafe extern "C" fn ngx_http_modsecurity_log_handler(r: *mut ngx_http_reque
                 // response any more: an intervention is written to the
                 // error log, the rules that match are logged, and the audit
                 // log has the body.
-                if ctx.response_has_body && !ctx.response_body_processed && !ctx.intervention_triggered {
-                    ctx.response_body_processed = true;
+                let unfinished = matches!(ctx.response, Response::Passing { has_body: true } | Response::Holding(_));
+                if unfinished && !ctx.intervention_triggered {
+                    ctx.response = Response::Inspected(Vec::new());
                     ctx.transaction.process_response_body();
                     take_intervention(ctx, request);
                 }

@@ -384,7 +384,8 @@ with `libmodsecurity.so.3`.
 structure is a method of `connectors/nginx/src/nginx.rs` with its
 `SAFETY` comment. Calls that can free the request pool (`finalize`,
 `run_phases`, `read_body`, ...) are `unsafe fn`, and each call says why
-it holds. State is types: `RequestBody`, and `Intervention` for what
+it holds. State is types: `RequestBody` and `Response` for how far the
+transaction is with each, and `Intervention` for what
 `process_intervention` answers.
 
 **The context is borrowed from the request.** nginx calls a handler of

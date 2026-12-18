@@ -38,8 +38,7 @@ pub struct Ctx {
     #[cfg(feature = "sanity-checks")]
     pub sanity_headers_out: Vec<Header>,
     pub body: RequestBody,
-    /// The response headers were given to ModSecurity.
-    pub response_headers_processed: bool,
+    pub response: Response,
     /// The transaction was logged (early, on an intervention).
     pub logged: bool,
     /// An intervention ended the request: ModSecurity is not asked about
@@ -52,43 +51,40 @@ pub struct Ctx {
     /// One of them was not a redirect: `deny`, `drop`, a `block` that is
     /// one of those, or a body limit that rejects (`$modsecurity_deny`).
     pub denied: bool,
-    /// The last intervention applied is a redirect, whose `Location` the
-    /// response has.
-    pub redirect: bool,
-    /// The response ModSecurity saw the headers of has a body (it is not
-    /// the one of a `HEAD`, nor a 204, a 304 or a 101), as the header
-    /// filter saw it: a `post_action` changes the request before the log
-    /// phase.
-    pub response_has_body: bool,
-    /// The response body phase ran: what comes after the last buffer of
-    /// the response is not given to ModSecurity.
-    pub response_body_processed: bool,
     /// The request phases run in the precontent phase: the access phase
     /// ended before this module's handler (see `access::precontent`).
     pub access_fallback: bool,
-    /// Whether the response is held back until its body is inspected.
-    pub hold: Hold,
 }
 
+/// How far ModSecurity is with the response.
+///
 /// A response whose body the rules inspect is not sent as it comes: its
 /// head and its body are held until the response body phase has run, so
 /// that a rule of that phase can still refuse it with a status of its own.
 /// (Passed on as it came, all but its last piece was with the client when
 /// the rules saw it.)
 #[derive(Debug, Default)]
-pub enum Hold {
-    /// The response is passed on as it comes: its body is not inspected,
-    /// or it has none.
+pub enum Response {
+    /// It has seen nothing of one.
     #[default]
-    No,
-    /// The head is not sent, and this is the body so far.
+    NotSeen,
+    /// It has seen the head, and the response is passed on as it comes:
+    /// its body is not inspected, or it has none (`has_body`: it is not
+    /// the response to a `HEAD`, nor a 204, a 304 or a 101, as the header
+    /// filter saw it; a `post_action` changes the request before the log
+    /// phase). Also the response that took the place of one that was held
+    /// (an error of nginx, the status of an intervention), of which
+    /// nothing is kept. The response body phase runs at the end of the
+    /// body.
+    Passing { has_body: bool },
+    /// It has seen the head, which is not sent, and this is the body so
+    /// far.
     Holding(Vec<u8>),
-    /// The head and the body are with nginx, which reads the body from
-    /// here until the request is over: it is not touched again.
-    Released(Vec<u8>),
-    /// Another response took the place of the one held (an error of
-    /// nginx, the status of an intervention): what was held is dropped.
-    Abandoned,
+    /// The response body phase ran: what comes after the last buffer of
+    /// the response is not given to ModSecurity. With what was held, if
+    /// the response was: once it is released, nginx reads the body from
+    /// here until the request is over, and it is not touched again.
+    Inspected(Vec<u8>),
 }
 
 /// Where the request body is (`body_requested`, `waiting_more_body` and
@@ -226,8 +222,8 @@ pub fn finalize_from_filter(request: &mut Request<'_>, rc: ngx_int_t) -> ngx_int
 
 /// Ends the request from one of this module's filters with the status of
 /// an intervention, which [`crate::intervention::process_intervention`]
-/// just gave: its page, or with `redirect` ([`Ctx::redirect`]) the
-/// redirect whose `Location` the response has (it is kept).
+/// just gave: its page, or with `redirect` the redirect whose `Location`
+/// the response has (it is kept).
 pub fn finalize_intervention_from_filter(request: &mut Request<'_>, redirect: bool, status: ngx_int_t) -> ngx_int_t {
     // nginx closes the connection of a request that a filter ended
     // (`ngx_http_finalize_request`, for `r->filter_finalize`), after a
@@ -320,15 +316,11 @@ impl Ctx {
             #[cfg(feature = "sanity-checks")]
             sanity_headers_out: Vec::with_capacity(12),
             body: RequestBody::NotRequested,
-            response_headers_processed: false,
+            response: Response::NotSeen,
             logged: false,
-            hold: Hold::No,
             intervention_triggered: false,
             disrupted: false,
             denied: false,
-            redirect: false,
-            response_has_body: false,
-            response_body_processed: false,
             access_fallback: false,
         })
     }
@@ -375,7 +367,7 @@ impl Ctx {
         let rules = loc_conf(request).and_then(|conf| conf.rules.built());
         rules.is_some_and(|rules| !ptr::eq(rules, self.rules))
             && !self.intervention_triggered
-            && !self.response_headers_processed
+            && matches!(self.response, Response::NotSeen)
             && !request.header_sent()
     }
 

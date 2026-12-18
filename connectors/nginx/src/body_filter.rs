@@ -5,7 +5,7 @@ use nginx_sys::{
     ngx_http_top_body_filter, ngx_int_t, ngx_uint_t,
 };
 
-use crate::context::{Ctx, Hold, finalize_from_filter, finalize_intervention_from_filter};
+use crate::context::{Ctx, Response, finalize_from_filter, finalize_intervention_from_filter};
 use crate::header_filter::next_header_filter;
 use crate::intervention::{Intervention, process_intervention};
 use crate::nginx::{Buffers, Request, catch_panic, consume};
@@ -50,13 +50,14 @@ enum Outcome {
     /// End the request without a response: its head is out already, so
     /// nginx closes the connection and the client sees a body cut short.
     Abort,
-    /// Nothing: the response is held ([`Hold`]), and the chain was kept.
+    /// Nothing: the response is held ([`Response::Holding`]), and the
+    /// chain was kept.
     Held,
     /// Send the response that was held, to which the chain was the last
     /// to be added; `last`: its body ends there.
     Release { last: bool },
-    /// End the request with the status of an intervention, a redirect or
-    /// not ([`Ctx::redirect`]), in the place of the response that was
+    /// End the request with the status of an intervention
+    /// ([`Intervention::Status`]), in the place of the response that was
     /// held.
     Refuse { status: ngx_int_t, redirect: bool },
 }
@@ -84,7 +85,7 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
         // request; once the headers are sent, nginx closes the connection,
         // as for one after the last buffer below.
         match process_intervention(ctx, request, false) {
-            Intervention::Status(status) => return Outcome::Finalize(status),
+            Intervention::Status { status, .. } => return Outcome::Finalize(status),
             Intervention::HeadersSent => return Outcome::Abort,
             Intervention::None => {}
         }
@@ -93,13 +94,13 @@ fn inspect_body(request: &Request<'_>, ctx: &mut Ctx, buffers: Buffers<'_>) -> O
         // a subrequest, which this filter passes on untouched.
         if buffer.last {
             ctx.transaction.process_response_body();
-            ctx.response_body_processed = true;
+            ctx.response = Response::Inspected(Vec::new());
 
             // The body is passed on as nginx produced it: it is not replaced
             // with ModSecurity's copy (nor its length adjusted, as
             // `xslt_body_filter()` would do).
             match process_intervention(ctx, request, false) {
-                Intervention::Status(status) => return Outcome::Return(status),
+                Intervention::Status { status, .. } => return Outcome::Return(status),
                 Intervention::HeadersSent => return Outcome::Abort,
                 Intervention::None => {}
             }
@@ -164,8 +165,8 @@ unsafe fn body_filter(request: &mut Request<'_>, input: *mut ngx_chain_t) -> ngx
 /// # Safety
 /// `input` must be the non-null chain the filter was called with.
 unsafe fn inspect(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_t) -> Outcome {
-    let holding = matches!(ctx.hold, Hold::Holding(_));
-    if !holding && (ctx.intervention_triggered || ctx.response_body_processed) {
+    let holding = matches!(ctx.response, Response::Holding(_));
+    if !holding && (ctx.intervention_triggered || matches!(ctx.response, Response::Inspected(_))) {
         return Outcome::Pass;
     }
     #[cfg(feature = "sanity-checks")]
@@ -180,7 +181,7 @@ unsafe fn inspect(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_t)
     inspect_body(request, ctx, unsafe { Buffers::new(input) })
 }
 
-/// The body filter for a response that is held ([`Hold`]): gives `input`
+/// The body filter for a response that is held ([`Response::Holding`]): gives `input`
 /// to ModSecurity and keeps it. Once the response body phase has run (at
 /// the end of the body, or when ModSecurity has all it takes of it: a
 /// body over `SecResponseBodyLimit` that is not rejected), the head and
@@ -204,11 +205,11 @@ unsafe fn hold_body(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_
             request.log().error(NGX_LOG_ERR as ngx_uint_t, message);
             return Outcome::Finalize(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
         }
-        if !ctx.response_body_processed {
+        if let Response::Holding(_) = ctx.response {
             ctx.transaction.append_response_body(buffer.data);
             // The body limit, with `Reject` and the rule engine on.
-            if let Some(status) = process_intervention(ctx, request, false).status() {
-                return refuse(ctx, status);
+            if let Intervention::Status { status, redirect } = process_intervention(ctx, request, false) {
+                return refuse(ctx, status, redirect);
             }
             // Past the limit the rules get no more of the body, with
             // `ProcessPartial` and with a `Reject` that only detects:
@@ -216,13 +217,16 @@ unsafe fn hold_body(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_
             // and the client waiting for it, for nothing.
             if buffer.last || ctx.transaction.response_body_limit_reached() {
                 ctx.transaction.process_response_body();
-                ctx.response_body_processed = true;
-                if let Some(status) = process_intervention(ctx, request, false).status() {
-                    return refuse(ctx, status);
+                if let Response::Holding(held) = core::mem::take(&mut ctx.response) {
+                    ctx.response = Response::Inspected(held);
+                }
+                if let Intervention::Status { status, redirect } = process_intervention(ctx, request, false) {
+                    return refuse(ctx, status, redirect);
                 }
             }
         }
-        if let Hold::Holding(held) = &mut ctx.hold {
+        // What is held is sent in one piece, with the rest of this chain.
+        if let Response::Holding(held) | Response::Inspected(held) = &mut ctx.response {
             held.extend_from_slice(buffer.data);
         }
         last |= buffer.last;
@@ -231,36 +235,37 @@ unsafe fn hold_body(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_
     // SAFETY: the chain of this call, which is not passed on.
     unsafe { consume(input) };
 
-    if !ctx.response_body_processed {
-        return Outcome::Held;
+    match ctx.response {
+        Response::Holding(_) => Outcome::Held,
+        _ => Outcome::Release { last },
     }
-    if let Hold::Holding(held) = core::mem::take(&mut ctx.hold) {
-        ctx.hold = Hold::Released(held);
-    }
-    Outcome::Release { last }
 }
 
 /// A response that is held gets the status of an intervention in its
 /// place: the client has nothing of it yet, so it gets that status and
 /// its page (or the redirect), and none of what was held.
-fn refuse(ctx: &mut Ctx, status: ngx_int_t) -> Outcome {
-    ctx.hold = Hold::Abandoned;
+fn refuse(ctx: &mut Ctx, status: ngx_int_t, redirect: bool) -> Outcome {
+    ctx.response = match ctx.response {
+        Response::Inspected(_) => Response::Inspected(Vec::new()),
+        _ => Response::Passing { has_body: true },
+    };
     ctx.intervention_triggered = true;
-    Outcome::Refuse { status, redirect: ctx.redirect }
+    Outcome::Refuse { status, redirect }
 }
 
-/// Sends the response that was held ([`Hold::Released`]): the head, then
-/// the body, which ends there with `last`.
+/// Sends the response that was held, now that the rules have seen its
+/// body ([`Response::Inspected`]): the head, then the body, which ends
+/// there with `last`.
 fn release(request: &mut Request<'_>, last: bool) -> ngx_int_t {
     let rc = next_header_filter(request);
     if rc == nginx_sys::NGX_ERROR as ngx_int_t || rc > nginx_sys::NGX_OK as ngx_int_t {
         return rc;
     }
     let chain = match Ctx::of(request) {
-        Some((Ctx { hold: Hold::Released(held), .. }, _)) if held.is_empty() && !last => return rc,
-        // SAFETY: `Hold::Released` is not written again, and the context
-        // it is in lives until the request pool is destroyed.
-        Some((Ctx { hold: Hold::Released(held), .. }, request)) => unsafe { request.memory_chain(held, last) },
+        Some((Ctx { response: Response::Inspected(held), .. }, _)) if held.is_empty() && !last => return rc,
+        // SAFETY: what `Response::Inspected` has is not written again, and
+        // the context it is in lives until the request pool is destroyed.
+        Some((Ctx { response: Response::Inspected(held), .. }, request)) => unsafe { request.memory_chain(held, last) },
         _ => None,
     };
     match chain {

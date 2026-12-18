@@ -6,8 +6,8 @@ use nginx_sys::{
     ngx_int_t,
 };
 
-use crate::context::{Ctx, Hold, finalize_from_filter, finalize_intervention_from_filter};
-use crate::intervention::process_intervention;
+use crate::context::{Ctx, Response, finalize_from_filter, finalize_intervention_from_filter};
+use crate::intervention::{Intervention, process_intervention};
 use crate::nginx::{Framing, Request, catch_panic};
 
 static mut NGX_HTTP_NEXT_HEADER_FILTER: ngx_http_output_header_filter_pt = None;
@@ -108,10 +108,8 @@ pub(crate) fn next_header_filter(request: &mut Request<'_>) -> ngx_int_t {
 }
 
 /// Gives the response headers and status to ModSecurity and runs its
-/// response headers phase. `Some(status)`: the request ends with it.
-fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
-    ctx.response_headers_processed = true;
-
+/// response headers phase: the intervention that comes of it.
+fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Intervention {
     // Not every header is in the list of response headers: nginx keeps some
     // as fields of `headers_out`, and `ngx_http_header_filter`, which writes
     // the response head straight to the write filter, generates others.
@@ -132,9 +130,9 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
 
     ctx.transaction.process_response_headers(u16::try_from(request.response_status()).unwrap_or(0), version);
     // Also for the response of an `error_page` (see the access handler).
-    let status = process_intervention(ctx, request, false).status();
+    let intervention = process_intervention(ctx, request, false);
 
-    if status.is_none() && ctx.transaction.response_body_is_inspected() {
+    if intervention.status().is_none() && ctx.transaction.response_body_is_inspected() {
         // The body filter is given the body in memory. Only for a body
         // the rules inspect: any other file is nginx's to send as it does
         // best (`sendfile`). (Before, every response of a request that is
@@ -148,7 +146,7 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Option<ngx_int_t> {
         // in two ranges of one.
         request.send_no_ranges();
     }
-    status
+    intervention
 }
 
 /// The header filter.
@@ -172,10 +170,10 @@ pub unsafe extern "C" fn ngx_http_modsecurity_header_filter(r: *mut ngx_http_req
 enum Head {
     /// Pass it to the next filter.
     Pass,
-    /// Keep it until the body is inspected ([`Hold`]).
+    /// Keep it until the body is inspected ([`Response::Holding`]).
     Hold,
-    /// End the request with the status of an intervention, a redirect or
-    /// not ([`Ctx::redirect`]).
+    /// End the request with the status of an intervention
+    /// ([`Intervention::Status`]).
     Refuse { status: ngx_int_t, redirect: bool },
 }
 
@@ -202,25 +200,26 @@ fn header_filter(request: &mut Request<'_>) -> ngx_int_t {
 /// Gives the head of the response to ModSecurity, when it is the response
 /// the transaction inspects.
 fn inspect_head(request: &Request<'_>, ctx: &mut Ctx) -> Head {
-    if ctx.intervention_triggered || ctx.response_headers_processed {
+    if ctx.intervention_triggered || !matches!(ctx.response, Response::NotSeen) {
         // A second head for the request: nginx answers with an error in
         // the place of the response that is held.
-        if matches!(ctx.hold, Hold::Holding(_)) {
-            ctx.hold = Hold::Abandoned;
+        if matches!(ctx.response, Response::Holding(_)) {
+            ctx.response = Response::Passing { has_body: true };
         }
         return Head::Pass;
     }
 
-    if let Some(status) = inspect_headers(request, ctx) {
-        return Head::Refuse { status, redirect: ctx.redirect };
+    ctx.response = Response::Passing { has_body: false };
+    if let Intervention::Status { status, redirect } = inspect_headers(request, ctx) {
+        return Head::Refuse { status, redirect };
     }
-
-    ctx.response_has_body = !request.response_has_no_body();
+    let has_body = !request.response_has_no_body();
+    ctx.response = Response::Passing { has_body };
 
     // A response whose body the rules inspect is held until they have: the
-    // head is not passed on now, the body filter does it (`Hold`).
-    if ctx.transaction.response_body_is_inspected() && ctx.response_has_body {
-        ctx.hold = Hold::Holding(Vec::new());
+    // head is not passed on now, the body filter does it.
+    if ctx.transaction.response_body_is_inspected() && has_body {
+        ctx.response = Response::Holding(Vec::new());
         return Head::Hold;
     }
 
