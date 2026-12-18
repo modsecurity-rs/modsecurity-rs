@@ -533,8 +533,27 @@ the rules are configured to inspect.
   comes. With `Reject`, a body over the limit is refused with the status
   of the engine's intervention and none of the body (before: the client
   had the body up to the limit).
+- **A `Reject` that only detects ends the hold at the limit too
+  (2026-12-18).** *Before (from 2026-12-11):* with `SecRuleEngine
+  DetectionOnly` and `Reject` (which is also the action when none is
+  set), a body over the limit is not rejected, the engine keeps it up to
+  the limit, and the connector went on holding: the whole response was
+  copied to memory and the client got its first byte when the backend
+  had sent the last, whatever the length (a download of gigabytes, a
+  stream without an end). The same with `SecRuleEngine Off`, where no
+  rule runs at all. *Now:* the hold ends when the transaction takes no
+  more of the body (`Transaction::response_body_limit_reached`): phase 4
+  runs on the part that was kept, as with `ProcessPartial`, and the rest
+  passes as it comes. With the rule engine off the response is not held
+  and keeps its ranges (`Transaction::response_body_is_inspected` is
+  false). The rules see the same bytes as before; those of phase 4 run
+  at the limit and no longer at the end of the body. Tests:
+  `test/nginx/bypass.sh` ("limit, DetectionOnly: ...", "rule engine off:
+  the response is not held"),
+  `transaction::response::tests::what_a_server_holds_a_response_for`.
 - **What it costs.** A copy of the body in memory, at most
-  `SecResponseBodyLimit` (512 KB by default) and one buffer for each
+  `SecResponseBodyLimit` (512 KB by default; `SecResponseBodyLimit 0` is
+  no limit, for the hold as for the engine) and one buffer for each
   response that is held, and the client gets its first byte when the
   rules have seen the last one. `test/benchmark/run_nginx.sh` (CRS PL1,
   a page of 600 bytes that is held, 5 rounds interleaved with the commit

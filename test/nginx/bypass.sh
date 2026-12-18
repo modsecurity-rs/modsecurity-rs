@@ -224,6 +224,17 @@ http {
                                SecResponseBodyLimitAction Reject';
             proxy_pass http://be;
         }
+        location /limit-detect/ {
+            modsecurity_rules 'SecRuleEngine DetectionOnly
+                               SecResponseBodyLimit 1000';
+            proxy_buffering off;
+            proxy_pass http://be;
+        }
+        location /engine-off/ {
+            modsecurity_rules 'SecRuleEngine Off';
+            proxy_buffering off;
+            proxy_pass http://be;
+        }
         location /static/ { sendfile off; }
         location /static-sendfile/ { sendfile on; alias $work/html/static/; }
         location /static-aio/ { aio threads; sendfile off; alias $work/html/static/; }
@@ -275,6 +286,12 @@ if grep -a 'ModSecurity: Access denied' "$work/logs/error.log" | grep -a -q '/pl
     echo "ok     a response the backend cut short: the response body phase ran on what came"
 else
     echo "FAIL   a response the backend cut short: no line of the response body phase in the error log"
+    status=1
+fi
+if grep -a 'ModSecurity: Warning' "$work/logs/error.log" | grep -a -q '/limit-detect/secret-body'; then
+    echo "ok     limit, DetectionOnly: the response body phase ran on what the rules kept"
+else
+    echo "FAIL   limit, DetectionOnly: no line of the response body phase in the error log"
     status=1
 fi
 if grep -a -E '\[(alert|emerg)\]|panicked|SIGSEGV|exited on signal' "$work/logs/error.log" | head -5 | grep -a .; then

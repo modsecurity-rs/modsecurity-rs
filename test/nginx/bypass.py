@@ -111,6 +111,19 @@ class Backend(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
             self.close_connection = True
             return None
+        if name.endswith("/slow"):
+            # The start of a body, and its end three seconds later.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            try:
+                self.wfile.write(b"z" * 4000)
+                self.wfile.flush()
+                time.sleep(3)
+                self.wfile.write(b"\nthe end\n")
+            except OSError:
+                pass
+            return None
         if name.endswith("/big-ok"):
             # Without a length, in pieces.
             self.send_response(200)
@@ -250,6 +263,37 @@ def exchange(port, request, wait=5.0, pause_before=None):
     finally:
         s.close()
     return data
+
+
+def starts_within(port, request, seconds):
+    """Sends `request` and reads for `seconds`: what came by then, and the
+    whole of what came once the server closed."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=10)
+    first = b""
+    try:
+        s.sendall(request)
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            s.settimeout(max(until - time.monotonic(), 0.01))
+            try:
+                chunk = s.recv(65536)
+            except socket.timeout:
+                break
+            if not chunk:
+                return first, first
+            first += chunk
+        data = first
+        s.settimeout(10)
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    except OSError:
+        data = first
+    finally:
+        s.close()
+    return first, data
 
 
 def until_closed(port, request, wait=4.0):
@@ -872,6 +916,26 @@ def held_cases(run):
     token = run.token()
     response = Response(exchange(run.port, get("limit-reject", "x", token)))
     run.report("limit, Reject: a body within the limit passes", response.status == 200 and response.text.endswith(b"ok\n"), f"status {response.status}")
+
+    # A response is held only as long as the rules take more of its body.
+    # The backend sends 4000 bytes and the rest three seconds later: with
+    # a limit of 1000 bytes that only detects (`Reject` rejects nothing
+    # without the rule engine `On`), and with the rule engine off, the
+    # client has the start of the body long before its end.
+    for location, name in [
+        ("limit-detect", "limit, DetectionOnly: a body over the limit is not held to its end"),
+        ("engine-off", "rule engine off: the response is not held"),
+    ]:
+        token = run.token()
+        first, raw = starts_within(run.port, get(location, "slow", token), 1.5)
+        response = Response(raw)
+        ok = b"zzzz" in first and response.status == 200 and response.body == b"z" * 4000 + b"\nthe end\n"
+        run.report(name, ok, f"status {response.status}, {len(first)} bytes in 1.5 s, {len(response.body)} bytes of body")
+    # What the rules detect in the part they keep is still logged
+    # (test/nginx/bypass.sh reads the error log).
+    token = run.token()
+    response = Response(exchange(run.port, get("limit-detect", "secret-body", token)))
+    run.report("limit, DetectionOnly: a refused text passes", response.status == 200 and SECRET_BODY in response.body, f"status {response.status}")
 
 
 def main():

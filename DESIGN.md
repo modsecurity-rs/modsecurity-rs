@@ -440,6 +440,9 @@ libfuzzy only with the `compare-libfuzzy` feature.
 
 Newest first. Only names of the `modsecurity` crate's public API.
 
+- 2026-12-18: `Transaction::response_body_is_inspected` is false with the
+  rule engine off (no rule gets the body), and
+  `Transaction::response_body_limit_reached` is public.
 - 2026-12-18: `RulesBuilder::declare_tx_vars` is gone: nothing needs to
   know which `TX` keys a connector sets (`Transaction::set_tx_var`).
 - 2026-12-15: `RulesSet` is gone. `RulesBuilder` loads, merges built

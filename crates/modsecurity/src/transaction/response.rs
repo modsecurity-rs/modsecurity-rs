@@ -53,13 +53,14 @@ impl Transaction<'_> {
     }
 
     /// Whether the rules of phase 4 will have the body of this response:
-    /// with `SecResponseBodyAccess On` and a content type of
-    /// `SecResponseBodyMimeType`. Only such a body is kept when it is
-    /// appended. For a connector, once the response headers are given: a
-    /// body that is inspected has to come whole (not as the ranges a
-    /// client asks for).
+    /// with a rule engine that is not off, `SecResponseBodyAccess On` and
+    /// a content type of `SecResponseBodyMimeType`. Only such a body is
+    /// kept when it is appended. For a connector, once the response
+    /// headers are given: a body that is inspected has to come whole (not
+    /// as the ranges a client asks for), and one that is not can be sent
+    /// as it comes.
     pub fn response_body_is_inspected(&self) -> bool {
-        self.response_body_access() && self.response_type_is_listed()
+        self.rules_run() && self.response_body_access() && self.response_type_is_listed()
     }
 
     /// Phase 4: runs the response body rules, with the response body when
@@ -150,8 +151,11 @@ impl Transaction<'_> {
     }
 
     /// Whether the response body went past `SecResponseBodyLimit`: no
-    /// more of it is kept for the rules.
-    pub(crate) fn response_body_limit_reached(&self) -> bool {
+    /// more of it is kept for the rules, whatever
+    /// `SecResponseBodyLimitAction` says, so a connector that holds the
+    /// response until the rules have seen its body need not hold the
+    /// rest.
+    pub fn response_body_limit_reached(&self) -> bool {
         self.body.response_over_limit
     }
 
@@ -348,6 +352,39 @@ mod tests {
         }
         t.process_response_body();
         (request, t.response_body_length(), t.intervention().map(|i| i.status))
+    }
+
+    /// What a server that holds a response until the rules have seen its
+    /// body goes by: a body is inspected only when rules run, and past the
+    /// limit no more of it is taken, whatever the limit action and the
+    /// rule engine. (The body of a response was said to be inspected with
+    /// the rule engine off.)
+    #[test]
+    fn what_a_server_holds_a_response_for() {
+        let ms = ModSecurity::new();
+        let run = |config: &str| {
+            let mut rules = RulesBuilder::new();
+            rules.load(&format!("SecResponseBodyAccess On\nSecResponseBodyLimit 10\n{config}\n")).unwrap();
+            let rules = rules.build();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.add_response_header(b"Content-Type", b"text/plain");
+            t.process_response_headers(200, "HTTP 1.1");
+            let inspected = t.response_body_is_inspected();
+            t.append_response_body(b"0123456789");
+            let at_the_limit = t.response_body_limit_reached();
+            t.append_response_body(b"a");
+            (inspected, at_the_limit, t.response_body_limit_reached(), t.response_body().len())
+        };
+        for config in [
+            "SecRuleEngine On",
+            "SecRuleEngine DetectionOnly",
+            "SecRuleEngine DetectionOnly\nSecResponseBodyLimitAction Reject",
+            "SecRuleEngine On\nSecResponseBodyLimitAction ProcessPartial",
+            "SecRuleEngine DetectionOnly\nSecResponseBodyLimitAction ProcessPartial",
+        ] {
+            assert_eq!(run(config), (true, false, true, 10), "{config}");
+        }
+        assert_eq!(run("SecRuleEngine Off"), (false, false, false, 0));
     }
 
     /// A limit that is not set is the default of ModSecurity v2 (128 MB

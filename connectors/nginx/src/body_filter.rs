@@ -167,10 +167,10 @@ unsafe fn body_filter(request: &Request<'_>, input: *mut ngx_chain_t) -> ngx_int
 
 /// The body filter for a response that is held ([`Hold`]): gives `input`
 /// to ModSecurity and keeps it. Once the response body phase has run (at
-/// the end of the body, or when ModSecurity has all it takes of it:
-/// `SecResponseBodyLimit` with `ProcessPartial`), the head and what was
-/// kept go to the next filters, or the status of an intervention does in
-/// their place.
+/// the end of the body, or when ModSecurity has all it takes of it: a
+/// body over `SecResponseBodyLimit` that is not rejected), the head and
+/// what was kept go to the next filters, or the status of an intervention
+/// does in their place.
 ///
 /// # Safety
 /// `input` must be the non-null chain the filter was called with.
@@ -179,12 +179,16 @@ unsafe fn hold_body(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_
     // SAFETY: nginx's chain, unchanged until it is consumed below.
     for buffer in unsafe { Buffers::new(input) } {
         if !ctx.response_body_processed {
-            let whole = ctx.transaction.append_response_body(buffer.data);
-            // The body limit, with `Reject`.
+            ctx.transaction.append_response_body(buffer.data);
+            // The body limit, with `Reject` and the rule engine on.
             if let Some(status) = process_intervention(ctx, request, false).status() {
                 return refuse(request, ctx, status);
             }
-            if buffer.last || !whole {
+            // Past the limit the rules get no more of the body, with
+            // `ProcessPartial` and with a `Reject` that only detects:
+            // holding the rest would keep a body of any length in memory,
+            // and the client waiting for it, for nothing.
+            if buffer.last || ctx.transaction.response_body_limit_reached() {
                 ctx.transaction.process_response_body();
                 ctx.response_body_processed = true;
                 if let Some(status) = process_intervention(ctx, request, false).status() {
