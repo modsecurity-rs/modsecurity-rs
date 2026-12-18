@@ -48,10 +48,9 @@ fn request_read(request: &mut Request<'_>) {
 }
 
 /// Applies a pending intervention ([`process_intervention`]): the status
-/// it ends the access phase with, if any, which the context then records.
+/// it ends the access phase with, if any.
 fn intervene(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Option<ngx_int_t> {
-    let intervention = process_intervention(ctx, request, early_log);
-    ctx.triggered(intervention)
+    process_intervention(ctx, request, early_log).status()
 }
 
 /// Connection, URI and request header processing (done once, when the
@@ -98,7 +97,7 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
     // answered with before this handler ran (a `return`, a location with
     // `modsecurity off`) is a request to its location like any other. The
     // page of an intervention does not come here again: its transaction
-    // has `intervention_triggered`.
+    // has ended ([`Ctx::ended`]).
     intervene(ctx, request, true)
 }
 
@@ -115,7 +114,7 @@ fn next_step(ctx: &Ctx) -> Next {
     match ctx.body {
         RequestBody::Unreadable => Next::Return(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
         RequestBody::Inspected => Next::Return(NGX_DECLINED as ngx_int_t),
-        _ if ctx.intervention_triggered => Next::Return(NGX_DECLINED as ngx_int_t),
+        _ if ctx.ended.is_some() => Next::Return(NGX_DECLINED as ngx_int_t),
         // While nginx reads the body, only the handler it calls at the end
         // of the body runs the phases again, and that handler says `Read`
         // first. Here with `Reading`, or after `Failed`, nginx has given
@@ -271,7 +270,7 @@ fn request_phases(request: &mut Request<'_>, fallback: bool) -> ngx_int_t {
         // ModSecurity disrupted does not go there: that location's backend
         // would get the headers and the body the rules refused. nginx
         // writes nothing for the status (the response is over).
-        if request.post_action() && ctx.disrupted {
+        if request.post_action() && ctx.ended.is_some() {
             return NGX_HTTP_FORBIDDEN as ngx_int_t;
         }
 

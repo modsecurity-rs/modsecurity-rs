@@ -4,7 +4,7 @@
 //! | variable | value |
 //! |---|---|
 //! | `$modsecurity_intervention` | `1` when ModSecurity interrupted the request with a disruptive action (`deny`, `drop`, `redirect`, a `block` that is one of those, a body limit that rejects), else `0` |
-//! | `$modsecurity_deny` | as `$modsecurity_intervention`, without `redirect` |
+//! | `$modsecurity_deny` | as `$modsecurity_intervention`, without a `redirect` that was sent |
 //! | `$modsecurity_triggered_rules` | the ids of the rules that matched and were logged, in the order they first matched, separated by commas; `-` when there are none |
 //! | `$modsecurity_triggered_tags` | the tags of those rules (macros expanded), each once, in the order they first come, separated by commas; `-` when there are none |
 //! | `$modsecurity_tx_<key>` | the value of `TX:<key>` (keys ignore case); not found (`-` in a log) when it is not set |
@@ -22,7 +22,7 @@ use nginx_sys::{
     ngx_http_request_t, ngx_http_variable_value_t, ngx_int_t, ngx_str_t, ngx_uint_t,
 };
 
-use crate::context::Ctx;
+use crate::context::{Ctx, Ended};
 use crate::nginx::{Request, catch_panic};
 
 /// A variable handler, as nginx calls it.
@@ -124,13 +124,13 @@ unsafe extern "C" fn intervention(
     _: usize,
 ) -> ngx_int_t {
     // SAFETY: called by nginx.
-    unsafe { get(r, v, "$modsecurity_intervention", |ctx| flag(ctx.is_some_and(|ctx| ctx.disrupted))) }
+    unsafe { get(r, v, "$modsecurity_intervention", |ctx| flag(ctx.is_some_and(|ctx| ctx.ended.is_some()))) }
 }
 
 /// `$modsecurity_deny`
 unsafe extern "C" fn deny(r: *mut ngx_http_request_t, v: *mut ngx_http_variable_value_t, _: usize) -> ngx_int_t {
     // SAFETY: called by nginx.
-    unsafe { get(r, v, "$modsecurity_deny", |ctx| flag(ctx.is_some_and(|ctx| ctx.denied))) }
+    unsafe { get(r, v, "$modsecurity_deny", |ctx| flag(ctx.is_some_and(|ctx| ctx.ended == Some(Ended::Denied)))) }
 }
 
 /// `$modsecurity_triggered_rules`

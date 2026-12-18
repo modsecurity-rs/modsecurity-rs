@@ -301,7 +301,9 @@ none.
 
 modsecurity_deny
 ----------------
-As `$modsecurity_intervention`, except that a `redirect` gives `0`.
+As `$modsecurity_intervention`, except that a `redirect` gives `0`. A
+redirect that could not be sent (its URL has a line end in it, and the
+request is answered 500) gives `1`.
 
 modsecurity_triggered_rules
 ---------------------------

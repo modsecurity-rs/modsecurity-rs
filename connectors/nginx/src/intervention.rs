@@ -2,7 +2,7 @@
 
 use nginx_sys::{NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_LOG_ERR, ngx_int_t, ngx_uint_t};
 
-use crate::context::{Ctx, loc_conf};
+use crate::context::{Ctx, Ended, loc_conf};
 use crate::nginx::Request;
 
 /// What a pending intervention of ModSecurity asks of the request.
@@ -28,13 +28,10 @@ impl Intervention {
     }
 }
 
-/// The pending intervention of the transaction, if any: recorded for the
-/// variables and written to the error log, whether or not it can still be
-/// applied (the log phase takes it only for that).
-pub fn take_intervention(ctx: &mut Ctx, request: &Request<'_>) -> Option<modsecurity::Intervention> {
+/// The pending intervention of the transaction, if any, written to the
+/// error log.
+fn take_intervention(ctx: &mut Ctx, request: &Request<'_>) -> Option<modsecurity::Intervention> {
     let it = ctx.transaction.intervention()?;
-    ctx.disrupted = true;
-    ctx.denied |= it.url.is_none();
 
     // `modsecurity_use_error_log off` keeps the intervention out of the
     // nginx error log, and so does `nolog` in the rule that interrupted:
@@ -45,26 +42,44 @@ pub fn take_intervention(ctx: &mut Ctx, request: &Request<'_>) -> Option<modsecu
     Some(it)
 }
 
+/// Takes a pending intervention that comes when the response is over (the
+/// log phase): it is written to the error log and recorded for the
+/// variables, and nothing else can be done with it.
+pub fn record_intervention(ctx: &mut Ctx, request: &Request<'_>) {
+    if let Some(it) = take_intervention(ctx, request) {
+        ctx.ended = Some(if it.url.is_some() { Ended::Redirected } else { Ended::Denied });
+    }
+}
+
 /// Applies a pending intervention to the request
-/// (`ngx_http_modsecurity_process_intervention`).
+/// (`ngx_http_modsecurity_process_intervention`), and records how it ends
+/// the request ([`Ctx::ended`]).
 ///
 /// With `early_log`, the transaction is logged right away when the
-/// intervention has a status other than 200 and no redirection: nginx may
-/// not reach the log phase for it.
+/// intervention has no redirection: nginx may not reach the log phase for
+/// it.
 pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Intervention {
-    let error = Intervention::Status { status: NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t, redirect: false };
     let Some(it) = take_intervention(ctx, request) else {
         return Intervention::None;
     };
+    let intervention = apply(ctx, request, &it, early_log);
+    ctx.ended = Some(match intervention {
+        Intervention::Status { redirect: true, .. } => Ended::Redirected,
+        _ => Ended::Denied,
+    });
+    intervention
+}
+
+/// What `it` asks of the request, with what is done for it at once: the
+/// `Location` of a redirect, the status for the audit log.
+fn apply(ctx: &mut Ctx, request: &Request<'_>, it: &modsecurity::Intervention, early_log: bool) -> Intervention {
+    let error = Intervention::Status { status: NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t, redirect: false };
     let Some(conf) = loc_conf(request) else {
         return error;
     };
 
     // The C connector reads the url as a C string: up to its first NUL.
-    let url = it.url.as_deref().map(crate::nginx::c_str);
-    let status = it.status;
-
-    if let Some(url) = url {
+    if let Some(url) = it.url.as_deref().map(crate::nginx::c_str) {
         // nginx writes the `Location` as it is given: a line end in it
         // would be the end of the header, and what follows a header of the
         // client's making (`redirect:/login?next=%{ARGS.next}`).
@@ -83,24 +98,23 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
         };
         #[cfg(feature = "sanity-checks")]
         crate::header_filter::store_header(ctx, _location.0, _location.1);
-        return Intervention::Status { status: status as ngx_int_t, redirect: true };
+        return Intervention::Status { status: it.status as ngx_int_t, redirect: true };
     }
 
-    if status != 200 {
-        // Records the status for the audit log, which would otherwise lack
-        // it when, for example, an `error_page` redirect follows. The rest of
-        // that response, such as its headers, still does not reach it.
-        ctx.transaction.update_status_code(status);
-
-        if early_log {
-            ctx.transaction.process_logging();
-            ctx.logged = true;
-        }
-
-        if request.header_sent() {
-            return Intervention::HeadersSent;
-        }
-        return Intervention::Status { status: status as ngx_int_t, redirect: false };
+    // An intervention without a redirection has a status of its own: the
+    // engine gives a `deny` with `status:200` a 403, as one without a
+    // status. (The C module takes a 200 for no intervention.)
+    //
+    // The status is recorded for the audit log, which would otherwise lack
+    // it when, for example, an `error_page` redirect follows. The rest of
+    // that response, such as its headers, still does not reach it.
+    ctx.transaction.update_status_code(it.status);
+    if early_log {
+        ctx.transaction.process_logging();
+        ctx.logged = true;
     }
-    Intervention::None
+    if request.header_sent() {
+        return Intervention::HeadersSent;
+    }
+    Intervention::Status { status: it.status as ngx_int_t, redirect: false }
 }

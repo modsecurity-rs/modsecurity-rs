@@ -200,7 +200,7 @@ fn header_filter(request: &mut Request<'_>) -> ngx_int_t {
 /// Gives the head of the response to ModSecurity, when it is the response
 /// the transaction inspects.
 fn inspect_head(request: &Request<'_>, ctx: &mut Ctx) -> Head {
-    if ctx.intervention_triggered || !matches!(ctx.response, Response::NotSeen) {
+    if ctx.ended.is_some() || !matches!(ctx.response, Response::NotSeen) {
         // A second head for the request: nginx answers with an error in
         // the place of the response that is held.
         if matches!(ctx.response, Response::Holding(_)) {
@@ -210,10 +210,10 @@ fn inspect_head(request: &Request<'_>, ctx: &mut Ctx) -> Head {
     }
 
     ctx.response = Response::Passing { has_body: false };
+    // The page nginx sends in the place of a response that is refused is
+    // the site's answer, and no response for the rules: the request has
+    // ended ([`Ctx::ended`]).
     if let Intervention::Status { status, redirect } = inspect_headers(request, ctx) {
-        // The page nginx sends in its place is the site's answer, and no
-        // response for the rules.
-        ctx.intervention_triggered = true;
         return Head::Refuse { status, redirect };
     }
     let has_body = !request.response_has_no_body();

@@ -144,6 +144,8 @@ SecRule REQUEST_URI "@beginsWith /vars-errpage/" "id:1021,phase:1,deny,status:40
 SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1022,phase:1,pass,log,multiMatch,t:none,t:lowercase,tag:shared,tag:'case-%{REQUEST_HEADERS.X-Case}'"
 #   (and $modsecurity_tx_case_score: TX keys ignore case)
 SecRule REQUEST_HEADERS:X-Case "@rx (?i)^multi" "id:1023,phase:2,pass,log,tag:second,tag:shared,setvar:tx.Case_Score=2"
+# - a deny with status 200, which the engine answers with a 403
+SecRule REQUEST_HEADERS:X-Case "@streq deny200" "id:1025,phase:1,deny,status:200"
 # - a variable of the module in a modsecurity_tx_var, evaluated before
 #   ModSecurity has a transaction
 SecRule REQUEST_URI "@beginsWith /vars-txvar/" "id:1024,phase:1,deny,status:409,chain"
@@ -460,6 +462,8 @@ check "variables: a deny with an error_page" 403 -H 'X-Case: errpage' "$base/var
 check "variables: modsecurity off" 200 -H 'X-Case: off' "$base/vars-off/index.txt"
 check "variables: rules that match twice and once" 200 -H 'X-Case: MULTI' "$base/static/plain.txt"
 check "variables: in a modsecurity_tx_var" 200 -H 'X-Case: txvar' "$base/vars-txvar/index.txt"
+check "variables: a deny with status 200" 403 -H 'X-Case: deny200' "$base/static/plain.txt"
+check "variables: a redirect that is refused" 500 -H 'X-Case: crlf' "$base/static/plain.txt?next=a%0d%0aX-Smoke-Injected:%201"
 check "variables: a request body over the limit" 403 -H 'X-Case: bodylimit' \
     --data-binary "$(head -c 2000 /dev/zero | tr '\0' a)" "$base/upload/index.txt"
 # The access log line of a request is written after its response.
@@ -481,6 +485,11 @@ vars_line off 'intervention=0 deny=0 rules=- tags=- tx=-'
 vars_line MULTI 'intervention=0 deny=0 rules=1022,1023 tags=shared,case-MULTI,second tx=2'
 vars_line txvar 'intervention=0 deny=0 rules=- tags=- tx=-'
 vars_line bodylimit 'intervention=1 deny=1 rules=- tags=- tx=-'
+# The variables say what was done with the request: a redirect that
+# could not be sent ended it with an error. (It was deny=0, for the
+# action of the rule.)
+vars_line deny200 'intervention=1 deny=1 rules=1025 tags=- tx=-'
+vars_line crlf 'intervention=1 deny=1 rules=1102 tags=- tx=-'
 
 # WebSocket, through a proxied echo backend (test/nginx/websocket.py).
 # ModSecurity inspects the handshake, a GET request, and its 101 response;

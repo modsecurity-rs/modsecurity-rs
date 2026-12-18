@@ -257,6 +257,15 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   transaction. Tests: "deny-page: the page of an intervention of phase
   1 / phase 3 is not inspected".
 
+- **`$modsecurity_deny` is 1 for a redirect that could not be sent
+  (2026-12-18).** *Before:* the variable said what the rule asked for: a
+  `redirect` whose URL has a CR or LF in it is refused and the request
+  answered 500, with `$modsecurity_deny` 0. *Now:* the variables say how
+  the intervention ended the request (`context::Ended`): 1. (A `deny`
+  with `status:200` is a 403 in the engine, and both variables are 1 for
+  it, as before.) Tests: `test/nginx/smoke.sh`, "variables: crlf",
+  "variables: deny200".
+
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), and `Content-Length`
 is not cleared (commented out in C).

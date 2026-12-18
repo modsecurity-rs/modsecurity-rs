@@ -166,7 +166,7 @@ unsafe fn body_filter(request: &mut Request<'_>, input: *mut ngx_chain_t) -> ngx
 /// `input` must be the non-null chain the filter was called with.
 unsafe fn inspect(request: &Request<'_>, ctx: &mut Ctx, input: *mut ngx_chain_t) -> Outcome {
     let holding = matches!(ctx.response, Response::Holding(_));
-    if !holding && (ctx.intervention_triggered || matches!(ctx.response, Response::Inspected(_))) {
+    if !holding && (ctx.ended.is_some() || matches!(ctx.response, Response::Inspected(_))) {
         return Outcome::Pass;
     }
     #[cfg(feature = "sanity-checks")]
@@ -249,7 +249,6 @@ fn refuse(ctx: &mut Ctx, status: ngx_int_t, redirect: bool) -> Outcome {
         Response::Inspected(_) => Response::Inspected(Vec::new()),
         _ => Response::Passing { has_body: true },
     };
-    ctx.intervention_triggered = true;
     Outcome::Refuse { status, redirect }
 }
 

@@ -8,7 +8,6 @@ use std::sync::Arc;
 use modsecurity::{LoadError, ModSecurity, Rules, RulesBuilder, Transaction};
 use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
 
-use crate::intervention::Intervention;
 use crate::module::ngx_http_modsecurity_module;
 use crate::nginx::Request;
 
@@ -41,19 +40,26 @@ pub struct Ctx {
     pub response: Response,
     /// The transaction was logged (early, on an intervention).
     pub logged: bool,
-    /// An intervention ended the request: ModSecurity is not asked about
-    /// the rest of the request, nor about the response that takes its
-    /// place.
-    pub intervention_triggered: bool,
-    /// ModSecurity handed out a disruptive intervention
-    /// (`$modsecurity_intervention`).
-    pub disrupted: bool,
-    /// One of them was not a redirect: `deny`, `drop`, a `block` that is
-    /// one of those, or a body limit that rejects (`$modsecurity_deny`).
-    pub denied: bool,
+    /// How an intervention of ModSecurity ended the request, when one did
+    /// (`$modsecurity_intervention`): ModSecurity is not asked about the
+    /// rest of the request, nor about the response that takes its place.
+    pub ended: Option<Ended>,
     /// The request phases run in the precontent phase: the access phase
     /// ended before this module's handler (see `access::precontent`).
     pub access_fallback: bool,
+}
+
+/// How an intervention ended a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// With the redirect of a `redirect` action.
+    Redirected,
+    /// Without one (`$modsecurity_deny`): the status of a `deny`, a
+    /// `drop`, a `block` that is one of those or a body limit that
+    /// rejects; an error in the place of a redirect that could not be
+    /// sent; or, when the response was on its way, the end of the
+    /// connection.
+    Denied,
 }
 
 /// How far ModSecurity is with the response.
@@ -75,7 +81,7 @@ pub enum Response {
     /// phase). Also the response that took the place of one that was held
     /// (an error of nginx, the status of an intervention), of which
     /// nothing is kept. The response body phase runs at the end of the
-    /// body.
+    /// body, unless an intervention ended the request.
     Passing { has_body: bool },
     /// It has seen the head, which is not sent, and this is the body so
     /// far.
@@ -259,14 +265,6 @@ pub unsafe extern "C" fn ngx_http_modsecurity_cleanup(data: *mut c_void) {
 static CLEANUP_HANDLER: unsafe extern "C" fn(*mut c_void) = ngx_http_modsecurity_cleanup;
 
 impl Ctx {
-    /// The status `intervention` ends the access phase with, if any,
-    /// recording that it did.
-    pub fn triggered(&mut self, intervention: Intervention) -> Option<ngx_int_t> {
-        let status = intervention.status()?;
-        self.intervention_triggered = true;
-        Some(status)
-    }
-
     /// A context for `request`, with a transaction that has the rules of
     /// its location. `None` when the location has no configuration of
     /// this module, or when its `modsecurity_transaction_id` or a
@@ -318,9 +316,7 @@ impl Ctx {
             body: RequestBody::NotRequested,
             response: Response::NotSeen,
             logged: false,
-            intervention_triggered: false,
-            disrupted: false,
-            denied: false,
+            ended: None,
             access_fallback: false,
         })
     }
@@ -366,7 +362,7 @@ impl Ctx {
     pub fn has_other_rules(&self, request: &Request<'_>) -> bool {
         let rules = loc_conf(request).and_then(|conf| conf.rules.built());
         rules.is_some_and(|rules| !ptr::eq(rules, self.rules))
-            && !self.intervention_triggered
+            && self.ended.is_none()
             && matches!(self.response, Response::NotSeen)
             && !request.header_sent()
     }
