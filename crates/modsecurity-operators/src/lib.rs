@@ -205,15 +205,6 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
         false
     }
 
-    /// Whether the result depends on the value and the parameter only, so
-    /// that a rule without macros in its parameter can be decided when it
-    /// is loaded. What such an operator reports to its [`Context`] is the
-    /// match (`set_capture`, `offset`) and the failure of a regular
-    /// expression.
-    fn depends_on_value_only(&self) -> bool {
-        false
-    }
-
     /// The result for `input` of an operator that needs nothing else to
     /// give it: a parameter without macros, and nothing to ask of its
     /// [`Context`] or to report to it. A rule that tests one variable with

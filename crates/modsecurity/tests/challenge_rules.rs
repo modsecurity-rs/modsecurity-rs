@@ -196,14 +196,14 @@ fn an_exception_by_tag() {
     assert!(run(&rules, &Request::curl(VISITOR).uri("/apix")).is_denial());
 }
 
-/// With the debug log (the full plan) the answers are the same as without
-/// it (the plan folded when the rules were loaded).
+/// With the debug log at level 9, where every rule is evaluated in full,
+/// the answers are the same as without it.
 #[test]
-fn the_same_with_the_full_plan() {
-    let folded = rules("");
-    let full = rules("SecDebugLog /dev/null\nSecDebugLogLevel 9");
+fn the_same_with_the_debug_log() {
+    let quiet = rules("");
+    let logged = rules("SecDebugLog /dev/null\nSecDebugLogLevel 9");
     for request in [Request::page(VISITOR), Request::curl(VISITOR), Request::curl(GOOGLEBOT), Request::image(VISITOR)] {
-        let (a, b) = (run(&folded, &request), run(&full, &request));
+        let (a, b) = (run(&quiet, &request), run(&logged, &request));
         assert_eq!((a.status, a.token.is_some()), (b.status, b.token.is_some()));
     }
 }

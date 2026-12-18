@@ -336,28 +336,9 @@ impl<'a> Transaction<'a> {
         t
     }
 
-    /// Runs the rules of `phase`: its folded steps (`rules_set::plan`) when
-    /// what they were made on holds for this transaction, all its steps
-    /// otherwise.
-    ///
-    /// The folded steps are right for a transaction that evaluated the
-    /// phases before this one in order, each once, and this one not yet
-    /// (the analysis walks them so). That is checked here and not by the
-    /// callers: a phase counts when its rules run, whatever kept the others
-    /// from running (the rule engine off, a server that calls no
-    /// `process_...` function for a phase, or one twice). A phase that
-    /// `allow` skips counts: the analysis knows nothing after an `allow`.
-    /// They are also made for a phase that starts without an intervention:
-    /// with one pending, the phase ends after the first rule it evaluates,
-    /// which may be a rule the folded steps leave out.
-    ///
-    /// All the steps are right for any transaction, and both lists leave a
-    /// transaction they are right for in the same state at the end of a
-    /// phase, so choosing again for each phase is sound.
+    /// Runs the rules of `phase`.
     fn evaluate_phase(&mut self, phase: Phase) {
-        let in_order = self.eval.evaluates_in_order(phase, self.rules.plan());
-        let folded = in_order && !self.outcome.intervention.is_disruptive();
-        crate::eval::run_phase(self.rules, phase, folded, self);
+        crate::eval::run_phase(self.rules, phase, self);
     }
 
     /// The body of the request or of the response as kept so far.

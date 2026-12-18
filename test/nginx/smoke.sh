@@ -125,8 +125,7 @@ SecRule REQUEST_URI "@beginsWith /txvar" "id:1016,phase:1,deny,status:403,chain"
 # - phase 2
 SecRule REQUEST_URI "@beginsWith /txvar" "id:1017,phase:2,deny,status:403,chain"
     SecRule TX:ssl_ja4 "@streq phase-2-fingerprint"
-# - a rule on the variable alone (the plan must not fold it away as if the
-#   key were absent: the connector declares its keys)
+# - a rule on the variable alone
 SecRule TX:ssl_ja4 "@streq lone-fingerprint" "id:1035,phase:1,deny,status:403"
 # - an empty value leaves the variable unset
 SecRule REQUEST_HEADERS:X-Expect-Unset "@streq 1" "id:1018,phase:1,deny,status:409,chain"

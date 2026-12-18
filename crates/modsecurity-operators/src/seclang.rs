@@ -211,16 +211,4 @@ mod tests {
         assert!(seclang_operator("noMatch").is_none());
         assert!(seclang_operator("nosuch").is_none());
     }
-
-    /// The operators a rule can be decided with when it is loaded.
-    #[test]
-    fn operators_that_depend_on_the_value_only() {
-        let names = OPERATORS.iter().filter_map(|op| match op.build {
-            Build::Operator(build) => build(Param::from_text("1"), "", &crate::test_support::LocalFiles).ok(),
-            Build::Engine(_) => None,
-        });
-        let names: Vec<_> = names.filter(|op| op.depends_on_value_only()).map(|op| op.name()).collect();
-        let expected = ["BeginsWith", "Contains", "EndsWith", "Eq", "Ge", "Gt", "Le", "Lt", "Rx", "StrEq", "Within"];
-        assert_eq!(names, expected);
-    }
 }

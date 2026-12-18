@@ -214,8 +214,9 @@ detection.*
 *About 10 µs of the 17 µs floor. Mostly an engine matter.*
 
 150 rules set defaults, check the paranoia level and add up scores.
-The engine already folds most of them away at load time when the debug
-log is off. A light rule set could state its configuration as settings
+The engine does not evaluate a paranoia check that does not match when
+the debug log is off (it folded most of these rules away at load time
+when this note was written). A light rule set could state its configuration as settings
 instead of rules, but the gain left here is small.
 
 ## Decisions

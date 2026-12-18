@@ -702,7 +702,7 @@ mod asn_lookup_db_tests {
         setvar:tx.matched=1\"\n";
 
     /// TX:matched, TX:asn, TX:asn_org and TX:country after a request from
-    /// `address` (the folded plan: no debug log).
+    /// `address`.
     fn lookup(rules: &Rules, address: &str) -> [Option<String>; 4] {
         let ms = ModSecurity::new();
         let mut t = Transaction::new(&ms, rules, None);

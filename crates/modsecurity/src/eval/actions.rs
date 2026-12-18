@@ -1,15 +1,11 @@
 //! Running the actions of a rule (see [`Actions`](crate::rule::Actions)
 //! for when each runs).
 
-use std::sync::Arc;
-
 use super::rule::RuleRun;
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::actions::rule_action::RuleAction;
-use crate::actions::set_var::Destination;
 use crate::rule::{Stage, stage};
-use crate::rules_set::analysis::Write;
 use crate::rules_set::properties::RuleEngine;
 use crate::transaction::Transaction;
 
@@ -22,30 +18,6 @@ fn disruptive_actions_run(t: &Transaction<'_>) -> bool {
 /// Whether `a` is a disruptive action, or `block`, which stands for one.
 fn is_disruptive(a: &RuleAction) -> bool {
     a.is_disruptive() || matches!(a, RuleAction::Block(_))
-}
-
-/// What a rule that always matches does (`Step::Assign` of the plan),
-/// without evaluating it: the writes of its `setvar`s to `TX`, its
-/// `skipAfter` and its `skip` (`skip` steps), and with `pass`, what `pass`
-/// does. The transaction is skipping nothing: the rule would run.
-pub(super) fn assign(
-    t: &mut Transaction<'_>,
-    writes: &[Write],
-    skip_after: Option<&Arc<str>>,
-    skip: usize,
-    pass: bool,
-) {
-    for write in writes {
-        match &write.value {
-            Some(value) => Destination::Tx.store(t, &write.key, value),
-            None => Destination::Tx.remove(t, &write.key),
-        }
-    }
-    t.eval.marker = skip_after.cloned();
-    t.eval.skip_next = skip;
-    if pass && disruptive_actions_run(t) {
-        t.outcome.intervention.reset();
-    }
 }
 
 impl<'a> RuleRun<'_, 'a> {

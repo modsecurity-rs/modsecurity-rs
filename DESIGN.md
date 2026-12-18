@@ -81,9 +81,9 @@ generated lines build) is the check of every parser change.
 
 ## Rules: building, the plan and evaluation
 
-**Rules are built once: `RulesBuilder`, then `Rules`.** A builder loads,
-merges built `Rules` and takes `declare_tx_vars`; `build()` compiles the
-plan and gives `Rules`, which never change. Before, the plan was compiled
+**Rules are built once: `RulesBuilder`, then `Rules`.** A builder loads
+and merges built `Rules`; `build()` compiles the plan and gives `Rules`,
+which never change. Before, the plan was compiled
 lazily and reset by every load or merge, so it matched the rules only if
 calls came in the right order. The C API's `RulesSet` (a capi type) is a
 builder until a transaction or merge needs the rules, and a builder again
@@ -102,18 +102,22 @@ decided there, with the text as written. Evaluation only looks at what a
 transaction can change (`ctl:`). The rule's own actions and its operator
 stay in the rule.
 
-**The plan is folded at load time.** `rules_set::analysis` walks the plan
-with what is known of `TX` and says of each rule whether it always
-matches, never matches, is never evaluated or depends on the
-transaction; folded steps leave out the first two kinds or make them a
-`Step::Assign`. A rule set is folded only without a debug log or below
-level 4, since folded rules have no debug lines, and a transaction follows
-the folded steps only while it runs the phases in order with nothing
-pending. Keys a connector sets before the rules must be declared
-(`RulesBuilder::declare_tx_vars`); a transaction that sets an undeclared
-key the rules name follows all the steps, so declaring nothing is
-correct, only slower. `docs/load-time-specialization.md` is the full
-record; `modsec-rules-check --analyze` prints the analysis.
+**What the plan knows of a rule comes from that rule alone.** Until
+2026-12-18 an analysis walked the plan when the rules were loaded, with
+what was known of `TX` at each rule, and folded away the rules whose
+outcome no request changes: the paranoia checks of OWASP CRS and what
+they skip. It was removed. It had to be right about every rule and every
+way a server runs a transaction (phases left out or repeated, keys a
+connector sets, `ctl` removals), it evaluated wrongly twice, and most new
+features had to teach it something. In its place, a rule that tests one
+`TX` variable with a number comparison is not evaluated when the variable
+says it does not match (`TxTest`), and a rule whose logging actions leave
+both logs off does not describe its match (`Link::unreported`). Both look
+at one rule and at the transaction as it is. The engine is slower for it
+on OWASP CRS, by about 16% at paranoia level 1 and 8% at level 4 (the
+commit has the numbers), which the owner accepted for the simpler engine.
+An optimization that needs to know what other rules did is not to come
+back.
 
 **A plain value is not given to a rule that cannot match one.** A plain
 value has only ASCII letters and digits. At load time an operator says
@@ -176,8 +180,7 @@ a `Cow` that borrows when there are no macros.
 **Score removal is decided at load time.** A `setvar` knows when built
 whether it sets a score (`SetVar::sets_a_score`), and the `Link` has a
 `Score`, so a match costs a flag check. `Link::set_vars` is the one list
-of `setvar`s that the evaluation runs and the analysis simulates; a chain
-whose scores may be removed is not folded.
+of `setvar`s that the evaluation runs.
 
 ## Variables and collections
 
@@ -437,6 +440,8 @@ libfuzzy only with the `compare-libfuzzy` feature.
 
 Newest first. Only names of the `modsecurity` crate's public API.
 
+- 2026-12-18: `RulesBuilder::declare_tx_vars` is gone: nothing needs to
+  know which `TX` keys a connector sets (`Transaction::set_tx_var`).
 - 2026-12-15: `RulesSet` is gone. `RulesBuilder` loads, merges built
   `Rules` (`merge(&Rules)`) and takes `declare_tx_vars` and
   `with_debug_log`; `build()` gives the `Rules` that transactions,

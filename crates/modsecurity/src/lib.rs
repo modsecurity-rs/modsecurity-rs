@@ -88,8 +88,6 @@ pub mod internal {
     pub use crate::actions::transformation::Transformation;
     pub use crate::operators::operator::{Operator, instantiate as instantiate_operator};
     pub use crate::rule::{Rule, RuleKind};
-    pub use crate::rules_set::analysis::{Report, analyze};
-    pub use crate::rules_set::plan::Folding;
     pub use crate::utils::string::to_hex_if_needed;
     pub use modsecurity_body::json::reader::{JsonValue, parse_tree};
     /// Audit log encryption: the keys, and the entries' decryption
@@ -132,17 +130,6 @@ pub mod internal {
     /// A rule message for `rule`, to evaluate an operator alone.
     pub fn new_rule_message(rule: &Rule) -> RuleMessage<'_> {
         RuleMessage::new(rule)
-    }
-
-    /// Sets when the plan of `rules` has folded steps, for the tests that
-    /// compare the evaluation with and without them.
-    pub fn set_folding(rules: &mut RulesBuilder, folding: Folding) {
-        rules.set_folding(folding);
-    }
-
-    /// Whether the plan of `rules` has folded steps.
-    pub fn plan_is_folded(rules: &Rules) -> bool {
-        rules.plan().is_folded()
     }
 
     /// The value of `TX:key`.

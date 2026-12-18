@@ -4,14 +4,14 @@
 //! (`Link::unreported`). Which rules those are, and that a transaction
 //! cannot tell: with the debug log at level 9 nothing is left out.
 
-use super::folding_tests::{Call, Scenario, call_orders, see};
+use super::scenarios::{Call, Random, Scenario, call_orders, generate, see, seeds};
 use super::*;
+use crate::instance::ModSecurity;
 use crate::rules_set::Rules;
-use crate::rules_set::analysis::tests::{Random, generate, seeds};
+use crate::transaction::Transaction;
 
 fn load(conf: &str) -> Rules {
     let mut rules = RulesBuilder::new();
-    rules.set_folding(Folding::Never);
     rules.load(conf).unwrap_or_else(|e| panic!("{}: {conf}", e.message()));
     rules.build()
 }
@@ -25,7 +25,7 @@ fn logged(conf: &str) -> Rules {
 /// The rules of `rules` whose plan is `wanted`: `id`, or `id.n` for the
 /// rule `n` of the chain of `id`.
 fn rules_that(rules: &Rules, wanted: fn(&Link) -> bool) -> Vec<String> {
-    let steps = Phase::EVALUATED.iter().flat_map(|&phase| rules.plan().for_phase(phase));
+    let steps = Phase::ALL.iter().flat_map(|&phase| rules.plan().for_phase(phase));
     let mut found = Vec::new();
     for step in steps {
         if let Step::Rule { rule, chain } = step {
@@ -148,6 +148,37 @@ fn a_transaction_cannot_tell() {
     assert_eq!(reported(conf, "/?a=0&b=1", false, &[]), "6 403");
 }
 
+/// With an intervention pending, a phase ends after the first rule it
+/// comes to, also when that rule is a test that is not evaluated.
+#[test]
+fn a_phase_that_starts_with_an_intervention() {
+    let conf = r#"
+        SecRuleEngine On
+        SecAction "id:1,phase:1,deny,status:403,nolog"
+        SecRule &TX:a "@eq 1" "id:2,phase:2,pass,nolog"
+        SecAction "id:3,phase:2,nolog,status:404"
+        SecAction "id:4,phase:3,pass,nolog,setvar:tx.a=1"
+        SecAction "id:5,phase:3,nolog,status:404"
+    "#;
+    for rules in [load(conf), logged(conf)] {
+        let ms = ModSecurity::new();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        // The server does not take the intervention. Rule 2 ends the
+        // phase: rule 3 does not change the status.
+        t.process_request_body();
+        assert_eq!(t.outcome.intervention.status(), Some(403));
+        // The `pass` of rule 4 drops the intervention, and the phase goes
+        // on: rule 5 sets a status.
+        t.process_response_headers(200, "HTTP/1.1");
+        assert_eq!(t.intervention(), None);
+        assert_eq!(t.outcome.intervention.status(), Some(404));
+        assert_eq!(t.collections.tx.get(b"a"), Some(&b"1"[..]));
+    }
+}
+
 /// On generated rule sets (see `generate`): the interventions after each
 /// call, the rule messages, the server log, the audit log entry, and `TX`
 /// and the skip in progress after each phase are the same without a debug
@@ -159,7 +190,7 @@ fn a_transaction_of_a_generated_rule_set_cannot_tell() {
     let (mut rule_sets, mut with_tests, mut with_unreported, mut runs) = (0, 0, 0, 0u64);
     let (mut intercepted, mut with_messages) = (0u64, 0u64);
     for seed in seeds(1500) {
-        let conf = generate(seed).conf;
+        let conf = generate(seed);
         let mut random = Random::new(seed ^ 0x9e37_79b9_7f4a_7c15);
         let (quiet, logged) = (load(&conf), logged(&conf));
         rule_sets += 1;

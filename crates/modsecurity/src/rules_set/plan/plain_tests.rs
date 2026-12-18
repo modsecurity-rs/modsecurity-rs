@@ -2,7 +2,7 @@
 //! that cannot match one (`Link::skips_plain`): which rules those are, and
 //! that a transaction cannot tell.
 
-use super::folding_tests::{Call, Scenario, crs, crs_dir, crs_scenarios, see};
+use super::scenarios::{Call, Scenario, crs, crs_dir, crs_scenarios, see};
 use super::*;
 use crate::rules_set::Rules;
 
@@ -53,7 +53,6 @@ fn with_every_value(conf: &str) -> String {
 
 fn load(conf: &str) -> Rules {
     let mut rules = RulesBuilder::new();
-    rules.set_folding(Folding::Never);
     rules.load(conf).unwrap_or_else(|e| panic!("{}: {conf}", e.message()));
     rules.build()
 }
@@ -104,9 +103,11 @@ fn a_transaction_cannot_tell() {
     }
 }
 
-/// OWASP CRS (when `CRS_DIR` is set): the requests of the folding tests
-/// give the same with plain values skipped and with every value given to
-/// the operators. `--nocapture` prints how many rules skip.
+/// OWASP CRS at paranoia levels 1 and 4 (when `CRS_DIR` is set): its
+/// requests give the same without a debug log and with it at level 9,
+/// where every value is given to the operators and nothing else is left
+/// out either (`shortcut_tests`). `--nocapture` prints how many rules skip
+/// plain values.
 #[test]
 fn a_transaction_of_owasp_crs_cannot_tell() {
     let Some(dir) = crs_dir() else {
@@ -116,10 +117,10 @@ fn a_transaction_of_owasp_crs_cannot_tell() {
     let level_4 = "SecAction \"id:900000,phase:1,pass,t:none,nolog,\
                    setvar:tx.blocking_paranoia_level=4,setvar:tx.detection_paranoia_level=4\"";
     for after_setup in ["", level_4] {
-        let gated = crs(&dir, after_setup, Folding::Never);
-        let every = crs(&dir, &format!("SecDebugLog /dev/null\nSecDebugLogLevel 9\n{after_setup}"), Folding::Never);
+        let gated = crs(&dir, after_setup);
+        let every = crs(&dir, &format!("SecDebugLog /dev/null\nSecDebugLogLevel 9\n{after_setup}"));
         let plan = gated.plan();
-        let rules = Phase::EVALUATED.iter().flat_map(|&phase| plan.for_phase(phase));
+        let rules = Phase::ALL.iter().flat_map(|&phase| plan.for_phase(phase));
         let (mut links, mut skipping) = (0, 0);
         for step in rules {
             if let Step::Rule { chain, .. } = step {

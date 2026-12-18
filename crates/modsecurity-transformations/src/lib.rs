@@ -217,13 +217,6 @@ impl Transformation {
         }
     }
 
-    /// Whether what the transformation gives for a value depends on the
-    /// [`Context`] (the unicode map of `t:urlDecodeUni`), and not only on
-    /// the value.
-    pub fn uses_context(self) -> bool {
-        self == T::UrlDecodeUni
-    }
-
     /// Transforms `value`, with the space of `buffers` when it needs more
     /// than the value's own.
     pub fn apply(self, value: &mut Vec<u8>, buffers: &mut Buffers, context: &Context<'_>) {

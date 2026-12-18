@@ -1587,29 +1587,6 @@ marked with a comment where the code keeps it.
   the block line in the error log is what an operator reads first.
   Regression test:
   `intervention::tests::the_log_of_an_updated_disruptive_action_has_the_message`.
-- **A rule that reads only a key from `modsecurity_tx_var` sees its
-  value without a debug log too** (a fix; `set_tx_var` is not in C++).
-  *Before:* the plan folded at load time took every TX key as absent at
-  the start of a transaction, so with no debug log (or a level below 4) a
-  rule such as `SecRule TX:ssl_ja4 "@rx ^t13d"` never matched, and one
-  with a negated operator always did, whatever value nginx gave; a rule
-  that read the key in a later link of a chain was right. *Now:* the
-  nginx connector declares its keys (`RulesBuilder::declare_tx_vars`) and the
-  rules that read them are evaluated; a key set by `set_tx_var` without a
-  declaration makes the transaction evaluate all the rules. *Why:* a
-  detection the configuration asked for did not happen (the README's JA4
-  example). Regression tests:
-  `rules_set::plan::folding_tests::a_tx_key_only_the_connector_sets`,
-  `a_tx_key_the_rules_write_set_by_the_connector`,
-  `declared_tx_keys_and_the_plan`, and the check "a rule on a tx var
-  alone sees it" of `test/nginx/smoke.sh`.
-- **A chain that names the record of a collection is evaluated without
-  a debug log too** (a fix, 2026-12-14). *Before:* the plan folded at
-  load time left out a chain whose first rule matched and had `initcol`,
-  `setsid`, `setuid` or `setrsc` and whose later rule could never match:
-  the record was not named. *Now:* a rule with one of the four is not
-  decided at load. Regression test:
-  `rules_set::plan::folding_tests::a_chain_that_names_a_record_is_not_folded_away`.
 
 ### Removing and updating rules
 

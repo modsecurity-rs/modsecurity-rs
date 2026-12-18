@@ -9,16 +9,6 @@ When a step here is done, remove it from this file: its record is its
 commit message, and a decision that will keep shaping the code gets an
 entry in `DESIGN.md` (a behavior change, one in `MIGRATION.md`).
 
-## Next
-
-- **`modsec-rules-check --analyze`** prints one line per rule that never
-  runs (about 290 for OWASP CRS): it needs a summarized form before it
-  can be a report at load time. (The specialization itself is done:
-  `docs/load-time-specialization.md`; its step 3 was closed without
-  being built, for the reason given there.)
-
-The open questions below are behavior decisions, independent of that.
-
 ## Open questions
 
 These are behavior questions, not refactors: each needs a decision first,

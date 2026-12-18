@@ -91,19 +91,9 @@ impl SetVar {
         self.score
     }
 
-    /// The collection it writes to.
-    pub(crate) fn destination(&self) -> Destination {
-        self.destination
-    }
-
     /// The key it writes, as written (it may hold macros).
     pub(crate) fn key(&self) -> &RunTimeString {
         &self.key
-    }
-
-    /// What it does to the value.
-    pub(crate) fn operation(&self) -> &SetVarOperation {
-        &self.operation
     }
 }
 

@@ -17,12 +17,12 @@ fn run(bin: &str, envs: &[(&str, &str)]) -> (i32, String) {
 
 /// The regression suite must pass completely (skips are fine: they are the
 /// tests needing optional features that are not compiled in). Then again
-/// with folded plans, which its rule sets do not have as they log their
-/// rules (see `crates/modsecurity/src/bin/regression_tests.rs`): one run after the other,
-/// as the tests write their audit logs to the same files.
+/// without the debug log of the rules, as in production (see
+/// `crates/modsecurity/src/bin/regression_tests.rs`): one run after the
+/// other, as the tests write their audit logs to the same files.
 #[test]
 fn regression_suite() {
-    for envs in [&[][..], &[("REGRESSION_FOLDING", "always")]] {
+    for envs in [&[][..], &[("REGRESSION_QUIET", "1")]] {
         let (code, out) = run(env!("CARGO_BIN_EXE_regression_tests"), envs);
         let summary = out.lines().rev().find(|l| l.contains("Ran a total of")).unwrap_or("").to_string();
         assert_eq!(code, 0, "regression failures ({:?}): {}\n{}", envs, summary, out);

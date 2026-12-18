@@ -16,11 +16,6 @@ impl SkipAfter {
     pub fn new(skip_name: &str) -> Self {
         SkipAfter { skip_name: skip_name.into() }
     }
-
-    /// The `SecMarker` it skips to.
-    pub(crate) fn marker(&self) -> &str {
-        &self.skip_name
-    }
 }
 
 impl Action for SkipAfter {

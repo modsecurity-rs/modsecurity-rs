@@ -8,10 +8,8 @@ use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
 
 /// Runs the rules of `phase`, honouring `allow`, `skip`, `skipAfter`,
-/// the rule removals and a disruptive intervention. With `folded`, it
-/// follows the folded steps of the phase, when the plan has some (the
-/// caller says when it may: `Transaction::evaluate_phase`).
-pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Transaction<'a>) {
+/// the rule removals and a disruptive intervention.
+pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, t: &mut Transaction<'a>) {
     crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
 
     let allowed = match t.eval.allow_type {
@@ -30,8 +28,7 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Tran
     t.eval.allow_type = None;
 
     let plan = rules.plan();
-    let folded = if folded { plan.folded(phase) } else { None };
-    for step in folded.unwrap_or(plan.for_phase(phase)) {
+    for step in plan.for_phase(phase) {
         let rule = match step {
             Step::Marker { name } => {
                 // The marker the transaction is skipping to ends the skip
@@ -41,7 +38,7 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Tran
                 }
                 continue;
             }
-            Step::Rule { rule, .. } | Step::Removed { rule, .. } | Step::Assign { rule, .. } => &**rule,
+            Step::Rule { rule, .. } | Step::Removed { rule, .. } => &**rule,
         };
         if skips(t, rule) {
             continue;
@@ -57,13 +54,7 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, folded: bool, t: &mut Tran
                     by.directive()
                 );
             }
-            Step::Rule { .. } | Step::Assign { .. } if removed_by_ctl(t, rule) => {}
-            // The rule would run here, and it always matches. (The folded
-            // steps are followed in a phase that started without an
-            // intervention, and this makes none: the phase goes on.)
-            Step::Assign { writes, skip_after, skip, pass, .. } => {
-                super::actions::assign(t, writes, skip_after.as_ref(), *skip, *pass);
-            }
+            Step::Rule { .. } if removed_by_ctl(t, rule) => {}
             Step::Rule { chain, .. } => {
                 super::rule::run(rule, chain, t);
                 crate::ms_dbg!(t, 9, "Matched vars cleaned.");

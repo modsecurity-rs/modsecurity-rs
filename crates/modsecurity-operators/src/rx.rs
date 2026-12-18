@@ -124,10 +124,6 @@ impl Operator for Rx {
         if self.global { "RxGlobal" } else { "Rx" }
     }
 
-    fn depends_on_value_only(&self) -> bool {
-        !self.global
-    }
-
     fn param(&self) -> Option<&Param> {
         Some(&self.param)
     }

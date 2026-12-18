@@ -551,9 +551,6 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
         if c.rules_of.is_null() {
             c.rules_of = p.rules_owner();
         }
-        // The keys `modsecurity_tx_var` sets may have any value: the plan
-        // must not fold the rules that read them as if they were absent.
-        c.rules_set.builder().declare_tx_vars(c.tx_vars.iter().flatten().map(|var| &var.key));
         // The rules of this configuration are complete: their plan is
         // compiled here, once, in the master process, and not by the first
         // request of each worker.

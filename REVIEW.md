@@ -41,7 +41,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **PAR-6** "Rule id: N is duplicated" and "Disruptive actions can only be specified by chain starter rules" have no file and line (`parser/driver.rs:152-166`, `rules_set/phases.rs:30`).
 - **PAR-7** `SecArgumentSeparator a b` and `SecCookieFormat 2` drop their value; an unsupported directive with a value says "Invalid input".
 - **PAR-8** A commented-out `#SecRule ... \` drops the next non-blank line. To check: the grammar changed on 2026-12-15.
-- **RS-2** A declared `TX` key set after the request headers phase is missed by the folded plan (`rules_set/analysis.rs`); only a comment of the embedding API says so.
 - **RS-4** `SecRemoteRulesFailAction` is of one load: `Abort` does not reach a `SecRemoteRules` of a later load.
 - **RS-9** `Include /etc/rules/*.conf` skips the files it cannot open without an error (`utils/system.rs`, `expand_env`): rules that silently are not there. An error would be a behaviour change of its own.
 - **RS-5** A merge whose settings fail returns `Ok`, and an audit log failure skips the debug log merge (`rules_set/mod.rs:224-239`, `rules_set/properties.rs:344-346`); a behaviour change of its own ("Rules are built once" in `DESIGN.md`).

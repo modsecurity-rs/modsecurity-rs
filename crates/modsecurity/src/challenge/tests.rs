@@ -206,7 +206,7 @@ fn request(rules: &Rules, address: &str, cookie: Option<&str>) -> (Option<u16>, 
 #[test]
 fn a_challenge_on_a_transaction() {
     let key = key_file(b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n");
-    // With the folded plan (no debug log) and the full one.
+    // Without a debug log and with one.
     for debug in ["", "SecDebugLogLevel 9\n"] {
         let rules = load(&format!("SecChallengeKey {key}\nSecChallengeDifficulty 8\n{debug}{CHALLENGE}"));
         let (status, token) = request(&rules, "192.0.2.1", None);

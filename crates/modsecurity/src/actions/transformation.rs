@@ -53,13 +53,6 @@ impl Transformation {
         matches!(self.kind, Kind::BuiltIn(TransformationKind::None))
     }
 
-    /// Whether what the transformation gives for a value is known when
-    /// the rules are loaded: not one that uses its context (`urlDecodeUni`
-    /// depends on `SecUnicodeMapFile`), and not a script.
-    pub(crate) fn is_known_at_load(&self) -> bool {
-        matches!(self.kind, Kind::BuiltIn(kind) if !kind.uses_context())
-    }
-
     /// Whether the transformation gives back unchanged every value whose
     /// bytes are of these kinds. A script is not looked into.
     pub(crate) fn leaves_unchanged(&self, value: Classes) -> bool {

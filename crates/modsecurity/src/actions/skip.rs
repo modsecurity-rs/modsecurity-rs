@@ -15,11 +15,6 @@ impl Skip {
             parse_digits(payload).ok_or_else(|| format!("Skip: The input \"{}\" is not a number.", payload))?;
         Ok(Skip { skip_next })
     }
-
-    /// How many rules it skips.
-    pub(crate) fn count(&self) -> usize {
-        self.skip_next
-    }
 }
 
 impl Action for Skip {

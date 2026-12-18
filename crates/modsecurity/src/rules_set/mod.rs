@@ -1,7 +1,6 @@
 //! A configuration: loaded and merged by a [`RulesBuilder`], run as
 //! [`Rules`] by `crate::eval`.
 
-pub mod analysis;
 pub mod entry;
 pub mod exceptions;
 pub mod marker;
@@ -14,9 +13,8 @@ mod score_removal_tests;
 use crate::debug_log::DebugLog;
 use crate::parser::driver::{Driver, Res, download_rules};
 use crate::rules_set::phases::RulesByPhase;
-use crate::rules_set::plan::{Folding, Plan};
+use crate::rules_set::plan::Plan;
 use crate::rules_set::properties::RulesSetProperties;
-use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Rules that could not be loaded or merged.
@@ -49,11 +47,6 @@ impl std::error::Error for LoadError {}
 pub struct RulesBuilder {
     pub(crate) properties: RulesSetProperties,
     pub(crate) by_phase: RulesByPhase,
-    /// When the plan has folded steps.
-    pub(crate) folding: Folding,
-    /// The `TX` keys the connector sets before the rules run (in lower
-    /// case), see [`RulesBuilder::declare_tx_vars`].
-    pub(crate) declared_tx_vars: BTreeSet<Vec<u8>>,
     /// The errors of the loads and merges that failed, one after the
     /// other (what the C API reports).
     errors: String,
@@ -66,8 +59,6 @@ pub struct RulesBuilder {
 pub struct Rules {
     pub(crate) properties: RulesSetProperties,
     pub(crate) by_phase: RulesByPhase,
-    pub(crate) declared_tx_vars: BTreeSet<Vec<u8>>,
-    folding: Folding,
     /// The errors of the builder, kept for [`Rules::into_builder`].
     errors: String,
     plan: Plan,
@@ -92,33 +83,7 @@ impl RulesBuilder {
     fn with_properties(properties: RulesSetProperties) -> Self {
         // Before the server forks: its processes share the key.
         crate::challenge::make_process_key();
-        RulesBuilder {
-            properties,
-            by_phase: RulesByPhase::default(),
-            folding: Folding::default(),
-            declared_tx_vars: BTreeSet::new(),
-            errors: String::new(),
-        }
-    }
-
-    /// Declares the `TX` keys the connector sets in each transaction before
-    /// the rules run ([`Transaction::set_tx_var`], nginx's
-    /// `modsecurity_tx_var`). The plan folds the rules whose outcome no
-    /// request changes (`rules_set::plan`): it takes a key a rule reads as
-    /// absent until a rule writes it, unless the key is declared. A
-    /// transaction whose connector sets a key that the rules refer to and
-    /// that was not declared evaluates all the rules (right, and slower).
-    /// Keys ignore case; the declarations of merged rules are added.
-    ///
-    /// [`Transaction::set_tx_var`]: crate::Transaction::set_tx_var
-    pub fn declare_tx_vars<K: AsRef<[u8]>>(&mut self, keys: impl IntoIterator<Item = K>) {
-        self.declared_tx_vars.extend(keys.into_iter().map(|key| key.as_ref().to_ascii_lowercase()));
-    }
-
-    /// Sets when the plan has folded steps: for the tests, which compare
-    /// the evaluation with and without them.
-    pub(crate) fn set_folding(&mut self, folding: Folding) {
-        self.folding = folding;
+        RulesBuilder { properties, by_phase: RulesByPhase::default(), errors: String::new() }
     }
 
     /// The error of a failed load or merge: all the errors collected so
@@ -198,21 +163,15 @@ impl RulesBuilder {
     /// rules could not be (a duplicated id), and a failure to merge them is
     /// only recorded in the parser errors.
     pub fn merge(&mut self, from: &Rules) -> Result<usize, LoadError> {
-        self.merge_parts(&from.properties, &from.by_phase, &from.declared_tx_vars)
+        self.merge_parts(&from.properties, &from.by_phase)
     }
 
     /// Appends what a load parsed (see [`RulesBuilder::merge`]).
     fn append(&mut self, loaded: RulesBuilder) -> Result<usize, LoadError> {
-        self.merge_parts(&loaded.properties, &loaded.by_phase, &loaded.declared_tx_vars)
+        self.merge_parts(&loaded.properties, &loaded.by_phase)
     }
 
-    fn merge_parts(
-        &mut self,
-        properties: &RulesSetProperties,
-        by_phase: &RulesByPhase,
-        declared_tx_vars: &BTreeSet<Vec<u8>>,
-    ) -> Result<usize, LoadError> {
-        self.declared_tx_vars.extend(declared_tx_vars.iter().cloned());
+    fn merge_parts(&mut self, properties: &RulesSetProperties, by_phase: &RulesByPhase) -> Result<usize, LoadError> {
         let appended = self.by_phase.append(by_phase);
         if let Err(e) = &appended {
             self.errors.push_str(e);
@@ -223,18 +182,10 @@ impl RulesBuilder {
         appended.or_else(|_| self.failed())
     }
 
-    /// The rules, with their plan compiled (working out what the rules do
-    /// for every transaction takes some milliseconds for a large rule set).
+    /// The rules, with their plan compiled.
     pub fn build(self) -> Rules {
         let plan = Plan::compile(&self);
-        Rules {
-            properties: self.properties,
-            by_phase: self.by_phase,
-            declared_tx_vars: self.declared_tx_vars,
-            folding: self.folding,
-            errors: self.errors,
-            plan,
-        }
+        Rules { properties: self.properties, by_phase: self.by_phase, errors: self.errors, plan }
     }
 
     pub fn dump(&self) {
@@ -246,13 +197,7 @@ impl Rules {
     /// A builder with these rules, to add more (the plan is compiled again
     /// by [`RulesBuilder::build`]).
     pub fn into_builder(self) -> RulesBuilder {
-        RulesBuilder {
-            properties: self.properties,
-            by_phase: self.by_phase,
-            folding: self.folding,
-            declared_tx_vars: self.declared_tx_vars,
-            errors: self.errors,
-        }
+        RulesBuilder { properties: self.properties, by_phase: self.by_phase, errors: self.errors }
     }
 
     /// The plan the rules are evaluated by.
