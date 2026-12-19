@@ -10,17 +10,20 @@
 #   RUSTCONN_MODULE= the Rust connector port                      (optional)
 #   test/benchmark/run_nginx.sh
 #
-# Scenarios (SecRuleEngine On, CRS PL1): a benign GET of a static page, an
-# SQLi GET blocked with 403, and a 1 KB urlencoded POST (answered 405 by the
-# static handler after ModSecurity inspected the body); SCENARIOS picks
-# some of them (default: the three). One more, `file`, is not in the
-# default: a GET of a 1 MB file of a type the rules do not inspect
-# (`application/octet-stream`), in a location with `sendfile on`, for
-# changes to how the response body gets to the client. DUR per run, REPS rounds (default 5)
-# that run every variant in turn. A variant without
-# ModSecurity gives the nginx baseline. Every response is checked: the GET
-# must answer 200, the SQLi GET 403 and the POST 405; a run with any other
-# status is reported and makes summarize.py fail.
+# Scenarios: `norules`, a benign GET of a static page from a server with
+# `modsecurity on` and no rules at all (what the module costs by itself),
+# and three with SecRuleEngine On and CRS PL1: `get`, the same GET;
+# `attack`, an SQLi GET blocked with 403; and `post`, a 1 KB urlencoded
+# POST (answered 405 by the static handler after ModSecurity inspected the
+# body). SCENARIOS picks some of them (default: the four). One more,
+# `file`, is not in the default: a GET of a 1 MB file of a type the rules
+# do not inspect (`application/octet-stream`), in a location with
+# `sendfile on`, for changes to how the response body gets to the client.
+# DUR per run, REPS rounds (default 5) that run every variant in turn.
+# The variant `none`, nginx without the module, is always run: it gives
+# the nginx baseline of every scenario. Every response is checked: the
+# GETs must answer 200, the SQLi GET 403 and the POST 405; a run with any
+# other status is reported and makes summarize.py fail.
 # Pinned CPUs: the worker on CPU 2 and wrk on 4-6 (7 CPUs at least).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -88,14 +91,22 @@ setup() {
     echo "events { worker_connections 4096; }"
     echo "http { access_log off; include $MIME_TYPES; keepalive_requests 1000000;"
     echo "  client_body_temp_path $p/tmp/cb; proxy_temp_path $p/tmp/p; fastcgi_temp_path $p/tmp/f; uwsgi_temp_path $p/tmp/u; scgi_temp_path $p/tmp/s;"
-    [ -n "$mod" ] && echo "  modsecurity on; modsecurity_rules_file $W/pl1_on.conf;"
-    echo "  server { listen 18080; root $p/html; location / { } location /files/ { sendfile on; } } }"
+    [ -n "$mod" ] && echo "  modsecurity on;"
+    echo "  server { listen 18080; root $p/html; ${mod:+modsecurity_rules_file $W/pl1_on.conf;} location / { } location /files/ { sendfile on; } }"
+    # The server of `norules`: the module is on and has no rules.
+    echo "  server { listen 18081; root $p/html; location / { } } }"
   } > "$p/conf/nginx.conf"
+}
+
+# The benign GET, to the server on port $1.
+benign_get() {
+  EXPECT=200 taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -s "$W/status.lua" -H "User-Agent: $UA" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-us,en;q=0.5' -H 'Cookie: PHPSESSID=r2t5uvjq435r4q7ib3vtdjq120' "http://127.0.0.1:$1/index.html?param1=test&para2=test2"
 }
 
 run_wrk() {
   case $1 in
-    get) EXPECT=200 taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -s "$W/status.lua" -H "User-Agent: $UA" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-us,en;q=0.5' -H 'Cookie: PHPSESSID=r2t5uvjq435r4q7ib3vtdjq120' 'http://127.0.0.1:18080/index.html?param1=test&para2=test2' ;;
+    norules) benign_get 18081 ;;
+    get) benign_get 18080 ;;
     attack) EXPECT=$attack_status taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -s "$W/status.lua" -H "User-Agent: $UA" 'http://127.0.0.1:18080/index.html?id=1%27%20OR%20%271%27%3D%271' ;;
     file) EXPECT=200 taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -s "$W/status.lua" -H "User-Agent: $UA" 'http://127.0.0.1:18080/files/data.bin' ;;
     post) EXPECT=405 taskset -c 4-6 wrk -t3 -c30 -d"$DUR" --latency -H "User-Agent: $UA" -s "$W/post.lua" 'http://127.0.0.1:18080/index.html' ;;
@@ -113,7 +124,7 @@ done
 for rep in $(seq 1 "$REPS"); do
   for v in $variants; do
     "$NGINX_BIN" -p "$W/ng-$v" -c conf/nginx.conf; sleep 1
-    for s in ${SCENARIOS:-get attack post}; do
+    for s in ${SCENARIOS:-norules get attack post}; do
       taskset -c 4-6 wrk -t1 -c4 -d2s "http://127.0.0.1:18080/index.html" > /dev/null
       # Without ModSecurity nothing blocks the attack.
       if [ "$v" = none ]; then attack_status=200; else attack_status=403; fi
