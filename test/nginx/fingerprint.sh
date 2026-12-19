@@ -129,7 +129,11 @@ fail() { echo "FAIL    $1"; failed=1; }
 log="$work/logs/error.log"
 
 "$NGINX_BIN" -p "$work" -c "$work/nginx.conf" || { echo "nginx did not start" >&2; exit 1; }
-nginx_pid=$(cat "$work/nginx.pid")
+# nginx returns once it has started its master process, which writes the
+# pid file a moment later.
+i=0
+while [ ! -s "$work/nginx.pid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+nginx_pid=$(cat "$work/nginx.pid") || { echo "nginx wrote no pid file" >&2; exit 1; }
 trap 'kill "$nginx_pid" 2> /dev/null' EXIT
 trap 'exit 1' INT TERM
 
