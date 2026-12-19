@@ -10,13 +10,13 @@ use crate::collection::{Collection, Persistent, StorageError};
 use crate::rule::message::RuleMessage;
 use crate::transaction::Transaction;
 
-pub const MODSECURITY_MAJOR: &str = "3";
-pub const MODSECURITY_MINOR: &str = "0";
-pub const MODSECURITY_PATCHLEVEL: &str = "17";
+// The version of libmodsecurity this library says it is: the version of
+// the crate, which `Cargo.toml` of the workspace has.
+pub const MODSECURITY_MAJOR: &str = env!("CARGO_PKG_VERSION_MAJOR");
+pub const MODSECURITY_MINOR: &str = env!("CARGO_PKG_VERSION_MINOR");
+pub const MODSECURITY_PATCHLEVEL: &str = env!("CARGO_PKG_VERSION_PATCH");
 pub const MODSECURITY_TAG_NUM: &str = "100";
-pub const MODSECURITY_VERSION: &str = "3.0.17";
-#[cfg_attr(not(feature = "https-client"), allow(dead_code))] // Sent by the HTTPS client.
-pub const MODSECURITY_VERSION_NUM: u64 = 30170100;
+pub const MODSECURITY_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// How the server log callback receives the message of a rule
 /// ([`ModSecurity::set_server_log_cb`]).
@@ -125,7 +125,7 @@ impl ModSecurity {
     }
 
     /// The library version and platform, e.g.
-    /// `ModSecurity v3.0.17 (Linux)`.
+    /// `ModSecurity v3.0.18 (Linux)`.
     pub fn who_am_i(&self) -> &str {
         // ASCII: the conversion cannot fail.
         self.who_am_i_c().to_str().unwrap_or_default()

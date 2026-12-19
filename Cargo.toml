@@ -52,7 +52,7 @@ nginx-sys = { path = "connectors/nginx/nginx-sys" }
 # The nginx connector and the vendored libinjection have their own
 # versions.
 [workspace.package]
-version = "3.0.17"
+version = "3.0.18"
 edition = "2024"
 license = "Apache-2.0"
 

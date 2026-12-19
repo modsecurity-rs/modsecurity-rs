@@ -165,7 +165,7 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **Advisory (compressed responses)** A compressed response is given to the rules compressed: as 1.0.5, a recommended rule, or decompress.
 - **Advisory (narrowed checks)** Three checks do less, because tests of 3.0.18 read it: `@ipMatch` on a value with a NUL (967ae2c), no limit for a body with `SecRequestBodyAccess Off` (6a51e3f), `SecRule IP:/x(/` refused at load (e0659ad).
 - **Advisory (512 KB)** `SecResponseBodyAccess On` without a limit now refuses a response over 512 KB unless `ProcessPartial` (6a51e3f).
-- **Advisory (version) / NGX-2.4** The library says `3.0.17` and the connector `v1.0.4` (`connectors/nginx/src/context.rs:15`, `connectors/nginx/Cargo.toml`), while `UPSTREAM.md` has both checked against 3.0.18 and 1.0.5.
+- **Advisory (version) / NGX-2.4** The connector says `v1.0.4` (`connectors/nginx/src/context.rs:15`, `connectors/nginx/Cargo.toml`), while `UPSTREAM.md` has it checked against 1.0.5. (The library says 3.0.18 since 2026-12-19.)
 - **NGX-1.8** A response whose body is inspected is held until its end or `SecResponseBodyLimit`, which delays a stream. A switch per location (`modsecurity_response_hold off`, say) is a new directive; until then `connectors/nginx/README.md`, "Responses", says how to keep a stream out.
 
 ## Design

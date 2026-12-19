@@ -1,6 +1,8 @@
 # C++ → Rust migration notes
 
 Source: libmodsecurity v3.0.17 (`ModSecurity` repository, commit `1ebdc390`).
+The library has followed the C++ one since (`UPSTREAM.md`) and says it is
+3.0.18, the release it was last checked against.
 
 ## From C++ to Rust
 
@@ -15,11 +17,12 @@ table of `html_entity_decode.rs` was translated from its output).
 
 ## Intentional deviations from C++
 
-Each entry says what the C++ library (3.0.17) does, what this engine
-does, why, and which tests check it. The entries are grouped by area;
-the nginx connector's are in `connectors/nginx/MIGRATION.md`. C++
-behaviour that is kept because a test of the original suites needs it is
-marked with a comment where the code keeps it.
+Each entry says what the C++ library does (3.0.17, when the entry does
+not name 3.0.18), what this engine does, why, and which tests check it.
+The entries are grouped by area; the nginx connector's are in
+`connectors/nginx/MIGRATION.md`. C++ behaviour that is kept because a
+test of the original suites needs it is marked with a comment where the
+code keeps it.
 
 ### Configuration and the SecLang parser
 

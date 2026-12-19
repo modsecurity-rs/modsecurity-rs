@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use super::Request;
+use crate::instance::{MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM};
 
 /// The connections of HTTPS requests: its TLS configuration (the
 /// platform's trust store, loaded once) and the connections it keeps open
@@ -50,7 +51,8 @@ impl HttpsAgent {
 
     fn perform(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, ureq::Error> {
         let server_id = crate::server_id::server_id();
-        let status = crate::instance::MODSECURITY_VERSION_NUM.to_string();
+        // `MODSECURITY_VERSION_NUM` of the C++ library: 30180100 for 3.0.18.
+        let status = format!("{MODSECURITY_MAJOR}{MODSECURITY_MINOR}{MODSECURITY_PATCHLEVEL}0{MODSECURITY_TAG_NUM}");
         let headers =
             [("ModSec-unique-id", Some(server_id)), ("ModSec-status", Some(&status)), ("ModSec-key", request.key)];
         let headers = headers.into_iter().filter_map(|(name, value)| Some((name, value?)));
@@ -116,7 +118,7 @@ mod tests {
         let request = String::from_utf8(server.join().unwrap()).unwrap().to_ascii_lowercase();
         assert!(request.starts_with("get /rules.conf http/1.1\r\n"), "{request}");
         for header in
-            ["modsec-key: secret", "modsec-status: 30170100", "user-agent: modsecurity3", "modsec-unique-id: "]
+            ["modsec-key: secret", "modsec-status: 30180100", "user-agent: modsecurity3", "modsec-unique-id: "]
         {
             assert!(request.contains(header), "{header} in {request}");
         }
