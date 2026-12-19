@@ -55,21 +55,37 @@ can do.
 
 | CRS 4.8 | C++ (req/s) | Rust (req/s) | Speedup | p99 C++ | p99 Rust |
 |---|---:|---:|---:|---:|---:|
-| Paranoia level 1 | 568 | 4,752 | **8.4×** | 32.0 ms | 1.7 ms |
-| Paranoia level 2 | 365 | 2,940 | **8.0×** | 49.5 ms | 2.8 ms |
-| Paranoia level 3 | 319 | 2,376 | **7.4×** | 57.3 ms | 3.5 ms |
-| Paranoia level 4 | 308 | 2,291 | **7.4×** | 61.1 ms | 3.6 ms |
-| One request, level 1 ([C++'s benchmark](https://github.com/owasp-modsecurity/ModSecurity/tree/v3/master/test/benchmark)) | 585 | 6,035 | **10.3×** | 3.8 ms | 0.5 ms |
+| Paranoia level 1 | 1,083 | 7,307 | **6.7×** | 20.4 ms | 1.1 ms |
+| Paranoia level 2 | 735 | 4,937 | **6.7×** | 31.3 ms | 1.7 ms |
+| Paranoia level 3 | 653 | 4,342 | **6.6×** | 36.4 ms | 2.0 ms |
+| Paranoia level 4 | 647 | 4,177 | **6.5×** | 37.4 ms | 2.1 ms |
+| One request, level 1 ([C++'s benchmark](https://github.com/owasp-modsecurity/ModSecurity/tree/v3/master/test/benchmark)) | 1,320 | 8,767 | **6.6×** | 0.9 ms | 0.1 ms |
 
-With CRS loaded, the process uses 54 MB (C++) and 26 MB (Rust); loading
-CRS takes 99 ms and 140 ms.
+With CRS loaded, the process uses 48 MB (C++) and 26 MB (Rust); loading
+CRS takes 38 ms and 84 ms.
 
 CRS 4.8 on 60 requests (pages, forms, the attacks CRS covers, every kind of
 request body), through the C API, one thread on one CPU. Both libraries
-block the same requests. C++ is v3.0.17 with `-O2` and the same optional
+block the same requests. C++ is v3.0.18 with `-O2` and the same optional
 libraries. Median of 10 rounds that alternate the two; counted in CPU
-instructions, Rust does 9 to 11 times less work per request.
+instructions, Rust does 7 to 9 times less work per request.
 [How to run it](test/benchmark/run_library.sh).
+
+In nginx, what the module costs a request for a small static page:
+
+| nginx 1.28, one worker | req/s | p99 |
+|---|---:|---:|
+| nginx without the module | 226,190 | 0.2 ms |
+| C++, module on, no rules | 40,064 | 1.0 ms |
+| Rust, module on, no rules | 85,848 | 0.6 ms |
+| C++, CRS at paranoia level 1 | 1,288 | 56.7 ms |
+| Rust, CRS at paranoia level 1 | 7,749 | 5.4 ms |
+
+With CRS, an SQL injection is blocked 2,143 (C++) and 10,981 (Rust) times
+a second, and a form of 1 KB is inspected 269 and 3,769 times. C++ is
+ModSecurity-nginx 1.0.5 with libmodsecurity 3.0.18, Rust is this
+repository's module; 30 connections, median of 5 rounds that alternate
+the three. [How to run it](test/benchmark/run_nginx.sh).
 
 ## Main features
 
