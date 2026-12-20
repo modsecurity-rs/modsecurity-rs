@@ -85,12 +85,40 @@ fn convert(
     let schema = schema.map(|s| deref(root, s));
     let has_structure = node.attributes().len() > 0 || node.children().any(|c| c.is_element());
 
-    if coerce::is_object_schema(root, schema)
-        || (schema.is_none_or(|s| coerce::schema_types(s).is_empty()) && has_structure)
-    {
+    let types = schema.map(coerce::schema_types).unwrap_or_default();
+    if coerce::is_object_schema(root, schema) || (types.is_empty() && has_structure) {
         convert_object(node, schema, root, path, depth, errors)
+    } else if has_structure {
+        // The element of a scalar holds text only. OpenAPI's XML Object
+        // maps a primitive property to an element's text (or an attribute)
+        // and says nothing of what else the element holds; a backend may
+        // read it, so it is refused. (It was dropped.)
+        let expected = types.iter().find(|t| **t != "null").unwrap_or(&types[0]);
+        errors.push(Violation::new(
+            Location::Body,
+            ErrorClass::InvalidType,
+            Some(&format!("expected:{expected}")),
+            path,
+            format!(
+                "Element '{}' has child elements or attributes where its schema expects the type {expected}",
+                node.tag_name().name()
+            ),
+        ));
+        Value::Null
     } else {
         coerce::coerce(&text_of(node), root, schema)
+    }
+}
+
+/// An element that holds child elements (an object, a wrapped array) holds
+/// no text besides whitespace: it would be dropped, and a backend may read
+/// it.
+fn refuse_mixed_content(node: Node, path: &str, errors: &mut Vec<Violation>) {
+    if node.children().any(|c| c.is_text() && c.text().is_some_and(|t| !t.trim().is_empty())) {
+        errors.push(invalid_xml(
+            path,
+            format!("Element '{}' has text where its schema expects child elements", node.tag_name().name()),
+        ));
     }
 }
 
@@ -131,6 +159,7 @@ fn convert_object(
     depth: usize,
     errors: &mut Vec<Violation>,
 ) -> Value {
+    refuse_mixed_content(node, path, errors);
     let mappings = mappings(schema, root);
     let mut object = Map::new();
 
@@ -217,6 +246,7 @@ fn convert_wrapped_array(
         // array type check fails with a clear error.
         return convert_object(wrapper, None, root, path, depth, errors);
     }
+    refuse_mixed_content(wrapper, path, errors);
 
     Value::Array(
         children
@@ -319,6 +349,32 @@ mod tests {
             }}),
         );
         assert_eq!(v, json!({"pets": ["a", "b"], "tags": ["x", "y"]}));
+    }
+
+    /// What a scalar's element holds besides text, and text beside the
+    /// child elements of an object or a wrapped array, is refused (both
+    /// were dropped).
+    #[test]
+    fn nothing_is_dropped() {
+        let schema = json!({"type": "object", "properties": {
+            "name": {"type": "string"},
+            "tags": {"type": "array", "xml": {"wrapped": true}, "items": {"type": "string", "xml": {"name": "tag"}}}
+        }});
+        let errors = |xml: &str| {
+            let doc = Document::parse(xml).unwrap();
+            let mut errors = Vec::new();
+            convert(doc.root_element(), Some(&schema), &Value::Null, "", 0, &mut errors);
+            errors
+        };
+        assert!(errors("<P>\n <name>Tom</name>\n <tags><tag>a</tag> </tags>\n</P>").is_empty());
+        let e = errors("<P><name>Tom<b>x</b></name></P>");
+        assert_eq!(
+            (e[0].class, e[0].detail.as_deref(), e[0].target.as_str()),
+            (ErrorClass::InvalidType, Some("expected:string"), "/name")
+        );
+        assert_eq!(errors(r#"<P><name role="admin">Tom</name></P>"#)[0].class, ErrorClass::InvalidType);
+        assert_eq!(errors("<P>evil<name>Tom</name></P>")[0].detail.as_deref(), Some("invalid_xml"));
+        assert_eq!(errors("<P><tags>evil<tag>a</tag></tags></P>")[0].detail.as_deref(), Some("invalid_xml"));
     }
 
     #[test]

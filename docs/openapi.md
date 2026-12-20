@@ -138,6 +138,9 @@ backend could make, or refuses the request:
   an operation refuses a body; a 3.1 document's is used.
 - A body whose `Content-Type` matches no media type of the operation is
   not decoded: the `Content-Type` violation is the answer.
+- An XML element of a scalar property holds text only: child elements or
+  attributes in it are refused, and so is text beside the child elements
+  of an object or a wrapped array.
 - A key twice in a JSON object, in a body, in a form field or parameter
   that holds JSON, or in a JSON document, is refused: one backend reads
   the first and another the last.
