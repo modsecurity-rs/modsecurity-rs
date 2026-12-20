@@ -482,11 +482,18 @@ mod tests {
         assert!(!query_key_belongs_to("q", &p, &Value::Null));
     }
 
+    /// The text of a parameter is never `null`: an empty value or the
+    /// word `null` is a string, which an integer refuses and a string
+    /// checks with its own constraints. (Both were `null`.)
     #[test]
     fn test_nullable_type_list() {
         let p = param(r#"{"type": ["integer", "null"]}"#, None);
-        assert!(query_errors("p=", &p).is_empty());
+        assert!(!query_errors("p=", &p).is_empty());
+        assert!(!query_errors("p=null", &p).is_empty());
         assert!(query_errors("p=3", &p).is_empty());
+        let s = param(r#"{"type": ["string", "null"], "minLength": 5}"#, None);
+        assert!(!query_errors("p=null", &s).is_empty());
+        assert!(!query_errors("p=", &s).is_empty());
     }
 
     fn path_errors(raw: &str, p: &CompiledParam) -> Vec<Violation> {

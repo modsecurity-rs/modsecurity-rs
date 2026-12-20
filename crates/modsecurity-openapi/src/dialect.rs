@@ -61,6 +61,11 @@ pub fn apply_openapi_30(doc: &mut Value) -> Result<(), SpecError> {
     })
 }
 
+/// OpenAPI 3.0.4, `nullable`: "This keyword only takes effect if `type` is
+/// explicitly defined within the same Schema Object", and "Other Schema
+/// Object constraints retain their defined behavior, and therefore may
+/// disallow the use of `null` as a value". So only `type` changes: an
+/// `enum` without `null` still refuses it.
 fn add_null_type(obj: &mut Map<String, Value>) {
     match obj.get_mut("type") {
         Some(Value::String(t)) => {
@@ -71,11 +76,6 @@ fn add_null_type(obj: &mut Map<String, Value>) {
             types.push(Value::String("null".into()));
         }
         _ => {}
-    }
-    if let Some(Value::Array(values)) = obj.get_mut("enum")
-        && !values.iter().any(Value::is_null)
-    {
-        values.push(Value::Null);
     }
 }
 
@@ -177,11 +177,18 @@ mod tests {
 
     use super::*;
 
+    /// `nullable` adds `null` to `type`, and to nothing else: an `enum`
+    /// that does not list `null` refuses it (it was added to the `enum`),
+    /// and without a `type` the keyword has no effect.
     #[test]
-    fn nullable_becomes_null_type_and_enum_member() {
+    fn nullable_changes_the_type_only() {
         let mut doc = json!({"s": {"type": "string", "nullable": true, "enum": ["a"]}});
         apply_openapi_30(&mut doc).unwrap();
-        assert_eq!(doc["s"], json!({"type": ["string", "null"], "enum": ["a", null]}));
+        assert_eq!(doc["s"], json!({"type": ["string", "null"], "enum": ["a"]}));
+
+        let mut doc = json!({"s": {"nullable": true, "enum": ["a"]}});
+        apply_openapi_30(&mut doc).unwrap();
+        assert_eq!(doc["s"], json!({"enum": ["a"]}));
     }
 
     #[test]

@@ -96,6 +96,20 @@ at `SecRequestBodyLimit` (with `ProcessPartial`) is not validated: it is a
 When no operation matches, nothing is validated: the request is only
 reported as unmatched.
 
+## How the document is read
+
+The validator follows the OpenAPI Specification
+([3.0.4](https://spec.openapis.org/oas/v3.0.4.html),
+[3.1.1](https://spec.openapis.org/oas/v3.1.1.html)). Where the
+specification leaves a reading open, the validator checks every reading a
+backend could make, or refuses the request:
+
+- `nullable: true` (3.0) adds `null` to the schema's `type` and to nothing
+  else: an `enum` that does not list `null` refuses it, and without a
+  `type` the keyword has no effect.
+- The text of a parameter is never `null`: an empty value or the word
+  `null` is a string.
+
 ## The variables
 
 | variable | value |

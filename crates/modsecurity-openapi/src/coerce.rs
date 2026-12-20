@@ -62,7 +62,10 @@ pub fn property_schema<'a>(root: &'a Value, schema: Option<&'a Value>, name: &st
 ///
 /// A `type: string` schema never reinterprets its input, so values like `123`,
 /// `true` or `null` stay strings. When several types are allowed, the most
-/// specific parse that succeeds wins. Without a declared type the value is
+/// specific parse that succeeds wins. Text is never the JSON `null`:
+/// OpenAPI does not say how a parameter would carry one, and reading
+/// `null` or an empty value as `null` let it skip the string's own
+/// constraints (`pattern`, `minLength`) under `type: [string, "null"]`. Without a declared type the value is
 /// parsed as JSON when possible and kept as a string otherwise.
 pub fn coerce(raw: &str, root: &Value, schema: Option<&Value>) -> Value {
     let types = schema.map(|s| schema_types(deref(root, s))).unwrap_or_default();
@@ -89,9 +92,6 @@ pub fn coerce(raw: &str, root: &Value, schema: Option<&Value>) -> Value {
             "false" => return Value::Bool(false),
             _ => {}
         }
-    }
-    if types.contains(&"null") && (raw.is_empty() || raw == "null") {
-        return Value::Null;
     }
     if types.contains(&"string") {
         return Value::String(raw.to_string());
@@ -135,7 +135,8 @@ mod tests {
         assert_eq!(coerce("12", &root, Some(&json!({"type": "string"}))), json!("12"));
         assert_eq!(coerce("1.5", &root, Some(&json!({"type": "number"}))), json!(1.5));
         assert_eq!(coerce("true", &root, Some(&json!({"type": "boolean"}))), json!(true));
-        assert_eq!(coerce("", &root, Some(&json!({"type": ["integer", "null"]}))), Value::Null);
+        assert_eq!(coerce("", &root, Some(&json!({"type": ["integer", "null"]}))), json!(""));
+        assert_eq!(coerce("null", &root, Some(&json!({"type": ["string", "null"]}))), json!("null"));
         assert_eq!(coerce("x", &root, Some(&json!({"type": "integer"}))), json!("x"));
         assert_eq!(coerce("[1]", &root, None), json!([1]));
         assert_eq!(coerce("abc", &root, None), json!("abc"));
