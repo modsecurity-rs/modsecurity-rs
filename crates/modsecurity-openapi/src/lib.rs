@@ -52,11 +52,8 @@ impl CompiledSpec {
     /// segment is decoded before matching.
     pub fn match_operation(&self, method: &str, path: &str) -> Match<'_> {
         let decoded = decode_path(path);
-        let Some(route) = self.match_route(&decoded) else {
-            return Match::Unmatched(Unmatched::Path);
-        };
-        match route.check_method(method) {
-            Ok(operation) => Match::Operation(MatchedOperation {
+        match self.find(method, &decoded) {
+            Ok((route, operation)) => Match::Operation(MatchedOperation {
                 spec: self,
                 template: route.template,
                 path_params: route.params.iter().map(|(name, value)| (*name, value.to_string())).collect(),

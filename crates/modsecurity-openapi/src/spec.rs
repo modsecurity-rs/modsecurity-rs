@@ -17,9 +17,10 @@ const SPEC_URI: &str = "urn:openapi-validator:spec";
 
 /// Pre-compiled OpenAPI spec optimized for per-request validation.
 pub struct CompiledSpec {
-    /// Path prefixes from `servers`, longest first. Request paths must start
-    /// with one of them; empty when the servers declare no path.
-    base_paths: Vec<String>,
+    /// The path prefixes of the servers of every operation, each once,
+    /// longest first (`""`, the root, last). A request path is matched
+    /// under each prefix it starts with, in turn.
+    servers: Vec<String>,
     routes: Vec<CompiledRoute>,
     /// Radix-tree router from request path to an index in `routes`.
     router: Router<usize>,
@@ -32,7 +33,7 @@ pub struct CompiledSpec {
 
 impl std::fmt::Debug for CompiledSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CompiledSpec").field("base_paths", &self.base_paths).finish_non_exhaustive()
+        f.debug_struct("CompiledSpec").field("servers", &self.servers).finish_non_exhaustive()
     }
 }
 
@@ -50,6 +51,11 @@ pub struct CompiledOperation {
     pub header_params: Vec<CompiledParam>,
     pub cookie_params: Vec<CompiledParam>,
     pub request_body: Option<CompiledRequestBody>,
+    /// The path prefixes of the servers the operation is served at (see
+    /// [`server_paths`]): the operation's `servers`, or else its Path
+    /// Item's, or else the document's (3.0.4: each "will be overridden"
+    /// by the one below it).
+    pub servers: Vec<String>,
 }
 
 /// Where a parameter is carried in the request.
@@ -209,10 +215,10 @@ impl CompiledSpec {
         compile_document(super::yaml::parse(yaml)?)
     }
 
-    /// The path prefixes declared by `servers`, longest first.
+    /// The path prefixes of the servers, longest first.
     #[cfg(test)]
-    pub fn base_paths(&self) -> &[String] {
-        &self.base_paths
+    pub fn server_prefixes(&self) -> &[String] {
+        &self.servers
     }
 
     /// The OpenAPI document after dialect rewrites.
@@ -220,23 +226,50 @@ impl CompiledSpec {
         &self.document
     }
 
-    /// Find a route matching the given request path.
+    /// Find the route and the operation of a request.
     ///
-    /// The path must already be percent-decoded and must not contain the query
-    /// string. When `servers` declare a path, the request path must start with
-    /// one of them. A trailing slash is ignored, so `/users/` matches `/users`.
+    /// The path must already be percent-decoded and must not contain the
+    /// query string. It is matched under each server prefix it starts with,
+    /// longest first, and the first operation for `method` served at that
+    /// prefix is the request's. A trailing slash is ignored, so `/users/`
+    /// matches `/users`.
+    pub fn find<'s, 'p>(
+        &'s self,
+        method: &str,
+        request_path: &'p str,
+    ) -> Result<(MatchedRoute<'s, 'p>, &'s CompiledOperation), Unmatched> {
+        let mut unmatched = Unmatched::Path;
+        for server in &self.servers {
+            let Some(rest) = strip_server(request_path, server) else { continue };
+            let Ok(m) = self.router.at(normalize_path(rest)) else { continue };
+            let route = &self.routes[*m.value];
+            let served = |op: &CompiledOperation| op.servers.contains(server);
+            if let Ok(op) = route.operation(method)
+                && served(op)
+            {
+                let matched =
+                    MatchedRoute { template: route.template.as_str(), params: m.params.iter().collect(), route };
+                return Ok((matched, op));
+            }
+            let mut allowed: Vec<String> =
+                route.operations.iter().filter(|(_, op)| served(op)).map(|(method, _)| method.clone()).collect();
+            if !allowed.is_empty() && unmatched == Unmatched::Path {
+                allowed.sort_unstable();
+                unmatched = Unmatched::Method { allowed };
+            }
+        }
+        Err(unmatched)
+    }
+
+    /// The route of a request path under any server prefix, whatever the
+    /// method.
+    #[cfg(test)]
     pub fn match_route<'s, 'p>(&'s self, request_path: &'p str) -> Option<MatchedRoute<'s, 'p>> {
-        let relative = if self.base_paths.is_empty() {
-            request_path
-        } else {
-            self.base_paths.iter().find_map(|base| {
-                let rest = request_path.strip_prefix(base.as_str())?;
-                (rest.is_empty() || rest.starts_with('/')).then_some(rest)
-            })?
-        };
-        let m = self.router.at(normalize_path(relative)).ok()?;
-        let route = &self.routes[*m.value];
-        Some(MatchedRoute { template: route.template.as_str(), params: m.params.iter().collect(), route })
+        self.servers.iter().find_map(|server| {
+            let m = self.router.at(normalize_path(strip_server(request_path, server)?)).ok()?;
+            let route = &self.routes[*m.value];
+            Some(MatchedRoute { template: route.template.as_str(), params: m.params.iter().collect(), route })
+        })
     }
 
     /// The operation declared for `method` on the path `template`, as
@@ -247,43 +280,121 @@ impl CompiledSpec {
     }
 }
 
-/// The path component of each server URL, with `{variables}` replaced by
-/// their defaults. Only non-empty paths count; an empty result means the
-/// spec's paths are served from the root.
-fn base_paths(doc: &Value) -> Result<Vec<String>, SpecError> {
-    let Some(servers) = doc.get("servers").and_then(Value::as_array) else {
-        return Ok(Vec::new());
+/// How many paths one server URL may stand for, its variables' values
+/// multiplied.
+const MAX_SERVER_PATHS: usize = 1024;
+
+/// The path prefixes at which a list of Server Objects serves the
+/// document's paths, or `None` when the list is absent or empty (OpenAPI
+/// 3.0.4: "If the `servers` field is not provided, or is an empty array,
+/// the default value would be a Server Object with a `url` value of `/`";
+/// on a Path Item or an Operation, the servers above apply).
+///
+/// A prefix is the path of a URL, without its trailing `/`: `""` for a URL
+/// with no path, which serves at the root. A variable takes its `default`
+/// and each value of its `enum`.
+fn server_paths(servers: Option<&Value>) -> Result<Option<Vec<String>>, SpecError> {
+    let Some(servers) = servers.and_then(Value::as_array).filter(|s| !s.is_empty()) else {
+        return Ok(None);
     };
     let mut paths: Vec<String> = Vec::new();
     for server in servers {
-        let Some(url) = server.get("url").and_then(Value::as_str) else {
-            return Err(SpecError::Parse("server object has no 'url'".to_string()));
-        };
-        let mut url = url.to_string();
-        if let Some(variables) = server.get("variables").and_then(Value::as_object) {
-            for (name, variable) in variables {
-                let default = variable
-                    .get("default")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| SpecError::Parse(format!("server variable '{name}' has no default")))?;
-                url = url.replace(&format!("{{{name}}}"), default);
+        let url = server
+            .get("url")
+            .and_then(Value::as_str)
+            .ok_or_else(|| SpecError::Parse("server object has no 'url'".to_string()))?;
+        for url in expand_server_variables(url, server.get("variables"))? {
+            let path = url_path(&url)?;
+            if !paths.contains(&path) {
+                paths.push(path);
             }
-        }
-        // Drop the scheme and authority of an absolute URL.
-        let path = match url.find("://") {
-            Some(i) => {
-                let rest = &url[i + 3..];
-                rest.find('/').map_or("", |j| &rest[j..])
-            }
-            None => url.as_str(),
-        };
-        let path = path.trim_end_matches('/');
-        if !path.is_empty() && !paths.iter().any(|p| p == path) {
-            paths.push(path.to_string());
         }
     }
-    paths.sort_by_key(|p| std::cmp::Reverse(p.len()));
-    Ok(paths)
+    Ok(Some(paths))
+}
+
+/// Every URL a server URL template stands for. OpenAPI 3.0.4, Server
+/// Variable Object: `default` is "REQUIRED. The default value to use for
+/// substitution, which SHALL be sent if an alternate value is _not_
+/// supplied", and `enum` is "An enumeration of string values to be used if
+/// the substitution options are from a limited set". A variable without
+/// `enum` takes its `default` only: the document says nothing of other
+/// values a deployment would answer at.
+fn expand_server_variables(url: &str, variables: Option<&Value>) -> Result<Vec<String>, SpecError> {
+    let mut values: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (name, variable) in variables.and_then(Value::as_object).into_iter().flatten() {
+        let default = variable
+            .get("default")
+            .and_then(Value::as_str)
+            .ok_or_else(|| SpecError::Parse(format!("server variable '{name}' has no default")))?;
+        let mut taken = vec![default];
+        for value in variable.get("enum").and_then(Value::as_array).into_iter().flatten() {
+            let value = value.as_str().ok_or_else(|| {
+                SpecError::Parse(format!("server variable '{name}' has an enum value that is not a string"))
+            })?;
+            if !taken.contains(&value) {
+                taken.push(value);
+            }
+        }
+        values.insert(name, taken);
+    }
+
+    let mut urls = vec![String::new()];
+    let mut rest = url;
+    while let Some(open) = rest.find('{') {
+        let close = rest[open..]
+            .find('}')
+            .map(|c| open + c)
+            .ok_or_else(|| SpecError::Parse(format!("server url '{url}' has a '{{' that is not closed")))?;
+        let name = &rest[open + 1..close];
+        let taken = values.get(name).ok_or_else(|| {
+            SpecError::Parse(format!("server url '{url}' names the variable '{name}', which it does not declare"))
+        })?;
+        let literal = &rest[..open];
+        urls = urls.iter().flat_map(|u| taken.iter().map(move |v| format!("{u}{literal}{v}"))).collect();
+        if urls.len() > MAX_SERVER_PATHS {
+            return Err(SpecError::Parse(format!(
+                "server url '{url}' stands for more than {MAX_SERVER_PATHS} URLs with its variables' values"
+            )));
+        }
+        rest = &rest[close + 1..];
+    }
+    for u in &mut urls {
+        u.push_str(rest);
+    }
+    Ok(urls)
+}
+
+/// The path of a server URL, without its trailing `/`. An absolute URL's
+/// path follows its authority; a relative one ("MAY be relative, to
+/// indicate that the host location is relative to the location where the
+/// document containing the Server Object is being served") is taken from
+/// the root, since the engine reads the document from a file and has no
+/// location to resolve it against: `v1` and `./v1` are `/v1`.
+fn url_path(url: &str) -> Result<String, SpecError> {
+    let url = &url[..url.find(['?', '#']).unwrap_or(url.len())];
+    let after_authority = |rest: &str| rest.find('/').map_or("", |i| &rest[i..]).to_string();
+    let path = if let Some(i) = url.find("://") {
+        after_authority(&url[i + 3..])
+    } else if let Some(rest) = url.strip_prefix("//") {
+        after_authority(rest)
+    } else {
+        let relative = url.trim_start_matches("./");
+        if relative.starts_with('/') { relative.to_string() } else { format!("/{relative}") }
+    };
+    if path.split('/').any(|segment| segment == "..") {
+        return Err(SpecError::Parse(format!(
+            "server url '{url}' climbs with '..', which cannot be resolved without the document's location"
+        )));
+    }
+    Ok(path.trim_end_matches('/').to_string())
+}
+
+/// The rest of `request_path` after the server prefix `server`, when it
+/// starts with it at a segment boundary.
+fn strip_server<'p>(request_path: &'p str, server: &str) -> Option<&'p str> {
+    let rest = request_path.strip_prefix(server)?;
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
 }
 
 /// Strip trailing slashes so templates and request paths compare consistently.
@@ -376,7 +487,7 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
         )));
     }
 
-    let base_paths = base_paths(&doc)?;
+    let root_servers = server_paths(doc.get("servers"))?.unwrap_or_else(|| vec![String::new()]);
 
     let openapi_30 = dialect::is_openapi_30(&version);
     if openapi_30 {
@@ -397,7 +508,7 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
     let (root_pointer, root) = document.node();
     let Some((paths_pointer, paths)) = document.child(&root_pointer, root, "paths") else {
         return Ok(CompiledSpec {
-            base_paths,
+            servers: Vec::new(),
             routes: Vec::new(),
             router: Router::new(),
             by_template: HashMap::new(),
@@ -413,6 +524,7 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
         let (item_pointer, item) = document.deref(item_pointer, item)?;
 
         let path_level_params = collect_params(&document, &item_pointer, item)?;
+        let item_servers = server_paths(item.get("servers"))?.unwrap_or_else(|| root_servers.clone());
 
         let mut operations = HashMap::new();
         for method in METHODS {
@@ -464,9 +576,11 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
                 compile_request_body(&document, &op_pointer, op)?
             };
 
+            let servers = server_paths(op.get("servers"))?.unwrap_or_else(|| item_servers.clone());
+
             operations.insert(
                 method.to_ascii_uppercase(),
-                CompiledOperation { path_params, query_params, header_params, cookie_params, request_body },
+                CompiledOperation { path_params, query_params, header_params, cookie_params, request_body, servers },
             );
         }
 
@@ -504,7 +618,17 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
         })
         .collect::<Result<_, SpecError>>()?;
 
-    Ok(CompiledSpec { base_paths, routes, router, by_template, document: document.root })
+    let mut servers: Vec<String> = Vec::new();
+    for op in routes.iter().flat_map(|route| route.operations.values()) {
+        for server in &op.servers {
+            if !servers.contains(server) {
+                servers.push(server.clone());
+            }
+        }
+    }
+    servers.sort_by_key(|server| std::cmp::Reverse(server.len()));
+
+    Ok(CompiledSpec { servers, routes, router, by_template, document: document.root })
 }
 
 /// A parameter object located in the document, with `$ref` already followed.
@@ -1004,6 +1128,8 @@ paths:
         .unwrap()
     }
 
+    /// Every value of a variable's `enum` is a server, besides its
+    /// `default` (only the default was).
     #[test]
     fn server_paths_prefix_every_route() {
         let spec = spec_with_servers(
@@ -1011,24 +1137,61 @@ paths:
                 {"url": "https://{env}.example.com/{version}", "variables": {
                     "env": {"default": "prod"}, "version": {"default": "v3", "enum": ["v3", "v4"]}}}]"#,
         );
-        assert_eq!(spec.base_paths(), ["/v1", "/v2", "/v3"]);
-        assert!(spec.match_route("/v1/pets").is_some());
-        assert!(spec.match_route("/v2/pets/").is_some());
-        assert!(spec.match_route("/v3/pets").is_some());
-        assert!(spec.match_route("/pets").is_none(), "base path is required");
-        assert!(spec.match_route("/v10/pets").is_none(), "prefix must end at a segment");
+        assert_eq!(spec.server_prefixes(), ["/v1", "/v2", "/v3", "/v4"]);
+        for path in ["/v1/pets", "/v2/pets/", "/v3/pets", "/v4/pets"] {
+            assert!(spec.find("GET", path).is_ok(), "{path}");
+        }
+        assert_eq!(spec.find("GET", "/pets").err(), Some(Unmatched::Path), "base path is required");
+        assert_eq!(spec.find("GET", "/v10/pets").err(), Some(Unmatched::Path), "prefix must end at a segment");
     }
 
+    /// A server without a path serves at the root, also beside servers
+    /// with one (it was dropped when another had a path). A relative URL
+    /// is taken from the root.
     #[test]
-    fn servers_without_a_path_leave_routes_at_the_root() {
+    fn servers_without_a_path_serve_at_the_root() {
         let spec = spec_with_servers(r#"[{"url": "https://api.example.com"}, {"url": "/"}]"#);
-        assert!(spec.base_paths().is_empty());
-        assert!(spec.match_route("/pets").is_some());
+        assert_eq!(spec.server_prefixes(), [""]);
+        assert!(spec.find("GET", "/pets").is_ok());
+
+        let spec = spec_with_servers(r#"[{"url": "https://api.example.com"}, {"url": "/v1"}]"#);
+        assert_eq!(spec.server_prefixes(), ["/v1", ""]);
+        assert!(spec.find("GET", "/pets").is_ok());
+        assert!(spec.find("GET", "/v1/pets").is_ok());
 
         let longest_first = spec_with_servers(r#"[{"url": "/api"}, {"url": "/api/v1"}]"#);
-        assert_eq!(longest_first.base_paths(), ["/api/v1", "/api"]);
-        assert!(longest_first.match_route("/api/v1/pets").is_some());
-        assert!(longest_first.match_route("/api/pets").is_some());
+        assert_eq!(longest_first.server_prefixes(), ["/api/v1", "/api"]);
+        assert!(longest_first.find("GET", "/api/v1/pets").is_ok());
+        assert!(longest_first.find("GET", "/api/pets").is_ok());
+
+        let relative = spec_with_servers(r#"[{"url": "v1"}, {"url": "./v2/"}, {"url": "//cdn.example.com/v3?x#y"}]"#);
+        assert_eq!(relative.server_prefixes(), ["/v1", "/v2", "/v3"]);
+        assert!(CompiledSpec::from_json(
+            r#"{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "servers": [{"url": "../v1"}], "paths": {}}"#
+        )
+        .is_err());
+    }
+
+    /// The servers of a Path Item replace the document's, and those of an
+    /// operation replace both (they were ignored).
+    #[test]
+    fn servers_are_overridden_below() {
+        let spec = CompiledSpec::from_json(
+            r#"{"openapi": "3.0.4", "info": {"title": "t", "version": "1"}, "servers": [{"url": "/api"}],
+            "paths": {
+                "/pets": {"servers": [{"url": "/pets-api"}],
+                    "get": {"responses": {"200": {"description": "ok"}}},
+                    "post": {"servers": [{"url": "/write"}], "responses": {"200": {"description": "ok"}}}},
+                "/owners": {"get": {"responses": {"200": {"description": "ok"}}}}
+            }}"#,
+        )
+        .unwrap();
+        assert!(spec.find("GET", "/pets-api/pets").is_ok());
+        assert!(spec.find("POST", "/write/pets").is_ok());
+        assert!(spec.find("GET", "/api/owners").is_ok());
+        assert_eq!(spec.find("GET", "/api/pets").err(), Some(Unmatched::Path));
+        assert_eq!(spec.find("POST", "/pets-api/pets").err(), Some(Unmatched::Method { allowed: vec!["GET".into()] }));
+        assert_eq!(spec.find("GET", "/write/pets").err(), Some(Unmatched::Method { allowed: vec!["POST".into()] }));
     }
 
     #[test]
@@ -1039,6 +1202,12 @@ paths:
         )
         .unwrap_err();
         assert!(err.to_string().contains("server variable 'v' has no default"), "{err}");
+
+        let undeclared = CompiledSpec::from_json(
+            r#"{"openapi": "3.1.0", "info": {"title": "t", "version": "1"},
+                "servers": [{"url": "/{v}"}], "paths": {}}"#,
+        );
+        assert!(undeclared.is_err());
     }
 
     #[test]

@@ -113,6 +113,11 @@ backend could make, or refuses the request:
   formats (`float`, `double`, `binary`, `password`, `email`, `uuid`, ...)
   are annotations, which the specification allows. A violation is
   `constraint_violation:format_violation:<format>`.
+- `servers`: the paths are served under the path of each server URL; a
+  URL with no path (or no `servers`) serves at the root, and a relative
+  URL is taken from the root. A variable takes its `default` and each
+  value of its `enum`. The `servers` of a Path Item replace the
+  document's, and those of an operation replace both.
 - The text of a parameter is never `null`: an empty value or the word
   `null` is a string.
 - A value whose schema has no `type` is a string, or a number or a boolean
