@@ -20,6 +20,7 @@ mod form;
 mod format;
 mod params;
 mod spec;
+mod template;
 #[cfg(test)]
 mod tests;
 mod value;
@@ -76,7 +77,14 @@ impl CompiledSpec {
                 path_params: route.params.iter().map(|(name, value)| (*name, value.to_string())).collect(),
                 operation,
             }),
-            Err(unmatched) => Match::Unmatched(unmatched),
+            Err(spec::Miss::Unmatched(unmatched)) => Match::Unmatched(unmatched),
+            Err(spec::Miss::Ambiguous) => Match::Refused(Violation::new(
+                Location::Path,
+                ErrorClass::InvalidEncoding,
+                Some("ambiguous_path"),
+                "",
+                "The request path matches more than one path template, or one in more than one way",
+            )),
         }
     }
 
@@ -485,6 +493,39 @@ mod unit_tests {
         assert!(matches!(spec().match_operation("GET", "/users/.x"), Match::Operation(_)));
         let v = violations(get("/users", Some("page=1#&page=x")));
         assert_eq!((v[0].location, v[0].detail.as_deref()), (Location::Query, Some("fragment")));
+    }
+
+    /// A template with two parameters in a segment loads and matches
+    /// (it was a load error); a path two templates match, or one that
+    /// splits two ways, is refused.
+    #[test]
+    fn several_parameters_in_a_segment() {
+        let doc = |paths: &str| {
+            CompiledSpec::from_json(&format!(
+                r#"{{"openapi": "3.0.4", "info": {{"title": "t", "version": "1"}}, "paths": {{{paths}}}}}"#
+            ))
+            .unwrap()
+        };
+        let file = r#""/files/{name}.{ext}": {"get": {"parameters": [
+            {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+            {"name": "ext", "in": "path", "required": true, "schema": {"enum": ["pdf", "txt"]}}],
+            "responses": {"200": {"description": "ok"}}}}"#;
+        let spec = doc(file);
+        let get = |spec: &CompiledSpec, path: &str| {
+            validate_request(spec, &Request { method: "GET", path, query: None, headers: &[], body: None })
+        };
+        assert!(get(&spec, "/files/report.pdf").is_valid());
+        assert_eq!(violations(get(&spec, "/files/report.exe"))[0].target, "ext");
+        assert_eq!(violations(get(&spec, "/files/a.b.pdf"))[0].detail.as_deref(), Some("ambiguous_path"));
+        assert!(matches!(get(&spec, "/files/report"), ValidationResult::Unmatched(Unmatched::Path)));
+
+        let id = r#""/files/{id}": {"get": {"responses": {"200": {"description": "ok"}}}}"#;
+        let latest = r#""/files/latest.pdf": {"get": {"responses": {"200": {"description": "ok"}}}}"#;
+        let spec = doc(&format!("{file}, {id}, {latest}"));
+        assert_eq!(violations(get(&spec, "/files/report.pdf"))[0].detail.as_deref(), Some("ambiguous_path"));
+        assert!(get(&spec, "/files/report").is_valid());
+        // A concrete path wins.
+        assert!(get(&spec, "/files/latest.pdf").is_valid());
     }
 
     #[test]

@@ -10,6 +10,7 @@ use super::coerce::resolve_pointer;
 use super::content_type::media_type_matches;
 use super::dialect;
 use super::error::{SpecError, Unmatched};
+use super::template::{Captures, Template};
 
 /// URI under which the OpenAPI document is registered with the schema
 /// engine, so every `#/components/...` reference resolves against it.
@@ -24,6 +25,9 @@ pub struct CompiledSpec {
     routes: Vec<CompiledRoute>,
     /// Radix-tree router from request path to an index in `routes`.
     router: Router<usize>,
+    /// The templates the router cannot hold (several parameters in a
+    /// segment), with their index in `routes`.
+    templates: Vec<(Template, usize)>,
     /// Normalized path template to an index in `routes`.
     by_template: HashMap<String, usize>,
     /// The OpenAPI document after dialect rewrites, used to follow `$ref`s at
@@ -167,6 +171,14 @@ pub struct CompiledMediaType {
     pub encoding: Option<Value>,
 }
 
+/// Why [`CompiledSpec::find`] found no operation.
+#[derive(Debug, PartialEq)]
+pub enum Miss {
+    Unmatched(Unmatched),
+    /// Two templates match the path, or one more than one way.
+    Ambiguous,
+}
+
 /// Result of matching a request path against the compiled spec.
 pub struct MatchedRoute<'s, 'p> {
     /// The OpenAPI path template that matched.
@@ -233,23 +245,27 @@ impl CompiledSpec {
     /// longest first, and the first operation for `method` served at that
     /// prefix is the request's. A trailing slash is ignored, so `/users/`
     /// matches `/users`.
+    ///
+    /// A concrete path (no parameter) wins over templates (3.0.4: "concrete
+    /// (non-templated) paths would be matched before their templated
+    /// counterparts"). A path that two templates match, or one template
+    /// more than one way, is [`Miss::Ambiguous`] ("In case of ambiguous
+    /// matching, it's up to the tooling to decide which one to use").
     pub fn find<'s, 'p>(
         &'s self,
         method: &str,
         request_path: &'p str,
-    ) -> Result<(MatchedRoute<'s, 'p>, &'s CompiledOperation), Unmatched> {
+    ) -> Result<(MatchedRoute<'s, 'p>, &'s CompiledOperation), Miss> {
         let mut unmatched = Unmatched::Path;
         for server in &self.servers {
             let Some(rest) = strip_server(request_path, server) else { continue };
-            let Ok(m) = self.router.at(normalize_path(rest)) else { continue };
-            let route = &self.routes[*m.value];
+            let Some((route, params)) = self.route(normalize_path(rest))? else { continue };
+            let route = &self.routes[route];
             let served = |op: &CompiledOperation| op.servers.contains(server);
             if let Ok(op) = route.operation(method)
                 && served(op)
             {
-                let matched =
-                    MatchedRoute { template: route.template.as_str(), params: m.params.iter().collect(), route };
-                return Ok((matched, op));
+                return Ok((MatchedRoute { template: route.template.as_str(), params, route }, op));
             }
             let mut allowed: Vec<String> =
                 route.operations.iter().filter(|(_, op)| served(op)).map(|(method, _)| method.clone()).collect();
@@ -258,7 +274,27 @@ impl CompiledSpec {
                 unmatched = Unmatched::Method { allowed };
             }
         }
-        Err(unmatched)
+        Err(Miss::Unmatched(unmatched))
+    }
+
+    /// The route of a path (after its server prefix), with its parameters.
+    #[allow(clippy::type_complexity)]
+    fn route<'s, 'p>(&'s self, path: &'p str) -> Result<Option<(usize, Vec<(&'s str, &'p str)>)>, Miss> {
+        let mut found = None;
+        if let Ok(m) = self.router.at(path) {
+            if m.params.is_empty() {
+                return Ok(Some((*m.value, Vec::new())));
+            }
+            found = Some((*m.value, m.params.iter().collect()));
+        }
+        for (template, index) in &self.templates {
+            match template.captures(path) {
+                Captures::None => {}
+                Captures::One(params) if found.is_none() => found = Some((*index, params)),
+                Captures::One(_) | Captures::Ambiguous => return Err(Miss::Ambiguous),
+            }
+        }
+        Ok(found)
     }
 
     /// The route of a request path under any server prefix, whatever the
@@ -266,9 +302,9 @@ impl CompiledSpec {
     #[cfg(test)]
     pub fn match_route<'s, 'p>(&'s self, request_path: &'p str) -> Option<MatchedRoute<'s, 'p>> {
         self.servers.iter().find_map(|server| {
-            let m = self.router.at(normalize_path(strip_server(request_path, server)?)).ok()?;
-            let route = &self.routes[*m.value];
-            Some(MatchedRoute { template: route.template.as_str(), params: m.params.iter().collect(), route })
+            let (route, params) = self.route(normalize_path(strip_server(request_path, server)?)).ok()??;
+            let route = &self.routes[route];
+            Some(MatchedRoute { template: route.template.as_str(), params, route })
         })
     }
 
@@ -511,6 +547,7 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
             servers: Vec::new(),
             routes: Vec::new(),
             router: Router::new(),
+            templates: Vec::new(),
             by_template: HashMap::new(),
             document: document.root,
         });
@@ -605,14 +642,17 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
     }
 
     let mut router = Router::new();
+    let mut templates = Vec::new();
     let mut by_template = HashMap::new();
     let routes: Vec<CompiledRoute> = routes
         .into_iter()
         .enumerate()
         .map(|(index, (normalized, route))| {
-            router
-                .insert(normalized.clone(), index)
-                .map_err(|e| SpecError::PathTemplate(route.template.clone(), e.to_string()))?;
+            let refused = |e: String| SpecError::PathTemplate(route.template.clone(), e);
+            match Template::several_in_a_segment(&normalized) {
+                Some(template) => templates.push((template.map_err(refused)?, index)),
+                None => router.insert(normalized.clone(), index).map_err(|e| refused(e.to_string()))?,
+            }
             by_template.insert(normalized, index);
             Ok(route)
         })
@@ -628,7 +668,7 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
     }
     servers.sort_by_key(|server| std::cmp::Reverse(server.len()));
 
-    Ok(CompiledSpec { servers, routes, router, by_template, document: document.root })
+    Ok(CompiledSpec { servers, routes, router, templates, by_template, document: document.root })
 }
 
 /// A parameter object located in the document, with `$ref` already followed.
@@ -1141,8 +1181,12 @@ paths:
         for path in ["/v1/pets", "/v2/pets/", "/v3/pets", "/v4/pets"] {
             assert!(spec.find("GET", path).is_ok(), "{path}");
         }
-        assert_eq!(spec.find("GET", "/pets").err(), Some(Unmatched::Path), "base path is required");
-        assert_eq!(spec.find("GET", "/v10/pets").err(), Some(Unmatched::Path), "prefix must end at a segment");
+        assert_eq!(spec.find("GET", "/pets").err(), Some(Miss::Unmatched(Unmatched::Path)), "base path is required");
+        assert_eq!(
+            spec.find("GET", "/v10/pets").err(),
+            Some(Miss::Unmatched(Unmatched::Path)),
+            "prefix must end at a segment"
+        );
     }
 
     /// A server without a path serves at the root, also beside servers
@@ -1189,9 +1233,15 @@ paths:
         assert!(spec.find("GET", "/pets-api/pets").is_ok());
         assert!(spec.find("POST", "/write/pets").is_ok());
         assert!(spec.find("GET", "/api/owners").is_ok());
-        assert_eq!(spec.find("GET", "/api/pets").err(), Some(Unmatched::Path));
-        assert_eq!(spec.find("POST", "/pets-api/pets").err(), Some(Unmatched::Method { allowed: vec!["GET".into()] }));
-        assert_eq!(spec.find("GET", "/write/pets").err(), Some(Unmatched::Method { allowed: vec!["POST".into()] }));
+        assert_eq!(spec.find("GET", "/api/pets").err(), Some(Miss::Unmatched(Unmatched::Path)));
+        assert_eq!(
+            spec.find("POST", "/pets-api/pets").err(),
+            Some(Miss::Unmatched(Unmatched::Method { allowed: vec!["GET".into()] }))
+        );
+        assert_eq!(
+            spec.find("GET", "/write/pets").err(),
+            Some(Miss::Unmatched(Unmatched::Method { allowed: vec!["POST".into()] }))
+        );
     }
 
     #[test]

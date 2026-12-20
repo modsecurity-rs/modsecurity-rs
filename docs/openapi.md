@@ -125,6 +125,10 @@ backend could make, or refuses the request:
   `tx.openapi_block_unmatched` lets unmatched requests through: backends
   that resolve dot segments or merge slashes serve another path than the
   one the document's templates would match.
+- A path template may have several parameters in a segment
+  (`/files/{name}.{ext}`). A concrete path wins over templates; a request
+  path that two templates match, or that splits more than one way
+  (`/files/a.b.c`), is refused (`invalid_encoding:ambiguous_path`).
 - The text of a parameter is never `null`: an empty value or the word
   `null` is a string.
 - A value whose schema has no `type` is a string, or a number or a boolean
