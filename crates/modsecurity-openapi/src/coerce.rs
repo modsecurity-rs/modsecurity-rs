@@ -70,7 +70,7 @@ pub fn property_schema<'a>(root: &'a Value, schema: Option<&'a Value>, name: &st
 pub fn coerce(raw: &str, root: &Value, schema: Option<&Value>) -> Value {
     let types = schema.map(|s| schema_types(deref(root, s))).unwrap_or_default();
     if types.is_empty() {
-        return serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()));
+        return super::value::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()));
     }
 
     if types.contains(&"integer") {
@@ -97,7 +97,7 @@ pub fn coerce(raw: &str, root: &Value, schema: Option<&Value>) -> Value {
         return Value::String(raw.to_string());
     }
     if (types.contains(&"object") || types.contains(&"array"))
-        && let Ok(v) = serde_json::from_str::<Value>(raw)
+        && let Ok(v) = super::value::from_str(raw)
     {
         return v;
     }

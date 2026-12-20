@@ -118,6 +118,9 @@ backend could make, or refuses the request:
   takes its properties from cookies of their names.
 - A query parameter with `allowEmptyValue: true` sent with an empty value
   (`?limit=` or `?limit`) is taken as not sent, as the specification asks.
+- A key twice in a JSON object, in a body, in a form field or parameter
+  that holds JSON, or in a JSON document, is refused: one backend reads
+  the first and another the last.
 - A YAML document: a key is its text (`200:` is `"200"`), merge keys
   (`<<: *base`) are applied, and a tag, a key twice in a map, and `.inf` or
   `.nan` are load errors.

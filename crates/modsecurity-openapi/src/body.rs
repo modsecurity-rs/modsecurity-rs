@@ -54,7 +54,7 @@ pub fn validate_body(
     };
 
     let decoded = match kind {
-        BodyKind::Json => serde_json::from_slice::<Value>(raw).map_err(|e| {
+        BodyKind::Json => super::value::from_slice(raw).map_err(|e| {
             vec![Violation::new(
                 Location::Body,
                 ErrorClass::InvalidSyntax,
@@ -137,6 +137,17 @@ mod tests {
     fn test_opaque_body_is_not_parsed() {
         let m = media(json!({"type": "object"}));
         assert!(run(Some(b"\x00\x01binary"), true, Some(&m), BodyKind::Opaque).is_empty());
+    }
+
+    /// A key twice in an object is a syntax error: one backend reads the
+    /// first, another the last. (The last was validated.)
+    #[test]
+    fn test_duplicate_key() {
+        let m = media(json!({"type": "object", "properties": {"role": {"enum": ["user"]}}}));
+        let errors = run(Some(br#"{"role": "user", "role": "admin"}"#), true, Some(&m), BodyKind::Json);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].class, ErrorClass::InvalidSyntax);
+        assert!(run(Some(br#"{"role": "user"}"#), true, Some(&m), BodyKind::Json).is_empty());
     }
 
     #[test]

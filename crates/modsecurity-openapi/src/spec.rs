@@ -195,7 +195,7 @@ impl<'s> MatchedRoute<'s, '_> {
 impl CompiledSpec {
     /// Parse an OpenAPI 3.0.x or 3.1.x document from JSON text and compile it.
     pub fn from_json(json: &str) -> Result<Self, SpecError> {
-        let doc: Value = serde_json::from_str(json).map_err(|e| SpecError::Parse(e.to_string()))?;
+        let doc = super::value::from_str(json).map_err(|e| SpecError::Parse(e.to_string()))?;
         compile_document(doc)
     }
 

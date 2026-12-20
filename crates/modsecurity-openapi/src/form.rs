@@ -113,7 +113,7 @@ fn decode_field(
         let raw = &occurrences.last().map(|(_, v)| v.as_str()).unwrap_or("");
         let decoded = percent_decode(raw).map_err(FieldError::Encoding)?;
         return if is_json_content_type(content_type) {
-            serde_json::from_str(&decoded)
+            super::value::from_str(&decoded)
                 .map_err(|e| FieldError::Syntax(format!("Field '{name}' is not valid JSON: {e}")))
         } else {
             Ok(Value::String(decoded))

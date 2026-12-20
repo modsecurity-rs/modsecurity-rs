@@ -21,6 +21,7 @@ mod params;
 mod spec;
 #[cfg(test)]
 mod tests;
+mod value;
 mod xml;
 mod yaml;
 
