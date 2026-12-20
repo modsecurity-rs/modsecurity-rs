@@ -118,6 +118,13 @@ backend could make, or refuses the request:
   URL is taken from the root. A variable takes its `default` and each
   value of its `enum`. The `servers` of a Path Item replace the
   document's, and those of an operation replace both.
+- A request path with a dot segment (`/files/../admin`, also written
+  `%2e%2e`), an empty segment (`//`; a trailing `/` is ignored) or a `#`,
+  and a query string with a `#`, are refused
+  (`invalid_encoding:dot_segment`, `empty_segment`, `fragment`), also when
+  `tx.openapi_block_unmatched` lets unmatched requests through: backends
+  that resolve dot segments or merge slashes serve another path than the
+  one the document's templates would match.
 - The text of a parameter is never `null`: an empty value or the word
   `null` is a string.
 - A value whose schema has no `type` is a string, or a number or a boolean

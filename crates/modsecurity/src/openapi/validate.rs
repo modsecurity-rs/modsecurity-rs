@@ -35,10 +35,11 @@ impl OpenApiSpec {
 }
 
 /// The path of a request URI as it was sent (percent-encoded), and its
-/// query string: without the fragment, and without the scheme and host of
-/// an absolute URI.
+/// query string, without the scheme and host of an absolute URI. A `#` is
+/// kept where it is, for the validator to refuse: a request target has no
+/// fragment, and a backend may read what follows it as part of the query.
+/// (What followed a `#` was dropped.)
 fn path_and_query(uri: &[u8]) -> (&[u8], Option<&[u8]>) {
-    let uri = uri.iter().position(|&c| c == b'#').map_or(uri, |end| &uri[..end]);
     let (path, query) = match uri.iter().position(|&c| c == b'?') {
         Some(q) => (&uri[..q], Some(&uri[q + 1..])),
         None => (uri, None),
@@ -93,6 +94,11 @@ impl<'a> Transaction<'a> {
                 };
                 crate::ms_dbg!(self, 4, "OpenAPI: no operation for the request ({what})");
                 self.vars.openapi_unmatched.set(what.as_bytes(), 0);
+                return;
+            }
+            Match::Refused(violation) => {
+                crate::ms_dbg!(self, 4, "OpenAPI: the request path is refused: {}", violation.message);
+                self.record_openapi_violations(&[violation]);
                 return;
             }
         };
@@ -170,8 +176,9 @@ mod tests {
         assert_eq!(split("/pets/1"), ("/pets/1".into(), None));
         assert_eq!(split("/pets?limit=2"), ("/pets".into(), Some("limit=2".into())));
         assert_eq!(split("/pets?"), ("/pets".into(), Some("".into())));
-        assert_eq!(split("/a%2Fb?x=1#frag"), ("/a%2Fb".into(), Some("x=1".into())));
-        assert_eq!(split("/pets#a?b"), ("/pets".into(), None));
+        // A `#` stays, for the validator to refuse.
+        assert_eq!(split("/a%2Fb?x=1#frag"), ("/a%2Fb".into(), Some("x=1#frag".into())));
+        assert_eq!(split("/pets#a?b"), ("/pets#a".into(), Some("b".into())));
         assert_eq!(split("http://example.com/pets?x=1"), ("/pets".into(), Some("x=1".into())));
         assert_eq!(split("http://example.com"), ("/".into(), None));
         assert_eq!(split("http://example.com?x"), ("/".into(), Some("x".into())));

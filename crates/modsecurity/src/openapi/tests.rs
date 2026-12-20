@@ -127,6 +127,15 @@ fn body_violations() {
     let t = run(&ms, &rules, "POST", "/pets", &[JSON], b"");
     assert_eq!(violations(&t), ["body:=missing_required"]);
 
+    // A path that backends read differently is refused, whatever
+    // `tx.openapi_block_unmatched` says, and so is a `#` in the query.
+    let t = run(&ms, &rules, "GET", "/pets/../owners", &[], b"");
+    assert_eq!(violations(&t), ["path:=invalid_encoding:dot_segment"]);
+    assert_eq!(text(t.vars.openapi_unmatched.value()), "");
+    // (Every value is validated too: `1#` and `x` are not integers.)
+    let t = run(&ms, &rules, "GET", "/pets?limit=1#&limit=x", &[KEY], b"");
+    assert_eq!(violations(&t)[0], "query:=invalid_encoding:fragment");
+
     // An operation without a request body refuses one.
     let t = run(&ms, &rules, "GET", "/pets/12", &[JSON, ("Cookie", "session=00ff")], b"{}");
     assert_eq!(violations(&t), ["body:=constraint_violation:unexpected_body"]);

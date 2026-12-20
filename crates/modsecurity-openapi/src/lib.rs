@@ -33,6 +33,10 @@ pub use spec::{CompiledOperation, CompiledSpec};
 pub enum Match<'s> {
     Operation(MatchedOperation<'s>),
     Unmatched(Unmatched),
+    /// A request path that backends read in different ways, so that it
+    /// cannot be given one operation: it is refused, whether or not
+    /// unmatched requests are let through.
+    Refused(Violation),
 }
 
 /// An operation matched to a request path, ready to validate the request.
@@ -50,7 +54,20 @@ impl CompiledSpec {
     /// Find the operation for `method` and `path`. `path` is the request
     /// path as sent, percent-encoded and without the query string; each
     /// segment is decoded before matching.
+    ///
+    /// A path with a `#`, a dot segment (`.` or `..`, also
+    /// percent-encoded) or an empty segment (`//`; a trailing `/` is
+    /// ignored) is [`Match::Refused`]. OpenAPI matches a request's path
+    /// against the templates and says nothing of these; but a backend
+    /// that resolves dot segments (RFC 3986, 5.2.4) or merges slashes
+    /// serves `/files/../admin` as `/admin`, while one that does not sees
+    /// `..` as the value of a parameter, and a `#` cannot be in a request
+    /// target at all (RFC 9112, 3.2). (`/files/../admin` was the operation
+    /// `/files/{a}/{b}`.)
     pub fn match_operation(&self, method: &str, path: &str) -> Match<'_> {
+        if let Some(refused) = refuse_path(path) {
+            return Match::Refused(refused);
+        }
         let decoded = decode_path(path);
         match self.find(method, &decoded) {
             Ok((route, operation)) => Match::Operation(MatchedOperation {
@@ -127,6 +144,27 @@ pub(crate) fn hex_escape(digits: Option<&[u8]>) -> Option<u8> {
     }
 }
 
+/// Why `path` is refused, if it is: see [`CompiledSpec::match_operation`].
+fn refuse_path(path: &str) -> Option<Violation> {
+    let refuse = |detail: &str, message: String| {
+        Some(Violation::new(Location::Path, ErrorClass::InvalidEncoding, Some(detail), "", message))
+    };
+    if path.contains('#') {
+        return refuse("fragment", "The request target has a '#'".to_string());
+    }
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    for (i, segment) in segments.iter().enumerate() {
+        let decoded = decode_path(segment);
+        if decoded == "." || decoded == ".." {
+            return refuse("dot_segment", format!("The request path has the dot segment '{segment}'"));
+        }
+        if segment.is_empty() && i + 1 < segments.len() {
+            return refuse("empty_segment", "The request path has an empty segment ('//')".to_string());
+        }
+    }
+    None
+}
+
 /// Percent-decode each path segment on its own, so an encoded `/` (`%2F`)
 /// does not become a segment separator. Invalid escapes are kept as written.
 fn decode_path(path: &str) -> String {
@@ -164,6 +202,19 @@ impl MatchedOperation<'_> {
         let root = self.spec.document();
         let op = self.operation;
         let mut violations = Vec::new();
+
+        // A `#` cannot be in a request target (RFC 9112, 3.2). Backends
+        // differ on what follows it in a query string: the end of the
+        // query, or part of a value.
+        if query.is_some_and(|q| q.contains('#')) {
+            violations.push(Violation::new(
+                Location::Query,
+                ErrorClass::InvalidEncoding,
+                Some("fragment"),
+                "",
+                "The query string has a '#'",
+            ));
+        }
 
         let captured: Vec<(&str, &str)> =
             self.path_params.iter().map(|(name, value)| (*name, value.as_str())).collect();
@@ -212,6 +263,7 @@ pub fn validate_request(spec: &CompiledSpec, request: &Request<'_>) -> Validatio
     let operation = match spec.match_operation(request.method, request.path) {
         Match::Operation(operation) => operation,
         Match::Unmatched(unmatched) => return ValidationResult::Unmatched(unmatched),
+        Match::Refused(violation) => return ValidationResult::Invalid(vec![violation]),
     };
     let content_type = header(request.headers, "content-type");
     let mut violations = operation.validate_parameters(request.query, request.headers);
@@ -418,6 +470,21 @@ mod unit_tests {
             (ErrorClass::ConstraintViolation, Some("format_violation:int32"))
         );
         assert_eq!(violations(get("d=2026-13-01"))[0].detail.as_deref(), Some("format_violation:date"));
+    }
+
+    /// A `#`, a dot segment or an empty segment in the path, and a `#` in
+    /// the query string, are refused.
+    #[test]
+    fn ambiguous_targets_are_refused() {
+        for path in ["/users/../users", "/users/%2e%2E", "/users/./42", "//users", "/users//42", "/users#x"] {
+            let Match::Refused(v) = spec().match_operation("GET", path) else { panic!("{path}") };
+            assert_eq!((v.location, v.class), (Location::Path, ErrorClass::InvalidEncoding), "{path}");
+        }
+        assert!(matches!(spec().match_operation("GET", "/users/42/"), Match::Operation(_)));
+        // Dots that are not a whole segment are a value as any other.
+        assert!(matches!(spec().match_operation("GET", "/users/.x"), Match::Operation(_)));
+        let v = violations(get("/users", Some("page=1#&page=x")));
+        assert_eq!((v[0].location, v[0].detail.as_deref()), (Location::Query, Some("fragment")));
     }
 
     #[test]
