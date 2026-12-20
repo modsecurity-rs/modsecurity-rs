@@ -480,6 +480,31 @@ mod unit_tests {
         assert_eq!(violations(get("d=2026-13-01"))[0].detail.as_deref(), Some("format_violation:date"));
     }
 
+    /// A `pattern` whose match the regex engine gives up on (the backtrack
+    /// limit) refuses the value when the answer would decide it.
+    #[test]
+    fn an_unfinished_pattern_match_refuses() {
+        let spec = CompiledSpec::from_json(
+            r#"{"openapi": "3.0.4", "info": {"title": "t", "version": "1"}, "paths": {"/x": {"get": {
+                "parameters": [{"name": "s", "in": "query",
+                    "schema": {"type": "string", "pattern": "^(a|aa)+\\1$"}}],
+                "responses": {"200": {"description": "ok"}}}}}}"#,
+        )
+        .unwrap();
+        let get = |query: &str| {
+            validate_request(
+                &spec,
+                &Request { method: "GET", path: "/x", query: Some(query), headers: &[], body: None },
+            )
+        };
+        assert!(get("s=aaaa").is_valid());
+        let v = violations(get(&format!("s={}c", "a".repeat(40))));
+        assert_eq!(
+            (v[0].class, v[0].detail.as_deref()),
+            (ErrorClass::ConstraintViolation, Some("pattern_backtrack_limit"))
+        );
+    }
+
     /// A `#`, a dot segment or an empty segment in the path, and a `#` in
     /// the query string, are refused.
     #[test]

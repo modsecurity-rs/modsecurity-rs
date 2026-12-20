@@ -170,6 +170,12 @@ backend could make, or refuses the request:
 - A key twice in a JSON object, in a body, in a form field or parameter
   that holds JSON, or in a JSON document, is refused: one backend reads
   the first and another the last.
+- A `pattern` runs as ECMA-262 syntax. A pattern without backreferences
+  or lookaround runs in time linear in the value. One with them runs on a
+  backtracking engine with a limit of 1,000,000 steps (some tens of
+  milliseconds); a value whose match reaches the limit, where the answer
+  would decide the result, is refused
+  (`constraint_violation:pattern_backtrack_limit`).
 - A YAML document: a key is its text (`200:` is `"200"`), merge keys
   (`<<: *base`) are applied, and a tag, a key twice in a map, and `.inf` or
   `.nan` are load errors.

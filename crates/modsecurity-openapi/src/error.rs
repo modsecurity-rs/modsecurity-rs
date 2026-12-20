@@ -119,6 +119,7 @@ fn constraint_name(kind: &jsonschema::error::ValidationErrorKind) -> String {
     match kind {
         K::Format { format } => format!("format_violation:{format}"),
         K::Pattern { .. } => "pattern_no_match".into(),
+        K::BacktrackLimitExceeded { .. } => "pattern_backtrack_limit".into(),
         K::Enum { .. } => "enum".into(),
         K::Constant { .. } => "const".into(),
         K::Minimum { .. } => "minimum".into(),
