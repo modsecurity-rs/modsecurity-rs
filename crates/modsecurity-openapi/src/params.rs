@@ -87,6 +87,16 @@ fn validate_pairs(
 }
 
 /// Validate header parameters (`simple` style).
+///
+/// A header sent on several lines is one value: RFC 9110, 5.3, "A
+/// recipient MAY combine multiple field lines within a field section that
+/// have the same field name into one field line ... by appending each
+/// subsequent field line value to the initial field line value in order,
+/// separated by a comma (",") and optional whitespace", which is what a
+/// backend reading the header as one value sees. (Each line was validated
+/// alone, so a list with an item on each line was not a list.) The items
+/// of an array or an object are separated by commas with optional
+/// whitespace around them, as in any HTTP list.
 pub fn validate_header_params(
     headers: &[(String, String)],
     compiled_params: &[CompiledParam],
@@ -94,19 +104,33 @@ pub fn validate_header_params(
     errors: &mut Vec<Violation>,
 ) {
     for param in compiled_params {
-        // Every header of that name: which one a backend reads when the
-        // request has several is the backend's choice.
-        let mut sent = false;
-        for (_, raw) in headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(&param.name)) {
-            sent = true;
-            let value = decode_delimited(raw, ',', param.explode, param.schema.as_ref(), root);
-            validate_value(value, param, Location::Header, errors);
-        }
-        if !sent {
+        let lines: Vec<&str> = headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(&param.name))
+            .map(|(_, v)| v.trim_matches(OWS))
+            .collect();
+        if lines.is_empty() {
             report_missing(param, Location::Header, errors);
+            continue;
         }
+        let schema = param.schema.as_ref();
+        let raw = if coerce::is_array_schema(root, schema) || coerce::is_object_schema(root, schema) {
+            lines
+                .iter()
+                .flat_map(|line| line.split(','))
+                .map(|item| item.trim_matches(OWS))
+                .collect::<Vec<_>>()
+                .join(",")
+        } else {
+            lines.join(", ")
+        };
+        let value = decode_delimited(&raw, ',', param.explode, schema, root);
+        validate_value(value, param, Location::Header, errors);
     }
 }
+
+/// Optional whitespace in an HTTP field value (RFC 9110, 5.6.3).
+const OWS: &[char] = &[' ', '\t'];
 
 /// Validate cookie parameters. Their style is `form`, as for the query
 /// string, and so is their decoding: each cookie of a name is one value
@@ -377,17 +401,18 @@ mod tests {
         errors
     }
 
-    /// A header or a cookie sent twice is validated twice: the first one
+    /// A header or a cookie sent twice is validated whole: the first one
     /// alone was, and a backend that reads the last got a value nothing
-    /// had checked.
+    /// had checked. Two lines of a header are one value, `1, 2`, which is
+    /// not an integer.
     #[test]
     fn every_header_and_cookie_of_a_name_is_validated() {
         let p = param(r#"{"type": "integer"}"#, None);
         let pair = |value: &str| ("P".to_string(), value.to_string());
         let mut errors = Vec::new();
-        validate_header_params(&[pair("1"), pair("2")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        validate_header_params(&[pair("1")], std::slice::from_ref(&p), &Value::Null, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        validate_header_params(&[pair("1"), pair("x")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        validate_header_params(&[pair("1"), pair("2")], std::slice::from_ref(&p), &Value::Null, &mut errors);
         assert_eq!(errors.len(), 1, "{errors:?}");
 
         let pair = |value: &str| ("p".to_string(), value.to_string());
@@ -599,6 +624,30 @@ mod tests {
         assert!(!path_errors("I am not an object", &styled(obj, None, ParamStyle::Simple)).is_empty());
         assert!(!path_errors("a,1,b", &styled(obj, None, ParamStyle::Simple)).is_empty());
         assert!(!path_errors("a=1,b", &styled(obj, Some(true), ParamStyle::Simple)).is_empty());
+    }
+
+    /// A header on several lines is one comma-separated value, and the
+    /// items of a list may have whitespace around them.
+    #[test]
+    fn test_header_lines_are_combined() {
+        let header_errors = |lines: &[&str], p: &CompiledParam| {
+            let headers: Vec<_> = lines.iter().map(|v| ("X-P".to_string(), v.to_string())).collect();
+            let mut errors = Vec::new();
+            validate_header_params(&headers, std::slice::from_ref(p), &Value::Null, &mut errors);
+            errors
+        };
+        let mut arr =
+            styled(r#"{"type": "array", "items": {"type": "integer"}, "minItems": 3}"#, None, ParamStyle::Simple);
+        arr.name = "x-p".to_string();
+        assert!(header_errors(&["1, 2", "3"], &arr).is_empty());
+        assert!(header_errors(&["1,2,3"], &arr).is_empty());
+        assert!(!header_errors(&["1", "x", "3"], &arr).is_empty());
+        let mut one = styled(r#"{"type": "string", "pattern": "^[a-z]+$"}"#, None, ParamStyle::Simple);
+        one.name = "x-p".to_string();
+        assert!(header_errors(&[" abc "], &one).is_empty());
+        // Two lines are `abc, def`, which the pattern refuses (each line
+        // was valid alone).
+        assert!(!header_errors(&["abc", "def"], &one).is_empty());
     }
 
     #[test]

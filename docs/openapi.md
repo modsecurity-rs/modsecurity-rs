@@ -122,6 +122,9 @@ backend could make, or refuses the request:
   form body: every value is validated. A property of an object given
   twice (`?a=1&a=2` for an exploded object, `p[a]=1&p[a]=2`), or a name
   given both a value and a structure (`a=1&a[b]=2`), is refused.
+- A header parameter sent on several lines is one value, the lines joined
+  with `, ` as HTTP defines (RFC 9110, 5.3). The items of an array or an
+  object in a header may have spaces around their commas.
 - A key twice in a JSON object, in a body, in a form field or parameter
   that holds JSON, or in a JSON document, is refused: one backend reads
   the first and another the last.
