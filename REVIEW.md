@@ -55,29 +55,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **BODY-9 / C13** A line that failed is tried again as the final boundary (`multipart/mod.rs:396-400, 613-621`).
 - **nginx-246** An XML body above libxml2's lookup limit, likely because the body is given in one chunk (`xml.rs`). Not tested.
 
-### OpenAPI (`crates/modsecurity-openapi/src/`)
-
-Each is a place where the validator reads a request one way and a backend may read it another.
-
-- **OAS-1** A `#` in the target hides the rest of the query (`crates/modsecurity/src/openapi/validate.rs:41`); the engine cuts `QUERY_STRING` the same way (`crates/modsecurity/src/transaction/request.rs:65`).
-- **OAS-2** A repeated key is validated once (first or last), in four places (`params.rs`, `form.rs`).
-- **OAS-3** Duplicate JSON keys: the last wins (`body.rs`).
-- **OAS-4** Dot segments are path parameter values: `/files/../admin` is `/files/{a}/{b}` (`lib.rs`).
-- **OAS-5** A schema without a top-level `type` gets its raw value parsed as JSON (`coerce.rs`).
-- **OAS-7** A header parameter on several lines is validated line by line (`params.rs`).
-- **OAS-8** XML: child elements and attributes under a scalar property are dropped (`xml.rs`).
-- **OAS-9** With `explode` omitted a comma splits an array item (`params.rs`); pinned by the crate's tests.
-- **OAS-10** The text `null` is the JSON null (`coerce.rs`); `nullable` adds `null` to an `enum` (`dialect.rs`).
-- **OAS-11** `format` is never checked (`spec.rs`), where the docs and `error.rs` say it is.
-- **OAS-12** YAML merge keys (`<<: *base`) are not applied (`spec.rs`).
-- **OAS-13** A parameter with `content` instead of `schema` is checked for presence only (`spec.rs`).
-- **OAS-14** `servers`: one without a path is dropped when another has one; only a variable's `default`; those of a path or operation are ignored (`spec.rs`).
-- **OAS-15** A form body is decoded even after its content type was refused (the quadratic part is fixed, b2ebd2a).
-- **OAS-16** `split_bracket_path` drops what follows a `]` (`form.rs:209`).
-- **OAS-17** A path template with two parameters in a segment (`/files/{name}.{ext}`) does not load; not in the docs.
-- **K3 (docs)** Not said: what is not validated (other bodies, undeclared parameters, `discriminator`, `security`), that each path segment is decoded, trailing slashes, `HEAD` as `GET`, the ignored header parameters.
-- **K3 (to check)** Which regex engine `pattern` runs on, and what a hit backtrack limit answers.
-
 ### Operators (`crates/modsecurity-operators/src/`)
 
 - **OP-4** `@within`, `@validateUrlEncoding` and `@validateUtf8Encoding` record an offset outside the value (`within.rs`); the decision on OP-8 covers it.
@@ -149,7 +126,6 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **PAR-4** (`PLAN.md`) `capture` and `multiMatch` in `SecRuleUpdateActionById` or `SecDefaultAction` do nothing.
 - **RS-7** Removal names a chain by its first rule, updates by each rule's own id and tags, so tag-based target updates never reach a chained CRS rule (`crates/modsecurity/src/rules_set/plan.rs`).
 - **RS-8** Tags: the directives compare them as written, `ctl` expanded; `msg_is` reads a `msg` that `SecRuleUpdateActionById` replaced.
-- **OAS-6** An operation without `requestBody` accepts any body (`crates/modsecurity-openapi/src/lib.rs`).
 - **R2 (OpenAPI)** The crate's supported API (several items used by its tests only); version 3.2 loads; the violation names `percent_encoding` and `expected:(integer, null)` that rules match.
 - **R2 (Lua `modsec`)** The registry table published as the global `modsec` (`crates/modsecurity/src/lua/engine.rs:155-157`).
 - **R2 (features)** The connector's `sanity-checks` and `ddebug` features: no test builds them (`connectors/nginx/Cargo.toml`).
@@ -182,7 +158,7 @@ From reading; check against the code before changing.
 - **NGX-2.3** The connector has no unit tests (`test = false`: a test binary does not link without nginx). What in it does not need nginx is small (`LevelRules`, `next_step`); the rest is tested through nginx (`test/nginx/`).
 - **R3 (body)** `Flag` beside `Flags` (`crates/modsecurity-body/src/multipart/mod.rs:57, 192`); `Parsed` could return parts and anomalies as data; the C++ names `nfiles` and `op_parm` (`crates/modsecurity-operators/src/pm.rs`).
 - **R3 (JSON) / VAR-9** `crates/modsecurity-body/src/json/reader.rs`: a long `parse` with one block six times; `JsonValue` is dropped recursively.
-- **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; `explode` as three states; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
+- **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
 - **R3 (libxml2) / K2 1.5** A push API over whole input with five `unsafe impl Send`; the external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2.rs:294-305`).
 - **C10** libxml2 structs transcribed by hand (`crates/modsecurity-native/src/libxml2.rs`); CI does not pin the libxml2 version.
 - **K6** `SaxParser` keeps a table libxml2 copies; a `SAFETY` comment says "only read"; `SchemaError::Load` comes out as `Parse`; libxml2 linked twice; public items unused outside.

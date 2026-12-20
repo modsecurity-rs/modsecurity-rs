@@ -96,6 +96,34 @@ at `SecRequestBodyLimit` (with `ProcessPartial`) is not validated: it is a
 When no operation matches, nothing is validated: the request is only
 reported as unmatched.
 
+What the validator does not check:
+
+- Bodies other than JSON, `application/x-www-form-urlencoded` and XML
+  (`multipart/form-data`, `text/plain`, binary types): only their
+  `Content-Type` and, when the body is `required`, its presence.
+- Parameters the operation does not declare: an extra query parameter,
+  header or cookie is let through.
+- `discriminator`: the `oneOf` or `anyOf` it belongs to is validated in
+  full, so a value must still match its branches, but the discriminating
+  property is not checked against `mapping`.
+- `security`: whether the request carries the credentials a security
+  requirement names is for the backend or for other rules.
+- Header parameters named `Accept`, `Content-Type` or `Authorization`,
+  which OpenAPI says to ignore (the `Content-Type` is checked against the
+  `requestBody` instead).
+- Responses.
+
+How a request is matched to an operation:
+
+- Each segment of the path is percent-decoded on its own, after the path
+  is split at `/`, so `%2F` stays in its segment.
+- A trailing `/` is ignored: `/users/` is the operation of `/users`.
+- A HEAD request is validated against the GET operation of its path when
+  the document declares no HEAD.
+- The validator sees the whole request target and refuses a `#` (see
+  below). The rule variables are unchanged: `REQUEST_URI`, `QUERY_STRING`
+  and `ARGS_GET` end at a `#`, and `REQUEST_URI_RAW` keeps it.
+
 ## How the document is read
 
 The validator follows the OpenAPI Specification

@@ -131,8 +131,8 @@ impl CompiledSpec {
             // to be validated against, and is not decoded for nothing.
             return violations;
         }
-        // Without a Content-Type, JSON is assumed since that is what the
-        // schema describes.
+        // A body has a media type by now. Without a body, the kind is not
+        // used: only `required` is checked.
         let kind = request_media_type.as_ref().map_or(body::BodyKind::Json, content_type::body_kind);
         body::validate_body(body, req_body.required, media, kind, self.document(), &mut violations);
         violations
