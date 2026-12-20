@@ -65,12 +65,20 @@ pub fn property_schema<'a>(root: &'a Value, schema: Option<&'a Value>, name: &st
 /// specific parse that succeeds wins. Text is never the JSON `null`:
 /// OpenAPI does not say how a parameter would carry one, and reading
 /// `null` or an empty value as `null` let it skip the string's own
-/// constraints (`pattern`, `minLength`) under `type: [string, "null"]`. Without a declared type the value is
-/// parsed as JSON when possible and kept as a string otherwise.
+/// constraints (`pattern`, `minLength`) under `type: [string, "null"]`.
+///
+/// Without a declared type (OpenAPI 3.0.4: "JSON Schema keywords and
+/// formats do NOT implicitly require the expected type"), the text is a
+/// string, or a number or a boolean when it is written as one. It is never
+/// parsed into an object, an array or `null`, nor stripped of quotes: the
+/// text was parsed as JSON, so `{"q": "<script>"}` became an object, which
+/// the string keywords of the schema (`pattern`, `maxLength`) do not look
+/// at. The two readings of a number or a boolean differ only for text
+/// that carries nothing but that literal.
 pub fn coerce(raw: &str, root: &Value, schema: Option<&Value>) -> Value {
     let types = schema.map(|s| schema_types(deref(root, s))).unwrap_or_default();
     if types.is_empty() {
-        return super::value::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()));
+        return scalar_literal(raw).unwrap_or_else(|| Value::String(raw.to_string()));
     }
 
     if types.contains(&"integer") {
@@ -107,6 +115,18 @@ pub fn coerce(raw: &str, root: &Value, schema: Option<&Value>) -> Value {
     Value::String(raw.to_string())
 }
 
+/// `true`, `false`, or a JSON number written without spaces.
+fn scalar_literal(raw: &str) -> Option<Value> {
+    match raw {
+        "true" => Some(Value::Bool(true)),
+        "false" => Some(Value::Bool(false)),
+        _ if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b)) => {
+            super::value::from_str(raw).ok().filter(Value::is_number)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -138,7 +158,29 @@ mod tests {
         assert_eq!(coerce("", &root, Some(&json!({"type": ["integer", "null"]}))), json!(""));
         assert_eq!(coerce("null", &root, Some(&json!({"type": ["string", "null"]}))), json!("null"));
         assert_eq!(coerce("x", &root, Some(&json!({"type": "integer"}))), json!("x"));
-        assert_eq!(coerce("[1]", &root, None), json!([1]));
         assert_eq!(coerce("abc", &root, None), json!("abc"));
+    }
+
+    /// Without a type, only a number or a boolean literal is not a string
+    /// (objects, arrays, null and quoted strings were parsed as JSON).
+    #[test]
+    fn coerce_untyped() {
+        let root = Value::Null;
+        for (raw, expected) in [
+            ("12", json!(12)),
+            ("-1.5e3", json!(-1500.0)),
+            ("true", json!(true)),
+            ("[1]", json!("[1]")),
+            (r#"{"q": "<script>"}"#, json!(r#"{"q": "<script>"}"#)),
+            ("null", json!("null")),
+            (r#""abc""#, json!(r#""abc""#)),
+            (" 1", json!(" 1")),
+            ("01", json!("01")),
+            ("1e999", json!("1e999")),
+            ("", json!("")),
+        ] {
+            assert_eq!(coerce(raw, &root, None), expected, "{raw}");
+            assert_eq!(coerce(raw, &root, Some(&json!({"maxLength": 3}))), expected, "{raw}");
+        }
     }
 }

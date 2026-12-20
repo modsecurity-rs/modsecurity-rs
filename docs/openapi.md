@@ -109,6 +109,8 @@ backend could make, or refuses the request:
   `type` the keyword has no effect.
 - The text of a parameter is never `null`: an empty value or the word
   `null` is a string.
+- A value whose schema has no `type` is a string, or a number or a boolean
+  when it is written as one; it is never parsed as a JSON object or array.
 - `explode` defaults to `true` for the `form` style (query and cookie
   parameters) and to `false` for the others. An exploded array takes one
   item per key (`?id=1&id=2`), and refuses a comma in an item, since a

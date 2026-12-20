@@ -557,6 +557,18 @@ mod tests {
         assert!(!query_key_belongs_to("q", &p, &Value::Null));
     }
 
+    /// Without a `type`, a value that looks like JSON is still a string,
+    /// which `pattern` checks (it was parsed into an object, which
+    /// `pattern` does not check).
+    #[test]
+    fn test_untyped_schema_keeps_strings() {
+        let p = param(r#"{"pattern": "^[a-z]+$"}"#, None);
+        assert!(query_errors("p=abc", &p).is_empty());
+        assert!(!query_errors("p=%7B%22a%22%3A%22%3Cx%3E%22%7D", &p).is_empty());
+        assert!(!query_errors("p=%5B%22%3Cx%3E%22%5D", &p).is_empty());
+        assert!(!query_errors("p=%22abc%22", &p).is_empty());
+    }
+
     /// With `allowEmptyValue`, an empty value is the parameter not sent: a
     /// required one is missing, an optional one is not validated.
     #[test]
