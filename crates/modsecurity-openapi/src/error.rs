@@ -56,7 +56,7 @@ pub struct Violation {
     pub location: Location,
     pub class: ErrorClass,
     /// What exactly was violated, beyond the class: `expected:string`,
-    /// `pattern_no_match`, `format_violation:uuid`, ...
+    /// `pattern_no_match`, `format_violation:date`, ...
     pub detail: Option<String>,
     /// The parameter, header or cookie name, or the JSON pointer within the
     /// body (`""` for the whole body).
@@ -141,6 +141,9 @@ fn constraint_name(kind: &jsonschema::error::ValidationErrorKind) -> String {
         K::PropertyNames { .. } => "property_names".into(),
         K::FalseSchema => "false_schema".into(),
         K::ContentMediaType { .. } => "content_media_type".into(),
+        K::Custom { keyword, message } if keyword == "format" => {
+            format!("format_violation:{}", super::format::violated(message).unwrap_or(""))
+        }
         K::Custom { keyword, .. } => keyword.clone(),
         _ => "schema".into(),
     }

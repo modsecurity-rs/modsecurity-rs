@@ -107,6 +107,12 @@ backend could make, or refuses the request:
 - `nullable: true` (3.0) adds `null` to the schema's `type` and to nothing
   else: an `enum` that does not list `null` refuses it, and without a
   `type` the keyword has no effect.
+- `format` is checked for the formats of the 3.0.4 table that constrain a
+  value: `int32` and `int64` (the range of a signed 32 or 64 bit
+  integer), `byte` (base64), `date` and `date-time` (RFC 3339). Other
+  formats (`float`, `double`, `binary`, `password`, `email`, `uuid`, ...)
+  are annotations, which the specification allows. A violation is
+  `constraint_violation:format_violation:<format>`.
 - The text of a parameter is never `null`: an empty value or the word
   `null` is a string.
 - A value whose schema has no `type` is a string, or a number or a boolean

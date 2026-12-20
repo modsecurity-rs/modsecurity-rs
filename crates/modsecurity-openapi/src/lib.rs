@@ -17,6 +17,7 @@ mod content_type;
 mod dialect;
 pub mod error;
 mod form;
+mod format;
 mod params;
 mod spec;
 #[cfg(test)]
@@ -391,6 +392,35 @@ mod unit_tests {
         ] {
             assert!(matches!(doc(&refused), Err(error::SpecError::Parse(_))), "{refused}");
         }
+    }
+
+    /// The formats of OpenAPI 3.0.4 that constrain a value are checked
+    /// (none was), and named in the violation.
+    #[test]
+    fn formats_are_checked() {
+        let spec = CompiledSpec::from_json(
+            r#"{"openapi": "3.0.4", "info": {"title": "t", "version": "1"}, "paths": {"/x": {"get": {
+                "parameters": [
+                    {"name": "n", "in": "query", "schema": {"type": "integer", "format": "int32"}},
+                    {"name": "d", "in": "query", "schema": {"type": "string", "format": "date"}},
+                    {"name": "e", "in": "query", "schema": {"type": "string", "format": "email"}}
+                ],
+                "responses": {"200": {"description": "ok"}}}}}}"#,
+        )
+        .unwrap();
+        let get = |query: &str| {
+            validate_request(
+                &spec,
+                &Request { method: "GET", path: "/x", query: Some(query), headers: &[], body: None },
+            )
+        };
+        assert!(get("n=2147483647&d=2026-12-20&e=not-an-email").is_valid());
+        let v = violations(get("n=2147483648"));
+        assert_eq!(
+            (v[0].class, v[0].detail.as_deref()),
+            (ErrorClass::ConstraintViolation, Some("format_violation:int32"))
+        );
+        assert_eq!(violations(get("d=2026-13-01"))[0].detail.as_deref(), Some("format_violation:date"));
     }
 
     #[test]

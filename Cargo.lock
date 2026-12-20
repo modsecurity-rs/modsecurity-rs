@@ -1712,6 +1712,7 @@ dependencies = [
 name = "modsecurity-openapi"
 version = "3.0.18"
 dependencies = [
+ "base64",
  "cookie",
  "form_urlencoded",
  "jsonschema",

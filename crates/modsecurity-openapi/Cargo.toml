@@ -24,6 +24,9 @@ serde = "1"
 jsonschema = { version = "0.65.0", default-features = false, features = ["idna"] }
 # The router: the request path against the document's path templates.
 matchit = "0.9"
+# The `byte` format: base64 (RFC 4648, standard alphabet, padded). Already
+# in the workspace's tree.
+base64 = "0.23"
 # Content-Type parsing and matching against the document's media types.
 mime = "0.3"
 # XML bodies (`application/xml`), turned into JSON for their schema.

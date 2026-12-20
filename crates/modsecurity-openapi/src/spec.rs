@@ -352,6 +352,7 @@ impl Document {
         let schema = json!({ "$ref": format!("{SPEC_URI}#{}", fragment_encode(pointer)) });
         jsonschema::options()
             .with_draft(Draft::Draft202012)
+            .with_keyword("format", super::format::keyword)
             .with_registry(&self.registry)
             .build(&schema)
             .map_err(|e| SpecError::SchemaCompile(format!("at {pointer}: {e}")))
