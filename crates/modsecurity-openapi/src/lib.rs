@@ -90,6 +90,11 @@ impl CompiledSpec {
         let request_media_type = content_type.and_then(content_type::parse_media_type);
         // The declared media type that accepts the request's Content-Type.
         let media = request_media_type.as_ref().and_then(|ct| req_body.find_media_type(ct));
+        if has_body && media.is_none() {
+            // The Content-Type was refused above: the body has no schema
+            // to be validated against, and is not decoded for nothing.
+            return violations;
+        }
         // Without a Content-Type, JSON is assumed since that is what the
         // schema describes.
         let kind = request_media_type.as_ref().map_or(body::BodyKind::Json, content_type::body_kind);
@@ -282,6 +287,27 @@ mod unit_tests {
             ValidationResult::Invalid(v) => v,
             other => panic!("expected violations, got {other:?}"),
         }
+    }
+
+    /// A body whose Content-Type is refused is not decoded: the only
+    /// violation is the Content-Type. (Its JSON syntax was checked too,
+    /// with no schema.) And an operation whose body declares no media
+    /// type refuses a body.
+    #[test]
+    fn a_refused_body_is_not_decoded() {
+        let v = violations(post("text/plain", Some(b"{")));
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!(v[0].class, ErrorClass::UnsupportedMediaType);
+
+        let spec = CompiledSpec::from_json(
+            r#"{"openapi": "3.0.4", "info": {"title": "t", "version": "1"}, "paths": {"/x": {"post": {
+                "requestBody": {"content": {}}, "responses": {"200": {"description": "ok"}}}}}}"#,
+        )
+        .unwrap();
+        let headers = [("Content-Type".to_string(), "application/json".to_string())];
+        let request = Request { method: "POST", path: "/x", query: None, headers: &headers, body: Some(b"{}") };
+        let v = violations(validate_request(&spec, &request));
+        assert_eq!(v[0].class, ErrorClass::UnsupportedMediaType);
     }
 
     #[test]

@@ -56,13 +56,20 @@ pub fn validate_content_type(
     expected_media_types: &[&Mime],
     errors: &mut Vec<Violation>,
 ) {
-    if expected_media_types.is_empty() {
-        return;
-    }
-
     let expected_list = || expected_media_types.iter().map(|m| m.essence_str()).collect::<Vec<_>>().join(", ");
     let report =
         |class, detail, message| Violation::new(Location::Header, class, Some(detail), "content-type", message);
+
+    if expected_media_types.is_empty() {
+        // `content: {}`: no media type has a schema for the body. (The
+        // body was accepted unchecked.)
+        errors.push(report(
+            ErrorClass::UnsupportedMediaType,
+            "unsupported",
+            "The request body of the operation declares no media type".to_string(),
+        ));
+        return;
+    }
 
     let Some(raw) = request_content_type else {
         errors.push(report(
@@ -175,8 +182,12 @@ mod tests {
         assert_eq!(kind("text/plain"), BodyKind::Opaque);
     }
 
+    /// No media type declared: any Content-Type is unsupported (it was
+    /// accepted).
     #[test]
-    fn test_empty_expected_skips() {
-        assert!(check(Some("anything"), &[]).is_empty());
+    fn test_empty_expected_refuses() {
+        let errors = check(Some("application/json"), &[]);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].class, ErrorClass::UnsupportedMediaType);
     }
 }
