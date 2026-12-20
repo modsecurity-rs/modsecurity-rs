@@ -141,6 +141,10 @@ backend could make, or refuses the request:
 - An XML element of a scalar property holds text only: child elements or
   attributes in it are refused, and so is text beside the child elements
   of an object or a wrapped array.
+- A parameter with `content` instead of `schema` is a document of its
+  media type (JSON, or else text) validated against the media type's
+  schema. A parameter with both, or neither, or a `content` that is not
+  one entry, is a load error.
 - A key twice in a JSON object, in a body, in a form field or parameter
   that holds JSON, or in a JSON document, is refused: one backend reads
   the first and another the last.

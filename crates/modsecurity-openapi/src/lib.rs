@@ -352,6 +352,47 @@ mod unit_tests {
         }
     }
 
+    /// A parameter with `content` is a document of its media type,
+    /// validated against its schema (only its presence was checked). A
+    /// parameter must have `schema` or `content`, not both, and `content`
+    /// one entry.
+    #[test]
+    fn a_content_parameter_is_validated() {
+        let doc = |parameter: &str| {
+            CompiledSpec::from_json(&format!(
+                r#"{{"openapi": "3.0.4", "info": {{"title": "t", "version": "1"}}, "paths": {{"/x": {{"get": {{
+                    "parameters": [{parameter}], "responses": {{"200": {{"description": "ok"}}}}}}}}}}}}"#
+            ))
+        };
+        let json = r#"{"application/json": {"schema": {"type": "object", "properties": {"a": {"type": "integer"}}}}}"#;
+        let spec = doc(&format!(r#"{{"name": "f", "in": "query", "content": {json}}}"#)).unwrap();
+        let get = |query: &str| {
+            validate_request(
+                &spec,
+                &Request { method: "GET", path: "/x", query: Some(query), headers: &[], body: None },
+            )
+        };
+        assert!(get("f=%7B%22a%22%3A1%7D").is_valid());
+        assert_eq!(violations(get("f=%7B%22a%22%3A%22x%22%7D"))[0].class, ErrorClass::InvalidType);
+        assert_eq!(violations(get("f=%7B"))[0].detail.as_deref(), Some("invalid_json"));
+        assert_eq!(violations(get("f=1&f=%7B%7D"))[0].class, ErrorClass::InvalidType);
+
+        let header = doc(r#"{"name": "X-F", "in": "header", "content": {"text/plain": {"schema": {"maxLength": 3}}}}"#);
+        let spec = header.unwrap();
+        let headers = [("x-f".to_string(), "abcd".to_string())];
+        let request = Request { method: "GET", path: "/x", query: None, headers: &headers, body: None };
+        assert_eq!(violations(validate_request(&spec, &request))[0].class, ErrorClass::ConstraintViolation);
+
+        for refused in [
+            format!(r#"{{"name": "f", "in": "query", "schema": {{}}, "content": {json}}}"#),
+            r#"{"name": "f", "in": "query"}"#.to_string(),
+            r#"{"name": "f", "in": "query", "content": {}}"#.to_string(),
+            r#"{"name": "f", "in": "query", "content": {"text/plain": {}, "application/json": {}}}"#.to_string(),
+        ] {
+            assert!(matches!(doc(&refused), Err(error::SpecError::Parse(_))), "{refused}");
+        }
+    }
+
     #[test]
     fn valid_get_request() {
         assert!(get("/users", Some("page=1&limit=10")).is_valid());

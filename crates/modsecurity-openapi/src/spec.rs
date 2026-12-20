@@ -112,6 +112,10 @@ pub struct CompiledParam {
     /// `allowEmptyValue`, which only a query parameter has: an empty value
     /// is the parameter not sent.
     pub allow_empty_value: bool,
+    /// The media type of `content`, when the parameter has one instead of
+    /// `schema`: its value is a document of that type (JSON, or else
+    /// text), not a serialization by `style`.
+    pub content_type: Option<Mime>,
     /// The parameter's schema as written in the document (may be a `$ref`),
     /// used to coerce the raw string value into the declared type.
     pub schema: Option<Value>,
@@ -547,7 +551,31 @@ fn is_ignored_header(name: &str) -> bool {
 }
 
 fn compile_param(document: &Document, param: &ParamNode) -> Result<CompiledParam, SpecError> {
-    let (schema, schema_validator) = match document.child(&param.pointer, &param.value, "schema") {
+    // OpenAPI 3.0.4, Parameter Object: "Parameter Objects MUST include
+    // either a `content` field or a `schema` field, but not both", and of
+    // `content`: "The map MUST only contain one entry."
+    let invalid = |why: &str| SpecError::Parse(format!("parameter '{}' {why}", param.name));
+    let schema_node = document.child(&param.pointer, &param.value, "schema");
+    let content_node = document.child(&param.pointer, &param.value, "content");
+    let (schema_node, content_type) = match (schema_node, content_node) {
+        (Some(schema), None) => (Some(schema), None),
+        (None, Some((content_pointer, content))) => {
+            let entries = content
+                .as_object()
+                .filter(|c| c.len() == 1)
+                .ok_or_else(|| invalid("has a 'content' that is not a map of one entry, which OpenAPI requires"))?;
+            let (media_type, media) = entries.iter().next().expect("one entry");
+            let mime: Mime =
+                media_type.parse().map_err(|e| invalid(&format!("has an invalid media type '{media_type}': {e}")))?;
+            let media_pointer = format!("{content_pointer}/{}", escape_pointer_token(media_type));
+            // A Media Type Object's schema is optional: without one, only
+            // the presence of the parameter is checked.
+            (document.child(&media_pointer, media, "schema"), Some(mime))
+        }
+        (Some(_), Some(_)) => return Err(invalid("has both 'schema' and 'content', which OpenAPI forbids")),
+        (None, None) => return Err(invalid("has neither 'schema' nor 'content', which OpenAPI requires")),
+    };
+    let (schema, schema_validator) = match schema_node {
         Some((pointer, schema)) => (Some(schema.clone()), Some(document.compile_schema(&pointer)?)),
         None => (None, None),
     };
@@ -578,6 +606,7 @@ fn compile_param(document: &Document, param: &ParamNode) -> Result<CompiledParam
         style,
         explode,
         allow_empty_value,
+        content_type,
         schema,
         schema_validator,
     })

@@ -31,6 +31,7 @@ pub fn validate_path_params(
     for param in compiled_params {
         let raw = captured.iter().find(|(name, _)| *name == param.name).map(|(_, v)| *v);
         match raw {
+            Some(raw) if param.content_type.is_some() => validate_content(raw, param, Location::Path, errors),
             Some(raw) => validate_value(decode_path(raw, param, root), param, Location::Path, errors),
             None => report_missing(param, Location::Path, errors),
         }
@@ -68,6 +69,17 @@ fn validate_pairs(
         } else {
             pairs
         };
+        if param.content_type.is_some() {
+            let mut sent = false;
+            for (_, raw) in pairs.iter().filter(|(k, _)| *k == param.name) {
+                sent = true;
+                validate_content(raw, param, location, errors);
+            }
+            if !sent {
+                report_missing(param, location, errors);
+            }
+            continue;
+        }
         match decode_pairs(pairs, param, root) {
             Ok(Some(values)) => {
                 for value in values {
@@ -111,6 +123,10 @@ pub fn validate_header_params(
             .collect();
         if lines.is_empty() {
             report_missing(param, Location::Header, errors);
+            continue;
+        }
+        if param.content_type.is_some() {
+            validate_content(&lines.join(", "), param, Location::Header, errors);
             continue;
         }
         let schema = param.schema.as_ref();
@@ -356,6 +372,25 @@ fn report_missing(param: &CompiledParam, location: Location, errors: &mut Vec<Vi
     }
 }
 
+/// Validate the value of a parameter with `content`: a JSON document when
+/// its media type is JSON, text otherwise. (Only its presence was checked.)
+fn validate_content(raw: &str, param: &CompiledParam, location: Location, errors: &mut Vec<Violation>) {
+    let json = param.content_type.as_ref().is_some_and(super::content_type::is_json);
+    if !json {
+        return validate_value(Value::String(raw.to_string()), param, location, errors);
+    }
+    match super::value::from_str(raw) {
+        Ok(value) => validate_value(value, param, location, errors),
+        Err(e) => errors.push(Violation::new(
+            location,
+            ErrorClass::InvalidSyntax,
+            Some("invalid_json"),
+            &param.name,
+            format!("Invalid value for {} parameter '{}': not JSON: {e}", location.as_str(), param.name),
+        )),
+    }
+}
+
 /// Validate an already-decoded value against the parameter's compiled schema.
 fn validate_value(value: Value, param: &CompiledParam, location: Location, errors: &mut Vec<Violation>) {
     let Some(validator) = &param.schema_validator else {
@@ -389,6 +424,7 @@ mod tests {
             style,
             explode: explode.unwrap_or(style.default_explode()),
             allow_empty_value: false,
+            content_type: None,
             schema_validator: Some(jsonschema::validator_for(&schema).unwrap()),
             schema: Some(schema),
         }
