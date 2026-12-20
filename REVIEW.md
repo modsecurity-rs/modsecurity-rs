@@ -183,7 +183,6 @@ From reading; check against the code before changing.
 - **R3 (body)** `Flag` beside `Flags` (`crates/modsecurity-body/src/multipart/mod.rs:57, 192`); `Parsed` could return parts and anomalies as data; the C++ names `nfiles` and `op_parm` (`crates/modsecurity-operators/src/pm.rs`).
 - **R3 (JSON) / VAR-9** `crates/modsecurity-body/src/json/reader.rs`: a long `parse` with one block six times; `JsonValue` is dropped recursively.
 - **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; `explode` as three states; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
-- **K3 (dead)** `Serialize` derives in `crates/modsecurity-openapi/src/error.rs`; `impl Default for CompiledSpec` (`crates/modsecurity-openapi/src/spec.rs:39`).
 - **R3 (libxml2) / K2 1.5** A push API over whole input with five `unsafe impl Send`; the external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2.rs:294-305`).
 - **C10** libxml2 structs transcribed by hand (`crates/modsecurity-native/src/libxml2.rs`); CI does not pin the libxml2 version.
 - **K6** `SaxParser` keeps a table libxml2 copies; a `SAFETY` comment says "only read"; `SchemaError::Load` comes out as `Parse`; libxml2 linked twice; public items unused outside.

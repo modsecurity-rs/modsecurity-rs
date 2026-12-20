@@ -1,8 +1,5 @@
-use serde::Serialize;
-
 /// The part of the request a violation was found in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Location {
     Path,
     Query,
@@ -24,8 +21,7 @@ impl Location {
 }
 
 /// A stable, coarse category of violation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorClass {
     MissingRequired,
     InvalidType,
@@ -55,7 +51,7 @@ impl ErrorClass {
 }
 
 /// One way in which a request does not conform to its operation.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct Violation {
     pub location: Location,
     pub class: ErrorClass,
@@ -151,8 +147,7 @@ fn constraint_name(kind: &jsonschema::error::ValidationErrorKind) -> String {
 }
 
 /// Why no operation matched the request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unmatched {
     /// No path template matches the request path.
     Path,

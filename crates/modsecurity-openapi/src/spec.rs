@@ -36,18 +36,6 @@ impl std::fmt::Debug for CompiledSpec {
     }
 }
 
-impl Default for CompiledSpec {
-    fn default() -> Self {
-        Self {
-            base_paths: Vec::new(),
-            routes: Vec::new(),
-            router: Router::new(),
-            by_template: HashMap::new(),
-            document: Arc::new(Value::Null),
-        }
-    }
-}
-
 /// Everything compiled for a single OpenAPI path template.
 pub struct CompiledRoute {
     /// The original OpenAPI path template, e.g. `/users/{id}`.

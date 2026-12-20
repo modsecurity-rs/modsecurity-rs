@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 # The OpenAPI document, read into serde_json values (the schemas are JSON
 # Schema).
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # OpenAPI documents written in YAML. (serde_yaml is no longer maintained;
 # kept as the crate came, to be replaced on its own.)
@@ -29,3 +28,7 @@ roxmltree = "0.20"
 form_urlencoded = "1"
 # The Cookie header (cookie parameters).
 cookie = "0.18"
+
+[dev-dependencies]
+# The test cases read from JSON fixtures.
+serde = { version = "1", features = ["derive"] }
