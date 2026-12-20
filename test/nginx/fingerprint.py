@@ -455,9 +455,16 @@ def http3():
         return
     hellos, push = [], tls.push_client_hello
     def record(buffer, hello):
-        start = buffer.tell()
-        push(buffer, hello)
-        hellos.append(buffer.data_slice(start, buffer.tell()))
+        # aioquic 1.10 writes into a BufferWriter, a bytearray; before, into
+        # a Buffer with a position.
+        if isinstance(buffer, bytearray):
+            start = len(buffer)
+            push(buffer, hello)
+            hellos.append(bytes(buffer[start:]))
+        else:
+            start = buffer.tell()
+            push(buffer, hello)
+            hellos.append(buffer.data_slice(start, buffer.tell()))
     tls.push_client_hello = record
 
     class Client(QuicConnectionProtocol):
