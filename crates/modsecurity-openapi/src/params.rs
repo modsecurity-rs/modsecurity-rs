@@ -44,20 +44,32 @@ pub fn validate_query_params(
     root: &Value,
     errors: &mut Vec<Violation>,
 ) {
+    validate_pairs(query_pairs, compiled_params, Location::Query, root, errors);
+}
+
+/// Validate the parameters carried by name-value pairs: the query string
+/// or the cookies.
+fn validate_pairs(
+    pairs: &[(String, String)],
+    compiled_params: &[CompiledParam],
+    location: Location,
+    root: &Value,
+    errors: &mut Vec<Violation>,
+) {
     for param in compiled_params {
-        match decode_query(query_pairs, param, root) {
+        match decode_pairs(pairs, param, root) {
             Ok(Some(values)) => {
                 for value in values {
-                    validate_value(value, param, Location::Query, errors);
+                    validate_value(value, param, location, errors);
                 }
             }
-            Ok(None) => report_missing(param, Location::Query, errors),
+            Ok(None) => report_missing(param, location, errors),
             Err(message) => errors.push(Violation::new(
-                Location::Query,
+                location,
                 ErrorClass::InvalidEncoding,
                 Some("style"),
                 &param.name,
-                format!("Invalid value for query parameter '{}': {message}", param.name),
+                format!("Invalid value for {} parameter '{}': {message}", location.as_str(), param.name),
             )),
         }
     }
@@ -76,7 +88,7 @@ pub fn validate_header_params(
         let mut sent = false;
         for (_, raw) in headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(&param.name)) {
             sent = true;
-            let value = decode_simple(raw, param.explode, param.schema.as_ref(), root);
+            let value = decode_delimited(raw, ',', param.explode, param.schema.as_ref(), root);
             validate_value(value, param, Location::Header, errors);
         }
         if !sent {
@@ -85,28 +97,26 @@ pub fn validate_header_params(
     }
 }
 
-/// Validate cookie parameters (`form` style, one cookie per parameter).
+/// Validate cookie parameters. Their style is `form`, as for the query
+/// string, and so is their decoding: each cookie of a name is one value
+/// of it (an item of an exploded array), and an exploded object spreads
+/// its properties over cookies of their names.
 pub fn validate_cookie_params(
     cookies: &[(String, String)],
     compiled_params: &[CompiledParam],
     root: &Value,
     errors: &mut Vec<Violation>,
 ) {
-    for param in compiled_params {
-        // Every cookie of that name, as for the headers.
-        let mut sent = false;
-        for (_, raw) in cookies.iter().filter(|(k, _)| *k == param.name) {
-            sent = true;
-            // Cookie values containing commas or spaces are commonly
-            // sent quoted (RFC 6265 cookie-value).
-            let raw = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(raw);
-            let value = decode_delimited(raw, ',', param.explode == Some(true), param.schema.as_ref(), root);
-            validate_value(value, param, Location::Cookie, errors);
-        }
-        if !sent {
-            report_missing(param, Location::Cookie, errors);
-        }
-    }
+    // Cookie values containing commas or spaces are commonly sent quoted
+    // (RFC 6265 cookie-value).
+    let pairs: Vec<(String, String)> = cookies
+        .iter()
+        .map(|(name, raw)| {
+            let value = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(raw);
+            (name.clone(), value.to_string())
+        })
+        .collect();
+    validate_pairs(&pairs, compiled_params, Location::Cookie, root, errors);
 }
 
 /// Whether a query-string key is carried by this parameter, given its style.
@@ -117,7 +127,7 @@ pub fn query_key_belongs_to(key: &str, param: &CompiledParam, root: &Value) -> b
     }
     match param.style {
         ParamStyle::DeepObject => key.starts_with(&format!("{}[", param.name)),
-        ParamStyle::Form if param.explode != Some(false) => {
+        ParamStyle::Form if param.explode => {
             object_properties(param.schema.as_ref(), root).is_some_and(|p| p.contains_key(key))
         }
         _ => false,
@@ -128,25 +138,19 @@ pub fn query_key_belongs_to(key: &str, param: &CompiledParam, root: &Value) -> b
 // Decoding by style
 // ---------------------------------------------------------------------------
 
-/// `simple` style (path and header): `a,b,c` for arrays, `k,v,k,v` for
-/// objects, or `k=v,k=v` when exploded.
-fn decode_simple(raw: &str, explode: Option<bool>, schema: Option<&Value>, root: &Value) -> Value {
-    decode_delimited(raw, ',', explode == Some(true), schema, root)
-}
-
 fn decode_path(raw: &str, param: &CompiledParam, root: &Value) -> Value {
     let schema = param.schema.as_ref();
     match param.style {
         ParamStyle::Label => {
             // `.value`; exploded arrays and objects use `.` between items.
             let body = raw.strip_prefix('.').unwrap_or(raw);
-            let exploded = param.explode == Some(true);
-            decode_delimited(body, if exploded { '.' } else { ',' }, exploded, schema, root)
+            let delimiter = if param.explode { '.' } else { ',' };
+            decode_delimited(body, delimiter, param.explode, schema, root)
         }
         ParamStyle::Matrix => {
             // `;name=value`; exploded forms repeat `;name=v` or list `;k=v`.
             let body = raw.strip_prefix(';').unwrap_or(raw);
-            if param.explode == Some(true) {
+            if param.explode {
                 let pairs: Vec<(&str, &str)> =
                     body.split(';').filter(|s| !s.is_empty()).map(|s| s.split_once('=').unwrap_or((s, ""))).collect();
                 if coerce::is_object_schema(root, schema) {
@@ -169,14 +173,16 @@ fn decode_path(raw: &str, param: &CompiledParam, root: &Value) -> Value {
                 decode_delimited(value, ',', false, schema, root)
             }
         }
-        _ => decode_simple(raw, param.explode, schema, root),
+        // `simple`: `a,b,c` for arrays, `k,v,k,v` for objects, or
+        // `k=v,k=v` when exploded.
+        _ => decode_delimited(raw, ',', param.explode, schema, root),
     }
 }
 
-/// Decode a query parameter. `Ok(None)` means no key carries it; otherwise
-/// every value to validate (scalars may repeat). `Err` reports a value that
-/// contradicts the declared serialization style.
-fn decode_query(pairs: &[(String, String)], param: &CompiledParam, root: &Value) -> Result<Option<Vec<Value>>, String> {
+/// Decode a query or cookie parameter. `Ok(None)` means no key carries
+/// it; otherwise every value to validate (scalars may repeat). `Err`
+/// reports a value that contradicts the declared serialization style.
+fn decode_pairs(pairs: &[(String, String)], param: &CompiledParam, root: &Value) -> Result<Option<Vec<Value>>, String> {
     let schema = param.schema.as_ref();
 
     if param.style == ParamStyle::DeepObject {
@@ -205,7 +211,7 @@ fn decode_query(pairs: &[(String, String)], param: &CompiledParam, root: &Value)
     if coerce::is_object_schema(root, schema) {
         // Exploded form objects spread their properties as separate keys.
         if param.style == ParamStyle::Form
-            && param.explode != Some(false)
+            && param.explode
             && let Some(properties) = object_properties(schema, root)
         {
             let mut object = Map::new();
@@ -228,15 +234,13 @@ fn decode_query(pairs: &[(String, String)], param: &CompiledParam, root: &Value)
         if values.is_empty() {
             return Ok(None);
         }
-        // With `explode: true` each key repetition is one item, so a
-        // comma-separated list is a serialization error. When `explode` is
-        // omitted, comma-separated values are accepted as well, matching the
-        // reference implementation.
-        let split = !(param.style == ParamStyle::Form && param.explode == Some(true));
+        // Exploded (the default of `form`), each value is one item. A
+        // comma in one is refused: a client that sends comma lists and
+        // one that sends an item per key cannot be told apart. Otherwise
+        // the style's delimiter separates the items of each value.
+        let split = !(param.style == ParamStyle::Form && param.explode);
         if !split && let Some(bad) = values.iter().find(|v| v.contains(',')) {
-            return Err(format!(
-                "parameter is declared with explode=true (one item per key) but '{bad}' is a comma-separated list"
-            ));
+            return Err(format!("the parameter is exploded (one item per key) but '{bad}' is a comma-separated list"));
         }
         let items_schema = coerce::items_schema(root, schema);
         let items = values
@@ -329,6 +333,8 @@ mod tests {
     use super::super::spec::ParamLocation;
     use super::*;
 
+    /// A `form` query parameter `p`; `explode` as the document would
+    /// write it (`None`: omitted).
     fn param(schema: &str, explode: Option<bool>) -> CompiledParam {
         styled(schema, explode, ParamStyle::Form)
     }
@@ -340,7 +346,7 @@ mod tests {
             location: ParamLocation::Query,
             required: true,
             style,
-            explode,
+            explode: explode.unwrap_or(style.default_explode()),
             schema_validator: Some(jsonschema::validator_for(&schema).unwrap()),
             schema: Some(schema),
         }
@@ -435,7 +441,14 @@ mod tests {
         assert!(query_errors("p=1&p=2", &p).is_empty());
         assert!(!query_errors("p=1", &p).is_empty());
         assert!(!query_errors("p=1&p=x", &p).is_empty());
-        // Explicit explode: commas are literal, so this is one bad item.
+        // Exploded, a comma in an item is refused, even where the item
+        // could be a string with a comma.
+        assert!(!query_errors("p=1,2", &p).is_empty());
+        let s = param(r#"{"type": "array", "items": {"type": "string"}}"#, Some(true));
+        assert!(!query_errors("p=a,b", &s).is_empty());
+        // `form` explodes by default (it accepted comma lists as well).
+        let p = param(r#"{"type": "array", "items": {"type": "integer"}, "minItems": 2}"#, None);
+        assert!(query_errors("p=1&p=2", &p).is_empty());
         assert!(!query_errors("p=1,2", &p).is_empty());
     }
 
@@ -444,10 +457,9 @@ mod tests {
         let p = param(r#"{"type": "array", "items": {"type": "integer"}, "minItems": 2}"#, Some(false));
         assert!(query_errors("p=1,2", &p).is_empty());
         assert!(!query_errors("p=1", &p).is_empty());
-        // Omitted explode accepts both conventions.
-        let p = param(r#"{"type": "array", "items": {"type": "integer"}, "minItems": 2}"#, None);
-        assert!(query_errors("p=1,2", &p).is_empty());
-        assert!(query_errors("p=1&p=2", &p).is_empty());
+        // Not exploded, each repetition of the key is a list.
+        assert!(query_errors("p=1,2&p=3", &p).is_empty());
+        assert!(!query_errors("p=1,2&p=x", &p).is_empty());
     }
 
     #[test]
@@ -546,10 +558,21 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
 
         let arr = r#"{"type": "array", "items": {"type": "boolean"}, "minItems": 2}"#;
+        let cookie_errors = |cookies: &[(&str, &str)], p: &CompiledParam| {
+            let cookies: Vec<_> = cookies.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            let mut errors = Vec::new();
+            validate_cookie_params(&cookies, std::slice::from_ref(p), &Value::Null, &mut errors);
+            errors
+        };
+        let p = styled(arr, Some(false), ParamStyle::Form);
+        assert!(cookie_errors(&[("p", "\"true,false\"")], &p).is_empty());
+        // Exploded (the default), each cookie of the name is an item.
         let p = styled(arr, None, ParamStyle::Form);
-        let cookies = vec![("p".to_string(), "\"true,false\"".to_string())];
-        let mut errors = Vec::new();
-        validate_cookie_params(&cookies, std::slice::from_ref(&p), &Value::Null, &mut errors);
-        assert!(errors.is_empty(), "{errors:?}");
+        assert!(cookie_errors(&[("p", "true"), ("p", "false")], &p).is_empty());
+        assert!(!cookie_errors(&[("p", "\"true,false\"")], &p).is_empty());
+        // And an object spreads its properties over cookies.
+        let p = styled(obj, None, ParamStyle::Form);
+        assert!(cookie_errors(&[("a", "1"), ("b", "true")], &p).is_empty());
+        assert!(!cookie_errors(&[("a", "x"), ("b", "true")], &p).is_empty());
     }
 }

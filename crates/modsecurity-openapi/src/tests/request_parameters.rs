@@ -2,6 +2,11 @@
 // libopenapi-validator/parameters/{query,header,cookie,path}_parameters_test.
 // go. Copyright 2023-2025 Princess Beef Heavy Industries, LLC / Dave Shanley
 // SPDX-License-Identifier: MIT
+//
+// Changed from upstream: the cookie array cases and
+// `query_param_valid_enum_string_type` send comma lists, which OpenAPI
+// serializes only with `explode: false` (3.0.4: for `form`, "the default
+// value is true"), so their parameters say `"explode": false`.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

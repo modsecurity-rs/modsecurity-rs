@@ -74,6 +74,13 @@ pub enum ParamStyle {
 }
 
 impl ParamStyle {
+    /// OpenAPI 3.0.4, Parameter Object, `explode`: "When style is "form",
+    /// the default value is true. For all other styles, the default value
+    /// is false."
+    pub fn default_explode(self) -> bool {
+        self == Self::Form
+    }
+
     fn parse(name: Option<&str>, location: ParamLocation) -> Result<Self, SpecError> {
         Ok(match name {
             None => match location {
@@ -99,10 +106,9 @@ pub struct CompiledParam {
     pub location: ParamLocation,
     pub required: bool,
     pub style: ParamStyle,
-    /// The `explode` flag as written in the document. `None` means it was
-    /// omitted; decoders apply the OpenAPI default for the style, with the
-    /// leniency the reference implementation shows for omitted values.
-    pub explode: Option<bool>,
+    /// The `explode` flag, or its default for the style when the document
+    /// omits it ([`ParamStyle::default_explode`]).
+    pub explode: bool,
     /// The parameter's schema as written in the document (may be a `$ref`),
     /// used to coerce the raw string value into the declared type.
     pub schema: Option<Value>,
@@ -542,7 +548,7 @@ fn compile_param(document: &Document, param: &ParamNode) -> Result<CompiledParam
         }
     };
     let style = ParamStyle::parse(param.value.get("style").and_then(Value::as_str), location)?;
-    let explode = param.value.get("explode").and_then(Value::as_bool);
+    let explode = param.value.get("explode").and_then(Value::as_bool).unwrap_or(style.default_explode());
 
     let required = param.value.get("required").and_then(Value::as_bool).unwrap_or(location == ParamLocation::Path);
 

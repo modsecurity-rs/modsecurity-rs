@@ -109,6 +109,13 @@ backend could make, or refuses the request:
   `type` the keyword has no effect.
 - The text of a parameter is never `null`: an empty value or the word
   `null` is a string.
+- `explode` defaults to `true` for the `form` style (query and cookie
+  parameters) and to `false` for the others. An exploded array takes one
+  item per key (`?id=1&id=2`), and refuses a comma in an item, since a
+  client that sends comma lists cannot be told from one that sends an
+  item per key. Cookies are decoded as the query string is: an exploded
+  array takes one item per cookie of its name, and an exploded object
+  takes its properties from cookies of their names.
 
 ## The variables
 

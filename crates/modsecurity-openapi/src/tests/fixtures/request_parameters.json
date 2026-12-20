@@ -282,7 +282,7 @@
   "query_param_valid_enum_string_type": {
     "source": "parameters/query_parameters_test.go::TestNewValidator_QueryParamValidEnumStringType",
     "template": "/a/fishy/on/a/dishy",
-    "parameter": {"name":"fishy","in":"query","required":true,"schema":{"type":"array","items":{"type":"string","enum":["cod","haddock"]}}},
+    "parameter": {"name":"fishy","in":"query","required":true,"explode":false,"schema":{"type":"array","items":{"type":"string","enum":["cod","haddock"]}}},
     "request": {"method":"GET","path":"/a/fishy/on/a/dishy","query_string":"fishy=cod,haddock","headers":[]},
     "expected": {"valid":true,"error_kind":null,"error_path":null}
   },
@@ -660,56 +660,56 @@
   "cookie_param_array_valid_number": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayValidNumber",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"number"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"number"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"2,3,4\""]]},
     "expected": {"valid":true,"error_kind":null,"error_path":null}
   },
   "cookie_param_array_invalid_number": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayInvalidNumber",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"number"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"number"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"2,true,4,'hello'\""]]},
     "expected": {"valid":false,"error_kind":"invalid_param_value","error_path":"cookie.PattyPreference"}
   },
   "cookie_param_array_valid_integer": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayValidInteger",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"integer"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"integer"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"2,3,4\""]]},
     "expected": {"valid":true,"error_kind":null,"error_path":null}
   },
   "cookie_param_array_invalid_integer": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayInvalidInteger",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"integer"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"integer"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"2,true,4,'hello'\""]]},
     "expected": {"valid":false,"error_kind":"invalid_param_value","error_path":"cookie.PattyPreference"}
   },
   "cookie_param_array_valid_boolean": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayValidBoolean",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"boolean"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"boolean"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"true,false,true,false,true\""]]},
     "expected": {"valid":true,"error_kind":null,"error_path":null}
   },
   "cookie_param_array_string": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayString",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"string"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"string"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"true,1,hey,ho\""]]},
     "expected": {"valid":true,"error_kind":null,"error_path":null}
   },
   "cookie_param_array_invalid_boolean": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayInvalidBoolean",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"boolean"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"boolean"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"true,false,pb33f,false,99.99\""]]},
     "expected": {"valid":false,"error_kind":"invalid_param_value","error_path":"cookie.PattyPreference"}
   },
   "cookie_param_array_invalid_boolean_zero_one": {
     "source": "parameters/cookie_parameters_test.go::TestNewValidator_CookieParamArrayInvalidBooleanZeroOne",
     "template": "/burgers/beef",
-    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"schema":{"type":"array","items":{"type":"boolean"}}},
+    "parameter": {"name":"PattyPreference","in":"cookie","required":true,"explode":false,"schema":{"type":"array","items":{"type":"boolean"}}},
     "request": {"method":"GET","path":"/burgers/beef","query_string":null,"headers":[["Cookie","PattyPreference=\"true,false,0,false,1\""]]},
     "expected": {"valid":false,"error_kind":"invalid_param_value","error_path":"cookie.PattyPreference"}
   },
