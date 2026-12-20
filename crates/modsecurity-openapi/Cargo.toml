@@ -13,6 +13,10 @@ serde_json = "1"
 # OpenAPI documents written in YAML. (serde_yaml is no longer maintained;
 # kept as the crate came, to be replaced on its own.)
 serde_yaml = "0.9"
+# A YAML document is read through a serde visitor of our own (`yaml.rs`),
+# which refuses what OpenAPI does not allow and serde_json's own reading
+# lets through (a key twice, `.inf`).
+serde = "1"
 # The JSON Schema validator for parameters and bodies (draft 2020-12; the
 # OpenAPI 3.0 dialect is rewritten into it). Without the default features:
 # references resolve inside the document only, never over the network or

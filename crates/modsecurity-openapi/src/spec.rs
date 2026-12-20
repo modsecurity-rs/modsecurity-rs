@@ -200,9 +200,9 @@ impl CompiledSpec {
     }
 
     /// Parse an OpenAPI 3.0.x or 3.1.x document from YAML text and compile it.
+    /// How the YAML is read: [`super::yaml::parse`].
     pub fn from_yaml(yaml: &str) -> Result<Self, SpecError> {
-        let doc: Value = serde_yaml::from_str(yaml).map_err(|e| SpecError::Parse(e.to_string()))?;
-        compile_document(doc)
+        compile_document(super::yaml::parse(yaml)?)
     }
 
     /// The path prefixes declared by `servers`, longest first.
@@ -893,6 +893,66 @@ paths:
         assert!(!v.is_valid(&json!({})));
 
         assert!(matches!(CompiledSpec::from_yaml("openapi: [").unwrap_err(), SpecError::Parse(_)));
+    }
+
+    /// A merge key (`<<`) merges, at any depth, and keys that are numbers
+    /// are strings. (`<<` was a property name, and the merged constraints
+    /// were lost.) A tag, a key that is not a scalar and a number JSON
+    /// cannot hold are load errors.
+    #[test]
+    fn yaml_merge_keys_and_scalars() {
+        let spec = CompiledSpec::from_yaml(
+            r#"
+openapi: 3.0.4
+info: {title: t, version: "1"}
+x-base: &base
+  type: object
+  required: [name]
+  properties:
+    name: {type: string, maxLength: 3}
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              <<: *base
+              additionalProperties: false
+      responses:
+        200: {description: ok}
+"#,
+        )
+        .unwrap();
+        let op = spec.match_route("/pets").unwrap().check_method("POST").unwrap();
+        let v = op.request_body.as_ref().unwrap().content[0].schema_validator.as_ref().unwrap();
+        assert!(v.is_valid(&json!({"name": "Rex"})));
+        assert!(!v.is_valid(&json!({"name": "Rexy"})));
+        assert!(!v.is_valid(&json!({})));
+        assert!(!v.is_valid(&json!({"name": "Rex", "other": 1})));
+        let responses = &spec.document()["paths"]["/pets"]["post"]["responses"];
+        assert!(responses.get("200").is_some());
+
+        let refused = |yaml: &str| {
+            let doc = format!("openapi: 3.0.4\ninfo: {{title: t, version: '1'}}\npaths: {{}}\n{yaml}\n");
+            matches!(CompiledSpec::from_yaml(&doc), Err(SpecError::Parse(_)))
+        };
+        assert!(!refused("x-n: 1"));
+        assert!(refused("x-t: !custom 5"));
+        assert!(refused("x-k: {[1]: a}"));
+        assert!(refused("x-n: .nan"));
+        assert!(refused("x-k: {a: 1, a: 2}"));
+        assert!(refused("x-m: {<<: 1}"));
+
+        // A key is its text; an earlier map of a merge list wins.
+        let spec = CompiledSpec::from_yaml(
+            "openapi: 3.0.4\ninfo: {title: t, version: '1'}\npaths: {}\n\
+             x-k: {0x1F: a, 1.10: b, ~: c, true: d}\n\
+             x-m: {<<: [{a: 1, b: 1}, {a: 2, c: 2}], b: 0}\n",
+        )
+        .unwrap();
+        assert_eq!(spec.document()["x-k"], json!({"0x1F": "a", "1.10": "b", "~": "c", "true": "d"}));
+        assert_eq!(spec.document()["x-m"], json!({"a": 1, "b": 0, "c": 2}));
     }
 
     fn spec_with_servers(servers: &str) -> CompiledSpec {

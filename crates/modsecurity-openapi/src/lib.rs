@@ -22,6 +22,7 @@ mod spec;
 #[cfg(test)]
 mod tests;
 mod xml;
+mod yaml;
 
 pub use error::{ErrorClass, Location, Unmatched, ValidationResult, Violation};
 pub use spec::{CompiledOperation, CompiledSpec};
