@@ -229,7 +229,7 @@ fn decode_pairs(pairs: &[(String, String)], param: &CompiledParam, root: &Value)
                 continue;
             }
             found = true;
-            let (_, path) = form::split_bracket_path(key);
+            let (_, path) = form::split_bracket_path(key)?;
             let leaf_schema = form::navigate(root, schema, &path);
             form::insert_path(&mut value, &path, coerce::coerce(raw, root, leaf_schema))?;
         }
@@ -527,6 +527,8 @@ mod tests {
         let deep = styled(obj, None, ParamStyle::DeepObject);
         assert!(query_errors("p[a]=1&p[b]=true", &deep).is_empty());
         assert!(!query_errors("p[a]=1&p[a]=2", &deep).is_empty());
+        assert!(!query_errors("p[a]x=1", &deep).is_empty());
+        assert!(!query_errors("p[a=1", &deep).is_empty());
         let int = param(r#"{"type": "integer"}"#, None);
         assert!(!query_errors("p=1&p=x", &int).is_empty());
         assert!(!query_errors("p=x&p=1", &int).is_empty());

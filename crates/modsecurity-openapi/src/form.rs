@@ -41,7 +41,8 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
                 format!("Malformed URL encoding in field name '{raw_key}': {e}"),
             )]
         })?;
-        let (top, path) = split_bracket_path(&key);
+        let (top, path) = split_bracket_path(&key)
+            .map_err(|e| vec![invalid_encoding("", "nesting", format!("Malformed field name '{key}': {e}"))])?;
         if path.len() > MAX_NESTING {
             return Err(vec![invalid_encoding(
                 "",
@@ -217,26 +218,26 @@ pub(crate) fn navigate<'a>(root: &'a Value, schema: Option<&'a Value>, path: &[S
 }
 
 /// `content[0][name]` → (`content`, [`0`, `name`]).
-pub(crate) fn split_bracket_path(key: &str) -> (String, Vec<String>) {
+///
+/// A name with brackets is a name followed by `[segment]`s and nothing
+/// else. Anything after a `]` that does not open a segment (`a[b]c`), or
+/// a `[` that is not closed (`a[b`), is an error: backends differ on it
+/// (PHP drops the `c` and reads `a[b` as `a_b`, others keep the name as
+/// written). (`c` was dropped, and `a[b` read as `a[b]`.)
+pub(crate) fn split_bracket_path(key: &str) -> Result<(String, Vec<String>), String> {
     let Some(open) = key.find('[') else {
-        return (key.to_string(), Vec::new());
+        return Ok((key.to_string(), Vec::new()));
     };
     let top = key[..open].to_string();
     let mut path = Vec::new();
     let mut rest = &key[open..];
-    while let Some(stripped) = rest.strip_prefix('[') {
-        match stripped.find(']') {
-            Some(close) => {
-                path.push(stripped[..close].to_string());
-                rest = &stripped[close + 1..];
-            }
-            None => {
-                path.push(stripped.to_string());
-                break;
-            }
-        }
+    while !rest.is_empty() {
+        let segment = rest.strip_prefix('[').ok_or_else(|| format!("'{rest}' follows a ']'"))?;
+        let close = segment.find(']').ok_or("a '[' is not closed")?;
+        path.push(segment[..close].to_string());
+        rest = &segment[close + 1..];
     }
-    (top, path)
+    Ok((top, path))
 }
 
 /// Insert `leaf` at `path` inside `target` (`Null` where nothing is yet),
@@ -345,9 +346,15 @@ mod tests {
 
     #[test]
     fn bracket_paths() {
-        assert_eq!(split_bracket_path("a"), ("a".into(), vec![]));
-        assert_eq!(split_bracket_path("content[0][name]"), ("content".into(), vec!["0".into(), "name".into()]));
-        assert_eq!(split_bracket_path("x[]"), ("x".into(), vec!["".into()]));
+        assert_eq!(split_bracket_path("a"), Ok(("a".into(), vec![])));
+        assert_eq!(split_bracket_path("content[0][name]"), Ok(("content".into(), vec!["0".into(), "name".into()])));
+        assert_eq!(split_bracket_path("x[]"), Ok(("x".into(), vec!["".into()])));
+        assert_eq!(split_bracket_path("x[a[b]]"), Err("']' follows a ']'".into()));
+        for malformed in ["a[b]c", "a[b", "a[b]]", "a[b][c"] {
+            assert!(split_bracket_path(malformed).is_err(), "{malformed}");
+            let error = &decode(format!("{malformed}=1").as_bytes(), None, &Value::Null).unwrap_err()[0];
+            assert_eq!(error.detail.as_deref(), Some("nesting"));
+        }
     }
 
     #[test]

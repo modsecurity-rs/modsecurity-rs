@@ -125,6 +125,11 @@ backend could make, or refuses the request:
 - A header parameter sent on several lines is one value, the lines joined
   with `, ` as HTTP defines (RFC 9110, 5.3). The items of an array or an
   object in a header may have spaces around their commas.
+- Bracketed names (`a[b][0]`) in a form body are read as nested objects
+  and arrays, also where the media type's `encoding` does not declare
+  `deepObject`, since that is how PHP or Rails backends read them. A name
+  with anything after a `]` (`a[b]c`) or a `[` that is not closed is
+  refused.
 - A key twice in a JSON object, in a body, in a form field or parameter
   that holds JSON, or in a JSON document, is refused: one backend reads
   the first and another the last.
