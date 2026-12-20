@@ -55,6 +55,11 @@ mounted. Elsewhere, make one with `openssl rand -hex 32 >
 A location that has its own `error_page 403` replaces the one of the
 snippet. Give that location the same `error_page`.
 
+With the block page (`rules/block-page/nginx.conf`, see the connector's
+README), include the block page's snippet first: it hands the page loads
+with a token to the challenge page, and gives the other 403s the block
+page instead of nginx's.
+
 ## What a request gets
 
 | request | answer | rule |

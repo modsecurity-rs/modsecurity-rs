@@ -269,6 +269,69 @@ Turns on or off ModSecurity error log functionality.
   a request that comes to a location with other rules is inspected again,
   with those.
 
+## Block page
+
+What a blocked client sees is nginx's to serve: the module only gives
+nginx the status of the intervention. An `error_page` for that status
+makes it a page of your own, and the page's request has the variables of
+the request it stands for: its id, the client's address, and whether
+ModSecurity blocked it (`$modsecurity_deny`). With nginx's SSI, a page
+can show them:
+
+```nginx
+server {
+    modsecurity on;
+    modsecurity_rules_file /etc/nginx/modsecurity/main.conf;
+    # The request's id is its transaction's id: the reference on the page
+    # is the unique_id of its entry in the audit log.
+    modsecurity_transaction_id "$request_id";
+    error_page 403 /blocked.html;
+    location = /blocked.html {
+        internal;
+        root /var/www/errors;
+        ssi on;
+        add_header Cache-Control "no-store" always;
+    }
+    ...
+}
+```
+
+```html
+<h1>Request blocked</h1>
+<p>Reference: <!--# echo var="request_id" --></p>
+<p>Your address: <!--# echo var="remote_addr" --></p>
+```
+
+`rules/block-page/` has one ready to include (the docker image has it in
+`/etc/nginx/modsecurity/block-page/`): `include
+/etc/nginx/modsecurity/block-page/nginx.conf;` in a server block. It
+answers the statuses the deny rules use (400, 403, 404, 405, 413, 415),
+in JSON when the client's `Accept` asks for it, and says "blocked" only
+when ModSecurity blocked the request; nginx's own errors of these
+statuses get it as "Error 404" and the like. Its `blocked.html` and
+`blocked.json` are templates to change; the snippet's comments say what
+it sets.
+
+* **The client's address:** behind a load balancer or a CDN,
+  `$remote_addr` is theirs until nginx's realip module takes the client's
+  from their header (`set_real_ip_from`, `real_ip_header`), which
+  ModSecurity's `REMOTE_ADDR` then is too.
+* **Show a reference, not the rules:** the ids of the rules that matched
+  (`$modsecurity_triggered_rules`) tell an attacker which rule to get
+  around. They belong in the logs, which the reference finds.
+* **The page is a response too:** with `SecResponseBodyAccess On` and its
+  content type in `SecResponseBodyMimeType`, the rules of phase 4 of the
+  blocked request's location inspect it. A page with nothing a response
+  rule looks for (no stack trace, no SQL error) passes.
+* **With the JavaScript challenge**, include the block page's snippet
+  before `rules/challenge/nginx.conf`: the first `error_page 403` of a
+  server is the one nginx uses. The block page then hands the page loads
+  the challenge rules answered with a token to the challenge page. In the
+  other order, the challenge answers every 403, with nginx's own page for
+  the ones without a token.
+* A location with an `error_page` of its own for one of these statuses
+  replaces the server's: give it the same.
+
 ## WebSocket
 
 A WebSocket connection proxied by nginx (`proxy_pass` with the `Upgrade`
@@ -408,11 +471,13 @@ Notes:
   tests).
 * The JavaScript challenge through nginx with several workers and
   reloads: `test/nginx/challenge.sh`.
+* The block page (`rules/block-page/`), alone and with the challenge:
+  `test/nginx/block-page.sh`.
 * HTTP/3 (QUIC): `test/nginx/http3.sh`.
 * The fingerprint module (`connectors/nginx-fingerprint`):
   `test/nginx/fingerprint.sh`.
 * CI (`.github/workflows/ci.yml`) runs `build.sh`, then the smoke,
-  bypass, challenge, stress, HTTP/3 and fingerprint tests.
+  bypass, challenge, block page, stress, HTTP/3 and fingerprint tests.
 * OWASP CRS regression suite through a real nginx:
   `test/crs/run.sh` (at the repository root) with `MODULE_SO` set to the built
   module (see the script header).

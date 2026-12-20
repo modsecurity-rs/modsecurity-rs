@@ -12,8 +12,9 @@
 # denied, and a location with its own document uses it; with the image's
 # challenge rules and nginx snippet, a page load gets the challenge page, a
 # solved challenge (solved here with python3) gets the page, and other
-# denials stay plain 403s; nginx and nginx-debug load every module of the
-# image.
+# denials stay plain 403s; with the image's block page, a denied request
+# gets it, in HTML or JSON, with the id of its audit log entry and the
+# client's address; nginx and nginx-debug load every module of the image.
 #
 #   docker/nginx/smoke-test.sh IMAGE
 set -eu
@@ -110,6 +111,20 @@ server {
         root /usr/share/nginx/html;
     }
 }
+# The image's block page.
+server {
+    listen 8082;
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+        SecRule ARGS:attack "@streq 1" "id:1,phase:1,deny,status:403,log"
+    ';
+    include /etc/nginx/modsecurity/block-page/nginx.conf;
+    location / {
+        root /usr/share/nginx/html;
+    }
+}
 NGX
 cp "$(dirname "$0")/../../test/test-cases/data/openapi-pets.yaml" "$conf/pets.yaml"
 cat > "$conf/v2.yaml" <<'YAML'
@@ -122,7 +137,7 @@ paths:
         - { name: n, in: query, schema: { type: integer } }
       responses: { "200": { description: The page } }
 YAML
-cid=$(docker run -d -p 127.0.0.1::80 -p 127.0.0.1::443 -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
+cid=$(docker run -d -p 127.0.0.1::80 -p 127.0.0.1::443 -p 127.0.0.1::8080 -p 127.0.0.1::8081 -p 127.0.0.1::8082 \
     -v "$conf/default.conf:/etc/nginx/conf.d/default.conf:ro" \
     -v "$conf:/tls:ro" -v "$conf:/conf:ro" -v "$keys:/keys:ro" "$image")
 trap 'docker rm -f "$cid" > /dev/null; rm -rf "$conf"' EXIT
@@ -130,6 +145,7 @@ port=$(docker port "$cid" 80 | head -n 1 | sed 's/.*://')
 api_port=$(docker port "$cid" 8080 | head -n 1 | sed 's/.*://')
 tls_port=$(docker port "$cid" 443 | head -n 1 | sed 's/.*://')
 challenge_port=$(docker port "$cid" 8081 | head -n 1 | sed 's/.*://')
+block_port=$(docker port "$cid" 8082 | head -n 1 | sed 's/.*://')
 
 ready=no
 for _ in $(seq 30); do
@@ -236,6 +252,35 @@ fi
 check '/?attack=1' 403 -b "msc_pass=$pass"
 echo "ok   a denial by another rule is a plain 403"
 at=
+
+# The block page: the reference on it is the request's id in the audit log.
+page=$(curl -s -H 'Accept: text/html' "http://127.0.0.1:$block_port/?attack=1")
+reference=$(echo "$page" | sed -n 's|^<dt>Reference</dt><dd>\([0-9a-f]\{32\}\)</dd>$|\1|p')
+address=$(echo "$page" | sed -n 's|^<dt>Your address</dt><dd>\([0-9.]*\)</dd>$|\1|p')
+if ! echo "$page" | grep -q '<h1>Request blocked</h1>' || [ -z "$reference" ] || [ -z "$address" ]; then
+    echo "FAIL the block page: $page"; docker logs "$cid"; exit 1
+fi
+found=no
+for _ in $(seq 10); do
+    if docker exec "$cid" grep -q "$reference" /var/log/modsec_audit.log; then found=yes; break; fi
+    sleep 1
+done
+if [ "$found" != yes ]; then
+    echo "FAIL the reference $reference is not in the audit log"; docker exec "$cid" cat /var/log/modsec_audit.log; exit 1
+fi
+echo "ok   a denied request gets the block page, with the id of its audit log entry ($reference) and the address $address"
+json=$(curl -s -H 'Accept: application/json' "http://127.0.0.1:$block_port/?attack=1")
+if ! echo "$json" | python3 -c '
+import json, re, sys
+page = json.load(sys.stdin)
+assert page["status"] == 403 and page["error"] == "blocked" and re.fullmatch("[0-9a-f]{32}", page["reference"]), page'; then
+    echo "FAIL the block page in JSON: $json"; exit 1
+fi
+echo "ok   an API client gets it in JSON"
+if ! curl -s "http://127.0.0.1:$block_port/missing" | grep -q '<h1>Error 404</h1>'; then
+    echo "FAIL nginx's own 404 did not get the page"; exit 1
+fi
+echo "ok   nginx's own 404 gets the page, not as blocked"
 
 # The fingerprints, over TLS and HTTP/2, in a server with ModSecurity on.
 fp=$(curl -sk --http2 "https://127.0.0.1:$tls_port/fp")

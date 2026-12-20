@@ -113,6 +113,40 @@ CRS, include `challenge.conf` after the CRS rules.
 `/etc/nginx/modsecurity/challenge/update.sh` refreshes the networks of the
 search engines' crawlers, which are let through.
 
+## Block page
+
+The image has a page for blocked requests: include
+`/etc/nginx/modsecurity/block-page/nginx.conf` in a server block. A
+request ModSecurity denies gets a page that says it was blocked, with a
+reference (the request's id, which is the `unique_id` of its entry in the
+audit log) and the client's address, in JSON for a client whose `Accept`
+asks for it. nginx's own errors of the same statuses (400, 403, 404, 405,
+413, 415) get the page without the "blocked".
+
+```nginx
+server {
+    listen 80;
+    modsecurity on;
+    modsecurity_rules '
+        Include /etc/nginx/modsecurity/modsecurity.conf
+        SecRuleEngine On
+    ';
+    include /etc/nginx/modsecurity/block-page/nginx.conf;
+    location / {
+        proxy_pass http://app;
+    }
+}
+```
+
+The pages are nginx SSI templates (`<!--# echo var="request_id" -->`,
+`<!--# echo var="remote_addr" -->`). Mount your own over
+`/etc/nginx/modsecurity/block-page/blocked.html` and `blocked.json` to
+change them. Behind a load balancer, set nginx's `set_real_ip_from` and
+`real_ip_header` so that the address is the client's. With the JavaScript
+challenge, include this snippet before the challenge's. See
+[the connector's README](../../connectors/nginx/README.md#block-page) for
+the details.
+
 ## Country and autonomous system
 
 `@geoLookup` reads a MaxMind database of countries or cities

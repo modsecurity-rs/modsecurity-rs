@@ -110,9 +110,10 @@ jobs:
   # modules for it, test/nginx/smoke.sh checks one request at a time,
   # test/nginx/bypass.sh that a denied request or response does not get
   # through by another directive of nginx, test/nginx/stress.sh concurrent
-  # clients, abuse and reloads, test/nginx/http3.sh HTTP/3, and
-  # test/nginx/fingerprint.sh the fingerprint module. The logs of a test
-  # that failed are kept with the run.
+  # clients, abuse and reloads, test/nginx/block-page.sh the block page,
+  # test/nginx/http3.sh HTTP/3, and test/nginx/fingerprint.sh the
+  # fingerprint module. The logs of a test that failed are kept with the
+  # run.
   nginx:
     runs-on: ubuntu-latest
     name: nginx modules in nginx (smoke, bypass, stress, HTTP/3 and fingerprint tests)
@@ -141,6 +142,9 @@ jobs:
       # The JavaScript challenge, with four workers.
       - name: challenge test
         run: sh test/nginx/challenge.sh
+      # The block page, alone and with the challenge.
+      - name: block page test
+        run: sh test/nginx/block-page.sh
       # Fewer clients than by hand: the runner has four processors for
       # nginx, the backend and the clients.
       - name: stress test
@@ -160,6 +164,7 @@ jobs:
           path: |
             target/nginx-smoke/logs
             target/nginx-bypass/logs
+            target/nginx-block-page/logs
             target/nginx-stress/logs
             target/nginx-http3/logs
             target/nginx-fingerprint/logs
