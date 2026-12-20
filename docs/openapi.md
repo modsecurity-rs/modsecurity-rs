@@ -116,6 +116,8 @@ backend could make, or refuses the request:
   item per key. Cookies are decoded as the query string is: an exploded
   array takes one item per cookie of its name, and an exploded object
   takes its properties from cookies of their names.
+- A query parameter with `allowEmptyValue: true` sent with an empty value
+  (`?limit=` or `?limit`) is taken as not sent, as the specification asks.
 
 ## The variables
 

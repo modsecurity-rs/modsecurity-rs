@@ -57,6 +57,17 @@ fn validate_pairs(
     errors: &mut Vec<Violation>,
 ) {
     for param in compiled_params {
+        // OpenAPI 3.0.4, `allowEmptyValue`: clients "MAY pass a
+        // zero-length string value in place of parameters that would
+        // otherwise be omitted entirely, which the server SHOULD interpret
+        // as the parameter being unused."
+        let sent: Vec<(String, String)>;
+        let pairs = if param.allow_empty_value {
+            sent = pairs.iter().filter(|(k, v)| !(*k == param.name && v.is_empty())).cloned().collect();
+            &sent
+        } else {
+            pairs
+        };
         match decode_pairs(pairs, param, root) {
             Ok(Some(values)) => {
                 for value in values {
@@ -347,6 +358,7 @@ mod tests {
             required: true,
             style,
             explode: explode.unwrap_or(style.default_explode()),
+            allow_empty_value: false,
             schema_validator: Some(jsonschema::validator_for(&schema).unwrap()),
             schema: Some(schema),
         }
@@ -492,6 +504,24 @@ mod tests {
         assert_eq!(query_errors(&deep, &p)[0].class, ErrorClass::InvalidEncoding);
         assert!(query_key_belongs_to("p[a]", &p, &Value::Null));
         assert!(!query_key_belongs_to("q", &p, &Value::Null));
+    }
+
+    /// With `allowEmptyValue`, an empty value is the parameter not sent: a
+    /// required one is missing, an optional one is not validated.
+    #[test]
+    fn test_allow_empty_value() {
+        let mut p = param(r#"{"type": "integer"}"#, None);
+        assert!(!query_errors("p=", &p).is_empty());
+        p.allow_empty_value = true;
+        let errors = query_errors("p=", &p);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].class, ErrorClass::MissingRequired);
+        assert!(!query_errors("p=x", &p).is_empty());
+        p.required = false;
+        assert!(query_errors("p=", &p).is_empty());
+        assert!(query_errors("p", &p).is_empty());
+        assert!(query_errors("p=&p=3", &p).is_empty());
+        assert!(!query_errors("p=&p=x", &p).is_empty());
     }
 
     /// The text of a parameter is never `null`: an empty value or the

@@ -109,6 +109,9 @@ pub struct CompiledParam {
     /// The `explode` flag, or its default for the style when the document
     /// omits it ([`ParamStyle::default_explode`]).
     pub explode: bool,
+    /// `allowEmptyValue`, which only a query parameter has: an empty value
+    /// is the parameter not sent.
+    pub allow_empty_value: bool,
     /// The parameter's schema as written in the document (may be a `$ref`),
     /// used to coerce the raw string value into the declared type.
     pub schema: Option<Value>,
@@ -552,7 +555,21 @@ fn compile_param(document: &Document, param: &ParamNode) -> Result<CompiledParam
 
     let required = param.value.get("required").and_then(Value::as_bool).unwrap_or(location == ParamLocation::Path);
 
-    Ok(CompiledParam { name: param.name.clone(), location, required, style, explode, schema, schema_validator })
+    // OpenAPI 3.0.4, Parameter Object, `allowEmptyValue`: "This field is
+    // valid only for `query` parameters".
+    let allow_empty_value = location == ParamLocation::Query
+        && param.value.get("allowEmptyValue").and_then(Value::as_bool).unwrap_or(false);
+
+    Ok(CompiledParam {
+        name: param.name.clone(),
+        location,
+        required,
+        style,
+        explode,
+        allow_empty_value,
+        schema,
+        schema_validator,
+    })
 }
 
 fn compile_request_body(
