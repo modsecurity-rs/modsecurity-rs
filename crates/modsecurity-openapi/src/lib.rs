@@ -66,7 +66,11 @@ impl CompiledSpec {
     }
 
     /// Check the `Content-Type` and the body against `operation`'s request
-    /// body, if it declares one. `body` is `None` when the request has none.
+    /// body. `body` is `None` when the request has none.
+    ///
+    /// An operation without a request body refuses a body: OpenAPI does
+    /// not say what it means, and a backend may well read it. (It was
+    /// accepted unchecked.)
     pub fn validate_body(
         &self,
         operation: &CompiledOperation,
@@ -74,14 +78,23 @@ impl CompiledSpec {
         body: Option<&[u8]>,
     ) -> Vec<Violation> {
         let mut violations = Vec::new();
+        let has_body = body.is_some_and(|b| !b.is_empty());
         let Some(req_body) = &operation.request_body else {
+            if has_body {
+                violations.push(Violation::new(
+                    Location::Body,
+                    ErrorClass::ConstraintViolation,
+                    Some("unexpected_body"),
+                    "",
+                    "The request has a body, and its operation declares none",
+                ));
+            }
             return violations;
         };
 
         // A request that carries no body has nothing for Content-Type to
         // describe, so the header is only demanded when a body is present or
         // required.
-        let has_body = body.is_some_and(|b| !b.is_empty());
         if has_body || req_body.required {
             let expected: Vec<&mime::Mime> = req_body.media_types().collect();
             content_type::validate_content_type(content_type, &expected, &mut violations);
@@ -308,6 +321,35 @@ mod unit_tests {
         let request = Request { method: "POST", path: "/x", query: None, headers: &headers, body: Some(b"{}") };
         let v = violations(validate_request(&spec, &request));
         assert_eq!(v[0].class, ErrorClass::UnsupportedMediaType);
+    }
+
+    /// A body sent to an operation that declares none is refused; in a 3.0
+    /// document a `requestBody` on GET, HEAD or DELETE is ignored, as the
+    /// specification says, and in 3.1 it is used.
+    #[test]
+    fn a_body_where_none_is_declared() {
+        let headers = [("Content-Type".to_string(), "application/json".to_string())];
+        let request = |method, body| Request { method, path: "/users", query: Some("page=1"), headers: &headers, body };
+        let v = violations(validate_request(&spec(), &request("GET", Some(b"{}"))));
+        assert_eq!((v[0].class, v[0].detail.as_deref()), (ErrorClass::ConstraintViolation, Some("unexpected_body")));
+        assert!(validate_request(&spec(), &request("GET", Some(b""))).is_valid());
+        assert!(validate_request(&spec(), &request("GET", None)).is_valid());
+
+        let doc = |version: &str| {
+            CompiledSpec::from_json(&format!(
+                r#"{{"openapi": "{version}", "info": {{"title": "t", "version": "1"}}, "paths": {{"/users": {{
+                    "get": {{"requestBody": {{"content": {{"application/json": {{"schema": {{"type": "object"}}}}}}}},
+                        "responses": {{"200": {{"description": "ok"}}}}}},
+                    "delete": {{"requestBody": {{"content": {{"application/json": {{"schema": {{"type": "object"}}}}}}}},
+                        "responses": {{"200": {{"description": "ok"}}}}}}}}}}}}"#
+            ))
+            .unwrap()
+        };
+        for method in ["GET", "HEAD", "DELETE"] {
+            assert!(!validate_request(&doc("3.0.4"), &request(method, Some(b"{}"))).is_valid(), "{method}");
+            assert!(validate_request(&doc("3.1.1"), &request(method, Some(b"{}"))).is_valid(), "{method}");
+            assert!(!validate_request(&doc("3.1.1"), &request(method, Some(b"[]"))).is_valid(), "{method}");
+        }
     }
 
     #[test]

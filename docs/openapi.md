@@ -130,6 +130,12 @@ backend could make, or refuses the request:
   `deepObject`, since that is how PHP or Rails backends read them. A name
   with anything after a `]` (`a[b]c`) or a `[` that is not closed is
   refused.
+- A body sent to an operation without a `requestBody` is refused
+  (`constraint_violation:unexpected_body`). In a 3.0 document, a
+  `requestBody` on GET, HEAD or DELETE is ignored, as 3.0.4 says, so such
+  an operation refuses a body; a 3.1 document's is used.
+- A body whose `Content-Type` matches no media type of the operation is
+  not decoded: the `Content-Type` violation is the answer.
 - A key twice in a JSON object, in a body, in a form field or parameter
   that holds JSON, or in a JSON document, is refused: one backend reads
   the first and another the last.

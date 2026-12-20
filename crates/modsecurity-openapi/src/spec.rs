@@ -373,7 +373,8 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
 
     let base_paths = base_paths(&doc)?;
 
-    if dialect::is_openapi_30(&version) {
+    let openapi_30 = dialect::is_openapi_30(&version);
+    if openapi_30 {
         dialect::apply_openapi_30(&mut doc)?;
     }
     dialect::strip_read_only_required(&mut doc);
@@ -446,7 +447,17 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
                 }
             }
 
-            let request_body = compile_request_body(&document, &op_pointer, op)?;
+            // OpenAPI 3.0.4, Operation Object, `requestBody`: "In other cases
+            // where the HTTP spec is vague (such as GET, HEAD and DELETE),
+            // `requestBody` SHALL be ignored by consumers." (3.1.1 permits
+            // it: "does not have well-defined semantics and SHOULD be
+            // avoided if possible".) Ignored, the operation has no body,
+            // so a body sent to it is refused.
+            let request_body = if openapi_30 && matches!(method, "get" | "head" | "delete") {
+                None
+            } else {
+                compile_request_body(&document, &op_pointer, op)?
+            };
 
             operations.insert(
                 method.to_ascii_uppercase(),

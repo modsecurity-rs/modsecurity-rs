@@ -126,6 +126,10 @@ fn body_violations() {
 
     let t = run(&ms, &rules, "POST", "/pets", &[JSON], b"");
     assert_eq!(violations(&t), ["body:=missing_required"]);
+
+    // An operation without a request body refuses one.
+    let t = run(&ms, &rules, "GET", "/pets/12", &[JSON, ("Cookie", "session=00ff")], b"{}");
+    assert_eq!(violations(&t), ["body:=constraint_violation:unexpected_body"]);
 }
 
 #[test]
