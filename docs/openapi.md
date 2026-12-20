@@ -118,6 +118,10 @@ backend could make, or refuses the request:
   takes its properties from cookies of their names.
 - A query parameter with `allowEmptyValue: true` sent with an empty value
   (`?limit=` or `?limit`) is taken as not sent, as the specification asks.
+- A key given more than once in the query string, in cookies or in a
+  form body: every value is validated. A property of an object given
+  twice (`?a=1&a=2` for an exploded object, `p[a]=1&p[a]=2`), or a name
+  given both a value and a structure (`a=1&a[b]=2`), is refused.
 - A key twice in a JSON object, in a body, in a form field or parameter
   that holds JSON, or in a JSON document, is refused: one backend reads
   the first and another the last.

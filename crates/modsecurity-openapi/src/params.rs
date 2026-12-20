@@ -228,17 +228,23 @@ fn decode_pairs(pairs: &[(String, String)], param: &CompiledParam, root: &Value)
             let mut object = Map::new();
             for (key, raw) in pairs {
                 if let Some(prop_schema) = properties.get(key) {
-                    object.insert(key.clone(), coerce::coerce(raw, root, Some(deref(root, prop_schema))));
+                    let value = coerce::coerce(raw, root, Some(deref(root, prop_schema)));
+                    if object.insert(key.clone(), value).is_some() {
+                        // One backend keeps the first, another the last.
+                        return Err(format!("the property '{key}' is given twice"));
+                    }
                 }
             }
             if !object.is_empty() {
                 return Ok(Some(vec![Value::Object(object)]));
             }
         }
-        let Some(first) = values.first() else {
+        // Each value of the key is an object of its own (the first was
+        // validated alone).
+        if values.is_empty() {
             return Ok(None);
-        };
-        return Ok(Some(vec![decode_delimited(first, delimiter, false, schema, root)]));
+        }
+        return Ok(Some(values.iter().map(|v| decode_delimited(v, delimiter, false, schema, root)).collect()));
     }
 
     if coerce::is_array_schema(root, schema) {
@@ -481,6 +487,24 @@ mod tests {
         assert!(query_errors("p=1%202%203", &styled(schema, None, ParamStyle::SpaceDelimited)).is_empty());
         let obj = r#"{"type": "object", "required": ["a", "b"], "properties": {"a": {"type": "integer"}, "b": {"type": "boolean"}}}"#;
         assert!(query_errors("p=a|1|b|true", &styled(obj, None, ParamStyle::PipeDelimited)).is_empty());
+    }
+
+    /// A key given twice: each value is validated, and a property of an
+    /// exploded or deep object given twice is refused (the first or the
+    /// last was validated alone).
+    #[test]
+    fn test_repeated_keys() {
+        let obj = r#"{"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "boolean"}}}"#;
+        assert!(!query_errors("a=1&a=x", &param(obj, None)).is_empty());
+        assert!(!query_errors("a=1&a=2", &param(obj, None)).is_empty());
+        assert!(query_errors("p=a,1&p=b,true", &param(obj, Some(false))).is_empty());
+        assert!(!query_errors("p=a,1&p=a,x", &param(obj, Some(false))).is_empty());
+        let deep = styled(obj, None, ParamStyle::DeepObject);
+        assert!(query_errors("p[a]=1&p[b]=true", &deep).is_empty());
+        assert!(!query_errors("p[a]=1&p[a]=2", &deep).is_empty());
+        let int = param(r#"{"type": "integer"}"#, None);
+        assert!(!query_errors("p=1&p=x", &int).is_empty());
+        assert!(!query_errors("p=x&p=1", &int).is_empty());
     }
 
     #[test]

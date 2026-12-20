@@ -72,6 +72,9 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
             }
             Err(e) => errors.push(match e {
                 FieldError::Encoding(msg) => invalid_encoding(&field_path, "percent_encoding", msg),
+                FieldError::Nesting(msg) => {
+                    invalid_encoding(&field_path, "nesting", format!("Field '{name}' is malformed: {msg}"))
+                }
                 FieldError::Syntax(msg) => {
                     Violation::new(Location::Body, ErrorClass::InvalidSyntax, Some("invalid_json"), &field_path, msg)
                 }
@@ -89,6 +92,8 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
 
 enum FieldError {
     Encoding(String),
+    /// Bracketed names that do not make one structure.
+    Nesting(String),
     Syntax(String),
     Reserved,
 }
@@ -108,16 +113,22 @@ fn decode_field(
     let style = encoding.and_then(|e| e.get("style")).and_then(Value::as_str).unwrap_or("form");
     let explode = encoding.and_then(|e| e.get("explode")).and_then(Value::as_bool).unwrap_or(style == "form");
 
-    // A field with its own content type is an embedded document.
+    // A field with its own content type is an embedded document. Given
+    // more than once, each is validated: the validator sees them as an
+    // array, which a schema for one document refuses. (The last was
+    // validated alone.)
     if let Some(content_type) = content_type {
-        let raw = &occurrences.last().map(|(_, v)| v.as_str()).unwrap_or("");
-        let decoded = percent_decode(raw).map_err(FieldError::Encoding)?;
-        return if is_json_content_type(content_type) {
-            super::value::from_str(&decoded)
-                .map_err(|e| FieldError::Syntax(format!("Field '{name}' is not valid JSON: {e}")))
-        } else {
-            Ok(Value::String(decoded))
-        };
+        let mut documents = Vec::with_capacity(occurrences.len());
+        for (_, raw) in occurrences {
+            let decoded = percent_decode(raw).map_err(FieldError::Encoding)?;
+            documents.push(if is_json_content_type(content_type) {
+                super::value::from_str(&decoded)
+                    .map_err(|e| FieldError::Syntax(format!("Field '{name}' is not valid JSON: {e}")))?
+            } else {
+                Value::String(decoded)
+            });
+        }
+        return Ok(if documents.len() == 1 { documents.pop().unwrap() } else { Value::Array(documents) });
     }
 
     // Bracketed keys (`content[0][name]`) build a nested structure.
@@ -126,7 +137,7 @@ fn decode_field(
         for (path, raw) in occurrences {
             let leaf_schema = navigate(root, schema, path);
             let item = decode_scalar(raw, leaf_schema, allow_reserved, root)?;
-            insert_path(&mut value, path, item).map_err(FieldError::Encoding)?;
+            insert_path(&mut value, path, item).map_err(FieldError::Nesting)?;
         }
         return Ok(value);
     }
@@ -228,26 +239,35 @@ pub(crate) fn split_bracket_path(key: &str) -> (String, Vec<String>) {
     (top, path)
 }
 
-/// Insert `leaf` at `path` inside `target`, creating arrays for numeric or
-/// empty segments and objects otherwise.
+/// Insert `leaf` at `path` inside `target` (`Null` where nothing is yet),
+/// creating arrays for numeric or empty segments and objects otherwise.
 ///
 /// Array indexes must be dense: an index may address an existing item or
 /// append one, but never skip ahead. Otherwise a key like `a[99999]` could
 /// make the decoder allocate arbitrarily large arrays.
+///
+/// A place is given one value: `a[b]=1&a[b]=2`, `a=1&a[b]=2` and
+/// `a[b]=1&a[0]=2` are errors, since one backend keeps the first, another
+/// the last, and a third both. (The last was kept.)
 pub(crate) fn insert_path(target: &mut Value, path: &[String], leaf: Value) -> Result<(), String> {
     if path.len() > MAX_NESTING {
         return Err(format!("nesting deeper than {MAX_NESTING} levels"));
     }
     let Some((segment, rest)) = path.split_first() else {
+        if !target.is_null() {
+            return Err("a value is given twice".to_string());
+        }
         *target = leaf;
         return Ok(());
     };
 
     if segment.is_empty() || segment.chars().all(|c| c.is_ascii_digit()) {
-        if !target.is_array() {
+        if target.is_null() {
             *target = Value::Array(Vec::new());
         }
-        let items = target.as_array_mut().unwrap();
+        let Some(items) = target.as_array_mut() else {
+            return Err(format!("'[{segment}]' is an index where a value or a name was given"));
+        };
         let index = if segment.is_empty() {
             items.len()
         } else {
@@ -261,11 +281,13 @@ pub(crate) fn insert_path(target: &mut Value, path: &[String], leaf: Value) -> R
         }
         insert_path(&mut items[index], rest, leaf)
     } else {
-        if !target.is_object() {
+        if target.is_null() {
             *target = Value::Object(Map::new());
         }
-        let entry = target.as_object_mut().unwrap().entry(segment.clone()).or_insert(Value::Null);
-        insert_path(entry, rest, leaf)
+        let Some(object) = target.as_object_mut() else {
+            return Err(format!("'[{segment}]' is a name where a value or an index was given"));
+        };
+        insert_path(object.entry(segment.clone()).or_insert(Value::Null), rest, leaf)
     }
 }
 
@@ -336,6 +358,33 @@ mod tests {
         insert_path(&mut v, &["1".into(), "name".into()], json!(false)).unwrap();
         insert_path(&mut v, &["".into()], json!("appended")).unwrap();
         assert_eq!(v, json!([{"name": true, "age": 4}, {"name": false}, "appended"]));
+    }
+
+    /// A place given two values, or a value and a structure, is an error.
+    #[test]
+    fn a_place_is_given_one_value() {
+        let decode_err = |body: &str| decode(body.as_bytes(), None, &Value::Null).unwrap_err()[0].clone();
+        for body in ["a[b]=1&a[b]=2", "a=1&a[b]=2", "a[b]=2&a=1", "a[b]=1&a[0]=2", "a[0]=1&a[b]=2", "a[0]=1&a[0]=2"] {
+            let error = decode_err(body);
+            assert_eq!(
+                (error.class, error.detail.as_deref()),
+                (ErrorClass::InvalidEncoding, Some("nesting")),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            decode(b"a[]=1&a[]=2&b[x]=1&b[y]=2", None, &Value::Null).unwrap(),
+            json!({"a": [1, 2], "b": {"x": 1, "y": 2}})
+        );
+        // A field with its own content type, given twice: both documents.
+        let media = CompiledMediaType {
+            media_type: "application/x-www-form-urlencoded".parse().unwrap(),
+            schema: Some(json!({"type": "object", "properties": {"j": {"type": "object"}}})),
+            schema_validator: None,
+            encoding: Some(json!({"j": {"contentType": "application/json"}})),
+        };
+        let decoded = decode(b"j=%7B%22a%22%3A1%7D&j=%7B%7D", Some(&media), &Value::Null).unwrap();
+        assert_eq!(decoded, json!({"j": [{"a": 1}, {}]}));
     }
 
     #[test]
