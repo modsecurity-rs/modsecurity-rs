@@ -434,6 +434,14 @@ It is separate from the ModSecurity module because users of fingerprints
 need no rule engine, and the two change for different reasons. Code both
 modules need is `nginx-common`.
 
+**The module allocates with mimalloc.** Requests cost the engine about
+a hundred small allocations, which overflow glibc's per-size caches; with
+mimalloc the module's share of a request without rules is about a
+quarter smaller. It is built for dlopen (`local_dynamic_tls`) and without
+huge pages (`no_thp`), which made every process tens of MB larger. The C
+library (`modsecurity-capi`) keeps the process's malloc: it lives in the
+embedder's process, whose allocator is the embedder's choice.
+
 ## Features beyond C++
 
 **OpenAPI validation: the engine validates, the rules decide.**

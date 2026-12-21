@@ -27,6 +27,11 @@
 //! | [`variables`] | the nginx variables of the module (`$modsecurity_intervention`, ...) |
 //! | [`nginx`] | nginx as the handlers see it: every access to its structures |
 
+/// mimalloc rather than the C library's malloc: see the dependency's note
+/// in `Cargo.toml`.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 pub mod access;
 pub mod body_filter;
 pub mod context;
