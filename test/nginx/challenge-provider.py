@@ -116,8 +116,8 @@ status, token, provider, site_key = page(TURNSTILE)
 check("the page of a server with Turnstile", (status, provider, site_key) == (403, "turnstile", "0x4AAAAAAAsitekey"),
       (status, provider, site_key))
 check("its token", re.fullmatch(r"1\.\d+\.10\.[A-Za-z0-9_-]{22}", token) is not None, token)
-check("the page of a server with hCaptcha", page(HCAPTCHA)[2:] == ("hcaptcha", "10000000-ffff-ffff-ffff-000000000001"),
-      page(HCAPTCHA))
+check("the page of a server with hCaptcha (the provider when none is named)",
+      page(HCAPTCHA)[2:] == ("hcaptcha", "10000000-ffff-ffff-ffff-000000000001"), page(HCAPTCHA))
 check("the page of a server without a provider", page(PROOF_OF_WORK)[2:] == ("", ""), page(PROOF_OF_WORK))
 
 # An answer the provider vouches for: a pass.

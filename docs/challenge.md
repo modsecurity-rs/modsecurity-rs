@@ -127,16 +127,19 @@ for `SecChallengeLifetime`.
 server {
     modsecurity on;
     modsecurity_rules '...as in the quick start...';
-    modsecurity_challenge_provider turnstile
-        site_key=0x4AAAAAAA...
-        secret=/etc/nginx/modsecurity/turnstile.secret;
+    modsecurity_challenge_provider hcaptcha
+        site_key=10000000-ffff-ffff-ffff-000000000001
+        secret=/etc/nginx/modsecurity/hcaptcha.secret;
     include /etc/nginx/modsecurity/challenge/nginx.conf;
     ...
 }
 ```
 
-Take the site key and the secret from the provider's dashboard, and add the
-site's host names there. The secret goes in a file that only root and nginx
+The site key above is hCaptcha's test key: with its test secret,
+`0x0000000000000000000000000000000000000000`, in the file, the page works
+before the site has keys of its own (see the test keys below). Take the
+site key and the secret from the provider's dashboard, and add the site's
+host names there. The secret goes in a file that only root and nginx
 can read. nginx reads it when it loads its configuration.
 
 1. A page load without the cookie gets the challenge page, as before. The
@@ -155,7 +158,8 @@ can read. nginx reads it when it loads its configuration.
    (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS) and the page loads
    again.
 
-`modsecurity_challenge_provider` takes, after the provider's name:
+`modsecurity_challenge_provider` takes the provider's name, `hcaptcha`,
+`turnstile` or `recaptcha` (without one, `hcaptcha`), then:
 
 | parameter | default | |
 |---|---|---|

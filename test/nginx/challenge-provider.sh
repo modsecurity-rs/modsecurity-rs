@@ -70,7 +70,8 @@ http {
     server {
         listen 127.0.0.1:$((PORT + 1));
         root $work/html;
-        modsecurity_challenge_provider hcaptcha site_key=10000000-ffff-ffff-ffff-000000000001
+        # No name: hCaptcha.
+        modsecurity_challenge_provider site_key=10000000-ffff-ffff-ffff-000000000001
             secret=$work/secret verify_url=http://127.0.0.1:$verify_port/siteverify
             timeout=1s on_error=pass;
         include $work/challenge-nginx.conf;

@@ -223,7 +223,7 @@ This directive is not in the C module (ModSecurity-nginx).
 
 modsecurity_challenge_provider
 ------------------------------
-**syntax:** *modsecurity_challenge_provider turnstile | hcaptcha | recaptcha site_key=&lt;key&gt; secret=&lt;file&gt; [timeout=&lt;time&gt;] [on_error=deny | pass] [check_hostname=on | off] [verify_url=&lt;url&gt;] [thread_pool=&lt;name&gt;]*
+**syntax:** *modsecurity_challenge_provider [hcaptcha | turnstile | recaptcha] site_key=&lt;key&gt; secret=&lt;file&gt; [timeout=&lt;time&gt;] [on_error=deny | pass] [check_hostname=on | off] [verify_url=&lt;url&gt;] [thread_pool=&lt;name&gt;]*
 
 **context:** *http, server, location*
 
@@ -231,8 +231,9 @@ modsecurity_challenge_provider
 
 The challenge page of `rules/challenge.conf` shows the widget of this
 challenge provider (Cloudflare Turnstile, hCaptcha, Google reCAPTCHA v2)
-instead of doing a proof of work. A visitor the provider vouches for gets
-the challenge's cookie. See [docs/challenge.md](../../docs/challenge.md).
+instead of doing a proof of work; hCaptcha when the directive names none.
+A visitor the provider vouches for gets the challenge's cookie. See
+[docs/challenge.md](../../docs/challenge.md).
 nginx must be built `--with-threads`: the provider is asked in a thread of
 its thread pool. In an nginx without threads the module still loads, and
 only this directive is refused.

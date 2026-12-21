@@ -38,6 +38,9 @@ const MAX_BODY: usize = 8 * 1024;
 /// say.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The provider when the directive names none.
+const DEFAULT_PROVIDER: Provider = Provider::HCaptcha;
+
 /// What to do when the provider cannot be asked (it does not answer in
 /// time, or not with a verdict).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,12 +139,19 @@ struct ProviderArgs<'a> {
     thread_pool: Option<&'a [u8]>,
 }
 
-/// Reads `NAME key=value ...`.
+/// Reads `[NAME] key=value ...`.
 fn parse_args<'a>(args: &[&'a [u8]]) -> Result<ProviderArgs<'a>, String> {
-    let (name, params) = args.split_first().ok_or("a provider is needed")?;
-    let name = String::from_utf8_lossy(name);
-    let provider = Provider::from_name(&name)
-        .ok_or_else(|| format!("unknown provider \"{name}\" (turnstile, hcaptcha or recaptcha)"))?;
+    // The provider's name, unless the first argument is a parameter: then
+    // hCaptcha.
+    let (provider, params) = match args.split_first() {
+        Some((name, params)) if !name.contains(&b'=') => {
+            let name = String::from_utf8_lossy(name);
+            let provider = Provider::from_name(&name)
+                .ok_or_else(|| format!("unknown provider \"{name}\" (turnstile, hcaptcha or recaptcha)"))?;
+            (provider, params)
+        }
+        _ => (DEFAULT_PROVIDER, args),
+    };
     let mut parsed = ProviderArgs {
         provider,
         site_key: &[],
@@ -217,7 +227,7 @@ fn read_secret(file: &[u8]) -> Result<Vec<u8>, Option<String>> {
     Ok(secret.to_vec())
 }
 
-/// `modsecurity_challenge_provider NAME site_key=KEY secret=FILE
+/// `modsecurity_challenge_provider [NAME] site_key=KEY secret=FILE
 /// [timeout=5s] [on_error=deny|pass] [check_hostname=on|off]
 /// [verify_url=URL] [thread_pool=NAME]`
 ///
