@@ -484,6 +484,9 @@ libfuzzy only with the `compare-libfuzzy` feature.
 
 Newest first. Only names of the `modsecurity` crate's public API.
 
+- 2026-12-21: `challenge::provider::Provider::is_test_secret`: whether a
+  secret is one a provider publishes for tests, whose verdicts are for a
+  site of the provider's and without the page's data.
 - 2026-12-21: `challenge::provider` (`Provider`, `Answer`, `Verdict`,
   `Verifier`, `request_body`, `echoed_data`) and
   `Transaction::verify_challenge_token`, `issue_challenge_pass` and

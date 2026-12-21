@@ -15,6 +15,30 @@ fn providers_by_name() {
     assert!(!Provider::HCaptcha.echoes_data() && !Provider::Recaptcha.echoes_data());
 }
 
+#[test]
+fn the_test_secrets_of_the_providers() {
+    for secret in [
+        "1x0000000000000000000000000000000AA",
+        "2x0000000000000000000000000000000AA",
+        "3x0000000000000000000000000000000AA",
+    ] {
+        assert!(Provider::Turnstile.is_test_secret(secret.as_bytes()), "{secret}");
+        assert!(!Provider::HCaptcha.is_test_secret(secret.as_bytes()), "{secret}");
+    }
+    assert!(Provider::HCaptcha.is_test_secret(b"0x0000000000000000000000000000000000000000"));
+    assert!(Provider::Recaptcha.is_test_secret(b"6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe"));
+    assert!(!Provider::Turnstile.is_test_secret(b"6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe"));
+    // Real secrets, and near misses, are not.
+    for secret in [
+        &b"0x4AAAAAAAexampleexampleexample00000"[..],
+        b"1x0000000000000000000000000000000AB",
+        b"1x0000000000000000000000000000000AA\n",
+        b"",
+    ] {
+        assert!(!Provider::Turnstile.is_test_secret(secret));
+    }
+}
+
 const TOKEN: &str = "1.1765700000.18.M-h89syp_0m2HqA096Df_w";
 
 #[test]

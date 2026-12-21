@@ -5,15 +5,16 @@
 # (challenge-provider.py): the page names the provider, an answer the
 # provider vouches for gives the client a pass that the rules let through,
 # and every other answer is refused; a provider that does not answer is
-# refused or passed as on_error says, without holding the worker; and the
-# directive refuses bad arguments.
+# refused or passed as on_error says, without holding the worker; a test
+# secret of the provider is warned about, and its verdicts are taken for any
+# site and challenge; and the directive refuses bad arguments.
 #
 # It builds nothing. Required environment:
 #   NGINX_BIN  an nginx built --with-compat --with-threads
 #   MODULE_SO  the connector, built against that nginx
 # and python3. test/nginx/build.sh builds the first two.
 # Optional: WORK_DIR (default target/nginx-challenge-provider), PORT
-# (default 18571; the test uses PORT to PORT+3).
+# (default 18571; the test uses PORT to PORT+4).
 set -u
 : "${NGINX_BIN:?}" "${MODULE_SO:?}"
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,6 +30,7 @@ cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 printf 'page\n' > "$work/html/index.html"
 printf 'User-agent: *\n' > "$work/html/robots.txt"
 printf '  0x4AAAAAAAtestsecret\n\n' > "$work/secret"
+printf '1x0000000000000000000000000000000AA\n' > "$work/test-secret"
 : > "$work/empty-secret"
 sed "s|alias /etc/nginx/modsecurity/challenge/challenge.js;|alias $root/rules/challenge/challenge.js;|" \
     "$root/rules/challenge/nginx.conf" > "$work/challenge-nginx.conf"
@@ -78,6 +80,13 @@ http {
         root $work/html;
         include $work/challenge-nginx.conf;
     }
+    server {
+        listen 127.0.0.1:$((PORT + 4));
+        root $work/html;
+        modsecurity_challenge_provider turnstile site_key=1x00000000000000000000AA
+            secret=$work/test-secret verify_url=http://127.0.0.1:$verify_port/siteverify;
+        include $work/challenge-nginx.conf;
+    }
 }
 CONF
 }
@@ -111,6 +120,17 @@ done
 : > "$work/logs/error.log"
 write_conf "modsecurity_challenge_provider turnstile site_key=0x4AAAAAAAsitekey secret=$work/secret
             verify_url=http://127.0.0.1:$verify_port/siteverify timeout=1s;"
+out=$("$NGINX_BIN" -t -p "$work" -c "$work/nginx.conf" 2>&1)
+if printf '%s' "$out" | grep -q 'has a test secret of turnstile'; then
+    echo "ok   nginx -t warns of a test secret"
+else
+    echo "FAIL nginx -t does not warn of the test secret: $out"
+    status=1
+fi
+if [ "$(printf '%s' "$out" | grep -c 'test secret')" -ne 1 ]; then
+    echo "FAIL nginx -t warns of a secret that is not a test secret: $out"
+    status=1
+fi
 "$NGINX_BIN" -p "$work" -c "$work/nginx.conf" || { cat "$work/logs/error.log" >&2; exit 2; }
 trap '"$NGINX_BIN" -p "$work" -c "$work/nginx.conf" -s quit 2> /dev/null' EXIT
 sleep 1

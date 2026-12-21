@@ -28,7 +28,7 @@ use nginx_sys::{
 
 use crate::context::{Ctx, LocConf, loc_conf};
 use crate::module::{NGX_CONF_ERROR, NGX_CONF_OK, conf_catch_panic, conf_loc_conf, pool_cstr};
-use crate::nginx::{Request, bytes, catch_panic};
+use crate::nginx::{Log, Request, bytes, catch_panic};
 
 /// The most the page may post to `/.msc/verify`, in bytes: a token and an
 /// answer of at most 4096 bytes each, and the names of the fields.
@@ -56,6 +56,10 @@ pub struct ProviderConf {
     /// Whether the host the provider says the widget was solved on must be
     /// the request's.
     pub check_hostname: bool,
+    /// Whether the secret is one the provider publishes for tests: its
+    /// verdicts are for a site of the provider's and without the page's
+    /// data, so only whether the provider says yes is checked.
+    test_secret: bool,
     /// What the thread that asks the provider needs.
     remote: Arc<Remote>,
     /// The thread pool the provider is asked in.
@@ -262,6 +266,19 @@ pub unsafe extern "C" fn ngx_conf_set_challenge_provider(
 unsafe fn provider_conf(cf: *mut ngx_conf_t, parsed: &ProviderArgs<'_>) -> Result<ProviderConf, Option<String>> {
     let threads = ThreadPoolFns::get().ok_or_else(|| Some(NEEDS_THREADS.to_string()))?;
     let secret = read_secret(parsed.secret_file)?;
+    let test_secret = parsed.provider.is_test_secret(&secret);
+    if test_secret {
+        // SAFETY: the current configuration's log.
+        unsafe { Log::new((*cf).log) }.error(
+            NGX_LOG_WARN as ngx_uint_t,
+            format!(
+                "ModSecurity: modsecurity_challenge_provider has a test secret of {}: the provider's verdict is \
+                 the secret's, for any site and any challenge; not for production",
+                parsed.provider.name()
+            )
+            .as_bytes(),
+        );
+    }
     // Named, or the default one (as `aio threads` asks for it), which
     // nginx makes when it starts the workers.
     let mut name = parsed.thread_pool.map(|n| nginx_sys::ngx_str_t { len: n.len(), data: n.as_ptr() as *mut u8 });
@@ -276,6 +293,7 @@ unsafe fn provider_conf(cf: *mut ngx_conf_t, parsed: &ProviderArgs<'_>) -> Resul
         site_key: parsed.site_key.to_vec(),
         on_error: parsed.on_error,
         check_hostname: parsed.check_hostname,
+        test_secret,
         remote: Arc::new(Remote { verifier: Verifier::new(url, parsed.timeout), secret }),
         pool,
         threads,
@@ -494,11 +512,11 @@ fn start(request: &mut Request<'_>) -> ngx_int_t {
     let job = Job {
         request: request.as_ptr(),
         remote: Arc::clone(&conf.remote),
-        data: conf.provider.echoes_data().then(|| answer.echoed_data()),
+        data: (conf.provider.echoes_data() && !conf.test_secret).then(|| answer.echoed_data()),
         response: answer.response,
         remote_ip,
         host,
-        check_hostname: conf.check_hostname,
+        check_hostname: conf.check_hostname && !conf.test_secret,
         on_error: conf.on_error,
         result: None,
     };

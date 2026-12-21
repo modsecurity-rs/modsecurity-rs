@@ -21,7 +21,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, VERIFY_PORT, WORK = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-TURNSTILE, HCAPTCHA, PROOF_OF_WORK = PORT, PORT + 1, PORT + 2
+TURNSTILE, HCAPTCHA, PROOF_OF_WORK, TEST_SECRET = PORT, PORT + 1, PORT + 2, PORT + 4
 BROWSER = "Mozilla/5.0 (test)"
 failed = 0
 asked = []
@@ -177,6 +177,17 @@ status, response, _ = post(HCAPTCHA, hcaptcha_token, "stall")
 check("on_error=pass: a pass when the provider does not answer",
       status == 204 and (response.getheader("Set-Cookie") or "").startswith("msc_pass=2."), status)
 check("hCaptcha: a good answer", post(HCAPTCHA, hcaptcha_token, "ok")[0] == 204)
+
+# A test secret: the provider's verdicts for its test keys are for a site of
+# its own and echo no data (Turnstile's: example.com), and are taken as they
+# are; a refusal is still one.
+test_token = page(TEST_SECRET)[1]
+status, response, _ = post(TEST_SECRET, test_token, "otherhost")
+check("a test secret: a verdict for another site, without data, gives a pass",
+      status == 204 and (response.getheader("Set-Cookie") or "").startswith("msc_pass=2."), status)
+check("a test secret: a refusal is one", post(TEST_SECRET, test_token, "refused")[0] == 403)
+check("a test secret: the token of the page is still checked",
+      post(TEST_SECRET, page(TEST_SECRET, user_agent="Other/1.0")[1], "otherhost")[0] == 403)
 
 # The worker serves other requests while the provider is asked.
 result = {}

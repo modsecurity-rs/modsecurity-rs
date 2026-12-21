@@ -75,6 +75,25 @@ impl Provider {
     pub fn echoes_data(self) -> bool {
         self == Provider::Turnstile
     }
+
+    /// Whether `secret` is one of the secrets the provider publishes for
+    /// tests. Its server then answers any answer of the test widget alike,
+    /// for a site of its own (`example.com`, `dummy-key-pass`,
+    /// `testkey.google.com`) and without the page's data: a verdict for a
+    /// test secret says nothing about the site or the challenge.
+    pub fn is_test_secret(self, secret: &[u8]) -> bool {
+        let secrets: &[&[u8]] = match self {
+            // Passes, fails, and "token already spent".
+            Provider::Turnstile => &[
+                b"1x0000000000000000000000000000000AA",
+                b"2x0000000000000000000000000000000AA",
+                b"3x0000000000000000000000000000000AA",
+            ],
+            Provider::HCaptcha => &[b"0x0000000000000000000000000000000000000000"],
+            Provider::Recaptcha => &[b"6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe"],
+        };
+        secrets.contains(&secret)
+    }
 }
 
 /// The longest token or answer [`Answer::parse`] takes, in bytes (a

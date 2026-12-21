@@ -163,14 +163,29 @@ can read. nginx reads it when it loads its configuration.
 | `secret=` | | a file with the provider's secret key |
 | `timeout=` | `5s` | how long the provider may take (`500ms`, `5s`; at most `60s`) |
 | `on_error=` | `deny` | when the provider cannot be asked (no answer in time, an error): `deny` refuses (503) and the page says to try again; `pass` gives the visitor the cookie anyway |
-| `check_hostname=` | `on` | `off` stops comparing the host the provider names with the request's (the providers' test keys answer with a host of their own) |
+| `check_hostname=` | `on` | `off` stops comparing the host the provider names with the request's |
 | `verify_url=` | the provider's | another `siteverify` that speaks the same protocol |
 | `thread_pool=` | `default` | the `thread_pool` the provider is asked in |
 
 It is valid in `http`, `server` and `location`, and inherited. nginx must
 be built `--with-threads`, as the official packages and the container image
-are (in an nginx without threads, only this directive is refused). Without a provider, `/.msc/verify` answers 404 and the page does the
-proof of work.
+are (in an nginx without threads, only this directive is refused). Without
+a provider, `/.msc/verify` answers 404 and the page does the proof of work.
+
+To try it out, use the test keys the providers publish (Turnstile's
+[testing keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/),
+hCaptcha's [test key set](https://docs.hcaptcha.com/),
+reCAPTCHA's [test keys](https://developers.google.com/recaptcha/docs/faq)).
+Their servers answer for a site of their own (`example.com`,
+`dummy-key-pass`, `testkey.google.com`) and without the page's token, so
+with one of their test secrets the module takes the verdict as it is and
+compares neither, and nginx warns of the test secret when it loads the
+configuration. A test secret lets every visitor in (or none, with
+Turnstile's failing ones): never use one on a site that is not a test.
+
+A refused answer is logged at `info` level ("ModSecurity: challenge answer
+refused: ..."): to see why `/.msc/verify` answered 403, set the server's
+`error_log` to `info`.
 
 Before using a provider, consider:
 
