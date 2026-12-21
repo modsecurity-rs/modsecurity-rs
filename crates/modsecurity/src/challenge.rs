@@ -20,6 +20,10 @@
 //!   answer issues it ([`Transaction::issue_challenge_pass`]), and
 //!   `@verifyChallenge` matches it, with the same key, client and lifetime.
 //!
+//! A solved token is a proof of work, a pass an interactive challenge
+//! ([`Level`]): the `challenge` action can ask for either, and a pass
+//! does for both.
+//!
 //! The address is the client's IPv4 address, or the /64 of its IPv6
 //! address. A value copied to another client (another address or browser)
 //! does not verify.
@@ -191,6 +195,33 @@ impl Rejected {
     }
 }
 
+/// What a client did to pass a challenge, and what a `challenge` asks
+/// for: an interactive challenge (a pass, from a challenge provider) does
+/// for a proof of work too, not the other way round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    /// A proof of work: a solved token. Invisible to a person, and stops
+    /// a client that runs no JavaScript.
+    ProofOfWork,
+    /// A challenge provider's widget: a pass.
+    Interactive,
+}
+
+impl Level {
+    /// Its name, in `challenge:<name>` and `TX:challenge_level`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::ProofOfWork => "pow",
+            Level::Interactive => "interactive",
+        }
+    }
+
+    /// The level `name` names (any case).
+    pub fn from_name(name: &str) -> Option<Level> {
+        [Level::ProofOfWork, Level::Interactive].into_iter().find(|level| level.name().eq_ignore_ascii_case(name))
+    }
+}
+
 /// A token's fields: `1.<issued>.<difficulty>.<mac>`.
 struct Token {
     issued: i64,
@@ -246,17 +277,18 @@ fn check_signed(
     Ok(())
 }
 
-/// Checks `value` (`<token>.<nonce>`, or a pass) for `client` at `now`.
+/// Checks `value` (`<token>.<nonce>`, or a pass) for `client` at `now`:
+/// the level of the challenge it passed.
 pub(crate) fn verify(
     keys: &ChallengeKeys,
     now: i64,
     lifetime: u32,
     client: &Client<'_>,
     value: &[u8],
-) -> Result<(), Rejected> {
+) -> Result<Level, Rejected> {
     let text = std::str::from_utf8(value).map_err(|_| Rejected::Malformed)?;
     if let Some(pass) = text.strip_prefix(PASS_VERSION).and_then(|rest| rest.strip_prefix('.')) {
-        return verify_pass(keys, now, lifetime, client, pass);
+        return verify_pass(keys, now, lifetime, client, pass).map(|()| Level::Interactive);
     }
     let Some((token, nonce)) = text.rsplit_once('.') else {
         return Err(Rejected::Malformed);
@@ -271,7 +303,7 @@ pub(crate) fn verify(
     if leading_zero_bits(&Sha256::digest(value)) < u32::from(token.difficulty) {
         return Err(Rejected::NoWork);
     }
-    Ok(())
+    Ok(Level::ProofOfWork)
 }
 
 /// Checks a pass, without its version: `<issued>.<mac>`.
@@ -349,8 +381,8 @@ pub(crate) fn token_for(t: &Transaction<'_>) -> String {
 }
 
 /// `@verifyChallenge`: whether `value` is a token solved by the client of
-/// `t`, or a pass issued to it, not expired.
-pub(crate) fn verify_for(t: &Transaction<'_>, value: &[u8]) -> Result<(), Rejected> {
+/// `t`, or a pass issued to it, not expired: the level it passed.
+pub(crate) fn verify_for(t: &Transaction<'_>, value: &[u8]) -> Result<Level, Rejected> {
     let mut user_agent = Vec::new();
     let client = client_of(t, &mut user_agent);
     verify(keys_of(t), crate::utils::system::now(), t.challenge_lifetime(), &client, value)
@@ -362,40 +394,73 @@ const PASS_COOKIE: &[u8] = b"msc_pass";
 /// What the `challenge` action does with a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Challenged {
-    /// The client has a solved challenge or a pass: the request goes on.
+    /// The client passed a challenge of the level asked for (or more): the
+    /// request goes on.
     Passed,
-    /// A page load without one: the challenge page, with this new token.
-    Page(String),
-    /// Anything else without one: denied.
+    /// A page load without it: the challenge page, with this new token,
+    /// for a challenge of this level.
+    Page(String, Level),
+    /// Anything else without it: denied.
     Denied,
 }
 
-/// The `challenge` action on the request of `t`: a client with a solved
-/// challenge or a pass (the cookie `msc_pass`, as `@verifyChallenge`
-/// checks it) goes on; a page load (`GET` or `HEAD` with
-/// `Sec-Fetch-Mode: navigate`, or an `Accept` with `text/html`) gets the
-/// challenge page; anything else is denied, or goes on when
+/// The `challenge` action, asking for `asked` (the level the connector
+/// offers when `None`), on the request of `t`: a client that passed a
+/// challenge of that level or more (the cookie `msc_pass`, as
+/// `@verifyChallenge` checks it) goes on; a page load (`GET` or `HEAD`
+/// with `Sec-Fetch-Mode: navigate`, or an `Accept` with `text/html`) gets
+/// the challenge page; anything else is denied, or goes on when
 /// `TX:challenge_other_requests` is `pass` (a page cannot be shown to an
 /// image, a script, a `fetch()` or a form `POST`).
-pub(crate) fn challenge(t: &mut Transaction<'_>) -> Challenged {
-    if lets_through(t) {
+pub(crate) fn challenge(t: &mut Transaction<'_>, asked: Option<Level>) -> Challenged {
+    let level = level_of(t, asked);
+    if lets_through(t, level) {
         Challenged::Passed
     } else if is_page_load(t) {
-        crate::ms_dbg!(*t, 4, "Challenge: a page load without a solved challenge: the challenge page");
-        Challenged::Page(token_for(t))
+        crate::ms_dbg!(
+            *t,
+            4,
+            "Challenge: a page load without a challenge passed: the challenge page ({})",
+            level.name()
+        );
+        Challenged::Page(token_for(t), level)
     } else {
-        crate::ms_dbg!(*t, 4, "Challenge: not a page load, without a solved challenge: denied");
+        crate::ms_dbg!(*t, 4, "Challenge: not a page load, without a challenge passed: denied");
         Challenged::Denied
     }
 }
 
-/// Whether the `challenge` action lets the request of `t` go on: the
-/// client has a solved challenge or a pass, or the request is not a page
-/// load and `TX:challenge_other_requests` is `pass`.
-pub(crate) fn lets_through(t: &mut Transaction<'_>) -> bool {
-    if has_pass(t) {
-        crate::ms_dbg!(*t, 4, "Challenge: the client has a solved challenge or a pass");
-        return true;
+/// The level a `challenge` asking for `asked` asks for: without one, an
+/// interactive challenge when the connector offers one, else a proof of
+/// work. An interactive challenge the connector does not offer cannot be
+/// passed: the server log says so (at most once a minute).
+pub(crate) fn level_of(t: &Transaction<'_>, asked: Option<Level>) -> Level {
+    let offered = if t.challenge.interactive_offered { Level::Interactive } else { Level::ProofOfWork };
+    let level = asked.unwrap_or(offered);
+    if level > offered {
+        crate::ms_dbg!(*t, 1, "Challenge: an interactive challenge, and the connector offers none");
+        t.ms.report_challenge_not_offered(t.log_cb_data.as_deref());
+    }
+    level
+}
+
+/// Whether a `challenge` asking for `level` lets the request of `t` go on:
+/// the client passed a challenge of that level or more, or the request is
+/// not a page load and `TX:challenge_other_requests` is `pass`.
+pub(crate) fn lets_through(t: &mut Transaction<'_>, level: Level) -> bool {
+    match passed(t) {
+        Some(passed) if passed >= level => {
+            crate::ms_dbg!(*t, 4, "Challenge: the client passed a challenge ({})", passed.name());
+            return true;
+        }
+        Some(passed) => crate::ms_dbg!(
+            *t,
+            4,
+            "Challenge: the client passed a challenge ({}), and this one asks for more ({})",
+            passed.name(),
+            level.name()
+        ),
+        None => {}
     }
     if !is_page_load(t) && t.collections.tx.get(b"challenge_other_requests").is_some_and(|v| v == b"pass") {
         crate::ms_dbg!(*t, 4, "Challenge: not a page load, and TX:challenge_other_requests is pass");
@@ -404,22 +469,25 @@ pub(crate) fn lets_through(t: &mut Transaction<'_>) -> bool {
     false
 }
 
-/// Whether the client of `t` sent a solved challenge or a pass of its
-/// own, not expired. Checked once per transaction: every `challenge` of
-/// its rules asks.
-fn has_pass(t: &mut Transaction<'_>) -> bool {
+/// The highest level of the challenges the client of `t` passed (a solved
+/// token or a pass of its own in the cookie `msc_pass`, not expired), if
+/// any. Checked once per transaction: every `challenge` of its rules asks.
+fn passed(t: &mut Transaction<'_>) -> Option<Level> {
     if let Some(passed) = t.challenge.passed {
         return passed;
     }
     let mut cookies = Vec::new();
     t.vars.request_cookies.resolve_key(PASS_COOKIE, &mut cookies);
-    let passed = cookies.iter().any(|cookie| match verify_for(t, cookie.value()) {
-        Ok(()) => true,
-        Err(rejected) => {
-            crate::ms_dbg!(*t, 4, "Challenge: the cookie msc_pass does not verify: {}", rejected.reason());
-            false
-        }
-    });
+    let passed = cookies
+        .iter()
+        .filter_map(|cookie| match verify_for(t, cookie.value()) {
+            Ok(level) => Some(level),
+            Err(rejected) => {
+                crate::ms_dbg!(*t, 4, "Challenge: the cookie msc_pass does not verify: {}", rejected.reason());
+                None
+            }
+        })
+        .max();
     t.challenge.passed = Some(passed);
     passed
 }
@@ -441,11 +509,15 @@ fn is_page_load(t: &Transaction<'_>) -> bool {
     values.iter().any(|v| v.value().windows(b"text/html".len()).any(|w| w == b"text/html"))
 }
 
-/// What the challenge of a transaction found out so far.
+/// The challenge of a transaction: what the connector offers, and what
+/// the client passed.
 #[derive(Debug, Default)]
 pub(crate) struct ChallengeState {
-    /// Whether the client has a solved challenge or a pass, once checked.
-    passed: Option<bool>,
+    /// Whether the connector can show an interactive challenge (it has a
+    /// challenge provider): [`Transaction::offer_interactive_challenge`].
+    interactive_offered: bool,
+    /// The highest level the client passed, once checked.
+    passed: Option<Option<Level>>,
 }
 
 /// The challenge for connectors that let a challenge provider vouch for a
@@ -477,6 +549,16 @@ impl Transaction<'_> {
         let mut user_agent = Vec::new();
         let client = client_of(self, &mut user_agent);
         issue_pass(keys_of(self), crate::utils::system::now(), &client)
+    }
+
+    /// Says that the connector can show an interactive challenge (a
+    /// challenge provider's widget, whose answer it checks and then gives
+    /// the client a pass with [`Self::issue_challenge_pass`]). A
+    /// `challenge` action that names no level then asks for one, and
+    /// `challenge:interactive` can be passed. Call it before the request
+    /// headers are processed.
+    pub fn offer_interactive_challenge(&mut self) {
+        self.challenge.interactive_offered = true;
     }
 
     /// How long a solved challenge or a pass lasts, in seconds

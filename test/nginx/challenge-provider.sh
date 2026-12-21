@@ -7,7 +7,9 @@
 # and every other answer is refused; a provider that does not answer is
 # refused or passed as on_error says, without holding the worker; a test
 # secret of the provider is warned about, and its verdicts are taken for any
-# site and challenge; and the directive refuses bad arguments.
+# site and challenge; a rule's level (challenge:pow, challenge:interactive)
+# picks the proof of work or the provider, and a plain challenge asks for
+# the provider where there is one; and the directive refuses bad arguments.
 #
 # It builds nothing. Required environment:
 #   NGINX_BIN  an nginx built --with-compat --with-threads
@@ -29,6 +31,9 @@ work=$(cd "$work" && pwd)
 cp "$MODULE_SO" "$work/ngx_http_modsecurity_module.so"
 printf 'page\n' > "$work/html/index.html"
 printf 'User-agent: *\n' > "$work/html/robots.txt"
+mkdir -p "$work/html/pow" "$work/html/interactive"
+printf 'pow\n' > "$work/html/pow/index.html"
+printf 'interactive\n' > "$work/html/interactive/index.html"
 printf '  0x4AAAAAAAtestsecret\n\n' > "$work/secret"
 printf '1x0000000000000000000000000000000AA\n' > "$work/test-secret"
 : > "$work/empty-secret"
@@ -41,6 +46,11 @@ SecTmpDir $work/tmp
 SecDataDir $work/tmp
 SecChallengeDifficulty 10
 SecChallengeLifetime 900
+# A level of their own, instead of challenge.conf's.
+SecRule REQUEST_FILENAME "@beginsWith /pow/" \\
+    "id:100,phase:1,challenge:pow,nolog,skipAfter:END_CHALLENGE"
+SecRule REQUEST_FILENAME "@beginsWith /interactive/" \\
+    "id:101,phase:1,challenge:interactive,nolog,skipAfter:END_CHALLENGE"
 Include $root/rules/challenge.conf
 RULES
 

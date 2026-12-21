@@ -306,6 +306,13 @@ impl Ctx {
             Transaction::new(ms, rules, log)
         };
 
+        // With a provider (`modsecurity_challenge_provider`) the page offers
+        // its interactive challenge, which a rule's `challenge` without a
+        // level then asks for.
+        if conf.challenge.is_some() {
+            transaction.offer_interactive_challenge();
+        }
+
         // `modsecurity_tx_var`: the values nginx has that the request does
         // not (a TLS fingerprint, ...), for the rules of every phase. An
         // empty one leaves the variable unset, so that rules tell no value

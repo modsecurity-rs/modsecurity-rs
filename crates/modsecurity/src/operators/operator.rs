@@ -91,7 +91,7 @@ impl Operator {
             Operator::Matcher(_) => unreachable!("a matcher is evaluated by `evaluate`"),
             Operator::InspectFile(op) => op.evaluate(t, input),
             Operator::VerifyChallenge => match crate::challenge::verify_for(t, input) {
-                Ok(()) => true,
+                Ok(_) => true,
                 Err(rejected) => {
                     crate::ms_dbg!(t, 4, "VerifyChallenge: {}", rejected.reason());
                     false

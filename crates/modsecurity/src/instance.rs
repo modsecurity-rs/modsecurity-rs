@@ -54,6 +54,7 @@ pub struct ModSecurity {
     log_cb: Option<(ModSecLogCb, ServerLogFormat)>,
     storage_failures: Mutex<FailureReports>,
     audit_log_failures: Mutex<FailureReports>,
+    challenges_not_offered: Mutex<FailureReports>,
 }
 
 /// When the failures of one kind (the persistent collections' storage, the
@@ -121,6 +122,7 @@ impl ModSecurity {
             log_cb: None,
             storage_failures: Mutex::default(),
             audit_log_failures: Mutex::default(),
+            challenges_not_offered: Mutex::default(),
         }
     }
 
@@ -207,6 +209,20 @@ impl ModSecurity {
     /// audit log (a full disk, a log server that does not answer).
     pub(crate) fn report_audit_log_failure(&self, data: Option<&(dyn Any + Send)>, error: &str) {
         self.report_failure(&self.audit_log_failures, data, format_args!("The audit log cannot be written: {error}"));
+    }
+
+    /// Reports to the server log that a rule asked for an interactive
+    /// challenge, which the connector does not offer: no client can pass
+    /// it.
+    pub(crate) fn report_challenge_not_offered(&self, data: Option<&(dyn Any + Send)>) {
+        self.report_failure(
+            &self.challenges_not_offered,
+            data,
+            format_args!(
+                "A rule asks for an interactive challenge (challenge:interactive), and there is no challenge \
+                 provider here (modsecurity_challenge_provider in nginx): no client can pass it"
+            ),
+        );
     }
 
     /// Writes a warning about a failure to the server log, at most one a

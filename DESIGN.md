@@ -468,7 +468,10 @@ so a rule can challenge only what it matches (a page, a band of anomaly
 scores). The action holds the whole decision (the cookie, a page load or
 not, the page's token), which a rule set could only spread over several
 rules, and checks the cookie once per transaction. With a solved
-challenge its rule is not logged, also in `DetectionOnly`.
+challenge its rule is not logged, also in `DetectionOnly`. A rule asks
+for a level, `pow` or `interactive`, and a pass of a level does for the
+ones below it; without one, the connector's offer decides, so that a
+provider is never skipped by doing the proof of work.
 
 ## Dependencies
 
@@ -491,6 +494,10 @@ libfuzzy only with the `compare-libfuzzy` feature.
 ## Changes to the Rust API
 
 Newest first. Only names of the `modsecurity` crate's public API.
+
+- 2026-12-21: `challenge::Level` and
+  `Transaction::offer_interactive_challenge`: the level of a challenge,
+  and a connector with a challenge provider says so.
 
 - 2026-12-21: `challenge::provider::Provider::is_test_secret`: whether a
   secret is one a provider publishes for tests, whose verdicts are for a

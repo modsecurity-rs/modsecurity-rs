@@ -59,12 +59,12 @@ fn a_solved_token_verifies() {
     let k = keys(&[7; 32]);
     let c = client("192.0.2.1", BROWSER);
     let value = solve(&issue(&k, NOW, 10, &c));
-    assert_eq!(verify(&k, NOW, 3600, &c, value.as_bytes()), Ok(()));
+    assert_eq!(verify(&k, NOW, 3600, &c, value.as_bytes()), Ok(Level::ProofOfWork));
     // Until the end of its lifetime.
-    assert_eq!(verify(&k, NOW + 3600, 3600, &c, value.as_bytes()), Ok(()));
+    assert_eq!(verify(&k, NOW + 3600, 3600, &c, value.as_bytes()), Ok(Level::ProofOfWork));
     assert_eq!(verify(&k, NOW + 3601, 3600, &c, value.as_bytes()), Err(Rejected::Expired));
     // A little before it was issued (another server's clock), not much.
-    assert_eq!(verify(&k, NOW - 60, 3600, &c, value.as_bytes()), Ok(()));
+    assert_eq!(verify(&k, NOW - 60, 3600, &c, value.as_bytes()), Ok(Level::ProofOfWork));
     assert_eq!(verify(&k, NOW - 61, 3600, &c, value.as_bytes()), Err(Rejected::Expired));
 }
 
@@ -73,7 +73,7 @@ fn difficulty_zero_needs_no_work() {
     let k = keys(&[7; 32]);
     let c = client("192.0.2.1", BROWSER);
     let value = format!("{}.x", issue(&k, NOW, 0, &c));
-    assert_eq!(verify(&k, NOW, 3600, &c, value.as_bytes()), Ok(()));
+    assert_eq!(verify(&k, NOW, 3600, &c, value.as_bytes()), Ok(Level::ProofOfWork));
 }
 
 #[test]
@@ -93,12 +93,12 @@ fn a_token_is_bound_to_its_client() {
     assert_eq!(check("192.0.2.1", "curl/8.5.0"), Err(Rejected::Forged));
     assert_eq!(check("192.0.2.1", ""), Err(Rejected::Forged));
     // The IPv4 address mapped in IPv6 is the same client.
-    assert_eq!(check("::ffff:192.0.2.1", BROWSER), Ok(()));
+    assert_eq!(check("::ffff:192.0.2.1", BROWSER), Ok(Level::ProofOfWork));
 
     // An IPv6 client by its /64.
     let value = solve(&issue(&k, NOW, 8, &client("2001:db8:1:2::10", BROWSER)));
     let check = |address| verify(&k, NOW, 3600, &client(address, BROWSER), value.as_bytes());
-    assert_eq!(check("2001:db8:1:2:ffff::1"), Ok(()));
+    assert_eq!(check("2001:db8:1:2:ffff::1"), Ok(Level::ProofOfWork));
     assert_eq!(check("2001:db8:1:3::10"), Err(Rejected::Forged));
 }
 
@@ -154,9 +154,9 @@ fn every_key_verifies_and_the_first_signs() {
     let c = client("192.0.2.1", BROWSER);
     let rotated = ChallengeKeys::with(Some(&keys(&new)), old.clone());
     let by_old = solve(&issue(&keys(&old), NOW, 8, &c));
-    assert_eq!(verify(&rotated, NOW, 3600, &c, by_old.as_bytes()), Ok(()));
+    assert_eq!(verify(&rotated, NOW, 3600, &c, by_old.as_bytes()), Ok(Level::ProofOfWork));
     let by_rotated = solve(&issue(&rotated, NOW, 8, &c));
-    assert_eq!(verify(&keys(&new), NOW, 3600, &c, by_rotated.as_bytes()), Ok(()));
+    assert_eq!(verify(&keys(&new), NOW, 3600, &c, by_rotated.as_bytes()), Ok(Level::ProofOfWork));
     assert_eq!(verify(&keys(&old), NOW, 3600, &c, by_rotated.as_bytes()), Err(Rejected::Forged));
 }
 
@@ -168,8 +168,8 @@ fn a_pass_verifies_for_its_client_until_it_expires() {
     let c = client("192.0.2.1", BROWSER);
     let pass = issue_pass(&k, NOW, &c);
     assert!(pass.starts_with(&format!("2.{NOW}.")), "{pass}");
-    assert_eq!(verify(&k, NOW, 3600, &c, pass.as_bytes()), Ok(()));
-    assert_eq!(verify(&k, NOW + 3600, 3600, &c, pass.as_bytes()), Ok(()));
+    assert_eq!(verify(&k, NOW, 3600, &c, pass.as_bytes()), Ok(Level::Interactive));
+    assert_eq!(verify(&k, NOW + 3600, 3600, &c, pass.as_bytes()), Ok(Level::Interactive));
     assert_eq!(verify(&k, NOW + 3601, 3600, &c, pass.as_bytes()), Err(Rejected::Expired));
     assert_eq!(verify(&k, NOW - 61, 3600, &c, pass.as_bytes()), Err(Rejected::Expired));
     for other in [client("192.0.2.2", BROWSER), client("192.0.2.1", "curl/8.5.0")] {
@@ -533,7 +533,7 @@ fn the_challenge_action_in_its_settings() {
 }
 
 /// `challenge` answers the request: refused in a later phase, also for
-/// `block` through `SecDefaultAction`; and it takes no value.
+/// `block` through `SecDefaultAction`; and its value is a level.
 #[test]
 fn the_challenge_action_is_for_the_request() {
     for (conf, error) in [
@@ -543,7 +543,11 @@ fn the_challenge_action_is_for_the_request() {
         ),
         ("SecRule RESPONSE_BODY \"@rx x\" \"id:1,phase:4,challenge\"\n", "not phase 4"),
         ("SecDefaultAction \"phase:5,log,challenge\"\n", "not phase 5"),
-        ("SecAction \"id:1,phase:1,challenge:always\"\n", "Expecting an action, got: challenge:always"),
+        (
+            "SecAction \"id:1,phase:1,challenge:always\"\n",
+            "Challenge: if specified, the level must be: pow, interactive (not always)",
+        ),
+        ("SecAction \"id:1,phase:1,challenge:\"\n", "Expecting an action, got: challenge:"),
     ] {
         let mut rules = RulesBuilder::new();
         let err = rules.load(conf).expect_err(conf).to_string();
@@ -626,4 +630,119 @@ fn the_rules_of_the_challenge() {
     // Rule 200320 logs the page load too: the 403 of 200310 does not stop
     // the rules there (as before the action).
     assert_eq!(through_challenge_conf("DetectionOnly", requests), [(None, 1), (None, 1), (None, 0), (None, 0)]);
+}
+
+/// A page load with a cookie `msc_pass` (or none) through `rules`, on a
+/// connector that offers an interactive challenge or not: the status,
+/// `TX:challenge_level`, and the lines of the server log.
+fn at_level(rules: &Rules, offered: bool, cookie: Option<&str>) -> (Option<u16>, Option<String>, Vec<String>) {
+    use std::sync::{Arc, Mutex};
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let mut ms = ModSecurity::new();
+    let sink = lines.clone();
+    ms.set_server_log_cb(
+        crate::instance::ServerLogFormat::Text,
+        Box::new(move |_, entry| {
+            if let crate::instance::ServerLogEntry::Text(line) = entry {
+                sink.lock().unwrap().push(line.to_string());
+            }
+        }),
+    );
+    let mut t = crate::transaction::Transaction::new(&ms, rules, None);
+    if offered {
+        t.offer_interactive_challenge();
+    }
+    t.process_connection("192.0.2.1", 40000, "10.0.0.2", 443);
+    t.process_uri(b"/", b"GET", b"1.1");
+    t.add_request_header(b"User-Agent", BROWSER.as_bytes());
+    t.add_request_header(b"Accept", b"text/html");
+    if let Some(cookie) = cookie {
+        t.add_request_header(b"Cookie", format!("msc_pass={cookie}").as_bytes());
+    }
+    t.process_request_headers();
+    let level = t.collections.tx.get(b"challenge_level").map(|v| String::from_utf8(v.to_vec()).unwrap());
+    let status = t.intervention().map(|it| it.status);
+    let lines = lines.lock().unwrap().clone();
+    (status, level, lines)
+}
+
+/// The levels: a pass (interactive) does for both, a solved token (a
+/// proof of work) for `challenge:pow` only; `challenge` without one asks
+/// for what the connector offers; the page says which.
+#[test]
+fn the_levels_of_a_challenge() {
+    let key = [b'L'; 32];
+    let conf = |action: &str| {
+        load(&format!(
+            "SecRuleEngine On\nSecChallengeKey {}\nSecChallengeDifficulty 4\nSecAction \"id:1,phase:1,{action}\"\n",
+            key_file(&key)
+        ))
+    };
+    let (pow, interactive, plain) = (conf("challenge:pow"), conf("challenge:Interactive"), conf("challenge"));
+    let c = client("192.0.2.1", BROWSER);
+    let now = crate::utils::system::now();
+    let solved = solve(&issue(&keys(&key), now, 4, &c));
+    let pass = issue_pass(&keys(&key), now, &c);
+    let page = |level: &str| (Some(403), Some(level.to_string()));
+    let through = (None, None);
+    let run = |rules: &Rules, offered, cookie| {
+        let (status, level, _) = at_level(rules, offered, cookie);
+        (status, level)
+    };
+
+    for offered in [false, true] {
+        assert_eq!(run(&pow, offered, None), page("pow"));
+        assert_eq!(run(&pow, offered, Some(&solved)), through);
+        assert_eq!(run(&pow, offered, Some(&pass)), through);
+    }
+    assert_eq!(run(&interactive, true, None), page("interactive"));
+    assert_eq!(run(&interactive, true, Some(&solved)), page("interactive"));
+    assert_eq!(run(&interactive, true, Some(&pass)), through);
+    // Without a level: the connector's.
+    assert_eq!(run(&plain, false, None), page("pow"));
+    assert_eq!(run(&plain, false, Some(&solved)), through);
+    assert_eq!(run(&plain, true, None), page("interactive"));
+    assert_eq!(run(&plain, true, Some(&solved)), page("interactive"));
+    assert_eq!(run(&plain, true, Some(&pass)), through);
+    // Two cookies: the best counts.
+    let both = format!("{solved}; msc_pass={pass}");
+    assert_eq!(run(&interactive, true, Some(&both)), through);
+}
+
+/// An interactive challenge where the connector offers none: the page,
+/// and the server log says that no client can pass it. A pass (from a
+/// server that has a provider, with the same key) still does.
+#[test]
+fn an_interactive_challenge_nobody_offers() {
+    let key = [b'N'; 32];
+    let rules = load(&format!(
+        "SecRuleEngine On\nSecChallengeKey {}\nSecAction \"id:1,phase:1,challenge:interactive\"\n",
+        key_file(&key)
+    ));
+    let (status, level, lines) = at_level(&rules, false, None);
+    assert_eq!((status, level.as_deref()), (Some(403), Some("interactive")));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("there is no challenge provider here"), "{}", lines[0]);
+    // Not when it is offered.
+    assert!(at_level(&rules, true, None).2.is_empty());
+    let pass = issue_pass(&keys(&key), crate::utils::system::now(), &client("192.0.2.1", BROWSER));
+    assert_eq!(at_level(&rules, false, Some(&pass)).0, None);
+}
+
+/// With `DetectionOnly`, a rule that asks for more than the client passed
+/// is logged, one it passed is not.
+#[test]
+fn the_levels_in_detection_only() {
+    let key = [b'D'; 32];
+    let rules = load(&format!(
+        "SecRuleEngine DetectionOnly\nSecChallengeKey {}\nSecChallengeDifficulty 4\n\
+         SecAction \"id:1,phase:1,challenge:pow,log,msg:'pow'\"\n\
+         SecAction \"id:2,phase:1,challenge:interactive,log,msg:'interactive'\"\n",
+        key_file(&key)
+    ));
+    let solved = solve(&issue(&keys(&key), crate::utils::system::now(), 4, &client("192.0.2.1", BROWSER)));
+    let (status, _, lines) = at_level(&rules, true, Some(&solved));
+    assert_eq!(status, None);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("[msg \"interactive\"]"), "{}", lines[0]);
 }

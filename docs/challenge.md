@@ -70,7 +70,7 @@ page instead of nginx's.
 |---|---|---|
 | from a network of Google's, Bing's or Apple's crawlers | goes on | 200302 |
 | `/robots.txt`, `/.well-known/...` | goes on | 200303 |
-| a cookie `msc_pass` with a challenge solved by this client, not expired | goes on to the other rules | 200310, 200320 |
+| a cookie `msc_pass` with a challenge solved by this client (where there is a [provider](#a-challenge-provider-turnstile-hcaptcha-recaptcha), its pass), not expired | goes on to the other rules | 200310, 200320 |
 | `GET` or `HEAD` of a page (`Sec-Fetch-Mode: navigate` or `Accept` with `text/html`) | 403 with the challenge page | 200310 |
 | anything else (an image, a script, a `fetch()`, a form `POST`, an API client) | 403 (logged) | 200320 |
 
@@ -155,6 +155,10 @@ the request; a rule of a later phase with it is refused. A rule with
 With `SecRuleEngine DetectionOnly` nothing is challenged, and the rule
 is logged only for the requests that would have been.
 
+A rule can ask for the proof of work or for a challenge provider's
+widget: `challenge:pow`, `challenge:interactive` (see
+[Levels](#levels-proof-of-work-or-provider)).
+
 A challenge is not a defense against attacks: a client that solved it
 once goes on. Keep the CRS's denial for a high anomaly score, and
 challenge below it, as above.
@@ -203,6 +207,10 @@ can read. nginx reads it when it loads its configuration.
    to the widget as its `cData`). The module then sets the cookie
    (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS) and the page loads
    again.
+
+With a provider, the `challenge` of `challenge.conf` asks for the
+provider's pass: a cookie with a solved proof of work does not let a
+client through there, or a bot could do the work and skip the widget.
 
 `modsecurity_challenge_provider` takes the provider's name, `hcaptcha`,
 `turnstile` or `recaptcha` (without one, `hcaptcha`), then:
@@ -258,6 +266,38 @@ Before using a provider, consider:
 
   This location replaces the snippet's, so remove that one from your copy
   of `challenge/nginx.conf`.
+
+## Levels: proof of work or provider
+
+A client passes one of two levels:
+
+| level | the client | the cookie `msc_pass` |
+|---|---|---|
+| `pow` | did the proof of work | `1.<issued>.<difficulty>.<mac>.<nonce>` |
+| `interactive` | was vouched for by the challenge provider | `2.<issued>.<mac>` |
+
+The `challenge` action asks for one: `challenge:pow` or
+`challenge:interactive`. A pass of the provider does for both, a solved
+proof of work for `pow` only. `challenge` without a level asks for
+`interactive` where the server has a provider
+(`modsecurity_challenge_provider`), and for `pow` where it has none:
+
+```apache
+# The work for every page, the provider's widget for the login.
+SecRule REQUEST_URI "@beginsWith /login" \
+    "id:1100,phase:1,challenge:interactive,log,msg:'Challenge on the login page'"
+SecAction "id:1101,phase:1,challenge:pow,nolog"
+```
+
+The page does what its rule asked for: `TX:challenge_level` (`pow` or
+`interactive`) is in the page as `<meta name="msc-level">`, and
+`challenge.js` does the work for `pow` also where there is a provider.
+Where there is none, an `interactive` challenge cannot be passed: the page
+says that the site cannot check the browser, and the server log says
+that a rule asks for one (once a minute at most). A pass from another
+server with a provider and the same `SecChallengeKey` still does.
+
+`@verifyChallenge` accepts both levels.
 
 ## Exceptions
 

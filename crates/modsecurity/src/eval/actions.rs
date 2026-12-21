@@ -141,11 +141,16 @@ impl<'a> RuleRun<'_, 'a> {
             );
             // A challenge that would let the request through keeps the
             // rule from being logged, as when it runs.
-            let challenges = |a: &RuleAction| matches!(a, RuleAction::Challenge(_));
-            if challenges(a)
-                || (matches!(a, RuleAction::Block(_)) && self.link.block_actions.iter().any(|b| challenges(b)))
-            {
-                self.context().challenge_not_run();
+            let challenge = match a {
+                RuleAction::Challenge(c) => Some(c.level()),
+                RuleAction::Block(_) => self.link.block_actions.iter().find_map(|b| match &**b {
+                    RuleAction::Challenge(c) => Some(c.level()),
+                    _ => None,
+                }),
+                _ => None,
+            };
+            if let Some(level) = challenge {
+                self.context().challenge_not_run(level);
             }
             return;
         }

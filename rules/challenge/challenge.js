@@ -20,6 +20,16 @@
 // and posts the widget's answer with the token to /.msc/verify. The server
 // asks the provider about it and sets the cookie; the script loads the page
 // again.
+//
+// The rule that challenged the request says which of the two it asks for
+// (the action challenge:pow or challenge:interactive):
+//
+//   <meta name="msc-level" content="pow">
+//
+// "pow" is the work, also where there is a provider; "interactive" is the
+// provider's widget, and where there is none the page says that the site
+// cannot check the browser. Empty (rules that set TX:challenge themselves),
+// the widget if there is a provider, else the work.
 (function (root) {
   "use strict";
 
@@ -221,12 +231,24 @@
     document.head.appendChild(script);
   }
 
+  // What the page does: "pow", "provider" or "unavailable".
+  function method(level, provider) {
+    if (level === "pow") return "pow";
+    if (provider) return "provider";
+    return level === "interactive" ? "unavailable" : "pow";
+  }
+
   function run() {
     var token = metaContent("msc-challenge");
     if (!token || !/^1\.\d+\.\d+\.[A-Za-z0-9_-]+$/.test(token)) return show("msc-failed");
     if (!navigator.cookieEnabled || !mayTryAgain()) return show("msc-failed");
     var provider = metaContent("msc-provider");
-    if (provider) return runProvider(token, provider, metaContent("msc-site-key"));
+    switch (method(metaContent("msc-level"), provider)) {
+      case "provider":
+        return runProvider(token, provider, metaContent("msc-site-key"));
+      case "unavailable":
+        return show("msc-unavailable");
+    }
     solveInBatches(token, function (value) {
       var cookie = COOKIE + "=" + value + "; Path=/; Max-Age=" + COOKIE_MAX_AGE + "; SameSite=Lax";
       if (location.protocol === "https:") cookie += "; Secure";
@@ -238,7 +260,7 @@
 
   // For the tests (rules/challenge/test.mjs).
   if (typeof module === "object" && module.exports) {
-    module.exports = { sha256: sha256, hasZeroBits: hasZeroBits, solve: solve };
+    module.exports = { sha256: sha256, hasZeroBits: hasZeroBits, solve: solve, method: method };
   } else if (root.document) {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run);
     else run();

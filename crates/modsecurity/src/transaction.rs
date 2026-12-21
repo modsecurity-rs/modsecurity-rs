@@ -215,7 +215,7 @@ pub struct Transaction<'a> {
     pub(crate) outcome: Outcome<'a>,
     /// What the `challenge` action found out about the client.
     pub(crate) challenge: crate::challenge::ChallengeState,
-    log_cb_data: Option<Box<dyn Any + Send>>,
+    pub(crate) log_cb_data: Option<Box<dyn Any + Send>>,
 }
 
 /// The id of a transaction: the one given, or one made of the time in

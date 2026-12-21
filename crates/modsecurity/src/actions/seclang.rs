@@ -173,7 +173,7 @@ fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, R
         "auditlog" => bare(value, Logging::AuditLog)?,
         "block" => bare(value, actions::block::Block)?,
         "capture" => bare(value, actions::capture::Capture)?,
-        "challenge" => bare(value, disruptive::challenge::Challenge)?,
+        "challenge" => other(disruptive::challenge::Challenge::new(value.map(|v| word(Some(v))).transpose()?)?),
         "chain" if value.is_none() => Property(RuleProperty::Chain),
         "ctl" => other(ctl::parse(value.unwrap_or("")).ok_or(Refused::Unexpected)??),
         "deny" => bare(value, disruptive::deny::Deny)?,

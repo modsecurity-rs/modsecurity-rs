@@ -10,6 +10,7 @@ The siteverify answers by the widget's answer it is asked about:
   stall         after 3 s (beyond the timeout)
   error         500
 """
+import hashlib
 import http.client
 import json
 import re
@@ -90,11 +91,30 @@ def request(port, path="/", method="GET", cookie=None, user_agent=BROWSER, body=
     return response.status, response, text
 
 
+def meta_of(body):
+    return dict(re.findall(r'<meta name="(msc-[a-z-]+)" content="([^"]*)">', body))
+
+
 def page(port, user_agent=BROWSER):
     """The challenge page: its status, token, provider and site key."""
     status, _, body = request(port, user_agent=user_agent)
-    meta = dict(re.findall(r'<meta name="(msc-[a-z-]+)" content="([^"]*)">', body))
+    meta = meta_of(body)
     return status, meta.get("msc-challenge", ""), meta.get("msc-provider"), meta.get("msc-site-key")
+
+
+def level(port, path="/", cookie=None):
+    """The status of a page load, and the level its page asks for."""
+    status, _, body = request(port, path, cookie=cookie)
+    return status, meta_of(body).get("msc-level")
+
+
+def solve(token):
+    """The token with the nonce of the proof of work (challenge.js)."""
+    bits = int(token.split(".")[2])
+    nonce = 0
+    while int.from_bytes(hashlib.sha256(f"{token}.{nonce}".encode()).digest()[:4], "big") >> (32 - bits):
+        nonce += 1
+    return f"{token}.{nonce}"
 
 
 def post(port, token, response, user_agent=BROWSER, headers=None):
@@ -188,6 +208,30 @@ check("a test secret: a verdict for another site, without data, gives a pass",
 check("a test secret: a refusal is one", post(TEST_SECRET, test_token, "refused")[0] == 403)
 check("a test secret: the token of the page is still checked",
       post(TEST_SECRET, page(TEST_SECRET, user_agent="Other/1.0")[1], "otherhost")[0] == 403)
+
+# The levels. challenge.conf's plain challenge asks for the provider where
+# there is one, else for the work; a rule's level is its own.
+check("the level of a page with a provider", level(TURNSTILE) == (403, "interactive"), level(TURNSTILE))
+check("the level of a page without one", level(PROOF_OF_WORK) == (403, "pow"), level(PROOF_OF_WORK))
+check("challenge:pow with a provider", level(TURNSTILE, "/pow/") == (403, "pow"), level(TURNSTILE, "/pow/"))
+check("challenge:interactive with a provider", level(TURNSTILE, "/interactive/") == (403, "interactive"),
+      level(TURNSTILE, "/interactive/"))
+solved = solve(page(PROOF_OF_WORK)[1])
+check("the work lets a page through where there is no provider", level(PROOF_OF_WORK, cookie=solved)[0] == 200)
+check("and a page of challenge:pow where there is one", level(TURNSTILE, "/pow/", cookie=solved)[0] == 200)
+check("but not the provider's", level(TURNSTILE, cookie=solved) == (403, "interactive"),
+      level(TURNSTILE, cookie=solved))
+check("nor challenge:interactive", level(TURNSTILE, "/interactive/", cookie=solved) == (403, "interactive"))
+warning = "there is no challenge provider here"
+check("challenge:interactive without a provider: not warned of before", warning not in error_log())
+check("challenge:interactive without a provider: the page asks for it",
+      level(PROOF_OF_WORK, "/interactive/") == (403, "interactive"))
+level(PROOF_OF_WORK, "/interactive/")
+check("and the server log says that no client can pass it, once", error_log().count(warning) == 1,
+      error_log().count(warning))
+check("a pass lets every level through", all(
+    level(port, path, cookie=pass_value)[0] == 200
+    for port in (TURNSTILE, PROOF_OF_WORK) for path in ("/", "/pow/", "/interactive/")))
 
 # The worker serves other requests while the provider is asked.
 result = {}

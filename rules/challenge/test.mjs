@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { sha256, hasZeroBits, solve } = require("./challenge.js");
+const { sha256, hasZeroBits, solve, method } = require("./challenge.js");
 
 let failed = 0;
 function check(name, ok) {
@@ -46,6 +46,20 @@ const started = Date.now();
 const value = solve("1.1765700000.18.M-h89syp_0m2HqA096Df_w");
 const digest = createHash("sha256").update(value).digest();
 check(`18 bits in ${Date.now() - started} ms (${value})`, digest[0] === 0 && digest[1] === 0 && digest[2] < 0x40);
+
+// What the page does, by the level of the rule and the provider.
+const methods = [
+  ["pow", "", "pow"],
+  ["pow", "turnstile", "pow"],
+  ["interactive", "turnstile", "provider"],
+  ["interactive", "", "unavailable"],
+  ["", "", "pow"],
+  ["", "hcaptcha", "provider"]
+];
+check(
+  "the method of each level",
+  methods.every(([level, provider, expected]) => method(level, provider) === expected)
+);
 
 if (failed) {
   console.log(`${failed} failed`);

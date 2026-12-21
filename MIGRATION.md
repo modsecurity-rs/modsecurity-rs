@@ -2535,6 +2535,14 @@ Directives, variables, operators and transformations that the C++ library does n
   `TX:challenge_other_requests` is `pass`. `rules/challenge.conf` uses it
   (rule 200301 is gone: the action checks the cookie). Regression tests:
   `challenge::tests::the_challenge_action` and the tests after it.
+  `challenge:pow` and `challenge:interactive` ask for a level: a solved
+  proof of work passes `pow`, a challenge provider's pass both; without a
+  level, `interactive` where the connector offers a provider
+  (`Transaction::offer_interactive_challenge`), else `pow`. The level asked
+  is in `TX:challenge_level`. With a provider, a solved proof of work no
+  longer lets a client through `challenge.conf`'s rules, which it did when
+  `@verifyChallenge` took any cookie. Regression tests:
+  `challenge::tests::the_levels_of_a_challenge` and the two after it.
 
 ## Verification
 
