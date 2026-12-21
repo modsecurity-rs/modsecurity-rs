@@ -462,6 +462,14 @@ the provider. Only a token the server gave this client starts a call. When
 the provider cannot be asked, the module refuses or lets the visitor in,
 and does not fall back to the proof of work.
 
+**The challenge is an action.** `challenge` is a disruptive action like
+`deny`: what to do with a client is the choice of the rule that matched,
+so a rule can challenge only what it matches (a page, a band of anomaly
+scores). The action holds the whole decision (the cookie, a page load or
+not, the page's token), which a rule set could only spread over several
+rules, and checks the cookie once per transaction. With a solved
+challenge its rule is not logged, also in `DetectionOnly`.
+
 ## Dependencies
 
 **Crates replace ports of C and C++ code** where their semantics were

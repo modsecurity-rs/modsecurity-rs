@@ -2525,6 +2525,16 @@ Directives, variables, operators and transformations that the C++ library does n
   process makes a random key once (shared by the nginx workers, kept
   across reloads). See `docs/challenge.md`. Regression tests:
   `challenge::tests`.
+- **The `challenge` action** (new, not in C++). A disruptive action for
+  phases 1 and 2 (refused in a later phase, also in a `SecDefaultAction`):
+  a client whose cookie `msc_pass` verifies as for `@verifyChallenge` goes
+  on, and its rule's message is not logged (in `DetectionOnly` too); a
+  page load (`GET` or `HEAD` with `Sec-Fetch-Mode: navigate` or an
+  `Accept` with `text/html`) is answered 403 with a new token in
+  `TX:challenge`; anything else is denied as by `deny`, or goes on when
+  `TX:challenge_other_requests` is `pass`. `rules/challenge.conf` uses it
+  (rule 200301 is gone: the action checks the cookie). Regression tests:
+  `challenge::tests::the_challenge_action` and the tests after it.
 
 ## Verification
 

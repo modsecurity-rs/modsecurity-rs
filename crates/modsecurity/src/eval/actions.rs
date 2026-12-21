@@ -139,6 +139,14 @@ impl<'a> RuleRun<'_, 'a> {
                 "Not running any disruptive action (or block): {}. SecRuleEngine is not On.",
                 a.name()
             );
+            // A challenge that would let the request through keeps the
+            // rule from being logged, as when it runs.
+            let challenges = |a: &RuleAction| matches!(a, RuleAction::Challenge(_));
+            if challenges(a)
+                || (matches!(a, RuleAction::Block(_)) && self.link.block_actions.iter().any(|b| challenges(b)))
+            {
+                self.context().challenge_not_run();
+            }
             return;
         }
 

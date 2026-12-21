@@ -431,3 +431,199 @@ fn a_pass_issued_on_a_transaction() {
     assert_eq!(request(&rules, "192.0.2.1", Some(&pass)), (None, None));
     assert_eq!(request(&rules, "192.0.2.9", Some(&pass)).0, Some(403));
 }
+
+/// A request through `rules`: `method`, `headers` (the User-Agent is the
+/// browser's) and the cookie `msc_pass`; the status it was denied with,
+/// `TX:challenge`, and how many rule messages were kept.
+fn challenged(
+    rules: &Rules,
+    method: &str,
+    headers: &[(&str, &str)],
+    cookie: Option<&str>,
+) -> (Option<u16>, Option<String>, usize) {
+    let ms = ModSecurity::new();
+    let mut t = crate::transaction::Transaction::new(&ms, rules, None);
+    t.process_connection("192.0.2.1", 40000, "10.0.0.2", 443);
+    t.process_uri(b"/login", method.as_bytes(), b"1.1");
+    t.add_request_header(b"User-Agent", BROWSER.as_bytes());
+    for (name, value) in headers {
+        t.add_request_header(name.as_bytes(), value.as_bytes());
+    }
+    if let Some(cookie) = cookie {
+        t.add_request_header(b"Cookie", format!("msc_pass={cookie}").as_bytes());
+    }
+    t.process_request_headers();
+    t.process_request_body();
+    let token = t.collections.tx.get(b"challenge").map(|v| String::from_utf8(v.to_vec()).unwrap());
+    let messages = t.rule_messages().len();
+    (t.intervention().map(|it| it.status), token, messages)
+}
+
+const NAVIGATE: &[(&str, &str)] = &[("Sec-Fetch-Mode", "navigate"), ("Accept", "*/*")];
+const HTML: &[(&str, &str)] = &[("Accept", "text/html,application/xhtml+xml")];
+const FETCH: &[(&str, &str)] = &[("Sec-Fetch-Mode", "cors"), ("Accept", "*/*")];
+
+/// The `challenge` action of a rule: the page for a page load, a denial
+/// for anything else, nothing for a client with a solved challenge (and
+/// the rule's message is not kept: the client proved itself).
+#[test]
+fn the_challenge_action() {
+    let key = key_file(&[b'k'; 32]);
+    let rules = load(&format!(
+        "SecRuleEngine On\nSecChallengeKey {key}\nSecChallengeDifficulty 4\n\
+         SecRule REQUEST_URI \"@beginsWith /login\" \"id:1,phase:1,challenge,log,msg:'login'\"\n"
+    ));
+    let (status, token, messages) = challenged(&rules, "GET", NAVIGATE, None);
+    assert_eq!((status, messages), (Some(403), 1));
+    let token = token.expect("a token in TX:challenge");
+    assert!(token.starts_with("1.") && token.split('.').nth(2) == Some("4"), "{token}");
+    // A browser without Sec-Fetch-*, and HEAD.
+    assert!(challenged(&rules, "GET", HTML, None).1.is_some());
+    assert!(challenged(&rules, "HEAD", HTML, None).1.is_some());
+    // Not page loads: denied, without a token.
+    for (method, headers) in [("GET", FETCH), ("GET", &[][..]), ("POST", HTML), ("POST", NAVIGATE)] {
+        assert_eq!(challenged(&rules, method, headers, None), (Some(403), None, 1), "{method} {headers:?}");
+    }
+    // Solved: nothing happens, and nothing is logged.
+    let solved = solve(&token);
+    for (method, headers) in [("GET", NAVIGATE), ("GET", FETCH), ("POST", HTML)] {
+        assert_eq!(challenged(&rules, method, headers, Some(&solved)), (None, None, 0), "{method}");
+    }
+    // Not solved, or for another client: as without.
+    assert_eq!(challenged(&rules, "GET", NAVIGATE, Some(&unsolved(&token))).0, Some(403));
+    assert_eq!(challenged(&rules, "GET", FETCH, Some("2.1.abc")).0, Some(403));
+}
+
+/// `TX:challenge_other_requests=pass` lets the requests that are not page
+/// loads through; a page load is still challenged.
+#[test]
+fn other_requests_can_pass() {
+    let rules = load(
+        "SecRuleEngine On\n\
+         SecAction \"id:1,phase:1,pass,nolog,setvar:tx.challenge_other_requests=pass\"\n\
+         SecAction \"id:2,phase:1,challenge\"\n",
+    );
+    assert_eq!(challenged(&rules, "GET", FETCH, None), (None, None, 0));
+    assert_eq!(challenged(&rules, "POST", HTML, None), (None, None, 0));
+    assert_eq!(challenged(&rules, "GET", NAVIGATE, None).0, Some(403));
+}
+
+/// Phase 2 works as phase 1; `block` challenges when the phase's
+/// `SecDefaultAction` says so; the page is a 403 whatever `status` says,
+/// a denial takes the status; `DetectionOnly` does nothing.
+#[test]
+fn the_challenge_action_in_its_settings() {
+    let phase2 = load("SecRuleEngine On\nSecAction \"id:1,phase:2,challenge\"\n");
+    assert_eq!(challenged(&phase2, "GET", NAVIGATE, None).0, Some(403));
+    assert!(challenged(&phase2, "GET", NAVIGATE, None).1.is_some());
+
+    let block = load(
+        "SecRuleEngine On\nSecDefaultAction \"phase:2,log,challenge\"\n\
+         SecRule REQUEST_URI \"@contains login\" \"id:1,phase:2,block\"\n",
+    );
+    assert!(challenged(&block, "GET", NAVIGATE, None).1.is_some());
+    assert_eq!(challenged(&block, "GET", FETCH, None), (Some(403), None, 1));
+
+    let status = load("SecRuleEngine On\nSecAction \"id:1,phase:1,status:429,challenge\"\n");
+    assert_eq!(challenged(&status, "GET", NAVIGATE, None).0, Some(403));
+    assert_eq!(challenged(&status, "GET", FETCH, None).0, Some(429));
+
+    let detection = load("SecRuleEngine DetectionOnly\nSecAction \"id:1,phase:1,challenge,log\"\n");
+    assert_eq!(challenged(&detection, "GET", NAVIGATE, None).0, None);
+}
+
+/// `challenge` answers the request: refused in a later phase, also for
+/// `block` through `SecDefaultAction`; and it takes no value.
+#[test]
+fn the_challenge_action_is_for_the_request() {
+    for (conf, error) in [
+        (
+            "SecAction \"id:1,phase:3,challenge\"\n",
+            "The action challenge is for the phases of the request (1 and 2), not phase 3.",
+        ),
+        ("SecRule RESPONSE_BODY \"@rx x\" \"id:1,phase:4,challenge\"\n", "not phase 4"),
+        ("SecDefaultAction \"phase:5,log,challenge\"\n", "not phase 5"),
+        ("SecAction \"id:1,phase:1,challenge:always\"\n", "Expecting an action, got: challenge:always"),
+    ] {
+        let mut rules = RulesBuilder::new();
+        let err = rules.load(conf).expect_err(conf).to_string();
+        assert!(err.contains(error), "{conf}: {err}");
+    }
+    load("SecDefaultAction \"phase:2,log,challenge\"\nSecAction \"id:1,phase:1,challenge\"\n");
+
+    // Given to a rule of phase 3 after it was loaded: no page can be
+    // shown there, denied.
+    let rules = load("SecRuleEngine On\nSecAction \"id:1,phase:3,pass\"\nSecRuleUpdateActionById 1 \"challenge\"\n");
+    let ms = ModSecurity::new();
+    let mut t = crate::transaction::Transaction::new(&ms, &rules, None);
+    t.process_connection("192.0.2.1", 40000, "10.0.0.2", 443);
+    t.process_uri(b"/", b"GET", b"1.1");
+    t.add_request_header(b"Accept", b"text/html");
+    t.process_request_headers();
+    t.process_request_body();
+    t.process_response_headers(200, "HTTP/1.1");
+    assert_eq!(t.intervention().map(|it| it.status), Some(403));
+    assert!(t.collections.tx.get(b"challenge").is_none());
+}
+
+/// A request: its method, headers and cookie `msc_pass`.
+type Request<'a> = (&'a str, &'a [(&'a str, &'a str)], Option<&'a str>);
+
+/// `rules/challenge.conf` with `SecRuleEngine` `engine`: for each request
+/// (method, headers, cookie), the status and how many lines went to the
+/// server log (the message of the rule that denies is the intervention's
+/// log, which the connector writes there).
+fn through_challenge_conf(engine: &str, requests: &[Request<'_>]) -> Vec<(Option<u16>, usize)> {
+    use std::sync::{Arc, Mutex};
+    let lines = Arc::new(Mutex::new(0));
+    let mut ms = ModSecurity::new();
+    let sink = lines.clone();
+    ms.set_server_log_cb(crate::instance::ServerLogFormat::Text, Box::new(move |_, _| *sink.lock().unwrap() += 1));
+    let mut rules = RulesBuilder::new();
+    rules.load(&format!("SecRuleEngine {engine}\nSecChallengeDifficulty 4\n")).unwrap();
+    rules.load_file(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rules/challenge.conf"))).unwrap();
+    let rules = rules.build();
+    requests
+        .iter()
+        .map(|(method, headers, cookie)| {
+            *lines.lock().unwrap() = 0;
+            let mut t = crate::transaction::Transaction::new(&ms, &rules, None);
+            t.process_connection("192.0.2.1", 40000, "10.0.0.2", 443);
+            t.process_uri(b"/page", method.as_bytes(), b"1.1");
+            t.add_request_header(b"User-Agent", BROWSER.as_bytes());
+            for (name, value) in *headers {
+                t.add_request_header(name.as_bytes(), value.as_bytes());
+            }
+            if let Some(cookie) = cookie {
+                t.add_request_header(b"Cookie", format!("msc_pass={cookie}").as_bytes());
+            }
+            t.process_request_headers();
+            let intervention = t.intervention();
+            t.process_logging();
+            let logged =
+                *lines.lock().unwrap() + usize::from(intervention.as_ref().is_some_and(|it| !it.log.is_empty()));
+            (intervention.map(|it| it.status), logged)
+        })
+        .collect()
+}
+
+/// `rules/challenge.conf`: the page for a page load, not logged; a logged
+/// denial for anything else; nothing for a client with a solved challenge.
+/// With `DetectionOnly` nothing is denied, and what would have been
+/// challenged is logged, the clients with a solved challenge not.
+#[test]
+fn the_rules_of_the_challenge() {
+    // The process's key signs (no SecChallengeKey): solve one of its tokens.
+    let token = issue(&PROCESS_KEY, crate::utils::system::now(), 4, &client("192.0.2.1", BROWSER));
+    let solved = solve(&token);
+    let requests: &[Request<'_>] = &[
+        ("GET", NAVIGATE, None),
+        ("GET", FETCH, None),
+        ("GET", NAVIGATE, Some(&solved)),
+        ("POST", FETCH, Some(&solved)),
+    ];
+    assert_eq!(through_challenge_conf("On", requests), [(Some(403), 0), (Some(403), 1), (None, 0), (None, 0)]);
+    // Rule 200320 logs the page load too: the 403 of 200310 does not stop
+    // the rules there (as before the action).
+    assert_eq!(through_challenge_conf("DetectionOnly", requests), [(None, 1), (None, 1), (None, 0), (None, 0)]);
+}

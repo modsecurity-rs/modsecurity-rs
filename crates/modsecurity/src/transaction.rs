@@ -213,6 +213,8 @@ pub struct Transaction<'a> {
     pub(crate) ctl: CtlOverrides,
     pub(crate) eval: EvalState<'a>,
     pub(crate) outcome: Outcome<'a>,
+    /// What the `challenge` action found out about the client.
+    pub(crate) challenge: crate::challenge::ChallengeState,
     log_cb_data: Option<Box<dyn Any + Send>>,
 }
 
@@ -319,6 +321,7 @@ impl<'a> Transaction<'a> {
             },
             ctl: CtlOverrides::new(rules),
             eval: EvalState::default(),
+            challenge: Default::default(),
             outcome: Outcome {
                 rule_messages: Vec::new(),
                 intervention: PendingIntervention::default(),

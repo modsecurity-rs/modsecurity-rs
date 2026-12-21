@@ -65,6 +65,7 @@ rule_actions! {
     Allow(disruptive::allow::Allow),
     Block(actions::block::Block),
     Capture(actions::capture::Capture),
+    Challenge(disruptive::challenge::Challenge),
     Ctl(ctl::Ctl),
     Deny(disruptive::deny::Deny),
     Drop(disruptive::drop::Drop),

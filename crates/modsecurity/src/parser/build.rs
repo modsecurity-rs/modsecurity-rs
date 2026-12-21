@@ -135,11 +135,13 @@ impl Builder<'_, '_> {
                     None => Default::default(),
                 };
                 let rule = self.rule(parsed, RuleKind::SecRule(SecRule::new(op, vars)));
+                self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
                 self.driver.add_sec_rule(rule).map_err(Failed)?;
             }
             Directive::Action(list) => {
                 let parsed = split_actions(self.actions(&list)?);
                 let rule = self.rule(parsed, RuleKind::SecAction);
+                self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
                 self.driver.add_rule(rule);
             }
             Directive::Script { path, actions } => {
@@ -155,6 +157,7 @@ impl Builder<'_, '_> {
                     Err(err) => return self.fail(&format!("Failed to load script: {}", err)),
                 };
                 let r = self.rule(parsed, script);
+                self.challenge_phase(r.phase(), r.actions().disruptive())?;
                 // A rule as a `SecRule` is: it continues an open chain (or
                 // starts one), and needs an id of its own.
                 self.driver.add_sec_rule(r).map_err(Failed)?;
@@ -393,6 +396,19 @@ impl Builder<'_, '_> {
         Ok(ParsedAction::Action(RuleAction::SetVar(SetVar::new(collection, key, operation))))
     }
 
+    /// `challenge` answers the request with a page, before its response: a
+    /// rule of a later phase cannot have it (nor `block` there, through
+    /// `SecDefaultAction`).
+    fn challenge_phase(&mut self, phase: Phase, disruptive: Option<&RuleAction>) -> Res<()> {
+        if phase > Phase::RequestBody && matches!(disruptive, Some(RuleAction::Challenge(_))) {
+            return self.fail(&format!(
+                "The action challenge is for the phases of the request (1 and 2), not phase {}.",
+                phase.number()
+            ));
+        }
+        Ok(())
+    }
+
     /// `SecDefaultAction`
     fn sec_default_action(&mut self, list: Vec<ParsedAction>) -> Res<()> {
         let mut has_disruptive = false;
@@ -421,6 +437,8 @@ impl Builder<'_, '_> {
         if !has_disruptive {
             return self.fail("SecDefaultAction must specify a disruptive action.");
         }
+        let disruptive = defaults.actions.iter().map(|a| &**a).rfind(|a| a.is_disruptive());
+        self.challenge_phase(phase, disruptive)?;
         if self.driver.has_default_actions(phase) {
             let msg = format!(
                 "SecDefaultActions can only be placed once per phase and configuration context. Phase {} was informed already.",

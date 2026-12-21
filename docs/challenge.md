@@ -17,6 +17,10 @@ A headless browser (Chrome driven by Puppeteer or Playwright) runs
 JavaScript and passes. The challenge makes it pay for the work once per
 address and per hour, but it does not stop it.
 
+`challenge.conf` challenges every request. A rule of your own can
+challenge only what it matches, with the `challenge` action: see
+[A challenge in a rule](#a-challenge-in-a-rule).
+
 ## Quick start (nginx)
 
 The container image has the files in `/etc/nginx/modsecurity/`:
@@ -64,18 +68,20 @@ page instead of nginx's.
 
 | request | answer | rule |
 |---|---|---|
-| a cookie `msc_pass` with a challenge solved by this client, not expired | goes on to the other rules | 200301 |
 | from a network of Google's, Bing's or Apple's crawlers | goes on | 200302 |
 | `/robots.txt`, `/.well-known/...` | goes on | 200303 |
+| a cookie `msc_pass` with a challenge solved by this client, not expired | goes on to the other rules | 200310, 200320 |
 | `GET` or `HEAD` of a page (`Sec-Fetch-Mode: navigate` or `Accept` with `text/html`) | 403 with the challenge page | 200310 |
 | anything else (an image, a script, a `fetch()`, a form `POST`, an API client) | 403 (logged) | 200320 |
+
+Rules 200310 and 200320 do it with the `challenge` action.
 
 curl, whose `Accept` is `*/*`, gets the plain 403 of 200320.
 
 ## How it works
 
-1. Rule 200310 sets `TX:challenge` to `CHALLENGE_TOKEN`, a new token for
-   this client: `1.<time>.<difficulty>.<mac>`. The mac covers the time,
+1. The `challenge` action of rule 200310 sets `TX:challenge` to a new
+   token for this client (`CHALLENGE_TOKEN`): `1.<time>.<difficulty>.<mac>`. The mac covers the time,
    the difficulty, the client's address (the /64 of an IPv6 address) and
    its `User-Agent`, under the key.
 2. nginx puts the token in the page, as `<meta name="msc-challenge">`.
@@ -86,7 +92,8 @@ curl, whose `Accept` is `*/*`, gets the plain 403 of 200320.
    the page again. If the cookie does not come back (cookies blocked, or an
    address that changes on every request), the page says so after three
    tries instead of reloading forever.
-4. Rule 200301 checks the cookie with `@verifyChallenge`. The mac must be
+4. The `challenge` action checks the cookie (as `@verifyChallenge`
+   does), once per request. The mac must be
    right for this client under one of the keys, the token must be younger
    than `SecChallengeLifetime`, and the work must be done. Checking costs
    one HMAC and one SHA-256.
@@ -113,6 +120,45 @@ embed this site's pictures, or if non-browser clients call it and are not
 excepted below. A browser does not send the cookie to this site from a
 page of another site.
 
+## A challenge in a rule
+
+The `challenge` action challenges what its rule matches, as the
+alternative to `deny`, `allow` and `pass`:
+
+```apache
+# The login page, and what posts to it.
+SecRule REQUEST_URI "@beginsWith /login" \
+    "id:1100,phase:1,challenge,log,msg:'Challenge on the login page'"
+# A request the CRS finds suspicious, under its threshold (after the CRS:
+# the CRS denies from the threshold on).
+SecRule TX:BLOCKING_INBOUND_ANOMALY_SCORE "@ge 3" \
+    "id:1101,phase:2,challenge,log,msg:'Challenge: anomaly score %{TX.BLOCKING_INBOUND_ANOMALY_SCORE}'"
+```
+
+When the rule matches:
+
+- a client with a solved challenge (`msc_pass`, for this client, not
+  expired) goes on, and the rule's message is not logged: the client
+  proved itself;
+- a page load (`GET` or `HEAD`, `Sec-Fetch-Mode: navigate` or an `Accept`
+  with `text/html`) gets the challenge page;
+- anything else is denied (403, or the status of a `status` action), or
+  goes on when `tx.challenge_other_requests` is `pass`. A page cannot be
+  shown to a `fetch()` or a form `POST`, so match the page that has the
+  form too (`GET /login`): the browser solves the challenge there.
+
+It needs `challenge/nginx.conf` in the server (the page), but not
+`challenge.conf`, which challenges every request. The settings above
+apply. `challenge` is for phases 1 and 2, where a page can still answer
+the request; a rule of a later phase with it is refused. A rule with
+`block` challenges when its phase's `SecDefaultAction` has `challenge`.
+With `SecRuleEngine DetectionOnly` nothing is challenged, and the rule
+is logged only for the requests that would have been.
+
+A challenge is not a defense against attacks: a client that solved it
+once goes on. Keep the CRS's denial for a high anomaly score, and
+challenge below it, as above.
+
 ## A challenge provider (Turnstile, hCaptcha, reCAPTCHA)
 
 The page can show the widget of a challenge provider instead of doing a
@@ -120,8 +166,8 @@ proof of work: Cloudflare Turnstile, hCaptcha or Google reCAPTCHA (v2).
 The provider is harder for a headless browser to get through, and for a
 person it is a checkbox at most. The nginx module asks the provider once
 per visitor. A visitor the provider vouches for gets the same cookie,
-`msc_pass`, checked on each request by rule 200301 without the provider,
-for `SecChallengeLifetime`.
+`msc_pass`, checked on each request by the `challenge` action without the
+provider, for `SecChallengeLifetime`.
 
 ```nginx
 server {
@@ -256,7 +302,7 @@ log_format challenge '$remote_addr "$request" $status '
 A 403 with a token is a challenge page. A 403 without one is a request
 that was denied. To try the rules without blocking, run with
 `SecRuleEngine DetectionOnly`: nothing is denied, and rule 200320 logs what
-it would have denied.
+it would have challenged or denied.
 
 ## Where to include it
 
@@ -268,8 +314,8 @@ slower. After the CRS, the challenge costs one cookie check per request.
 
 ## Other servers
 
-The engine part (`CHALLENGE_TOKEN`, `@verifyChallenge`, the directives)
-does not depend on nginx. A challenge provider needs the server to ask it
+The engine part (the `challenge` action, `CHALLENGE_TOKEN`,
+`@verifyChallenge`, the directives) does not depend on nginx. A challenge provider needs the server to ask it
 without blocking: the nginx module does that; the engine's Rust API has the
 parts (`modsecurity::challenge::provider`, `Transaction::issue_challenge_pass`). Another server needs to do what
 `challenge/nginx.conf` does: answer a denial that has `TX:challenge` with

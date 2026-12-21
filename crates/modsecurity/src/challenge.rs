@@ -356,6 +356,98 @@ pub(crate) fn verify_for(t: &Transaction<'_>, value: &[u8]) -> Result<(), Reject
     verify(keys_of(t), crate::utils::system::now(), t.challenge_lifetime(), &client, value)
 }
 
+/// The cookie a client keeps its solved challenge or its pass in.
+const PASS_COOKIE: &[u8] = b"msc_pass";
+
+/// What the `challenge` action does with a request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Challenged {
+    /// The client has a solved challenge or a pass: the request goes on.
+    Passed,
+    /// A page load without one: the challenge page, with this new token.
+    Page(String),
+    /// Anything else without one: denied.
+    Denied,
+}
+
+/// The `challenge` action on the request of `t`: a client with a solved
+/// challenge or a pass (the cookie `msc_pass`, as `@verifyChallenge`
+/// checks it) goes on; a page load (`GET` or `HEAD` with
+/// `Sec-Fetch-Mode: navigate`, or an `Accept` with `text/html`) gets the
+/// challenge page; anything else is denied, or goes on when
+/// `TX:challenge_other_requests` is `pass` (a page cannot be shown to an
+/// image, a script, a `fetch()` or a form `POST`).
+pub(crate) fn challenge(t: &mut Transaction<'_>) -> Challenged {
+    if lets_through(t) {
+        Challenged::Passed
+    } else if is_page_load(t) {
+        crate::ms_dbg!(*t, 4, "Challenge: a page load without a solved challenge: the challenge page");
+        Challenged::Page(token_for(t))
+    } else {
+        crate::ms_dbg!(*t, 4, "Challenge: not a page load, without a solved challenge: denied");
+        Challenged::Denied
+    }
+}
+
+/// Whether the `challenge` action lets the request of `t` go on: the
+/// client has a solved challenge or a pass, or the request is not a page
+/// load and `TX:challenge_other_requests` is `pass`.
+pub(crate) fn lets_through(t: &mut Transaction<'_>) -> bool {
+    if has_pass(t) {
+        crate::ms_dbg!(*t, 4, "Challenge: the client has a solved challenge or a pass");
+        return true;
+    }
+    if !is_page_load(t) && t.collections.tx.get(b"challenge_other_requests").is_some_and(|v| v == b"pass") {
+        crate::ms_dbg!(*t, 4, "Challenge: not a page load, and TX:challenge_other_requests is pass");
+        return true;
+    }
+    false
+}
+
+/// Whether the client of `t` sent a solved challenge or a pass of its
+/// own, not expired. Checked once per transaction: every `challenge` of
+/// its rules asks.
+fn has_pass(t: &mut Transaction<'_>) -> bool {
+    if let Some(passed) = t.challenge.passed {
+        return passed;
+    }
+    let mut cookies = Vec::new();
+    t.vars.request_cookies.resolve_key(PASS_COOKIE, &mut cookies);
+    let passed = cookies.iter().any(|cookie| match verify_for(t, cookie.value()) {
+        Ok(()) => true,
+        Err(rejected) => {
+            crate::ms_dbg!(*t, 4, "Challenge: the cookie msc_pass does not verify: {}", rejected.reason());
+            false
+        }
+    });
+    t.challenge.passed = Some(passed);
+    passed
+}
+
+/// Whether the request of `t` loads a page: `GET` or `HEAD`, by a browser
+/// that navigates (`Sec-Fetch-Mode: navigate`) or that takes HTML
+/// (`Accept` with `text/html`; a browser without `Sec-Fetch-*`).
+fn is_page_load(t: &Transaction<'_>) -> bool {
+    if !matches!(t.vars.request_method.value(), b"GET" | b"HEAD") {
+        return false;
+    }
+    let mut values = Vec::new();
+    t.vars.request_headers.resolve_key(b"sec-fetch-mode", &mut values);
+    if values.iter().any(|v| v.value() == b"navigate") {
+        return true;
+    }
+    values.clear();
+    t.vars.request_headers.resolve_key(b"accept", &mut values);
+    values.iter().any(|v| v.value().windows(b"text/html".len()).any(|w| w == b"text/html"))
+}
+
+/// What the challenge of a transaction found out so far.
+#[derive(Debug, Default)]
+pub(crate) struct ChallengeState {
+    /// Whether the client has a solved challenge or a pass, once checked.
+    passed: Option<bool>,
+}
+
 /// The challenge for connectors that let a challenge provider vouch for a
 /// client (see [`provider`]).
 impl Transaction<'_> {

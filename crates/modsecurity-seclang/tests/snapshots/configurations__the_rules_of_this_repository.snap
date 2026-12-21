@@ -3,68 +3,55 @@ source: crates/modsecurity-seclang/tests/configurations.rs
 expression: trees(paths.iter().map(|p| p.as_path()))
 ---
 ## rules/challenge.conf
-@2458..2627 Rule
-  @2466..2494 target &TX key "challenge_other_requests"
-  @2495..2502 operator @eq raw "@eq 0" (quoted) param ["0"]
-  @2510..2519 id "id:200300"
-  @2526..2533 phase "phase:1"
-  @2540..2544 pass "pass"
-  @2551..2556 nolog "nolog"
-  @2563..2578 tag: ["challenge"]
-  @2585..2626 setvar tx . ["challenge_other_requests"] = ["deny"]
-@2681..2839 Rule
-  @2689..2713 target REQUEST_COOKIES key "msc_pass"
-  @2714..2732 operator @verifyChallenge raw "@verifyChallenge" (quoted) param []
-  @2740..2749 id "id:200301"
-  @2756..2763 phase "phase:1"
-  @2770..2774 pass "pass"
-  @2781..2786 nolog "nolog"
-  @2793..2808 tag: ["challenge"]
-  @2815..2838 skipAfter "skipAfter:END_CHALLENGE"
-@3012..3181 Rule
-  @3020..3031 target REMOTE_ADDR
-  @3032..3074 operator @ipMatchFromFile raw "@ipMatchFromFile challenge/crawlers.data" (quoted) param ["challenge/crawlers.data"]
-  @3082..3091 id "id:200302"
-  @3098..3105 phase "phase:1"
-  @3112..3116 pass "pass"
-  @3123..3128 nolog "nolog"
-  @3135..3150 tag: ["challenge"]
-  @3157..3180 skipAfter "skipAfter:END_CHALLENGE"
-@3384..3568 Rule
-  @3392..3408 target REQUEST_FILENAME
-  @3409..3461 operator @rx raw "@rx ^/(?:robots\\.txt$|\\.well-known/|\\.msc/verify$)" (quoted) param ["^/(?:robots\\.txt$|\\.well-known/|\\.msc/verify$)"]
-  @3469..3478 id "id:200303"
-  @3485..3492 phase "phase:1"
-  @3499..3503 pass "pass"
-  @3510..3515 nolog "nolog"
-  @3522..3537 tag: ["challenge"]
-  @3544..3567 skipAfter "skipAfter:END_CHALLENGE"
-@3686..3835 Rule
-  @3694..3708 target REQUEST_METHOD
-  @3709..3729 operator @rx raw "@rx ^(?:GET|HEAD)$" (quoted) param ["^(?:GET|HEAD)$"]
-  @3737..3746 id "id:200310"
-  @3753..3760 phase "phase:1"
-  @3767..3771 deny "deny"
-  @3778..3788 status "status:403"
-  @3795..3800 nolog "nolog"
-  @3807..3822 tag: ["challenge"]
-  @3829..3834 chain "chain"
-@3840..3981 Rule
-  @3848..3878 target REQUEST_HEADERS key "Sec-Fetch-Mode"
-  @3879..3901 target REQUEST_HEADERS key "Accept"
-  @3902..3928 operator @rx raw "@rx ^navigate$|text/html" (quoted) param ["^navigate$|text/html"]
-  @3940..3980 setvar tx . ["challenge"] = [%{CHALLENGE_TOKEN}@3961..3979]
-@4027..4226 Rule
-  @4035..4062 target TX key "challenge_other_requests"
-  @4063..4076 operator @streq raw "@streq deny" (quoted) param ["deny"]
-  @4084..4093 id "id:200320"
-  @4100..4107 phase "phase:1"
-  @4114..4118 deny "deny"
-  @4125..4135 status "status:403"
-  @4142..4145 log "log"
-  @4152..4203 msg: ["Request without a solved JavaScript challenge"]
-  @4210..4225 tag: ["challenge"]
-@4228..4251 Setting SecMarker rest " END_CHALLENGE" value "END_CHALLENGE" (form 1)
+@2567..2736 Rule
+  @2575..2603 target &TX key "challenge_other_requests"
+  @2604..2611 operator @eq raw "@eq 0" (quoted) param ["0"]
+  @2619..2628 id "id:200300"
+  @2635..2642 phase "phase:1"
+  @2649..2653 pass "pass"
+  @2660..2665 nolog "nolog"
+  @2672..2687 tag: ["challenge"]
+  @2694..2735 setvar tx . ["challenge_other_requests"] = ["deny"]
+@2909..3078 Rule
+  @2917..2928 target REMOTE_ADDR
+  @2929..2971 operator @ipMatchFromFile raw "@ipMatchFromFile challenge/crawlers.data" (quoted) param ["challenge/crawlers.data"]
+  @2979..2988 id "id:200302"
+  @2995..3002 phase "phase:1"
+  @3009..3013 pass "pass"
+  @3020..3025 nolog "nolog"
+  @3032..3047 tag: ["challenge"]
+  @3054..3077 skipAfter "skipAfter:END_CHALLENGE"
+@3281..3465 Rule
+  @3289..3305 target REQUEST_FILENAME
+  @3306..3358 operator @rx raw "@rx ^/(?:robots\\.txt$|\\.well-known/|\\.msc/verify$)" (quoted) param ["^/(?:robots\\.txt$|\\.well-known/|\\.msc/verify$)"]
+  @3366..3375 id "id:200303"
+  @3382..3389 phase "phase:1"
+  @3396..3400 pass "pass"
+  @3407..3412 nolog "nolog"
+  @3419..3434 tag: ["challenge"]
+  @3441..3464 skipAfter "skipAfter:END_CHALLENGE"
+@3822..3959 Rule
+  @3830..3844 target REQUEST_METHOD
+  @3845..3865 operator @rx raw "@rx ^(?:GET|HEAD)$" (quoted) param ["^(?:GET|HEAD)$"]
+  @3873..3882 id "id:200310"
+  @3889..3896 phase "phase:1"
+  @3903..3912 challenge "challenge"
+  @3919..3924 nolog "nolog"
+  @3931..3946 tag: ["challenge"]
+  @3953..3958 chain "chain"
+@3964..4052 Rule
+  @3972..4002 target REQUEST_HEADERS key "Sec-Fetch-Mode"
+  @4003..4025 target REQUEST_HEADERS key "Accept"
+  @4026..4052 operator @rx raw "@rx ^navigate$|text/html" (quoted) param ["^navigate$|text/html"]
+  (no actions)
+@4054..4201 Action
+  @4071..4080 id "id:200320"
+  @4087..4094 phase "phase:1"
+  @4101..4110 challenge "challenge"
+  @4117..4120 log "log"
+  @4127..4178 msg: ["Request without a solved JavaScript challenge"]
+  @4185..4200 tag: ["challenge"]
+@4203..4226 Setting SecMarker rest " END_CHALLENGE" value "END_CHALLENGE" (form 1)
 
 ## rules/openapi.conf
 @986..1126 Rule

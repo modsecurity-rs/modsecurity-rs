@@ -117,6 +117,42 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
         self.t.outcome.intervention.disrupt(status, url, InterventionLog::None);
     }
 
+    /// `challenge`: a client with a solved challenge goes on, and the
+    /// rule's message is not logged (the client proved itself); a page
+    /// load without one is answered 403 with a new token in
+    /// `TX:challenge`, which the server turns into the challenge page;
+    /// anything else is denied as by `deny`. In a phase after the request
+    /// body (a rule updated by `SecRuleUpdateActionById`; a rule is refused
+    /// when it is loaded) no page can be shown: denied.
+    pub fn challenge(&mut self) {
+        use crate::challenge::Challenged;
+        if self.rule.phase() > crate::phases::Phase::RequestBody {
+            crate::ms_dbg!(*self, 4, "Challenge: not in phase 1 or 2, where a page can answer the request: denied");
+            return self.deny();
+        }
+        match crate::challenge::challenge(self.t) {
+            Challenged::Passed => {
+                self.set_server_log(false);
+                self.set_audit_log(false);
+            }
+            Challenged::Page(token) => {
+                self.t.collections.tx.set(b"challenge", token.as_bytes());
+                self.disrupt(403, None);
+            }
+            Challenged::Denied => self.deny(),
+        }
+    }
+
+    /// `challenge` when the rule engine is not `On`: nothing is denied, and
+    /// the rule's message is not logged for a request the challenge would
+    /// let through, so that the log shows what would be challenged.
+    pub fn challenge_not_run(&mut self) {
+        if crate::challenge::lets_through(self.t) {
+            self.set_server_log(false);
+            self.set_audit_log(false);
+        }
+    }
+
     /// Drops the pending intervention (`pass`): status, URL and log.
     pub fn reset_intervention(&mut self) {
         self.t.outcome.intervention.reset();
