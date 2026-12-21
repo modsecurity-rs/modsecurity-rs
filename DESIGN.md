@@ -207,6 +207,12 @@ vector in request order. The in-memory persistent collections are a
 `BTreeMap` with exact keys (case is `compartment_key`'s rule), swept when
 an insert doubles what the last sweep left.
 
+**A `VariableValue` is one allocation.** A `triomphe::ThinArc` holds the
+reference count, the origins and lengths, then `collection:key` and the
+value. A request without rules makes about sixty values (headers twice,
+the single variables, the arguments), so each extra allocation is
+paid per value.
+
 **One `Collection` over LMDB or redb.** A `Store` trait has what differs
 (`get`, `replace`, `delete`, `walk`, `delete_among`), and `Stored<S>`
 implements `Collection` once. redb (multi-writer mode) is opt-in; LMDB
