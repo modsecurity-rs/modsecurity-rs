@@ -30,41 +30,41 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @3123..3128 nolog "nolog"
   @3135..3150 tag: ["challenge"]
   @3157..3180 skipAfter "skipAfter:END_CHALLENGE"
-@3280..3450 Rule
-  @3288..3304 target REQUEST_FILENAME
-  @3305..3343 operator @rx raw "@rx ^/(?:robots\\.txt$|\\.well-known/)" (quoted) param ["^/(?:robots\\.txt$|\\.well-known/)"]
-  @3351..3360 id "id:200303"
-  @3367..3374 phase "phase:1"
-  @3381..3385 pass "pass"
-  @3392..3397 nolog "nolog"
-  @3404..3419 tag: ["challenge"]
-  @3426..3449 skipAfter "skipAfter:END_CHALLENGE"
-@3568..3717 Rule
-  @3576..3590 target REQUEST_METHOD
-  @3591..3611 operator @rx raw "@rx ^(?:GET|HEAD)$" (quoted) param ["^(?:GET|HEAD)$"]
-  @3619..3628 id "id:200310"
-  @3635..3642 phase "phase:1"
-  @3649..3653 deny "deny"
-  @3660..3670 status "status:403"
-  @3677..3682 nolog "nolog"
-  @3689..3704 tag: ["challenge"]
-  @3711..3716 chain "chain"
-@3722..3863 Rule
-  @3730..3760 target REQUEST_HEADERS key "Sec-Fetch-Mode"
-  @3761..3783 target REQUEST_HEADERS key "Accept"
-  @3784..3810 operator @rx raw "@rx ^navigate$|text/html" (quoted) param ["^navigate$|text/html"]
-  @3822..3862 setvar tx . ["challenge"] = [%{CHALLENGE_TOKEN}@3843..3861]
-@3909..4108 Rule
-  @3917..3944 target TX key "challenge_other_requests"
-  @3945..3958 operator @streq raw "@streq deny" (quoted) param ["deny"]
-  @3966..3975 id "id:200320"
-  @3982..3989 phase "phase:1"
-  @3996..4000 deny "deny"
-  @4007..4017 status "status:403"
-  @4024..4027 log "log"
-  @4034..4085 msg: ["Request without a solved JavaScript challenge"]
-  @4092..4107 tag: ["challenge"]
-@4110..4133 Setting SecMarker rest " END_CHALLENGE" value "END_CHALLENGE" (form 1)
+@3384..3568 Rule
+  @3392..3408 target REQUEST_FILENAME
+  @3409..3461 operator @rx raw "@rx ^/(?:robots\\.txt$|\\.well-known/|\\.msc/verify$)" (quoted) param ["^/(?:robots\\.txt$|\\.well-known/|\\.msc/verify$)"]
+  @3469..3478 id "id:200303"
+  @3485..3492 phase "phase:1"
+  @3499..3503 pass "pass"
+  @3510..3515 nolog "nolog"
+  @3522..3537 tag: ["challenge"]
+  @3544..3567 skipAfter "skipAfter:END_CHALLENGE"
+@3686..3835 Rule
+  @3694..3708 target REQUEST_METHOD
+  @3709..3729 operator @rx raw "@rx ^(?:GET|HEAD)$" (quoted) param ["^(?:GET|HEAD)$"]
+  @3737..3746 id "id:200310"
+  @3753..3760 phase "phase:1"
+  @3767..3771 deny "deny"
+  @3778..3788 status "status:403"
+  @3795..3800 nolog "nolog"
+  @3807..3822 tag: ["challenge"]
+  @3829..3834 chain "chain"
+@3840..3981 Rule
+  @3848..3878 target REQUEST_HEADERS key "Sec-Fetch-Mode"
+  @3879..3901 target REQUEST_HEADERS key "Accept"
+  @3902..3928 operator @rx raw "@rx ^navigate$|text/html" (quoted) param ["^navigate$|text/html"]
+  @3940..3980 setvar tx . ["challenge"] = [%{CHALLENGE_TOKEN}@3961..3979]
+@4027..4226 Rule
+  @4035..4062 target TX key "challenge_other_requests"
+  @4063..4076 operator @streq raw "@streq deny" (quoted) param ["deny"]
+  @4084..4093 id "id:200320"
+  @4100..4107 phase "phase:1"
+  @4114..4118 deny "deny"
+  @4125..4135 status "status:403"
+  @4142..4145 log "log"
+  @4152..4203 msg: ["Request without a solved JavaScript challenge"]
+  @4210..4225 tag: ["challenge"]
+@4228..4251 Setting SecMarker rest " END_CHALLENGE" value "END_CHALLENGE" (form 1)
 
 ## rules/openapi.conf
 @986..1126 Rule

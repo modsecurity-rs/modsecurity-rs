@@ -1721,6 +1721,7 @@ dependencies = [
 name = "modsecurity-nginx"
 version = "1.0.4"
 dependencies = [
+ "libc",
  "mimalloc",
  "modsecurity",
  "nginx-common",

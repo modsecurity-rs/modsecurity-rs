@@ -219,6 +219,18 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   `$modsecurity_time` checks: a short time for an inspected request, the
   three seconds a held response waits for its backend are not in it, `-`
   for `modsecurity off`).
+- **`modsecurity_challenge_provider`, `modsecurity_challenge_verify`,
+  `$modsecurity_challenge_provider` and `$modsecurity_challenge_site_key`
+  (not in the C module).** A challenge provider (Turnstile, hCaptcha,
+  reCAPTCHA v2) for the challenge page of `rules/challenge.conf`
+  (docs/challenge.md): the verify handler reads the widget's answer,
+  checks the page's token (`Transaction::verify_challenge_token`), asks
+  the provider in a thread of nginx's thread pool (the request is
+  `blocked` meanwhile, as nginx's own thread tasks keep it) and sets the
+  pass (`Transaction::issue_challenge_pass`). Checked by
+  `test/nginx/challenge-provider.sh`: the directive's errors, the page,
+  the pass, each refusal, `on_error`, a worker that serves other requests
+  during the call, and a client that leaves during it.
 
 - **A response denied in phase 3 says `Connection: close`.** *C:* the 403
   (or redirect) that replaces the response is sent with `Connection:

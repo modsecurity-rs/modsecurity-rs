@@ -221,6 +221,40 @@ Notes:
 
 This directive is not in the C module (ModSecurity-nginx).
 
+modsecurity_challenge_provider
+------------------------------
+**syntax:** *modsecurity_challenge_provider turnstile | hcaptcha | recaptcha site_key=&lt;key&gt; secret=&lt;file&gt; [timeout=&lt;time&gt;] [on_error=deny | pass] [check_hostname=on | off] [verify_url=&lt;url&gt;] [thread_pool=&lt;name&gt;]*
+
+**context:** *http, server, location*
+
+**default:** *none*
+
+The challenge page of `rules/challenge.conf` shows the widget of this
+challenge provider (Cloudflare Turnstile, hCaptcha, Google reCAPTCHA v2)
+instead of doing a proof of work. A visitor the provider vouches for gets
+the challenge's cookie. See [docs/challenge.md](../../docs/challenge.md).
+nginx must be built `--with-threads`: the provider is asked in a thread of
+its thread pool. In an nginx without threads the module still loads, and
+only this directive is refused.
+
+This directive is not in the C module (ModSecurity-nginx).
+
+modsecurity_challenge_verify
+----------------------------
+**syntax:** *modsecurity_challenge_verify*
+
+**context:** *location*
+
+**default:** *none*
+
+The location answers the challenge page's post of the widget's answer:
+with 204 and the cookie when the provider vouches for the visitor, 403 when
+it does not, 503 when it cannot be asked (with `on_error=deny`), 404
+without a provider. `rules/challenge/nginx.conf` has it, as
+`location = /.msc/verify`.
+
+This directive is not in the C module (ModSecurity-nginx).
+
 modsecurity_use_error_log
 -------------------------
 **syntax:** *modsecurity_use_error_log on | off*
@@ -406,6 +440,13 @@ time nginx reads the request body or waits for the backend is not in it.
 Phase 5 and the audit log are not in it either: nginx writes its access
 log before them. For a request ModSecurity does not inspect, the variable
 is not found, which a log writes as `-`.
+
+modsecurity_challenge_provider, modsecurity_challenge_site_key
+---------------------------------------------------------------
+The challenge provider of the location (`turnstile`, `hcaptcha`,
+`recaptcha`) and its site key, as `modsecurity_challenge_provider` sets
+them, or empty without one. The challenge page of
+`rules/challenge/nginx.conf` puts them in its `<meta>` tags.
 
 ```nginx
 log_format modsec '$remote_addr [$time_local] "$request" $status '

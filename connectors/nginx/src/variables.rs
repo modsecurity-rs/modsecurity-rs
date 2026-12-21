@@ -9,6 +9,7 @@
 //! | `$modsecurity_triggered_tags` | the tags of those rules (macros expanded), each once, in the order they first come, separated by commas; `-` when there are none |
 //! | `$modsecurity_tx_<key>` | the value of `TX:<key>` (keys ignore case); not found (`-` in a log) when it is not set |
 //! | `$modsecurity_time` | the time ModSecurity spent on the request, in seconds with six decimals; not found for a request it does not inspect |
+//! | `$modsecurity_challenge_provider`, `$modsecurity_challenge_site_key` | the challenge provider of the location and its site key (`modsecurity_challenge_provider`); empty without one |
 //!
 //! A request ModSecurity does not inspect (`modsecurity off`, a
 //! subrequest) has `0`, `0`, `-` and `-`, no `TX` and no time. The values are what ModSecurity did so
@@ -31,12 +32,14 @@ type Handler = unsafe extern "C" fn(*mut ngx_http_request_t, *mut ngx_http_varia
 
 /// The variables, by name, and whether the name is a prefix
 /// (`$modsecurity_tx_<key>`).
-const VARIABLES: [(&str, Handler, bool); 6] = [
+const VARIABLES: [(&str, Handler, bool); 8] = [
     ("modsecurity_intervention", intervention, false),
     ("modsecurity_deny", deny, false),
     ("modsecurity_triggered_rules", triggered_rules, false),
     ("modsecurity_triggered_tags", triggered_tags, false),
     ("modsecurity_time", time, false),
+    ("modsecurity_challenge_provider", crate::challenge::provider_variable, false),
+    ("modsecurity_challenge_site_key", crate::challenge::site_key_variable, false),
     (TX_PREFIX, tx, true),
 ];
 

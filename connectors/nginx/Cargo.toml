@@ -36,6 +36,10 @@ nginx-sys = "0.5.0"
 # the initial-exec TLS model can find no room left. no_thp: no
 # MADV_HUGEPAGE on its memory, which made each process tens of MB larger.
 mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls", "no_thp"] }
+# dlsym, to find nginx's thread pool functions in the running nginx rather
+# than link them: an nginx built without --with-threads lacks them, and
+# would refuse to load a module that needs them (src/challenge.rs).
+libc = "0.2"
 # What the nginx modules here share.
 nginx-common = { path = "../nginx-common" }
 # The libmodsecurity Rust port, linked in directly.

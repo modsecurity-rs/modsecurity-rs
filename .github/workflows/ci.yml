@@ -142,6 +142,9 @@ jobs:
       # The JavaScript challenge, with four workers.
       - name: challenge test
         run: sh test/nginx/challenge.sh
+      # A challenge provider, against a siteverify of the test's own.
+      - name: challenge provider test
+        run: sh test/nginx/challenge-provider.sh
       # The block page, alone and with the challenge.
       - name: block page test
         run: sh test/nginx/block-page.sh
@@ -164,6 +167,7 @@ jobs:
           path: |
             target/nginx-smoke/logs
             target/nginx-bypass/logs
+            target/nginx-challenge-provider/logs
             target/nginx-block-page/logs
             target/nginx-stress/logs
             target/nginx-http3/logs

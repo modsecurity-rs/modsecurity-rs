@@ -669,6 +669,43 @@ impl<'r> Request<'r> {
         }
     }
 
+    /// Adds the header `name: value` to the response; false when nginx is
+    /// out of memory.
+    pub fn add_header_out(&self, name: &'static core::ffi::CStr, value: &[u8]) -> bool {
+        // SAFETY: a valid request; the header is allocated from its pool,
+        // which outlives `self`, and the name is static.
+        unsafe {
+            let r = self.as_ptr();
+            let data = ngx_pnalloc((*r).pool, value.len()) as *mut u8;
+            let header = ngx_list_push(&mut (*r).headers_out.headers) as *mut ngx_table_elt_t;
+            if data.is_null() || header.is_null() {
+                return false;
+            }
+            ptr::copy_nonoverlapping(value.as_ptr(), data, value.len());
+            ptr::write_bytes(header, 0, 1);
+            (*header).hash = 1;
+            (*header).key = ngx_str_t { len: name.count_bytes(), data: name.as_ptr() as *mut u8 };
+            (*header).value = ngx_str_t { len: value.len(), data };
+            true
+        }
+    }
+
+    /// Sends the head of a response of `status` without a body
+    /// (`ngx_http_send_header` with `header_only`), and gives what nginx
+    /// answered, for [`Request::finalize`].
+    ///
+    /// # Safety
+    /// The response must be this handler's to send: no head was sent.
+    pub unsafe fn send_header_only(&mut self, status: ngx_uint_t) -> ngx_int_t {
+        // SAFETY: a valid request whose head was not sent.
+        unsafe {
+            let r = self.as_ptr();
+            (*r).headers_out.status = status;
+            (*r).set_header_only(1);
+            nginx_sys::ngx_http_send_header(r)
+        }
+    }
+
     /// Has nginx close the connection after the response, and say so in
     /// it (`Connection: close` in an HTTP/1.x response).
     pub fn close_after_response(&self) {
@@ -832,7 +869,7 @@ impl<'r> Request<'r> {
     }
 
     /// Whether the connection of the request is a TLS one.
-    fn is_tls(&self) -> bool {
+    pub fn is_tls(&self) -> bool {
         #[cfg(any(ngx_feature = "ssl", ngx_feature = "compat"))]
         {
             // SAFETY: a request has a connection.

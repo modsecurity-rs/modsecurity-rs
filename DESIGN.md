@@ -454,6 +454,14 @@ results are `OPENAPI_*` variables filled before phases 1 and 2.
 and `verify` take the key, the time and the client as arguments, so tests
 use a fixed time.
 
+**A challenge provider is asked once, then the pass is ours.** The nginx
+module asks the provider's `siteverify` in nginx's thread pool, since the
+engine is synchronous. Then it sets a pass (`2.<time>.<mac>`) that
+`@verifyChallenge` checks like a solved token, so requests never wait for
+the provider. Only a token the server gave this client starts a call. When
+the provider cannot be asked, the module refuses or lets the visitor in,
+and does not fall back to the proof of work.
+
 ## Dependencies
 
 **Crates replace ports of C and C++ code** where their semantics were

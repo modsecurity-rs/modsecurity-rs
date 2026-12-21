@@ -142,6 +142,9 @@ pub struct LocConf {
     /// The `modsecurity_tx_var` directives of this level, or the ones it
     /// inherits when it has none (`None` until merged).
     pub tx_vars: Option<Vec<TxVar>>,
+    /// `modsecurity_challenge_provider` of this level, or the one it
+    /// inherits.
+    pub challenge: Option<std::rc::Rc<crate::challenge::ProviderConf>>,
 }
 
 /// The rules of a configuration level (`http`, a `server`, a `location`).

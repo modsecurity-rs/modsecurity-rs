@@ -113,6 +113,87 @@ embed this site's pictures, or if non-browser clients call it and are not
 excepted below. A browser does not send the cookie to this site from a
 page of another site.
 
+## A challenge provider (Turnstile, hCaptcha, reCAPTCHA)
+
+The page can show the widget of a challenge provider instead of doing a
+proof of work: Cloudflare Turnstile, hCaptcha or Google reCAPTCHA (v2).
+The provider is harder for a headless browser to get through, and for a
+person it is a checkbox at most. The nginx module asks the provider once
+per visitor. A visitor the provider vouches for gets the same cookie,
+`msc_pass`, checked on each request by rule 200301 without the provider,
+for `SecChallengeLifetime`.
+
+```nginx
+server {
+    modsecurity on;
+    modsecurity_rules '...as in the quick start...';
+    modsecurity_challenge_provider turnstile
+        site_key=0x4AAAAAAA...
+        secret=/etc/nginx/modsecurity/turnstile.secret;
+    include /etc/nginx/modsecurity/challenge/nginx.conf;
+    ...
+}
+```
+
+Take the site key and the secret from the provider's dashboard, and add the
+site's host names there. The secret goes in a file that only root and nginx
+can read. nginx reads it when it loads its configuration.
+
+1. A page load without the cookie gets the challenge page, as before. The
+   page names the provider and the site key, and `challenge.js` loads the
+   provider's widget.
+2. When the widget is solved, the page posts its answer and the page's
+   token to `/.msc/verify` (`challenge/nginx.conf` has the location).
+3. The module checks the token: it must have been given to this client (its
+   address and `User-Agent`) and not be expired. Only then does it ask the
+   provider (its `siteverify`, with the secret and the client's address).
+   This runs in a thread of nginx's thread pool, so the worker goes on
+   serving other requests.
+4. The answer is good when the provider says so, for a page of this site
+   (the request's host) and, with Turnstile, for this page's token (sent
+   to the widget as its `cData`). The module then sets the cookie
+   (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS) and the page loads
+   again.
+
+`modsecurity_challenge_provider` takes, after the provider's name:
+
+| parameter | default | |
+|---|---|---|
+| `site_key=` | | the provider's site key (public: it is in the page) |
+| `secret=` | | a file with the provider's secret key |
+| `timeout=` | `5s` | how long the provider may take (`500ms`, `5s`; at most `60s`) |
+| `on_error=` | `deny` | when the provider cannot be asked (no answer in time, an error): `deny` refuses (503) and the page says to try again; `pass` gives the visitor the cookie anyway |
+| `check_hostname=` | `on` | `off` stops comparing the host the provider names with the request's (the providers' test keys answer with a host of their own) |
+| `verify_url=` | the provider's | another `siteverify` that speaks the same protocol |
+| `thread_pool=` | `default` | the `thread_pool` the provider is asked in |
+
+It is valid in `http`, `server` and `location`, and inherited. nginx must
+be built `--with-threads`, as the official packages and the container image
+are (in an nginx without threads, only this directive is refused). Without a provider, `/.msc/verify` answers 404 and the page does the
+proof of work.
+
+Before using a provider, consider:
+
+- **The page loads the provider's script** from the provider's domain. A
+  `Content-Security-Policy` on the challenge page must allow it, and the
+  provider learns the visitor's address and browser. Check what that means
+  for the site's privacy notice.
+- **When the provider is down,** visitors without a cookie are refused
+  (`on_error=deny`) or let in (`on_error=pass`). There is no fall back to
+  the proof of work: a bot would block the widget's script to get it.
+- **`/.msc/verify` makes the server call the provider.** It does so only
+  for a token it gave this client, but a client can get tokens. Limit it
+  per address with `limit_req` (the zone is declared in `http`):
+
+  ```nginx
+  limit_req_zone $binary_remote_addr zone=msc_verify:1m rate=10r/m;
+  # in the server, before the include of challenge/nginx.conf:
+  location = /.msc/verify { limit_req zone=msc_verify burst=5; modsecurity_challenge_verify; }
+  ```
+
+  This location replaces the snippet's, so remove that one from your copy
+  of `challenge/nginx.conf`.
+
 ## Exceptions
 
 Put a rule like this before `challenge.conf`:
@@ -169,7 +250,9 @@ slower. After the CRS, the challenge costs one cookie check per request.
 ## Other servers
 
 The engine part (`CHALLENGE_TOKEN`, `@verifyChallenge`, the directives)
-does not depend on nginx. Another server needs to do what
+does not depend on nginx. A challenge provider needs the server to ask it
+without blocking: the nginx module does that; the engine's Rust API has the
+parts (`modsecurity::challenge::provider`, `Transaction::issue_challenge_pass`). Another server needs to do what
 `challenge/nginx.conf` does: answer a denial that has `TX:challenge` with
 a page that carries the token and loads `challenge.js`, and serve that
 script without ModSecurity.

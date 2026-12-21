@@ -9,6 +9,17 @@
 // "<token>.<nonce>" in the cookie msc_pass and loads the page again. The
 // server checks the cookie with @verifyChallenge. No dependencies, no
 // network requests, nothing from the page but the token.
+//
+// With a challenge provider (modsecurity_challenge_provider), the page also
+// names it and its site key:
+//
+//   <meta name="msc-provider" content="turnstile">
+//   <meta name="msc-site-key" content="0x4AAAAAAA...">
+//
+// The script then loads the provider's widget instead of doing the work,
+// and posts the widget's answer with the token to /.msc/verify. The server
+// asks the provider about it and sets the cookie; the script loads the page
+// again.
 (function (root) {
   "use strict";
 
@@ -155,11 +166,67 @@
     }
   }
 
+  // The widgets: their script, and the global object it makes. Each
+  // renders with render(element, {sitekey, callback, "error-callback"}).
+  var PROVIDERS = {
+    turnstile: { script: "https://challenges.cloudflare.com/turnstile/v0/api.js", global: "turnstile" },
+    hcaptcha: { script: "https://js.hcaptcha.com/1/api.js", global: "hcaptcha" },
+    recaptcha: { script: "https://www.google.com/recaptcha/api.js", global: "grecaptcha" }
+  };
+
+  function metaContent(name) {
+    var meta = document.querySelector('meta[name="' + name + '"]');
+    return (meta && meta.getAttribute("content")) || "";
+  }
+
+  // Posts the widget's answer; the server sets the cookie (204).
+  function verify(token, response) {
+    var request = new XMLHttpRequest();
+    request.open("POST", "/.msc/verify");
+    request.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+    request.onload = function () {
+      if (request.status === 204) location.reload();
+      else show("msc-failed");
+    };
+    request.onerror = function () {
+      show("msc-failed");
+    };
+    request.send("token=" + encodeURIComponent(token) + "&response=" + encodeURIComponent(response));
+  }
+
+  function runProvider(token, name, siteKey) {
+    var provider = PROVIDERS[name];
+    if (!provider || !siteKey) return show("msc-failed");
+    root.mscProviderLoaded = function () {
+      var options = {
+        sitekey: siteKey,
+        callback: function (response) {
+          verify(token, response);
+        },
+        "error-callback": function () {
+          show("msc-failed");
+        }
+      };
+      // Turnstile gives it back to the server, which checks it is the
+      // token of this page (its letters, digits, - and _: no dots).
+      if (name === "turnstile") options.cData = token.replace(/\./g, "_");
+      root[provider.global].render(document.getElementById("msc-widget"), options);
+    };
+    var script = document.createElement("script");
+    script.src = provider.script + "?render=explicit&onload=mscProviderLoaded";
+    script.async = true;
+    script.onerror = function () {
+      show("msc-failed");
+    };
+    document.head.appendChild(script);
+  }
+
   function run() {
-    var meta = document.querySelector('meta[name="msc-challenge"]');
-    var token = meta && meta.getAttribute("content");
+    var token = metaContent("msc-challenge");
     if (!token || !/^1\.\d+\.\d+\.[A-Za-z0-9_-]+$/.test(token)) return show("msc-failed");
     if (!navigator.cookieEnabled || !mayTryAgain()) return show("msc-failed");
+    var provider = metaContent("msc-provider");
+    if (provider) return runProvider(token, provider, metaContent("msc-site-key"));
     solveInBatches(token, function (value) {
       var cookie = COOKIE + "=" + value + "; Path=/; Max-Age=" + COOKIE_MAX_AGE + "; SameSite=Lax";
       if (location.protocol === "https:") cookie += "; Secure";

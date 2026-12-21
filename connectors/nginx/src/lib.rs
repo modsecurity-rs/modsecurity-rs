@@ -25,6 +25,7 @@
 //! | [`log`] | the log phase handler |
 //! | [`intervention`] | applying an intervention of ModSecurity to the request |
 //! | [`variables`] | the nginx variables of the module (`$modsecurity_intervention`, ...) |
+//! | [`challenge`] | a challenge provider (Turnstile, hCaptcha, reCAPTCHA): its directives, variables and `/.msc/verify` |
 //! | [`nginx`] | nginx as the handlers see it: every access to its structures |
 
 /// mimalloc rather than the C library's malloc: see the dependency's note
@@ -34,6 +35,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 pub mod access;
 pub mod body_filter;
+pub mod challenge;
 pub mod context;
 pub mod header_filter;
 pub mod intervention;

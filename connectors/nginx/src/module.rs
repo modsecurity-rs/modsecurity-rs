@@ -13,13 +13,13 @@ use modsecurity::{
     ServerLogFormat,
 };
 use nginx_sys::{
-    NGX_CONF_FLAG, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF, NGX_HTTP_LOC_CONF_OFFSET,
-    NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF, NGX_LOG_INFO, NGX_LOG_NOTICE, NGX_LOG_WARN, NGX_OK,
-    ngx_array_push, ngx_command_t, ngx_conf_set_flag_slot, ngx_conf_t, ngx_flag_t, ngx_http_compile_complex_value,
-    ngx_http_compile_complex_value_t, ngx_http_complex_value_t, ngx_http_conf_ctx_t, ngx_http_core_main_conf_t,
-    ngx_http_core_module, ngx_http_handler_pt, ngx_http_module_t, ngx_http_phases_NGX_HTTP_ACCESS_PHASE,
-    ngx_http_phases_NGX_HTTP_LOG_PHASE, ngx_http_phases_NGX_HTTP_PRECONTENT_PHASE, ngx_int_t, ngx_module_t, ngx_palloc,
-    ngx_pnalloc, ngx_str_t, ngx_uint_t,
+    NGX_CONF_1MORE, NGX_CONF_FLAG, NGX_CONF_NOARGS, NGX_CONF_TAKE1, NGX_CONF_TAKE2, NGX_CONF_UNSET, NGX_HTTP_LOC_CONF,
+    NGX_HTTP_LOC_CONF_OFFSET, NGX_HTTP_MAIN_CONF, NGX_HTTP_MODULE, NGX_HTTP_SRV_CONF, NGX_LOG_INFO, NGX_LOG_NOTICE,
+    NGX_LOG_WARN, NGX_OK, ngx_array_push, ngx_command_t, ngx_conf_set_flag_slot, ngx_conf_t, ngx_flag_t,
+    ngx_http_compile_complex_value, ngx_http_compile_complex_value_t, ngx_http_complex_value_t, ngx_http_conf_ctx_t,
+    ngx_http_core_main_conf_t, ngx_http_core_module, ngx_http_handler_pt, ngx_http_module_t,
+    ngx_http_phases_NGX_HTTP_ACCESS_PHASE, ngx_http_phases_NGX_HTTP_LOG_PHASE,
+    ngx_http_phases_NGX_HTTP_PRECONTENT_PHASE, ngx_int_t, ngx_module_t, ngx_palloc, ngx_pnalloc, ngx_str_t, ngx_uint_t,
 };
 
 use crate::access::{ngx_http_modsecurity_access_handler, ngx_http_modsecurity_precontent_handler};
@@ -30,9 +30,9 @@ use crate::log::ngx_http_modsecurity_log_handler;
 use crate::nginx::{Log, bytes, ngx_string, pool_move};
 
 /// `NGX_CONF_OK`
-const NGX_CONF_OK: *mut c_char = ptr::null_mut();
+pub(crate) const NGX_CONF_OK: *mut c_char = ptr::null_mut();
 /// `NGX_CONF_ERROR`
-const NGX_CONF_ERROR: *mut c_char = usize::MAX as *mut c_char;
+pub(crate) const NGX_CONF_ERROR: *mut c_char = usize::MAX as *mut c_char;
 
 // ---------------------------------------------------------------------------
 // Helpers for the configuration callbacks
@@ -50,12 +50,24 @@ unsafe fn conf_main_conf(cf: *mut ngx_conf_t, module: *const ngx_module_t) -> *m
     }
 }
 
+/// `ngx_http_conf_get_module_loc_conf(cf, module)`
+///
+/// # Safety
+/// `cf` must be an HTTP configuration context.
+pub(crate) unsafe fn conf_loc_conf(cf: *mut ngx_conf_t, module: *const ngx_module_t) -> *mut c_void {
+    // SAFETY: in the http block cf->ctx is an ngx_http_conf_ctx_t.
+    unsafe {
+        let ctx = (*cf).ctx as *mut ngx_http_conf_ctx_t;
+        *(*ctx).loc_conf.add((*module).ctx_index)
+    }
+}
+
 /// Copies `s` into `pool` as a NUL terminated string (directive error
 /// messages returned to nginx; the C code returns a `strdup`ed string).
 ///
 /// # Safety
 /// `pool` must be a valid pool.
-unsafe fn pool_cstr(pool: *mut nginx_sys::ngx_pool_t, s: &str) -> *mut c_char {
+pub(crate) unsafe fn pool_cstr(pool: *mut nginx_sys::ngx_pool_t, s: &str) -> *mut c_char {
     let bytes = crate::nginx::c_str(s.as_bytes());
     let end = bytes.len();
     // SAFETY: allocates end + 1 bytes from the pool and fills them.
@@ -75,7 +87,7 @@ unsafe fn pool_cstr(pool: *mut nginx_sys::ngx_pool_t, s: &str) -> *mut c_char {
 ///
 /// # Safety
 /// `cf` must be the configuration nginx called the callback with.
-unsafe fn conf_catch_panic<T>(cf: *mut ngx_conf_t, handler: &str, on_panic: T, f: impl FnOnce() -> T) -> T {
+pub(crate) unsafe fn conf_catch_panic<T>(cf: *mut ngx_conf_t, handler: &str, on_panic: T, f: impl FnOnce() -> T) -> T {
     // SAFETY: a configuration has a log, valid while nginx configures.
     let log = unsafe { Log::new((*cf).log) };
     nginx_common::catch_panic(log, format_args!("ModSecurity: internal error in {handler}"), || on_panic, f)
@@ -245,7 +257,7 @@ unsafe extern "C" fn ngx_conf_set_tx_var(
 
 const ANY_CONF: u32 = NGX_HTTP_LOC_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_MAIN_CONF;
 
-static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 8] = [
+static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 10] = [
     ngx_command_t {
         name: ngx_string(c"modsecurity"),
         type_: (ANY_CONF | NGX_CONF_FLAG) as ngx_uint_t,
@@ -295,6 +307,24 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 8] = [
         set: Some(ngx_conf_set_tx_var),
         conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
         // The setter adds to a list, not one field.
+        offset: 0,
+        post: ptr::null_mut(),
+    },
+    ngx_command_t {
+        name: ngx_string(c"modsecurity_challenge_provider"),
+        type_: (ANY_CONF | NGX_CONF_1MORE) as ngx_uint_t,
+        set: Some(crate::challenge::ngx_conf_set_challenge_provider),
+        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
+        // The setter reads the whole configuration, not one field.
+        offset: 0,
+        post: ptr::null_mut(),
+    },
+    ngx_command_t {
+        name: ngx_string(c"modsecurity_challenge_verify"),
+        type_: (NGX_HTTP_LOC_CONF | NGX_CONF_NOARGS) as ngx_uint_t,
+        set: Some(crate::challenge::ngx_conf_set_challenge_verify),
+        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
+        // The setter sets the content handler of the location.
         offset: 0,
         post: ptr::null_mut(),
     },
@@ -486,6 +516,7 @@ unsafe fn create_conf(cf: *mut ngx_conf_t) -> *mut c_void {
         use_error_log: NGX_CONF_UNSET as ngx_flag_t,
         transaction_id: None,
         tx_vars: None,
+        challenge: None,
     };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }
@@ -530,6 +561,9 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
         // inherited one.
         if c.tx_vars.is_none() {
             c.tx_vars.clone_from(&p.tx_vars);
+        }
+        if c.challenge.is_none() {
+            c.challenge.clone_from(&p.challenge);
         }
 
         #[cfg(feature = "ddebug")]
