@@ -49,6 +49,20 @@ impl HttpsAgent {
         self.perform(uri, request).map_err(|e| e.to_string())
     }
 
+    /// The body of the response to a POST of the form `body`
+    /// (`application/x-www-form-urlencoded`), with none of the `ModSec-*`
+    /// headers: for a service that is not a rules server (the `siteverify`
+    /// of a challenge provider). An HTTP error status fails it too.
+    pub fn post_form(&self, uri: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+        let mut response = self
+            .agent
+            .post(uri)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .send(body)
+            .map_err(|e| e.to_string())?;
+        response.body_mut().read_to_vec().map_err(|e| e.to_string())
+    }
+
     fn perform(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, ureq::Error> {
         let server_id = crate::server_id::server_id();
         // `MODSECURITY_VERSION_NUM` of the C++ library: 30180100 for 3.0.18.
@@ -71,41 +85,9 @@ impl HttpsAgent {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_server::serve_once;
     use super::super::{DOWNLOAD_TIMEOUT, fetch};
     use super::*;
-
-    /// A server for one request: answers `status` with `body`, and gives
-    /// back the request it read (head and body).
-    fn serve_once(status: &str, body: Vec<u8>) -> (String, std::thread::JoinHandle<Vec<u8>>) {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/rules.conf", listener.local_addr().unwrap());
-        let status = status.to_string();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buf = [0u8; 4096];
-            // The head, then as much body as its Content-Length says.
-            loop {
-                let n = stream.read(&mut buf).unwrap();
-                request.extend_from_slice(&buf[..n]);
-                let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
-                let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
-                let length = head
-                    .lines()
-                    .find_map(|l| l.strip_prefix("content-length:"))
-                    .map_or(0, |v| v.trim().parse::<usize>().unwrap());
-                if request.len() >= end + 4 + length || n == 0 {
-                    break;
-                }
-            }
-            let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-            stream.write_all(head.as_bytes()).unwrap();
-            stream.write_all(&body).unwrap();
-            request
-        });
-        (url, server)
-    }
 
     /// A GET sends the `ModSec-*` headers and the user agent, and the
     /// whole body is kept, beyond `ureq`'s default limit of 10 MB.

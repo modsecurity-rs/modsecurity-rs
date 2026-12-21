@@ -15,6 +15,11 @@ impl HttpsAgent {
     }
 
     /// Fails: there is no client.
+    pub fn post_form(&self, _uri: &str, _body: &[u8]) -> Result<Vec<u8>, String> {
+        Err("Not compiled with HTTPS client support".to_string())
+    }
+
+    /// Fails: there is no client.
     pub fn fetch(&self, _uri: &str, _request: Request<'_>) -> Result<Vec<u8>, String> {
         Err("Not compiled with HTTPS client support".to_string())
     }

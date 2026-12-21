@@ -476,6 +476,12 @@ libfuzzy only with the `compare-libfuzzy` feature.
 
 Newest first. Only names of the `modsecurity` crate's public API.
 
+- 2026-12-21: `challenge::provider` (`Provider`, `Answer`, `Verdict`,
+  `Verifier`, `request_body`, `echoed_data`) and
+  `Transaction::verify_challenge_token`, `issue_challenge_pass` and
+  `challenge_lifetime`: a connector checks a challenge provider's answer
+  and gives the client a pass that `@verifyChallenge` accepts.
+
 - 2026-12-18: `Transaction::response_body_is_inspected` is false with the
   rule engine off (no rule gets the body), and
   `Transaction::response_body_limit_reached` is public.

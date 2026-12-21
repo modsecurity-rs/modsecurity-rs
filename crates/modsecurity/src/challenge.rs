@@ -14,6 +14,11 @@
 //! - `@verifyChallenge` matches such a value when the mac is right for the
 //!   client of the transaction (under any of the keys), the token is not
 //!   older than `SecChallengeLifetime`, and the work is done.
+//! - A pass, `2.<issued>.<mac>`, is for a client that a challenge provider
+//!   (Cloudflare Turnstile, hCaptcha, reCAPTCHA: [`provider`]) vouched for
+//!   instead of a proof of work: the server that checked the provider's
+//!   answer issues it ([`Transaction::issue_challenge_pass`]), and
+//!   `@verifyChallenge` matches it, with the same key, client and lifetime.
 //!
 //! The address is the client's IPv4 address, or the /64 of its IPv6
 //! address. A value copied to another client (another address or browser)
@@ -29,10 +34,14 @@ use sha2::{Digest as _, Sha256};
 
 use crate::transaction::Transaction;
 
+pub mod provider;
+
 type HmacSha256 = hmac::Hmac<Sha256>;
 
 /// The version of the token format, its first field.
 const VERSION: &str = "1";
+/// The version of a pass, its first field.
+const PASS_VERSION: &str = "2";
 /// The bytes of the mac kept in the token (128 bits).
 const MAC_LEN: usize = 16;
 /// The shortest key `SecChallengeKey` accepts, in bytes.
@@ -122,19 +131,28 @@ impl Client<'_> {
     }
 }
 
-/// The mac of a token, before it is cut to [`MAC_LEN`].
-fn mac(key: &HmacSha256, issued: i64, difficulty: u8, client: &Client<'_>) -> HmacSha256 {
+/// The HMAC of `fields` under `key`, each field with its length first:
+/// no two lists of fields give the same input.
+fn mac_of(key: &HmacSha256, fields: &[&[u8]]) -> HmacSha256 {
     let mut mac = key.clone();
-    // Each field with its length first: no two sets of fields give the
-    // same input.
-    let address = client.address_bytes();
-    let issued = issued.to_string();
-    let fields: [&[u8]; 5] = [VERSION.as_bytes(), issued.as_bytes(), &[difficulty], &address, client.user_agent];
     for field in fields {
         mac.update(&(field.len() as u32).to_be_bytes());
         mac.update(field);
     }
     mac
+}
+
+/// The mac of a token, before it is cut to [`MAC_LEN`].
+fn mac(key: &HmacSha256, issued: i64, difficulty: u8, client: &Client<'_>) -> HmacSha256 {
+    let issued = issued.to_string();
+    mac_of(key, &[VERSION.as_bytes(), issued.as_bytes(), &[difficulty], &client.address_bytes(), client.user_agent])
+}
+
+/// The mac of a pass, before it is cut to [`MAC_LEN`]. Its first field,
+/// the version, keeps it from being the mac of a token.
+fn pass_mac(key: &HmacSha256, issued: i64, client: &Client<'_>) -> HmacSha256 {
+    let issued = issued.to_string();
+    mac_of(key, &[PASS_VERSION.as_bytes(), issued.as_bytes(), &client.address_bytes(), client.user_agent])
 }
 
 /// A new token for `client`, issued at `now`.
@@ -143,10 +161,16 @@ pub(crate) fn issue(keys: &ChallengeKeys, now: i64, difficulty: u8, client: &Cli
     format!("{VERSION}.{now}.{difficulty}.{}", URL_SAFE_NO_PAD.encode(&mac[..MAC_LEN]))
 }
 
+/// A new pass for `client`, issued at `now`.
+pub(crate) fn issue_pass(keys: &ChallengeKeys, now: i64, client: &Client<'_>) -> String {
+    let mac = pass_mac(keys.signing(), now, client).finalize().into_bytes();
+    format!("{PASS_VERSION}.{now}.{}", URL_SAFE_NO_PAD.encode(&mac[..MAC_LEN]))
+}
+
 /// Why a value does not verify (for the debug log).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rejected {
-    /// Not `<token>.<nonce>` with a token of this version.
+    /// Not `<token>.<nonce>` with a token of this version, nor a pass.
     Malformed,
     /// The mac is wrong: another client, another key, or a changed token.
     Forged,
@@ -167,7 +191,62 @@ impl Rejected {
     }
 }
 
-/// Checks `value` (`<token>.<nonce>`) for `client` at `now`.
+/// A token's fields: `1.<issued>.<difficulty>.<mac>`.
+struct Token {
+    issued: i64,
+    difficulty: u8,
+    mac: Vec<u8>,
+}
+
+/// The fields of the token `text`, written as [`issue`] writes them.
+fn parse_token(text: &str) -> Result<Token, Rejected> {
+    let mut fields = text.split('.');
+    let (Some(VERSION), Some(issued), Some(difficulty), Some(mac), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Err(Rejected::Malformed);
+    };
+    // The numbers as `issue` writes them, and nothing else: the mac is
+    // computed on the value, not on the text.
+    if !is_canonical_number(issued) || !is_canonical_number(difficulty) {
+        return Err(Rejected::Malformed);
+    }
+    let issued: i64 = issued.parse().map_err(|_| Rejected::Malformed)?;
+    let difficulty: u8 = difficulty.parse().map_err(|_| Rejected::Malformed)?;
+    let mac = decode_mac(mac)?;
+    if difficulty > MAX_DIFFICULTY {
+        return Err(Rejected::Malformed);
+    }
+    Ok(Token { issued, difficulty, mac })
+}
+
+fn decode_mac(text: &str) -> Result<Vec<u8>, Rejected> {
+    match URL_SAFE_NO_PAD.decode(text) {
+        Ok(mac) if mac.len() == MAC_LEN => Ok(mac),
+        _ => Err(Rejected::Malformed),
+    }
+}
+
+/// Whether `claimed` is the mac `mac_under` computes under one of `keys`
+/// (in constant time), and `issued` is not older than `lifetime` at `now`.
+fn check_signed(
+    keys: &ChallengeKeys,
+    now: i64,
+    lifetime: u32,
+    issued: i64,
+    claimed: &[u8],
+    mac_under: impl Fn(&HmacSha256) -> HmacSha256,
+) -> Result<(), Rejected> {
+    if !keys.keys.iter().any(|key| mac_under(key).verify_truncated_left(claimed).is_ok()) {
+        return Err(Rejected::Forged);
+    }
+    if issued > now.saturating_add(CLOCK_SKEW) || now.saturating_sub(issued) > i64::from(lifetime) {
+        return Err(Rejected::Expired);
+    }
+    Ok(())
+}
+
+/// Checks `value` (`<token>.<nonce>`, or a pass) for `client` at `now`.
 pub(crate) fn verify(
     keys: &ChallengeKeys,
     now: i64,
@@ -176,40 +255,51 @@ pub(crate) fn verify(
     value: &[u8],
 ) -> Result<(), Rejected> {
     let text = std::str::from_utf8(value).map_err(|_| Rejected::Malformed)?;
-    let mut fields = text.splitn(5, '.');
-    let (Some(version), Some(issued), Some(difficulty), Some(mac_text), Some(nonce)) =
-        (fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
-    else {
+    if let Some(pass) = text.strip_prefix(PASS_VERSION).and_then(|rest| rest.strip_prefix('.')) {
+        return verify_pass(keys, now, lifetime, client, pass);
+    }
+    let Some((token, nonce)) = text.rsplit_once('.') else {
         return Err(Rejected::Malformed);
     };
-    if version != VERSION
-        || nonce.is_empty()
-        || nonce.len() > MAX_NONCE_LEN
-        || !nonce.bytes().all(|b| b.is_ascii_alphanumeric())
-        // The numbers as `issue` writes them, and nothing else: the mac is
-        // computed on the value, not on the text.
-        || !is_canonical_number(issued)
-        || !is_canonical_number(difficulty)
-    {
+    if nonce.is_empty() || nonce.len() > MAX_NONCE_LEN || !nonce.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err(Rejected::Malformed);
     }
-    let issued: i64 = issued.parse().map_err(|_| Rejected::Malformed)?;
-    let difficulty: u8 = difficulty.parse().map_err(|_| Rejected::Malformed)?;
-    let claimed = URL_SAFE_NO_PAD.decode(mac_text).map_err(|_| Rejected::Malformed)?;
-    if difficulty > MAX_DIFFICULTY || claimed.len() != MAC_LEN {
-        return Err(Rejected::Malformed);
-    }
-    // Constant-time comparison, under each key.
-    if !keys.keys.iter().any(|key| mac(key, issued, difficulty, client).verify_truncated_left(&claimed).is_ok()) {
-        return Err(Rejected::Forged);
-    }
-    if issued > now.saturating_add(CLOCK_SKEW) || now.saturating_sub(issued) > i64::from(lifetime) {
-        return Err(Rejected::Expired);
-    }
-    if leading_zero_bits(&Sha256::digest(value)) < u32::from(difficulty) {
+    let token = parse_token(token)?;
+    check_signed(keys, now, lifetime, token.issued, &token.mac, |key| {
+        mac(key, token.issued, token.difficulty, client)
+    })?;
+    if leading_zero_bits(&Sha256::digest(value)) < u32::from(token.difficulty) {
         return Err(Rejected::NoWork);
     }
     Ok(())
+}
+
+/// Checks a pass, without its version: `<issued>.<mac>`.
+fn verify_pass(keys: &ChallengeKeys, now: i64, lifetime: u32, client: &Client<'_>, pass: &str) -> Result<(), Rejected> {
+    let Some((issued, mac_text)) = pass.split_once('.') else {
+        return Err(Rejected::Malformed);
+    };
+    if !is_canonical_number(issued) {
+        return Err(Rejected::Malformed);
+    }
+    let issued: i64 = issued.parse().map_err(|_| Rejected::Malformed)?;
+    let claimed = decode_mac(mac_text)?;
+    check_signed(keys, now, lifetime, issued, &claimed, |key| pass_mac(key, issued, client))
+}
+
+/// Checks a token as it was issued, not solved (`1.<issued>.<difficulty>.<mac>`),
+/// for `client` at `now`: the page of a challenge provider sends it back
+/// with the provider's answer.
+pub(crate) fn verify_token(
+    keys: &ChallengeKeys,
+    now: i64,
+    lifetime: u32,
+    client: &Client<'_>,
+    token: &[u8],
+) -> Result<(), Rejected> {
+    let text = std::str::from_utf8(token).map_err(|_| Rejected::Malformed)?;
+    let token = parse_token(text)?;
+    check_signed(keys, now, lifetime, token.issued, &token.mac, |key| mac(key, token.issued, token.difficulty, client))
 }
 
 /// Digits without a leading zero (but `0`).
@@ -259,12 +349,49 @@ pub(crate) fn token_for(t: &Transaction<'_>) -> String {
 }
 
 /// `@verifyChallenge`: whether `value` is a token solved by the client of
-/// `t`, not expired.
+/// `t`, or a pass issued to it, not expired.
 pub(crate) fn verify_for(t: &Transaction<'_>, value: &[u8]) -> Result<(), Rejected> {
-    let lifetime = t.rules.properties.settings.challenge_lifetime.unwrap_or(DEFAULT_LIFETIME);
     let mut user_agent = Vec::new();
     let client = client_of(t, &mut user_agent);
-    verify(keys_of(t), crate::utils::system::now(), lifetime, &client, value)
+    verify(keys_of(t), crate::utils::system::now(), t.challenge_lifetime(), &client, value)
+}
+
+/// The challenge for connectors that let a challenge provider vouch for a
+/// client (see [`provider`]).
+impl Transaction<'_> {
+    /// Whether `token` is a challenge token (`CHALLENGE_TOKEN`, as issued,
+    /// not solved) of the client of this transaction, not older than
+    /// `SecChallengeLifetime`: the page of a challenge provider sends it
+    /// back with the provider's answer. The error says why not.
+    ///
+    /// The client is `REMOTE_ADDR` and the `User-Agent` header: call it
+    /// once the request headers are processed.
+    pub fn verify_challenge_token(&self, token: &[u8]) -> Result<(), &'static str> {
+        let mut user_agent = Vec::new();
+        let client = client_of(self, &mut user_agent);
+        verify_token(keys_of(self), crate::utils::system::now(), self.challenge_lifetime(), &client, token).map_err(
+            |rejected| match rejected {
+                Rejected::Malformed => "not a challenge token",
+                rejected => rejected.reason(),
+            },
+        )
+    }
+
+    /// A new pass for the client of this transaction: a value of the
+    /// cookie `msc_pass` that `@verifyChallenge` matches for
+    /// `SecChallengeLifetime`. For a client that a challenge provider
+    /// vouched for; it costs the client no proof of work.
+    pub fn issue_challenge_pass(&self) -> String {
+        let mut user_agent = Vec::new();
+        let client = client_of(self, &mut user_agent);
+        issue_pass(keys_of(self), crate::utils::system::now(), &client)
+    }
+
+    /// How long a solved challenge or a pass lasts, in seconds
+    /// (`SecChallengeLifetime`).
+    pub fn challenge_lifetime(&self) -> u32 {
+        self.rules.properties.settings.challenge_lifetime.unwrap_or(DEFAULT_LIFETIME)
+    }
 }
 
 /// Reads a `SecChallengeKey` file: its bytes without the line end, at

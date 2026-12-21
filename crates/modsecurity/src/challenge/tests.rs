@@ -160,6 +160,75 @@ fn every_key_verifies_and_the_first_signs() {
     assert_eq!(verify(&keys(&old), NOW, 3600, &c, by_rotated.as_bytes()), Err(Rejected::Forged));
 }
 
+// --- Passes and tokens as issued (challenge providers) ---------------------
+
+#[test]
+fn a_pass_verifies_for_its_client_until_it_expires() {
+    let k = keys(&[7; 32]);
+    let c = client("192.0.2.1", BROWSER);
+    let pass = issue_pass(&k, NOW, &c);
+    assert!(pass.starts_with(&format!("2.{NOW}.")), "{pass}");
+    assert_eq!(verify(&k, NOW, 3600, &c, pass.as_bytes()), Ok(()));
+    assert_eq!(verify(&k, NOW + 3600, 3600, &c, pass.as_bytes()), Ok(()));
+    assert_eq!(verify(&k, NOW + 3601, 3600, &c, pass.as_bytes()), Err(Rejected::Expired));
+    assert_eq!(verify(&k, NOW - 61, 3600, &c, pass.as_bytes()), Err(Rejected::Expired));
+    for other in [client("192.0.2.2", BROWSER), client("192.0.2.1", "curl/8.5.0")] {
+        assert_eq!(verify(&k, NOW, 3600, &other, pass.as_bytes()), Err(Rejected::Forged));
+    }
+    assert_eq!(verify(&keys(&[8; 32]), NOW, 3600, &c, pass.as_bytes()), Err(Rejected::Forged));
+}
+
+/// The mac of a token is not the mac of a pass, nor the other way round:
+/// a token given to a page (not solved) is no pass, and a pass is no
+/// solved token.
+#[test]
+fn a_token_and_a_pass_are_not_each_other() {
+    let k = keys(&[7; 32]);
+    let c = client("192.0.2.1", BROWSER);
+    let token = issue(&k, NOW, 0, &c);
+    let mac = token.rsplit_once('.').unwrap().1;
+    assert_eq!(verify(&k, NOW, 3600, &c, format!("2.{NOW}.{mac}").as_bytes()), Err(Rejected::Forged));
+    let pass = issue_pass(&k, NOW, &c);
+    let pass_mac = pass.rsplit_once('.').unwrap().1;
+    let as_token = format!("1.{NOW}.0.{pass_mac}");
+    assert_eq!(verify(&k, NOW, 3600, &c, format!("{as_token}.x").as_bytes()), Err(Rejected::Forged));
+    assert_eq!(verify_token(&k, NOW, 3600, &c, as_token.as_bytes()), Err(Rejected::Forged));
+}
+
+#[test]
+fn values_that_are_not_passes() {
+    let k = keys(&[7; 32]);
+    let c = client("192.0.2.1", BROWSER);
+    let pass = issue_pass(&k, NOW, &c);
+    let mac = pass.rsplit_once('.').unwrap().1;
+    for value in [
+        "2".to_string(),
+        "2.".to_string(),
+        format!("2.{NOW}"),
+        format!("2.{NOW}."),
+        format!("2.0{NOW}.{mac}"),
+        format!("2.{NOW}.{mac}.x"),
+        format!("2.{NOW}.{}", &mac[1..]),
+        format!("2..{NOW}.{mac}"),
+    ] {
+        assert_eq!(verify(&k, NOW, 3600, &c, value.as_bytes()), Err(Rejected::Malformed), "{value}");
+    }
+}
+
+#[test]
+fn a_token_as_issued_verifies_without_work() {
+    let k = keys(&[7; 32]);
+    let c = client("192.0.2.1", BROWSER);
+    let token = issue(&k, NOW, 18, &c);
+    assert_eq!(verify_token(&k, NOW, 3600, &c, token.as_bytes()), Ok(()));
+    assert_eq!(verify_token(&k, NOW + 3601, 3600, &c, token.as_bytes()), Err(Rejected::Expired));
+    assert_eq!(verify_token(&k, NOW, 3600, &client("192.0.2.2", BROWSER), token.as_bytes()), Err(Rejected::Forged));
+    // Solved, or a pass: not a token as issued.
+    for value in [format!("{token}.1"), issue_pass(&k, NOW, &c), String::new(), "1.2.3".to_string()] {
+        assert_eq!(verify_token(&k, NOW, 3600, &c, value.as_bytes()), Err(Rejected::Malformed), "{value}");
+    }
+}
+
 // --- On transactions -----------------------------------------------------
 
 /// A key file in a new directory.
@@ -331,4 +400,34 @@ fn generated_changes_of_a_solved_value() {
             assert_eq!(text.rsplit_once('.').unwrap().0, token, "{text}");
         }
     }
+}
+
+/// What a connector does for a challenge provider: the token of the page
+/// is checked for the client, the pass it then issues lets the client
+/// through the rules, and the lifetime is `SecChallengeLifetime`.
+#[test]
+fn a_pass_issued_on_a_transaction() {
+    let key = key_file(&[b'p'; 32]);
+    let rules = load(&format!("SecChallengeKey {key}\nSecChallengeLifetime 600\n{CHALLENGE}"));
+    let token = request(&rules, "192.0.2.1", None).1.unwrap();
+    let ms = ModSecurity::new();
+    let transaction = |address: &str| {
+        let mut t = crate::transaction::Transaction::new(&ms, &rules, None);
+        t.process_connection(address, 40000, "10.0.0.2", 443);
+        t.process_uri(b"/.msc/verify", b"POST", b"1.1");
+        t.add_request_header(b"User-Agent", BROWSER.as_bytes());
+        t.process_request_headers();
+        t
+    };
+    let t = transaction("192.0.2.1");
+    assert_eq!(t.challenge_lifetime(), 600);
+    assert_eq!(t.verify_challenge_token(token.as_bytes()), Ok(()));
+    assert_eq!(t.verify_challenge_token(solve(&token).as_bytes()), Err("not a challenge token"));
+    assert_eq!(
+        transaction("192.0.2.9").verify_challenge_token(token.as_bytes()),
+        Err("the token was not issued to this client")
+    );
+    let pass = t.issue_challenge_pass();
+    assert_eq!(request(&rules, "192.0.2.1", Some(&pass)), (None, None));
+    assert_eq!(request(&rules, "192.0.2.9", Some(&pass)).0, Some(403));
 }
