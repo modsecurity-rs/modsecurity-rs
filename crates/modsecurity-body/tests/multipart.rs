@@ -403,3 +403,32 @@ fn a_boundary_without_quotes_has_plain_characters_only() {
         assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartStrictError)), (None, &b"0"[..]), "{header}");
     }
 }
+
+/// A line that starts with `--` looks like a boundary however short it
+/// is: `--` alone, which a server that reads any line of two dashes as a
+/// delimiter ends the part at, counts for `MULTIPART_UNMATCHED_BOUNDARY`
+/// as a longer one does. It is data all the same (an SQL dump, the
+/// separator of a signature), and no strict error.
+#[test]
+fn a_short_line_of_dashes_looks_like_a_boundary() {
+    let part = "--XyZ\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x\"\r\n\r\n";
+    let unmatched = |body: String| {
+        let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
+        (String::from_utf8_lossy(flag(&cx, Flag::MultipartUnmatchedBoundary)).into_owned(), cx.error.clone())
+    };
+    for line in ["--\n", "--\r\n", "-- \n", "--\t\r\n", "--x\n", "--\tx\r\n", "-----BEGIN\r\n"] {
+        // In a part, with a boundary after it.
+        assert_eq!(unmatched(format!("{part}data\r\n{line}more\r\n--XyZ--\r\n")), ("2".into(), None), "{line:?}");
+        assert_eq!(unmatched(format!("{part}{line}more\r\n--XyZ--")), ("2".into(), None), "{line:?}");
+        // Before the first boundary.
+        assert_eq!(unmatched(format!("{line}{part}data\r\n--XyZ--\r\n")), ("1".into(), None), "{line:?}");
+    }
+    for line in ["-\n", "-\r\n", "- -\n", "\n"] {
+        assert_eq!(unmatched(format!("{part}data\r\n{line}more\r\n--XyZ--\r\n")), ("0".into(), None), "{line:?}");
+    }
+
+    let cx =
+        parse(CONTENT_TYPE, format!("{part}data\r\n--\nmore\r\n--XyZ--\r\n").as_bytes(), Uploads::default(), false);
+    assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0");
+    assert_eq!(values(&cx, Entries::FilesSizes), ["13"]);
+}

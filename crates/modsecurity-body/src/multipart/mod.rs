@@ -483,8 +483,10 @@ impl<'b> Parser<'b> {
     /// before it is finished. `Ok(false)`: it is not, or it must not be
     /// one here.
     fn boundary_line(&mut self, cx: &mut dyn Context, line: &[u8]) -> Result<bool, Refused> {
-        // Do we have something that looks like a boundary?
-        if line.len() <= 3 || !line.starts_with(b"--") {
+        // Do we have something that looks like a boundary? Any line that
+        // starts with `--`, however short: `--` alone is one that is not
+        // this body's.
+        if !line.starts_with(b"--") {
             // We do not think so. Look into the line to see if there's
             // anything there that resembles a boundary.
             if find(line, &self.delimiter).is_some() {
@@ -542,7 +544,7 @@ impl<'b> Parser<'b> {
     /// body: an error if it is the boundary in quotes or after whitespace.
     fn unmatched_boundary_line(&mut self, cx: &mut dyn Context, line: &[u8]) -> Result<bool, Refused> {
         // Check if an attempt to use quotes around the boundary was made.
-        if self.flags.boundary_quoted && line[2] == b'"' && has_at(line, 3, &self.boundary) {
+        if self.flags.boundary_quoted && has_at(line, 2, b"\"") && has_at(line, 3, &self.boundary) {
             return self.refuse(cx, 4, "Multipart: Invalid boundary (quotes).", Refused::Boundary);
         }
 

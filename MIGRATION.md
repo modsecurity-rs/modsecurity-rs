@@ -3165,6 +3165,24 @@ did not have.
   (GHSA-jc9j-wm7g-6mf3), and the case of 3.0.18 is kept in its place
   until then.
 
+- **GHSA-7q3j-r64m-8gqp, a short multipart line that starts with `--`**
+  (here too). *Before, and C++ up to 3.0.18:* a line was looked at as a
+  boundary only when it was longer than three bytes, so `--` and a line
+  feed (also `--x`, `-- `) inside a part was data and nothing was
+  noted. A server that ends a part at any line of two dashes reads what
+  follows as the headers of another part: a form field no rule had seen,
+  with `MULTIPART_UNMATCHED_BOUNDARY` at 0. *Now, as 3.0.19:* every line
+  that starts with `--` and is not this body's boundary counts for
+  `MULTIPART_UNMATCHED_BOUNDARY`, however short: 2 when it is in a part
+  and a boundary follows, 1 before the first boundary or when none
+  follows. Such a line is still data and no strict error (an SQL dump has
+  `--` lines, a mail signature starts with `-- `); the rule on
+  `MULTIPART_UNMATCHED_BOUNDARY` decides (`@eq 1` in the recommended
+  configuration lets a file with such lines through, `!@eq 0` does not).
+  Tests: `regression/request-body-parser-multipart-short-boundary-line.json`
+  (4 cases failed); `a_short_line_of_dashes_looks_like_a_boundary` (crate
+  `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
