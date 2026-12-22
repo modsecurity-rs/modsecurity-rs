@@ -3252,6 +3252,29 @@ did not have.
   `what_follows_a_value_is_the_end_or_another_parameter` (crate
   `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-m5gx-rm2g-vhx4, an RFC 2047 encoded-word in the name of a
+  multipart part** (here too). *Before, and C++ up to 3.0.18:* the name
+  `"=?UTF-8?Q?id?="` in the Content-Disposition header of a part was the
+  name of an argument like any other, and no flag was set. A server that
+  decodes encoded-words in the header (RFC 2047 does not allow one in a
+  quoted string; some do it all the same) has the argument `id`, and a
+  rule on `ARGS:id` does not see its value. *Now, as 3.0.19:* an
+  encoded-word in a value of `name` in quotes, double or single
+  (`=?charset?Q?text?=` or `?B?`, the letter in either case, anywhere in
+  the value) sets `MULTIPART_INVALID_QUOTING`, so
+  `MULTIPART_STRICT_ERROR` is 1 (rule 200003 answers 400); the debug log
+  has `Multipart: Warning: RFC 2047 encoded-word in a quoted
+  Content-Disposition name: ...` at level 4. The name is not decoded:
+  the argument keeps the name as written. A file name is not looked at
+  (.NET writes one that is not ASCII as an encoded-word, in `filename`),
+  and without quotes the value ends before the `=`, which refuses the
+  header as before. **A form with a field whose name has an
+  encoded-word in it is refused now** by that rule. Tests:
+  `regression/request-body-parser-multipart-name-encoded-word.json` (11
+  cases failed); `encoded_words` (crate `modsecurity-body`,
+  `multipart/content_disposition.rs`) and
+  `an_encoded_word_in_a_quoted_name_is_invalid_quoting` (`tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

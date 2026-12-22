@@ -35,6 +35,27 @@ fn is_plain_value_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || b"!#$%&+-.^_`|~".contains(&c)
 }
 
+/// Whether `value` has an RFC 2047 encoded-word in it:
+/// `=?charset?Q?text?=`, with `Q` or `B` in either case. The charset is
+/// what is up to the next `?` (empty too, or with a language:
+/// `utf-8*en`), and the text ends at the last `?=` of the value, which
+/// is after the `?` that follows the letter.
+fn has_encoded_word(value: &[u8]) -> bool {
+    let Some(last_end) = value.windows(2).rposition(|pair| pair == b"?=") else {
+        return false;
+    };
+    let mut starts = value.windows(2).enumerate().filter(|(_, pair)| pair == b"=?");
+    starts.any(|(start, _)| {
+        let after_charset = &value[start + 2..];
+        let Some(charset_len) = after_charset.iter().position(|&c| c == b'?') else {
+            return false;
+        };
+        // `?Q?`, and where the text starts in the value.
+        let text = start + 2 + charset_len + 3;
+        matches!(after_charset[charset_len..], [b'?', b'B' | b'b' | b'Q' | b'q', b'?', ..]) && last_end >= text
+    })
+}
+
 /// What is wrong with the name of a `filename*` under its charset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NotInCharset {
@@ -551,6 +572,22 @@ impl Parser<'_> {
             b"name" => {
                 self.validate_quotes(cx, name, &value.value, quote);
 
+                // An encoded-word is not allowed in a quoted string (RFC
+                // 2047), but some servers decode one in the name of a
+                // field, and have another name than the rules see. The
+                // file name is not looked at: .NET writes one that is
+                // not ASCII that way. (Without quotes the value ends at
+                // the `=` or the `?`, and the header is refused.)
+                if quote.is_some() && has_encoded_word(&value.value) {
+                    self.flags.invalid_quoting = true;
+                    ms_dbg!(
+                        cx,
+                        4,
+                        "Multipart: Warning: RFC 2047 encoded-word in a quoted Content-Disposition name: {}.",
+                        String::from_utf8_lossy(&value.value)
+                    );
+                }
+
                 // A second name refuses the header, and is not a name of
                 // the body (`MULTIPART_NAME`).
                 if let Some(previous) = &part.name {
@@ -630,6 +667,44 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encoded_words() {
+        for value in [
+            "=?UTF-8?Q?id?=",
+            "=?utf-8?q?id?=",
+            "=?utf-8?b?aWQ=?=",
+            "=?UTF-8?B?aWQ=?=",
+            "=?utf-8*en?Q?id?=",
+            "user=?utf-8?Q?id?=x",
+            // The first `=?` starts none, the second does.
+            "=?x?= =?utf-8?Q?id?=",
+            // An empty charset, and an empty text.
+            "=??Q??=",
+            "=?utf-8?Q??=",
+            // The end is the last `?=`, whatever is between.
+            "=?utf-8?Q?a b?c?=",
+        ] {
+            assert!(has_encoded_word(value.as_bytes()), "{value}");
+        }
+        for value in [
+            "",
+            "id",
+            "=?",
+            "?=",
+            "=?x?=",
+            "=?utf-8?X?id?=",
+            "=?utf-8?Qx?=",
+            "=?utf-8?Q?id",
+            // The `?` of the encoding is not the one of the end.
+            "=?utf-8?Q?=",
+            "a?=b=?utf-8",
+            "a?=b=?utf-8?Q?id",
+            "?=?Q?",
+        ] {
+            assert!(!has_encoded_word(value.as_bytes()), "{value}");
+        }
+    }
 
     #[test]
     fn the_charsets_of_filename_star() {

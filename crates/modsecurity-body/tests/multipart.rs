@@ -581,3 +581,33 @@ fn what_follows_a_value_is_the_end_or_another_parameter() {
     assert!(cx.error.as_deref().is_some_and(|error| error.contains("(-3): missing parameter after ';'")));
     assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1");
 }
+
+/// An RFC 2047 encoded-word in the name of a part in quotes: a server
+/// that decodes it has another name.
+#[test]
+fn an_encoded_word_in_a_quoted_name_is_invalid_quoting() {
+    for disposition in [
+        "form-data; name=\"=?UTF-8?Q?id?=\"",
+        "form-data; name='=?utf-8?b?aWQ=?='",
+        "form-data; name=\"user=?utf-8?Q?id?=x\"; filename=\"a.txt\"",
+    ] {
+        let cx = part_with(disposition);
+        assert_eq!(cx.error, None, "{disposition}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{disposition}");
+        assert!(cx.text().contains("RFC 2047 encoded-word in a quoted Content-Disposition name: "), "{disposition}");
+        // The name is the one written.
+        assert!(values(&cx, Entries::MultipartName)[0].contains("=?"), "{disposition}");
+    }
+    // What is not one, and one in a file name (as .NET writes a name
+    // that is not ASCII).
+    for disposition in [
+        "form-data; name=\"=?x?=\"",
+        "form-data; name=\"=?utf-8?Q?id\"",
+        "form-data; name=\"f\"; filename=\"=?utf-8?B?w6lhLnR4dA==?=\"",
+    ] {
+        assert!(!invalid_quoting_of(disposition), "{disposition}");
+    }
+    // Without quotes the value ends before the `=`: the header is refused.
+    let cx = part_with("form-data; name==?UTF-8?Q?id?=");
+    assert!(cx.error.as_deref().is_some_and(|error| error.contains("(-12): expected ';' after parameter value")));
+}
