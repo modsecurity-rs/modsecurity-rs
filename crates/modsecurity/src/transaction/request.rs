@@ -157,6 +157,18 @@ impl Transaction<'_> {
         self.vars.offset = off + (given - blanks) + 1;
     }
 
+    /// Sets `SERVER_NAME` to `host`, the host the server chose its virtual
+    /// server by, for a server that knows it. It is not always the `Host`
+    /// header: a request line with an absolute URI (`GET http://host/
+    /// HTTP/1.1`) names the host, and the server ignores the header (RFC
+    /// 9112, section 3.2.2). To be called after the request headers were
+    /// added; the place of the value in the request stays the one of the
+    /// `Host` header.
+    pub fn set_server_name(&mut self, host: &[u8]) {
+        let offset = self.vars.server_name.offset();
+        self.vars.server_name.set(&server_name(host), offset);
+    }
+
     /// Phase 2: parses the request body with its body processor and runs
     /// the request body rules. Without access to the body
     /// (`SecRequestBodyAccess Off`) the rules of the phase still run, on
@@ -725,6 +737,19 @@ mod tests {
         assert_eq!(t.vars.reqbody_processor.value(), b"URLENCODED");
         assert_eq!(t.vars.request_cookies.resolve_first(b"b").as_deref(), Some(&b"2"[..]));
         assert_eq!(t.vars.server_name.value(), b"example.com");
+    }
+
+    /// A server that serves the host of the request line says so.
+    #[test]
+    fn the_server_names_the_host_it_serves() {
+        let ms = crate::ModSecurity::new();
+        let rules = crate::RulesBuilder::new().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.add_request_header(b"Host", b"public.test");
+        let at = t.vars.server_name.offset();
+        t.set_server_name(b"Admin.Test:8080");
+        assert_eq!((t.vars.server_name.value(), t.vars.server_name.offset()), (&b"admin.test"[..], at));
+        assert_eq!(t.vars.request_headers.resolve_first(b"host").as_deref(), Some(&b"public.test"[..]));
     }
 
     /// `SERVER_NAME` is the host as the server reads it: `Admin.Example.COM.`

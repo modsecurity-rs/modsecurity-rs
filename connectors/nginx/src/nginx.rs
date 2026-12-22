@@ -366,16 +366,21 @@ impl<'r> Request<'r> {
     /// one, or else the `server_name` of the server (`_` in the default
     /// configuration); `None` when both are empty.
     pub fn host_name(&self) -> Option<&'r [u8]> {
-        // SAFETY: the request's headers and the server's configuration
-        // outlive the request.
-        unsafe {
-            let r = self.as_ptr();
-            if (*r).headers_in.server.len > 0 {
-                return Some(bytes(&(*r).headers_in.server));
-            }
-            let server_name = &(*self.core_srv_conf()).server_name;
-            (server_name.len > 0).then(|| bytes(server_name))
-        }
+        self.host().or_else(|| {
+            // SAFETY: the server's configuration outlives the request.
+            let server_name = unsafe { bytes(&(*self.core_srv_conf()).server_name) };
+            (!server_name.is_empty()).then_some(server_name)
+        })
+    }
+
+    /// The host nginx chose the virtual server by (`$host`, when the
+    /// request names one): the one of the request line when that is an
+    /// absolute URI, or else the one of the `Host` header; in lower case,
+    /// without the port.
+    pub fn host(&self) -> Option<&'r [u8]> {
+        // SAFETY: a read of a valid request, whose headers outlive it.
+        let host = unsafe { bytes(&(*self.as_ptr()).headers_in.server) };
+        (!host.is_empty()).then_some(host)
     }
 
     /// The HTTP version as ModSecurity takes it (`1.1`).

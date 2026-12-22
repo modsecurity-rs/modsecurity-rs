@@ -495,6 +495,10 @@ libfuzzy only with the `compare-libfuzzy` feature.
 
 Newest first. Only names of the `modsecurity` crate's public API.
 
+- 2026-12-22: `Transaction::set_server_name`: a server that knows which
+  host it serves the request for says so (`SERVER_NAME`), when that is
+  not the `Host` header.
+
 - 2026-12-21: `challenge::Level` and
   `Transaction::offer_interactive_challenge`: the level of a challenge,
   and a connector with a challenge provider says so.

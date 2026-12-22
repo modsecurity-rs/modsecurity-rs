@@ -62,6 +62,8 @@ SecRule REQUEST_URI "@beginsWith /lax-carry/" "id:7,phase:1,pass,nolog,setvar:tx
 SecRule REQUEST_HEADERS:X-Count "@rx ." "id:8,phase:1,pass,log,msg:'counted'"
 SecRule REQUEST_FILENAME "@streq /" "id:9,phase:1,deny,status:418,chain"
 SecRule ARGS_GET:root "@streq deny"
+SecRule SERVER_NAME "@streq named.test" "id:10,phase:1,deny,status:403,chain"
+SecRule ARGS_GET:server "@streq deny"
 RULES
 
 access_module=${ACCESS_MODULE_SO:+load_module $ACCESS_MODULE_SO;}

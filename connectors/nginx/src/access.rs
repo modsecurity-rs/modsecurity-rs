@@ -91,6 +91,12 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
         ctx.transaction.add_request_header(b"Host", authority);
     }
     request.for_each_header_in(|name, value| ctx.transaction.add_request_header(name, value));
+    // `GET http://admin.test/ HTTP/1.1` with `Host: public.test` is a
+    // request to admin.test: nginx takes the host of the request line and
+    // ignores the header. `SERVER_NAME` is the host nginx serves.
+    if let Some(host) = request.host() {
+        ctx.transaction.set_server_name(host);
+    }
 
     ctx.transaction.process_request_headers();
     // Also while nginx serves an `error_page`: the page of an error nginx

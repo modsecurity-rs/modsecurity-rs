@@ -276,6 +276,17 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   rules get `/?a=b`, what nginx serves, as with ModSecurity-nginx 1.0.6.
   Checked by `test/nginx/bypass.sh` ("absolute URI without a path").
 
+- **`SERVER_NAME` is the host nginx serves.** *C module (and here until
+  now):* `SERVER_NAME` came from the `Host` header. For a request line
+  with an absolute URI (`GET http://admin.test/ HTTP/1.1`) nginx takes
+  the host of the request line and ignores the header (RFC 9112, section
+  3.2.2): with `Host: public.test`, the server of `admin.test` answered
+  and the rules saw `SERVER_NAME` `public.test`. A rule that denies by
+  the name of the server was passed that way. *Here:* `SERVER_NAME` is
+  the host nginx chose the server by (`$host`, when the request names
+  one). `REQUEST_HEADERS:Host` is still the header as sent. Checked by
+  `test/nginx/bypass.sh` ("absolute URI, another Host header").
+
 - **The page of an intervention of phase 3 is not inspected
   (2026-12-18).** *Before (the C module was not tried for it):* an
   intervention of phases 1 and 2 ends the inspection, and the page nginx answers with (its own,
