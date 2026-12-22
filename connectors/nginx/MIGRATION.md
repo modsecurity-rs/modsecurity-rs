@@ -615,6 +615,16 @@ fixed:
   have. Tests: "txid-nogroup", "txid-group", "txvar-group: the capture of
   the location" (6 cases).
 
+- **A `post_action` pass has the HTTP version of the request.** *C
+  module up to 1.0.5, and before:* nginx makes the request of a
+  `post_action` pass an HTTP/0.9 one (it sends no response). A
+  transaction that starts in that pass, after a location that did not
+  inspect the request (`modsecurity off`, a `return`), had
+  `REQUEST_PROTOCOL` as `HTTP/0.9`: a rule that refuses that version
+  (CRS 920430) denied every such pass. *Now:* in a `post_action` pass
+  the version is read from the request line, as nginx read it. Test:
+  "pa-return: the rules see the HTTP version of the client".
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

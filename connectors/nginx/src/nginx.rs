@@ -451,15 +451,37 @@ impl<'r> Request<'r> {
         // SAFETY: reads of a valid request, whose request line outlives it.
         unsafe {
             let r = self.as_ptr();
-            match (*r).http_version as u32 {
+            // The version as it is in the request line (`HTTP/1.1`; nginx
+            // writes `HTTP/2.0` and `HTTP/3.0` there itself): its digits
+            // and the dot, without the blanks nginx lets follow them.
+            let written = bytes(&(*r).http_protocol).strip_prefix(b"HTTP/").map(|version| {
+                let len = version.iter().take_while(|c| c.is_ascii_digit() || **c == b'.').count();
+                &version[..len]
+            });
+            // nginx makes the request of a `post_action` pass an HTTP/0.9
+            // one, to send no response: the version is still the one the
+            // client used, which is read from the request line as nginx
+            // read it. (A transaction that starts in that pass, after a
+            // location that did not inspect the request, had
+            // `REQUEST_PROTOCOL` as `HTTP/0.9`, and a rule that refuses
+            // that version refused every such pass.)
+            let number = match written {
+                Some(written) if (*r).post_action() != 0 => {
+                    let mut parts = written.splitn(2, |&c| c == b'.').map(|digits| {
+                        let digits = digits.iter().filter(|c| c.is_ascii_digit());
+                        digits.fold(0u32, |n, c| n.saturating_mul(10).saturating_add(u32::from(c - b'0')))
+                    });
+                    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+                    major.saturating_mul(1000).saturating_add(minor)
+                }
+                _ => (*r).http_version as u32,
+            };
+            match number {
                 NGX_HTTP_VERSION_9 => b"0.9",
                 NGX_HTTP_VERSION_10 => b"1.0",
                 NGX_HTTP_VERSION_11 => b"1.1",
                 NGX_HTTP_VERSION_20 => b"2.0",
-                _ => {
-                    let p = bytes(&(*r).http_protocol);
-                    if p.len() > 5 && p.starts_with(b"HTTP/") { &p[5..] } else { b"1.0" }
-                }
+                _ => written.filter(|written| !written.is_empty()).unwrap_or(b"1.0"),
             }
         }
     }

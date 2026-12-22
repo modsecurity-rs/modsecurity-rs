@@ -65,6 +65,8 @@ SecRule ARGS_GET:root "@streq deny"
 SecRule SERVER_NAME "@streq named.test" "id:10,phase:1,deny,status:403,chain"
 SecRule ARGS_GET:server "@streq deny"
 SecRule REQUEST_HEADERS:X-Deny3 "@streq 1" "id:12,phase:3,deny,status:403"
+SecRule REQUEST_HEADERS:X-Proto "@streq 1.1" "id:11,phase:1,deny,status:403,chain"
+SecRule REQUEST_PROTOCOL "!@streq HTTP/1.1"
 RULES
 
 access_module=${ACCESS_MODULE_SO:+load_module $ACCESS_MODULE_SO;}
@@ -157,6 +159,10 @@ http {
         location = /mirror-sink { internal; proxy_pass http://be/mirror-sink\$is_args\$args; }
         location /post-action/ { post_action /post-action-sink; proxy_pass http://be; }
         location = /post-action-sink { internal; proxy_pass http://be/post-action-sink\$is_args\$args; }
+        # A post_action after a location that did not inspect the request:
+        # the transaction starts in that pass.
+        location /pa-return/ { post_action /post-action-sink; return 204; }
+        location /pa-off/ { modsecurity off; post_action /post-action-sink; proxy_pass http://be; }
         location /accel/ { proxy_pass http://be; }
         location /internal/ { internal; proxy_pass http://be; }
 

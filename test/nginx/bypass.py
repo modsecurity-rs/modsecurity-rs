@@ -1049,6 +1049,22 @@ def captures_cases(run):
             run.report(f"{prefix}: the capture of the location{name}", ok, f"status {response.status}, the backend got {seen}")
 
 
+def post_action_cases(run, has_access_module):
+    """A `post_action` pass that starts the transaction: the location of
+    the request did not inspect it (a `return`, `modsecurity off`). The
+    request is the client's, with its HTTP version (nginx makes the pass
+    an HTTP/0.9 request), and a deny ends the pass in every phase."""
+    def sink(token):
+        return [line for line in run.seen(token) if "post-action-sink" in line]
+
+    token = run.token()
+    exchange(run.port, get("pa-return", "x", token))
+    run.report("pa-return: the post_action gets the request (control)", len(sink(token)) == 1, f"the backend got {run.seen(token)}")
+    token = run.token()
+    exchange(run.port, get("pa-return", "x", token, headers=[("X-Proto", "1.1")]))
+    run.report("pa-return: the rules see the HTTP version of the client", len(sink(token)) == 1, f"the backend got {run.seen(token)}")
+
+
 def main():
     if sys.argv[1] == "backend":
         Server(("127.0.0.1", int(sys.argv[2])), Backend).serve_forever()
@@ -1063,6 +1079,7 @@ def main():
     deny_page_cases(run)
     after_the_end_cases(run)
     captures_cases(run)
+    post_action_cases(run, "has-access-module" in sys.argv[4:])
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:
         print(f"FAIL   {name}: listed as known to fail, but no check has this name")
