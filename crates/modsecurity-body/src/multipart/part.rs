@@ -120,11 +120,20 @@ impl Part {
 
     /// The file name of the part: the one of `filename*` where there is
     /// one, which takes precedence (RFC 6266), or the one of `filename`.
-    /// `None` when the part has no file name that is not empty: it is a
-    /// form field then, as the file input of a browser that nothing was
-    /// chosen for (`filename=""`).
+    /// `None` when the part has no file name that is not empty.
     pub(super) fn file_name(&self) -> Option<&Located> {
         [&self.filename_star, &self.filename].into_iter().flatten().find(|name| !name.value.is_empty())
+    }
+
+    /// Whether the headers say the part is a file: a `filename` that is
+    /// not empty. An empty one is the file input of a browser that
+    /// nothing was chosen for (`filename=""`), a form field. `filename*`
+    /// alone is one too: RFC 7578 does not allow the parameter in
+    /// `multipart/form-data`, and a server that does not know it (PHP,
+    /// python-multipart) reads the content of such a part as the value of
+    /// a field, which the rules on the arguments must see.
+    pub(super) fn has_file_name(&self) -> bool {
+        self.filename.as_ref().is_some_and(|name| !name.value.is_empty())
     }
 }
 
@@ -205,8 +214,7 @@ impl Parser<'_> {
             return self.refuse_header(cx, "Multipart: Invalid Content-Disposition header (filename).");
         }
 
-        // A file name is what makes a part a file.
-        if part.file_name().is_some() {
+        if part.has_file_name() {
             part.kind = PartKind::File { tmp_file: None };
         }
 

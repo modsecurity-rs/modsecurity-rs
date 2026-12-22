@@ -3032,6 +3032,25 @@ did not have.
   cases passed before), `json::reader::tests::tree_and_errors`
   (modsecurity-body).
 
+- **GHSA-6vc5-6jv2-23c5, a multipart part with `filename*` and no
+  `filename`** (here too). *Before, and C++ up to 3.0.18:* `filename*`
+  alone made the part a file: `name="q"; filename*=utf-8''x.txt` put the
+  content of the part in no argument, and a server that only knows
+  `filename` (PHP, python-multipart; RFC 7578 does not allow `filename*`
+  in `multipart/form-data`) reads that content as the value of the form
+  field `q`, which no rule on `ARGS` had seen. *Now, as 3.0.19:* only a
+  `filename` that is not empty makes a part a file. A part with
+  `filename*` and without one (no `filename`, or `filename=""`; also an
+  empty `filename*`) is a form field: its content is in `ARGS` and
+  `ARGS_POST` and counts for `SecRequestBodyNoFilesLimit`, and
+  `MULTIPART_INVALID_PART` and `MULTIPART_STRICT_ERROR` are 1 (rule
+  200003 answers 400). `MULTIPART_FILENAME` still has the name of
+  `filename*`; `FILES`, `FILES_NAMES`, `FILES_SIZES` and the other
+  `FILES_*` variables no longer have an entry for such a part. Tests:
+  `regression/request-body-parser-multipart-filename-star.json` (8 cases
+  failed); `filename_star_alone_does_not_make_a_file` (crate
+  `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

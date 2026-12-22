@@ -268,9 +268,23 @@ impl Parser<'_> {
             }
         }
 
+        // `filename*` without a `filename` that makes the part a file: the
+        // part is a form field here, and not one a client sends. The
+        // warning names the part and not the file name, which is decoded
+        // and may have line breaks in it.
+        let name = part.name();
+        if part.filename_star.is_some() && !part.has_file_name() {
+            self.flags.invalid_part = true;
+            ms_dbg!(
+                cx,
+                4,
+                "Multipart: Warning: filename* without a non-empty filename in Content-Disposition, part \"{}\".",
+                String::from_utf8_lossy(name)
+            );
+        }
+
         // filename* takes precedence over filename, so we set the variable
         // accordingly
-        let name = part.name();
         if let Some(file_name) = part.file_name() {
             cx.add(Entries::MultipartFileName, name, &file_name.value, file_name.origin());
         }

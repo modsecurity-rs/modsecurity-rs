@@ -68,7 +68,7 @@ fn an_origin_is_where_the_value_is() {
         "--XyZ\r\nContent-Disposition: form-data; name=bare\r\nX-Folded: a\r\n b\r\n\r\n",
         &long,
         "\r\n--XyZ\r\nContent-Disposition: form-data; name=\"up\"; filename=\"x.txt\"\r\n\r\nfile\r\nbody\r\n",
-        "--XyZ\r\nContent-Disposition: form-data; name=\"star\"; filename*=UTF-8'en'%41b\r\n\r\ns\r\n",
+        "--XyZ\r\nContent-Disposition: form-data; name=\"star\"; filename=\"plain\"; filename*=UTF-8'en'%41b\r\n\r\ns\r\n",
         "--XyZ--\r\n",
     ]
     .concat();
@@ -188,4 +188,35 @@ fn the_disposition_and_its_parameters_are_read_in_lower_case() {
         assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{disposition}");
         assert!(!cx.added.iter().any(|a| matches!(a.entries, Entries::Args | Entries::Files)), "{disposition}");
     }
+}
+
+/// A part with `filename*` and no `filename` that is not empty is a form
+/// field, as it is for a server that does not know `filename*`: its
+/// content is an argument, and the part is flagged as invalid. The name
+/// of `filename*` is still a file name of the body.
+#[test]
+fn filename_star_alone_does_not_make_a_file() {
+    for disposition in [
+        "form-data; name=\"a\"; filename*=UTF-8''x.php",
+        "form-data; name=\"a\"; filename=\"\"; filename*=UTF-8''x.php",
+        "form-data; name=\"a\"; filename*=UTF-8''x.php; filename=\"\"",
+        "form-data; name=\"a\"; filename*=UTF-8''",
+        "form-data; name=\"a\"; filename=\"\"; filename*=UTF-8''",
+    ] {
+        let cx = part_with(disposition);
+        assert_eq!(cx.error, None, "{disposition}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{disposition}");
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{disposition}");
+        assert!(cx.added.iter().any(|a| a.entries == Entries::Args && a.key == b"a" && a.value == b"x"));
+        assert!(!cx.added.iter().any(|a| a.entries == Entries::Files), "{disposition}");
+        let file_names: Vec<_> = cx.added.iter().filter(|a| a.entries == Entries::MultipartFileName).collect();
+        assert_eq!(file_names.len(), usize::from(disposition.contains("x.php")), "{disposition}");
+        assert!(cx.text().contains("filename* without a non-empty filename in Content-Disposition, part \"a\"."));
+    }
+
+    // With a `filename`, the part is a file and nothing is wrong with it.
+    let cx = part_with("form-data; name=\"a\"; filename=\"x.php\"; filename*=UTF-8''x.php");
+    assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"0");
+    assert!(cx.added.iter().any(|a| a.entries == Entries::Files && a.key == b"a"));
+    assert!(!cx.added.iter().any(|a| a.entries == Entries::Args));
 }

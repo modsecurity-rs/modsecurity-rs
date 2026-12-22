@@ -365,7 +365,7 @@ BINARYDATA\r\n\
         let rules = new_rules();
         let ct = ct("0000");
         let body = b"--0000\r\n\
-Content-Disposition: form-data; name='a'; filename*=utf-8'en'na%20me.txt\r\n\
+Content-Disposition: form-data; name='a'; filename=\"n\"; filename*=utf-8'en'na%20me.txt\r\n\
 \r\n\
 x\r\n\
 --0000\r\n\

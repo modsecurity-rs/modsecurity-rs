@@ -12957,6 +12957,353 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @333..337 deny "deny"
   @338..348 status "status:406"
 
+## request-body-parser-multipart-filename-star.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..122 Rule
+  @49..71 target MULTIPART_INVALID_PART
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..101 t "t:none"
+  @102..105 log "log"
+  @106..110 deny "deny"
+  @111..121 status "status:400"
+
+## request-body-parser-multipart-filename-star.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..124 Rule
+  @49..60 target ARGS_POST key "q"
+  @61..76 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @78..82 id "id:1"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..107 chain "chain"
+  @108..112 deny "deny"
+  @113..123 status "status:403"
+@125..164 Rule
+  @133..141 target &FILES key "q"
+  @142..149 operator @eq raw "@eq 0" (quoted) param ["0"]
+  @151..157 t "t:none"
+  @158..163 chain "chain"
+@165..217 Rule
+  @173..193 target MULTIPART_FILENAME key "q"
+  @194..208 operator @streq raw "@streq x.txt" (quoted) param ["x.txt"]
+  @210..216 t "t:none"
+
+## request-body-parser-multipart-filename-star.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..71 Setting SecRequestBodyNoFilesLimit rest " 160" value "160" (form 0)
+@72..167 Rule
+  @80..97 target REQBODY_ERROR_MSG
+  @98..125 operator @contains raw "@contains excluding files" (quoted) param ["excluding files"]
+  @127..131 id "id:1"
+  @132..139 phase "phase:2"
+  @140..146 t "t:none"
+  @147..150 log "log"
+  @151..155 deny "deny"
+  @156..166 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
+## request-body-parser-multipart-filename-star.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..154 Rule
+  @49..62 target REQBODY_ERROR
+  @63..71 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @73..82 id "id:200002"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:400"
+  @118..153 msg: ["Failed to parse request body."]
+@155..295 Rule
+  @163..185 target MULTIPART_STRICT_ERROR
+  @186..194 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @196..205 id "id:200003"
+  @206..213 phase "phase:2"
+  @214..220 t "t:none"
+  @221..224 log "log"
+  @225..229 deny "deny"
+  @230..240 status "status:400"
+  @241..294 msg: ["Multipart request body failed strict validation"]
+@296..366 Rule
+  @304..308 target ARGS
+  @309..324 operator @contains raw "@contains 1=1" (quoted) param ["1=1"]
+  @326..330 id "id:1"
+  @331..338 phase "phase:2"
+  @339..345 t "t:none"
+  @346..349 log "log"
+  @350..354 deny "deny"
+  @355..365 status "status:403"
+
 ## request-body-parser-multipart-part-header-error.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..40 Setting SecRequestBodyAccess rest " On" word "On"
