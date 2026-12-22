@@ -438,6 +438,7 @@ no files length: 50
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name=bare'quote".
 debug[9] Multipart: Invalid quoting detected: bare'quote length 10 bytes
+debug[9] Multipart: Invalid quoting detected: unquoted name value with a character that needs quoting: bare'quote
 add MultipartName bare'quote = bare'quote @44+10
 debug[9] Multipart: Content-Disposition name: bare'quote.
 debug[9] Multipart: Added data to variable: 2

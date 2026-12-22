@@ -191,8 +191,8 @@ impl Parser<'_> {
             return self.refuse_header(cx, "Multipart: Part missing Content-Disposition header.");
         };
 
-        let filename_spaced = match self.parse_content_disposition(cx, part, &header.value, header.at) {
-            Ok(filename_spaced) => filename_spaced,
+        let spaced = match self.parse_content_disposition(cx, part, &header.value, header.at) {
+            Ok(spaced) => spaced,
             Err(invalid) => {
                 return self.refuse_header(
                     cx,
@@ -212,12 +212,12 @@ impl Parser<'_> {
 
         // Some parsers use crude methods to extract the name and filename
         // values from the C-D header. We need to check for the case where
-        // they didn't understand C-D but we did: blanks between `filename`
-        // or `filename*` and its `=`. Each of the two is looked at on its
-        // own, so the other one, or `filename=` in the value of `name`,
-        // does not hide it.
-        if filename_spaced {
-            return self.refuse_header(cx, "Multipart: Invalid Content-Disposition header (filename).");
+        // they didn't understand C-D but we did: blanks before or after
+        // the `=` of `filename`, `filename*` or `name`. Each parameter is
+        // looked at on its own, so another one, or `filename=` in the
+        // value of `name`, does not hide it.
+        if let Some(parameter) = spaced {
+            return self.refuse_header(cx, format!("Multipart: Invalid Content-Disposition header ({parameter})."));
         }
 
         if part.has_file_name() {

@@ -484,3 +484,100 @@ fn the_boundary_inside_a_line_is_an_invalid_part() {
     assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartStrictError)), (None, &b"0"[..]));
     assert_eq!(values(&cx, Entries::Args), ["b"]);
 }
+
+/// Blanks before or after the `=` of `name`, `filename` or `filename*`
+/// refuse the header: a parser that looks for `name="` or `filename=`
+/// does not see the parameter.
+#[test]
+fn blanks_around_the_equals_sign_of_a_parameter_refuse_the_header() {
+    for (disposition, parameter) in [
+        ("form-data; name= \"a\"", "name"),
+        ("form-data; name =\"a\"", "name"),
+        ("form-data; name\t=\ta", "name"),
+        ("form-data; name=\"a\"; filename= \"a.txt\"", "filename"),
+        ("form-data; name=\"a\"; filename\t=\"a.txt\"", "filename"),
+        ("form-data; name=\"a\"; filename=\"a.txt\"; filename*= UTF-8''a.txt", "filename"),
+        // Both: the one of the file name is the one named.
+        ("form-data; name = \"a\"; filename = \"a.txt\"", "filename"),
+    ] {
+        let cx = part_with(disposition);
+        let expected = format!("Multipart: Invalid Content-Disposition header ({parameter}).");
+        assert_eq!(cx.error.as_deref(), Some(&expected[..]), "{disposition}");
+    }
+    // A header without a name is refused for that.
+    let cx = part_with("form-data; filename= \"a.txt\"");
+    assert_eq!(cx.error.as_deref(), Some("Multipart: Content-Disposition header missing name field."));
+}
+
+/// The invalid quoting of a Content-Disposition header that is read to
+/// its end: the value of `MULTIPART_INVALID_QUOTING`, and the body is in
+/// no error.
+fn invalid_quoting_of(disposition: &str) -> bool {
+    let cx = part_with(disposition);
+    assert_eq!(cx.error, None, "{disposition}");
+    flag(&cx, Flag::MultipartInvalidQuoting) == b"1"
+}
+
+#[test]
+fn a_value_without_quotes_has_plain_characters_only() {
+    for value in ["a*b", "a{b", "a}b", "*", "a'b"] {
+        for disposition in [format!("form-data; name={value}"), format!("form-data; name=\"a\"; filename={value}")] {
+            let cx = part_with(&disposition);
+            assert_eq!(cx.error, None, "{disposition}");
+            assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{disposition}");
+            let parameter = if disposition.contains("filename") { "filename" } else { "name" };
+            let line = format!("unquoted {parameter} value with a character that needs quoting: {value}\n");
+            assert!(cx.text().contains(&line), "{disposition}: {}", cx.text());
+        }
+        // In double quotes, they are characters of the value.
+        assert!(!invalid_quoting_of(&format!("form-data; name=\"{}\"", value.replace('\'', ""))), "{value}");
+    }
+    assert!(!invalid_quoting_of("form-data; name=AZaz09!#$%&+-.^_`|~"));
+    assert!(!invalid_quoting_of("form-data; name=\"a\"; filename=AZaz09!#$%&+-.^_`|~"));
+}
+
+/// After the value of `name` or `filename` comes the end of the header,
+/// or `;` and another parameter; after the one of `filename`, `; ` and no
+/// other blanks.
+#[test]
+fn what_follows_a_value_is_the_end_or_another_parameter() {
+    for (disposition, invalid) in [
+        // The last value, with something after it.
+        ("form-data; name=\"a\";", true),
+        ("form-data; name=\"a\" ", true),
+        ("form-data; name=\"a\"\t;", true),
+        ("form-data; name=a;", true),
+        ("form-data; name=\"a\"; filename=\"a.txt\";", true),
+        ("form-data; name=\"a\"; filename=\"a.txt\" ", true),
+        ("form-data; name=\"a\"; filename=\"a.txt\"\t", true),
+        ("form-data; name=\"a\"; filename=\"a.txt\" ;", true),
+        ("form-data; name=\"a\"; filename=a.txt;", true),
+        ("form-data; filename=\"a.txt\"; name=\"a\" ", true),
+        // A value without quotes ends at the blank for some, at the `;`
+        // for others.
+        ("form-data; name=a ; filename=\"a.txt\"", true),
+        ("form-data; name=a\t; filename=\"a.txt\"", true),
+        ("form-data; name=a; filename=\"a.txt\"", false),
+        ("form-data; name=\"a\" ; filename=\"a.txt\"", false),
+        ("form-data; name=\"a\";filename=\"a.txt\"", false),
+        ("form-data; name=\"a\";\tfilename=\"a.txt\"", false),
+        // After a file name: `; ` only.
+        ("form-data; filename=\"a.txt\"; name=\"a\"", false),
+        ("form-data; filename=a.txt; name=a", false),
+        ("form-data; filename=\"a.txt\";name=\"a\"", true),
+        ("form-data; filename=a.txt;name=a", true),
+        ("form-data; filename=\"a.txt\";\tname=\"a\"", true),
+        ("form-data; filename=\"a.txt\" ; name=\"a\"", true),
+        ("form-data; name=\"a\"; filename=\"a.txt\";filename*=UTF-8''a.txt", true),
+        ("form-data; name=\"a\"; filename=\"a.txt\"; filename*=UTF-8''a.txt", false),
+        // `filename*` is not looked at: its value ends at the `;`.
+        ("form-data; name=\"a\"; filename=\"a.txt\"; filename*=UTF-8''a.txt;", false),
+    ] {
+        assert_eq!(invalid_quoting_of(disposition), invalid, "{disposition}");
+    }
+    // `; ` and nothing after it is a header without the parameter it
+    // announces, as before.
+    let cx = part_with("form-data; name=\"a\"; filename=\"a.txt\"; ");
+    assert!(cx.error.as_deref().is_some_and(|error| error.contains("(-3): missing parameter after ';'")));
+    assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1");
+}

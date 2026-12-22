@@ -3209,6 +3209,49 @@ did not have.
   cases failed); `the_boundary_inside_a_line_is_an_invalid_part` (crate
   `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-mm72-hhwm-8428, the syntax of the parameters of a
+  Content-Disposition part header** (here too). Servers do not agree on
+  where a parameter of the header starts and where its value ends, so a
+  header written between two readings is one part for the rules and
+  another for the application (a file read as a form field, a field with
+  another name). *Before, and C++ up to 3.0.18:* blanks were accepted
+  after the `=` of every parameter and before the `=` of `name`
+  (`name = "a"`, `filename= "a.txt"`; only blanks before the `=` of
+  `filename` and `filename*` refused the header); a value without quotes
+  could have any token character; and after a value anything that was
+  blanks, a `;` or both was accepted, at the end of the header too.
+  *Now, as 3.0.19:*
+  - Blanks before or after the `=` of `name`, `filename` or `filename*`
+    refuse the header: `REQBODY_ERROR` is 1 and the message is
+    `Multipart: Invalid Content-Disposition header (name).` or
+    `(filename).`, the latter for `filename*` too. **A request that
+    writes `name = "a"` is refused now.**
+  - A value of `name` or `filename` without quotes that has `*`, `{` or
+    `}` sets `MULTIPART_INVALID_QUOTING` (`'` did already; letters,
+    digits and ``!#$%&+-.^_`|~`` need no quotes).
+  - A value of `name` without quotes followed by a blank
+    (`name=a ; filename="b"`) sets `MULTIPART_INVALID_QUOTING`: a parser
+    that reads to the `;` has the name `a `.
+  - The last value of `name` or `filename` followed by blanks, a `;` or
+    both (`name="a";`, `filename="a.txt" `) sets
+    `MULTIPART_INVALID_QUOTING`. (`; ` at the end refuses the header as
+    before, for the parameter that is missing after it.)
+  - A value of `filename` followed by another parameter and anything but
+    `; ` between them (`filename="a.txt";name="a"`, a tab after the `;`,
+    a blank before it) sets `MULTIPART_INVALID_QUOTING`. After the value
+    of `name`, `;` with or without blanks is accepted as before.
+
+  `MULTIPART_INVALID_QUOTING` makes `MULTIPART_STRICT_ERROR` 1 (rule
+  200003 answers 400), and the parts are still read. No browser writes
+  any of these; **a client that ends the header with `;`, or writes no
+  blank after the `;` that follows a file name, is refused now** by that
+  rule. Tests: `regression/request-body-parser-multipart-cd-param-syntax.json`
+  (21 cases failed) and `request-body-parser-multipart-cd-param-after-filename.json`
+  (8 cases failed); `blanks_around_the_equals_sign_of_a_parameter_refuse_the_header`,
+  `a_value_without_quotes_has_plain_characters_only` and
+  `what_follows_a_value_is_the_end_or_another_parameter` (crate
+  `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
