@@ -2606,6 +2606,20 @@ did not have.
   `regression/action-skip-phase-scope.json`,
   `rules_set::tests::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
 
+- **GHSA-wmv5-gp2j-p998, the messages of a multiMatch rule are bounded**
+  (here too). *Before, and C++ up to 3.0.18:* a `multiMatch` rule kept
+  one message in the transaction and wrote one line to the server log
+  for every match, and the client chooses how many values match: one
+  request with many arguments made a rule log thousands of times. *Now,
+  as 3.0.19:* a rule keeps and logs at most 100 messages in a
+  transaction, then one that says `Further matches of this rule are not
+  logged (100 messages per rule).`, with the rule's tags that have no
+  macro and nothing of a match. The rules of a chain count together. The
+  other actions (`setvar`, scores) still run for every match, and rules
+  without `multiMatch` are unchanged. The audit log has the same
+  messages. Tests: `regression/action-multimatch-message-limit.json`,
+  `rule::message::tests::the_messages_of_a_multi_match_rule_are_bounded`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

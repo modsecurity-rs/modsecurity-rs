@@ -9,6 +9,11 @@ use crate::rules_set::plan::Link;
 use crate::transaction::Transaction;
 use crate::utils::string::limit_to;
 use modsecurity_transformations::{Buffers, Classes};
+use std::cmp::Ordering;
+
+/// The messages kept and logged for one `multiMatch` rule in a
+/// transaction; one more says that further matches are not logged.
+const MULTI_MATCH_MESSAGES: usize = 100;
 
 /// Evaluates `rule` with a new rule message. `chain` is the plan of the
 /// rule and of the rules chained to it. Returns whether it matched.
@@ -192,13 +197,31 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         if !logged_here {
             return;
         }
-        self.t.outcome.rule_messages.push(self.rm.clone());
-        if server_log && !self.rm.is_disruptive {
-            self.t.server_log(self.rm);
+        if point != LogPoint::EachMatch {
+            self.keep(self.rm.clone());
+            return;
         }
-        if point == LogPoint::EachMatch {
-            // The next match of the rule starts a message of its own.
-            self.rm.start_next_match();
+        // The client chooses how many values match a `multiMatch` rule,
+        // so its messages are bounded; its other actions run for every
+        // match. The messages of the rule being evaluated (of its chain:
+        // they are those of the first rule) are the last ones kept.
+        let kept = self.t.outcome.rule_messages.iter().rev().take(MULTI_MATCH_MESSAGES + 1);
+        match kept.take_while(|m| std::ptr::eq(m.rule, self.rm.rule)).count().cmp(&MULTI_MATCH_MESSAGES) {
+            Ordering::Less => self.keep(self.rm.clone()),
+            Ordering::Equal => self.keep(self.rm.further_matches_not_logged(MULTI_MATCH_MESSAGES)),
+            Ordering::Greater => {}
         }
+        // The next match of the rule starts a message of its own.
+        self.rm.start_next_match();
+    }
+
+    /// Keeps a message in the transaction, and sends it to the server log
+    /// when it goes there (the line of a rule that interrupts is the log
+    /// of the intervention).
+    fn keep(&mut self, message: RuleMessage<'a>) {
+        if message.server_logged() && !message.is_disruptive {
+            self.t.server_log(&message);
+        }
+        self.t.outcome.rule_messages.push(message);
     }
 }

@@ -156,6 +156,21 @@ impl<'r> RuleMessage<'r> {
         self.tags.clear();
     }
 
+    /// The message that stands for the further matches of a `multiMatch`
+    /// rule that has `limit` messages: it goes where they went, without
+    /// what comes from a match (the data, the value matched, the
+    /// reference, and the tags with a macro).
+    pub(crate) fn further_matches_not_logged(&self, limit: usize) -> Self {
+        let mut summary = self.clone();
+        summary.start_next_match();
+        summary.is_disruptive = self.is_disruptive;
+        summary.severity = self.severity;
+        summary.message = format!("Further matches of this rule are not logged ({limit} messages per rule).").into();
+        let fixed = self.rule.actions.tags().filter(|tag| !tag.string.contains_macro());
+        summary.tags = fixed.map(|tag| tag.string.text().into_owned()).collect();
+        summary
+    }
+
     /// The match message: `Matched "Operator ..." against variable ...`;
     /// empty when the operator did not match.
     pub fn match_message(&self) -> Vec<u8> {
@@ -662,6 +677,44 @@ mod tests {
 
         // The callback gets the messages that do not interrupt.
         assert_eq!(*seen.lock().unwrap(), [(Some(10), b"SQL in ARGS:q".to_vec(), Some(2))]);
+    }
+
+    /// A `multiMatch` rule keeps 100 messages and one that says the rest
+    /// are not logged; the rules of a chain count together; the actions
+    /// run for every match.
+    #[test]
+    fn the_messages_of_a_multi_match_rule_are_bounded() {
+        let ms = ModSecurity::new();
+        let mut rules = RulesBuilder::new();
+        rules
+            .load(
+                "SecRuleEngine On\n\
+                 SecRule ARGS \"@rx x\" \"id:1,phase:1,pass,log,multiMatch,t:none,severity:3,logdata:'%{MATCHED_VAR}',\\\n\
+                 tag:'fixed',tag:'of-%{MATCHED_VAR_NAME}',setvar:tx.n=+1\"\n\
+                 SecRule REQUEST_METHOD \"@streq GET\" \"id:2,phase:1,pass,log,chain\"\n\
+                 SecRule ARGS \"@rx x\" \"multiMatch,t:none\"\n\
+                 SecRule TX:n \"@eq 150\" \"id:3,phase:1,pass,log,msg:'all counted'\"\n",
+            )
+            .unwrap();
+        let rules = rules.build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        let uri: String = (0..150).map(|i| format!("a{i}=x&")).collect();
+        t.process_uri(format!("/?{uri}").as_bytes(), b"GET", b"1.1");
+        t.process_request_headers();
+
+        let messages = t.rule_messages();
+        let of = |id| messages.iter().filter(|m| m.rule_id() == Some(id)).collect::<Vec<_>>();
+        let (first, chain) = (of(1), of(2));
+        // The chain also has the message of its end.
+        assert_eq!((first.len(), chain.len(), of(3).len()), (101, 102, 1));
+        let (last_match, summary) = (first[99], first[100]);
+        assert_eq!(last_match.data(), b"x");
+        assert_eq!(last_match.tags().collect::<Vec<_>>(), [&b"fixed"[..], b"of-ARGS:a99"]);
+        assert_eq!(summary.message(), b"Further matches of this rule are not logged (100 messages per rule).");
+        assert_eq!((summary.data(), summary.variable(), summary.reference()), (&b""[..], None, &b""[..]));
+        assert_eq!(summary.tags().collect::<Vec<_>>(), [&b"fixed"[..]]);
+        assert_eq!((summary.severity(), summary.server_logged()), (Some(3), true));
+        assert_eq!(chain[100].message(), summary.message());
     }
 
     /// A rule without an id or a severity has none (`None`), and 0 is an
