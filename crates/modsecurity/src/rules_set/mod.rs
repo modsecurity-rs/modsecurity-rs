@@ -399,10 +399,10 @@ mod tests {
         assert_eq!(status_of(&rules), Some(403));
     }
 
+    /// A marker before the skipping rule does not end the skip, and is not
+    /// looked for in the next phase, where it comes after rule 3.
     #[test]
-    fn a_skip_after_goes_on_to_its_marker_in_a_later_phase() {
-        // The marker is before the skipping rule: in phase 2 it comes after
-        // rule 3, which is skipped.
+    fn a_skip_after_does_not_reach_a_marker_of_a_later_phase() {
         let mut rules = RulesBuilder::new();
         rules
             .load(
@@ -413,7 +413,7 @@ mod tests {
             )
             .unwrap();
         let rules = rules.build();
-        assert_eq!(status_of(&rules), None);
+        assert_eq!(status_of(&rules), Some(403));
     }
 
     /// A merged rule set keeps the `SecDefaultAction` of the configuration

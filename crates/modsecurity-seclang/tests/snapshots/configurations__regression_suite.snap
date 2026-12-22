@@ -1770,6 +1770,281 @@ error @133: Invalid input: ;ARGS"
   @407..414 phase "phase:1"
   @415..435 setvar USER . ["score"] =+ ["5"]
 
+## action-skip-phase-scope.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..100 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..99 skipAfter "skipAfter:NO-SUCH-MARKER"
+@101..163 Rule
+  @109..113 target ARGS
+  @114..132 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @134..138 id "id:2"
+  @139..146 phase "phase:2"
+  @147..151 deny "deny"
+  @152..162 status "status:403"
+
+## action-skip-phase-scope.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..35 Setting SecDebugLogLevel rest " 9" value "9" (form 0)
+@36..119 Rule
+  @44..48 target ARGS
+  @49..68 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @70..74 id "id:1"
+  @75..82 phase "phase:1"
+  @83..87 pass "pass"
+  @88..93 nolog "nolog"
+  @94..118 skipAfter "skipAfter:NO-SUCH-MARKER"
+@120..182 Rule
+  @128..132 target ARGS
+  @133..151 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @153..157 id "id:2"
+  @158..165 phase "phase:2"
+  @166..170 deny "deny"
+  @171..181 status "status:403"
+
+## action-skip-phase-scope.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..90 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..89 skipAfter "skipAfter:1001"
+@91..150 Rule
+  @99..103 target ARGS
+  @104..121 operator @contains raw "@contains never" (quoted) param ["never"]
+  @123..130 id "id:1001"
+  @131..138 phase "phase:1"
+  @139..143 pass "pass"
+  @144..149 nolog "nolog"
+@151..213 Rule
+  @159..163 target ARGS
+  @164..182 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @184..188 id "id:2"
+  @189..196 phase "phase:2"
+  @197..201 deny "deny"
+  @202..212 status "status:403"
+
+## action-skip-phase-scope.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..79 Rule
+  @25..29 target ARGS
+  @30..48 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @50..54 id "id:2"
+  @55..62 phase "phase:2"
+  @63..67 deny "deny"
+  @68..78 status "status:403"
+@80..97 Setting SecMarker rest " EARLIER" value "EARLIER" (form 1)
+@98..174 Rule
+  @106..110 target ARGS
+  @111..130 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @132..136 id "id:1"
+  @137..144 phase "phase:1"
+  @145..149 pass "pass"
+  @150..155 nolog "nolog"
+  @156..173 skipAfter "skipAfter:EARLIER"
+
+## action-skip-phase-scope.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..82 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..81 skip "skip:5"
+@83..119 Action
+  @94..99 id "id:10"
+  @100..107 phase "phase:1"
+  @108..112 pass "pass"
+  @113..118 nolog "nolog"
+@120..182 Rule
+  @128..132 target ARGS
+  @133..151 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @153..157 id "id:2"
+  @158..165 phase "phase:2"
+  @166..170 deny "deny"
+  @171..181 status "status:403"
+
+## action-skip-phase-scope.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..100 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:2"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..99 skipAfter "skipAfter:NO-SUCH-MARKER"
+@101..141 Action
+  @112..116 id "id:3"
+  @117..124 phase "phase:3"
+  @125..129 deny "deny"
+  @130..140 status "status:403"
+
+## action-skip-phase-scope.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..89 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:2"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..88 skipAfter "skipAfter:END"
+@90..152 Rule
+  @98..102 target ARGS
+  @103..121 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @123..127 id "id:2"
+  @128..135 phase "phase:2"
+  @136..140 deny "deny"
+  @141..151 status "status:403"
+@153..166 Setting SecMarker rest " END" value "END" (form 1)
+
+## action-skip-phase-scope.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..82 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:2"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..81 skip "skip:1"
+@83..145 Rule
+  @91..95 target ARGS
+  @96..114 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @116..120 id "id:2"
+  @121..128 phase "phase:2"
+  @129..133 deny "deny"
+  @134..144 status "status:403"
+
+## action-skip-phase-scope.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..100 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:2"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..99 skipAfter "skipAfter:NO-SUCH-MARKER"
+@101..163 Rule
+  @109..113 target ARGS
+  @114..132 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @134..138 id "id:2"
+  @139..146 phase "phase:2"
+  @147..151 deny "deny"
+  @152..162 status "status:403"
+
+## action-skip-phase-scope.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..35 Setting SecDebugLogLevel rest " 9" value "9" (form 0)
+@36..124 Rule
+  @44..48 target ARGS
+  @49..68 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @70..74 id "id:1"
+  @75..82 phase "phase:1"
+  @83..87 deny "deny"
+  @88..98 status "status:403"
+  @99..123 skipAfter "skipAfter:NO-SUCH-MARKER"
+@125..160 Action
+  @136..140 id "id:5"
+  @141..148 phase "phase:5"
+  @149..153 pass "pass"
+  @154..159 nolog "nolog"
+
+## action-skip-phase-scope.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..101 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..75 allow "allow:phase"
+  @76..100 skipAfter "skipAfter:NO-SUCH-MARKER"
+@102..164 Rule
+  @110..114 target ARGS
+  @115..133 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @135..139 id "id:2"
+  @140..147 phase "phase:2"
+  @148..152 deny "deny"
+  @153..163 status "status:403"
+
+## action-skip-phase-scope.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..103 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..77 allow "allow:request"
+  @78..102 skipAfter "skipAfter:NO-SUCH-MARKER"
+@104..166 Rule
+  @112..116 target ARGS
+  @117..135 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @137..141 id "id:3"
+  @142..149 phase "phase:3"
+  @150..154 deny "deny"
+  @155..165 status "status:403"
+
+## action-skip-phase-scope.json#12
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..106 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..99 skipAfter "skipAfter:NO-SUCH-MARKER"
+  @100..105 chain "chain"
+@107..141 Rule
+  @115..119 target ARGS
+  @120..138 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  (empty action list)
+@142..204 Rule
+  @150..154 target ARGS
+  @155..173 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @175..179 id "id:2"
+  @180..187 phase "phase:2"
+  @188..192 deny "deny"
+  @193..203 status "status:403"
+
+## action-skip-phase-scope.json#13
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..91 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..68 pass "pass"
+  @69..74 nolog "nolog"
+  @75..90 skipAfter "skipAfter:LATER"
+@92..155 Rule
+  @100..104 target ARGS
+  @105..124 operator @contains raw "@contains trigger" (quoted) param ["trigger"]
+  @126..130 id "id:3"
+  @131..138 phase "phase:1"
+  @139..143 deny "deny"
+  @144..154 status "status:401"
+@156..218 Rule
+  @164..168 target ARGS
+  @169..187 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @189..193 id "id:2"
+  @194..201 phase "phase:2"
+  @202..206 deny "deny"
+  @207..217 status "status:403"
+@219..234 Setting SecMarker rest " LATER" value "LATER" (form 1)
+
 ## action-skip.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..84 Rule

@@ -1492,14 +1492,14 @@ code keeps it.
   `skipAfter:NAME` with no `SecMarker NAME` anywhere in the rule set skips
   every later rule of every phase: one mistyped marker turns off the rest
   of the rule set without a message. *Here:* the skip ends at the end of
-  the phase it started in (the debug log says so at level 9); a marker
-  that exists keeps its meaning, also when it is reached only in a later
-  phase. The configuration still loads, because nginx loads a location's
-  rules before merging those of the server, where the marker may be.
-  *Why:* a missing marker is a mistake, and the smaller skip keeps the
-  other phases inspected. Regression tests:
+  the phase it started in (the debug log says so at level 4), and so does
+  one whose marker is only before its rule or among the rules of a later
+  phase (see GHSA-h297-22wh-624q below). The configuration still loads,
+  because nginx loads a location's rules before merging those of the
+  server, where the marker may be. *Why:* a missing marker is a mistake,
+  and the smaller skip keeps the other phases inspected. Regression tests:
   `rules_set::tests::a_skip_after_without_its_marker_ends_with_the_phase`,
-  `rules_set::tests::a_skip_after_goes_on_to_its_marker_in_a_later_phase`.
+  `rules_set::tests::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
 - **A `skip` ends with its phase.** *C++:* the rules `skip:N` had not
   skipped by the end of its phase were skipped at the start of the next
   one: a phase 1 `skip:5` with two rules after it also skipped the first
@@ -2587,6 +2587,24 @@ did not have.
   (`Argument separator should be set to a single character.`). Tests:
   `regression/config-sec_argument_separator.json`,
   `setting::tests::an_argument_separator`.
+
+- **GHSA-h297-22wh-624q, skip and skipAfter end with their phase** (here
+  in part). *C++ up to 3.0.18:* a `skipAfter` whose marker was not found
+  in its phase, and what was left of a `skip`, went on in the next
+  phases: every later rule was skipped. *Here, before:* a `skip` and a
+  `skipAfter` without any marker of its name already ended with their
+  phase, but a `skipAfter` whose marker was before its rule in the
+  configuration went on into the next phase and skipped the rules up to
+  the marker there (`SecRule ... "id:2,phase:2,deny"`, `SecMarker M`,
+  `SecRule ... "id:1,phase:1,skipAfter:M"`: rule 2 was skipped). *Now,
+  as 3.0.19:* every pending `skipAfter` ends with the phase of its rule,
+  and the debug log says so at level 4 (`skipAfter: no SecMarker 'M'
+  after the rule in its phase; the skip ends with that phase.`). 3.0.19
+  also returns a warning from the load for a `skipAfter` that no
+  `SecMarker` follows; this engine does not: its C API gives a message
+  only with an error. Tests:
+  `regression/action-skip-phase-scope.json`,
+  `rules_set::tests::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
 
 ## Additions (not in C++)
 

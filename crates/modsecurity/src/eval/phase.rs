@@ -68,18 +68,18 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, t: &mut Transaction<'a>) {
         }
     }
 
-    // A `skipAfter` whose marker is in no phase list (every marker is in
-    // all of them) ends with its phase instead of skipping every later
-    // rule. Such a rule set still loads: nginx loads the rules of a
-    // location before merging those of the server, where the marker
-    // may be.
-    if let Some(name) = t.eval.marker.clone() {
-        let known =
-            plan.for_phase(phase).iter().any(|step| matches!(step, Step::Marker { name: marker } if *marker == *name));
-        if !known {
-            crate::ms_dbg!(t, 9, "No SecMarker named '{}': the skip ends with this phase.", name);
-            t.eval.marker = None;
-        }
+    // A `skipAfter` whose marker does not follow its rule skips the rest
+    // of its phase, and not the rules of the next phases up to a marker
+    // of that name there. Such a rule set still loads: nginx loads the
+    // rules of a location before merging those of the server, where the
+    // marker may be.
+    if let Some(name) = t.eval.marker.take() {
+        crate::ms_dbg!(
+            t,
+            4,
+            "skipAfter: no SecMarker '{}' after the rule in its phase; the skip ends with that phase.",
+            name
+        );
     }
 
     // `skip` counts the rules of its phase: what it did not use up ends
