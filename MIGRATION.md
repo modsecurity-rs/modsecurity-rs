@@ -2481,6 +2481,15 @@ did not have.
   white space. Tests: `unit/transformation-css-decode.json`,
   `css_decode::tests::every_newline_of_css`.
 
+- **GHSA-v36c-6mp3-f3p9, `t:removeComments`** (here too). *Before, and
+  C++ up to 3.0.18:* the value was cut at its first `--` or `#`:
+  `0 --<LF>UNION SELECT` became `0 `, and the database runs the second
+  line, which no rule after the transformation saw. *Now, as 3.0.19:* a
+  `--` or `#` comment ends at the line feed; the line feed and what
+  follows it are kept (`a -- x<LF>b` gives `a <LF>b`). A CR does not end
+  the comment. Tests: `unit/transformation-remove-comments.json`,
+  `remove_comments::tests::a_double_dash_or_hash_comment_ends_at_the_line_feed`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

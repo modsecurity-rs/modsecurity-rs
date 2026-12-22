@@ -1,5 +1,5 @@
 //! The `t:removeComments` transformation: removes `/* */` and `<!-- -->`
-//! comments, and cuts the value at `--` or `#`.
+//! comments, and the `--` and `#` comments, which end at the line feed.
 
 use modsecurity_codec::find::first_of;
 
@@ -31,8 +31,13 @@ pub fn transform(value: &mut Vec<u8>) {
                     break;
                 }
             },
-            // `--`, `#` or the end: the value is cut here.
-            Some(Mark::Cut) | None => break,
+            // The line feed that ends the comment is kept, with what
+            // follows it.
+            Some(Mark::Line) => match first_of(b"\n", &value[text..]) {
+                Some(end) => read = text + end,
+                None => break,
+            },
+            None => break,
         }
     }
     value.truncate(written);
@@ -42,8 +47,8 @@ pub fn transform(value: &mut Vec<u8>) {
 enum Mark {
     /// `/*` or `<!--`, of this length.
     Open(usize),
-    /// `--` or `#`: what follows is dropped.
-    Cut,
+    /// `--` or `#`: a comment up to the line feed.
+    Line,
 }
 
 /// The first mark at or after `from`, given the first `#` there: where it
@@ -55,11 +60,11 @@ fn next_mark(value: &[u8], from: usize, hash: Option<usize>) -> Option<(usize, M
         match &value[at..] {
             [b'/', b'*', ..] => return Some((at, Mark::Open(2))),
             [b'<', b'!', b'-', b'-', ..] => return Some((at, Mark::Open(4))),
-            [b'-', b'-', ..] => return Some((at, Mark::Cut)),
+            [b'-', b'-', ..] => return Some((at, Mark::Line)),
             _ => at += 1,
         }
     }
-    hash.map(|at| (at, Mark::Cut))
+    hash.map(|at| (at, Mark::Line))
 }
 
 /// Where the comment `text` is in ends: after its first `*/` or `-->`
@@ -116,17 +121,30 @@ mod tests {
     }
 
     #[test]
-    fn cuts_the_value_at_double_dash_or_hash() {
+    fn a_double_dash_or_hash_comment_ends_at_the_line_feed() {
         assert_eq!(RemoveComments.of(b"select 1 -- rest"), b"select 1 ");
         assert_eq!(RemoveComments.of(b"a#b"), b"a");
         assert_eq!(RemoveComments.of(b"--"), b"");
         assert_eq!(RemoveComments.of(b"#"), b"");
-        // The first of the two cuts.
         assert_eq!(RemoveComments.of(b"a#b--c"), b"a");
         assert_eq!(RemoveComments.of(b"a--b#c"), b"a");
         // Outside a comment, the dashes of `-->` are a `--`.
         assert_eq!(RemoveComments.of(b"a-->b"), b"a");
         assert_eq!(RemoveComments.of(b"a/*x*/b--c/*y*/d"), b"ab");
+        // The line feed and what follows it are kept: the database runs
+        // the next line.
+        assert_eq!(RemoveComments.of(b"0 --\nUNION SELECT"), b"0 \nUNION SELECT");
+        assert_eq!(RemoveComments.of(b"0 # x\r\nUNION SELECT"), b"0 \nUNION SELECT");
+        assert_eq!(RemoveComments.of(b"a#x\nb--y\nc"), b"a\nb\nc");
+        assert_eq!(RemoveComments.of(b"--\n\n#\n"), b"\n\n\n");
+        // A CR does not end the comment.
+        assert_eq!(RemoveComments.of(b"a--\rx\nb"), b"a\nb");
+        // A comment mark inside the line comment is part of it, and the
+        // next line is read as any text.
+        assert_eq!(RemoveComments.of(b"a -- /* x\nb */c"), b"a \nb */c");
+        assert_eq!(RemoveComments.of(b"a -- x\nb/* y */c"), b"a \nbc");
+        assert_eq!(RemoveComments.of(b"a--x\n/*b"), b"a\n ");
+        assert_eq!(RemoveComments.of(b"/*#*/a#b\n#c\nd"), b"a\n\nd");
     }
 
     #[test]
