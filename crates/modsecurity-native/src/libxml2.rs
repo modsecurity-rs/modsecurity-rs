@@ -45,10 +45,20 @@ mod ffi {
         _private: [u8; 0],
     }
 
-    /// `xmlParserInputBuffer` (opaque).
+    /// The leading members of `struct _xmlParserInputBuffer`.
     #[repr(C)]
     pub struct xmlParserInputBuffer {
-        _private: [u8; 0],
+        pub context: *mut c_void,
+        pub readcallback: *const c_void,
+        pub closecallback: *const c_void,
+        /// what decodes the input, null when it is read as it is (UTF-8)
+        pub encoder: *mut xmlCharEncodingHandler,
+    }
+
+    /// The leading member of `struct _xmlCharEncodingHandler`.
+    #[repr(C)]
+    pub struct xmlCharEncodingHandler {
+        pub name: *const c_char,
     }
 
     /// `xmlEnumeration` (opaque).
@@ -489,13 +499,33 @@ impl ParserCtxt {
 
     /// How the parse ended, with what the context knows of the input.
     fn outcome(&self, well_formed: bool, internal_subset: bool) -> Outcome {
+        /// A copy of the string at `p`, if there is one.
+        ///
+        /// # Safety
+        /// `p` must be null or a NUL terminated string.
+        unsafe fn copy(p: *const u8) -> Option<Vec<u8>> {
+            // SAFETY: guaranteed by the caller.
+            (!p.is_null()).then(|| unsafe { ffi::c_bytes(p) }.to_vec())
+        }
         // SAFETY: the context is live; its strings are null or NUL
-        // terminated, and are copied here.
-        let version = unsafe {
-            let version = (*self.as_ptr()).version;
-            (!version.is_null()).then(|| ffi::c_bytes(version).to_vec())
-        };
-        Outcome { well_formed, internal_subset, version }
+        // terminated. Its input is null or live, with a null or live
+        // buffer, whose decoder is null or live with a null or NUL
+        // terminated name.
+        unsafe {
+            let ctxt = &*self.as_ptr();
+            let buffer = ctxt.input.as_ref().and_then(|input| input.buf.as_ref());
+            let decoder = buffer.and_then(|buffer| match buffer.encoder.as_ref() {
+                Some(decoder) => copy(decoder.name.cast()),
+                None => Some(b"UTF-8".to_vec()),
+            });
+            Outcome {
+                well_formed,
+                internal_subset,
+                version: copy(ctxt.version),
+                declared_encoding: copy(ctxt.encoding),
+                decoder,
+            }
+        }
     }
 
     /// Takes the document the context built (`myDoc`), if any; the context
@@ -549,6 +579,17 @@ pub struct Outcome {
     /// when the parser did not get that far. libxml2 reads every `1.x` by
     /// the rules of XML 1.0, with a warning only.
     pub version: Option<Vec<u8>>,
+    /// The encoding that the XML declaration names, if it names one that
+    /// libxml2 has a decoder for. (When the first bytes of the input show
+    /// UTF-8 or UTF-16, libxml2 reads it so whatever the declaration
+    /// says, and this is the name of what it read.)
+    pub declared_encoding: Option<Vec<u8>>,
+    /// The name of the decoder libxml2 read the input with, `UTF-8` when
+    /// it read it as it is, without one. libxml2 takes the decoder from
+    /// the first bytes of the input (a byte order mark, or `<?xm` in
+    /// UTF-16, UCS-4 or EBCDIC), and else from the XML declaration. `None`
+    /// when the context no longer has its input.
+    pub decoder: Option<Vec<u8>>,
 }
 
 /// A push parser building a document.

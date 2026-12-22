@@ -221,6 +221,26 @@ mod tests {
         assert!(l.iter().any(|m| m == "XML: Unsupported XML version (only 1.0 is accepted)."));
     }
 
+    /// A body in an encoding that gives the ASCII bytes another meaning is
+    /// an error, and `XML` has nothing of it: libxml2 decoded it to a text
+    /// that an application reading the bytes as they are does not get.
+    #[test]
+    fn unsupported_encoding() {
+        let ms = ModSecurity::new();
+        let rules = new_rules();
+        let rules = rules.build();
+        let t = xml(&ms, &rules, br#"<?xml version="1.0" encoding="KOI-7"?><a><b>attack</b></a>"#);
+        assert_eq!(t.vars.reqbody_error.value(), b"1");
+        assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
+        assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Unsupported character encoding.");
+        assert!(xpath(&t, "//*", None).is_empty());
+        assert!(t.body.xml.as_ref().unwrap().document().is_none());
+
+        let t = xml(&ms, &rules, b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a><b>caf\xE9</b></a>");
+        assert_eq!(t.vars.reqbody_error.value(), b"0");
+        assert_eq!(xpath(&t, "/a/b", None), ["caf\u{e9}"]);
+    }
+
     /// A reference to an entity of an external subset, which is not
     /// loaded: the body is an error when its elements become arguments,
     /// since the text of the entity is in none; the arguments of the rest

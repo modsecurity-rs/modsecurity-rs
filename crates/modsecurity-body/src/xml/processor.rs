@@ -4,12 +4,15 @@ use modsecurity_codec::chars::to_hex_if_needed;
 use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
 use modsecurity_types::ms_dbg;
 
-use super::{Context, ParseXmlIntoArgs, Settings};
+use super::{Context, ParseXmlIntoArgs, Settings, encoding};
 use crate::budget::ArgumentBudget;
 
 /// The error of a body whose document type declaration has an internal
 /// subset.
 const INTERNAL_SUBSET: &str = "XML: DTD internal subset is not allowed.";
+
+/// The error of a body in an encoding that is not accepted (`encoding`).
+const UNSUPPORTED_ENCODING: &str = "XML: Unsupported character encoding.";
 
 /// The error of a body whose XML declaration gives another version than
 /// 1.0.
@@ -205,6 +208,15 @@ impl Xml {
         (xml, result)
     }
 
+    /// Forgets a document that libxml2 built by reading the body another
+    /// way than its application does (in an encoding that is not accepted,
+    /// or by the rules of another version): the rules get none, and the
+    /// operators that validate one say so.
+    fn drop_document(&mut self) {
+        self.doc = None;
+        self.well_formed = false;
+    }
+
     fn read(&mut self, cx: &mut dyn Context, settings: Settings, body: &[u8]) -> Result<(), String> {
         libxml2::allow_external_entities(settings.external_entities);
         let mode = settings.into_args;
@@ -226,15 +238,18 @@ impl Xml {
             if outcome.internal_subset {
                 return fail(cx, INTERNAL_SUBSET);
             }
+            // Before the document is looked at: a body in an encoding that
+            // is not accepted is that error, whether libxml2 could decode
+            // it or not.
+            if !encoding::is_accepted(body, &outcome) {
+                self.drop_document();
+                return fail(cx, UNSUPPORTED_ENCODING);
+            }
             if !self.well_formed {
                 return fail(cx, "XML: Failed to parse document.");
             }
             if !version_is_supported(&outcome) {
-                // The document is libxml2's reading of it, which is not
-                // the one of its version: the rules get none, and the
-                // operators that validate one say so.
-                self.doc = None;
-                self.well_formed = false;
+                self.drop_document();
                 return fail(cx, UNSUPPORTED_VERSION);
             }
         }
@@ -247,6 +262,9 @@ impl Xml {
             let ArgsHandler { budget, unresolved_entity, .. } = handler;
             if outcome.internal_subset {
                 return fail(cx, INTERNAL_SUBSET);
+            }
+            if !encoding::is_accepted(body, &outcome) {
+                return fail(cx, UNSUPPORTED_ENCODING);
             }
             if let Some(over_budget) = budget.error() {
                 return fail(cx, &format!("XML: {over_budget}"));
@@ -487,6 +505,73 @@ mod tests {
                 assert_eq!(parse(mode, body.as_bytes()).2, Err(format!("XML: Failed to parse {parser}.")), "{body}");
             }
         }
+    }
+
+    /// What libxml2 does with each encoding is what the check is given:
+    /// these are bodies it decodes, or tries to.
+    #[test]
+    fn only_encodings_that_keep_ascii_are_accepted() {
+        let refused: [&[u8]; 8] = [
+            // In KOI-7 the small Latin letters are Cyrillic capitals, in
+            // ISO646-DE `[` is a letter: the rules would not see the text
+            // that an application reading the bytes as ASCII gets.
+            br#"<?xml version="1.0" encoding="KOI-7"?><r><a>select</a></r>"#,
+            br#"<?xml version="1.0" encoding="ISO646-DE"?><r><a>a[0]</a></r>"#,
+            br#"<?xml version="1.0" encoding="Shift_JIS"?><r><a>\</a></r>"#,
+            br#"<?xml version="1.0" encoding="UTF-7"?><r><a>+ADw-</a></r>"#,
+            br#"<?xml version="1.0" encoding="IBM037"?><r><a>x</a></r>"#,
+            // UTF-16 and UCS-4 are for a body whose first bytes are in them.
+            br#"<?xml version="1.0" encoding="UTF-16"?><r><a>x</a></r>"#,
+            br#"<?xml version="1.0" encoding="UCS-4"?><r><a>x</a></r>"#,
+            // `<?xml version="1.0" encoding="IBM037"?><r/>` in EBCDIC.
+            b"\x4C\x6F\xA7\x94\x93\x40\xA5\x85\x99\xA2\x89\x96\x95\x7E\x7F\xF1\x4B\xF0\x7F\x40\x85\x95\x83\x96\x84\x89\x95\x87\x7E\x7F\xC9\xC2\xD4\xF0\xF3\xF7\x7F\x6F\x6E\x4C\x99\x61\x6E",
+        ];
+        for body in refused {
+            for mode in MODES {
+                let (_, xml, result) = parse(mode, body);
+                assert_eq!(result, Err(UNSUPPORTED_ENCODING.to_owned()), "{mode:?} {}", body.escape_ascii());
+                assert!(xml.document().is_none() && !xml.well_formed(), "{mode:?} {}", body.escape_ascii());
+            }
+        }
+        // A document that libxml2 decoded is not given to the rules, and
+        // its elements are not arguments when the document is read first.
+        let (arguments, ..) = parse(ParseXmlIntoArgs::On, refused[0]);
+        assert_eq!(arguments, []);
+
+        let mut utf16_be = vec![0xFE, 0xFF];
+        utf16_be.extend("<r><a>caf\u{e9}</a></r>".encode_utf16().flat_map(u16::to_be_bytes));
+        let ucs4: Vec<u8> = "<r><a>caf\u{e9}</a></r>".chars().flat_map(|c| u32::from(c).to_le_bytes()).collect();
+        let accepted: [&[u8]; 11] = [
+            b"<r><a>caf\xC3\xA9</a></r>",
+            b"\xEF\xBB\xBF<r><a>caf\xC3\xA9</a></r>",
+            b"<?xml version=\"1.0\" encoding=\"utf8\"?><r><a>caf\xC3\xA9</a></r>",
+            b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r><a>caf\xE9</a></r>",
+            b"<?xml version=\"1.0\" encoding=\"latin1\"?><r><a>caf\xE9</a></r>",
+            b"<?xml version=\"1.0\" encoding=\"windows-1252\"?><r><a>caf\xE9</a></r>",
+            b"<?xml version=\"1.0\" encoding=\"ISO-8859-2\"?><r><a>caf\xE9</a></r>",
+            &utf16("<r><a>caf\u{e9}</a></r>"),
+            &utf16_be,
+            &ucs4,
+            // The byte order mark decides, for libxml2 as for every other
+            // reader: what the declaration says after it is not used.
+            &utf16("<?xml version=\"1.0\" encoding=\"utf-8\"?><r><a>caf\u{e9}</a></r>"),
+        ];
+        for body in accepted {
+            for mode in MODES {
+                let (arguments, xml, result) = parse(mode, body);
+                assert_eq!(result, Ok(()), "{mode:?} {}", body.escape_ascii());
+                if mode != ParseXmlIntoArgs::Off {
+                    assert_eq!(pairs(&arguments), [("xml.r.a", "caf\u{e9}")], "{mode:?} {}", body.escape_ascii());
+                }
+                if mode != ParseXmlIntoArgs::OnlyArgs {
+                    assert_eq!(xpath(&xml, "/r/a"), ["caf\u{e9}"], "{mode:?} {}", body.escape_ascii());
+                }
+            }
+        }
+        // A name libxml2 has no decoder for is not an encoding to refuse:
+        // the body is not parsed.
+        let body = br#"<?xml version="1.0" encoding="no-such-encoding"?><r/>"#;
+        assert_eq!(parse(ParseXmlIntoArgs::Off, body).2, Err("XML: Failed to parse document.".to_owned()));
     }
 
     /// The arguments of `body`, which is well formed, in document order.

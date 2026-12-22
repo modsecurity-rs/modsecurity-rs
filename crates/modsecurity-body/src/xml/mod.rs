@@ -11,7 +11,9 @@
 //! A body whose document type declaration has an internal subset is an
 //! error, and nothing after the declaration is read: the entities and the
 //! attribute defaults declared there would reach an application that
-//! applies them, and not the rules.
+//! applies them, and not the rules. So is a body of another XML version
+//! than 1.0, which libxml2 would read as 1.0, and a body in an encoding
+//! that does not keep ASCII as it is (`encoding`).
 //!
 //! libxml2 itself is behind the safe API of `modsecurity_native::libxml2`.
 //! Without the `libxml2` feature every XML body is an error.
@@ -20,6 +22,8 @@ use modsecurity_types::DebugSink;
 
 #[cfg(not(feature = "libxml2"))]
 mod disabled;
+#[cfg(feature = "libxml2")]
+mod encoding;
 #[cfg(feature = "libxml2")]
 mod processor;
 

@@ -2975,6 +2975,37 @@ did not have.
   (modsecurity-body),
   `transaction::body::tests::xml::tests::unsupported_version`.
 
+- **GHSA-82g5-vc3j-xfr5, an XML body in an encoding that does not keep
+  ASCII** (here too). *Before, and C++ up to 3.0.18:* libxml2 decodes a
+  body in the encoding that its XML declaration names or its first bytes
+  show, with every converter of iconv, and the rules saw the decoded
+  text. In KOI-7 the small Latin letters are Cyrillic capitals, in
+  ISO646-DE `[` is `Ä`, in Shift_JIS `\` is `¥`, and a body that starts
+  in EBCDIC is read as EBCDIC: an application that reads the bytes as
+  they are (UTF-8, or the charset of the Content-Type) gets another text
+  than the rules. *Now, as 3.0.19:* such a body is a body error:
+  REQBODY_ERROR and REQBODY_PROCESSOR_ERROR are 1 with "XML parsing
+  error: XML: Unsupported character encoding.", with
+  `SecParseXmlIntoArgs` Off, On and OnlyArgs. Accepted are the encodings
+  in which every ASCII byte is its ASCII character and no other byte is
+  (UTF-8, US-ASCII, ISO-8859-1 to -11 and -13 to -16, windows-1250 to
+  -1258 and windows-874, KOI8-R, KOI8-U, TIS-620, EUC-JP, EUC-KR, EUC-CN,
+  GB2312, by their usual names), and UTF-16 and UCS-4 for a body whose
+  first bytes are in them (a byte order mark of UTF-16, or `<?` in
+  UTF-16, or `<` in UCS-4). The first bytes of the body, the encoding its
+  declaration names and the decoder libxml2 used must be of the same of
+  these three kinds; a name libxml2 has no decoder for stays the parse
+  error it was. **The document of a refused body is dropped: `XML:/*` is
+  empty**, where a rule on it saw the decoded text before, and with
+  `SecParseXmlIntoArgs On` the body gives no arguments. A configuration
+  must deny on REQBODY_ERROR (rule 200002 of
+  `modsecurity.conf-recommended`). Tests:
+  `regression/request-body-parser-xml-encoding.json`,
+  `xml::encoding::tests` and
+  `xml::processor::tests::only_encodings_that_keep_ascii_are_accepted`
+  (modsecurity-body),
+  `transaction::body::tests::xml::tests::unsupported_encoding`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

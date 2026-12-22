@@ -15208,6 +15208,273 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @348..352 deny "deny"
   @353..363 status "status:403"
 
+## request-body-parser-xml-encoding.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..169 Rule
+  @49..77 target REQUEST_HEADERS key "Content-Type"
+  @78..90 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @92..101 id "id:500080"
+  @102..109 phase "phase:1"
+  @110..116 t "t:none"
+  @117..128 t "t:lowercase"
+  @129..134 nolog "nolog"
+  @135..139 pass "pass"
+  @140..168 ctl "ctl:requestBodyProcessor=XML"
+@170..247 Rule
+  @178..191 target REQBODY_ERROR
+  @192..200 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @202..211 id "id:500470"
+  @212..219 phase "phase:2"
+  @220..226 t "t:none"
+  @227..230 log "log"
+  @231..235 deny "deny"
+  @236..246 status "status:400"
+
+## request-body-parser-xml-encoding.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..69 Setting SecParseXmlIntoArgs rest " OnlyArgs" word "OnlyArgs"
+@70..198 Rule
+  @78..106 target REQUEST_HEADERS key "Content-Type"
+  @107..119 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @121..130 id "id:500080"
+  @131..138 phase "phase:1"
+  @139..145 t "t:none"
+  @146..157 t "t:lowercase"
+  @158..163 nolog "nolog"
+  @164..168 pass "pass"
+  @169..197 ctl "ctl:requestBodyProcessor=XML"
+@199..276 Rule
+  @207..220 target REQBODY_ERROR
+  @221..229 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @231..240 id "id:500470"
+  @241..248 phase "phase:2"
+  @249..255 t "t:none"
+  @256..259 log "log"
+  @260..264 deny "deny"
+  @265..275 status "status:400"
+
+## request-body-parser-xml-encoding.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..63 Setting SecParseXmlIntoArgs rest " On" word "On"
+@64..192 Rule
+  @72..100 target REQUEST_HEADERS key "Content-Type"
+  @101..113 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @115..124 id "id:500080"
+  @125..132 phase "phase:1"
+  @133..139 t "t:none"
+  @140..151 t "t:lowercase"
+  @152..157 nolog "nolog"
+  @158..162 pass "pass"
+  @163..191 ctl "ctl:requestBodyProcessor=XML"
+@193..270 Rule
+  @201..214 target REQBODY_ERROR
+  @215..223 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @225..234 id "id:500470"
+  @235..242 phase "phase:2"
+  @243..249 t "t:none"
+  @250..253 log "log"
+  @254..258 deny "deny"
+  @259..269 status "status:400"
+
+## request-body-parser-xml-encoding.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..63 Setting SecParseXmlIntoArgs rest " On" word "On"
+@64..192 Rule
+  @72..100 target REQUEST_HEADERS key "Content-Type"
+  @101..113 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @115..124 id "id:500080"
+  @125..132 phase "phase:1"
+  @133..139 t "t:none"
+  @140..151 t "t:lowercase"
+  @152..157 nolog "nolog"
+  @158..162 pass "pass"
+  @163..191 ctl "ctl:requestBodyProcessor=XML"
+@193..308 Rule
+  @201..218 target REQBODY_ERROR_MSG
+  @219..261 operator @contains raw "@contains Unsupported character encoding" (quoted) param ["Unsupported character encoding"]
+  @263..272 id "id:500470"
+  @273..280 phase "phase:2"
+  @281..287 t "t:none"
+  @288..291 log "log"
+  @292..296 deny "deny"
+  @297..307 status "status:400"
+@309..392 Rule
+  @317..323 target XML key "/*"
+  @324..339 operator @streq raw "@streq attack" (quoted) param ["attack"]
+  @341..350 id "id:500471"
+  @351..358 phase "phase:2"
+  @359..365 t "t:none"
+  @366..369 log "log"
+  @370..374 deny "deny"
+  @375..385 status "status:403"
+  @386..391 chain "chain"
+@393..445 Rule
+  @401..420 target ARGS key "xml.order.note"
+  @421..436 operator @streq raw "@streq attack" (quoted) param ["attack"]
+  @438..444 t "t:none"
+
+## request-body-parser-xml-encoding.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..69 Setting SecParseXmlIntoArgs rest " OnlyArgs" word "OnlyArgs"
+@70..198 Rule
+  @78..106 target REQUEST_HEADERS key "Content-Type"
+  @107..119 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @121..130 id "id:500080"
+  @131..138 phase "phase:1"
+  @139..145 t "t:none"
+  @146..157 t "t:lowercase"
+  @158..163 nolog "nolog"
+  @164..168 pass "pass"
+  @169..197 ctl "ctl:requestBodyProcessor=XML"
+@199..314 Rule
+  @207..224 target REQBODY_ERROR_MSG
+  @225..267 operator @contains raw "@contains Unsupported character encoding" (quoted) param ["Unsupported character encoding"]
+  @269..278 id "id:500470"
+  @279..286 phase "phase:2"
+  @287..293 t "t:none"
+  @294..297 log "log"
+  @298..302 deny "deny"
+  @303..313 status "status:400"
+@315..405 Rule
+  @323..342 target ARGS key "xml.order.note"
+  @343..358 operator @streq raw "@streq attack" (quoted) param ["attack"]
+  @360..369 id "id:500471"
+  @370..377 phase "phase:2"
+  @378..384 t "t:none"
+  @385..388 log "log"
+  @389..393 deny "deny"
+  @394..404 status "status:403"
+
+## request-body-parser-xml-encoding.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..169 Rule
+  @49..77 target REQUEST_HEADERS key "Content-Type"
+  @78..90 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @92..101 id "id:500080"
+  @102..109 phase "phase:1"
+  @110..116 t "t:none"
+  @117..128 t "t:lowercase"
+  @129..134 nolog "nolog"
+  @135..139 pass "pass"
+  @140..168 ctl "ctl:requestBodyProcessor=XML"
+@170..285 Rule
+  @178..195 target REQBODY_ERROR_MSG
+  @196..238 operator @contains raw "@contains Unsupported character encoding" (quoted) param ["Unsupported character encoding"]
+  @240..249 id "id:500470"
+  @250..257 phase "phase:2"
+  @258..264 t "t:none"
+  @265..268 log "log"
+  @269..273 deny "deny"
+  @274..284 status "status:400"
+@286..363 Rule
+  @294..300 target XML key "/*"
+  @301..316 operator @streq raw "@streq attack" (quoted) param ["attack"]
+  @318..327 id "id:500471"
+  @328..335 phase "phase:2"
+  @336..342 t "t:none"
+  @343..346 log "log"
+  @347..351 deny "deny"
+  @352..362 status "status:403"
+
+## request-body-parser-xml-encoding.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..63 Setting SecParseXmlIntoArgs rest " On" word "On"
+@64..192 Rule
+  @72..100 target REQUEST_HEADERS key "Content-Type"
+  @101..113 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @115..124 id "id:500080"
+  @125..132 phase "phase:1"
+  @133..139 t "t:none"
+  @140..151 t "t:lowercase"
+  @152..157 nolog "nolog"
+  @158..162 pass "pass"
+  @163..191 ctl "ctl:requestBodyProcessor=XML"
+@193..270 Rule
+  @201..214 target REQBODY_ERROR
+  @215..223 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @225..234 id "id:500470"
+  @235..242 phase "phase:2"
+  @243..249 t "t:none"
+  @250..253 log "log"
+  @254..258 deny "deny"
+  @259..269 status "status:400"
+@271..354 Rule
+  @279..285 target XML key "/*"
+  @286..301 operator @streq raw "@streq attack" (quoted) param ["attack"]
+  @303..312 id "id:500471"
+  @313..320 phase "phase:2"
+  @321..327 t "t:none"
+  @328..331 log "log"
+  @332..336 deny "deny"
+  @337..347 status "status:403"
+  @348..353 chain "chain"
+@355..407 Rule
+  @363..382 target ARGS key "xml.order.note"
+  @383..398 operator @streq raw "@streq attack" (quoted) param ["attack"]
+  @400..406 t "t:none"
+
+## request-body-parser-xml-encoding.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..169 Rule
+  @49..77 target REQUEST_HEADERS key "Content-Type"
+  @78..90 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @92..101 id "id:500080"
+  @102..109 phase "phase:1"
+  @110..116 t "t:none"
+  @117..128 t "t:lowercase"
+  @129..134 nolog "nolog"
+  @135..139 pass "pass"
+  @140..168 ctl "ctl:requestBodyProcessor=XML"
+@170..247 Rule
+  @178..191 target REQBODY_ERROR
+  @192..200 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @202..211 id "id:500470"
+  @212..219 phase "phase:2"
+  @220..226 t "t:none"
+  @227..230 log "log"
+  @231..235 deny "deny"
+  @236..246 status "status:400"
+@248..325 Rule
+  @256..262 target XML key "/*"
+  @263..278 operator @streq raw "@streq attack" (quoted) param ["attack"]
+  @280..289 id "id:500471"
+  @290..297 phase "phase:2"
+  @298..304 t "t:none"
+  @305..308 log "log"
+  @309..313 deny "deny"
+  @314..324 status "status:403"
+
+## request-body-parser-xml-encoding.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..169 Rule
+  @49..77 target REQUEST_HEADERS key "Content-Type"
+  @78..90 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @92..101 id "id:500080"
+  @102..109 phase "phase:1"
+  @110..116 t "t:none"
+  @117..128 t "t:lowercase"
+  @129..134 nolog "nolog"
+  @135..139 pass "pass"
+  @140..168 ctl "ctl:requestBodyProcessor=XML"
+@170..242 Rule
+  @178..184 target XML key "/*"
+  @185..195 operator @rx raw "@rx 1234" (quoted) param ["1234"]
+  @197..206 id "id:500471"
+  @207..214 phase "phase:2"
+  @215..221 t "t:none"
+  @222..225 log "log"
+  @226..230 deny "deny"
+  @231..241 status "status:403"
+
 ## request-body-parser-xml-internal-subset.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..40 Setting SecRequestBodyAccess rest " On" word "On"
