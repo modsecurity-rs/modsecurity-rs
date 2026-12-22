@@ -6,7 +6,7 @@ this code, so the next check knows where to start.
 
 | Project | Branch | Started from | Commits checked through | Checked on | Issues read on |
 |---|---|---|---|---|---|
-| [owasp-modsecurity/ModSecurity](https://github.com/owasp-modsecurity/ModSecurity) | `v3/master` | v3.0.17 (`1ebdc390`) | `98f35453fc7e555bf7e2a1ed663e4b908bbada55` (v3.0.18, 2026-12-14) | 2026-12-15 | 2026-12-01 |
+| [owasp-modsecurity/ModSecurity](https://github.com/owasp-modsecurity/ModSecurity) | `v3/master` | v3.0.17 (`1ebdc390`) | `3e7c72a5da28805b9b39b1f08da86eebe4b48aa1` (v3.0.19, 2026-12-21) | 2026-12-22 | 2026-12-01 |
 | [owasp-modsecurity/ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx) | `master` | v1.0.4 (`28bfa42`) | `8fc992d721b82261831f986d76187aa57d84ec95` (v1.0.5, 2026-12-14) | 2026-12-15 | 2026-12-01 |
 | [libinjection/libinjection](https://github.com/libinjection/libinjection) | `main` | v4.0.3 (data and tests) | `40946c5c6a0800a6d6c77d829635e66a6353a934` (v4.0.3, 2026-11-23) | 2026-12-15 | not read |
 | [owasp-modsecurity/secrules-language-tests](https://github.com/owasp-modsecurity/secrules-language-tests) | `master` | `f73c730` | `f73c73027ef49ccf99c7911744929a71d15ff419` (2026-09-29) | 2026-12-15 | not read |
@@ -14,8 +14,9 @@ this code, so the next check knows where to start.
 What each row covers:
 
 - **ModSecurity** (`crates/`, except `crates/libinjection`). The
-  commits after v3.0.17 were checked: 37 up to 2026-12-10, and the 67 of
-  3.0.18, with its 18 security advisories. `test/test-cases/regression` and
+  commits after v3.0.17 were checked: 37 up to 2026-12-10, the 67 of
+  3.0.18, with its 18 security advisories, and the 155 of 3.0.19, with
+  its 45. `test/test-cases/regression` and
   `test/test-cases/data` are the library's of the commit in the table,
   plus this project's own files (`diff -rq` against a checkout shows
   them); `modsecurity.conf-recommended` is the library's. One case
@@ -24,9 +25,21 @@ What each row covers:
   in the rule must not crash") expects the rule `SecRule IP:/x(/` to
   load and match nothing; here it expects the configuration to be
   refused, as every selector whose regular expression does not compile
-  is (`MIGRATION.md`, "Invalid regular expressions in selectors"). What the checks
-  changed here is in `MIGRATION.md`, "Changes of the C++ library after
-  3.0.17 that are here too" and "The advisories of 3.0.18".
+  is (`MIGRATION.md`, "Invalid regular expressions in selectors"). One
+  file of 3.0.19 is not here,
+  `request-body-parser-multipart-arguments-limit.json`: one of its 16
+  cases expects `ARGS_COMBINED_SIZE` as `22.0...` in the debug log, and
+  this engine has `22` (`MIGRATION.md`, "Two sizes are whole numbers");
+  its cases are in two tests of the engine. Three things of 3.0.19 are
+  not taken, each for the owner to decide: the warnings a load returns
+  without an error (a `skipAfter` without its `SecMarker`, a setting a
+  later load changes), which the C API here has no way to give; an outer
+  blocking `SecDefaultAction` kept on a merge under an inner `pass`; and
+  the version the library reports. Two C++ tests of the library itself
+  (`test/rules_set`, `test/shared_files`) are not run: their cases are
+  unit tests here. What the checks changed here is in `MIGRATION.md`,
+  "Changes of the C++ library after 3.0.17 that are here too", "The
+  advisories of 3.0.18" and "The advisories of 3.0.19".
 - **ModSecurity-nginx** (`connectors/nginx`). Every commit after v1.0.4
   was checked: the seven before 2026-11-20 change `README.md` and
   `SECURITY.md` only; the 102 of 1.0.5, with its 12 security

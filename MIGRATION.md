@@ -2424,11 +2424,13 @@ this code did not have. The connector's are in
 
 ### The advisories of 3.0.19 (2026-12-21)
 
-libmodsecurity 3.0.19 fixes about 50 security advisories. Its regression
-and unit tests are the ones in `test/test-cases` now; 374 of the 1,736
+libmodsecurity 3.0.19 fixes 45 security advisories. Its regression and
+unit tests are the ones in `test/test-cases` now; 374 of the 1,736
 regression tests and 87 unit tests failed here before the changes below.
 Each entry says what was the same here and is fixed, or what this code
-did not have.
+did not have. One file of 3.0.19 is not in:
+`request-body-parser-multipart-arguments-limit.json` (see
+GHSA-44gg-v9jw-j7ch below).
 
 - **GHSA-wwwj-74pc-mqg6, `t:base64DecodeExt`** (here too). *Before,
   and C++ up to 3.0.18:* a `=` after the first digit of a group of four,
@@ -2525,6 +2527,7 @@ did not have.
   `regression/transformation-html-entity-decode.json`,
   `regression/transformations.json`,
   `html_entity_decode::tests::the_entities_without_a_semicolon_end_at_their_name`.
+
 - **GHSA-rgrg-m6jp-jjcg, the transformations that reported a rewritten
   value as unchanged** (not here). In C++, `t:compressWhitespace`,
   `t:cmdLine`, `t:utf8toUnicode` and `t:cssDecode` could change a value
@@ -2631,6 +2634,7 @@ did not have.
   `regression/issue-3489-inspectfile-posix.json`,
   `operators::inspect_file::tests::the_verdict_of_the_approver`,
   `no_verdict_is_a_match`.
+
 - **GHSA-vfrh-2w66-6rp2, @inspectFile and a value with a NUL byte** (here
   too). *Before, and C++ up to 3.0.18:* the approver got the value as a
   program argument, which ends at its first NUL byte, and judged only
@@ -2671,6 +2675,7 @@ did not have.
   3.0.19:* it returns one result, nil. Tests:
   `regression/misc-lua-getvar-no-value.json`,
   `lua::tests::strings_with_a_nul_byte_and_no_value`.
+
 - **GHSA-6xv7-6fhc-jqxq, Lua strings with a NUL byte** (here too).
   *Before, and C++ up to 3.0.18:* `m.setvar()` stored its value up to
   the first NUL byte (a rule on the stored value saw only the part
