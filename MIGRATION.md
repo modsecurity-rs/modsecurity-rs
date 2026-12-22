@@ -3338,6 +3338,47 @@ did not have.
   `an_origin_is_where_the_value_is` (crate `modsecurity-body`) read the
   entry by the name of the part.
 
+- **GHSA-44gg-v9jw-j7ch, the form fields of a multipart body count
+  against `SecArgumentsLimit`** (here too). *Before, and C++ up to
+  3.0.18:* the multipart parser put each form field in `ARGS` and
+  `ARGS_POST` itself, past the limit of arguments and past
+  `ARGS_COMBINED_SIZE`: a multipart body gave as many arguments as it
+  had fields, whatever `SecArgumentsLimit` says (a body of 1 MiB can
+  have 20,000 of them, each for every rule on `ARGS` to go over), and
+  `ARGS_COMBINED_SIZE` did not have them, so a rule that limits the size
+  of the arguments (CRS 920390) did not see a multipart body. *Now, as
+  3.0.19:* a form field is an argument like those of the query string
+  and of a URL-encoded body:
+  - `SecArgumentsLimit` counts it, with the arguments the request has
+    already (those of the query string come first). **A field over the
+    limit is in no `ARGS` and no `ARGS_POST`**; the fields after it are
+    tried too, and the debug log has `Skipping request argument, over
+    limit (N)` for each. Files are not arguments and take no place.
+  - When a field was left out, the rules did not see it, so the body is
+    in error: `REQBODY_ERROR` and `REQBODY_PROCESSOR_ERROR` are 1, and
+    `REQBODY_ERROR_MSG` and `REQBODY_PROCESSOR_ERROR_MSG` are
+    `SecArgumentsLimit exceeded` (the message of ModSecurity 2); rule
+    200002 of `modsecurity.conf-recommended` answers 400. An error the
+    body has already (of the parser, or of `SecRequestBodyNoFilesLimit`)
+    keeps its message. The arguments of a query string or of a
+    URL-encoded body over the limit set no error, as before; neither
+    does a multipart body of files only when the query string is over
+    the limit.
+  - `ARGS_COMBINED_SIZE` has the name and the value of each form field
+    (not the files). **A multipart form with large fields is refused
+    now by a rule that limits that size.**
+
+  Without `SecArgumentsLimit` nothing is left out. The origins of the
+  entries of `ARGS` and `ARGS_POST` are the same as before. Upstream's
+  test file for it, `request-body-parser-multipart-arguments-limit.json`,
+  is not in the regression suite: one of its 16 cases reads
+  `ARGS_COMBINED_SIZE` in the debug log as `22.000000`, where this
+  engine has `22` (see "Two sizes are whole numbers" above); the other
+  15 pass. Tests: `form_fields_count_against_the_arguments_limit` and
+  `form_fields_count_in_the_combined_size_of_the_arguments` (crate
+  `modsecurity`, `transaction/body/tests/multipart.rs`), which have
+  the cases of that file.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

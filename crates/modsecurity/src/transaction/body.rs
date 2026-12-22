@@ -125,16 +125,19 @@ impl Transaction<'_> {
     }
 
     /// Parses a `multipart/form-data` body and reports its result: an
-    /// error of the parser, or form data (the body without its files)
-    /// over `SecRequestBodyNoFilesLimit`.
+    /// error of the parser, form data (the body without its files) over
+    /// `SecRequestBodyNoFilesLimit`, or form fields over
+    /// `SecArgumentsLimit`.
     fn parse_multipart_body(&mut self) {
         let mut error = None;
         let mut no_files_length: u64 = 0;
+        let mut fields_refused = false;
         if let Some(content_type) = self.vars.request_headers.resolve_first(b"Content-Type") {
             let uploads = self.uploads();
             let parsed = self.read_request_body(|t, body| multipart::parse(t, uploads, &content_type, body));
             no_files_length = parsed.no_files_length as u64;
             error = parsed.error;
+            fields_refused = parsed.fields_refused;
             self.body.upload_files = parsed.tmp_files;
             if parsed.file_names_differ {
                 self.collections.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
@@ -145,6 +148,21 @@ impl Transaction<'_> {
         match (error, self.rules.properties.settings.request_body_no_files_limit) {
             (Some(error), _) => self.set_reqbody_result("Multipart parsing error: ", Err(error)),
             (None, Some(limit)) if no_files_length > limit => self.set_reqbody_over_no_files_limit(limit),
+            // Form fields that are in no `ARGS`: the rules did not see
+            // them, so the body is in error, for a rule on
+            // `REQBODY_ERROR` to refuse the request.
+            (None, _) if fields_refused => {
+                let limit = self.rules.properties.settings.arguments_limit.unwrap_or_default();
+                let error = "SecArgumentsLimit exceeded";
+                crate::ms_dbg!(
+                    self,
+                    4,
+                    "Request body error: {} ({}), multipart form fields were skipped",
+                    error,
+                    limit
+                );
+                self.set_reqbody_result("", Err(error.into()));
+            }
             (None, _) => self.set_reqbody_result("", Ok(())),
         }
     }
@@ -238,6 +256,13 @@ impl multipart::Context for Transaction<'_> {
         self.entries(entries).set_with_len(key, value, origin.offset, origin.length);
     }
 
+    fn add_field(&mut self, name: &[u8], value: &[u8], name_at: usize, value_at: usize) -> bool {
+        // As an argument like those of the other bodies, so the limit of
+        // arguments and `ARGS_COMBINED_SIZE` count it.
+        let base = self.multipart_body_offset();
+        self.add_argument_at(ArgumentOrigin::Multipart, name, value, base + name_at, base + value_at)
+    }
+
     fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {
         // The size comes from every file: each adds its origin.
         let origin = self.multipart_origin(at);
@@ -300,8 +325,6 @@ impl Transaction<'_> {
     fn entries(&mut self, entries: Entries) -> &mut crate::variables::multi::MultiVariable {
         let v = &mut self.vars;
         match entries {
-            Entries::Args => &mut v.args,
-            Entries::ArgsPost => &mut v.args_post,
             Entries::Files => &mut v.files,
             Entries::FilesNames => &mut v.files_names,
             Entries::FilesSizes => &mut v.files_sizes,

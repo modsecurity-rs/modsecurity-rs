@@ -76,8 +76,6 @@ pub enum Flag {
 /// The multi valued variables the parser adds entries to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entries {
-    Args,
-    ArgsPost,
     Files,
     FilesNames,
     FilesSizes,
@@ -125,6 +123,13 @@ pub trait Context: DebugSink {
     /// Adds `key` = `value` to the variable `entries`; `at` is where in
     /// the body the value is from.
     fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>);
+
+    /// Adds the form field `name` = `value` to the arguments of the
+    /// request (`ARGS` and `ARGS_POST`); `name_at` and `value_at` are
+    /// where they start in the body. `false` when the argument is not
+    /// taken, because the request has as many as it may have
+    /// (`SecArgumentsLimit`): the rules do not see the field.
+    fn add_field(&mut self, name: &[u8], value: &[u8], name_at: usize, value_at: usize) -> bool;
 
     /// Sets `FILES_COMBINED_SIZE` to `size`, the size of the files so far;
     /// the content of the last of them is at `at` in the body.
@@ -237,6 +242,9 @@ pub struct Parsed {
     /// non-ASCII name as an RFC 2047 encoded-word in `filename`) excludes
     /// it there.
     pub file_names_differ: bool,
+    /// A form field was not taken as an argument
+    /// ([`Context::add_field`]).
+    pub fields_refused: bool,
 }
 
 /// Parses `body`, a request body with the Content-Type `header`: reports
@@ -339,6 +347,8 @@ struct Parser<'b> {
     flags: Flags,
     /// A part has a `filename` and a `filename*` that are not the same.
     file_names_differ: bool,
+    /// A form field was not taken as an argument.
+    fields_refused: bool,
 }
 
 impl<'b> Parser<'b> {
@@ -362,6 +372,7 @@ impl<'b> Parser<'b> {
             is_complete: false,
             flags: Flags::default(),
             file_names_differ: false,
+            fields_refused: false,
         }
     }
 
@@ -690,7 +701,7 @@ impl<'b> Parser<'b> {
         self.report_flags(cx);
         match not_whole {
             Some(message) => self.fail_at_end(cx, message),
-            None => self.report_parts(cx),
+            None => self.fields_refused = !self.report_parts(cx),
         }
     }
 
@@ -781,9 +792,12 @@ impl<'b> Parser<'b> {
         self.is_complete = self.end_part(cx).is_ok();
     }
 
-    /// Adds the parts to the variables: form fields to `ARGS` and
-    /// `ARGS_POST`, files to the `FILES*` ones.
-    fn report_parts(&self, cx: &mut dyn Context) {
+    /// Adds the parts to the variables: form fields to the arguments,
+    /// files to the `FILES*` ones. `false` when a form field was not
+    /// taken; the ones after it are still given, each to be refused or
+    /// not.
+    fn report_parts(&self, cx: &mut dyn Context) -> bool {
+        let mut every_field_taken = true;
         let mut files_combined_size: usize = 0;
         for part in &self.parts {
             let Some(part_name) = &part.name else { continue };
@@ -791,16 +805,7 @@ impl<'b> Parser<'b> {
             let content = part.content();
             // A file has a `filename`: that is what makes it one.
             let (PartKind::File { tmp_file }, Some(file_name)) = (&part.kind, &part.filename) else {
-                let value = &self.body[content.clone()];
-                ms_dbg!(
-                    cx,
-                    4,
-                    "Adding request argument (BODY): name \"{}\", value \"{}\"",
-                    String::from_utf8_lossy(name),
-                    String::from_utf8_lossy(value)
-                );
-                cx.add(Entries::Args, name, value, content.clone());
-                cx.add(Entries::ArgsPost, name, value, content);
+                every_field_taken &= cx.add_field(name, &self.body[content.clone()], part_name.at, content.start);
                 continue;
             };
 
@@ -823,6 +828,7 @@ impl<'b> Parser<'b> {
             files_combined_size += content.len();
             cx.set_files_combined_size(files_combined_size, content);
         }
+        every_field_taken
     }
 
     /// Hands over what the parsing gave. The temporary files of the parts
@@ -864,7 +870,13 @@ impl<'b> Parser<'b> {
                 _ => {}
             }
         }
-        Parsed { error: self.error, no_files_length, tmp_files, file_names_differ: self.file_names_differ }
+        Parsed {
+            error: self.error,
+            no_files_length,
+            tmp_files,
+            file_names_differ: self.file_names_differ,
+            fields_refused: self.fields_refused,
+        }
     }
 }
 
@@ -887,6 +899,9 @@ mod tests {
     impl Context for Sizes {
         fn set(&mut self, _flag: Flag, _value: &[u8]) {}
         fn add(&mut self, _entries: Entries, _key: &[u8], _value: &[u8], _at: Range<usize>) {}
+        fn add_field(&mut self, _name: &[u8], _value: &[u8], _name_at: usize, _value_at: usize) -> bool {
+            true
+        }
         fn set_files_combined_size(&mut self, size: usize, _at: Range<usize>) {
             self.0.push(size);
         }
@@ -910,7 +925,7 @@ mod tests {
             parser.parts.push(part);
         }
         let mut cx = Sizes::default();
-        parser.report_parts(&mut cx);
+        assert!(parser.report_parts(&mut cx));
         assert_eq!(cx.0, [2_000_000_000, 4_000_000_000]);
     }
 }

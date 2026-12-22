@@ -26,10 +26,21 @@ pub struct Added {
     pub at: Range<usize>,
 }
 
+/// A form field the parser gave as an argument of the request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub name: Vec<u8>,
+    pub value: Vec<u8>,
+    /// Where in the body the name and the value start.
+    pub name_at: usize,
+    pub value_at: usize,
+}
+
 /// What the parser reported, in order.
 pub struct Recorder {
     events: RefCell<Vec<String>>,
     pub added: Vec<Added>,
+    pub fields: Vec<Field>,
     /// The flags that are set, with their values.
     pub flags: Vec<(Flag, Vec<u8>)>,
     /// The error of the body.
@@ -47,7 +58,15 @@ impl Recorder {
         let n = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("multipart-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temporary directory");
-        Recorder { events: RefCell::default(), added: Vec::new(), flags: Vec::new(), error: None, dir, broken }
+        Recorder {
+            events: RefCell::default(),
+            added: Vec::new(),
+            fields: Vec::new(),
+            flags: Vec::new(),
+            error: None,
+            dir,
+            broken,
+        }
     }
 
     fn push(&self, event: String) {
@@ -106,6 +125,12 @@ impl multipart::Context for Recorder {
     fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>) {
         self.push(format!("add {entries:?} {} = {} @{}+{}", show(key), show(value), at.start, at.len()));
         self.added.push(Added { entries, key: key.to_vec(), value: value.to_vec(), at });
+    }
+
+    fn add_field(&mut self, name: &[u8], value: &[u8], name_at: usize, value_at: usize) -> bool {
+        self.push(format!("field {} @{name_at} = {} @{value_at}", show(name), show(value)));
+        self.fields.push(Field { name: name.to_vec(), value: value.to_vec(), name_at, value_at });
+        true
     }
 
     fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {

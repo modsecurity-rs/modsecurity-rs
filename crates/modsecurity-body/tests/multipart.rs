@@ -78,9 +78,13 @@ fn an_origin_is_where_the_value_is() {
     let at = |entries, key| origins(&cx.added, body, entries, key);
 
     // A value of two lines, and one longer than the parser's buffer.
-    assert_eq!(at(Entries::Args, "quoted"), [("one\r\ntwo", "one\r\ntwo")]);
-    assert_eq!(at(Entries::ArgsPost, "quoted"), [("one\r\ntwo", "one\r\ntwo")]);
-    assert_eq!(at(Entries::Args, "bare"), [(&long[..], &long[..])]);
+    // Each is given with where its name and its value start.
+    for (name, value) in [("quoted", "one\r\ntwo"), ("bare", &long[..])] {
+        let field = cx.fields.iter().find(|field| field.name == name.as_bytes()).expect("the field");
+        assert_eq!(field.value, value.as_bytes(), "{name}");
+        assert!(body[field.name_at..].starts_with(name.as_bytes()), "{name}");
+        assert!(body[field.value_at..].starts_with(value.as_bytes()), "{name}");
+    }
 
     // A name in quotes and one without.
     assert_eq!(at(Entries::MultipartName, "quoted"), [("quoted", "quoted")]);
@@ -119,19 +123,21 @@ fn the_content_of_a_part_is_at_its_origin() {
     let mut checked = 0;
     for (name, header, body, uploads) in cases() {
         let cx = parse(&header, &body, uploads, false);
+        for field in &cx.fields {
+            assert!(body[field.value_at..].starts_with(&field.value), "{name}: {field:?}");
+            checked += 1;
+        }
         for added in &cx.added {
             let there = &body[added.at.clone()];
             match added.entries {
-                Entries::Args | Entries::ArgsPost | Entries::FilesTmpContent => {
-                    assert_eq!(added.value, there, "{name}: {added:?}")
-                }
+                Entries::FilesTmpContent => assert_eq!(added.value, there, "{name}: {added:?}"),
                 Entries::FilesSizes => assert_eq!(added.value, there.len().to_string().as_bytes(), "{name}: {added:?}"),
                 _ => continue,
             }
             checked += 1;
         }
     }
-    assert!(checked > 50, "{checked}");
+    assert!(checked > 40, "{checked}");
 }
 
 /// What the parser reports for a body of one part with the
@@ -170,7 +176,7 @@ fn a_parameter_given_twice_is_refused_also_after_an_empty_one() {
         let error = cx.error.as_deref().unwrap_or_default();
         assert!(error.contains("Invalid Content-Disposition header"), "{disposition}: {error}");
         assert_eq!(flag(&cx, Flag::MultipartDuplicatePartHeader), b"1", "{disposition}");
-        assert!(!cx.added.iter().any(|a| matches!(a.entries, Entries::Args | Entries::Files)), "{disposition}");
+        assert!(cx.fields.is_empty() && values(&cx, Entries::Files).is_empty(), "{disposition}");
     }
 
     // One of each is a part as any other: `filename` and `filename*` are
@@ -180,7 +186,7 @@ fn a_parameter_given_twice_is_refused_also_after_an_empty_one() {
     assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartDuplicatePartHeader)), (None, &b"0"[..]));
     let cx = part_with("form-data; name=\"a\"; filename=\"\"");
     assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartDuplicatePartHeader)), (None, &b"0"[..]));
-    assert!(cx.added.iter().any(|a| a.entries == Entries::Args && a.value == b"x"));
+    assert_eq!(field_values(&cx), ["x"]);
 }
 
 /// `form-data` and the names of its parameters are read in lower case
@@ -193,7 +199,7 @@ fn the_disposition_and_its_parameters_are_read_in_lower_case() {
         let error = cx.error.as_deref().unwrap_or_default();
         assert!(error.contains("Invalid Content-Disposition header"), "{disposition}: {error}");
         assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{disposition}");
-        assert!(!cx.added.iter().any(|a| matches!(a.entries, Entries::Args | Entries::Files)), "{disposition}");
+        assert!(cx.fields.is_empty() && values(&cx, Entries::Files).is_empty(), "{disposition}");
     }
 }
 
@@ -214,7 +220,7 @@ fn filename_star_alone_does_not_make_a_file() {
         assert_eq!(cx.error, None, "{disposition}");
         assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{disposition}");
         assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{disposition}");
-        assert!(cx.added.iter().any(|a| a.entries == Entries::Args && a.key == b"a" && a.value == b"x"));
+        assert_eq!((&cx.fields[0].name[..], &cx.fields[0].value[..]), (&b"a"[..], &b"x"[..]), "{disposition}");
         assert!(!cx.added.iter().any(|a| a.entries == Entries::Files), "{disposition}");
         let file_names: Vec<_> = cx.added.iter().filter(|a| a.entries == Entries::MultipartFileName).collect();
         assert_eq!(file_names.len(), usize::from(disposition.contains("x.php")), "{disposition}");
@@ -225,7 +231,12 @@ fn filename_star_alone_does_not_make_a_file() {
     let cx = part_with("form-data; name=\"a\"; filename=\"x.php\"; filename*=UTF-8''x.php");
     assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"0");
     assert!(cx.added.iter().any(|a| a.entries == Entries::Files && a.key == b"a"));
-    assert!(!cx.added.iter().any(|a| a.entries == Entries::Args));
+    assert!(cx.fields.is_empty());
+}
+
+/// The values of the form fields that `cx` was given, as text.
+fn field_values(cx: &Recorder) -> Vec<String> {
+    cx.fields.iter().map(|field| String::from_utf8_lossy(&field.value).into_owned()).collect()
 }
 
 /// The entries of `entries` that `cx` has, as text.
@@ -324,7 +335,7 @@ fn the_language_of_filename_star_is_a_language_tag() {
         let error = cx.error.as_deref().unwrap_or_default();
         assert!(error.contains("(-17): filename*: invalid language or closing quote not found"), "{language}: {error}");
         assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{language}");
-        assert!(values(&cx, Entries::Files).is_empty() && values(&cx, Entries::Args).is_empty(), "{language}");
+        assert!(values(&cx, Entries::Files).is_empty() && cx.fields.is_empty(), "{language}");
     }
     for language in ["", "en", "de-CH-1996", "zh-Hant-TW", "x-1"] {
         let cx = part_with(&format!("form-data; name=\"a\"; filename=\"a.txt\"; filename*=UTF-8'{language}'a.txt"));
@@ -365,8 +376,8 @@ fn a_part_that_is_a_multipart_body_is_invalid() {
             "{text}"
         );
         assert!(text.contains("debug[4] Multipart: Warning: nested multipart part not inspected."), "{text}");
-        let entries = if disposition == file { Entries::FilesSizes } else { Entries::Args };
-        assert_eq!(values(&cx, entries).len(), 1, "{content_type}");
+        let (files, fields) = if disposition == file { (1, 0) } else { (0, 1) };
+        assert_eq!((values(&cx, Entries::FilesSizes).len(), cx.fields.len()), (files, fields), "{content_type}");
     }
 
     for content_type in ["Content-Type: text/plain", "Content-Type: application/x-multipart", "Content-Type:"] {
@@ -389,7 +400,7 @@ fn a_boundary_without_quotes_has_plain_characters_only() {
         assert_eq!(cx.error, None, "{boundary}");
         assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{boundary}");
         assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{boundary}");
-        assert_eq!(values(&cx, Entries::Args), ["1"], "{boundary}");
+        assert_eq!(field_values(&cx), ["1"], "{boundary}");
         assert!(cx.text().contains("Multipart: Invalid boundary in C-T (character that needs quoting)."));
     }
     // In quotes, they are characters of the boundary.
@@ -484,7 +495,7 @@ fn the_boundary_inside_a_line_is_an_invalid_part() {
         false,
     );
     assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartStrictError)), (None, &b"0"[..]));
-    assert_eq!(values(&cx, Entries::Args), ["b"]);
+    assert_eq!(field_values(&cx), ["b"]);
 }
 
 /// Blanks before or after the `=` of `name`, `filename` or `filename*`

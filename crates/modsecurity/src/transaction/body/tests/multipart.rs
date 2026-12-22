@@ -34,6 +34,7 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::{log, new_rules, run};
     use crate::instance::ModSecurity;
+    use crate::transaction::Transaction;
 
     fn ct(boundary: &str) -> Vec<u8> {
         format!("multipart/form-data; boundary={}", boundary).into_bytes()
@@ -397,6 +398,132 @@ y\r\n\
         t.vars.multipart_part_headers.resolve(&mut l);
         let headers: Vec<_> = l.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect();
         assert!(headers.contains(&"Content-Disposition: form-data; name=\"b\\\"c\"".to_string()), "{:?}", headers);
+    }
+
+    /// A body of the parts `(name, file name, content)`: a part with a
+    /// file name is a file, one without is a form field.
+    fn form(parts: &[(&str, Option<&str>, &str)]) -> Vec<u8> {
+        let mut body = String::new();
+        for (name, file_name, content) in parts {
+            let file_name = file_name.map(|file_name| format!("; filename=\"{file_name}\"")).unwrap_or_default();
+            body +=
+                &format!("--0000\r\nContent-Disposition: form-data; name=\"{name}\"{file_name}\r\n\r\n{content}\r\n");
+        }
+        (body + "--0000--\r\n").into_bytes()
+    }
+
+    /// Runs the request of `uri` with the multipart body `body` under
+    /// `SecArgumentsLimit` `limit`, and gives the transaction and the
+    /// debug log to `check`.
+    fn with_arguments_limit(
+        uri: &[u8],
+        limit: u32,
+        no_files_limit: Option<u64>,
+        body: &[u8],
+        check: impl FnOnce(&Transaction<'_>, &[String]),
+    ) {
+        let ms = ModSecurity::new();
+        let mut rules = new_rules();
+        rules.properties.settings.arguments_limit = Some(limit);
+        rules.properties.settings.request_body_no_files_limit = no_files_limit;
+        let rules = rules.build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_connection("200.249.12.31", 123, "200.249.12.31", 80);
+        t.process_uri(uri, b"POST", b"1.1");
+        t.add_request_header(b"Content-Type", &ct("0000"));
+        t.process_request_headers();
+        t.append_request_body(body);
+        t.process_request_body();
+        check(&t, &log(&rules));
+    }
+
+    /// The names of the entries of `ARGS_POST`.
+    fn args_post(t: &Transaction<'_>) -> Vec<String> {
+        t.vars.args_post.iter().map(|(key, _)| String::from_utf8_lossy(key).into_owned()).collect()
+    }
+
+    /// The form fields of a multipart body are arguments like those of
+    /// the query string and of a URL-encoded body: `SecArgumentsLimit`
+    /// counts them, with the ones the request has already. A field over
+    /// the limit is in no `ARGS`, and the body is in error for it: the
+    /// rules did not see the field.
+    #[test]
+    fn form_fields_count_against_the_arguments_limit() {
+        const SKIPPED: &[u8] = b"SecArgumentsLimit exceeded";
+        let fields = |names: &[&str]| form(&Vec::from_iter(names.iter().map(|name| (*name, None, "v"))));
+
+        // One more than the limit: the last one is left out.
+        with_arguments_limit(b"/", 3, None, &fields(&["a", "b", "c", "d"]), |t, log| {
+            assert_eq!((t.vars.args.len(), args_post(t)), (3, vec!["a".to_string(), "b".into(), "c".into()]));
+            assert_eq!((t.vars.reqbody_error.value(), t.vars.reqbody_processor_error.value()), (&b"1"[..], &b"1"[..]));
+            assert_eq!(
+                (t.vars.reqbody_error_msg.value(), t.vars.reqbody_processor_error_msg.value()),
+                (SKIPPED, SKIPPED)
+            );
+            // Nothing is wrong with the body itself.
+            assert_eq!(t.vars.multipart_strict_error.value(), b"0");
+            assert!(log.iter().any(|line| line == "Skipping request argument, over limit (3)"), "{log:?}");
+            let line = "Request body error: SecArgumentsLimit exceeded (3), multipart form fields were skipped";
+            assert!(log.iter().any(|logged| logged == line), "{log:?}");
+        });
+
+        // As many as the limit: all are kept, and nothing is wrong.
+        with_arguments_limit(b"/", 3, None, &fields(&["a", "b", "c"]), |t, _| {
+            assert_eq!(args_post(t).len(), 3);
+            assert_eq!((t.vars.reqbody_error.value(), t.vars.reqbody_processor_error.value()), (&b"0"[..], &b"0"[..]));
+        });
+
+        // Each field of a repeated name is one argument.
+        with_arguments_limit(b"/", 2, None, &fields(&["a", "a", "a"]), |t, _| {
+            assert_eq!(args_post(t), ["a", "a"]);
+            assert_eq!(t.vars.reqbody_error_msg.value(), SKIPPED);
+        });
+
+        // The arguments of the query string are counted first.
+        with_arguments_limit(b"/?q=1", 3, None, &fields(&["a", "b", "c"]), |t, _| {
+            assert_eq!((t.vars.args_get.len(), args_post(t)), (1, vec!["a".to_string(), "b".into()]));
+            assert_eq!(t.vars.reqbody_error_msg.value(), SKIPPED);
+        });
+        with_arguments_limit(b"/?q=1&r=2", 2, None, &fields(&["c"]), |t, _| {
+            assert_eq!((t.vars.args_get.len(), args_post(t).len()), (2, 0));
+            assert_eq!(t.vars.reqbody_error_msg.value(), SKIPPED);
+        });
+
+        // Files are no arguments: they take no place, and a body of
+        // files only is in no error when the query string is over the
+        // limit.
+        let body = form(&[("f1", Some("a.txt"), "x"), ("f2", Some("b.txt"), "y"), ("x", None, "v")]);
+        with_arguments_limit(b"/", 1, None, &body, |t, _| {
+            assert_eq!((args_post(t), t.vars.files.len()), (vec!["x".to_string()], 2));
+            assert_eq!(t.vars.reqbody_error.value(), b"0");
+        });
+        with_arguments_limit(b"/?q=1&r=2&s=3", 2, None, &form(&[("f1", Some("a.txt"), "x")]), |t, log| {
+            assert_eq!((t.vars.args.len(), t.vars.files.len()), (2, 1));
+            assert_eq!(t.vars.reqbody_error.value(), b"0");
+            assert!(log.iter().any(|line| line == "Skipping request argument, over limit (2)"), "{log:?}");
+        });
+
+        // An error the body has already keeps its message.
+        with_arguments_limit(b"/", 2, Some(2), &fields(&["a", "b", "c"]), |t, _| {
+            assert_eq!(t.vars.reqbody_error.value(), b"1");
+            assert_eq!(
+                t.vars.reqbody_error_msg.value(),
+                b"Request body excluding files is bigger than the maximum expected."
+            );
+        });
+    }
+
+    /// `ARGS_COMBINED_SIZE` has the names and the values of the form
+    /// fields of a multipart body, and not its files.
+    #[test]
+    fn form_fields_count_in_the_combined_size_of_the_arguments() {
+        let body = form(&[("name", None, "test"), ("name2", None, "test2"), ("f1", Some("a.txt"), "file data")]);
+        with_arguments_limit(b"/?ab=cd", 100, None, &body, |t, log| {
+            // `ab` and `cd`, then 4 + 4 and 5 + 5.
+            assert_eq!(t.vars.args_combined_size.value(), b"22");
+            let line = "Adding request argument (BODY): name \"name2\", value \"test2\"";
+            assert!(log.iter().any(|logged| logged == line), "{log:?}");
+        });
     }
 
     /// A `filename` and a `filename*` that are not the same set

@@ -1,6 +1,6 @@
 //! The request arguments (`ARGS`, `ARGS_GET`, `ARGS_POST`), as the query
-//! string, a URL-encoded form body and the JSON and XML body processors add
-//! them.
+//! string, a URL-encoded form body, the form fields of a multipart body
+//! and the JSON and XML body processors add them.
 
 use super::Transaction;
 use crate::rules_set::Rules;
@@ -10,13 +10,15 @@ use modsecurity_codec::url::decode_form;
 
 /// Where an argument comes from. Every argument is in `ARGS`; those of
 /// the query string are also in `ARGS_GET`, those of a URL-encoded form
-/// body in `ARGS_POST`.
+/// body and the form fields of a multipart body in `ARGS_POST`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArgumentOrigin {
     /// The query string.
     Get,
     /// A URL-encoded form body.
     Post,
+    /// A form field of a multipart body.
+    Multipart,
     /// A JSON body.
     Json,
     /// An XML body (`SecParseXmlIntoArgs`).
@@ -29,6 +31,7 @@ impl ArgumentOrigin {
         match self {
             ArgumentOrigin::Get => "GET",
             ArgumentOrigin::Post => "POST",
+            ArgumentOrigin::Multipart => "BODY",
             ArgumentOrigin::Json => "JSON",
             ArgumentOrigin::Xml => "XML",
         }
@@ -40,6 +43,21 @@ impl Transaction<'_> {
     /// the request. `false` when the arguments limit
     /// (`SecArgumentsLimit`) was reached.
     pub(crate) fn add_argument(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
+        // The value follows the key and its `=`.
+        self.add_argument_at(origin, key, value, offset, offset + key.len() + 1)
+    }
+
+    /// Adds the argument `key` = `value`, which are at `key_offset` and
+    /// at `value_offset` in the request. `false` when the arguments limit
+    /// (`SecArgumentsLimit`) was reached.
+    pub(crate) fn add_argument_at(
+        &mut self,
+        origin: ArgumentOrigin,
+        key: &[u8],
+        value: &[u8],
+        key_offset: usize,
+        value_offset: usize,
+    ) -> bool {
         crate::ms_dbg!(
             self,
             4,
@@ -54,12 +72,10 @@ impl Transaction<'_> {
             crate::ms_dbg!(self, 4, "Skipping request argument, over limit ({})", limit);
             return false;
         }
-        // The value follows the key and its `=`.
-        let value_offset = offset + key.len() + 1;
         self.vars.args.set(key, value, value_offset);
         match origin {
             ArgumentOrigin::Get => self.vars.args_get.set(key, value, value_offset),
-            ArgumentOrigin::Post => self.vars.args_post.set(key, value, value_offset),
+            ArgumentOrigin::Post | ArgumentOrigin::Multipart => self.vars.args_post.set(key, value, value_offset),
             ArgumentOrigin::Json | ArgumentOrigin::Xml => {}
         }
         self.http.args_combined_size += key.len() + value.len();
@@ -68,7 +84,7 @@ impl Transaction<'_> {
         // The size comes from every argument: each adds its name and value
         // to the origins.
         let origins = [
-            VariableOrigin { offset, length: key.len() },
+            VariableOrigin { offset: key_offset, length: key.len() },
             VariableOrigin { offset: value_offset, length: value.len() },
         ];
         self.vars.args_combined_size.set_adding_origins(size.as_bytes(), origins);
