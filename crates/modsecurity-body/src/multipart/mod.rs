@@ -227,6 +227,14 @@ pub struct Parsed {
     /// (`FILES_TMPNAMES` has their paths): the transaction has them until
     /// it is done.
     pub tmp_files: Vec<TmpFile>,
+    /// A part has a `filename` and a `filename*` that are not the same:
+    /// `TX:MSC_MULTIPART_FILENAME_MISMATCH`. It is not one of the
+    /// `MULTIPART_*` flags, and not a strict error: a rule on the `MSC_`
+    /// entries of `TX` (200005 of the recommended configuration) refuses
+    /// it, and a site whose clients send two names (.NET writes a
+    /// non-ASCII name as an RFC 2047 encoded-word in `filename`) excludes
+    /// it there.
+    pub file_names_differ: bool,
 }
 
 /// Parses `body`, a request body with the Content-Type `header`: reports
@@ -322,6 +330,8 @@ struct Parser<'b> {
     is_complete: bool,
 
     flags: Flags,
+    /// A part has a `filename` and a `filename*` that are not the same.
+    file_names_differ: bool,
 }
 
 impl<'b> Parser<'b> {
@@ -343,6 +353,7 @@ impl<'b> Parser<'b> {
             part_state: PartState::Headers,
             is_complete: false,
             flags: Flags::default(),
+            file_names_differ: false,
         }
     }
 
@@ -601,7 +612,7 @@ impl<'b> Parser<'b> {
                 9,
                 "Multipart: Added file part to the list: name \"{}\" file name \"{}\" (offset {}, length {})",
                 String::from_utf8_lossy(part.name()),
-                String::from_utf8_lossy(part.file_name().map_or(&b""[..], |name| &name.value)),
+                String::from_utf8_lossy(part.filename.as_ref().map_or(&b""[..], |name| &name.value)),
                 content.start,
                 content.len()
             ),
@@ -734,7 +745,8 @@ impl<'b> Parser<'b> {
             let Some(part_name) = &part.name else { continue };
             let name = &part_name.value;
             let content = part.content();
-            let (PartKind::File { tmp_file }, Some(file_name)) = (&part.kind, part.file_name()) else {
+            // A file has a `filename`: that is what makes it one.
+            let (PartKind::File { tmp_file }, Some(file_name)) = (&part.kind, &part.filename) else {
                 let value = &self.body[content.clone()];
                 ms_dbg!(
                     cx,
@@ -752,7 +764,9 @@ impl<'b> Parser<'b> {
                 let path = tmp.path().as_bytes();
                 cx.add(Entries::FilesTmpNames, path, path, file_name.origin());
             }
-            cx.add(Entries::Files, name, &file_name.value, file_name.origin());
+            for file_name in part.file_names() {
+                cx.add(Entries::Files, name, &file_name.value, file_name.origin());
+            }
             cx.add(Entries::FilesNames, name, name, part_name.origin());
             cx.add(Entries::FilesSizes, name, content.len().to_string().as_bytes(), content.clone());
 
@@ -804,7 +818,7 @@ impl<'b> Parser<'b> {
                 _ => {}
             }
         }
-        Parsed { error: self.error, no_files_length, tmp_files }
+        Parsed { error: self.error, no_files_length, tmp_files, file_names_differ: self.file_names_differ }
     }
 }
 

@@ -237,12 +237,14 @@ debug[9] Multipart: Content-Disposition filename: plain.txt.
 debug[4] Multipart: Content-Disposition filename* charset: UTF-8.
 debug[4] Multipart: Content-Disposition filename* language: en.
 debug[9] Multipart: Content-Disposition filename*: naïve file.txt.
+debug[4] Multipart: Warning: filename and filename* differ in part "f".
 add MultipartFileName f = na\xc3\xafve file.txt @89+15
+add MultipartFileName f = plain.txt @59+9
 add MultipartFileNameCharset f = UTF-8 @81+5
 add MultipartFileNameLanguage f = en @87+2
 add MultipartPartHeaders f = Content-Disposition: form-data; name=\x22f\x22; filename=\x22plain.txt\x22; filename*=UTF-8'en'na%C3%AFve%20file.txt @7+104
 debug[9] Multipart: Added part header line:Content-Disposition: form-data; name="f"; filename="plain.txt"; filename*=UTF-8'en'na%C3%AFve%20file.txt
-debug[9] Multipart: Added file part to the list: name "f" file name "naïve file.txt" (offset 115, length 1)
+debug[9] Multipart: Added file part to the list: name "f" file name "plain.txt" (offset 115, length 1)
 set MultipartUnmatchedBoundary = 0
 set MultipartDataBefore = 0
 set MultipartDataAfter = 0
@@ -258,6 +260,7 @@ set MultipartInvalidPart = 0
 set MultipartInvalidHeaderFolding = 0
 set MultipartStrictError = 0
 add Files f = na\xc3\xafve file.txt @89+15
+add Files f = plain.txt @59+9
 add FilesNames f = f @45+1
 add FilesSizes f = 1 @115+1
 add FilesTmpContent f =  @115+0
@@ -265,6 +268,7 @@ set FilesCombinedSize = 1 @115+1
 debug[4] Multipart: Cleanup started (keep files set to Not set)
 error: None
 no files length: 108
+file names differ
 === filename star errors
 --- part 1
 debug[9] Multipart: Boundary: XyZ

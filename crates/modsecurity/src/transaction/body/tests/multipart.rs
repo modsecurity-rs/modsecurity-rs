@@ -377,7 +377,9 @@ y\r\n\
         let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
         assert_eq!(t.vars.reqbody_error.value(), b"0", "{:?}", log(&rules));
-        assert_eq!(t.vars.files.resolve_first(b"a").unwrap(), b"na me.txt");
+        let mut files = Vec::new();
+        t.vars.files.resolve(&mut files);
+        assert!(files.iter().any(|file| file.key() == b"a" && file.value() == b"na me.txt"));
         assert_eq!(t.vars.multipart_file_name_charset.resolve_first(b"a").unwrap(), b"utf-8");
         assert_eq!(t.vars.multipart_file_name_language.resolve_first(b"a").unwrap(), b"en");
         assert_eq!(t.vars.multipart_invalid_quoting.value(), b"1");
@@ -388,6 +390,27 @@ y\r\n\
         t.vars.multipart_part_headers.resolve(&mut l);
         let headers: Vec<_> = l.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect();
         assert!(headers.contains(&"Content-Disposition: form-data; name=\"b\\\"c\"".to_string()), "{:?}", headers);
+    }
+
+    /// A `filename` and a `filename*` that are not the same set
+    /// `TX:MSC_MULTIPART_FILENAME_MISMATCH`, and nothing else.
+    #[test]
+    fn file_names_that_differ_set_a_tx_variable() {
+        let mismatch = |disposition: &str| {
+            let ms = ModSecurity::new();
+            let rules = new_rules().build();
+            let body = format!("--0000\r\nContent-Disposition: {disposition}\r\n\r\nx\r\n--0000--\r\n");
+            let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
+            assert_eq!(t.vars.multipart_strict_error.value(), b"0", "{disposition}");
+            assert_eq!(t.vars.reqbody_error.value(), b"0", "{disposition}");
+            t.collections.tx.get(b"MSC_MULTIPART_FILENAME_MISMATCH").map(<[u8]>::to_vec)
+        };
+        assert_eq!(
+            mismatch("form-data; name=\"a\"; filename=\"x.php\"; filename*=utf-8''x.jpg").as_deref(),
+            Some(&b"1"[..])
+        );
+        assert_eq!(mismatch("form-data; name=\"a\"; filename=\"x.jpg\"; filename*=utf-8''x.jpg"), None);
+        assert_eq!(mismatch("form-data; name=\"a\"; filename=\"x.jpg\""), None);
     }
 
     /// Part header names compare in any case: a duplicate in another case

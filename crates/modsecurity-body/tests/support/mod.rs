@@ -129,6 +129,9 @@ pub fn parse(header: &[u8], body: &[u8], uploads: Uploads, broken: bool) -> Reco
     cx.push(format!("error: {:?}", parsed.error.as_deref()));
     cx.error = parsed.error;
     cx.push(format!("no files length: {}", parsed.no_files_length));
+    if parsed.file_names_differ {
+        cx.push("file names differ".to_string());
+    }
     for mut file in parsed.tmp_files {
         let path = file.path().to_string();
         match std::fs::read(&path) {

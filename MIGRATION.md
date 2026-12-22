@@ -3051,6 +3051,36 @@ did not have.
   failed); `filename_star_alone_does_not_make_a_file` (crate
   `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-2c7f-4p3h-5444 and GHSA-qgrh-jpmm-4gjv, a multipart part with
+  both `filename` and `filename*`** (here too). *Before, and C++ up to
+  3.0.18:* the name of `filename*` took precedence and was the only one
+  in `FILES` and `MULTIPART_FILENAME`: with `filename="shell.php";
+  filename*=utf-8''safe.jpg` a rule on file names saw `safe.jpg`, and PHP
+  saves `shell.php`. *Now, as 3.0.19:* both names are in `FILES` and
+  `MULTIPART_FILENAME` (one entry when they are the same), and when the
+  two parameters are not the same, also when one of them is empty,
+  `TX:MSC_MULTIPART_FILENAME_MISMATCH` is 1: rule 200005 of
+  `modsecurity.conf-recommended` (`TX:/^MSC_/ "!@streq 0"`) denies the
+  request. It is not a `MULTIPART_*` flag and not a strict error. .NET's
+  `HttpClient` writes a non-ASCII name as an RFC 2047 encoded-word in
+  `filename` next to `filename*`, so its uploads set it; such a site adds
+  `SecRuleUpdateTargetById 200005 "!TX:MSC_MULTIPART_FILENAME_MISMATCH"`
+  (the comment of the recommended configuration says so). With the same
+  change of 3.0.19, an empty `filename*` next to a `filename`, and a
+  control character (below 0x20, or 0x7F) in either name, set
+  `MULTIPART_INVALID_PART` and `MULTIPART_STRICT_ERROR`. Not as C++:
+  the entries of a part are `filename*` then `filename` in both
+  variables (C++ has `filename` first in `MULTIPART_FILENAME`), and the
+  debug log says "filename and filename* differ in part" where the
+  parser finds it and "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1" where
+  the transaction sets the variable. Tests:
+  `regression/variable-MULTIPART_FILENAME.json` (14 cases failed),
+  `regression/variable-FILES.json` (2);
+  `both_file_names_of_a_part_are_reported`,
+  `file_names_no_client_sends_are_invalid` (crate `modsecurity-body`,
+  `tests/multipart.rs`),
+  `transaction::body::tests::multipart::tests::file_names_that_differ_set_a_tx_variable`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

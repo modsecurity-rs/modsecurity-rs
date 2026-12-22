@@ -106,7 +106,7 @@ fn an_origin_is_where_the_value_is() {
     // what `offset-variable.json` of the regression suite expects.
     assert_eq!(at(Entries::MultipartFileNameCharset, "star"), [("UTF-8", "UTF-8")]);
     assert_eq!(at(Entries::MultipartFileNameLanguage, "star"), [("en", "en")]);
-    assert_eq!(at(Entries::Files, "star"), [("Ab", "'%")]);
+    assert_eq!(at(Entries::Files, "star"), [("Ab", "'%"), ("plain", "plain")]);
 }
 
 /// In every body of the cases: the value of a form field and the content
@@ -219,4 +219,65 @@ fn filename_star_alone_does_not_make_a_file() {
     assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"0");
     assert!(cx.added.iter().any(|a| a.entries == Entries::Files && a.key == b"a"));
     assert!(!cx.added.iter().any(|a| a.entries == Entries::Args));
+}
+
+/// The entries of `entries` that `cx` has, as text.
+fn values(cx: &Recorder, entries: Entries) -> Vec<String> {
+    let added = cx.added.iter().filter(|a| a.entries == entries);
+    added.map(|a| String::from_utf8_lossy(&a.value).into_owned()).collect()
+}
+
+/// A part with a `filename` and a `filename*`: servers do not agree on
+/// which names the file, so both are file names of the body, and that
+/// they are not the same is reported.
+#[test]
+fn both_file_names_of_a_part_are_reported() {
+    for disposition in [
+        "form-data; name=\"a\"; filename=\"x.php\"; filename*=UTF-8''safe.jpg",
+        "form-data; name=\"a\"; filename*=UTF-8''safe.jpg; filename=\"x.php\"",
+    ] {
+        let cx = part_with(disposition);
+        assert_eq!(values(&cx, Entries::Files), ["safe.jpg", "x.php"], "{disposition}");
+        assert_eq!(values(&cx, Entries::MultipartFileName), ["safe.jpg", "x.php"], "{disposition}");
+        assert_eq!(values(&cx, Entries::FilesNames), ["a"], "{disposition}");
+        assert!(cx.text().contains("file names differ"), "{disposition}");
+        // Not a strict error: a rule on the difference refuses it.
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0", "{disposition}");
+    }
+
+    // The same name twice is one name, and no difference.
+    let cx = part_with("form-data; name=\"a\"; filename=\"x.txt\"; filename*=UTF-8''x%2Etxt");
+    assert_eq!(values(&cx, Entries::Files), ["x.txt"]);
+    assert_eq!(values(&cx, Entries::MultipartFileName), ["x.txt"]);
+    assert!(!cx.text().contains("file names differ"));
+
+    // An empty name is not a file name, and differs from one that is not
+    // empty.
+    let cx = part_with("form-data; name=\"a\"; filename=\"\"; filename*=UTF-8''x.php");
+    assert_eq!(values(&cx, Entries::MultipartFileName), ["x.php"]);
+    assert!(cx.text().contains("file names differ"));
+    let cx = part_with("form-data; name=\"a\"; filename=\"\"; filename*=UTF-8''");
+    assert!(!cx.text().contains("file names differ"));
+}
+
+/// An empty `filename*` next to a `filename`, and a control character in
+/// a file name, make the part invalid.
+#[test]
+fn file_names_no_client_sends_are_invalid() {
+    for disposition in [
+        "form-data; name=\"a\"; filename=\"x.php\"; filename*=UTF-8''",
+        "form-data; name=\"a\"; filename=\"x\ty.jpg\"",
+        "form-data; name=\"a\"; filename=\"x\x7f.jpg\"",
+        "form-data; name=\"a\"; filename=\"x.jpg\"; filename*=UTF-8''x.jpg%00.php",
+        "form-data; name=\"a\"; filename*=UTF-8''x%0a.php",
+    ] {
+        let cx = part_with(disposition);
+        assert_eq!(cx.error, None, "{disposition}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{disposition}");
+    }
+    let cx = part_with("form-data; name=\"a\"; filename=\"x y.jpg\"; filename*=UTF-8''x%20y.jpg");
+    assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"0");
+    // A name past a NUL byte is a name as it is.
+    let cx = part_with("form-data; name=\"a\"; filename=\"x.jpg\"; filename*=UTF-8''x.jpg%00.php");
+    assert_eq!(values(&cx, Entries::Files), ["x.jpg\0.php", "x.jpg"]);
 }

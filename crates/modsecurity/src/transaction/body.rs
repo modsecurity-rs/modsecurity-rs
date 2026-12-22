@@ -136,6 +136,10 @@ impl Transaction<'_> {
             no_files_length = parsed.no_files_length as u64;
             error = parsed.error;
             self.body.upload_files = parsed.tmp_files;
+            if parsed.file_names_differ {
+                self.collections.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
+                crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
+            }
             self.body.parsed = Some(ParsedBody::Multipart { base: self.multipart_body_offset() });
         }
         match (error, self.rules.properties.settings.request_body_no_files_limit) {

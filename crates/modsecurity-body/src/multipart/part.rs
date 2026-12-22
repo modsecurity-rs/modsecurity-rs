@@ -118,11 +118,17 @@ impl Part {
         self.name.as_ref().map_or(b"", |name| &name.value)
     }
 
-    /// The file name of the part: the one of `filename*` where there is
-    /// one, which takes precedence (RFC 6266), or the one of `filename`.
-    /// `None` when the part has no file name that is not empty.
-    pub(super) fn file_name(&self) -> Option<&Located> {
-        [&self.filename_star, &self.filename].into_iter().flatten().find(|name| !name.value.is_empty())
+    /// The file names of the part that are not empty: the one of
+    /// `filename*`, and the one of `filename` unless it is the same.
+    /// Servers do not agree on which of the two names a file (PHP takes
+    /// `filename`, one that follows RFC 6266 takes `filename*`), so the
+    /// rules on file names see both.
+    pub(super) fn file_names(&self) -> impl Iterator<Item = &Located> {
+        let given = |name: &'_ &Located| !name.value.is_empty();
+        let star = self.filename_star.as_ref().filter(given);
+        let plain =
+            self.filename.as_ref().filter(given).filter(|plain| star.is_none_or(|star| star.value != plain.value));
+        star.into_iter().chain(plain)
     }
 
     /// Whether the headers say the part is a file: a `filename` that is

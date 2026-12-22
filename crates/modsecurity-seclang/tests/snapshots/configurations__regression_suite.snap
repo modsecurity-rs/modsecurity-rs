@@ -22266,6 +22266,39 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @85..89 deny "deny"
   @90..100 status "status:403"
 
+## variable-FILES.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..98 Rule
+  @49..54 target FILES
+  @55..67 operator @rx raw "@rx \\.php$" (quoted) param ["\\.php$"]
+  @69..73 id "id:1"
+  @74..81 phase "phase:2"
+  @82..86 deny "deny"
+  @87..97 status "status:403"
+
+## variable-FILES.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..98 Rule
+  @49..54 target FILES
+  @55..67 operator @rx raw "@rx \\.php$" (quoted) param ["\\.php$"]
+  @69..73 id "id:1"
+  @74..81 phase "phase:2"
+  @82..86 deny "deny"
+  @87..97 status "status:403"
+
+## variable-FILES.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..98 Rule
+  @49..54 target FILES
+  @55..67 operator @rx raw "@rx \\.php$" (quoted) param ["\\.php$"]
+  @69..73 id "id:1"
+  @74..81 phase "phase:2"
+  @82..86 deny "deny"
+  @87..97 status "status:403"
+
 ## variable-FILES_COMBINED_SIZE.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..80 Rule
@@ -23570,6 +23603,285 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @87..94 phase "phase:2"
   @95..99 pass "pass"
   @100..106 t "t:trim"
+
+## variable-MULTIPART_FILENAME.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..67 target MULTIPART_FILENAME
+  @68..80 operator @rx raw "@rx \\.php$" (quoted) param ["\\.php$"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..118 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#12
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..118 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#13
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..118 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#14
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..118 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#15
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..98 Rule
+  @49..54 target FILES
+  @55..67 operator @rx raw "@rx \\.php$" (quoted) param ["\\.php$"]
+  @69..73 id "id:1"
+  @74..81 phase "phase:2"
+  @82..86 deny "deny"
+  @87..97 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#16
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..118 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+@119..187 UpdateTarget by Id "200005" @143..149
+  @151..186 target !TX key "MSC_MULTIPART_FILENAME_MISMATCH"
+
+## variable-MULTIPART_FILENAME.json#17
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#18
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_INVALID_PART
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#19
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#20
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#21
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#22
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..153 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+  @118..152 msg: ["flagged: " %{MATCHED_VAR_NAME}@132..151]
+
+## variable-MULTIPART_FILENAME.json#23
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..98 Rule
+  @49..54 target FILES
+  @55..67 operator @rx raw "@rx \\.php$" (quoted) param ["\\.php$"]
+  @69..73 id "id:1"
+  @74..81 phase "phase:2"
+  @82..86 deny "deny"
+  @87..97 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#24
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..67 target MULTIPART_FILENAME
+  @68..80 operator @rx raw "@rx \\.php$" (quoted) param ["\\.php$"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#25
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..153 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+  @118..152 msg: ["flagged: " %{MATCHED_VAR_NAME}@132..151]
+
+## variable-MULTIPART_FILENAME.json#26
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_INVALID_PART
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## variable-MULTIPART_FILENAME.json#27
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..114 Action
+  @52..57 id "id:10"
+  @58..65 phase "phase:1"
+  @66..70 pass "pass"
+  @71..76 nolog "nolog"
+  @77..113 setvar tx . ["MSC_PCRE_LIMITS_EXCEEDED"] = ["1"]
+@115..227 Rule
+  @123..133 target TX regex "^MSC_"
+  @134..145 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @147..156 id "id:200005"
+  @157..164 phase "phase:2"
+  @165..171 t "t:none"
+  @172..175 log "log"
+  @176..180 deny "deny"
+  @181..191 status "status:403"
+  @192..226 msg: ["flagged: " %{MATCHED_VAR_NAME}@206..225]
+@228..296 UpdateTarget by Id "200005" @252..258
+  @260..295 target !TX key "MSC_MULTIPART_FILENAME_MISMATCH"
+
+## variable-MULTIPART_FILENAME.json#28
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..153 Rule
+  @49..59 target TX regex "^MSC_"
+  @60..71 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @73..82 id "id:200005"
+  @83..90 phase "phase:2"
+  @91..97 t "t:none"
+  @98..101 log "log"
+  @102..106 deny "deny"
+  @107..117 status "status:403"
+  @118..152 msg: ["flagged: " %{MATCHED_VAR_NAME}@132..151]
+
+## variable-MULTIPART_FILENAME.json#29
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..109 UpdateTarget by Id "200005" @65..71
+  @73..108 target !TX key "MSC_MULTIPART_FILENAME_MISMATCH"
+@110..222 Rule
+  @118..128 target TX regex "^MSC_"
+  @129..140 operator ! @streq raw "@streq 0" (quoted) param ["0"]
+  @142..151 id "id:200005"
+  @152..159 phase "phase:2"
+  @160..166 t "t:none"
+  @167..170 log "log"
+  @171..175 deny "deny"
+  @176..186 status "status:403"
+  @187..221 msg: ["flagged: " %{MATCHED_VAR_NAME}@201..220]
 
 ## variable-MULTIPART_FILENAME_CHARSET.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"

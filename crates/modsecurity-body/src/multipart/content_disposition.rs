@@ -283,9 +283,38 @@ impl Parser<'_> {
             );
         }
 
-        // filename* takes precedence over filename, so we set the variable
-        // accordingly
-        if let Some(file_name) = part.file_name() {
+        // Two file names that are not the same: a rule may refuse the
+        // request for that alone. (An empty one counts: it is a name
+        // another server may take.)
+        if let (Some(plain), Some(star)) = (&part.filename, &part.filename_star)
+            && plain.value != star.value
+        {
+            self.file_names_differ = true;
+            ms_dbg!(
+                cx,
+                4,
+                "Multipart: Warning: filename and filename* differ in part \"{}\".",
+                String::from_utf8_lossy(name)
+            );
+        }
+
+        // An empty `filename*` next to a `filename`, and a control
+        // character in a file name: no client sends them, and where the
+        // name ends for a server is not known.
+        let has_control =
+            |name: &Option<Located>| name.as_ref().is_some_and(|name| name.value.iter().any(u8::is_ascii_control));
+        let star_is_empty = part.filename_star.as_ref().is_some_and(|star| star.value.is_empty());
+        if (star_is_empty && part.has_file_name()) || has_control(&part.filename) || has_control(&part.filename_star) {
+            self.flags.invalid_part = true;
+            ms_dbg!(
+                cx,
+                4,
+                "Multipart: Warning: empty filename* or control byte in filename/filename* of part \"{}\".",
+                String::from_utf8_lossy(name)
+            );
+        }
+
+        for file_name in part.file_names() {
             cx.add(Entries::MultipartFileName, name, &file_name.value, file_name.origin());
         }
         if part.filename_star.as_ref().is_some_and(|name| !name.value.is_empty()) {
