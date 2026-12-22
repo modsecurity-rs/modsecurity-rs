@@ -37,8 +37,9 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   rule's flags are set from its own actions only. Applying them would
   make such rules capture or match each value; refusing them would refuse
   configurations that load today.
-- **`FULL_REQUEST` is built for every request** (the request headers and
-  a copy of the body), though CRS does not read it. Building it when it is
+- **`FULL_REQUEST` is built for every request** (the request line, the
+  request headers and a copy of the body; without body access, the first
+  two), though CRS does not read it. Building it when it is
   read would save a copy of the body per request; it means taking it out
   of the variable table (which Lua resolves through) for a computed
   variable that remembers its offset.

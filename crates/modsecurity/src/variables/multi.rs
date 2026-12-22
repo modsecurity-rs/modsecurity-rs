@@ -99,7 +99,6 @@ impl MultiVariable {
     }
 
     /// The keys and values in the order they were added.
-    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = (&[u8], &VariableValue)> {
         self.entries.iter().map(|e| (e.key(), &e.value))
     }

@@ -17867,6 +17867,110 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @196..215 operator @rx raw "@rx ^three\\nfour$" (quoted) param ["^three\\nfour$"]
   @217..223 t "t:none"
 
+## variable-FULL_REQUEST-request-line.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..118 Rule
+  @49..61 target FULL_REQUEST
+  @62..80 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+  @111..117 t "t:none"
+
+## variable-FULL_REQUEST-request-line.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..147 Rule
+  @49..61 target FULL_REQUEST
+  @62..109 operator @rx raw "@rx ^POST /index\\.php\\?a=1 HTTP/1\\.1\\n\\n[^\\n]" (quoted) param ["^POST /index\\.php\\?a=1 HTTP/1\\.1\\n\\n[^\\n]"]
+  @111..115 id "id:1"
+  @116..123 phase "phase:2"
+  @124..128 deny "deny"
+  @129..139 status "status:403"
+  @140..146 t "t:none"
+
+## variable-FULL_REQUEST-request-line.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..119 Rule
+  @49..61 target FULL_REQUEST
+  @62..81 operator @rx raw "@rx [^\\n]\\n\\nb=1$" (quoted) param ["[^\\n]\\n\\nb=1$"]
+  @83..87 id "id:1"
+  @88..95 phase "phase:2"
+  @96..100 deny "deny"
+  @101..111 status "status:403"
+  @112..118 t "t:none"
+
+## variable-FULL_REQUEST-request-line.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..137 Rule
+  @49..61 target FULL_REQUEST
+  @62..90 operator @eq raw "@eq %{FULL_REQUEST_LENGTH}" (quoted) param [%{FULL_REQUEST_LENGTH}@67..89]
+  @92..96 id "id:1"
+  @97..104 phase "phase:2"
+  @105..109 deny "deny"
+  @110..120 status "status:403"
+  @121..127 t "t:none"
+  @128..136 t "t:length"
+
+## variable-FULL_REQUEST-request-line.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..110 Rule
+  @49..68 target FULL_REQUEST_LENGTH
+  @69..79 operator @gt raw "@gt 2000" (quoted) param ["2000"]
+  @81..85 id "id:1"
+  @86..93 phase "phase:2"
+  @94..98 deny "deny"
+  @99..109 status "status:403"
+
+## variable-FULL_REQUEST-request-line.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..41 Setting SecRequestBodyAccess rest " Off" word "Off"
+@42..119 Rule
+  @50..62 target FULL_REQUEST
+  @63..81 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @83..87 id "id:1"
+  @88..95 phase "phase:2"
+  @96..100 deny "deny"
+  @101..111 status "status:403"
+  @112..118 t "t:none"
+
+## variable-FULL_REQUEST-request-line.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..137 Rule
+  @49..60 target REQUEST_URI
+  @61..85 operator @beginsWith raw "@beginsWith /index.php" (quoted) param ["/index.php"]
+  @87..91 id "id:2"
+  @92..99 phase "phase:1"
+  @100..104 pass "pass"
+  @105..110 nolog "nolog"
+  @111..136 ctl "ctl:requestBodyAccess=Off"
+@138..215 Rule
+  @146..158 target FULL_REQUEST
+  @159..177 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @179..183 id "id:1"
+  @184..191 phase "phase:2"
+  @192..196 deny "deny"
+  @197..207 status "status:403"
+  @208..214 t "t:none"
+
+## variable-FULL_REQUEST-request-line.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..118 Rule
+  @49..61 target FULL_REQUEST
+  @62..80 operator @contains raw "@contains attack" (quoted) param ["attack"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+  @111..117 t "t:none"
+
 ## variable-FULL_REQUEST.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..40 Setting SecRequestBodyAccess rest " On" word "On"

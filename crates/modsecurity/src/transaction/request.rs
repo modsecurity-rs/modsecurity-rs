@@ -175,6 +175,7 @@ impl Transaction<'_> {
 
         if self.request_body_access() {
             self.parse_request_body();
+            self.set_full_request();
             self.set_request_body_variables();
             self.validate_openapi_body();
             self.body.given_to_rules = Given::Yes;
@@ -184,6 +185,7 @@ impl Transaction<'_> {
             let off = self.vars.offset;
             self.vars.reqbody_error.set_flag(false, off);
             self.vars.reqbody_processor_error.set_flag(false, off);
+            self.set_full_request();
             self.body.given_to_rules = Given::No;
         }
 
@@ -640,6 +642,47 @@ mod tests {
         assert_eq!(encoded[0], ("uri", s("///evil/a?b?c"), 12, 19));
         assert_eq!(encoded[2], ("filename", s("///evil/a?b"), 12, 17));
         assert_eq!(encoded[5], ("query", s("c"), 30, 1));
+    }
+
+    /// `FULL_REQUEST` is the request line, an empty line, the headers, an
+    /// empty line and the body, and `FULL_REQUEST_LENGTH` its length.
+    /// Before, it started with the headers (and had two empty lines after
+    /// them), so a rule on it did not see the URI, and it was empty
+    /// without access to the request body.
+    #[test]
+    fn full_request_starts_with_the_request_line() {
+        let ms = ModSecurity::new();
+        for (access, body) in [("On", "b=1"), ("Off", "")] {
+            let mut rules = RulesBuilder::new();
+            rules.load(&format!("SecRuleEngine On\nSecRequestBodyAccess {access}\n")).unwrap();
+            let rules = rules.build();
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_uri(b"/index.php?a=1#f", b"POST", b"1.1");
+            t.add_request_header(b"Host", b"localhost");
+            t.add_request_header(b"Content-Type", b"\tapplication/x-www-form-urlencoded");
+            t.process_request_headers();
+            // It is the request of phase 2.
+            assert_eq!(t.vars.full_request.value(), b"", "{access}");
+            t.append_request_body(b"b=1");
+            t.process_request_body();
+            let expected = format!(
+                "POST /index.php?a=1#f HTTP/1.1\n\n\
+                 Host: localhost\n\
+                 Content-Type: application/x-www-form-urlencoded\n\n\
+                 {body}"
+            );
+            assert_eq!(String::from_utf8_lossy(t.vars.full_request.value()), expected, "{access}");
+            assert_eq!(t.vars.full_request_length.value(), expected.len().to_string().as_bytes(), "{access}");
+        }
+
+        // Without headers and without a body.
+        let rules = RulesBuilder::new().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(b"/", b"GET", b"1.1");
+        t.process_request_headers();
+        t.process_request_body();
+        assert_eq!(t.vars.full_request.value(), b"GET / HTTP/1.1\n\n\n");
+        assert_eq!(t.vars.full_request_length.value(), b"17");
     }
 
     /// The request headers named `name`, as `REQUEST_HEADERS` has them:

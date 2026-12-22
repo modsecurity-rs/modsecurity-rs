@@ -9,7 +9,6 @@ use crate::transaction::arguments::ArgumentOrigin;
 use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
 use crate::variables::variable_origin::VariableOrigin;
-use crate::variables::variable_value::VariableValue;
 use modsecurity_body::json;
 use modsecurity_body::multipart::{self, Entries, Flag, Uploads};
 
@@ -184,23 +183,35 @@ impl Transaction<'_> {
         true
     }
 
-    /// Sets `FULL_REQUEST`, `REQUEST_BODY` and their lengths.
-    pub(super) fn set_request_body_variables(&mut self) {
-        let mut full_request: Vec<u8> = Vec::new();
-        let mut l: Vec<VariableValue> = Vec::new();
-        self.vars.request_headers.resolve(&mut l);
-        for h in &l {
-            full_request.extend_from_slice(h.key());
+    /// Sets `FULL_REQUEST` and its length: the request line, an empty
+    /// line, the headers (`name: value`, a line each), an empty line and
+    /// the body, which is the layout of ModSecurity 2. The body is the one
+    /// kept for the rules: none without access to the request body, and
+    /// then the request line and the headers are still there for a rule on
+    /// the whole request or on its size.
+    pub(super) fn set_full_request(&mut self) {
+        let (line, headers, body) =
+            (self.vars.request_line.value(), &self.vars.request_headers, &self.http.request_body);
+        let headers_len: usize = headers.iter().map(|(name, value)| name.len() + value.value().len() + 3).sum();
+        let mut full_request = Vec::with_capacity(line.len() + 2 + headers_len + 1 + body.len());
+        full_request.extend_from_slice(line);
+        full_request.extend_from_slice(b"\n\n");
+        for (name, value) in headers.iter() {
+            full_request.extend_from_slice(name);
             full_request.extend_from_slice(b": ");
-            full_request.extend_from_slice(h.value());
+            full_request.extend_from_slice(value.value());
             full_request.push(b'\n');
         }
-        full_request.extend_from_slice(b"\n\n");
-        full_request.extend_from_slice(&self.http.request_body);
+        full_request.push(b'\n');
+        full_request.extend_from_slice(body);
         let off = self.vars.offset;
         self.vars.full_request.set(&full_request, off);
         self.vars.full_request_length.set(full_request.len().to_string().as_bytes(), off);
+    }
 
+    /// Sets `REQUEST_BODY` and its length.
+    pub(super) fn set_request_body_variables(&mut self) {
+        let off = self.vars.offset;
         if !self.http.request_body.is_empty() {
             self.vars.request_body.set(&self.http.request_body, off);
             self.vars.request_body_length.set_with_len(

@@ -2823,6 +2823,25 @@ did not have.
   `transaction::request::tests::the_origin_form_of_a_request_target`,
   `the_uri_variables_are_of_the_origin_form`.
 
+- **GHSA-7fm7-grqq-f9x2, `FULL_REQUEST` and `FULL_REQUEST_LENGTH`**
+  (here too). *Before, and C++ up to 3.0.18:* `FULL_REQUEST` was the
+  request headers, two empty lines and the body: without the request
+  line, so a rule on the whole request did not see the URI and its
+  query string, and a limit on `FULL_REQUEST_LENGTH` did not count them
+  (a query string of any size passed it). Without access to the request
+  body (`SecRequestBodyAccess Off`, `ctl:requestBodyAccess=Off`) both
+  were empty. *Now, as 3.0.19:* the layout of ModSecurity 2: the request
+  line, an empty line, the headers (`name: value`, a line each), an
+  empty line and the body; without access to the body, everything but
+  the body. **`FULL_REQUEST_LENGTH` is larger for every request** (by
+  the length of the request line and one byte), and a rule anchored at
+  the start of `FULL_REQUEST` on a header, or on the two line feeds
+  before the body, needs to follow the new layout. More is inspected,
+  nothing less. Tests:
+  `regression/variable-FULL_REQUEST-request-line.json`,
+  `regression/variable-FULL_REQUEST_LENGTH.json` (688 is 701 now),
+  `transaction::request::tests::full_request_starts_with_the_request_line`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
