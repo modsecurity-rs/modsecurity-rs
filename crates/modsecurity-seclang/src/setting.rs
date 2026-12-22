@@ -76,16 +76,9 @@ pub const SETTINGS: &[(&str, Form)] = &[
     ("SecResponseBodyMimeTypesClear", NOTHING),
     ("SecXmlExternalEntity", ON_OFF),
     ("SecParseXmlIntoArgs", Form::Words(&["OnlyArgs", "Off", "On"])),
-    // The third form (free text up to the end of the line) wins when it is
-    // longer: with more text after the separator (`& ;`).
-    (
-        "SecArgumentSeparator",
-        Form::Value(&[
-            (SepQuoted(Word), DoubleAndSingle),
-            (Sep(Word), DoubleAndSingle),
-            (Sep(FreeTextNewLine), Double),
-        ]),
-    ),
+    // The whole line is the value, so that text after the separator is
+    // seen (and refused: the separator is one character).
+    ("SecArgumentSeparator", CLEAN_TEXT),
     ("SecCookieFormat", NUMBER),
     ("SecUnicodeMapFile", Form::Value(&[(UnicodeMap, Double)])),
     ("SecGeoLookupDb", FREE_TEXT_LINE),
@@ -555,14 +548,26 @@ mod tests {
 
     #[test]
     fn the_longest_pattern_wins_and_the_first_breaks_ties() {
-        // SecArgumentSeparator.
-        let separator =
-            &[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle), (Sep(FreeTextNewLine), Double)];
-        assert_eq!(value(" \"&\"", separator), got("&", 0));
-        assert_eq!(value(" &", separator), got("&", 1));
+        let forms = &[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle), (Sep(FreeTextNewLine), Double)];
+        assert_eq!(value(" \"&\"", forms), got("&", 0));
+        assert_eq!(value(" &", forms), got("&", 1));
         // White space after the value does not make a form longer.
-        assert_eq!(value(" &  ", separator), got("&", 1));
-        assert_eq!(value(" & ;", separator), got("& ;", 2));
+        assert_eq!(value(" &  ", forms), got("&", 1));
+        assert_eq!(value(" & ;", forms), got("& ;", 2));
+    }
+
+    /// `SecArgumentSeparator`: the whole line is its value, so that the
+    /// text after a separator is not lost.
+    #[test]
+    fn an_argument_separator() {
+        let Some(Form::Value(separator)) = form("SecArgumentSeparator") else { panic!("a value") };
+        for written in [" ;", " ; ", " ;\t", " \";\"", " \";\" ", " ';'", " ';' "] {
+            assert_eq!(value(written, separator).map(|(v, _)| v), Ok(";".to_string()), "{written:?}");
+        }
+        assert_eq!(value(" ,", separator).map(|(v, _)| v), Ok(",".to_string()));
+        assert_eq!(value(" ','", separator).map(|(v, _)| v), Ok(",".to_string()));
+        assert_eq!(value(" ; # comment", separator).map(|(v, _)| v), Ok("; # comment".to_string()));
+        assert_eq!(value(" & ;", separator).map(|(v, _)| v), Ok("& ;".to_string()));
     }
 
     #[test]

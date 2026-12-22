@@ -4628,6 +4628,127 @@ error @133: Invalid input: ;ARGS"
   @192..198 t "t:trim"
   @199..206 phase "phase:4"
 
+## config-sec_argument_separator.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..39 Setting SecArgumentSeparator rest " ;" value ";" (form 0)
+@40..112 Rule
+  @48..61 target ARGS key "redirect"
+  @62..78 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @80..87 id "id:1001"
+  @88..95 phase "phase:1"
+  @96..100 deny "deny"
+  @101..111 status "status:403"
+
+## config-sec_argument_separator.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..41 Setting SecArgumentSeparator rest " \";\"" value ";" (form 1)
+@42..114 Rule
+  @50..63 target ARGS key "redirect"
+  @64..80 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @82..89 id "id:1001"
+  @90..97 phase "phase:1"
+  @98..102 deny "deny"
+  @103..113 status "status:403"
+
+## config-sec_argument_separator.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..42 Setting SecArgumentSeparator rest " \";\" " value ";" (form 1)
+@43..115 Rule
+  @51..64 target ARGS key "redirect"
+  @65..81 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @83..90 id "id:1001"
+  @91..98 phase "phase:1"
+  @99..103 deny "deny"
+  @104..114 status "status:403"
+
+## config-sec_argument_separator.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecArgumentSeparator rest " ; " value ";" (form 0)
+@41..113 Rule
+  @49..62 target ARGS key "redirect"
+  @63..79 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @81..88 id "id:1001"
+  @89..96 phase "phase:1"
+  @97..101 deny "deny"
+  @102..112 status "status:403"
+
+## config-sec_argument_separator.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecArgumentSeparator rest " ;\t" value ";" (form 0)
+@41..113 Rule
+  @49..62 target ARGS key "redirect"
+  @63..79 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @81..88 id "id:1001"
+  @89..96 phase "phase:1"
+  @97..101 deny "deny"
+  @102..112 status "status:403"
+
+## config-sec_argument_separator.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..39 Setting SecArgumentSeparator rest " ;" value ";" (form 0)
+@41..113 Rule
+  @49..62 target ARGS key "redirect"
+  @63..79 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @81..88 id "id:1001"
+  @89..96 phase "phase:1"
+  @97..101 deny "deny"
+  @102..112 status "status:403"
+
+## config-sec_argument_separator.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..42 Setting SecArgumentSeparator rest " ';' " value ";" (form 0)
+@43..115 Rule
+  @51..64 target ARGS key "redirect"
+  @65..81 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @83..90 id "id:1001"
+  @91..98 phase "phase:1"
+  @99..103 deny "deny"
+  @104..114 status "status:403"
+
+## config-sec_argument_separator.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..39 Setting SecArgumentSeparator rest " ," value "," (form 0)
+@40..112 Rule
+  @48..61 target ARGS key "redirect"
+  @62..78 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @80..87 id "id:1001"
+  @88..95 phase "phase:1"
+  @96..100 deny "deny"
+  @101..111 status "status:403"
+
+## config-sec_argument_separator.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..41 Setting SecArgumentSeparator rest " ';'" value ";" (form 0)
+@42..114 Rule
+  @50..63 target ARGS key "redirect"
+  @64..80 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @82..89 id "id:1001"
+  @90..97 phase "phase:1"
+  @98..102 deny "deny"
+  @103..113 status "status:403"
+
+## config-sec_argument_separator.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..41 Setting SecArgumentSeparator rest " ','" value "," (form 0)
+@42..114 Rule
+  @50..63 target ARGS key "redirect"
+  @64..80 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @82..89 id "id:1001"
+  @90..97 phase "phase:1"
+  @98..102 deny "deny"
+  @103..113 status "status:403"
+
+## config-sec_argument_separator.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..49 Setting SecArgumentSeparator rest " ; # comment" value "; # comment" (form 0)
+@50..122 Rule
+  @58..71 target ARGS key "redirect"
+  @72..88 operator @rx raw "@rx ^https?://" (quoted) param ["^https?://"]
+  @90..97 id "id:1001"
+  @98..105 phase "phase:1"
+  @106..110 deny "deny"
+  @111..121 status "status:403"
+
 ## config-secdefaultaction.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..60 DefaultAction

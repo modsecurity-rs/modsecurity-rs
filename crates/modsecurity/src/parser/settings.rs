@@ -23,8 +23,6 @@ use std::path::Path;
 struct Given {
     /// The value; for a choice of words, the word chosen.
     text: String,
-    /// Which of the directive's forms the value was written in.
-    form: usize,
 }
 
 impl Given {
@@ -195,12 +193,7 @@ fn effect(keyword: &str) -> Option<Effect> {
             &[("OnlyArgs", ParseXmlIntoArgs::OnlyArgs), ("Off", ParseXmlIntoArgs::Off), ("On", ParseXmlIntoArgs::On)],
             |p, x| p.settings.parse_xml_into_args = Some(x),
         ),
-        // The third form (free text up to the end of the line) is accepted
-        // and ignored.
         "secargumentseparator" => value(|b, v| {
-            if v.form == 2 {
-                return Ok(());
-            }
             if v.text.len() != 1 {
                 return b.fail("Argument separator should be set to a single character.");
             }
@@ -356,8 +349,8 @@ impl Builder<'_, '_> {
     ) -> Res<()> {
         let unknown = format!("Invalid input: {}{}", keyword, rest.to_string_lossy());
         let given = match value {
-            Ok(SettingValue::Text { text, form }) => Given { text: text.to_string_lossy().into_owned(), form },
-            Ok(SettingValue::Word(word)) => Given { text: word.to_string(), form: 0 },
+            Ok(SettingValue::Text { text, .. }) => Given { text: text.to_string_lossy().into_owned() },
+            Ok(SettingValue::Word(word)) => Given { text: word.to_string() },
             Err(Refused::Unknown) => return self.fail(&unknown),
             Err(Refused::NotAValue(text)) => {
                 return self.fail(&format!("Invalid value for {}: {}", keyword, text.to_string_lossy()));

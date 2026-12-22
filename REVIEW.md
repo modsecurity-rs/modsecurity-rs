@@ -39,7 +39,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **PAR-2** A failed `SecRemoteRules` download is ignored unless `SecRemoteRulesFailAction Abort` (`parser/settings.rs:552-560`); the manual's default is Abort.
 - **PAR-5** An unfinished chain loads without a word and is continued by the next `SecRule`, also of the next file (`parser/driver.rs`); `SecAction "...,chain"` is accepted.
 - **PAR-6** "Rule id: N is duplicated" and "Disruptive actions can only be specified by chain starter rules" have no file and line (`parser/driver.rs:152-166`, `rules_set/phases.rs:30`).
-- **PAR-7** `SecArgumentSeparator a b` and `SecCookieFormat 2` drop their value; an unsupported directive with a value says "Invalid input".
+- **PAR-7** `SecCookieFormat 2` drops its value; an unsupported directive with a value says "Invalid input".
 - **PAR-8** A commented-out `#SecRule ... \` drops the next non-blank line. To check: the grammar changed on 2026-12-15.
 - **RS-4** `SecRemoteRulesFailAction` is of one load: `Abort` does not reach a `SecRemoteRules` of a later load.
 - **RS-9** `Include /etc/rules/*.conf` skips the files it cannot open without an error (`utils/system.rs`, `expand_env`): rules that silently are not there. An error would be a behaviour change of its own.

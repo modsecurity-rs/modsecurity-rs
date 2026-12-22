@@ -124,7 +124,7 @@ expression: "trees([repo().join(\"modsecurity.conf-recommended\").as_path()])"
 @15002..15028 Setting SecAuditLogParts rest " ABIJDEFHZ" value "ABIJDEFHZ" (form 0)
 @15162..15184 Setting SecAuditLogType rest " Serial" word "Serial"
 @15185..15222 Setting SecAuditLog rest " /var/log/modsec_audit.log" value "/var/log/modsec_audit.log" (form 0)
-@15607..15629 Setting SecArgumentSeparator rest " &" value "&" (form 1)
+@15607..15629 Setting SecArgumentSeparator rest " &" value "&" (form 0)
 @15842..15859 Setting SecCookieFormat rest " 0" value "0" (form 0)
 @16099..16138 Setting SecUnicodeMapFile rest " unicode.mapping 20127" value "unicode.mapping 20127" (form 0)
 @16583..16602 Setting SecStatusEngine rest " Off" value "Off" (form 0)

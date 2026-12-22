@@ -477,8 +477,8 @@ fn setting_values() {
     assert_snapshot!(render(b"SecRuleEngine Maybe\nSecRequestBodyLimit 12x\nSecArgumentSeparator \"&\"\nSecArgumentSeparator & ;\nSecUploadDir \"/tmp/\xe9 \xff\"\nSecMarker 'END'\nSecHashKey x\nSecRuleRemoveByMsg \"'caf\xc3\xa9 \xff'\"\n"), @r#"
         @0..19 Setting SecRuleEngine rest " Maybe" not a value "Maybe"
         @20..43 Setting SecRequestBodyLimit rest " 12x" trailing "x"
-        @44..68 Setting SecArgumentSeparator rest " \"&\"" value "&" (form 0)
-        @69..93 Setting SecArgumentSeparator rest " & ;" value "& ;" (form 2)
+        @44..68 Setting SecArgumentSeparator rest " \"&\"" value "&" (form 1)
+        @69..93 Setting SecArgumentSeparator rest " & ;" value "& ;" (form 0)
         @94..117 Setting SecUploadDir rest " \"/tmp/\xe9 \xff\"" not a value "\"/tmp/\xe9 \xff\""
         @118..133 Setting SecMarker rest " 'END'" value "END" (form 1)
         @134..146 Setting SecHashKey rest " x" trailing " x"

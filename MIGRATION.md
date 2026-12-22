@@ -2574,6 +2574,20 @@ did not have.
   `regression/variable-key-selectors.json`,
   `parser::tests::a_key_in_single_quotes_is_inside_them`.
 
+- **GHSA-2qcj-gv95-j6mv, SecArgumentSeparator with text after it** (here
+  too). *Before, and C++ up to 3.0.18:* a separator followed by other
+  text (`SecArgumentSeparator ; # comment`, `SecArgumentSeparator & ;`)
+  was read as free text and ignored without a word, and the
+  configuration ran with `&`; an unquoted or single-quoted comma was
+  ignored the same way. (C++ also ignored a separator followed by a
+  blank, a tab or a CR, which this engine already applied.) *Now, as
+  3.0.19:* the value is the rest of the line without the blanks around
+  it and without double or single quotes around it; one character is
+  applied, a comma included, and anything else fails the load
+  (`Argument separator should be set to a single character.`). Tests:
+  `regression/config-sec_argument_separator.json`,
+  `setting::tests::an_argument_separator`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
