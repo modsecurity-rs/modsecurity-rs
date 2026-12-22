@@ -2842,6 +2842,18 @@ did not have.
   `regression/variable-FULL_REQUEST_LENGTH.json` (688 is 701 now),
   `transaction::request::tests::full_request_starts_with_the_request_line`.
 
+- **GHSA-44j9-r678-m47c, white space before the `;` of a response
+  `Content-Type`** (not here). C++ up to 3.0.18 took the header up to
+  its first `;` as the media type, so `text/html ; charset=UTF-8` was the
+  type `text/html ` with its blank, which `SecResponseBodyMimeType` does
+  not list, and the response body was not inspected. This engine has
+  left out the white space around the media type since 2026-12-14, for
+  `RESPONSE_CONTENT_TYPE` and for the list ("The media type of a
+  response is without the white space around it" above), so such a
+  response was already inspected; the 8 cases of
+  `regression/variable-RESPONSE_CONTENT_TYPE-whitespace.json` passed as
+  they were.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
