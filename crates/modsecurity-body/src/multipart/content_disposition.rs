@@ -68,7 +68,7 @@ pub(super) enum Invalid {
     /// `filename` twice, or `filename*` twice.
     DuplicateFilename,
     NoCharset,
-    NoEndOfLanguage,
+    BadLanguage,
     BadPercentEncoding,
     BadFilenameCharacter,
 }
@@ -94,7 +94,7 @@ impl Invalid {
             Invalid::DuplicateName => -14,
             Invalid::DuplicateFilename => -15,
             Invalid::NoCharset => -16,
-            Invalid::NoEndOfLanguage => -17,
+            Invalid::BadLanguage => -17,
             Invalid::BadPercentEncoding => -18,
             Invalid::BadFilenameCharacter => -19,
         }
@@ -119,7 +119,7 @@ impl Invalid {
             Invalid::NoClosingQuote => "closing quote not found",
             Invalid::DuplicateFilename => "duplicate filename or filename* parameter",
             Invalid::NoCharset => "filename*: missing or invalid charset",
-            Invalid::NoEndOfLanguage => "filename*: closing quote of language not found",
+            Invalid::BadLanguage => "filename*: invalid language or closing quote not found",
             Invalid::BadPercentEncoding => "filename*: invalid percent-encoding",
             Invalid::BadFilenameCharacter => "filename*: invalid character",
         }
@@ -388,10 +388,14 @@ impl Parser<'_> {
         );
         c.p += 1;
 
-        let language = c.take_while(|b| b != b'\'');
+        // A language tag (RFC 5646: letters, digits and `-`) or nothing,
+        // then the quote. Anything else there (a quote, a backslash, `;`,
+        // `=`, a blank) is where a parser that does not know `filename*`
+        // would split the header in another way.
+        let language = c.take_while(|b| b.is_ascii_alphanumeric() || b == b'-');
         if c.at() != Some(b'\'') {
             self.flags.invalid_quoting = true;
-            return Err(Invalid::NoEndOfLanguage);
+            return Err(Invalid::BadLanguage);
         }
         part.filename_language = Located { value: language.to_vec(), at: at + c.p - language.len() };
         ms_dbg!(

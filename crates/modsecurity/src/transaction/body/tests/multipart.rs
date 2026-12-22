@@ -208,7 +208,14 @@ BINARYDATA\r\n\
                 "(-15): duplicate filename or filename* parameter",
             ),
             ("form-data; name=\"a\"; filename*=\"UTF-8''b\"", "(-16): filename*: missing or invalid charset"),
-            ("form-data; name=\"a\"; filename*=UTF-8'b", "(-17): filename*: closing quote of language not found"),
+            (
+                "form-data; name=\"a\"; filename*=UTF-8'b",
+                "(-17): filename*: invalid language or closing quote not found",
+            ),
+            (
+                "form-data; name=\"a\"; filename*=UTF-8'en US'b",
+                "(-17): filename*: invalid language or closing quote not found",
+            ),
             ("form-data; name=\"a\"; filename*=UTF-8''b%ZZ", "(-18): filename*: invalid percent-encoding"),
             ("form-data; name=\"a\"; filename*=UTF-8''b c", "(-19): filename*: invalid character"),
         ];

@@ -3100,6 +3100,23 @@ did not have.
   `the_charset_of_filename_star_is_checked` (crate `modsecurity-body`,
   `tests/multipart.rs`).
 
+- **GHSA-9mcv-6mfg-5rh7, the language of a multipart `filename*`** (here
+  too). *Before, and C++ up to 3.0.18:* the language of
+  `filename*=charset'language'name` was everything up to the next single
+  quote. In `filename*=UTF-8'; filename="shell.php"; x='notes.txt` the
+  "language" is `; filename="shell.php"; x=`: this parser read one
+  parameter, a `filename*` with the name `notes.txt`, and a server that
+  does not know `filename*` reads `filename="shell.php"`. *Now, as
+  3.0.19:* the language is a language tag (ASCII letters, digits and `-`)
+  or nothing; with any other byte before its closing quote the header is
+  refused with the error -17, whose text is now `filename*: invalid
+  language or closing quote not found` (it was `closing quote of language
+  not found`), `MULTIPART_INVALID_QUOTING` and `MULTIPART_INVALID_PART`
+  are 1 and the body is in error (`REQBODY_ERROR`). Tests:
+  `regression/variable-MULTIPART_STRICT_ERROR.json` (7 cases failed);
+  `the_language_of_filename_star_is_a_language_tag` (crate
+  `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

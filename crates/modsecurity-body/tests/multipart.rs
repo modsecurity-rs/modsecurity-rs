@@ -310,3 +310,27 @@ fn the_charset_of_filename_star_is_checked() {
         assert!(!values(&cx, Entries::Files).is_empty(), "{star}");
     }
 }
+
+/// The language of `filename*` is a language tag or nothing: with any
+/// other character before its closing quote, the header is refused. In
+/// `filename*=UTF-8'; filename="x.php"; y='a.txt` the "language" holds a
+/// parameter that a parser without `filename*` reads.
+#[test]
+fn the_language_of_filename_star_is_a_language_tag() {
+    for language in ["\"", "\\", "; filename=\"x.php\"; y=", "en US", "en\tUS", "en_US", "\u{e9}", "en;", "a=b"] {
+        let cx = part_with(&format!("form-data; name=\"a\"; filename=\"a.txt\"; filename*=UTF-8'{language}'a.txt"));
+        let error = cx.error.as_deref().unwrap_or_default();
+        assert!(error.contains("(-17): filename*: invalid language or closing quote not found"), "{language}: {error}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{language}");
+        assert!(values(&cx, Entries::Files).is_empty() && values(&cx, Entries::Args).is_empty(), "{language}");
+    }
+    for language in ["", "en", "de-CH-1996", "zh-Hant-TW", "x-1"] {
+        let cx = part_with(&format!("form-data; name=\"a\"; filename=\"a.txt\"; filename*=UTF-8'{language}'a.txt"));
+        assert_eq!(cx.error, None, "{language}");
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0", "{language}");
+        assert_eq!(
+            values(&cx, Entries::MultipartFileNameLanguage),
+            Vec::from_iter((!language.is_empty()).then_some(language))
+        );
+    }
+}

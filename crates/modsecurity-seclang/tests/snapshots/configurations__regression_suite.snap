@@ -25610,6 +25610,297 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @824..827 log "log"
   @828..834 t "t:none"
 
+## variable-MULTIPART_STRICT_ERROR.json#31
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..543 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..542 logdata: ["PE " %{REQBODY_PROCESSOR_ERROR}@117..143 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@148..176 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@181..213 ", DB " %{MULTIPART_DATA_BEFORE}@218..242 ", DA " %{MULTIPART_DATA_AFTER}@247..270 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@275..309 ", HF " %{MULTIPART_HEADER_FOLDING}@314..341 ", LF " %{MULTIPART_LF_LINE}@346..366 ", SM " %{MULTIPART_MISSING_SEMICOLON}@371..401 ", IQ " %{MULTIPART_INVALID_QUOTING}@406..434 ", IP " %{MULTIPART_INVALID_PART}@439..464 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@469..504 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@509..541]
+@544..621 Rule
+  @552..565 target REQBODY_ERROR
+  @566..574 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @576..585 id "id:990101"
+  @586..593 phase "phase:2"
+  @594..598 deny "deny"
+  @599..609 status "status:400"
+  @610..613 log "log"
+  @614..620 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#32
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..543 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..542 logdata: ["PE " %{REQBODY_PROCESSOR_ERROR}@117..143 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@148..176 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@181..213 ", DB " %{MULTIPART_DATA_BEFORE}@218..242 ", DA " %{MULTIPART_DATA_AFTER}@247..270 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@275..309 ", HF " %{MULTIPART_HEADER_FOLDING}@314..341 ", LF " %{MULTIPART_LF_LINE}@346..366 ", SM " %{MULTIPART_MISSING_SEMICOLON}@371..401 ", IQ " %{MULTIPART_INVALID_QUOTING}@406..434 ", IP " %{MULTIPART_INVALID_PART}@439..464 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@469..504 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@509..541]
+@544..621 Rule
+  @552..565 target REQBODY_ERROR
+  @566..574 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @576..585 id "id:990101"
+  @586..593 phase "phase:2"
+  @594..598 deny "deny"
+  @599..609 status "status:400"
+  @610..613 log "log"
+  @614..620 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#33
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..611 Rule
+  @542..555 target REQBODY_ERROR
+  @556..564 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @566..575 id "id:990101"
+  @576..583 phase "phase:2"
+  @584..588 deny "deny"
+  @589..599 status "status:400"
+  @600..603 log "log"
+  @604..610 t "t:none"
+@612..698 Rule
+  @620..642 target MULTIPART_STRICT_ERROR
+  @643..651 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @653..662 id "id:990102"
+  @663..670 phase "phase:2"
+  @671..675 deny "deny"
+  @676..686 status "status:400"
+  @687..690 log "log"
+  @691..697 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#34
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..611 Rule
+  @542..555 target REQBODY_ERROR
+  @556..564 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @566..575 id "id:990101"
+  @576..583 phase "phase:2"
+  @584..588 deny "deny"
+  @589..599 status "status:400"
+  @600..603 log "log"
+  @604..610 t "t:none"
+@612..698 Rule
+  @620..642 target MULTIPART_STRICT_ERROR
+  @643..651 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @653..662 id "id:990102"
+  @663..670 phase "phase:2"
+  @671..675 deny "deny"
+  @676..686 status "status:400"
+  @687..690 log "log"
+  @691..697 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#35
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..611 Rule
+  @542..555 target REQBODY_ERROR
+  @556..564 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @566..575 id "id:990101"
+  @576..583 phase "phase:2"
+  @584..588 deny "deny"
+  @589..599 status "status:400"
+  @600..603 log "log"
+  @604..610 t "t:none"
+@612..698 Rule
+  @620..642 target MULTIPART_STRICT_ERROR
+  @643..651 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @653..662 id "id:990102"
+  @663..670 phase "phase:2"
+  @671..675 deny "deny"
+  @676..686 status "status:400"
+  @687..690 log "log"
+  @691..697 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#36
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..611 Rule
+  @542..555 target REQBODY_ERROR
+  @556..564 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @566..575 id "id:990101"
+  @576..583 phase "phase:2"
+  @584..588 deny "deny"
+  @589..599 status "status:400"
+  @600..603 log "log"
+  @604..610 t "t:none"
+@612..698 Rule
+  @620..642 target MULTIPART_STRICT_ERROR
+  @643..651 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @653..662 id "id:990102"
+  @663..670 phase "phase:2"
+  @671..675 deny "deny"
+  @676..686 status "status:400"
+  @687..690 log "log"
+  @691..697 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#37
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..611 Rule
+  @542..555 target REQBODY_ERROR
+  @556..564 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @566..575 id "id:990101"
+  @576..583 phase "phase:2"
+  @584..588 deny "deny"
+  @589..599 status "status:400"
+  @600..603 log "log"
+  @604..610 t "t:none"
+@612..698 Rule
+  @620..642 target MULTIPART_STRICT_ERROR
+  @643..651 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @653..662 id "id:990102"
+  @663..670 phase "phase:2"
+  @671..675 deny "deny"
+  @676..686 status "status:400"
+  @687..690 log "log"
+  @691..697 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#38
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..636 Rule
+  @542..574 target MULTIPART_FILENAME_LANGUAGE key "file"
+  @575..594 operator @streq raw "@streq de-CH-1996" (quoted) param ["de-CH-1996"]
+  @596..600 id "id:1"
+  @601..608 phase "phase:2"
+  @609..613 deny "deny"
+  @614..624 status "status:403"
+  @625..628 log "log"
+  @629..635 t "t:none"
+@637..714 Rule
+  @645..658 target REQBODY_ERROR
+  @659..667 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @669..678 id "id:990101"
+  @679..686 phase "phase:2"
+  @687..691 deny "deny"
+  @692..702 status "status:400"
+  @703..706 log "log"
+  @707..713 t "t:none"
+@715..801 Rule
+  @723..745 target MULTIPART_STRICT_ERROR
+  @746..754 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @756..765 id "id:990102"
+  @766..773 phase "phase:2"
+  @774..778 deny "deny"
+  @779..789 status "status:400"
+  @790..793 log "log"
+  @794..800 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#39
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..611 Rule
+  @542..555 target REQBODY_ERROR
+  @556..564 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @566..575 id "id:990101"
+  @576..583 phase "phase:2"
+  @584..588 deny "deny"
+  @589..599 status "status:400"
+  @600..603 log "log"
+  @604..610 t "t:none"
+@612..698 Rule
+  @620..642 target MULTIPART_STRICT_ERROR
+  @643..651 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @653..662 id "id:990102"
+  @663..670 phase "phase:2"
+  @671..675 deny "deny"
+  @676..686 status "status:400"
+  @687..690 log "log"
+  @691..697 t "t:none"
+
+## variable-MULTIPART_STRICT_ERROR.json#40
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..533 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..532 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@138..166 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@171..203 ", DB " %{MULTIPART_DATA_BEFORE}@208..232 ", DA " %{MULTIPART_DATA_AFTER}@237..260 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@265..299 ", HF " %{MULTIPART_HEADER_FOLDING}@304..331 ", LF " %{MULTIPART_LF_LINE}@336..356 ", SM " %{MULTIPART_MISSING_SEMICOLON}@361..391 ", IQ " %{MULTIPART_INVALID_QUOTING}@396..424 ", IP " %{MULTIPART_INVALID_PART}@429..454 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@459..494 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@499..531]
+@534..611 Rule
+  @542..555 target REQBODY_ERROR
+  @556..564 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @566..575 id "id:990101"
+  @576..583 phase "phase:2"
+  @584..588 deny "deny"
+  @589..599 status "status:400"
+  @600..603 log "log"
+  @604..610 t "t:none"
+@612..698 Rule
+  @620..642 target MULTIPART_STRICT_ERROR
+  @643..651 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @653..662 id "id:990102"
+  @663..670 phase "phase:2"
+  @671..675 deny "deny"
+  @676..686 status "status:400"
+  @687..690 log "log"
+  @691..697 t "t:none"
+
 ## variable-MULTIPART_UNMATCHED_BOUNDARY.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..89 Rule

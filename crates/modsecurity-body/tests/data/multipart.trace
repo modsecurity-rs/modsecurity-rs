@@ -301,7 +301,7 @@ debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="b"
 add MultipartName b = b @45+1
 debug[9] Multipart: Content-Disposition name: b.
 debug[4] Multipart: Content-Disposition filename* charset: UTF-8.
-debug[1] Multipart: Invalid Content-Disposition header (-17): filename*: closing quote of language not found: form-data; name="b"; filename*=UTF-8'en
+debug[1] Multipart: Invalid Content-Disposition header (-17): filename*: invalid language or closing quote not found: form-data; name="b"; filename*=UTF-8'en
 set MultipartUnmatchedBoundary = 0
 set MultipartDataBefore = 0
 set MultipartDataAfter = 0
@@ -320,7 +320,7 @@ set MultipartInvalidHeaderFolding = 0
 set MultipartStrictError = 1
 debug[1] Multipart: Final boundary missing.
 debug[4] Multipart: Cleanup started (keep files set to Not set)
-error: Some("Multipart: Invalid Content-Disposition header (-17): filename*: closing quote of language not found: form-data; name=\"b\"; filename*=UTF-8'en")
+error: Some("Multipart: Invalid Content-Disposition header (-17): filename*: invalid language or closing quote not found: form-data; name=\"b\"; filename*=UTF-8'en")
 no files length: 64
 --- part 3
 debug[9] Multipart: Boundary: XyZ
