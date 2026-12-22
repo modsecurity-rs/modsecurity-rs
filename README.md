@@ -105,6 +105,8 @@ the three. [How to run it](test/benchmark/run_nginx.sh).
 
 ## Read more
 
+- [docs/reference-manual.md](docs/reference-manual.md): every directive,
+  variable, transformation, action and operator
 - [docs/building.md](docs/building.md): building, the cargo features, the
   Rust API, testing
 - [connectors/nginx](connectors/nginx/README.md): the nginx module
