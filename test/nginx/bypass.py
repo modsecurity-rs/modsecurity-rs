@@ -416,6 +416,11 @@ KNOWN = {
     "return: denied by a query argument": "REVIEW.md S4: nginx answers `return` before the access phase",
     "return: denied by a header": "REVIEW.md S4: nginx answers `return` before the access phase",
     "return: denied by its body": "REVIEW.md S4: nginx answers `return` before the access phase",
+    "ep403-named: denied by a query argument": "REVIEW.md NGX-106-1: a named error_page is given the denied request",
+    "ep403-named: denied by a header": "REVIEW.md NGX-106-1: a named error_page is given the denied request",
+    "ep403-named: denied by its body": "REVIEW.md NGX-106-1: a named error_page is given the denied request",
+    "ep403-named: a response denied in phase 3 is not fetched again": "REVIEW.md NGX-106-1: a named error_page is given the denied request",
+    "paoff: a denied request does not reach a post_action where ModSecurity is off": "REVIEW.md NGX-106-2: `modsecurity off` that is inherited",
 }
 
 
@@ -1096,6 +1101,43 @@ def page_body_cases(run):
         run.report(f"ep403-uri: {name}, the page without the body", ok, f"status {response.status}, the backend got {page} and, of the body, {leaked}")
 
 
+def other_rules_fallback_cases(run):
+    """A request that comes with its transaction to a location with rules
+    of its own, where another module ends the access phase before this
+    one (`satisfy any`): the precontent handler inspects it with those
+    rules."""
+    token = run.token()
+    run.reaches("lax-okfirst: let through", get("lax-okfirst", "x", token), token)
+    token = run.token()
+    run.denied("lax-okfirst: denied by a rule of the location it is served in", get("lax-okfirst", "x", token, "&only=strict"), token)
+    token = run.token()
+    run.denied("lax-okfirst: denied by a rule of phase 2 of that location", post("lax-okfirst", "x", token, f"only=strict&id={token}".encode()), token)
+    token = run.token()
+    response = Response(exchange(run.port, get("lax-okfirst", "x", token, "&resp=strict")))
+    run.report("lax-okfirst: a response denied by a rule of that location", response.status == 403, f"status {response.status}")
+    token = run.token()
+    run.denied("lax-okfirst: denied by a query argument", get("lax-okfirst", "x", token, "&attack=p1"), token)
+
+
+def open_cases(run):
+    """What ModSecurity-nginx 1.0.6 closes and this module leaves to the
+    site, until the owner decides (REVIEW.md, NGX-106-1 and NGX-106-2): a
+    request the rules denied that nginx sends on, as it is, to the named
+    location of an `error_page` for the status, or to a `post_action`
+    where ModSecurity is off."""
+    token = run.token()
+    run.denied("ep403-named: denied by a query argument", get("ep403-named", "x", token, "&attack=p1"), token)
+    token = run.token()
+    run.denied("ep403-named: denied by a header", get("ep403-named", "x", token, headers=[("X-Attack", "p1")]), token)
+    token = run.token()
+    run.denied("ep403-named: denied by its body", post("ep403-named", "x", token, f"a=1&attack=p2&id={token}".encode()), token)
+    token = run.token()
+    run.withheld("ep403-named: a response denied in phase 3 is not fetched again", get("ep403-named", "secret-header", token), SECRET_HEADER)
+    token = run.token()
+    request = get("on-pa", "x", token, "&attack=p1").replace(b"Host: bypass.test", b"Host: paoff.test")
+    run.denied("paoff: a denied request does not reach a post_action where ModSecurity is off", request, token)
+
+
 def main():
     if sys.argv[1] == "backend":
         Server(("127.0.0.1", int(sys.argv[2])), Backend).serve_forever()
@@ -1112,6 +1154,9 @@ def main():
     captures_cases(run)
     post_action_cases(run, "has-access-module" in sys.argv[4:])
     page_body_cases(run)
+    if "has-access-module" in sys.argv[4:]:
+        other_rules_fallback_cases(run)
+    open_cases(run)
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:
         print(f"FAIL   {name}: listed as known to fail, but no check has this name")

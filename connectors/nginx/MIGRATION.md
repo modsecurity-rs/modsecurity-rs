@@ -655,6 +655,38 @@ fixed:
   backend of the page gets the request line and the headers. Tests:
   "ep403-uri: ..., the page without the body" (2 cases).
 
+What 1.0.6 fixes and this module did not have: a request that an
+internal redirect takes, under `satisfy any`, to a location with rules
+of its own was inspected with those rules here already (tests:
+"lax-okfirst: ...", 5 cases, new); the results of the phases cannot be
+dropped (the engine's phases return nothing), an intervention of any
+phase ends the transaction, a deny of phase 4 after the head closes the
+connection without a second status line, and the transaction id is not a
+C string. The connector has no `nginx` older than 1.13.4 to mind: it
+needs the precontent phase to build.
+
+What is still open (`REVIEW.md`):
+
+- **A named location that serves the page of a deny gets the denied
+  request** (NGX-106-1, the rest of GHSA-9mwg-4g8r-7jrf). With
+  `error_page 403 = @app` and `proxy_pass` in `@app`, nginx sends the
+  request there as it is, and a response denied in phase 3 is fetched
+  again and sent. 1.0.6 ends such a request again with nginx's own page,
+  unless the named location has `modsecurity off`: a page of the site's
+  own in a named location is then no longer shown. That takes away
+  something sites use, so it waits for the owner. The body of the
+  request no longer goes there (above). Tests: "ep403-named: ..."
+  (4 cases, listed as known to fail).
+- **A `post_action` or named location where `modsecurity off` is
+  inherited** (NGX-106-2). 1.0.6 ends a denied request there too, and
+  lets only a `modsecurity off` written in the location itself opt out.
+  This module does nothing where ModSecurity is off, inherited or not.
+  Test: "paoff: ..." (listed as known to fail).
+- **The module's own 500s from a filter** (a file buffer in a response
+  that is held, a panic) do not end the transaction, and **a cacheable
+  response refused in the middle of its body** is still written to the
+  cache (NGX-106-3, NGX-106-4). Neither was tried.
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

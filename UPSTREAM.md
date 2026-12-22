@@ -7,7 +7,7 @@ this code, so the next check knows where to start.
 | Project | Branch | Started from | Commits checked through | Checked on | Issues read on |
 |---|---|---|---|---|---|
 | [owasp-modsecurity/ModSecurity](https://github.com/owasp-modsecurity/ModSecurity) | `v3/master` | v3.0.17 (`1ebdc390`) | `3e7c72a5da28805b9b39b1f08da86eebe4b48aa1` (v3.0.19, 2026-12-21) | 2026-12-22 | 2026-12-01 |
-| [owasp-modsecurity/ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx) | `master` | v1.0.4 (`28bfa42`) | `8fc992d721b82261831f986d76187aa57d84ec95` (v1.0.5, 2026-12-14) | 2026-12-15 | 2026-12-01 |
+| [owasp-modsecurity/ModSecurity-nginx](https://github.com/owasp-modsecurity/ModSecurity-nginx) | `master` | v1.0.4 (`28bfa42`) | `a09a58221eff802d6afd61665fa248cc20a74152` (v1.0.6, 2026-12-21) | 2026-12-22 | 2026-12-01 |
 | [libinjection/libinjection](https://github.com/libinjection/libinjection) | `main` | v4.0.3 (data and tests) | `40946c5c6a0800a6d6c77d829635e66a6353a934` (v4.0.3, 2026-11-23) | 2026-12-15 | not read |
 | [owasp-modsecurity/secrules-language-tests](https://github.com/owasp-modsecurity/secrules-language-tests) | `master` | `f73c730` | `f73c73027ef49ccf99c7911744929a71d15ff419` (2026-09-29) | 2026-12-15 | not read |
 
@@ -43,12 +43,15 @@ What each row covers:
 - **ModSecurity-nginx** (`connectors/nginx`). Every commit after v1.0.4
   was checked: the seven before 2026-11-20 change `README.md` and
   `SECURITY.md` only; the 102 of 1.0.5, with its 12 security
-  advisories, were each tried against this module through nginx. The
+  advisories, and the 17 of 1.0.6 (nine fixes) were each tried against
+  this module through nginx. The
   module's own tests (`tests/*.t`, Perl) are read for their cases and
   not run: the cases are in `test/nginx/bypass.sh`. What the checks
   changed here is in `connectors/nginx/MIGRATION.md`, "Fixes of the C
-  module after 1.0.4 that are here too" and "The advisories of
-  ModSecurity-nginx 1.0.5". One thing of 1.0.5 is not here: its new
+  module after 1.0.4 that are here too", "The advisories of
+  ModSecurity-nginx 1.0.5" and "The fixes of ModSecurity-nginx 1.0.6",
+  which also says what of 1.0.6 is left for the owner to decide. One
+  thing of 1.0.5 is not here: its new
   directive `modsecurity_early_hints` (a new directive needs the
   owner's approval).
 - **libinjection** (`crates/libinjection`). The SQL injection detector is

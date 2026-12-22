@@ -130,7 +130,7 @@ http {
             proxy_pass http://be/auth\$is_args\$args;
         }
         location /limit/ { limit_req zone=bypass_rate burst=1000 nodelay; proxy_pass http://be; }
-        location /okfirst/ { proxy_pass http://be; }
+        location /okfirst/ { satisfy any; proxy_pass http://be; }
 
         # Another location takes the request over.
         location /tryfiles-named/ { try_files \$uri @be; }
@@ -186,6 +186,16 @@ http {
             modsecurity_rules 'SecRule ARGS_GET:only "@streq strict" "id:50,phase:1,deny,status:403"';
             proxy_pass http://be;
         }
+        location /okfirst/strict/ {
+            satisfy any;
+            modsecurity_rules '
+                SecRule ARGS_GET:only "@streq strict" "id:50,phase:1,deny,status:403"
+                SecRule ARGS_POST:only "@streq strict" "id:53,phase:2,deny,status:403"
+                SecRule ARGS_GET:resp "@streq strict" "id:51,phase:3,deny,status:403,chain"
+                SecRule RESPONSE_STATUS "@streq 200"';
+            proxy_pass http://be;
+        }
+        location /lax-okfirst/ { try_files \$uri /okfirst/strict/x\$is_args\$args; }
         location /lax-tryfiles/ { try_files \$uri /strict/x\$is_args\$args; }
         location /lax-errorpage/ { error_page 404 = /strict/x\$is_args\$args; }
         location /lax-named/ { try_files \$uri @strict; }
@@ -296,9 +306,21 @@ http {
         location ~ ^/txvar-group/(\w+)\$ { modsecurity_tx_var rid \$bypass_id_group; proxy_pass http://be/cap/\$1\$is_args\$args; }
         # The page of an intervention that a backend serves.
         location /ep403-uri/ { error_page 403 /plain/ep403-page; proxy_pass http://be; }
+        # The page of an intervention in a named location: the request
+        # goes there as it is.
+        location /ep403-named/ { error_page 403 = @be; proxy_pass http://be; }
         location /static/ { sendfile off; }
         location /static-sendfile/ { sendfile on; alias $work/html/static/; }
         location /static-aio/ { aio threads; sendfile off; alias $work/html/static/; }
+    }
+
+    # A server where ModSecurity is off, but for one location.
+    server {
+        listen 127.0.0.1:$PORT;
+        server_name paoff.test;
+        modsecurity off;
+        location /on-pa/ { modsecurity on; modsecurity_rules_file $work/rules.conf; post_action /sink; proxy_pass http://be; }
+        location = /sink { proxy_pass http://be/post-action-sink\$is_args\$args; }
     }
 
     # The errors nginx answers with before it has a location (a body with
