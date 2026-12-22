@@ -3417,6 +3417,21 @@ did not have.
   and `the_part_names_of_the_header_lines_have_a_limit_of_their_own`
   (crate `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-5xf6-vj93-f8mr, a parameter of Content-Disposition given again
+  after an empty one** (not here). *C++ up to 3.0.18:* a second `name`,
+  `filename` or `filename*` was found by looking whether the first one
+  had a value, so `filename=""; filename="x.php"` was accepted with the
+  second value: a file for the rules, and a form field for a server
+  that takes the first. *Here:* refused since 2026-12-15 (see
+  "Multipart: a parameter of Content-Disposition given twice is refused
+  also when the first one is empty" above), with
+  `MULTIPART_DUPLICATE_PART_HEADER`, `MULTIPART_STRICT_ERROR` and
+  `REQBODY_ERROR`, which is what 3.0.19 does. Nothing changed. Tests:
+  `regression/variable-MULTIPART_FILENAME-duplicate.json`, upstream's
+  cases for it, which passed as they were;
+  `a_parameter_given_twice_is_refused_also_after_an_empty_one` (crate
+  `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
