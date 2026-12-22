@@ -3081,6 +3081,25 @@ did not have.
   `tests/multipart.rs`),
   `transaction::body::tests::multipart::tests::file_names_that_differ_set_a_tx_variable`.
 
+- **GHSA-3f8r-632r-7f7r, the charset of a multipart `filename*`** (here
+  too). *Before, and C++ up to 3.0.18:* the charset of
+  `filename*=charset'language'name` was kept in
+  `MULTIPART_FILENAME_CHARSET` and not looked at: the name was
+  percent-decoded and inspected as bytes, whatever the charset. With
+  `filename*=utf-7''shell.+AHA-hp` or an EBCDIC name under `IBM037`, the
+  rules saw bytes that are not the name the server gives the file, and
+  the decision between field and file could differ too. *Now, as
+  3.0.19:* the charset must be `utf-8`, `iso-8859-1` or `us-ascii`, in
+  any case; under `iso-8859-1` the decoded name must not have the bytes
+  0x80 to 0x9F (the Encoding Standard reads that label as windows-1252),
+  and under `us-ascii` no byte from 0x80. Otherwise
+  `MULTIPART_INVALID_PART` and `MULTIPART_STRICT_ERROR` are 1 (rule
+  200003 answers 400). The name is not converted and is still reported.
+  Tests: `regression/variable-MULTIPART_FILENAME_CHARSET.json` (15 cases
+  failed); `multipart::content_disposition::tests::the_charsets_of_filename_star`,
+  `the_charset_of_filename_star_is_checked` (crate `modsecurity-body`,
+  `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

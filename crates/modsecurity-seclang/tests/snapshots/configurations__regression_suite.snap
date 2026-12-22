@@ -24044,6 +24044,696 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @169..175 t "t:none"
   @176..187 t "t:lowercase"
 
+## variable-MULTIPART_FILENAME_CHARSET.json#12
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#13
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#14
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#15
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#16
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#17
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#18
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#19
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#20
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#21
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#22
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#23
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#24
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#25
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#26
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#27
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#28
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#29
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#30
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#31
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#32
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#33
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
+## variable-MULTIPART_FILENAME_CHARSET.json#34
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..195 Action
+  @52..61 id "id:990100"
+  @62..69 phase "phase:2"
+  @70..74 pass "pass"
+  @75..78 log "log"
+  @79..85 t "t:none"
+  @86..104 msg: ["PARSER_STATE"]
+  @105..194 logdata: ["RE " %{REQBODY_ERROR}@117..133 ", IP " %{MULTIPART_INVALID_PART}@138..163 ", SE " %{MULTIPART_STRICT_ERROR}@168..193]
+@196..273 Rule
+  @204..217 target REQBODY_ERROR
+  @218..226 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @228..237 id "id:990101"
+  @238..245 phase "phase:2"
+  @246..250 deny "deny"
+  @251..261 status "status:400"
+  @262..265 log "log"
+  @266..272 t "t:none"
+@274..360 Rule
+  @282..304 target MULTIPART_STRICT_ERROR
+  @305..313 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @315..324 id "id:990102"
+  @325..332 phase "phase:2"
+  @333..337 deny "deny"
+  @338..348 status "status:400"
+  @349..352 log "log"
+  @353..359 t "t:none"
+
 ## variable-MULTIPART_INVALID_HEADER_FOLDING.json#0
 @0..75 Rule
   @8..30 target MULTIPART_STRICT_ERROR

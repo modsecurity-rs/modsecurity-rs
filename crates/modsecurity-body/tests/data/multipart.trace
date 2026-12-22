@@ -865,6 +865,7 @@ add MultipartName a = a @45+1
 debug[9] Multipart: Content-Disposition name: a.
 debug[4] Multipart: Content-Disposition filename* charset: u.
 debug[4] Multipart: Content-Disposition filename* language: .
+debug[4] Multipart: Warning: filename* charset not allowed: u.
 debug[9] Multipart: Content-Disposition filename*: b.
 debug[4] Multipart: Content-Disposition filename* charset: u.
 debug[4] Multipart: Content-Disposition filename* language: .

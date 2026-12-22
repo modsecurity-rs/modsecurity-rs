@@ -22,6 +22,33 @@ fn is_token_char(c: u8) -> bool {
     )
 }
 
+/// What is wrong with the name of a `filename*` under its charset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotInCharset {
+    /// The charset is not one of the three that are accepted.
+    Charset,
+    /// The name has a byte the charset does not have.
+    Byte,
+}
+
+/// Checks `name`, the decoded name of a `filename*`, under `charset`
+/// (compared in any case). Three charsets are accepted: `utf-8`,
+/// `iso-8859-1` and `us-ascii`. A server converts the name from its
+/// charset and here it is not converted, so under any other charset
+/// (`utf-7`, `IBM037`, `utf-16`) the name the rules see is not the name of
+/// the file. Under `iso-8859-1` the bytes 0x80 to 0x9F are refused,
+/// because the Encoding Standard reads that label as windows-1252, where
+/// they are other characters; under `us-ascii`, every byte from 0x80.
+fn check_charset(charset: &[u8], name: &[u8]) -> Result<(), NotInCharset> {
+    let refused: fn(&u8) -> bool = match &charset.to_ascii_lowercase()[..] {
+        b"utf-8" => return Ok(()),
+        b"iso-8859-1" => |byte| (0x80..=0x9f).contains(byte),
+        b"us-ascii" => |byte| !byte.is_ascii(),
+        _ => return Err(NotInCharset::Charset),
+    };
+    if name.iter().any(refused) { Err(NotInCharset::Byte) } else { Ok(()) }
+}
+
 /// Why a Content-Disposition header is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Invalid {
@@ -506,6 +533,18 @@ impl Parser<'_> {
                 if modsecurity_codec::url::decode_percent(&mut decoded.value) > 0 {
                     self.flags.invalid_part = true;
                 }
+                if let Err(wrong) = check_charset(&part.filename_charset.value, &decoded.value) {
+                    self.flags.invalid_part = true;
+                    let charset = String::from_utf8_lossy(&part.filename_charset.value);
+                    match wrong {
+                        NotInCharset::Charset => {
+                            ms_dbg!(cx, 4, "Multipart: Warning: filename* charset not allowed: {}.", charset)
+                        }
+                        NotInCharset::Byte => {
+                            ms_dbg!(cx, 4, "Multipart: Warning: filename* byte not allowed under charset {}.", charset)
+                        }
+                    }
+                }
                 ms_dbg!(
                     cx,
                     9,
@@ -517,5 +556,30 @@ impl Parser<'_> {
             _ => return Err(Invalid::UnknownParameter),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_charsets_of_filename_star() {
+        for charset in ["utf-8", "UTF-8", "iso-8859-1", "ISO-8859-1", "us-ascii", "Us-Ascii"] {
+            assert_eq!(check_charset(charset.as_bytes(), b"a~\0.txt"), Ok(()), "{charset}");
+        }
+        // No other charset, and no other spelling of the three.
+        for charset in ["utf8", "utf", "utf-16", "utf-7", "iso-8859-15", "latin1", "windows-1252", "IBM037", ""] {
+            assert_eq!(check_charset(charset.as_bytes(), b"a.txt"), Err(NotInCharset::Charset), "{charset}");
+        }
+        // The bytes from 0x80: any under utf-8, which is not validated.
+        assert_eq!(check_charset(b"utf-8", b"\x80\x9f\xc3\xa9\xff"), Ok(()));
+        assert_eq!(check_charset(b"iso-8859-1", b"a\xa0\xe9\xff"), Ok(()));
+        for name in [&b"a\x80"[..], b"\x9fa", b"a\0\x85"] {
+            assert_eq!(check_charset(b"iso-8859-1", name), Err(NotInCharset::Byte), "{name:?}");
+        }
+        for name in [&b"a\x80"[..], b"\xe9", b"a\0\xff"] {
+            assert_eq!(check_charset(b"US-ASCII", name), Err(NotInCharset::Byte), "{name:?}");
+        }
     }
 }

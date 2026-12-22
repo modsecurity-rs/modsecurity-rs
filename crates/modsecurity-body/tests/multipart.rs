@@ -139,6 +139,11 @@ fn part_with(disposition: &str) -> Recorder {
     parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false)
 }
 
+/// A flag as the value of its variable.
+fn bit(on: bool) -> &'static [u8] {
+    if on { b"1" } else { b"0" }
+}
+
 /// The value of the flag `flag`.
 fn flag(cx: &Recorder, flag: Flag) -> &[u8] {
     let (_, value) = cx.flags.iter().rfind(|(f, _)| *f == flag).expect("the flag is set");
@@ -280,4 +285,28 @@ fn file_names_no_client_sends_are_invalid() {
     // A name past a NUL byte is a name as it is.
     let cx = part_with("form-data; name=\"a\"; filename=\"x.jpg\"; filename*=UTF-8''x.jpg%00.php");
     assert_eq!(values(&cx, Entries::Files), ["x.jpg\0.php", "x.jpg"]);
+}
+
+/// The name of `filename*` is accepted under three charsets; another
+/// charset, or a byte the charset does not have, makes the part invalid.
+/// The file names are still reported.
+#[test]
+fn the_charset_of_filename_star_is_checked() {
+    for (star, warning) in [
+        ("utf-8''a%C3%A9.txt", None),
+        ("ISO-8859-1''a%E9.txt", None),
+        ("us-ascii''a.txt", None),
+        ("utf-7''a.+AHA-hp", Some("filename* charset not allowed: utf-7.")),
+        ("windows-1252''a.txt", Some("filename* charset not allowed: windows-1252.")),
+        ("ISO-8859-1''a%80.txt", Some("filename* byte not allowed under charset ISO-8859-1.")),
+        ("us-ascii''a%E9.txt", Some("filename* byte not allowed under charset us-ascii.")),
+    ] {
+        let cx = part_with(&format!("form-data; name=\"a\"; filename=\"a.txt\"; filename*={star}"));
+        assert_eq!(cx.error, None, "{star}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), bit(warning.is_some()), "{star}");
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), bit(warning.is_some()), "{star}");
+        assert!(warning.is_none_or(|warning| cx.text().contains(warning)), "{star}");
+        assert_eq!(values(&cx, Entries::MultipartFileNameCharset).len(), 1, "{star}");
+        assert!(!values(&cx, Entries::Files).is_empty(), "{star}");
+    }
 }
