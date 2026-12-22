@@ -208,6 +208,14 @@ impl Builder<'_, '_> {
     fn targets(&mut self, targets: &[Target<'_>]) -> Res<Targets> {
         let mut list = Targets::default();
         for t in targets {
+            // A quote opens a quoted key or regular expression: what the
+            // grammar took as neither is a mistake (`ARGS:'id`,
+            // `ARGS:'id'x`, `ARGS:'/a'`), not a key with a quote in it.
+            if let Selector::Key(key) = t.var.selector
+                && key.bytes().first() == Some(&b'\'')
+            {
+                return self.fail(&format!("Invalid collection key selector: {}", string(key)));
+            }
             let var = self.var(&t.var)?;
             match t.modifier {
                 Some(Modifier::Exclusion) => list.excluded.push(var),

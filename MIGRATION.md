@@ -92,10 +92,11 @@ code keeps it.
   regular expression (`ARGS:'/^a/'`) already lost its quotes. *Here:*
   `'...'` around the whole key quotes it, in rule targets, exclusions,
   counts, `SecRuleUpdateTarget*` and `ctl:ruleRemoveTarget*`, and the key
-  may hold spaces, `,` and `|` (`ARGS:'a b'`). Quotes that do not enclose
-  the whole key are part of it (`ARGS:foo'bar`), as before, and an
-  argument whose name has quotes is still reached with a regular
-  expression (`ARGS:/^'foo'$/`). No CRS rule or regression test writes a
+  may hold spaces, `,` and `|` (`ARGS:'a b'`). A quote inside a key is
+  part of it (`ARGS:foo'bar`), as before; a key that starts with a quote
+  and is not a quoted key is a load error (see GHSA-3qj7-7m5f-hp4v
+  below), and an argument whose name has quotes is reached with a
+  regular expression (`ARGS:/^'foo'$/`). No CRS rule or regression test writes a
   quoted key. *Why:* a quoted key looked like it worked and inspected
   nothing. Regression test:
   `parser::tests::a_key_in_single_quotes_is_inside_them`.
@@ -2550,6 +2551,28 @@ did not have.
   now means what its author wrote. Tests:
   `regression/operator-negation-blank.json`,
   `parser::tests::blanks_after_the_negation`.
+
+- **GHSA-3qj7-7m5f-hp4v, the key of a target is loaded as written or
+  refused** (here in part). *C++ up to 3.0.18:* a key in quotes kept its
+  quotes, so `!ARGS:'id'` excluded nothing; two quoted regular
+  expressions in one list (`ARGS:'/^(a|b)$/'|X|ARGS:'/^c$/'`) were one
+  expression from the first quote to the last; a regular expression with
+  `=` (a lookaround) was a literal key. *Here, before:* a quoted key was
+  already inside its quotes (see "A key in single quotes is inside
+  them"), but a regular expression with `=` was a literal key
+  (`ARGS:/(?<=_)token$/` inspected nothing), a quoted one with `=` did
+  not load, a quoted one without its closing slash took the text up to
+  the next `/'` of the list (`ARGS:'/a'|ARGS:'/b/'` was the expression
+  `a'|ARGS:'/b`), and a quote that was not closed was part of the key
+  (`ARGS:'id`, `ARGS:'id'x`: a key no request has). *Now, as 3.0.19:* a
+  regular expression may hold `=`; a quoted one ends at the first quote;
+  and a key that starts with a quote and is neither a quoted key nor a
+  quoted regular expression fails the load with `Invalid collection key
+  selector`, as do `'/'`, `'//'` and a quoted key that starts with `/`
+  (`ARGS:'/a'`). A quoted key may still hold spaces, `,` and `|` here
+  (3.0.19 refuses those). Tests:
+  `regression/variable-key-selectors.json`,
+  `parser::tests::a_key_in_single_quotes_is_inside_them`.
 
 ## Additions (not in C++)
 

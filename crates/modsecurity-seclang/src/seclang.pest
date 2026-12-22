@@ -135,17 +135,19 @@ var_ref   = ${ var_name ~ (("." | ":") ~ selector)? }
 var_name  = @{ ASCII_ALPHA ~ (ASCII_ALPHANUMERIC | "_")* }
 selector  = _{ regex_quoted | key_quoted | regex | key }
 // A key in single quotes is inside them, and may hold spaces, `,` and `|`:
-// `ARGS:'a b'` is the argument `a b`. Text in the form of a regular
-// expression is not a key, also when `regex_quoted` refused it (`'/a b/'`).
-key_quoted = ${ "'" ~ !("/" ~ (!("/'" | "'" | nl) ~ ANY)* ~ "/'") ~ key_quoted_text ~ "'" ~ &var_end }
+// `ARGS:'a b'` is the argument `a b`. One that starts with `/` is a regular
+// expression, also when `regex_quoted` refused it (`'/a b/'`, `'/a'`): it
+// is then read as a `key` with its quote, which no configuration loads.
+key_quoted = ${ "'" ~ !"/" ~ key_quoted_text ~ "'" ~ &var_end }
 key_quoted_text = @{ (!("'" | "\"" | nl) ~ ANY)+ }
 // A key ends where the variable ends.
 key       = @{ (!("\"" | "|" | "," | ws | nl | "}") ~ ("\\\"" | ANY))+ }
 var_end   = _{ ws | nl | "|" | "," | "\"" | EOI }
 regex     = ${ "/" ~ regex_text ~ "/" ~ &var_end }
-regex_text = @{ (!("/" ~ var_end) ~ !(ws | "=" | "|" | "\"" | nl) ~ ANY)+ }
-regex_quoted = ${ "'/" ~ regex_text_q ~ "/'" }
-regex_text_q = @{ (!("/'") ~ !(ws | "=" | "\"" | nl) ~ ANY)+ }
+regex_text = @{ (!("/" ~ var_end) ~ !(ws | "|" | "\"" | nl) ~ ANY)+ }
+// In quotes it may hold `|`, and ends at the first quote.
+regex_quoted = ${ "'/" ~ regex_text_q ~ "/'" ~ &var_end }
+regex_text_q = @{ (!("/'") ~ !("'" | ws | "\"" | nl) ~ ANY)+ }
 
 // ---------------------------------------------------------------------------
 // Operator: "@rx ^a", "!@streq x", "^a" (a regex), @detectSQLi

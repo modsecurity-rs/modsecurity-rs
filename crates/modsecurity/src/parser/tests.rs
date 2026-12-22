@@ -1206,18 +1206,37 @@ fn a_key_in_single_quotes_is_inside_them() {
     assert_eq!(target("ARGS:'a b'", "/?a%20b=x"), Some(403));
     assert_eq!(target("\"ARGS:'a b'\"", "/?a%20b=x"), Some(403));
     assert_eq!(target("ARGS:'a,b|c'", "/?a,b%7Cc=x"), Some(403));
-    // Quotes that do not enclose the whole key are part of it.
+    // A quote inside a key is part of it.
     assert_eq!(target("ARGS:foo'bar", "/?foo%27bar=x"), Some(403));
-    assert_eq!(target("ARGS:'foo'bar", "/?%27foo%27bar=x"), Some(403));
-    assert_eq!(target("ARGS:'foo'bar", "/?foobar=x"), None);
-    // A regular expression in quotes is unchanged: it may not hold a
-    // space, and is then not a key either.
+    // A regular expression in quotes may hold `|`, `,` and `=`, and
+    // without quotes `=` (a lookaround).
     assert_eq!(target("ARGS:'/^a.b$/'", "/?a%20b=x"), Some(403));
+    assert_eq!(target("ARGS:'/^a(?=b|c)/'", "/?ab=x"), Some(403));
+    assert_eq!(target("ARGS:'/^a(?=b|c)/'", "/?ad=x"), None);
+    assert_eq!(target("ARGS:'/^a{1,2}$/'|ARGS:b", "/?aa=x"), Some(403));
+    assert_eq!(target("ARGS:/(?<=_)token$/", "/?csrf_token=x"), Some(403));
+    assert_eq!(target("ARGS:/(?<=_)token$/", "/?token=x"), None);
+    // Two of them in a list are two: the first ends at its quote.
+    assert_eq!(target("ARGS:'/^a$/'|REQUEST_COOKIES|ARGS:'/^b$/'", "/?b=x"), Some(403));
+    assert_eq!(target("ARGS:'/^a$/'|REQUEST_COOKIES|ARGS:'/^b$/'", "/?c=x"), None);
+
+    // A regular expression may not hold a space, quoted or not.
     assert!(
         crate::rules_set::RulesBuilder::new()
             .load(&format!("SecRule ARGS:'/^a b$/' \"@rx .\" \"id:1,{deny}\""))
             .is_err()
     );
+
+    // A quote opens a quoted key or regular expression: anything else
+    // after it is refused, and is not a key with quotes in it.
+    for malformed in ["ARGS:'foo", "ARGS:'foo'bar", "ARGS:'/a'", "ARGS:'//'", "ARGS:'/a'|ARGS:'/b/'"] {
+        let error = crate::rules_set::RulesBuilder::new()
+            .load(&format!("SecRule {malformed} \"@rx .\" \"id:1,{deny}\""))
+            .err()
+            .unwrap_or_else(|| panic!("{malformed} loaded"))
+            .to_string();
+        assert!(error.contains("Invalid collection key selector: '"), "{malformed}: {error}");
+    }
 
     // Exclusions and counts read it the same way.
     assert_eq!(target("ARGS|!ARGS:'foo'", "/?foo=x"), None);

@@ -19336,6 +19336,245 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @277..281 deny "deny"
   @282..292 status "status:403"
 
+## variable-key-selectors.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..153 Rule
+  @25..46 target ARGS regex "^(url|next)$"
+  @47..62 target REQUEST_COOKIES
+  @63..105 target REQUEST_HEADERS regex "^(X-Return-To|X-Next)$"
+  @106..122 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @124..128 id "id:1"
+  @129..136 phase "phase:1"
+  @137..141 deny "deny"
+  @142..152 status "status:403"
+
+## variable-key-selectors.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..153 Rule
+  @25..46 target ARGS regex "^(url|next)$"
+  @47..62 target REQUEST_COOKIES
+  @63..105 target REQUEST_HEADERS regex "^(X-Return-To|X-Next)$"
+  @106..122 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @124..128 id "id:1"
+  @129..136 phase "phase:1"
+  @137..141 deny "deny"
+  @142..152 status "status:403"
+
+## variable-key-selectors.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..153 Rule
+  @25..46 target ARGS regex "^(url|next)$"
+  @47..62 target REQUEST_COOKIES
+  @63..105 target REQUEST_HEADERS regex "^(X-Return-To|X-Next)$"
+  @106..122 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @124..128 id "id:1"
+  @129..136 phase "phase:1"
+  @137..141 deny "deny"
+  @142..152 status "status:403"
+
+## variable-key-selectors.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..153 Rule
+  @25..46 target ARGS regex "^(url|next)$"
+  @47..62 target REQUEST_COOKIES
+  @63..105 target REQUEST_HEADERS regex "^(X-Return-To|X-Next)$"
+  @106..122 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @124..128 id "id:1"
+  @129..136 phase "phase:1"
+  @137..141 deny "deny"
+  @142..152 status "status:403"
+
+## variable-key-selectors.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..92 Rule
+  @25..44 target ARGS regex "(?<=_)token$"
+  @45..61 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @63..67 id "id:2"
+  @68..75 phase "phase:1"
+  @76..80 deny "deny"
+  @81..91 status "status:403"
+
+## variable-key-selectors.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..92 Rule
+  @25..44 target ARGS regex "(?<=_)token$"
+  @45..61 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @63..67 id "id:2"
+  @68..75 phase "phase:1"
+  @76..80 deny "deny"
+  @81..91 status "status:403"
+
+## variable-key-selectors.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..91 Rule
+  @25..43 target ARGS regex "^a(?=b|c)"
+  @44..60 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @62..66 id "id:2"
+  @67..74 phase "phase:1"
+  @75..79 deny "deny"
+  @80..90 status "status:403"
+
+## variable-key-selectors.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..57 target REQUEST_HEADERS key "X-Original-URL"
+  @58..66 operator @rx raw "@rx ^/" (quoted) param ["^/"]
+  @68..72 id "id:3"
+  @73..80 phase "phase:1"
+  @81..85 deny "deny"
+  @86..96 status "status:403"
+
+## variable-key-selectors.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..58 target &REQUEST_HEADERS key "X-Original-URL"
+  @59..66 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @68..72 id "id:3"
+  @73..80 phase "phase:1"
+  @81..85 deny "deny"
+  @86..96 status "status:403"
+
+## variable-key-selectors.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..88 Rule
+  @25..29 target ARGS
+  @30..40 target !ARGS key "id"
+  @41..57 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @59..63 id "id:4"
+  @64..71 phase "phase:1"
+  @72..76 deny "deny"
+  @77..87 status "status:403"
+
+## variable-key-selectors.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..77 Rule
+  @25..29 target ARGS
+  @30..46 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @48..52 id "id:8"
+  @53..60 phase "phase:1"
+  @61..65 deny "deny"
+  @66..76 status "status:403"
+@78..114 UpdateTarget by Id "8" @102..103
+  @104..114 target !ARGS key "id"
+
+## variable-key-selectors.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..77 Rule
+  @25..29 target ARGS
+  @30..46 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @48..52 id "id:8"
+  @53..60 phase "phase:1"
+  @61..65 deny "deny"
+  @66..76 status "status:403"
+@78..116 UpdateTarget by Id "8" @102..103
+  @104..116 target !ARGS regex "^i"
+
+## variable-key-selectors.json#12
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..81 Rule
+  @25..33 target ARGS key "'id"
+  @34..50 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @52..56 id "id:5"
+  @57..64 phase "phase:1"
+  @65..69 deny "deny"
+  @70..80 status "status:403"
+
+## variable-key-selectors.json#13
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..83 Rule
+  @25..35 target ARGS key "'id'x"
+  @36..52 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @54..58 id "id:5"
+  @59..66 phase "phase:1"
+  @67..71 deny "deny"
+  @72..82 status "status:403"
+
+## variable-key-selectors.json#14
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..82 Rule
+  @25..34 target ARGS key "'//'"
+  @35..51 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @53..57 id "id:5"
+  @58..65 phase "phase:1"
+  @66..70 deny "deny"
+  @71..81 status "status:403"
+
+## variable-key-selectors.json#15
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..93 Rule
+  @25..34 target ARGS key "'/a'"
+  @35..45 target ARGS regex "b"
+  @46..62 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @64..68 id "id:5"
+  @69..76 phase "phase:1"
+  @77..81 deny "deny"
+  @82..92 status "status:403"
+
+## variable-key-selectors.json#16
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..77 Rule
+  @25..29 target ARGS
+  @30..46 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @48..52 id "id:8"
+  @53..60 phase "phase:1"
+  @61..65 deny "deny"
+  @66..76 status "status:403"
+@78..114 UpdateTarget by Id "8" @102..103
+  @104..114 target !ARGS key "id"
+
+## variable-key-selectors.json#17
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..77 Rule
+  @25..29 target ARGS
+  @30..46 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @48..52 id "id:8"
+  @53..60 phase "phase:1"
+  @61..65 deny "deny"
+  @66..76 status "status:403"
+@78..116 UpdateTarget by Id "8" @102..103
+  @104..116 target !ARGS regex "^i"
+
+## variable-key-selectors.json#18
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..80 Rule
+  @25..32 target ARGS key "id"
+  @33..49 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @51..55 id "id:6"
+  @56..63 phase "phase:1"
+  @64..68 deny "deny"
+  @69..79 status "status:403"
+
+## variable-key-selectors.json#19
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..82 Rule
+  @25..34 target ARGS regex "^i"
+  @35..51 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @53..57 id "id:6"
+  @58..65 phase "phase:1"
+  @66..70 deny "deny"
+  @71..81 status "status:403"
+
+## variable-key-selectors.json#20
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..169 Rule
+  @49..77 target REQUEST_HEADERS key "Content-Type"
+  @78..90 operator (no name) raw "^text/xml$" (quoted) param ["^text/xml$"]
+  @92..101 id "id:500005"
+  @102..109 phase "phase:1"
+  @110..116 t "t:none"
+  @117..128 t "t:lowercase"
+  @129..134 nolog "nolog"
+  @135..139 pass "pass"
+  @140..168 ctl "ctl:requestBodyProcessor=XML"
+@170..245 Rule
+  @178..197 target XML key "/root/a[@b='c']"
+  @198..214 operator @contains raw "@contains evil" (quoted) param ["evil"]
+  @216..220 id "id:7"
+  @221..228 phase "phase:2"
+  @229..233 deny "deny"
+  @234..244 status "status:403"
+
 ## variable-variation-count.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..85 Rule
