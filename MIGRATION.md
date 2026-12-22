@@ -3315,6 +3315,29 @@ did not have.
   `a_cr_alone_in_a_part_header_line_is_an_invalid_part` (crate
   `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-vf75-9r8x-6pq3, `FILES_TMPNAMES` is keyed by the name of the form
+  field** (here too). *Before, and C++ up to 3.0.18:* each entry of
+  `FILES_TMPNAMES` had the path of the temporary file as its key and as
+  its value, where every other `FILES*` variable has the name of the
+  part as its key. A selector or an exclusion by field name did nothing:
+  `FILES_TMPNAMES:avatar` never matched, so a rule that inspects the
+  upload of one field (`@inspectFile`) never ran, and
+  `!FILES_TMPNAMES:avatar` or `ctl:ruleRemoveTargetById=1;FILES_TMPNAMES:avatar`
+  excluded nothing. *Now, as 3.0.19:* the key is the name of the part
+  (`FILES_TMPNAMES:avatar` is the temporary file of the field `avatar`,
+  compared in any case, as `FILES_NAMES:avatar` is its name); the value
+  is the path, as before, and the variable without a selector has every
+  file, as before. Rule messages name the entry
+  `FILES_TMPNAMES:avatar` where they had `FILES_TMPNAMES:/tmp/...`.
+  **A selector by the path of the temporary file
+  (`FILES_TMPNAMES:/^\/tmp\//`) matches no entry now**: no rule can know
+  that path beforehand, and the path is the value. Tests:
+  `regression/request-body-parser-multipart-files-tmpnames.json` (7
+  cases failed); the tests of the saved files (crate `modsecurity`,
+  `transaction/body/tests/multipart.rs`) and
+  `an_origin_is_where_the_value_is` (crate `modsecurity-body`) read the
+  entry by the name of the part.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

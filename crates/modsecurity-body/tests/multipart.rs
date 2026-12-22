@@ -97,8 +97,10 @@ fn an_origin_is_where_the_value_is() {
     assert_eq!(at(Entries::FilesNames, "up"), [("up", "up")]);
     assert_eq!(at(Entries::FilesSizes, "up"), [("10", "file\r\nbody")]);
     assert_eq!(at(Entries::FilesTmpContent, "up"), [("file\r\nbody", "file\r\nbody")]);
-    let tmp_names: Vec<_> = cx.added.iter().filter(|a| a.entries == Entries::FilesTmpNames).collect();
-    assert_eq!(&body[tmp_names[0].at.clone()], b"x.txt");
+    // The file it is saved to, under the name of the part.
+    let [(path, file_name)] = at(Entries::FilesTmpNames, "up")[..] else { panic!("one file is saved for the part") };
+    assert!(path.contains("/upload-file-"), "{path}");
+    assert_eq!(file_name, "x.txt");
 
     // `filename*`: the charset and the language are where they are. The
     // name is not in the body as it is (it is percent-decoded), and its

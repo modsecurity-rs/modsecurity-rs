@@ -804,9 +804,11 @@ impl<'b> Parser<'b> {
                 continue;
             };
 
+            // Under the name of the part, as the other `FILES*` variables
+            // are: `FILES_TMPNAMES:avatar` is the file of the field
+            // `avatar`.
             if let Some(tmp) = tmp_file {
-                let path = tmp.path().as_bytes();
-                cx.add(Entries::FilesTmpNames, path, path, file_name.origin());
+                cx.add(Entries::FilesTmpNames, name, tmp.path().as_bytes(), file_name.origin());
             }
             for file_name in part.file_names() {
                 cx.add(Entries::Files, name, &file_name.value, file_name.origin());

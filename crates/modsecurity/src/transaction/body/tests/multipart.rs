@@ -562,7 +562,7 @@ v\r\n\
         let name;
         {
             let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
-            name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
+            name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"image").unwrap().to_vec()).unwrap();
             assert!(name.starts_with(rules.properties.settings.upload_directory.as_deref().unwrap()), "{}", name);
             assert!(name.contains("-file-"));
             assert_eq!(std::fs::read(&name).unwrap(), b"BINARYDATA");
@@ -584,7 +584,7 @@ v\r\n\
         let name;
         {
             let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
-            name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
+            name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"image").unwrap().to_vec()).unwrap();
         }
         assert!(std::path::Path::new(&name).exists());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -609,7 +609,7 @@ first line\r\nsecond\nthird\r\n\r\n\
 --0000--\r\n";
         let rules = rules.build();
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
-        let name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
+        let name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"f").unwrap().to_vec()).unwrap();
         let saved = std::fs::read(&name).unwrap();
         assert_eq!(saved, b"first line\r\nsecond\nthird\r\n");
         assert_eq!(t.vars.files_tmp_content.resolve_first(b"f").unwrap(), saved);
@@ -648,7 +648,7 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
         // Not set, where `0` would be expected: the regression suite of
         // the original ModSecurity reads it so.
         assert_eq!(t.vars.multipart_file_limit_exceeded.value(), b"");
-        let name = String::from_utf8(t.vars.files_tmp_names.iter().next().unwrap().0.to_vec()).unwrap();
+        let name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"f1").unwrap().to_vec()).unwrap();
         assert_eq!(std::fs::read(&name).unwrap(), b"one\r\nand more");
         assert_eq!(t.vars.files_tmp_content.resolve_first(b"f1").unwrap(), b"one\r\nand more");
         drop(t);

@@ -13881,6 +13881,164 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @350..354 deny "deny"
   @355..365 status "status:403"
 
+## request-body-parser-multipart-files-tmpnames.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..204 Rule
+  @132..153 target FILES_TMPNAMES key "avatar"
+  @154..173 operator @beginsWith raw "@beginsWith /tmp/" (quoted) param ["/tmp/"]
+  @175..179 id "id:1"
+  @180..187 phase "phase:2"
+  @188..192 deny "deny"
+  @193..203 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..208 Rule
+  @132..157 target FILES_TMPNAMES regex "^avatar$"
+  @158..177 operator @beginsWith raw "@beginsWith /tmp/" (quoted) param ["/tmp/"]
+  @179..183 id "id:1"
+  @184..191 phase "phase:2"
+  @192..196 deny "deny"
+  @197..207 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..204 Rule
+  @132..153 target FILES_TMPNAMES key "AVATAR"
+  @154..173 operator @beginsWith raw "@beginsWith /tmp/" (quoted) param ["/tmp/"]
+  @175..179 id "id:1"
+  @180..187 phase "phase:2"
+  @188..192 deny "deny"
+  @193..203 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..220 Rule
+  @132..146 target FILES_TMPNAMES
+  @147..169 target !FILES_TMPNAMES key "avatar"
+  @170..189 operator @beginsWith raw "@beginsWith /tmp/" (quoted) param ["/tmp/"]
+  @191..195 id "id:1"
+  @196..203 phase "phase:2"
+  @204..208 deny "deny"
+  @209..219 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..208 Action
+  @135..139 id "id:2"
+  @140..147 phase "phase:1"
+  @148..152 pass "pass"
+  @153..158 nolog "nolog"
+  @159..207 ctl "ctl:ruleRemoveTargetById=1;FILES_TMPNAMES:avatar"
+@209..282 Rule
+  @217..231 target FILES_TMPNAMES
+  @232..251 operator @beginsWith raw "@beginsWith /tmp/" (quoted) param ["/tmp/"]
+  @253..257 id "id:1"
+  @258..265 phase "phase:2"
+  @266..270 deny "deny"
+  @271..281 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..201 Rule
+  @132..150 target FILES_TMPNAMES key "doc"
+  @151..170 operator @beginsWith raw "@beginsWith /tmp/" (quoted) param ["/tmp/"]
+  @172..176 id "id:1"
+  @177..184 phase "phase:2"
+  @185..189 deny "deny"
+  @190..200 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..190 Rule
+  @132..151 target &FILES_TMPNAMES key "doc"
+  @152..159 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @161..165 id "id:1"
+  @166..173 phase "phase:2"
+  @174..178 deny "deny"
+  @179..189 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..186 Rule
+  @132..147 target &FILES_TMPNAMES
+  @148..155 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @157..161 id "id:1"
+  @162..169 phase "phase:2"
+  @170..174 deny "deny"
+  @175..185 status "status:403"
+
+## request-body-parser-multipart-files-tmpnames.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..67 Setting SecTmpSaveUploadedFiles rest " On" word "On"
+@68..90 Setting SecUploadKeepFiles rest " Off" word "Off"
+@91..108 Setting SecUploadDir rest " /tmp" value "/tmp" (form 0)
+@109..123 Setting SecTmpDir rest " /tmp" value "/tmp" (form 0)
+@124..207 Rule
+  @132..150 target FILES_NAMES key "avatar"
+  @151..166 operator @streq raw "@streq avatar" (quoted) param ["avatar"]
+  @168..172 id "id:3"
+  @173..180 phase "phase:2"
+  @181..185 pass "pass"
+  @186..191 nolog "nolog"
+  @192..206 setvar tx . ["n"] =+ ["1"]
+@208..298 Rule
+  @216..237 target FILES_TMPNAMES key "avatar"
+  @238..257 operator @beginsWith raw "@beginsWith /tmp/" (quoted) param ["/tmp/"]
+  @259..263 id "id:4"
+  @264..271 phase "phase:2"
+  @272..276 pass "pass"
+  @277..282 nolog "nolog"
+  @283..297 setvar tx . ["n"] =+ ["1"]
+@299..350 Rule
+  @307..311 target TX key "n"
+  @312..319 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @321..325 id "id:5"
+  @326..333 phase "phase:2"
+  @334..338 deny "deny"
+  @339..349 status "status:403"
+
 ## request-body-parser-multipart-name-backslash.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..40 Setting SecRequestBodyAccess rest " On" word "On"
