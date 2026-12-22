@@ -334,3 +334,41 @@ fn the_language_of_filename_star_is_a_language_tag() {
         );
     }
 }
+
+/// A part whose Content-Type is a multipart media type is an invalid
+/// part, a field or a file: what is in it is not parsed. Its content is
+/// still the value of the field, or the file.
+#[test]
+fn a_part_that_is_a_multipart_body_is_invalid() {
+    let nested = "--in\r\nContent-Disposition: attachment; filename=\"shell.php\"\r\n\r\nx\r\n--in--";
+    let body = |disposition: &str, content_type: &str| {
+        format!("--XyZ\r\nContent-Disposition: {disposition}\r\n{content_type}\r\n\r\n{nested}\r\n--XyZ--\r\n")
+    };
+    let field = "form-data; name=\"up\"";
+    let file = "form-data; name=\"up\"; filename=\"page.mht\"";
+    for (disposition, content_type) in [
+        (field, "Content-Type: multipart/mixed; boundary=in"),
+        (file, "Content-Type: multipart/related; boundary=in"),
+        (field, "content-type: MULTIPART/Mixed; boundary=in"),
+        (field, "Content-Type:\r\n multipart/mixed; boundary=in"),
+        (file, "Content-Type: \u{a0}multipart; boundary=in"),
+    ] {
+        let cx = parse(CONTENT_TYPE, body(disposition, content_type).as_bytes(), Uploads::default(), false);
+        assert_eq!(cx.error, None, "{content_type}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{content_type}");
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{content_type}");
+        let text = cx.text();
+        assert!(
+            text.contains("debug[3] Multipart: Invalid part (nested multipart body is not inspected): name \"up\","),
+            "{text}"
+        );
+        assert!(text.contains("debug[4] Multipart: Warning: nested multipart part not inspected."), "{text}");
+        let entries = if disposition == file { Entries::FilesSizes } else { Entries::Args };
+        assert_eq!(values(&cx, entries).len(), 1, "{content_type}");
+    }
+
+    for content_type in ["Content-Type: text/plain", "Content-Type: application/x-multipart", "Content-Type:"] {
+        let cx = parse(CONTENT_TYPE, body(file, content_type).as_bytes(), Uploads::default(), false);
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0", "{content_type}");
+    }
+}

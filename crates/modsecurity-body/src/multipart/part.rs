@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use modsecurity_codec::chars::is_space;
+use modsecurity_codec::chars::{is_space, to_hex_if_needed};
 use modsecurity_types::ms_dbg;
 
 use super::{Context, MULTIPART_BUF_SIZE, Parser, Refused, TmpFile, without_line_break};
@@ -224,6 +224,29 @@ impl Parser<'_> {
             part.kind = PartKind::File { tmp_file: None };
         }
 
+        // A part that is a multipart body itself. It is not parsed: its
+        // content is the value of the field or the file, as for any
+        // part, and some servers unpack it, so the files in it are in no
+        // `FILES` variable. Every such part is reported, a file too (a
+        // saved web page, `.mht`, is `multipart/related`: a site that
+        // takes such uploads needs an exception).
+        if let Some(content_type) = part.headers.get(&b"content-type"[..])
+            && is_multipart_media_type(&content_type.value)
+        {
+            // The first one says why the body is refused; a body can have
+            // thousands.
+            let level = if self.flags.nested_multipart { 4 } else { 3 };
+            ms_dbg!(
+                cx,
+                level,
+                "Multipart: Invalid part (nested multipart body is not inspected): name \"{}\", Content-Type: {}",
+                to_hex_if_needed(part.name(), true),
+                to_hex_if_needed(&content_type.value, true)
+            );
+            self.flags.nested_multipart = true;
+            self.flags.invalid_part = true;
+        }
+
         self.part_state = PartState::Data;
         Ok(())
     }
@@ -425,6 +448,22 @@ impl Parser<'_> {
     }
 }
 
+/// Whether `content_type`, the value of the Content-Type header of a
+/// part, is a multipart media type: the word `multipart`, in any case, and
+/// after it `/`, `;` or the end of the type.
+///
+/// Servers trim a header value before they read the media type, control
+/// characters and Unicode white space too, so every byte up to the space
+/// and every byte from 0x80 is skipped before the word, and ends the type
+/// after it (`multipart` alone is read as a multipart type by some).
+fn is_multipart_media_type(content_type: &[u8]) -> bool {
+    const MULTIPART: &[u8] = b"multipart";
+    let trimmed = |c: &u8| *c <= b' ' || *c >= 0x80;
+    let start = content_type.iter().position(|c| !trimmed(c)).unwrap_or(content_type.len());
+    let (word, rest) = content_type[start..].split_at_checked(MULTIPART.len()).unwrap_or_default();
+    word.eq_ignore_ascii_case(MULTIPART) && rest.first().is_none_or(|c| matches!(c, b'/' | b';') || trimmed(c))
+}
+
 /// Removes the trailing `\n` and `\r` characters of a header line. A line
 /// made of only those is left as it is (sic: C++'s `chomp` erases from
 /// `find_last_not_of`, which finds nothing there).
@@ -436,7 +475,41 @@ fn chomp(s: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::chomp;
+    use super::{chomp, is_multipart_media_type};
+
+    #[test]
+    fn multipart_media_types() {
+        for content_type in [
+            "multipart/mixed; boundary=b",
+            "MULTIPART/Alternative",
+            "Multipart/Related; type=\"text/html\"",
+            "multipart",
+            "multipart; boundary=b",
+            "multipart\t; boundary=b",
+            "MultiPart\u{a0}; boundary=b",
+            " multipart/mixed",
+            "\x0b\x0c\r multipart/mixed",
+            "\u{a0}multipart/mixed",
+            "\u{3000}\u{2003}multipart/mixed",
+            "\u{e9}multipart/mixed",
+        ] {
+            assert!(is_multipart_media_type(content_type.as_bytes()), "{content_type:?}");
+        }
+        for content_type in [
+            "",
+            " ",
+            "text/plain",
+            "\u{a0}text/plain",
+            "application/x-multipart",
+            "multipartx/mixed",
+            "multipartfoo",
+            "multipart-x",
+            "multipar",
+            "x multipart/mixed",
+        ] {
+            assert!(!is_multipart_media_type(content_type.as_bytes()), "{content_type:?}");
+        }
+    }
 
     #[test]
     fn chomp_removes_line_ends() {

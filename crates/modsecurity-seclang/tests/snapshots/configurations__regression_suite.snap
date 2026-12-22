@@ -13304,6 +13304,482 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @350..354 deny "deny"
   @355..365 status "status:403"
 
+## request-body-parser-multipart-nested.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#12
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#13
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#14
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#15
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#16
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#17
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#18
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#19
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#20
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#21
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#22
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#23
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#24
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#25
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#26
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#27
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#28
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#29
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#30
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#31
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#32
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
+## request-body-parser-multipart-nested.json#33
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..600 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:200003"
+  @92..99 phase "phase:2"
+  @100..106 t "t:none"
+  @107..110 log "log"
+  @111..115 deny "deny"
+  @116..126 status "status:400"
+  @127..599 msg: ["Multipart request body failed strict validation: RE " %{REQBODY_ERROR}@184..200 ", BQ " %{MULTIPART_BOUNDARY_QUOTED}@205..233 ", BW " %{MULTIPART_BOUNDARY_WHITESPACE}@238..270 ", DB " %{MULTIPART_DATA_BEFORE}@275..299 ", DA " %{MULTIPART_DATA_AFTER}@304..327 ", DH " %{MULTIPART_DUPLICATE_PART_HEADER}@332..366 ", HF " %{MULTIPART_HEADER_FOLDING}@371..398 ", LF " %{MULTIPART_LF_LINE}@403..423 ", SM " %{MULTIPART_MISSING_SEMICOLON}@428..458 ", IQ " %{MULTIPART_INVALID_QUOTING}@463..491 ", IP " %{MULTIPART_INVALID_PART}@496..521 ", IH " %{MULTIPART_INVALID_HEADER_FOLDING}@526..561 ", FL " %{MULTIPART_FILE_LIMIT_EXCEEDED}@566..598]
+
 ## request-body-parser-multipart-part-header-error.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..40 Setting SecRequestBodyAccess rest " On" word "On"

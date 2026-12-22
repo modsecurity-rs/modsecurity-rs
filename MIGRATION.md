@@ -3117,6 +3117,27 @@ did not have.
   `the_language_of_filename_star_is_a_language_tag` (crate
   `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-f2wv-xwh6-49f2, a multipart part that is a multipart body
+  itself** (here too). *Before, and C++ up to 3.0.18:* the Content-Type
+  of a part was not looked at. A part with `Content-Type:
+  multipart/mixed; boundary=inner` and parts of its own was one form
+  field or one file here; a server that unpacks nested multipart bodies
+  saves the files inside it (`filename="shell.php"`), which no `FILES`
+  rule had seen. *Now, as 3.0.19:* every part, field or file, whose
+  Content-Type is a multipart media type sets `MULTIPART_INVALID_PART`
+  and `MULTIPART_STRICT_ERROR` (rule 200003 answers 400). The media type
+  is the word `multipart` in any case, followed by `/`, `;` or the end,
+  after any leading bytes up to the space or from 0x80 (control
+  characters and Unicode white space, which servers trim). The nested
+  body is still not parsed: its content is the value of the field or the
+  file, and its headers are in `MULTIPART_PART_HEADERS`. **A saved web
+  page (`.mht`, `multipart/related`) uploaded as a file is refused too**;
+  a site that takes such uploads needs an exception to rule 200003.
+  Tests: `regression/request-body-parser-multipart-nested.json` (27 cases
+  failed); `multipart::part::tests::multipart_media_types`,
+  `a_part_that_is_a_multipart_body_is_invalid` (crate `modsecurity-body`,
+  `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

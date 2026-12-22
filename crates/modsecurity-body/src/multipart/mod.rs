@@ -205,6 +205,8 @@ struct Flags {
     missing_semicolon: bool,
     invalid_quoting: bool,
     invalid_part: bool,
+    /// A part is a multipart body itself (it is an invalid part too).
+    nested_multipart: bool,
     invalid_header_folding: bool,
     file_limit_exceeded: bool,
 }
@@ -686,6 +688,10 @@ impl<'b> Parser<'b> {
         report(cx, Flag::MultipartInvalidQuoting, flags.invalid_quoting, "invalid quoting used.");
         report(cx, Flag::MultipartInvalidPart, flags.invalid_part, "invalid part parsing.");
         report(cx, Flag::MultipartInvalidHeaderFolding, flags.invalid_header_folding, "invalid header folding used.");
+
+        if flags.nested_multipart {
+            ms_dbg!(cx, 4, "Multipart: Warning: nested multipart part not inspected.");
+        }
 
         // `MULTIPART_FILE_LIMIT_EXCEEDED` is 1 for a body with more files
         // than `SecUploadFileLimit`, and not set for any other: the
