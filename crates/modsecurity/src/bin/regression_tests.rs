@@ -178,7 +178,7 @@ impl RegressionTest {
 /// it has a syntax error there only has to be an error, on the line
 /// expected, and the other errors are compared without their position.
 fn parser_error_matches(s: &str, expected: &str) -> bool {
-    if ["Expecting an action", "Invalid input"].iter().any(|e| expected.contains(e)) {
+    if ["Expecting an action", "Invalid input", "syntax error, unexpected"].iter().any(|e| expected.contains(e)) {
         let line = |e: &str| e.split_once("Line: ").and_then(|(_, rest)| Some(rest.split_once('.')?.0.to_string()));
         return line(expected).is_none_or(|expected| line(s) == Some(expected));
     }

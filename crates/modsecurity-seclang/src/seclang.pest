@@ -151,7 +151,12 @@ regex_text_q = @{ (!("/'") ~ !(ws | "=" | "\"" | nl) ~ ANY)+ }
 // Operator: "@rx ^a", "!@streq x", "^a" (a regex), @detectSQLi
 // ---------------------------------------------------------------------------
 
-operator        = { "\"" ~ negated? ~ op_raw_q ~ "\"" | negated? ~ op_raw_s }
+// Blanks after the `!` of a quoted operator are skipped: `"! @pm a b"` is
+// `"!@pm a b"`, and `"! ^a"` is a negated regular expression `^a`, not one
+// that starts with a blank (and matches nearly every value). A second `!`
+// after them is an error.
+operator        = { "\"" ~ (negation ~ op_raw_q | !"!" ~ op_raw_q) ~ "\"" | negated? ~ op_raw_s }
+negation        = _{ negated ~ (gap ~ !"!")? ~ !ws }
 // The operator as written (`Operator::raw`). An `@word` that is not followed
 // by white space, a double quote or the end of the line is not an operator
 // name: it starts a bare parameter (a regular expression), which the engine

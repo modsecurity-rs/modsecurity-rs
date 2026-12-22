@@ -616,6 +616,38 @@ fn unknown_operators() {
     }
 }
 
+/// Blanks after the `!` of an operator are skipped: the operator after them
+/// is the one negated. They were the start of a regular expression, which
+/// its `!` made match nearly every value.
+#[test]
+fn blanks_after_the_negation() {
+    let denied = |operator: &str, uri: &str| {
+        let rules = format!("SecRule REQUEST_FILENAME \"{operator}\" \"id:1,phase:1,deny,status:403\"");
+        status_of(&rules, uri) == Some(403)
+    };
+    for operator in [
+        "!@beginsWith /public",
+        "! @beginsWith /public",
+        "!\t@beginsWith /public",
+        "! \t  @beginsWith /public",
+        "! \\\n  @beginsWith /public",
+        "! ^/public",
+        "! public",
+    ] {
+        assert!(!denied(operator, "/public/a"), "{operator:?}");
+        assert!(denied(operator, "/admin"), "{operator:?}");
+    }
+    assert!(!denied("! @unconditionalMatch", "/"));
+    // `!` and nothing to negate, and a second `!` after the blanks.
+    for operator in ["!", "! ", "!\t", "! !@rx a", "!  ! a"] {
+        let rules = format!("SecRule ARGS \"{operator}\" \"id:1,phase:2,pass\"\n");
+        assert_eq!(load(&rules, "t").0, -1, "{operator:?}");
+    }
+    // Without blanks between them, the second `!` is the expression's.
+    assert!(denied("!!a", "/b"));
+    assert!(!denied("!!a", "/!a"));
+}
+
 /// `phase:'request'` is the phase (C++ built an `allow` action from it: the
 /// scanner's `allow` rule also matches `phase:'request'` and comes first).
 #[test]

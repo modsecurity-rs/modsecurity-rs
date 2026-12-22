@@ -2537,6 +2537,20 @@ did not have.
   ("`multiMatch` inspects every value that differs" above), so every stage that changed the value
   was already tested; the cases of 3.0.19 for it passed as they were.
 
+- **GHSA-2939-fr28-hww6, blanks after the `!` of an operator** (here
+  too, and wider). *C++ up to 3.0.18:* with exactly one blank or tab
+  after the `!`, the rest was a regular expression that starts with the
+  blank: `"! @pm bot crawler"` was a negated `@rx` on ` @pm bot
+  crawler`, which matches nearly every value. *Here, before:* the same
+  with any number of blanks. *Now, as 3.0.19:* the blanks after the `!`
+  (and a line continuation) are skipped: `"! @pm a b"` is `"!@pm a b"`,
+  and `"! ^a"` is a negated `@rx` on `^a`. A `!` with nothing after the
+  blanks (`"! "`) and a second `!` after them (`"! !@rx a"`) are load
+  errors. A rule written with such a blank changes what it matches: it
+  now means what its author wrote. Tests:
+  `regression/operator-negation-blank.json`,
+  `parser::tests::blanks_after_the_negation`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
