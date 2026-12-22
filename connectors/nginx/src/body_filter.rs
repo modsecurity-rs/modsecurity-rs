@@ -60,6 +60,8 @@ enum Outcome {
     /// ([`Intervention::Status`]), in the place of the response that was
     /// held.
     Refuse { status: ngx_int_t, redirect: bool },
+    /// Send none of it: the response is over ([`Ctx::response_over`]).
+    Drop,
 }
 
 /// Sanity checks (`MODSECURITY_SANITY_CHECKS`): the number of response
@@ -140,9 +142,31 @@ unsafe fn body_filter(request: &mut Request<'_>, input: *mut ngx_chain_t) -> ngx
     // The output of a subrequest (an SSI include, `add_after_body`) passes
     // untouched: the transaction is the main request's.
     let outcome = match Ctx::of(request) {
-        // SAFETY: the chain the filter was called with.
+        // A response ends once: with its last buffer, or with the last
+        // buffer of the page that took its place (the 412 nginx answers a
+        // failed `If-Match` with, the page of an intervention). A page
+        // that could not be written at once does not stop the handler of
+        // the response it replaced (a file, a directory listing, a
+        // cached response): it goes on and sends its body here, after the
+        // response body phase and after the end of the page. Nothing of
+        // that reaches the client. (It was passed on: a file the rules of
+        // phase 4 deny followed the 412 page to a client that reads
+        // slowly.)
         Some((ctx, request)) if !input.is_null() && !request.is_subrequest() => {
-            ctx.timed(|ctx| unsafe { inspect(request, ctx, input) })
+            if ctx.response_over {
+                Outcome::Drop
+            } else {
+                // SAFETY: the chain the filter was called with.
+                let outcome = ctx.timed(|ctx| unsafe { inspect(request, ctx, input) });
+                ctx.response_over = match outcome {
+                    // SAFETY: the chain of this call, which `inspect`
+                    // left as it was.
+                    Outcome::Pass => unsafe { Buffers::new(input) }.any(|buffer| buffer.last),
+                    Outcome::Release { last } => last,
+                    _ => false,
+                };
+                outcome
+            }
         }
         _ => Outcome::Pass,
     };
@@ -158,6 +182,19 @@ unsafe fn body_filter(request: &mut Request<'_>, input: *mut ngx_chain_t) -> ngx
         Outcome::Held => nginx_sys::NGX_OK as ngx_int_t,
         Outcome::Release { last } => release(request, last),
         Outcome::Refuse { status, redirect } => finalize_intervention_from_filter(request, redirect, status),
+        Outcome::Drop => {
+            // SAFETY: the chain of this call, which is not passed on.
+            unsafe { consume(input) };
+            // What is left of the page still has to go out. (With nothing
+            // left, a call without a chain would reach nginx's write
+            // filter with nothing to write.)
+            if request.output_pending() {
+                // SAFETY: no chain.
+                unsafe { next_body_filter(request, core::ptr::null_mut()) }
+            } else {
+                nginx_sys::NGX_OK as ngx_int_t
+            }
+        }
     }
 }
 

@@ -1007,6 +1007,33 @@ def held_cases(run):
     run.report("limit, DetectionOnly: a refused text passes", response.status == 200 and SECRET_BODY in response.body, f"status {response.status}")
 
 
+def after_the_end_cases(run):
+    """Nothing comes after the end of a response. A page that takes the
+    place of a response (nginx's 412 for a failed `If-Match`, the page of
+    an intervention) ends it; when the client reads slowly, the handler of
+    the response that was replaced goes on and sends its body, which no
+    rule has seen: it is dropped."""
+    def page_alone(name, request, status, secret=SECRET_BODY):
+        raw, closed = until_closed(run.port, request, wait=8.0)
+        response = Response(raw)
+        head = raw.partition(b"\r\n\r\n")[0].lower()
+        length = next((int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.startswith(b"content-length:")), -1)
+        ok = response.status == status and secret not in raw and len(response.body) == length and closed
+        run.report(name, ok, f"status {response.status}, a page of {length} bytes and {len(response.body)} bytes after the head")
+
+    token = run.token()
+    request = get("static-slow", "secret.txt", token, headers=[("If-Match", '"no-such-etag"')])
+    page_alone("after the end: a file whose If-Match fails, the 412 alone", request, 412)
+    # A file of a type the rules do not inspect, denied by a rule of
+    # phase 3: the page of the intervention, and not the file after it.
+    token = run.token()
+    page_alone("after the end: a file denied in phase 3, the page alone", get("static-slow", "data.bin", token, headers=[("X-Deny3", "1")]), 403)
+    # The page of an intervention that is a file whose If-Match fails.
+    token = run.token()
+    request = get("deny-page-200", "x", token, "&attack=p1", headers=[("If-Match", '"no-such-etag"')])
+    page_alone("after the end: the page of an intervention whose If-Match fails, the 412 alone", request, 412, b"a file the rules have nothing against")
+
+
 def main():
     if sys.argv[1] == "backend":
         Server(("127.0.0.1", int(sys.argv[2])), Backend).serve_forever()
@@ -1019,6 +1046,7 @@ def main():
     body_file_cases(run)
     response_cases(run)
     deny_page_cases(run)
+    after_the_end_cases(run)
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:
         print(f"FAIL   {name}: listed as known to fail, but no check has this name")

@@ -646,6 +646,13 @@ impl<'r> Request<'r> {
     // --- The response ----------------------------------------------------
 
     /// Whether the response header was sent.
+    /// Whether a part of the response waits to be written to the client
+    /// (`r->connection->buffered`).
+    pub fn output_pending(&self) -> bool {
+        // SAFETY: reads of a valid request and its connection.
+        unsafe { (*(*self.as_ptr()).connection).buffered() != 0 }
+    }
+
     pub fn header_sent(&self) -> bool {
         // SAFETY: a read of a valid request.
         unsafe { (*self.as_ptr()).header_sent() != 0 }

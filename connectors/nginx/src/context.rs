@@ -39,6 +39,10 @@ pub struct Ctx {
     pub sanity_headers_out: Vec<Header>,
     pub body: RequestBody,
     pub response: Response,
+    /// The last buffer of the response went to the next filters: what a
+    /// handler still sends is not part of the response (see
+    /// `body_filter::body_filter`).
+    pub response_over: bool,
     /// The transaction was logged (early, on an intervention).
     pub logged: bool,
     /// How an intervention of ModSecurity ended the request, when one did
@@ -332,6 +336,7 @@ impl Ctx {
             sanity_headers_out: Vec::with_capacity(12),
             body: RequestBody::NotRequested,
             response: Response::NotSeen,
+            response_over: false,
             logged: false,
             ended: None,
             access_fallback: false,

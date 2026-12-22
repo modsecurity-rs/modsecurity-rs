@@ -576,6 +576,30 @@ What is still open:
   Both leave the text unseen; `proxy_set_header Accept-Encoding "";` in
   the locations that are inspected keeps the backend from compressing.
 
+### The fixes of ModSecurity-nginx 1.0.6 (2026-12-22)
+
+ModSecurity-nginx 1.0.6 (2026-12-21) has nine fixes after 1.0.5. Each
+was tried against this module through nginx, with a case of
+`test/nginx/bypass.sh` written first. What was the same here and is
+fixed:
+
+- **Nothing is sent after the end of a response** (GHSA-9f3j-c4wv-h6jg).
+  *C module up to 1.0.5, and before:* a page that takes the place of a
+  response ends it: the 412 nginx answers a failed `If-Match` or
+  `If-Unmodified-Since` with, or the page of an intervention of phase 3.
+  When the page cannot be written at once (a client that reads slowly,
+  `limit_rate`, an HTTP/2 window of 0), the handler of the response that
+  was replaced is not stopped (a file, a directory listing, a cached
+  response): it sends its body, after the response body phase has run on
+  the page. That body was passed on. `GET /secret.txt` with `If-Match:
+  "x"` got the 412 page and, behind it, the file the rules of phase 4
+  deny; a file denied by a rule of phase 3 followed the 403 page the same
+  way. *Now:* once the last buffer of a response has gone to the next
+  filters, what a handler still sends for the request is dropped
+  (`Ctx::response_over`); what is left of the page is still written.
+  nginx closes the connection after such a page, as before. Tests:
+  "after the end: ..." (3 cases).
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

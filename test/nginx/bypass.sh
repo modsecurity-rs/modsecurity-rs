@@ -64,6 +64,7 @@ SecRule REQUEST_FILENAME "@streq /" "id:9,phase:1,deny,status:418,chain"
 SecRule ARGS_GET:root "@streq deny"
 SecRule SERVER_NAME "@streq named.test" "id:10,phase:1,deny,status:403,chain"
 SecRule ARGS_GET:server "@streq deny"
+SecRule REQUEST_HEADERS:X-Deny3 "@streq 1" "id:12,phase:3,deny,status:403"
 RULES
 
 access_module=${ACCESS_MODULE_SO:+load_module $ACCESS_MODULE_SO;}
@@ -271,6 +272,11 @@ http {
             proxy_buffering off;
             proxy_pass http://be;
         }
+        # A response that a page takes the place of (the 412 of a failed
+        # If-Match, the page of an intervention), to a client that reads
+        # slowly: the handler of the response goes on with its body.
+        location /static-slow/ { limit_rate 150; sendfile off; alias $work/html/static/; }
+        location /deny-page-200/ { error_page 403 =200 /static-slow/plain.txt; proxy_pass http://be; }
         location /static/ { sendfile off; }
         location /static-sendfile/ { sendfile on; alias $work/html/static/; }
         location /static-aio/ { aio threads; sendfile off; alias $work/html/static/; }
