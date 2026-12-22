@@ -11,7 +11,7 @@ use nginx_sys::{
 };
 
 use crate::context::{Ctx, RequestBody, loc_conf};
-use crate::intervention::process_intervention;
+use crate::intervention::{Intervention, process_intervention};
 use crate::nginx::{Request, catch_panic};
 
 /// Post handler of `ngx_http_read_client_request_body`; resumes the phases
@@ -50,7 +50,17 @@ fn request_read(request: &mut Request<'_>) {
 /// Applies a pending intervention ([`process_intervention`]): the status
 /// it ends the access phase with, if any.
 fn intervene(ctx: &mut Ctx, request: &Request<'_>, early_log: bool) -> Option<ngx_int_t> {
-    process_intervention(ctx, request, early_log).status()
+    match process_intervention(ctx, request, early_log) {
+        Intervention::None => None,
+        Intervention::Status { status, .. } => Some(status),
+        // The access phase of a request whose response is out is the one
+        // of a `post_action` pass. No status can be sent, and the pass
+        // ends all the same: its location gets nothing of a request the
+        // rules deny. (The pass went on: after a location that did not
+        // inspect the request, a deny of phase 2 was logged and the
+        // `post_action` location was given the request.)
+        Intervention::HeadersSent => Some(NGX_HTTP_FORBIDDEN as ngx_int_t),
+    }
 }
 
 /// Connection, URI and request header processing (done once, when the
@@ -258,9 +268,13 @@ pub unsafe extern "C" fn ngx_http_modsecurity_precontent_handler(r: *mut ngx_htt
             // request whose phases the access handler ran, or runs (it
             // made the context), is not this handler's; one that came
             // with its transaction to a location with other rules is,
-            // when the access handler did not run here.
-            let by_access_handler =
-                Ctx::of(request).is_some_and(|(ctx, request)| !ctx.access_fallback && !ctx.has_other_rules(request));
+            // when the access handler did not run here, and so is the
+            // `post_action` pass of a request the transaction ended,
+            // which is refused ([`before_body`]) whichever handler sees
+            // it first.
+            let by_access_handler = Ctx::of(request).is_some_and(|(ctx, request)| {
+                !ctx.access_fallback && !ctx.has_other_rules(request) && !(request.post_action() && ctx.ended.is_some())
+            });
             if request.is_subrequest() || by_access_handler {
                 return NGX_DECLINED as ngx_int_t;
             }

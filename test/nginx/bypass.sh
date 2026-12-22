@@ -163,6 +163,8 @@ http {
         # the transaction starts in that pass.
         location /pa-return/ { post_action /post-action-sink; return 204; }
         location /pa-off/ { modsecurity off; post_action /post-action-sink; proxy_pass http://be; }
+        location /pa-okfirst/ { post_action /okfirst/pa-sink; proxy_pass http://be; }
+        location = /okfirst/pa-sink { satisfy any; proxy_pass http://be/post-action-sink\$is_args\$args; }
         location /accel/ { proxy_pass http://be; }
         location /internal/ { internal; proxy_pass http://be; }
 

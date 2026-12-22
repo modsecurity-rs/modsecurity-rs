@@ -625,6 +625,23 @@ fixed:
   the version is read from the request line, as nginx read it. Test:
   "pa-return: the rules see the HTTP version of the client".
 
+- **A deny ends a `post_action` pass in every phase, and under `satisfy
+  any`** (part of GHSA-9mwg-4g8r-7jrf). *C module up to 1.0.5, and
+  before:* two ways were left for a request the rules deny to reach the
+  location of a `post_action`. (1) In a pass that starts the transaction
+  (the location of the request did not inspect it), the head of the
+  response is out: a deny of phase 2 could set no status, was logged,
+  and the pass went on. A deny of phase 1 did end it. (2) A request
+  denied where it was served, with its `post_action` in a location whose
+  access phase another module ends before this one (`satisfy any`): the
+  precontent handler took the request for the access handler's and
+  declined. *Now:* an intervention in the access phase of a request
+  whose response is out ends the pass, and the precontent handler
+  refuses the `post_action` pass of a request the transaction ended, as
+  the access handler does. Tests: "pa-return: denied by a header in
+  phase 2", "pa-off: denied by its body", "pa-okfirst: denied by a query
+  argument".
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

@@ -1063,6 +1063,22 @@ def post_action_cases(run, has_access_module):
     token = run.token()
     exchange(run.port, get("pa-return", "x", token, headers=[("X-Proto", "1.1")]))
     run.report("pa-return: the rules see the HTTP version of the client", len(sink(token)) == 1, f"the backend got {run.seen(token)}")
+    token = run.token()
+    exchange(run.port, get("pa-return", "x", token, headers=[("X-Attack", "p1")]))
+    run.report("pa-return: denied by a header in phase 1", not sink(token), f"the backend got {run.seen(token)}")
+    token = run.token()
+    exchange(run.port, get("pa-return", "x", token, headers=[("X-Attack", "p2")]))
+    run.report("pa-return: denied by a header in phase 2", not sink(token), f"the backend got {run.seen(token)}")
+    token = run.token()
+    exchange(run.port, post("pa-off", "x", token, f"a=1&attack=p2&id={token}".encode()))
+    run.report("pa-off: denied by its body", not sink(token), f"the backend got {run.seen(token)}")
+    # The request was denied where it was served, and the post_action is
+    # in a location whose access phase another module ends first.
+    if has_access_module:
+        token = run.token()
+        run.reaches("pa-okfirst: let through", get("pa-okfirst", "x", token), token, 2)
+        token = run.token()
+        run.denied("pa-okfirst: denied by a query argument", get("pa-okfirst", "x", token, "&attack=p1"), token)
 
 
 def main():
