@@ -16,6 +16,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 
 ### Engine (`crates/modsecurity/src/`)
 
+- **UP-1** The OpenAPI validator reads an absolute-form request target its own way (`openapi/validate.rs`, `path_and_query`: the path after any `://`), where the rules read it with `OriginForm` (`transaction/request.rs`, since the 3.0.19 check): `http:/admin` is `/admin` for the rules and no path of the document for the validator. It errs on the safe side (an unknown path); it should take the path the transaction has.
 - **R1 (seal)** An audit log entry that cannot be sealed is written empty and reported saved (`audit_log/format.rs:244-268`): return a `Result`.
 - **TX-11** A step called twice (`process_uri`, `process_request_body`, `process_logging`) adds its data twice.
 - **K4 (log time)** Quadratic at log time: a hidden argument scans the body once per occurrence (`transaction/sanitize.rs`); `json_headers` and `Sanitize::hide` search linearly.
