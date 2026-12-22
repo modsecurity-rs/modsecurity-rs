@@ -327,10 +327,12 @@ fn path_start(uri: &[u8]) -> usize {
 
 /// The cookies of a `Cookie` header: where the name and the value of each
 /// are in it. The header is split at `;`; whitespace before a name and
-/// after the last cookie is dropped, a piece with no name is skipped, and
-/// a piece without `=` is a name with an empty value (at the end of the
-/// name). Both `REQUEST_COOKIES` and the audit log's hiding of cookie
-/// values read the header with it.
+/// after the last cookie is dropped, and a piece without `=` is a name
+/// with an empty value (at the end of the name). A piece with a `=` and
+/// nothing before it is a cookie with an empty name: its value is sent to
+/// the application like any other. A piece with neither is skipped. Both
+/// `REQUEST_COOKIES` and the audit log's hiding of cookie values read the
+/// header with it.
 pub(super) fn cookies(header: &[u8]) -> impl Iterator<Item = (Range<usize>, Range<usize>)> + '_ {
     let mut pieces = getline_split(header, b';').peekable();
     let mut start = 0;
@@ -345,12 +347,13 @@ pub(super) fn cookies(header: &[u8]) -> impl Iterator<Item = (Range<usize>, Rang
                 piece.len()
             };
             let piece = &piece[..len];
-            let (name, value) = match piece.iter().position(|&c| c == b'=') {
+            let equals = piece.iter().position(|&c| c == b'=');
+            let (name, value) = match equals {
                 None => (0..len, len..len),
                 Some(p) => (0..p, p + 1..len),
             };
             let blanks = piece[name.clone()].iter().take_while(|&&ch| is_space(ch)).count();
-            if name.len() > blanks {
+            if equals.is_some() || name.len() > blanks {
                 return Some((at + blanks..at + name.end, at + value.start..at + value.end));
             }
         }
@@ -537,5 +540,18 @@ mod tests {
         assert_eq!(cookies(" ; a=b"), [s("a", "b", 3, 5)]);
         assert_eq!(cookies(" c ;d=4 "), [s("c ", "", 1, 3), s("d", "4", 4, 6)]);
         assert_eq!(cookies(";;e=5;"), [s("e", "5", 2, 4)]);
+    }
+
+    /// A cookie with an empty name is a cookie: `=x` and `  =x` have the
+    /// value `x`, which the application receives. Before, the piece was
+    /// skipped, and no rule on `REQUEST_COOKIES` saw the value. A piece
+    /// with no name and no `=` is still nothing.
+    #[test]
+    fn a_cookie_with_an_empty_name_is_kept() {
+        let s = |n: &str, v: &str, a: usize, b: usize| (n.to_string(), v.to_string(), a, b);
+        assert_eq!(cookies("lang=en; =x"), [s("lang", "en", 0, 5), s("", "x", 9, 10)]);
+        assert_eq!(cookies("lang=en;   =x"), [s("lang", "en", 0, 5), s("", "x", 11, 12)]);
+        assert_eq!(cookies("=a=b;="), [s("", "a=b", 0, 1), s("", "", 5, 6)]);
+        assert_eq!(cookies("a=1; ; b=2;;"), [s("a", "1", 0, 2), s("b", "2", 7, 9)]);
     }
 }

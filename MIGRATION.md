@@ -2771,6 +2771,20 @@ did not have.
   `regression/variable-SERVER_NAME-normalised.json`,
   `transaction::request::tests::server_name_is_the_host_as_the_server_reads_it`.
 
+- **GHSA-g6w5-g5v7-94m5, a cookie with an empty name** (here too).
+  *Before, and C++ up to 3.0.18:* a piece of the `Cookie` header with
+  nothing (or blanks) before its `=` was skipped with its value: `Cookie:
+  lang=en; =${jndi:...}` gave one cookie, and no rule on
+  `REQUEST_COOKIES` saw the second value, which the application
+  receives. *Now, as 3.0.19:* the piece is a cookie with an empty name:
+  `REQUEST_COOKIES` has its value and `REQUEST_COOKIES_NAMES` an empty
+  name (the counts `&REQUEST_COOKIES` and `&REQUEST_COOKIES_NAMES` go up
+  by one), and the audit log can hide its value like any other
+  (`sanitizeMatched`). A piece with neither a name nor a `=` (`a=1; ;
+  b=2`) is still nothing. More is inspected, nothing less. Tests:
+  `regression/variable-REQUEST_COOKIES-empty-name.json`,
+  `transaction::request::tests::a_cookie_with_an_empty_name_is_kept`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

@@ -19030,6 +19030,51 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @115..119 pass "pass"
   @120..126 t "t:trim"
 
+## variable-REQUEST_COOKIES-empty-name.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..89 Rule
+  @25..40 target REQUEST_COOKIES
+  @41..58 operator @contains raw "@contains jndi:" (quoted) param ["jndi:"]
+  @60..64 id "id:1"
+  @65..72 phase "phase:1"
+  @73..77 deny "deny"
+  @78..88 status "status:403"
+
+## variable-REQUEST_COOKIES-empty-name.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..86 Rule
+  @25..41 target &REQUEST_COOKIES
+  @42..49 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..69 chain "chain"
+  @70..74 deny "deny"
+  @75..85 status "status:403"
+@87..134 Rule
+  @95..117 target &REQUEST_COOKIES_NAMES
+  @118..125 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @127..133 t "t:none"
+
+## variable-REQUEST_COOKIES-empty-name.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..82 Rule
+  @25..40 target REQUEST_COOKIES
+  @41..51 operator @streq raw "@streq x" (quoted) param ["x"]
+  @53..57 id "id:1"
+  @58..65 phase "phase:1"
+  @66..70 deny "deny"
+  @71..81 status "status:403"
+
+## variable-REQUEST_COOKIES-empty-name.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..80 Rule
+  @25..41 target &REQUEST_COOKIES
+  @42..49 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:1"
+  @64..68 deny "deny"
+  @69..79 status "status:403"
+
 ## variable-REQUEST_COOKIES.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..77 Rule

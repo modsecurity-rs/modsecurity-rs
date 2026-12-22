@@ -144,8 +144,8 @@ fn the_index_line_hides_headers() {
 }
 
 /// `sanitizeMatched` hides the variables the rule matched: an argument,
-/// a header, a cookie (its value only, in the `Cookie` header), and the
-/// value of a name it matched. A variable the audit log cannot hide is
+/// a header, a cookie (its value only, in the `Cookie` header; one with
+/// an empty name too), and the value of a name it matched. A variable the audit log cannot hide is
 /// written to the debug log.
 #[test]
 fn sanitize_matched() {
@@ -158,7 +158,7 @@ fn sanitize_matched() {
         conf,
         &Exchange {
             uri: "/secret?a=1&b=a-secret&token=t0k",
-            headers: &[("X-Key", "my secret"), ("Cookie", " sid=secret1; theme=dark;s=secret")],
+            headers: &[("X-Key", "my secret"), ("Cookie", " sid=secret1; theme=dark;s=secret; =secret2")],
             ..Default::default()
         },
     );
@@ -166,7 +166,7 @@ fn sanitize_matched() {
         l.native,
         "POST /secret?a=1&b=********&token=*** HTTP/1.1\n\
          X-Key: *********\n\
-         Cookie: sid=*******; theme=dark;s=******\n\
+         Cookie: sid=*******; theme=dark;s=******; =*******\n\
          HTTP/1.1 200"
     );
     assert!(
