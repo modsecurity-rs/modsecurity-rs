@@ -8,7 +8,7 @@ use modsecurity::RulesBuilder;
 
 /// Words (lower case) of the directives, operators and actions that touch
 /// files or the network when a configuration is loaded.
-const OUTSIDE: &[&str] = &[
+pub const OUTSIDE: &[&str] = &[
     "include",
     "remoterules",
     "debuglog",

@@ -13,6 +13,10 @@ two engines differ, the entry says so under **Differs from
 libmodsecurity**; [MIGRATION.md](../MIGRATION.md) has the whole list,
 with the reason for each difference.
 
+The entries show the directives as SecLang writes them. The same
+directives can be written in JSON, where no text needs escaping:
+[json-configuration.md](json-configuration.md).
+
 - [Configuration directives](#configuration-directives)
 - [Processing phases](#processing-phases)
 - [Variables](#variables)

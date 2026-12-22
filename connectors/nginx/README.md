@@ -79,6 +79,10 @@ server {
 }
 ```
 
+A file whose name ends in `.json` holds
+[a configuration written in JSON](../../docs/json-configuration.md), for
+the programs that write one.
+
 modsecurity_rules_remote
 ------------------------
 **syntax:** *modsecurity_rules_remote &lt;key&gt; &lt;URL to rules&gt;*

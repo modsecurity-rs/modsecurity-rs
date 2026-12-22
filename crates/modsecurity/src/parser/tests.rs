@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use crate::parser::driver::Driver;
 
+mod json;
+
 /// What a parser built from a configuration.
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {

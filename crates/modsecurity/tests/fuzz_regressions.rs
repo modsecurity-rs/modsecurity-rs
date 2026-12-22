@@ -8,6 +8,8 @@ use std::path::Path;
 
 #[path = "../../../fuzz/src/body.rs"]
 mod body;
+#[path = "../../../fuzz/src/json_config.rs"]
+mod json_config;
 #[path = "../../../fuzz/src/seclang.rs"]
 mod seclang;
 
@@ -29,4 +31,9 @@ fn body() {
 #[test]
 fn seclang() {
     replay("seclang", seclang::run);
+}
+
+#[test]
+fn json_config() {
+    replay("json_config", json_config::run);
 }

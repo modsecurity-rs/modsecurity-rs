@@ -171,6 +171,20 @@ SecAsnLookupDb $root/test/test-cases/data/GeoLite2-ASN-Test.mmdb
 SecRule REQUEST_HEADERS:X-Geo-Addr "@geoLookup" "id:1036,phase:1,pass,nolog,setvar:tx.country=%{GEO.COUNTRY_CODE},setvar:tx.asn=%{GEO.ASN}"
 GEO
 
+# A configuration written in JSON (docs/json-configuration.md): a text
+# SecLang cannot hold, with quotes, what looks like a macro and a backslash
+# at its end.
+cat > "$work/custom.json" <<'JSON'
+{"directives": [
+  {
+    "directive": "SecRule",
+    "variables": [{"name": "REQUEST_HEADERS", "key": "X-Json-Rule"}],
+    "operator": {"name": "streq", "value": "say \"hi\" to %{name}\\"},
+    "actions": [{"name": "id", "value": 1900}, {"name": "phase", "value": 1}, {"name": "deny"}, {"name": "status", "value": 418}]
+  }
+]}
+JSON
+
 # HTTP/2 (cleartext, with prior knowledge) is checked when nginx and curl
 # have it.
 http2=
@@ -201,6 +215,7 @@ http {
     client_body_buffer_size 1k;
     modsecurity on;
     modsecurity_rules_file $work/rules.conf;
+    modsecurity_rules_file $work/custom.json;
     server {
         listen 127.0.0.1:$PORT;
         $http2
@@ -298,6 +313,10 @@ geo "geo: an address no database knows sets neither" 10.0.0.1 '|'
 
 
 check "phase 1 deny" 403 "$base/deny"
+check "a rule of a JSON file matches its text as it is" 418 -H 'X-Json-Rule: say "hi" to %{name}\' \
+    "$base/static/plain.txt"
+check "a rule of a JSON file does not match another text" 200 -H 'X-Json-Rule: say \"hi\" to %{name}\\' \
+    "$base/static/plain.txt"
 # A rule with nolog interrupts without a line in the error log.
 check "phase 1 deny with nolog" 403 "$base/quiet"
 if grep -q 'id "1090"' "$work/logs/error.log" || grep -qE '\[error\][^,]*: \*[0-9]+ *, client' "$work/logs/error.log"; then

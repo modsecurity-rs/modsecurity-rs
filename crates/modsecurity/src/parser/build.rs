@@ -68,7 +68,7 @@ fn syntax_error_message(data: &[u8], e: &syntax::SyntaxError) -> String {
 fn apply(driver: &mut Driver, file: usize, source: &syntax::Source<'_>, statement: syntax::Statement<'_>) -> Res<()> {
     // The line of the keyword.
     let line = source.position(statement.span.start).line;
-    let mut b = Builder { driver, file, source, line, at: statement.span.start };
+    let mut b = Builder { driver, file, source, line, at: statement.span.start, within: String::new() };
     b.directive(statement.directive)
 }
 
@@ -91,19 +91,23 @@ pub(super) struct Builder<'d, 't> {
     pub(super) line: usize,
     /// Where errors are reported: the directive, or the action being built.
     pub(super) at: usize,
+    /// What the messages of the errors start with: which directive of the
+    /// file it is, where the file numbers them (`json.rs`).
+    pub(super) within: String,
 }
 
 impl Builder<'_, '_> {
     /// Fails with `msg`, at the directive or the action being built.
     pub(super) fn fail<T>(&mut self, msg: &str) -> Res<T> {
         let at = position(self.source, self.file, self.at);
-        Err(Failed(self.driver.error_at(at, msg, "")))
+        Err(Failed(self.driver.error_at(at, &format!("{}{msg}", self.within), "")))
     }
 
     /// Fails because the file `name` of the directive could not be opened.
     pub(super) fn fail_to_open<T>(&mut self, name: &str, looked_at: &str) -> Res<T> {
         let at = position(self.source, self.file, self.at);
-        Err(Failed(self.driver.error_at(at, "", &format!("{name}: Not able to open file. {looked_at}"))))
+        let context = format!("{}{name}: Not able to open file. {looked_at}", self.within);
+        Err(Failed(self.driver.error_at(at, "", &context)))
     }
 
     pub(super) fn file_name(&self) -> String {
@@ -169,7 +173,7 @@ impl Builder<'_, '_> {
 
     // -----------------------------------------------------------------------
     // The directives, from their parts: what each does, however it is
-    // written
+    // written (`json.rs` applies its directives with them too)
     // -----------------------------------------------------------------------
 
     /// `SecRule`

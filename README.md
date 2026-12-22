@@ -100,7 +100,10 @@ the three. [How to run it](test/benchmark/run_nginx.sh).
     of clients;
   - the client's autonomous system (`@geoLookup`);
   - an [encrypted audit log](docs/audit-log-encryption.md);
-  - [transformations written in Lua](docs/lua-transformation.md).
+  - [transformations written in Lua](docs/lua-transformation.md);
+  - [a configuration written in JSON](docs/json-configuration.md), for
+    the programs that write one: a text needs no escaping, and every text
+    can be written.
 - **A Rust API**, and a tower middleware ([example](examples/axum)).
 
 ## Read more

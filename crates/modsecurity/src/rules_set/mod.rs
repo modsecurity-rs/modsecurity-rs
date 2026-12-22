@@ -144,6 +144,14 @@ impl RulesBuilder {
         self.add(|driver| driver.parse_bytes(rules, reference))
     }
 
+    /// Loads a configuration written in JSON
+    /// (`docs/json-configuration.md`), as a file named `*.json` is loaded;
+    /// `reference` names its origin in messages (relative paths in it are
+    /// looked for from there). Returns the number of rules loaded.
+    pub fn load_json(&mut self, rules: &[u8], reference: &str) -> Result<usize, LoadError> {
+        self.add(|driver| driver.parse_json(rules, reference))
+    }
+
     /// Downloads rules from `uri`, sending `key` as `SecRemoteRules` does,
     /// and loads them. Returns the number of rules loaded.
     pub fn load_remote(&mut self, key: &str, uri: &str) -> Result<usize, LoadError> {

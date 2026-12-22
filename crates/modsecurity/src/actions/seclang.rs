@@ -1,9 +1,11 @@
-//! The actions by their SecLang names: what the configuration parser
-//! builds from `name` or `name:value`.
+//! The actions by their SecLang names: what the configuration parsers
+//! build from a name and a value.
 //!
-//! [`plain`] has the actions with a plain value (and those without one),
-//! [`with_macros`] the ones whose value is a string with macros. `setvar`
-//! and `initcol` have a grammar of their own and are built by the parser.
+//! [`plain`] and [`with_value`] have the actions with a plain value (and
+//! those without one), as SecLang writes it (`name:value`, the value in
+//! quotes or not) and as it is (the rules in JSON). [`with_macros`] has the
+//! ones whose value is a string with macros. `setvar` and `initcol` have a
+//! form of their own and are built by the parsers.
 
 use crate::actions::logging::Logging;
 use crate::actions::rule_action::RuleAction;
@@ -240,8 +242,24 @@ fn build(name: &str, value: Value<'_>, whole: &str) -> Result<ParsedAction, Refu
 /// error is the message to report.
 pub(crate) fn plain(name: &str, text: &str) -> Result<ParsedAction, String> {
     let value = Value { text: text.split_once(':').map(|(_, v)| v), written: true };
-    build(&name.to_ascii_lowercase(), value, text).map_err(|refused| match refused {
-        Refused::Unexpected => format!("Expecting an action, got: {}", text),
+    built(build(&name.to_ascii_lowercase(), value, text), text)
+}
+
+/// The same action from its name and its value as it is, without the
+/// quotes of SecLang (`ver` and `OWASP_CRS/4.8`, `status` and `403`,
+/// `deny` and no value).
+pub(crate) fn with_value(name: &str, value: Option<&str>) -> Result<ParsedAction, String> {
+    let whole = match value {
+        Some(value) => format!("{name}:{value}"),
+        None => name.to_string(),
+    };
+    built(build(&name.to_ascii_lowercase(), Value { text: value, written: false }, &whole), &whole)
+}
+
+/// What [`build`] gave for the action `whole`, or the message to report.
+fn built(action: Result<ParsedAction, Refused>, whole: &str) -> Result<ParsedAction, String> {
+    action.map_err(|refused| match refused {
+        Refused::Unexpected => format!("Expecting an action, got: {whole}"),
         Refused::Message(message) => message,
     })
 }

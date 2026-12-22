@@ -64,6 +64,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "json_config"
+path = "fuzz_targets/json_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "seclang_syntax"
 path = "fuzz_targets/seclang_syntax.rs"
 test = false

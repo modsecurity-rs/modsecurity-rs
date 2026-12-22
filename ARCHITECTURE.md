@@ -60,7 +60,9 @@ for operators, for instance). That is what lets them be tested alone.
    and what it sets. One load is a `Driver` (`src/parser/driver.rs`): it
    builds a `RulesBuilder` of its own (the rules of each phase and the
    properties) and keeps what only parsing needs (the file names, the rule
-   a `chain` continues).
+   a `chain` continues). A file named `*.json` holds a configuration
+   written in JSON (`docs/json-configuration.md`): `src/parser/json.rs`
+   reads it with serde and applies its directives with the same functions.
 3. **The rule set.** A `RulesBuilder` (`src/rules_set/`) appends what
    each load that succeeded parsed, and merges `Rules` built elsewhere
    (`RulesBuilder::merge`, a parent level of a connector's
@@ -192,7 +194,7 @@ outcome; the caller reads it after the phase.
 | Comparison with the C++ library on CRS traffic (a report, not a gate) | `test/differential/` | `test/differential/run.sh` |
 | OWASP CRS regression suite through nginx | `test/crs/` | `test/crs/run.sh` |
 | Benchmarks | `test/benchmark/` | `run_library.sh`, `run_nginx.sh` |
-| Fuzz targets (`seclang`, `seclang_syntax`, `transaction`, `body`, `openapi`, `libinjection`, `fingerprint`, `transformations`) | `fuzz/` | `cargo +nightly fuzz run` (`fuzz/README.md`) |
+| Fuzz targets (`seclang`, `seclang_syntax`, `json_config`, `transaction`, `body`, `openapi`, `libinjection`, `fingerprint`, `transformations`) | `fuzz/` | `cargo +nightly fuzz run` (`fuzz/README.md`) |
 | A configuration checker | `src/bin/modsec-rules-check.rs` | `modsec-rules-check` |
 | The encrypted parts of a JSON audit log, decrypted | `src/bin/modsec-audit-decrypt.rs` (the `audit-log-encryption` feature) | `modsec-audit-decrypt` |
 

@@ -1653,6 +1653,8 @@ dependencies = [
  "rand 0.9.5",
  "rustix",
  "sec1",
+ "serde",
+ "serde_json",
  "sha1",
  "sha2",
  "tower-layer",

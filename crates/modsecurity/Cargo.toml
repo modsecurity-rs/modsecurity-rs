@@ -88,6 +88,12 @@ modsecurity-operators = { path = "../modsecurity-operators" }
 modsecurity-openapi = { path = "../modsecurity-openapi", optional = true }
 # The SecLang grammar and syntax tree.
 modsecurity-seclang = { path = "../modsecurity-seclang" }
+# The configurations written in JSON (`parser/json.rs`): their document,
+# read into its types; `raw_value` to read each directive on its own, for
+# its line in the file. Both are in the tree of the default build through
+# modsecurity-openapi.
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
 # The `http` and `tower` features: the request/response types of the Rust
 # HTTP ecosystem (hyper, axum, tonic, ...) and its middleware interface
 # (`Service`/`Layer`), so that the engine embeds in those servers without

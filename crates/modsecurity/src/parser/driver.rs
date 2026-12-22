@@ -1,11 +1,13 @@
-//! The driver loads SecLang configurations (`build.rs`) into a rule set of
-//! their own: the configuration properties and the rules of every phase.
+//! The driver loads configurations, written in SecLang (`build.rs`) or in
+//! JSON (`json.rs`), into a rule set of their own: the configuration
+//! properties and the rules of every phase.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::parser::build::load_with;
+use crate::parser::json;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule};
 use crate::rules_set::RulesBuilder;
@@ -106,7 +108,8 @@ impl Driver {
     }
 
     /// Loads the rules of the file at `path` in place: after the directives
-    /// applied so far.
+    /// applied so far. A file named `*.json` holds a configuration written
+    /// in JSON, any other one in SecLang.
     pub(crate) fn load_file(&mut self, path: &Path) -> Result<(), FileError> {
         let data = std::fs::read(path).map_err(FileError::Unreadable)?;
         // Two names of one file (a link, `rules/../main.conf`) are one.
@@ -116,7 +119,8 @@ impl Driver {
         }
         self.open_files.push(file);
         let name = self.add_filename(path.to_string_lossy().into_owned());
-        let loaded = load_with(self, &data, name, true);
+        let loaded =
+            if json::is_json(path) { json::load(self, &data, name) } else { load_with(self, &data, name, true) };
         self.open_files.pop();
         loaded.map_err(FileError::Refused)
     }
@@ -142,6 +146,26 @@ impl Driver {
     /// [`Self::add_sec_rule`], which also chains it).
     pub fn add_rule(&mut self, rule: Rule) {
         self.rules.by_phase.insert(Entry::Rule(Arc::new(rule)));
+    }
+
+    /// The next rule starts a chain of its own, also after a rule with the
+    /// `chain` action.
+    pub(crate) fn end_chain(&mut self) {
+        self.last_rule = None;
+    }
+
+    /// Loads the configuration of the JSON document `rules`; `reference`
+    /// names its origin in the messages.
+    pub(crate) fn parse_json(&mut self, rules: &[u8], reference: &str) -> Res<()> {
+        let file = self.add_reference(reference);
+        json::load(self, rules, file)
+    }
+
+    /// Records the name of rules that are not read from a file: where
+    /// their loader says they are from.
+    fn add_reference(&mut self, reference: &str) -> usize {
+        let name = if reference.is_empty() { "<<reference missing or not informed>>" } else { reference };
+        self.add_filename(name.to_string())
     }
 
     /// The rule `last_rule` points to.
@@ -205,9 +229,8 @@ impl Driver {
 
     fn parse_bytes_with(&mut self, f: &[u8], reference: &str, whole_file: bool) -> Res<()> {
         self.last_rule = None;
-        let name = if reference.is_empty() { "<<reference missing or not informed>>" } else { reference };
-        let idx = self.add_filename(name.to_string());
-        load_with(self, f, idx, whole_file)
+        let file = self.add_reference(reference);
+        load_with(self, f, file, whole_file)
     }
 
     /// `parse_bytes`, reading the statements of the top file one by one (the

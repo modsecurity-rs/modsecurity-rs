@@ -79,6 +79,31 @@ macro, which generates `merge_unset` from the same list.
 `parser::tests::dump_outcomes` (what every real configuration and many
 generated lines build) is the check of every parser change.
 
+**A configuration in JSON is a second front end, not a second kind of
+rule** (`parser/json.rs`, `docs/json-configuration.md`). A program that
+writes a configuration builds SecLang out of what a person typed, and has
+to escape it. Some texts cannot be written in SecLang at all (one that
+ends with a backslash, the literal `%{name}`, an argument name with a space
+and a quote), and a wrong escape gives a rule that loads and never matches.
+In the JSON document a string is the text: nothing in it is a quote, an
+escape or a macro, and a macro is a variable of its own in a list.
+Everything else mirrors SecLang, so there is one reference for what a name
+means: the document is the list of directives, each with its SecLang name
+and its parts (a setting its value, a rule its variables, its operator and
+its actions, by their SecLang names). It holds every directive, not only
+rules: the directives a program writes most (exclusions by tag or message,
+updates of targets) take the same typed text. The one part that is not
+SecLang's is `chain`, the rule that continues a rule: a chain is one
+object, which cannot be left open or cut by reordering a list. The
+directives are applied by the methods that apply SecLang's
+(`Builder::sec_rule`, `apply_setting`, ..., `actions::seclang`). A typed
+field per action or per setting was turned down: it would be a second
+table to keep in step with the first. A file is JSON by its name
+(`*.json`), which makes `Include`, the C API and the nginx directives load
+it with no new directive or function. The check of the front end is
+`parser::tests::json`: every directive of CRS and of the regression tests,
+written in JSON from its syntax tree, builds the same.
+
 ## Rules: building, the plan and evaluation
 
 **Rules are built once: `RulesBuilder`, then `Rules`.** A builder loads
@@ -499,6 +524,9 @@ Newest first. Only names of the `modsecurity` crate's public API.
 - 2026-12-22: `Transaction::set_server_name`: a server that knows which
   host it serves the request for says so (`SERVER_NAME`), when that is
   not the `Host` header.
+- 2026-12-22: `RulesBuilder::load_json`: a configuration written in JSON
+  (`docs/json-configuration.md`), from memory. `load_file` reads a file
+  named `*.json` as one.
 
 - 2026-12-21: `challenge::Level` and
   `Transaction::offer_interactive_challenge`: the level of a challenge,

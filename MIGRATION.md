@@ -3441,6 +3441,22 @@ GHSA-44gg-v9jw-j7ch below).
 
 Directives, variables, operators and transformations that the C++ library does not have.
 
+- **A configuration written in JSON** (new, not in C++; 2026-12-22): a
+  file whose name ends in `.json` (in any case) holds a configuration as a
+  JSON document: the list of its directives, each with the parts its
+  SecLang directive has. A text in it is a JSON string and is taken as it
+  is: nothing in it is a quote, an escape or a macro. It is loaded
+  wherever a configuration file is (`Include`, `msc_rules_add_file`, the
+  nginx `modsecurity_rules_file`), and `RulesBuilder::load_json` loads a
+  document from memory. C++ reads such a file as SecLang, as this engine
+  did, so a SecLang configuration in a file named `*.json` must be
+  renamed. The reason: a program that writes a configuration had to escape
+  what a person typed, and SecLang cannot hold every text (`@streq
+  C:\dir\` does not load, `@streq %{name}` loads and never matches). See
+  `docs/json-configuration.md`. Tests:
+  `crates/modsecurity/tests/json_configuration.rs`, and
+  `parser::tests::json::json_builds_what_seclang_builds` (the directives
+  of CRS and of the regression tests build the same from JSON).
 - **`t:lua:script.lua`** (new, not in C++): a rule can name a Lua script as
   a transformation; `main(value)` returns the new value. C++ refuses the
   action ("Expecting an action"). See `docs/lua-transformation.md`.
