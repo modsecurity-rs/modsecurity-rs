@@ -197,6 +197,33 @@ mod tests {
         }
     }
 
+    /// A reference to an entity of an external subset, which is not
+    /// loaded: the body is an error when its elements become arguments,
+    /// since the text of the entity is in none; the arguments of the rest
+    /// of the document are there for the rules.
+    #[test]
+    fn unresolved_entity() {
+        let body = br#"<!DOCTYPE a SYSTEM "a.dtd"><a><b>attack&e;</b><c>seen</c></a>"#;
+        for mode in [Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
+            let ms = ModSecurity::new();
+            let mut rules = new_rules();
+            rules.properties.settings.parse_xml_into_args = mode;
+            let rules = rules.build();
+            let t = xml(&ms, &rules, body);
+            assert_eq!(t.vars.reqbody_error.value(), b"1");
+            assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
+            assert_eq!(
+                t.vars.reqbody_error_msg.value(),
+                b"XML parsing error: XML: Unresolved entity reference 'e' in document for ARGS."
+            );
+            assert_eq!(t.vars.args.resolve_first(b"xml.a.b").unwrap(), b"attack");
+            assert_eq!(t.vars.args.resolve_first(b"xml.a.c").unwrap(), b"seen");
+            if mode == Some(ParseXmlIntoArgs::On) {
+                assert_eq!(xpath(&t, "/a/c", None), ["seen"]);
+            }
+        }
+    }
+
     /// The documents libxml2 builds and leaves in a parser context are
     /// freed: the one of a parser that stopped at a document type
     /// declaration (C++ leaked the one holding a DTD's entities while

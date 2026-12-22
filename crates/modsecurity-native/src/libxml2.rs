@@ -168,6 +168,8 @@ mod ffi {
     /// `internalSubsetSAXFunc` and `externalSubsetSAXFunc`.
     pub type subsetSAXFunc =
         unsafe extern "C" fn(ctx: *mut c_void, name: *const u8, ExternalID: *const u8, SystemID: *const u8);
+    /// Returns an `xmlEntity`, or null for an entity that is not known.
+    pub type getEntitySAXFunc = unsafe extern "C" fn(ctx: *mut c_void, name: *const u8) -> *mut c_void;
     pub type entityDeclSAXFunc = unsafe extern "C" fn(
         ctx: *mut c_void,
         name: *const u8,
@@ -195,8 +197,9 @@ mod ffi {
     #[derive(Debug)]
     pub struct xmlSAXHandler {
         pub internalSubset: Option<subsetSAXFunc>,
-        /// `isStandalone` .. `getEntity`, unused.
-        pub sax1_entities: [*const c_void; 5],
+        /// `isStandalone` .. `resolveEntity`, unused.
+        pub sax1_entities: [*const c_void; 4],
+        pub getEntity: Option<getEntitySAXFunc>,
         pub entityDecl: Option<entityDeclSAXFunc>,
         pub notationDecl: *const c_void,
         pub attributeDecl: Option<attributeDeclSAXFunc>,
@@ -218,7 +221,8 @@ mod ffi {
         pub fn zeroed() -> Self {
             xmlSAXHandler {
                 internalSubset: None,
-                sax1_entities: [std::ptr::null(); 5],
+                sax1_entities: [std::ptr::null(); 4],
+                getEntity: None,
                 entityDecl: None,
                 notationDecl: std::ptr::null(),
                 attributeDecl: None,
@@ -663,6 +667,10 @@ pub trait SaxHandler {
     fn end_element(&mut self, name: &[u8]) -> bool;
     /// Text, possibly in several pieces.
     fn characters(&mut self, text: &[u8]);
+    /// A reference to the entity `name` in the text of an element or in
+    /// the value of an attribute, which the parser does not resolve (see
+    /// [`SaxParser`]): the text or the value comes without it.
+    fn unresolved_entity(&mut self, name: &[u8]);
 }
 
 /// The handler of the running libxml2 call, as the SAX callbacks receive
@@ -685,6 +693,14 @@ impl SaxCall<'_> {
 
 /// A push parser reporting elements to a [`SaxHandler`] (no document).
 /// It stops at an internal subset, as a [`PushParser`] does.
+///
+/// It knows the five entities of XML (`&lt;`, `&amp;`, ...) and character
+/// references, and no other entity: none can be declared without an
+/// internal subset, and the external one is not loaded. libxml2 refuses a
+/// reference to another entity as not well formed, unless the document
+/// type declaration has an external identifier: the entity could be
+/// declared there, so libxml2 goes on without its text. Such a reference
+/// is reported to the handler (`unresolved_entity`).
 ///
 /// Fields drop in declaration order: the context goes before the SAX
 /// handler table it refers to.
@@ -795,8 +811,20 @@ impl SaxParser {
                 }
             }
         }
+        /// libxml2 asks for every entity that is not one of the five of
+        /// XML. None is known.
+        unsafe extern "C" fn get_entity(user_data: *mut c_void, name: *const u8) -> *mut c_void {
+            // SAFETY: as in `start`.
+            unsafe {
+                if let Some(call) = user_data.cast::<SaxCall<'_>>().as_mut() {
+                    call.handler.unresolved_entity(ffi::c_bytes(name));
+                }
+            }
+            ptr::null_mut()
+        }
         let mut callbacks = Box::new(ffi::xmlSAXHandler::zeroed());
         callbacks.initialized = ffi::XML_SAX2_MAGIC;
+        callbacks.getEntity = Some(get_entity);
         callbacks.internalSubset = Some(internal_subset);
         callbacks.entityDecl = Some(entity_decl);
         callbacks.attributeDecl = Some(attribute_decl);

@@ -1,5 +1,6 @@
 //! The processor, with libxml2.
 
+use modsecurity_codec::chars::to_hex_if_needed;
 use modsecurity_native::libxml2::{self, Document, PushParser, SaxHandler, SaxParser};
 use modsecurity_types::ms_dbg;
 
@@ -35,6 +36,9 @@ struct ArgsHandler<'a> {
     names: NameBudget,
     /// Parsing stopped because the names exceeded their allowance.
     names_too_long: bool,
+    /// The first entity that a reference named and the parser does not
+    /// know: its text is missing from an argument.
+    unresolved_entity: Option<Vec<u8>>,
 }
 
 impl<'a> ArgsHandler<'a> {
@@ -48,6 +52,7 @@ impl<'a> ArgsHandler<'a> {
             text: Vec::new(),
             names: NameBudget::for_body(body_len),
             names_too_long: false,
+            unresolved_entity: None,
         }
     }
 }
@@ -92,6 +97,12 @@ impl SaxHandler for ArgsHandler<'_> {
     /// pieces (around multibyte characters, for instance).
     fn characters(&mut self, text: &[u8]) {
         self.text.extend_from_slice(text);
+    }
+
+    /// The parser goes on, so that the rest of the document is in the
+    /// arguments; the body is an error once it is read.
+    fn unresolved_entity(&mut self, name: &[u8]) {
+        self.unresolved_entity.get_or_insert_with(|| name.to_vec());
     }
 }
 
@@ -156,14 +167,21 @@ impl Xml {
             };
             let mut handler = ArgsHandler::new(cx, body.len());
             let outcome = parser.finish(&mut handler);
+            let ArgsHandler { names_too_long, unresolved_entity, .. } = handler;
             if outcome.internal_subset {
                 return fail(cx, INTERNAL_SUBSET);
             }
-            if handler.names_too_long {
+            if names_too_long {
                 return fail(cx, NAMES_TOO_LONG);
             }
             if !outcome.well_formed {
                 return fail(cx, "XML: Failed to parse document for ARGS.");
+            }
+            // An application that has the entity (from the external subset,
+            // which is not loaded here) reads text that no argument has.
+            if let Some(name) = unresolved_entity {
+                let name = to_hex_if_needed(&name, false);
+                return fail(cx, &format!("XML: Unresolved entity reference '{name}' in document for ARGS."));
             }
         }
         Ok(())
@@ -287,6 +305,64 @@ mod tests {
                         assert_eq!(xpath(&xml, "//a"), ["[seen]"]);
                     }
                 }
+            }
+        }
+    }
+
+    /// A reference to an entity that the document type declaration could
+    /// declare in its external subset, which is not loaded: libxml2 reads
+    /// on without the text of the entity, and the body is an error when
+    /// its elements become arguments, which are all there. A document is
+    /// built from it without an error, as before.
+    #[test]
+    fn an_unresolved_entity_is_an_error_of_the_arguments() {
+        let unresolved = |name: &str| Err(format!("XML: Unresolved entity reference '{name}' in document for ARGS."));
+        let cases = [
+            // In the text of an element, and in the value of an attribute.
+            (r#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>at&e;tack</a><b>seen</b></r>"#, "e"),
+            (r#"<!DOCTYPE r PUBLIC "-//X//DTD X//EN" "r.dtd"><r><a v="1&nbsp;2">attack</a><b>seen</b></r>"#, "nbsp"),
+            // The first one is named; one that is not ASCII is escaped.
+            (r#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>attack&first;&second;</a><b>seen</b></r>"#, "first"),
+            ("<!DOCTYPE r SYSTEM \"r.dtd\"><r><a>attack&\u{e9};</a><b>seen</b></r>", "\\xc3\\xa9"),
+        ];
+        for (body, name) in cases {
+            for mode in INTO_ARGS {
+                let (arguments, _, result) = parse(mode, body.as_bytes());
+                assert_eq!(result, unresolved(name), "{body}");
+                assert_eq!(pairs(&arguments), [("xml.r.a", "attack"), ("xml.r.b", "seen")], "{body}");
+            }
+            let (_, xml, result) = parse(ParseXmlIntoArgs::Off, body.as_bytes());
+            assert_eq!(result, Ok(()), "{body}");
+            assert_eq!(xpath(&xml, "//b"), ["seen"]);
+        }
+
+        // A document that is not well formed is that error first.
+        for mode in INTO_ARGS {
+            let (_, _, result) = parse(mode, br#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>&e;</a><b>x</b"#);
+            let parser = if mode == ParseXmlIntoArgs::On { "document" } else { "document for ARGS" };
+            assert_eq!(result, Err(format!("XML: Failed to parse {parser}.")));
+        }
+        // Without an external identifier nothing can declare the entity:
+        // the document is not well formed, for libxml2 too.
+        for mode in MODES {
+            let (_, _, result) = parse(mode, b"<r><a>attack&e;</a></r>");
+            let parser = if mode == ParseXmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
+            assert_eq!(result, Err(format!("XML: Failed to parse {parser}.")));
+        }
+    }
+
+    /// The five entities of XML and the character references are text.
+    #[test]
+    fn predefined_entities_and_character_references() {
+        let body = br#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>&lt;&gt;&amp;&apos;&quot;&#65;&#x42;</a></r>"#;
+        for mode in MODES {
+            let (arguments, xml, result) = parse(mode, body);
+            assert_eq!(result, Ok(()));
+            if mode != ParseXmlIntoArgs::Off {
+                assert_eq!(pairs(&arguments), [("xml.r.a", "<>&'\"AB")]);
+            }
+            if mode != ParseXmlIntoArgs::OnlyArgs {
+                assert_eq!(xpath(&xml, "//a"), ["<>&'\"AB"]);
             }
         }
     }

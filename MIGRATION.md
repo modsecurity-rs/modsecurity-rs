@@ -2877,10 +2877,37 @@ did not have.
   libxml2 in the process set as defaults. `SecXMLExternalEntity` is left
   with what it does for `@validateDTD` and `@validateSchema`: an entity
   of a body cannot be declared any more. Tests:
+  `regression/request-body-parser-xml-internal-subset.json`,
   `regression/request-body-parser-xml-into-args.json`,
   `regression/config-xml_external_entity.json`,
   `xml::processor::tests::{an_internal_subset_is_refused,a_doctype_without_internal_subset_is_accepted}`
   (modsecurity-body), `transaction::body::tests::xml::tests::internal_subset`.
+
+- **GHSA-hjm5-7qww-m57w, an entity that `SecParseXmlIntoArgs` cannot
+  resolve** (here too). *Before, and C++ up to 3.0.18:* with
+  `SecParseXmlIntoArgs On` or `OnlyArgs`, a reference to an entity that
+  is not one of the five of XML was an error of the document only when
+  nothing could declare the entity. With an external identifier in the
+  document type declaration (`<!DOCTYPE r SYSTEM "r.dtd">`) libxml2
+  takes the entity as one the external subset may declare and reads on
+  without its text: `<a>at&e;tack</a>` gave `ARGS:xml.r.a` the value
+  `attack` with no error, while an application that loads the subset
+  reads the text of the entity between `at` and `tack`. *Now, as 3.0.19:* such a reference, in the text of an
+  element or in the value of an attribute, is a body error once the
+  document is read: REQBODY_ERROR and REQBODY_PROCESSOR_ERROR are 1 with
+  "XML parsing error: XML: Unresolved entity reference 'e' in document
+  for ARGS." (the first one of the body is named). The parser is not
+  stopped, so the arguments of the whole document are there for the
+  rules; a document that is not well formed is reported as that. A body
+  such as XHTML with `&nbsp;` and its public identifier now sets
+  REQBODY_ERROR with `SecParseXmlIntoArgs On` or `OnlyArgs`. With
+  `SecParseXmlIntoArgs Off` nothing changes: the document for `XML` is
+  built without the text of the entity and without an error. Tests:
+  `regression/request-body-parser-xml-args-entities.json`, 4 cases of
+  `regression/request-body-parser-xml-internal-subset.json`,
+  `xml::processor::tests::{an_unresolved_entity_is_an_error_of_the_arguments,predefined_entities_and_character_references}`
+  (modsecurity-body),
+  `transaction::body::tests::xml::tests::unresolved_entity`.
 
 ## Additions (not in C++)
 
