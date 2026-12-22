@@ -166,6 +166,13 @@ impl Parser<'_> {
             self.flags.lf_line = true;
         }
 
+        // A CR is part of the CRLF that ends the line. A server that ends
+        // a header line at a CR alone reads other headers from the part.
+        if without_line_break(line).contains(&b'\r') {
+            self.flags.invalid_part = true;
+            ms_dbg!(cx, 4, "Multipart: Warning: CR not followed by LF in a part header line.");
+        }
+
         if line == b"\r\n" || line == b"\n" {
             self.end_of_part_headers(cx, part)
         } else if is_space(line[0]) {

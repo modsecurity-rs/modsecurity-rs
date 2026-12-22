@@ -26458,6 +26458,57 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @341..351 status "status:403"
   @352..362 id "id:5000277"
 
+## variable-MULTIPART_INVALID_PART.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..116 Rule
+  @49..71 target MULTIPART_INVALID_PART
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:500380"
+  @92..99 phase "phase:2"
+  @100..104 deny "deny"
+  @105..115 status "status:400"
+
+## variable-MULTIPART_INVALID_PART.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..116 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:500381"
+  @92..99 phase "phase:2"
+  @100..104 deny "deny"
+  @105..115 status "status:400"
+
+## variable-MULTIPART_INVALID_PART.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..116 Rule
+  @49..71 target MULTIPART_INVALID_PART
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:500382"
+  @92..99 phase "phase:2"
+  @100..104 deny "deny"
+  @105..115 status "status:400"
+
+## variable-MULTIPART_INVALID_PART.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..116 Rule
+  @49..71 target MULTIPART_INVALID_PART
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..91 id "id:500383"
+  @92..99 phase "phase:2"
+  @100..104 deny "deny"
+  @105..115 status "status:400"
+@117..181 Rule
+  @125..132 target ARGS key "id"
+  @133..145 operator @streq raw "@streq a\rb" (quoted) param ["a\rb"]
+  @147..156 id "id:500384"
+  @157..164 phase "phase:2"
+  @165..169 deny "deny"
+  @170..180 status "status:403"
+
 ## variable-MULTIPART_NAME.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..80 Rule

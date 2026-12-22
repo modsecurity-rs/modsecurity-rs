@@ -632,3 +632,35 @@ fn a_backslash_in_a_quoted_name_is_invalid_quoting() {
     // In a file name it is accepted.
     assert!(!invalid_quoting_of("form-data; name=\"f\"; filename=\"C:\\\\dir\\file.txt\""));
 }
+
+/// A CR in a part header line that is not the one of its CRLF: a server
+/// that ends the line there reads other headers.
+#[test]
+fn a_cr_alone_in_a_part_header_line_is_an_invalid_part() {
+    let parse_headers = |headers: &str| {
+        let body = format!("--XyZ\r\n{headers}\r\nx\r\n--XyZ--\r\n");
+        parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false)
+    };
+    for headers in [
+        // In a value, where a file name would start for such a server.
+        "Content-Disposition: form-data; name=\"a\"\rX: ; filename=\"a.php\"\r\n",
+        "Content-Disposition: form-data; name=\"a\"\r\r\n",
+        "Content-Disposition: form-data;\r\n name=\"a\"\rb\r\n",
+        "Content-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain\r\r\n",
+        "Content-Disposition: form-data; name=\"a\"\r\nX\r: y\n",
+    ] {
+        let cx = parse_headers(headers);
+        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{headers:?}");
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{headers:?}");
+        assert!(cx.text().contains("Multipart: Warning: CR not followed by LF in a part header line.\n"));
+    }
+    // Lines that end with CRLF or with LF have none.
+    for headers in [
+        "Content-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain\r\n",
+        "Content-Disposition: form-data;\r\n name=\"a\"\r\n",
+        "Content-Disposition: form-data; name=\"a\"\n",
+    ] {
+        let cx = parse_headers(headers);
+        assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartInvalidPart)), (None, &b"0"[..]), "{headers:?}");
+    }
+}

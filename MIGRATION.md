@@ -3296,6 +3296,25 @@ did not have.
   cases failed); `a_backslash_in_a_quoted_name_is_invalid_quoting`
   (crate `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-fh6q-524m-g494, a CR alone in a multipart part header** (here
+  too). *Before, and C++ up to 3.0.18:* a part header line ends at its
+  LF, and a CR inside it was a byte of the header value like any other:
+  `Content-Disposition: form-data; name="a"<CR>X: ; filename="a.php"`
+  was the form field `a`, with no flag set. A server that ends a header
+  line at a CR alone reads two headers there, or a file. *Now, as
+  3.0.19:* a CR in a part header line that is not the one of the CRLF
+  that ends the line (in a value, in a folded line, before the CRLF:
+  `<CR><CR><LF>`) sets `MULTIPART_INVALID_PART`, so
+  `MULTIPART_STRICT_ERROR` is 1 (rule 200003 answers 400); the debug log
+  has `Multipart: Warning: CR not followed by LF in a part header line.`
+  at level 4. The part is read as before. Lines that end with CRLF or
+  with LF alone are not concerned. No client writes such a header; a
+  request that has one is refused now by that rule. Each header line is
+  gone over once more, for the CR. Tests:
+  `regression/variable-MULTIPART_INVALID_PART.json` (3 cases failed);
+  `a_cr_alone_in_a_part_header_line_is_an_invalid_part` (crate
+  `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
