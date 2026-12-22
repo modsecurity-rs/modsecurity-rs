@@ -146,8 +146,10 @@ impl PhaseDefaults {
 macro_rules! settings {
     ($($(#[$doc:meta])* $name:ident: $ty:ty,)*) => {
         /// The settings a configuration gives a single value to. Each is
-        /// `None` until its directive sets it; when configurations are
-        /// merged, the value already set wins ([`Settings::merge_unset`]).
+        /// `None` until its directive sets it. When configurations are
+        /// merged, the value already set wins ([`Settings::merge_unset`]);
+        /// a later piece of one configuration replaces it
+        /// ([`Settings::replace_set`]).
         #[derive(Default)]
         pub struct Settings {
             $($(#[$doc])* pub $name: Option<$ty>,)*
@@ -158,6 +160,13 @@ macro_rules! settings {
             pub fn merge_unset(&mut self, from: &Settings) {
                 $(if self.$name.is_none() {
                     self.$name.clone_from(&from.$name);
+                })*
+            }
+
+            /// Takes from `later` the settings that it sets.
+            pub fn replace_set(&mut self, later: &Settings) {
+                $(if later.$name.is_some() {
+                    self.$name.clone_from(&later.$name);
                 })*
             }
         }
@@ -299,6 +308,22 @@ impl RulesSetProperties {
     /// merge of the remaining logging properties.
     pub fn merge(&mut self, from: &RulesSetProperties) -> Result<(), String> {
         self.settings.merge_unset(&from.settings);
+        self.merge_lists_and_audit_log(from)?;
+        self.debug_log.merge(&from.debug_log)
+    }
+
+    /// Takes what `later`, a later piece of this configuration, sets (a
+    /// server loads a configuration in pieces: one `modsecurity_rules` or
+    /// `modsecurity_rules_file` of an nginx context after the other). Its
+    /// settings replace the ones here, as a later line of one file does;
+    /// the rest is put together as [`RulesSetProperties::merge`] does.
+    pub fn extend(&mut self, later: &RulesSetProperties) -> Result<(), String> {
+        self.settings.replace_set(&later.settings);
+        self.merge_lists_and_audit_log(later)?;
+        self.debug_log.replace_set(&later.debug_log)
+    }
+
+    fn merge_lists_and_audit_log(&mut self, from: &RulesSetProperties) -> Result<(), String> {
         // The map of `from` replaces the one here.
         if from.unicode_map.is_some() {
             self.unicode_map.clone_from(&from.unicode_map);
@@ -327,9 +352,7 @@ impl RulesSetProperties {
             }
         }
 
-        self.audit_log.merge(&from.audit_log)?;
-
-        self.debug_log.merge(&from.debug_log)
+        self.audit_log.merge(&from.audit_log)
     }
 }
 

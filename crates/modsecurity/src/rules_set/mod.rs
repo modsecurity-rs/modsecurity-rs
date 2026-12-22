@@ -163,23 +163,28 @@ impl RulesBuilder {
     /// rules could not be (a duplicated id), and a failure to merge them is
     /// only recorded in the parser errors.
     pub fn merge(&mut self, from: &Rules) -> Result<usize, LoadError> {
-        self.merge_parts(&from.properties, &from.by_phase)
-    }
-
-    /// Appends what a load parsed (see [`RulesBuilder::merge`]).
-    fn append(&mut self, loaded: RulesBuilder) -> Result<usize, LoadError> {
-        self.merge_parts(&loaded.properties, &loaded.by_phase)
-    }
-
-    fn merge_parts(&mut self, properties: &RulesSetProperties, by_phase: &RulesByPhase) -> Result<usize, LoadError> {
-        let appended = self.by_phase.append(by_phase);
+        let appended = self.by_phase.append(&from.by_phase);
         if let Err(e) = &appended {
             self.errors.push_str(e);
         }
-        if let Err(e) = self.properties.merge(properties) {
+        if let Err(e) = self.properties.merge(&from.properties) {
             self.errors.push_str(&e);
         }
         appended.or_else(|_| self.failed())
+    }
+
+    /// Appends what a load parsed: a later piece of this configuration.
+    /// What it sets replaces what an earlier piece set. A piece whose
+    /// rules cannot be appended (a duplicated id) sets nothing.
+    fn append(&mut self, loaded: RulesBuilder) -> Result<usize, LoadError> {
+        let appended = match self.by_phase.append(&loaded.by_phase) {
+            Ok(appended) => appended,
+            Err(e) => return self.fail(&e),
+        };
+        if let Err(e) = self.properties.extend(&loaded.properties) {
+            self.errors.push_str(&e);
+        }
+        Ok(appended)
     }
 
     /// The rules, with their plan compiled.
@@ -441,6 +446,43 @@ mod tests {
         child.merge(&parent).unwrap();
         let child = child.build();
         assert_eq!(status_of(&child), Some(401));
+    }
+
+    /// A configuration loaded in pieces into one rule set (several
+    /// `modsecurity_rules*` directives of one nginx context) is one
+    /// configuration: a later setting replaces an earlier one, as in one
+    /// file, and a piece that fails to load changes nothing.
+    #[test]
+    fn a_later_load_replaces_the_settings_of_an_earlier_one() {
+        let deny = "SecRule ARGS \"@rx x\" \"id:1,phase:1,deny,status:403\"\n";
+        let loaded = |pieces: &[&str]| {
+            let mut rules = RulesBuilder::new();
+            for piece in pieces {
+                rules.load(piece).unwrap();
+            }
+            status_of(&rules.build())
+        };
+        assert_eq!(loaded(&["SecRuleEngine DetectionOnly\n", &format!("SecRuleEngine On\n{deny}")]), Some(403));
+        assert_eq!(loaded(&[&format!("SecRuleEngine On\n{deny}"), "SecRuleEngine DetectionOnly\n"]), None);
+        // A limit too: with two arguments kept, rule 2 sees two.
+        let two = "SecArgumentsLimit 1\nSecRule &ARGS \"@eq 1\" \"id:2,phase:1,deny,status:403\"\n";
+        assert_eq!(loaded(&["SecRuleEngine On\nSecArgumentsLimit 1000\n", two]), Some(403));
+
+        // The second piece has a rule with the id of the first: it fails,
+        // and neither its `SecRuleEngine Off` nor its other rule is taken.
+        let mut rules = RulesBuilder::new();
+        rules.load(&format!("SecRuleEngine On\n{deny}")).unwrap();
+        rules.load(&format!("SecRuleEngine Off\nSecAction \"id:9,phase:1,allow\"\n{deny}")).unwrap_err();
+        assert_eq!(status_of(&rules.build()), Some(403));
+
+        // A configuration merged into another (a location into its server)
+        // keeps what it sets.
+        let mut inner = RulesBuilder::new();
+        inner.load(&format!("SecRuleEngine On\n{deny}")).unwrap();
+        let mut outer = RulesBuilder::new();
+        outer.load("SecRuleEngine DetectionOnly\n").unwrap();
+        inner.merge(&outer.build()).unwrap();
+        assert_eq!(status_of(&inner.build()), Some(403));
     }
 
     /// A second `SecDefaultAction` for a phase is refused in a later load

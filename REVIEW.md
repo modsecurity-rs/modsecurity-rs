@@ -43,7 +43,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **RS-4** `SecRemoteRulesFailAction` is of one load: `Abort` does not reach a `SecRemoteRules` of a later load.
 - **RS-9** `Include /etc/rules/*.conf` skips the files it cannot open without an error (`utils/system.rs`, `expand_env`): rules that silently are not there. An error would be a behaviour change of its own.
 - **RS-5** A merge whose settings fail returns `Ok`, and an audit log failure skips the debug log merge (`rules_set/mod.rs:224-239`, `rules_set/properties.rs:344-346`); a behaviour change of its own ("Rules are built once" in `DESIGN.md`).
-- **RS-6** A failed load keeps the phases appended before the duplicate id, and its settings (`rules_set/phases.rs:21-36`).
 
 ### Request body (`crates/modsecurity-body/src/`)
 

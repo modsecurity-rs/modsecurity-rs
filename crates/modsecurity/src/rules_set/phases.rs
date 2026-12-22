@@ -15,24 +15,20 @@ impl RulesByPhase {
         self.rules_at_phase[entry.phase().index()].push(entry);
     }
 
-    /// Merges `from` into `self` phase by phase, refusing duplicated
-    /// ids (see [`Entry::unique_id`]). Returns the number of appended
-    /// rules. On a duplicate the phases before it stay appended.
+    /// Appends the rules of `from`, phase by phase. Returns their number.
+    /// When one of them has the id of a rule here (see
+    /// [`Entry::unique_id`]), nothing is appended.
     pub fn append(&mut self, from: &RulesByPhase) -> Result<usize, String> {
         let mut ids: Vec<u64> = self.rules_at_phase.iter().flatten().filter_map(|r| r.unique_id()).collect();
         ids.sort();
-        let mut appended = 0;
-        for (to, from) in self.rules_at_phase.iter_mut().zip(&from.rules_at_phase) {
-            // Check the entire phase before appending any of it. Keep the
-            // original destination ids throughout the merge: source ids are
-            // not added to this list as earlier phases are appended.
-            if let Some(id) = from.iter().filter_map(|r| r.unique_id()).find(|id| ids.binary_search(id).is_ok()) {
-                return Err(format!("Rule id: {} is duplicated\n", id));
-            }
-            to.extend(from.iter().cloned());
-            appended += from.len();
+        let added = from.rules_at_phase.iter().flatten();
+        if let Some(id) = added.filter_map(|r| r.unique_id()).find(|id| ids.binary_search(id).is_ok()) {
+            return Err(format!("Rule id: {} is duplicated\n", id));
         }
-        Ok(appended)
+        for (to, from) in self.rules_at_phase.iter_mut().zip(&from.rules_at_phase) {
+            to.extend(from.iter().cloned());
+        }
+        Ok(from.rules_at_phase.iter().map(Vec::len).sum())
     }
 
     pub fn dump(&self) {
@@ -75,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_failure_keeps_only_complete_earlier_phases() {
+    fn a_duplicated_id_appends_nothing() {
         let mut to = parse(r#"SecRule ARGS "@rx x" "id:2,phase:2,pass""#);
         let from = parse(
             r#"
@@ -86,11 +82,10 @@ mod tests {
         "#,
         );
         assert_eq!(to.append(&from), Err("Rule id: 2 is duplicated\n".into()));
-        assert_eq!(ids(&to, Phase::RequestHeaders), [1]);
+        assert!(ids(&to, Phase::RequestHeaders).is_empty());
         assert_eq!(ids(&to, Phase::RequestBody), [2]);
         assert!(ids(&to, Phase::ResponseHeaders).is_empty());
         assert_eq!(ids(&from, Phase::RequestBody), [3, 2]);
-        assert!(same_rule(&to.for_phase(Phase::RequestHeaders)[0], &from.for_phase(Phase::RequestHeaders)[0]));
     }
 
     #[test]

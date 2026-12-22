@@ -2692,6 +2692,31 @@ did not have.
   `regression/engine-lua-return-value.json`,
   `lua::tests::strings_with_a_nul_byte_and_no_value`.
 
+- **GHSA-rhq8-q449-6r57, a configuration loaded in pieces** (here too, in
+  part). A server gives the engine a configuration in pieces: nginx one
+  `modsecurity_rules` or `modsecurity_rules_file` of a context after the
+  other, a C program one `msc_rules_add*()` after the other. *C++ up to
+  3.0.18, and here before:* a setting an earlier piece had set stayed when
+  a later piece set it again: `SecRuleEngine DetectionOnly` in the first
+  file and `SecRuleEngine On` in the second left the engine in
+  DetectionOnly, and nothing said so. (C++ also stacked the
+  `SecDefaultAction` lists of the pieces; here a second one for a phase was
+  already a load error, see "SecDefaultAction of merged configurations".)
+  *Now, as 3.0.19:* a later piece replaces what an earlier one set, as a
+  later line of one file does: `SecRuleEngine`, the limits and every other
+  single-valued setting, and the file and level of the debug log. A piece
+  that is refused changes nothing: before, a piece with a duplicated rule
+  id left its settings and the rules of the phases before the duplicate
+  in the rule set. That holds for `msc_rules_merge()` too: it appends all
+  the rules or none (its settings are merged either way, as before).
+  Merging stays as it was: the configuration merged into (a location)
+  keeps what it sets, and takes the rest from the other (its server).
+  Not taken from 3.0.19: on a merge it keeps an outer blocking
+  `SecDefaultAction` when the inner one would turn it into `pass`; here
+  the inner context's list is used, as documented above. Tests:
+  `rules_set::tests::a_later_load_replaces_the_settings_of_an_earlier_one`,
+  `rules_set::phases::tests::a_duplicated_id_appends_nothing`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

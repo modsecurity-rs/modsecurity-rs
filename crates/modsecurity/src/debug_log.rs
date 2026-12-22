@@ -121,6 +121,17 @@ impl Logger {
         }
         Ok(())
     }
+
+    /// Takes the file and the level that `later` sets.
+    pub(crate) fn replace_set(&mut self, later: &Logger) -> Result<(), String> {
+        if let Some(file) = later.file() {
+            self.set_file(file)?;
+        }
+        if later.level.is_some() {
+            self.level = later.level;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
