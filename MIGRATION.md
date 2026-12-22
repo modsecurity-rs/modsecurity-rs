@@ -2501,6 +2501,19 @@ did not have.
   `regression/transformation-sqlhexdecode.json`,
   `sql_hex_decode::tests::an_odd_number_of_digits_has_a_leading_zero`.
 
+- **GHSA-47mw-9m43-92jv, `t:utf8toUnicode`** (here too). *Before, and
+  C++ up to 3.0.18:* after the `%uXXXX` of an overlong sequence or of a
+  surrogate, the lead byte of the sequence was written too: the overlong
+  `<script>` (`0xC0 0xBC` `script` `0xC0 0xBE`) became `%u003c`, a
+  `0xC0`, `script`, `%u003e` and a `0xC0`, which a rule on
+  `%u003cscript` does not match. A sequence beyond U+10FFFF was written
+  as `%u110000` and above. *Now, as 3.0.19:* an overlong sequence and a
+  surrogate are their `%uXXXX` and nothing more, and the bytes of a
+  sequence beyond U+10FFFF are left as they are. Tests:
+  `unit/transformation-utf8-to-unicode.json`,
+  `regression/transformation-utf8-to-unicode.json`,
+  `utf8_to_unicode::tests`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

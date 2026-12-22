@@ -22,7 +22,7 @@ fn push_code_point(data: &mut Vec<u8>, d: u32) {
 /// The code point of the `len` byte UTF-8 sequence (2 to 4 bytes, by its
 /// lead byte) at the start of `bytes`; `None` when `bytes` is shorter or a
 /// continuation byte does not start with binary 10. Overlong forms,
-/// surrogates and values above U+10FFFF are decoded too.
+/// surrogates and values above U+10FFFF are decoded as the others.
 fn decode_sequence(bytes: &[u8], len: usize) -> Option<u32> {
     let sequence = bytes.get(..len)?;
     let lead_bits = 0x7f >> len;
@@ -62,9 +62,12 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
             i += 1;
             continue;
         }
-        // A lead byte beyond U+10FFFF is copied (and the sequence decoded).
+        // A lead byte that only starts sequences beyond U+10FFFF is copied,
+        // and so are the bytes after it, one by one.
         if c >= 0xF5 {
             data.push(c);
+            i += 1;
+            continue;
         }
         let Some(d) = decode_sequence(&input[i..], len) else {
             // Missing or invalid continuation bytes: the lead byte is
@@ -72,20 +75,16 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
             i += 1;
             continue;
         };
+        // Beyond U+10FFFF (a lead byte 0xF4 can be): copied as well.
+        if d > 0x10FFFF {
+            data.push(c);
+            i += 1;
+            continue;
+        }
+        // An overlong form (fewer bytes would do) and a surrogate are
+        // written as their code point, as any other sequence: what a
+        // lenient decoder of the application reads.
         push_code_point(data, d);
-        // A surrogate (not a character), or an overlong form (fewer bytes
-        // would do): the lead byte is also copied after it.
-        if (0xD800..=0xDFFF).contains(&d) {
-            data.push(c);
-        }
-        let shortest = match len {
-            2 => 0x80,
-            3 => 0x800,
-            _ => 0x10000,
-        };
-        if d < shortest {
-            data.push(c);
-        }
         i += len;
     }
 
@@ -110,23 +109,30 @@ mod tests {
         // a lead byte before another one, too
         assert_eq!(Utf8ToUnicode.of(b"\xe2\xc3\xa9\xf0a"), b"%u00e9a");
         assert_eq!(Utf8ToUnicode.of(b"\xf0\x9f\x98"), b"\x9f\x98");
-        // overlong encodings also copy the lead byte
-        assert_eq!(Utf8ToUnicode.of(b"\xc0\xaf"), b"%u002f\xc0");
-        assert_eq!(Utf8ToUnicode.of(b"\xe0\x80\xaf"), b"%u002f\xe0");
-        assert_eq!(Utf8ToUnicode.of(b"\xf0\x80\x80\xaf"), b"%u002f\xf0");
+        // An overlong encoding is its code point, and nothing more.
+        assert_eq!(Utf8ToUnicode.of(b"\xc0\xaf"), b"%u002f");
+        assert_eq!(Utf8ToUnicode.of(b"\xe0\x80\xaf"), b"%u002f");
+        assert_eq!(Utf8ToUnicode.of(b"\xf0\x80\x80\xaf"), b"%u002f");
+        assert_eq!(Utf8ToUnicode.of(b"\xc0\xbcscript\xc0\xbe"), b"%u003cscript%u003e");
         // invalid first byte copied as is
         assert_eq!(Utf8ToUnicode.of(b"\xff"), b"\xff");
     }
 
     #[test]
-    fn surrogates_also_copy_the_lead_byte() {
-        assert_eq!(Utf8ToUnicode.of(b"\xed\xa0\x80"), b"%ud800\xed");
+    fn a_surrogate_is_its_code_point() {
+        assert_eq!(Utf8ToUnicode.of(b"\xed\xa0\x80"), b"%ud800");
+        assert_eq!(Utf8ToUnicode.of(b"a\xed\xbf\xbfb"), b"a%udfffb");
     }
 
     #[test]
-    fn lead_bytes_beyond_u10ffff_are_copied_and_decoded() {
-        assert_eq!(Utf8ToUnicode.of(b"\xf5\x80\x80\x80"), b"\xf5%u140000");
-        assert_eq!(Utf8ToUnicode.of(b"\xf4\x90\x80\x80"), b"%u110000");
+    fn sequences_beyond_u10ffff_are_copied() {
+        assert_eq!(Utf8ToUnicode.of(b"\xf5\x80\x80\x80"), b"\xf5\x80\x80\x80");
+        assert_eq!(Utf8ToUnicode.of(b"\xf4\x90\x80\x80"), b"\xf4\x90\x80\x80");
+        assert_eq!(Utf8ToUnicode.of(b"\xf7\xbf\xbf\xbfx"), b"\xf7\xbf\xbf\xbfx");
+        // The last character of Unicode is decoded.
+        assert_eq!(Utf8ToUnicode.of(b"\xf4\x8f\xbf\xbf"), b"%u10ffff");
+        // What follows is read as any text.
+        assert_eq!(Utf8ToUnicode.of(b"a\xf4\x90\x80\x80\xc3\xa9"), b"a\xf4\x90\x80\x80%u00e9");
         // ... also when what follows is not a sequence.
         assert_eq!(Utf8ToUnicode.of(b"\xf7a"), b"\xf7a");
         // A byte UTF-8 never uses is copied.
