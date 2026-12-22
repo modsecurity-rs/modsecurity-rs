@@ -20,9 +20,9 @@ use modsecurity_operators::geo_lookup;
 use std::path::Path;
 
 /// The value of a setting directive, as its effect gets it.
-struct Given {
+pub(super) struct Given {
     /// The value; for a choice of words, the word chosen.
-    text: String,
+    pub(super) text: String,
 }
 
 impl Given {
@@ -361,14 +361,20 @@ impl Builder<'_, '_> {
         };
         // Every directive of the syntax crate's table has an effect (the
         // tests check it).
-        let Some(effect) = effect(keyword) else {
-            return self.fail(&unknown);
-        };
-        match effect {
-            Effect::Apply(apply) => apply(self, &given),
+        match self.apply_setting(keyword, &given) {
+            Some(applied) => applied,
+            None => self.fail(&unknown),
+        }
+    }
+
+    /// Applies the setting directive `keyword` with its value; `None`
+    /// when it is not one.
+    pub(super) fn apply_setting(&mut self, keyword: &str, given: &Given) -> Option<Res<()>> {
+        Some(match effect(keyword)? {
+            Effect::Apply(apply) => apply(self, given),
             Effect::Ignored => Ok(()),
             Effect::Unsupported(message) => self.fail(message),
-        }
+        })
     }
 
     /// `SecGeoLookupDb <file>`

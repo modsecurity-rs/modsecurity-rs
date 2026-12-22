@@ -116,7 +116,7 @@ impl Builder<'_, '_> {
     }
 
     /// The rule id `input` that `directive` names.
-    fn rule_id(&mut self, directive: &str, input: &str) -> Res<crate::rule::id::Id> {
+    pub(super) fn rule_id(&mut self, directive: &str, input: &str) -> Res<crate::rule::id::Id> {
         match crate::rule::id::parse(input) {
             Some(id) => Ok(id),
             None => self.fail(&format!(
@@ -130,19 +130,15 @@ impl Builder<'_, '_> {
             Directive::Rule { variables, operator, actions } => {
                 let vars = self.targets(&variables)?.of_rule();
                 let op = self.operator(&operator)?;
-                let parsed = match actions {
-                    Some(list) => split_actions(self.actions(&list)?),
-                    None => Default::default(),
+                let actions = match actions {
+                    Some(list) => self.actions(&list)?,
+                    None => Vec::new(),
                 };
-                let rule = self.rule(parsed, RuleKind::SecRule(SecRule::new(op, vars)));
-                self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
-                self.driver.add_sec_rule(rule).map_err(Failed)?;
+                self.sec_rule(vars, op, actions)
             }
             Directive::Action(list) => {
-                let parsed = split_actions(self.actions(&list)?);
-                let rule = self.rule(parsed, RuleKind::SecAction);
-                self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
-                self.driver.add_rule(rule);
+                let actions = self.actions(&list)?;
+                self.sec_action(actions)
             }
             Directive::Script { path, actions } => {
                 if !path.quoted && !path.text.bytes().iter().all(|&c| syntax::setting::is_path(c)) {
@@ -151,53 +147,92 @@ impl Builder<'_, '_> {
                 let Some(list) = actions else {
                     return self.fail("SecRuleScript needs actions.");
                 };
-                let parsed = split_actions(self.actions(&list)?);
-                let script = match Lua::compile(&string(path.text)) {
-                    Ok(script) => RuleKind::SecRuleScript(script),
-                    Err(err) => return self.fail(&format!("Failed to load script: {}", err)),
-                };
-                let r = self.rule(parsed, script);
-                self.challenge_phase(r.phase(), r.actions().disruptive())?;
-                // A rule as a `SecRule` is: it continues an open chain (or
-                // starts one), and needs an id of its own.
-                self.driver.add_sec_rule(r).map_err(Failed)?;
+                let actions = self.actions(&list)?;
+                self.sec_rule_script(&string(path.text), actions)
             }
             Directive::DefaultAction(list) => {
                 let list = self.actions(&list)?;
-                self.sec_default_action(list)?;
+                self.sec_default_action(list)
             }
             Directive::UpdateTarget { by, selector, variables } => {
-                let v = string(selector.text);
-                let vars = self.targets(&variables)?;
-                match by {
-                    UpdateBy::Tag => self.driver.rules.properties.exceptions.update_targets_by_tag(&v, vars),
-                    UpdateBy::Msg => self.driver.rules.properties.exceptions.update_targets_by_msg(&v, vars),
-                    UpdateBy::Id => {
-                        let rule_id = self.rule_id("SecRuleUpdateTargetById", &v)?;
-                        self.driver.rules.properties.exceptions.update_targets_by_id(rule_id, vars);
-                    }
-                }
+                let targets = self.targets(&variables)?;
+                self.update_targets(by, &string(selector.text), targets)
             }
             Directive::UpdateAction { id, actions } => {
-                let v = string(id.text);
-                let rule_id = self.rule_id("SecRuleUpdateActionById", &v)?;
-                // The properties make a rule what it is (`id`, `phase`,
-                // `chain`, `rev`, ...): a loaded rule cannot be given another.
-                let parsed = split_actions(self.actions(&actions)?);
-                if let Some(p) = parsed.properties.first() {
-                    return self.fail(&format!(
-                        "SecRuleUpdateActionById: the action `{}' of a rule cannot be updated. ",
-                        p.name()
-                    ));
-                }
-                self.driver.rules.properties.exceptions.update_actions_by_id(
-                    rule_id,
-                    parsed.actions,
-                    parsed.transformations,
-                );
+                let rule_id = self.rule_id("SecRuleUpdateActionById", &string(id.text))?;
+                let actions = self.actions(&actions)?;
+                self.update_actions(rule_id, actions)
             }
-            Directive::Setting { keyword, rest, value } => self.setting(keyword, rest, value)?,
+            Directive::Setting { keyword, rest, value } => self.setting(keyword, rest, value),
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // The directives, from their parts: what each does, however it is
+    // written
+    // -----------------------------------------------------------------------
+
+    /// `SecRule`
+    pub(super) fn sec_rule(
+        &mut self,
+        variables: Vec<Variable>,
+        operator: RuleOperator,
+        actions: Vec<ParsedAction>,
+    ) -> Res<()> {
+        self.uses(&actions);
+        let rule = self.rule(split_actions(actions), RuleKind::SecRule(SecRule::new(operator, variables)));
+        self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
+        self.driver.add_sec_rule(rule).map_err(Failed)
+    }
+
+    /// `SecAction`
+    pub(super) fn sec_action(&mut self, actions: Vec<ParsedAction>) -> Res<()> {
+        self.uses(&actions);
+        let rule = self.rule(split_actions(actions), RuleKind::SecAction);
+        self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
+        self.driver.add_rule(rule);
+        Ok(())
+    }
+
+    /// `SecRuleScript`
+    pub(super) fn sec_rule_script(&mut self, path: &str, actions: Vec<ParsedAction>) -> Res<()> {
+        self.uses(&actions);
+        let script = match Lua::compile(path) {
+            Ok(script) => RuleKind::SecRuleScript(script),
+            Err(err) => return self.fail(&format!("Failed to load script: {}", err)),
+        };
+        let r = self.rule(split_actions(actions), script);
+        self.challenge_phase(r.phase(), r.actions().disruptive())?;
+        // A rule as a `SecRule` is: it continues an open chain (or
+        // starts one), and needs an id of its own.
+        self.driver.add_sec_rule(r).map_err(Failed)
+    }
+
+    /// `SecRuleUpdateTargetById`, `...ByTag` and `...ByMsg`
+    pub(super) fn update_targets(&mut self, by: UpdateBy, selector: &str, targets: Targets) -> Res<()> {
+        let exceptions = &mut self.driver.rules.properties.exceptions;
+        match by {
+            UpdateBy::Tag => exceptions.update_targets_by_tag(selector, targets),
+            UpdateBy::Msg => exceptions.update_targets_by_msg(selector, targets),
+            UpdateBy::Id => {
+                let rule_id = self.rule_id("SecRuleUpdateTargetById", selector)?;
+                self.driver.rules.properties.exceptions.update_targets_by_id(rule_id, targets);
+            }
+        }
+        Ok(())
+    }
+
+    /// `SecRuleUpdateActionById`
+    pub(super) fn update_actions(&mut self, rule_id: crate::rule::id::Id, actions: Vec<ParsedAction>) -> Res<()> {
+        self.uses(&actions);
+        // The properties make a rule what it is (`id`, `phase`,
+        // `chain`, `rev`, ...): a loaded rule cannot be given another.
+        let parsed = split_actions(actions);
+        if let Some(p) = parsed.properties.first() {
+            return self
+                .fail(&format!("SecRuleUpdateActionById: the action `{}' of a rule cannot be updated. ", p.name()));
+        }
+        self.driver.rules.properties.exceptions.update_actions_by_id(rule_id, parsed.actions, parsed.transformations);
         Ok(())
     }
 
@@ -233,7 +268,7 @@ impl Builder<'_, '_> {
             Selector::Key(k) => WrittenKey::Name(self.utf8(v.name, k)?),
             Selector::Regex(r) => WrittenKey::Regex(self.utf8(v.name, r)?),
         };
-        self.new_var(v.name, selector)
+        variable(v.name, selector).or_else(|error| self.fail(&error))
     }
 
     /// The key or the regular expression of a target, which must be
@@ -243,17 +278,6 @@ impl Builder<'_, '_> {
         match std::str::from_utf8(&t.bytes()) {
             Ok(text) => Ok(text.to_string()),
             Err(_) => self.fail(&format!("The key of {name}:{} is not UTF-8", string(t))),
-        }
-    }
-
-    fn new_var(&mut self, name: &str, selector: WrittenKey) -> Res<Variable> {
-        if name.eq_ignore_ascii_case("WEBSERVER_ERROR_LOG") {
-            return self.fail("Variable VARIABLE_WEBSERVER_ERROR_LOG is not supported by libModSecurity");
-        }
-        match new_variable(name, selector) {
-            Ok(v) => Ok(v),
-            Err(VariableError::Unknown) => self.fail(&format!("Expecting a variable, got: {}", name)),
-            Err(e @ VariableError::InvalidRegex(_)) => self.fail(&e.to_string()),
         }
     }
 
@@ -293,7 +317,7 @@ impl Builder<'_, '_> {
     // -----------------------------------------------------------------------
 
     fn operator(&mut self, o: &syntax::Operator<'_>) -> Res<RuleOperator> {
-        let (op, param) = match o.name.map(seclang_operator) {
+        let (op, param) = match o.name {
             // A bare parameter is a regular expression.
             None => {
                 if o.param.is_empty() {
@@ -307,22 +331,11 @@ impl Builder<'_, '_> {
                 }
                 (OperatorSpec::rx(), self.run_time_string(&o.param)?)
             }
-            Some(None) => {
-                return self.fail(&format!("Unknown operator: @{}", o.name.unwrap_or("")));
-            }
-            Some(Some(SecLangOperator::NotSupported(name))) => {
-                return self.fail(&format!("Operator: {} is not yet supported.", name));
-            }
-            Some(Some(SecLangOperator::Supported(op))) if !op.takes_param && !blank_param(o) => {
-                return self.fail(&format!("The operator @{} takes no parameter.", op.name));
-            }
-            Some(Some(SecLangOperator::Supported(op))) => {
-                if let Some(unavailable) = op.unavailable {
-                    return self.fail(unavailable);
-                }
-                if op.takes_param && o.param.is_empty() {
-                    return self.fail(&format!("The operator {} needs a parameter.", op.name));
-                }
+            Some(name) => {
+                let op = match operator_spec(name, o.param.is_empty(), blank_param(o)) {
+                    Ok(op) => op,
+                    Err(error) => return self.fail(&error),
+                };
                 let param = if op.regex_param {
                     // PCRE already reads `\"` as `"`; the parameter is
                     // kept as written (it is shown in the logs).
@@ -348,20 +361,13 @@ impl Builder<'_, '_> {
         for a in list {
             self.at = a.span.start;
             let built = match &a.kind {
-                ActionKind::Plain { name, text } => {
-                    let built = actions::seclang::plain(name, &string(*text));
-                    // The audit log must be set up even when `SecAuditEngine`
-                    // is off.
-                    if let Ok(ParsedAction::Action(RuleAction::Ctl(c))) = &built
-                        && matches!(c.change(), Change::AuditEngine(status) if *status != AuditLogStatus::Off)
-                    {
-                        self.driver.rules.properties.audit_log.set_ctl_audit_engine_active();
-                    }
-                    built
-                }
+                ActionKind::Plain { name, text } => actions::seclang::plain(name, &string(*text)),
                 ActionKind::Macro { name, value } => {
                     let z = self.run_time_string(value)?;
-                    actions::seclang::with_macros(name, z)
+                    match actions::seclang::with_macros(name) {
+                        Some(new) => Ok(other(new(z))),
+                        None => Err(format!("Expecting an action, got: {name}")),
+                    }
                 }
                 ActionKind::InitCol { collection, value } => {
                     let z = self.run_time_string(value)?;
@@ -404,6 +410,19 @@ impl Builder<'_, '_> {
         Ok(ParsedAction::Action(RuleAction::SetVar(SetVar::new(collection, key, operation))))
     }
 
+    /// What the configuration needs for the actions of a directive:
+    /// `ctl:auditEngine` needs the audit log set up even when
+    /// `SecAuditEngine` is off.
+    fn uses(&mut self, actions: &[ParsedAction]) {
+        let turns_audit_on = |a: &ParsedAction| {
+            matches!(a, ParsedAction::Action(RuleAction::Ctl(c))
+                if matches!(c.change(), Change::AuditEngine(status) if *status != AuditLogStatus::Off))
+        };
+        if actions.iter().any(turns_audit_on) {
+            self.driver.rules.properties.audit_log.set_ctl_audit_engine_active();
+        }
+    }
+
     /// `challenge` answers the request with a page, before its response: a
     /// rule of a later phase cannot have it (nor `block` there, through
     /// `SecDefaultAction`).
@@ -418,7 +437,8 @@ impl Builder<'_, '_> {
     }
 
     /// `SecDefaultAction`
-    fn sec_default_action(&mut self, list: Vec<ParsedAction>) -> Res<()> {
+    pub(super) fn sec_default_action(&mut self, list: Vec<ParsedAction>) -> Res<()> {
+        self.uses(&list);
         let mut has_disruptive = false;
         let mut defaults = PhaseDefaults::default();
         let mut phase = Phase::RequestHeaders;
@@ -460,12 +480,44 @@ impl Builder<'_, '_> {
 }
 
 // ---------------------------------------------------------------------------
+// The parts of a rule, from their names
+// ---------------------------------------------------------------------------
+
+/// The variable `name` with `selector`: a rule target or a macro.
+pub(super) fn variable(name: &str, selector: WrittenKey) -> Result<Variable, String> {
+    if name.eq_ignore_ascii_case("WEBSERVER_ERROR_LOG") {
+        return Err("Variable VARIABLE_WEBSERVER_ERROR_LOG is not supported by libModSecurity".to_string());
+    }
+    new_variable(name, selector).map_err(|error| match error {
+        VariableError::Unknown => format!("Expecting a variable, got: {name}"),
+        e @ VariableError::InvalidRegex(_) => e.to_string(),
+    })
+}
+
+/// The operator `name` (without its `@`), for a parameter that is empty
+/// (`no_param`) or, for an operator that takes none, blank.
+pub(super) fn operator_spec(name: &str, no_param: bool, blank_param: bool) -> Result<&'static OperatorSpec, String> {
+    match seclang_operator(name) {
+        None => Err(format!("Unknown operator: @{name}")),
+        Some(SecLangOperator::NotSupported(name)) => Err(format!("Operator: {name} is not yet supported.")),
+        Some(SecLangOperator::Supported(op)) if !op.takes_param && !blank_param => {
+            Err(format!("The operator @{} takes no parameter.", op.name))
+        }
+        Some(SecLangOperator::Supported(op)) => match op.unavailable {
+            Some(unavailable) => Err(unavailable.to_string()),
+            None if op.takes_param && no_param => Err(format!("The operator {} needs a parameter.", op.name)),
+            None => Ok(op),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 /// `\"` -> `"`, reading the backslashes as the grammar does: `\\` is two
 /// characters of text (so `\\"` ends a quoted text, and `\\\"` is `\\"`).
-fn unescape_quotes(text: &[u8]) -> Vec<u8> {
+pub(super) fn unescape_quotes(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
     while i < text.len() {

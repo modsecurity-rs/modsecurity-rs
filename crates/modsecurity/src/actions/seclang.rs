@@ -61,23 +61,23 @@ pub(crate) fn split_actions(list: Vec<ParsedAction>) -> RuleActions {
     out
 }
 
-/// The action `name` whose value is the string with macros `z` (`msg`,
-/// `logdata`, `tag`, `setenv`, `setrsc`, `setsid`, `setuid`, `expirevar`,
-/// `redirect`: the names of the grammar's `macro_name`).
-pub(crate) fn with_macros(name: &str, z: RunTimeString) -> Result<ParsedAction, String> {
-    let a = match name.to_ascii_lowercase().as_str() {
-        "expirevar" => actions::expire_var::ExpireVar::new(z).into(),
-        "logdata" => RuleAction::LogData(actions::log_data::LogData::new(z)),
-        "msg" => RuleAction::Msg(actions::msg::Msg::new(z)),
-        "redirect" => disruptive::redirect::Redirect::new(z).into(),
-        "setenv" => actions::set_env::SetEnv::new(z).into(),
-        "setrsc" => SetIdentifier::new(Identifier::Resource, z).into(),
-        "setsid" => SetIdentifier::new(Identifier::Session, z).into(),
-        "setuid" => SetIdentifier::new(Identifier::User, z).into(),
-        "tag" => RuleAction::Tag(actions::tag::Tag::new(z)),
-        _ => return Err(format!("Expecting an action, got: {name}")),
-    };
-    Ok(ParsedAction::Action(a))
+/// What builds the action `name` from its value, when that value is a
+/// string with macros (`msg`, `logdata`, `tag`, `setenv`, `setrsc`,
+/// `setsid`, `setuid`, `expirevar`, `redirect`: the names of the grammar's
+/// `macro_name`).
+pub(crate) fn with_macros(name: &str) -> Option<fn(RunTimeString) -> RuleAction> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "expirevar" => |z| actions::expire_var::ExpireVar::new(z).into(),
+        "logdata" => |z| RuleAction::LogData(actions::log_data::LogData::new(z)),
+        "msg" => |z| RuleAction::Msg(actions::msg::Msg::new(z)),
+        "redirect" => |z| disruptive::redirect::Redirect::new(z).into(),
+        "setenv" => |z| actions::set_env::SetEnv::new(z).into(),
+        "setrsc" => |z| SetIdentifier::new(Identifier::Resource, z).into(),
+        "setsid" => |z| SetIdentifier::new(Identifier::Session, z).into(),
+        "setuid" => |z| SetIdentifier::new(Identifier::User, z).into(),
+        "tag" => |z| RuleAction::Tag(actions::tag::Tag::new(z)),
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -99,51 +99,68 @@ impl From<String> for Refused {
     }
 }
 
-/// The text of a quoted value (`'...'`).
-fn unquote(v: &str) -> Option<&str> {
-    v.strip_prefix('\'')?.strip_suffix('\'')
+/// The value of an action: what follows the `:` of `name:value`, when
+/// there is one.
+#[derive(Clone, Copy)]
+struct Value<'a> {
+    text: Option<&'a str>,
+    /// Whether `text` is as SecLang writes it. Each action then says how
+    /// its value is written (in quotes, as a word, as a number), and the
+    /// quotes are not part of the value. Otherwise `text` is the value.
+    written: bool,
 }
 
-/// The value without its quotes, when it has them.
-fn unquoted(v: &str) -> &str {
-    unquote(v).unwrap_or(v)
-}
+impl<'a> Value<'a> {
+    /// The text of a value written in quotes (`'...'`).
+    fn unquote(self) -> Option<&'a str> {
+        match self.text {
+            Some(v) if self.written => v.strip_prefix('\'')?.strip_suffix('\''),
+            v => v,
+        }
+    }
 
-fn is_number(v: &str) -> bool {
-    !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit())
-}
+    /// The value without its quotes, when it is written with them.
+    fn unquoted(self) -> Option<&'a str> {
+        self.unquote().or(self.text)
+    }
 
-/// Some text, quoted or not: the text.
-fn text(value: Option<&str>) -> Result<&str, Refused> {
-    value.map(unquoted).filter(|v| !v.is_empty()).ok_or(Refused::Unexpected)
-}
+    /// Some text, in quotes or not: the text.
+    fn text(self) -> Result<&'a str, Refused> {
+        self.unquoted().filter(|v| !v.is_empty()).ok_or(Refused::Unexpected)
+    }
 
-/// Some text in quotes: the text.
-fn quoted(value: Option<&str>) -> Result<&str, Refused> {
-    value.and_then(unquote).filter(|v| !v.is_empty()).ok_or(Refused::Unexpected)
-}
+    /// Some text in quotes: the text.
+    fn quoted(self) -> Result<&'a str, Refused> {
+        self.unquote().filter(|v| !v.is_empty()).ok_or(Refused::Unexpected)
+    }
 
-/// Some text that does not start with a quote.
-fn word(value: Option<&str>) -> Result<&str, Refused> {
-    value.filter(|v| !v.is_empty() && !v.starts_with('\'')).ok_or(Refused::Unexpected)
-}
+    /// Some text that is not written in quotes.
+    fn word(self) -> Result<&'a str, Refused> {
+        self.text.filter(|v| !v.is_empty() && !(self.written && v.starts_with('\''))).ok_or(Refused::Unexpected)
+    }
 
-/// A number, not quoted.
-fn number(value: Option<&str>) -> Result<&str, Refused> {
-    value.filter(|v| is_number(v)).ok_or(Refused::Unexpected)
+    /// A word, when there is a value.
+    fn optional_word(self) -> Result<Option<&'a str>, Refused> {
+        self.text.map(|_| self.word()).transpose()
+    }
+
+    /// A number, not in quotes.
+    fn number(self) -> Result<&'a str, Refused> {
+        self.text.filter(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit())).ok_or(Refused::Unexpected)
+    }
 }
 
 /// The action `a`, which takes no value.
-fn bare(value: Option<&str>, a: impl Into<RuleAction>) -> Result<ParsedAction, Refused> {
-    match value {
+fn bare(value: Value<'_>, a: impl Into<RuleAction>) -> Result<ParsedAction, Refused> {
+    match value.text {
         None => Ok(other(a)),
         Some(_) => Err(Refused::Unexpected),
     }
 }
 
 /// An action of ModSecurity v2 that takes no value and is not implemented.
-fn unsupported(value: Option<&str>, name: &str) -> Result<ParsedAction, Refused> {
-    match value {
+fn unsupported(value: Value<'_>, name: &str) -> Result<ParsedAction, Refused> {
+    match value.text {
         None => Err(Refused::Message(format!("Action: {} is not yet supported.", name))),
         Some(_) => Err(Refused::Unexpected),
     }
@@ -151,8 +168,8 @@ fn unsupported(value: Option<&str>, name: &str) -> Result<ParsedAction, Refused>
 
 /// `t:NAME` or `t:lua:SCRIPT`; `text` is the whole action, the name the
 /// transformation keeps.
-fn transformation(value: Option<&str>, text: &str) -> Result<Transformation, Refused> {
-    let value = value.ok_or(Refused::Unexpected)?;
+fn transformation(value: Value<'_>, text: &str) -> Result<Transformation, Refused> {
+    let value = value.text.ok_or(Refused::Unexpected)?;
     match value.split_at_checked(4) {
         Some((lua, script)) if lua.eq_ignore_ascii_case("lua:") => Ok(Transformation::lua(script, text)?),
         _ => {
@@ -162,57 +179,58 @@ fn transformation(value: Option<&str>, text: &str) -> Result<Transformation, Ref
     }
 }
 
-/// The action `name` (lower case) with `value`, what follows its `:`.
+/// The action `name` (lower case) with `value`; `whole` is `name:value`.
 /// Each action says how its value is written and reads it, once.
-fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, Refused> {
+fn build(name: &str, value: Value<'_>, whole: &str) -> Result<ParsedAction, Refused> {
     use ParsedAction::Property;
     Ok(match name {
-        "accuracy" => Property(RuleProperty::accuracy(text(value)?)?),
-        "allow" => other(disruptive::allow::Allow::new(value.map(|v| word(Some(v))).transpose()?)?),
+        "accuracy" => Property(RuleProperty::accuracy(value.text()?)?),
+        "allow" => other(disruptive::allow::Allow::new(value.optional_word()?)?),
         "append" => unsupported(value, "Append")?,
         "auditlog" => bare(value, Logging::AuditLog)?,
         "block" => bare(value, actions::block::Block)?,
         "capture" => bare(value, actions::capture::Capture)?,
-        "challenge" => other(disruptive::challenge::Challenge::new(value.map(|v| word(Some(v))).transpose()?)?),
-        "chain" if value.is_none() => Property(RuleProperty::Chain),
-        "ctl" => other(ctl::parse(value.unwrap_or("")).ok_or(Refused::Unexpected)??),
+        "challenge" => other(disruptive::challenge::Challenge::new(value.optional_word()?)?),
+        "chain" if value.text.is_none() => Property(RuleProperty::Chain),
+        "ctl" => other(ctl::parse(value.text.unwrap_or("")).ok_or(Refused::Unexpected)??),
         "deny" => bare(value, disruptive::deny::Deny)?,
         "deprecatevar" => unsupported(value, "DeprecateVar")?,
         "drop" => bare(value, disruptive::drop::Drop)?,
-        "exec" => other(actions::exec::Exec::new(quoted(value).or_else(|_| word(value))?)?),
-        "id" => Property(RuleProperty::id(text(value)?)?),
+        "exec" => other(actions::exec::Exec::new(value.quoted().or_else(|_| value.word())?)?),
+        "id" => Property(RuleProperty::id(value.text()?)?),
         "log" => bare(value, Logging::Log)?,
-        "maturity" => Property(RuleProperty::maturity(text(value)?)?),
+        "maturity" => Property(RuleProperty::maturity(value.text()?)?),
         "multimatch" => bare(value, actions::multi_match::MultiMatch)?,
         "noauditlog" => bare(value, Logging::NoAuditLog)?,
         "nolog" => bare(value, Logging::NoLog)?,
         "pass" => bare(value, disruptive::pass::Pass)?,
         "pause" => unsupported(value, "Pause")?,
-        "phase" => Property(RuleProperty::phase(text(value)?)?),
+        "phase" => Property(RuleProperty::phase(value.text()?)?),
         "prepend" => unsupported(value, "Prepend")?,
         "proxy" => unsupported(value, "Proxy")?,
-        "rev" => match text(value)? {
-            rev if rev.contains([',', '\'']) => return Err(Refused::Unexpected),
+        "rev" => match value.text()? {
+            // What a SecLang action list cannot hold.
+            rev if value.written && rev.contains([',', '\'']) => return Err(Refused::Unexpected),
             rev => Property(RuleProperty::Rev(rev.to_string())),
         },
-        "sanitisearg" | "sanitizearg" => other(Sanitize::argument(text(value)?)),
+        "sanitisearg" | "sanitizearg" => other(Sanitize::argument(value.text()?)),
         "sanitisematched" | "sanitizematched" => bare(value, Sanitize::matched())?,
         "sanitisematchedbytes" | "sanitizematchedbytes" => {
-            let (keep_start, keep_end) = match value {
+            let (keep_start, keep_end) = match value.unquoted() {
                 None => (0, 0),
-                Some(v) => actions::sanitize::keep_counts(unquoted(v)).ok_or(Refused::Unexpected)?,
+                Some(v) => actions::sanitize::keep_counts(v).ok_or(Refused::Unexpected)?,
             };
             other(Sanitize::matched_bytes(keep_start, keep_end))
         }
-        "sanitiserequestheader" | "sanitizerequestheader" => other(Sanitize::request_header(text(value)?)),
-        "sanitiseresponseheader" | "sanitizeresponseheader" => other(Sanitize::response_header(text(value)?)),
-        "severity" => other(actions::severity::Severity::new(text(value)?)?),
-        "skip" => other(actions::skip::Skip::new(number(value)?)?),
-        "skipafter" => other(actions::skip_after::SkipAfter::new(word(value)?)),
-        "status" => other(actions::status::Status::new(number(value)?)?),
+        "sanitiserequestheader" | "sanitizerequestheader" => other(Sanitize::request_header(value.text()?)),
+        "sanitiseresponseheader" | "sanitizeresponseheader" => other(Sanitize::response_header(value.text()?)),
+        "severity" => other(actions::severity::Severity::new(value.text()?)?),
+        "skip" => other(actions::skip::Skip::new(value.number()?)?),
+        "skipafter" => other(actions::skip_after::SkipAfter::new(value.word()?)),
+        "status" => other(actions::status::Status::new(value.number()?)?),
         "t" => ParsedAction::Transformation(transformation(value, whole)?),
-        "ver" => Property(RuleProperty::Ver(quoted(value)?.to_string())),
-        "xmlns" => other(actions::xmlns::XmlNs::new(word(value)?)?),
+        "ver" => Property(RuleProperty::Ver(value.quoted()?.to_string())),
+        "xmlns" => other(actions::xmlns::XmlNs::new(value.word()?)?),
         _ => return Err(Refused::Unexpected),
     })
 }
@@ -221,7 +239,7 @@ fn build(name: &str, value: Option<&str>, whole: &str) -> Result<ParsedAction, R
 /// `text` is the whole action as written (`name` or `name:value`). The
 /// error is the message to report.
 pub(crate) fn plain(name: &str, text: &str) -> Result<ParsedAction, String> {
-    let value = text.split_once(':').map(|(_, v)| v);
+    let value = Value { text: text.split_once(':').map(|(_, v)| v), written: true };
     build(&name.to_ascii_lowercase(), value, text).map_err(|refused| match refused {
         Refused::Unexpected => format!("Expecting an action, got: {}", text),
         Refused::Message(message) => message,
