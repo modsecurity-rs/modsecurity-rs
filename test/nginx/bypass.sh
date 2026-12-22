@@ -93,6 +93,10 @@ http {
 
     log_format time '\$http_x_time \$modsecurity_time \$request_time';
 
+    # A value that runs a regular expression of its own when it is read.
+    map \$http_x_request_id \$bypass_id_nogroup { "~^[\w.-]{8,64}\$" \$http_x_request_id; default \$request_id; }
+    map \$http_x_request_id \$bypass_id_group { "~^([\w.-]{8,64})\$" \$1; default \$request_id; }
+
     server {
         listen 127.0.0.1:$PORT;
         http2 on;
@@ -277,6 +281,11 @@ http {
         # slowly: the handler of the response goes on with its body.
         location /static-slow/ { limit_rate 150; sendfile off; alias $work/html/static/; }
         location /deny-page-200/ { error_page 403 =200 /static-slow/plain.txt; proxy_pass http://be; }
+        # The captures of a location, and a value of this module's
+        # directives that runs a regular expression when it is read.
+        location ~ ^/txid-nogroup/(\w+)\$ { modsecurity_transaction_id \$bypass_id_nogroup; proxy_pass http://be/cap/\$1\$is_args\$args; }
+        location ~ ^/txid-group/(\w+)\$ { modsecurity_transaction_id \$bypass_id_group; proxy_pass http://be/cap/\$1\$is_args\$args; }
+        location ~ ^/txvar-group/(\w+)\$ { modsecurity_tx_var rid \$bypass_id_group; proxy_pass http://be/cap/\$1\$is_args\$args; }
         location /static/ { sendfile off; }
         location /static-sendfile/ { sendfile on; alias $work/html/static/; }
         location /static-aio/ { aio threads; sendfile off; alias $work/html/static/; }

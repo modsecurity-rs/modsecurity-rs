@@ -600,6 +600,21 @@ fixed:
   nginx closes the connection after such a page, as before. Tests:
   "after the end: ..." (3 cases).
 
+- **The captures of a location are kept when the module reads its
+  values.** *C module up to 1.0.5, and before:* a request has one set of
+  numbered captures (`$1`, `$2`, ...), and `modsecurity_transaction_id`
+  is read when the transaction starts, between the match of the location
+  and its use. A variable in it that runs a regular expression of its
+  own (a `map` with regular expressions) left its match there: with
+  `location ~ ^/page/(\w+)$ { proxy_pass http://backend/$1; }` and a map
+  on a request header in the id, the backend was asked for what the
+  header said, or for `/`, and not for the page the rules inspected.
+  *Now:* the captures are put back after each value is read, the offsets
+  and not only the pointer (a regular expression writes them in place).
+  Here that covers `modsecurity_tx_var` too, which the C module does not
+  have. Tests: "txid-nogroup", "txid-group", "txvar-group: the capture of
+  the location" (6 cases).
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,

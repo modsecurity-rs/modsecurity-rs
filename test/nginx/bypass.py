@@ -1034,6 +1034,21 @@ def after_the_end_cases(run):
     page_alone("after the end: the page of an intervention whose If-Match fails, the 412 alone", request, 412, b"a file the rules have nothing against")
 
 
+def captures_cases(run):
+    """The values of `modsecurity_transaction_id` and `modsecurity_tx_var`
+    are read when the transaction starts. A `map` with a regular
+    expression in one of them leaves the captures of the location as they
+    were: `$1` in its `proxy_pass` is still what the location matched, and
+    not what the client put in the header the map reads."""
+    for prefix in ("txid-nogroup", "txid-group", "txvar-group"):
+        for name, headers in (("", []), (", with a header its map matches", [("X-Request-Id", "abcd.efgh-1234")])):
+            token = run.token()
+            response = Response(exchange(run.port, get(prefix, "about", token, headers=headers)))
+            seen = run.seen(token)
+            ok = response.status == 200 and seen == [f"GET /cap/about?id={token}"]
+            run.report(f"{prefix}: the capture of the location{name}", ok, f"status {response.status}, the backend got {seen}")
+
+
 def main():
     if sys.argv[1] == "backend":
         Server(("127.0.0.1", int(sys.argv[2])), Backend).serve_forever()
@@ -1047,6 +1062,7 @@ def main():
     response_cases(run)
     deny_page_cases(run)
     after_the_end_cases(run)
+    captures_cases(run)
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:
         print(f"FAIL   {name}: listed as known to fail, but no check has this name")

@@ -59,6 +59,17 @@ pub fn catch_panic<'r, T>(
     result.unwrap_or_else(|| on_panic(request))
 }
 
+/// The numbered captures of a request, as [`Request::captures`] read
+/// them: nginx's vector, the offsets it held, and what they are offsets
+/// into.
+#[cfg(ngx_feature = "pcre")]
+struct Captures {
+    vector: *mut core::ffi::c_int,
+    offsets: Vec<core::ffi::c_int>,
+    data: *mut u8,
+    realloc: core::ffi::c_uint,
+}
+
 /// A buffer of a chain: its data, and whether it is the last of the body.
 pub struct Buffer<'c> {
     pub data: &'c [u8],
@@ -269,11 +280,63 @@ impl<'r> Request<'r> {
     /// `value` must be a compiled complex value.
     pub unsafe fn complex_value(&mut self, value: *mut ngx_http_complex_value_t) -> Option<Vec<u8>> {
         let mut s = ngx_str_t::empty();
+        #[cfg(ngx_feature = "pcre")]
+        let captures = self.captures();
         // SAFETY: a valid request and complex value.
-        if unsafe { ngx_http_complex_value(self.as_ptr(), value, &mut s) } != NGX_OK as ngx_int_t {
-            return None;
+        let rc = unsafe { ngx_http_complex_value(self.as_ptr(), value, &mut s) };
+        // The value is copied first: with `$1` in it, it may be a part of
+        // what the captures point into.
+        let value = (rc == NGX_OK as ngx_int_t).then(|| bytes(&s).to_vec());
+        #[cfg(ngx_feature = "pcre")]
+        self.set_captures(captures);
+        value
+    }
+
+    /// The numbered captures of the request (`$1`, `$2`, ...): what the
+    /// last regular expression nginx ran for it matched (of its location,
+    /// its server name, a `rewrite`, an `if`).
+    #[cfg(ngx_feature = "pcre")]
+    fn captures(&self) -> Captures {
+        // SAFETY: reads of a valid request; nginx has `ncaptures` offsets
+        // at `captures` when there are any.
+        unsafe {
+            let r = self.as_ptr();
+            let vector = (*r).captures;
+            let offsets = match (*r).ncaptures {
+                n if n > 0 && !vector.is_null() => core::slice::from_raw_parts(vector, n).to_vec(),
+                _ => Vec::new(),
+            };
+            Captures { vector, offsets, data: (*r).captures_data, realloc: (*r).realloc_captures() }
         }
-        Some(bytes(&s).to_vec())
+    }
+
+    /// Gives the request the captures it had ([`Self::captures`]).
+    ///
+    /// The request has one set of them, and a variable that runs a regular
+    /// expression of its own when it is read (a `map` with regular
+    /// expressions) leaves its match there. A value this module reads
+    /// (`modsecurity_transaction_id`, `modsecurity_tx_var`) is read when
+    /// the transaction starts, between the match of the location and its
+    /// use: `proxy_pass http://backend/$1` in `location ~ ^/page/(\w+)$`
+    /// would send the capture of the map, which the client chooses with
+    /// the header the map reads, and not the page the rules inspected.
+    #[cfg(ngx_feature = "pcre")]
+    fn set_captures(&mut self, captures: Captures) {
+        // SAFETY: writes to a valid request. The vector is the one nginx
+        // allocated for the request, of the size every regular expression
+        // of the configuration fits in; `offsets` was read from it and is
+        // no longer than it. (A regular expression writes its offsets to
+        // the vector in place, so the pointer alone would not do.)
+        unsafe {
+            let r = self.as_ptr();
+            if !captures.offsets.is_empty() {
+                ptr::copy_nonoverlapping(captures.offsets.as_ptr(), captures.vector, captures.offsets.len());
+            }
+            (*r).captures = captures.vector;
+            (*r).ncaptures = captures.offsets.len();
+            (*r).captures_data = captures.data;
+            (*r).set_realloc_captures(captures.realloc);
+        }
     }
 
     /// Makes `value`, copied into the request's pool, the value of a
