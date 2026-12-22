@@ -108,12 +108,21 @@ impl Transaction<'_> {
         self.evaluate_phase(Phase::RequestHeaders);
     }
 
-    /// Adds a request header (`REQUEST_HEADERS`, `AUTH_TYPE`).
+    /// Adds a request header: `REQUEST_HEADERS` and what is read from the
+    /// headers (`AUTH_TYPE`, the cookies, the body processor of the
+    /// `Content-Type`, `SERVER_NAME`).
+    ///
+    /// The blanks (SP, HTAB) around `value` are not part of the value of a
+    /// field (RFC 9110, section 5.5), whether the server left them out or
+    /// not: the rules and everything read from the header get the value
+    /// without them, as the application does. The offsets count the header
+    /// as it was given.
     pub fn add_request_header(&mut self, key: &[u8], value: &[u8]) {
+        let given = value.len();
+        let (blanks, value) = field_value(value);
         let off = self.vars.offset;
         self.vars.request_headers_names.set(key, key, off);
-        self.vars.offset = off + key.len() + 2;
-        let off = self.vars.offset;
+        let off = off + key.len() + 2 + blanks;
         self.vars.request_headers.set(key, value, off);
 
         let is = |name: &[u8]| key.eq_ignore_ascii_case(name);
@@ -141,7 +150,7 @@ impl Transaction<'_> {
             let host = split(value, b':').next().unwrap_or_default();
             self.vars.server_name.set(host, off);
         }
-        self.vars.offset = off + value.len() + 1;
+        self.vars.offset = off + (given - blanks) + 1;
     }
 
     /// Phase 2: parses the request body with its body processor and runs
@@ -278,6 +287,15 @@ impl Transaction<'_> {
     }
 }
 
+/// The value of a header field without the blanks (SP, HTAB) around it,
+/// and how many of them were before it.
+fn field_value(given: &[u8]) -> (usize, &[u8]) {
+    let blank = |c: &u8| matches!(c, b' ' | b'\t');
+    let start = given.iter().position(|c| !blank(c)).unwrap_or(given.len());
+    let end = given.iter().rposition(|c| !blank(c)).map_or(start, |last| last + 1);
+    (start, &given[start..end])
+}
+
 /// Where the path of `uri` starts: after the scheme and the host of an
 /// absolute URI (`scheme://host/path`: the first `:` is followed by `//`,
 /// and the path starts at the next `/`). Most URIs start with the path.
@@ -369,17 +387,18 @@ mod tests {
 
     /// The cookies of a `Cookie` header as `REQUEST_COOKIES` and
     /// `REQUEST_COOKIES_NAMES` have them: (name, value, where the name is,
-    /// where the value is), counted from the start of the header's value.
+    /// where the value is), counted from the start of the header's value
+    /// as it is given (with the blanks before it).
     fn cookies(header: &str) -> Vec<(String, String, usize, usize)> {
         let ms = ModSecurity::new();
         let rules = RulesBuilder::new().build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.add_request_header(b"Cookie", header.as_bytes());
-        let (mut headers, mut names, mut values) = (Vec::new(), Vec::new(), Vec::new());
-        t.vars.request_headers.resolve(&mut headers);
+        let (mut names, mut values) = (Vec::new(), Vec::new());
         t.vars.request_cookies_names.resolve(&mut names);
         t.vars.request_cookies.resolve(&mut values);
-        let base = headers[0].origin()[0].offset;
+        // The header is the first thing of the request.
+        let base = "Cookie: ".len();
         let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
         names
             .iter()
@@ -412,6 +431,48 @@ mod tests {
             assert_eq!((v.request_basename.offset(), v.query_string.offset()), (7, 9));
             assert_eq!(v.request_protocol.offset(), 13);
         }
+    }
+
+    /// The request headers named `name`, as `REQUEST_HEADERS` has them:
+    /// (value, where it is in the request).
+    fn headers(t: &Transaction<'_>, name: &str) -> Vec<(String, usize)> {
+        let mut found = Vec::new();
+        t.vars.request_headers.resolve_key(name.as_bytes(), &mut found);
+        found.iter().map(|h| (String::from_utf8(h.value().to_vec()).unwrap(), h.origin()[0].offset)).collect()
+    }
+
+    /// The value of a header is without the spaces and tabs around it, and
+    /// so is what is read from it. Before, the value was as the connector
+    /// gave it: a tab before `application/x-www-form-urlencoded` left the
+    /// body without a processor.
+    #[test]
+    fn a_header_value_is_without_the_blanks_around_it() {
+        let ms = ModSecurity::new();
+        let rules = RulesBuilder::new().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        // The request so far: `X-A: ` is at 0, its value of 9 bytes at 5,
+        // and the next header starts after the line feed.
+        t.add_request_header(b"X-A", b"\t value \t");
+        t.add_request_header(b"X-B", b"a \t b");
+        assert_eq!(headers(&t, "X-A"), [("value".to_string(), 7)]);
+        assert_eq!(headers(&t, "X-B"), [("a \t b".to_string(), 20)]);
+
+        // Blanks only: an empty value. Other white space is part of it.
+        t.add_request_header(b"X-C", b" \t ");
+        t.add_request_header(b"X-D", b"\x0b\x0c x\r\n");
+        assert_eq!(headers(&t, "X-C")[0].0, "");
+        assert_eq!(headers(&t, "X-D")[0].0, "\x0b\x0c x\r\n");
+
+        // What is read from a header.
+        t.add_request_header(b"Authorization", b" \tBasic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\t");
+        t.add_request_header(b"Content-Type", b"\tapplication/x-www-form-urlencoded ");
+        t.add_request_header(b"Cookie", b" a=1; b=2 \t");
+        t.add_request_header(b"Host", b"\texample.com:8080 ");
+        assert_eq!(t.vars.auth_type.value(), b"Basic");
+        assert_eq!(crate::variables::computed::remote_user_name(&t), b"Aladdin");
+        assert_eq!(t.vars.reqbody_processor.value(), b"URLENCODED");
+        assert_eq!(t.vars.request_cookies.resolve_first(b"b").as_deref(), Some(&b"2"[..]));
+        assert_eq!(t.vars.server_name.value(), b"example.com");
     }
 
     /// Each cookie is found where it is in the header. Before, the cookies

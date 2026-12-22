@@ -14581,6 +14581,113 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @272..279 phase "phase:3"
   @280..284 deny "deny"
 
+## request-header-value-whitespace.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..110 Rule
+  @49..53 target ARGS
+  @54..72 operator @contains raw "@contains MARKER" (quoted) param ["MARKER"]
+  @74..78 id "id:1"
+  @79..86 phase "phase:2"
+  @87..91 deny "deny"
+  @92..102 status "status:403"
+  @103..109 t "t:none"
+
+## request-header-value-whitespace.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..110 Rule
+  @49..53 target ARGS
+  @54..72 operator @contains raw "@contains MARKER" (quoted) param ["MARKER"]
+  @74..78 id "id:1"
+  @79..86 phase "phase:2"
+  @87..91 deny "deny"
+  @92..102 status "status:403"
+  @103..109 t "t:none"
+
+## request-header-value-whitespace.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..110 Rule
+  @49..53 target ARGS
+  @54..72 operator @contains raw "@contains MARKER" (quoted) param ["MARKER"]
+  @74..78 id "id:1"
+  @79..86 phase "phase:2"
+  @87..91 deny "deny"
+  @92..102 status "status:403"
+  @103..109 t "t:none"
+
+## request-header-value-whitespace.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..177 Rule
+  @49..77 target REQUEST_HEADERS key "Content-Type"
+  @78..97 operator (no name) raw "^application/json" (quoted) param ["^application/json"]
+  @99..108 id "id:200001"
+  @109..116 phase "phase:1"
+  @117..123 t "t:none"
+  @124..135 t "t:lowercase"
+  @136..140 pass "pass"
+  @141..146 nolog "nolog"
+  @147..176 ctl "ctl:requestBodyProcessor=JSON"
+@178..247 Rule
+  @186..190 target ARGS
+  @191..209 operator @contains raw "@contains MARKER" (quoted) param ["MARKER"]
+  @211..215 id "id:1"
+  @216..223 phase "phase:2"
+  @224..228 deny "deny"
+  @229..239 status "status:403"
+  @240..246 t "t:none"
+
+## request-header-value-whitespace.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..124 Rule
+  @49..71 target REQUEST_HEADERS key "X-Test"
+  @72..86 operator @streq raw "@streq value" (quoted) param ["value"]
+  @88..92 id "id:1"
+  @93..100 phase "phase:1"
+  @101..105 deny "deny"
+  @106..116 status "status:403"
+  @117..123 t "t:none"
+
+## request-header-value-whitespace.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..158 Rule
+  @49..77 target REQUEST_HEADERS key "Content-Type"
+  @78..120 operator @streq raw "@streq application/x-www-form-urlencoded" (quoted) param ["application/x-www-form-urlencoded"]
+  @122..126 id "id:1"
+  @127..134 phase "phase:1"
+  @135..139 deny "deny"
+  @140..150 status "status:403"
+  @151..157 t "t:none"
+
+## request-header-value-whitespace.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..124 Rule
+  @49..71 target REQUEST_HEADERS key "X-Test"
+  @72..86 operator @rx raw "@rx ^a \\t b$" (quoted) param ["^a \\t b$"]
+  @88..92 id "id:1"
+  @93..100 phase "phase:1"
+  @101..105 deny "deny"
+  @106..116 status "status:403"
+  @117..123 t "t:none"
+
+## request-header-value-whitespace.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..126 Rule
+  @49..71 target REQUEST_HEADERS key "X-Test"
+  @72..79 operator @eq raw "@eq 0" (quoted) param ["0"]
+  @81..85 id "id:1"
+  @86..93 phase "phase:1"
+  @94..98 deny "deny"
+  @99..109 status "status:403"
+  @110..116 t "t:none"
+  @117..125 t "t:length"
+
 ## rule-920120.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..69 DefaultAction

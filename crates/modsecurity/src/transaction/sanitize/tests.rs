@@ -166,7 +166,7 @@ fn sanitize_matched() {
         l.native,
         "POST /secret?a=1&b=********&token=*** HTTP/1.1\n\
          X-Key: *********\n\
-         Cookie:  sid=*******; theme=dark;s=******\n\
+         Cookie: sid=*******; theme=dark;s=******\n\
          HTTP/1.1 200"
     );
     assert!(
@@ -366,9 +366,11 @@ fn cookies_as_the_engine_reads_them() {
                     t.vars.request_cookies.resolve(&mut l);
                     let mut engine: Vec<(Vec<u8>, Vec<u8>)> =
                         l.iter().map(|v| (v.key().to_vec(), v.value().to_vec())).collect();
-                    let h = header.as_bytes();
+                    // The audit log has the header as `REQUEST_HEADERS`
+                    // has it: without the blanks around its value.
+                    let h = t.vars.request_headers.resolve_first(b"Cookie").unwrap();
                     let mut found: Vec<(Vec<u8>, Vec<u8>)> =
-                        cookies(h).map(|(n, v)| (h[n].to_vec(), h[v].to_vec())).collect();
+                        cookies(&h).map(|(n, v)| (h[n].to_vec(), h[v].to_vec())).collect();
                     engine.sort();
                     found.sort();
                     assert_eq!(found, engine, "{header:?}");

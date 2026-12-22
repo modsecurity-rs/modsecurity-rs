@@ -2730,6 +2730,31 @@ did not have.
   interrupted wait has no test: it needs a signal handler, which the
   engine crate cannot install (no `unsafe`).
 
+- **GHSA-jc9j-wm7g-6mf3, the blanks around a request header value**
+  (here too). *Before, and C++ up to 3.0.18:* the value of a request
+  header was what the connector gave, with the spaces and tabs around it
+  (nginx leaves out the spaces and keeps a tab). `Content-Type:
+  <tab>application/x-www-form-urlencoded` is a form for the application
+  and had no body processor here: the body was not parsed and `ARGS` was
+  empty. *Now, as 3.0.19:* the spaces and tabs before and after the value
+  are left out (RFC 9110, section 5.5) in `REQUEST_HEADERS`, and so in
+  what is read from the header: the body processor of the
+  `Content-Type` and the multipart boundary, `AUTH_TYPE`, `REMOTE_USER`,
+  the cookies and `SERVER_NAME`; the audit log writes the header that
+  way too. White space inside the value stays, and so do other
+  characters around it (CR, LF, VT, FF). The origin of the value is
+  where it starts after the blanks. **A rule that looked for a blank at
+  the start or the end of a header value no longer finds one** (CRS
+  920470 does not match a `Content-Type` for its leading tab), and
+  `multipart/form-data; boundary=0000 ` (a space after the boundary) is
+  parsed as a body with the boundary `0000`: it was refused with
+  `MULTIPART_STRICT_ERROR` and `REQBODY_ERROR`. A cookie value before a
+  `;` that ends the header keeps no space at its end (`a=1 ; `). Tests:
+  `regression/request-header-value-whitespace.json`, the case "boundary
+  whitespace in C-T - after value" of
+  `regression/request-body-parser-multipart.json` (now upstream's),
+  `transaction::request::tests::a_header_value_is_without_the_blanks_around_it`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
