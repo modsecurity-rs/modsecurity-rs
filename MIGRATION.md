@@ -2814,11 +2814,10 @@ did not have.
   `REQUEST_URI` no longer finds them** and needs `REQUEST_URI_RAW` or
   `REQUEST_LINE`. nginx gives the engine the path and the query of an
   absolute form (its `unparsed_uri`), so behind it these variables do
-  not change. `http://host?a=b` arrives from nginx as `?a=b`, a target
-  without a path, which rule 200017 refuses though nginx serves it as
-  `/?a=b`: the rule's comment says which ModSecurity-nginx it needs
-  (1.0.6), and the module of `connectors/nginx` does not yet give the
-  `/` either. Tests:
+  not change. Of `http://host?a=b` nginx keeps `?a=b`, a target without
+  a path, which rule 200017 refuses though nginx serves `/?a=b`: the
+  module of `connectors/nginx` gives the engine `/?a=b` (see its
+  MIGRATION.md), as ModSecurity-nginx does from 1.0.6. Tests:
   `regression/request-target-forms.json`,
   `transaction::request::tests::the_origin_form_of_a_request_target`,
   `the_uri_variables_are_of_the_origin_form`.

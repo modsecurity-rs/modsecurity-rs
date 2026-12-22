@@ -60,6 +60,8 @@ SecRule RESPONSE_HEADERS:X-Leak "@streq bypass-secret-header" "id:4,phase:3,deny
 SecRule RESPONSE_BODY "@contains bypass-secret-body" "id:5,phase:4,deny,status:403"
 SecRule REQUEST_URI "@beginsWith /lax-carry/" "id:7,phase:1,pass,nolog,setvar:tx.from=lax"
 SecRule REQUEST_HEADERS:X-Count "@rx ." "id:8,phase:1,pass,log,msg:'counted'"
+SecRule REQUEST_FILENAME "@streq /" "id:9,phase:1,deny,status:418,chain"
+SecRule ARGS_GET:root "@streq deny"
 RULES
 
 access_module=${ACCESS_MODULE_SO:+load_module $ACCESS_MODULE_SO;}

@@ -478,6 +478,12 @@ def request_cases(run, has_access_module):
     token = run.token()
     request = f"GET http://bypass.test/plain/x?id={token}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
     run.denied("plain, absolute URI: denied by a query argument", request, token)
+    # nginx serves `/` for an absolute URI without a path.
+    token = run.token()
+    request = f"GET http://bypass.test?id={token}&root=deny HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
+    # (418: nginx has a 403 of its own for the directory.)
+    status = Response(exchange(run.port, request)).status
+    run.report("absolute URI without a path: denied by its path, /", status == 418, f"status {status}")
     token = run.token()
     request = f"GET /plain//./x/../x?id={token}&attack=p1 HTTP/1.1\r\nHost: bypass.test\r\nConnection: close\r\n\r\n".encode()
     run.denied("plain, a path nginx normalizes: denied by a query argument", request, token)

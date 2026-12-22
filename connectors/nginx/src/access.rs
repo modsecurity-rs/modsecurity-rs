@@ -74,11 +74,11 @@ fn process_request_line_and_headers(request: &Request<'_>, ctx: &mut Ctx) -> Opt
         return Some(status);
     }
 
-    let uri = request.unparsed_uri();
-    if uri.is_empty() {
+    let target = request.request_target();
+    if target.is_empty() {
         return Some(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t);
     }
-    ctx.transaction.process_uri(uri, request.method_name(), request.http_version());
+    ctx.transaction.process_uri(&target, request.method_name(), request.http_version());
     if let Some(status) = intervene(ctx, request, true) {
         return Some(status);
     }

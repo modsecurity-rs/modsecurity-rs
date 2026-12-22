@@ -267,6 +267,15 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   issue ModSecurity-nginx #401. Checked by `test/nginx/http3.sh` ("what
   the rules see", "the rules see the :authority as the Host header").
 
+- **The target of a request line without a path is `/`.** *C module up
+  to 1.0.5 (and here until now):* of `GET http://host?a=b HTTP/1.1`
+  nginx keeps `?a=b` as the target the client sent, and serves `/?a=b`.
+  The rules got `?a=b`: `REQUEST_FILENAME` was empty, and rule 200017 of
+  `modsecurity.conf-recommended` (a request target without a path,
+  libmodsecurity 3.0.19) answered such a request with 400. *Here:* the
+  rules get `/?a=b`, what nginx serves, as with ModSecurity-nginx 1.0.6.
+  Checked by `test/nginx/bypass.sh` ("absolute URI without a path").
+
 - **The page of an intervention of phase 3 is not inspected
   (2026-12-18).** *Before (the C module was not tried for it):* an
   intervention of phases 1 and 2 ends the inspection, and the page nginx answers with (its own,

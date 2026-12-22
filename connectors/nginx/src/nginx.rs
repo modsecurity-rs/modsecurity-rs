@@ -17,6 +17,7 @@ use core::marker::PhantomData;
 use core::mem::ManuallyDrop;
 use core::ops::ControlFlow;
 use core::ptr::{self, NonNull};
+use std::borrow::Cow;
 use std::fs::File;
 use std::io;
 use std::os::fd::FromRawFd;
@@ -395,10 +396,17 @@ impl<'r> Request<'r> {
         }
     }
 
-    /// The request target as the client sent it.
-    pub fn unparsed_uri(&self) -> &'r [u8] {
-        // SAFETY: a read of a valid request, whose request line outlives it.
-        unsafe { bytes(&(*self.as_ptr()).unparsed_uri) }
+    /// The request target as the client sent it, in origin form (nginx
+    /// keeps what follows the host of `http://host/a?b`). Of a target
+    /// without a path, `http://host?a=b`, nginx keeps `?a=b` and serves
+    /// `/?a=b`: that is the target given here.
+    pub fn request_target(&self) -> Cow<'r, [u8]> {
+        // SAFETY: reads of a valid request, whose request line outlives it.
+        let (unparsed, without_path) = unsafe {
+            let r = self.as_ptr();
+            (bytes(&(*r).unparsed_uri), (*r).empty_path_in_uri() != 0)
+        };
+        if without_path { Cow::Owned([b"/", unparsed].concat()) } else { Cow::Borrowed(unparsed) }
     }
 
     pub fn method_name(&self) -> &'r [u8] {
