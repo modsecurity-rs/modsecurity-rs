@@ -131,6 +131,8 @@ mod tests {
             assert_eq!(
                 a,
                 [
+                    ("xml.a".to_string(), "tail".to_string()),
+                    ("xml.a.@x".to_string(), "1".to_string()),
                     ("xml.a.b".to_string(), "t1".to_string()),
                     ("xml.a.c.d".to_string(), "&".to_string()),
                     ("xml.a.c.d".to_string(), "t2".to_string()),

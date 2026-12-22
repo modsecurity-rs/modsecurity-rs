@@ -1,7 +1,7 @@
 //! The processor, with libxml2.
 
 use modsecurity_codec::chars::to_hex_if_needed;
-use modsecurity_native::libxml2::{self, Document, PushParser, SaxHandler, SaxParser};
+use modsecurity_native::libxml2::{self, Document, Element, PushParser, SaxHandler, SaxParser};
 use modsecurity_types::ms_dbg;
 
 use super::{Context, ParseXmlIntoArgs, Settings};
@@ -21,16 +21,32 @@ fn fail(cx: &dyn Context, message: &str) -> Result<(), String> {
     Err(message.to_string())
 }
 
-/// The SAX handler that turns the leaf elements into `ARGS`.
+/// An element that is open.
+struct Open {
+    /// Where the path was before the element: where its name starts, or
+    /// the dot before it.
+    path_at: usize,
+    /// Where the text of the element starts in the text of the open
+    /// elements.
+    text_at: usize,
+    /// Whether it has a child element.
+    has_child: bool,
+}
+
+/// The SAX handler that turns a document into `ARGS`: an argument for
+/// each element without a child element (its text), for each element with
+/// text next to its child elements (that text), and for each attribute
+/// and namespace declaration (its value).
 struct ArgsHandler<'a> {
     /// The transaction the arguments go to.
     cx: &'a mut dyn Context,
-    /// Whether each open element has a child (libxml2 limits how deep
-    /// they go).
-    open: Vec<bool>,
+    /// The open elements, outermost first (libxml2 limits how deep they
+    /// go).
+    open: Vec<Open>,
     /// `xml.` and the names of the open elements, joined by dots.
     path: Vec<u8>,
-    /// The text of the current element.
+    /// The text of the open elements, outermost first: the text of an
+    /// element so far ends where the text of its open child starts.
     text: Vec<u8>,
     /// What is left of the allowance of argument names.
     names: NameBudget,
@@ -55,46 +71,93 @@ impl<'a> ArgsHandler<'a> {
             unresolved_entity: None,
         }
     }
+
+    /// Gives the argument named by the path, with the text from `value_at`
+    /// as its value. Returns `false` when parsing has to stop: the number
+    /// of arguments reached the limit, or their names their allowance.
+    fn add_argument(&mut self, value_at: usize) -> bool {
+        if !self.names.take(self.path.len()) {
+            self.names_too_long = true;
+            return false;
+        }
+        self.cx.add_argument(&self.path, &self.text[value_at..])
+    }
+
+    /// Gives the argument of something the start tag of the innermost
+    /// open element has: its name is the path, `.@` and `name`.
+    fn add_tag_argument(&mut self, name: &[&[u8]], value: &[u8]) -> bool {
+        let (path_at, text_at) = (self.path.len(), self.text.len());
+        self.path.extend_from_slice(b".@");
+        name.iter().for_each(|part| self.path.extend_from_slice(part));
+        self.text.extend_from_slice(value);
+        let keep_parsing = self.add_argument(text_at);
+        self.path.truncate(path_at);
+        self.text.truncate(text_at);
+        keep_parsing
+    }
+}
+
+/// Whether `text` is only the white space there is between two tags (line
+/// ends, indentation).
+fn is_blank(text: &[u8]) -> bool {
+    text.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
 }
 
 impl SaxHandler for ArgsHandler<'_> {
-    /// Opens the element `name`: appends it to the path.
-    fn start_element(&mut self, name: &[u8]) {
+    /// Opens the element: appends its name to the path, and gives an
+    /// argument for each namespace declaration (`<path>.@xmlns` or
+    /// `<path>.@xmlns:<prefix>`) and each attribute (`<path>.@<name>`, or
+    /// `<path>.@<prefix>:<name>`) of its start tag: a parser that does not
+    /// know namespaces reads the declarations as attributes too.
+    fn start_element(&mut self, element: &Element<'_>) -> bool {
+        let (path_at, text_at) = (self.path.len(), self.text.len());
         // The root element follows the dot of `xml.`; any other one
         // needs a dot of its own.
-        if let Some(parent_has_child) = self.open.last_mut() {
-            *parent_has_child = true;
+        if let Some(parent) = self.open.last_mut() {
+            parent.has_child = true;
             self.path.push(b'.');
         }
-        self.open.push(false);
-        self.path.extend_from_slice(name);
-        // The text between the tags before it (line breaks, ...) is not
-        // part of its value.
-        self.text.clear();
-    }
-
-    /// Closes the element `name`; a leaf element becomes an argument.
-    /// Returns `false` when parsing has to stop because the number of
-    /// arguments reached the limit, or their names their allowance.
-    fn end_element(&mut self, name: &[u8]) -> bool {
-        let mut keep_parsing = true;
-        if self.open.pop() == Some(false) {
-            if self.names.take(self.path.len()) {
-                keep_parsing = self.cx.add_argument(&self.path, &self.text);
-            } else {
-                self.names_too_long = true;
-                keep_parsing = false;
+        self.open.push(Open { path_at, text_at, has_child: false });
+        self.path.extend_from_slice(element.name);
+        for namespace in element.namespaces() {
+            let keep_parsing = match namespace.prefix {
+                Some(prefix) => self.add_tag_argument(&[b"xmlns:", prefix], namespace.uri),
+                None => self.add_tag_argument(&[b"xmlns"], namespace.uri),
+            };
+            if !keep_parsing {
+                return false;
             }
         }
-        // The name goes, with its dot unless it is the root element.
-        let dot = usize::from(!self.open.is_empty());
-        self.path.truncate(self.path.len().saturating_sub(name.len() + dot));
-        self.text.clear();
+        for attribute in element.attributes() {
+            let keep_parsing = match attribute.prefix {
+                Some(prefix) => self.add_tag_argument(&[prefix, b":", attribute.name], &attribute.value),
+                None => self.add_tag_argument(&[attribute.name], &attribute.value),
+            };
+            if !keep_parsing {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Closes the innermost element. Its text is an argument when it has
+    /// no child element, or when the text around its child elements is
+    /// more than the white space between tags. Returns `false` when
+    /// parsing has to stop.
+    fn end_element(&mut self) -> bool {
+        let Some(element) = self.open.pop() else {
+            return true;
+        };
+        let is_argument = !element.has_child || !is_blank(&self.text[element.text_at..]);
+        let keep_parsing = !is_argument || self.add_argument(element.text_at);
+        self.path.truncate(element.path_at);
+        self.text.truncate(element.text_at);
         keep_parsing
     }
 
-    /// Text of the current element. libxml2 may give it in several
-    /// pieces (around multibyte characters, for instance).
+    /// Text of the innermost open element. libxml2 may give it in several
+    /// pieces (around multibyte characters, for instance), and an element
+    /// has more of it after each child element.
     fn characters(&mut self, text: &[u8]) {
         self.text.extend_from_slice(text);
     }
@@ -127,7 +190,7 @@ impl Xml {
 
     /// Parses `body`: builds the document (`XML`, `@validateDTD` and
     /// `@validateSchema` need it) unless `SecParseXmlIntoArgs` is
-    /// `OnlyArgs`, and gives the leaf elements to `cx` as arguments
+    /// `OnlyArgs`, and gives its text and attributes to `cx` as arguments
     /// when it is `On` or `OnlyArgs`. The document is kept whatever
     /// the result.
     pub fn parse(cx: &mut dyn Context, settings: Settings, body: &[u8]) -> (Self, Result<(), String>) {
@@ -317,19 +380,25 @@ mod tests {
     #[test]
     fn an_unresolved_entity_is_an_error_of_the_arguments() {
         let unresolved = |name: &str| Err(format!("XML: Unresolved entity reference '{name}' in document for ARGS."));
+        let text = [("xml.r.a", "attack"), ("xml.r.b", "seen")];
+        let attribute = [("xml.r.a.@v", "12"), ("xml.r.a", "attack"), ("xml.r.b", "seen")];
         let cases = [
             // In the text of an element, and in the value of an attribute.
-            (r#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>at&e;tack</a><b>seen</b></r>"#, "e"),
-            (r#"<!DOCTYPE r PUBLIC "-//X//DTD X//EN" "r.dtd"><r><a v="1&nbsp;2">attack</a><b>seen</b></r>"#, "nbsp"),
+            (r#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>at&e;tack</a><b>seen</b></r>"#, "e", &text[..]),
+            (
+                r#"<!DOCTYPE r PUBLIC "-//X//DTD X//EN" "r.dtd"><r><a v="1&nbsp;2">attack</a><b>seen</b></r>"#,
+                "nbsp",
+                &attribute[..],
+            ),
             // The first one is named; one that is not ASCII is escaped.
-            (r#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>attack&first;&second;</a><b>seen</b></r>"#, "first"),
-            ("<!DOCTYPE r SYSTEM \"r.dtd\"><r><a>attack&\u{e9};</a><b>seen</b></r>", "\\xc3\\xa9"),
+            (r#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>attack&first;&second;</a><b>seen</b></r>"#, "first", &text[..]),
+            ("<!DOCTYPE r SYSTEM \"r.dtd\"><r><a>attack&\u{e9};</a><b>seen</b></r>", "\\xc3\\xa9", &text[..]),
         ];
-        for (body, name) in cases {
+        for (body, name, expected) in cases {
             for mode in INTO_ARGS {
                 let (arguments, _, result) = parse(mode, body.as_bytes());
                 assert_eq!(result, unresolved(name), "{body}");
-                assert_eq!(pairs(&arguments), [("xml.r.a", "attack"), ("xml.r.b", "seen")], "{body}");
+                assert_eq!(pairs(&arguments), expected, "{body}");
             }
             let (_, xml, result) = parse(ParseXmlIntoArgs::Off, body.as_bytes());
             assert_eq!(result, Ok(()), "{body}");
@@ -364,6 +433,132 @@ mod tests {
             if mode != ParseXmlIntoArgs::OnlyArgs {
                 assert_eq!(xpath(&xml, "//a"), ["<>&'\"AB"]);
             }
+        }
+    }
+
+    /// The arguments of `body`, which is well formed, in document order.
+    fn arguments(body: &str) -> Vec<(String, String)> {
+        let (on, _, result) = parse(ParseXmlIntoArgs::On, body.as_bytes());
+        assert_eq!(result, Ok(()), "{body}");
+        let (only_args, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, body.as_bytes());
+        assert_eq!(result, Ok(()), "{body}");
+        assert_eq!(on, only_args, "{body}");
+        on
+    }
+
+    /// An element without a child element is an argument, whatever its
+    /// text; the white space between the tags of the others is not.
+    #[test]
+    fn elements_without_children_are_arguments() {
+        let body = "<r>\n  <a>1</a>\n  <b> </b>\n  <c/>\n\t<d><e>2</e></d>\r\n</r>";
+        assert_eq!(pairs(&arguments(body)), [("xml.r.a", "1"), ("xml.r.b", " "), ("xml.r.c", ""), ("xml.r.d.e", "2")]);
+        // A CDATA section is text.
+        assert_eq!(pairs(&arguments("<r><a>x<![CDATA[<y>&]]>z</a></r>")), [("xml.r.a", "x<y>&z")]);
+    }
+
+    /// Text next to child elements is the value of its element, in one
+    /// piece, after the arguments of the children. Before, only an
+    /// element without children was an argument.
+    #[test]
+    fn text_next_to_child_elements_is_an_argument() {
+        assert_eq!(
+            pairs(&arguments("<user><name>attack<b/></name></user>")),
+            [("xml.user.name.b", ""), ("xml.user.name", "attack")]
+        );
+        assert_eq!(
+            pairs(&arguments("<a>at<c>z</c>tack<b/></a>")),
+            [("xml.a.c", "z"), ("xml.a.b", ""), ("xml.a", "attack")]
+        );
+        // At every depth, with the white space around it as written.
+        assert_eq!(
+            pairs(&arguments("<a> x<b>y<c>1</c> z</b>\n<d/>w</a>")),
+            [("xml.a.b.c", "1"), ("xml.a.b", "y z"), ("xml.a.d", ""), ("xml.a", " x\nw")]
+        );
+    }
+
+    /// Each attribute of a start tag is an argument named after the
+    /// element, `.@` and the attribute, with its prefix if it has one. Its
+    /// value is the one written: the references to characters and to the
+    /// five entities of XML are resolved, once.
+    #[test]
+    fn attributes_are_arguments() {
+        assert_eq!(
+            pairs(&arguments(r#"<user name="attack" id='7'><id>7</id></user>"#)),
+            [("xml.user.@name", "attack"), ("xml.user.@id", "7"), ("xml.user.id", "7")]
+        );
+        let body = r#"<r xmlns:p="urn:x"><a p:k="v&amp;w &lt;x&gt;" j="&amp;#38;" e="" q="&#38;&#x26;&quot;&apos;&#65;"/></r>"#;
+        assert_eq!(
+            pairs(&arguments(body)),
+            [
+                ("xml.r.@xmlns:p", "urn:x"),
+                ("xml.r.a.@p:k", "v&w <x>"),
+                ("xml.r.a.@j", "&#38;"),
+                ("xml.r.a.@e", ""),
+                ("xml.r.a.@q", "&&\"'A"),
+                ("xml.r.a", "")
+            ]
+        );
+        // The value in another encoding, and white space as libxml2
+        // normalizes it in a value.
+        let body = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r a=\"caf\u{e9}\tx\"/>";
+        let latin1: Vec<u8> = body.chars().map(|c| c as u8).collect();
+        let (arguments, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, &latin1);
+        assert_eq!(result, Ok(()));
+        assert_eq!(pairs(&arguments), [("xml.r.@a", "caf\u{e9} x"), ("xml.r", "")]);
+    }
+
+    /// Each namespace declaration is an argument too (`.@xmlns` or
+    /// `.@xmlns:` and the prefix): a parser that does not know namespaces
+    /// reads it as an attribute.
+    #[test]
+    fn namespace_declarations_are_arguments() {
+        let body = r#"<r xmlns:p="attack" xmlns="urn:a&amp;b"><p:x/><q xmlns=""/></r>"#;
+        assert_eq!(
+            pairs(&arguments(body)),
+            [
+                ("xml.r.@xmlns:p", "attack"),
+                ("xml.r.@xmlns", "urn:a&b"),
+                ("xml.r.x", ""),
+                ("xml.r.q.@xmlns", ""),
+                ("xml.r.q", "")
+            ]
+        );
+    }
+
+    /// The transaction refuses an argument at its limit: parsing stops
+    /// there, at an attribute or a namespace declaration too, and the body
+    /// is an error.
+    #[test]
+    fn parsing_stops_when_an_argument_is_refused() {
+        /// Accepts so many arguments.
+        struct Limited(usize, Vec<String>);
+        impl DebugSink for Limited {
+            fn debug_enabled(&self, _level: u8) -> bool {
+                false
+            }
+            fn debug(&self, _level: u8, _message: &str) {}
+        }
+        impl Context for Limited {
+            fn add_argument(&mut self, name: &[u8], _value: &[u8]) -> bool {
+                if self.1.len() == self.0 {
+                    return false;
+                }
+                self.1.push(String::from_utf8_lossy(name).into_owned());
+                true
+            }
+        }
+        libxml2::init_parser();
+        let settings = Settings { external_entities: false, into_args: ParseXmlIntoArgs::OnlyArgs };
+        let cases = [
+            (r#"<r a="1" b="2" c="3"><d/></r>"#, 2, vec!["xml.r.@a", "xml.r.@b"]),
+            (r#"<r xmlns:a="u" xmlns:b="v" c="3"/>"#, 1, vec!["xml.r.@xmlns:a"]),
+            ("<r><a>1</a><b>2</b><c>3</c></r>", 1, vec!["xml.r.a"]),
+        ];
+        for (body, limit, expected) in cases {
+            let mut cx = Limited(limit, Vec::new());
+            let (_, result) = Xml::parse(&mut cx, settings, body.as_bytes());
+            assert_eq!(result.unwrap_err(), "XML: Failed to parse document for ARGS.", "{body}");
+            assert_eq!(cx.1, expected, "{body}");
         }
     }
 

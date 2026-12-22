@@ -2909,6 +2909,29 @@ did not have.
   (modsecurity-body),
   `transaction::body::tests::xml::tests::unresolved_entity`.
 
+- **GHSA-4678-fgqf-c58f, attributes and mixed content with
+  `SecParseXmlIntoArgs`** (here too). *Before, and C++ up to 3.0.18:*
+  only an element without a child element became an argument. The value
+  of an attribute (`<user name="attack">`), a namespace declaration and
+  the text an element has next to its child elements
+  (`<name>attack<b/></name>`) were in no argument, and with `OnlyArgs`,
+  which builds no document for `XML`, no rule saw them. *Now, as
+  3.0.19:* each attribute is the argument `<path>.@<name>`
+  (`<path>.@<prefix>:<name>` with a namespace prefix), each namespace
+  declaration is `<path>.@xmlns` or `<path>.@xmlns:<prefix>` (a parser
+  that does not know namespaces reads it as an attribute), and an element
+  with child elements is an argument too when its own text is more than
+  the white space between tags: the pieces around its children joined,
+  after the arguments of the children (`<a>at<c>z</c>tack</a>` gives
+  `xml.a.c` = `z`, then `xml.a` = `attack`). The value of an attribute
+  is the one written, with its character references and the five
+  entities of XML resolved once. **Such bodies give more arguments**,
+  which count for `SecArgumentsLimit` and for the allowance below, and
+  `ARGS_NAMES` has names with `.@` in them. Tests:
+  `regression/request-body-parser-xml-args-attributes.json`,
+  `xml::processor::tests::{attributes_are_arguments,namespace_declarations_are_arguments,text_next_to_child_elements_is_an_argument,elements_without_children_are_arguments,parsing_stops_when_an_argument_is_refused}`
+  (modsecurity-body), `transaction::body::tests::xml::tests::parse_into_args`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

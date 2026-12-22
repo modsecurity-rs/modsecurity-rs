@@ -48,7 +48,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 
 - **BODY-2** A multipart body without a `Content-Type` is not parsed and reports no error (`crates/modsecurity/src/transaction/body.rs:156`).
 - **BODY-4** Nothing bounds the parts or part headers during the parse; `SecRequestBodyNoFilesLimit` is compared after it.
-- **BODY-6 / K2 2.4** XML into `ARGS`: the text of an element that has a child is dropped, attributes never become arguments (`xml.rs`); with `SecParseXmlIntoArgs On` the body is parsed twice.
+- **BODY-6 / K2 2.4** XML into `ARGS`: with `SecParseXmlIntoArgs On` the body is parsed twice (`xml/processor.rs`).
 - **BODY-7** Without `SecUploadDir`, upload files are made in `/` (`crates/modsecurity/src/transaction/body.rs:258-262`, `multipart/tmp_file.rs:41-45`).
 - **BODY-9 / C13** A line that failed is tried again as the final boundary (`multipart/mod.rs:396-400, 613-621`).
 - **nginx-246** An XML body above libxml2's lookup limit, likely because the body is given in one chunk (`xml.rs`). Not tested.

@@ -2,8 +2,11 @@
 //! parser into a document, which the `XML` variable (XPath) and the
 //! `@validateDTD` / `@validateSchema` operators work on.
 //! With `SecParseXmlIntoArgs` set to `On` or `OnlyArgs` a second, SAX
-//! based, parser turns the leaf elements of the document into `ARGS` named
-//! after their path (`xml.root.child`).
+//! based, parser turns the document into `ARGS` named after the path of
+//! their element: the text of each element without a child element
+//! (`xml.root.child`), the text an element has next to its child elements,
+//! and the value of each attribute (`xml.root.child.@name`) and namespace
+//! declaration (`xml.root.@xmlns:prefix`).
 //!
 //! A body whose document type declaration has an internal subset is an
 //! error, and nothing after the declaration is read: the entities and the
@@ -32,8 +35,8 @@ pub fn init_parser() {
     modsecurity_native::libxml2::init_parser();
 }
 
-/// `SecParseXmlIntoArgs`: whether the leaf elements of an XML body become
-/// arguments, and whether the document is still built.
+/// `SecParseXmlIntoArgs`: whether the text and the attributes of an XML
+/// body become arguments, and whether the document is still built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParseXmlIntoArgs {
     On,
@@ -67,7 +70,8 @@ pub struct Settings {
 /// What the XML processor needs from the transaction it parses for:
 /// the arguments it reports and the debug log.
 pub trait Context: DebugSink {
-    /// Adds the argument `name` = `value` (a leaf element); `false`
-    /// when the arguments limit was reached and parsing has to stop.
+    /// Adds the argument `name` = `value` (the text of an element, or an
+    /// attribute); `false` when the arguments limit was reached and
+    /// parsing has to stop.
     fn add_argument(&mut self, name: &[u8], value: &[u8]) -> bool;
 }
