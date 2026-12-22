@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use modsecurity_body::multipart::{self, Entries, Flag, Uploads};
+use modsecurity_body::multipart::{self, Entries, Flag, Settings, Uploads};
 use modsecurity_codec::chars::to_hex_if_needed;
 use modsecurity_types::DebugSink;
 
@@ -41,6 +41,8 @@ pub struct Recorder {
     events: RefCell<Vec<String>>,
     pub added: Vec<Added>,
     pub fields: Vec<Field>,
+    /// The size of the body without its files, as the parser gave it.
+    pub no_files_length: usize,
     /// The flags that are set, with their values.
     pub flags: Vec<(Flag, Vec<u8>)>,
     /// The error of the body.
@@ -62,6 +64,7 @@ impl Recorder {
             events: RefCell::default(),
             added: Vec::new(),
             fields: Vec::new(),
+            no_files_length: 0,
             flags: Vec::new(),
             error: None,
             dir,
@@ -149,14 +152,23 @@ impl multipart::Context for Recorder {
 /// is deleted (a file that is kept is). `broken`: temporary files cannot
 /// be created.
 pub fn parse(header: &[u8], body: &[u8], uploads: Uploads, broken: bool) -> Recorder {
+    parse_with(header, body, Settings { uploads, no_files_limit: None }, broken)
+}
+
+/// [`parse`], with a limit for the body without its files too.
+pub fn parse_with(header: &[u8], body: &[u8], settings: Settings, broken: bool) -> Recorder {
     let mut cx = Recorder::new(broken);
-    let parsed = multipart::parse(&mut cx, uploads, header, body);
+    let parsed = multipart::parse(&mut cx, settings, header, body);
     cx.push(format!("error: {:?}", parsed.error.as_deref()));
     cx.error = parsed.error;
     cx.push(format!("no files length: {}", parsed.no_files_length));
     if parsed.file_names_differ {
         cx.push("file names differ".to_string());
     }
+    if parsed.part_header_names_over_limit {
+        cx.push("part header names over the limit".to_string());
+    }
+    cx.no_files_length = parsed.no_files_length;
     for mut file in parsed.tmp_files {
         let path = file.path().to_string();
         match std::fs::read(&path) {

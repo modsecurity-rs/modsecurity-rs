@@ -88,6 +88,18 @@ pub enum Entries {
     MultipartPartHeaders,
 }
 
+/// What the names of the parts may take in `MULTIPART_PART_HEADERS` when
+/// the configuration has no `SecRequestBodyNoFilesLimit`: 1 MiB.
+pub const PART_HEADER_NAMES_LIMIT: usize = 1 << 20;
+
+/// The settings of the configuration that the parser reads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Settings {
+    pub uploads: Uploads,
+    /// `SecRequestBodyNoFilesLimit`.
+    pub no_files_limit: Option<usize>,
+}
+
 /// The upload settings of the configuration.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Uploads {
@@ -245,13 +257,19 @@ pub struct Parsed {
     /// A form field was not taken as an argument
     /// ([`Context::add_field`]).
     pub fields_refused: bool,
+    /// The configuration has no `SecRequestBodyNoFilesLimit`, and the
+    /// names of the parts in `MULTIPART_PART_HEADERS` went over
+    /// [`PART_HEADER_NAMES_LIMIT`]: the variable does not have every
+    /// header line. (With the setting they count in
+    /// [`Self::no_files_length`], which is then over it.)
+    pub part_header_names_over_limit: bool,
 }
 
 /// Parses `body`, a request body with the Content-Type `header`: reports
 /// its parts and the `MULTIPART_*` flags to `cx`, and writes the files
-/// that `uploads` asks for.
-pub fn parse(cx: &mut dyn Context, uploads: Uploads, header: &[u8], body: &[u8]) -> Parsed {
-    let mut parser = Parser::new(uploads, body);
+/// that the uploads of `settings` ask for.
+pub fn parse(cx: &mut dyn Context, settings: Settings, header: &[u8], body: &[u8]) -> Parsed {
+    let mut parser = Parser::new(settings, body);
     let seen_data = parser.read_header(cx, header) && !body.is_empty();
     let unhandled = if seen_data { parser.process(cx) } else { b"" };
     parser.complete(cx, seen_data, unhandled);
@@ -304,11 +322,20 @@ enum Refused {
 #[derive(Debug)]
 struct Parser<'b> {
     uploads: Uploads,
+    /// `SecRequestBodyNoFilesLimit`.
+    no_files_limit: Option<usize>,
     body: &'b [u8],
 
     /// The size of the header lines of the parts and of the form fields
     /// that are finished: the body without the content of its files.
+    /// With a limit for it, the names of the parts in
+    /// `MULTIPART_PART_HEADERS` count too.
     no_files_length: usize,
+    /// The size of those names, when there is no limit for the body
+    /// without its files: they have [`PART_HEADER_NAMES_LIMIT`].
+    part_header_names_length: usize,
+    /// They went over it.
+    part_header_names_over_limit: bool,
     /// The most recent parsing error (`MULTIPART_*` failures and the
     /// upload file limit), reported as `REQBODY_ERROR_MSG`. A later error
     /// replaces an earlier one.
@@ -353,11 +380,14 @@ struct Parser<'b> {
 
 impl<'b> Parser<'b> {
     /// A parser that has read nothing of `body` yet.
-    fn new(uploads: Uploads, body: &'b [u8]) -> Self {
+    fn new(settings: Settings, body: &'b [u8]) -> Self {
         Parser {
-            uploads,
+            uploads: settings.uploads,
+            no_files_limit: settings.no_files_limit,
             body,
             no_files_length: 0,
+            part_header_names_length: 0,
+            part_header_names_over_limit: false,
             error: None,
             parts: Vec::new(),
             nfiles: 0,
@@ -624,16 +654,14 @@ impl<'b> Parser<'b> {
             return Ok(());
         };
 
-        // The header lines of the part go to `MULTIPART_PART_HEADERS`.
-        for (at, line) in &part.header_lines {
-            cx.add(Entries::MultipartPartHeaders, part.name(), line, at.clone());
-            ms_dbg!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
-        }
-
         let content = part.content();
+        if matches!(part.kind, PartKind::Field) {
+            self.no_files_length += content.len();
+        }
+        self.report_header_lines(cx, &part);
+
         match &mut part.kind {
-            PartKind::Field => self.no_files_length += content.len(),
-            PartKind::File { tmp_file: None } => {}
+            PartKind::Field | PartKind::File { tmp_file: None } => {}
             PartKind::File { tmp_file: Some(tmp) } => {
                 if let Err(error) = tmp.store(&self.body[content.clone()]) {
                     let message = format!("Multipart: writing to \"{}\" failed: {}", tmp.path(), io_reason(&error));
@@ -702,6 +730,45 @@ impl<'b> Parser<'b> {
         match not_whole {
             Some(message) => self.fail_at_end(cx, message),
             None => self.fields_refused = !self.report_parts(cx),
+        }
+    }
+
+    /// Adds the header lines of `part` to `MULTIPART_PART_HEADERS`, each
+    /// under the name of the part.
+    ///
+    /// The body has the name once and the variable has it once for each
+    /// line, so a long name and thousands of short lines make a variable
+    /// many times the size of the body. The names are therefore counted
+    /// as the body without its files is (`SecRequestBodyNoFilesLimit`),
+    /// or against [`PART_HEADER_NAMES_LIMIT`] when the configuration has
+    /// no such limit. From the line that goes over, no line is added,
+    /// of this part and of the ones after it, and the body is in error.
+    fn report_header_lines(&mut self, cx: &mut dyn Context, part: &Part) {
+        let name = part.name();
+        let (limit, counted) = match self.no_files_limit {
+            Some(limit) => (limit, &mut self.no_files_length),
+            None => (PART_HEADER_NAMES_LIMIT, &mut self.part_header_names_length),
+        };
+        for (at, line) in &part.header_lines {
+            if *counted > limit {
+                return;
+            }
+            *counted += name.len();
+            if *counted > limit {
+                let default = if self.no_files_limit.is_none() { "the default " } else { "" };
+                self.part_header_names_over_limit = self.no_files_limit.is_none();
+                ms_dbg!(
+                    cx,
+                    4,
+                    "Multipart: MULTIPART_PART_HEADERS reached {}SecRequestBodyNoFilesLimit ({}), \
+                     remaining part header lines are not stored.",
+                    default,
+                    limit
+                );
+                return;
+            }
+            cx.add(Entries::MultipartPartHeaders, name, line, at.clone());
+            ms_dbg!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
         }
     }
 
@@ -876,6 +943,7 @@ impl<'b> Parser<'b> {
             tmp_files,
             file_names_differ: self.file_names_differ,
             fields_refused: self.fields_refused,
+            part_header_names_over_limit: self.part_header_names_over_limit,
         }
     }
 }
@@ -915,7 +983,7 @@ mod tests {
     /// total, as in C++.)
     #[test]
     fn combined_size_of_large_files() {
-        let mut parser = Parser::new(Uploads::default(), b"");
+        let mut parser = Parser::new(Settings::default(), b"");
         for name in [&b"a"[..], b"b"] {
             let mut part = Part::default();
             part.name = Some(Located { value: name.to_vec(), at: 0 });

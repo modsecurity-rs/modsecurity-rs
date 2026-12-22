@@ -7,8 +7,8 @@
 
 mod support;
 
-use modsecurity_body::multipart::{Entries, Flag, Uploads};
-use support::{Added, CONTENT_TYPE, Recorder, cases, parse, trace};
+use modsecurity_body::multipart::{Entries, Flag, PART_HEADER_NAMES_LIMIT, Settings, Uploads};
+use support::{Added, CONTENT_TYPE, Recorder, cases, parse, parse_with, trace};
 
 /// The cases with a different mistake in the headers of each part. Such
 /// a mistake ends the parsing, so each part is parsed as a body of its
@@ -676,4 +676,74 @@ fn a_cr_alone_in_a_part_header_line_is_an_invalid_part() {
         let cx = parse_headers(headers);
         assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartInvalidPart)), (None, &b"0"[..]), "{headers:?}");
     }
+}
+
+/// Each entry of `MULTIPART_PART_HEADERS` has the name of its part, so
+/// the names count as the body without its files does: from the line
+/// whose name goes over the limit, no line is added.
+#[test]
+fn the_part_names_of_the_header_lines_count_in_the_body_without_files() {
+    let name = "n".repeat(100);
+    let body = format!(
+        "--XyZ\r\nContent-Disposition: form-data; name=\"{name}\"\r\nA: 1\r\nB: 2\r\nC: 3\r\n\r\nvalue\r\n--XyZ--\r\n"
+    );
+    let header_lines = |cx: &Recorder| values(cx, Entries::MultipartPartHeaders).len();
+    let reached = "Multipart: MULTIPART_PART_HEADERS reached SecRequestBodyNoFilesLimit";
+
+    // Without a limit the names are not in the size.
+    let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
+    let plain = cx.no_files_length;
+    assert_eq!((header_lines(&cx), cx.text().contains(reached)), (4, false));
+
+    // (the limit, the lines added, the names counted)
+    for (limit, lines, names) in [
+        (plain + 400, 4, 4),
+        // The fourth name goes over: it is counted, so the body is over.
+        (plain + 399, 3, 4),
+        (plain + 100, 1, 2),
+        (plain + 99, 0, 1),
+        // A body that is over without the names: none is counted.
+        (plain - 1, 0, 0),
+    ] {
+        let settings = Settings { uploads: Uploads::default(), no_files_limit: Some(limit) };
+        let cx = parse_with(CONTENT_TYPE, body.as_bytes(), settings, false);
+        assert_eq!(cx.error, None, "{limit}");
+        assert_eq!((header_lines(&cx), cx.no_files_length), (lines, plain + 100 * names), "{limit}");
+        let over = cx.no_files_length > limit;
+        assert_eq!(over, lines < 4, "{limit}");
+        assert_eq!(cx.text().contains(reached), over && names > 0, "{limit}");
+        // The form field is given all the same.
+        assert_eq!(field_values(&cx), ["value"], "{limit}");
+    }
+}
+
+/// Without `SecRequestBodyNoFilesLimit` the names of the parts in
+/// `MULTIPART_PART_HEADERS` have 1 MiB, over the parts of the body.
+#[test]
+fn the_part_names_of_the_header_lines_have_a_limit_of_their_own() {
+    let name = "n".repeat(4000);
+    let lines = |from: usize, to: usize| String::from_iter((from..to).map(|n| format!("H{n}: v\r\n")));
+    let part = |lines: &str| format!("--XyZ\r\nContent-Disposition: form-data; name=\"{name}\"\r\n{lines}\r\nv\r\n");
+    let said = "part header names over the limit\n";
+    // 262 names are under the limit, 263 are over.
+    assert_eq!((PART_HEADER_NAMES_LIMIT / 4000, PART_HEADER_NAMES_LIMIT), (262, 1 << 20));
+
+    // Two parts of 131 header lines each.
+    let body = format!("{}{}--XyZ--\r\n", part(&lines(0, 130)), part(&lines(0, 130)));
+    let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
+    assert_eq!(values(&cx, Entries::MultipartPartHeaders).len(), 262);
+    assert!(!cx.text().contains(said));
+
+    // One line more, and a third part: the variable stops at 262.
+    let body = format!("{}{}{}--XyZ--\r\n", part(&lines(0, 130)), part(&lines(0, 131)), part(""));
+    let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
+    assert_eq!(cx.error, None);
+    assert_eq!(values(&cx, Entries::MultipartPartHeaders).len(), 262);
+    assert!(cx.text().contains(said));
+    let reached = "debug[4] Multipart: MULTIPART_PART_HEADERS reached the default SecRequestBodyNoFilesLimit \
+                   (1048576), remaining part header lines are not stored.\n";
+    assert_eq!(cx.text().matches(reached).count(), 1);
+    // The names are not in the size of the body without its files.
+    assert!(cx.no_files_length < body.len());
+    assert_eq!(field_values(&cx), ["v", "v", "v"]);
 }

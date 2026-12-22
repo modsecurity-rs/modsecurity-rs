@@ -129,29 +129,35 @@ impl Transaction<'_> {
     /// `SecRequestBodyNoFilesLimit`, or form fields over
     /// `SecArgumentsLimit`.
     fn parse_multipart_body(&mut self) {
-        let mut error = None;
-        let mut no_files_length: u64 = 0;
-        let mut fields_refused = false;
-        if let Some(content_type) = self.vars.request_headers.resolve_first(b"Content-Type") {
-            let uploads = self.uploads();
-            let parsed = self.read_request_body(|t, body| multipart::parse(t, uploads, &content_type, body));
-            no_files_length = parsed.no_files_length as u64;
-            error = parsed.error;
-            fields_refused = parsed.fields_refused;
-            self.body.upload_files = parsed.tmp_files;
-            if parsed.file_names_differ {
-                self.collections.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
-                crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
-            }
-            self.body.parsed = Some(ParsedBody::Multipart { base: self.multipart_body_offset() });
+        let Some(content_type) = self.vars.request_headers.resolve_first(b"Content-Type") else {
+            return self.set_reqbody_result("", Ok(()));
+        };
+        let no_files_limit = self.rules.properties.settings.request_body_no_files_limit;
+        let settings = multipart::Settings {
+            uploads: self.uploads(),
+            no_files_limit: no_files_limit.map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
+        };
+        let parsed = self.read_request_body(|t, body| multipart::parse(t, settings, &content_type, body));
+        self.body.upload_files = parsed.tmp_files;
+        if parsed.file_names_differ {
+            self.collections.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
+            crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
         }
-        match (error, self.rules.properties.settings.request_body_no_files_limit) {
+        self.body.parsed = Some(ParsedBody::Multipart { base: self.multipart_body_offset() });
+
+        match (parsed.error, no_files_limit) {
             (Some(error), _) => self.set_reqbody_result("Multipart parsing error: ", Err(error)),
-            (None, Some(limit)) if no_files_length > limit => self.set_reqbody_over_no_files_limit(limit),
+            (None, Some(limit)) if parsed.no_files_length as u64 > limit => self.set_reqbody_over_no_files_limit(limit),
+            // The names of the parts in `MULTIPART_PART_HEADERS` have a
+            // limit of their own when the body without its files has
+            // none; the parser said so in the debug log.
+            (None, None) if parsed.part_header_names_over_limit => {
+                self.set_reqbody_over_no_files_limit(multipart::PART_HEADER_NAMES_LIMIT as u64);
+            }
             // Form fields that are in no `ARGS`: the rules did not see
             // them, so the body is in error, for a rule on
             // `REQBODY_ERROR` to refuse the request.
-            (None, _) if fields_refused => {
+            (None, _) if parsed.fields_refused => {
                 let limit = self.rules.properties.settings.arguments_limit.unwrap_or_default();
                 let error = "SecArgumentsLimit exceeded";
                 crate::ms_dbg!(

@@ -26687,6 +26687,222 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @68..72 pass "pass"
   @73..79 t "t:trim"
 
+## variable-MULTIPART_PART_HEADERS-limit.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..72 Setting SecRequestBodyNoFilesLimit rest " 1000" value "1000" (form 0)
+@73..212 Rule
+  @81..98 target REQBODY_ERROR_MSG
+  @99..176 operator ! @contains raw "@contains Request body excluding files is bigger than the maximum expected" (quoted) param ["Request body excluding files is bigger than the maximum expected"]
+  @178..187 id "id:500391"
+  @188..195 phase "phase:2"
+  @196..200 deny "deny"
+  @201..211 status "status:402"
+@213..278 Rule
+  @221..234 target REQBODY_ERROR
+  @235..242 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @244..253 id "id:500390"
+  @254..261 phase "phase:2"
+  @262..266 deny "deny"
+  @267..277 status "status:400"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..72 Setting SecRequestBodyNoFilesLimit rest " 1000" value "1000" (form 0)
+@73..212 Rule
+  @81..98 target REQBODY_ERROR_MSG
+  @99..176 operator ! @contains raw "@contains Request body excluding files is bigger than the maximum expected" (quoted) param ["Request body excluding files is bigger than the maximum expected"]
+  @178..187 id "id:500391"
+  @188..195 phase "phase:2"
+  @196..200 deny "deny"
+  @201..211 status "status:402"
+@213..278 Rule
+  @221..234 target REQBODY_ERROR
+  @235..242 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @244..253 id "id:500390"
+  @254..261 phase "phase:2"
+  @262..266 deny "deny"
+  @267..277 status "status:400"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..73 Setting SecRequestBodyNoFilesLimit rest " 10000" value "10000" (form 0)
+@74..139 Rule
+  @82..95 target REQBODY_ERROR
+  @96..103 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @105..114 id "id:500390"
+  @115..122 phase "phase:2"
+  @123..127 deny "deny"
+  @128..138 status "status:400"
+@140..215 Rule
+  @148..171 target &MULTIPART_PART_HEADERS
+  @172..179 operator @eq raw "@eq 6" (quoted) param ["6"]
+  @181..190 id "id:500392"
+  @191..198 phase "phase:2"
+  @199..203 deny "deny"
+  @204..214 status "status:403"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..72 Setting SecRequestBodyNoFilesLimit rest " 1100" value "1100" (form 0)
+@73..148 Rule
+  @81..104 target &MULTIPART_PART_HEADERS
+  @105..112 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @114..123 id "id:500393"
+  @124..131 phase "phase:2"
+  @132..136 deny "deny"
+  @137..147 status "status:403"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..72 Setting SecRequestBodyNoFilesLimit rest " 2196" value "2196" (form 0)
+@73..138 Rule
+  @81..94 target REQBODY_ERROR
+  @95..102 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @104..113 id "id:500390"
+  @114..121 phase "phase:2"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+@139..214 Rule
+  @147..170 target &MULTIPART_PART_HEADERS
+  @171..178 operator @eq raw "@eq 6" (quoted) param ["6"]
+  @180..189 id "id:500395"
+  @190..197 phase "phase:2"
+  @198..202 deny "deny"
+  @203..213 status "status:403"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..72 Setting SecRequestBodyNoFilesLimit rest " 2195" value "2195" (form 0)
+@73..154 Rule
+  @81..104 target &MULTIPART_PART_HEADERS
+  @105..112 operator @eq raw "@eq 5" (quoted) param ["5"]
+  @114..123 id "id:500396"
+  @124..131 phase "phase:2"
+  @132..136 pass "pass"
+  @137..153 setvar tx . ["five"] = ["1"]
+@155..220 Rule
+  @163..170 target TX key "five"
+  @171..178 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @180..189 id "id:500397"
+  @190..197 phase "phase:2"
+  @198..203 chain "chain"
+  @204..208 deny "deny"
+  @209..219 status "status:400"
+@221..250 Rule
+  @229..242 target REQBODY_ERROR
+  @243..250 operator @eq raw "@eq 1" (quoted) param ["1"]
+  (no actions)
+
+## variable-MULTIPART_PART_HEADERS-limit.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..72 Setting SecRequestBodyNoFilesLimit rest " 1500" value "1500" (form 0)
+@73..138 Rule
+  @81..94 target REQBODY_ERROR
+  @95..102 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @104..113 id "id:500390"
+  @114..121 phase "phase:2"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..106 Rule
+  @49..62 target REQBODY_ERROR
+  @63..70 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @72..81 id "id:500390"
+  @82..89 phase "phase:2"
+  @90..94 deny "deny"
+  @95..105 status "status:400"
+@107..182 Rule
+  @115..138 target &MULTIPART_PART_HEADERS
+  @139..146 operator @eq raw "@eq 6" (quoted) param ["6"]
+  @148..157 id "id:500394"
+  @158..165 phase "phase:2"
+  @166..170 deny "deny"
+  @171..181 status "status:403"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..72 Setting SecRequestBodyNoFilesLimit rest " 1000" value "1000" (form 0)
+@73..212 Rule
+  @81..98 target REQBODY_ERROR_MSG
+  @99..176 operator ! @contains raw "@contains Request body excluding files is bigger than the maximum expected" (quoted) param ["Request body excluding files is bigger than the maximum expected"]
+  @178..187 id "id:500391"
+  @188..195 phase "phase:2"
+  @196..200 deny "deny"
+  @201..211 status "status:402"
+@213..278 Rule
+  @221..234 target REQBODY_ERROR
+  @235..242 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @244..253 id "id:500390"
+  @254..261 phase "phase:2"
+  @262..266 deny "deny"
+  @267..277 status "status:400"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#9
+@0..27 Setting SecRuleEngine rest " DetectionOnly" word "DetectionOnly"
+@28..51 Setting SecRequestBodyAccess rest " On" word "On"
+@52..83 Setting SecRequestBodyNoFilesLimit rest " 1000" value "1000" (form 0)
+@84..223 Rule
+  @92..109 target REQBODY_ERROR_MSG
+  @110..187 operator ! @contains raw "@contains Request body excluding files is bigger than the maximum expected" (quoted) param ["Request body excluding files is bigger than the maximum expected"]
+  @189..198 id "id:500391"
+  @199..206 phase "phase:2"
+  @207..211 deny "deny"
+  @212..222 status "status:402"
+@224..289 Rule
+  @232..245 target REQBODY_ERROR
+  @246..253 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @255..264 id "id:500390"
+  @265..272 phase "phase:2"
+  @273..277 deny "deny"
+  @278..288 status "status:400"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..180 Rule
+  @49..66 target REQBODY_ERROR_MSG
+  @67..144 operator ! @contains raw "@contains Request body excluding files is bigger than the maximum expected" (quoted) param ["Request body excluding files is bigger than the maximum expected"]
+  @146..155 id "id:500398"
+  @156..163 phase "phase:2"
+  @164..168 deny "deny"
+  @169..179 status "status:402"
+@181..246 Rule
+  @189..202 target REQBODY_ERROR
+  @203..210 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @212..221 id "id:500390"
+  @222..229 phase "phase:2"
+  @230..234 deny "deny"
+  @235..245 status "status:400"
+
+## variable-MULTIPART_PART_HEADERS-limit.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..106 Rule
+  @49..62 target REQBODY_ERROR
+  @63..70 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @72..81 id "id:500391"
+  @82..89 phase "phase:2"
+  @90..94 deny "deny"
+  @95..105 status "status:400"
+@107..184 Rule
+  @115..138 target &MULTIPART_PART_HEADERS
+  @139..148 operator @eq raw "@eq 262" (quoted) param ["262"]
+  @150..159 id "id:500392"
+  @160..167 phase "phase:2"
+  @168..172 deny "deny"
+  @173..183 status "status:403"
+
 ## variable-MULTIPART_PART_HEADERS.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..121 Rule

@@ -3379,6 +3379,44 @@ did not have.
   `modsecurity`, `transaction/body/tests/multipart.rs`), which have
   the cases of that file.
 
+- **GHSA-rhcj-369w-cjx7, the part names of `MULTIPART_PART_HEADERS` count
+  against `SecRequestBodyNoFilesLimit`** (here too). Each entry of
+  `MULTIPART_PART_HEADERS` is a header line of a part under the name of
+  that part, so the variable has a copy of the name for every line,
+  where the body has the name once. *Before, and C++ up to 3.0.18:*
+  nothing counted the copies: a part with a name of 4,000 bytes and
+  header lines of 4 bytes each made the variable a thousand times the
+  size of what the body spent on it, a body of 1 MiB several hundred MiB
+  of memory, under any `SecRequestBodyNoFilesLimit`. *Now, as 3.0.19:*
+  the name is counted for each header line that is added.
+  - With `SecRequestBodyNoFilesLimit`: in the size of the body without
+    its files, next to the header lines and the form fields. From the
+    line whose name takes the size over the limit, no header line is
+    added (of that part and of the parts after it), and the body is over
+    the limit: `REQBODY_ERROR` is 1 with `Request body excluding files
+    is bigger than the maximum expected.`, and `INBOUND_DATA_ERROR` is 1,
+    as for any body over it. **A form whose size is just under the limit
+    is over it now**: each header line of a part counts the name of the
+    part once more (a part of a form field has one header line, and a
+    file two).
+  - Without it: the names have a limit of their own, 1 MiB
+    (`multipart::PART_HEADER_NAMES_LIMIT`); nothing else is limited, as
+    before. Over it, no more header lines are added and the body is in
+    error with the same message and variables.
+
+  The debug log has `Multipart: MULTIPART_PART_HEADERS reached [the
+  default ]SecRequestBodyNoFilesLimit (N), remaining part header lines
+  are not stored.` at level 4. The parts themselves are read as before
+  (form fields and files are all given); **the header lines that are not
+  added are not seen by a rule on `MULTIPART_PART_HEADERS`**, in a body
+  that is in error. The parser takes its settings as
+  `multipart::Settings` (the uploads and the limit). Tests:
+  `regression/variable-MULTIPART_PART_HEADERS-limit.json` (8 cases
+  failed);
+  `the_part_names_of_the_header_lines_count_in_the_body_without_files`
+  and `the_part_names_of_the_header_lines_have_a_limit_of_their_own`
+  (crate `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
