@@ -1,10 +1,10 @@
 //! `@verifySSN`, `@verifyCPF` and `@verifySVNR`: the first number the
 //! parameter's expression finds whose digits pass the check of its kind,
-//! searched as `@verifyCC` searches (see
-//! [`first_verified`](crate::candidates::first_verified)).
+//! searched as `@verifyCC` searches (see [`Candidates`]), in the groups of
+//! a match too.
 
+use crate::candidates::{Candidates, Parts};
 use crate::{Context, Operator, Param};
-use modsecurity_native::regex::Regex;
 
 /// The kind of number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +26,16 @@ impl Kind {
         }
     }
 
+    /// The operator as a rule writes it (the debug log names it so when
+    /// a search fails).
+    fn operator(self) -> &'static str {
+        match self {
+            Kind::Ssn => "verifySSN",
+            Kind::Cpf => "verifyCPF",
+            Kind::Svnr => "verifySVNR",
+        }
+    }
+
     /// Whether the digits of `number` are a number of this kind.
     pub fn is_valid(self, number: &[u8]) -> bool {
         match self {
@@ -40,15 +50,40 @@ impl Kind {
 pub struct VerifyNumber {
     kind: Kind,
     param: Param,
-    re: Regex,
+    candidates: Candidates,
 }
 
 impl VerifyNumber {
     /// Compiles the expression of `param`; a pattern that does not
     /// compile is an error.
     pub fn new(kind: Kind, param: Param) -> Result<Self, String> {
-        let re = crate::candidates::compile(&param)?;
-        Ok(VerifyNumber { kind, param, re })
+        let candidates = Candidates::new(&param, Parts::MatchAndGroups)?;
+        Ok(VerifyNumber { kind, param, candidates })
+    }
+
+    /// Whether `input` has a number of the kind; `None` when the search
+    /// failed (it hit the match limit), which is neither a match nor a
+    /// mismatch.
+    fn try_match(&self, cx: &mut dyn Context, input: &[u8]) -> Option<bool> {
+        if self.param.literal.is_empty() {
+            return Some(false);
+        }
+        let found = self.candidates.first_verified(input, cx.pcre_match_limit(), |m| self.kind.is_valid(m));
+        let (offset, number) = match found {
+            Ok(Some(found)) => found,
+            Ok(None) => return Some(false),
+            Err(e) => {
+                let pattern = String::from_utf8_lossy(&self.param.literal);
+                cx.regex_search_error(&pattern, e, self.kind.operator());
+                return None;
+            }
+        };
+        cx.offset(offset, number.len());
+        if cx.captures() {
+            crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
+            cx.set_capture(0, number);
+        }
+        Some(true)
     }
 }
 
@@ -62,26 +97,12 @@ impl Operator for VerifyNumber {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        if self.param.literal.is_empty() {
-            return false;
-        }
-        let found =
-            crate::candidates::first_verified(&self.re, input, cx.pcre_match_limit(), |m| self.kind.is_valid(m));
-        let (offset, number) = match found {
-            Ok(Some(found)) => found,
-            Ok(None) => return false,
-            Err(e) => {
-                let pattern = String::from_utf8_lossy(&self.param.literal);
-                cx.regex_search_error(&pattern, e, self.kind.name());
-                return false;
-            }
-        };
-        cx.offset(offset, number.len());
-        if cx.captures() {
-            crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
-            cx.set_capture(0, number);
-        }
-        true
+        self.try_match(cx, input).unwrap_or(false)
+    }
+
+    /// A failed search does not match, negated or not, as in `@rx`.
+    fn evaluate_negatable(&self, negated: bool, cx: &mut dyn Context, input: &[u8]) -> bool {
+        self.try_match(cx, input).is_some_and(|matched| matched != negated)
     }
 }
 

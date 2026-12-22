@@ -658,10 +658,11 @@ code keeps it.
   the next, and the whole match is verified, as `@verifyCC` does and as
   ModSecurity v2 did; with `SecPcreMatchLimit` (reported as for `@rx`).
   An expression anchored with `^` finds a number at the start of a line
-  (or of the value), not in the middle of other text, and a capture group
-  is not verified apart from its match. *Why:* approved by the owner (a
-  detection change for anchored expressions and groups); the time is
-  linear. Regression tests:
+  (or of the value), not in the middle of other text. The capture groups
+  of a match are verified too, the last one first, since the check
+  against 3.0.19 (GHSA-g2cc-j69w-g935 below); before it only the whole
+  match was. *Why:* approved by the owner (a detection change for
+  anchored expressions); the time is linear. Regression tests:
   `verify_number::tests::searched_as_verify_cc_searches`,
   `verify_number::tests::a_long_value_is_searched_once`
   (modsecurity-operators),
@@ -2646,6 +2647,27 @@ did not have.
   makes) is not affected. Tests:
   `regression/operator-inspectFile-value.json`,
   `operators::inspect_file::tests::no_verdict_is_a_match`.
+
+- **GHSA-g2cc-j69w-g935, the @verify operators search a value once**
+  (mostly not here). *C++ up to 3.0.18:* `@verifyCC`, `@verifyCPF`,
+  `@verifySSN` and `@verifySVNR` searched the value again from every
+  byte (quadratic CPU), without `SecPcreMatchLimit`, and took a failed
+  search for no match. *Here, before:* the search was already linear,
+  with the limit and the report of `@rx` (see "`@verifySSN`,
+  `@verifyCPF` and `@verifySVNR` search as `@verifyCC`"). Three things
+  differed from what the tests of 3.0.19 expect, and are changed: (1) a
+  negated rule (`!@verifyCC ...`) matched when the search failed; a
+  failed search is now neither a match nor a mismatch, as in `@rx`; (2)
+  `@verifyCPF`, `@verifySSN` and `@verifySVNR` verify the capture groups
+  of a match too, the last one first (`x([0-9]{11})` finds the number in
+  its group); (3) an expression with `\K`, `\G` or a backtracking verb
+  (`(*COMMIT)`, `(*SKIP)`, `(*PRUNE)`, `(*THEN)`) is searched from every
+  byte, as before the linear search, because a search of such an
+  expression can pass over a start that a later search takes. A search
+  of a `(*UTF)` expression starts at a character. Tests:
+  `regression/operator-verify-pcre-limits.json`,
+  `unit/operator-verify-rescan.json`, `candidates::tests`
+  (modsecurity-operators).
 
 ## Additions (not in C++)
 

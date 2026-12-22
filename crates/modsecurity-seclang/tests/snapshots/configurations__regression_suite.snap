@@ -10854,6 +10854,281 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @78..88 status "status:403"
   @89..95 t "t:none"
 
+## operator-verify-pcre-limits.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..145 Rule
+  @71..75 target ARGS
+  @76..107 operator @verifyCC raw "@verifyCC (?:\\d[ -]*?){13,16}" (quoted) param ["(?:\\d[ -]*?){13,16}"]
+  @109..113 id "id:1"
+  @114..121 phase "phase:2"
+  @122..126 deny "deny"
+  @127..137 status "status:403"
+  @138..144 t "t:none"
+
+## operator-verify-pcre-limits.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..150 Rule
+  @71..80 target ARGS key "card"
+  @81..112 operator @verifyCC raw "@verifyCC (?:\\d[ -]*?){13,16}" (quoted) param ["(?:\\d[ -]*?){13,16}"]
+  @114..118 id "id:1"
+  @119..126 phase "phase:2"
+  @127..131 deny "deny"
+  @132..142 status "status:403"
+  @143..149 t "t:none"
+@151..232 Rule
+  @159..186 target TX key "MSC_PCRE_LIMITS_EXCEEDED"
+  @187..194 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @196..200 id "id:2"
+  @201..208 phase "phase:2"
+  @209..213 deny "deny"
+  @214..224 status "status:500"
+  @225..231 t "t:none"
+
+## operator-verify-pcre-limits.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..151 Rule
+  @71..80 target ARGS key "card"
+  @81..113 operator ! @verifyCC raw "@verifyCC (?:\\d[ -]*?){13,16}" (quoted) param ["(?:\\d[ -]*?){13,16}"]
+  @115..119 id "id:1"
+  @120..127 phase "phase:2"
+  @128..132 deny "deny"
+  @133..143 status "status:403"
+  @144..150 t "t:none"
+
+## operator-verify-pcre-limits.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..148 Rule
+  @71..80 target ARGS key "card"
+  @81..110 operator @verifyCPF raw "@verifyCPF (?:\\d[ -]*?){11}" (quoted) param ["(?:\\d[ -]*?){11}"]
+  @112..116 id "id:1"
+  @117..124 phase "phase:2"
+  @125..129 deny "deny"
+  @130..140 status "status:403"
+  @141..147 t "t:none"
+@149..230 Rule
+  @157..184 target TX key "MSC_PCRE_LIMITS_EXCEEDED"
+  @185..192 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @194..198 id "id:2"
+  @199..206 phase "phase:2"
+  @207..211 deny "deny"
+  @212..222 status "status:500"
+  @223..229 t "t:none"
+
+## operator-verify-pcre-limits.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..149 Rule
+  @71..80 target ARGS key "card"
+  @81..111 operator ! @verifyCPF raw "@verifyCPF (?:\\d[ -]*?){11}" (quoted) param ["(?:\\d[ -]*?){11}"]
+  @113..117 id "id:1"
+  @118..125 phase "phase:2"
+  @126..130 deny "deny"
+  @131..141 status "status:403"
+  @142..148 t "t:none"
+
+## operator-verify-pcre-limits.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..147 Rule
+  @71..80 target ARGS key "card"
+  @81..109 operator @verifySSN raw "@verifySSN (?:\\d[ -]*?){9}" (quoted) param ["(?:\\d[ -]*?){9}"]
+  @111..115 id "id:1"
+  @116..123 phase "phase:2"
+  @124..128 deny "deny"
+  @129..139 status "status:403"
+  @140..146 t "t:none"
+@148..229 Rule
+  @156..183 target TX key "MSC_PCRE_LIMITS_EXCEEDED"
+  @184..191 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @193..197 id "id:2"
+  @198..205 phase "phase:2"
+  @206..210 deny "deny"
+  @211..221 status "status:500"
+  @222..228 t "t:none"
+
+## operator-verify-pcre-limits.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..148 Rule
+  @71..80 target ARGS key "card"
+  @81..110 operator ! @verifySSN raw "@verifySSN (?:\\d[ -]*?){9}" (quoted) param ["(?:\\d[ -]*?){9}"]
+  @112..116 id "id:1"
+  @117..124 phase "phase:2"
+  @125..129 deny "deny"
+  @130..140 status "status:403"
+  @141..147 t "t:none"
+
+## operator-verify-pcre-limits.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..149 Rule
+  @71..80 target ARGS key "card"
+  @81..111 operator @verifySVNR raw "@verifySVNR (?:\\d[ -]*?){10}" (quoted) param ["(?:\\d[ -]*?){10}"]
+  @113..117 id "id:1"
+  @118..125 phase "phase:2"
+  @126..130 deny "deny"
+  @131..141 status "status:403"
+  @142..148 t "t:none"
+@150..231 Rule
+  @158..185 target TX key "MSC_PCRE_LIMITS_EXCEEDED"
+  @186..193 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @195..199 id "id:2"
+  @200..207 phase "phase:2"
+  @208..212 deny "deny"
+  @213..223 status "status:500"
+  @224..230 t "t:none"
+
+## operator-verify-pcre-limits.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..62 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@63..150 Rule
+  @71..80 target ARGS key "card"
+  @81..112 operator ! @verifySVNR raw "@verifySVNR (?:\\d[ -]*?){10}" (quoted) param ["(?:\\d[ -]*?){10}"]
+  @114..118 id "id:1"
+  @119..126 phase "phase:2"
+  @127..131 deny "deny"
+  @132..142 status "status:403"
+  @143..149 t "t:none"
+
+## operator-verify-pcre-limits.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..31 target ARGS key "a"
+  @32..59 operator @verifyCC raw "@verifyCC (*UTF)[0-9]{16}" (quoted) param ["(*UTF)[0-9]{16}"]
+  @61..65 id "id:1"
+  @66..73 phase "phase:1"
+  @74..78 deny "deny"
+  @79..89 status "status:403"
+  @90..96 t "t:none"
+@98..169 Rule
+  @106..123 target TX key "MSC_PCRE_ERROR"
+  @124..131 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @133..137 id "id:2"
+  @138..145 phase "phase:1"
+  @146..150 deny "deny"
+  @151..161 status "status:500"
+  @162..168 t "t:none"
+
+## operator-verify-pcre-limits.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..98 Rule
+  @25..31 target ARGS key "a"
+  @32..60 operator @verifyCPF raw "@verifyCPF (*UTF)[0-9]{11}" (quoted) param ["(*UTF)[0-9]{11}"]
+  @62..66 id "id:1"
+  @67..74 phase "phase:1"
+  @75..79 deny "deny"
+  @80..90 status "status:403"
+  @91..97 t "t:none"
+@99..170 Rule
+  @107..124 target TX key "MSC_PCRE_ERROR"
+  @125..132 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @134..138 id "id:2"
+  @139..146 phase "phase:1"
+  @147..151 deny "deny"
+  @152..162 status "status:500"
+  @163..169 t "t:none"
+
+## operator-verify-pcre-limits.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..31 target ARGS key "a"
+  @32..59 operator @verifySSN raw "@verifySSN (*UTF)[0-9]{9}" (quoted) param ["(*UTF)[0-9]{9}"]
+  @61..65 id "id:1"
+  @66..73 phase "phase:1"
+  @74..78 deny "deny"
+  @79..89 status "status:403"
+  @90..96 t "t:none"
+@98..169 Rule
+  @106..123 target TX key "MSC_PCRE_ERROR"
+  @124..131 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @133..137 id "id:2"
+  @138..145 phase "phase:1"
+  @146..150 deny "deny"
+  @151..161 status "status:500"
+  @162..168 t "t:none"
+
+## operator-verify-pcre-limits.json#12
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..31 target ARGS key "a"
+  @32..61 operator @verifySVNR raw "@verifySVNR (*UTF)[0-9]{10}" (quoted) param ["(*UTF)[0-9]{10}"]
+  @63..67 id "id:1"
+  @68..75 phase "phase:1"
+  @76..80 deny "deny"
+  @81..91 status "status:403"
+  @92..98 t "t:none"
+@100..171 Rule
+  @108..125 target TX key "MSC_PCRE_ERROR"
+  @126..133 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @135..139 id "id:2"
+  @140..147 phase "phase:1"
+  @148..152 deny "deny"
+  @153..163 status "status:500"
+  @164..170 t "t:none"
+
+## operator-verify-pcre-limits.json#13
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..91 Rule
+  @25..31 target ARGS key "a"
+  @32..53 operator @rx raw "@rx (*UTF)[0-9]{11}" (quoted) param ["(*UTF)[0-9]{11}"]
+  @55..59 id "id:1"
+  @60..67 phase "phase:1"
+  @68..72 deny "deny"
+  @73..83 status "status:403"
+  @84..90 t "t:none"
+@92..163 Rule
+  @100..117 target TX key "MSC_PCRE_ERROR"
+  @118..125 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @127..131 id "id:2"
+  @132..139 phase "phase:1"
+  @140..144 deny "deny"
+  @145..155 status "status:500"
+  @156..162 t "t:none"
+
+## operator-verify-pcre-limits.json#14
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..31 target ARGS key "a"
+  @32..61 operator ! @verifyCPF raw "@verifyCPF (*UTF)[0-9]{11}" (quoted) param ["(*UTF)[0-9]{11}"]
+  @63..67 id "id:1"
+  @68..75 phase "phase:1"
+  @76..80 deny "deny"
+  @81..91 status "status:403"
+  @92..98 t "t:none"
+
+## operator-verify-pcre-limits.json#15
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..38 Setting SecPcreMatchLimit rest " 100" value "100" (form 0)
+@39..115 Rule
+  @47..53 target ARGS key "a"
+  @54..77 operator @verifyCC raw "@verifyCC (?:(a+)+$)?" (quoted) param ["(?:(a+)+$)?"]
+  @79..83 id "id:1"
+  @84..91 phase "phase:1"
+  @92..96 deny "deny"
+  @97..107 status "status:403"
+  @108..114 t "t:none"
+@116..197 Rule
+  @124..151 target TX key "MSC_PCRE_LIMITS_EXCEEDED"
+  @152..159 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @161..165 id "id:2"
+  @166..173 phase "phase:1"
+  @174..178 deny "deny"
+  @179..189 status "status:500"
+  @190..196 t "t:none"
+
 ## operator-verifycc.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..86 Rule

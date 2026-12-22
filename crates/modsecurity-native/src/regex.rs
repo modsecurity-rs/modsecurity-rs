@@ -202,6 +202,9 @@ pub struct Regex {
     /// The fewest bytes a match has (`PCRE2_INFO_MINLENGTH`; 0 when PCRE2
     /// worked out none).
     min_length: usize,
+    /// Whether the subject is read as UTF-8 (the pattern starts with
+    /// `(*UTF)`).
+    utf: bool,
 }
 
 // SAFETY: a compiled pcre2_code (including its JIT code) is immutable after
@@ -268,7 +271,17 @@ impl Regex {
         let mut min_length: u32 = 0;
         // SAFETY: pc is valid; PCRE2_INFO_MINLENGTH writes a uint32_t.
         unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_MINLENGTH, &mut min_length as *mut u32 as *mut _) };
-        Ok(Regex { pattern, pc, jit, pairs: captures + 1, min_length: min_length as usize })
+        let mut all_options: u32 = 0;
+        // SAFETY: pc is valid; PCRE2_INFO_ALLOPTIONS writes a uint32_t.
+        unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_ALLOPTIONS, &mut all_options as *mut u32 as *mut _) };
+        let utf = all_options & PCRE2_UTF != 0;
+        Ok(Regex { pattern, pc, jit, pairs: captures + 1, min_length: min_length as usize, utf })
+    }
+
+    /// Whether the subject is read as UTF-8: a search then starts at the
+    /// first byte of a character.
+    pub fn is_utf(&self) -> bool {
+        self.utf
     }
 
     /// Compiles `pattern`, case sensitive, in multi-line mode.
@@ -382,15 +395,29 @@ impl Regex {
         captures: &mut Vec<Capture>,
         match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
-        if self.too_short(s.len()) {
+        self.captures_at(&Subject::new(s), 0, captures, match_limit)
+    }
+
+    /// Appends the groups of the first match that starts at or after
+    /// `offset` to `captures` (none when there is no match). (It takes a
+    /// [`Subject`] because callers try many offsets of one.)
+    pub fn captures_at(
+        &self,
+        s: &Subject<'_>,
+        offset: usize,
+        captures: &mut Vec<Capture>,
+        match_limit: Option<NonZeroU32>,
+    ) -> Result<(), MatchError> {
+        // An offset past the subject has no match: the JIT code does not
+        // check it, and would read from there.
+        if offset > s.len || self.too_short(s.len - offset) {
             return Ok(());
         }
-        let subject = Subject::new(s);
         self.with_match_data(match_limit, |md, ctx| {
-            let rc = self.exec(&subject, 0, 0, md, ctx);
+            let rc = self.exec(s, offset, 0, md, ctx);
             for i in 0..rc.max(0) as usize {
                 let (start, end) = Self::bounds(md, i);
-                if end <= s.len() {
+                if end <= s.len {
                     captures.push(Capture::new(i, start, end - start));
                 }
             }
@@ -493,27 +520,6 @@ impl Regex {
         Ok(())
     }
 
-    /// The bounds of the first match starting at or after `offset`, with
-    /// `match_limit` (`None` for PCRE2's default); `None` when there is
-    /// none. (It takes a [`Subject`] because callers try many offsets of
-    /// one.)
-    pub fn find_at(
-        &self,
-        s: &Subject<'_>,
-        offset: usize,
-        match_limit: Option<NonZeroU32>,
-    ) -> Result<Option<(usize, usize)>, MatchError> {
-        // An offset past the subject has no match: the JIT code does not
-        // check it, and would read from there.
-        if offset > s.len || self.too_short(s.len - offset) {
-            return Ok(None);
-        }
-        self.with_match_data(match_limit, |md, ctx| {
-            let rc = self.exec(s, offset, 0, md, ctx);
-            if rc > 0 { Ok(Some(Self::bounds(md, 0))) } else { Self::to_result(rc).map(|()| None) }
-        })
-    }
-
     /// Whether `s` matches (a failed search does not).
     pub fn is_match(&self, s: &[u8]) -> bool {
         if self.too_short(s.len()) {
@@ -547,12 +553,19 @@ mod tests {
         is_match: bool,
     }
 
+    /// The bounds of the first match starting at or after `offset`.
+    fn find_at(re: &Regex, s: &Subject<'_>, offset: usize) -> Result<Option<(usize, usize)>, MatchError> {
+        let mut captures = Vec::new();
+        re.captures_at(s, offset, &mut captures, None)?;
+        Ok(captures.first().map(|whole| (whole.offset, whole.offset + whole.length)))
+    }
+
     fn searches(re: &Regex, s: &[u8]) -> Found {
         let (mut one, mut all) = (Vec::new(), Vec::new());
         re.search_one_match(s, &mut one, None).unwrap();
         re.search_global(s, &mut all, None).unwrap();
         let subject = Subject::new(s);
-        let at_each_offset = (0..=s.len()).map(|offset| re.find_at(&subject, offset, None).unwrap()).collect();
+        let at_each_offset = (0..=s.len()).map(|offset| find_at(re, &subject, offset).unwrap()).collect();
         Found { one, all, at_each_offset, is_match: re.is_match(s) }
     }
 
@@ -651,10 +664,11 @@ mod tests {
         let subject = Subject::new(b"ab");
         for pattern in ["x*", "$", "b"] {
             let re = Regex::new(pattern).unwrap();
-            assert_eq!(re.find_at(&subject, 3, None), Ok(None), "{pattern}");
-            assert_eq!(re.find_at(&subject, usize::MAX, None), Ok(None), "{pattern}");
+            assert_eq!(find_at(&re, &subject, 3), Ok(None), "{pattern}");
+            assert_eq!(find_at(&re, &subject, usize::MAX), Ok(None), "{pattern}");
         }
-        assert_eq!(Regex::new("x*").unwrap().find_at(&subject, 2, None), Ok(Some((2, 2))));
+        assert_eq!(find_at(&Regex::new("x*").unwrap(), &subject, 2), Ok(Some((2, 2))));
+        assert!(Regex::new("(*UTF)x").unwrap().is_utf() && !Regex::new(r"\(*UTF").unwrap().is_utf());
     }
 
     /// Every match is found once, an empty one too, and the search goes on

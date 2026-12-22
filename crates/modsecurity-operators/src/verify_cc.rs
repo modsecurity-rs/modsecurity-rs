@@ -1,20 +1,47 @@
-//! `@verifyCC`: finds credit card numbers. The pattern is tried at every
-//! offset of the input, and a match counts when it passes the Luhn
-//! check.
+//! `@verifyCC`: finds credit card numbers. The first match of the
+//! pattern that passes the Luhn check counts (see [`Candidates`]).
 
+use crate::candidates::{Candidates, Parts};
 use crate::{Context, Operator, Param};
-use modsecurity_native::regex::Regex;
 
 #[derive(Debug)]
 pub struct VerifyCC {
     param: Param,
-    re: Regex,
+    candidates: Candidates,
 }
 
 impl VerifyCC {
     pub fn new(param: Param) -> Result<Self, String> {
-        let re = crate::candidates::compile(&param)?;
-        Ok(VerifyCC { param, re })
+        let candidates = Candidates::new(&param, Parts::Match)?;
+        Ok(VerifyCC { param, candidates })
+    }
+
+    /// Whether `i` has a card number; `None` when the search failed (it
+    /// hit the match limit), which is neither a match nor a mismatch.
+    fn try_match(&self, cx: &mut dyn Context, i: &[u8]) -> Option<bool> {
+        let (offset, m) = match self.candidates.first_verified(i, cx.pcre_match_limit(), Self::luhn_verify) {
+            Ok(Some(found)) => found,
+            Ok(None) => return Some(false),
+            Err(e) => {
+                let pattern = String::from_utf8_lossy(&self.param.literal);
+                cx.regex_search_error(&pattern, e, "verifyCC");
+                return None;
+            }
+        };
+        cx.offset(offset, m.len());
+        if cx.captures() {
+            cx.set_capture(0, m);
+            crate::ms_dbg!(cx, 7, "Added VerifyCC match TX.0: {}", String::from_utf8_lossy(m));
+        }
+        crate::ms_dbg!(
+            cx,
+            9,
+            "CC# match \"{}\" at {}. [offset {}]",
+            String::from_utf8_lossy(&self.param.literal),
+            String::from_utf8_lossy(i),
+            offset
+        );
+        Some(true)
     }
 
     /// The Luhn (mod 10) check. Only the digits of `ccnumber` are
@@ -61,30 +88,12 @@ impl Operator for VerifyCC {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, i: &[u8]) -> bool {
-        let (offset, m) = match crate::candidates::first_verified(&self.re, i, cx.pcre_match_limit(), Self::luhn_verify)
-        {
-            Ok(Some(found)) => found,
-            Ok(None) => return false,
-            Err(e) => {
-                let pattern = String::from_utf8_lossy(&self.param.literal);
-                cx.regex_search_error(&pattern, e, "verifyCC");
-                return false;
-            }
-        };
-        cx.offset(offset, m.len());
-        if cx.captures() {
-            cx.set_capture(0, m);
-            crate::ms_dbg!(cx, 7, "Added VerifyCC match TX.0: {}", String::from_utf8_lossy(m));
-        }
-        crate::ms_dbg!(
-            cx,
-            9,
-            "CC# match \"{}\" at {}. [offset {}]",
-            String::from_utf8_lossy(&self.param.literal),
-            String::from_utf8_lossy(i),
-            offset
-        );
-        true
+        self.try_match(cx, i).unwrap_or(false)
+    }
+
+    /// A failed search does not match, negated or not, as in `@rx`.
+    fn evaluate_negatable(&self, negated: bool, cx: &mut dyn Context, i: &[u8]) -> bool {
+        self.try_match(cx, i).is_some_and(|matched| matched != negated)
     }
 }
 
