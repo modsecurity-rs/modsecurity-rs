@@ -591,6 +591,12 @@ mod tests {
         }
         assert_eq!(parse_tree(b"{\"a\":").unwrap_err(), "parse error: premature EOF\n");
         assert_eq!(parse_tree(b"{} x").unwrap_err(), "parse error: trailing garbage\n");
+        // What follows the value is not read as JSON: a string that never
+        // ends is refused as any other byte there.
+        for tail in ["\"", "\"x", " \"x\\", "\n\"a\":1"] {
+            let body = format!("{{\"a\":1}}{tail}");
+            assert_eq!(parse_tree(body.as_bytes()).unwrap_err(), "parse error: trailing garbage\n", "{body}");
+        }
         assert_eq!(parse_tree(b"{a}").unwrap_err(), "lexical error: invalid char in json text.\n");
         assert_eq!(parse_tree(b"\"\xff\"").unwrap_err(), "lexical error: invalid bytes in UTF8 string.\n");
         assert_eq!(parse_tree(br#""\u00e9""#).unwrap(), JsonValue::String(vec![0xc3, 0xa9]));

@@ -3021,6 +3021,17 @@ did not have.
   `xml::processor::tests::a_body_that_cannot_be_decoded_is_not_well_formed`
   (modsecurity-body).
 
+- **GHSA-9cv2-877h-9hmm, a string that never ends after the JSON value**
+  (not here). *C++ up to 3.0.18:* yajl ends the input with a space, which
+  an open string after the complete top-level value (`{"a":1}"x`) takes
+  as one more of its characters: no error, and no REQBODY_ERROR for a
+  body that is not JSON. *Here:* the JSON reader does not read what
+  follows the top-level value as JSON: any byte there that is not white
+  space is "parse error: trailing garbage". Tests:
+  `regression/request-body-parser-json-trailing-string.json` (its 8
+  cases passed before), `json::reader::tests::tree_and_errors`
+  (modsecurity-body).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
