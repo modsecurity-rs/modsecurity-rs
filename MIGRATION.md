@@ -2471,6 +2471,16 @@ did not have.
   `unit/transformation-hash-base64.json`,
   `regression/action-tnf-base64-decode.json`, `base64_decode::tests`.
 
+- **GHSA-r2fc-q8vq-3p5r, `t:cssDecode`** (here too). *Before, and C++ up
+  to 3.0.18:* only LF was a newline: a backslash before a CR, CR LF or FF
+  kept the newline, and the white space that ends a hexadecimal escape
+  took the CR of CR LF and left the LF. A browser reads `@\69<CR><LF>mport`
+  and `aler\<FF>t` as `@import` and `alert`; the rule saw them split.
+  *Now, as 3.0.19:* LF, CR, CR LF and FF are the newlines of CSS: after a
+  backslash each decodes to nothing, and CR LF after an escape is one
+  white space. Tests: `unit/transformation-css-decode.json`,
+  `css_decode::tests::every_newline_of_css`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
