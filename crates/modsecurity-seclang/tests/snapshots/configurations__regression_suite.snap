@@ -9452,6 +9452,116 @@ error @133: Invalid input: ;ARGS"
   @176..183 phase "phase:2"
   @184..188 pass "pass"
 
+## operator-inspectFile-value.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..119 Rule
+  @25..33 target ARGS key "res"
+  @34..92 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-posix-helper.sh" (quoted) param ["test-cases/data/inspectfile-posix-helper.sh"]
+  @94..98 id "id:1"
+  @99..106 phase "phase:2"
+  @107..111 pass "pass"
+  @112..118 t "t:none"
+
+## operator-inspectFile-value.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..119 Rule
+  @25..33 target ARGS key "res"
+  @34..92 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-posix-helper.sh" (quoted) param ["test-cases/data/inspectfile-posix-helper.sh"]
+  @94..98 id "id:2"
+  @99..106 phase "phase:2"
+  @107..111 pass "pass"
+  @112..118 t "t:none"
+
+## operator-inspectFile-value.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..120 Rule
+  @25..33 target ARGS key "res"
+  @34..93 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-value-attack.lua" (quoted) param ["test-cases/data/inspectfile-value-attack.lua"]
+  @95..99 id "id:3"
+  @100..107 phase "phase:2"
+  @108..112 pass "pass"
+  @113..119 t "t:none"
+
+## operator-inspectFile-value.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..120 Rule
+  @25..33 target ARGS key "res"
+  @34..93 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-value-attack.lua" (quoted) param ["test-cases/data/inspectfile-value-attack.lua"]
+  @95..99 id "id:4"
+  @100..107 phase "phase:2"
+  @108..112 pass "pass"
+  @113..119 t "t:none"
+
+## operator-inspectFile-verdict.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..121 Rule
+  @25..33 target ARGS key "res"
+  @34..94 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-verdict-helper.sh" (quoted) param ["test-cases/data/inspectfile-verdict-helper.sh"]
+  @96..100 id "id:1"
+  @101..108 phase "phase:2"
+  @109..113 pass "pass"
+  @114..120 t "t:none"
+
+## operator-inspectFile-verdict.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..121 Rule
+  @25..33 target ARGS key "res"
+  @34..94 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-verdict-helper.sh" (quoted) param ["test-cases/data/inspectfile-verdict-helper.sh"]
+  @96..100 id "id:2"
+  @101..108 phase "phase:2"
+  @109..113 pass "pass"
+  @114..120 t "t:none"
+
+## operator-inspectFile-verdict.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..121 Rule
+  @25..33 target ARGS key "res"
+  @34..94 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-verdict-helper.sh" (quoted) param ["test-cases/data/inspectfile-verdict-helper.sh"]
+  @96..100 id "id:3"
+  @101..108 phase "phase:2"
+  @109..113 pass "pass"
+  @114..120 t "t:none"
+
+## operator-inspectFile-verdict.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..121 Rule
+  @25..33 target ARGS key "res"
+  @34..94 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-verdict-helper.sh" (quoted) param ["test-cases/data/inspectfile-verdict-helper.sh"]
+  @96..100 id "id:4"
+  @101..108 phase "phase:2"
+  @109..113 pass "pass"
+  @114..120 t "t:none"
+
+## operator-inspectFile-verdict.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..121 Rule
+  @25..33 target ARGS key "res"
+  @34..94 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-verdict-helper.sh" (quoted) param ["test-cases/data/inspectfile-verdict-helper.sh"]
+  @96..100 id "id:5"
+  @101..108 phase "phase:2"
+  @109..113 pass "pass"
+  @114..120 t "t:none"
+
+## operator-inspectFile-verdict.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..121 Rule
+  @25..33 target ARGS key "res"
+  @34..94 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-verdict-helper.sh" (quoted) param ["test-cases/data/inspectfile-verdict-helper.sh"]
+  @96..100 id "id:6"
+  @101..108 phase "phase:2"
+  @109..113 pass "pass"
+  @114..120 t "t:none"
+
+## operator-inspectFile-verdict.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..122 Rule
+  @25..33 target ARGS key "res"
+  @34..95 operator @inspectFile raw "@inspectFile test-cases/data/inspectfile-not-executable.txt" (quoted) param ["test-cases/data/inspectfile-not-executable.txt"]
+  @97..101 id "id:7"
+  @102..109 phase "phase:2"
+  @110..114 pass "pass"
+  @115..121 t "t:none"
+
 ## operator-ipMatch-nul.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..35 Setting SecDebugLogLevel rest " 9" value "9" (form 0)

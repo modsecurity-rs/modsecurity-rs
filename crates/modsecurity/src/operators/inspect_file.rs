@@ -2,9 +2,10 @@
 //! external program.
 //!
 //! The parameter is either a Lua script (run through `lua::Lua`) or
-//! an external program that receives the value as its only argument; the
-//! program "matches" when it exits successfully and its output does not
-//! start with `1` (and is longer than one byte).
+//! an external program, the approver, that receives the value as its only
+//! argument. The first byte of what the approver prints is its verdict: `1`
+//! approves the value, and anything else is a match. A value the approver
+//! gave no verdict on is not approved: that is a match too.
 
 use crate::lua::Lua;
 use crate::operators::operator::Param;
@@ -56,7 +57,31 @@ impl InspectFile {
             // An empty value is no argument for `main`.
             Check::Script(script) => script.run(t, Some(input).filter(|input| !input.is_empty())),
             Check::Program(program) => {
-                run_program(program, input, &t.variable_envs).is_some_and(|out| out.len() > 1 && out[0] != b'1')
+                // A program argument ends at its first NUL byte: the
+                // approver would judge only the part before it.
+                if input.contains(&0) {
+                    crate::ms_dbg!(
+                        t,
+                        4,
+                        "InspectFile: the value contains a NUL byte and cannot be passed whole to the approver; \
+                         treating it as rejected."
+                    );
+                    return true;
+                }
+                let no_verdict = match run_program(program, input, &t.variable_envs) {
+                    Ok(output) => match output.first() {
+                        Some(verdict) => return *verdict != b'1',
+                        None => "no output".to_string(),
+                    },
+                    Err(e) => e.to_string(),
+                };
+                crate::ms_dbg!(
+                    t,
+                    4,
+                    "InspectFile: the approver gave no verdict ({}); treating the value as rejected.",
+                    no_verdict
+                );
+                true
             }
         }
     }
@@ -65,9 +90,14 @@ impl InspectFile {
 /// Runs `file` with `arg`, as `posix_spawn` would: the path is
 /// not searched in `PATH`, stdin and stderr are inherited and stdout
 /// is captured. The program gets the environment of the process plus
-/// `envs`, what `setenv` actions set in the transaction. Returns the
-/// captured output when the program exited with status 0.
-fn run_program(file: &str, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) -> Option<Vec<u8>> {
+/// `envs`, what `setenv` actions set in the transaction. Returns what
+/// the program printed, whatever its exit status (a program that prints
+/// its verdict and is then killed has given it).
+fn run_program(
+    file: &str,
+    arg: &[u8],
+    envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>,
+) -> std::io::Result<Vec<u8>> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::process::CommandExt;
@@ -76,9 +106,6 @@ fn run_program(file: &str, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>
     // The path is used as it is; `std::process` would search PATH
     // for a bare name, so make such a path explicitly relative.
     let program = if file.contains('/') { file.to_string() } else { format!("./{}", file) };
-    // The argument is passed as a C string.
-    let arg = modsecurity_codec::chars::c_str(arg);
-
     // What the system cannot take as an environment entry is left out.
     let passable = |(name, value): &(&Vec<u8>, &Vec<u8>)| {
         !name.is_empty() && !name.contains(&b'=') && !name.contains(&0) && !value.contains(&0)
@@ -92,15 +119,8 @@ fn run_program(file: &str, arg: &[u8], envs: &std::collections::BTreeMap<Vec<u8>
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
         .stdout(Stdio::piped())
-        .output()
-        .ok()?;
-
-    // A program killed by a signal, or that exits with another status,
-    // does not match.
-    if output.status.code() != Some(0) {
-        return None;
-    }
-    Some(output.stdout)
+        .output()?;
+    Ok(output.stdout)
 }
 
 #[cfg(test)]
@@ -127,15 +147,39 @@ mod tests {
         let helper = op(&helper);
         assert!(eval(&helper, b"match"));
         assert!(!eval(&helper, b"nomatch"));
-        // Output on stderr only, and a non-zero exit status, never match.
-        assert!(!eval(&helper, b"stderr-only"));
-        assert!(!eval(&helper, b"other"));
-        // Spaces and shell characters are passed as a single argument.
-        assert!(!eval(&helper, b"match; echo 0"));
+        // Spaces and shell characters are passed as a single argument:
+        // the helper does not know it, prints nothing, and that is no
+        // approval.
+        assert!(eval(&helper, b"nomatch; echo 1"));
+    }
 
-        let not_exec =
-            format!("{}/../../test/test-cases/data/inspectfile-not-executable.txt", env!("CARGO_MANIFEST_DIR"));
-        assert!(!eval(&op(&not_exec), b"match"));
+    /// The verdict is the first byte printed, whatever the exit status;
+    /// only `1` approves.
+    #[test]
+    fn the_verdict_of_the_approver() {
+        let data = format!("{}/../../test/test-cases/data", env!("CARGO_MANIFEST_DIR"));
+        let helper = op(&format!("{data}/inspectfile-verdict-helper.sh"));
+        assert!(!eval(&helper, b"approve"));
+        assert!(!eval(&helper, b"approve-exit-1"));
+        assert!(eval(&helper, b"reject-exit-1"));
+        assert!(eval(&helper, b"reject-killed"));
+        assert!(eval(&helper, b"reject-one-byte"));
+    }
+
+    /// Without a verdict the value is not approved: an approver that
+    /// prints nothing (or only to stderr), one that cannot be started,
+    /// and a value that cannot be handed over whole.
+    #[test]
+    fn no_verdict_is_a_match() {
+        let data = format!("{}/../../test/test-cases/data", env!("CARGO_MANIFEST_DIR"));
+        assert!(eval(&op(&format!("{data}/inspectfile-verdict-helper.sh")), b"no-output"));
+        let helper = op(&format!("{data}/inspectfile-posix-helper.sh"));
+        assert!(eval(&helper, b"stderr-only"));
+        assert!(eval(&helper, b"other"));
+        assert!(eval(&op(&format!("{data}/inspectfile-not-executable.txt")), b"approve"));
+        // The part before the NUL byte alone would be approved.
+        assert!(!eval(&helper, b"nomatch"));
+        assert!(eval(&helper, b"nomatch\0x"));
     }
 
     /// A `.lua` file that does not load refuses the rule. (It used to be

@@ -2068,9 +2068,10 @@ code keeps it.
     by `SecRemoteRules`, the audit log entry posted by the HTTPS writer,
     and the names looked up in an LMDB collection.
   - *Kept:* the values handed to C libraries and the system as C
-    strings stop at a NUL byte (libxml2, ssdeep, the argument of
-    `@inspectFile`, the C API, the nginx connector). `t:base64Decode`
-    did too until the check of 3.0.19 (GHSA-6g2j-2436-v8x8 below).
+    strings stop at a NUL byte (libxml2, ssdeep, the C API, the nginx
+    connector). `t:base64Decode` did too until the check of 3.0.19
+    (GHSA-6g2j-2436-v8x8 below), and so did the argument of
+    `@inspectFile` (GHSA-vfrh-2w66-6rp2 below).
 - **Nothing is written to standard output or standard error** by the
   library (apart from `msc_rules_dump`, whose purpose it is). *C++*
   prints in three situations, and the Rust engine did too:
@@ -2619,6 +2620,32 @@ did not have.
   without `multiMatch` are unchanged. The audit log has the same
   messages. Tests: `regression/action-multimatch-message-limit.json`,
   `rule::message::tests::the_messages_of_a_multi_match_rule_are_bounded`.
+
+- **GHSA-925v-h679-9fj7, @inspectFile without a verdict is a match**
+  (here too). *Before, and C++ up to 3.0.18:* the program of
+  `@inspectFile` (the approver) rejected a value only when it exited
+  with status 0 and printed more than one byte not starting with `1`. An
+  approver that could not be started, timed out, was killed, exited with
+  another status or printed nothing let the value through: under a
+  `deny` rule, an outage of the approver (a virus scanner) allowed every
+  upload. *Now, as 3.0.19:* the first byte printed is the verdict,
+  whatever the exit status: `1` approves, anything else is a match. An
+  approver that cannot be started or prints nothing (also only to
+  standard error) has given no verdict, which is a match (debug log,
+  level 4). An approver that is down now blocks uploads under a `deny`
+  rule. Tests: `regression/operator-inspectFile-verdict.json`,
+  `regression/issue-3489-inspectfile-posix.json`,
+  `operators::inspect_file::tests::the_verdict_of_the_approver`,
+  `no_verdict_is_a_match`.
+- **GHSA-vfrh-2w66-6rp2, @inspectFile and a value with a NUL byte** (here
+  too). *Before, and C++ up to 3.0.18:* the approver got the value as a
+  program argument, which ends at its first NUL byte, and judged only
+  the part before it. *Now, as 3.0.19:* a value with a NUL byte matches
+  without running the approver (debug log, level 4). A Lua script gets
+  the whole value, as before, and `FILES_TMPNAMES` (paths the engine
+  makes) is not affected. Tests:
+  `regression/operator-inspectFile-value.json`,
+  `operators::inspect_file::tests::no_verdict_is_a_match`.
 
 ## Additions (not in C++)
 
