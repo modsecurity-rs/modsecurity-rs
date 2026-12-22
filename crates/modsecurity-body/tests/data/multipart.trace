@@ -1388,6 +1388,7 @@ debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="a"
 add MultipartName a = a @45+1
 debug[9] Multipart: Content-Disposition name: a.
 debug[9] Multipart: Added data to variable: --other
+debug[3] Multipart: Invalid part (boundary inside a line).
 debug[9] Multipart: Added data to variable: 
 text --XyZ inside
 debug[9] Multipart: Added data to variable: 
@@ -1413,9 +1414,10 @@ set MultipartLfLine = 0
 set MultipartCrlfLfLines = 0
 set MultipartMissingSemicolon = 0
 set MultipartInvalidQuoting = 0
-set MultipartInvalidPart = 0
+set MultipartInvalidPart = 1
+debug[4] Multipart: Warning: invalid part parsing.
 set MultipartInvalidHeaderFolding = 0
-set MultipartStrictError = 0
+set MultipartStrictError = 1
 debug[4] Adding request argument (BODY): name "a", value "--other
 text --XyZ inside
 --Xy"

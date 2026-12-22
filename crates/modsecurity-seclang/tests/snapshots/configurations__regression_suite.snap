@@ -12263,6 +12263,138 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @254..289 msg: ["Failed to parse request body."]
   @290..320 logdata: [%{reqbody_error_msg}@299..319]
 
+## request-body-parser-multipart-boundary-in-line.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..116 Rule
+  @49..77 target MULTIPART_UNMATCHED_BOUNDARY
+  @78..85 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @87..91 id "id:1"
+  @92..99 phase "phase:2"
+  @100..104 deny "deny"
+  @105..115 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..116 Rule
+  @49..77 target MULTIPART_UNMATCHED_BOUNDARY
+  @78..85 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @87..91 id "id:1"
+  @92..99 phase "phase:2"
+  @100..104 deny "deny"
+  @105..115 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..111 Rule
+  @49..71 target MULTIPART_STRICT_ERROR
+  @72..80 operator ! @eq raw "@eq 0" (quoted) param ["0"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:2"
+  @95..99 deny "deny"
+  @100..110 status "status:403"
+
+## request-body-parser-multipart-boundary-in-line.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..40 Setting SecRequestBodyAccess rest " On" word "On"
+@41..116 Rule
+  @49..77 target MULTIPART_UNMATCHED_BOUNDARY
+  @78..85 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @87..91 id "id:1"
+  @92..99 phase "phase:2"
+  @100..104 deny "deny"
+  @105..115 status "status:403"
+
 ## request-body-parser-multipart-crlf.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..40 Setting SecRequestBodyAccess rest " On" word "On"

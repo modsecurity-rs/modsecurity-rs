@@ -3183,6 +3183,32 @@ did not have.
   (4 cases failed); `a_short_line_of_dashes_looks_like_a_boundary` (crate
   `modsecurity-body`, `tests/multipart.rs`).
 
+- **GHSA-2292-qq94-gv8r, the multipart boundary inside a line** (here
+  too). *Before, and C++ up to 3.0.18:* `--` and the boundary inside a
+  line were looked for in the first 4,096 bytes of the line only (the
+  first piece the parser reads of it), and finding them set
+  `MULTIPART_UNMATCHED_BOUNDARY` and nothing else. A file part with a
+  line of 4,100 bytes that ends with `--boundary`, followed by the
+  headers and the value of a form field, was one file here; a server
+  that does not ask for a line break before a boundary reads the form
+  field, which no rule had seen, and no variable said so. *Now, as
+  3.0.19:* the body is searched whole, so a line of any length is, also
+  where it is cut into pieces; `--` and the boundary inside a line (not
+  at its start) set `MULTIPART_INVALID_PART` and `MULTIPART_STRICT_ERROR`
+  (rule 200003 answers 400) and count for `MULTIPART_UNMATCHED_BOUNDARY`
+  as before, in the data of a part, in a part header and before the
+  first boundary. **A file that has `--` and the boundary of its own
+  request in the middle of a line is refused now**; with the boundaries
+  browsers write that does not happen by chance, with a boundary of one
+  or two characters it does. A line that starts with `--` and the
+  boundary is judged as a boundary line, as before. The search is one
+  pass over the body (`memchr::memmem`, from one occurrence to the next)
+  where each line had its own; the pieces after the first 4,096 bytes of
+  a long line are searched now, which they were not. Tests:
+  `regression/request-body-parser-multipart-boundary-in-line.json` (9
+  cases failed); `the_boundary_inside_a_line_is_an_invalid_part` (crate
+  `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

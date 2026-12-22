@@ -432,3 +432,55 @@ fn a_short_line_of_dashes_looks_like_a_boundary() {
     assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0");
     assert_eq!(values(&cx, Entries::FilesSizes), ["13"]);
 }
+
+/// `--` and the boundary inside a line, wherever in the line: a server
+/// that does not ask for a line break before a boundary ends the part
+/// there. The part is invalid, and the line counts as an unmatched
+/// boundary. A line is searched whole, however long it is.
+#[test]
+fn the_boundary_inside_a_line_is_an_invalid_part() {
+    let file = "--XyZ\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x\"\r\n\r\n";
+    let hidden = "\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n1\r\n--XyZ--\r\n";
+    let flags = |body: &str| {
+        let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
+        let text = |flag_: Flag| String::from_utf8_lossy(flag(&cx, flag_)).into_owned();
+        let logged = cx.text().contains("debug[3] Multipart: Invalid part (boundary inside a line).");
+        assert_eq!(logged, text(Flag::MultipartInvalidPart) == "1");
+        (text(Flag::MultipartInvalidPart), text(Flag::MultipartUnmatchedBoundary))
+    };
+    let found_in_a_part = ("1".to_string(), "2".to_string());
+
+    // After any number of bytes of the line: within the first piece the
+    // parser looks at, at the end of it, across two pieces, and further.
+    for before in [1, 100, 4086, 4087, 4090, 4093, 4094, 4095, 4096, 4097, 8200, 20000] {
+        let body = format!("{file}{}--XyZ{hidden}", "x".repeat(before));
+        assert_eq!(flags(&body), found_in_a_part, "after {before} bytes");
+    }
+    // In a line that starts with `--`, in a form field, in a part header.
+    assert_eq!(flags(&format!("{file}--zz--XyZ{hidden}")), found_in_a_part);
+    let field = "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n";
+    assert_eq!(flags(&format!("{field}\r\n{}--XyZ{hidden}", "y".repeat(5000))), found_in_a_part);
+    assert_eq!(flags(&format!("{field}X-Note: a--XyZ\r\n\r\n1\r\n--XyZ--\r\n")), found_in_a_part);
+    // Before the first boundary.
+    let preamble = format!("{}--XyZ\r\n{field}\r\n1\r\n--XyZ--\r\n", "p".repeat(5000));
+    assert_eq!(flags(&preamble), ("1".to_string(), "1".to_string()));
+
+    // Not the boundary: a part of it, at the end of a long line and at
+    // the end of a piece, and another one.
+    let not_found = ("0".to_string(), "0".to_string());
+    for line in [format!("{}--Xy", "x".repeat(5000)), format!("{}--Xy", "x".repeat(4092)), "a--XyY".to_string()] {
+        assert_eq!(flags(&format!("{file}{line}\r\n--XyZ--\r\n")), not_found, "{}", &line[line.len() - 8..]);
+    }
+
+    // A boundary line is not a line with the boundary inside it, also
+    // when the boundary is in it twice (the boundary `-`, whose final line
+    // is five dashes).
+    let cx = parse(
+        b"multipart/form-data; boundary=-",
+        b"---\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n-----\r\n",
+        Uploads::default(),
+        false,
+    );
+    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartStrictError)), (None, &b"0"[..]));
+    assert_eq!(values(&cx, Entries::Args), ["b"]);
+}

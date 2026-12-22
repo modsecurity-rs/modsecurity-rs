@@ -28,7 +28,7 @@
 
 use std::ops::Range;
 
-use modsecurity_codec::chars::{find, is_space};
+use modsecurity_codec::chars::{find, find_from, is_space};
 use modsecurity_codec::errno::io_reason;
 use modsecurity_types::{DebugSink, ms_dbg};
 
@@ -317,6 +317,11 @@ struct Parser<'b> {
     delimiter: Vec<u8>,
     /// How many boundary lines were found.
     boundary_count: usize,
+    /// Where `--` and the boundary are next in the body, from the piece
+    /// being looked at on. The body is searched once, from one of them
+    /// to the next, so a line of any length is searched whole, also
+    /// where it is cut into pieces.
+    next_delimiter: Option<usize>,
 
     /// Whether the piece being looked at starts where a line starts.
     at_line_start: bool,
@@ -349,6 +354,7 @@ impl<'b> Parser<'b> {
             boundary: Vec::new(),
             delimiter: Vec::new(),
             boundary_count: 0,
+            next_delimiter: None,
             at_line_start: true,
             after_bare_lf: false,
             part: None,
@@ -419,12 +425,14 @@ impl<'b> Parser<'b> {
     /// refused as a header, and ends the body all the same).
     fn process(&mut self, cx: &mut dyn Context) -> &'b [u8] {
         let body = self.body;
+        self.next_delimiter = find(body, &self.delimiter);
         let mut at = 0;
         loop {
             let Some((piece, full)) = next_piece(&body[at..]) else {
                 return &body[at..];
             };
-            match self.process_piece(cx, piece, at, full) {
+            let delimiter_inside_line = self.delimiter_inside_line(at, at + piece.len());
+            match self.process_piece(cx, piece, at, full, delimiter_inside_line) {
                 Ok(()) => {}
                 Err(Refused::Boundary) => return b"",
                 Err(Refused::PartLine) => return without_line_break(piece),
@@ -441,12 +449,45 @@ impl<'b> Parser<'b> {
         }
     }
 
+    /// Whether `--` and the boundary start in the piece at `at..end`
+    /// somewhere that is not the start of a line. Goes over the ones that
+    /// start in the piece.
+    ///
+    /// One at the start of a line is for [`Self::boundary_line`] to
+    /// judge, and the search goes on after it: one that overlaps it
+    /// (the boundary `-` in its own final line, `-----`) is not looked
+    /// for.
+    fn delimiter_inside_line(&mut self, at: usize, end: usize) -> bool {
+        let mut inside_line = false;
+        while let Some(found) = self.next_delimiter.filter(|&found| found < end) {
+            inside_line |= found > at || !self.at_line_start;
+            self.next_delimiter = find_from(self.body, &self.delimiter, found + self.delimiter.len());
+        }
+        inside_line
+    }
+
     /// Handles `piece`, which is at `at` in the body: a line, or `full`
     /// without the end of one. It is a boundary, or a header line or data
-    /// of the part being read.
-    fn process_piece(&mut self, cx: &mut dyn Context, piece: &[u8], at: usize, full: bool) -> Result<(), Refused> {
+    /// of the part being read. `delimiter_inside_line`: `--` and the
+    /// boundary start in it, not at the start of a line.
+    fn process_piece(
+        &mut self,
+        cx: &mut dyn Context,
+        piece: &[u8],
+        at: usize,
+        full: bool,
+        delimiter_inside_line: bool,
+    ) -> Result<(), Refused> {
         if self.at_line_start && self.boundary_line(cx, piece)? {
             return Ok(());
+        }
+
+        // A server that does not ask for a line break before a boundary
+        // ends the part there, and reads what follows as another part.
+        if delimiter_inside_line {
+            self.unmatched_boundary_seen();
+            self.flags.invalid_part = true;
+            ms_dbg!(cx, 3, "Multipart: Invalid part (boundary inside a line).");
         }
 
         let Some(mut part) = self.part.take() else {
@@ -487,11 +528,6 @@ impl<'b> Parser<'b> {
         // starts with `--`, however short: `--` alone is one that is not
         // this body's.
         if !line.starts_with(b"--") {
-            // We do not think so. Look into the line to see if there's
-            // anything there that resembles a boundary.
-            if find(line, &self.delimiter).is_some() {
-                self.unmatched_boundary_seen();
-            }
             return Ok(false);
         }
 
