@@ -1081,6 +1081,21 @@ def post_action_cases(run, has_access_module):
         run.denied("pa-okfirst: denied by a query argument", get("pa-okfirst", "x", token, "&attack=p1"), token)
 
 
+def page_body_cases(run):
+    """The `error_page` of an intervention is a request for the page: the
+    backend that serves it does not get the body of the request that was
+    denied, which the rules refused or never saw."""
+    for name, headers, body in (
+        ("denied in phase 1, its body unread", [("X-Attack", "p1")], "a=1&id={}"),
+        ("denied in phase 2 by its body", [], "attack=p2&id={}"),
+    ):
+        token, in_body = run.token(), run.token()
+        response = Response(exchange(run.port, post("ep403-uri", "x", token, body.format(in_body).encode(), headers)))
+        page, leaked = run.seen(token), run.seen(in_body)
+        ok = response.status == 403 and page == ["GET /plain/ep403-page"] and not leaked
+        run.report(f"ep403-uri: {name}, the page without the body", ok, f"status {response.status}, the backend got {page} and, of the body, {leaked}")
+
+
 def main():
     if sys.argv[1] == "backend":
         Server(("127.0.0.1", int(sys.argv[2])), Backend).serve_forever()
@@ -1096,6 +1111,7 @@ def main():
     after_the_end_cases(run)
     captures_cases(run)
     post_action_cases(run, "has-access-module" in sys.argv[4:])
+    page_body_cases(run)
     stale = sorted(set(KNOWN) - run.known_seen)
     for name in stale:
         print(f"FAIL   {name}: listed as known to fail, but no check has this name")

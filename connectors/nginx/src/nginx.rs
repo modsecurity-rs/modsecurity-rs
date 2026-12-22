@@ -30,10 +30,10 @@ use nginx_sys::{
     NGX_HTTP_VERSION_30, NGX_OK, ngx_alloc_chain_link, ngx_buf_t, ngx_cached_http_time, ngx_chain_t,
     ngx_connection_local_sockaddr, ngx_http_clean_header, ngx_http_client_body_handler_pt, ngx_http_complex_value,
     ngx_http_complex_value_t, ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases,
-    ngx_http_core_srv_conf_t, ngx_http_filter_finalize_request, ngx_http_max_module, ngx_http_read_client_request_body,
-    ngx_http_request_t, ngx_http_special_response_handler, ngx_http_time, ngx_http_variable_value_t, ngx_inet_get_port,
-    ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_module_t, ngx_pcalloc, ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t,
-    ngx_table_elt_t, ngx_uint_t,
+    ngx_http_core_srv_conf_t, ngx_http_discard_request_body, ngx_http_filter_finalize_request, ngx_http_max_module,
+    ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_special_response_handler, ngx_http_time,
+    ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_module_t, ngx_pcalloc,
+    ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -635,6 +635,32 @@ impl<'r> Request<'r> {
             (*r).set_keepalive(0);
             (*r).set_lingering_close(1);
             true
+        }
+    }
+
+    /// Drops the body of the request, for the location nginx now sends
+    /// the request to: what nginx has read of it is forgotten, and what it
+    /// has not read is read and discarded, as nginx does for a request
+    /// it answers itself.
+    pub fn drop_body(&self) {
+        // SAFETY: reads and writes of a valid request, in a phase handler
+        // (where nginx's content handlers discard a body too). The
+        // buffers and the file of a body that was read stay the pool's.
+        unsafe {
+            let r = self.as_ptr();
+            let body = (*r).request_body;
+            if body.is_null() {
+                if ngx_http_discard_request_body(r) != NGX_OK as ngx_int_t {
+                    (*r).set_keepalive(0);
+                }
+                return;
+            }
+            (*body).bufs = ptr::null_mut();
+            (*body).temp_file = ptr::null_mut();
+            let headers = ptr::addr_of_mut!((*r).headers_in);
+            (*headers).content_length = ptr::null_mut();
+            (*headers).content_length_n = -1;
+            (*headers).set_chunked(0);
         }
     }
 

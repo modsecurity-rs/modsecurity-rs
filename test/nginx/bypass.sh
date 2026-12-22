@@ -294,6 +294,8 @@ http {
         location ~ ^/txid-nogroup/(\w+)\$ { modsecurity_transaction_id \$bypass_id_nogroup; proxy_pass http://be/cap/\$1\$is_args\$args; }
         location ~ ^/txid-group/(\w+)\$ { modsecurity_transaction_id \$bypass_id_group; proxy_pass http://be/cap/\$1\$is_args\$args; }
         location ~ ^/txvar-group/(\w+)\$ { modsecurity_tx_var rid \$bypass_id_group; proxy_pass http://be/cap/\$1\$is_args\$args; }
+        # The page of an intervention that a backend serves.
+        location /ep403-uri/ { error_page 403 /plain/ep403-page; proxy_pass http://be; }
         location /static/ { sendfile off; }
         location /static-sendfile/ { sendfile on; alias $work/html/static/; }
         location /static-aio/ { aio threads; sendfile off; alias $work/html/static/; }

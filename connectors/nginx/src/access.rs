@@ -168,6 +168,15 @@ fn before_body(request: &Request<'_>, ctx: &mut Ctx, new: Option<bool>) -> Next 
         return Next::Return(NGX_HTTP_FORBIDDEN as ngx_int_t);
     }
 
+    // A request the transaction ended is here again when nginx serves the
+    // `error_page` of its status from a location: a request for the page.
+    // Its body is not part of that: the rules refused it, or never saw it
+    // (a deny of phase 1), and a location that passes the page on to a
+    // backend would send it along. (It did.)
+    if ctx.ended.is_some() {
+        request.drop_body();
+    }
+
     match next_step(ctx) {
         // A body nginx refused before this handler ran is not read by the
         // length nginx did not accept: phase 2 runs without it.

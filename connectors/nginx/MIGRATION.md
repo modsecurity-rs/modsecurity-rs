@@ -642,6 +642,19 @@ fixed:
   phase 2", "pa-off: denied by its body", "pa-okfirst: denied by a query
   argument".
 
+- **The page of an intervention is not given the body of the request**
+  (part of GHSA-9mwg-4g8r-7jrf). *C module up to 1.0.5, and before:*
+  with `error_page 403 /page` and a location for `/page` that passes it
+  to a backend, nginx sends the request there as a `GET` with the body
+  it came with: the body the rules of phase 2 refused, or, after a deny
+  of phase 1, a body they never saw. *Now:* when a request the
+  transaction ended comes to the access phase again, its body is
+  dropped: one nginx has read is forgotten, and one it has not is read
+  and discarded (`ngx_http_discard_request_body`, as nginx does for a
+  request it answers itself; over HTTP/2 the stream skips it). The
+  backend of the page gets the request line and the headers. Tests:
+  "ep403-uri: ..., the page without the body" (2 cases).
+
 ### A response whose body the rules inspect is held until they have (2026-12-11)
 
 *C module, and before:* the response body was passed on as it arrived,
