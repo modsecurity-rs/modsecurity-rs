@@ -2717,6 +2717,19 @@ did not have.
   `rules_set::tests::a_later_load_replaces_the_settings_of_an_earlier_one`,
   `rules_set::phases::tests::a_duplicated_id_appends_nothing`.
 
+- **GHSA-gp35-rwgg-2p8w, the lock of a shared log file** (here in part).
+  *C++ up to 3.0.18:* a record of the serial audit log, an index line of
+  the concurrent one and a debug log line were written under an `fcntl`
+  lock only. That lock belongs to the process, so two threads of one
+  process wrote at the same time, and a wait for the lock that a signal
+  interrupted was given up: in both cases a long record could be torn by
+  another one. *Here, before:* the threads of a process were already kept
+  apart by a mutex of the file, but an interrupted wait was given up as
+  in C++. *Now, as 3.0.19:* the wait is started again. Test (the threads):
+  `utils::shared_files::tests::records_of_two_threads_are_not_mixed`. The
+  interrupted wait has no test: it needs a signal handler, which the
+  engine crate cannot install (no `unsafe`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

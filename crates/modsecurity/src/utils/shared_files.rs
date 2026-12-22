@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use crate::utils::system::io_reason;
 use rustix::fs::{FlockOperation, fcntl_lock};
+use rustix::io::retry_on_intr;
 
 /// A file open for appending, shared by the handles to it.
 #[derive(Debug)]
@@ -35,13 +36,14 @@ fn registry() -> MutexGuard<'static, HashMap<String, Weak<SharedFile>>> {
     FILES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// An exclusive `fcntl` lock on a whole file, released on drop. Errors
-/// are ignored.
+/// An exclusive `fcntl` lock on a whole file, released on drop. A wait
+/// that a signal interrupts is started again; other errors are ignored
+/// (the record is written without the lock).
 struct FileLock<'f>(&'f File);
 
 impl<'f> FileLock<'f> {
     fn exclusive(file: &'f File) -> Self {
-        let _ = fcntl_lock(file, FlockOperation::LockExclusive);
+        let _ = retry_on_intr(|| fcntl_lock(file, FlockOperation::LockExclusive));
         FileLock(file)
     }
 }
@@ -159,6 +161,54 @@ mod tests {
             SharedFile::open(missing).unwrap_err(),
             format!("Failed to open file: {missing}: No such file or directory")
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Two threads write records longer than a pipe holds to a FIFO that
+    /// is read slowly: each write takes several system calls, and the
+    /// records still arrive whole.
+    #[test]
+    fn records_of_two_threads_are_not_mixed() {
+        use rustix::fs::{CWD, Mode, mkfifoat};
+        use std::io::Read;
+
+        const RECORD: usize = 200_000;
+        const RECORDS: usize = 4;
+        let dir = std::env::temp_dir().join(format!("msrs-shared-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("log.fifo");
+        mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
+
+        let reader = std::thread::spawn({
+            let path = path.clone();
+            move || {
+                let mut fifo = File::open(path).unwrap();
+                let mut read = Vec::new();
+                let mut chunk = [0; 4096];
+                while read.len() < 2 * RECORDS * RECORD {
+                    let n = fifo.read(&mut chunk).unwrap();
+                    assert_ne!(n, 0, "the writers closed the FIFO early");
+                    read.extend_from_slice(&chunk[..n]);
+                    std::thread::yield_now();
+                }
+                read
+            }
+        });
+        // Opening a FIFO for writing waits for the reader.
+        let log = SharedFile::open(path.to_str().unwrap()).unwrap();
+        let writers = (*b"ab").map(|byte| {
+            let log = log.clone();
+            std::thread::spawn(move || {
+                for _ in 0..RECORDS {
+                    log.write(&vec![byte; RECORD]).unwrap();
+                }
+            })
+        });
+        let read = reader.join().unwrap();
+        writers.into_iter().for_each(|w| w.join().unwrap());
+        for record in read.chunks(RECORD) {
+            assert!(record.iter().all(|&b| b == record[0]), "a record has bytes of both threads");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
