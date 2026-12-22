@@ -1889,6 +1889,54 @@ error @133: Invalid input: ;ARGS"
   @165..176 t "t:lowercase"
   @177..183 t "t:none"
 
+## action-tnf-base64-decode-ext.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..110 Rule
+  @25..34 target ARGS key "data"
+  @35..54 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @56..60 id "id:1"
+  @61..68 phase "phase:2"
+  @69..73 deny "deny"
+  @74..84 status "status:403"
+  @85..91 t "t:none"
+  @92..109 t "t:base64DecodeExt"
+
+## action-tnf-base64-decode-ext.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..110 Rule
+  @25..34 target ARGS key "data"
+  @35..54 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @56..60 id "id:2"
+  @61..68 phase "phase:2"
+  @69..73 deny "deny"
+  @74..84 status "status:403"
+  @85..91 t "t:none"
+  @92..109 t "t:base64DecodeExt"
+
+## action-tnf-base64-decode-ext.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..110 Rule
+  @25..34 target ARGS key "data"
+  @35..54 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @56..60 id "id:3"
+  @61..68 phase "phase:2"
+  @69..73 deny "deny"
+  @74..84 status "status:403"
+  @85..91 t "t:none"
+  @92..109 t "t:base64DecodeExt"
+
+## action-tnf-base64-decode-ext.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..110 Rule
+  @25..34 target ARGS key "data"
+  @35..54 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @56..60 id "id:4"
+  @61..68 phase "phase:2"
+  @69..73 deny "deny"
+  @74..84 status "status:403"
+  @85..91 t "t:none"
+  @92..109 t "t:base64DecodeExt"
+
 ## action-tnf-base64.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..79 Rule

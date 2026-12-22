@@ -2434,6 +2434,22 @@ regression tests and 87 unit tests failed here before the changes below.
 Each entry says what was the same here and is fixed, or what this code
 did not have.
 
+- **GHSA-wwwj-74pc-mqg6, `t:base64DecodeExt`** (here too). *Before,
+  and C++ up to 3.0.18:* a `=` after the first digit of a group of four,
+  or a value that ends with a lone digit and a `=` or a `9`, emptied the
+  decoded value: `PHNjc=mlwdD4=` gave nothing, and a decoder that skips
+  what is not a digit (PHP's `base64_decode`) reads `<script>` in it.
+  *Now, as 3.0.19:* the digits of the value, of the standard and of the
+  URL-safe alphabet, are decoded as one stream, and every other byte is
+  skipped wherever it is, `=` too; one digit left at the end gives
+  nothing, two give a byte, three give two. A well-formed value decodes
+  as before. The file `base64DecodeExt.json` of
+  `secrules-language-tests` expects the empty value for one such input;
+  libmodsecurity no longer runs that file, and neither do the runners
+  here. Tests: `unit/transformation-base64DecodeExt.json`,
+  `regression/action-tnf-base64-decode-ext.json`,
+  `base64_decode_ext::tests`, `base64::tests::forgiven_decode`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

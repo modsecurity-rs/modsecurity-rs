@@ -104,6 +104,10 @@ fn expected_to_fail(t: &UnitTest) -> bool {
     t.ty == "tfn" && t.name.eq_ignore_ascii_case("phpArgsNames") && t.output != t.input
 }
 
+/// The files of `secrules-language-tests` that libmodsecurity no longer
+/// runs (since 3.0.19): its cases in `test-cases/unit` replace them.
+const SUPERSEDED: &[&str] = &["secrules-language-tests/transformations/base64DecodeExt.json"];
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
     let resources = resources();
@@ -111,8 +115,8 @@ fn main() {
     if paths.is_empty() {
         paths.push(DEFAULT_TEST_PATH.to_string());
         paths.push("test-cases/secrules-language-tests/transformations".to_string());
-        // The cases of this repository and of libmodsecurity 3.0.18 in the
-        // same format.
+        // The cases of this repository and of libmodsecurity in the same
+        // format.
         paths.push("test-cases/unit".to_string());
     }
 
@@ -127,6 +131,7 @@ fn main() {
 
     for path in &paths {
         let mut files = load_tests(path);
+        files.retain(|(name, _)| !SUPERSEDED.iter().any(|superseded| name.ends_with(superseded)));
         files.sort_by(|a, b| a.0.cmp(&b.0));
         for (filename, tests) in files {
             let mut file_failed = 0;

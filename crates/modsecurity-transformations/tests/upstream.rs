@@ -15,8 +15,14 @@ mod vectors;
 
 /// Transformations without vectors upstream: the crate's unit tests cover
 /// them (`simple_kinds` in `lib.rs`; `digest.rs` for `t:sha256`, which
-/// upstream does not have).
-const WITHOUT_VECTORS: &[Transformation] = &[Transformation::None, Transformation::Sha256, Transformation::UpperCase];
+/// upstream does not have; the files of [`SUPERSEDED`]).
+const WITHOUT_VECTORS: &[Transformation] =
+    &[Transformation::None, Transformation::Sha256, Transformation::UpperCase, Transformation::Base64DecodeExt];
+
+/// The files that libmodsecurity no longer runs (since 3.0.19): its cases
+/// in `test/test-cases/unit`, which the engine's `unit_tests` runs,
+/// replace them.
+const SUPERSEDED: &[&str] = &["base64DecodeExt.json"];
 
 /// The vectors of a transformation that is not one of this crate's
 /// (libmodsecurity does not have it either).
@@ -30,6 +36,9 @@ fn upstream_vectors() {
     let mut failures = Vec::new();
     let mut count = 0;
     for (file, i, vector) in vectors::read("transformations") {
+        if SUPERSEDED.contains(&file.as_str()) {
+            continue;
+        }
         assert_eq!(vectors::text(&vector, "type"), b"tfn", "{file} #{i}");
         let name = String::from_utf8(vectors::text(&vector, "name")).unwrap();
         if name == NOT_HERE {

@@ -7,8 +7,8 @@
 //! validated, ...) are observable through `t:base64Decode`, the tests of
 //! the original ModSecurity depend on them, and the `base64` crate decides
 //! otherwise, so it is written out here (`mbedtls_decode`, after mbedtls
-//! `base64.c`). The forgiving decoder ([`decode_forgiven`]) is
-//! ModSecurity's own algorithm.
+//! `base64.c`). The forgiving decoder ([`decode_forgiven`]) skips what
+//! is not a digit.
 
 /// `mbedtls_ct_base64_dec_value`: the value of a base64 digit.
 #[inline]
@@ -121,15 +121,10 @@ pub fn decode_into(data: &[u8], out: &mut Vec<u8>) -> bool {
     mbedtls_decode(data, out).is_some()
 }
 
-/// Lenient decoding (`t:base64DecodeExt`): bytes that are not digits
-/// (of the standard or the URL-safe alphabet) are skipped, and so is
-/// padding. Invalid input decodes to an empty value: a `=` after a
-/// lone digit of a group (unless another `=` follows it), or a value
-/// that ends with one.
-///
-/// A final `9` counts as a final `=`: the original algorithm compares
-/// the decoded value of the last digit (61 for `9`) with the code of
-/// `=` (61).
+/// Lenient decoding (`t:base64DecodeExt`): the digits of `data`, of the
+/// standard or of the URL-safe alphabet, are decoded as one stream, and
+/// every other byte is skipped wherever it is, `=` too. Two digits left at
+/// the end give one byte, three give two, and one gives nothing.
 pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     decode_forgiven_into(data, &mut out);
@@ -138,43 +133,22 @@ pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
 
 /// [`decode_forgiven`] into `out`, which is cleared first.
 pub fn decode_forgiven_into(data: &[u8], out: &mut Vec<u8>) {
-    const PAD: u8 = b'=';
     out.clear();
     out.reserve(data.len() / 4 * 3 + 2);
+    // The last digits read, 6 bits each; a full group of 4 is written out.
+    let mut group: u32 = 0;
     let mut digits = 0usize;
-    // The high bits of the byte being decoded.
-    let mut partial = 0u8;
-    let mut ends_with_padding = false;
-    for (pos, &c) in data.iter().enumerate() {
-        if c == PAD {
-            if digits % 4 == 1 && data.get(pos + 1) != Some(&PAD) {
-                out.clear();
-                return;
-            }
-            ends_with_padding = true;
-            continue;
-        }
-        let Some(value) = forgiving_digit(c) else {
-            ends_with_padding = false;
-            continue;
-        };
-        ends_with_padding = value == PAD;
-        match digits % 4 {
-            0 => partial = value << 2,
-            1 => {
-                out.push(partial | value >> 4);
-                partial = (value & 0x0f) << 4;
-            }
-            2 => {
-                out.push(partial | value >> 2);
-                partial = (value & 0x03) << 6;
-            }
-            _ => out.push(partial | value),
-        }
+    for value in data.iter().filter_map(|&c| forgiving_digit(c)) {
+        group = group << 6 | u32::from(value);
         digits += 1;
+        if digits.is_multiple_of(4) {
+            out.extend_from_slice(&group.to_be_bytes()[1..]);
+        }
     }
-    if ends_with_padding && digits % 4 == 1 {
-        out.clear();
+    match digits % 4 {
+        2 => out.push((group << 12).to_be_bytes()[1]),
+        3 => out.extend_from_slice(&(group << 6).to_be_bytes()[1..3]),
+        _ => {}
     }
 }
 
@@ -219,11 +193,17 @@ mod tests {
         assert_eq!(decode_forgiven(b"Zm9vYg"), b"foob");
         assert_eq!(decode_forgiven(b"Zm9v.YmFy"), b"foobar");
         assert_eq!(decode_forgiven(b"-_8="), b"\xfb\xff");
-        // a lone digit followed by padding is invalid -> empty
-        assert_eq!(decode_forgiven(b"Zm9vY="), b"");
         assert_eq!(decode_forgiven(b""), b"");
-        // A final 9 is taken as padding.
-        assert_eq!(decode_forgiven(b"Zm9v9"), b"");
+        // A `=` is skipped wherever it is: it does not end the value, and
+        // it does not empty it.
+        assert_eq!(decode_forgiven(b"Zm9vY="), b"foo");
+        assert_eq!(decode_forgiven(b"Z=m9v=YmFy=="), b"foobar");
+        // A final 9 is a digit as any other.
+        assert_eq!(decode_forgiven(b"Zm9v9"), b"foo");
         assert_eq!(decode_forgiven(b"Zm9vA9"), b"foo\x03");
+        // One digit left gives nothing, two a byte, three two bytes.
+        assert_eq!(decode_forgiven(b"Zm9vY"), b"foo");
+        assert_eq!(decode_forgiven(b"Zm9vYm"), b"foob");
+        assert_eq!(decode_forgiven(b"Zm9vYmF"), b"fooba");
     }
 }
