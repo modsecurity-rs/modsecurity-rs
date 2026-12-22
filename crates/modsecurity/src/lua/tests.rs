@@ -201,7 +201,9 @@ fn setvar_and_getvar() {
 /// The expected lines are the debug log of libmodsecurity 3.0.17 for
 /// the same script, but for `m.setvar`, which logs its mistakes as the
 /// library does after 3.0.17 (a value that is not a string was a Lua
-/// error, an unknown collection was silent).
+/// error, an unknown collection was silent), and for `m.getvar`, which
+/// gives nil for a variable without a value since 3.0.19 (it gave no
+/// result).
 #[test]
 fn callback_errors_match_cpp() {
     let ms = ModSecurity::new();
@@ -232,7 +234,7 @@ end
     let got = log.text().clone();
     assert!(ret, "{}", got);
     let expected = format!(
-        "[1] count=0 modsec=luaL_msc
+        "[1] count=1 modsec=luaL_msc
 [8] m.setvar: Failed m.setvar function must have 2 arguments
 [8] m.setvar: Failed m.setvar arguments must be strings
 [8] m.setvar: Unknown collection: nosuch.
@@ -244,6 +246,35 @@ end
 "
     );
     assert!(got.contains(&expected), "{}", got);
+}
+
+/// The strings of a script are taken with their length: a value is
+/// stored with its NUL bytes, a name with one is refused (and not stored
+/// under the name that ends there), and a returned string that starts
+/// with one is a match. A variable without a value is nil.
+#[test]
+fn strings_with_a_nul_byte_and_no_value() {
+    let ms = ModSecurity::new();
+    let (rules, log) = rules_with_log();
+    let rules = rules.build();
+    let mut t = Transaction::new(&ms, &rules, None);
+    let p = temp_script(
+        "nul.lua",
+        r#"function main()
+  m.setvar('tx.whole', 'x <script')
+  m.setvar('tx.nul name', 'x')
+  m.log(1, "absent: " .. type(m.getvar('tx.nothere')) .. ", " .. tostring(tonumber(m.getvar('tx.nothere')) or 0))
+  return ' attack'
+end
+"#,
+    );
+    assert!(Lua::compile(&p).unwrap().run(&mut t, None), "{}", log.text());
+    assert_eq!(t.collections.tx.get(b"whole"), Some(&b"x\0<script"[..]));
+    assert_eq!((t.collections.tx.get(b"nul"), t.collections.tx.get(b"nul\0name")), (None, None));
+    let log = log.text();
+    assert!(log.contains("[8] m.setvar: The variable name contains a NUL byte: tx.nul\\x00name.\n"), "{log}");
+    assert!(log.contains("[1] absent: nil, 0\n"), "{log}");
+    assert!(log.contains("[9] Returning from lua script: \\x00attack\n"), "{log}");
 }
 
 #[test]

@@ -5,8 +5,9 @@ use mlua::{Function, IntoLuaMulti, MultiValue, Table, Value};
 use std::cell::{Ref, RefCell, RefMut};
 
 use super::api::{getvar, getvars, log, setvar};
-use super::lauxlib::{lossy, lua_tostring, mlua_error_text};
+use super::lauxlib::{lossy, lua_tolstring, mlua_error_text};
 use crate::transaction::Transaction;
+use crate::utils::string::to_hex_if_needed;
 use crate::utils::system::io_reason;
 
 // The `m.*` callbacks share the transaction (the `&mut` the engine
@@ -135,7 +136,7 @@ impl Lua {
             // Logs a failed call of `stage`, with the error `pcall` returned.
             let failed = |stage: &str, error: Option<Value>| {
                 let mut e = format!("Failed to execute lua script: {} ({})", self.script_name, stage);
-                if let Some(luaerr) = lua_tostring(lua, error.unwrap_or(Value::Nil)) {
+                if let Some(luaerr) = lua_tolstring(lua, error.unwrap_or(Value::Nil)) {
                     e.push_str(" - ");
                     e.push_str(&lossy(&luaerr));
                 }
@@ -167,10 +168,11 @@ impl Lua {
                 return Ok(false);
             }
 
-            // One result, as lua_pcall(L, nargs, 1, 0) asks for.
-            let lua_ret = lua_tostring(lua, res.next().unwrap_or(Value::Nil)).unwrap_or_default();
+            // One result, as lua_pcall(L, nargs, 1, 0) asks for; with its
+            // length: a string that starts with a NUL byte is not empty.
+            let lua_ret = lua_tolstring(lua, res.next().unwrap_or(Value::Nil)).unwrap_or_default();
 
-            crate::ms_dbg!(t, 9, "Returning from lua script: {}", lossy(&lua_ret));
+            crate::ms_dbg!(t, 9, "Returning from lua script: {}", to_hex_if_needed(&lua_ret, false));
 
             Ok(!lua_ret.is_empty())
         })

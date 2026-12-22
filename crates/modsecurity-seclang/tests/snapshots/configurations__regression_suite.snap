@@ -2963,6 +2963,134 @@ error @133: Invalid input: ;ARGS"
   @174..185 t "t:lowercase"
   @186..192 t "t:none"
 
+## collection-lua-setvar-literal.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..89 Script "test-cases/data/lua-setvar-literal.lua" @31..69
+  @71..75 id "id:1"
+  @76..83 phase "phase:2"
+  @84..88 pass "pass"
+@90..158 Rule
+  @98..107 target TX key "stored"
+  @108..127 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @129..133 id "id:2"
+  @134..141 phase "phase:2"
+  @142..146 deny "deny"
+  @147..157 status "status:403"
+
+## collection-lua-setvar-literal.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..89 Script "test-cases/data/lua-setvar-literal.lua" @31..69
+  @71..75 id "id:1"
+  @76..83 phase "phase:2"
+  @84..88 pass "pass"
+@90..158 Rule
+  @98..107 target TX key "stored"
+  @108..127 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @129..133 id "id:2"
+  @134..141 phase "phase:2"
+  @142..146 deny "deny"
+  @147..157 status "status:403"
+
+## collection-lua-setvar-literal.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..78 Action
+  @28..32 id "id:1"
+  @33..40 phase "phase:1"
+  @41..45 pass "pass"
+  @46..51 nolog "nolog"
+  @52..77 initcol ip = [%{REMOTE_ADDR}@63..77]
+@79..151 Script "test-cases/data/lua-setvar-literal.lua" @93..131
+  @133..137 id "id:2"
+  @138..145 phase "phase:2"
+  @146..150 pass "pass"
+@152..220 Rule
+  @160..169 target IP key "stored"
+  @170..189 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @191..195 id "id:3"
+  @196..203 phase "phase:2"
+  @204..208 deny "deny"
+  @209..219 status "status:403"
+
+## collection-lua-setvar-literal.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..94 Script "test-cases/data/lua-setvar-literal-name.lua" @31..74
+  @76..80 id "id:1"
+  @81..88 phase "phase:2"
+  @89..93 pass "pass"
+@95..149 Rule
+  @103..110 target &TX key "nul"
+  @111..118 operator @gt raw "@gt 0" (quoted) param ["0"]
+  @120..124 id "id:2"
+  @125..132 phase "phase:2"
+  @133..137 deny "deny"
+  @138..148 status "status:403"
+
+## collection-lua-setvar-literal.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..153 Action
+  @28..32 id "id:1"
+  @33..40 phase "phase:1"
+  @41..45 pass "pass"
+  @46..51 nolog "nolog"
+  @52..77 initcol ip = [%{REMOTE_ADDR}@63..77]
+  @78..99 initcol global = ["global"]
+  @100..125 initcol resource = ["resource"]
+  @126..140 setsid: ["session"]
+  @141..152 setuid: ["user"]
+@154..230 Script "test-cases/data/lua-setvar-literal-all.lua" @168..210
+  @212..216 id "id:2"
+  @217..224 phase "phase:2"
+  @225..229 pass "pass"
+@231..306 Rule
+  @239..248 target TX key "stored"
+  @249..268 operator @rx raw "@rx ^x\\x00<script" (quoted) param ["^x\\x00<script"]
+  @270..274 id "id:3"
+  @275..282 phase "phase:2"
+  @283..287 pass "pass"
+  @288..305 setvar tx . ["hits"] =+ ["1"]
+@307..382 Rule
+  @315..324 target IP key "stored"
+  @325..344 operator @rx raw "@rx ^x\\x00<script" (quoted) param ["^x\\x00<script"]
+  @346..350 id "id:4"
+  @351..358 phase "phase:2"
+  @359..363 pass "pass"
+  @364..381 setvar tx . ["hits"] =+ ["1"]
+@383..462 Rule
+  @391..404 target GLOBAL key "stored"
+  @405..424 operator @rx raw "@rx ^x\\x00<script" (quoted) param ["^x\\x00<script"]
+  @426..430 id "id:5"
+  @431..438 phase "phase:2"
+  @439..443 pass "pass"
+  @444..461 setvar tx . ["hits"] =+ ["1"]
+@463..544 Rule
+  @471..486 target RESOURCE key "stored"
+  @487..506 operator @rx raw "@rx ^x\\x00<script" (quoted) param ["^x\\x00<script"]
+  @508..512 id "id:6"
+  @513..520 phase "phase:2"
+  @521..525 pass "pass"
+  @526..543 setvar tx . ["hits"] =+ ["1"]
+@545..625 Rule
+  @553..567 target SESSION key "stored"
+  @568..587 operator @rx raw "@rx ^x\\x00<script" (quoted) param ["^x\\x00<script"]
+  @589..593 id "id:7"
+  @594..601 phase "phase:2"
+  @602..606 pass "pass"
+  @607..624 setvar tx . ["hits"] =+ ["1"]
+@626..703 Rule
+  @634..645 target USER key "stored"
+  @646..665 operator @rx raw "@rx ^x\\x00<script" (quoted) param ["^x\\x00<script"]
+  @667..671 id "id:8"
+  @672..679 phase "phase:2"
+  @680..684 pass "pass"
+  @685..702 setvar tx . ["hits"] =+ ["1"]
+@704..758 Rule
+  @712..719 target TX key "hits"
+  @720..727 operator @eq raw "@eq 6" (quoted) param ["6"]
+  @729..733 id "id:9"
+  @734..741 phase "phase:2"
+  @742..746 deny "deny"
+  @747..757 status "status:403"
+
 ## collection-lua.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..62 Action
@@ -6316,6 +6444,32 @@ error @133: Invalid input: ;ARGS"
   @82..92 status "status:404"
   @93..97 deny "deny"
 
+## engine-lua-return-value.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..98 Script "test-cases/data/lua-return-value.lua" @31..67
+  @69..73 id "id:1"
+  @74..81 phase "phase:2"
+  @82..86 deny "deny"
+  @87..97 status "status:403"
+
+## engine-lua-return-value.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..98 Script "test-cases/data/lua-return-value.lua" @31..67
+  @69..73 id "id:1"
+  @74..81 phase "phase:2"
+  @82..86 deny "deny"
+  @87..97 status "status:403"
+
+## engine-lua-return-value.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..114 Rule
+  @25..31 target ARGS key "v"
+  @32..83 operator @inspectFile raw "@inspectFile test-cases/data/lua-return-value.lua" (quoted) param ["test-cases/data/lua-return-value.lua"]
+  @85..89 id "id:1"
+  @90..97 phase "phase:2"
+  @98..102 deny "deny"
+  @103..113 status "status:403"
+
 ## fn-setHostname.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..41 Setting SecResponseBodyAccess rest " On" word "On"
@@ -7901,6 +8055,55 @@ error @133: Invalid input: ;ARGS"
   @80..83 log "log"
   @84..88 pass "pass"
   @89..124 msg: ["prefix" %{REQUEST_METHOD}@99..116 "\\\"suffix"]
+
+## misc-lua-getvar-no-value.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..98 Script "test-cases/data/lua-getvar-no-value-count.lua" @31..76
+  @78..84 id "id:200"
+  @85..92 phase "phase:2"
+  @93..97 pass "pass"
+
+## misc-lua-getvar-no-value.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..108 Script "test-cases/data/lua-getvar-no-value-deny.lua" @31..75
+  @77..83 id "id:201"
+  @84..91 phase "phase:1"
+  @92..96 deny "deny"
+  @97..107 status "status:403"
+
+## misc-lua-getvar-no-value.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..108 Script "test-cases/data/lua-getvar-no-value-deny.lua" @31..75
+  @77..83 id "id:202"
+  @84..91 phase "phase:1"
+  @92..96 deny "deny"
+  @97..107 status "status:403"
+
+## misc-lua-getvar-no-value.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..108 Script "test-cases/data/lua-getvar-no-value-deny.lua" @31..75
+  @77..83 id "id:203"
+  @84..91 phase "phase:1"
+  @92..96 deny "deny"
+  @97..107 status "status:403"
+
+## misc-lua-getvar-no-value.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..108 Script "test-cases/data/lua-getvar-no-value-deny.lua" @31..75
+  @77..83 id "id:204"
+  @84..91 phase "phase:1"
+  @92..96 deny "deny"
+  @97..107 status "status:403"
+
+## misc-lua-getvar-no-value.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..129 Rule
+  @25..36 target REQUEST_URI
+  @37..96 operator @inspectFile raw "@inspectFile test-cases/data/lua-getvar-no-value-deny.lua" (quoted) param ["test-cases/data/lua-getvar-no-value-deny.lua"]
+  @98..104 id "id:205"
+  @105..112 phase "phase:1"
+  @113..117 deny "deny"
+  @118..128 status "status:403"
 
 ## misc-lua-getvar-unknown-variable.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"

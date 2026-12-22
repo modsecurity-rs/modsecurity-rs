@@ -4,7 +4,7 @@
 use mlua::{MultiValue, Table, Value};
 
 use super::engine::ScriptTransaction;
-use super::lauxlib::{check_number, check_string, lossy, lua_type};
+use super::lauxlib::{check_lstring, check_number, check_string, lossy, lua_type};
 use super::lookup;
 use crate::actions::transformation::Transformation;
 use crate::utils::string::to_hex_if_needed;
@@ -34,9 +34,11 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
         transformation.transform(&mut var, Some(&t.borrow()));
     }
 
+    // A variable without a value, or with an empty one, is nil: one
+    // result, so that `tonumber(m.getvar(...))` is nil and not an error
+    // that ends the script without a match.
     if var.is_empty() {
-        // Sic: no result for an empty value, not nil.
-        return Ok(MultiValue::new());
+        return Ok(MultiValue::from_iter([Value::Nil]));
     }
 
     Ok(MultiValue::from_iter([Value::String(lua.create_string(&var)?)]))
@@ -76,12 +78,24 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
         // Logged, and the script gets no value and no error.
         return Ok(());
     }
-    // A string or a number (`lua_tostring`). Anything else is logged and
+    // A string or a number (`lua_tolstring`), with its length: the value
+    // is stored as given, NUL bytes included. Anything else is logged and
     // not raised as a Lua error, as the other mistakes of a call are.
-    let (Ok(var_value), Ok(var_name)) = (check_string(lua, args.get(1), 2), check_string(lua, args.front(), 1)) else {
+    let (Ok(var_value), Ok(var_name)) = (check_lstring(lua, args.get(1), 2), check_lstring(lua, args.front(), 1))
+    else {
         crate::ms_dbg!(t, 8, "m.setvar: Failed m.setvar arguments must be strings");
         return Ok(());
     };
+    // Not stored under the name that ends at the NUL byte.
+    if var_name.contains(&0) {
+        crate::ms_dbg!(
+            t,
+            8,
+            "m.setvar: The variable name contains a NUL byte: {}.",
+            to_hex_if_needed(&var_name, false)
+        );
+        return Ok(());
+    }
 
     let Some(pos) = var_name.iter().position(|&c| c == b'.') else {
         crate::ms_dbg!(t, 8, "m.setvar: Must specify a collection using dot character - ie m.setvar(tx.myvar,mydata)");

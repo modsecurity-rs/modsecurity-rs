@@ -21,15 +21,14 @@ pub(super) fn mlua_error_text(e: &mlua::Error) -> String {
     }
 }
 
-/// `lua_tostring(L, -1)`: strings and numbers (converted the way Lua
-/// does); `None` (a NULL pointer) for anything else. Errors raised by
-/// our callbacks are strings (see `WRAPPER`).
-pub(super) fn lua_tostring(lua: &mlua::Lua, v: Value) -> Option<Vec<u8>> {
+/// `lua_tolstring(L, -1, &len)`: the bytes of a string, a NUL byte
+/// included, and of a number (converted the way Lua does); `None` (a NULL
+/// pointer) for anything else. Errors raised by our callbacks are strings
+/// (see `WRAPPER`).
+pub(super) fn lua_tolstring(lua: &mlua::Lua, v: Value) -> Option<Vec<u8>> {
     match v {
-        Value::String(s) => Some(cstr(&s.as_bytes()).to_vec()),
-        Value::Integer(_) | Value::Number(_) => {
-            lua.coerce_string(v).ok().flatten().map(|s| cstr(&s.as_bytes()).to_vec())
-        }
+        Value::String(s) => Some(s.as_bytes().to_vec()),
+        Value::Integer(_) | Value::Number(_) => lua.coerce_string(v).ok().flatten().map(|s| s.as_bytes().to_vec()),
         Value::Error(e) => Some(mlua_error_text(&e).into_bytes()),
         _ => None,
     }
@@ -128,17 +127,25 @@ pub(super) fn type_error(lua: &mlua::Lua, arg: i32, expected: &str, v: Option<&V
     arg_error(lua, arg, &format!("{} expected, got {}", expected, typearg))
 }
 
-/// `luaL_checkstring`: strings and numbers (converted); the result is
-/// the C string (up to the first NUL).
-pub(super) fn check_string(lua: &mlua::Lua, v: Option<&Value>, arg: i32) -> mlua::Result<Vec<u8>> {
+/// `luaL_checklstring`: the bytes of a string or of a number
+/// (converted), a NUL byte included.
+pub(super) fn check_lstring(lua: &mlua::Lua, v: Option<&Value>, arg: i32) -> mlua::Result<Vec<u8>> {
     match v {
-        Some(Value::String(s)) => Ok(cstr(&s.as_bytes()).to_vec()),
+        Some(Value::String(s)) => Ok(s.as_bytes().to_vec()),
         Some(n @ (Value::Integer(_) | Value::Number(_))) => match lua.coerce_string(n.clone())? {
-            Some(s) => Ok(cstr(&s.as_bytes()).to_vec()),
+            Some(s) => Ok(s.as_bytes().to_vec()),
             None => Err(type_error(lua, arg, "string", v)),
         },
         _ => Err(type_error(lua, arg, "string", v)),
     }
+}
+
+/// `luaL_checkstring`: strings and numbers (converted); the result is
+/// the C string (up to the first NUL).
+pub(super) fn check_string(lua: &mlua::Lua, v: Option<&Value>, arg: i32) -> mlua::Result<Vec<u8>> {
+    let mut text = check_lstring(lua, v, arg)?;
+    text.truncate(cstr(&text).len());
+    Ok(text)
 }
 
 /// `luaL_checknumber`: numbers and strings convertible to numbers.

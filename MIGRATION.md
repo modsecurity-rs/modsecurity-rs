@@ -2669,6 +2669,29 @@ did not have.
   `unit/operator-verify-rescan.json`, `candidates::tests`
   (modsecurity-operators).
 
+- **GHSA-8xhq-p394-q6fp, Lua m.getvar() of a variable without a value is
+  nil** (here too). *Before, and C++ up to 3.0.18:* `m.getvar()` returned
+  no result (not nil) for a variable that is absent or empty, so
+  `tonumber(m.getvar("REQUEST_HEADERS.X-Api-Version"))` raised a Lua
+  error, the script ended, and its rule did not match: a rule that denies
+  when a header is missing or too low let the request through. *Now, as
+  3.0.19:* it returns one result, nil. Tests:
+  `regression/misc-lua-getvar-no-value.json`,
+  `lua::tests::strings_with_a_nul_byte_and_no_value`.
+- **GHSA-6xv7-6fhc-jqxq, Lua strings with a NUL byte** (here too).
+  *Before, and C++ up to 3.0.18:* `m.setvar()` stored its value up to
+  the first NUL byte (a rule on the stored value saw only the part
+  before it) and its name up to the first NUL byte; a script whose
+  `main` returned a string that starts with a NUL byte did not match.
+  *Now, as 3.0.19:* the value is stored whole, in TX and in the
+  persistent collections; a name with a NUL byte is refused (debug log,
+  level 8); the returned string is taken with its length, so one that
+  starts with a NUL byte is a match. The text of `m.log` and the names
+  given to `m.getvar` still end at a NUL byte, as in C++. Tests:
+  `regression/collection-lua-setvar-literal.json`,
+  `regression/engine-lua-return-value.json`,
+  `lua::tests::strings_with_a_nul_byte_and_no_value`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
