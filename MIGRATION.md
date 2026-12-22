@@ -3275,6 +3275,27 @@ did not have.
   `multipart/content_disposition.rs`) and
   `an_encoded_word_in_a_quoted_name_is_invalid_quoting` (`tests/multipart.rs`).
 
+- **GHSA-qgf7-g997-9888, a backslash in the name of a multipart part**
+  (here too). *Before, and C++ up to 3.0.18:* in a value of `name` in
+  quotes a backslash before the quote or another backslash was an
+  escape and any other one was kept (`"a\"b"` is `a"b`, `"i\d"` is
+  `i\d`), and no flag was set. Servers do not agree: some unescape every
+  backslash, some keep them all, some drop them, and some end the name
+  at the escaped quote, so the argument of the application has another
+  name than the one the rules see (`ARGS:i\d` here, `id` there). *Now,
+  as 3.0.19:* a backslash in a value of `name` in quotes sets
+  `MULTIPART_INVALID_QUOTING`, so `MULTIPART_STRICT_ERROR` is 1 (rule
+  200003 answers 400); the debug log has `Multipart: Invalid quoting
+  detected: backslash in a quoted name` at level 9. The name is read as
+  before. A backslash in a file name is accepted as before (old
+  browsers send a whole path, `C:\dir\file.txt`). **A form with a field
+  whose name has a backslash or a double quote in it** (a browser
+  writes the quote as `\"` or `%22`, by its version) **is refused now**
+  by that rule when the backslash is written. Tests:
+  `regression/request-body-parser-multipart-name-backslash.json` (4
+  cases failed); `a_backslash_in_a_quoted_name_is_invalid_quoting`
+  (crate `modsecurity-body`, `tests/multipart.rs`).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

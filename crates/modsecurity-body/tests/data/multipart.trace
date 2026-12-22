@@ -469,6 +469,7 @@ no files length: 52
 --- part 3
 debug[9] Multipart: Boundary: XyZ
 debug[9] Multipart: Added part header "Content-Disposition" "form-data; name="esc\"aped\\ \x"".
+debug[9] Multipart: Invalid quoting detected: backslash in a quoted name
 add MultipartName esc\x22aped\x5c \x5cx = esc\x22aped\x5c \x5cx @45+12
 debug[9] Multipart: Content-Disposition name: esc"aped\ \x.
 debug[9] Multipart: Added data to variable: 3
@@ -485,10 +486,11 @@ set MultipartHeaderFolding = 0
 set MultipartLfLine = 0
 set MultipartCrlfLfLines = 0
 set MultipartMissingSemicolon = 0
-set MultipartInvalidQuoting = 0
+set MultipartInvalidQuoting = 1
+debug[4] Multipart: Warning: invalid quoting used.
 set MultipartInvalidPart = 0
 set MultipartInvalidHeaderFolding = 0
-set MultipartStrictError = 0
+set MultipartStrictError = 1
 debug[4] Adding request argument (BODY): name "esc"aped\ \x", value "3"
 add Args esc\x22aped\x5c \x5cx = 3 @64+1
 add ArgsPost esc\x22aped\x5c \x5cx = 3 @64+1

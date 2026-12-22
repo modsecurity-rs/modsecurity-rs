@@ -339,7 +339,16 @@ impl Parser<'_> {
                 (value, None, start)
             } else if let Some(quote @ (b'"' | b'\'')) = c.at() {
                 let start = c.p + 1;
-                (self.quoted_value(&mut c)?, Some(quote), start)
+                let value = self.quoted_value(&mut c)?;
+                // A backslash in the name of a field: some servers
+                // unescape it, some keep it and some drop it, so each has
+                // a name of its own. A browser writes one only when the
+                // name of the field has one. (In a file name it is
+                // accepted: old browsers send a whole path.)
+                if name == b"name" && cd[start..c.p].contains(&b'\\') {
+                    self.invalid_quoting(cx, format_args!("backslash in a quoted name"));
+                }
+                (value, Some(quote), start)
             } else {
                 let start = c.p;
                 (c.take_while(is_token_char).to_vec(), None, start)

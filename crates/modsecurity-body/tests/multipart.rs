@@ -611,3 +611,24 @@ fn an_encoded_word_in_a_quoted_name_is_invalid_quoting() {
     let cx = part_with("form-data; name==?UTF-8?Q?id?=");
     assert!(cx.error.as_deref().is_some_and(|error| error.contains("(-12): expected ';' after parameter value")));
 }
+
+/// A backslash in the name of a part in quotes: servers do not agree on
+/// the name it makes.
+#[test]
+fn a_backslash_in_a_quoted_name_is_invalid_quoting() {
+    for (disposition, name) in [
+        ("form-data; name=\"i\\d\"", "i\\d"),
+        ("form-data; name=\"a\\\"b\"", "a\"b"),
+        ("form-data; name=\"user[name]\\\\\"; filename=\"a.txt\"", "user[name]\\"),
+        ("form-data; name='a\\'b'", "a'b"),
+    ] {
+        let cx = part_with(disposition);
+        assert_eq!(cx.error, None, "{disposition}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{disposition}");
+        assert!(cx.text().contains("Multipart: Invalid quoting detected: backslash in a quoted name\n"));
+        // The name is read as before.
+        assert_eq!(values(&cx, Entries::MultipartName), [name], "{disposition}");
+    }
+    // In a file name it is accepted.
+    assert!(!invalid_quoting_of("form-data; name=\"f\"; filename=\"C:\\\\dir\\file.txt\""));
+}
