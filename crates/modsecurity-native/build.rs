@@ -4,7 +4,7 @@
 use std::process::Command;
 
 /// The oldest libxml2 with everything `src/libxml2.rs` declares
-/// (`xmlCtxtGetOptions`).
+/// (`xmlCtxtSetOptions`).
 const LIBXML2_MINIMUM: &str = "2.14";
 
 fn main() {

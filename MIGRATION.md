@@ -2853,6 +2853,35 @@ did not have.
   `regression/variable-RESPONSE_CONTENT_TYPE-whitespace.json` passed as
   they were.
 
+- **GHSA-4mh4-w2xj-wwww, GHSA-g946-5f24-9jg5, GHSA-2x73-pmqm-jpgv, a DTD
+  internal subset in an XML body** (here too). *Before, and C++ up to
+  3.0.18:* the internal subset of a document type declaration
+  (`<!DOCTYPE r [...]>`) was read, and what it declares reached the
+  application and not the rules. An attribute default (`<!ATTLIST user
+  name CDATA "' OR 'a' LIKE '%">`) is in the document of a parser that
+  applies it and was neither in `XML:/*` nor in `ARGS`; entities could
+  hold the text and the markup of the elements a rule looks for; and
+  nested entities cost memory and time to expand. *Now, as 3.0.19:* a
+  body whose document type declaration has an internal subset, an empty
+  one too, is a body error: REQBODY_ERROR and REQBODY_PROCESSOR_ERROR are
+  1, with "XML parsing error: XML: DTD internal subset is not allowed.",
+  in every mode of `SecParseXmlIntoArgs`. The parser stops at the
+  declaration: nothing after it is in `XML` or in `ARGS`. A declaration
+  without an internal subset is accepted (`<!DOCTYPE r>`, `<!DOCTYPE r
+  SYSTEM "r.dtd">`); its external subset is not loaded, as before. **A
+  request that was denied by a rule on `XML:/*` or `ARGS` is now denied
+  only by a rule on REQBODY_ERROR** (rule 200002 of
+  `modsecurity.conf-recommended`). The libxml2 parsers are also given
+  their options whole now (no entity substitution, no external subset, no
+  attribute defaults, nothing from the network), whatever another user of
+  libxml2 in the process set as defaults. `SecXMLExternalEntity` is left
+  with what it does for `@validateDTD` and `@validateSchema`: an entity
+  of a body cannot be declared any more. Tests:
+  `regression/request-body-parser-xml-into-args.json`,
+  `regression/config-xml_external_entity.json`,
+  `xml::processor::tests::{an_internal_subset_is_refused,a_doctype_without_internal_subset_is_accepted}`
+  (modsecurity-body), `transaction::body::tests::xml::tests::internal_subset`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

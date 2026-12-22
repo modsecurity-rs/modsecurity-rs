@@ -172,10 +172,36 @@ mod tests {
         assert!(log(&rules).iter().any(|m| m == "XML: Argument names too long."));
     }
 
+    /// A body whose document type declaration has an internal subset is
+    /// an error, and nothing of it reaches the rules: an entity declared
+    /// there would say `attack` to the application and nothing to a rule.
+    #[test]
+    fn internal_subset() {
+        let body = br#"<!DOCTYPE a [<!ENTITY e "attack">]><a><b>&e;</b><c>seen</c></a>"#;
+        for mode in [None, Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
+            let ms = ModSecurity::new();
+            let mut rules = new_rules();
+            rules.properties.settings.parse_xml_into_args = mode;
+            let rules = rules.build();
+            let t = xml(&ms, &rules, body);
+            assert_eq!(t.vars.reqbody_error.value(), b"1");
+            assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
+            assert_eq!(
+                t.vars.reqbody_error_msg.value(),
+                b"XML parsing error: XML: DTD internal subset is not allowed."
+            );
+            assert_eq!(t.vars.args.len(), 0);
+            assert!(xpath(&t, "//*", None).is_empty());
+            assert!(!t.body.xml.as_ref().unwrap().well_formed());
+            assert!(log(&rules).iter().any(|m| m == "XML: DTD internal subset is not allowed."));
+        }
+    }
+
     /// The documents libxml2 builds and leaves in a parser context are
-    /// freed: the one holding a DTD's entities while parsing into ARGS (C++
-    /// leaked it), and the one of a parse abandoned before the end of the
-    /// body. (A leak is seen under the sanitizer: replay
+    /// freed: the one of a parser that stopped at a document type
+    /// declaration (C++ leaked the one holding a DTD's entities while
+    /// parsing into ARGS), and the one of a parse abandoned before the
+    /// end of the body. (A leak is seen under the sanitizer: replay
     /// `fuzz/regressions/body/` with the `body` fuzz target.)
     #[test]
     fn documents_left_in_contexts() {
@@ -184,11 +210,12 @@ mod tests {
             let ms = ModSecurity::new();
             let mut rules = new_rules();
             rules.properties.settings.parse_xml_into_args = mode;
-            // (The SAX handler that parses into ARGS has no entity
-            // callbacks, so the document fails there.)
             let rules = rules.build();
             let t = xml(&ms, &rules, body);
-            assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Failed to parse document for ARGS.");
+            assert_eq!(
+                t.vars.reqbody_error_msg.value(),
+                b"XML parsing error: XML: DTD internal subset is not allowed."
+            );
         }
         // Abandoned: the transaction ends before the body is complete.
         let ms = ModSecurity::new();
@@ -286,7 +313,7 @@ mod tests {
 
     #[test]
     fn external_entities() {
-        let body = br#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE author [<!ELEMENT book ANY><!ENTITY js SYSTEM "/etc/hostname">]><bookstore><book>&js;</book></bookstore>"#;
+        let body = br#"<?xml version="1.0" encoding="UTF-8"?><bookstore><book>x</book></bookstore>"#;
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.xml_external_entity = Some(false);

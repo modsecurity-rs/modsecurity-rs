@@ -50,6 +50,26 @@ mod ffi {
         _private: [u8; 0],
     }
 
+    /// `xmlEnumeration` (opaque).
+    #[repr(C)]
+    pub struct xmlEnumeration {
+        _private: [u8; 0],
+    }
+
+    /// The leading members of `struct _xmlParserInput`.
+    #[repr(C)]
+    pub struct xmlParserInput {
+        pub buf: *mut xmlParserInputBuffer,
+        pub filename: *const c_char,
+        pub directory: *const c_char,
+        /// the start of what the parser has of the input, decoded
+        pub base: *const u8,
+        /// the byte the parser is at
+        pub cur: *const u8,
+        /// the end of what the parser has
+        pub end: *const u8,
+    }
+
     /// `xmlXPathContext` (opaque).
     #[repr(C)]
     pub struct xmlXPathContext {
@@ -83,6 +103,15 @@ mod ffi {
         pub myDoc: *mut xmlDoc,
         /// is the document well formed?
         pub wellFormed: c_int,
+        pub replaceEntities: c_int,
+        /// the version of the XML declaration
+        pub version: *const u8,
+        /// the encoding the XML declaration names
+        pub encoding: *const u8,
+        pub standalone: c_int,
+        pub html: c_int,
+        /// the input being read
+        pub input: *mut xmlParserInput,
     }
 
     /// The leading members of `struct _xmlNodeSet`.
@@ -118,6 +147,7 @@ mod ffi {
 
     pub const XML_PARSE_NOERROR: c_int = 1 << 5;
     pub const XML_PARSE_NOWARNING: c_int = 1 << 6;
+    pub const XML_PARSE_NONET: c_int = 1 << 11;
 
     pub const XML_SAX2_MAGIC: c_uint = 0xDEED_BEAF;
 
@@ -135,6 +165,26 @@ mod ffi {
     );
     pub type endElementNsSAX2Func =
         unsafe extern "C" fn(ctx: *mut c_void, localname: *const u8, prefix: *const u8, URI: *const u8);
+    /// `internalSubsetSAXFunc` and `externalSubsetSAXFunc`.
+    pub type subsetSAXFunc =
+        unsafe extern "C" fn(ctx: *mut c_void, name: *const u8, ExternalID: *const u8, SystemID: *const u8);
+    pub type entityDeclSAXFunc = unsafe extern "C" fn(
+        ctx: *mut c_void,
+        name: *const u8,
+        type_: c_int,
+        publicId: *const u8,
+        systemId: *const u8,
+        content: *mut u8,
+    );
+    pub type attributeDeclSAXFunc = unsafe extern "C" fn(
+        ctx: *mut c_void,
+        elem: *const u8,
+        fullname: *const u8,
+        type_: c_int,
+        def: c_int,
+        defaultValue: *const u8,
+        tree: *mut xmlEnumeration,
+    );
     pub type xmlStructuredErrorFunc = unsafe extern "C" fn(userData: *mut c_void, error: *const xmlError);
     pub type xmlParserInputBufferCreateFilenameFunc =
         unsafe extern "C" fn(URI: *const c_char, enc: c_int) -> *mut xmlParserInputBuffer;
@@ -144,11 +194,18 @@ mod ffi {
     #[repr(C)]
     #[derive(Debug)]
     pub struct xmlSAXHandler {
-        /// `internalSubset` .. `reference`, unused.
-        pub sax1_head: [*const c_void; 17],
+        pub internalSubset: Option<subsetSAXFunc>,
+        /// `isStandalone` .. `getEntity`, unused.
+        pub sax1_entities: [*const c_void; 5],
+        pub entityDecl: Option<entityDeclSAXFunc>,
+        pub notationDecl: *const c_void,
+        pub attributeDecl: Option<attributeDeclSAXFunc>,
+        /// `elementDecl` .. `reference`, unused.
+        pub sax1_document: [*const c_void; 8],
         pub characters: Option<charactersSAXFunc>,
-        /// `ignorableWhitespace` .. `externalSubset`, unused.
-        pub sax1_tail: [*const c_void; 9],
+        /// `ignorableWhitespace` .. `cdataBlock`, unused.
+        pub sax1_tail: [*const c_void; 8],
+        pub externalSubset: Option<subsetSAXFunc>,
         pub initialized: c_uint,
         pub _private: *mut c_void,
         pub startElementNs: Option<startElementNsSAX2Func>,
@@ -160,9 +217,15 @@ mod ffi {
         /// A handler with every callback unset (what `memset(.., 0, ..)` gives in C).
         pub fn zeroed() -> Self {
             xmlSAXHandler {
-                sax1_head: [std::ptr::null(); 17],
+                internalSubset: None,
+                sax1_entities: [std::ptr::null(); 5],
+                entityDecl: None,
+                notationDecl: std::ptr::null(),
+                attributeDecl: None,
+                sax1_document: [std::ptr::null(); 8],
                 characters: None,
-                sax1_tail: [std::ptr::null(); 9],
+                sax1_tail: [std::ptr::null(); 8],
+                externalSubset: None,
                 initialized: 0,
                 _private: std::ptr::null_mut(),
                 startElementNs: None,
@@ -190,9 +253,12 @@ mod ffi {
         pub fn xmlParseChunk(ctxt: *mut xmlParserCtxt, chunk: *const c_char, size: c_int, terminate: c_int) -> c_int;
         pub fn xmlStopParser(ctxt: *mut xmlParserCtxt);
         pub fn xmlFreeParserCtxt(ctxt: *mut xmlParserCtxt);
-        pub fn xmlCtxtGetOptions(ctxt: *mut xmlParserCtxt) -> c_int;
         pub fn xmlCtxtSetOptions(ctxt: *mut xmlParserCtxt, options: c_int) -> c_int;
         pub fn xmlFreeDoc(doc: *mut xmlDoc);
+
+        // The document type declaration
+        pub fn xmlSAX2InternalSubset(ctx: *mut c_void, name: *const u8, ExternalID: *const u8, SystemID: *const u8);
+        pub fn xmlFreeEnumeration(cur: *mut xmlEnumeration);
 
         // External entities
         pub fn xmlParserInputBufferCreateFilenameDefault(
@@ -357,7 +423,11 @@ struct ParserCtxt(NonNull<ffi::xmlParserCtxt>);
 
 impl ParserCtxt {
     /// `xmlCreatePushParserCtxt` with the whole input, which is parsed by
-    /// [`Self::finish`]; parser errors are not printed.
+    /// [`Self::finish`]. Parser errors are not printed, and the parser
+    /// fetches nothing over the network, loads no external subset,
+    /// substitutes no entity and adds no attribute default, whatever the
+    /// defaults of the process are (another user of libxml2 in the process
+    /// may have changed them).
     fn new(sax: *mut ffi::xmlSAXHandler, input: &[u8], filename: Option<&CStr>) -> Option<Self> {
         let filename = filename.map_or(ptr::null(), CStr::as_ptr);
         // SAFETY: chunk/size describe `input`; `sax` is null or a handler
@@ -367,10 +437,10 @@ impl ParserCtxt {
             ffi::xmlCreatePushParserCtxt(sax, ptr::null_mut(), input.as_ptr().cast(), c_len(input), filename)
         };
         let ctxt = ParserCtxt(NonNull::new(p)?);
-        // SAFETY: the context is live.
+        // SAFETY: the context is live. The options not given are turned off.
         unsafe {
-            let options = ffi::xmlCtxtGetOptions(ctxt.as_ptr());
-            ffi::xmlCtxtSetOptions(ctxt.as_ptr(), options | ffi::XML_PARSE_NOWARNING | ffi::XML_PARSE_NOERROR);
+            let options = ffi::XML_PARSE_NOWARNING | ffi::XML_PARSE_NOERROR | ffi::XML_PARSE_NONET;
+            ffi::xmlCtxtSetOptions(ctxt.as_ptr(), options);
         }
         Some(ctxt)
     }
@@ -385,11 +455,31 @@ impl ParserCtxt {
         unsafe { (*self.as_ptr()).wellFormed == 1 }
     }
 
-    /// Ends the input (the final `xmlParseChunk`): whether it is complete
-    /// and well formed.
+    /// Ends the input (the final `xmlParseChunk`): whether libxml2 read
+    /// all of it without an error.
     fn finish(&self) -> bool {
         // SAFETY: the context is live; no more bytes are given.
         unsafe { ffi::xmlParseChunk(self.as_ptr(), ptr::null(), 0, 1) == 0 }
+    }
+
+    /// Whether the document type declaration that libxml2 is reporting
+    /// (`internalSubset`) has an internal subset. libxml2 reports the
+    /// declaration once it has read its name and its external identifier,
+    /// and the white space after them: the next byte is the `[` that opens
+    /// the internal subset, or the `>` that ends the declaration.
+    ///
+    /// # Safety
+    /// `ctxt` must be a live parser context.
+    unsafe fn at_internal_subset(ctxt: *mut ffi::xmlParserCtxt) -> bool {
+        // SAFETY: the context is live (the caller); its input is null or
+        // live, and `cur` is null or inside what the input holds when it
+        // is before `end`.
+        unsafe {
+            let Some(input) = (*ctxt).input.as_ref() else {
+                return false;
+            };
+            !input.cur.is_null() && input.cur < input.end && *input.cur == b'['
+        }
     }
 
     /// Takes the document the context built (`myDoc`), if any; the context
@@ -428,22 +518,141 @@ fn c_len(buf: &[u8]) -> c_int {
     c_int::try_from(buf.len()).unwrap_or(c_int::MAX)
 }
 
+/// How a parse ended.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// For a [`PushParser`], the document is well formed (libxml2's
+    /// `wellFormed`); for a [`SaxParser`], libxml2 read the whole input
+    /// without an error and nothing stopped it.
+    pub well_formed: bool,
+    /// The parser stopped at a document type declaration with an internal
+    /// subset (see [`PushParser`]).
+    pub internal_subset: bool,
+}
+
 /// A push parser building a document.
+///
+/// Like [`SaxParser`], it refuses a document type declaration with an
+/// internal subset (`<!DOCTYPE r [...]>`, an empty one too): it stops
+/// there, reads nothing after it, and says so in its [`Outcome`]. The
+/// declarations of an internal subset (entities, attribute defaults) make
+/// a document say something else to a parser that applies them than to
+/// one that does not, and expanding entities costs memory and time. A
+/// declaration with an external identifier only is accepted; the external
+/// subset is never loaded.
 #[derive(Debug)]
 pub struct PushParser(ParserCtxt);
+
+/// The callbacks of a [`PushParser`] that replace libxml2's: their `ctx`
+/// is the parser context, and the `_private` of its handler table is null
+/// or the flag [`PushParser::finish`] reads.
+mod document_callbacks {
+    use super::*;
+
+    /// Stops the parser and sets the flag of the running `finish`.
+    ///
+    /// # Safety
+    /// `ctx` must be the live context of a [`PushParser`].
+    unsafe fn refuse(ctx: *mut c_void) {
+        let ctxt = ctx.cast::<ffi::xmlParserCtxt>();
+        // SAFETY: the context is live (the caller) and has its own handler
+        // table, whose `_private` is null or a `Cell<bool>` that outlives
+        // the libxml2 call this callback runs in (see `finish`).
+        unsafe {
+            if let Some(refused) = (*(*ctxt).sax)._private.cast::<Cell<bool>>().as_ref() {
+                refused.set(true);
+            }
+            ffi::xmlStopParser(ctxt);
+        }
+    }
+
+    pub(super) unsafe extern "C" fn internal_subset(
+        ctx: *mut c_void,
+        name: *const u8,
+        external_id: *const u8,
+        system_id: *const u8,
+    ) {
+        // SAFETY: libxml2 calls this with the context of the parser, as it
+        // would call the function it replaces, `xmlSAX2InternalSubset`.
+        unsafe {
+            if ParserCtxt::at_internal_subset(ctx.cast()) {
+                refuse(ctx);
+            } else {
+                ffi::xmlSAX2InternalSubset(ctx, name, external_id, system_id);
+            }
+        }
+    }
+
+    // The parser stops at the declaration, so no entity or attribute list
+    // declaration is reported. Should a libxml2 report one all the same,
+    // it is refused here: these are the declarations that change what the
+    // document says.
+
+    pub(super) unsafe extern "C" fn entity_decl(
+        ctx: *mut c_void,
+        _name: *const u8,
+        _type: c_int,
+        _public_id: *const u8,
+        _system_id: *const u8,
+        _content: *mut u8,
+    ) {
+        // SAFETY: as in `internal_subset`.
+        unsafe { refuse(ctx) }
+    }
+
+    pub(super) unsafe extern "C" fn attribute_decl(
+        ctx: *mut c_void,
+        _elem: *const u8,
+        _fullname: *const u8,
+        _type: c_int,
+        _def: c_int,
+        _default_value: *const u8,
+        tree: *mut ffi::xmlEnumeration,
+    ) {
+        // SAFETY: as in `internal_subset`; the enumeration is null or
+        // owned by this callback, as libxml2 documents.
+        unsafe {
+            if !tree.is_null() {
+                ffi::xmlFreeEnumeration(tree);
+            }
+            refuse(ctx);
+        }
+    }
+}
 
 impl PushParser {
     /// A parser of `input` (`None` when libxml2 could not create the
     /// parser).
     pub fn new(input: &[u8]) -> Option<Self> {
-        ParserCtxt::new(ptr::null_mut(), input, Some(c"body.xml")).map(PushParser)
+        let ctxt = ParserCtxt::new(ptr::null_mut(), input, Some(c"body.xml"))?;
+        // SAFETY: the context is live; a context created without a handler
+        // table has its own copy of libxml2's (null is checked), which only
+        // this parser uses.
+        unsafe {
+            let sax = (*ctxt.as_ptr()).sax.as_mut()?;
+            sax.internalSubset = Some(document_callbacks::internal_subset);
+            sax.entityDecl = Some(document_callbacks::entity_decl);
+            sax.attributeDecl = Some(document_callbacks::attribute_decl);
+            sax.externalSubset = None;
+        }
+        Some(PushParser(ctxt))
     }
 
-    /// Ends the input: whether the document is well formed, and the
-    /// document.
-    pub fn finish(self) -> (bool, Option<Document>) {
+    /// Ends the input: how the parse ended, and the document, which may be
+    /// a part of the input when it is not well formed.
+    pub fn finish(self) -> (Outcome, Option<Document>) {
+        let refused = Cell::new(false);
+        // SAFETY: the context is live.
+        let sax = unsafe { (*self.0.as_ptr()).sax };
+        // SAFETY: `sax` is the handler table of the context (`new` checked
+        // that it has one); `refused` outlives the libxml2 call, after
+        // which the table forgets it.
+        unsafe { (*sax)._private = (&raw const refused).cast_mut().cast() };
         self.0.finish();
-        (self.0.well_formed(), self.0.take_doc())
+        // SAFETY: as above.
+        unsafe { (*sax)._private = ptr::null_mut() };
+        let outcome = Outcome { well_formed: self.0.well_formed(), internal_subset: refused.get() };
+        (outcome, self.0.take_doc())
     }
 }
 
@@ -461,9 +670,21 @@ pub trait SaxHandler {
 struct SaxCall<'a> {
     handler: &'a mut dyn SaxHandler,
     ctxt: *mut ffi::xmlParserCtxt,
+    /// The parser was stopped at an internal subset.
+    internal_subset: bool,
+}
+
+impl SaxCall<'_> {
+    /// Stops the parser at an internal subset.
+    fn refuse_internal_subset(&mut self) {
+        self.internal_subset = true;
+        // SAFETY: the context is live for as long as the call (`finish`).
+        unsafe { ffi::xmlStopParser(self.ctxt) };
+    }
 }
 
 /// A push parser reporting elements to a [`SaxHandler`] (no document).
+/// It stops at an internal subset, as a [`PushParser`] does.
 ///
 /// Fields drop in declaration order: the context goes before the SAX
 /// handler table it refers to.
@@ -495,7 +716,7 @@ impl SaxParser {
             _attributes: *mut *const u8,
         ) {
             // SAFETY: `user_data` is null or the `SaxCall` of the running
-            // `SaxParser::run`; `name` is a NUL terminated string.
+            // `SaxParser::finish`; `name` is a NUL terminated string.
             unsafe {
                 if let Some(call) = user_data.cast::<SaxCall<'_>>().as_mut() {
                     call.handler.start_element(ffi::c_bytes(name));
@@ -522,13 +743,68 @@ impl SaxParser {
                 }
             }
         }
+        unsafe extern "C" fn internal_subset(
+            user_data: *mut c_void,
+            _name: *const u8,
+            _external_id: *const u8,
+            _system_id: *const u8,
+        ) {
+            // SAFETY: as in `start`; the context of the call is live.
+            unsafe {
+                if let Some(call) = user_data.cast::<SaxCall<'_>>().as_mut()
+                    && ParserCtxt::at_internal_subset(call.ctxt)
+                {
+                    call.refuse_internal_subset();
+                }
+            }
+        }
+        // As for a `PushParser`: no declaration is reported after the
+        // parser stopped, and one that is reported all the same is refused.
+        unsafe extern "C" fn entity_decl(
+            user_data: *mut c_void,
+            _name: *const u8,
+            _type: c_int,
+            _public_id: *const u8,
+            _system_id: *const u8,
+            _content: *mut u8,
+        ) {
+            // SAFETY: as in `start`.
+            unsafe {
+                if let Some(call) = user_data.cast::<SaxCall<'_>>().as_mut() {
+                    call.refuse_internal_subset();
+                }
+            }
+        }
+        unsafe extern "C" fn attribute_decl(
+            user_data: *mut c_void,
+            _elem: *const u8,
+            _fullname: *const u8,
+            _type: c_int,
+            _def: c_int,
+            _default_value: *const u8,
+            tree: *mut ffi::xmlEnumeration,
+        ) {
+            // SAFETY: as in `start`; the enumeration is null or owned by
+            // this callback, as libxml2 documents.
+            unsafe {
+                if !tree.is_null() {
+                    ffi::xmlFreeEnumeration(tree);
+                }
+                if let Some(call) = user_data.cast::<SaxCall<'_>>().as_mut() {
+                    call.refuse_internal_subset();
+                }
+            }
+        }
         let mut callbacks = Box::new(ffi::xmlSAXHandler::zeroed());
         callbacks.initialized = ffi::XML_SAX2_MAGIC;
+        callbacks.internalSubset = Some(internal_subset);
+        callbacks.entityDecl = Some(entity_decl);
+        callbacks.attributeDecl = Some(attribute_decl);
         callbacks.startElementNs = Some(start);
         callbacks.endElementNs = Some(end);
         callbacks.characters = Some(characters);
         let ctxt = ParserCtxt::new(&mut *callbacks, input, None)?;
-        // No `SaxCall` outside `run` (libxml2's default `userData` is the
+        // No `SaxCall` outside `finish` (libxml2's default `userData` is the
         // context itself, which the default handlers of a document building
         // parser need, but these callbacks do not).
         // SAFETY: the context is live.
@@ -536,25 +812,19 @@ impl SaxParser {
         Some(SaxParser { ctxt, _callbacks: callbacks })
     }
 
-    /// Runs `f` (a libxml2 call on the context) with `handler` installed
-    /// as the context's `userData`, and uninstalls it afterwards, so the
-    /// callbacks never see a dangling pointer.
-    fn run<R>(&self, handler: &mut dyn SaxHandler, f: impl FnOnce(&ParserCtxt) -> R) -> R {
+    /// Ends the input, reporting it to `handler`: how the parse ended.
+    pub fn finish(self, handler: &mut dyn SaxHandler) -> Outcome {
         let ctxt = self.ctxt.as_ptr();
-        let mut call = SaxCall { handler, ctxt };
-        // SAFETY: the context is live; `call` outlives the call to `f`,
+        let mut call = SaxCall { handler, ctxt, internal_subset: false };
+        // The handler is the context's `userData` for the libxml2 call and
+        // not after it, so the callbacks never see a dangling pointer.
+        // SAFETY: the context is live; `call` outlives the libxml2 call,
         // after which `userData` is cleared again.
-        unsafe { (*ctxt).userData = (&mut call as *mut SaxCall<'_>).cast() };
-        let r = f(&self.ctxt);
+        unsafe { (*ctxt).userData = (&raw mut call).cast() };
+        let complete = self.ctxt.finish();
         // SAFETY: as above.
         unsafe { (*ctxt).userData = ptr::null_mut() };
-        r
-    }
-
-    /// Ends the input, reporting it to `handler`: whether it is complete
-    /// and well formed.
-    pub fn finish(self, handler: &mut dyn SaxHandler) -> bool {
-        self.run(handler, ParserCtxt::finish)
+        Outcome { well_formed: complete, internal_subset: call.internal_subset }
     }
 }
 

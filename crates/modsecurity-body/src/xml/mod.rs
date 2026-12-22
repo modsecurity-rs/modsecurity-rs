@@ -5,6 +5,11 @@
 //! based, parser turns the leaf elements of the document into `ARGS` named
 //! after their path (`xml.root.child`).
 //!
+//! A body whose document type declaration has an internal subset is an
+//! error, and nothing after the declaration is read: the entities and the
+//! attribute defaults declared there would reach an application that
+//! applies them, and not the rules.
+//!
 //! libxml2 itself is behind the safe API of `modsecurity_native::libxml2`.
 //! Without the `libxml2` feature every XML body is an error.
 
@@ -51,7 +56,9 @@ impl ParseXmlIntoArgs {
 /// The XML settings of the configuration.
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
-    /// `SecXmlExternalEntity`: whether external entities are loaded.
+    /// `SecXmlExternalEntity`: whether libxml2 may load files. A body has
+    /// none to load (its external subset is never loaded, and it can
+    /// declare no entity); `@validateDTD` and `@validateSchema` have theirs.
     pub external_entities: bool,
     /// `SecParseXmlIntoArgs`.
     pub into_args: ParseXmlIntoArgs,

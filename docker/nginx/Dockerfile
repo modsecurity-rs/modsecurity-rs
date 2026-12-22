@@ -22,7 +22,7 @@
 # entries.
 
 ARG NGINX_VERSION=1.30.9
-# The engine uses libxml2 2.14 API (xmlCtxtGetOptions); Debian's is 2.9 (12)
+# The engine uses libxml2 2.14 API (xmlCtxtSetOptions); Debian's is 2.9 (12)
 # or 2.12 (13). This one is built here and shipped as libxml2.so.16, which
 # does not clash with the system's libxml2.so.2 (nginx's XSLT module).
 ARG LIBXML2_VERSION=2.14.6

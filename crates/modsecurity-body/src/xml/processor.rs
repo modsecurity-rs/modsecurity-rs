@@ -10,6 +10,10 @@ use crate::names::NameBudget;
 /// (`crate::names`).
 const NAMES_TOO_LONG: &str = "XML: Argument names too long.";
 
+/// The error of a body whose document type declaration has an internal
+/// subset.
+const INTERNAL_SUBSET: &str = "XML: DTD internal subset is not allowed.";
+
 /// The error `message` of a body, which the debug log has too.
 fn fail(cx: &dyn Context, message: &str) -> Result<(), String> {
     ms_dbg!(cx, 4, "{}", message);
@@ -135,8 +139,13 @@ impl Xml {
             let Some(parser) = PushParser::new(body) else {
                 return fail(cx, "XML: Failed to create parsing context.");
             };
-            (self.well_formed, self.doc) = parser.finish();
+            let (outcome, doc) = parser.finish();
+            self.doc = doc;
+            self.well_formed = outcome.well_formed && !outcome.internal_subset;
             ms_dbg!(cx, 4, "XML: Parsing complete (well_formed {}).", u8::from(self.well_formed));
+            if outcome.internal_subset {
+                return fail(cx, INTERNAL_SUBSET);
+            }
             if !self.well_formed {
                 return fail(cx, "XML: Failed to parse document.");
             }
@@ -146,11 +155,14 @@ impl Xml {
                 return fail(cx, "XML: Failed to create parsing context for ARGS.");
             };
             let mut handler = ArgsHandler::new(cx, body.len());
-            let complete = parser.finish(&mut handler);
+            let outcome = parser.finish(&mut handler);
+            if outcome.internal_subset {
+                return fail(cx, INTERNAL_SUBSET);
+            }
             if handler.names_too_long {
                 return fail(cx, NAMES_TOO_LONG);
             }
-            if !complete {
+            if !outcome.well_formed {
                 return fail(cx, "XML: Failed to parse document for ARGS.");
             }
         }
@@ -164,36 +176,51 @@ mod tests {
     use crate::names::{NAMES_BASE, NAMES_PER_BODY_BYTE};
     use modsecurity_types::DebugSink;
 
-    /// Counts the arguments and the size of their names.
+    /// Keeps the arguments.
     #[derive(Default)]
-    struct Count {
-        count: usize,
-        total: usize,
-    }
+    struct Arguments(Vec<(String, String)>);
 
-    impl DebugSink for Count {
+    impl DebugSink for Arguments {
         fn debug_enabled(&self, _level: u8) -> bool {
             false
         }
         fn debug(&self, _level: u8, _message: &str) {}
     }
 
-    impl Context for Count {
-        fn add_argument(&mut self, name: &[u8], _value: &[u8]) -> bool {
-            self.count += 1;
-            self.total += name.len();
+    impl Context for Arguments {
+        fn add_argument(&mut self, name: &[u8], value: &[u8]) -> bool {
+            self.0.push((String::from_utf8_lossy(name).into_owned(), String::from_utf8_lossy(value).into_owned()));
             true
         }
     }
 
-    /// Parses `body` (given whole) into ARGS: the number of arguments,
-    /// the total size of their names, and the result.
-    fn names(mode: ParseXmlIntoArgs, body: &[u8]) -> (usize, usize, Result<(), String>) {
+    const MODES: [ParseXmlIntoArgs; 3] = [ParseXmlIntoArgs::Off, ParseXmlIntoArgs::On, ParseXmlIntoArgs::OnlyArgs];
+    const INTO_ARGS: [ParseXmlIntoArgs; 2] = [ParseXmlIntoArgs::On, ParseXmlIntoArgs::OnlyArgs];
+
+    /// Parses `body` (given whole): the arguments, the document and the
+    /// result.
+    fn parse(mode: ParseXmlIntoArgs, body: &[u8]) -> (Vec<(String, String)>, Xml, Result<(), String>) {
         libxml2::init_parser();
-        let mut cx = Count::default();
+        let mut cx = Arguments::default();
         let settings = Settings { external_entities: false, into_args: mode };
-        let (_, result) = Xml::parse(&mut cx, settings, body);
-        (cx.count, cx.total, result)
+        let (xml, result) = Xml::parse(&mut cx, settings, body);
+        (cx.0, xml, result)
+    }
+
+    /// The arguments as pairs of `&str`, to compare with.
+    fn pairs(arguments: &[(String, String)]) -> Vec<(&str, &str)> {
+        arguments.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect()
+    }
+
+    /// The text of every node `expr` selects in the document of `xml`.
+    fn xpath(xml: &Xml, expr: &str) -> Vec<String> {
+        let nodes = xml.document().map(|doc| doc.xpath(expr.as_bytes(), &[]).unwrap()).unwrap_or_default();
+        nodes.iter().map(|text| String::from_utf8_lossy(text).into_owned()).collect()
+    }
+
+    /// `text` in UTF-16, little endian, after its byte order mark.
+    fn utf16(text: &str) -> Vec<u8> {
+        "\u{feff}".encode_utf16().chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect()
     }
 
     /// `values` empty elements `<v/>` inside the elements `path`.
@@ -203,24 +230,86 @@ mod tests {
         format!("{open}{}{close}", "<v/>".repeat(values)).into_bytes()
     }
 
+    /// A document type declaration with an internal subset is an error,
+    /// whatever the subset declares, in every mode. Nothing after the
+    /// declaration is read: the element is in no argument and in no
+    /// document.
+    #[test]
+    fn an_internal_subset_is_refused() {
+        let declarations = [
+            r#"<!DOCTYPE r [<!ENTITY e "attack">]>"#,
+            r#"<!DOCTYPE r [<!ENTITY % p "attack">]>"#,
+            r#"<!DOCTYPE r [<!ATTLIST r a CDATA "attack">]>"#,
+            r#"<!DOCTYPE r [<!ELEMENT r ANY>]>"#,
+            "<!DOCTYPE r [<!-- c --><?pi x?>]>",
+            "<!DOCTYPE r []>",
+            "<!DOCTYPE r \n\t [ ]>",
+            r#"<!DOCTYPE r SYSTEM "r.dtd" [<!ENTITY e "attack">]>"#,
+            r#"<!DOCTYPE r PUBLIC "-//X//DTD X//EN" "r.dtd" []>"#,
+            r#"<?xml version="1.0" encoding="ISO-8859-1"?><!-- c --><!DOCTYPE r [<!ENTITY e "attack">]>"#,
+        ];
+        for declaration in declarations {
+            let body = format!("{declaration}<r><a>seen</a></r>");
+            for body in [body.clone().into_bytes(), utf16(&body)] {
+                for mode in MODES {
+                    let (arguments, xml, result) = parse(mode, &body);
+                    assert_eq!(result.unwrap_err(), INTERNAL_SUBSET, "{declaration} {mode:?}");
+                    assert_eq!(arguments, [], "{declaration} {mode:?}");
+                    assert!(!xml.well_formed());
+                    assert_eq!(xpath(&xml, "//a"), [""; 0], "{declaration} {mode:?}");
+                }
+            }
+        }
+    }
+
+    /// A document type declaration without an internal subset is accepted,
+    /// with an external identifier too: the external subset is not loaded.
+    #[test]
+    fn a_doctype_without_internal_subset_is_accepted() {
+        let declarations = [
+            "<!DOCTYPE r>",
+            "<!DOCTYPE r >",
+            r#"<!DOCTYPE r SYSTEM "file:///nonexistent/r.dtd">"#,
+            r#"<!DOCTYPE r PUBLIC "-//X//DTD X//EN" "http://127.0.0.1:9/r.dtd" >"#,
+        ];
+        for declaration in declarations {
+            // A `[` that does not open an internal subset.
+            let body = format!("{declaration}<r><a>[seen]</a></r>");
+            for body in [body.clone().into_bytes(), utf16(&body)] {
+                for mode in MODES {
+                    let (arguments, xml, result) = parse(mode, &body);
+                    assert_eq!(result, Ok(()), "{declaration} {mode:?}");
+                    if mode != ParseXmlIntoArgs::Off {
+                        assert_eq!(pairs(&arguments), [("xml.r.a", "[seen]")]);
+                    }
+                    if mode != ParseXmlIntoArgs::OnlyArgs {
+                        assert!(xml.well_formed());
+                        assert_eq!(xpath(&xml, "//a"), ["[seen]"]);
+                    }
+                }
+            }
+        }
+    }
+
     /// Long element names over many values are repeated in the name of
     /// each: the names stop at their allowance, with an error. A body
     /// that only gives some of its arguments always reports an error.
     #[test]
     fn total_size_of_names_is_bounded() {
-        for mode in [ParseXmlIntoArgs::On, ParseXmlIntoArgs::OnlyArgs] {
+        let total = |arguments: &[(String, String)]| arguments.iter().map(|(name, _)| name.len()).sum::<usize>();
+        for mode in INTO_ARGS {
             let body = document(&["a".repeat(40_000), "b".repeat(40_000)], 10_000);
-            let (count, total, result) = names(mode, &body);
+            let (arguments, _, result) = parse(mode, &body);
             assert_eq!(result.unwrap_err(), NAMES_TOO_LONG);
-            assert!(total <= NAMES_BASE + NAMES_PER_BODY_BYTE * body.len(), "{total}");
-            assert!(count < 10_000, "{count}");
+            assert!(total(&arguments) <= NAMES_BASE + NAMES_PER_BODY_BYTE * body.len());
+            assert!(arguments.len() < 10_000);
 
             let path: Vec<String> = ["root", "level", "items", "item"].map(String::from).to_vec();
             let body = document(&path, 100_000);
-            let (count, total, result) = names(mode, &body);
+            let (arguments, _, result) = parse(mode, &body);
             assert_eq!(result, Ok(()));
-            assert_eq!(count, 100_000);
-            assert!(total > NAMES_BASE, "{total}");
+            assert_eq!(arguments.len(), 100_000);
+            assert!(total(&arguments) > NAMES_BASE);
         }
     }
 }
