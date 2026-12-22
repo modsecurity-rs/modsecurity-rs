@@ -17,6 +17,12 @@ fn boundary_characters_valid(boundary: &[u8]) -> bool {
     })
 }
 
+/// Whether `c` is a character of a boundary that every server reads the
+/// same without quotes around the boundary.
+fn is_plain_boundary_character(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'+' | b'_' | b'-' | b'.')
+}
+
 /// How many times `header` names a boundary parameter: the word
 /// `boundary` (in any case) with `=` after it, with or without white
 /// space between them.
@@ -136,6 +142,17 @@ impl Parser<'_> {
         // Validate the characters used in the boundary.
         if !boundary_characters_valid(&self.boundary) {
             return Err("Multipart: Invalid boundary in C-T (characters).");
+        }
+
+        // Without quotes only letters, digits, `+`, `_`, `-` and `.` are
+        // read in one way. The other characters RFC 2046 allows in a
+        // boundary (space, `'`, `(`, `)`, `,`, `/`, `:`, `=`, `?`) need
+        // the quotes: a server that ends a parameter value without quotes
+        // at one of them, or that takes single quotes off, has another
+        // boundary, and other parts.
+        if !self.flags.boundary_quoted && !self.boundary.iter().all(|&c| is_plain_boundary_character(c)) {
+            self.flags.invalid_quoting = true;
+            ms_dbg!(cx, 4, "Multipart: Invalid boundary in C-T (character that needs quoting).");
         }
 
         ms_dbg!(

@@ -3138,6 +3138,33 @@ did not have.
   `a_part_that_is_a_multipart_body_is_invalid` (crate `modsecurity-body`,
   `tests/multipart.rs`).
 
+- **GHSA-28fm-c3cp-5cjf, a multipart boundary without quotes** (here
+  too). *Before, and C++ up to 3.0.18:* every character RFC 2046 allows
+  in a boundary was accepted without quotes around it. With
+  `boundary=ab,cd` or `boundary='abc'` this parser used the value as
+  written, and a server that ends a parameter value at a comma, a blank
+  or another separator, or that takes single quotes off, uses another
+  boundary: it finds other parts in the body, form fields no rule had
+  seen. *Now, as 3.0.19:* a boundary without quotes with any character
+  other than a letter, a digit, `+`, `_`, `-` or `.` (that is a space,
+  `'`, `(`, `)`, `,`, `/`, `:`, `=` or `?`) sets
+  `MULTIPART_INVALID_QUOTING` and `MULTIPART_STRICT_ERROR` (rule 200003
+  answers 400); the body is still parsed with the boundary as written.
+  In quotes these characters are accepted as before. **Mail libraries
+  that write a boundary such as `----=_Part_1_2.3` without quotes
+  (JavaMail) are refused by rule 200003 now.** Tests:
+  `regression/request-body-parser-multipart-unquoted-boundary.json` (12
+  cases failed), two cases of
+  `regression/request-body-parser-multipart.json` (their boundaries have
+  a blank, so `IQ` is 1 in what they expect);
+  `a_boundary_without_quotes_has_plain_characters_only` (crate
+  `modsecurity-body`, `tests/multipart.rs`). One case of 3.0.19 in
+  `request-body-parser-multipart.json` ("boundary whitespace in C-T -
+  after value", `boundary=0000 ` with a blank at the end) is not brought
+  in here: it expects the blank to be removed from the header value
+  (GHSA-jc9j-wm7g-6mf3), and the case of 3.0.18 is kept in its place
+  until then.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

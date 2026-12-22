@@ -372,3 +372,34 @@ fn a_part_that_is_a_multipart_body_is_invalid() {
         assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0", "{content_type}");
     }
 }
+
+/// A boundary without quotes that has a character servers read in more
+/// than one way (it ends the value for some, or is a quote for others)
+/// is flagged; the body is parsed with the boundary as it is written.
+#[test]
+fn a_boundary_without_quotes_has_plain_characters_only() {
+    let parse_with = |header: &str, boundary: &str| {
+        let body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--{boundary}--\r\n");
+        parse(header.as_bytes(), body.as_bytes(), Uploads::default(), false)
+    };
+    for boundary in ["ab,cd", "ab'cd", "'abc'", "ab cd", "ab(cd", "ab)cd", "ab/cd", "ab:cd", "ab=cd", "ab?cd", ",b"] {
+        let cx = parse_with(&format!("multipart/form-data; boundary={boundary}"), boundary);
+        assert_eq!(cx.error, None, "{boundary}");
+        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{boundary}");
+        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{boundary}");
+        assert_eq!(values(&cx, Entries::Args), ["1"], "{boundary}");
+        assert!(cx.text().contains("Multipart: Invalid boundary in C-T (character that needs quoting)."));
+    }
+    // In quotes, they are characters of the boundary.
+    let cx = parse_with("multipart/form-data; boundary=\"a,b c\"", "a,b c");
+    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartInvalidQuoting)), (None, &b"0"[..]));
+    // The characters that need no quotes, and a parameter after the
+    // boundary, which is not part of it.
+    for (header, boundary) in [
+        ("multipart/form-data; boundary=AZaz09+_-.b", "AZaz09+_-.b"),
+        ("multipart/form-data; boundary=abc; charset=utf-8", "abc"),
+    ] {
+        let cx = parse_with(header, boundary);
+        assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartStrictError)), (None, &b"0"[..]), "{header}");
+    }
+}

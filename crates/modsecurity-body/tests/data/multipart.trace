@@ -2648,6 +2648,7 @@ debug[4] Multipart: Cleanup started (keep files set to Not set)
 error: Some("Multipart: Invalid boundary in C-T (malformed).")
 no files length: 0
 === header: whitespace around the equals sign
+debug[4] Multipart: Invalid boundary in C-T (character that needs quoting).
 debug[9] Multipart: Boundary:  XyZ
 debug[4] Multipart: Ignoring data before first boundary.
 debug[4] Multipart: Ignoring data before first boundary.
@@ -2666,7 +2667,8 @@ set MultipartHeaderFolding = 0
 set MultipartLfLine = 0
 set MultipartCrlfLfLines = 0
 set MultipartMissingSemicolon = 0
-set MultipartInvalidQuoting = 0
+set MultipartInvalidQuoting = 1
+debug[4] Multipart: Warning: invalid quoting used.
 set MultipartInvalidPart = 0
 set MultipartInvalidHeaderFolding = 0
 set MultipartStrictError = 1
