@@ -574,6 +574,34 @@ mod tests {
         assert_eq!(parse(ParseXmlIntoArgs::Off, body).2, Err("XML: Failed to parse document.".to_owned()));
     }
 
+    /// The rules see nothing of the text after bytes that libxml2 cannot
+    /// decode, so such a body is not a document with less in it.
+    #[test]
+    fn a_body_that_cannot_be_decoded_is_not_well_formed() {
+        // UTF-16 with a high surrogate that no low one follows.
+        let mut unpaired = utf16("<r><a>");
+        unpaired.extend([0x00, 0xD8]);
+        unpaired.extend("attack</a></r>".encode_utf16().flat_map(u16::to_le_bytes));
+        // UTF-16 that ends in the middle of a character.
+        let mut cut = utf16("<r><a>attack</a></r>");
+        cut.push(b'<');
+        let bodies: [&[u8]; 5] = [
+            b"<r><a>\xFF</a><b>attack</b></r>",
+            b"<r><a>\xC3</a><b>attack</b></r>",
+            b"<?xml version=\"1.0\" encoding=\"EUC-JP\"?><r><a>\x8F\xFF</a><b>attack</b></r>",
+            &unpaired,
+            &cut,
+        ];
+        for body in bodies {
+            for mode in MODES {
+                let (_, xml, result) = parse(mode, body);
+                let parser = if mode == ParseXmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
+                assert_eq!(result, Err(format!("XML: Failed to parse {parser}.")), "{mode:?} {}", body.escape_ascii());
+                assert!(!xml.well_formed(), "{mode:?} {}", body.escape_ascii());
+            }
+        }
+    }
+
     /// The arguments of `body`, which is well formed, in document order.
     fn arguments(body: &str) -> Vec<(String, String)> {
         let (on, _, result) = parse(ParseXmlIntoArgs::On, body.as_bytes());

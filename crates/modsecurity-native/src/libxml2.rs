@@ -464,17 +464,15 @@ impl ParserCtxt {
         self.0.as_ptr()
     }
 
-    /// Whether the input is well formed (libxml2's `wellFormed`).
-    fn well_formed(&self) -> bool {
-        // SAFETY: the context is live while `self` exists.
-        unsafe { (*self.as_ptr()).wellFormed == 1 }
-    }
-
     /// Ends the input (the final `xmlParseChunk`): whether libxml2 read
-    /// all of it without an error.
+    /// all of it as a well-formed document. Both of its answers count: a
+    /// libxml2 that stops at bytes it cannot decode may report the error
+    /// and leave `wellFormed` set, with the document read so far.
     fn finish(&self) -> bool {
         // SAFETY: the context is live; no more bytes are given.
-        unsafe { ffi::xmlParseChunk(self.as_ptr(), ptr::null(), 0, 1) == 0 }
+        let read = unsafe { ffi::xmlParseChunk(self.as_ptr(), ptr::null(), 0, 1) == 0 };
+        // SAFETY: the context is live while `self` exists.
+        read && unsafe { (*self.as_ptr()).wellFormed == 1 }
     }
 
     /// Whether the document type declaration that libxml2 is reporting
@@ -567,9 +565,8 @@ fn c_len(buf: &[u8]) -> c_int {
 /// How a parse ended, and what the parser read in the XML declaration.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outcome {
-    /// For a [`PushParser`], the document is well formed (libxml2's
-    /// `wellFormed`); for a [`SaxParser`], libxml2 read the whole input
-    /// without an error and nothing stopped it.
+    /// libxml2 read the whole input as a well-formed document: it reported
+    /// no error, nothing stopped it, and a [`PushParser`] has a document.
     pub well_formed: bool,
     /// The parser stopped at a document type declaration with an internal
     /// subset (see [`PushParser`]).
@@ -710,11 +707,11 @@ impl PushParser {
         // that it has one); `refused` outlives the libxml2 call, after
         // which the table forgets it.
         unsafe { (*sax)._private = (&raw const refused).cast_mut().cast() };
-        self.0.finish();
+        let well_formed = self.0.finish();
         // SAFETY: as above.
         unsafe { (*sax)._private = ptr::null_mut() };
-        let outcome = self.0.outcome(self.0.well_formed(), refused.get());
-        (outcome, self.0.take_doc())
+        let doc = self.0.take_doc();
+        (self.0.outcome(well_formed && doc.is_some(), refused.get()), doc)
     }
 }
 
@@ -1041,10 +1038,10 @@ impl SaxParser {
         // SAFETY: the context is live; `call` outlives the libxml2 call,
         // after which `userData` is cleared again.
         unsafe { (*ctxt).userData = (&raw mut call).cast() };
-        let complete = self.ctxt.finish();
+        let well_formed = self.ctxt.finish();
         // SAFETY: as above.
         unsafe { (*ctxt).userData = ptr::null_mut() };
-        self.ctxt.outcome(complete, call.internal_subset)
+        self.ctxt.outcome(well_formed, call.internal_subset)
     }
 }
 

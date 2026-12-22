@@ -3006,6 +3006,21 @@ did not have.
   (modsecurity-body),
   `transaction::body::tests::xml::tests::unsupported_encoding`.
 
+- **GHSA-9rc3-6x6f-c8qw, an XML body that libxml2 cannot decode** (not
+  here, with a guard added). *C++ up to 3.0.18:* the processor took
+  libxml2's `wellFormed` as the answer; an older libxml2 that stops at
+  bytes it cannot decode (an unpaired UTF-16 surrogate) reports the error
+  and leaves `wellFormed` set, so the body was a well-formed document
+  with nothing of the text after those bytes, and no body error. *Here:*
+  the engine needs libxml2 2.14, and the 2.15.2 it is tested with clears
+  `wellFormed` for such a body: "XML parsing error: XML: Failed to parse
+  document." (3.0.19 says of 2.15 that it already failed closed). As
+  3.0.19, a body is now well formed only when the last call of the
+  parser reports no error as well, and the parser for `XML` has a
+  document; no body of the tests reads otherwise for it. Tests:
+  `xml::processor::tests::a_body_that_cannot_be_decoded_is_not_well_formed`
+  (modsecurity-body).
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
