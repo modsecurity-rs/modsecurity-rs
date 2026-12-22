@@ -12,8 +12,9 @@
 //! for, if it did: `parse error: client cancelled parse via callback
 //! return value. Parsing depth limit exceeded`.
 //!
-//! The names of the arguments of one body have a limit on their total size
-//! (`crate::names`); past it, parsing stops with an error.
+//! The names and values of the arguments of one body have a limit on
+//! their total size (`crate::budget`); past it, parsing stops, and the
+//! error is that of the limit alone.
 //!
 //! The JSON parser itself, with yajl's behavior, is [`reader`].
 
@@ -23,11 +24,10 @@ use std::ops::Range;
 
 use reader::JsonHandler;
 
-use crate::names::NameBudget;
+use crate::budget::ArgumentBudget;
 
 const DEPTH_LIMIT_DEFAULT: u32 = 10000;
 const DEPTH_LIMIT_EXCEEDED: &str = "Parsing depth limit exceeded";
-const NAMES_TOO_LONG: &str = "Argument names too long";
 
 /// Adds `reason` to `error` as a sentence of its own.
 fn add_reason(error: &mut String, reason: &str) {
@@ -60,7 +60,7 @@ impl Container {
 /// document order; `on_argument` returns `false` to stop parsing. Parsing
 /// also stops with an error past `max_depth` open containers
 /// (`SecRequestBodyJsonDepthLimit`; 10000 when not set), and when the
-/// names of the arguments of `body` exceed their allowance.
+/// names and values of the arguments of `body` exceed their allowance.
 pub fn parse(
     body: &[u8],
     max_depth: Option<u32>,
@@ -83,18 +83,18 @@ pub fn parse_with_spans(
         max_depth: max_depth.unwrap_or(DEPTH_LIMIT_DEFAULT),
         depth_limit_exceeded: false,
         on_argument,
-        names: NameBudget::for_body(body.len()),
-        names_too_long: false,
+        budget: ArgumentBudget::for_body(body.len()),
         value_at: 0..0,
     };
     reader::parse(body, &mut parser).map_err(|mut error| {
+        // The parser only says that the parse was cancelled.
+        if let Some(over_budget) = parser.budget.error() {
+            return over_budget;
+        }
         // The parser ends its text with a line feed, as yajl does.
         error.truncate(error.trim_end_matches('\n').len());
         if parser.depth_limit_exceeded {
             add_reason(&mut error, DEPTH_LIMIT_EXCEEDED);
-        }
-        if parser.names_too_long {
-            add_reason(&mut error, NAMES_TOO_LONG);
         }
         error
     })
@@ -113,10 +113,8 @@ struct Parser<F> {
     max_depth: u32,
     depth_limit_exceeded: bool,
     on_argument: F,
-    /// What is left of the allowance of argument names of the body.
-    names: NameBudget,
-    /// Parsing stopped because the names exceeded their allowance.
-    names_too_long: bool,
+    /// What is left of the allowance of the arguments of the body.
+    budget: ArgumentBudget,
     /// Where the value being given is in the body.
     value_at: Range<usize>,
 }
@@ -191,28 +189,22 @@ fn write_number(out: &mut Vec<u8>, n: usize) {
 
 impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> Parser<F> {
     /// Gives a scalar to the caller, named after its path; `false` cancels
-    /// the parse (the caller refused it, or the name does not fit in what
-    /// is left of the allowance of names).
+    /// the parse (the caller refused it, or it does not fit in what is
+    /// left of the allowance of the arguments).
     fn add_argument(&mut self, value: &[u8]) -> bool {
         let containers_path = self.path.len();
-        if self.is_previous_array() {
-            // The element's name is the array's path, with its number.
-            let name_len = containers_path;
-            if !self.names.take(name_len) {
-                self.count_array_element();
-                self.names_too_long = true;
-                return false;
-            }
-            let accepted = (self.on_argument)(&self.path, value, self.value_at.clone());
-            self.count_array_element();
-            return accepted;
+        // The name of an element of an array is the path of the array,
+        // with its number; in an object the key follows the path.
+        let in_array = self.is_previous_array();
+        if !in_array {
+            self.push_current_key();
         }
-        self.push_current_key();
-        let fits = self.names.take(self.path.len());
-        let accepted = fits && (self.on_argument)(&self.path, value, self.value_at.clone());
-        self.path.truncate(containers_path);
-        if !fits {
-            self.names_too_long = true;
+        let accepted = self.budget.charge(self.path.len(), value.len())
+            && (self.on_argument)(&self.path, value, self.value_at.clone());
+        if in_array {
+            self.count_array_element();
+        } else {
+            self.path.truncate(containers_path);
         }
         accepted
     }
@@ -273,15 +265,15 @@ impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonHandler for Parser<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::names::{NAMES_BASE, NAMES_PER_BODY_BYTE};
+    use crate::budget::{FLOOR, PER_BODY_BYTE};
 
     /// Parses `body`: the number of arguments, the total size of their
-    /// names, and the result.
-    fn names(body: &[u8]) -> (usize, usize, Result<(), String>) {
+    /// names and values, and the result.
+    fn arguments(body: &[u8]) -> (usize, usize, Result<(), String>) {
         let (mut count, mut total) = (0, 0);
-        let result = parse(body, None, |name, _| {
+        let result = parse(body, None, |name, value| {
             count += 1;
-            total += name.len();
+            total += name.len() + value.len();
             true
         });
         (count, total, result)
@@ -317,25 +309,60 @@ mod tests {
     }
 
     /// A long key over many values is repeated in the name of each: the
-    /// names stop at their allowance, with an error. A body that only
-    /// gives some of its arguments always reports an error.
+    /// arguments stop at their allowance, with the error of the limit. A
+    /// body that only gives some of its arguments always reports an error.
     #[test]
-    fn total_size_of_names_is_bounded() {
-        let body = document(&"k".repeat(64 << 10), 1, 10_000);
-        let (count, total, result) = names(&body);
+    fn total_size_of_arguments_is_bounded() {
+        let body = document(&"k".repeat(2_000), 1, 100);
+        let (count, total, result) = arguments(&body);
         assert_eq!(
             result.unwrap_err(),
-            "parse error: client cancelled parse via callback return value. Argument names too long"
+            format!("Argument names and values exceed the limit of 65536 bytes for a {} byte request body", body.len())
         );
-        assert!(total <= NAMES_BASE + NAMES_PER_BODY_BYTE * body.len(), "{total}");
-        assert!(count < 10_000, "{count}");
+        assert!(total <= FLOOR, "{total}");
+        assert!(count < 100, "{count}");
 
-        // Names 25 times the size of the body (four arrays deep under a
-        // key, a one-digit number each) are all given.
-        let body = document("instances", 4, 100_000);
-        let (count, total, result) = names(&body);
+        // An array of 999 numbers under a short key has names of more
+        // than 8 times the body, within the floor.
+        let body = document("ids", 1, 999);
+        let (count, total, result) = arguments(&body);
         assert_eq!(result, Ok(()));
-        assert_eq!(count, 100_000);
-        assert!(total > NAMES_BASE && total > 20 * body.len(), "{total}");
+        assert_eq!(count, 999);
+        assert!(total > PER_BODY_BYTE * body.len() && total <= FLOOR, "{total}");
+    }
+
+    /// The allowance is for names and values together, to the byte: the
+    /// floor for a small body, 8 times its size for a larger one.
+    #[test]
+    fn the_allowance_is_exact() {
+        // 1000 numbers under a key of 49 bytes are 64 890 bytes of names
+        // and values, and `json.pad` has the rest of the floor in its
+        // value, or one byte more.
+        let with_pad = |len: usize| {
+            let numbers = vec!["1"; 1000].join(",");
+            format!("{{\"{}\":[{numbers}],\"pad\":\"{}\"}}", "k".repeat(49), "v".repeat(len)).into_bytes()
+        };
+        let (count, total, result) = arguments(&with_pad(638));
+        assert_eq!((count, total, result), (1001, FLOOR, Ok(())));
+        let (count, total, result) = arguments(&with_pad(639));
+        assert_eq!((count, total), (1000, 64_890));
+        assert!(result.is_err());
+
+        // `{"a":[1,1,...]}`: 2 bytes of body for each element, and 15 or
+        // more of name and value.
+        let body = document("a", 1, 20_000);
+        let (count, total, result) = arguments(&body);
+        assert_eq!(
+            result.unwrap_err(),
+            format!(
+                "Argument names and values exceed the limit of {} bytes for a {} byte request body",
+                PER_BODY_BYTE * body.len(),
+                body.len()
+            )
+        );
+        assert!(count < 20_000 && total <= PER_BODY_BYTE * body.len(), "{count} {total}");
+        // The next argument is the one that did not fit.
+        let next = format!("json.a.array_{count}").len() + 1;
+        assert!(total + next > PER_BODY_BYTE * body.len(), "{total}");
     }
 }

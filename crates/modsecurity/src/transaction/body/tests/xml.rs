@@ -155,23 +155,24 @@ mod tests {
         assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Failed to parse document for ARGS.");
     }
 
-    /// Long element names repeated in the name of every leaf below them:
-    /// the names stop at their allowance (64 times the body, and 1 MiB)
-    /// with a request body processor error.
+    /// Long element names repeated in the name of every argument below
+    /// them: the arguments stop at their allowance (8 times the body, and
+    /// 64 KiB) with a request body processor error.
     #[test]
-    fn argument_names_too_long() {
-        let (a, b) = ("a".repeat(40_000), "b".repeat(40_000));
-        let body = format!("<{a}><{b}>{}</{b}></{a}>", "<v/>".repeat(10_000));
+    fn arguments_over_their_allowance() {
+        let (a, b) = ("a".repeat(1_000), "b".repeat(1_000));
+        let body = format!("<{a}><{b}>{}</{b}></{a}>", "<v/>".repeat(100));
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::OnlyArgs);
         let rules = rules.build();
         let t = xml(&ms, &rules, body.as_bytes());
+        let error = "XML: Argument names and values exceed the limit of 65536 bytes for a 4410 byte request body";
         assert_eq!(t.vars.reqbody_error.value(), b"1");
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-        assert_eq!(t.vars.reqbody_processor_error_msg.value(), b"XML parsing error: XML: Argument names too long.");
-        assert!(t.vars.args.len() < 10_000);
-        assert!(log(&rules).iter().any(|m| m == "XML: Argument names too long."));
+        assert_eq!(t.vars.reqbody_processor_error_msg.value(), format!("XML parsing error: {error}").as_bytes());
+        assert_eq!(t.vars.args.len(), 32);
+        assert!(log(&rules).iter().any(|m| m == error));
     }
 
     /// A body whose document type declaration has an internal subset is

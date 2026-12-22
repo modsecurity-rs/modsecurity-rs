@@ -119,13 +119,13 @@ mod tests {
         assert_eq!(a, pairs(&[("json.a", "1"), ("json.b", "2")]));
     }
 
-    /// A long key repeated in the name of every value below it: the names
-    /// stop at their allowance (64 times the body, and 1 MiB) with a
-    /// request body processor error.
+    /// A long key repeated in the name of every value below it: the
+    /// arguments stop at their allowance (8 times the body, and 64 KiB)
+    /// with a request body processor error.
     #[test]
-    fn argument_names_too_long() {
-        let values = vec!["1"; 10_000].join(",");
-        let body = format!("{{\"{}\":[{values}]}}", "k".repeat(64 << 10));
+    fn arguments_over_their_allowance() {
+        let values = vec!["1"; 100].join(",");
+        let body = format!("{{\"{}\":[{values}]}}", "k".repeat(2_000));
         let ms = ModSecurity::new();
         let rules = new_rules();
         let rules = rules.build();
@@ -134,9 +134,9 @@ mod tests {
         assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
         assert_eq!(
             t.vars.reqbody_processor_error_msg.value(),
-            b"JSON parsing error: parse error: client cancelled parse via callback return value. Argument names too long"
+            b"JSON parsing error: Argument names and values exceed the limit of 65536 bytes for a 2206 byte request body"
         );
-        assert!(t.vars.args.len() < 10_000);
+        assert_eq!(t.vars.args.len(), 32);
     }
 
     /// A body is parsed on its own: nothing is left of one that was

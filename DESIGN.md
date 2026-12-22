@@ -304,9 +304,10 @@ a `TmpFile` has one owner: the parser makes it, the transaction deletes it
 unless kept. `tests/data/multipart.trace` is the golden trace of
 everything the parser reports.
 
-**Names from a body have an allowance.** `NameBudget` bounds the total
-size of the argument names a JSON or XML body may produce: 1 MiB plus 64
-bytes per body byte. Going past it is a processor error.
+**Arguments from a body have an allowance.** `ArgumentBudget` bounds
+the total size of the names and values of the arguments a JSON or XML
+body may produce: 8 bytes per body byte, and 64 KiB for a small body, as
+libmodsecurity 3.0.19. Going past it is a processor error.
 
 **Engine-side choices are made once.** `transaction::BodyProcessor`
 (`UrlEncoded`, `Multipart`, `Json`, `Xml`) is the processor and writes

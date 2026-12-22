@@ -5,11 +5,7 @@ use modsecurity_native::libxml2::{self, Document, Element, PushParser, SaxHandle
 use modsecurity_types::ms_dbg;
 
 use super::{Context, ParseXmlIntoArgs, Settings};
-use crate::names::NameBudget;
-
-/// The error of a body whose argument names exceed their allowance
-/// (`crate::names`).
-const NAMES_TOO_LONG: &str = "XML: Argument names too long.";
+use crate::budget::ArgumentBudget;
 
 /// The error of a body whose document type declaration has an internal
 /// subset.
@@ -48,10 +44,9 @@ struct ArgsHandler<'a> {
     /// The text of the open elements, outermost first: the text of an
     /// element so far ends where the text of its open child starts.
     text: Vec<u8>,
-    /// What is left of the allowance of argument names.
-    names: NameBudget,
-    /// Parsing stopped because the names exceeded their allowance.
-    names_too_long: bool,
+    /// What is left of the allowance of the arguments of the body
+    /// (`crate::budget`).
+    budget: ArgumentBudget,
     /// The first entity that a reference named and the parser does not
     /// know: its text is missing from an argument.
     unresolved_entity: Option<Vec<u8>>,
@@ -66,21 +61,18 @@ impl<'a> ArgsHandler<'a> {
             // The names start with the pseudo root 'xml'.
             path: b"xml.".to_vec(),
             text: Vec::new(),
-            names: NameBudget::for_body(body_len),
-            names_too_long: false,
+            budget: ArgumentBudget::for_body(body_len),
             unresolved_entity: None,
         }
     }
 
     /// Gives the argument named by the path, with the text from `value_at`
     /// as its value. Returns `false` when parsing has to stop: the number
-    /// of arguments reached the limit, or their names their allowance.
+    /// of arguments reached the limit, or their names and values their
+    /// allowance.
     fn add_argument(&mut self, value_at: usize) -> bool {
-        if !self.names.take(self.path.len()) {
-            self.names_too_long = true;
-            return false;
-        }
-        self.cx.add_argument(&self.path, &self.text[value_at..])
+        let value = &self.text[value_at..];
+        self.budget.charge(self.path.len(), value.len()) && self.cx.add_argument(&self.path, value)
     }
 
     /// Gives the argument of something the start tag of the innermost
@@ -230,12 +222,12 @@ impl Xml {
             };
             let mut handler = ArgsHandler::new(cx, body.len());
             let outcome = parser.finish(&mut handler);
-            let ArgsHandler { names_too_long, unresolved_entity, .. } = handler;
+            let ArgsHandler { budget, unresolved_entity, .. } = handler;
             if outcome.internal_subset {
                 return fail(cx, INTERNAL_SUBSET);
             }
-            if names_too_long {
-                return fail(cx, NAMES_TOO_LONG);
+            if let Some(over_budget) = budget.error() {
+                return fail(cx, &format!("XML: {over_budget}"));
             }
             if !outcome.well_formed {
                 return fail(cx, "XML: Failed to parse document for ARGS.");
@@ -254,7 +246,7 @@ impl Xml {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::names::{NAMES_BASE, NAMES_PER_BODY_BYTE};
+    use crate::budget::{FLOOR, PER_BODY_BYTE};
     use modsecurity_types::DebugSink;
 
     /// Keeps the arguments.
@@ -562,25 +554,76 @@ mod tests {
         }
     }
 
+    /// The error of a body of `body_len` bytes whose arguments exceed
+    /// their allowance.
+    fn over_budget(body_len: usize) -> String {
+        let limit = (PER_BODY_BYTE * body_len).max(FLOOR);
+        format!("XML: Argument names and values exceed the limit of {limit} bytes for a {body_len} byte request body")
+    }
+
+    /// The size of the names and values of `arguments`.
+    fn size(arguments: &[(String, String)]) -> usize {
+        arguments.iter().map(|(name, value)| name.len() + value.len()).sum()
+    }
+
     /// Long element names over many values are repeated in the name of
-    /// each: the names stop at their allowance, with an error. A body
+    /// each: the arguments stop at their allowance, with an error. A body
     /// that only gives some of its arguments always reports an error.
     #[test]
-    fn total_size_of_names_is_bounded() {
-        let total = |arguments: &[(String, String)]| arguments.iter().map(|(name, _)| name.len()).sum::<usize>();
+    fn total_size_of_arguments_is_bounded() {
         for mode in INTO_ARGS {
-            let body = document(&["a".repeat(40_000), "b".repeat(40_000)], 10_000);
+            let body = document(&["a".repeat(1_000), "b".repeat(1_000)], 100);
             let (arguments, _, result) = parse(mode, &body);
-            assert_eq!(result.unwrap_err(), NAMES_TOO_LONG);
-            assert!(total(&arguments) <= NAMES_BASE + NAMES_PER_BODY_BYTE * body.len());
-            assert!(arguments.len() < 10_000);
+            assert_eq!(result.unwrap_err(), over_budget(body.len()));
+            assert!(size(&arguments) <= FLOOR);
+            assert!(arguments.len() < 100);
 
-            let path: Vec<String> = ["root", "level", "items", "item"].map(String::from).to_vec();
-            let body = document(&path, 100_000);
+            // Names of more than 8 times the body, within the floor.
+            let path: Vec<String> = ["root", "level", "items", "item", "values", "value"].map(String::from).to_vec();
+            let body = document(&path, 1_000);
             let (arguments, _, result) = parse(mode, &body);
             assert_eq!(result, Ok(()));
-            assert_eq!(arguments.len(), 100_000);
-            assert!(total(&arguments) > NAMES_BASE);
+            assert_eq!(arguments.len(), 1_000);
+            assert!(size(&arguments) > PER_BODY_BYTE * body.len() && size(&arguments) <= FLOOR);
+        }
+    }
+
+    /// The allowance is for names and values together, to the byte, and
+    /// the attributes and namespace declarations count as the elements do.
+    #[test]
+    fn the_allowance_is_exact() {
+        // 1000 empty elements in one with a name of 58 bytes are 64 000
+        // bytes of names, and `<p>` has the rest of the floor in its name
+        // and value, or one byte more.
+        let with_pad = |len: usize| {
+            let name = "k".repeat(58);
+            format!("<{name}>{}<p>{}</p></{name}>", "<v/>".repeat(1000), "v".repeat(len)).into_bytes()
+        };
+        for mode in INTO_ARGS {
+            let (arguments, _, result) = parse(mode, &with_pad(1472));
+            assert_eq!((arguments.len(), size(&arguments), result), (1001, FLOOR, Ok(())));
+            let body = with_pad(1473);
+            let (arguments, _, result) = parse(mode, &body);
+            assert_eq!((arguments.len(), size(&arguments)), (1000, 64_000));
+            assert_eq!(result.unwrap_err(), over_budget(body.len()));
+        }
+
+        // Above the floor: 4 bytes of body for each `<v/>`, 40 of name.
+        let path: Vec<String> = ["root", "level", "items", "item", "values", "value"].map(String::from).to_vec();
+        let body = document(&path, 20_000);
+        let (arguments, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, &body);
+        assert_eq!(result.unwrap_err(), over_budget(body.len()));
+        let limit = PER_BODY_BYTE * body.len();
+        assert!(limit > FLOOR && size(&arguments) <= limit && size(&arguments) + 40 > limit);
+
+        // An attribute and a namespace declaration on each element of a
+        // long path.
+        let long = "e".repeat(1_000);
+        for tag in [r#"<v a="1"/>"#, r#"<v xmlns:p="u"/>"#] {
+            let body = format!("<{long}>{}</{long}>", tag.repeat(100)).into_bytes();
+            let (arguments, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, &body);
+            assert_eq!(result.unwrap_err(), over_budget(body.len()), "{tag}");
+            assert!(arguments.len() < 100 && size(&arguments) <= FLOOR, "{tag}");
         }
     }
 }

@@ -1380,30 +1380,23 @@ code keeps it.
   parsing error: parse error: trailing garbage\n", logged as `\x0a`), and
   "Parsing depth limit exceeded" follows the line feed. *Here:* the text
   has no line feed, and an added reason is a sentence after it
-  ("...callback return value. Parsing depth limit exceeded", "... Argument
-  names too long"). *Why:* the `\x0a` in `logdata` reads as if it were
+  ("...callback return value. Parsing depth limit exceeded"). *Why:* the `\x0a` in `logdata` reads as if it were
   part of the request; upstream #2278. Regression test:
   `transaction::body::tests::json::tests::the_error_message_is_one_line`.
-- **The names of the arguments of a JSON or XML body have a total size
-  limit.** *C++:* every argument of a JSON body (or an XML body with
+- **The arguments of a JSON or XML body have a total size limit.**
+  *C++ up to 3.0.18:* every argument of a JSON body (or an XML body with
   `SecParseXmlIntoArgs`) is named after its whole path, so a long key or
   element name over many values is copied into every name, and the names
   grow quadratically with the body: a 1 MB JSON body of one 512 KB key
   over an array of 262 141 numbers names its arguments with 137 GB.
-  *Here:* the names of one body may total 1 MiB plus 64 times the body
-  size; the argument that does not fit is not added, parsing stops, and
-  REQBODY_ERROR / REQBODY_PROCESSOR_ERROR are set with "JSON parsing
-  error: parse error: client cancelled parse via callback return value.
-  Argument names too long" or "XML parsing error: XML: Argument names too
-  long." (the arguments before it stay, as with `SecArgumentsLimit`).
-  *Why:* quadratic memory and time from a body within the request body
-  limit is a denial of service; a limit per name would not bound the
-  total; ordinary documents stay far below it (an array of numbers four
-  arrays deep has names about 25 times its size). Regression tests:
-  `json::tests::total_size_of_names_is_bounded` and
-  `xml::with_libxml2::tests::total_size_of_names_is_bounded`
-  (modsecurity-body),
-  `transaction::body::tests::{json,xml}::tests::argument_names_too_long`.
+  *Here:* the names and values of the arguments of one body have an
+  allowance; the argument that does not fit is not added, parsing stops,
+  and REQBODY_ERROR / REQBODY_PROCESSOR_ERROR are set (the arguments
+  before it stay, as with `SecArgumentsLimit`). The allowance was this
+  engine's own until libmodsecurity 3.0.19 fixed the same problem
+  (1 MiB plus 64 times the body, for the names only, "... Argument names
+  too long"); it is now the one of 3.0.19, which is smaller: see
+  GHSA-96jg-6hw7-88gr under "The advisories of 3.0.19".
 - **libxml2 documents left in a parser context are freed**: C++ leaked the
   document libxml2 builds for the entities of an internal DTD while parsing
   XML into ARGS (`SecParseXmlIntoArgs`), and the document of a request whose
@@ -2931,6 +2924,35 @@ did not have.
   `regression/request-body-parser-xml-args-attributes.json`,
   `xml::processor::tests::{attributes_are_arguments,namespace_declarations_are_arguments,text_next_to_child_elements_is_an_argument,elements_without_children_are_arguments,parsing_stops_when_an_argument_is_refused}`
   (modsecurity-body), `transaction::body::tests::xml::tests::parse_into_args`.
+
+- **GHSA-96jg-6hw7-88gr, the bytes of the arguments of a JSON or XML
+  body** (here too, with another limit). *Before:* this engine bounded
+  the names of the arguments of a JSON or XML body since before 3.0.19,
+  with an allowance of its own: 1 MiB plus 64 times the body, for the
+  names only, and the error "... Argument names too long". (C++ up to
+  3.0.18 had no bound: a small body with a long key over many values
+  made arguments of hundreds of megabytes.) *Now, as 3.0.19:* the
+  allowance is the one of libmodsecurity, for the names and the values
+  together: 8 times the body, and 64 KiB for a body smaller than 8 KiB.
+  The argument that does not fit is not added, parsing stops, and
+  REQBODY_ERROR / REQBODY_PROCESSOR_ERROR are 1 with "JSON parsing error:
+  Argument names and values exceed the limit of 65536 bytes for a 2606
+  byte request body" (the text of the limit alone, without the "client
+  cancelled parse" of the JSON parser before it) or "XML parsing error:
+  XML: Argument names and values exceed ...". With
+  `SecParseXmlIntoArgs`, attributes and namespace declarations count as
+  the elements do. **The new allowance is smaller, so bodies that were
+  accepted set REQBODY_ERROR now**: above 64 KiB of arguments, a document
+  whose names and values are more than 8 times its size, such as a long
+  array of short numbers several arrays deep (`{"instances":[[[[1,1,
+  ...]]]]}` has names of about 25 times its body). A site with such
+  bodies needs an exception for REQBODY_ERROR on them; there is no
+  directive for the allowance. Tests:
+  `regression/request-body-parser-argument-budget.json`,
+  `budget::tests`, `json::tests::{total_size_of_arguments_is_bounded,the_allowance_is_exact}`,
+  `xml::processor::tests::{total_size_of_arguments_is_bounded,the_allowance_is_exact}`
+  (modsecurity-body),
+  `transaction::body::tests::{json,xml}::tests::arguments_over_their_allowance`.
 
 ## Additions (not in C++)
 
