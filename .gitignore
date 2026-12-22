@@ -11,3 +11,6 @@ modsec-shared-collections
 modsec-shared-collections-lock
 modsec-shared-collections-boot
 modsec-shared-collections.redb
+
+# Written by python when a test script is compiled
+__pycache__/
