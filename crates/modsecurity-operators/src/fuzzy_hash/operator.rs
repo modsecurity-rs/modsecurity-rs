@@ -86,15 +86,29 @@ mod tests {
         );
     }
 
+    /// A value matches a hash of the file up to the score of their
+    /// likeness: 100 for the same data, less for data that differs.
     #[test]
     fn matches_similar_data() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let body = std::fs::read(format!("{}/modsecurity.conf-recommended", root)).unwrap();
-        let param = Param::from_text(&format!("{}/test/test-cases/data/ssdeep.txt 1", root));
-        let op = FuzzyHash::new(param, "", &LocalFiles).unwrap();
-        assert!(eval(&op, &body));
-        let param = Param::from_text(&format!("{}/test/test-cases/data/ssdeep.txt 100", root));
-        let op = FuzzyHash::new(param, "", &LocalFiles).unwrap();
-        assert!(!eval(&op, &body));
+        let line = |i: u32| format!("{i}: the line number {} of the text that is hashed\n", i * 7919 % 1000);
+        let hashed: String = (0..400).map(line).collect();
+        let similar: String = (0..400).map(|i| if i == 200 { "another line\n".into() } else { line(i) }).collect();
+
+        let dir = std::env::temp_dir().join(format!("msrs-fuzzy-hash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ssdeep.txt");
+        let mut hashes = b"ssdeep,1.1--blocksize:hash:hash,filename\n".to_vec();
+        hashes.extend(ssdeep::hash(hashed.as_bytes()));
+        hashes.extend(b",\"hashed.txt\"\n");
+        std::fs::write(&file, hashes).unwrap();
+        let matches = |threshold: u32, value: &str| {
+            let param = Param::from_text(&format!("{} {threshold}", file.display()));
+            eval(&FuzzyHash::new(param, "", &LocalFiles).unwrap(), value.as_bytes())
+        };
+        assert!(matches(100, &hashed));
+        assert!(matches(1, &similar));
+        assert!(!matches(100, &similar));
+        assert!(!matches(1, "something else"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

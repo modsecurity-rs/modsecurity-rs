@@ -2426,6 +2426,14 @@ this code did not have. The connector's are in
   the concurrent format's index follow). 60 lines of the debug log say
   `Limit set to: 524288` where they said `0`.
 
+### The advisories of 3.0.19 (2026-12-21)
+
+libmodsecurity 3.0.19 fixes about 50 security advisories. Its regression
+and unit tests are the ones in `test/test-cases` now; 374 of the 1,736
+regression tests and 87 unit tests failed here before the changes below.
+Each entry says what was the same here and is fixed, or what this code
+did not have.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
