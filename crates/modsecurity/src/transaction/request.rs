@@ -1,6 +1,7 @@
 //! The request as the connector reports it: the connection, the URI, the
 //! headers and the body, each step followed by the rules of its phase.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use super::arguments::ArgumentOrigin;
@@ -147,8 +148,7 @@ impl Transaction<'_> {
         }
 
         if is(b"host") {
-            let host = split(value, b':').next().unwrap_or_default();
-            self.vars.server_name.set(host, off);
+            self.vars.server_name.set(&server_name(value), off);
         }
         self.vars.offset = off + (given - blanks) + 1;
     }
@@ -294,6 +294,23 @@ fn field_value(given: &[u8]) -> (usize, &[u8]) {
     let start = given.iter().position(|c| !blank(c)).unwrap_or(given.len());
     let end = given.iter().rposition(|c| !blank(c)).map_or(start, |last| last + 1);
     (start, &given[start..end])
+}
+
+/// The host of a `Host` header as a server compares it when it chooses the
+/// virtual host: without the port, in lower case and without the dot that
+/// can end a name (`Example.COM.:8080` is `example.com`). An IPv6 literal
+/// keeps its brackets, which is how its colons are told from the one of
+/// the port.
+fn server_name(host: &[u8]) -> Cow<'_, [u8]> {
+    let end = match host.first() {
+        Some(b'[') => host.iter().position(|&c| c == b']').map_or(host.len(), |bracket| bracket + 1),
+        _ => host.iter().position(|&c| c == b':').unwrap_or(host.len()),
+    };
+    let mut name = &host[..end];
+    while let [rest @ .., b'.'] = name {
+        name = rest;
+    }
+    if name.iter().any(u8::is_ascii_uppercase) { Cow::Owned(name.to_ascii_lowercase()) } else { Cow::Borrowed(name) }
 }
 
 /// Where the path of `uri` starts: after the scheme and the host of an
@@ -473,6 +490,38 @@ mod tests {
         assert_eq!(t.vars.reqbody_processor.value(), b"URLENCODED");
         assert_eq!(t.vars.request_cookies.resolve_first(b"b").as_deref(), Some(&b"2"[..]));
         assert_eq!(t.vars.server_name.value(), b"example.com");
+    }
+
+    /// `SERVER_NAME` is the host as the server reads it: `Admin.Example.COM.`
+    /// is the virtual host `admin.example.com`. Before, it was the header
+    /// up to its first `:` as written, so a rule on the name of a host did
+    /// not match it in another case or with a dot, and an IPv6 literal
+    /// was cut at its first colon (`[2001`).
+    #[test]
+    fn server_name_is_the_host_as_the_server_reads_it() {
+        let name = |host: &str| String::from_utf8(super::server_name(host.as_bytes()).into_owned()).unwrap();
+        assert_eq!(name("admin.example.com"), "admin.example.com");
+        assert_eq!(name("ADMIN.Example.com"), "admin.example.com");
+        assert_eq!(name("Admin.Example.com:443"), "admin.example.com");
+        assert_eq!(name("admin.example.com."), "admin.example.com");
+        assert_eq!(name("admin.example.com..:8080"), "admin.example.com");
+        assert_eq!(name("192.0.2.10:8080"), "192.0.2.10");
+        assert_eq!(name("[2001:DB8::1]:8080"), "[2001:db8::1]");
+        assert_eq!(name("[2001:db8::1]"), "[2001:db8::1]");
+        // Without its closing bracket, all of it.
+        assert_eq!(name("[2001:DB8::1"), "[2001:db8::1");
+        assert_eq!(name(""), "");
+        assert_eq!(name(":80"), "");
+        assert_eq!(name("."), "");
+        // Only ASCII letters have another case for a server.
+        assert_eq!(name("\u{c9}.example"), "\u{c9}.example");
+
+        // The origin is the place of the header's value.
+        let ms = ModSecurity::new();
+        let rules = RulesBuilder::new().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.add_request_header(b"Host", b" WWW.Example.com.:8080");
+        assert_eq!((t.vars.server_name.value(), t.vars.server_name.offset()), (&b"www.example.com"[..], 7));
     }
 
     /// Each cookie is found where it is in the header. Before, the cookies

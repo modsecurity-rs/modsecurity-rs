@@ -2755,6 +2755,22 @@ did not have.
   `regression/request-body-parser-multipart.json` (now upstream's),
   `transaction::request::tests::a_header_value_is_without_the_blanks_around_it`.
 
+- **GHSA-3whg-22vv-595h, `SERVER_NAME`** (here too). *Before, and C++
+  up to 3.0.18:* `SERVER_NAME` was the `Host` header up to its first
+  `:`, as written. A server chooses the virtual host without regard to
+  case and to a dot at the end of the name, so `Host: ADMIN.example.com`
+  and `Host: admin.example.com.` reached the host that `SecRule
+  SERVER_NAME "@streq admin.example.com"` is for, and the rule did not
+  match; an IPv6 literal was cut at its first colon (`[2001`). *Now, as
+  3.0.19:* the host without its port, in lower case (ASCII letters) and
+  without the dots at its end; an IPv6 literal is whole, with its
+  brackets and without the port after them. **A rule that compares
+  `SERVER_NAME` with upper-case letters (a literal, or a regular
+  expression that is not `(?i)`), or that expects the dot, no longer
+  matches.** `REQUEST_HEADERS:Host` is the header as sent. Tests:
+  `regression/variable-SERVER_NAME-normalised.json`,
+  `transaction::request::tests::server_name_is_the_host_as_the_server_reads_it`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
