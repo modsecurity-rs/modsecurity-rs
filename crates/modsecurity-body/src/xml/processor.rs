@@ -1,7 +1,7 @@
 //! The processor, with libxml2.
 
 use modsecurity_codec::chars::to_hex_if_needed;
-use modsecurity_native::libxml2::{self, Document, Element, PushParser, SaxHandler, SaxParser};
+use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
 use modsecurity_types::ms_dbg;
 
 use super::{Context, ParseXmlIntoArgs, Settings};
@@ -10,6 +10,20 @@ use crate::budget::ArgumentBudget;
 /// The error of a body whose document type declaration has an internal
 /// subset.
 const INTERNAL_SUBSET: &str = "XML: DTD internal subset is not allowed.";
+
+/// The error of a body whose XML declaration gives another version than
+/// 1.0.
+const UNSUPPORTED_VERSION: &str = "XML: Unsupported XML version (only 1.0 is accepted).";
+
+/// Whether libxml2 reads a document of this version as its version says:
+/// libxml2 has the rules of XML 1.0 only, and applies them to a document
+/// declared as 1.1 (or any other 1.x) too. In XML 1.1, U+0085 and U+2028
+/// end a line and are white space; an application that reads the document
+/// as 1.1 splits words where the rules see one. A document without an XML
+/// declaration is 1.0.
+fn version_is_supported(outcome: &Outcome) -> bool {
+    outcome.version.as_deref().is_none_or(|version| version == b"1.0")
+}
 
 /// The error `message` of a body, which the debug log has too.
 fn fail(cx: &dyn Context, message: &str) -> Result<(), String> {
@@ -183,8 +197,8 @@ impl Xml {
     /// Parses `body`: builds the document (`XML`, `@validateDTD` and
     /// `@validateSchema` need it) unless `SecParseXmlIntoArgs` is
     /// `OnlyArgs`, and gives its text and attributes to `cx` as arguments
-    /// when it is `On` or `OnlyArgs`. The document is kept whatever
-    /// the result.
+    /// when it is `On` or `OnlyArgs`. A document that is not well formed
+    /// is kept, as far as it was read.
     pub fn parse(cx: &mut dyn Context, settings: Settings, body: &[u8]) -> (Self, Result<(), String>) {
         let mut xml = Xml::default();
         let result = xml.read(cx, settings, body);
@@ -215,6 +229,14 @@ impl Xml {
             if !self.well_formed {
                 return fail(cx, "XML: Failed to parse document.");
             }
+            if !version_is_supported(&outcome) {
+                // The document is libxml2's reading of it, which is not
+                // the one of its version: the rules get none, and the
+                // operators that validate one say so.
+                self.doc = None;
+                self.well_formed = false;
+                return fail(cx, UNSUPPORTED_VERSION);
+            }
         }
         if into_args {
             let Some(parser) = SaxParser::new(body) else {
@@ -237,6 +259,9 @@ impl Xml {
             if let Some(name) = unresolved_entity {
                 let name = to_hex_if_needed(&name, false);
                 return fail(cx, &format!("XML: Unresolved entity reference '{name}' in document for ARGS."));
+            }
+            if !version_is_supported(&outcome) {
+                return fail(cx, UNSUPPORTED_VERSION);
             }
         }
         Ok(())
@@ -424,6 +449,42 @@ mod tests {
             }
             if mode != ParseXmlIntoArgs::OnlyArgs {
                 assert_eq!(xpath(&xml, "//a"), ["<>&'\"AB"]);
+            }
+        }
+    }
+
+    /// A document declared as XML 1.1, or another 1.x, is read by libxml2
+    /// with the rules of 1.0 and is an error. Its document is not kept;
+    /// the arguments are there when only they are made.
+    #[test]
+    fn only_version_1_0_is_accepted() {
+        for version in ["1.1", "1.5", "1.10", "1.00"] {
+            // U+0085 is a line end in XML 1.1, and a character in 1.0.
+            let body = format!("<?xml version=\"{version}\"?><r><a>'\u{85}UNION\u{85}SELECT</a></r>");
+            for mode in MODES {
+                let (arguments, xml, result) = parse(mode, body.as_bytes());
+                assert_eq!(result.unwrap_err(), UNSUPPORTED_VERSION, "{version} {mode:?}");
+                assert!(xml.document().is_none() && !xml.well_formed(), "{version} {mode:?}");
+                let expected: &[(&str, &str)] =
+                    if mode == ParseXmlIntoArgs::OnlyArgs { &[("xml.r.a", "'\u{85}UNION\u{85}SELECT")] } else { &[] };
+                assert_eq!(pairs(&arguments), expected, "{version} {mode:?}");
+            }
+        }
+        // 1.0, in a declaration or without one.
+        for declaration in [r#"<?xml version="1.0"?>"#, "<?xml version='1.0' standalone='yes'?>", ""] {
+            let body = format!("{declaration}<r><a>seen</a></r>");
+            for mode in MODES {
+                let (_, xml, result) = parse(mode, body.as_bytes());
+                assert_eq!(result, Ok(()), "{declaration} {mode:?}");
+                assert_eq!(xml.document().is_some(), mode != ParseXmlIntoArgs::OnlyArgs);
+            }
+        }
+        // A version that is not 1.x is not well formed for libxml2, and so
+        // is a 1.1 document with another error: that is the error.
+        for body in [r#"<?xml version="2.0"?><r/>"#, r#"<?xml version="1.1"?><r><a></r>"#] {
+            for mode in MODES {
+                let parser = if mode == ParseXmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
+                assert_eq!(parse(mode, body.as_bytes()).2, Err(format!("XML: Failed to parse {parser}.")), "{body}");
             }
         }
     }

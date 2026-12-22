@@ -2954,6 +2954,27 @@ did not have.
   (modsecurity-body),
   `transaction::body::tests::{json,xml}::tests::arguments_over_their_allowance`.
 
+- **GHSA-x7fw-2fmw-2rgh, an XML body of another version than 1.0** (here
+  too). *Before, and C++ up to 3.0.18:* libxml2 has the rules of XML 1.0
+  only, and reads a document declared as 1.1 (or any 1.x) by them, with
+  a warning nobody saw. XML 1.1 takes U+0085 and U+2028 as line ends,
+  that is white space: an application that reads `'<U+0085>UNION<U+0085>SELECT`
+  as XML 1.1 has the words apart, and the rules had them as one word.
+  *Now, as 3.0.19:* a body whose XML declaration gives another version
+  than `1.0` is a body error: REQBODY_ERROR and REQBODY_PROCESSOR_ERROR
+  are 1 with "XML parsing error: XML: Unsupported XML version (only 1.0
+  is accepted).". A body without an XML declaration is 1.0. **The
+  document of such a body is dropped: `XML:/*` is empty**, where a rule
+  on it saw the text read as 1.0 before, and `@validateDTD` /
+  `@validateSchema` match with "XML document tree could not be found";
+  with `SecParseXmlIntoArgs On` the body gives no arguments, with
+  `OnlyArgs` they are there. A configuration must deny on REQBODY_ERROR
+  (rule 200002 of `modsecurity.conf-recommended`). Tests:
+  `regression/request-body-parser-xml-version.json`,
+  `xml::processor::tests::only_version_1_0_is_accepted`
+  (modsecurity-body),
+  `transaction::body::tests::xml::tests::unsupported_version`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

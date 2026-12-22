@@ -487,6 +487,17 @@ impl ParserCtxt {
         }
     }
 
+    /// How the parse ended, with what the context knows of the input.
+    fn outcome(&self, well_formed: bool, internal_subset: bool) -> Outcome {
+        // SAFETY: the context is live; its strings are null or NUL
+        // terminated, and are copied here.
+        let version = unsafe {
+            let version = (*self.as_ptr()).version;
+            (!version.is_null()).then(|| ffi::c_bytes(version).to_vec())
+        };
+        Outcome { well_formed, internal_subset, version }
+    }
+
     /// Takes the document the context built (`myDoc`), if any; the context
     /// no longer refers to it.
     fn take_doc(&self) -> Option<Document> {
@@ -523,8 +534,8 @@ fn c_len(buf: &[u8]) -> c_int {
     c_int::try_from(buf.len()).unwrap_or(c_int::MAX)
 }
 
-/// How a parse ended.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// How a parse ended, and what the parser read in the XML declaration.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outcome {
     /// For a [`PushParser`], the document is well formed (libxml2's
     /// `wellFormed`); for a [`SaxParser`], libxml2 read the whole input
@@ -533,6 +544,11 @@ pub struct Outcome {
     /// The parser stopped at a document type declaration with an internal
     /// subset (see [`PushParser`]).
     pub internal_subset: bool,
+    /// The XML version of the document: the one its XML declaration
+    /// gives, or the `1.0` libxml2 takes without a declaration; `None`
+    /// when the parser did not get that far. libxml2 reads every `1.x` by
+    /// the rules of XML 1.0, with a warning only.
+    pub version: Option<Vec<u8>>,
 }
 
 /// A push parser building a document.
@@ -656,7 +672,7 @@ impl PushParser {
         self.0.finish();
         // SAFETY: as above.
         unsafe { (*sax)._private = ptr::null_mut() };
-        let outcome = Outcome { well_formed: self.0.well_formed(), internal_subset: refused.get() };
+        let outcome = self.0.outcome(self.0.well_formed(), refused.get());
         (outcome, self.0.take_doc())
     }
 }
@@ -987,7 +1003,7 @@ impl SaxParser {
         let complete = self.ctxt.finish();
         // SAFETY: as above.
         unsafe { (*ctxt).userData = ptr::null_mut() };
-        Outcome { well_formed: complete, internal_subset: call.internal_subset }
+        self.ctxt.outcome(complete, call.internal_subset)
     }
 }
 

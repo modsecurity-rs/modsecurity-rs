@@ -200,6 +200,27 @@ mod tests {
         }
     }
 
+    /// A body declared as XML 1.1 is an error, and `XML` has nothing of
+    /// it: libxml2 read it by the rules of XML 1.0.
+    #[test]
+    fn unsupported_version() {
+        let ms = ModSecurity::new();
+        let rules = new_rules();
+        let rules = rules.build();
+        let t = xml(&ms, &rules, br#"<?xml version="1.1"?><a><b>attack</b></a>"#);
+        assert_eq!(t.vars.reqbody_error.value(), b"1");
+        assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
+        assert_eq!(
+            t.vars.reqbody_error_msg.value(),
+            b"XML parsing error: XML: Unsupported XML version (only 1.0 is accepted)."
+        );
+        assert!(xpath(&t, "//*", None).is_empty());
+        assert!(t.body.xml.as_ref().unwrap().document().is_none());
+        let l = log(&rules);
+        assert!(l.iter().any(|m| m == "XML: Parsing complete (well_formed 1)."));
+        assert!(l.iter().any(|m| m == "XML: Unsupported XML version (only 1.0 is accepted)."));
+    }
+
     /// A reference to an entity of an external subset, which is not
     /// loaded: the body is an error when its elements become arguments,
     /// since the text of the entity is in none; the arguments of the rest
