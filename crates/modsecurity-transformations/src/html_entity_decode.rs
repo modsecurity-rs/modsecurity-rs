@@ -9,9 +9,9 @@ const NBSP: u8 = 0xa0;
 
 /// The named entities of `t:htmlEntityDecode`: `(name, character)`.
 ///
-/// A name is compared case-insensitively with the whole name in the input:
-/// the lengths must be equal, so that a prefix is not decoded (`&ltest;`
-/// is not `<` followed by `est`).
+/// A name is compared case-insensitively with the whole name in the input
+/// (the run of letters and digits after the `&`): `&colonx` is not `:`
+/// followed by `x`. The names of [`WITHOUT_SEMICOLON`] are the exception.
 ///
 /// The contents are generated, not hand-curated: a hand-written list drifts
 /// from the specification. They come
@@ -82,8 +82,30 @@ const NAMED_ENTITIES: &[(&[u8], u8)] = &[
     (b"verticalline", b'|'),
 ];
 
-fn lookup_named_entity(name: &[u8]) -> Option<u8> {
-    NAMED_ENTITIES.iter().find(|(n, _)| n.len() == name.len() && n.eq_ignore_ascii_case(name)).map(|&(_, ch)| ch)
+/// The names the specification also lists without their `;`. An HTML
+/// tokenizer takes the longest name it knows, so such an entity ends where
+/// its name ends, also in the middle of a run of letters: `&ltimg` is
+/// `<img` for a browser, and `&ltest;` is `<est;`.
+///
+/// The longer names of the specification that start with one of them are
+/// not in the table, and are decoded as the prefix (`&ltimes;` is
+/// `<imes;`): `&gtcc; &gtcir; &gtdot; &gtlpar; &gtquest; &gtrapprox;
+/// &gtrarr; &gtrdot; &gtreqless; &gtreqqless; &gtrless; &gtrsim; &ltcc;
+/// &ltcir; &ltdot; &lthree; &ltimes; &ltlarr; &ltquest; &ltri; &ltrie;
+/// &ltrif; &ltrpar;`.
+const WITHOUT_SEMICOLON: &[&[u8]] = &[b"amp", b"gt", b"lt", b"nbsp", b"quot", b"shy"];
+
+/// The entity that the run of letters and digits `name` is, or that it
+/// starts with when the entity is one of [`WITHOUT_SEMICOLON`]: its
+/// character and the length of its name.
+fn lookup_named_entity(name: &[u8]) -> Option<(u8, usize)> {
+    let whole = |(n, _): &&(&[u8], u8)| n.eq_ignore_ascii_case(name);
+    // No name of the list starts with another, so at most one is a prefix.
+    let prefix = |(n, _): &&(&[u8], u8)| {
+        WITHOUT_SEMICOLON.contains(n) && name.get(..n.len()).is_some_and(|start| start.eq_ignore_ascii_case(n))
+    };
+    let &(n, ch) = NAMED_ENTITIES.iter().find(whole).or_else(|| NAMED_ENTITIES.iter().find(prefix))?;
+    Some((ch, n.len()))
 }
 
 /// The entity `s` starts with: the byte it decodes to and its length. The
@@ -94,8 +116,9 @@ fn entity(s: &[u8]) -> Option<(u8, usize)> {
         [b'&', b'#', b'x' | b'X', digits @ ..] => number(digits, 16).map(|(byte, len)| (byte, 3 + len))?,
         [b'&', b'#', digits @ ..] => number(digits, 10).map(|(byte, len)| (byte, 2 + len))?,
         [b'&', name @ ..] => {
-            let len = name.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
-            (lookup_named_entity(&name[..len])?, 1 + len)
+            let run = name.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
+            let (byte, len) = lookup_named_entity(&name[..run])?;
+            (byte, 1 + len)
         }
         _ => return None,
     };
@@ -124,7 +147,6 @@ mod tests {
     #[test]
     fn decodes() {
         assert_eq!(HtmlEntityDecode.of(b"&lt;&#65;&#x42&LT"), b"<AB<");
-        assert_eq!(HtmlEntityDecode.of(b"&ltest;"), b"&ltest;");
         assert_eq!(HtmlEntityDecode.of(b"&#;&#x;&"), b"&#;&#x;&");
         assert_eq!(HtmlEntityDecode.of(b"&nbsp;"), vec![NBSP]);
         // strtol saturates at LONG_MAX -> 0xff
@@ -164,7 +186,24 @@ mod tests {
         assert_eq!(HtmlEntityDecode.of(b"&dollar;&lcub;jndi&colon;ldap&rcub;"), b"${jndi:ldap}");
         assert_eq!(HtmlEntityDecode.of(b"&COLON;&Apos;"), b":'");
         assert_eq!(HtmlEntityDecode.of(b"&caret;&hyphen;&tilde;"), b"&caret;&hyphen;&tilde;");
-        assert_eq!(HtmlEntityDecode.of(b"&ltest;&amped;&gtfoo;"), b"&ltest;&amped;&gtfoo;");
+    }
+
+    /// `&lt`, `&gt`, `&amp`, `&quot`, `&nbsp` and `&shy` end where their
+    /// name ends, as for a browser: before a letter or a digit too.
+    #[test]
+    fn the_entities_without_a_semicolon_end_at_their_name() {
+        assert_eq!(
+            HtmlEntityDecode.of(b"&ltimg src=&quotx&quotonerror=&QUOTalert(1)&quot&GT"),
+            b"<img src=\"x\"onerror=\"alert(1)\">"
+        );
+        assert_eq!(HtmlEntityDecode.of(b"&ltest;&amped;&gtfoo;"), b"<est;&ed;>foo;");
+        assert_eq!(HtmlEntityDecode.of(b"&lt1&nbspa&shyb&amplt;"), b"<1\xa0a\xadb&lt;");
+        assert_eq!(HtmlEntityDecode.of(b"&Ltx&QUOTy"), b"<x\"y");
+        // A longer name of the specification that starts with one.
+        assert_eq!(HtmlEntityDecode.of(b"&lte=10&gte=5&ltimes;"), b"<e=10>e=5<imes;");
+        // The other names are whole or not at all, and a name needs all
+        // its letters.
+        assert_eq!(HtmlEntityDecode.of(b"&colonx&lparx;&l&ltt"), b"&colonx&lparx;&l<t");
     }
 
     #[test]
@@ -176,7 +215,7 @@ mod tests {
 
     #[test]
     fn unknown_or_incomplete_entities_are_kept() {
-        assert_eq!(HtmlEntityDecode.of(b"&ampx;"), b"&ampx;");
+        assert_eq!(HtmlEntityDecode.of(b"&aposx;"), b"&aposx;");
         assert_eq!(HtmlEntityDecode.of(b"&nosuch;"), b"&nosuch;");
         assert_eq!(HtmlEntityDecode.of(b"&;"), b"&;");
         assert_eq!(HtmlEntityDecode.of(b"a&"), b"a&");

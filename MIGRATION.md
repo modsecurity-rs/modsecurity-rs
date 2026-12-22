@@ -2514,6 +2514,29 @@ did not have.
   `regression/transformation-utf8-to-unicode.json`,
   `utf8_to_unicode::tests`.
 
+- **GHSA-xxww-r6jm-qh9p, `t:htmlEntityDecode`** (here too). *Before, and
+  C++ up to 3.0.18:* a named entity was decoded only when the whole run
+  of letters and digits after the `&` was its name, so `&ltimg
+  src=x onerror=alert(1)&gt` stayed encoded; a browser takes the longest
+  name it knows and reads `<img ...>`. *Now, as 3.0.19:* the six names
+  the specification also lists without their `;` (`&lt`, `&gt`, `&amp`,
+  `&quot`, `&nbsp`, `&shy`) end where the name ends, before a letter or
+  a digit too: `&ltimg` gives `<img`, `&amped;` gives `&ed;`. The longer
+  names of the specification that start with one of them are not in the
+  table and are decoded as the prefix (`&ltimes;` gives `<imes;`). The
+  other names are still whole or not at all (`&colonx` stays). Tests:
+  `unit/transformation-html-entity-decode.json`,
+  `regression/transformation-html-entity-decode.json`,
+  `regression/transformations.json`,
+  `html_entity_decode::tests::the_entities_without_a_semicolon_end_at_their_name`.
+- **GHSA-rgrg-m6jp-jjcg, the transformations that reported a rewritten
+  value as unchanged** (not here). In C++, `t:compressWhitespace`,
+  `t:cmdLine`, `t:utf8toUnicode` and `t:cssDecode` could change a value
+  and say they had not, so `multiMatch` did not test that stage. This
+  engine compares the value before and after a transformation
+  ("`multiMatch` inspects every value that differs" above), so every stage that changed the value
+  was already tested; the cases of 3.0.19 for it passed as they were.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.

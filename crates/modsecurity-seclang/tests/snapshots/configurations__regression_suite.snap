@@ -13557,6 +13557,30 @@ error @133: Invalid input: ;ARGS"
   @122..128 t "t:none"
   @129..134 block "block"
 
+## transformation-html-entity-decode.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..29 target ARGS
+  @30..40 operator @rx raw "@rx <img" (quoted) param ["<img"]
+  @42..46 id "id:1"
+  @47..54 phase "phase:2"
+  @55..59 deny "deny"
+  @60..70 status "status:403"
+  @71..77 t "t:none"
+  @78..96 t "t:htmlEntityDecode"
+
+## transformation-html-entity-decode.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..29 target ARGS
+  @30..40 operator @rx raw "@rx <img" (quoted) param ["<img"]
+  @42..46 id "id:1"
+  @47..54 phase "phase:2"
+  @55..59 deny "deny"
+  @60..70 status "status:403"
+  @71..77 t "t:none"
+  @78..96 t "t:htmlEntityDecode"
+
 ## transformation-none.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..84 Rule
@@ -14344,6 +14368,62 @@ error @133: Invalid input: ;ARGS"
   @229..248 msg: ["Invalid input"]
 
 ## transformations.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..135 Rule
+  @25..29 target ARGS
+  @30..54 operator @rx raw "@rx (?i)union\\s+select" (quoted) param ["(?i)union\\s+select"]
+  @56..62 id "id:100"
+  @63..70 phase "phase:2"
+  @71..77 t "t:none"
+  @78..94 t "t:removeComments"
+  @95..98 log "log"
+  @99..103 deny "deny"
+  @104..114 status "status:403"
+  @115..134 msg: ["Invalid input"]
+
+## transformations.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..135 Rule
+  @25..29 target ARGS
+  @30..54 operator @rx raw "@rx (?i)union\\s+select" (quoted) param ["(?i)union\\s+select"]
+  @56..62 id "id:100"
+  @63..70 phase "phase:2"
+  @71..77 t "t:none"
+  @78..94 t "t:removeComments"
+  @95..98 log "log"
+  @99..103 deny "deny"
+  @104..114 status "status:403"
+  @115..134 msg: ["Invalid input"]
+
+## transformations.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..135 Rule
+  @25..29 target ARGS
+  @30..54 operator @rx raw "@rx (?i)union\\s+select" (quoted) param ["(?i)union\\s+select"]
+  @56..62 id "id:100"
+  @63..70 phase "phase:2"
+  @71..77 t "t:none"
+  @78..94 t "t:removeComments"
+  @95..98 log "log"
+  @99..103 deny "deny"
+  @104..114 status "status:403"
+  @115..134 msg: ["Invalid input"]
+
+## transformations.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..135 Rule
+  @25..29 target ARGS
+  @30..54 operator @rx raw "@rx (?i)union\\s+select" (quoted) param ["(?i)union\\s+select"]
+  @56..62 id "id:100"
+  @63..70 phase "phase:2"
+  @71..77 t "t:none"
+  @78..94 t "t:removeComments"
+  @95..98 log "log"
+  @99..103 deny "deny"
+  @104..114 status "status:403"
+  @115..134 msg: ["Invalid input"]
+
+## transformations.json#11
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..143 Rule
   @25..54 target REQUEST_HEADERS key "Authorization"
