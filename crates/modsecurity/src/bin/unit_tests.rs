@@ -106,7 +106,10 @@ fn expected_to_fail(t: &UnitTest) -> bool {
 
 /// The files of `secrules-language-tests` that libmodsecurity no longer
 /// runs (since 3.0.19): its cases in `test-cases/unit` replace them.
-const SUPERSEDED: &[&str] = &["secrules-language-tests/transformations/base64DecodeExt.json"];
+const SUPERSEDED: &[&str] = &[
+    "secrules-language-tests/transformations/base64Decode.json",
+    "secrules-language-tests/transformations/base64DecodeExt.json",
+];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();

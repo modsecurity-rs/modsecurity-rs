@@ -2,11 +2,11 @@
 //! the value, of the standard and of the URL-safe alphabet, and skips
 //! every other byte.
 
-use modsecurity_codec::base64;
+use modsecurity_codec::base64::{self, Alphabet};
 
 /// Transforms `value`, decoding it into `scratch` (the two are swapped).
 pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
-    base64::decode_forgiven_into(value, scratch);
+    base64::decode_lenient_into(value, Alphabet::WithUrlSafe, scratch);
     std::mem::swap(value, scratch);
 }
 

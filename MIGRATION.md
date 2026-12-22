@@ -2066,10 +2066,10 @@ code keeps it.
   - *Read or sent whole:* a `SecUnicodeMapFile`, the rules downloaded
     by `SecRemoteRules`, the audit log entry posted by the HTTPS writer,
     and the names looked up in an LMDB collection.
-  - *Kept:* `t:base64Decode` still stops at a NUL byte (a test of the
-    original suite expects it), and so do the values handed to C
-    libraries and the system as C strings (libxml2, ssdeep, the
-    argument of `@inspectFile`, the C API, the nginx connector).
+  - *Kept:* the values handed to C libraries and the system as C
+    strings stop at a NUL byte (libxml2, ssdeep, the argument of
+    `@inspectFile`, the C API, the nginx connector). `t:base64Decode`
+    did too until the check of 3.0.19 (GHSA-6g2j-2436-v8x8 below).
 - **Nothing is written to standard output or standard error** by the
   library (apart from `msc_rules_dump`, whose purpose it is). *C++*
   prints in three situations, and the Rust engine did too:
@@ -2449,6 +2449,27 @@ did not have.
   here. Tests: `unit/transformation-base64DecodeExt.json`,
   `regression/action-tnf-base64-decode-ext.json`,
   `base64_decode_ext::tests`, `base64::tests::forgiven_decode`.
+
+- **GHSA-6g2j-2436-v8x8, `t:base64Decode`** (here too). *Before, and
+  C++ up to 3.0.18:* the value was decoded up to its first NUL byte, and
+  only when it was base64 as mbedtls reads it: with a byte outside the
+  alphabet, without its padding or with one `=` too many it stayed
+  encoded. `PHNjcmlwdD4` (no padding) and `PHNj.cmlwdD4=` reached the
+  operator encoded, and PHP's `base64_decode` reads `<script>` in both;
+  what followed a NUL byte was not decoded at all. *Now, as 3.0.19:* the
+  digits of the whole value, of the standard alphabet, are decoded as
+  one stream and every other byte is skipped (a NUL, `=`, `-` and `_`
+  too); `t:base64DecodeExt` is the reading with the URL-safe digits.
+  **A value that is not base64 is now decoded too** (`!!!!` gives the
+  empty value, `attack` gives four bytes): a rule that relied on such a
+  value passing through `t:base64Decode` unchanged no longer sees it,
+  and needs `multiMatch` to inspect the value before and after. The file
+  `base64Decode.json` of `secrules-language-tests` expects the old
+  reading; libmodsecurity no longer runs it, and neither do the runners
+  here. `REMOTE_USER` still reads the credentials of `Authorization:
+  Basic` strictly. Tests: `unit/transformation-base64Decode.json`,
+  `unit/transformation-hash-base64.json`,
+  `regression/action-tnf-base64-decode.json`, `base64_decode::tests`.
 
 ## Additions (not in C++)
 

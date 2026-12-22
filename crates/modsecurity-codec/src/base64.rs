@@ -1,4 +1,4 @@
-//! Base64 encoding and decoding, strict (mbedtls) and forgiving.
+//! Base64 encoding and decoding, strict (mbedtls) and lenient.
 //!
 //! Encoding is standard base64 with `=` padding: the `base64` crate gives
 //! what `mbedtls_base64_encode` gives. The strict decoder follows
@@ -7,7 +7,7 @@
 //! validated, ...) are observable through `t:base64Decode`, the tests of
 //! the original ModSecurity depend on them, and the `base64` crate decides
 //! otherwise, so it is written out here (`mbedtls_decode`, after mbedtls
-//! `base64.c`). The forgiving decoder ([`decode_forgiven`]) skips what
+//! `base64.c`). The lenient decoder ([`decode_lenient`]) skips what
 //! is not a digit.
 
 /// `mbedtls_ct_base64_dec_value`: the value of a base64 digit.
@@ -23,14 +23,23 @@ fn mbedtls_dec_value(c: u8) -> Option<u8> {
     }
 }
 
-/// The value of a digit for the forgiving decoder: the standard alphabet
-/// and the URL-safe one (`-` and `_`).
-#[inline]
-fn forgiving_digit(c: u8) -> Option<u8> {
-    match c {
-        b'-' => Some(62),
-        b'_' => Some(63),
-        _ => mbedtls_dec_value(c),
+/// The digits a lenient decoder reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alphabet {
+    /// `A-Z a-z 0-9 + /` (RFC 4648, section 4).
+    Standard,
+    /// The standard alphabet, and `-` and `_` of the URL-safe one.
+    WithUrlSafe,
+}
+
+impl Alphabet {
+    #[inline]
+    fn digit(self, c: u8) -> Option<u8> {
+        match c {
+            b'-' if self == Alphabet::WithUrlSafe => Some(62),
+            b'_' if self == Alphabet::WithUrlSafe => Some(63),
+            _ => mbedtls_dec_value(c),
+        }
     }
 }
 
@@ -121,24 +130,24 @@ pub fn decode_into(data: &[u8], out: &mut Vec<u8>) -> bool {
     mbedtls_decode(data, out).is_some()
 }
 
-/// Lenient decoding (`t:base64DecodeExt`): the digits of `data`, of the
-/// standard or of the URL-safe alphabet, are decoded as one stream, and
-/// every other byte is skipped wherever it is, `=` too. Two digits left at
-/// the end give one byte, three give two, and one gives nothing.
-pub fn decode_forgiven(data: &[u8]) -> Vec<u8> {
+/// Lenient decoding (`t:base64Decode` and `t:base64DecodeExt`): the
+/// digits of `data` are decoded as one stream, and every other byte is
+/// skipped wherever it is, `=` too. Two digits left at the end give one
+/// byte, three give two, and one gives nothing.
+pub fn decode_lenient(data: &[u8], alphabet: Alphabet) -> Vec<u8> {
     let mut out = Vec::new();
-    decode_forgiven_into(data, &mut out);
+    decode_lenient_into(data, alphabet, &mut out);
     out
 }
 
-/// [`decode_forgiven`] into `out`, which is cleared first.
-pub fn decode_forgiven_into(data: &[u8], out: &mut Vec<u8>) {
+/// [`decode_lenient`] into `out`, which is cleared first.
+pub fn decode_lenient_into(data: &[u8], alphabet: Alphabet, out: &mut Vec<u8>) {
     out.clear();
     out.reserve(data.len() / 4 * 3 + 2);
     // The last digits read, 6 bits each; a full group of 4 is written out.
     let mut group: u32 = 0;
     let mut digits = 0usize;
-    for value in data.iter().filter_map(|&c| forgiving_digit(c)) {
+    for value in data.iter().filter_map(|&c| alphabet.digit(c)) {
         group = group << 6 | u32::from(value);
         digits += 1;
         if digits.is_multiple_of(4) {
@@ -188,22 +197,26 @@ mod tests {
     }
 
     #[test]
-    fn forgiven_decode() {
-        assert_eq!(decode_forgiven(b"Zm9vYmFy"), b"foobar");
-        assert_eq!(decode_forgiven(b"Zm9vYg"), b"foob");
-        assert_eq!(decode_forgiven(b"Zm9v.YmFy"), b"foobar");
-        assert_eq!(decode_forgiven(b"-_8="), b"\xfb\xff");
-        assert_eq!(decode_forgiven(b""), b"");
+    fn lenient_decode() {
+        let ext = |data: &[u8]| decode_lenient(data, Alphabet::WithUrlSafe);
+        assert_eq!(ext(b"Zm9vYmFy"), b"foobar");
+        assert_eq!(ext(b"Zm9vYg"), b"foob");
+        assert_eq!(ext(b"Zm9v.YmFy"), b"foobar");
+        assert_eq!(ext(b"-_8="), b"\xfb\xff");
+        assert_eq!(ext(b""), b"");
         // A `=` is skipped wherever it is: it does not end the value, and
         // it does not empty it.
-        assert_eq!(decode_forgiven(b"Zm9vY="), b"foo");
-        assert_eq!(decode_forgiven(b"Z=m9v=YmFy=="), b"foobar");
+        assert_eq!(ext(b"Zm9vY="), b"foo");
+        assert_eq!(ext(b"Z=m9v=YmFy=="), b"foobar");
         // A final 9 is a digit as any other.
-        assert_eq!(decode_forgiven(b"Zm9v9"), b"foo");
-        assert_eq!(decode_forgiven(b"Zm9vA9"), b"foo\x03");
+        assert_eq!(ext(b"Zm9v9"), b"foo");
+        assert_eq!(ext(b"Zm9vA9"), b"foo\x03");
         // One digit left gives nothing, two a byte, three two bytes.
-        assert_eq!(decode_forgiven(b"Zm9vY"), b"foo");
-        assert_eq!(decode_forgiven(b"Zm9vYm"), b"foob");
-        assert_eq!(decode_forgiven(b"Zm9vYmF"), b"fooba");
+        assert_eq!(ext(b"Zm9vY"), b"foo");
+        assert_eq!(ext(b"Zm9vYm"), b"foob");
+        assert_eq!(ext(b"Zm9vYmF"), b"fooba");
+        // `-` and `_` are digits of the URL-safe alphabet only.
+        assert_eq!(decode_lenient(b"-_8=Zm9v", Alphabet::Standard), b"\xf1\x99\xbd");
+        assert_eq!(decode_lenient(b"Zm9v\0-_.Ym Fy", Alphabet::Standard), b"foobar");
     }
 }
