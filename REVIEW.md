@@ -7,7 +7,7 @@ A fixed item is removed in the commit that fixes it, which names the id.
 Reviews: 2026-12-01 (E, C, P, U), 12-07 (G, S), 12-10/11 (nginx under
 load, S1-S5), 12-13 (R1-R3), 12-14 by crate (K1-K14), 12-15 (outside
 reviews of two crates; the advisories of 3.0.18), 12-16 (the operators
-again), 12-18 (the nginx connector, NGX-1.1 to NGX-2.4). Their full text, and what became of each item, is in git: `git
+again), 12-18 (the nginx connector, NGX-1.1 to NGX-2.4), 12-22 (found while writing the reference manual, MAN-1 to MAN-12). Their full text, and what became of each item, is in git: `git
 show e94f39f:REVIEW.md`, `git log --grep=OP-2`. Paths are relative to the
 heading's directory unless they start with `crates/`, `connectors/` or
 `test/`; line numbers were checked on 2026-12-17.
@@ -44,6 +44,15 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **RS-4** `SecRemoteRulesFailAction` is of one load: `Abort` does not reach a `SecRemoteRules` of a later load.
 - **RS-9** `Include /etc/rules/*.conf` skips the files it cannot open without an error (`utils/system.rs`, `expand_env`): rules that silently are not there. An error would be a behaviour change of its own.
 - **RS-5** A merge whose settings fail returns `Ok`, and an audit log failure skips the debug log merge (`rules_set/mod.rs:224-239`, `rules_set/properties.rs:344-346`); a behaviour change of its own ("Rules are built once" in `DESIGN.md`).
+- **MAN-1** A `multiMatch` rule that starts a chain writes its log line at each match, also when the chain does not match (`eval/rule.rs`).
+- **MAN-2** After `ctl:ruleEngine=Off` the rules that follow are still evaluated and their other actions run; only the disruptive ones stop. `SecRuleEngine Off` runs no rule.
+- **MAN-3** `block` in a rule that continues a chain loads, where `deny`, `pass` and `allow` are load errors (`parser/driver.rs`).
+- **MAN-4** An action that is not supported says so without a value (`Action: Append is not yet supported.`) and "Expecting an action" with one. `capture` and `multiMatch` in a `SecDefaultAction` load and do nothing.
+- **MAN-5** `ctl:ruleRemoveById` takes one id or range, not a list; the target of a `ctl:ruleRemoveTarget...` cannot have a regex key or a key with a space. (See ACT-10.)
+- **MAN-6** A `SecAction` needs no `id`, and two may have the same one.
+- **MAN-7** The `status` of a rule that matched stays for a later disruptive action without one. To check.
+- **MAN-12** The audit log directives of an outer level replace those of the inner one (`audit_log/mod.rs`, `merge`), the opposite of every other setting: a `location` cannot have its own audit log.
+- **MAN-8** `REMOTE_USER` is empty unless the header starts with exactly `Basic `: the scheme is compared with case. To check.
 
 ### Request body (`crates/modsecurity-body/src/`)
 
@@ -61,6 +70,9 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **OP-9** `@verifySSN \d+` on n digits is n searches of the rest; the match limit is per search (`candidates.rs`).
 - **OP-10** `@rbl` takes the first `getaddrinfo` entry: an AAAA first is no match (`rbl.rs:203`).
 - **OP-13** `@validateDTD` and `@validateSchema` hold a lock for the whole validation (`crates/modsecurity-operators/src/validate_xml/`).
+- **MAN-9** `@pmFromFile`: a phrase file with CR LF line ends. To check: the CR may stay in the phrase.
+- **MAN-10** `@rxGlobal` with `capture` numbers the groups of every match in one sequence; `@fuzzyHash` takes a threshold of 0, which matches everything. To check against what a rule writer expects.
+- **MAN-11** A macro in the parameter of an operator that does not expand macros is dropped from the parameter without a word.
 - **OP-14** `@rbl` finds its provider by a substring of the zone (`rbl.rs:59-63`) and resolves with no timeout.
 
 ### C API (`crates/modsecurity-capi/`)

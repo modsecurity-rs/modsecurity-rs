@@ -55,8 +55,9 @@ is not written at all, encrypted or not.
 The authenticated cipher: `AES-128-GCM` (the default), `AES-256-GCM` or
 `ChaCha20-Poly1305`.
 
-The three directives can be set at any level; a value set in an inner
-configuration (an nginx `location`) replaces the outer one.
+The three directives can be set at any level. When an inner
+configuration (an nginx `location`) and the outer one both set one, the
+outer value is used, as for the other audit log directives.
 
 ## What the entry looks like
 

@@ -1,6 +1,6 @@
 //! The SecLang operators: `@rx`, `@pm`, `@contains`, `@detectSQLi`,
-//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (33 of them;
-//! `seclang.rs` has the table).
+//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (`seclang.rs`
+//! has the table).
 //!
 //! An [`Operator`] is built from its [`Param`] by [`instantiate`], which
 //! compiles or loads what the parameter names (files and URLs through
