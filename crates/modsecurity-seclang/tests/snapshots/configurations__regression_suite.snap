@@ -14688,6 +14688,1320 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @110..116 t "t:none"
   @117..125 t "t:length"
 
+## request-target-forms.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..110 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..63 operator @streq raw "@streq /admin/users" (quoted) param ["/admin/users"]
+  @65..69 id "id:1"
+  @70..77 phase "phase:1"
+  @78..82 pass "pass"
+  @83..88 nolog "nolog"
+  @89..109 setvar tx . ["matched"] =+ ["1"]
+@111..197 Rule
+  @119..128 target PATH_INFO
+  @129..150 operator @streq raw "@streq /admin/users" (quoted) param ["/admin/users"]
+  @152..156 id "id:2"
+  @157..164 phase "phase:1"
+  @165..169 pass "pass"
+  @170..175 nolog "nolog"
+  @176..196 setvar tx . ["matched"] =+ ["1"]
+@198..284 Rule
+  @206..222 target REQUEST_BASENAME
+  @223..237 operator @streq raw "@streq users" (quoted) param ["users"]
+  @239..243 id "id:3"
+  @244..251 phase "phase:1"
+  @252..256 pass "pass"
+  @257..262 nolog "nolog"
+  @263..283 setvar tx . ["matched"] =+ ["1"]
+@285..377 Rule
+  @293..304 target REQUEST_URI
+  @305..330 operator @streq raw "@streq /admin/users?x=1" (quoted) param ["/admin/users?x=1"]
+  @332..336 id "id:4"
+  @337..344 phase "phase:1"
+  @345..349 pass "pass"
+  @350..355 nolog "nolog"
+  @356..376 setvar tx . ["matched"] =+ ["1"]
+@378..498 Rule
+  @386..401 target REQUEST_URI_RAW
+  @402..451 operator @streq raw "@streq http://www.example.org/%61dmin/users?x=1" (quoted) param ["http://www.example.org/%61dmin/users?x=1"]
+  @453..457 id "id:5"
+  @458..465 phase "phase:1"
+  @466..470 pass "pass"
+  @471..476 nolog "nolog"
+  @477..497 setvar tx . ["matched"] =+ ["1"]
+@499..579 Rule
+  @507..519 target QUERY_STRING
+  @520..532 operator @streq raw "@streq x=1" (quoted) param ["x=1"]
+  @534..538 id "id:6"
+  @539..546 phase "phase:1"
+  @547..551 pass "pass"
+  @552..557 nolog "nolog"
+  @558..578 setvar tx . ["matched"] =+ ["1"]
+@580..652 Rule
+  @588..594 target ARGS key "x"
+  @595..605 operator @streq raw "@streq 1" (quoted) param ["1"]
+  @607..611 id "id:7"
+  @612..619 phase "phase:1"
+  @620..624 pass "pass"
+  @625..630 nolog "nolog"
+  @631..651 setvar tx . ["matched"] =+ ["1"]
+@653..716 Rule
+  @661..671 target TX key "matched"
+  @672..679 operator @eq raw "@eq 7" (quoted) param ["7"]
+  @681..687 id "id:100"
+  @688..695 phase "phase:1"
+  @696..700 deny "deny"
+  @701..711 status "status:403"
+  @712..715 log "log"
+
+## request-target-forms.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..106 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..59 operator @streq raw "@streq /a/b.php" (quoted) param ["/a/b.php"]
+  @61..65 id "id:1"
+  @66..73 phase "phase:1"
+  @74..78 pass "pass"
+  @79..84 nolog "nolog"
+  @85..105 setvar tx . ["matched"] =+ ["1"]
+@107..189 Rule
+  @115..124 target PATH_INFO
+  @125..142 operator @streq raw "@streq /a/b.php" (quoted) param ["/a/b.php"]
+  @144..148 id "id:2"
+  @149..156 phase "phase:1"
+  @157..161 pass "pass"
+  @162..167 nolog "nolog"
+  @168..188 setvar tx . ["matched"] =+ ["1"]
+@190..276 Rule
+  @198..214 target REQUEST_BASENAME
+  @215..229 operator @streq raw "@streq b.php" (quoted) param ["b.php"]
+  @231..235 id "id:3"
+  @236..243 phase "phase:1"
+  @244..248 pass "pass"
+  @249..254 nolog "nolog"
+  @255..275 setvar tx . ["matched"] =+ ["1"]
+@277..361 Rule
+  @285..296 target REQUEST_URI
+  @297..314 operator @streq raw "@streq /a/b.php" (quoted) param ["/a/b.php"]
+  @316..320 id "id:4"
+  @321..328 phase "phase:1"
+  @329..333 pass "pass"
+  @334..339 nolog "nolog"
+  @340..360 setvar tx . ["matched"] =+ ["1"]
+@362..425 Rule
+  @370..380 target TX key "matched"
+  @381..388 operator @eq raw "@eq 4" (quoted) param ["4"]
+  @390..396 id "id:100"
+  @397..404 phase "phase:1"
+  @405..409 deny "deny"
+  @410..420 status "status:403"
+  @421..424 log "log"
+
+## request-target-forms.json#2
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..52 operator @streq raw "@streq /" (quoted) param ["/"]
+  @54..58 id "id:1"
+  @59..66 phase "phase:1"
+  @67..71 pass "pass"
+  @72..77 nolog "nolog"
+  @78..98 setvar tx . ["matched"] =+ ["1"]
+@100..175 Rule
+  @108..117 target PATH_INFO
+  @118..128 operator @streq raw "@streq /" (quoted) param ["/"]
+  @130..134 id "id:2"
+  @135..142 phase "phase:1"
+  @143..147 pass "pass"
+  @148..153 nolog "nolog"
+  @154..174 setvar tx . ["matched"] =+ ["1"]
+@176..266 Rule
+  @184..195 target REQUEST_URI
+  @196..219 operator @streq raw "@streq /?x=/index.php" (quoted) param ["/?x=/index.php"]
+  @221..225 id "id:3"
+  @226..233 phase "phase:1"
+  @234..238 pass "pass"
+  @239..244 nolog "nolog"
+  @245..265 setvar tx . ["matched"] =+ ["1"]
+@267..356 Rule
+  @275..287 target QUERY_STRING
+  @288..309 operator @streq raw "@streq x=/index.php" (quoted) param ["x=/index.php"]
+  @311..315 id "id:4"
+  @316..323 phase "phase:1"
+  @324..328 pass "pass"
+  @329..334 nolog "nolog"
+  @335..355 setvar tx . ["matched"] =+ ["1"]
+@357..438 Rule
+  @365..371 target ARGS key "x"
+  @372..391 operator @streq raw "@streq /index.php" (quoted) param ["/index.php"]
+  @393..397 id "id:5"
+  @398..405 phase "phase:1"
+  @406..410 pass "pass"
+  @411..416 nolog "nolog"
+  @417..437 setvar tx . ["matched"] =+ ["1"]
+@439..502 Rule
+  @447..457 target TX key "matched"
+  @458..465 operator @eq raw "@eq 5" (quoted) param ["5"]
+  @467..473 id "id:100"
+  @474..481 phase "phase:1"
+  @482..486 deny "deny"
+  @487..497 status "status:403"
+  @498..501 log "log"
+
+## request-target-forms.json#3
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..52 operator @streq raw "@streq /" (quoted) param ["/"]
+  @54..58 id "id:1"
+  @59..66 phase "phase:1"
+  @67..71 pass "pass"
+  @72..77 nolog "nolog"
+  @78..98 setvar tx . ["matched"] =+ ["1"]
+@100..175 Rule
+  @108..117 target PATH_INFO
+  @118..128 operator @streq raw "@streq /" (quoted) param ["/"]
+  @130..134 id "id:2"
+  @135..142 phase "phase:1"
+  @143..147 pass "pass"
+  @148..153 nolog "nolog"
+  @154..174 setvar tx . ["matched"] =+ ["1"]
+@176..253 Rule
+  @184..195 target REQUEST_URI
+  @196..206 operator @streq raw "@streq /" (quoted) param ["/"]
+  @208..212 id "id:3"
+  @213..220 phase "phase:1"
+  @221..225 pass "pass"
+  @226..231 nolog "nolog"
+  @232..252 setvar tx . ["matched"] =+ ["1"]
+@254..317 Rule
+  @262..272 target TX key "matched"
+  @273..280 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @282..288 id "id:100"
+  @289..296 phase "phase:1"
+  @297..301 deny "deny"
+  @302..312 status "status:403"
+  @313..316 log "log"
+
+## request-target-forms.json#4
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..42 target &REQUEST_FILENAME
+  @43..50 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @52..56 id "id:1"
+  @57..64 phase "phase:1"
+  @65..69 pass "pass"
+  @70..75 nolog "nolog"
+  @76..96 setvar tx . ["matched"] =+ ["1"]
+@98..178 Rule
+  @106..122 target REQUEST_FILENAME
+  @123..131 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @133..137 id "id:2"
+  @138..145 phase "phase:1"
+  @146..150 pass "pass"
+  @151..156 nolog "nolog"
+  @157..177 setvar tx . ["matched"] =+ ["1"]
+@179..252 Rule
+  @187..196 target PATH_INFO
+  @197..205 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @207..211 id "id:3"
+  @212..219 phase "phase:1"
+  @220..224 pass "pass"
+  @225..230 nolog "nolog"
+  @231..251 setvar tx . ["matched"] =+ ["1"]
+@253..333 Rule
+  @261..278 target &REQUEST_BASENAME
+  @279..286 operator @eq raw "@eq 1" (quoted) param ["1"]
+  @288..292 id "id:4"
+  @293..300 phase "phase:1"
+  @301..305 pass "pass"
+  @306..311 nolog "nolog"
+  @312..332 setvar tx . ["matched"] =+ ["1"]
+@334..414 Rule
+  @342..358 target REQUEST_BASENAME
+  @359..367 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @369..373 id "id:5"
+  @374..381 phase "phase:1"
+  @382..386 pass "pass"
+  @387..392 nolog "nolog"
+  @393..413 setvar tx . ["matched"] =+ ["1"]
+@415..509 Rule
+  @423..434 target REQUEST_URI
+  @435..462 operator @streq raw "@streq ?x=a://b/index.php" (quoted) param ["?x=a://b/index.php"]
+  @464..468 id "id:6"
+  @469..476 phase "phase:1"
+  @477..481 pass "pass"
+  @482..487 nolog "nolog"
+  @488..508 setvar tx . ["matched"] =+ ["1"]
+@510..608 Rule
+  @518..533 target REQUEST_URI_RAW
+  @534..561 operator @streq raw "@streq ?x=a://b/index.php" (quoted) param ["?x=a://b/index.php"]
+  @563..567 id "id:7"
+  @568..575 phase "phase:1"
+  @576..580 pass "pass"
+  @581..586 nolog "nolog"
+  @587..607 setvar tx . ["matched"] =+ ["1"]
+@609..703 Rule
+  @617..629 target QUERY_STRING
+  @630..656 operator @streq raw "@streq x=a://b/index.php" (quoted) param ["x=a://b/index.php"]
+  @658..662 id "id:8"
+  @663..670 phase "phase:1"
+  @671..675 pass "pass"
+  @676..681 nolog "nolog"
+  @682..702 setvar tx . ["matched"] =+ ["1"]
+@704..790 Rule
+  @712..718 target ARGS key "x"
+  @719..743 operator @streq raw "@streq a://b/index.php" (quoted) param ["a://b/index.php"]
+  @745..749 id "id:9"
+  @750..757 phase "phase:1"
+  @758..762 pass "pass"
+  @763..768 nolog "nolog"
+  @769..789 setvar tx . ["matched"] =+ ["1"]
+@791..854 Rule
+  @799..809 target TX key "matched"
+  @810..817 operator @eq raw "@eq 9" (quoted) param ["9"]
+  @819..825 id "id:100"
+  @826..833 phase "phase:1"
+  @834..838 deny "deny"
+  @839..849 status "status:403"
+  @850..853 log "log"
+
+## request-target-forms.json#5
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..100 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..65 operator ! @beginsWith raw "@beginsWith /public/" (quoted) param ["/public/"]
+  @67..71 id "id:1"
+  @72..79 phase "phase:1"
+  @80..84 deny "deny"
+  @85..95 status "status:403"
+  @96..99 log "log"
+
+## request-target-forms.json#6
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..50 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @52..56 id "id:1"
+  @57..64 phase "phase:1"
+  @65..69 pass "pass"
+  @70..75 nolog "nolog"
+  @76..96 setvar tx . ["matched"] =+ ["1"]
+@98..178 Rule
+  @106..117 target REQUEST_URI
+  @118..131 operator @streq raw "@streq ?a=b" (quoted) param ["?a=b"]
+  @133..137 id "id:2"
+  @138..145 phase "phase:1"
+  @146..150 pass "pass"
+  @151..156 nolog "nolog"
+  @157..177 setvar tx . ["matched"] =+ ["1"]
+@179..242 Rule
+  @187..197 target TX key "matched"
+  @198..205 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @207..213 id "id:100"
+  @214..221 phase "phase:1"
+  @222..226 deny "deny"
+  @227..237 status "status:403"
+  @238..241 log "log"
+
+## request-target-forms.json#7
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..52 operator @streq raw "@streq *" (quoted) param ["*"]
+  @54..58 id "id:1"
+  @59..66 phase "phase:1"
+  @67..71 pass "pass"
+  @72..77 nolog "nolog"
+  @78..98 setvar tx . ["matched"] =+ ["1"]
+@100..175 Rule
+  @108..117 target PATH_INFO
+  @118..128 operator @streq raw "@streq *" (quoted) param ["*"]
+  @130..134 id "id:2"
+  @135..142 phase "phase:1"
+  @143..147 pass "pass"
+  @148..153 nolog "nolog"
+  @154..174 setvar tx . ["matched"] =+ ["1"]
+@176..257 Rule
+  @184..195 target REQUEST_URI
+  @196..210 operator @streq raw "@streq *?a=b" (quoted) param ["*?a=b"]
+  @212..216 id "id:3"
+  @217..224 phase "phase:1"
+  @225..229 pass "pass"
+  @230..235 nolog "nolog"
+  @236..256 setvar tx . ["matched"] =+ ["1"]
+@258..321 Rule
+  @266..276 target TX key "matched"
+  @277..284 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @286..292 id "id:100"
+  @293..300 phase "phase:1"
+  @301..305 deny "deny"
+  @306..316 status "status:403"
+  @317..320 log "log"
+
+## request-target-forms.json#8
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..104 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..57 operator @streq raw "@streq /Admin" (quoted) param ["/Admin"]
+  @59..63 id "id:1"
+  @64..71 phase "phase:1"
+  @72..76 pass "pass"
+  @77..82 nolog "nolog"
+  @83..103 setvar tx . ["matched"] =+ ["1"]
+@105..187 Rule
+  @113..124 target REQUEST_URI
+  @125..140 operator @streq raw "@streq /Admin" (quoted) param ["/Admin"]
+  @142..146 id "id:2"
+  @147..154 phase "phase:1"
+  @155..159 pass "pass"
+  @160..165 nolog "nolog"
+  @166..186 setvar tx . ["matched"] =+ ["1"]
+@188..274 Rule
+  @196..212 target REQUEST_BASENAME
+  @213..227 operator @streq raw "@streq Admin" (quoted) param ["Admin"]
+  @229..233 id "id:3"
+  @234..241 phase "phase:1"
+  @242..246 pass "pass"
+  @247..252 nolog "nolog"
+  @253..273 setvar tx . ["matched"] =+ ["1"]
+@275..338 Rule
+  @283..293 target TX key "matched"
+  @294..301 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @303..309 id "id:100"
+  @310..317 phase "phase:1"
+  @318..322 deny "deny"
+  @323..333 status "status:403"
+  @334..337 log "log"
+
+## request-target-forms.json#9
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..115 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..68 operator @streq raw "@streq ///evil/a?b/caf\xc3\xa9" (quoted) param ["///evil/a?b/caf\xc3\xa9"]
+  @70..74 id "id:1"
+  @75..82 phase "phase:1"
+  @83..87 pass "pass"
+  @88..93 nolog "nolog"
+  @94..114 setvar tx . ["matched"] =+ ["1"]
+@116..207 Rule
+  @124..133 target PATH_INFO
+  @134..160 operator @streq raw "@streq ///evil/a?b/caf\xc3\xa9" (quoted) param ["///evil/a?b/caf\xc3\xa9"]
+  @162..166 id "id:2"
+  @167..174 phase "phase:1"
+  @175..179 pass "pass"
+  @180..185 nolog "nolog"
+  @186..206 setvar tx . ["matched"] =+ ["1"]
+@208..294 Rule
+  @216..232 target REQUEST_BASENAME
+  @233..247 operator @streq raw "@streq caf\xc3\xa9" (quoted) param ["caf\xc3\xa9"]
+  @249..253 id "id:3"
+  @254..261 phase "phase:1"
+  @262..266 pass "pass"
+  @267..272 nolog "nolog"
+  @273..293 setvar tx . ["matched"] =+ ["1"]
+@295..388 Rule
+  @303..314 target REQUEST_URI
+  @315..341 operator @streq raw "@streq ///evil/a?b/caf\xc3\xa9" (quoted) param ["///evil/a?b/caf\xc3\xa9"]
+  @343..347 id "id:4"
+  @348..355 phase "phase:1"
+  @356..360 pass "pass"
+  @361..366 nolog "nolog"
+  @367..387 setvar tx . ["matched"] =+ ["1"]
+@389..452 Rule
+  @397..407 target TX key "matched"
+  @408..415 operator @eq raw "@eq 4" (quoted) param ["4"]
+  @417..423 id "id:100"
+  @424..431 phase "phase:1"
+  @432..436 deny "deny"
+  @437..447 status "status:403"
+  @448..451 log "log"
+
+## request-target-forms.json#10
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..127 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..80 operator @streq raw "@streq 1http://www.example.org/admin" (quoted) param ["1http://www.example.org/admin"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:1"
+  @95..99 pass "pass"
+  @100..105 nolog "nolog"
+  @106..126 setvar tx . ["matched"] =+ ["1"]
+@128..233 Rule
+  @136..147 target REQUEST_URI
+  @148..186 operator @streq raw "@streq 1http://www.example.org/admin" (quoted) param ["1http://www.example.org/admin"]
+  @188..192 id "id:2"
+  @193..200 phase "phase:1"
+  @201..205 pass "pass"
+  @206..211 nolog "nolog"
+  @212..232 setvar tx . ["matched"] =+ ["1"]
+@234..297 Rule
+  @242..252 target TX key "matched"
+  @253..260 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @262..268 id "id:100"
+  @269..276 phase "phase:1"
+  @277..281 deny "deny"
+  @282..292 status "status:403"
+  @293..296 log "log"
+
+## request-target-forms.json#11
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..127 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..80 operator @streq raw "@streq ht_tp://www.example.org/admin" (quoted) param ["ht_tp://www.example.org/admin"]
+  @82..86 id "id:1"
+  @87..94 phase "phase:1"
+  @95..99 pass "pass"
+  @100..105 nolog "nolog"
+  @106..126 setvar tx . ["matched"] =+ ["1"]
+@128..233 Rule
+  @136..147 target REQUEST_URI
+  @148..186 operator @streq raw "@streq ht_tp://www.example.org/admin" (quoted) param ["ht_tp://www.example.org/admin"]
+  @188..192 id "id:2"
+  @193..200 phase "phase:1"
+  @201..205 pass "pass"
+  @206..211 nolog "nolog"
+  @212..232 setvar tx . ["matched"] =+ ["1"]
+@234..297 Rule
+  @242..252 target TX key "matched"
+  @253..260 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @262..268 id "id:100"
+  @269..276 phase "phase:1"
+  @277..281 deny "deny"
+  @282..292 status "status:403"
+  @293..296 log "log"
+
+## request-target-forms.json#12
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..122 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..75 operator @streq raw "@streq ://www.example.org/admin" (quoted) param ["://www.example.org/admin"]
+  @77..81 id "id:1"
+  @82..89 phase "phase:1"
+  @90..94 pass "pass"
+  @95..100 nolog "nolog"
+  @101..121 setvar tx . ["matched"] =+ ["1"]
+@123..223 Rule
+  @131..142 target REQUEST_URI
+  @143..176 operator @streq raw "@streq ://www.example.org/admin" (quoted) param ["://www.example.org/admin"]
+  @178..182 id "id:2"
+  @183..190 phase "phase:1"
+  @191..195 pass "pass"
+  @196..201 nolog "nolog"
+  @202..222 setvar tx . ["matched"] =+ ["1"]
+@224..287 Rule
+  @232..242 target TX key "matched"
+  @243..250 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @252..258 id "id:100"
+  @259..266 phase "phase:1"
+  @267..271 deny "deny"
+  @272..282 status "status:403"
+  @283..286 log "log"
+
+## request-target-forms.json#13
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..102 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..55 operator @streq raw "@streq /x/y" (quoted) param ["/x/y"]
+  @57..61 id "id:1"
+  @62..69 phase "phase:1"
+  @70..74 pass "pass"
+  @75..80 nolog "nolog"
+  @81..101 setvar tx . ["matched"] =+ ["1"]
+@103..187 Rule
+  @111..122 target REQUEST_URI
+  @123..140 operator @streq raw "@streq /x/y?q=1" (quoted) param ["/x/y?q=1"]
+  @142..146 id "id:2"
+  @147..154 phase "phase:1"
+  @155..159 pass "pass"
+  @160..165 nolog "nolog"
+  @166..186 setvar tx . ["matched"] =+ ["1"]
+@188..270 Rule
+  @196..212 target REQUEST_BASENAME
+  @213..223 operator @streq raw "@streq y" (quoted) param ["y"]
+  @225..229 id "id:3"
+  @230..237 phase "phase:1"
+  @238..242 pass "pass"
+  @243..248 nolog "nolog"
+  @249..269 setvar tx . ["matched"] =+ ["1"]
+@271..334 Rule
+  @279..289 target TX key "matched"
+  @290..297 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @299..305 id "id:100"
+  @306..313 phase "phase:1"
+  @314..318 deny "deny"
+  @319..329 status "status:403"
+  @330..333 log "log"
+
+## request-target-forms.json#14
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..121 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..74 operator @streq raw "@streq //www.example.org/admin" (quoted) param ["//www.example.org/admin"]
+  @76..80 id "id:1"
+  @81..88 phase "phase:1"
+  @89..93 pass "pass"
+  @94..99 nolog "nolog"
+  @100..120 setvar tx . ["matched"] =+ ["1"]
+@122..221 Rule
+  @130..141 target REQUEST_URI
+  @142..174 operator @streq raw "@streq //www.example.org/admin" (quoted) param ["//www.example.org/admin"]
+  @176..180 id "id:2"
+  @181..188 phase "phase:1"
+  @189..193 pass "pass"
+  @194..199 nolog "nolog"
+  @200..220 setvar tx . ["matched"] =+ ["1"]
+@222..285 Rule
+  @230..240 target TX key "matched"
+  @241..248 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @250..256 id "id:100"
+  @257..264 phase "phase:1"
+  @265..269 deny "deny"
+  @270..280 status "status:403"
+  @281..284 log "log"
+
+## request-target-forms.json#15
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..52 operator @streq raw "@streq *" (quoted) param ["*"]
+  @54..58 id "id:1"
+  @59..66 phase "phase:1"
+  @67..71 pass "pass"
+  @72..77 nolog "nolog"
+  @78..98 setvar tx . ["matched"] =+ ["1"]
+@100..177 Rule
+  @108..119 target REQUEST_URI
+  @120..130 operator @streq raw "@streq *" (quoted) param ["*"]
+  @132..136 id "id:2"
+  @137..144 phase "phase:1"
+  @145..149 pass "pass"
+  @150..155 nolog "nolog"
+  @156..176 setvar tx . ["matched"] =+ ["1"]
+@178..241 Rule
+  @186..196 target TX key "matched"
+  @197..204 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @206..212 id "id:100"
+  @213..220 phase "phase:1"
+  @221..225 deny "deny"
+  @226..236 status "status:403"
+  @237..240 log "log"
+
+## request-target-forms.json#16
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..117 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..70 operator @streq raw "@streq www.example.org:443" (quoted) param ["www.example.org:443"]
+  @72..76 id "id:1"
+  @77..84 phase "phase:1"
+  @85..89 pass "pass"
+  @90..95 nolog "nolog"
+  @96..116 setvar tx . ["matched"] =+ ["1"]
+@118..213 Rule
+  @126..137 target REQUEST_URI
+  @138..166 operator @streq raw "@streq www.example.org:443" (quoted) param ["www.example.org:443"]
+  @168..172 id "id:2"
+  @173..180 phase "phase:1"
+  @181..185 pass "pass"
+  @186..191 nolog "nolog"
+  @192..212 setvar tx . ["matched"] =+ ["1"]
+@214..277 Rule
+  @222..232 target TX key "matched"
+  @233..240 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @242..248 id "id:100"
+  @249..256 phase "phase:1"
+  @257..261 deny "deny"
+  @262..272 status "status:403"
+  @273..276 log "log"
+
+## request-target-forms.json#17
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..107 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..60 operator @streq raw "@streq /redirect" (quoted) param ["/redirect"]
+  @62..66 id "id:1"
+  @67..74 phase "phase:1"
+  @75..79 pass "pass"
+  @80..85 nolog "nolog"
+  @86..106 setvar tx . ["matched"] =+ ["1"]
+@108..191 Rule
+  @116..125 target PATH_INFO
+  @126..144 operator @streq raw "@streq /redirect" (quoted) param ["/redirect"]
+  @146..150 id "id:2"
+  @151..158 phase "phase:1"
+  @159..163 pass "pass"
+  @164..169 nolog "nolog"
+  @170..190 setvar tx . ["matched"] =+ ["1"]
+@192..281 Rule
+  @200..216 target REQUEST_BASENAME
+  @217..234 operator @streq raw "@streq redirect" (quoted) param ["redirect"]
+  @236..240 id "id:3"
+  @241..248 phase "phase:1"
+  @249..253 pass "pass"
+  @254..259 nolog "nolog"
+  @260..280 setvar tx . ["matched"] =+ ["1"]
+@282..398 Rule
+  @290..301 target REQUEST_URI
+  @302..351 operator @streq raw "@streq /redirect?u=http://www.example.org/admin" (quoted) param ["/redirect?u=http://www.example.org/admin"]
+  @353..357 id "id:4"
+  @358..365 phase "phase:1"
+  @366..370 pass "pass"
+  @371..376 nolog "nolog"
+  @377..397 setvar tx . ["matched"] =+ ["1"]
+@399..462 Rule
+  @407..417 target TX key "matched"
+  @418..425 operator @eq raw "@eq 4" (quoted) param ["4"]
+  @427..433 id "id:100"
+  @434..441 phase "phase:1"
+  @442..446 deny "deny"
+  @447..457 status "status:403"
+  @458..461 log "log"
+
+## request-target-forms.json#18
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..100 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..53 operator @streq raw "@streq /x" (quoted) param ["/x"]
+  @55..59 id "id:1"
+  @60..67 phase "phase:1"
+  @68..72 pass "pass"
+  @73..78 nolog "nolog"
+  @79..99 setvar tx . ["matched"] =+ ["1"]
+@101..177 Rule
+  @109..118 target PATH_INFO
+  @119..130 operator @streq raw "@streq /x" (quoted) param ["/x"]
+  @132..136 id "id:2"
+  @137..144 phase "phase:1"
+  @145..149 pass "pass"
+  @150..155 nolog "nolog"
+  @156..176 setvar tx . ["matched"] =+ ["1"]
+@178..260 Rule
+  @186..202 target REQUEST_BASENAME
+  @203..213 operator @streq raw "@streq x" (quoted) param ["x"]
+  @215..219 id "id:3"
+  @220..227 phase "phase:1"
+  @228..232 pass "pass"
+  @233..238 nolog "nolog"
+  @239..259 setvar tx . ["matched"] =+ ["1"]
+@261..339 Rule
+  @269..280 target REQUEST_URI
+  @281..292 operator @streq raw "@streq /x" (quoted) param ["/x"]
+  @294..298 id "id:4"
+  @299..306 phase "phase:1"
+  @307..311 pass "pass"
+  @312..317 nolog "nolog"
+  @318..338 setvar tx . ["matched"] =+ ["1"]
+@340..403 Rule
+  @348..358 target TX key "matched"
+  @359..366 operator @eq raw "@eq 4" (quoted) param ["4"]
+  @368..374 id "id:100"
+  @375..382 phase "phase:1"
+  @383..387 deny "deny"
+  @388..398 status "status:403"
+  @399..402 log "log"
+
+## request-target-forms.json#19
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..100 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..53 operator @streq raw "@streq /x" (quoted) param ["/x"]
+  @55..59 id "id:1"
+  @60..67 phase "phase:1"
+  @68..72 pass "pass"
+  @73..78 nolog "nolog"
+  @79..99 setvar tx . ["matched"] =+ ["1"]
+@101..177 Rule
+  @109..118 target PATH_INFO
+  @119..130 operator @streq raw "@streq /x" (quoted) param ["/x"]
+  @132..136 id "id:2"
+  @137..144 phase "phase:1"
+  @145..149 pass "pass"
+  @150..155 nolog "nolog"
+  @156..176 setvar tx . ["matched"] =+ ["1"]
+@178..260 Rule
+  @186..202 target REQUEST_BASENAME
+  @203..213 operator @streq raw "@streq x" (quoted) param ["x"]
+  @215..219 id "id:3"
+  @220..227 phase "phase:1"
+  @228..232 pass "pass"
+  @233..238 nolog "nolog"
+  @239..259 setvar tx . ["matched"] =+ ["1"]
+@261..339 Rule
+  @269..280 target REQUEST_URI
+  @281..292 operator @streq raw "@streq /x" (quoted) param ["/x"]
+  @294..298 id "id:4"
+  @299..306 phase "phase:1"
+  @307..311 pass "pass"
+  @312..317 nolog "nolog"
+  @318..338 setvar tx . ["matched"] =+ ["1"]
+@340..403 Rule
+  @348..358 target TX key "matched"
+  @359..366 operator @eq raw "@eq 4" (quoted) param ["4"]
+  @368..374 id "id:100"
+  @375..382 phase "phase:1"
+  @383..387 deny "deny"
+  @388..398 status "status:403"
+  @399..402 log "log"
+
+## request-target-forms.json#20
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..104 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..57 operator @streq raw "@streq /admin" (quoted) param ["/admin"]
+  @59..63 id "id:1"
+  @64..71 phase "phase:1"
+  @72..76 pass "pass"
+  @77..82 nolog "nolog"
+  @83..103 setvar tx . ["matched"] =+ ["1"]
+@105..185 Rule
+  @113..122 target PATH_INFO
+  @123..138 operator @streq raw "@streq /admin" (quoted) param ["/admin"]
+  @140..144 id "id:2"
+  @145..152 phase "phase:1"
+  @153..157 pass "pass"
+  @158..163 nolog "nolog"
+  @164..184 setvar tx . ["matched"] =+ ["1"]
+@186..272 Rule
+  @194..210 target REQUEST_BASENAME
+  @211..225 operator @streq raw "@streq admin" (quoted) param ["admin"]
+  @227..231 id "id:3"
+  @232..239 phase "phase:1"
+  @240..244 pass "pass"
+  @245..250 nolog "nolog"
+  @251..271 setvar tx . ["matched"] =+ ["1"]
+@273..355 Rule
+  @281..292 target REQUEST_URI
+  @293..308 operator @streq raw "@streq /admin" (quoted) param ["/admin"]
+  @310..314 id "id:4"
+  @315..322 phase "phase:1"
+  @323..327 pass "pass"
+  @328..333 nolog "nolog"
+  @334..354 setvar tx . ["matched"] =+ ["1"]
+@356..449 Rule
+  @364..379 target REQUEST_URI_RAW
+  @380..402 operator @streq raw "@streq http:///admin" (quoted) param ["http:///admin"]
+  @404..408 id "id:5"
+  @409..416 phase "phase:1"
+  @417..421 pass "pass"
+  @422..427 nolog "nolog"
+  @428..448 setvar tx . ["matched"] =+ ["1"]
+@450..513 Rule
+  @458..468 target TX key "matched"
+  @469..476 operator @eq raw "@eq 5" (quoted) param ["5"]
+  @478..484 id "id:100"
+  @485..492 phase "phase:1"
+  @493..497 deny "deny"
+  @498..508 status "status:403"
+  @509..512 log "log"
+
+## request-target-forms.json#21
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#22
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#23
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#24
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#25
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#26
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..52 operator @streq raw "@streq *" (quoted) param ["*"]
+  @54..58 id "id:1"
+  @59..66 phase "phase:1"
+  @67..71 pass "pass"
+  @72..77 nolog "nolog"
+  @78..98 setvar tx . ["matched"] =+ ["1"]
+@100..175 Rule
+  @108..117 target PATH_INFO
+  @118..128 operator @streq raw "@streq *" (quoted) param ["*"]
+  @130..134 id "id:2"
+  @135..142 phase "phase:1"
+  @143..147 pass "pass"
+  @148..153 nolog "nolog"
+  @154..174 setvar tx . ["matched"] =+ ["1"]
+@176..253 Rule
+  @184..195 target REQUEST_URI
+  @196..206 operator @streq raw "@streq *" (quoted) param ["*"]
+  @208..212 id "id:3"
+  @213..220 phase "phase:1"
+  @221..225 pass "pass"
+  @226..231 nolog "nolog"
+  @232..252 setvar tx . ["matched"] =+ ["1"]
+@254..317 Rule
+  @262..272 target TX key "matched"
+  @273..280 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @282..288 id "id:100"
+  @289..296 phase "phase:1"
+  @297..301 deny "deny"
+  @302..312 status "status:403"
+  @313..316 log "log"
+
+## request-target-forms.json#27
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..110 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..63 operator @streq raw "@streq /admin/users" (quoted) param ["/admin/users"]
+  @65..69 id "id:1"
+  @70..77 phase "phase:1"
+  @78..82 pass "pass"
+  @83..88 nolog "nolog"
+  @89..109 setvar tx . ["matched"] =+ ["1"]
+@111..197 Rule
+  @119..128 target PATH_INFO
+  @129..150 operator @streq raw "@streq /admin/users" (quoted) param ["/admin/users"]
+  @152..156 id "id:2"
+  @157..164 phase "phase:1"
+  @165..169 pass "pass"
+  @170..175 nolog "nolog"
+  @176..196 setvar tx . ["matched"] =+ ["1"]
+@198..284 Rule
+  @206..222 target REQUEST_BASENAME
+  @223..237 operator @streq raw "@streq users" (quoted) param ["users"]
+  @239..243 id "id:3"
+  @244..251 phase "phase:1"
+  @252..256 pass "pass"
+  @257..262 nolog "nolog"
+  @263..283 setvar tx . ["matched"] =+ ["1"]
+@285..373 Rule
+  @293..304 target REQUEST_URI
+  @305..326 operator @streq raw "@streq /admin/users" (quoted) param ["/admin/users"]
+  @328..332 id "id:4"
+  @333..340 phase "phase:1"
+  @341..345 pass "pass"
+  @346..351 nolog "nolog"
+  @352..372 setvar tx . ["matched"] =+ ["1"]
+@374..471 Rule
+  @382..397 target REQUEST_URI_RAW
+  @398..424 operator @streq raw "@streq http:/admin/users" (quoted) param ["http:/admin/users"]
+  @426..430 id "id:5"
+  @431..438 phase "phase:1"
+  @439..443 pass "pass"
+  @444..449 nolog "nolog"
+  @450..470 setvar tx . ["matched"] =+ ["1"]
+@472..535 Rule
+  @480..490 target TX key "matched"
+  @491..498 operator @eq raw "@eq 5" (quoted) param ["5"]
+  @500..506 id "id:100"
+  @507..514 phase "phase:1"
+  @515..519 deny "deny"
+  @520..530 status "status:403"
+  @531..534 log "log"
+
+## request-target-forms.json#28
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..62 operator @beginsWith raw "@beginsWith /admin" (quoted) param ["/admin"]
+  @64..68 id "id:1"
+  @69..76 phase "phase:1"
+  @77..81 deny "deny"
+  @82..92 status "status:403"
+  @93..96 log "log"
+
+## request-target-forms.json#29
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..104 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..57 operator @streq raw "@streq /admin" (quoted) param ["/admin"]
+  @59..63 id "id:1"
+  @64..71 phase "phase:1"
+  @72..76 pass "pass"
+  @77..82 nolog "nolog"
+  @83..103 setvar tx . ["matched"] =+ ["1"]
+@105..192 Rule
+  @113..124 target REQUEST_URI
+  @125..145 operator @streq raw "@streq /admin?x=/y" (quoted) param ["/admin?x=/y"]
+  @147..151 id "id:2"
+  @152..159 phase "phase:1"
+  @160..164 pass "pass"
+  @165..170 nolog "nolog"
+  @171..191 setvar tx . ["matched"] =+ ["1"]
+@193..274 Rule
+  @201..213 target QUERY_STRING
+  @214..227 operator @streq raw "@streq x=/y" (quoted) param ["x=/y"]
+  @229..233 id "id:3"
+  @234..241 phase "phase:1"
+  @242..246 pass "pass"
+  @247..252 nolog "nolog"
+  @253..273 setvar tx . ["matched"] =+ ["1"]
+@275..338 Rule
+  @283..293 target TX key "matched"
+  @294..301 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @303..309 id "id:100"
+  @310..317 phase "phase:1"
+  @318..322 deny "deny"
+  @323..333 status "status:403"
+  @334..337 log "log"
+
+## request-target-forms.json#30
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..50 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @52..56 id "id:1"
+  @57..64 phase "phase:1"
+  @65..69 pass "pass"
+  @70..75 nolog "nolog"
+  @76..96 setvar tx . ["matched"] =+ ["1"]
+@98..171 Rule
+  @106..115 target PATH_INFO
+  @116..124 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @126..130 id "id:2"
+  @131..138 phase "phase:1"
+  @139..143 pass "pass"
+  @144..149 nolog "nolog"
+  @150..170 setvar tx . ["matched"] =+ ["1"]
+@172..252 Rule
+  @180..196 target REQUEST_BASENAME
+  @197..205 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @207..211 id "id:3"
+  @212..219 phase "phase:1"
+  @220..224 pass "pass"
+  @225..230 nolog "nolog"
+  @231..251 setvar tx . ["matched"] =+ ["1"]
+@253..333 Rule
+  @261..272 target REQUEST_URI
+  @273..286 operator @streq raw "@streq ?a=b" (quoted) param ["?a=b"]
+  @288..292 id "id:4"
+  @293..300 phase "phase:1"
+  @301..305 pass "pass"
+  @306..311 nolog "nolog"
+  @312..332 setvar tx . ["matched"] =+ ["1"]
+@334..406 Rule
+  @342..348 target ARGS key "a"
+  @349..359 operator @streq raw "@streq b" (quoted) param ["b"]
+  @361..365 id "id:5"
+  @366..373 phase "phase:1"
+  @374..378 pass "pass"
+  @379..384 nolog "nolog"
+  @385..405 setvar tx . ["matched"] =+ ["1"]
+@407..470 Rule
+  @415..425 target TX key "matched"
+  @426..433 operator @eq raw "@eq 5" (quoted) param ["5"]
+  @435..441 id "id:100"
+  @442..449 phase "phase:1"
+  @450..454 deny "deny"
+  @455..465 status "status:403"
+  @466..469 log "log"
+
+## request-target-forms.json#31
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..50 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @52..56 id "id:1"
+  @57..64 phase "phase:1"
+  @65..69 pass "pass"
+  @70..75 nolog "nolog"
+  @76..96 setvar tx . ["matched"] =+ ["1"]
+@98..171 Rule
+  @106..115 target PATH_INFO
+  @116..124 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @126..130 id "id:2"
+  @131..138 phase "phase:1"
+  @139..143 pass "pass"
+  @144..149 nolog "nolog"
+  @150..170 setvar tx . ["matched"] =+ ["1"]
+@172..247 Rule
+  @180..191 target REQUEST_URI
+  @192..200 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @202..206 id "id:3"
+  @207..214 phase "phase:1"
+  @215..219 pass "pass"
+  @220..225 nolog "nolog"
+  @226..246 setvar tx . ["matched"] =+ ["1"]
+@248..333 Rule
+  @256..271 target REQUEST_URI_RAW
+  @272..286 operator @streq raw "@streq http:" (quoted) param ["http:"]
+  @288..292 id "id:4"
+  @293..300 phase "phase:1"
+  @301..305 pass "pass"
+  @306..311 nolog "nolog"
+  @312..332 setvar tx . ["matched"] =+ ["1"]
+@334..397 Rule
+  @342..352 target TX key "matched"
+  @353..360 operator @eq raw "@eq 4" (quoted) param ["4"]
+  @362..368 id "id:100"
+  @369..376 phase "phase:1"
+  @377..381 deny "deny"
+  @382..392 status "status:403"
+  @393..396 log "log"
+
+## request-target-forms.json#32
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..108 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..61 operator @streq raw "@streq http:admin" (quoted) param ["http:admin"]
+  @63..67 id "id:1"
+  @68..75 phase "phase:1"
+  @76..80 pass "pass"
+  @81..86 nolog "nolog"
+  @87..107 setvar tx . ["matched"] =+ ["1"]
+@109..195 Rule
+  @117..128 target REQUEST_URI
+  @129..148 operator @streq raw "@streq http:admin" (quoted) param ["http:admin"]
+  @150..154 id "id:2"
+  @155..162 phase "phase:1"
+  @163..167 pass "pass"
+  @168..173 nolog "nolog"
+  @174..194 setvar tx . ["matched"] =+ ["1"]
+@196..259 Rule
+  @204..214 target TX key "matched"
+  @215..222 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @224..230 id "id:100"
+  @231..238 phase "phase:1"
+  @239..243 deny "deny"
+  @244..254 status "status:403"
+  @255..258 log "log"
+
+## request-target-forms.json#33
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..117 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..70 operator @streq raw "@streq www.example.org:443" (quoted) param ["www.example.org:443"]
+  @72..76 id "id:1"
+  @77..84 phase "phase:1"
+  @85..89 pass "pass"
+  @90..95 nolog "nolog"
+  @96..116 setvar tx . ["matched"] =+ ["1"]
+@118..213 Rule
+  @126..137 target REQUEST_URI
+  @138..166 operator @streq raw "@streq www.example.org:443" (quoted) param ["www.example.org:443"]
+  @168..172 id "id:2"
+  @173..180 phase "phase:1"
+  @181..185 pass "pass"
+  @186..191 nolog "nolog"
+  @192..212 setvar tx . ["matched"] =+ ["1"]
+@214..277 Rule
+  @222..232 target TX key "matched"
+  @233..240 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @242..248 id "id:100"
+  @249..256 phase "phase:1"
+  @257..261 deny "deny"
+  @262..272 status "status:403"
+  @273..276 log "log"
+
+## request-target-forms.json#34
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#35
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#36
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#37
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#38
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..174 Rule
+  @25..37 target REQUEST_LINE
+  @38..91 operator @rx raw "@rx ^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)" (quoted) param ["^\\S+ (?:[A-Za-z][A-Za-z0-9+.\\-]*:)?(?:[?#\\s]|$)"]
+  @93..102 id "id:200017"
+  @103..110 phase "phase:1"
+  @111..117 t "t:none"
+  @118..121 log "log"
+  @122..126 deny "deny"
+  @127..137 status "status:400"
+  @138..173 msg: ["Request target without a path"]
+
+## request-target-forms.json#39
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..104 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..57 operator @streq raw "@streq /admin" (quoted) param ["/admin"]
+  @59..63 id "id:1"
+  @64..71 phase "phase:1"
+  @72..76 pass "pass"
+  @77..82 nolog "nolog"
+  @83..103 setvar tx . ["matched"] =+ ["1"]
+@105..187 Rule
+  @113..124 target REQUEST_URI
+  @125..140 operator @streq raw "@streq /admin" (quoted) param ["/admin"]
+  @142..146 id "id:2"
+  @147..154 phase "phase:1"
+  @155..159 pass "pass"
+  @160..165 nolog "nolog"
+  @166..186 setvar tx . ["matched"] =+ ["1"]
+@188..278 Rule
+  @196..211 target REQUEST_URI_RAW
+  @212..231 operator @streq raw "@streq foo:/admin" (quoted) param ["foo:/admin"]
+  @233..237 id "id:3"
+  @238..245 phase "phase:1"
+  @246..250 pass "pass"
+  @251..256 nolog "nolog"
+  @257..277 setvar tx . ["matched"] =+ ["1"]
+@279..342 Rule
+  @287..297 target TX key "matched"
+  @298..305 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @307..313 id "id:100"
+  @314..321 phase "phase:1"
+  @322..326 deny "deny"
+  @327..337 status "status:403"
+  @338..341 log "log"
+
+## request-target-forms.json#40
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..97 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..50 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @52..56 id "id:1"
+  @57..64 phase "phase:1"
+  @65..69 pass "pass"
+  @70..75 nolog "nolog"
+  @76..96 setvar tx . ["matched"] =+ ["1"]
+@98..173 Rule
+  @106..117 target REQUEST_URI
+  @118..126 operator @rx raw "@rx ^$" (quoted) param ["^$"]
+  @128..132 id "id:2"
+  @133..140 phase "phase:1"
+  @141..145 pass "pass"
+  @146..151 nolog "nolog"
+  @152..172 setvar tx . ["matched"] =+ ["1"]
+@174..237 Rule
+  @182..192 target TX key "matched"
+  @193..200 operator @eq raw "@eq 2" (quoted) param ["2"]
+  @202..208 id "id:100"
+  @209..216 phase "phase:1"
+  @217..221 deny "deny"
+  @222..232 status "status:403"
+  @233..236 log "log"
+
+## request-target-forms.json#41
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..99 Rule
+  @25..41 target REQUEST_FILENAME
+  @42..52 operator @streq raw "@streq /" (quoted) param ["/"]
+  @54..58 id "id:1"
+  @59..66 phase "phase:1"
+  @67..71 pass "pass"
+  @72..77 nolog "nolog"
+  @78..98 setvar tx . ["matched"] =+ ["1"]
+@100..175 Rule
+  @108..117 target PATH_INFO
+  @118..128 operator @streq raw "@streq /" (quoted) param ["/"]
+  @130..134 id "id:2"
+  @135..142 phase "phase:1"
+  @143..147 pass "pass"
+  @148..153 nolog "nolog"
+  @154..174 setvar tx . ["matched"] =+ ["1"]
+@176..253 Rule
+  @184..195 target REQUEST_URI
+  @196..206 operator @streq raw "@streq /" (quoted) param ["/"]
+  @208..212 id "id:3"
+  @213..220 phase "phase:1"
+  @221..225 pass "pass"
+  @226..231 nolog "nolog"
+  @232..252 setvar tx . ["matched"] =+ ["1"]
+@254..317 Rule
+  @262..272 target TX key "matched"
+  @273..280 operator @eq raw "@eq 3" (quoted) param ["3"]
+  @282..288 id "id:100"
+  @289..296 phase "phase:1"
+  @297..301 deny "deny"
+  @302..312 status "status:403"
+  @313..316 log "log"
+
 ## rule-920120.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..69 DefaultAction

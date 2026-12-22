@@ -61,18 +61,36 @@ impl Transaction<'_> {
         self.vars.request_uri_raw.set(uri, uri_at);
         self.vars.offset = request_line.len();
 
-        // A URI fragment is kept only in `http.uri`, `REQUEST_URI_RAW` and
-        // `REQUEST_LINE`.
-        let uri = uri.split(|&c| c == b'#').next().unwrap_or_default();
-        let path_len = uri.iter().position(|&c| c == b'?').unwrap_or(uri.len());
-        self.set_uri_path(&uri[..path_len], uri_at);
+        // The rules get the target in origin form, the path and the query
+        // that a server serves. What another form has before them stays in
+        // `REQUEST_URI_RAW` and `REQUEST_LINE`, and so does a fragment
+        // (and in `http.uri`).
+        let target = uri.split(|&c| c == b'#').next().unwrap_or_default();
+        let origin = OriginForm::of(target, method);
+        let (sent, at) = (origin.sent, uri_at + origin.at);
+        let path_len = sent.iter().position(|&c| c == b'?').unwrap_or(sent.len());
 
-        let decoded = percent_decoded(uri);
-        self.vars.request_uri.set_with_len(&decoded[path_start(&decoded)..], uri_at, uri.len());
-        self.http.uri_decoded = decoded;
+        // A decoded value has the place and the length of what was decoded,
+        // and a path that was not sent has no length.
+        let path = match origin.implied_path {
+            Some(implied) => implied.to_vec(),
+            None => percent_decoded(&sent[..path_len]),
+        };
+        self.vars.path_info.set_with_len(&path, at, path_len);
+        self.vars.request_filename.set_with_len(&path, at, path_len);
+        if let Some(separator) = path.iter().rposition(|&c| c == b'/' || c == b'\\')
+            && path.len() > separator + 1
+        {
+            self.vars.request_basename.set(&path[separator + 1..], at + separator + 1);
+        }
+        self.http.uri_no_query_string_decoded = path;
 
-        if let Some(query) = uri.get(path_len + 1..) {
-            self.vars.query_string.set(query, uri_at + path_len + 1);
+        let mut decoded = percent_decoded(sent);
+        decoded.splice(0..0, origin.implied_path.unwrap_or_default().iter().copied());
+        self.vars.request_uri.set_with_len(&decoded, at, sent.len());
+
+        if let Some(query) = sent.get(path_len + 1..) {
+            self.vars.query_string.set(query, at + path_len + 1);
         }
         // Without a query string, QUERY_STRING keeps what an earlier URI of
         // the transaction set, and its arguments are added again.
@@ -83,20 +101,6 @@ impl Transaction<'_> {
         }
 
         self.vars.offset += 1;
-    }
-
-    /// The variables of the path of the URI, which is at `at` (a decoded
-    /// value has the place and the length of what was decoded).
-    fn set_uri_path(&mut self, raw: &[u8], at: usize) {
-        let path = percent_decoded(raw);
-        self.vars.path_info.set_with_len(&path, at, raw.len());
-        self.vars.request_filename.set_with_len(&path, at, raw.len());
-        if let Some(separator) = path.iter().rposition(|&c| c == b'/' || c == b'\\')
-            && path.len() > separator + 1
-        {
-            self.vars.request_basename.set(&path[separator + 1..], at + separator + 1);
-        }
-        self.http.uri_no_query_string_decoded = path;
     }
 
     /// Phase 1: runs the request headers rules.
@@ -313,16 +317,53 @@ fn server_name(host: &[u8]) -> Cow<'_, [u8]> {
     if name.iter().any(u8::is_ascii_uppercase) { Cow::Owned(name.to_ascii_lowercase()) } else { Cow::Borrowed(name) }
 }
 
-/// Where the path of `uri` starts: after the scheme and the host of an
-/// absolute URI (`scheme://host/path`: the first `:` is followed by `//`,
-/// and the path starts at the next `/`). Most URIs start with the path.
-fn path_start(uri: &[u8]) -> usize {
-    let after_host = || {
-        let colon = uri.iter().position(|&c| c == b':')?;
-        let host = uri[colon + 1..].strip_prefix(b"//")?;
-        Some(colon + 3 + host.iter().position(|&c| c == b'/')?)
-    };
-    if uri.starts_with(b"/") { 0 } else { after_host().unwrap_or(0) }
+/// A request target in origin form: its path and its query (RFC 9112,
+/// section 3.2.1), which is what a server serves and what the rules on a
+/// path are written for. A target in another form is read as servers read
+/// it:
+///
+/// - `scheme://authority/path?query` (the absolute form) is its path and
+///   query. Without a path it asks for `/` (RFC 9110, section 4.2.3), or
+///   with `OPTIONS` for `*`, the server itself: `http://host?a=b` is
+///   `/?a=b`.
+/// - `scheme:/path`, `scheme:?query` and `scheme:` are what follows the
+///   `:`, as Apache httpd serves them (`http:/admin` is `/admin`). There is
+///   no authority, so nothing stands for a path that is not there.
+/// - Anything else is kept as sent: `/path`, `*`, `host:443`, `?query`,
+///   `http:admin`, and a scheme that is not one (RFC 3986, section 3.1:
+///   a letter, then letters, digits, `+`, `-` and `.`).
+struct OriginForm<'t> {
+    /// Where the path and the query start in the target.
+    at: usize,
+    /// The path and the query, as sent.
+    sent: &'t [u8],
+    /// The path of an absolute form that has none: `/` or `*`.
+    implied_path: Option<&'static [u8]>,
+}
+
+impl<'t> OriginForm<'t> {
+    /// Reads `target`, a request target without its fragment.
+    fn of(target: &'t [u8], method: &[u8]) -> Self {
+        let as_sent = OriginForm { at: 0, sent: target, implied_path: None };
+        if !target.first().is_some_and(u8::is_ascii_alphabetic) {
+            return as_sent;
+        }
+        let scheme = target.iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.')).count();
+        let Some(rest) = target[scheme..].strip_prefix(b":") else {
+            return as_sent;
+        };
+        if let Some(authority) = rest.strip_prefix(b"//") {
+            let len = authority.iter().position(|&c| matches!(c, b'/' | b'?')).unwrap_or(authority.len());
+            let sent = &authority[len..];
+            let root: &[u8] = if method == b"OPTIONS" { b"*" } else { b"/" };
+            let implied_path = matches!(sent.first(), None | Some(b'?')).then_some(root);
+            OriginForm { at: scheme + 3 + len, sent, implied_path }
+        } else if matches!(rest.first(), None | Some(b'/' | b'?')) {
+            OriginForm { at: scheme + 1, sent: rest, implied_path: None }
+        } else {
+            as_sent
+        }
+    }
 }
 
 /// The cookies of a `Cookie` header: where the name and the value of each
@@ -451,6 +492,154 @@ mod tests {
             assert_eq!((v.request_basename.offset(), v.query_string.offset()), (7, 9));
             assert_eq!(v.request_protocol.offset(), 13);
         }
+    }
+
+    /// A request target as the rules get it: where its path and query
+    /// start, the two as sent, and the path that stands for a missing one.
+    fn origin(method: &str, target: &str) -> (usize, String, Option<&'static str>) {
+        let form = super::OriginForm::of(target.as_bytes(), method.as_bytes());
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
+        assert_eq!(&target.as_bytes()[form.at..], form.sent, "{target}");
+        (form.at, text(form.sent), form.implied_path.map(|p| std::str::from_utf8(p).unwrap()))
+    }
+
+    /// The path and the query of a target in absolute form are found as a
+    /// server finds them. Before, the path started at the first `/` after
+    /// `://`, wherever it was (in the query of `http://host?x=/index.php`,
+    /// which asks for `/`), and only `REQUEST_URI` left the scheme and the
+    /// host out: `REQUEST_FILENAME` of `http://host/admin` was all of it.
+    #[test]
+    fn the_origin_form_of_a_request_target() {
+        // The absolute form: after the authority.
+        assert_eq!(origin("GET", "http://www.example.org/%61dmin/users?x=1"), (22, "/%61dmin/users?x=1".into(), None));
+        assert_eq!(origin("GET", "https://user@www.example.org:8443/a/b.php"), (33, "/a/b.php".into(), None));
+        assert_eq!(origin("GET", "HTTP://[::1]:8080/x/y?q=1"), (17, "/x/y?q=1".into(), None));
+        assert_eq!(origin("GET", "svn+ssh://host/x"), (14, "/x".into(), None));
+        assert_eq!(origin("GET", "h2c://host/x"), (10, "/x".into(), None));
+        assert_eq!(origin("GET", "http:///admin"), (7, "/admin".into(), None));
+        // Without a path: `/`, or `*` for OPTIONS. A `/` of the query is
+        // not a path.
+        assert_eq!(origin("GET", "http://www.example.org?x=/index.php"), (22, "?x=/index.php".into(), Some("/")));
+        assert_eq!(origin("GET", "http://www.example.org"), (22, "".into(), Some("/")));
+        assert_eq!(origin("OPTIONS", "http://www.example.org?a=b"), (22, "?a=b".into(), Some("*")));
+        assert_eq!(origin("OPTIONS", "http://www.example.org"), (22, "".into(), Some("*")));
+        assert_eq!(origin("OPTIONS", "http://www.example.org/"), (22, "/".into(), None));
+        assert_eq!(origin("options", "http://www.example.org"), (22, "".into(), Some("/")));
+
+        // A scheme and no authority: what follows the colon, and no path
+        // where there is none.
+        assert_eq!(origin("GET", "http:/admin/users"), (5, "/admin/users".into(), None));
+        assert_eq!(origin("GET", "HTTPS:/admin?x=/y"), (6, "/admin?x=/y".into(), None));
+        assert_eq!(origin("GET", "foo:/admin"), (4, "/admin".into(), None));
+        assert_eq!(origin("GET", "http:?a=b"), (5, "?a=b".into(), None));
+        assert_eq!(origin("GET", "http:"), (5, "".into(), None));
+        assert_eq!(origin("OPTIONS", "a:"), (2, "".into(), None));
+
+        // As sent: the origin form itself, the other forms of RFC 9112,
+        // and what only looks like a scheme.
+        for (method, target) in [
+            ("GET", "/redirect?u=http://www.example.org/admin"),
+            ("GET", "//www.example.org/admin"),
+            ("GET", "/"),
+            ("GET", ""),
+            ("OPTIONS", "*"),
+            ("CONNECT", "www.example.org:443"),
+            ("GET", "?x=a://b/index.php"),
+            ("OPTIONS", "?a=b"),
+            ("GET", "http:admin"),
+            ("GET", "1http://www.example.org/admin"),
+            ("GET", "ht_tp://www.example.org/admin"),
+            ("GET", "://www.example.org/admin"),
+            ("GET", "http%3A//www.example.org/admin"),
+            ("GET", "index.php?u=http://www.example.org/admin"),
+        ] {
+            assert_eq!(origin(method, target), (0, target.to_string(), None), "{method} {target}");
+        }
+    }
+
+    /// The variables of the URI, each with its value and its origin (the
+    /// place and the length of what it was read from).
+    fn uri_variables(method: &str, uri: &str) -> Vec<(&'static str, String, usize, usize)> {
+        let ms = ModSecurity::new();
+        let rules = RulesBuilder::new().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        t.process_uri(uri.as_bytes(), method.as_bytes(), b"1.1");
+        let v = &t.vars;
+        [
+            ("uri", &v.request_uri),
+            ("raw", &v.request_uri_raw),
+            ("filename", &v.request_filename),
+            ("path_info", &v.path_info),
+            ("basename", &v.request_basename),
+            ("query", &v.query_string),
+        ]
+        .into_iter()
+        .map(|(name, variable)| {
+            let mut values = Vec::new();
+            variable.evaluate_into(&mut values);
+            let origin = values[0].origin().first().copied().unwrap_or_default();
+            (name, String::from_utf8(variable.value().to_vec()).unwrap(), origin.offset, origin.length)
+        })
+        .collect()
+    }
+
+    /// The rules get the origin form of the target, decoded, at its place
+    /// in the request line; `REQUEST_URI_RAW` is the target as sent, and
+    /// `REQUEST_LINE` has it too.
+    #[test]
+    fn the_uri_variables_are_of_the_origin_form() {
+        let s = |v: &str| v.to_string();
+        assert_eq!(
+            uri_variables("GET", "http://www.example.org/%61dmin/users?x=1#f"),
+            [
+                ("uri", s("/admin/users?x=1"), 26, 18),
+                ("raw", s("http://www.example.org/%61dmin/users?x=1#f"), 4, 42),
+                ("filename", s("/admin/users"), 26, 14),
+                ("path_info", s("/admin/users"), 26, 14),
+                ("basename", s("users"), 33, 5),
+                ("query", s("x=1"), 41, 3),
+            ]
+        );
+        // A path that was not sent has its place and no length.
+        assert_eq!(
+            uri_variables("OPTIONS", "http://h?x=/a"),
+            [
+                ("uri", s("*?x=/a"), 16, 5),
+                ("raw", s("http://h?x=/a"), 8, 13),
+                ("filename", s("*"), 16, 0),
+                ("path_info", s("*"), 16, 0),
+                ("basename", s(""), 0, 0),
+                ("query", s("x=/a"), 17, 4),
+            ]
+        );
+        assert_eq!(
+            uri_variables("GET", "http://h"),
+            [
+                ("uri", s("/"), 12, 0),
+                ("raw", s("http://h"), 4, 8),
+                ("filename", s("/"), 12, 0),
+                ("path_info", s("/"), 12, 0),
+                ("basename", s(""), 0, 0),
+                ("query", s(""), 0, 0),
+            ]
+        );
+        // Nothing stands for the path of a target that is only a query.
+        assert_eq!(
+            uri_variables("GET", "http:?a=b"),
+            [
+                ("uri", s("?a=b"), 9, 4),
+                ("raw", s("http:?a=b"), 4, 9),
+                ("filename", s(""), 9, 0),
+                ("path_info", s(""), 9, 0),
+                ("basename", s(""), 0, 0),
+                ("query", s("a=b"), 10, 3),
+            ]
+        );
+        // The path is found before it is decoded.
+        let encoded = uri_variables("GET", "http://h/%2F%2Fevil/a%3Fb?c");
+        assert_eq!(encoded[0], ("uri", s("///evil/a?b?c"), 12, 19));
+        assert_eq!(encoded[2], ("filename", s("///evil/a?b"), 12, 17));
+        assert_eq!(encoded[5], ("query", s("c"), 30, 1));
     }
 
     /// The request headers named `name`, as `REQUEST_HEADERS` has them:

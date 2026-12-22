@@ -118,9 +118,7 @@ pub(crate) struct HttpData {
     pub(crate) http_version: String,
     /// The raw URI that was requested.
     pub(crate) uri: Vec<u8>,
-    /// The decoded URI (raw is `uri`).
-    pub(crate) uri_decoded: Vec<u8>,
-    /// The decoded URI without the query string.
+    /// The decoded path of the URI, as `REQUEST_FILENAME` has it.
     pub(crate) uri_no_query_string_decoded: Vec<u8>,
     pub(crate) request_body: Vec<u8>,
     pub(crate) response_body: Vec<u8>,
@@ -296,7 +294,6 @@ impl<'a> Transaction<'a> {
                 request_host_name: String::new(),
                 http_version: String::new(),
                 uri: Vec::new(),
-                uri_decoded: Vec::new(),
                 uri_no_query_string_decoded: Vec::new(),
                 request_body: Vec::new(),
                 response_body: Vec::new(),

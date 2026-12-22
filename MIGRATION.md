@@ -2785,6 +2785,44 @@ did not have.
   `regression/variable-REQUEST_COOKIES-empty-name.json`,
   `transaction::request::tests::a_cookie_with_an_empty_name_is_kept`.
 
+- **GHSA-p9mv-4x95-hm55, a request target that is not in origin form**
+  (here too). *Before, and C++ up to 3.0.18:* only `REQUEST_URI` left
+  out the scheme and the host of `GET http://host/admin/users`, and it
+  took the path from the first `/` after `://`, wherever that was;
+  `REQUEST_FILENAME` and `PATH_INFO` were the whole target. So `SecRule
+  REQUEST_FILENAME "@beginsWith /admin"` did not match
+  `http://host/admin`, and `http://host?x=/index.php`, which asks for
+  `/`, had the `REQUEST_URI` `/index.php`. *Now, as 3.0.19:*
+  `REQUEST_URI`, `REQUEST_FILENAME`, `PATH_INFO` and `REQUEST_BASENAME`
+  are of the origin form of the target (RFC 9112, section 3.2.1), found
+  before it is decoded:
+  - `scheme://authority/path?query` is its path and query; without a
+    path it is `/`, or `*` for `OPTIONS` (`http://host?a=b` has the
+    `REQUEST_URI` `/?a=b` and the `REQUEST_FILENAME` `/`);
+  - `scheme:/path`, `scheme:?query` and `scheme:` are what follows the
+    colon, as Apache httpd serves them (`http:/admin` is `/admin`);
+    nothing stands for a path that is missing there;
+  - every other target is as sent (`*`, `host:443`, `?a=b`, `http:admin`,
+    `1http://host/x`): a target that is only a query has an empty
+    `REQUEST_FILENAME`, which the new rule 200017 of
+    `modsecurity.conf-recommended` refuses with a 400.
+
+  `REQUEST_URI_RAW` and `REQUEST_LINE` are the target as sent, and
+  `QUERY_STRING` and `ARGS_GET` are as before. The `[uri "…"]` of a log
+  message is the path of the origin form. **A rule that looked for the
+  scheme or the host in `REQUEST_FILENAME`, `PATH_INFO` or
+  `REQUEST_URI` no longer finds them** and needs `REQUEST_URI_RAW` or
+  `REQUEST_LINE`. nginx gives the engine the path and the query of an
+  absolute form (its `unparsed_uri`), so behind it these variables do
+  not change. `http://host?a=b` arrives from nginx as `?a=b`, a target
+  without a path, which rule 200017 refuses though nginx serves it as
+  `/?a=b`: the rule's comment says which ModSecurity-nginx it needs
+  (1.0.6), and the module of `connectors/nginx` does not yet give the
+  `/` either. Tests:
+  `regression/request-target-forms.json`,
+  `transaction::request::tests::the_origin_form_of_a_request_target`,
+  `the_uri_variables_are_of_the_origin_form`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
