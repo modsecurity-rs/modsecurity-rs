@@ -14127,6 +14127,30 @@ error @133: Invalid input: ;ARGS"
   @153..157 deny "deny"
   @158..168 status "status:403"
 
+## transformation-sqlhexdecode.json#0
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..102 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:2"
+  @64..68 deny "deny"
+  @69..79 status "status:403"
+  @80..86 t "t:none"
+  @87..101 t "t:sqlHexDecode"
+
+## transformation-sqlhexdecode.json#1
+@0..16 Setting SecRuleEngine rest " On" word "On"
+@17..102 Rule
+  @25..29 target ARGS
+  @30..49 operator @contains raw "@contains <script" (quoted) param ["<script"]
+  @51..55 id "id:1"
+  @56..63 phase "phase:2"
+  @64..68 deny "deny"
+  @69..79 status "status:403"
+  @80..86 t "t:none"
+  @87..101 t "t:sqlHexDecode"
+
 ## transformations.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..66 Rule

@@ -2490,6 +2490,17 @@ did not have.
   the comment. Tests: `unit/transformation-remove-comments.json`,
   `remove_comments::tests::a_double_dash_or_hash_comment_ends_at_the_line_feed`.
 
+- **GHSA-rc8j-45h6-f49q, `t:sqlHexDecode`** (here too). *Before, and C++
+  up to 3.0.18:* the digits of a `0x` literal were paired from the left
+  and an odd last digit was kept as text, and a literal of one digit was
+  not decoded: `0xa3c7363726970743e` gave bytes that mean nothing, where
+  MySQL reads the literal with a leading zero, a line feed and
+  `<script>`. *Now, as 3.0.19:* a literal with an odd number of digits
+  has an implied leading zero (`0x93c` is `0x093c`, `0x9` is a tab).
+  Tests: `unit/transformation-sql-hex-decode.json`,
+  `regression/transformation-sqlhexdecode.json`,
+  `sql_hex_decode::tests::an_odd_number_of_digits_has_a_leading_zero`.
+
 ## Additions (not in C++)
 
 Directives, variables, operators and transformations that the C++ library does not have.
