@@ -5,8 +5,7 @@
 use std::borrow::Cow;
 
 use modsecurity_native::regex::MatchError;
-pub use modsecurity_operators::Param;
-use modsecurity_operators::{Context, ResourceLookup, Resources};
+use modsecurity_operators::{Context, Param, ResourceLookup, Resources};
 use modsecurity_seclang::OperatorName;
 
 use crate::operators::inspect_file::InspectFile;
@@ -124,11 +123,9 @@ impl Operator {
     pub fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
         match self {
             Operator::Matcher(op) => op.resolve_match_message(param, key, value),
-            _ => {
-                let from_request = self.param().is_some_and(Param::is_expanded_in_message);
-                let param = modsecurity_operators::MessageParam { shown: param, from_request };
-                modsecurity_operators::match_message(self.name(), param, key, value)
-            }
+            // The parameter of an operator of the engine is the rule's own
+            // text.
+            _ => modsecurity_operators::match_message(self.name(), param, false, key, value),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! The databases, read with the `maxminddb` crate.
 
+use crate::ip_set::parse_address;
 use crate::{Context, ms_dbg};
 
 /// An open geolocation database.
@@ -20,12 +21,6 @@ impl GeoDb {
             )),
         }
     }
-
-    /// Looks `target` (an address) up and gives what the database knows
-    /// about it to `cx` ([`Context::set_geo`]); whether it was found.
-    pub fn lookup(&self, target: &[u8], cx: &mut dyn Context) -> bool {
-        lookup(&self.reader, target, cx)
-    }
 }
 
 /// `MMDB_strerror` of the status `MMDB_open` would have returned.
@@ -39,75 +34,74 @@ fn mmdb_open_strerror(e: &maxminddb::MaxMindDbError) -> &'static str {
     }
 }
 
-/// The address `target` is: an IPv4 address in dotted decimal or an IPv6
-/// address, and nothing else.
-fn parse_address(target: &[u8]) -> Option<std::net::IpAddr> {
-    std::str::from_utf8(target).ok()?.parse().ok()
-}
+impl GeoDb {
+    /// Looks `target` (an address) up and gives what the database knows
+    /// about it to `cx` ([`Context::set_geo`]); whether it was found.
+    pub fn lookup(&self, target: &[u8], cx: &mut dyn Context) -> bool {
+        use maxminddb::PathElement::Key;
+        let reader = &self.reader;
 
-fn lookup(reader: &maxminddb::Reader<Vec<u8>>, target: &[u8], cx: &mut dyn Context) -> bool {
-    use maxminddb::PathElement::Key;
+        let Some(ip) = parse_address(target) else {
+            ms_dbg!(cx, 4, "MaxMind: not an IP address: {}", String::from_utf8_lossy(target));
+            return false;
+        };
 
-    let Some(ip) = parse_address(target) else {
-        ms_dbg!(cx, 4, "MaxMind: not an IP address: {}", String::from_utf8_lossy(target));
-        return false;
-    };
-
-    if ip.is_ipv6() && reader.metadata().ip_version == 4 {
-        ms_dbg!(
-            cx,
-            4,
-            "MaxMind: Got an error from libmaxminddb: You attempted to look up an IPv6 address in an IPv4-only database"
-        );
-        return false;
-    }
-
-    let r = match reader.lookup(ip) {
-        Ok(r) => r,
-        Err(_) => {
-            ms_dbg!(cx, 4, "MaxMind: Got an error from libmaxminddb: The MaxMind DB file's search tree is corrupt");
+        if ip.is_ipv6() && reader.metadata().ip_version == 4 {
+            ms_dbg!(
+                cx,
+                4,
+                "MaxMind: Got an error from libmaxminddb: You attempted to look up an IPv6 address in an IPv4-only database"
+            );
             return false;
         }
-    };
 
-    if !r.has_data() {
-        return false;
-    }
+        let r = match reader.lookup(ip) {
+            Ok(r) => r,
+            Err(_) => {
+                ms_dbg!(cx, 4, "MaxMind: Got an error from libmaxminddb: The MaxMind DB file's search tree is corrupt");
+                return false;
+            }
+        };
 
-    let strings: [(&[u8], &[maxminddb::PathElement<'_>]); 6] = [
-        (b"COUNTRY_CODE", &[Key("country"), Key("iso_code")]),
-        (b"COUNTRY_NAME", &[Key("country"), Key("names"), Key("en")]),
-        (b"COUNTRY_CONTINENT", &[Key("continent"), Key("names"), Key("en")]),
-        (b"CITY", &[Key("city"), Key("names"), Key("en")]),
-        (b"POSTAL_CODE", &[Key("postal"), Key("code")]),
-        // The IANA name of the time zone (`Europe/London`).
-        (b"TIME_ZONE", &[Key("location"), Key("time_zone")]),
-    ];
-    for (name, path) in strings {
-        if let Ok(Some(v)) = r.decode_path::<String>(path) {
-            cx.set_geo(name, v.as_bytes());
+        if !r.has_data() {
+            return false;
         }
-    }
 
-    // A database of autonomous systems (GeoLite2-ASN, GeoIP2-ISP): the
-    // number in decimal, as `@eq` and `@within` take it.
-    if let Ok(Some(v)) = r.decode_path::<u32>(&[Key("autonomous_system_number")]) {
-        cx.set_geo(b"ASN", v.to_string().as_bytes());
-    }
-    if let Ok(Some(v)) = r.decode_path::<String>(&[Key("autonomous_system_organization")]) {
-        cx.set_geo(b"ASN_ORG", v.as_bytes());
-    }
-
-    let doubles: [(&[u8], &[maxminddb::PathElement<'_>]); 2] =
-        [(b"LATITUDE", &[Key("location"), Key("latitude")]), (b"LONGITUDE", &[Key("location"), Key("longitude")])];
-    for (name, path) in doubles {
-        if let Ok(Some(v)) = r.decode_path::<f64>(path) {
-            // Six digits after the decimal point.
-            cx.set_geo(name, format!("{:.6}", v).as_bytes());
+        let strings: [(&[u8], &[maxminddb::PathElement<'_>]); 6] = [
+            (b"COUNTRY_CODE", &[Key("country"), Key("iso_code")]),
+            (b"COUNTRY_NAME", &[Key("country"), Key("names"), Key("en")]),
+            (b"COUNTRY_CONTINENT", &[Key("continent"), Key("names"), Key("en")]),
+            (b"CITY", &[Key("city"), Key("names"), Key("en")]),
+            (b"POSTAL_CODE", &[Key("postal"), Key("code")]),
+            // The IANA name of the time zone (`Europe/London`).
+            (b"TIME_ZONE", &[Key("location"), Key("time_zone")]),
+        ];
+        for (name, path) in strings {
+            if let Ok(Some(v)) = r.decode_path::<String>(path) {
+                cx.set_geo(name, v.as_bytes());
+            }
         }
-    }
 
-    true
+        // A database of autonomous systems (GeoLite2-ASN, GeoIP2-ISP): the
+        // number in decimal, as `@eq` and `@within` take it.
+        if let Ok(Some(v)) = r.decode_path::<u32>(&[Key("autonomous_system_number")]) {
+            cx.set_geo(b"ASN", v.to_string().as_bytes());
+        }
+        if let Ok(Some(v)) = r.decode_path::<String>(&[Key("autonomous_system_organization")]) {
+            cx.set_geo(b"ASN_ORG", v.as_bytes());
+        }
+
+        let doubles: [(&[u8], &[maxminddb::PathElement<'_>]); 2] =
+            [(b"LATITUDE", &[Key("location"), Key("latitude")]), (b"LONGITUDE", &[Key("location"), Key("longitude")])];
+        for (name, path) in doubles {
+            if let Ok(Some(v)) = r.decode_path::<f64>(path) {
+                // Six digits after the decimal point.
+                cx.set_geo(name, format!("{:.6}", v).as_bytes());
+            }
+        }
+
+        true
+    }
 }
 
 #[cfg(test)]
@@ -200,18 +194,5 @@ mod tests {
         assert!(entries(&cx).contains(&pair("COUNTRY_CODE", "BR")));
         assert!(!entries(&cx).iter().any(|(k, _)| k.starts_with("ASN")));
         assert!(!op.evaluate(&mut both(), b"10.0.0.1"));
-    }
-
-    /// An address is what `IpAddr` parses: the forms `inet_aton` also
-    /// reads (`1.2.3`, `0x7f.1`, a leading zero) and a zone are not one.
-    #[test]
-    fn addresses() {
-        assert_eq!(parse_address(b"127.0.0.1"), Some("127.0.0.1".parse().unwrap()));
-        assert_eq!(parse_address(b"::1"), Some("::1".parse().unwrap()));
-        for not_one in
-            [&b"www.modsecurity.org"[..], b"1.2.3.4.5", b"1.2.3", b"0x7f.1", b"fe80::1%lo", b"1.2.3.4\xff", b""]
-        {
-            assert_eq!(parse_address(not_one), None, "{not_one:?}");
-        }
     }
 }

@@ -20,11 +20,6 @@ pub struct IpSet {
 }
 
 impl IpSet {
-    /// An empty set.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Adds the entries of `buffer`: any number of comma separated entries
     /// per line, with or without spaces around them; `#` starts a comment,
     /// and lines may end with a carriage return. An invalid entry is an
@@ -82,7 +77,7 @@ impl IpSet {
 /// An IPv4 or IPv6 address, written as `inet_pton` reads them: strict
 /// dotted decimal (no leading zeros, no short forms), and the forms of
 /// RFC 4291 for IPv6. That is what the standard library parses.
-fn parse_address(text: &[u8]) -> Option<IpAddr> {
+pub(crate) fn parse_address(text: &[u8]) -> Option<IpAddr> {
     std::str::from_utf8(text).ok()?.parse().ok()
 }
 
@@ -178,7 +173,7 @@ mod tests {
 
     /// The set of the entries of `param`; `None` when one is invalid.
     fn set(param: &str) -> Option<IpSet> {
-        let mut set = IpSet::new();
+        let mut set = IpSet::default();
         set.add_entries(param.as_bytes()).ok().map(|()| set)
     }
 
@@ -307,7 +302,7 @@ mod tests {
     fn whitespace_around_entries() {
         let t = tree(" 1.2.3.4 ,\t10.0.0.0/8 , ,::1\t");
         assert!(t.contains(b"1.2.3.4") && t.contains(b"10.9.9.9") && t.contains(b"::1"));
-        let mut t = IpSet::new();
+        let mut t = IpSet::default();
         assert_eq!(t.add_from_buffer(b"127.0.0.1\r\n  10.0.0.0/8   # office\r\n\r\n# all\r\n::1\r\n"), Ok(()));
         assert!(t.contains(b"127.0.0.1") && t.contains(b"10.1.2.3") && t.contains(b"::1"));
         // Inside an entry it is an error.
@@ -322,7 +317,7 @@ mod tests {
     #[test]
     fn a_file_that_cannot_be_read() {
         let directory = std::env::temp_dir();
-        let error = IpSet::new().add_from_file(directory.to_str().unwrap()).unwrap_err();
+        let error = IpSet::default().add_from_file(directory.to_str().unwrap()).unwrap_err();
         assert!(error.starts_with("Failed to open file: "), "{error}");
     }
 
@@ -342,10 +337,23 @@ mod tests {
 
     #[test]
     fn missing_file() {
-        let mut t = IpSet::new();
+        let mut t = IpSet::default();
         assert_eq!(
             t.add_from_file("/nonexistent/ips.txt"),
             Err("Failed to open file: /nonexistent/ips.txt: No such file or directory".into())
         );
+    }
+
+    /// An address is what `IpAddr` parses: the forms `inet_aton` also
+    /// reads (`1.2.3`, `0x7f.1`, a leading zero) and a zone are not one.
+    #[test]
+    fn addresses() {
+        assert_eq!(parse_address(b"127.0.0.1"), Some("127.0.0.1".parse().unwrap()));
+        assert_eq!(parse_address(b"::1"), Some("::1".parse().unwrap()));
+        for not_one in
+            [&b"www.modsecurity.org"[..], b"1.2.3.4.5", b"1.2.3", b"0x7f.1", b"fe80::1%lo", b"1.2.3.4\xff", b""]
+        {
+            assert_eq!(parse_address(not_one), None, "{not_one:?}");
+        }
     }
 }

@@ -36,17 +36,8 @@ pub struct Rx {
 }
 
 impl Rx {
-    /// `@rx`.
-    pub fn new(param: Param) -> Result<Self, String> {
-        Self::build(param, false)
-    }
-
-    /// `@rxGlobal`.
-    pub fn global(param: Param) -> Result<Self, String> {
-        Self::build(param, true)
-    }
-
-    fn build(param: Param, global: bool) -> Result<Self, String> {
+    /// `@rx`, or `@rxGlobal` when `global` is set.
+    pub fn new(param: Param, global: bool) -> Result<Self, String> {
         let pattern = if param.contains_macro() {
             Pattern::Expanded
         } else {
@@ -154,13 +145,13 @@ mod tests {
     /// literal.)
     #[test]
     fn parameter_with_macro() {
-        let op = Rx::new(Param::new(b"(".to_vec(), true)).unwrap();
+        let op = Rx::new(Param::new(b"(".to_vec(), true), false).unwrap();
         let mut cx = TestContext::default();
         assert!(!op.evaluate(&mut cx, b"("));
         assert!(!op.evaluate_negatable(false, &mut cx, b"("));
         assert!(!op.evaluate_negatable(true, &mut cx, b"("));
 
-        let op = Rx::global(Param::new(b"a+".to_vec(), true)).unwrap();
+        let op = Rx::new(Param::new(b"a+".to_vec(), true), true).unwrap();
         assert!(eval(&op, b"xaa"));
         assert!(op.evaluate_negatable(true, &mut cx, b"x"));
     }

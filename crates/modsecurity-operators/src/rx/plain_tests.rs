@@ -7,7 +7,7 @@ use crate::test_support::eval;
 use crate::{Operator, Param};
 
 fn never(pattern: &str) -> bool {
-    Rx::new(Param::from_text(pattern)).is_ok_and(|op| op.never_matches_plain())
+    Rx::new(Param::from_text(pattern), false).is_ok_and(|op| op.never_matches_plain())
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn check(pattern: &str) -> bool {
     if !never(pattern) {
         return false;
     }
-    let op = Rx::new(Param::from_text(pattern)).unwrap();
+    let op = Rx::new(Param::from_text(pattern), false).unwrap();
     for value in candidates(pattern) {
         assert!(!eval(&op, &value), "{pattern} matches {:?}", String::from_utf8_lossy(&value));
     }

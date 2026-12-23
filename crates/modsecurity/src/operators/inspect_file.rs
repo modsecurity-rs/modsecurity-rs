@@ -8,9 +8,9 @@
 //! gave no verdict on is not approved: that is a match too.
 
 use crate::lua::Lua;
-use crate::operators::operator::Param;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
+use modsecurity_operators::Param;
 
 #[derive(Debug)]
 pub struct InspectFile {

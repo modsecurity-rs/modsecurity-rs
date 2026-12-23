@@ -1,8 +1,10 @@
 //! The `@ipMatch` operator: matches when the input is one of the listed IP
-//! addresses or in one of the listed networks.
+//! addresses or in one of the listed networks. `@ipMatchFromFile`
+//! (`@ipMatchF`) is the same with the entries read from a local file or
+//! an `https://` resource.
 
 use crate::ip_set::IpSet;
-use crate::{Context, Operator, Param, ms_dbg};
+use crate::{Context, Operator, Param, Resources, ms_dbg};
 
 #[derive(Debug)]
 pub struct IpMatch {
@@ -13,15 +15,29 @@ pub struct IpMatch {
 
 impl IpMatch {
     pub fn new(param: Param) -> Result<Self, String> {
-        let mut tree = IpSet::new();
+        let mut tree = IpSet::default();
         tree.add_from_buffer(&param.literal)?;
-        Ok(Self::with_set("IpMatch", param, tree))
+        Ok(IpMatch { name: "IpMatch", param, tree })
     }
 
-    /// An operator named `name` in messages that matches the addresses of
-    /// `tree`.
-    pub(crate) fn with_set(name: &'static str, param: Param, tree: IpSet) -> Self {
-        IpMatch { name, param, tree }
+    /// `@ipMatchFromFile`: reads the entries of the file or URL `param`
+    /// names; `file` is the configuration file of the rule.
+    pub fn from_file(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
+        let name = param.literal_lossy();
+        let mut tree = IpSet::default();
+
+        if name.starts_with("https://") {
+            let content = resources.download(&name)?;
+            tree.add_from_buffer(&content)?;
+        } else {
+            let lookup = resources.find(&name, file);
+            let Some(path) = lookup.path else {
+                return Err(lookup.looked_at);
+            };
+            tree.add_from_file(&path)?;
+        }
+
+        Ok(IpMatch { name: "IpMatchFromFile", param, tree })
     }
 }
 
@@ -111,5 +127,25 @@ mod tests {
         assert!(!negated(b"10.0.0.1"));
         assert!(negated(b"192.0.2.1"));
         assert!(negated(b"unknown"));
+    }
+
+    #[test]
+    fn from_file() {
+        let config = format!("{}/test/test-cases/regression/x.json", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let op = IpMatch::from_file(
+            Param::from_text("../data/ipMatchFromFile.txt"),
+            &config,
+            &crate::test_support::LocalFiles,
+        )
+        .unwrap();
+        assert!(eval(&op, b"200.249.12.31"));
+        assert!(eval(&op, b"::1"));
+        assert!(!eval(&op, b"200.249.12.32"));
+
+        // A missing file fails with the places the resources looked at.
+        let param = Param::from_text("file-not-found.txt");
+        let error =
+            IpMatch::from_file(param, "operator-ipMatchFromFile.json", &crate::test_support::LocalFiles).unwrap_err();
+        assert!(error.starts_with("Looking at: 'file-not-found.txt'"), "{error}");
     }
 }

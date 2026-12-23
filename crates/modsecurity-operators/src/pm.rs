@@ -1,7 +1,10 @@
 //! The `@pm` operator: matches when the input contains one of a set of
-//! phrases (case insensitive).
+//! phrases (case insensitive). `@pmFromFile` (`@pmf`) is the same with
+//! the phrases read (one per line) from local files or `https://`
+//! resources.
 
-use crate::{Context, Operator, Param};
+use crate::{Context, Operator, Param, Resources};
+use modsecurity_codec::chars::{getline_split, is_space};
 use modsecurity_codec::hex;
 
 /// Strips optional surrounding quotes and decodes the `|hex|` blocks and
@@ -67,7 +70,7 @@ pub fn parse_pm_content(op_parm: &[u8]) -> Vec<u8> {
 /// Every occurrence is found, and the phrase reported is the one that
 /// matched, whole.
 #[derive(Debug)]
-pub(crate) struct Matcher {
+struct Matcher {
     patterns: Vec<Vec<u8>>,
     ac: aho_corasick::AhoCorasick,
 }
@@ -108,15 +111,54 @@ impl Pm {
     pub fn new(param: Param) -> Self {
         let op_parm = parse_pm_content(&param.literal);
         // The phrases are the white space separated words of the parameter.
-        let p = Matcher::new(op_parm.split(|c| modsecurity_codec::chars::is_space(*c)));
-        Self::with_matcher("Pm", param, p)
+        let p = Matcher::new(op_parm.split(|c| is_space(*c)));
+        Pm { name: "Pm", param, p }
     }
 
-    /// An operator named `name` in messages that searches the phrases of
-    /// `p`.
-    pub(crate) fn with_matcher(name: &'static str, param: Param, p: Matcher) -> Self {
-        Pm { name, param, p }
+    /// `@pmFromFile`: reads the phrases of the files and URLs `param`
+    /// names; `config` is the configuration file of the rule.
+    pub fn from_files(param: Param, config: &str, resources: &dyn Resources) -> Result<Self, String> {
+        let mut contents: Vec<Vec<u8>> = Vec::new();
+
+        for token in getline_split(&param.literal, b' ') {
+            if token.is_empty() {
+                continue;
+            }
+            let token = String::from_utf8_lossy(token).into_owned();
+
+            if token.starts_with("https://") {
+                contents.push(resources.download(&token)?);
+            } else {
+                let lookup = resources.find(&token, config);
+                // A file that cannot be read completely is not used at all.
+                let Ok(content) = std::fs::read(lookup.path.unwrap_or_default()) else {
+                    return Err(format!("Failed to open file: '{}'. {}", token, lookup.looked_at));
+                };
+                contents.push(content);
+            }
+        }
+
+        let p = Matcher::new(contents.iter().flat_map(|content| phrases(content)));
+        Ok(Pm { name: "PmFromFile", param, p })
     }
+}
+
+/// Whether a line is a comment: empty lines and lines whose first non
+/// blank character is `#`.
+fn is_comment(s: &[u8]) -> bool {
+    if s.is_empty() {
+        return true;
+    }
+    match s.iter().position(|&c| c == b'#') {
+        Some(pos) => s[..pos].iter().all(|&c| is_space(c)),
+        None => false,
+    }
+}
+
+/// The non comment lines of `content` (split at `\n`; a final newline
+/// does not start another line).
+fn phrases(content: &[u8]) -> impl Iterator<Item = &[u8]> {
+    getline_split(content, b'\n').filter(|line| !is_comment(line))
 }
 
 impl Operator for Pm {
@@ -193,5 +235,20 @@ mod tests {
         // Bytes that are not ASCII are compared as they are.
         assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xc9t\xe9"), None);
         assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xe9t\xe9"), Some((1, &b"\xe9t\xe9"[..])));
+    }
+
+    #[test]
+    fn comments() {
+        assert!(is_comment(b""));
+        assert!(is_comment(b"  # x"));
+        assert!(!is_comment(b"a # x"));
+        assert!(!is_comment(b"abc"));
+    }
+
+    #[test]
+    fn missing_file() {
+        let param = Param::from_text("/nonexistent/x.txt");
+        let e = Pm::from_files(param, "/etc/modsec.conf", &crate::test_support::LocalFiles).unwrap_err();
+        assert!(e.starts_with("Failed to open file: '/nonexistent/x.txt'. Looking at: "), "{}", e);
     }
 }
