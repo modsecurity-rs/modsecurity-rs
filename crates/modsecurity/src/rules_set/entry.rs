@@ -3,41 +3,33 @@
 
 use std::sync::Arc;
 
-use crate::phases::Phase;
 use crate::rule::Rule;
-use crate::rules_set::marker::Marker;
 
 /// A rule is shared by the rule sets it was merged into and by their
 /// plans.
 #[derive(Debug, Clone)]
 pub enum Entry {
-    Marker(Marker),
+    /// The name of the marker. Each phase has it at its place among the
+    /// rules of that phase.
+    Marker(String),
     Rule(Arc<Rule>),
 }
 
 impl Entry {
-    /// The phase the entry is in.
-    pub fn phase(&self) -> Phase {
-        match self {
-            Entry::Marker(m) => m.phase,
-            Entry::Rule(r) => r.phase(),
-        }
-    }
-
-    /// How the logs refer to the entry: its id for a `SecRule`,
-    /// `file:line` otherwise.
+    /// How a dump of the rules names the entry: a rule as the logs do,
+    /// a marker by its name.
     pub fn reference(&self) -> String {
         match self {
-            Entry::Marker(m) => format!("{}:{}", m.file_name, m.line_number),
+            Entry::Marker(name) => format!("SecMarker {name}"),
             Entry::Rule(r) => r.reference(),
         }
     }
 
-    /// The marker, unless this is a rule.
+    /// The name of the marker, unless this is a rule.
     #[cfg(test)]
-    pub fn as_marker(&self) -> Option<&Marker> {
+    pub fn as_marker(&self) -> Option<&str> {
         match self {
-            Entry::Marker(m) => Some(m),
+            Entry::Marker(name) => Some(name),
             Entry::Rule(_) => None,
         }
     }

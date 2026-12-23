@@ -2126,6 +2126,12 @@ code keeps it.
   dropped (unsafe with several instances).
 - **`msc_rules_dump`** prints the seven phases; C++ prints an eighth,
   always empty list ("Phase: 7 (0 rules)").
+- **`msc_rules_dump` names a `SecMarker` by its name**
+  (`Rule ID: SecMarker END_HOST_CHECK`); C++ prints the file and line of
+  the directive, as it does for a `SecAction`. *Why:* a marker is its
+  name: the engine keeps nothing else of it, and the name is what a
+  `skipAfter` looks for. Regression test:
+  `parser::tests::values_without_what_surrounds_them`.
 - **Ports and status codes from a C caller.** The C API takes them as
   `int`. A value that is not a port (negative, above 65535) is recorded
   as port 0, and one that is not a status code as status 0; C++ keeps

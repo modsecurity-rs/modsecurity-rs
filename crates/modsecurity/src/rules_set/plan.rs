@@ -116,7 +116,7 @@ impl Plan {
 impl Step {
     fn compile(entry: &Entry, rules: &RulesBuilder) -> Step {
         let rule = match entry {
-            Entry::Marker(marker) => return Step::Marker { name: marker.name.clone() },
+            Entry::Marker(name) => return Step::Marker { name: name.clone() },
             Entry::Rule(rule) => rule,
         };
         let ex = &rules.properties.exceptions;

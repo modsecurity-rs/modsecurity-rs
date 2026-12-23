@@ -199,7 +199,7 @@ the questions asked of it at load time.
 **A rule and an entry are different things.** `Rule` is a `SecRule`,
 `SecAction` or `SecRuleScript` (`RuleKind`); a marker is a position in
 the list, so a rule set lists `Entry::Rule(Arc<Rule>)` or
-`Entry::Marker`. A rule's fields are private. A rule with `chain` and no
+`Entry::Marker(name)`. A rule's fields are private. A rule with `chain` and no
 next rule stays representable: it is the parser's state between the two
 rules.
 

@@ -3,7 +3,6 @@
 
 pub mod entry;
 pub mod exceptions;
-pub mod marker;
 pub mod phases;
 pub mod plan;
 pub mod properties;

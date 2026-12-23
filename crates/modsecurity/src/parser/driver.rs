@@ -10,7 +10,6 @@ use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
-use crate::rules_set::marker::Marker;
 use crate::utils::https_client::{self, Request};
 use crate::utils::system::io_reason;
 
@@ -110,16 +109,16 @@ impl Driver {
     }
 
     /// Adds a `SecMarker` to every phase.
-    pub fn add_sec_marker(&mut self, marker: &str, file_name: &str, line_number: usize) {
+    pub fn add_sec_marker(&mut self, marker: &str) {
         for phase in Phase::ALL {
-            self.rules.by_phase.insert(Entry::Marker(Marker::new(marker, file_name, line_number, phase)));
+            self.rules.by_phase.insert(phase, Entry::Marker(marker.to_string()));
         }
     }
 
     /// Adds a `SecAction` rule (a `SecRule` or `SecRuleScript` is added by
     /// [`Self::add_sec_rule`], which also chains it).
     pub fn add_rule(&mut self, rule: Rule) {
-        self.rules.by_phase.insert(Entry::Rule(Arc::new(rule)));
+        self.rules.by_phase.insert(rule.phase(), Entry::Rule(Arc::new(rule)));
     }
 
     /// The next rule starts a chain of its own, also after a rule with the
@@ -175,7 +174,7 @@ impl Driver {
         }
 
         let phase = r.phase();
-        self.rules.by_phase.insert(Entry::Rule(Arc::new(r)));
+        self.rules.by_phase.insert(r.phase(), Entry::Rule(Arc::new(r)));
         let index = self.rules.by_phase.for_phase(phase).len() - 1;
         self.last_rule = Some(LastRule { phase, index, depth: 0 });
         Ok(())

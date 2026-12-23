@@ -10,9 +10,9 @@ pub struct RulesByPhase {
 }
 
 impl RulesByPhase {
-    /// Adds the entry to its phase.
-    pub fn insert(&mut self, entry: Entry) {
-        self.rules_at_phase[entry.phase().index()].push(entry);
+    /// Adds the entry to `phase`.
+    pub fn insert(&mut self, phase: Phase, entry: Entry) {
+        self.rules_at_phase[phase.index()].push(entry);
     }
 
     /// Appends the rules of `from`, phase by phase. Returns their number.

@@ -273,14 +273,11 @@ fn values_without_what_surrounds_them() {
     );
     let mut d = Driver::new();
     d.parse(conf, "t").unwrap();
-    let markers: Vec<&str> = d
-        .rules
-        .by_phase
-        .for_phase(Phase::RequestHeaders)
-        .iter()
-        .filter_map(|e| e.as_marker().map(|m| m.name.as_str()))
-        .collect();
+    let markers: Vec<&str> =
+        d.rules.by_phase.for_phase(Phase::RequestHeaders).iter().filter_map(|e| e.as_marker()).collect();
     assert_eq!(markers, ["END", "QUOTED", "SINGLE", "BOTH", "SPACED"]);
+    // A dump of the rules names a marker by its name.
+    assert_eq!(d.rules.by_phase.for_phase(Phase::RequestHeaders)[0].reference(), "SecMarker END");
     let p = &d.rules.properties;
     let removed: Vec<u64> = (0..10).filter(|&id| p.exceptions.removes_id(id)).collect();
     assert_eq!(removed, [1, 2, 4, 5, 7, 8]);

@@ -270,7 +270,7 @@ fn effect(name: &str) -> Option<Effect> {
 
         // --- Rules -------------------------------------------------------
         "SecMarker" => value(|b, v| {
-            b.driver.add_sec_marker(v, b.file, b.line);
+            b.driver.add_sec_marker(v);
             Ok(())
         }),
         "SecRuleRemoveById" => ids("SecRuleRemoveById", |p, ids| p.exceptions.remove_by_id(ids)),
