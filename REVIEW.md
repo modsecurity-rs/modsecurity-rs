@@ -180,7 +180,6 @@ From reading; check against the code before changing.
 - **K8 / S2 (second pass)** `VerifyCC` duplicates `VerifyNumber`; a hand-written UTF-8 check; `Operator::Matcher` is `unreachable!` (`crates/modsecurity/src/operators/operator.rs:89`); C-shaped number checks; the names `resf`, `sequencial`.
 - **K8 (second pass)** `Context` mixes settings with what a match records.
 - **K10** `remove_comments` and `replace_comments` are one state machine twice; the escape tables of `jsDecode` and `escapeSeqDecode` twice (`crates/modsecurity-transformations/src/`). Check against the rework of 2026-12-15.
-- **C18** `crates/modsecurity-seclang/src/setting.rs`: a hand-written longest-match engine beside the pest grammar.
 
 ### Performance
 

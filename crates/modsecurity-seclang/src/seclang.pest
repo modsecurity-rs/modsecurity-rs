@@ -99,7 +99,7 @@ single_quoted_word_text = @{ (!("'" ~ update_end) ~ !update_end ~ ANY)* }
 // ---------------------------------------------------------------------------
 // Other directives: a keyword and the rest of its line, e.g. `SecRuleEngine
 // On`, `SecAuditLogParts ABIJDEFHZ`, `Include rules/*.conf`. Which values a
-// directive accepts is checked when it is applied.
+// directive accepts is for `setting.rs` to say.
 // ---------------------------------------------------------------------------
 
 setting      = ${ !(structured ~ !(ASCII_ALPHANUMERIC | "_")) ~ keyword ~ setting_rest }
@@ -160,7 +160,7 @@ regex_text_q = @{ (!("/'") ~ !("'" | ws | "\"" | nl) ~ ANY)+ }
 // after them is an error.
 operator        = { "\"" ~ (negation ~ op_raw_q | !"!" ~ op_raw_q) ~ "\"" | negated? ~ op_raw_s }
 negation        = _{ negated ~ (gap ~ !"!")? ~ !ws }
-// The operator as written (`Operator::raw`). An `@word` that is not followed
+// The operator as written. An `@word` that is not followed
 // by white space, a double quote or the end of the line is not an operator
 // name: it starts a bare parameter (a regular expression), which the engine
 // rejects as an unknown operator.
@@ -208,16 +208,12 @@ run_space   = @{ !(" " | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!(" " | "\n" | "\r
 text_unquoted = @{ ("\\\"" | lit | run_unquoted) ~ ("\\\"" | "\\%{" | lit | run_unquoted)* }
 run_unquoted  = @{ !("," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!("," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
 // Up to `=`, a comma, a double quote or the end of the line: a `setvar`
-// key (`tx.a'b` is the key `a'b`, as in C++).
+// key (`tx.a'b` is the key `a'b`, as in C++), and a `setvar` value.
 key_text    = @{ (lit | run_key) ~ ("\\=" | "\\%{" | lit | run_key)* }
 run_key     = @{ !("=" | "," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!("=" | "," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
 // The same up to a single quote too: the key of `setvar:'...'`.
 key_text_q  = @{ (lit | run_key_q) ~ ("\\=" | "\\%{" | lit | run_key_q)* }
 run_key_q   = @{ !("=" | "," | "\"" | "'" | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!("=" | "," | "\"" | "'" | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
-// Up to `=`, a comma, a double quote or the end of the line: a `setvar`
-// value.
-text_setvar = @{ (lit | run_setvar) ~ ("\\=" | "\\%{" | lit | run_setvar)* }
-run_setvar  = @{ !("=" | "," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!("=" | "," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
 // Up to a quote, a comma or `=`: the value of `setvar:'...'`.
 text_setvar_q = @{ ("\\'" | lit | run_setvar_q) ~ ("\\=" | "\\%{" | "\\'" | lit | run_setvar_q)* }
 run_setvar_q  = @{ !("'" | "\"" | "," | "=" | "%" | "\\") ~ ANY ~ (!("'" | "\"" | "," | "=" | "%" | "\\") ~ ANY)* }
@@ -269,7 +265,7 @@ rts_single   = { (macro_ref | text_single)+ }
 rts_double   = { (macro_ref | text_double)+ }
 rts_unquoted = { (macro_ref | text_unquoted)+ }
 // The value of a `setvar`, and of a quoted `setvar`.
-rts_setvar   = { (macro_ref | text_setvar)+ }
+rts_setvar   = { (macro_ref | key_text)+ }
 rts_setvar_q = { (macro_ref | text_setvar_q)+ }
 // Every other action: a name with an optional plain value. The whole text
 // (`name:value`, quotes included) is what the action is built from.

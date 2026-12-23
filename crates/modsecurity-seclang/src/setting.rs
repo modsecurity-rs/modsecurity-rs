@@ -7,8 +7,8 @@
 //! one of a choice of words ([`Form::Words`]), or a value in one of some
 //! forms ([`Form::Value`]), each a [`Pattern`] (how the value is written,
 //! and where the value is in it) and the [`Quotes`] around the value that
-//! are not part of it. The form with the longest match is read (the first
-//! one among those of the same length).
+//! are not part of it. The forms of a directive start differently (a quote
+//! or not), so at most one of them matches.
 
 use crate::Text;
 use crate::values::Parts;
@@ -19,7 +19,8 @@ use Quotes::*;
 /// How the value of a setting directive is written.
 #[derive(Debug, Clone, Copy)]
 pub enum Form {
-    /// In one of these forms (their order breaks ties).
+    /// In one of these forms: the first that matches (no two of the forms
+    /// of a directive match the same text).
     Value(&'static [(Pattern, Quotes)]),
     /// One of these words, in any case; none for a directive without a
     /// value.
@@ -163,7 +164,7 @@ pub(crate) fn read_line(keyword: &str, rest: Text<'_>) -> Result<(&'static str, 
         return Err(format!("Invalid input: {keyword}{}", rest.to_string_lossy()));
     };
     let value = match form {
-        Form::Value(forms) => read(rest.0.as_bytes(), forms).map(|(r, _)| text(r).into_owned()),
+        Form::Value(forms) => read(rest.0.as_bytes(), forms).map(|r| text(r).into_owned()),
         Form::Words(words) => word(rest.0.as_bytes(), words).map(str::to_string),
     };
     match value {
@@ -257,19 +258,18 @@ enum RefusedAt {
 }
 
 /// Reads the value of a directive from the `rest` of its line, written in
-/// one of `forms`: where the value is, and which form it is written in.
-fn read(rest: &[u8], forms: &[(Pattern, Quotes)]) -> Result<(std::ops::Range<usize>, usize), RefusedAt> {
-    let Some((m, quotes, form)) = longest(rest, forms) else {
+/// one of `forms`: where the value is.
+fn read(rest: &[u8], forms: &[(Pattern, Quotes)]) -> Result<std::ops::Range<usize>, RefusedAt> {
+    let Some((m, quotes)) = forms.iter().find_map(|&(p, q)| Some((match_pattern(rest, p)?, q))) else {
         return Err(RefusedAt::NotAValue(blanks_at_start(rest)..rest.len()));
     };
     if !ignorable(&rest[m.end..]) {
         return Err(RefusedAt::Trailing(m.end..rest.len()));
     }
-    let value = match (quotes, &rest[m.value.clone()]) {
+    Ok(match (quotes, &rest[m.value.clone()]) {
         (Quotes::DoubleAndSingle, [b'\'', .., b'\'']) => m.value.start + 1..m.value.end - 1,
         _ => m.value,
-    };
-    Ok((value, form))
+    })
 }
 
 /// Reads one of `words` (in any case) from the `rest` of a directive's
@@ -301,20 +301,6 @@ fn blanks_at_start(rest: &[u8]) -> usize {
 struct Match {
     end: usize,
     value: std::ops::Range<usize>,
-}
-
-/// The longest match of `forms` at the start of `rest` (the first form
-/// among those of the same length), its quotes and which form it is.
-fn longest(rest: &[u8], forms: &[(Pattern, Quotes)]) -> Option<(Match, Quotes, usize)> {
-    let mut best: Option<(Match, Quotes, usize)> = None;
-    for (i, &(p, q)) in forms.iter().enumerate() {
-        if let Some(m) = match_pattern(rest, p)
-            && best.as_ref().is_none_or(|(b, _, _)| m.end > b.end)
-        {
-            best = Some((m, q, i));
-        }
-    }
-    best
 }
 
 fn is_blank(c: u8) -> bool {
@@ -419,9 +405,9 @@ mod tests {
         }
     }
 
-    /// The value read from `rest` and the form it was written in.
-    fn value<'a>(rest: &'a str, forms: &[(Pattern, Quotes)]) -> Result<(String, usize), No<'a>> {
-        read(rest.as_bytes(), forms).map(|(r, form)| (rest[r].to_string(), form)).map_err(|e| no(rest.as_bytes(), e))
+    /// The value read from `rest`.
+    fn value<'a>(rest: &'a str, forms: &[(Pattern, Quotes)]) -> Result<String, No<'a>> {
+        read(rest.as_bytes(), forms).map(|r| rest[r].to_string()).map_err(|e| no(rest.as_bytes(), e))
     }
 
     /// The word read from `rest`.
@@ -429,8 +415,8 @@ mod tests {
         super::word(rest, words).map_err(|e| no(rest, e))
     }
 
-    fn got(text: &str, form: usize) -> Result<(String, usize), No<'static>> {
-        Ok((text.to_string(), form))
+    fn got(text: &str) -> Result<String, No<'static>> {
+        Ok(text.to_string())
     }
 
     /// Reading a setting's value in the grammar's text (one `char` per
@@ -447,7 +433,7 @@ mod tests {
                 let text: String = rest.iter().map(|&b| char::from(b)).collect();
                 for &(keyword, form) in SETTINGS {
                     let from_bytes = match form {
-                        Form::Value(forms) => read(&rest, forms).map(|(r, _)| lossy(&rest[r])),
+                        Form::Value(forms) => read(&rest, forms).map(|r| lossy(&rest[r])),
                         Form::Words(words) => super::word(&rest, words).map(str::to_string),
                     }
                     .map_err(|e| match e {
@@ -464,11 +450,11 @@ mod tests {
     #[test]
     fn a_number() {
         let number = &[(Sep(Number), Double)];
-        assert_eq!(value(" 12", number), got("12", 0));
-        assert_eq!(value("\t12", number), got("12", 0));
-        assert_eq!(value(" \t 12", number), got("12", 0));
-        assert_eq!(value(" 12 # a comment", number), got("12", 0));
-        assert_eq!(value(" 12 \r", number), got("12", 0));
+        assert_eq!(value(" 12", number), got("12"));
+        assert_eq!(value("\t12", number), got("12"));
+        assert_eq!(value(" \t 12", number), got("12"));
+        assert_eq!(value(" 12 # a comment", number), got("12"));
+        assert_eq!(value(" 12 \r", number), got("12"));
         assert_eq!(value(" 12 x", number), Err(No::Trailing(b" x")));
         assert_eq!(value(" 12x", number), Err(No::Trailing(b"x")));
         assert_eq!(value("  x", number), Err(No::NotAValue(b"x")));
@@ -479,12 +465,12 @@ mod tests {
     #[test]
     fn a_path_plain_or_quoted() {
         let path = &[(Sep(Path), DoubleAndSingle), (SepQuoted(Path), DoubleAndSingle)];
-        assert_eq!(value(" /var/log/a.log", path), got("/var/log/a.log", 0));
-        assert_eq!(value(" \"/var/log/a.log\"", path), got("/var/log/a.log", 1));
+        assert_eq!(value(" /var/log/a.log", path), got("/var/log/a.log"));
+        assert_eq!(value(" \"/var/log/a.log\"", path), got("/var/log/a.log"));
         // A path may have spaces; the white space around it is not part of
         // it.
-        assert_eq!(value(" \t /a b/c  ", path), got("/a b/c", 0));
-        assert_eq!(value("\t\"/a b \" ", path), got("/a b ", 1));
+        assert_eq!(value(" \t /a b/c  ", path), got("/a b/c"));
+        assert_eq!(value("\t\"/a b \" ", path), got("/a b "));
         assert_eq!(value(" /a,b", path), Err(No::Trailing(b",b")));
         assert_eq!(value(" \"/a", path), Err(No::NotAValue(b"\"/a")));
         // White space only is not a value.
@@ -495,31 +481,32 @@ mod tests {
     fn quoted_text() {
         // The value is between the quotes.
         let text = &[(SepQuoted(FreeText), DoubleAndSingle)];
-        assert_eq!(value(" \"OWASP_CRS/4.0\"", text), got("OWASP_CRS/4.0", 0));
-        assert_eq!(value(" \" a b \"", text), got(" a b ", 0));
+        assert_eq!(value(" \"OWASP_CRS/4.0\"", text), got("OWASP_CRS/4.0"));
+        assert_eq!(value(" \" a b \"", text), got(" a b "));
         // An escaped quote stays in the text; a plain one ends it.
-        assert_eq!(value(" \"a\\\"b\"", text), got("a\\\"b", 0));
+        assert_eq!(value(" \"a\\\"b\"", text), got("a\\\"b"));
         assert_eq!(value(" \"a\" \"b\"", text), Err(No::Trailing(b" \"b\"")));
         assert_eq!(value(" a", text), Err(No::NotAValue(b"a")));
         // A quote that is not closed is not a value.
         assert_eq!(value(" \"a", text), Err(No::NotAValue(b"\"a")));
     }
 
+    /// The forms of a directive are a plain one and a quoted one, which
+    /// start differently: the order they are tried in does not matter.
     #[test]
-    fn the_longest_pattern_wins_and_the_first_breaks_ties() {
-        let forms = &[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle), (Sep(FreeTextNewLine), Double)];
-        assert_eq!(value(" \"&\"", forms), got("&", 0));
-        assert_eq!(value(" &", forms), got("&", 1));
-        // White space after the value does not make a form longer.
-        assert_eq!(value(" &  ", forms), got("&", 1));
-        assert_eq!(value(" & ;", forms), got("& ;", 2));
+    fn no_two_forms_of_a_directive_match_the_same_text() {
+        for (keyword, form) in SETTINGS {
+            let Form::Value(forms) = form else { continue };
+            let quoted = forms.iter().filter(|(p, _)| matches!(p, SepQuoted(_))).count();
+            assert!(forms.len() - quoted <= 1 && quoted <= 1, "{keyword}");
+        }
     }
 
     #[test]
     fn a_file_and_a_code_page() {
         let map = &[(UnicodeMap, Double)];
-        assert_eq!(value(" unicode.mapping 20127", map), got("unicode.mapping 20127", 0));
-        assert_eq!(value("  a file.map  20127 ", map), got("a file.map  20127", 0));
+        assert_eq!(value(" unicode.mapping 20127", map), got("unicode.mapping 20127"));
+        assert_eq!(value("  a file.map  20127 ", map), got("a file.map  20127"));
         assert_eq!(value(" unicode.mapping", map), Err(No::NotAValue(b"unicode.mapping")));
         assert_eq!(value(" unicode.mapping 20127x", map), Err(No::Trailing(b"x")));
     }
@@ -527,7 +514,7 @@ mod tests {
     #[test]
     fn a_key_and_a_url() {
         let remote = &[(Remote, Double)];
-        assert_eq!(value(" key https://example.com/rules", remote), got("key https://example.com/rules", 0));
+        assert_eq!(value(" key https://example.com/rules", remote), got("key https://example.com/rules"));
         assert_eq!(value(" key https://example.com/rules extra", remote), Err(No::Trailing(b" extra")));
         assert_eq!(value("  key url", remote), Err(No::NotAValue(b"key url")));
         assert_eq!(value(" key", remote), Err(No::NotAValue(b"key")));
@@ -536,9 +523,9 @@ mod tests {
     #[test]
     fn text_right_after_the_keyword() {
         let direct = &[(Direct(FreeTextNewLine), Double)];
-        assert_eq!(value(" 10 ", direct), got("10", 0));
-        assert_eq!(value("x 10", direct), got("x 10", 0));
-        assert_eq!(value("  ", direct), got("", 0));
+        assert_eq!(value(" 10 ", direct), got("10"));
+        assert_eq!(value("x 10", direct), got("x 10"));
+        assert_eq!(value("  ", direct), got(""));
         assert_eq!(value("", direct), Err(No::NotAValue(b"")));
     }
 
