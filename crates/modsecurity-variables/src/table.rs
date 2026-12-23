@@ -23,14 +23,12 @@ pub struct Single {
     pub get: fn(&Vars) -> &SingleVariable,
     /// Whether SecLang targets know it.
     pub seclang: bool,
-    /// Whether Lua's lookup by name knows it.
-    pub lua: bool,
 }
 
 impl Single {
     /// Known to both lookups.
     const fn new(name: VariableName, get: fn(&Vars) -> &SingleVariable) -> Self {
-        Single { name, get, seclang: true, lua: true }
+        Single { name, get, seclang: true }
     }
 }
 
@@ -42,14 +40,11 @@ pub struct Multi {
     /// The variable of its keys (`ARGS_NAMES`), if it has one (see
     /// [`MultiVariable::names`]).
     pub names: Option<VariableName>,
-    /// Lua's lookup compares the whole name, key included, with this
-    /// one (sic), so it finds the variable only without a key.
-    pub lua_whole_name: bool,
 }
 
 impl Multi {
     const fn new(name: VariableName, get: fn(&Vars) -> &MultiVariable) -> Self {
-        Multi { name, get, names: None, lua_whole_name: false }
+        Multi { name, get, names: None }
     }
 
     fn variable(&self) -> MultiVariable {
@@ -120,19 +115,19 @@ transaction_variables! {
         inbound_data_error: InboundDataError,
         msc_pcre_error: MscPcreError,
         msc_pcre_limits_exceeded: MscPcreLimitsExceeded,
-        multipart_boundary_quoted: MultipartBoundaryQuoted { lua: false },
-        multipart_boundary_white_space: MultipartBoundaryWhitespace { lua: false },
+        multipart_boundary_quoted: MultipartBoundaryQuoted,
+        multipart_boundary_white_space: MultipartBoundaryWhitespace,
         multipart_crlf_lf_lines: MultipartCrlfLfLines,
         multipart_data_after: MultipartDataAfter,
-        multipart_data_before: MultipartDataBefore { lua: false },
+        multipart_data_before: MultipartDataBefore,
         multipart_duplicate_part_header: MultipartDuplicatePartHeader,
         multipart_file_limit_exceeded: MultipartFileLimitExceeded,
         multipart_header_folding: MultipartHeaderFolding,
         multipart_invalid_header_folding: MultipartInvalidHeaderFolding,
-        multipart_invalid_part: MultipartInvalidPart { lua: false },
+        multipart_invalid_part: MultipartInvalidPart,
         multipart_invalid_quoting: MultipartInvalidQuoting,
-        multipart_lf_line: MultipartLfLine { lua: false },
-        multipart_missing_semicolon: MultipartMissingSemicolon { lua: false },
+        multipart_lf_line: MultipartLfLine,
+        multipart_missing_semicolon: MultipartMissingSemicolon,
         multipart_strict_error: MultipartStrictError,
         multipart_unmatched_boundary: MultipartUnmatchedBoundary,
         // The validation of the request against `SecOpenApiSpec` (the
@@ -196,14 +191,14 @@ transaction_variables! {
         request_cookies: RequestCookies,
         request_cookies_names: RequestCookiesNames,
         request_headers: RequestHeaders,
-        request_headers_names: RequestHeadersNames { lua_whole_name: true },
+        request_headers_names: RequestHeadersNames,
         response_headers: ResponseHeaders,
-        response_headers_names: ResponseHeadersNames { lua_whole_name: true },
+        response_headers_names: ResponseHeadersNames,
     }
     others {
         single {
             // The value of another.
-            Single { lua: false, ..Single::new(V::Status, |v| &v.response_status) },
+            Single::new(V::Status, |v| &v.response_status),
             // Built from the matches of the rule when they are read.
             Single::new(V::MatchedVar, |v| v.matches.var()),
             Single::new(V::MatchedVarName, |v| v.matches.var_name()),

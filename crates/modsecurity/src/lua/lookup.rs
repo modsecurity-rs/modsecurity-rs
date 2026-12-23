@@ -1,6 +1,6 @@
-//! The variables a script reads by name (`m.getvar`, `m.getvars`). The
-//! lookup is Lua's own: it differs from the one of SecLang targets (see
-//! the test in `engine_tests::variables::table`).
+//! The variables a script reads by name (`m.getvar`, `m.getvars`): the
+//! ones SecLang names, but that `RESOURCE` without a key is the value
+//! `setrsc` sets, not the persistent collection.
 
 use crate::collection::Persistent;
 use crate::transaction::Transaction;
@@ -17,15 +17,20 @@ fn split(name: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// The multi valued variable `collection`: `whole` is the name as given,
-/// key included (see [`Multi::lua_whole_name`]).
-fn multi(collection: &str, whole: &str) -> Option<&'static Multi> {
-    table::MULTI.iter().find(|v| v.name.name().eq_ignore_ascii_case(if v.lua_whole_name { whole } else { collection }))
+/// The multi valued variable `collection`.
+fn multi(collection: &str) -> Option<&'static Multi> {
+    table::MULTI.iter().find(|v| v.name.name().eq_ignore_ascii_case(collection))
 }
 
-/// The single valued variable `name`, among the ones Lua knows.
+/// The multi valued variable whose names are the variable `names`
+/// (`ARGS` of `ARGS_NAMES`).
+fn names_of(names: &str) -> Option<&'static Multi> {
+    table::names_of(|n| n.name().eq_ignore_ascii_case(names))
+}
+
+/// The single valued variable `name`.
 fn single<'t>(t: &'t Transaction<'_>, name: &str) -> Option<&'t SingleVariable> {
-    let v = table::SINGLE.iter().find(|v| v.lua && v.name.name().eq_ignore_ascii_case(name))?;
+    let v = table::SINGLE.iter().find(|v| v.name.name().eq_ignore_ascii_case(name))?;
     Some((v.get)(&t.vars))
 }
 
@@ -50,12 +55,18 @@ pub(crate) fn first_value(t: &Transaction<'_>, name: &str) -> Option<Vec<u8>> {
             Some(variable) => variable.resolve_first(),
             None => collection_value(t, name, b"")?,
         },
-        // With a key, only the multi valued variables and the collections
-        // are looked up (the `*_NAMES` variables are not found).
-        Some(key) => match multi(collection, name) {
-            Some(variable) => (variable.get)(&t.vars).resolve_first(key.as_bytes()),
-            None => collection_value(t, collection, key.as_bytes())?,
-        },
+        // With a key, the multi valued variables and the collections.
+        Some(key) => {
+            if let Some(variable) = multi(collection) {
+                (variable.get)(&t.vars).resolve_first(key.as_bytes())
+            } else if let Some(of) = names_of(collection) {
+                let mut names = Vec::new();
+                (of.get)(&t.vars).names().resolve_key(key.as_bytes(), &mut names);
+                names.first().map(|name| name.value().to_vec())
+            } else {
+                collection_value(t, collection, key.as_bytes())?
+            }
+        }
     };
     Some(value.unwrap_or_default())
 }
@@ -65,13 +76,13 @@ pub(crate) fn first_value(t: &Transaction<'_>, name: &str) -> Option<Vec<u8>> {
 pub(crate) fn values(t: &Transaction<'_>, name: &str) -> Option<Vec<VariableValue>> {
     let (collection, key) = split(name);
     let mut values = Vec::new();
-    if let Some(variable) = multi(collection, name) {
+    if let Some(variable) = multi(collection) {
         let variable = (variable.get)(&t.vars);
         match key {
             None => variable.resolve(&mut values),
             Some(key) => variable.resolve_key(key.as_bytes(), &mut values),
         }
-    } else if let Some(of) = table::names_of(|names| names.name().eq_ignore_ascii_case(collection)) {
+    } else if let Some(of) = names_of(collection) {
         let names = (of.get)(&t.vars).names();
         match key {
             None => names.resolve(&mut values),

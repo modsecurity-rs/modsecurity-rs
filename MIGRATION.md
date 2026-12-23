@@ -1759,6 +1759,22 @@ code keeps it.
   script does not match. *Why:* approved by the owner (a detection
   change). Regression test:
   `engine_tests::lua::the_setvars_of_a_script_run_when_it_matches`.
+- **Lua finds the variables SecLang finds.** *C++:* `m.getvar` and
+  `m.getvars` look a name up in a list of their own, which lacks `STATUS`
+  and six `MULTIPART_*` flags (`MULTIPART_BOUNDARY_QUOTED`,
+  `MULTIPART_BOUNDARY_WHITESPACE`, `MULTIPART_DATA_BEFORE`,
+  `MULTIPART_INVALID_PART`, `MULTIPART_LF_LINE`,
+  `MULTIPART_MISSING_SEMICOLON`), compares `REQUEST_HEADERS_NAMES` and
+  `RESPONSE_HEADERS_NAMES` with the whole name, key included (so
+  `REQUEST_HEADERS_NAMES:host` is not found), and does not find
+  `ARGS_NAMES:key` (nor `ARGS_GET_NAMES:key`, `ARGS_POST_NAMES:key`) in
+  `m.getvar`; each of these gave `nil` or an empty list. *Here:* they are
+  found, with the values a rule gets for the same name (`RESOURCE`
+  without a key is still the value of `setrsc`). *Why:* a script sees
+  what a rule sees; the list of exceptions was an accident of the C++
+  code, and two flags of the variables' table kept it. Nothing is hidden
+  that was seen. Regression test:
+  `engine_tests::variables::table::lua_finds_what_seclang_finds`.
 
 ### Logs (audit, error, debug)
 
