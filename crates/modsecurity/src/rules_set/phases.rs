@@ -3,7 +3,7 @@
 use crate::rules_set::entry::Entry;
 use modsecurity_seclang::values::Phase;
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default)]
 pub struct RulesByPhase {
     /// One list per phase.
     rules_at_phase: [Vec<Entry>; Phase::ALL.len()],

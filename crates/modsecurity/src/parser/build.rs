@@ -356,8 +356,8 @@ impl Builder<'_> {
         if transformations.iter().any(Transformation::is_none) {
             return self.fail("The transformation none is not suitable to be part of the SecDefaultActions");
         }
-        // `block` stands for the action given here.
-        if !actions.iter().any(|a| a.is_disruptive() && !matches!(a, RuleAction::Block)) {
+        // `block` stands for the action given here, so it is not one.
+        if !actions.iter().any(RuleAction::is_disruptive) {
             return self.fail("SecDefaultAction must specify a disruptive action.");
         }
         let phase = phase.unwrap_or(Phase::RequestHeaders);

@@ -10,7 +10,7 @@ use crate::rule::{Rule, Stage, stage};
 use crate::rules_set::RulesBuilder;
 
 /// The actions of a rule in its rule set (`crate::eval` runs them).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct MatchActions {
     /// Run on every match of the rule, whatever becomes of its chain. First
     /// the actions that name the record of a collection, then the `setvar`s:

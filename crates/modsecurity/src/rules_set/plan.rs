@@ -37,7 +37,7 @@ pub(crate) struct Plan {
 }
 
 /// An entry of a phase.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) enum Step {
     /// A `SecMarker`, by its name.
     Marker { name: String },
@@ -68,7 +68,7 @@ impl RemovedBy {
 }
 
 /// What one rule of a chain does in its rule set.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Link {
     /// The transformations applied to each value, in order: the ones of
     /// `SecDefaultAction` (unless the rule has a `t:none`), the rule's
