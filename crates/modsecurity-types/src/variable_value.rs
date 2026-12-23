@@ -3,9 +3,7 @@
 //! Keys and values are byte strings: they come straight from the HTTP
 //! request.
 
-use std::sync::OnceLock;
-
-use triomphe::{Arc, ThinArc};
+use std::sync::{Arc, OnceLock};
 
 use crate::variable_origin::VariableOrigin;
 
@@ -19,18 +17,19 @@ pub type Origins = smallvec::SmallVec<[VariableOrigin; 1]>;
 /// Resolving a collection (e.g. `ARGS`, once per rule that targets it)
 /// copies its values, so the data is shared behind a reference count and a
 /// copy only bumps it; the rare modifications (`set_value`, `add_origin`)
-/// copy on write. Everything is in one allocation: the reference count, the
-/// [`Header`], then `collection:key` (or just `key`) followed by the value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VariableValue(ThinArc<Header, u8>);
+/// copy on write.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VariableValue(Arc<Data>);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Header {
-    origin: Origins,
-    /// Length of the `collection:key` / `key` part of the bytes.
+struct Data {
+    /// `collection:key` (or just `key`), then the value.
+    bytes: Vec<u8>,
+    /// Length of the `collection:key` / `key` part of `bytes`.
     kwc_len: usize,
     /// Length of the collection name (`None`: no collection).
     collection_len: Option<usize>,
+    origin: Origins,
     /// See [`VariableValue::byte_summary`].
     byte_summary: ByteSummary,
 }
@@ -48,115 +47,47 @@ impl PartialEq for ByteSummary {
 
 impl Eq for ByteSummary {}
 
-/// Values up to this size are put together on the stack before they are
-/// copied into their allocation; longer ones (a request body, say) in a
-/// buffer of their own.
-const STACK_BYTES: usize = 256;
-
-/// One allocation holding `header` and the concatenation of `parts`.
-fn allocate(header: Header, parts: &[&[u8]]) -> ThinArc<Header, u8> {
-    let len = parts.iter().map(|p| p.len()).sum();
-    if len <= STACK_BYTES {
-        let mut bytes = [0u8; STACK_BYTES];
-        let mut at = 0;
-        for part in parts {
-            bytes[at..at + part.len()].copy_from_slice(part);
-            at += part.len();
-        }
-        ThinArc::from_header_and_slice(header, &bytes[..len])
-    } else {
-        ThinArc::from_header_and_slice(header, &parts.concat())
-    }
-}
-
-impl Default for VariableValue {
-    fn default() -> Self {
-        VariableValue(ThinArc::from_header_and_slice(Header::default(), &[]))
-    }
-}
-
 impl VariableValue {
     /// A value with a key but no collection name.
     pub fn new(key: &[u8], value: &[u8]) -> Self {
-        VariableValue(allocate(Header { kwc_len: key.len(), ..Header::default() }, &[key, value]))
+        VariableValue(Arc::new(Data { bytes: [key, value].concat(), kwc_len: key.len(), ..Data::default() }))
     }
 
     /// A value of `collection`: its full name is `collection:key`.
     pub fn with_collection(collection: &[u8], key: &[u8], value: &[u8]) -> Self {
-        let header = Header {
+        VariableValue(Arc::new(Data {
+            bytes: [collection, b":", key, value].concat(),
             kwc_len: collection.len() + 1 + key.len(),
             collection_len: Some(collection.len()),
-            ..Header::default()
-        };
-        VariableValue(allocate(header, &[collection, b":", key, value]))
-    }
-
-    fn header(&self) -> &Header {
-        &self.0.header.header
-    }
-
-    fn bytes(&self) -> &[u8] {
-        &self.0.slice
-    }
-
-    /// Changes the header in place when no copy shares it, else in a new
-    /// allocation of this value's own.
-    fn update_header(&mut self, f: impl FnOnce(&mut Header)) {
-        let mut f = Some(f);
-        let in_place = self.0.with_arc_mut(|arc| match Arc::get_mut(arc) {
-            Some(shared) => {
-                (f.take().expect("called once"))(shared.header_mut());
-                true
-            }
-            None => false,
-        });
-        if !in_place {
-            let mut header = self.header().clone();
-            (f.take().expect("called once"))(&mut header);
-            self.0 = ThinArc::from_header_and_slice(header, self.bytes());
-        }
+            ..Data::default()
+        }))
     }
 
     pub fn key(&self) -> &[u8] {
         let kwc = self.key_with_collection();
-        match self.header().collection_len {
+        match self.0.collection_len {
             Some(n) => &kwc[n + 1..],
             None => kwc,
         }
     }
 
     pub fn key_with_collection(&self) -> &[u8] {
-        &self.bytes()[..self.header().kwc_len]
+        &self.0.bytes[..self.0.kwc_len]
     }
 
     pub fn collection(&self) -> &[u8] {
-        match self.header().collection_len {
-            Some(n) => &self.bytes()[..n],
-            None => b"",
-        }
+        &self.0.bytes[..self.0.collection_len.unwrap_or(0)]
     }
 
     pub fn value(&self) -> &[u8] {
-        &self.bytes()[self.header().kwc_len..]
+        &self.0.bytes[self.0.kwc_len..]
     }
 
     pub fn set_value(&mut self, value: &[u8]) {
-        let kwc_len = self.header().kwc_len;
-        // A value of the same length, in a value no copy shares, is written
-        // over the old one; any other needs an allocation of its size.
-        let in_place = self.bytes().len() - kwc_len == value.len()
-            && self.0.with_arc_mut(|arc| match Arc::get_mut(arc) {
-                Some(unique) => {
-                    unique.slice_mut()[kwc_len..].copy_from_slice(value);
-                    unique.header_mut().byte_summary = ByteSummary::default();
-                    true
-                }
-                None => false,
-            });
-        if !in_place {
-            let header = Header { byte_summary: ByteSummary::default(), ..self.header().clone() };
-            self.0 = allocate(header, &[&self.bytes()[..kwc_len], value]);
-        }
+        let data = Arc::make_mut(&mut self.0);
+        data.bytes.truncate(data.kwc_len);
+        data.bytes.extend_from_slice(value);
+        data.byte_summary = ByteSummary::default();
     }
 
     /// `summarize` of the value, computed the first time it is asked for
@@ -165,26 +96,24 @@ impl VariableValue {
     /// about its bytes is the same each time. The caller decides what the
     /// number means, and always asks with the same function.
     pub fn byte_summary(&self, summarize: impl FnOnce(&[u8]) -> u32) -> u32 {
-        *self.header().byte_summary.0.get_or_init(|| summarize(self.value()))
+        *self.0.byte_summary.0.get_or_init(|| summarize(self.value()))
     }
 
     pub fn add_origin(&mut self, origin: VariableOrigin) {
-        self.update_header(|header| header.origin.push(origin));
+        Arc::make_mut(&mut self.0).origin.push(origin);
     }
 
     /// Removes the origins (for a value that is replaced).
     pub fn clear_origins(&mut self) {
-        if !self.header().origin.is_empty() {
-            self.update_header(|header| header.origin.clear());
-        }
+        Arc::make_mut(&mut self.0).origin.clear();
     }
 
     pub fn origin(&self) -> &[VariableOrigin] {
-        &self.header().origin
+        &self.0.origin
     }
 
     pub fn reserve_origin(&mut self, additional: usize) {
-        self.update_header(|header| header.origin.reserve(additional));
+        Arc::make_mut(&mut self.0).origin.reserve(additional);
     }
 }
 

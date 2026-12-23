@@ -232,11 +232,11 @@ vector in request order. The in-memory persistent collections are a
 `BTreeMap` with exact keys (case is `compartment_key`'s rule), swept when
 an insert doubles what the last sweep left.
 
-**A `VariableValue` is one allocation.** A `triomphe::ThinArc` holds the
-reference count, the origins and lengths, then `collection:key` and the
-value. A request without rules makes about sixty values (headers twice,
-the single variables, the arguments), so each extra allocation is
-paid per value.
+**A `VariableValue` is a plain `Arc` of a struct.** Copies share it and
+the rare changes go through `Arc::make_mut`. The bytes are a `Vec` of
+their own: a value in one allocation (`triomphe::ThinArc`) saved about
+2.6% of the instructions at CRS PL1 with glibc's malloc and nothing with
+mimalloc, which the nginx module uses, for much more code.
 
 **One `Collection` over LMDB or redb.** A `Store` trait has what differs
 (`get`, `replace`, `delete`, `walk`, `delete_among`), and `Stored<S>`

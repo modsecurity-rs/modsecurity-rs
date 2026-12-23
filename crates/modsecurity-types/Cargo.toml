@@ -10,8 +10,11 @@ publish = false
 # A value's origins: almost every value has one, kept inline instead of in
 # an allocation of its own.
 smallvec = "1.13"
-# A value's header (origins, lengths) and its bytes in one allocation, with
-# a reference count and a thin (one word) pointer: the engine makes about
-# sixty values per request even without rules, and they took two allocations
-# each (the Arc and the bytes).
-triomphe = { version = "0.1.17", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# benches/variable_value.rs (already used by libinjection's benches).
+criterion = "0.8"
+
+[[bench]]
+name = "variable_value"
+harness = false
