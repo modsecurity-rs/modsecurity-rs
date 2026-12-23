@@ -3,6 +3,7 @@
 //! the DTD cannot be loaded or the document is missing, not well formed or
 //! not valid.
 
+use super::message;
 use crate::{Context, Operator, Param, Resources};
 
 #[derive(Debug)]
@@ -19,11 +20,7 @@ impl ValidateDTD {
     /// Finds the file `param` names; `file` is the configuration file of
     /// the rule.
     pub fn new(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
-        let name = param.literal_lossy();
-        let lookup = resources.find(&name, file);
-        let Some(resource) = lookup.path else {
-            return Err(format!("XML: File not found: {}. {}", name, lookup.looked_at));
-        };
+        let resource = super::find_file(&param, file, resources)?;
         Ok(ValidateDTD { param, resource, dtd: Default::default() })
     }
 }
@@ -38,7 +35,6 @@ impl Operator for ValidateDTD {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, _input: &[u8]) -> bool {
-        use super::schema::message;
         use modsecurity_native::libxml2::{self, Dtd};
 
         // The DTD is read where it is used: with `SecXMLExternalEntity Off`

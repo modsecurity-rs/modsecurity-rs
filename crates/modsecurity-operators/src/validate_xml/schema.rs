@@ -3,6 +3,7 @@
 //! true) when the schema cannot be loaded or the document is missing, not
 //! well formed or not valid.
 
+use super::message;
 use crate::{Context, Operator, Param, Resources};
 
 #[derive(Debug)]
@@ -27,11 +28,7 @@ impl ValidateSchema {
     /// Finds the file `param` names; `file` is the configuration file of
     /// the rule.
     pub fn new(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
-        let name = param.literal_lossy();
-        let lookup = resources.find(&name, file);
-        let Some(resource) = lookup.path else {
-            return Err(format!("XML: File not found: {}. {}", name, lookup.looked_at));
-        };
+        let resource = super::find_file(&param, file, resources)?;
         Ok(ValidateSchema { param, resource, schema: Default::default() })
     }
 
@@ -52,20 +49,6 @@ impl ValidateSchema {
             SchemaError::Parse => format!("XML: Failed to load Schema: {}. {}", self.resource, load_errors),
         })
     }
-}
-
-/// Formats a libxml2 message for the log (shared with `@validateDTD`):
-/// the message (its first 1023 bytes at most) prefixed by its level;
-/// `None` when it is empty.
-pub(crate) fn message(m: modsecurity_native::libxml2::Message<'_>) -> Option<String> {
-    const PREFIX_WARNING: &str = "XML Warning: ";
-    const PREFIX_ERROR: &str = "XML Error: ";
-    let text = &m.text[..m.text.len().min(1023)];
-    if text.is_empty() {
-        return None;
-    }
-    let base_msg = if m.warning { PREFIX_WARNING } else { PREFIX_ERROR };
-    Some(format!("{}{}", base_msg, String::from_utf8_lossy(text)))
 }
 
 /// The debug log line when no validation context could be made, with the
