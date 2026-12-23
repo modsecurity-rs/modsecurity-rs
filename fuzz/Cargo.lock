@@ -863,6 +863,7 @@ dependencies = [
  "bitflags",
  "memchr",
  "modsecurity-transformations",
+ "modsecurity-types",
  "pest",
  "pest_derive",
  "serde",
