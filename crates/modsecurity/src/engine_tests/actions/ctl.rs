@@ -1,6 +1,6 @@
 //! `ctl`: what it changes for the rest of the transaction.
 
-use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
+use crate::audit_log::{AuditEngine, Parts, PartsChange};
 use crate::engine_tests::{get, status};
 use crate::rules_set::properties::{RuleEngine, XmlIntoArgs};
 use crate::test_support::has_log;
@@ -19,7 +19,7 @@ fn settings() {
         assert!(has_log(t, "Setting SecRuleEngine to DetectionOnly as requested by a ctl:ruleEngine action"));
     });
     after(&["auditEngine=RelevantOnly"], |t| {
-        assert_eq!(t.ctl.audit_engine, Some(AuditLogStatus::RelevantOnly));
+        assert_eq!(t.ctl.audit_engine, Some(AuditEngine::RelevantOnly));
         assert!(has_log(t, "Setting SecAuditEngine to 3 as requested by a ctl:auditEngine action"));
     });
     after(&["parseXmlIntoArgs=OnlyArgs"], |t| {

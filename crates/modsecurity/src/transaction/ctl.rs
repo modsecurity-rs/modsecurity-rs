@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 
 use super::{BodyProcessor, Transaction};
-use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
+use crate::audit_log::{AuditEngine, Parts, PartsChange};
 use crate::rule::{Id, Rule};
 use crate::rules_set::properties::{RuleEngine, XmlIntoArgs, rule_engine_state_string};
 use modsecurity_collections::key_exclusions::same_name;
@@ -21,7 +21,7 @@ pub(crate) struct CtlOverrides {
     /// `ctl:parseXmlIntoArgs`.
     pub(crate) parse_xml_into_args: Option<XmlIntoArgs>,
     /// `ctl:auditEngine`.
-    pub(crate) audit_engine: Option<AuditLogStatus>,
+    pub(crate) audit_engine: Option<AuditEngine>,
     /// `ctl:auditLogParts` changes, in rule order.
     pub(crate) audit_log_modifier: Vec<(PartsChange, Parts)>,
     /// `ctl:ruleRemoveById`: ranges of ids (of one id for a single one).

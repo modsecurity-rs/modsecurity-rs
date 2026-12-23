@@ -17,7 +17,7 @@ pub enum AuditLogType {
     Https,
 }
 
-pub use modsecurity_seclang::values::{AuditEngine as AuditLogStatus, Parts, PartsChange};
+pub use modsecurity_seclang::values::{AuditEngine, Parts, PartsChange};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditLogFormat {
@@ -54,7 +54,7 @@ pub struct AuditLog {
     directory_permission: Option<u32>,
 
     /// `SecAuditEngine` (off when not set).
-    status: Option<AuditLogStatus>,
+    status: Option<AuditEngine>,
     /// `SecAuditLogType` (serial when not set).
     audit_type: Option<AuditLogType>,
     /// `SecAuditLogRelevantStatus` (`None` when not set or empty).
@@ -86,7 +86,7 @@ impl AuditLog {
         self.file_permission = Some(permission);
     }
 
-    pub fn set_status(&mut self, status: AuditLogStatus) {
+    pub fn set_status(&mut self, status: AuditEngine) {
         self.status = Some(status);
     }
 
@@ -190,7 +190,7 @@ impl AuditLog {
     /// (Re)creates the writer for the configured type. The `Err` carries
     /// the error message.
     pub fn init(&mut self) -> Result<(), String> {
-        if matches!(self.status, None | Some(AuditLogStatus::Off)) && !self.ctl_audit_engine_active {
+        if matches!(self.status, None | Some(AuditEngine::Off)) && !self.ctl_audit_engine_active {
             self.writer = None;
             return Ok(());
         }
@@ -214,8 +214,8 @@ impl AuditLog {
         // A `ctl:auditEngine` of the transaction overrides the configuration.
         let status = t.ctl.audit_engine.or(self.status);
         let transaction_audit_log_status = match status {
-            Some(s @ (AuditLogStatus::On | AuditLogStatus::RelevantOnly)) => s,
-            None | Some(AuditLogStatus::Off) => {
+            Some(s @ (AuditEngine::On | AuditEngine::RelevantOnly)) => s,
+            None | Some(AuditEngine::Off) => {
                 crate::ms_dbg!(t, 5, "Audit log engine was not set.");
                 // `true`: the caller then logs "Request was relevant to be
                 // saved", which the regression test "SecDefaultAction:
@@ -227,7 +227,7 @@ impl AuditLog {
 
         let save_anyway = t.outcome.rule_messages.iter().any(|m| m.audit_log);
 
-        if transaction_audit_log_status == AuditLogStatus::RelevantOnly
+        if transaction_audit_log_status == AuditEngine::RelevantOnly
             && !self.is_relevant(t.http.http_code_returned)
             && !save_anyway
         {
@@ -322,7 +322,7 @@ mod tests {
         let mut rules = RulesBuilder::new();
         rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
         let mut from = AuditLog::default();
-        from.set_status(AuditLogStatus::On);
+        from.set_status(AuditEngine::On);
         from.set_parts("ABFHZ");
         configure(&mut from);
         rules.properties.audit_log.merge(&from).unwrap();
@@ -365,7 +365,7 @@ mod tests {
 
         // A serial writer needs a file it can open.
         let mut from = AuditLog::default();
-        from.set_status(AuditLogStatus::On);
+        from.set_status(AuditEngine::On);
         from.set_log("/nonexistent-dir/x/audit.log");
         assert_eq!(
             a.merge(&from).unwrap_err(),
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(w.write(&t, ABFHZ).unwrap_err(), "Log path is not valid.");
         // Not able to create the storage directory.
         let mut a = AuditLog::default();
-        a.set_status(AuditLogStatus::On);
+        a.set_status(AuditEngine::On);
         a.set_type(AuditLogType::Parallel);
         a.set_storage_dir("/nonexistent-dir/x");
         let e = a.init().unwrap_err();
@@ -442,7 +442,7 @@ mod tests {
         let d = temp_dir("reinit");
         let (first, second) = (p(&d, "first.log"), p(&d, "second.log"));
         let mut a = AuditLog::default();
-        a.set_status(AuditLogStatus::On);
+        a.set_status(AuditEngine::On);
         a.set_log(&first);
         a.init().unwrap();
         a.set_log(&second);
@@ -459,7 +459,7 @@ mod tests {
         let d = temp_dir("refcount");
         let log = p(&d, "a.log");
         let mut a = AuditLog::default();
-        a.set_status(AuditLogStatus::On);
+        a.set_status(AuditEngine::On);
         a.set_log(&log);
         a.init().unwrap();
         // Re-initialising keeps the file open (new writer opened first).

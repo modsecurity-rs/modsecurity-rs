@@ -41,7 +41,7 @@ fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> Rules {
     let mut rules = RulesBuilder::new();
     rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
     let mut from = AuditLog::default();
-    from.set_status(AuditLogStatus::On);
+    from.set_status(AuditEngine::On);
     from.set_parts("ABFHZ");
     configure(&mut from);
     rules.properties.audit_log.merge(&from).unwrap();
@@ -92,7 +92,7 @@ fn relevance() {
     let d = temp_dir("relevant");
     let log = p(&d, "serial.log");
     let rules = rules_with(|a| {
-        a.set_status(AuditLogStatus::RelevantOnly);
+        a.set_status(AuditEngine::RelevantOnly);
         a.set_relevant_status("^5").unwrap();
         a.set_log(&log);
     });
@@ -116,11 +116,11 @@ fn relevance() {
     // ctl:auditEngine=Off wins over the configuration.
     run(&rules, "ctl-off", |t| {
         t.http.http_code_returned = 500;
-        t.ctl.audit_engine = Some(AuditLogStatus::Off);
+        t.ctl.audit_engine = Some(AuditEngine::Off);
     });
     assert!(!std::fs::read_to_string(&log).unwrap().contains("ctl-off"));
     // ctl:auditEngine=On saves a non relevant transaction.
-    run(&rules, "ctl-on", |t| t.ctl.audit_engine = Some(AuditLogStatus::On));
+    run(&rules, "ctl-on", |t| t.ctl.audit_engine = Some(AuditEngine::On));
     assert!(std::fs::read_to_string(&log).unwrap().contains(" ctl-on "));
 }
 

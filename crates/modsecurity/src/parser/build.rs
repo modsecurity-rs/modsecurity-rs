@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::actions::set_var::{SetVar, SetVarOperation};
 use crate::actions::transformation::Transformation;
 use crate::actions::{Identifier, Logging, RuleAction, sanitize::Sanitize};
-use crate::audit_log::AuditLogStatus;
+use crate::audit_log::AuditEngine;
 use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Res};
@@ -321,7 +321,7 @@ impl Builder<'_> {
             ActionKind::Ctl(change) => {
                 // `ctl:auditEngine` needs the audit log set up even when
                 // `SecAuditEngine` is off.
-                if matches!(&change, syntax::Ctl::AuditEngine(status) if *status != AuditLogStatus::Off) {
+                if matches!(&change, syntax::Ctl::AuditEngine(status) if *status != AuditEngine::Off) {
                     self.driver.rules.properties.audit_log.set_ctl_audit_engine_active();
                 }
                 to.add(RuleAction::Ctl(change))
