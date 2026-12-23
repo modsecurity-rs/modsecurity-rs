@@ -70,8 +70,8 @@ struct SecLang;
 pub struct Source<'a> {
     bytes: &'a [u8],
     text: Cow<'a, str>,
-    /// The offsets in the file of its bytes above 0x7f, in order: each is
-    /// two bytes of `text`. Empty for an ASCII file, whose text is itself.
+    /// Where the bytes of the file above 0x7f are in `text`, in order: each
+    /// is two bytes there. Empty for an ASCII file, whose text is itself.
     high: Vec<usize>,
     /// The offsets in the file of its line feeds, in order.
     line_feeds: Vec<usize>,
@@ -94,7 +94,9 @@ impl<'a> Source<'a> {
             _ => Source {
                 bytes,
                 text: Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
-                high: (0..bytes.len()).filter(|&i| !bytes[i].is_ascii()).collect(),
+                // The `n`th of them is after `n` others, which are one byte
+                // longer in the text than in the file.
+                high: (0..bytes.len()).filter(|&i| !bytes[i].is_ascii()).enumerate().map(|(n, i)| i + n).collect(),
                 line_feeds,
             },
         }
@@ -126,14 +128,8 @@ impl<'a> Source<'a> {
 
     /// The offset in the file of the offset `at` of the text.
     fn file_offset(&self, at: usize) -> usize {
-        // The `i`th byte above 0x7f is at `high[i] + i` in the text: how
-        // many are before `at`.
-        let (mut lo, mut hi) = (0, self.high.len());
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if self.high[mid] + mid < at { lo = mid + 1 } else { hi = mid }
-        }
-        at - lo
+        // Each byte above 0x7f before `at` is one byte more in the text.
+        at - self.high.partition_point(|&h| h < at)
     }
 }
 
