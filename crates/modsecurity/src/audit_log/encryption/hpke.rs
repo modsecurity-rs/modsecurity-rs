@@ -52,22 +52,6 @@ impl Cipher {
     }
 }
 
-/// The curve of a key, which gives the HPKE key exchange.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Curve {
-    X25519,
-    P256,
-}
-
-impl Curve {
-    fn name(self) -> &'static str {
-        match self {
-            Curve::X25519 => "X25519",
-            Curve::P256 => "P-256",
-        }
-    }
-}
-
 #[derive(Clone)]
 enum PublicKeyKind {
     X25519(<X25519HkdfSha256 as Kem>::PublicKey),
@@ -78,12 +62,13 @@ enum PublicKeyKind {
 #[derive(Clone)]
 pub struct PublicKey {
     key: PublicKeyKind,
+    /// The first bytes of the SHA-256 of its SubjectPublicKeyInfo, in hex.
     id: String,
 }
 
 impl fmt::Debug for PublicKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "PublicKey({} {})", self.curve().name(), self.id)
+        write!(f, "PublicKey({} {})", self.curve(), self.id)
     }
 }
 
@@ -125,16 +110,11 @@ impl PublicKey {
         Ok(PublicKey { key, id: key_id(&der) })
     }
 
-    /// The key's id: the first bytes of the SHA-256 of its
-    /// SubjectPublicKeyInfo, in hex.
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn curve(&self) -> Curve {
+    /// The name of its curve, which gives the HPKE key exchange.
+    fn curve(&self) -> &'static str {
         match self.key {
-            PublicKeyKind::X25519(_) => Curve::X25519,
-            PublicKeyKind::P256(_) => Curve::P256,
+            PublicKeyKind::X25519(_) => "X25519",
+            PublicKeyKind::P256(_) => "P-256",
         }
     }
 }
@@ -147,6 +127,7 @@ enum PrivateKeyKind {
 /// A private key, to open what was sealed to its public key.
 pub struct PrivateKey {
     key: PrivateKeyKind,
+    /// The id of its public key (see [`PublicKey`]).
     id: String,
 }
 
@@ -176,15 +157,11 @@ impl PrivateKey {
         Ok(PrivateKey { key, id: key_id(&public) })
     }
 
-    /// The id of the key's public key (see [`PublicKey::id`]).
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn curve(&self) -> Curve {
+    /// The name of its curve (see [`PublicKey`]).
+    fn curve(&self) -> &'static str {
         match self.key {
-            PrivateKeyKind::X25519(_) => Curve::X25519,
-            PrivateKeyKind::P256(_) => Curve::P256,
+            PrivateKeyKind::X25519(_) => "X25519",
+            PrivateKeyKind::P256(_) => "P-256",
         }
     }
 }
@@ -259,8 +236,8 @@ pub(crate) fn sealed_entry(
     let mut g = JsonGen::default();
     g.map_open();
     g.add_num("version", VERSION);
-    g.add("key", key.id().as_bytes());
-    g.add("kem", key.curve().name().as_bytes());
+    g.add("key", key.id.as_bytes());
+    g.add("kem", key.curve().as_bytes());
     g.add("cipher", cipher.name().as_bytes());
     g.add("parts", letters.as_bytes());
     g.add("enc", BASE64.encode(&sealed.enc).as_bytes());
@@ -286,15 +263,15 @@ pub fn decrypt_entry(line: &[u8], key: &PrivateKey) -> Result<Option<Vec<u8>>, S
         return Err(format!("version {version:?} of the encrypted entry is not supported"));
     }
     let id = field("key")?;
-    if id != key.id().as_bytes() {
+    if id != key.id.as_bytes() {
         return Err(format!(
             "the entry was encrypted to the key {}, not to this one ({})",
             String::from_utf8_lossy(id),
-            key.id()
+            key.id
         ));
     }
     let kem = field("kem")?;
-    if kem != key.curve().name().as_bytes() {
+    if kem != key.curve().as_bytes() {
         return Err(format!("the entry's key exchange is {}", String::from_utf8_lossy(kem)));
     }
     let cipher_name = String::from_utf8_lossy(field("cipher")?).into_owned();
@@ -349,8 +326,8 @@ mod tests {
     fn key_ids_are_openssl_fingerprints() {
         for (curve, id, name) in [("x25519", "08765df7d7df1821", "X25519"), ("p256", "bdd86cb02950ce00", "P-256")] {
             let (public, private) = keys(curve);
-            assert_eq!((public.id(), private.id()), (id, id));
-            assert_eq!((public.curve().name(), private.curve().name()), (name, name));
+            assert_eq!((public.id.as_str(), private.id.as_str()), (id, id));
+            assert_eq!((public.curve(), private.curve()), (name, name));
         }
     }
 
