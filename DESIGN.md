@@ -56,21 +56,29 @@ not public.
 
 ## SecLang front end
 
-**A `pest` grammar in a syntax-only crate.** `modsecurity-seclang`
-(`src/seclang.pest`) replaced a port of the flex scanner and bison
-parser, which was hard to change and carried scanner bugs. The crate
-knows the shape of the language, not its names: the engine's
-`parser::build` decides which variables, operators and actions exist, so
-tools that only read configurations can use the crate. `pest` was kept
-after a review: the grammar is short and its quirks are documented next
+**One crate knows the language.** `modsecurity-seclang` holds the grammar
+and every name and value of SecLang: directives, variables, operators,
+actions and what each takes. A configuration comes out as typed
+statements (`ActionKind`, `VariableName`, `OperatorName`, `Phase`, ...),
+and the engine applies them with `match`es the compiler checks for
+completeness. The language is closed: adding a word to it changes the
+parser. Before, the crate knew only the shape and the engine read the
+texts again, in five places (the actions, the properties of a rule, the
+ids, the settings, the operators), and an unknown name was found late.
+What stays in the engine is what the language cannot judge: the
+parameters of the operators, regular expressions, files and scripts.
+
+**A `pest` grammar.** `src/seclang.pest` replaced a port of the flex
+scanner and bison parser, which was hard to change and carried scanner
+bugs. `pest` was kept after a review: the grammar is short and its quirks are documented next
 to the rules that have them. Two C++ scanner quirks are kept because
 configurations rely on them: a `%` right after a macro (`%{VAR}%`), and an
 action list missing its closing quote at the end of a line.
 
-**The syntax tree holds the file's bytes.** The grammar reads one `char`
-per byte (Latin-1); a `Text` gives its content only as the file's bytes
-(or lossily as UTF-8), so no reader mistakes the Latin-1 text for the
-file's. Every node has a span in file bytes, and `Source::position` gives
+**The statements hold the file's bytes.** The grammar reads one `char`
+per byte (Latin-1), which stays inside the crate: a text of a statement is
+the file's bytes, or a `String` where the engine compares or shows it.
+Every part has a span in file bytes, and `Source::position` gives
 line and column. `statements(&source)` is the one way to read a
 configuration.
 
@@ -90,7 +98,7 @@ macro, which generates `merge_unset` from the same list.
 generated lines build) is the check of every parser change.
 
 **A configuration in JSON is a second front end, not a second kind of
-rule** (`parser/json.rs`, `docs/json-configuration.md`). A program that
+rule** (`modsecurity_seclang::json`, `docs/json-configuration.md`). A program that
 writes a configuration builds SecLang out of what a person typed, and has
 to escape it. Some texts cannot be written in SecLang at all (one that
 ends with a backslash, the literal `%{name}`, an argument name with a space
@@ -105,14 +113,14 @@ rules: the directives a program writes most (exclusions by tag or message,
 updates of targets) take the same typed text. The one part that is not
 SecLang's is `chain`, the rule that continues a rule: a chain is one
 object, which cannot be left open or cut by reordering a list. The
-directives are applied by the methods that apply SecLang's
-(`Builder::sec_rule`, `apply_setting`, ..., `actions::seclang`). A typed
-field per action or per setting was turned down: it would be a second
-table to keep in step with the first. A file is JSON by its name
+document is read into the statements SecLang is read into, by the
+functions that read SecLang's names and values, so the engine does not
+know which of the two it was. A typed field per action or per setting was
+turned down: it would be a second table to keep in step with the first. A file is JSON by its name
 (`*.json`), which makes `Include`, the C API and the nginx directives load
 it with no new directive or function. The check of the front end is
-`parser::tests::json`: every directive of CRS and of the regression tests,
-written in JSON from its syntax tree, builds the same.
+`tests/json.rs` of the crate: every directive of CRS and of the regression
+tests, written in JSON from its statement, is read as the same statement.
 
 ## Rules: building, the plan and evaluation
 
@@ -292,9 +300,9 @@ holds the operators that only match. The engine's `MatchContext`
 implements `Context` (parameter expansion, captures, offsets, the debug
 log), and a constructor gets `Resources` for the files and URLs a
 parameter names. Construction is fallible, so no operator exists half
-built. One table of `OperatorSpec`s gives names, parameter kind, why a
-build cannot run it and how to build it. The modules are private; the
-engine uses `instantiate` and the traits.
+built. `build` makes the operator of an `OperatorName`, which the SecLang
+crate reads (with the operator's names and what its parameter is). The
+modules are private; the engine uses `build` and the traits.
 
 **Engine operators stay out of the hot loop.** `@inspectFile` and
 `@verifyChallenge` need the transaction and are built by the engine.

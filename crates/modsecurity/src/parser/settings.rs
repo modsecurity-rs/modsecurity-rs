@@ -2,37 +2,26 @@
 //! (`SecRuleEngine On`, `SecAuditLog /var/log/audit.log`, `Include
 //! rules/*.conf`).
 //!
-//! How the value of each is written is the syntax crate's
-//! (`modsecurity-seclang`, its `setting` module), which reads it into the
-//! syntax tree; [`effect`] has what each directive does with it.
+//! The parser has them all, with how the value of each is written
+//! (`modsecurity-seclang`, its `setting` module); [`effect`] has what each
+//! does with its value.
 
-use crate::audit_log::{AuditLogFormat, AuditLogStatus, AuditLogType, Parts, encryption};
+use crate::audit_log::{AuditLogFormat, AuditLogType, Parts, encryption};
 use crate::parser::build::{Builder, load_with};
 use crate::parser::driver::{FileError, INCLUDES_ITSELF, Res, download_rules};
-use crate::parser::syntax::{self, Refused, SettingValue};
+use crate::parser::syntax::values;
+use crate::rule::Id;
 use crate::rules_set::properties::{
-    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction, ParseXmlIntoArgs,
-    RuleEngine, RulesSetProperties, parse_config_number, parse_octal_mode,
+    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction,
+    RulesSetProperties, parse_config_number, parse_octal_mode, parse_xml_into_args,
 };
 use crate::utils::string::parse_digits;
 use crate::utils::system::{expand_env, find_resource, io_reason};
 use modsecurity_operators::geo_lookup;
+use std::ops::RangeInclusive;
 use std::path::Path;
 
-/// The value of a setting directive, as its effect gets it.
-pub(super) struct Given {
-    /// The value; for a choice of words, the word chosen.
-    pub(super) text: String,
-}
-
-impl Given {
-    /// Whether the word chosen is `word`.
-    fn is(&self, word: &str) -> bool {
-        self.text.eq_ignore_ascii_case(word)
-    }
-}
-
-type Apply = Box<dyn Fn(&mut Builder<'_, '_>, &Given) -> Res<()>>;
+type Apply = Box<dyn Fn(&mut Builder<'_>, &str) -> Res<()>>;
 
 /// What a directive does with its value.
 enum Effect {
@@ -44,7 +33,7 @@ enum Effect {
 }
 
 /// A directive with a value (or a word).
-fn value(apply: impl Fn(&mut Builder<'_, '_>, &Given) -> Res<()> + 'static) -> Option<Effect> {
+fn value(apply: impl Fn(&mut Builder<'_>, &str) -> Res<()> + 'static) -> Option<Effect> {
     Some(Effect::Apply(Box::new(apply)))
 }
 
@@ -54,9 +43,18 @@ fn choice<T: Copy + 'static>(
     choices: &'static [(&'static str, T)],
     set: fn(&mut RulesSetProperties, T),
 ) -> Option<Effect> {
-    value(move |b: &mut Builder<'_, '_>, v: &Given| {
-        let (_, value) = choices.iter().find(|(w, _)| v.is(w)).expect("the word given is one of the choices");
+    value(move |b: &mut Builder<'_>, v: &str| {
+        let (_, value) = choices.iter().find(|(word, _)| *word == v).expect("the word given is one of the choices");
         set(&mut b.driver.rules.properties, *value);
+        Ok(())
+    })
+}
+
+/// A choice of words that the parser reads: `set` stores the value of the
+/// word given.
+fn named<T: 'static>(from_name: fn(&str) -> Option<T>, set: fn(&mut RulesSetProperties, T)) -> Option<Effect> {
+    value(move |b, v| {
+        set(&mut b.driver.rules.properties, from_name(v).expect("the word given is one of the choices"));
         Ok(())
     })
 }
@@ -68,13 +66,13 @@ fn on_off(set: fn(&mut RulesSetProperties, bool)) -> Option<Effect> {
 
 /// A switch that can only be off: `On` is refused with `message`.
 fn only_off(message: &'static str) -> Option<Effect> {
-    value(move |b, v| if v.is("on") { b.fail(message) } else { Ok(()) })
+    value(move |b, v| if v == "On" { b.fail(message) } else { Ok(()) })
 }
 
 /// A value whose text `set` stores.
 fn text(set: fn(&mut RulesSetProperties, String)) -> Option<Effect> {
     value(move |b, v| {
-        set(&mut b.driver.rules.properties, v.text.clone());
+        set(&mut b.driver.rules.properties, v.to_string());
         Ok(())
     })
 }
@@ -82,7 +80,7 @@ fn text(set: fn(&mut RulesSetProperties, String)) -> Option<Effect> {
 /// A number, at most the largest `T`; `name` is the directive's name in the
 /// error message.
 fn limit<T: std::str::FromStr + 'static>(name: &'static str, set: fn(&mut RulesSetProperties, T)) -> Option<Effect> {
-    value(move |b, v| match parse_config_number(&v.text) {
+    value(move |b, v| match parse_config_number(v) {
         Ok(n) => {
             set(&mut b.driver.rules.properties, n);
             Ok(())
@@ -93,12 +91,24 @@ fn limit<T: std::str::FromStr + 'static>(name: &'static str, set: fn(&mut RulesS
 
 /// An octal file mode; `name` is the directive's name in the error message.
 fn mode(name: &'static str, set: fn(&mut RulesSetProperties, u32)) -> Option<Effect> {
-    value(move |b, v| match parse_octal_mode(&v.text) {
+    value(move |b, v| match parse_octal_mode(v) {
         Ok(mode) => {
             set(&mut b.driver.rules.properties, mode);
             Ok(())
         }
         Err(e) => b.fail(&format!("Failed to parse {}: {}", name, e)),
+    })
+}
+
+/// A list of ids of rules; `name` is the directive's name in the error
+/// message.
+fn ids(name: &'static str, set: fn(&mut RulesSetProperties, Vec<RangeInclusive<Id>>)) -> Option<Effect> {
+    value(move |b, v| match values::ids(v) {
+        Ok(ids) => {
+            set(&mut b.driver.rules.properties, ids);
+            Ok(())
+        }
+        Err(error) => b.fail(&format!("{name}: failed to load:{v}. {error}")),
     })
 }
 
@@ -113,43 +123,40 @@ fn unsupported(message: &'static str) -> Option<Effect> {
 const BODY_LIMIT_ACTIONS: &[(&str, BodyLimitAction)] =
     &[("ProcessPartial", BodyLimitAction::ProcessPartial), ("Reject", BodyLimitAction::Reject)];
 
-/// What the directive `keyword` (in any case) does: one entry per directive
-/// of the syntax crate's `setting::SETTINGS`.
-fn effect(keyword: &str) -> Option<Effect> {
-    match keyword.to_ascii_lowercase().as_str() {
+/// What the directive `name` does: one entry per directive of the parser's
+/// `setting::SETTINGS`.
+fn effect(name: &str) -> Option<Effect> {
+    match name {
         // --- Audit log ---------------------------------------------------
-        "secauditengine" => choice(
-            &[("RelevantOnly", AuditLogStatus::RelevantOnly), ("Off", AuditLogStatus::Off), ("On", AuditLogStatus::On)],
-            |p, s| p.audit_log.set_status(s),
-        ),
-        "secauditlog" => text(|p, path| p.audit_log.set_log(&path)),
-        "secauditlog2" => text(|p, path| p.audit_log.set_log2(&path)),
-        "secauditlogencryptedparts" => value(|b, v| {
+        "SecAuditEngine" => named(values::AuditEngine::from_name, |p, s| p.audit_log.set_status(s)),
+        "SecAuditLog" => text(|p, path| p.audit_log.set_log(&path)),
+        "SecAuditLog2" => text(|p, path| p.audit_log.set_log2(&path)),
+        "SecAuditLogEncryptedParts" => value(|b, v| {
             // A and Z say which entry it is.
-            if Parts::from_letters(&v.text).intersects(Parts::A | Parts::Z) {
+            if Parts::from_letters(v).intersects(Parts::A | Parts::Z) {
                 return b.fail("SecAuditLogEncryptedParts: parts A and Z cannot be encrypted.");
             }
-            b.driver.rules.properties.audit_log.set_encrypted_parts(&v.text);
+            b.driver.rules.properties.audit_log.set_encrypted_parts(v);
             Ok(())
         }),
-        "secauditlogencryptionkey" => value(|b, v| b.audit_log_encryption_key(&v.text)),
-        "secauditlogencryptioncipher" => match encryption::UNAVAILABLE {
+        "SecAuditLogEncryptionKey" => value(|b, v| b.audit_log_encryption_key(v)),
+        "SecAuditLogEncryptionCipher" => match encryption::UNAVAILABLE {
             None => choice(&encryption::Cipher::ALL, |p, c| p.audit_log.set_encryption_cipher(c)),
             Some(error) => value(move |b, _| b.fail(error)),
         },
-        "secauditlogdirmode" => mode("SecAuditLogDirMode", |p, m| p.audit_log.set_storage_dir_mode(m)),
-        "secauditlogfilemode" => mode("SecAuditLogFileMode", |p, m| p.audit_log.set_file_mode(m)),
-        "secauditlogformat" => choice(&[("JSON", AuditLogFormat::Json), ("Native", AuditLogFormat::Native)], |p, f| {
+        "SecAuditLogDirMode" => mode("SecAuditLogDirMode", |p, m| p.audit_log.set_storage_dir_mode(m)),
+        "SecAuditLogFileMode" => mode("SecAuditLogFileMode", |p, m| p.audit_log.set_file_mode(m)),
+        "SecAuditLogFormat" => choice(&[("JSON", AuditLogFormat::Json), ("Native", AuditLogFormat::Native)], |p, f| {
             p.audit_log.set_format(f)
         }),
-        "secauditlogparts" => text(|p, parts| p.audit_log.set_parts(&parts)),
-        "secauditlogprefix" => text(|p, prefix| p.audit_log.set_prefix(&prefix)),
-        "secauditlogrelevantstatus" => value(|b, v| {
-            let set = b.driver.rules.properties.audit_log.set_relevant_status(&v.text);
+        "SecAuditLogParts" => text(|p, parts| p.audit_log.set_parts(&parts)),
+        "SecAuditLogPrefix" => text(|p, prefix| p.audit_log.set_prefix(&prefix)),
+        "SecAuditLogRelevantStatus" => value(|b, v| {
+            let set = b.driver.rules.properties.audit_log.set_relevant_status(v);
             set.or_else(|error| b.fail(&error))
         }),
-        "secauditlogstoragedir" => text(|p, dir| p.audit_log.set_storage_dir(&dir)),
-        "secauditlogtype" => choice(
+        "SecAuditLogStorageDir" => text(|p, dir| p.audit_log.set_storage_dir(&dir)),
+        "SecAuditLogType" => choice(
             &[
                 ("Serial", AuditLogType::Serial),
                 ("Parallel", AuditLogType::Parallel),
@@ -160,221 +167,182 @@ fn effect(keyword: &str) -> Option<Effect> {
         ),
 
         // --- Debug log ---------------------------------------------------
-        "secdebuglog" => value(|b, v| match b.driver.rules.properties.debug_log.set_file(&v.text) {
+        "SecDebugLog" => value(|b, v| match b.driver.rules.properties.debug_log.set_file(v) {
             Ok(()) => Ok(()),
             Err(error) => b.fail(&format!("Failed to start DebugLog: {}", error)),
         }),
-        "secdebugloglevel" => value(|b, v| {
+        "SecDebugLogLevel" => value(|b, v| {
             // A number too large for a level asks for everything.
-            b.driver.rules.properties.debug_log.set_level(parse_digits(&v.text).unwrap_or(u8::MAX));
+            b.driver.rules.properties.debug_log.set_level(parse_digits(v).unwrap_or(u8::MAX));
             Ok(())
         }),
 
         // --- The engine and what it inspects -------------------------------
-        "secruleengine" => choice(
-            &[("Off", RuleEngine::Disabled), ("On", RuleEngine::Enabled), ("DetectionOnly", RuleEngine::DetectionOnly)],
-            |p, e| p.settings.rule_engine = Some(e),
-        ),
-        "secrequestbodyaccess" => on_off(|p, on| p.settings.request_body_access = Some(on)),
-        "secresponsebodyaccess" => on_off(|p, on| p.settings.response_body_access = Some(on)),
-        "secresponsebodymimetype" => value(|b, v| {
-            let tokens: std::collections::BTreeSet<&str> = v.text.split_ascii_whitespace().collect();
+        "SecRuleEngine" => named(values::RuleEngine::from_name, |p, e| p.settings.rule_engine = Some(e)),
+        "SecRequestBodyAccess" => on_off(|p, on| p.settings.request_body_access = Some(on)),
+        "SecResponseBodyAccess" => on_off(|p, on| p.settings.response_body_access = Some(on)),
+        "SecResponseBodyMimeType" => value(|b, v| {
+            let tokens: std::collections::BTreeSet<&str> = v.split_ascii_whitespace().collect();
             let listed = b.driver.rules.properties.response_body_mime_types.get_or_insert_with(Default::default);
             listed.types.extend(tokens.into_iter().map(str::to_ascii_lowercase));
             Ok(())
         }),
-        "secresponsebodymimetypesclear" => value(|b, _| {
+        "SecResponseBodyMimeTypesClear" => value(|b, _| {
             b.driver.rules.properties.response_body_mime_types =
                 Some(MimeTypes { cleared: true, ..Default::default() });
             Ok(())
         }),
-        "secxmlexternalentity" => on_off(|p, on| p.settings.xml_external_entity = Some(on)),
-        "secparsexmlintoargs" => choice(
-            &[("OnlyArgs", ParseXmlIntoArgs::OnlyArgs), ("Off", ParseXmlIntoArgs::Off), ("On", ParseXmlIntoArgs::On)],
-            |p, x| p.settings.parse_xml_into_args = Some(x),
-        ),
-        "secargumentseparator" => value(|b, v| {
-            if v.text.len() != 1 {
+        "SecXmlExternalEntity" => on_off(|p, on| p.settings.xml_external_entity = Some(on)),
+        "SecParseXmlIntoArgs" => {
+            named(values::XmlIntoArgs::from_name, |p, x| p.settings.parse_xml_into_args = Some(parse_xml_into_args(x)))
+        }
+        "SecArgumentSeparator" => value(|b, v| {
+            if v.len() != 1 {
                 return b.fail("Argument separator should be set to a single character.");
             }
-            b.driver.rules.properties.settings.argument_separator = Some(v.text.clone());
+            b.driver.rules.properties.settings.argument_separator = Some(v.to_string());
             Ok(())
         }),
-        "seccookieformat" => value(|b, v| {
-            if parse_digits(&v.text) == Some(1u32) { b.fail("SecCookieFormat 1 is not yet supported.") } else { Ok(()) }
+        "SecCookieFormat" => value(|b, v| {
+            if parse_digits(v) == Some(1u32) { b.fail("SecCookieFormat 1 is not yet supported.") } else { Ok(()) }
         }),
-        "secunicodemapfile" => value(|b, v| b.unicode_map_file(&v.text)),
-        "secgeolookupdb" => value(|b, v| b.geo_lookup_db(&v.text)),
-        "secasnlookupdb" => value(|b, v| b.asn_lookup_db(&v.text)),
-        "secopenapispec" => value(|b, v| b.openapi_spec(&v.text)),
-        "secchallengekey" => value(|b, v| b.challenge_key(&v.text)),
-        "secchallengelifetime" => value(|b, v| match parse_config_number::<u32>(&v.text) {
+        "SecUnicodeMapFile" => value(|b, v| b.unicode_map_file(v)),
+        "SecGeoLookupDb" => value(|b, v| b.geo_lookup_db(v)),
+        "SecAsnLookupDb" => value(|b, v| b.asn_lookup_db(v)),
+        "SecOpenApiSpec" => value(|b, v| b.openapi_spec(v)),
+        "SecChallengeKey" => value(|b, v| b.challenge_key(v)),
+        "SecChallengeLifetime" => value(|b, v| match parse_config_number::<u32>(v) {
             Ok(seconds) if seconds > 0 => {
                 b.driver.rules.properties.settings.challenge_lifetime = Some(seconds);
                 Ok(())
             }
-            _ => b.fail(&format!("Invalid value for SecChallengeLifetime: {} (seconds, more than 0)", v.text)),
+            _ => b.fail(&format!("Invalid value for SecChallengeLifetime: {} (seconds, more than 0)", v)),
         }),
-        "secchallengedifficulty" => value(|b, v| match parse_config_number::<u8>(&v.text) {
+        "SecChallengeDifficulty" => value(|b, v| match parse_config_number::<u8>(v) {
             Ok(bits) if bits <= crate::challenge::MAX_DIFFICULTY => {
                 b.driver.rules.properties.settings.challenge_difficulty = Some(bits);
                 Ok(())
             }
             _ => b.fail(&format!(
                 "Invalid value for SecChallengeDifficulty: {} (leading zero bits, 0 to {})",
-                v.text,
+                v,
                 crate::challenge::MAX_DIFFICULTY
             )),
         }),
-        "sechttpblkey" => text(|p, key| p.settings.httpbl_key = Some(key)),
-        "seccollectiontimeout" => value(|b, v| match parse_config_number(&v.text) {
+        "SecHttpBlKey" => text(|p, key| p.settings.httpbl_key = Some(key)),
+        "SecCollectionTimeout" => value(|b, v| match parse_config_number(v) {
             Ok(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
                 b.driver.rules.properties.settings.collection_timeout = Some(seconds);
                 Ok(())
             }
             _ => b.fail(&format!(
                 "Invalid value for SecCollectionTimeout: {} (0, for no timeout, to {MAX_COLLECTION_TIMEOUT} seconds)",
-                v.text
+                v
             )),
         }),
-        "secwebappid" => text(|p, id| p.settings.web_app_id = Some(id)),
-        "seccomponentsignature" => text(|p, signature| p.components.push(signature)),
+        "SecWebAppId" => text(|p, id| p.settings.web_app_id = Some(id)),
+        "SecComponentSignature" => text(|p, signature| p.components.push(signature)),
 
         // --- Limits ------------------------------------------------------
-        "secargumentslimit" => limit("SecArgumentsLimit", |p, n| p.settings.arguments_limit = Some(n)),
-        "secrequestbodyjsondepthlimit" => {
+        "SecArgumentsLimit" => limit("SecArgumentsLimit", |p, n| p.settings.arguments_limit = Some(n)),
+        "SecRequestBodyJsonDepthLimit" => {
             limit("SecRequestBodyJsonDepthLimit", |p, n| p.settings.request_body_json_depth_limit = Some(n))
         }
-        "secrequestbodylimit" => limit("SecRequestBodyLimit", |p, n| p.settings.request_body_limit = Some(n)),
-        "secrequestbodynofileslimit" => {
+        "SecRequestBodyLimit" => limit("SecRequestBodyLimit", |p, n| p.settings.request_body_limit = Some(n)),
+        "SecRequestBodyNoFilesLimit" => {
             limit("SecRequestBodyNoFilesLimit", |p, n| p.settings.request_body_no_files_limit = Some(n))
         }
-        "secresponsebodylimit" => limit("SecResponseBodyLimit", |p, n| p.settings.response_body_limit = Some(n)),
-        "secpcrematchlimit" => limit("SecPcreMatchLimit", |p, n| p.settings.pcre_match_limit = Some(n)),
-        "secrequestbodylimitaction" => {
+        "SecResponseBodyLimit" => limit("SecResponseBodyLimit", |p, n| p.settings.response_body_limit = Some(n)),
+        "SecPcreMatchLimit" => limit("SecPcreMatchLimit", |p, n| p.settings.pcre_match_limit = Some(n)),
+        "SecRequestBodyLimitAction" => {
             choice(BODY_LIMIT_ACTIONS, |p, a| p.settings.request_body_limit_action = Some(a))
         }
-        "secresponsebodylimitaction" => {
+        "SecResponseBodyLimitAction" => {
             choice(BODY_LIMIT_ACTIONS, |p, a| p.settings.response_body_limit_action = Some(a))
         }
 
         // --- Uploads -----------------------------------------------------
-        "secuploaddir" => text(|p, dir| p.settings.upload_directory = Some(dir)),
-        "secuploadfilelimit" => limit("SecUploadFileLimit", |p, n| p.settings.upload_file_limit = Some(n)),
-        "secuploadfilemode" => mode("SecUploadFileMode", |p, m| p.settings.upload_file_mode = Some(m)),
-        "secuploadkeepfiles" => value(|b, v| {
-            if v.is("relevantonly") {
+        "SecUploadDir" => text(|p, dir| p.settings.upload_directory = Some(dir)),
+        "SecUploadFileLimit" => limit("SecUploadFileLimit", |p, n| p.settings.upload_file_limit = Some(n)),
+        "SecUploadFileMode" => mode("SecUploadFileMode", |p, m| p.settings.upload_file_mode = Some(m)),
+        "SecUploadKeepFiles" => value(|b, v| {
+            if v == "RelevantOnly" {
                 return b
                     .fail("SecUploadKeepFiles RelevantOnly is not currently supported. Accepted values are On or Off");
             }
-            b.driver.rules.properties.settings.upload_keep_files = Some(v.is("on"));
+            b.driver.rules.properties.settings.upload_keep_files = Some(v == "On");
             Ok(())
         }),
-        "sectmpsaveuploadedfiles" => on_off(|p, on| p.settings.tmp_save_uploaded_files = Some(on)),
+        "SecTmpSaveUploadedFiles" => on_off(|p, on| p.settings.tmp_save_uploaded_files = Some(on)),
 
         // --- Rules -------------------------------------------------------
-        "secmarker" => value(|b, v| {
+        "SecMarker" => value(|b, v| {
             let file = b.file_name();
-            b.driver.add_sec_marker(&v.text, &file, b.line);
+            b.driver.add_sec_marker(v, &file, b.line);
             Ok(())
         }),
-        "secruleremovebyid" => value(|b, v| match b.driver.rules.properties.exceptions.remove_by_id(&v.text) {
-            Ok(()) => Ok(()),
-            Err(error) => b.fail(&format!("SecRuleRemoveById: failed to load:{}. {}", v.text, error)),
-        }),
-        "secruleremovebymsg" => text(|p, msg| p.exceptions.remove_by_msg(&msg)),
-        "secremovescorebyid" => value(|b, v| match b.driver.rules.properties.exceptions.remove_score_by_id(&v.text) {
-            Ok(()) => Ok(()),
-            Err(error) => b.fail(&format!("SecRemoveScoreById: failed to load:{}. {}", v.text, error)),
-        }),
-        "secremovescorebytag" => text(|p, tag| p.exceptions.remove_score_by_tag(&tag)),
-        "secruleremovebytag" => text(|p, tag| p.exceptions.remove_by_tag(&tag)),
-        "include" => value(|b, v| b.include(&v.text)),
-        "secremoterules" => value(|b, v| b.remote_rules(&v.text)),
-        "secremoterulesfailaction" => {
+        "SecRuleRemoveById" => ids("SecRuleRemoveById", |p, ids| p.exceptions.remove_by_id(ids)),
+        "SecRuleRemoveByMsg" => text(|p, msg| p.exceptions.remove_by_msg(&msg)),
+        "SecRemoveScoreById" => ids("SecRemoveScoreById", |p, ids| p.exceptions.remove_score_by_id(ids)),
+        "SecRemoveScoreByTag" => text(|p, tag| p.exceptions.remove_score_by_tag(&tag)),
+        "SecRuleRemoveByTag" => text(|p, tag| p.exceptions.remove_by_tag(&tag)),
+        "Include" => value(|b, v| b.include(v)),
+        "SecRemoteRules" => value(|b, v| b.remote_rules(v)),
+        "SecRemoteRulesFailAction" => {
             choice(&[("Abort", OnFailedRemoteRulesAction::Abort), ("Warn", OnFailedRemoteRulesAction::Warn)], |p, a| {
                 p.remote_rules_action_on_failed = Some(a)
             })
         }
 
-        "secdatadir" => text(|p, dir| p.settings.data_directory = Some(dir)),
+        "SecDataDir" => text(|p, dir| p.settings.data_directory = Some(dir)),
 
         // --- Accepted without effect -------------------------------------
         // (`SecPcreMatchLimitRecursion` so that modsecurity.conf-recommended
         // loads.)
-        "secpcrematchlimitrecursion" => ignored(),
-        "sectmpdir" => ignored(),
-        "secstatusengine" => ignored(),
+        "SecPcreMatchLimitRecursion" => ignored(),
+        "SecTmpDir" => ignored(),
+        "SecStatusEngine" => ignored(),
 
         // --- Switches that can only be off -------------------------------
-        "secconnengine" => only_off("SecConnEngine is not yet supported."),
-        "seccontentinjection" => only_off("SecContentInjection is not yet supported."),
-        "secdisablebackendcompression" => only_off("SecDisableBackendCompression is not supported."),
-        "sechashengine" => only_off("SecHashEngine is not yet supported."),
-        "secinterceptonerror" => only_off("SecInterceptOnError is not yet supported."),
-        "secruleinheritance" => only_off("SecRuleInheritance is not yet supported."),
+        "SecConnEngine" => only_off("SecConnEngine is not yet supported."),
+        "SecContentInjection" => only_off("SecContentInjection is not yet supported."),
+        "SecDisableBackendCompression" => only_off("SecDisableBackendCompression is not supported."),
+        "SecHashEngine" => only_off("SecHashEngine is not yet supported."),
+        "SecInterceptOnError" => only_off("SecInterceptOnError is not yet supported."),
+        "SecRuleInheritance" => only_off("SecRuleInheritance is not yet supported."),
 
         // --- Not supported -----------------------------------------------
-        "seccachetransformations" => unsupported("SecCacheTransformations is not supported."),
-        "secchrootdir" => unsupported("SecChrootDir is not supported."),
-        "secconnreadstatelimit" => unsupported("SecConnReadStateLimit is not yet supported."),
-        "secconnwritestatelimit" => unsupported("SecConnWriteStateLimit is not yet supported."),
-        "seccookiev0separator" => unsupported("SecCookieV0Separator is not yet supported."),
-        "secgsblookupdb" => unsupported("SecGsbLookupDb is not supported."),
-        "secguardianlog" => unsupported("SecGuardianLog is not supported."),
-        "sechashkey" => unsupported("SecHashKey is not yet supported."),
-        "sechashmethodpm" => unsupported("SecHashMethodPm is not yet supported."),
-        "sechashmethodrx" => unsupported("SecHashMethodRx is not yet supported."),
-        "sechashparam" => unsupported("SecHashParam is not yet supported."),
-        "secrequestbodyinmemorylimit" => unsupported(
+        "SecCacheTransformations" => unsupported("SecCacheTransformations is not supported."),
+        "SecChrootDir" => unsupported("SecChrootDir is not supported."),
+        "SecConnReadStateLimit" => unsupported("SecConnReadStateLimit is not yet supported."),
+        "SecConnWriteStateLimit" => unsupported("SecConnWriteStateLimit is not yet supported."),
+        "SecCookieV0Separator" => unsupported("SecCookieV0Separator is not yet supported."),
+        "SecGsbLookupDb" => unsupported("SecGsbLookupDb is not supported."),
+        "SecGuardianLog" => unsupported("SecGuardianLog is not supported."),
+        "SecHashKey" => unsupported("SecHashKey is not yet supported."),
+        "SecHashMethodPm" => unsupported("SecHashMethodPm is not yet supported."),
+        "SecHashMethodRx" => unsupported("SecHashMethodRx is not yet supported."),
+        "SecHashParam" => unsupported("SecHashParam is not yet supported."),
+        "SecRequestBodyInMemoryLimit" => unsupported(
             "As of ModSecurity version 3.0, SecRequestBodyInMemoryLimit is no longer supported. Instead, you can use your web server configurations to control those values. ModSecurity will follow the web server decision.",
         ),
-        "secruleperftime" => unsupported("SecRulePerfTime is not yet supported."),
-        "secsensorid" => unsupported("SecSensorId is not yet supported."),
-        "secserversignature" => unsupported("SecServerSignature is not supported."),
-        "secstreaminbodyinspection" => unsupported("SecStreamInBodyInspection is not supported."),
-        "secstreamoutbodyinspection" => unsupported("SecStreamOutBodyInspection is not supported."),
+        "SecRulePerfTime" => unsupported("SecRulePerfTime is not yet supported."),
+        "SecSensorId" => unsupported("SecSensorId is not yet supported."),
+        "SecServerSignature" => unsupported("SecServerSignature is not supported."),
+        "SecStreamInBodyInspection" => unsupported("SecStreamInBodyInspection is not supported."),
+        "SecStreamOutBodyInspection" => unsupported("SecStreamOutBodyInspection is not supported."),
         _ => None,
     }
 }
 
-impl Builder<'_, '_> {
-    /// Applies the directive `keyword`, whose `value` the syntax crate read
-    /// from the `rest` of its line.
-    pub(super) fn setting(
-        &mut self,
-        keyword: &str,
-        rest: syntax::Text<'_>,
-        value: Result<SettingValue<'_>, Refused<'_>>,
-    ) -> Res<()> {
-        let unknown = format!("Invalid input: {}{}", keyword, rest.to_string_lossy());
-        let given = match value {
-            Ok(SettingValue::Text { text, .. }) => Given { text: text.to_string_lossy().into_owned() },
-            Ok(SettingValue::Word(word)) => Given { text: word.to_string() },
-            Err(Refused::Unknown) => return self.fail(&unknown),
-            Err(Refused::NotAValue(text)) => {
-                return self.fail(&format!("Invalid value for {}: {}", keyword, text.to_string_lossy()));
-            }
-            Err(Refused::Trailing(text)) => {
-                return self.fail(&format!("Invalid input: {}", text.to_string_lossy()));
-            }
-        };
-        // Every directive of the syntax crate's table has an effect (the
-        // tests check it).
-        match self.apply_setting(keyword, &given) {
-            Some(applied) => applied,
-            None => self.fail(&unknown),
-        }
-    }
-
-    /// Applies the setting directive `keyword` with its value; `None`
-    /// when it is not one.
-    pub(super) fn apply_setting(&mut self, keyword: &str, given: &Given) -> Option<Res<()>> {
-        Some(match effect(keyword)? {
-            Effect::Apply(apply) => apply(self, given),
+impl Builder<'_> {
+    /// Applies the setting directive `name` with its value.
+    pub(super) fn setting(&mut self, name: &str, value: &str) -> Res<()> {
+        match effect(name).expect("every directive of the parser has an effect") {
+            Effect::Apply(apply) => apply(self, value),
             Effect::Ignored => Ok(()),
             Effect::Unsupported(message) => self.fail(message),
-        })
+        }
     }
 
     /// `SecGeoLookupDb <file>`
@@ -545,10 +513,8 @@ impl Builder<'_, '_> {
 #[cfg(test)]
 mod table_tests {
     use super::effect;
-    use crate::audit_log::Parts;
     use crate::parser::driver::Driver;
     use crate::parser::syntax::setting::{Form, SETTINGS};
-    use crate::parser::syntax::{Directive, Source, statements};
 
     /// Every directive of the table has an effect, and the effect of a
     /// directive with a choice of words knows each of them (`choice`
@@ -562,21 +528,6 @@ mod table_tests {
                     let _ = Driver::new().parse(&format!("{keyword} {word}\n"), "t");
                 }
             }
-        }
-    }
-
-    /// The letters `SecAuditLogParts` takes are those of `Parts` (which
-    /// `ctl:auditLogParts` takes).
-    #[test]
-    fn the_letters_of_audit_log_parts() {
-        for c in 0..=u8::MAX {
-            let line = [&b"SecAuditLogParts "[..], &[c], b"\n"].concat();
-            let source = Source::new(&line);
-            let accepted = match statements(&source).next() {
-                Some(Ok(s)) => matches!(s.directive, Directive::Setting { value: Ok(_), .. }),
-                _ => false,
-            };
-            assert_eq!(accepted, Parts::is_letter(c), "{c:#04x}");
         }
     }
 }

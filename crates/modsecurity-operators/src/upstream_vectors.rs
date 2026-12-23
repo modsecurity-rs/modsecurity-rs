@@ -9,9 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::seclang::OPERATORS;
 use crate::test_support::{LocalFiles, TestContext};
 use crate::{Param, instantiate};
+use modsecurity_seclang::OperatorName;
 
 #[path = "../../../test/vectors/read.rs"]
 mod vectors;
@@ -51,8 +51,8 @@ fn upstream_vectors() {
         let input = vectors::bytes(&vector, "input");
         let expected = vector["ret"].as_i64().unwrap() != 0;
         count += 1;
-        if let Some(spec) = OPERATORS.iter().find(|op| op.name.eq_ignore_ascii_case(&name)) {
-            covered.insert(spec.name);
+        if let Some(op) = OperatorName::from_name(&name) {
+            covered.insert(op.name());
         }
 
         let mut cx = TestContext::default();
@@ -100,7 +100,8 @@ fn upstream_vectors() {
 
     // Every operator is checked here or by its own module, and the list of
     // those without vectors is not out of date.
-    for op in OPERATORS {
-        assert_ne!(covered.contains(op.name), WITHOUT_VECTORS.contains(&op.name), "@{}", op.name);
+    for op in OperatorName::ALL {
+        let name = op.name();
+        assert_ne!(covered.contains(name), WITHOUT_VECTORS.contains(&name), "@{name}");
     }
 }

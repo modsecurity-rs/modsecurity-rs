@@ -17,25 +17,12 @@ pub enum AuditLogType {
     Https,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuditLogStatus {
-    // The debug log prints these numbers.
-    On = 1,
-    Off = 2,
-    RelevantOnly = 3,
-}
+pub use modsecurity_seclang::values::{AuditEngine as AuditLogStatus, Parts, PartsChange};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditLogFormat {
     Json,
     Native,
-}
-
-/// `ctl:auditLogParts=+X` / `-X`: whether parts are added or removed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PartsChange {
-    Add,
-    Remove,
 }
 
 /// `SecAuditLogRelevantStatus`: the pattern and its regex, compiled once.
@@ -105,77 +92,6 @@ pub struct AuditLog {
     encrypted_parts: Option<Parts>,
     /// `SecAuditLogEncryptionCipher`, when set.
     encryption_cipher: Option<encryption::Cipher>,
-}
-
-bitflags::bitflags! {
-    /// The parts of an audit log entry (`SecAuditLogParts`). The bit
-    /// values are fixed: the debug log shows a set of parts as that
-    /// number.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct Parts: i32 {
-        /// The entry header (always written).
-        const A = 2;
-        /// Request headers.
-        const B = 4;
-        /// Request body.
-        const C = 8;
-        /// Intermediary response headers. Not implemented: the native
-        /// format writes an empty section.
-        const D = 16;
-        /// Response body.
-        const E = 32;
-        /// Response headers.
-        const F = 64;
-        /// Actual response body. Not implemented: the native format writes
-        /// an empty section.
-        const G = 128;
-        /// The trailer: the rule messages (and, in JSON, the producer).
-        const H = 256;
-        /// The request body without the files of a multipart body, in place
-        /// of C. Not implemented: the native format writes an empty section.
-        const I = 512;
-        /// The files of a multipart body. Not implemented: the native format
-        /// writes an empty section.
-        const J = 1024;
-        /// Every rule that matched. Not implemented: the native format
-        /// writes an empty section.
-        const K = 2048;
-        /// The end of the entry (always written).
-        const Z = 4096;
-    }
-}
-
-impl Parts {
-    /// The parts logged when `SecAuditLogParts` is not set.
-    pub const DEFAULT: Parts = Parts::A.union(Parts::B).union(Parts::C).union(Parts::F).union(Parts::H).union(Parts::Z);
-
-    /// Whether `c` is the letter of a part (in upper case, as
-    /// `ctl:auditLogParts` takes them).
-    pub fn is_letter(c: u8) -> bool {
-        Self::from_name(char::from(c).encode_utf8(&mut [0; 4])).is_some()
-    }
-
-    /// The parts whose letter (either case) appears anywhere in `letters`;
-    /// other bytes are ignored.
-    pub fn from_letters(letters: &str) -> Parts {
-        letters.chars().filter_map(|c| Self::from_name(c.to_ascii_uppercase().encode_utf8(&mut [0; 4]))).collect()
-    }
-
-    /// The letters of the parts, in order (`ABCFHZ`).
-    pub fn letters(self) -> String {
-        self.iter_names().map(|(letter, _)| letter).collect()
-    }
-}
-
-impl PartsChange {
-    /// `parts` after this change of `changed` (`ctl:auditLogParts=+E`,
-    /// `=-FH`).
-    pub fn apply(self, parts: Parts, changed: Parts) -> Parts {
-        match self {
-            PartsChange::Add => parts | changed,
-            PartsChange::Remove => parts - changed,
-        }
-    }
 }
 
 impl AuditLog {
@@ -445,10 +361,6 @@ mod tests {
         // Every letter anywhere in the string counts, other bytes are ignored.
         a.set_parts("x-K+jIgEdCa");
         assert_eq!(a.parts().bits(), 2 | 8 | 16 | 32 | 128 | 512 | 1024 | 2048);
-        assert_eq!(PartsChange::Add.apply(ABFHZ, Parts::from_letters("+E")), ABFHZ | Parts::E);
-        assert_eq!(PartsChange::Add.apply(Parts::empty(), Parts::from_letters("kz")), Parts::K | Parts::Z);
-        assert_eq!(PartsChange::Remove.apply(ABFHZ, Parts::from_letters("-b")), ABFHZ - Parts::B);
-        assert_eq!(PartsChange::Remove.apply(ABFHZ, Parts::from_letters("E")), ABFHZ);
     }
 
     #[test]

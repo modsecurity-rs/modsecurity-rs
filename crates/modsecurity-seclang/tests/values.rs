@@ -4,7 +4,7 @@
 //! and for the directives with a grammar of their own (`SecRuleUpdate...`,
 //! `SecRuleScript`).
 
-use modsecurity_seclang::{Directive, Refused, SettingValue, Source, statements};
+use modsecurity_seclang::{Directive, Rules, Source, SyntaxErrorKind, statements};
 
 /// Directives whose values are written in each of the forms of the
 /// setting directives the tests read.
@@ -51,33 +51,36 @@ impl Form {
 fn setting(form: Form, rest: &str) -> Result<String, String> {
     let line = format!("{}{rest}\n", form.directive());
     let source = Source::new(line.as_bytes());
-    let value = match statements(&source).next() {
+    match statements(&source).next() {
         Some(Ok(s)) => match s.directive {
-            Directive::Setting { value, .. } => value,
+            Directive::Setting { value, .. } => Ok(value),
             d => panic!("{line:?} is not a setting: {d:?}"),
         },
-        r => panic!("{line:?}: {r:?}"),
-    };
-    match value {
-        Ok(SettingValue::Text { text, .. }) => Ok(text.to_string_lossy().into_owned()),
-        Ok(SettingValue::Word(w)) => Ok(w.to_string()),
-        Err(Refused::NotAValue(t)) => Err(format!("not a value: {}", t.to_string_lossy())),
-        Err(Refused::Trailing(t)) => Err(format!("trailing: {}", t.to_string_lossy())),
-        Err(Refused::Unknown) => Err("unknown".to_string()),
+        Some(Err(e)) => match e.kind {
+            SyntaxErrorKind::Refused(message) => Err(message.replace(&format!(" for {}", form.directive()), "")),
+            kind => panic!("{line:?}: {kind:?}"),
+        },
+        None => panic!("{line:?} is no directive"),
     }
 }
 
 /// The selector of a `SecRuleUpdateTargetBy...` or the id of a
-/// `SecRuleUpdateActionById`, or the path of a `SecRuleScript`, in `line`.
-fn directive_value(line: &str) -> String {
+/// `SecRuleUpdateActionById`, or the path of a `SecRuleScript`, in `line`;
+/// or why it is refused.
+fn directive_value(line: &str) -> Result<String, String> {
     let source = Source::new(line.as_bytes());
-    let v = match statements(&source).next().unwrap().unwrap().directive {
-        Directive::UpdateTarget { selector, .. } => selector,
-        Directive::UpdateAction { id, .. } => id,
-        Directive::Script { path, .. } => path,
-        d => panic!("not a directive with a value: {d:?}"),
-    };
-    v.text.to_string_lossy().into_owned()
+    Ok(match statements(&source).next().unwrap() {
+        Ok(s) => match s.directive {
+            Directive::UpdateTarget { rules: Rules::Id(id), .. } | Directive::UpdateAction { id, .. } => id.to_string(),
+            Directive::UpdateTarget { rules: Rules::Tag(text) | Rules::Msg(text), .. } => text,
+            Directive::Script { path, .. } => path,
+            d => panic!("not a directive with a value: {d:?}"),
+        },
+        Err(e) => match e.kind {
+            SyntaxErrorKind::Refused(message) => return Err(message),
+            kind => panic!("{line:?}: {kind:?}"),
+        },
+    })
 }
 
 fn ok(s: &str) -> Result<String, String> {
@@ -154,9 +157,9 @@ fn quoted_values() {
     ] {
         assert_eq!(setting(form, rest), ok(value), "{form:?} {rest:?}");
     }
-    assert_eq!(setting(Form::Path, " \"/a"), Err("not a value: \"/a".to_string()));
-    assert_eq!(setting(Form::CleanText, " \"a\" b"), Err("trailing:  b".to_string()));
-    assert_eq!(setting(Form::CleanText, " \"\""), Err("not a value: \"\"".to_string()));
+    assert_eq!(setting(Form::Path, " \"/a"), Err("Invalid value: \"/a".to_string()));
+    assert_eq!(setting(Form::CleanText, " \"a\" b"), Err("Invalid input:  b".to_string()));
+    assert_eq!(setting(Form::CleanText, " \"\""), Err("Invalid value: \"\"".to_string()));
 }
 
 #[test]
@@ -164,7 +167,7 @@ fn values_of_white_space_only() {
     // White space only is no value.
     for form in [Form::Path, Form::CleanText, Form::IdList, Form::Text, Form::Number, Form::Marker] {
         for rest in ["", " ", "  ", " \t ", "\t"] {
-            assert_eq!(setting(form, rest), Err("not a value: ".to_string()), "{form:?} {rest:?}");
+            assert_eq!(setting(form, rest), Err("Invalid value: ".to_string()), "{form:?} {rest:?}");
         }
     }
 }
@@ -187,8 +190,8 @@ fn markers() {
     ] {
         assert_eq!(setting(Form::Marker, rest), ok(marker), "{rest:?}");
     }
-    assert_eq!(setting(Form::Marker, " END x"), Err("trailing:  x".to_string()));
-    assert_eq!(setting(Form::Marker, " \"END"), Err("not a value: \"END".to_string()));
+    assert_eq!(setting(Form::Marker, " END x"), Err("Invalid input:  x".to_string()));
+    assert_eq!(setting(Form::Marker, " \"END"), Err("Invalid value: \"END".to_string()));
 }
 
 #[test]
@@ -219,8 +222,8 @@ fn id_lists() {
         assert_eq!(setting(Form::IdList, rest), ok(list), "{rest:?}");
     }
     // A double quote ends the text: a quoted list is not a value.
-    assert_eq!(setting(Form::IdList, " \"1 2  3-5\""), Err("not a value: \"1 2  3-5\"".to_string()));
-    assert_eq!(setting(Form::IdList, " 1 \"2\""), Err("trailing:  \"2\"".to_string()));
+    assert_eq!(setting(Form::IdList, " \"1 2  3-5\""), Err("Invalid value: \"1 2  3-5\"".to_string()));
+    assert_eq!(setting(Form::IdList, " 1 \"2\""), Err("Invalid input:  \"2\"".to_string()));
 }
 
 #[test]
@@ -246,9 +249,9 @@ fn quoted_text() {
         assert_eq!(setting(Form::WebAppId, rest), ok(value), "{rest:?}");
     }
     // A quote that is not closed is not a value.
-    assert_eq!(setting(Form::QuotedText, " \"abc"), Err("not a value: \"abc".to_string()));
-    assert_eq!(setting(Form::WebAppId, " \"abc"), Err("not a value: \"abc".to_string()));
-    assert_eq!(setting(Form::WebAppId, " abc\""), Err("trailing: \"".to_string()));
+    assert_eq!(setting(Form::QuotedText, " \"abc"), Err("Invalid value: \"abc".to_string()));
+    assert_eq!(setting(Form::WebAppId, " \"abc"), Err("Invalid value: \"abc".to_string()));
+    assert_eq!(setting(Form::WebAppId, " abc\""), Err("Invalid input: \"".to_string()));
 }
 
 #[test]
@@ -262,7 +265,6 @@ fn update_selectors() {
         ("SecRuleUpdateTargetById  \"1\"\tARGS", "1"),
         ("SecRuleUpdateTargetById '1' ARGS", "1"),
         ("SecRuleUpdateTargetById \"'1'\" ARGS", "1"),
-        ("SecRuleUpdateTargetById \"1-5\" ARGS", "1-5"),
         ("SecRuleUpdateTargetByTag \"a b\" ARGS", "a b"),
         ("SecRuleUpdateTargetByTag \" a b \" ARGS", " a b "),
         ("SecRuleUpdateTargetByTag \"' a '\" ARGS", " a "),
@@ -281,8 +283,11 @@ fn update_selectors() {
         ("SecRuleUpdateActionById '1' pass", "1"),
         ("SecRuleUpdateActionById\t \t1 pass", "1"),
     ] {
-        assert_eq!(directive_value(line), value, "{line:?}");
+        assert_eq!(directive_value(line), ok(value), "{line:?}");
     }
+    // One id, not a range.
+    let error = "SecRuleUpdateTargetById: failed to load:The input \"1-5\" does not seems to be a valid rule id.. ";
+    assert_eq!(directive_value("SecRuleUpdateTargetById \"1-5\" ARGS"), Err(error.to_string()));
 }
 
 #[test]
@@ -296,31 +301,26 @@ fn script_paths() {
         ("SecRuleScript \"''\" \"id:1\"", ""),
         ("SecRuleScript \"'\" \"id:1\"", "'"),
         ("SecRuleScript \"'a\" \"id:1\"", "'a"),
-        // An unquoted path is as written (and refused: a path has no
-        // quotes).
-        ("SecRuleScript 'a.lua' \"id:1\"", "'a.lua'"),
     ] {
-        assert_eq!(directive_value(line), path, "{line:?}");
+        assert_eq!(directive_value(line), ok(path), "{line:?}");
     }
+    // An unquoted path is as written, and a path has no quotes.
+    assert_eq!(directive_value("SecRuleScript 'a.lua' \"id:1\""), Err("Invalid input: 'a.lua'".to_string()));
+    assert_eq!(directive_value("SecRuleScript a.lua"), Err("SecRuleScript needs actions.".to_string()));
 }
 
 #[test]
 fn crlf_line_ends() {
     // The carriage return of a CRLF line end is not part of the rest of a
     // setting's line.
+    let value = |text: &str| match statements(&Source::new(text.as_bytes())).next().unwrap().unwrap().directive {
+        Directive::Setting { name: "SecRuleRemoveByTag", value } => value,
+        d => panic!("another directive: {d:?}"),
+    };
     for text in ["SecRuleRemoveByTag a b\r\n", "SecRuleRemoveByTag a b\r", "SecRuleRemoveByTag a b\r\r\n"] {
-        let source = Source::new(text.as_bytes());
-        match statements(&source).next().unwrap().unwrap().directive {
-            Directive::Setting { keyword, rest, .. } => {
-                assert_eq!((keyword, &*rest.bytes()), ("SecRuleRemoveByTag", &b" a b"[..]))
-            }
-            d => panic!("not a setting: {d:?}"),
-        }
+        assert_eq!(value(text), "a b", "{text:?}");
     }
     // One inside the line is.
-    let source = Source::new(b"SecRuleRemoveByTag a\rb\r\n");
-    assert!(
-        matches!(statements(&source).next().unwrap().unwrap().directive, Directive::Setting { rest, .. } if *rest.bytes() == *b" a\rb")
-    );
-    assert_eq!(directive_value("SecRuleUpdateTargetByTag a ARGS\r\n"), "a");
+    assert_eq!(value("SecRuleRemoveByTag a\rb\r\n"), "a\rb");
+    assert_eq!(directive_value("SecRuleUpdateTargetByTag a ARGS\r\n"), ok("a"));
 }

@@ -263,7 +263,7 @@ Rules error. File: /etc/modsecurity/custom.json. Line: 12. Column: 5. directives
 
 The line and the column are where the directive starts in the file. The
 message names the directive (counted from 0, for a program that wrote the
-list) and the part of it. For an error of JSON itself, or a field that
+list) and, when a name or a value is not one there is, the part of it. For an error of JSON itself, or a field that
 does not exist, they are where the reader stopped.
 
 ## What JSON does not hold

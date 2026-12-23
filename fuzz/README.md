@@ -59,7 +59,7 @@ the kind byte and a piece size in front, and the multipart boundary
 rewritten to `XyZ`) for `body`. For `json_config`, those configurations
 written in JSON, which the test that compares them with SecLang writes
 when asked:
-`JSON_SEEDS=$PWD/fuzz/corpus/json_config CRS_DIR=... cargo test -p modsecurity --lib json_builds`.
+`JSON_SEEDS=$PWD/fuzz/corpus/json_config CRS_DIR=... cargo test -p modsecurity-seclang --test json`.
 
 `cargo +nightly fuzz coverage <target>` and `llvm-cov report` (from the
 nightly `llvm-tools` component) show what a corpus reaches.

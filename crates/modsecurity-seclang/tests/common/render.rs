@@ -6,9 +6,8 @@
 use std::fmt::Write;
 
 use modsecurity_seclang::{
-    Action, ActionKind, Directive, Modifier, Operator, Piece, Refused, Selector, SetVarOp, SettingValue, Source, Span,
-    Statement, Statements, SyntaxError, SyntaxErrorKind, Target, Text, Value, VarRef, statements,
-    statements_one_by_one,
+    Action, ActionKind, Directive, MacroString, Modifier, Operator, Piece, Selector, SetVar, Source, Span, Statement,
+    Statements, SyntaxError, SyntaxErrorKind, Target, VarRef, statements, statements_one_by_one,
 };
 
 /// The syntax tree of `config`, one statement after the other, and the
@@ -100,12 +99,11 @@ fn statement(config: &[u8], s: &Statement<'_>) -> String {
             r.line(format_args!("{o} Rule"));
             r.targets(variables);
             r.operator(op);
-            r.optional_actions(list.as_deref());
+            r.actions(list);
         }
         Directive::Script { path, actions: list } => {
-            let path = r.value(path);
-            r.line(format_args!("{o} Script {path}"));
-            r.optional_actions(list.as_deref());
+            r.line(format_args!("{o} Script {path:?}"));
+            r.actions(list);
         }
         Directive::Action(list) => {
             r.line(format_args!("{o} Action"));
@@ -115,38 +113,23 @@ fn statement(config: &[u8], s: &Statement<'_>) -> String {
             r.line(format_args!("{o} DefaultAction"));
             r.actions(list);
         }
-        Directive::UpdateTarget { by, selector, variables } => {
-            let selector = r.value(selector);
-            r.line(format_args!("{o} UpdateTarget by {by:?} {selector}"));
+        Directive::UpdateTarget { rules, variables } => {
+            r.line(format_args!("{o} UpdateTarget {rules:?}"));
             r.targets(variables);
         }
         Directive::UpdateAction { id, actions: list } => {
-            let id = r.value(id);
             r.line(format_args!("{o} UpdateAction {id}"));
             r.actions(list);
         }
-        Directive::Setting { keyword, rest, value } => {
-            let value = match value {
-                Ok(SettingValue::Text { text, form }) => format!("value {} (form {form})", q(*text)),
-                Ok(SettingValue::Word(word)) => format!("word {word:?}"),
-                Err(Refused::Unknown) => "unknown".to_string(),
-                Err(Refused::NotAValue(text)) => format!("not a value {}", q(*text)),
-                Err(Refused::Trailing(text)) => format!("trailing {}", q(*text)),
-            };
-            r.line(format_args!("{o} Setting {keyword} rest {} {value}", q(*rest)));
-        }
+        Directive::Setting { name, value } => r.line(format_args!("{o} Setting {name} {value:?}")),
     }
     let keyword = &config[s.span.start..s.span.end];
     assert!(keyword.first().is_some_and(u8::is_ascii_alphabetic), "a statement starts with {keyword:?}");
     r.out
 }
 
-/// A piece of the text: its original bytes in quotes, printable ASCII as
-/// it is but for `\` and `"`, which are escaped as other bytes are.
-pub fn q(t: Text<'_>) -> String {
-    quoted(&t.bytes())
-}
-
+/// A text: its bytes in quotes, printable ASCII as it is but for `\` and
+/// `"`, which are escaped as other bytes are.
 fn quoted(bytes: &[u8]) -> String {
     let mut out = String::from("\"");
     for &b in bytes {
@@ -182,16 +165,6 @@ impl Render<'_> {
     fn text(&self, span: Span, what: &str) -> &[u8] {
         within(span, self.statement, what);
         &self.config[span.start..span.end]
-    }
-
-    fn value(&self, v: &Value<'_>) -> String {
-        let written = self.text(v.span, "a value");
-        if v.quoted {
-            assert!(written.len() >= 2 && written.starts_with(b"\"") && written.ends_with(b"\""), "{written:?}");
-        } else {
-            assert!(!written.is_empty(), "an empty value at {:?}", v.span);
-        }
-        format!("{}{} {}", q(v.text), if v.quoted { " (quoted)" } else { "" }, at(v.span))
     }
 
     /// A variable, checked to start with a letter, as a name does.
@@ -235,7 +208,7 @@ impl Render<'_> {
         let parts: Vec<String> = list
             .iter()
             .map(|p| match p {
-                Piece::Text(t) => q(*t),
+                Piece::Text(t) => quoted(t),
                 Piece::Macro { var, span } => {
                     within(*span, outer, "a macro");
                     assert!(span.start >= after, "macros out of order at {span:?}");
@@ -254,65 +227,48 @@ impl Render<'_> {
     }
 
     fn operator(&mut self, o: &Operator<'_>) {
-        let written = self.text(o.span, "the operator");
-        // The operator as written ends with its raw text (and a quote).
-        let raw = o.raw.bytes();
-        let unquoted = if o.quoted { written.strip_suffix(b"\"").expect("a closing quote") } else { written };
-        assert!(unquoted.ends_with(&raw), "{written:?} does not end with {raw:?}");
+        self.text(o.span, "the operator");
         let param = self.pieces(&o.param, o.span);
-        self.line(format_args!(
-            "  {} operator{} {} raw {}{} param {param}",
-            at(o.span),
-            if o.negated { " !" } else { "" },
-            o.name.map_or("(no name)".to_string(), |n| format!("@{n}")),
-            q(o.raw),
-            if o.quoted { " (quoted)" } else { "" },
-        ));
-    }
-
-    fn optional_actions(&mut self, list: Option<&[Action<'_>]>) {
-        match list {
-            Some(list) => self.actions(list),
-            None => self.out.push_str("  (no actions)\n"),
-        }
+        let negated = if o.negated { "!" } else { "" };
+        self.line(format_args!("  {} operator {negated}@{} {param}", at(o.span), o.name.name()));
     }
 
     fn actions(&mut self, list: &[Action<'_>]) {
-        if list.is_empty() {
-            self.out.push_str("  (empty action list)\n");
-        }
         let mut after = self.statement.start;
         for a in list {
             let written = self.text(a.span, "an action");
+            assert!(written.first().is_some_and(u8::is_ascii_alphabetic), "an action starts with {written:?}");
             assert!(a.span.start >= after, "actions out of order at {:?}", a.span);
             after = a.span.end;
-            let s = at(a.span);
-            let line = match &a.kind {
-                ActionKind::Plain { name, text } => {
-                    assert_eq!(written, &*text.bytes(), "the text of the action {s}");
-                    format!("{name} {}", q(*text))
+            let action = self.action(a);
+            self.line(format_args!("  {} {action}", at(a.span)));
+        }
+    }
+
+    fn action(&self, a: &Action<'_>) -> String {
+        let string = |name: &str, string: &MacroString<'_>| format!("{name} {}", self.pieces(string, a.span));
+        match &a.kind {
+            ActionKind::ExpireVar(z) => string("ExpireVar", z),
+            ActionKind::LogData(z) => string("LogData", z),
+            ActionKind::Msg(z) => string("Msg", z),
+            ActionKind::Redirect(z) => string("Redirect", z),
+            ActionKind::SetEnv(z) => string("SetEnv", z),
+            ActionKind::SetRsc(z) => string("SetRsc", z),
+            ActionKind::SetSid(z) => string("SetSid", z),
+            ActionKind::SetUid(z) => string("SetUid", z),
+            ActionKind::Tag(z) => string("Tag", z),
+            ActionKind::InitCol { collection, key } => string(&format!("InitCol {collection:?}"), key),
+            ActionKind::SetVar { collection, key, change } => {
+                let target = string(&format!("SetVar {collection:?}"), key);
+                match change {
+                    SetVar::Set(value) => string(&format!("{target} ="), value),
+                    SetVar::Add(value) => string(&format!("{target} +="), value),
+                    SetVar::Subtract(value) => string(&format!("{target} -="), value),
+                    SetVar::One => format!("{target} = 1"),
+                    SetVar::Unset => format!("{target} unset"),
                 }
-                ActionKind::Macro { name, value } => format!("{name}: {}", self.pieces(value, a.span)),
-                ActionKind::InitCol { collection, value } => {
-                    format!("initcol {collection} = {}", self.pieces(value, a.span))
-                }
-                ActionKind::SetVar { unset, collection, key, op } => {
-                    let op = match op {
-                        None => String::new(),
-                        Some((kind, value)) => {
-                            let sign = match kind {
-                                SetVarOp::Set => "=",
-                                SetVarOp::Add => "=+",
-                                SetVarOp::Subtract => "=-",
-                            };
-                            format!(" {sign} {}", self.pieces(value, a.span))
-                        }
-                    };
-                    let key = self.pieces(key, a.span);
-                    format!("setvar {}{collection} . {key}{op}", if *unset { "!" } else { "" })
-                }
-            };
-            self.line(format_args!("  {s} {line}"));
+            }
+            kind => format!("{kind:?}"),
         }
     }
 }

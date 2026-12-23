@@ -1,17 +1,15 @@
 //! The [`Action`] trait implemented by every SecLang action.
 //!
-//! Actions share no base data: an action keeps what it parsed from its
-//! payload.
+//! Actions share no base data: an action keeps its value.
 
 use crate::actions::context::ActionContext;
 
 /// A SecLang action (`phase:2`, `deny`, `setvar:...`, `t:lowercase`, ...).
 ///
-/// Actions are built from their rule text by constructors that parse and
-/// validate the payload. A transformation rewrites a target value before
-/// the operator runs; every other action is evaluated when the rule matches
+/// A transformation rewrites a target value before the operator runs;
+/// every other action is evaluated when the rule matches
 /// ([`Action::evaluate`]). (What an action says about its rule, `id`,
-/// `phase` and the like, is a [`RuleProperty`](crate::rule::RuleProperty),
+/// `phase` and the like, is a field of the [`Rule`](crate::rule::Rule),
 /// not an action.)
 ///
 /// Every action type is also a variant of

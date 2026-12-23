@@ -14,11 +14,6 @@ pub fn dash_if_empty(s: Option<&[u8]>) -> &[u8] {
     s.filter(|s| !s.is_empty()).unwrap_or(b"-")
 }
 
-/// [`split`] for configuration strings.
-pub fn split_str(s: &str, delimiter: char) -> Vec<String> {
-    split(s.as_bytes(), delimiter as u8).map(|v| String::from_utf8_lossy(v).into_owned()).collect()
-}
-
 /// The number written as `text` in decimal digits only (no sign, no white
 /// space), when it fits `T`: how the numbers of a configuration are read.
 pub fn parse_digits<T: std::str::FromStr>(text: &str) -> Option<T> {

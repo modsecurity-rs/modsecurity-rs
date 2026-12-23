@@ -74,7 +74,7 @@ impl<'a> RuleRun<'_, 'a> {
                 // rule from being logged, as when it runs.
                 for a in stands_for {
                     if let RuleAction::Challenge(c) = &**a {
-                        self.context().challenge_not_run(c.level());
+                        self.context().challenge_not_run(c.0);
                     }
                 }
                 return;

@@ -10,7 +10,7 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | Crate | Path | What it is |
 |---|---|---|
 | `modsecurity` | `crates/modsecurity` | The engine and its Rust API. No `unsafe` code. |
-| `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang syntax: a pest grammar and the syntax tree it gives. Knows nothing of the engine. |
+| `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang language: a pest grammar, the directives, variables, operators and actions there are, and the values they take. Reads a configuration, in SecLang or in JSON, into typed statements. Knows nothing of the engine. |
 | `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), written against a small `Context` trait. |
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
 | `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
@@ -28,10 +28,11 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | example | `examples/axum` | An axum server behind the tower middleware. |
 
 Dependencies point one way. `native`, `codec` and `types` are at the
-bottom, on nothing, and so are `seclang`, `openapi`, `libinjection` and
-`client-fingerprint`. `transformations`, `operators`, `body` and
-`collections` are on the first three (`operators` on `libinjection`
-too); the engine is on all of these but `libinjection` and
+bottom, on nothing, and so are `openapi`, `libinjection` and
+`client-fingerprint`. `transformations`, `body` and `collections` are on
+the first three; `seclang` is on `transformations` (the names of `t:`);
+`operators` is on the first three, `libinjection` and `seclang` (the names
+of the operators); the engine is on all of these but `libinjection` and
 `client-fingerprint` (on `openapi` with its `openapi` feature only);
 `capi`, the nginx connector and the axum example are on the engine.
 `nginx-common` is on nothing; the nginx connector is on it, and
@@ -50,19 +51,22 @@ for operators, for instance). That is what lets them be tested alone.
 
 ## From configuration text to a rule set
 
-1. **Syntax.** `modsecurity-seclang` parses the text into a tree of
-   directives (`SecRule`, `SecAction`, settings, `Include`, ...). Syntax
-   errors come from here.
-2. **Building.** `src/parser/build.rs` turns each directive into engine
-   objects: variables (`src/variables/`), an operator
-   (`src/operators/`), actions (`src/actions/seclang.rs`).
+1. **Reading.** `modsecurity-seclang` reads the text into statements
+   (`SecRule`, `SecAction`, settings, `Include`, ...) whose names and
+   values are typed: a variable is a `VariableName`, an action an
+   `ActionKind` with its value. An unknown name and a value of the wrong
+   kind are errors here, as a missing quote is. A file named `*.json`
+   holds a configuration written in JSON (`docs/json-configuration.md`);
+   the crate's `json` module reads it into the same statements.
+2. **Building.** `src/parser/build.rs` applies each statement: it makes
+   the engine's variables (`src/variables/`), operator (`src/operators/`)
+   and actions (`src/actions/`), and reports what only building them
+   shows (a regular expression that does not compile, a missing file).
    `src/parser/settings.rs` holds one entry per configuration directive
    and what it sets. One load is a `Driver` (`src/parser/driver.rs`): it
    builds a `RulesBuilder` of its own (the rules of each phase and the
    properties) and keeps what only parsing needs (the file names, the rule
-   a `chain` continues). A file named `*.json` holds a configuration
-   written in JSON (`docs/json-configuration.md`): `src/parser/json.rs`
-   reads it with serde and applies its directives with the same functions.
+   a `chain` continues).
 3. **The rule set.** A `RulesBuilder` (`src/rules_set/`) appends what
    each load that succeeded parsed, and merges `Rules` built elsewhere
    (`RulesBuilder::merge`, a parent level of a connector's
@@ -85,7 +89,7 @@ A rule (`src/rule/`) is a `Rule` with a `RuleKind`: `SecRule` (targets
 and an operator), `SecAction`, or `SecRuleScript` (Lua, `src/lua/`). A
 chained rule owns its child. What its actions say about the rule (`id`,
 `phase`, `rev`, `ver`, `accuracy`, `maturity`, `chain`) is set when it is
-built (`src/rule/property.rs`); its run time actions are a `rule::Actions`
+built (`rule::RuleActions`); its run time actions are a `rule::Actions`
 (`src/rule/actions.rs`), kept in the order they run.
 
 ## A request
@@ -203,10 +207,10 @@ outcome; the caller reads it after the phase.
 
 | To change | Start at |
 |---|---|
-| The syntax of a directive | `crates/modsecurity-seclang/src/` (grammar), `src/parser/settings.rs` (what a setting does) |
-| An operator | `crates/modsecurity-operators/src/<name>.rs` |
+| A directive | `crates/modsecurity-seclang/src/` (the grammar, `setting.rs` for a keyword and a value), `src/parser/settings.rs` (what a setting does) |
+| An operator | its name in `crates/modsecurity-seclang/src/operator.rs`; `crates/modsecurity-operators/src/<name>.rs`, built in `build.rs` |
 | A transformation | `crates/modsecurity-transformations/src/<name>.rs` |
-| An action | `src/actions/<name>.rs`; the table of actions is in `src/actions/seclang.rs` |
+| An action | its name and value in `crates/modsecurity-seclang/src/action.rs`; `src/actions/<name>.rs`, made in `src/parser/build.rs` |
 | A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the transaction's variables) |
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
 | How one rule is evaluated | `src/eval/rule.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |

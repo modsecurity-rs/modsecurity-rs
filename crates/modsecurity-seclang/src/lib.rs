@@ -1,24 +1,30 @@
-//! The SecLang configuration syntax: the `pest` grammar in `seclang.pest`
-//! and the syntax tree it produces.
+//! SecLang, the configuration language of ModSecurity: what a
+//! configuration says, as values.
 //!
 //! [`statements`] reads a configuration: its [`Statement`]s, in order, up
-//! to the first syntax error. Their [`Directive`]s borrow the [`Source`].
-//! Every node
-//! of the tree (a statement, a target, a variable, an operator, a value,
-//! an action, a macro) and a syntax error has a [`Span`]: offsets in the
-//! bytes of the file, which [`Source::position`] gives as a line and a
-//! column. This crate knows
-//! the shape of the language, not what its names mean: which variables,
-//! operators and actions exist is decided by whoever reads the tree (the
-//! ModSecurity engine; a linter or a formatter could be another).
+//! to the first error. This crate knows the whole language, which is
+//! closed: its directives ([`setting::SETTINGS`] has the ones that are a
+//! keyword and a value), its variables ([`VariableName`]), its operators
+//! ([`OperatorName`]), its actions ([`ActionKind`]) and the values each
+//! takes. A name the language does not have, or a value that an action does
+//! not take, is an error of the configuration as a missing quote is, and
+//! whoever reads the statements (the engine) gets values, never text to
+//! read again. What is left to the engine is what more than the language
+//! decides: the parameters of the operators, the regular expressions, and
+//! the files and scripts a directive names.
 //!
-//! Configuration files are bytes. They are given to the grammar as text with
-//! one `char` per byte (Latin-1), so that any byte is accepted where the
-//! grammar accepts "any character". The content of the tree (values, keys,
-//! operator parameters, the text of actions) is a [`Text`], whose only way
-//! to the content is [`Text::bytes`]: the original bytes. Names (of
-//! directives, variables, operators, actions, collections) are ASCII by the
-//! grammar, and plain `&str`.
+//! [`json`] reads the same statements from a configuration written in
+//! JSON.
+//!
+//! Every part of a statement and every error has a [`Span`]: offsets in
+//! the bytes of the file, which [`Source::position`] gives as a line and a
+//! column.
+//!
+//! Configuration files are bytes. The grammar (`seclang.pest`) reads them
+//! as text with one `char` per byte (Latin-1), so that any byte is accepted
+//! where it accepts "any character". The texts of the tree are the
+//! original bytes ([`Piece::Text`]), or a `String` where the engine
+//! compares or shows them.
 //!
 //! ```
 //! use modsecurity_seclang::{Directive, Source, statements};
@@ -36,11 +42,20 @@
 // `::alloc`.
 extern crate alloc;
 
+pub mod action;
+pub mod json;
+pub mod operator;
 pub mod setting;
+pub mod values;
 pub mod variable;
 
-pub use setting::{Refused, SettingValue};
+pub use action::{ActionKind, Ctl, MacroString, SetVar};
+pub use operator::OperatorName;
 pub use variable::{Selector, VariableName};
+
+use std::borrow::Cow;
+
+use values::Id;
 
 use pest::Parser;
 use pest::iterators::{Pair, Pairs};
@@ -53,7 +68,8 @@ struct SecLang;
 /// A configuration: its bytes, and the text the grammar reads, with one
 /// `char` per byte.
 pub struct Source<'a> {
-    text: std::borrow::Cow<'a, str>,
+    bytes: &'a [u8],
+    text: Cow<'a, str>,
     /// The offsets in the file of its bytes above 0x7f, in order: each is
     /// two bytes of `text`. Empty for an ASCII file, whose text is itself.
     high: Vec<usize>,
@@ -74,13 +90,19 @@ impl<'a> Source<'a> {
         let line_feeds = memchr::memchr_iter(b'\n', bytes).collect();
         // ASCII is its own Latin-1 text (the usual case): no copy.
         match std::str::from_utf8(bytes) {
-            Ok(s) if s.is_ascii() => Source { text: std::borrow::Cow::Borrowed(s), high: Vec::new(), line_feeds },
+            Ok(s) if s.is_ascii() => Source { bytes, text: Cow::Borrowed(s), high: Vec::new(), line_feeds },
             _ => Source {
-                text: std::borrow::Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
+                bytes,
+                text: Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
                 high: (0..bytes.len()).filter(|&i| !bytes[i].is_ascii()).collect(),
                 line_feeds,
             },
         }
+    }
+
+    /// The bytes of the file.
+    pub fn bytes(&self) -> &'a [u8] {
+        self.bytes
     }
 
     /// The line and the column of the offset `at` of the file (a line feed
@@ -91,8 +113,14 @@ impl<'a> Source<'a> {
         Position { line: line + 1, column: at - line_start + 1 }
     }
 
+    /// The offset in the file of a line and a column.
+    fn offset(&self, at: Position) -> usize {
+        let line_start = if at.line == 1 { 0 } else { self.line_feeds[at.line - 2] + 1 };
+        (line_start + at.column - 1).min(self.bytes.len())
+    }
+
     /// The text the grammar reads.
-    pub fn text(&self) -> &str {
+    fn text(&self) -> &str {
         &self.text
     }
 
@@ -109,87 +137,59 @@ impl<'a> Source<'a> {
     }
 }
 
-/// A piece of the content of a configuration: a value, a key, an operator
-/// parameter, the text of an action. It is a piece of the text the grammar
-/// read (one `char` per byte of the file), which is not the file's text
-/// when the file is not ASCII: the content is had through [`Text::bytes`]
-/// (or [`Text::to_string_lossy`]) only.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Text<'a>(&'a str);
+/// A piece of the text the grammar read (one `char` per byte of the file),
+/// which is not the file's text when the file is not ASCII.
+#[derive(Clone, Copy)]
+struct Text<'a>(&'a str);
 
 impl<'a> Text<'a> {
     /// The bytes of the file.
-    pub fn bytes(self) -> std::borrow::Cow<'a, [u8]> {
+    fn bytes(self) -> Cow<'a, [u8]> {
         if self.0.is_ascii() {
-            return std::borrow::Cow::Borrowed(self.0.as_bytes());
+            return Cow::Borrowed(self.0.as_bytes());
         }
         // Every char of a `Source` is below 256.
-        std::borrow::Cow::Owned(self.0.chars().map(|c| c as u8).collect())
+        Cow::Owned(self.0.chars().map(|c| c as u8).collect())
     }
 
     /// The bytes of the file as UTF-8 (each byte that is not of a UTF-8
     /// character replaced with U+FFFD).
-    pub fn to_string_lossy(self) -> std::borrow::Cow<'a, str> {
+    fn to_string_lossy(self) -> Cow<'a, str> {
         if self.0.is_ascii() {
-            return std::borrow::Cow::Borrowed(self.0);
+            return Cow::Borrowed(self.0);
         }
-        std::borrow::Cow::Owned(String::from_utf8_lossy(&self.bytes()).into_owned())
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl std::fmt::Debug for Text<'_> {
-    /// The bytes of the file, as a byte string.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "b\"{}\"", self.bytes().escape_ascii())
+        Cow::Owned(String::from_utf8_lossy(&self.bytes()).into_owned())
     }
 }
 
 /// One directive of a configuration.
-///
-/// The actions of `SecRule` and `SecRuleScript` are optional: `None` when
-/// the directive has no action list, which is not the same as an empty
-/// one (`""`): `SecRuleScript` needs a list, which may be empty.
 #[derive(Debug)]
 pub enum Directive<'a> {
     /// `SecRule VARIABLES OPERATOR [ACTIONS]`
-    Rule { variables: Vec<Target>, operator: Operator<'a>, actions: Option<Vec<Action<'a>>> },
-    /// `SecRuleScript PATH [ACTIONS]`
-    Script { path: Value<'a>, actions: Option<Vec<Action<'a>>> },
+    Rule { variables: Vec<Target>, operator: Operator<'a>, actions: Vec<Action<'a>> },
+    /// `SecRuleScript PATH ACTIONS`
+    Script { path: String, actions: Vec<Action<'a>> },
     /// `SecAction ACTIONS`
     Action(Vec<Action<'a>>),
-    /// `SecDefaultAction ACTIONS`
+    /// `SecDefaultAction ACTIONS`: the only property among them is `phase`.
     DefaultAction(Vec<Action<'a>>),
     /// `SecRuleUpdateTargetBy{Id,Tag,Msg} SELECTOR VARIABLES`
-    UpdateTarget { by: UpdateBy, selector: Value<'a>, variables: Vec<Target> },
-    /// `SecRuleUpdateActionById ID ACTIONS`
-    UpdateAction { id: Value<'a>, actions: Vec<Action<'a>> },
-    /// Every other directive: a keyword and the rest of its line (after the
-    /// keyword, up to the line end), e.g. `SecRuleEngine` and ` On`, and
-    /// the value read from it in the form of the directive
-    /// ([`setting::SETTINGS`]), or why it is not one.
-    Setting { keyword: &'a str, rest: Text<'a>, value: Result<SettingValue<'a>, Refused<'a>> },
+    UpdateTarget { rules: Rules, variables: Vec<Target> },
+    /// `SecRuleUpdateActionById ID ACTIONS`: none of them is a property.
+    UpdateAction { id: Id, actions: Vec<Action<'a>> },
+    /// Every other directive, a keyword and a value: its name as
+    /// [`setting::SETTINGS`] writes it, and the value (for a choice of
+    /// words, the word as it is there; empty for a directive without one).
+    Setting { name: &'static str, value: String },
 }
 
-/// What `SecRuleUpdateTargetBy...` selects rules by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UpdateBy {
-    Id,
-    Tag,
-    Msg,
-}
-
-/// A directive value, without the white space and the quotes around it.
-#[derive(Debug, Clone, Copy)]
-pub struct Value<'a> {
-    pub text: Text<'a>,
-    /// Whether it is written in double quotes.
-    pub quoted: bool,
-    /// The value as written, quotes included.
-    pub span: Span,
+/// The rules a `SecRuleUpdateTargetBy...` updates: the ones with this id,
+/// `tag` or `msg`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rules {
+    Id(Id),
+    Tag(String),
+    Msg(String),
 }
 
 /// A rule target: a variable, possibly excluded (`!`) or counted (`&`).
@@ -221,7 +221,7 @@ pub struct VarRef {
 /// A piece of a string that may contain `%{VAR}` macros.
 #[derive(Debug)]
 pub enum Piece<'a> {
-    Text(Text<'a>),
+    Text(Cow<'a, [u8]>),
     /// `%{VAR}`: the variable, and the macro as written.
     Macro {
         var: VarRef,
@@ -233,13 +233,10 @@ pub enum Piece<'a> {
 #[derive(Debug)]
 pub struct Operator<'a> {
     pub negated: bool,
-    /// The operator name without `@`; `None` for a bare parameter (a regex).
-    pub name: Option<&'a str>,
-    pub param: Vec<Piece<'a>>,
-    /// The operator as written (after `!`, without the quotes).
-    pub raw: Text<'a>,
-    pub quoted: bool,
-    /// The operator as written, `!` and quotes included.
+    /// (A parameter alone is a regular expression: `@rx`.)
+    pub name: OperatorName,
+    /// Empty for an operator without one.
+    pub param: MacroString<'a>,
     pub span: Span,
 }
 
@@ -250,39 +247,17 @@ pub struct Action<'a> {
     pub span: Span,
 }
 
-/// What an action is. The grammar reads the actions whose value holds
-/// macros or names a variable (`msg`, `logdata`, `setvar`, `initcol`, ...),
-/// so that their macros are in the tree. The value of every other action
-/// is left as written, a [`Plain`](ActionKind::Plain) text: `t:none`,
-/// `ctl:ruleRemoveTargetById=1;ARGS:a`, `phase:2`, `id:1`. Their syntax is
-/// each action's, which the reader of the tree knows (the engine reads
-/// them when it builds them).
-#[derive(Debug)]
-pub enum ActionKind<'a> {
-    /// `name` or `name:value`; `text` is the whole action as written.
-    Plain { name: &'a str, text: Text<'a> },
-    /// `msg:...`, `tag:...`, `logdata:...`, ...: a value with macros.
-    Macro { name: &'a str, value: Vec<Piece<'a>> },
-    /// `initcol:COLLECTION=VALUE`
-    InitCol { collection: &'a str, value: Vec<Piece<'a>> },
-    /// `setvar:[!]COLLECTION.KEY[=VALUE|=+VALUE|=-VALUE]`
-    SetVar { unset: bool, collection: &'a str, key: Vec<Piece<'a>>, op: Option<(SetVarOp, Vec<Piece<'a>>)> },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SetVarOp {
-    Set,
-    Add,
-    Subtract,
-}
-
-/// A directive read by [`statements`]: what it is,
-/// and where it is written (from its keyword to the end of its last line,
-/// without the line end).
+/// A directive, and where it is written.
 #[derive(Debug)]
 pub struct Statement<'a> {
     pub directive: Directive<'a>,
+    /// From its keyword to the end of its last line, without the line end.
+    /// The parts of a directive written in JSON all have the span of the
+    /// directive.
     pub span: Span,
+    /// What an error about the directive starts with: which one it is in
+    /// the list of a JSON document (`directives[3]: `). Empty in SecLang.
+    pub place: String,
 }
 
 /// A piece of a configuration: the offsets `start..end` in the bytes of the
@@ -296,8 +271,8 @@ pub struct Span {
 /// An error of a configuration: where it is, and what it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyntaxError {
-    /// From where the grammar stopped to the end of that line, or the part
-    /// of the directive that is refused.
+    /// From where the grammar stopped to the end of that line, or what is
+    /// refused.
     pub span: Span,
     pub kind: SyntaxErrorKind,
 }
@@ -432,7 +407,7 @@ fn statement_from_pair<'s>(
     };
     let at = At { source, base };
     let span = at.span(&inner);
-    (Some(directive(inner, at).map(|directive| Statement { directive, span })), end)
+    (Some(directive(inner, at).map(|directive| Statement { directive, span, place: String::new() })), end)
 }
 
 /// Where the spans of pairs are: relative to the offset `base` of the text
@@ -477,53 +452,103 @@ fn syntax_error(source: &Source<'_>, from: usize, e: &pest::error::Error<Rule>) 
 
 /// The directive of a statement.
 fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Directive<'s>> {
+    let span = at.span(&pair);
     let rule = pair.as_rule();
     let mut inner = pair.into_inner();
     Ok(match rule {
         Rule::sec_rule => {
             let variables = targets(inner.next().expect("variables"), at)?;
             let operator = operator(inner.next().expect("operator"), at)?;
-            let actions = inner.next().map(|a| actions(a, at)).transpose()?;
+            let actions = inner.next().map(|a| actions(a, at)).transpose()?.unwrap_or_default();
             Directive::Rule { variables, operator, actions }
         }
         Rule::sec_rule_script => {
             let path = value(inner.next().expect("path"), at);
-            let actions = inner.next().map(|a| actions(a, at)).transpose()?;
-            Directive::Script { path, actions }
-        }
-        Rule::sec_action | Rule::sec_default_action => {
-            let list = actions(inner.next().expect("actions"), at)?;
-            if rule == Rule::sec_action { Directive::Action(list) } else { Directive::DefaultAction(list) }
-        }
-        Rule::update_target => {
-            let by = match inner.next().expect("by").as_str().to_ascii_lowercase().as_str() {
-                "id" => UpdateBy::Id,
-                "tag" => UpdateBy::Tag,
-                "msg" => UpdateBy::Msg,
-                by => unreachable!("`update_by` is Id, Tag or Msg: {by}"),
+            if !path.quoted && !path.text.bytes().all(setting::is_path) {
+                return Err(refused(path.span, format!("Invalid input: {}", path.text)));
+            }
+            let Some(list) = inner.next() else {
+                return Err(refused(path.span, "SecRuleScript needs actions.".to_string()));
             };
+            Directive::Script { path: path.text, actions: actions(list, at)? }
+        }
+        Rule::sec_action => Directive::Action(actions(inner.next().expect("actions"), at)?),
+        Rule::sec_default_action => default_action(actions(inner.next().expect("actions"), at)?)
+            .map_err(|(action, message)| refused(action, message))?,
+        Rule::update_target => {
+            let by = inner.next().expect("by").as_str().to_ascii_lowercase();
             inner.next().expect("separator");
             let selector = value(inner.next().expect("selector"), at);
-            let variables = targets(inner.next().expect("variables"), at)?;
-            Directive::UpdateTarget { by, selector, variables }
+            let rules = match by.as_str() {
+                "id" => {
+                    let id = rule_id("SecRuleUpdateTargetById", &selector.text);
+                    Rules::Id(id.map_err(|message| refused(selector.span, message))?)
+                }
+                "tag" => Rules::Tag(selector.text),
+                "msg" => Rules::Msg(selector.text),
+                by => unreachable!("`update_by` is Id, Tag or Msg: {by}"),
+            };
+            Directive::UpdateTarget { rules, variables: targets(inner.next().expect("variables"), at)? }
         }
         Rule::update_action => {
             inner.next().expect("separator");
             let id = value(inner.next().expect("id"), at);
-            let actions = actions(inner.next().expect("actions"), at)?;
-            Directive::UpdateAction { id, actions }
+            let id = rule_id("SecRuleUpdateActionById", &id.text).map_err(|message| refused(id.span, message))?;
+            update_action(id, actions(inner.next().expect("actions"), at)?)
+                .map_err(|(action, message)| refused(action, message))?
         }
         Rule::setting => {
             let keyword = inner.next().expect("keyword").as_str();
             let rest = Text(inner.next().map_or("", |r| r.as_str()));
-            Directive::Setting { keyword, rest, value: setting::value(keyword, rest) }
+            let (name, value) = setting::read_line(keyword, rest).map_err(|message| refused(span, message))?;
+            Directive::Setting { name, value }
         }
         r => unreachable!("not a directive: {r:?}"),
     })
 }
 
+/// `SecDefaultAction`, or the action it cannot have and why: it takes the
+/// phase it is for, and no other property of a rule.
+fn default_action(actions: Vec<Action<'_>>) -> Result<Directive<'_>, (Span, String)> {
+    let property = |a: &Action<'_>| Some((a.span, a.kind.property().filter(|name| *name != "phase")?));
+    match actions.iter().find_map(property) {
+        Some((span, name)) => {
+            Err((span, format!("The action '{name}' is not suitable to be part of the SecDefaultActions")))
+        }
+        None => Ok(Directive::DefaultAction(actions)),
+    }
+}
+
+/// `SecRuleUpdateActionById`, or the action it cannot have and why. The
+/// properties make a rule what it is: a loaded rule cannot be given
+/// another.
+fn update_action(id: Id, actions: Vec<Action<'_>>) -> Result<Directive<'_>, (Span, String)> {
+    match actions.iter().find_map(|a| Some((a.span, a.kind.property()?))) {
+        Some((span, name)) => {
+            Err((span, format!("SecRuleUpdateActionById: the action `{name}' of a rule cannot be updated. ")))
+        }
+        None => Ok(Directive::UpdateAction { id, actions }),
+    }
+}
+
+/// The id of the rule that `directive` names.
+fn rule_id(directive: &str, input: &str) -> Result<Id, String> {
+    values::id(input).ok_or_else(|| {
+        format!("{directive}: failed to load:The input \"{input}\" does not seems to be a valid rule id.. ")
+    })
+}
+
+/// A directive value, without the white space and the quotes around it.
+struct Value {
+    text: String,
+    /// Whether it is written in double quotes.
+    quoted: bool,
+    /// The value as written, quotes included.
+    span: Span,
+}
+
 /// The value of a `value` or `update_value` pair.
-fn value<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Value<'s> {
+fn value(pair: Pair<'_, Rule>, at: At<'_, '_>) -> Value {
     let span = at.span(&pair);
     let inner = pair.into_inner().next().expect("a value");
     let quoted = inner.as_rule() == Rule::quoted;
@@ -531,7 +556,7 @@ fn value<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Value<'s> {
         Rule::quoted | Rule::single_quoted_word => inner.into_inner().next().map_or("", |t| t.as_str()),
         _ => inner.as_str(),
     };
-    Value { text: Text(text), quoted, span }
+    Value { text: Text(text).to_string_lossy().into_owned(), quoted, span }
 }
 
 fn targets(pair: Pair<'_, Rule>, at: At<'_, '_>) -> Res<Vec<Target>> {
@@ -586,7 +611,7 @@ fn pieces<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Vec<Piece<'s>>> {
             Rule::macro_ref => {
                 Piece::Macro { span: at.span(&p), var: var_ref(p.into_inner().next().expect("macro variable"), at)? }
             }
-            _ => Piece::Text(Text(p.as_str())),
+            _ => Piece::Text(Text(p.as_str()).bytes()),
         })
     };
     pair.into_inner().map(piece).collect()
@@ -594,24 +619,31 @@ fn pieces<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Vec<Piece<'s>>> {
 
 fn operator<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Operator<'s>> {
     let span = at.span(&pair);
-    let mut op = Operator { negated: false, name: None, param: Vec::new(), raw: Text(""), quoted: false, span };
-    for p in pair.into_inner() {
+    let mut inner = pair.into_inner().peekable();
+    let negated = inner.next_if(|p| p.as_rule() == Rule::negated).is_some();
+    let written = inner.next().expect("an operator");
+    let quoted = written.as_rule() == Rule::op_raw_q;
+    let text = Text(written.as_str());
+    let (mut name, mut param) = (None, Vec::new());
+    for p in written.into_inner() {
         match p.as_rule() {
-            Rule::negated => op.negated = true,
-            Rule::op_raw_q | Rule::op_raw_s => {
-                op.quoted = p.as_rule() == Rule::op_raw_q;
-                op.raw = Text(p.as_str());
-                for q in p.into_inner() {
-                    match q.as_rule() {
-                        Rule::op_name => op.name = Some(q.into_inner().next().expect("operator name").as_str()),
-                        _ => op.param = pieces(q, at)?,
-                    }
-                }
-            }
-            r => unreachable!("not part of an operator: {r:?}"),
+            Rule::op_name => name = Some(p.into_inner().next().expect("operator name").as_str()),
+            _ => param = pieces(p, at)?,
         }
     }
-    Ok(op)
+    let read = match name {
+        Some(name) => operator::read(name, param, quoted),
+        // A regular expression alone.
+        None if param.is_empty() => Err("Expecting an operator or a regular expression.".to_string()),
+        // `"@lt' 3"`: the name of an operator, followed by something else
+        // than a space.
+        None if text.0.strip_prefix('@').is_some_and(|name| name.starts_with(|c: char| c.is_ascii_alphabetic())) => {
+            Err(format!("Unknown operator: {}", text.to_string_lossy()))
+        }
+        None => Ok((OperatorName::Rx, param)),
+    };
+    let (name, param) = read.map_err(|message| refused(span, message))?;
+    Ok(Operator { negated, name, param, span })
 }
 
 fn actions<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Vec<Action<'s>>> {
@@ -623,52 +655,51 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Action<'s>> {
     let kind = match pair.as_rule() {
         Rule::plain_action => {
             let name = pair.clone().into_inner().next().expect("an action name").as_str();
-            ActionKind::Plain { name, text: Text(pair.as_str()) }
+            action::plain(name, &Text(pair.as_str()).to_string_lossy())
         }
         Rule::macro_action => {
             let mut inner = pair.into_inner();
             let name = inner.next().expect("an action name").as_str();
-            ActionKind::Macro { name, value: inner.next().map(|v| pieces(v, at)).transpose()?.unwrap_or_default() }
+            let value = inner.next().map(|v| pieces(v, at)).transpose()?.unwrap_or_default();
+            Ok(action::with_macros(name).expect("a name of the grammar's `macro_name`")(value))
         }
         Rule::initcol => {
             let mut inner = pair.into_inner();
             inner.next().expect("initcol:");
             let collection = inner.next().expect("a collection").as_str();
-            ActionKind::InitCol {
-                collection,
-                value: inner.next().map(|v| pieces(v, at)).transpose()?.unwrap_or_default(),
-            }
+            let key = inner.next().map(|v| pieces(v, at)).transpose()?.unwrap_or_default();
+            action::initcol(collection, key)
         }
-        Rule::setvar => {
-            let body = pair.into_inner().next().expect("setvar body");
-            let mut unset = false;
-            let mut collection = "";
-            let mut key = Vec::new();
-            let mut op_kind = None;
-            let mut op_value = Vec::new();
-            for p in body.into_inner() {
-                match p.as_rule() {
-                    Rule::unset => unset = true,
-                    Rule::setvar_target | Rule::setvar_target_q => {
-                        let mut t = p.into_inner();
-                        collection = t.next().expect("a collection").as_str();
-                        key = pieces(t.next().expect("a key"), at)?;
-                    }
-                    Rule::setvar_op => {
-                        op_kind = Some(match p.as_str() {
-                            "=+" => SetVarOp::Add,
-                            "=-" => SetVarOp::Subtract,
-                            _ => SetVarOp::Set,
-                        })
-                    }
-                    _ => op_value = pieces(p, at)?,
-                }
-            }
-            ActionKind::SetVar { unset, collection, key, op: op_kind.map(|o| (o, op_value)) }
-        }
+        Rule::setvar => setvar(pair.into_inner().next().expect("setvar body"), at)?,
         r => unreachable!("not an action: {r:?}"),
     };
-    Ok(Action { kind, span })
+    match kind {
+        Ok(kind) => Ok(Action { kind, span }),
+        Err(message) => Err(refused(span, message)),
+    }
+}
+
+/// The action of a `setvar_body` or `setvar_body_q` pair, or why it is not
+/// one.
+fn setvar<'s>(body: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Result<ActionKind<'s>, String>> {
+    let mut parts = body.into_inner().peekable();
+    let unset = parts.next_if(|p| p.as_rule() == Rule::unset).is_some();
+    let mut target = parts.next().expect("a target").into_inner();
+    let collection = target.next().expect("a collection").as_str();
+    let key = pieces(target.next().expect("a key"), at)?;
+    let change = match (parts.next(), parts.next()) {
+        (Some(op), Some(value)) => {
+            let value = pieces(value, at)?;
+            match op.as_str() {
+                "=+" => SetVar::Add(value),
+                "=-" => SetVar::Subtract(value),
+                _ => SetVar::Set(value),
+            }
+        }
+        _ if unset => SetVar::Unset,
+        _ => SetVar::One,
+    };
+    Ok(action::setvar(collection, key, change))
 }
 
 #[cfg(test)]
@@ -694,6 +725,7 @@ mod tests {
                     let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
                     let column = at - before.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1) + 1;
                     assert_eq!(source.position(at), Position { line, column }, "{file:x?} at {at}");
+                    assert_eq!(source.offset(Position { line, column }), at, "{file:x?} at {at}");
                 }
             }
         }

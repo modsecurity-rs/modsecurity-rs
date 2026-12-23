@@ -301,7 +301,7 @@ code keeps it.
   configuration error. *Why:* approved by the owner; an id is an integer,
   and a typo in one is better reported than guessed. No test of the
   original ModSecurity depends on it. Regression tests:
-  `rule::id::tests::written_ids`, `parser::tests::numbers_beyond_the_int_range`,
+  `modsecurity_seclang::values::tests::an_id`, `parser::tests::numbers_beyond_the_int_range`,
   `parser::settings::unicode_map_tests::code_page`.
 - **An unknown phase is a configuration error.** *C++:* `phase:` takes a
   number or one of `request`, `response`, `logging`; any other word
@@ -312,15 +312,15 @@ code keeps it.
   *Here:* `phase:` takes exactly `0` to `5` or one of the three names
   (in any case); anything else is refused with "Unknown phase". *Why:* a
   typing mistake should not silently switch a rule off. Regression test:
-  `rule::property::tests::phases`.
+  `modsecurity_seclang::values::tests::phases`.
 - **The numbers of `status`, `severity`, `accuracy`, `maturity` and
   `skip` are decimal digits.** *C++:* each is read with `std::stoi`: the
   longest numeric prefix, with an optional sign (`severity:2x` is 2,
   `skip:+3` is 3, `status:-1` is accepted), as an `int` (a number beyond
   it is refused: `skip:18446744073709551617` "is not a number"). *Here:* decimal
   digits only, and the value has to fit its type: `status` up to 65535,
-  `severity`, `accuracy` and `maturity` up to 255. Regression tests: the
-  tests of each action, and `parser::tests::numbers_beyond_the_int_range`.
+  `severity`, `accuracy` and `maturity` up to 255. Regression tests:
+  `modsecurity_seclang::action::tests::values_an_action_takes` and `parser::tests::numbers_beyond_the_int_range`.
 - **`ctl:ruleRemoveById` and `ctl:ruleRemoveTargetById` take ids as
   rules have them.** *C++:* these two actions keep 32 bit ids, read as
   far as the digits go: `ctl:ruleRemoveById=12abc` is rule 12, and a
@@ -328,7 +328,7 @@ code keeps it.
   by a `ctl:` action. *Here:* an id is a decimal integer as in the `id`
   action, and the list of `ctl:ruleRemoveById` is read by the code that
   reads `SecRuleRemoveById`'s. Regression tests:
-  `rule::id::tests::lists`, `parser::tests::numbers_beyond_the_int_range`.
+  `modsecurity_seclang::values::tests::lists_of_ids`, `parser::tests::numbers_beyond_the_int_range`.
 - **`SecRuleRemoveById` reads ids and ranges as numbers.** *C++:*
   - the bounds of a range are compared as text, so `SecRuleRemoveById
     5-10` is refused ("Invalid range") and `10-5` is accepted (and
@@ -341,8 +341,8 @@ code keeps it.
   needs `first <= last`; a rule is removed by its own id only. A list
   with an invalid item is refused as a whole. The tests of the original
   ModSecurity pass. Regression tests:
-  `rules_set::exceptions::tests::remove_by_id_reads_ids_and_ranges`,
-  `rule::id::tests::lists`.
+  `rules_set::exceptions::tests::removed_ids`,
+  `modsecurity_seclang::values::tests::lists_of_ids`.
 - **More numbers of a configuration read as digits.** *C++* reads these
   with C functions that stop at the first character that is not a digit
   and keep what they have:
@@ -1544,9 +1544,11 @@ code keeps it.
   a URI scheme (RFC 3986), a `:` and something after it is accepted; a
   value without a scheme is refused with the same message ("XMLS: Missing
   xmlns href for prefix"), as the regression case `action-xmlns.json`
-  expects. *Why:* a namespace name is any URI, and a rule could not select
+  expects. A URI whose quote is not closed (`xmlns:p='http://x`) is
+  refused too; until 2026-12-23 it was taken without its last character,
+  so the rule never matched the namespace meant. *Why:* a namespace name is any URI, and a rule could not select
   nodes of a document that declares such a namespace (upstream #2358).
-  Regression test: `actions::xmlns::tests::any_uri_is_a_namespace`,
+  Regression test: `modsecurity_seclang::action::tests::namespaces`,
   `a_rule_with_a_urn_namespace_loads`,
   `engine_tests::transaction::body::xml::xpath_with_a_urn_namespace`.
 - **`setenv` does not change the environment of the process.** *C++:*
@@ -3482,8 +3484,8 @@ Directives, variables, operators and transformations that the C++ library does n
   C:\dir\` does not load, `@streq %{name}` loads and never matches). See
   `docs/json-configuration.md`. Tests:
   `crates/modsecurity/tests/json_configuration.rs`, and
-  `parser::tests::json::json_builds_what_seclang_builds` (the directives
-  of CRS and of the regression tests build the same from JSON).
+  `crates/modsecurity-seclang/tests/json.rs` (the directives of CRS and of
+  the regression tests are read the same from JSON).
 - **`t:lua:script.lua`** (new, not in C++): a rule can name a Lua script as
   a transformation; `main(value)` returns the new value. C++ refuses the
   action ("Expecting an action"). See `docs/lua-transformation.md`.

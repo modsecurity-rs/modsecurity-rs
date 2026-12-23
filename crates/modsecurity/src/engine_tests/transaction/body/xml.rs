@@ -21,7 +21,7 @@ fn xml<'a>(ms: &'a ModSecurity, rules: &'a crate::rules_set::Rules, body: &[u8])
 fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<String> {
     let mut actions: Vec<RuleAction> = Vec::new();
     if let Some((scope, href)) = ns {
-        let x = XmlNs::new(&format!("{scope}={href}")).unwrap();
+        let x = XmlNs { prefix: scope.to_string(), uri: href.to_string() };
         actions.push(RuleAction::from(x));
     }
     let rule = crate::test_support::rule(actions);

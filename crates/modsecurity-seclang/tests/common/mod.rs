@@ -1,7 +1,7 @@
 //! What the syntax tests share: the rendering of the syntax tree
 //! (`render.rs`), and the configurations they read.
 
-#![allow(dead_code)] // Each test file uses a part.
+#![allow(dead_code, unused_imports)] // Each test file uses a part.
 
 mod render;
 

@@ -10,7 +10,6 @@ mod sec_rule;
 
 use std::sync::Arc;
 
-use crate::actions::disruptive::allow::AllowType;
 use crate::rule::Rule;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_transformations::Buffers;
@@ -27,7 +26,7 @@ pub(crate) struct EvalState<'a> {
     pub(crate) marker: Option<Arc<str>>,
     /// Set by a matching `allow` action, until the rules it covers are
     /// skipped.
-    pub(crate) allow_type: Option<AllowType>,
+    pub(crate) allow_type: Option<modsecurity_seclang::values::Allow>,
     /// Chain ancestors of the rule being evaluated, innermost last (a
     /// rule has no pointer to its parent).
     pub(crate) chained_rule_parents: Vec<&'a Rule>,

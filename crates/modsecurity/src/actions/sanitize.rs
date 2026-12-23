@@ -20,7 +20,6 @@
 use crate::actions::action::Action;
 use crate::actions::context::ActionContext;
 use crate::transaction::{Extent, Place};
-use crate::utils::string::parse_digits;
 
 /// What a `sanitize*` action hides.
 #[derive(Debug)]
@@ -75,12 +74,6 @@ impl Sanitize {
     pub(crate) fn keeps_matched_bytes(&self) -> bool {
         matches!(self.hides, Hides::MatchedBytes { .. })
     }
-}
-
-/// The `start/end` of `sanitizeMatchedBytes`: two numbers.
-pub(crate) fn keep_counts(payload: &str) -> Option<(usize, usize)> {
-    let (start, end) = payload.split_once('/')?;
-    Some((parse_digits(start)?, parse_digits(end)?))
 }
 
 impl Action for Sanitize {

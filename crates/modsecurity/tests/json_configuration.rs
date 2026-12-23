@@ -460,7 +460,7 @@ fn errors_say_where() {
     );
     in_directive(
         with_chain(json!({"variables": [{"name": "ARGS"}], "operator": {"name": "rx", "value": "("}})),
-        "chain: chain: operator: Invalid regular expression: (",
+        "chain: chain: Invalid regular expression: (",
     );
     in_directive(
         with_chain(

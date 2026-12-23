@@ -756,7 +756,6 @@ name = "modsecurity"
 version = "3.0.18"
 dependencies = [
  "base64",
- "bitflags",
  "hmac",
  "itoa",
  "jiff",
@@ -773,8 +772,6 @@ dependencies = [
  "nix",
  "rand",
  "rustix",
- "serde",
- "serde_json",
  "sha1",
  "sha2",
 ]
@@ -853,6 +850,7 @@ dependencies = [
  "memchr",
  "modsecurity-codec",
  "modsecurity-native",
+ "modsecurity-seclang",
  "modsecurity-types",
  "prefix-trie",
 ]
@@ -861,9 +859,13 @@ dependencies = [
 name = "modsecurity-seclang"
 version = "3.0.18"
 dependencies = [
+ "bitflags",
  "memchr",
+ "modsecurity-transformations",
  "pest",
  "pest_derive",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

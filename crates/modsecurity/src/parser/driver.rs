@@ -1,13 +1,11 @@
-//! The driver loads configurations, written in SecLang (`build.rs`) or in
-//! JSON (`json.rs`), into a rule set of their own: the configuration
+//! The driver loads configurations, written in SecLang or in JSON, into a rule set of their own: the configuration
 //! properties and the rules of every phase.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::parser::build::load_with;
-use crate::parser::json;
+use crate::parser::build::{is_json, load_json, load_with};
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule};
 use crate::rules_set::RulesBuilder;
@@ -119,8 +117,7 @@ impl Driver {
         }
         self.open_files.push(file);
         let name = self.add_filename(path.to_string_lossy().into_owned());
-        let loaded =
-            if json::is_json(path) { json::load(self, &data, name) } else { load_with(self, &data, name, true) };
+        let loaded = if is_json(path) { load_json(self, &data, name) } else { load_with(self, &data, name, true) };
         self.open_files.pop();
         loaded.map_err(FileError::Refused)
     }
@@ -158,7 +155,7 @@ impl Driver {
     /// names its origin in the messages.
     pub(crate) fn parse_json(&mut self, rules: &[u8], reference: &str) -> Res<()> {
         let file = self.add_reference(reference);
-        json::load(self, rules, file)
+        load_json(self, rules, file)
     }
 
     /// Records the name of rules that are not read from a file: where

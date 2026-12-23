@@ -7,9 +7,10 @@
 // place) and may fail first.
 //
 // The grammar describes the shape of directives, variables, operators and
-// actions. What a name means (which directive, action or operator, and the
-// values it accepts) is decided when the engine applies the directive
-// (`src/parser/build.rs`).
+// actions. Which names there are and the values they take is in
+// `setting.rs`, `variable.rs`, `operator.rs` and `action.rs`, which read
+// the texts the grammar found (the JSON form of a configuration is read
+// with them too).
 //
 // There is no implicit whitespace: every rule says where separators go.
 

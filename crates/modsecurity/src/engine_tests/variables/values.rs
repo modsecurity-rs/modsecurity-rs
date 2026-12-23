@@ -157,11 +157,11 @@ fn persistent_collections_are_compartmentalised() {
 fn rule_variable_walks_the_chain() {
     let ms = ModSecurity::new();
     let rules = RulesBuilder::new();
-    use crate::actions::seclang::RuleActions;
-    use crate::rule::RuleProperty;
-    let properties = vec![RuleProperty::Id(10), RuleProperty::Rev("3".to_string())];
-    let mut parent = Rule::new(RuleActions { properties, ..Default::default() }, "f", 1, RuleKind::SecAction);
-    let sev = crate::actions::severity::Severity::new("2").unwrap();
+    use crate::rule::{Metadata, RuleActions};
+    let metadata = Metadata { rev: "3".to_string(), ..Default::default() };
+    let actions = RuleActions { id: Some(10), metadata, ..Default::default() };
+    let mut parent = Rule::new(actions, "f", 1, RuleKind::SecAction);
+    let sev = crate::actions::severity::Severity(2);
     let actions = vec![crate::actions::rule_action::RuleAction::Severity(sev)];
     let child = Rule::new(RuleActions { actions, ..Default::default() }, "f", 2, RuleKind::SecAction);
     parent.chain_to(child);

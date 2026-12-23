@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use crate::actions::ctl::Change;
-use crate::actions::disruptive::allow::AllowType;
 use crate::actions::set_identifier::Identifier;
 use crate::collection::Persistent;
 use crate::intervention::InterventionLog;
 use crate::rule::Rule;
 use crate::rule::message::RuleMessage;
+use crate::rules_set::properties::parse_xml_into_args;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::{BodyProcessor, Extent, Place, Transaction};
+use modsecurity_seclang::{Ctl, values};
 
 /// What an action may do while it runs: write to the debug log, expand
 /// its text, fill in the rule message, decide the intervention, steer
@@ -187,30 +187,30 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     }
 
     /// `allow`.
-    pub fn allow(&mut self, allow_type: AllowType) {
-        self.t.eval.allow_type = Some(allow_type);
+    pub fn allow(&mut self, allow: values::Allow) {
+        self.t.eval.allow_type = Some(allow);
     }
 
     // --- ctl: ------------------------------------------------------------
 
     /// Makes `change` for the rest of the transaction.
-    pub fn change(&mut self, change: &Change) {
+    pub fn change(&mut self, change: &Ctl) {
         let ctl = &mut self.t.ctl;
         match change {
-            Change::RuleEngine(state) => ctl.rule_engine = Some(*state),
-            Change::AuditEngine(status) => ctl.audit_engine = Some(*status),
-            Change::AuditLogParts(change, parts) => ctl.audit_log_modifier.push((*change, *parts)),
-            Change::ParseXmlIntoArgs(value) => ctl.parse_xml_into_args = Some(*value),
-            Change::RequestBodyAccess(access) => ctl.request_body_access = Some(*access),
-            Change::RequestBodyProcessor(processor) => self.set_request_body_processor(*processor),
-            Change::ForceRequestBodyVariable => {}
-            Change::RemoveById(ids) => ctl.rule_remove_by_id.extend_from_slice(ids),
-            Change::RemoveByTag(tag) => ctl.rule_remove_by_tag.push(tag.clone()),
-            Change::RemoveTargetById(id, target) => ctl.rule_remove_target_by_id.push((*id, target.clone())),
-            Change::RemoveTargetByTag(tag, target) => {
+            Ctl::RuleEngine(state) => ctl.rule_engine = Some(*state),
+            Ctl::AuditEngine(status) => ctl.audit_engine = Some(*status),
+            Ctl::AuditLogParts(change, parts) => ctl.audit_log_modifier.push((*change, *parts)),
+            Ctl::ParseXmlIntoArgs(value) => ctl.parse_xml_into_args = Some(parse_xml_into_args(*value)),
+            Ctl::RequestBodyAccess(access) => ctl.request_body_access = Some(*access),
+            Ctl::RequestBodyProcessor(processor) => self.set_request_body_processor(*processor),
+            Ctl::ForceRequestBodyVariable => {}
+            Ctl::RemoveById(ids) => ctl.rule_remove_by_id.extend_from_slice(ids),
+            Ctl::RemoveByTag(tag) => ctl.rule_remove_by_tag.push(tag.clone()),
+            Ctl::RemoveTargetById(id, target) => ctl.rule_remove_target_by_id.push((*id, target.clone())),
+            Ctl::RemoveTargetByTag(tag, target) => {
                 ctl.rule_remove_target_by_tag.push((tag.clone(), target.clone()));
             }
-            Change::RemoveScoreById(ids) => ctl.score_remove_by_id.extend_from_slice(ids),
+            Ctl::RemoveScoreById(ids) => ctl.score_remove_by_id.extend_from_slice(ids),
         }
     }
 
@@ -218,12 +218,14 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     /// set to its name. JSON and XML are chosen over what the
     /// `Content-Type` says; `URLENCODED` only replaces what it says, so it
     /// does not undo a JSON or XML chosen before (as in C++).
-    fn set_request_body_processor(&mut self, processor: BodyProcessor) {
+    fn set_request_body_processor(&mut self, processor: values::BodyProcessor) {
         let body = &mut self.t.body;
-        match processor {
-            BodyProcessor::Json | BodyProcessor::Xml => body.chosen = Some(processor),
-            BodyProcessor::UrlEncoded | BodyProcessor::Multipart => body.from_content_type = Some(processor),
-        }
+        let (processor, choice) = match processor {
+            values::BodyProcessor::Json => (BodyProcessor::Json, &mut body.chosen),
+            values::BodyProcessor::Xml => (BodyProcessor::Xml, &mut body.chosen),
+            values::BodyProcessor::UrlEncoded => (BodyProcessor::UrlEncoded, &mut body.from_content_type),
+        };
+        *choice = Some(processor);
         let offset = self.t.vars.offset;
         self.t.vars.reqbody_processor.set(processor.name().as_bytes(), offset);
     }

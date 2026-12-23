@@ -8,11 +8,10 @@
 //! forms ([`Form::Value`]), each a [`Pattern`] (how the value is written,
 //! and where the value is in it) and the [`Quotes`] around the value that
 //! are not part of it. The form with the longest match is read (the first
-//! one among those of the same length). The syntax tree has the value
-//! read ([`SettingValue`]), or why the rest of the line is not one
-//! ([`Refused`]).
+//! one among those of the same length).
 
 use crate::Text;
+use crate::values::Parts;
 use Class::*;
 use Pattern::*;
 use Quotes::*;
@@ -147,62 +146,36 @@ pub const SETTINGS: &[(&str, Form)] = &[
     ("SecStreamOutBodyInspection", NOTHING),
 ];
 
-/// The form of the setting directive `keyword` (in any case).
-pub fn form(keyword: &str) -> Option<Form> {
-    SETTINGS.iter().find(|(k, _)| k.eq_ignore_ascii_case(keyword)).map(|&(_, f)| f)
+/// The setting directive `keyword` (in any case): its name, and how its
+/// value is written.
+pub(crate) fn find(keyword: &str) -> Option<(&'static str, Form)> {
+    SETTINGS.iter().find(|(name, _)| name.eq_ignore_ascii_case(keyword)).copied()
 }
 
-/// The value of a setting directive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingValue<'a> {
-    /// A value, written in the form `form` (an index in the directive's
-    /// [`Form::Value`]).
-    Text { text: Text<'a>, form: usize },
-    /// One of the directive's [`Form::Words`], as the table writes it; the
-    /// empty word for a directive without a value.
-    Word(&'static str),
-}
-
-/// Why the rest of a setting's line is not its value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refused<'a> {
-    /// The keyword is not a setting directive.
-    Unknown,
-    /// It is not a value the directive takes: the text, without the
-    /// whitespace before it.
-    NotAValue(Text<'a>),
-    /// There is something after the value other than whitespace and a
-    /// comment: that text.
-    Trailing(Text<'a>),
-}
-
-/// The value of the setting directive `keyword`, from the `rest` of its
-/// line.
-pub(crate) fn value<'a>(keyword: &str, rest: Text<'a>) -> Result<SettingValue<'a>, Refused<'a>> {
+/// The name and the value of the setting directive `keyword`, from the
+/// `rest` of its line, or the message of the error.
+pub(crate) fn read_line(keyword: &str, rest: Text<'_>) -> Result<(&'static str, String), String> {
     // The text is one `char` per byte of the file, and what tells the
     // parts of a value apart is ASCII: the byte offsets below are those of
     // the text, at the boundaries of its chars.
-    let text = |r: std::ops::Range<usize>| Text(&rest.0[r]);
-    let bytes = rest.0.as_bytes();
-    let refused = |r: RefusedAt| match r {
-        RefusedAt::NotAValue(r) => Refused::NotAValue(text(r)),
-        RefusedAt::Trailing(r) => Refused::Trailing(text(r)),
+    let text = |r: std::ops::Range<usize>| Text(&rest.0[r]).to_string_lossy();
+    let Some((name, form)) = find(keyword) else {
+        return Err(format!("Invalid input: {keyword}{}", rest.to_string_lossy()));
     };
-    match form(keyword).ok_or(Refused::Unknown)? {
-        Form::Value(forms) => read(bytes, forms).map(|(r, form)| SettingValue::Text { text: text(r), form }),
-        Form::Words(words) => word(bytes, words).map(SettingValue::Word),
+    let value = match form {
+        Form::Value(forms) => read(rest.0.as_bytes(), forms).map(|(r, _)| text(r).into_owned()),
+        Form::Words(words) => word(rest.0.as_bytes(), words).map(str::to_string),
+    };
+    match value {
+        Ok(value) => Ok((name, value)),
+        Err(RefusedAt::NotAValue(r)) => Err(format!("Invalid value for {keyword}: {}", text(r))),
+        Err(RefusedAt::Trailing(r)) => Err(format!("Invalid input: {}", text(r))),
     }
-    .map_err(refused)
-}
-
-/// Whether `c` is the letter of an audit log part.
-fn is_audit_part(c: u8) -> bool {
-    b"ABCDEFGHJKIZ".contains(&c)
 }
 
 /// Whether `c` may appear in an unquoted path (`SecRuleScript`, and the
 /// directives with a path value).
-pub fn is_path(c: u8) -> bool {
+pub(crate) fn is_path(c: u8) -> bool {
     c.is_ascii_alphanumeric() || b"_/.*: \\()-".contains(&c)
 }
 
@@ -217,7 +190,7 @@ pub enum Class {
     FreeTextNewLine,
     /// A word: `[^, \t"\n\r]+`.
     Word,
-    /// Audit log part letters (`ABCDEFGHJKIZ`).
+    /// The letters of parts of the audit log ([`Parts`]).
     AuditParts,
     /// Any byte but a quote. Between quotes ([`Pattern::SepQuoted`]) it is
     /// `([^"]|([^\\]\\"))+`: a quote after a backslash is part of the text.
@@ -231,7 +204,7 @@ impl Class {
             Class::Path => is_path(c),
             Class::FreeTextNewLine => !matches!(c, b'"' | b'|' | b'\n'),
             Class::Word => !matches!(c, b',' | b' ' | b'\t' | b'"' | b'\n' | b'\r'),
-            Class::AuditParts => is_audit_part(c),
+            Class::AuditParts => Parts::is_letter(c),
             Class::FreeText => c != b'"',
         }
     }
@@ -271,11 +244,15 @@ pub enum Quotes {
     DoubleAndSingle,
 }
 
-/// Why the rest of a line is not the value of its directive: where the
-/// text of [`Refused`] is in it.
+/// Why the rest of a line is not the value of its directive, with the part
+/// of it that is not.
 #[derive(Debug, PartialEq, Eq)]
 enum RefusedAt {
+    /// It is not a value the directive takes: the text, without the white
+    /// space before it.
     NotAValue(std::ops::Range<usize>),
+    /// There is something after the value other than white space and a
+    /// comment: that text.
     Trailing(std::ops::Range<usize>),
 }
 
@@ -463,27 +440,22 @@ mod tests {
     #[test]
     fn the_text_reads_as_the_bytes() {
         let alphabet = [b' ', b'\t', b'"', b'\'', b'#', b'1', b'A', b'/', 0xe9, 0xff];
-        let as_bytes = |r: Result<SettingValue<'_>, Refused<'_>>| match r {
-            Ok(SettingValue::Text { text, form }) => Ok((text.bytes().into_owned(), form)),
-            Ok(SettingValue::Word(w)) => Ok((w.as_bytes().to_vec(), 0)),
-            Err(Refused::NotAValue(t)) => Err((0, t.bytes().into_owned())),
-            Err(Refused::Trailing(t)) => Err((1, t.bytes().into_owned())),
-            Err(Refused::Unknown) => unreachable!(),
-        };
+        let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         for len in 0..=4u32 {
             for n in 0..alphabet.len().pow(len) {
                 let rest: Vec<u8> = (0..len).map(|i| alphabet[n / alphabet.len().pow(i) % alphabet.len()]).collect();
                 let text: String = rest.iter().map(|&b| char::from(b)).collect();
                 for &(keyword, form) in SETTINGS {
                     let from_bytes = match form {
-                        Form::Value(forms) => read(&rest, forms).map(|(r, form)| (rest[r].to_vec(), form)),
-                        Form::Words(words) => super::word(&rest, words).map(|w| (w.as_bytes().to_vec(), 0)),
+                        Form::Value(forms) => read(&rest, forms).map(|(r, _)| lossy(&rest[r])),
+                        Form::Words(words) => super::word(&rest, words).map(str::to_string),
                     }
                     .map_err(|e| match e {
-                        RefusedAt::NotAValue(r) => (0, rest[r].to_vec()),
-                        RefusedAt::Trailing(r) => (1, rest[r].to_vec()),
+                        RefusedAt::NotAValue(r) => format!("Invalid value for {keyword}: {}", lossy(&rest[r])),
+                        RefusedAt::Trailing(r) => format!("Invalid input: {}", lossy(&rest[r])),
                     });
-                    assert_eq!(as_bytes(super::value(keyword, Text(&text))), from_bytes, "{keyword} {rest:x?}");
+                    let from_text = read_line(keyword, Text(&text)).map(|(_, value)| value);
+                    assert_eq!(from_text, from_bytes, "{keyword} {rest:x?}");
                 }
             }
         }
@@ -560,7 +532,7 @@ mod tests {
     /// text after a separator is not lost.
     #[test]
     fn an_argument_separator() {
-        let Some(Form::Value(separator)) = form("SecArgumentSeparator") else { panic!("a value") };
+        let Some((_, Form::Value(separator))) = find("SecArgumentSeparator") else { panic!("a value") };
         for written in [" ;", " ; ", " ;\t", " \";\"", " \";\" ", " ';'", " ';' "] {
             assert_eq!(value(written, separator).map(|(v, _)| v), Ok(";".to_string()), "{written:?}");
         }

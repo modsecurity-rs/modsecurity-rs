@@ -6,9 +6,8 @@ use std::borrow::Cow;
 
 use modsecurity_native::regex::MatchError;
 pub use modsecurity_operators::Param;
-use modsecurity_operators::{
-    Build, Context, EngineOperator, OperatorSpec, ResourceLookup, Resources, SecLangOperator, seclang_operator,
-};
+use modsecurity_operators::{Context, ResourceLookup, Resources};
+use modsecurity_seclang::OperatorName;
 
 use crate::operators::inspect_file::InspectFile;
 use crate::rule::Rule;
@@ -180,27 +179,30 @@ impl RuleOperator {
 }
 
 /// Builds the operator named `op` (case insensitive, without the `@`)
-/// with a literal parameter, compiling or loading what the parameter
-/// names; `file` is the configuration file of the rule. `None` when there
-/// is no such operator, `Some(Err(message))` when it cannot be built.
+/// with a literal parameter, for the tests; `file` is the configuration
+/// file of the rule. `None` when there is no such operator,
+/// `Some(Err(message))` when it cannot be built. It has `noMatch` too, of
+/// the unit suite.
 pub fn instantiate(op: &str, param_str: &str, file: &str) -> Option<Result<Operator, String>> {
-    if let Some(SecLangOperator::Supported(op)) = seclang_operator(op) {
+    if let Some(op) = OperatorName::from_name(op) {
         return Some(build(op, &RunTimeString::from_text(param_str), file));
     }
-    // `noMatch`, of the unit suite.
     let built = modsecurity_operators::instantiate(op, Param::from_text(param_str), file, &EngineResources)?;
     Some(built.map(Operator::Matcher))
 }
 
-/// Builds the operator `op` of a rule of the configuration file `file`,
-/// with the parameter `param`.
-pub(crate) fn build(op: &OperatorSpec, param: &RunTimeString, file: &str) -> Result<Operator, String> {
+/// Builds the operator `op` of a rule of the configuration file `file`
+/// with the parameter `param`, compiling or loading what the parameter
+/// names.
+pub(crate) fn build(op: OperatorName, param: &RunTimeString, file: &str) -> Result<Operator, String> {
     let param = Param::new(param.text().into_owned(), param.contains_macro());
-    match op.build {
-        Build::Operator(build) => build(param, file, &EngineResources).map(Operator::Matcher),
-        Build::Engine(EngineOperator::InspectFile) => InspectFile::new(param, file).map(Operator::InspectFile),
-        // Without a parameter (the parser refuses one).
-        Build::Engine(EngineOperator::VerifyChallenge) => Ok(Operator::VerifyChallenge),
+    match op {
+        OperatorName::InspectFile => InspectFile::new(param, file).map(Operator::InspectFile),
+        OperatorName::VerifyChallenge => Ok(Operator::VerifyChallenge),
+        op => {
+            let built = modsecurity_operators::build(op, param, file, &EngineResources);
+            built.expect("the other operators are of that crate").map(Operator::Matcher)
+        }
     }
 }
 

@@ -18,6 +18,8 @@ use crate::rules_set::exceptions::RulesExceptions;
 use crate::utils::system::io_reason;
 pub use modsecurity_body::xml::ParseXmlIntoArgs;
 use modsecurity_operators::geo_lookup::GeoDb;
+pub use modsecurity_seclang::values::RuleEngine;
+use modsecurity_seclang::values::XmlIntoArgs;
 
 /// The number of a numeric directive (`SecRequestBodyLimit 131072`):
 /// decimal digits that fit `T`.
@@ -70,16 +72,14 @@ impl ConfigUnicodeMap {
     }
 }
 
-/// The state of the rule engine (`SecRuleEngine`, `ctl:ruleEngine`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuleEngine {
-    /// `Off`: rules are not evaluated.
-    Disabled,
-    /// `On`: rules are evaluated and their disruptive actions take effect.
-    Enabled,
-    /// `DetectionOnly`: rules are evaluated, but no disruptive action takes
-    /// effect.
-    DetectionOnly,
+/// What `SecParseXmlIntoArgs` and `ctl:parseXmlIntoArgs` say to do with
+/// an XML body.
+pub(crate) fn parse_xml_into_args(value: XmlIntoArgs) -> ParseXmlIntoArgs {
+    match value {
+        XmlIntoArgs::On => ParseXmlIntoArgs::On,
+        XmlIntoArgs::Off => ParseXmlIntoArgs::Off,
+        XmlIntoArgs::OnlyArgs => ParseXmlIntoArgs::OnlyArgs,
+    }
 }
 
 /// What to do with a request or response body over its limit

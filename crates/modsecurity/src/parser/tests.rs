@@ -12,8 +12,6 @@ use crate::parser::driver::Driver;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-mod json;
-
 /// What a parser built from a configuration.
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {

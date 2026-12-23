@@ -99,7 +99,8 @@ fn xml_rules(t: &mut Transaction<'_>, lines: &[String]) {
         let mut acts: Vec<crate::actions::rule_action::RuleAction> = Vec::new();
         for a in actions.split(',') {
             if let Some(payload) = a.strip_prefix("xmlns:") {
-                let x = XmlNs::new(payload).unwrap();
+                let (prefix, uri) = payload.split_once('=').unwrap();
+                let x = XmlNs { prefix: prefix.to_string(), uri: uri.trim_matches('\'').to_string() };
                 acts.push(crate::actions::rule_action::RuleAction::from(x));
             }
         }

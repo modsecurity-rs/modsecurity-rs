@@ -17,7 +17,6 @@
 //!   their quotes).
 
 #[path = "../../crates/modsecurity-seclang/tests/common/render.rs"]
-#[allow(dead_code)] // `q` is for the snapshot tests.
 mod render;
 
 /// Runs one input.

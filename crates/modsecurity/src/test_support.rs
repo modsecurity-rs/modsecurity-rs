@@ -3,9 +3,8 @@
 //! code.
 
 pub use crate::actions::rule_action::RuleAction;
-use crate::actions::seclang::RuleActions;
 use crate::debug_log::Logger;
-use crate::rule::{Rule, RuleKind};
+use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 use crate::variables::variable::Variable;

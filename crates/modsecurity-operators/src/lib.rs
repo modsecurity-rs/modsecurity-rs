@@ -1,8 +1,8 @@
 //! The SecLang operators: `@rx`, `@pm`, `@contains`, `@detectSQLi`,
-//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (`seclang.rs`
-//! has the table).
+//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (their names
+//! are the ones of the parser, `modsecurity_seclang::OperatorName`).
 //!
-//! An [`Operator`] is built from its [`Param`] by [`instantiate`], which
+//! An [`Operator`] is built from its [`Param`] by [`build()`], which
 //! compiles or loads what the parameter names (files and URLs through
 //! [`Resources`]) and fails with a message when it cannot: an operator
 //! that exists is ready to be asked whether values match. What it may do
@@ -10,8 +10,8 @@
 //! the transaction at hand, record captures and match positions, write to
 //! the debug log. Nothing here knows about rules or transactions; the
 //! ModSecurity engine implements [`Context`] and [`Resources`].
-//! (`@inspectFile` is part of the engine: it runs Lua with the
-//! transaction.)
+//! (`@inspectFile` and `@verifyChallenge` are part of the engine: they
+//! need the transaction.)
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +21,7 @@ pub use modsecurity_types::DebugSink;
 pub(crate) use modsecurity_types::ms_dbg;
 
 mod begins_with;
+mod build;
 mod candidates;
 mod compare;
 mod contains;
@@ -40,7 +41,6 @@ mod pm;
 mod pm_from_file;
 mod rbl;
 mod rx;
-mod seclang;
 #[cfg(test)]
 mod side_effects;
 mod str_eq;
@@ -107,7 +107,7 @@ impl Param {
     }
 }
 
-pub use seclang::{Build, EngineOperator, OperatorSpec, SecLangOperator, seclang_operator};
+pub use build::{build, instantiate};
 
 /// What an operator may do while it evaluates a value.
 pub trait Context: DebugSink {
@@ -244,29 +244,6 @@ pub fn match_message(name: &str, param: MessageParam<'_>, key: &[u8], value: &[u
     ret.extend_from_slice(&escape_quotes(to_hex_limited(100, value, false).as_bytes()));
     ret.extend_from_slice(b"' )");
     ret
-}
-
-/// Builds the operator named `name` (case insensitive, without the `@`)
-/// with the parameter `param`, compiling or loading what the parameter
-/// names; `file` is the configuration file of the rule. `None` when it is
-/// not one of this crate's, `Some(Err(message))` when it cannot be built.
-/// Besides the SecLang operators ([`seclang::seclang_operator`]) it
-/// builds `noMatch`, which the unit suite of the original ModSecurity
-/// tests.
-pub fn instantiate(
-    name: &str,
-    param: Param,
-    file: &str,
-    resources: &dyn Resources,
-) -> Option<Result<Box<dyn Operator>, String>> {
-    let name = name.to_ascii_lowercase();
-    if name == "nomatch" {
-        return Some(Ok(Box::new(no_match::NoMatch)));
-    }
-    match seclang::find(&name)?.build {
-        Build::Operator(build) => Some(build(param, file, resources)),
-        Build::Engine(_) => None,
-    }
 }
 
 /// Evaluating operators in tests, against a context that records nothing.

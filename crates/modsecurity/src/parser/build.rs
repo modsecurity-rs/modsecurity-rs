@@ -1,34 +1,58 @@
-//! Applying a SecLang configuration: what the directives of the syntax tree
-//! (`modsecurity-seclang`, as `parser::syntax`) mean.
+//! Applying a configuration: what the statements the parser gives
+//! (`modsecurity-seclang`, as `parser::syntax`) build.
 //!
 //! Each statement is applied as soon as it is read, so that an `Include`d
 //! file is loaded in place and the first error stops the load, with the
-//! directives before it applied.
+//! statements before it applied.
 //!
-//! The grammar only describes the shape of a directive. The names it reads
-//! (variables, operators, actions, transformations) are looked up here, in
-//! the table of each family; the directives that are a keyword and a value
-//! are in `settings.rs`.
+//! The parser knows the language: every name and value of a statement is
+//! one the language has. What is built here is what the parser cannot
+//! judge: the operators, the regular expressions and the scripts. The
+//! directives that are a keyword and a value are in `settings.rs`.
 
-use std::borrow::Cow;
+use std::sync::Arc;
 
-use crate::actions::ctl::Change;
+use crate::actions::block::Block;
+use crate::actions::capture::Capture;
+use crate::actions::ctl::Ctl;
+use crate::actions::disruptive::allow::Allow;
+use crate::actions::disruptive::challenge::Challenge;
+use crate::actions::disruptive::deny::Deny;
+use crate::actions::disruptive::drop::Drop;
+use crate::actions::disruptive::pass::Pass;
+use crate::actions::disruptive::redirect::Redirect;
+use crate::actions::exec::Exec;
+use crate::actions::expire_var::ExpireVar;
+use crate::actions::init_col::InitCol;
+use crate::actions::log_data::LogData;
+use crate::actions::logging::Logging;
+use crate::actions::msg::Msg;
+use crate::actions::multi_match::MultiMatch;
 use crate::actions::rule_action::RuleAction;
-use crate::actions::seclang::{ParsedAction, RuleActions, other, split_actions};
-use crate::actions::{self};
+use crate::actions::sanitize::Sanitize;
+use crate::actions::set_env::SetEnv;
+use crate::actions::set_identifier::{Identifier, SetIdentifier};
+use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
+use crate::actions::severity::Severity;
+use crate::actions::skip::Skip;
+use crate::actions::skip_after::SkipAfter;
+use crate::actions::status::Status;
+use crate::actions::tag::Tag;
+use crate::actions::transformation::Transformation;
+use crate::actions::xmlns::XmlNs;
 use crate::audit_log::AuditLogStatus;
+use crate::collection::Persistent;
 use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Position, Res};
-use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, SetVarOp, Target, Text, UpdateBy, VarRef};
+use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, Rules, Target, VarRef, json, values};
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
-use crate::rule::{Rule, RuleKind, RuleProperty};
+use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
 use crate::variables::new_variable;
 use crate::variables::variable::{Targets, Variable};
-use modsecurity_operators::{OperatorSpec, SecLangOperator, seclang_operator};
 
 /// Loads the configuration `data`, read from the file `file` (an index in
 /// the driver's file names): each statement is applied before the next is
@@ -39,15 +63,60 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
     let source = syntax::Source::new(data);
     let statements = if whole_file { syntax::statements(&source) } else { syntax::statements_one_by_one(&source) };
     for statement in statements {
-        match statement {
-            Ok(statement) => apply(driver, file, &source, statement)?,
-            Err(e) => {
-                let at = position(&source, file, e.span.start);
-                return Err(Failed(driver.error_at(at, &syntax_error_message(data, &e), "")));
+        apply(driver, file, &source, statement)?;
+    }
+    Ok(())
+}
+
+/// Loads the configuration in JSON `data`, read from the file `file`, as
+/// [`load_with`] does.
+pub(crate) fn load_json(driver: &mut Driver, data: &[u8], file: usize) -> Res<()> {
+    let source = syntax::Source::new(data);
+    for directive in json::directives(&source) {
+        // A rule starts a chain of its own, whatever came before it.
+        driver.end_chain();
+        match directive {
+            Ok(statements) => {
+                for statement in statements {
+                    apply(driver, file, &source, Ok(statement))?;
+                }
             }
+            Err(e) => apply(driver, file, &source, Err(e))?,
         }
     }
     Ok(())
+}
+
+/// Whether the file at `path` holds a configuration in JSON: its name
+/// says so.
+pub(crate) fn is_json(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+}
+
+/// Applies a statement of the file `file`, or fails with the error the
+/// parser gives in its place.
+fn apply(
+    driver: &mut Driver,
+    file: usize,
+    source: &syntax::Source<'_>,
+    statement: Result<syntax::Statement<'_>, syntax::SyntaxError>,
+) -> Res<()> {
+    let position = |at: usize| {
+        let syntax::Position { line, column } = source.position(at);
+        Position { file, line, column }
+    };
+    match statement {
+        Ok(syntax::Statement { directive, span, place }) => {
+            // The line of the keyword.
+            let line = position(span.start).line;
+            let mut b = Builder { driver, file, position: &position, line, at: span.start, place };
+            b.directive(directive)
+        }
+        Err(e) => {
+            let message = syntax_error_message(source.bytes(), &e);
+            Err(Failed(driver.error_at(position(e.span.start), &message, "")))
+        }
+    }
 }
 
 /// The message of a syntax error in the configuration `data`, in the
@@ -64,48 +133,33 @@ fn syntax_error_message(data: &[u8], e: &syntax::SyntaxError) -> String {
     }
 }
 
-fn apply(driver: &mut Driver, file: usize, source: &syntax::Source<'_>, statement: syntax::Statement<'_>) -> Res<()> {
-    // The line of the keyword.
-    let line = source.position(statement.span.start).line;
-    let mut b = Builder { driver, file, source, line, at: statement.span.start, within: String::new() };
-    b.directive(statement.directive)
-}
-
-/// Where the offset `at` of the file `file` is.
-fn position(source: &syntax::Source<'_>, file: usize, at: usize) -> Position {
-    let syntax::Position { line, column } = source.position(at);
-    Position { file, line, column }
-}
-
-/// The text of a piece of the configuration: its bytes, shown as UTF-8.
-fn string(t: Text<'_>) -> String {
-    t.to_string_lossy().into_owned()
-}
-
-pub(super) struct Builder<'d, 't> {
+/// Applies one statement.
+pub(super) struct Builder<'d> {
     pub(super) driver: &'d mut Driver,
-    pub(super) file: usize,
-    pub(super) source: &'d syntax::Source<'t>,
+    file: usize,
+    /// Where an offset of the file is.
+    position: &'d dyn Fn(usize) -> Position,
     /// The line of the directive keyword.
     pub(super) line: usize,
-    /// Where errors are reported: the directive, or the action being built.
-    pub(super) at: usize,
-    /// What the messages of the errors start with: which directive of the
-    /// file it is, where the file numbers them (`json.rs`).
-    pub(super) within: String,
+    /// Where errors are reported: the directive, or the part of it being
+    /// built.
+    at: usize,
+    /// What the messages of the errors start with
+    /// ([`syntax::Statement::place`]).
+    place: String,
 }
 
-impl Builder<'_, '_> {
-    /// Fails with `msg`, at the directive or the action being built.
+impl Builder<'_> {
+    /// Fails with `msg`, at the directive or the part of it being built.
     pub(super) fn fail<T>(&mut self, msg: &str) -> Res<T> {
-        let at = position(self.source, self.file, self.at);
-        Err(Failed(self.driver.error_at(at, &format!("{}{msg}", self.within), "")))
+        let at = (self.position)(self.at);
+        Err(Failed(self.driver.error_at(at, &format!("{}{msg}", self.place), "")))
     }
 
     /// Fails because the file `name` of the directive could not be opened.
     pub(super) fn fail_to_open<T>(&mut self, name: &str, looked_at: &str) -> Res<T> {
-        let at = position(self.source, self.file, self.at);
-        let context = format!("{}{name}: Not able to open file. {looked_at}", self.within);
+        let at = (self.position)(self.at);
+        let context = format!("{}{name}: Not able to open file. {looked_at}", self.place);
         Err(Failed(self.driver.error_at(at, "", &context)))
     }
 
@@ -113,130 +167,60 @@ impl Builder<'_, '_> {
         self.driver.filename(self.file).to_string()
     }
 
-    /// The rule of the directive being built.
-    fn rule(&self, actions: RuleActions, kind: RuleKind) -> Rule {
-        Rule::new(actions, self.driver.filename(self.file), self.line, kind)
-    }
-
-    /// The rule id `input` that `directive` names.
-    pub(super) fn rule_id(&mut self, directive: &str, input: &str) -> Res<crate::rule::id::Id> {
-        match crate::rule::id::parse(input) {
-            Some(id) => Ok(id),
-            None => self.fail(&format!(
-                "{directive}: failed to load:The input \"{input}\" does not seems to be a valid rule id.. "
-            )),
-        }
+    /// Fails with the message of `result`, when it is one.
+    fn check<T>(&mut self, result: Result<T, String>) -> Res<T> {
+        result.or_else(|error| self.fail(&error))
     }
 
     fn directive(&mut self, directive: Directive<'_>) -> Res<()> {
         match directive {
             Directive::Rule { variables, operator, actions } => {
-                let vars = self.targets(variables)?.of_rule();
-                let op = self.operator(operator)?;
-                let actions = match actions {
-                    Some(list) => self.actions(list)?,
-                    None => Vec::new(),
-                };
-                self.sec_rule(vars, op, actions)
+                let variables = self.targets(variables)?.of_rule();
+                let operator = self.operator(operator)?;
+                let rule = self.rule(actions, RuleKind::SecRule(SecRule::new(operator, variables)))?;
+                self.driver.add_sec_rule(rule).map_err(Failed)
             }
-            Directive::Action(list) => {
-                let actions = self.actions(list)?;
-                self.sec_action(actions)
+            Directive::Action(actions) => {
+                let rule = self.rule(actions, RuleKind::SecAction)?;
+                self.driver.add_rule(rule);
+                Ok(())
             }
             Directive::Script { path, actions } => {
-                if !path.quoted && !path.text.bytes().iter().all(|&c| syntax::setting::is_path(c)) {
-                    return self.fail(&format!("Invalid input: {}", string(path.text)));
-                }
-                let Some(list) = actions else {
-                    return self.fail("SecRuleScript needs actions.");
-                };
-                let actions = self.actions(list)?;
-                self.sec_rule_script(&string(path.text), actions)
+                let script = Lua::compile(&path).map_err(|error| format!("Failed to load script: {error}"));
+                let script = self.check(script)?;
+                let rule = self.rule(actions, RuleKind::SecRuleScript(script))?;
+                // A rule as a `SecRule` is: it continues an open chain (or
+                // starts one), and needs an id of its own.
+                self.driver.add_sec_rule(rule).map_err(Failed)
             }
-            Directive::DefaultAction(list) => {
-                let list = self.actions(list)?;
-                self.sec_default_action(list)
-            }
-            Directive::UpdateTarget { by, selector, variables } => {
+            Directive::DefaultAction(actions) => self.default_action(actions),
+            Directive::UpdateTarget { rules, variables } => {
                 let targets = self.targets(variables)?;
-                self.update_targets(by, &string(selector.text), targets)
+                let exceptions = &mut self.driver.rules.properties.exceptions;
+                match rules {
+                    Rules::Id(id) => exceptions.update_targets_by_id(id, targets),
+                    Rules::Tag(tag) => exceptions.update_targets_by_tag(&tag, targets),
+                    Rules::Msg(msg) => exceptions.update_targets_by_msg(&msg, targets),
+                }
+                Ok(())
             }
             Directive::UpdateAction { id, actions } => {
-                let rule_id = self.rule_id("SecRuleUpdateActionById", &string(id.text))?;
-                let actions = self.actions(actions)?;
-                self.update_actions(rule_id, actions)
+                let RuleActions { actions, transformations, .. } = self.actions(actions)?;
+                self.driver.rules.properties.exceptions.update_actions_by_id(id, actions, transformations);
+                Ok(())
             }
-            Directive::Setting { keyword, rest, value } => self.setting(keyword, rest, value),
+            Directive::Setting { name, value } => self.setting(name, &value),
         }
     }
 
-    // -----------------------------------------------------------------------
-    // The directives, from their parts: what each does, however it is
-    // written (`json.rs` applies its directives with them too)
-    // -----------------------------------------------------------------------
-
-    /// `SecRule`
-    pub(super) fn sec_rule(
-        &mut self,
-        variables: Vec<Variable>,
-        operator: RuleOperator,
-        actions: Vec<ParsedAction>,
-    ) -> Res<()> {
-        self.uses(&actions);
-        let rule = self.rule(split_actions(actions), RuleKind::SecRule(SecRule::new(operator, variables)));
+    /// The rule of the directive being applied.
+    fn rule(&mut self, actions: Vec<syntax::Action<'_>>, kind: RuleKind) -> Res<Rule> {
+        let directive = self.at;
+        let actions = self.actions(actions)?;
+        self.at = directive;
+        let rule = Rule::new(actions, self.driver.filename(self.file), self.line, kind);
         self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
-        self.driver.add_sec_rule(rule).map_err(Failed)
-    }
-
-    /// `SecAction`
-    pub(super) fn sec_action(&mut self, actions: Vec<ParsedAction>) -> Res<()> {
-        self.uses(&actions);
-        let rule = self.rule(split_actions(actions), RuleKind::SecAction);
-        self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
-        self.driver.add_rule(rule);
-        Ok(())
-    }
-
-    /// `SecRuleScript`
-    pub(super) fn sec_rule_script(&mut self, path: &str, actions: Vec<ParsedAction>) -> Res<()> {
-        self.uses(&actions);
-        let script = match Lua::compile(path) {
-            Ok(script) => RuleKind::SecRuleScript(script),
-            Err(err) => return self.fail(&format!("Failed to load script: {}", err)),
-        };
-        let r = self.rule(split_actions(actions), script);
-        self.challenge_phase(r.phase(), r.actions().disruptive())?;
-        // A rule as a `SecRule` is: it continues an open chain (or
-        // starts one), and needs an id of its own.
-        self.driver.add_sec_rule(r).map_err(Failed)
-    }
-
-    /// `SecRuleUpdateTargetById`, `...ByTag` and `...ByMsg`
-    pub(super) fn update_targets(&mut self, by: UpdateBy, selector: &str, targets: Targets) -> Res<()> {
-        let exceptions = &mut self.driver.rules.properties.exceptions;
-        match by {
-            UpdateBy::Tag => exceptions.update_targets_by_tag(selector, targets),
-            UpdateBy::Msg => exceptions.update_targets_by_msg(selector, targets),
-            UpdateBy::Id => {
-                let rule_id = self.rule_id("SecRuleUpdateTargetById", selector)?;
-                self.driver.rules.properties.exceptions.update_targets_by_id(rule_id, targets);
-            }
-        }
-        Ok(())
-    }
-
-    /// `SecRuleUpdateActionById`
-    pub(super) fn update_actions(&mut self, rule_id: crate::rule::id::Id, actions: Vec<ParsedAction>) -> Res<()> {
-        self.uses(&actions);
-        // The properties make a rule what it is (`id`, `phase`,
-        // `chain`, `rev`, ...): a loaded rule cannot be given another.
-        let parsed = split_actions(actions);
-        if let Some(p) = parsed.properties.first() {
-            return self
-                .fail(&format!("SecRuleUpdateActionById: the action `{}' of a rule cannot be updated. ", p.name()));
-        }
-        self.driver.rules.properties.exceptions.update_actions_by_id(rule_id, parsed.actions, parsed.transformations);
-        Ok(())
+        Ok(rule)
     }
 
     // -----------------------------------------------------------------------
@@ -261,146 +245,121 @@ impl Builder<'_, '_> {
         new_variable(v.name, v.selector).or_else(|error| self.fail(&error.to_string()))
     }
 
-    /// The parameter of an operator other than a regular expression.
-    /// Between double quotes, `\"` is a quote (the C++ scanner kept the
-    /// backslash, upstream issue 3750).
-    fn param(&mut self, quoted: bool, pieces: Vec<Piece<'_>>) -> Res<RunTimeString> {
-        if quoted {
-            self.string_of(pieces, |text| Cow::Owned(unescape_quotes(text)))
-        } else {
-            self.run_time_string(pieces)
-        }
-    }
-
     fn run_time_string(&mut self, pieces: Vec<Piece<'_>>) -> Res<RunTimeString> {
-        self.string_of(pieces, |text| Cow::Borrowed(text))
-    }
-
-    /// The string of `pieces`: their macros, and their text as `text`
-    /// reads it.
-    fn string_of(&mut self, pieces: Vec<Piece<'_>>, text: fn(&[u8]) -> Cow<'_, [u8]>) -> Res<RunTimeString> {
-        let mut r = RunTimeString::new();
-        for p in pieces {
-            match p {
-                Piece::Text(t) => r.append_bytes(&text(&t.bytes())),
-                Piece::Macro { var: v, .. } => {
-                    let var = self.var(v)?;
-                    r.append_var(var);
-                }
+        let mut string = RunTimeString::new();
+        for piece in pieces {
+            match piece {
+                Piece::Text(text) => string.append_bytes(&text),
+                Piece::Macro { var, .. } => string.append_var(self.var(var)?),
             }
         }
-        Ok(r)
+        Ok(string)
     }
-
-    // -----------------------------------------------------------------------
-    // Operators
-    // -----------------------------------------------------------------------
 
     fn operator(&mut self, o: syntax::Operator<'_>) -> Res<RuleOperator> {
-        let (op, param) = match o.name {
-            // A bare parameter is a regular expression.
-            None => {
-                if o.param.is_empty() {
-                    return self.fail("Expecting an operator or a regular expression.");
-                }
-                // `"@lt' 3"`: an operator name followed by something else
-                // than a space.
-                let raw = o.raw.bytes();
-                if raw.first() == Some(&b'@') && raw.get(1).is_some_and(u8::is_ascii_alphabetic) {
-                    return self.fail(&format!("Unknown operator: {}", string(o.raw)));
-                }
-                (OperatorSpec::rx(), self.run_time_string(o.param)?)
-            }
-            Some(name) => {
-                let op = match operator_spec(name, o.param.is_empty(), blank_param(&o)) {
-                    Ok(op) => op,
-                    Err(error) => return self.fail(&error),
-                };
-                let param = if op.regex_param {
-                    // PCRE already reads `\"` as `"`; the parameter is
-                    // kept as written (it is shown in the logs).
-                    self.run_time_string(o.param)?
-                } else {
-                    self.param(o.quoted, o.param)?
-                };
-                (op, param)
-            }
-        };
-        match operator::build(op, &param, &self.file_name()) {
-            Ok(op) => Ok(RuleOperator::new(op, param, o.negated)),
-            Err(error) => self.fail(&error),
-        }
+        let param = self.run_time_string(o.param)?;
+        let operator = operator::build(o.name, &param, &self.file_name());
+        Ok(RuleOperator::new(self.check(operator)?, param, o.negated))
     }
 
     // -----------------------------------------------------------------------
     // Actions
     // -----------------------------------------------------------------------
 
-    fn actions(&mut self, list: Vec<syntax::Action<'_>>) -> Res<Vec<ParsedAction>> {
-        let mut out = Vec::with_capacity(list.len());
-        for a in list {
-            self.at = a.span.start;
-            let built = match a.kind {
-                ActionKind::Plain { name, text } => actions::seclang::plain(name, &string(text)),
-                ActionKind::Macro { name, value } => {
-                    let z = self.run_time_string(value)?;
-                    match actions::seclang::with_macros(name) {
-                        Some(new) => Ok(other(new(z))),
-                        None => Err(format!("Expecting an action, got: {name}")),
-                    }
-                }
-                ActionKind::InitCol { collection, value } => {
-                    let z = self.run_time_string(value)?;
-                    actions::init_col::InitCol::new(collection, z).map(other)
-                }
-                ActionKind::SetVar { unset, collection, key, op } => Ok(self.setvar(unset, collection, key, op)?),
-            };
-            match built {
-                Ok(a) => out.push(a),
-                Err(error) => return self.fail(&error),
-            }
+    fn actions(&mut self, list: Vec<syntax::Action<'_>>) -> Res<RuleActions> {
+        let mut actions = RuleActions::default();
+        for action in list {
+            self.at = action.span.start;
+            self.action(action.kind, &mut actions)?;
         }
-        Ok(out)
+        Ok(actions)
     }
 
-    fn setvar(
-        &mut self,
-        unset: bool,
-        collection: &str,
-        key: Vec<Piece<'_>>,
-        op: Option<(SetVarOp, Vec<Piece<'_>>)>,
-    ) -> Res<ParsedAction> {
-        use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
-        let Some(collection) = Destination::parse(collection.as_bytes()) else {
-            return self.fail(&format!("Expecting a variable, got: {}", collection));
-        };
-        let key = self.run_time_string(key)?;
-        let operation = match op {
-            _ if unset => SetVarOperation::Unset,
-            None => SetVarOperation::SetToOne,
-            Some((o, value)) => {
-                let value = self.run_time_string(value)?;
-                match o {
-                    SetVarOp::Add => SetVarOperation::Add(value),
-                    SetVarOp::Subtract => SetVarOperation::Subtract(value),
-                    SetVarOp::Set => SetVarOperation::Set(value),
-                }
-            }
-        };
-        Ok(ParsedAction::Action(RuleAction::SetVar(SetVar::new(collection, key, operation))))
-    }
+    /// Adds an action to those of its rule.
+    fn action(&mut self, action: ActionKind<'_>, to: &mut RuleActions) -> Res<()> {
+        match action {
+            // What a rule says of itself: the last one counts.
+            ActionKind::Id(id) => to.id = Some(id),
+            ActionKind::Phase(phase) => to.phase = Some(phase_of(phase)),
+            ActionKind::Rev(rev) => to.metadata.rev = rev,
+            ActionKind::Ver(ver) => to.metadata.ver = ver,
+            ActionKind::Accuracy(accuracy) => to.metadata.accuracy = accuracy,
+            ActionKind::Maturity(maturity) => to.metadata.maturity = maturity,
+            ActionKind::Chain => to.chain = true,
 
-    /// What the configuration needs for the actions of a directive:
-    /// `ctl:auditEngine` needs the audit log set up even when
-    /// `SecAuditEngine` is off.
-    fn uses(&mut self, actions: &[ParsedAction]) {
-        let turns_audit_on = |a: &ParsedAction| {
-            matches!(a, ParsedAction::Action(RuleAction::Ctl(c))
-                if matches!(c.change(), Change::AuditEngine(status) if *status != AuditLogStatus::Off))
-        };
-        if actions.iter().any(turns_audit_on) {
-            self.driver.rules.properties.audit_log.set_ctl_audit_engine_active();
+            ActionKind::Transformation(transformation, written) => {
+                to.transformations.push(Transformation::new(transformation, &written));
+            }
+            ActionKind::LuaTransformation(script, written) => {
+                let transformation = self.check(Transformation::lua(&script, &written))?;
+                to.transformations.push(transformation);
+            }
+
+            ActionKind::Allow(allow) => to.add(Allow(allow)),
+            ActionKind::Block => to.add(Block),
+            ActionKind::Challenge(level) => to.add(Challenge(level)),
+            ActionKind::Deny => to.add(Deny),
+            ActionKind::Drop => to.add(Drop),
+            ActionKind::Pass => to.add(Pass),
+            ActionKind::Redirect(url) => to.add(Redirect::new(self.run_time_string(url)?)),
+            ActionKind::Status(status) => to.add(Status(status)),
+
+            ActionKind::AuditLog => to.add(Logging::AuditLog),
+            ActionKind::NoAuditLog => to.add(Logging::NoAuditLog),
+            ActionKind::Log => to.add(Logging::Log),
+            ActionKind::NoLog => to.add(Logging::NoLog),
+            ActionKind::LogData(data) => to.add(LogData::new(self.run_time_string(data)?)),
+            ActionKind::Msg(msg) => to.add(Msg::new(self.run_time_string(msg)?)),
+            ActionKind::Severity(severity) => to.add(Severity(severity)),
+            ActionKind::Tag(tag) => to.add(Tag::new(self.run_time_string(tag)?)),
+            ActionKind::SanitizeArg(name) => to.add(Sanitize::argument(&name)),
+            ActionKind::SanitizeRequestHeader(name) => to.add(Sanitize::request_header(&name)),
+            ActionKind::SanitizeResponseHeader(name) => to.add(Sanitize::response_header(&name)),
+            ActionKind::SanitizeMatched => to.add(Sanitize::matched()),
+            ActionKind::SanitizeMatchedBytes { keep_start, keep_end } => {
+                to.add(Sanitize::matched_bytes(keep_start, keep_end))
+            }
+
+            ActionKind::Capture => to.add(Capture),
+            ActionKind::ExpireVar(expiry) => to.add(ExpireVar::new(self.run_time_string(expiry)?)),
+            ActionKind::InitCol { collection, key } => {
+                to.add(InitCol::new(persistent(collection), self.run_time_string(key)?))
+            }
+            ActionKind::SetEnv(assignment) => to.add(SetEnv::new(self.run_time_string(assignment)?)),
+            ActionKind::SetRsc(key) => to.add(SetIdentifier::new(Identifier::Resource, self.run_time_string(key)?)),
+            ActionKind::SetSid(key) => to.add(SetIdentifier::new(Identifier::Session, self.run_time_string(key)?)),
+            ActionKind::SetUid(key) => to.add(SetIdentifier::new(Identifier::User, self.run_time_string(key)?)),
+            ActionKind::SetVar { collection, key, change } => {
+                let destination = match collection {
+                    values::Collection::Tx => Destination::Tx,
+                    values::Collection::Persistent(collection) => Destination::Persistent(persistent(collection)),
+                };
+                let key = self.run_time_string(key)?;
+                let operation = match change {
+                    syntax::SetVar::Set(value) => SetVarOperation::Set(self.run_time_string(value)?),
+                    syntax::SetVar::Add(value) => SetVarOperation::Add(self.run_time_string(value)?),
+                    syntax::SetVar::Subtract(value) => SetVarOperation::Subtract(self.run_time_string(value)?),
+                    syntax::SetVar::One => SetVarOperation::SetToOne,
+                    syntax::SetVar::Unset => SetVarOperation::Unset,
+                };
+                to.add(SetVar::new(destination, key, operation))
+            }
+
+            ActionKind::Ctl(change) => {
+                // `ctl:auditEngine` needs the audit log set up even when
+                // `SecAuditEngine` is off.
+                if matches!(&change, syntax::Ctl::AuditEngine(status) if *status != AuditLogStatus::Off) {
+                    self.driver.rules.properties.audit_log.set_ctl_audit_engine_active();
+                }
+                to.add(Ctl(change))
+            }
+            ActionKind::Exec(script) => to.add(self.check(Exec::new(&script))?),
+            ActionKind::MultiMatch => to.add(MultiMatch),
+            ActionKind::Skip(rules) => to.add(Skip(rules)),
+            ActionKind::SkipAfter(marker) => to.add(SkipAfter::new(&marker)),
+            ActionKind::XmlNs { prefix, uri } => to.add(XmlNs { prefix, uri }),
         }
+        Ok(())
     }
 
     /// `challenge` answers the request with a page, before its response: a
@@ -417,34 +376,19 @@ impl Builder<'_, '_> {
     }
 
     /// `SecDefaultAction`
-    pub(super) fn sec_default_action(&mut self, list: Vec<ParsedAction>) -> Res<()> {
-        self.uses(&list);
-        let mut has_disruptive = false;
-        let mut defaults = PhaseDefaults::default();
-        let mut phase = Phase::RequestHeaders;
-        for parsed in list {
-            match parsed {
-                // The phase it is for; no other property of a rule.
-                ParsedAction::Property(RuleProperty::Phase(defined)) => phase = defined,
-                ParsedAction::Property(p) => {
-                    let msg = format!("The action '{}' is not suitable to be part of the SecDefaultActions", p.name());
-                    return self.fail(&msg);
-                }
-                ParsedAction::Transformation(t) if t.is_none() => {
-                    return self.fail("The transformation none is not suitable to be part of the SecDefaultActions");
-                }
-                ParsedAction::Transformation(t) => defaults.transformations.push(t),
-                ParsedAction::Action(a) => {
-                    if a.is_disruptive() && !matches!(a, RuleAction::Block(_)) {
-                        has_disruptive = true;
-                    }
-                    defaults.actions.push(std::sync::Arc::new(a));
-                }
-            }
+    fn default_action(&mut self, actions: Vec<syntax::Action<'_>>) -> Res<()> {
+        let directive = self.at;
+        let RuleActions { phase, actions, transformations, .. } = self.actions(actions)?;
+        self.at = directive;
+        if transformations.iter().any(Transformation::is_none) {
+            return self.fail("The transformation none is not suitable to be part of the SecDefaultActions");
         }
-        if !has_disruptive {
+        // `block` stands for the action given here.
+        if !actions.iter().any(|a| a.is_disruptive() && !matches!(a, RuleAction::Block(_))) {
             return self.fail("SecDefaultAction must specify a disruptive action.");
         }
+        let phase = phase.unwrap_or(Phase::RequestHeaders);
+        let defaults = PhaseDefaults { actions: actions.into_iter().map(Arc::new).collect(), transformations };
         let disruptive = defaults.actions.iter().map(|a| &**a).rfind(|a| a.is_disruptive());
         self.challenge_phase(phase, disruptive)?;
         if self.driver.has_default_actions(phase) {
@@ -460,57 +404,26 @@ impl Builder<'_, '_> {
 }
 
 // ---------------------------------------------------------------------------
-// The parts of a rule, from their names
+// The values of the parser
 // ---------------------------------------------------------------------------
 
-/// The operator `name` (without its `@`), for a parameter that is empty
-/// (`no_param`) or, for an operator that takes none, blank.
-pub(super) fn operator_spec(name: &str, no_param: bool, blank_param: bool) -> Result<&'static OperatorSpec, String> {
-    match seclang_operator(name) {
-        None => Err(format!("Unknown operator: @{name}")),
-        Some(SecLangOperator::NotSupported(name)) => Err(format!("Operator: {name} is not yet supported.")),
-        Some(SecLangOperator::Supported(op)) if !op.takes_param && !blank_param => {
-            Err(format!("The operator @{} takes no parameter.", op.name))
-        }
-        Some(SecLangOperator::Supported(op)) => match op.unavailable {
-            Some(unavailable) => Err(unavailable.to_string()),
-            None if op.takes_param && no_param => Err(format!("The operator {} needs a parameter.", op.name)),
-            None => Ok(op),
-        },
+fn phase_of(phase: values::Phase) -> Phase {
+    match phase {
+        values::Phase::Connection => Phase::Connection,
+        values::Phase::RequestHeaders => Phase::RequestHeaders,
+        values::Phase::RequestBody => Phase::RequestBody,
+        values::Phase::ResponseHeaders => Phase::ResponseHeaders,
+        values::Phase::ResponseBody => Phase::ResponseBody,
+        values::Phase::Logging => Phase::Logging,
     }
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/// `\"` -> `"`, reading the backslashes as the grammar does: `\\` is two
-/// characters of text (so `\\"` ends a quoted text, and `\\\"` is `\\"`).
-pub(super) fn unescape_quotes(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut i = 0;
-    while i < text.len() {
-        match (text[i], text.get(i + 1)) {
-            (b'\\', Some(b'\\')) => {
-                out.extend_from_slice(b"\\\\");
-                i += 2;
-            }
-            (b'\\', Some(b'"')) => {
-                out.push(b'"');
-                i += 2;
-            }
-            (c, _) => {
-                out.push(c);
-                i += 1;
-            }
-        }
+fn persistent(collection: values::Persistent) -> Persistent {
+    match collection {
+        values::Persistent::Global => Persistent::Global,
+        values::Persistent::Ip => Persistent::Ip,
+        values::Persistent::Resource => Persistent::Resource,
+        values::Persistent::Session => Persistent::Session,
+        values::Persistent::User => Persistent::User,
     }
-    out
-}
-
-/// Whether the parameter of an operator is empty: nothing, or (between
-/// quotes) only spaces, which an operator without a parameter allows before
-/// the closing quote.
-fn blank_param(o: &syntax::Operator<'_>) -> bool {
-    o.param.iter().all(|p| matches!(p, Piece::Text(t) if o.quoted && t.bytes().iter().all(|&c| c == b' ')))
 }

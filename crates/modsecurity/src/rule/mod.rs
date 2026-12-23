@@ -9,18 +9,16 @@
 //! variable walks it).
 
 mod actions;
-pub mod id;
 pub mod message;
-pub mod property;
 pub mod sec_rule;
 
 pub use actions::Actions;
 pub(crate) use actions::{Stage, stage};
-pub use id::Id;
-pub use property::RuleProperty;
+/// The id of a rule (`id:N`). A rule without one (a `SecAction` may have
+/// none, a chained rule has none) holds `None` in its `Option<Id>`.
+pub use modsecurity_seclang::values::Id;
 
 use crate::actions::rule_action::RuleAction;
-use crate::actions::seclang::RuleActions;
 use crate::actions::transformation::Transformation;
 use crate::lua::Lua;
 use crate::phases::Phase;
@@ -65,6 +63,26 @@ pub struct Metadata {
     pub maturity: u8,
 }
 
+/// The actions of a rule: what they say of the rule, what runs when it
+/// matches, and its transformations.
+#[derive(Debug, Default)]
+pub struct RuleActions {
+    pub id: Option<Id>,
+    pub phase: Option<Phase>,
+    pub metadata: Metadata,
+    /// The rule has the `chain` action.
+    pub chain: bool,
+    pub actions: Vec<RuleAction>,
+    pub transformations: Vec<Transformation>,
+}
+
+impl RuleActions {
+    /// Adds an action that runs when the rule matches.
+    pub(crate) fn add(&mut self, action: impl Into<RuleAction>) {
+        self.actions.push(action.into());
+    }
+}
+
 /// A rule's place in a chain. With the `chain` action, the rule that comes
 /// next in the configuration continues it; the first rule of a chain owns
 /// the others.
@@ -105,18 +123,17 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// Builds a rule from its actions (the properties `id`, `phase`, ...,
-    /// the run time actions and the transformations) and its kind
-    /// specific part. The run time actions are its `Actions`.
+    /// Builds a rule from its actions and its kind specific part. Without
+    /// a `phase`, a rule is in the phase of the request headers.
     pub fn new(actions: RuleActions, file_name: &str, line_number: usize, kind: RuleKind) -> Self {
-        let RuleActions { properties, actions, transformations } = actions;
+        let RuleActions { id, phase, metadata, chain, actions, transformations } = actions;
         let mut r = Rule {
             file_name: file_name.to_string(),
             line_number,
-            phase: Phase::RequestHeaders,
-            rule_id: None,
-            metadata: Metadata::default(),
-            chain: Chain::default(),
+            phase: phase.unwrap_or(Phase::RequestHeaders),
+            rule_id: id,
+            metadata,
+            chain: Chain { has_action: chain, ..Default::default() },
             actions: Actions::default(),
             transformations,
             capture: false,
@@ -124,9 +141,6 @@ impl Rule {
             block: false,
             kind,
         };
-        for p in &properties {
-            p.apply(&mut r);
-        }
         for a in actions {
             match a {
                 RuleAction::Capture(_) => r.capture = true,
@@ -244,7 +258,7 @@ impl Rule {
 
     /// The `severity` of the rule.
     pub fn severity(&self) -> Option<u8> {
-        self.actions.severity().map(|s| s.severity)
+        self.actions.severity().map(|s| s.0)
     }
 
     pub fn transformations(&self) -> &[Transformation] {
@@ -274,7 +288,7 @@ impl Rule {
         self.actions.tags().any(|tag| *tag.string.expand_in_rule(t, self) == *name.as_bytes())
     }
 
-    /// The `(prefix, href)` of the rule's `xmlns` actions, including the
+    /// The `(prefix, uri)` of the rule's `xmlns` actions, including the
     /// ones added by `SecRuleUpdateActionById`: the run time actions, then
     /// the added ones.
     pub fn xml_namespaces<'s>(&'s self, t: &'s Transaction<'_>) -> Vec<(&'s str, &'s str)> {
@@ -282,7 +296,7 @@ impl Rule {
         let own = self.actions.all().iter();
         own.chain(ex.added_actions(self.rule_id))
             .filter_map(|a| match &**a {
-                RuleAction::XmlNs(x) => Some(x.namespace()),
+                RuleAction::XmlNs(x) => Some((x.prefix.as_str(), x.uri.as_str())),
                 _ => None,
             })
             .collect()

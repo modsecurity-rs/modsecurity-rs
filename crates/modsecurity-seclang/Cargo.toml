@@ -2,7 +2,7 @@
 name = "modsecurity-seclang"
 version.workspace = true
 edition.workspace = true
-description = "The SecLang configuration syntax: a pest grammar and the syntax tree it produces"
+description = "SecLang, the configuration language: a pest grammar and the directives it reads"
 license.workspace = true
 publish = false
 
@@ -15,12 +15,20 @@ pest_derive = { version = "2.9", default-features = false }
 # The line feeds of a configuration (`Source::position`), found at once
 # (pest's `memchr` feature already depends on it).
 memchr = "2"
+# The transformations of the language (`t:lowercase`), by their names.
+modsecurity-transformations = { path = "../modsecurity-transformations" }
+# The configurations in JSON (`json.rs`): `serde` for the document, read
+# into its types; `raw_value` to read each directive on its own, for its
+# line in the file. Both are in the tree of the default build through
+# modsecurity-openapi.
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+# The parts of an audit log entry (`SecAuditLogParts`), a set.
+bitflags = "2.13"
 
 [dev-dependencies]
 # Snapshots of the syntax tree (`tests/snapshots/`).
 insta = "1"
-# The JSON files of the regression suite, whose rules the snapshots read.
-serde_json = "1"
 # benches/parse.rs (as the transformations' and libinjection's benches).
 criterion = "0.8"
 

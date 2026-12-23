@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use modsecurity::RulesBuilder;
-use modsecurity_operators::seclang_operator;
+use modsecurity_seclang::OperatorName;
 use modsecurity_seclang::setting::SETTINGS;
 use modsecurity_transformations::Transformation;
 
@@ -76,9 +76,16 @@ fn every_transformation_has_an_entry() {
 }
 
 #[test]
-fn every_operator_entry_is_an_operator() {
-    for entry in entries("Operators") {
-        assert!(seclang_operator(entry).is_some(), "@{entry} is not an operator");
+fn every_operator_has_an_entry() {
+    let entries = entries("Operators");
+    let documented: Vec<_> = entries.iter().filter_map(|entry| OperatorName::from_name(entry)).collect();
+    for operator in OperatorName::ALL {
+        assert!(documented.contains(operator), "@{} has no entry", operator.name());
+    }
+    // The ones that are refused have an entry that says so.
+    let refused = ["gsbLookup", "rsub", "validateHash"];
+    for entry in entries.into_iter().filter(|entry| !refused.contains(entry)) {
+        assert!(OperatorName::from_name(entry).is_some(), "@{entry} is not an operator");
     }
 }
 

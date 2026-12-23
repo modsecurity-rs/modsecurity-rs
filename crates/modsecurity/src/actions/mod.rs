@@ -1,7 +1,8 @@
 //! The SecLang actions: one module per action (or group of actions that
 //! do the same thing), the closed set of them
-//! ([`rule_action::RuleAction`]), what an action may do ([`context`]) and
-//! how the parser builds one by name ([`seclang`]).
+//! ([`rule_action::RuleAction`]) and what an action may do ([`context`]).
+//! The parser gives an action with its value read, which `parser/build.rs`
+//! makes one of these.
 
 pub mod action;
 pub mod block;
@@ -18,7 +19,6 @@ pub mod msg;
 pub mod multi_match;
 pub mod rule_action;
 pub mod sanitize;
-pub mod seclang;
 pub mod set_env;
 pub mod set_identifier;
 pub mod set_var;

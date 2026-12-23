@@ -179,7 +179,7 @@ From reading; check against the code before changing.
 - **R3 (VariableValue)** `byte_summary` is a cache slot whose meaning is its one caller's (`crates/modsecurity-types/src/variable_value.rs`).
 - **K7** `Collections` has five `pub` fields; `allow(dead_code)` on the record codec; the boot marker's failure names the data file.
 - **K8 / S2 (second pass)** `VerifyCC` duplicates `VerifyNumber`; a hand-written UTF-8 check; `Operator::Matcher` is `unreachable!` (`crates/modsecurity/src/operators/operator.rs:89`); C-shaped number checks; the names `resf`, `sequencial`.
-- **K8 (second pass)** `Context` mixes settings with what a match records; the operator table does not enforce what it knows. (May be fixed: `every_operator_is_built`, `crates/modsecurity-operators/src/seclang.rs:190`.)
+- **K8 (second pass)** `Context` mixes settings with what a match records.
 - **K10** `remove_comments` and `replace_comments` are one state machine twice; the escape tables of `jsDecode` and `escapeSeqDecode` twice (`crates/modsecurity-transformations/src/`). Check against the rework of 2026-12-15.
 - **C18** `crates/modsecurity-seclang/src/setting.rs`: a hand-written longest-match engine beside the pest grammar.
 

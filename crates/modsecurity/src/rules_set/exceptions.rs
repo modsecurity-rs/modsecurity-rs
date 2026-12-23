@@ -132,11 +132,9 @@ impl RulesExceptions {
         }
     }
 
-    /// `SecRuleRemoveById`: removes the rules with the ids and in the
-    /// ranges of ids (`first-last`) of `list`, separated by spaces.
-    pub fn remove_by_id(&mut self, list: &str) -> Result<(), String> {
-        self.removed_ids.extend(crate::rule::id::parse_list(list)?);
-        Ok(())
+    /// `SecRuleRemoveById`: removes the rules with these ids.
+    pub fn remove_by_id(&mut self, ids: Vec<RangeInclusive<Id>>) {
+        self.removed_ids.extend(ids);
     }
 
     /// Whether `SecRuleRemoveById` removes the rule `id` (never a rule
@@ -145,12 +143,10 @@ impl RulesExceptions {
         id.into().is_some_and(|id| self.removed_ids.iter().any(|range| range.contains(&id)))
     }
 
-    /// `SecRemoveScoreById`: the rules with the ids and in the ranges of
-    /// `list` (as `SecRuleRemoveById` reads it) match and log, but do not
-    /// set scores (see `SetVar::sets_a_score`).
-    pub fn remove_score_by_id(&mut self, list: &str) -> Result<(), String> {
-        self.score_removed_ids.extend(crate::rule::id::parse_list(list)?);
-        Ok(())
+    /// `SecRemoveScoreById`: the rules with these ids match and log, but
+    /// do not set scores (see `SetVar::sets_a_score`).
+    pub fn remove_score_by_id(&mut self, ids: Vec<RangeInclusive<Id>>) {
+        self.score_removed_ids.extend(ids);
     }
 
     /// `SecRemoveScoreByTag`: the rules with the `tag` `tag` (as written,
@@ -285,33 +281,16 @@ mod tests {
         }
     }
 
-    /// `SecRuleRemoveById` takes ids as rules have them, and compares
-    /// the bounds of a range as numbers. (C++ compared the bounds as
-    /// text, so `5-10` was refused and `10-5` accepted; read each id as
-    /// far as its digits go; and kept ids as 32 bit integers, so that
-    /// removing rule 1 also removed rule 4294967297.)
     #[test]
-    fn remove_by_id_reads_ids_and_ranges() {
-        let id = |n: Id| n;
+    fn removed_ids() {
         let mut e = RulesExceptions::new();
-        assert!(e.remove_by_id("1 5-9").is_ok());
-        assert!(e.removes_id(id(1)) && e.removes_id(id(5)) && e.removes_id(id(9)));
-        assert!(!e.removes_id(id(2)) && !e.removes_id(id(10)) && !e.removes_id(id(4294967297)));
-        assert!(e.remove_by_id("5-10 4294967297 \"20\"").is_ok());
-        assert!(e.removes_id(id(10)) && e.removes_id(id(4294967297)) && e.removes_id(id(20)));
-        for (list, error) in [
-            ("10-5", "Invalid range: 10-5"),
-            ("x", "Not a number or range: x"),
-            ("12abc", "Not a number or range: 12abc"),
-            ("1-x", "Not a number: x"),
-            ("-5", "Not a number: "),
-            ("", "Not a number or range: "),
-            ("  ", "Not a number or range:   "),
-        ] {
-            assert_eq!(e.remove_by_id(list).unwrap_err(), error, "{list:?}");
+        e.remove_by_id(vec![1..=1, 5..=9]);
+        e.remove_by_id(vec![20..=20, 4294967297..=4294967297]);
+        for (id, removed) in [(1, true), (2, false), (5, true), (9, true), (10, false), (20, true), (4294967297, true)]
+        {
+            assert_eq!(e.removes_id(id), removed, "{id}");
         }
-        // A list with an error adds nothing.
-        assert!(e.remove_by_id("30 x").is_err() && !e.removes_id(id(30)));
+        assert!(!e.removes_id(None));
     }
 
     /// `SecRuleUpdateActionById` cannot give a rule another id, phase or

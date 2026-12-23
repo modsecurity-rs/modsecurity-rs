@@ -195,32 +195,7 @@ impl Rejected {
     }
 }
 
-/// What a client did to pass a challenge, and what a `challenge` asks
-/// for: an interactive challenge (a pass, from a challenge provider) does
-/// for a proof of work too, not the other way round.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Level {
-    /// A proof of work: a solved token. Invisible to a person, and stops
-    /// a client that runs no JavaScript.
-    ProofOfWork,
-    /// A challenge provider's widget: a pass.
-    Interactive,
-}
-
-impl Level {
-    /// Its name, in `challenge:<name>` and `TX:challenge_level`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Level::ProofOfWork => "pow",
-            Level::Interactive => "interactive",
-        }
-    }
-
-    /// The level `name` names (any case).
-    pub fn from_name(name: &str) -> Option<Level> {
-        [Level::ProofOfWork, Level::Interactive].into_iter().find(|level| level.name().eq_ignore_ascii_case(name))
-    }
-}
+pub use modsecurity_seclang::values::Level;
 
 /// A token's fields: `1.<issued>.<difficulty>.<mac>`.
 struct Token {
