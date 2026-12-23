@@ -27,19 +27,7 @@ fn replace_with_digest<D: Digest>(value: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::Transformation::{HexEncode, Md5, Sha1, Sha256};
-
-    #[test]
-    fn md5_gives_the_bytes_of_the_digest() {
-        assert_eq!(HexEncode.of(&Md5.of(b"abc")), b"900150983cd24fb0d6963f7d28e17f72");
-        assert_eq!(HexEncode.of(&Md5.of(b"")), b"d41d8cd98f00b204e9800998ecf8427e");
-    }
-
-    #[test]
-    fn sha1_gives_the_bytes_of_the_digest() {
-        assert_eq!(HexEncode.of(&Sha1.of(b"abc")), b"a9993e364706816aba3e25717850c26c9cd0d89d");
-        assert_eq!(HexEncode.of(&Sha1.of(b"")), b"da39a3ee5e6b4b0d3255bfef95601890afd80709");
-    }
+    use crate::Transformation::{HexEncode, Sha256};
 
     /// The vectors of FIPS 180-4 (the empty message, one block, two
     /// blocks), and a value of bytes that are not text.

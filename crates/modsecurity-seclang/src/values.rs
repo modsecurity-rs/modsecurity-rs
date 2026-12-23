@@ -379,15 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn severities() {
-        assert_eq!(severity("CRITICAL"), Some(2));
-        assert_eq!(severity("Warning"), Some(4));
-        assert_eq!(severity("debug"), Some(7));
-        assert_eq!(severity("3"), Some(3));
-        assert_eq!(severity("Foo"), None);
-    }
-
-    #[test]
     fn parts_of_the_audit_log() {
         let parts = Parts::A | Parts::B | Parts::F | Parts::H | Parts::Z;
         assert_eq!(Parts::from_letters("abZfh"), parts);

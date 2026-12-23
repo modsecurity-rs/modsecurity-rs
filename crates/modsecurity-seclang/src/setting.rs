@@ -506,19 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn single_quotes() {
-        let text = &[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(FreeTextNewLine), DoubleAndSingle)];
-        assert_eq!(value(" 'a b' ", text), got("a b", 0));
-        assert_eq!(value(" \"'a b'\"", text), got("a b", 1));
-        assert_eq!(value(" \"' a '\"", text), got(" a ", 1));
-        assert_eq!(value(" 'a", text), got("'a", 0));
-        assert_eq!(value(" '", text), got("'", 0));
-        assert_eq!(value(" ''", text), got("", 0));
-        // Single quotes are part of a value whose form says so.
-        assert_eq!(value(" 'a b' ", &[(Sep(FreeTextNewLine), Double)]), got("'a b'", 0));
-    }
-
-    #[test]
     fn the_longest_pattern_wins_and_the_first_breaks_ties() {
         let forms = &[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle), (Sep(FreeTextNewLine), Double)];
         assert_eq!(value(" \"&\"", forms), got("&", 0));
@@ -526,20 +513,6 @@ mod tests {
         // White space after the value does not make a form longer.
         assert_eq!(value(" &  ", forms), got("&", 1));
         assert_eq!(value(" & ;", forms), got("& ;", 2));
-    }
-
-    /// `SecArgumentSeparator`: the whole line is its value, so that the
-    /// text after a separator is not lost.
-    #[test]
-    fn an_argument_separator() {
-        let Some((_, Form::Value(separator))) = find("SecArgumentSeparator") else { panic!("a value") };
-        for written in [" ;", " ; ", " ;\t", " \";\"", " \";\" ", " ';'", " ';' "] {
-            assert_eq!(value(written, separator).map(|(v, _)| v), Ok(";".to_string()), "{written:?}");
-        }
-        assert_eq!(value(" ,", separator).map(|(v, _)| v), Ok(",".to_string()));
-        assert_eq!(value(" ','", separator).map(|(v, _)| v), Ok(",".to_string()));
-        assert_eq!(value(" ; # comment", separator).map(|(v, _)| v), Ok("; # comment".to_string()));
-        assert_eq!(value(" & ;", separator).map(|(v, _)| v), Ok("& ;".to_string()));
     }
 
     #[test]

@@ -77,13 +77,6 @@ mod tests {
     }
 
     #[test]
-    fn incomplete_hex_escapes_keep_the_letter() {
-        assert_eq!(JsDecode.of(b"\\xZZ"), b"xZZ");
-        assert_eq!(JsDecode.of(b"\\u12"), b"u12");
-        assert_eq!(JsDecode.of(b"\\u12zz"), b"u12zz");
-    }
-
-    #[test]
     fn octal_escapes_stay_within_a_byte() {
         assert_eq!(JsDecode.of(b"\\0"), b"\0");
         assert_eq!(JsDecode.of(b"\\12"), b"\n");

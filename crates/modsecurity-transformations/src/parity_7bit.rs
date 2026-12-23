@@ -31,34 +31,7 @@ pub fn zero(value: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use crate::Transformation::{ParityEven7bit, ParityOdd7bit, ParityZero7bit};
-
-    #[test]
-    fn parity() {
-        assert_eq!(ParityEven7bit.of(b"\x01\x03\x81"), b"\x81\x03\x81");
-        assert_eq!(ParityOdd7bit.of(b"\x81\x03\x81"), b"\x01\x83\x01");
-        assert_eq!(ParityZero7bit.of(b"\x01\x83\x01"), b"\x01\x03\x01");
-        assert_eq!(ParityEven7bit.of(b""), b"");
-    }
-
-    #[test]
-    fn letters() {
-        // 'A' (0x41) and 'B' (0x42) have two bits set: even parity already.
-        assert_eq!(ParityEven7bit.of(b"AB"), b"AB");
-        assert_eq!(ParityOdd7bit.of(b"AB"), b"\xc1\xc2");
-        // 'a' (0x61) has three bits set.
-        assert_eq!(ParityEven7bit.of(b"a"), b"\xe1");
-        assert_eq!(ParityOdd7bit.of(b"a"), b"a");
-    }
-
-    /// The high bit of the input does not count: 0x80 was left as it is
-    /// by `t:parityEven7bit` (one bit set, odd parity) and 0x81 cleared
-    /// to 0x01 (odd parity too).
-    #[test]
-    fn a_byte_with_the_high_bit_set_gets_the_parity_asked_for() {
-        assert_eq!(ParityEven7bit.of(b"\x80\x81\xff"), b"\x00\x81\xff");
-        assert_eq!(ParityOdd7bit.of(b"\x80\x81\xff"), b"\x80\x01\x7f");
-    }
+    use crate::Transformation::{ParityEven7bit, ParityOdd7bit};
 
     #[test]
     fn every_byte_gets_the_parity_asked_for() {

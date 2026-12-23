@@ -86,19 +86,6 @@ fn comment_end(text: &[u8]) -> Option<usize> {
 mod tests {
     use crate::Transformation::RemoveComments;
     #[test]
-    fn removes_c_and_html_comments() {
-        assert_eq!(RemoveComments.of(b"a/*x*/b"), b"ab");
-        assert_eq!(RemoveComments.of(b"a<!--x-->b"), b"ab");
-        assert_eq!(RemoveComments.of(b"un/**/ion"), b"union");
-        assert_eq!(RemoveComments.of(b"UNION/**//**/SELECT"), b"UNIONSELECT");
-        assert_eq!(RemoveComments.of(b"foo<!-- first comment --><!-- second comment -->bar"), b"foobar");
-        // `--` inside a C comment does not end it.
-        assert_eq!(RemoveComments.of(b"/* -- */x"), b"x");
-        assert_eq!(RemoveComments.of(b"/**/"), b"");
-        assert_eq!(RemoveComments.of(b"a/*x*/"), b"a");
-    }
-
-    #[test]
     fn either_end_closes_either_comment() {
         assert_eq!(RemoveComments.of(b"a/*x-->b"), b"ab");
         assert_eq!(RemoveComments.of(b"a<!--x*/b"), b"ab");

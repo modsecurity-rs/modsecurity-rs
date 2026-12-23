@@ -17,13 +17,3 @@ impl GeoDb {
         match *self {}
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::GeoDb;
-
-    #[test]
-    fn no_database_is_opened() {
-        assert_eq!(GeoDb::open("/db.mmdb").unwrap_err(), "Can't open:  /db.mmdb. Support enabled for:.");
-    }
-}

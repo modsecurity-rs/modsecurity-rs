@@ -307,11 +307,6 @@ mod tests {
         assert!(Transformation::ALL.is_sorted_by_key(|t| t.name().to_ascii_lowercase()));
     }
 
-    #[test]
-    fn none_changes_nothing() {
-        assert_eq!(T::None.of(b"x \0%41"), b"x \0%41");
-    }
-
     /// No transformation panics, whatever the value: empty, every byte
     /// value, and escapes or comments cut short at the end.
     #[test]
@@ -398,13 +393,5 @@ mod tests {
                 assert_eq!(again, fresh, "t:{} of {:?}", t.name(), input.escape_ascii().to_string());
             }
         }
-    }
-
-    #[test]
-    fn url_decode_uni_uses_the_map_of_the_context() {
-        let mut map = UnicodeMap::default();
-        map.set(0x0041, b'Z');
-        assert_eq!(T::UrlDecodeUni.of_with_map(b"%u0041%u0042", &map), b"ZB");
-        assert_eq!(T::UrlDecodeUni.of(b"%u0041"), b"A");
     }
 }

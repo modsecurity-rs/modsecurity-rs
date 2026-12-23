@@ -20,12 +20,6 @@ mod tests {
     use crate::Transformation::RemoveWhitespace;
 
     #[test]
-    fn removes_whitespace() {
-        assert_eq!(RemoveWhitespace.of(b" a\tb\r\nc\x0b\x0c "), b"abc");
-        assert_eq!(RemoveWhitespace.of(b""), b"");
-    }
-
-    #[test]
     fn removes_the_bytes_of_a_non_breaking_space() {
         assert_eq!(RemoveWhitespace.of(b"a\xc2\xa0b\xa0c"), b"abc");
         // Both bytes are removed wherever they appear, also inside other

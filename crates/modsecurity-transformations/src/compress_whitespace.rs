@@ -22,13 +22,6 @@ mod tests {
     use crate::Transformation::CompressWhitespace;
 
     #[test]
-    fn compresses_runs_of_whitespace() {
-        assert_eq!(CompressWhitespace.of(b"a \t\n b"), b"a b");
-        assert_eq!(CompressWhitespace.of(b"  a  "), b" a ");
-        assert_eq!(CompressWhitespace.of(b"a\x0b\x0cb\rc"), b"a b c");
-    }
-
-    #[test]
     fn other_bytes_are_kept() {
         // A non-breaking space is not whitespace here.
         assert_eq!(CompressWhitespace.of(b"a\xa0b"), b"a\xa0b");

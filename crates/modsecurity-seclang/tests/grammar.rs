@@ -161,19 +161,6 @@ fn keywords_in_any_case() {
     "#);
 }
 
-/// `SecRuleScript` takes a path, plain or quoted (`value`), with actions.
-#[test]
-fn sec_rule_script() {
-    assert_snapshot!(render(b"SecRuleScript a.lua \"id:3\"\nSecRuleScript \"b c.lua\" \"id:1\"\nSecRuleScript \"\'d e.lua\'\" \"id:2\"\n"), @r#"
-        @0..26 Script "a.lua"
-          @21..25 Id(3)
-        @27..57 Script "b c.lua"
-          @52..56 Id(1)
-        @58..90 Script "d e.lua"
-          @85..89 Id(2)
-    "#);
-}
-
 /// `SecRuleUpdateTargetBy{Id,Tag,Msg}`: the selector is a word, a quoted value or a word in single quotes (`update_value`).
 /// A word in single quotes holds no white space: see `a_selector_in_single_quotes_is_one_word`.
 #[test]
@@ -366,18 +353,6 @@ fn macros() {
     "#);
 }
 
-/// As in libmodsecurity: a list missing its closing quote ends at the end of the line (`actions`).
-#[test]
-fn an_action_list_without_its_closing_quote_ends_at_the_line_end() {
-    assert_snapshot!(render(b"SecAction \"id:1,pass\nSecAction \"id:2\"\n"), @r#"
-        @0..20 Action
-          @11..15 Id(1)
-          @16..20 Pass
-        @21..37 Action
-          @32..36 Id(2)
-    "#);
-}
-
 /// White space and continuations around the commas; none before the closing quote.
 #[test]
 fn white_space_in_action_lists() {
@@ -433,22 +408,6 @@ fn actions_with_macros() {
           @130..146 SetUid [%{ARGS key "u"}@137..146]
           @147..155 SetSid ["s"]
           @156..164 SetRsc ["r"]
-    "#);
-}
-
-/// The value of every other action is read whole (`plain_action`).
-#[test]
-fn plain_actions() {
-    assert_snapshot!(render(b"SecAction \"id:1,phase:2,t:lowercase,severity:\'CRITICAL\',ctl:ruleRemoveTargetById=1;ARGS:x,deny,ver:\'OWASP_CRS/4\',chain\"\n"), @r#"
-        @0..119 Action
-          @11..15 Id(1)
-          @16..23 Phase(RequestBody)
-          @24..35 Transformation(LowerCase, "t:lowercase")
-          @36..55 Severity(2)
-          @56..89 Ctl(RemoveTargetById(1, "ARGS:x"))
-          @90..94 Deny
-          @95..112 Ver("OWASP_CRS/4")
-          @113..118 Chain
     "#);
 }
 

@@ -13,13 +13,6 @@ mod tests {
     use crate::Transformation::UrlDecode;
 
     #[test]
-    fn decodes_escapes_and_plus() {
-        assert_eq!(UrlDecode.of(b"a%41+"), b"aA ");
-        assert_eq!(UrlDecode.of(b"%2b%2B%00"), b"++\0");
-        assert_eq!(UrlDecode.of(b""), b"");
-    }
-
-    #[test]
     fn invalid_escapes_are_kept() {
         assert_eq!(UrlDecode.of(b"%zz%4"), b"%zz%4");
         assert_eq!(UrlDecode.of(b"%"), b"%");

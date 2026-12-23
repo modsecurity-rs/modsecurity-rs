@@ -26,14 +26,6 @@ mod tests {
     use crate::Transformation::{Trim, TrimLeft, TrimRight};
 
     #[test]
-    fn trims() {
-        assert_eq!(Trim.of(b" \t a b \r\n"), b"a b");
-        assert_eq!(Trim.of(b"a b"), b"a b");
-        assert_eq!(TrimLeft.of(b"  x "), b"x ");
-        assert_eq!(TrimRight.of(b"  x "), b"  x");
-    }
-
-    #[test]
     fn all_c_whitespace_is_trimmed() {
         assert_eq!(Trim.of(b"\x0b\x0c a \x0b\x0c"), b"a");
     }

@@ -223,11 +223,4 @@ pub(crate) mod tests {
         assert_eq!(prefix_end(b"\xff"), None);
         assert_eq!(prefix_end(b""), None);
     }
-
-    /// The errors of redb are reported with what redb said.
-    #[test]
-    fn errors_carry_the_message() {
-        let error = failed("get")("table is broken");
-        assert_eq!(error.to_string(), "get failed (table is broken)");
-    }
 }

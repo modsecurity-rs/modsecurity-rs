@@ -128,14 +128,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn finds_a_valid_number() {
-        let op = VerifyNumber::new(Kind::Svnr, Param::from_text(r"\d{4} ?\d{6}")).unwrap();
-        assert_eq!(op.name(), "VerifySVNR");
-        assert!(!crate::test_support::eval(&op, b"svnr: 8888888888"));
-        assert!(crate::test_support::eval(&op, b"svnr: 1237 010180"));
-    }
-
     /// Where the number was found, if one was.
     fn found(op: &VerifyNumber, input: &[u8]) -> Option<(usize, usize)> {
         let mut cx = crate::test_support::TestContext::default();

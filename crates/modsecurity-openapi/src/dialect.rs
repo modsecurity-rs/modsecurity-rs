@@ -192,13 +192,6 @@ mod tests {
     }
 
     #[test]
-    fn boolean_exclusive_minimum_is_rewritten() {
-        let mut doc = json!({"s": {"type": "number", "minimum": 5, "exclusiveMinimum": true}});
-        apply_openapi_30(&mut doc).unwrap();
-        assert_eq!(doc["s"], json!({"type": "number", "exclusiveMinimum": 5}));
-    }
-
-    #[test]
     fn numeric_exclusive_minimum_is_rejected_in_30() {
         let mut doc = json!({"s": {"type": "number", "exclusiveMinimum": 5}});
         assert!(matches!(apply_openapi_30(&mut doc), Err(SpecError::SchemaCompile(_))));

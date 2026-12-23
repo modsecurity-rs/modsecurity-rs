@@ -809,9 +809,8 @@ code keeps it.
   high bit, so every byte comes out with the parity asked for; bytes up
   to 0x7f give what they gave (the upstream vectors only have those).
   *Why:* the name says so, and the result no longer depends on a bit the
-  transformation then overwrites. Regression tests:
-  `parity_7bit::tests::a_byte_with_the_high_bit_set_gets_the_parity_asked_for`
-  and `every_byte_gets_the_parity_asked_for` of
+  transformation then overwrites. Regression test:
+  `parity_7bit::tests::every_byte_gets_the_parity_asked_for` of
   `modsecurity-transformations`.
 
 ### Variables, macros and TX
@@ -2617,8 +2616,8 @@ GHSA-44gg-v9jw-j7ch below).
   it and without double or single quotes around it; one character is
   applied, a comma included, and anything else fails the load
   (`Argument separator should be set to a single character.`). Tests:
-  `regression/config-sec_argument_separator.json`,
-  `setting::tests::an_argument_separator`.
+  `regression/config-sec_argument_separator.json`, `setting_values` of
+  `modsecurity-seclang` (`tests/grammar.rs`).
 
 - **GHSA-h297-22wh-624q, skip and skipAfter end with their phase** (here
   in part). *C++ up to 3.0.18:* a `skipAfter` whose marker was not found

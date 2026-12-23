@@ -23,10 +23,4 @@ mod tests {
     fn upper_changes_ascii_letters_only() {
         assert_eq!(UpperCase.of(b"aBc-z`{\xe4\xff"), b"ABC-Z`{\xe4\xff");
     }
-
-    #[test]
-    fn empty() {
-        assert_eq!(LowerCase.of(b""), b"");
-        assert_eq!(UpperCase.of(b""), b"");
-    }
 }

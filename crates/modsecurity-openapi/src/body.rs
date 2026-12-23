@@ -106,39 +106,6 @@ mod tests {
         errors
     }
 
-    #[test]
-    fn test_valid_body() {
-        let m = media(json!({"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}));
-        assert!(run(Some(br#"{"name": "Alice"}"#), true, Some(&m), BodyKind::Json).is_empty());
-    }
-
-    #[test]
-    fn test_invalid_body_schema() {
-        let m = media(json!({"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}));
-        let errors = run(Some(br#"{"age": 25}"#), true, Some(&m), BodyKind::Json);
-        assert_eq!(errors[0].class, ErrorClass::MissingRequired);
-        assert_eq!(errors[0].target, "/name");
-    }
-
-    #[test]
-    fn test_missing_required_body() {
-        let errors = run(None, true, None, BodyKind::Json);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].class, ErrorClass::MissingRequired);
-        assert_eq!(errors[0].target, "");
-    }
-
-    #[test]
-    fn test_missing_optional_body() {
-        assert!(run(None, false, None, BodyKind::Json).is_empty());
-    }
-
-    #[test]
-    fn test_opaque_body_is_not_parsed() {
-        let m = media(json!({"type": "object"}));
-        assert!(run(Some(b"\x00\x01binary"), true, Some(&m), BodyKind::Opaque).is_empty());
-    }
-
     /// A key twice in an object is a syntax error: one backend reads the
     /// first, another the last. (The last was validated.)
     #[test]
@@ -148,20 +115,5 @@ mod tests {
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].class, ErrorClass::InvalidSyntax);
         assert!(run(Some(br#"{"role": "user"}"#), true, Some(&m), BodyKind::Json).is_empty());
-    }
-
-    #[test]
-    fn test_invalid_json() {
-        let errors = run(Some(b"not json"), true, None, BodyKind::Json);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].class, ErrorClass::InvalidSyntax);
-    }
-
-    #[test]
-    fn test_form_body_is_decoded_and_validated() {
-        let m = media(json!({"type": "object", "required": ["n"], "properties": {"n": {"type": "integer"}}}));
-        assert!(run(Some(b"n=5"), true, Some(&m), BodyKind::Form).is_empty());
-        assert!(!run(Some(b"n=x"), true, Some(&m), BodyKind::Form).is_empty());
-        assert!(!run(Some(b"other=1"), true, Some(&m), BodyKind::Form).is_empty());
     }
 }

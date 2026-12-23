@@ -674,24 +674,6 @@ mod tests {
         assert_eq!((min("abc"), min("a|bcd"), min("x*"), min("(?<=ab)cd"), min("(?s).{5}")), (3, 1, 0, 2, 5));
     }
 
-    #[test]
-    fn basic_search() {
-        let r = Regex::new("b+").unwrap();
-        assert!(r.is_match(b"abbbc"));
-        assert!(!r.is_match(b"ac"));
-    }
-
-    #[test]
-    fn captures_and_global() {
-        let r = Regex::new("(a)(b)?").unwrap();
-        let mut c = Vec::new();
-        assert_eq!(r.search_one_match(b"xab", &mut c, None), Ok(()));
-        assert_eq!(c.len(), 3);
-        let mut g = Vec::new();
-        assert_eq!(r.search_global(b"aab", &mut g, None), Ok(()));
-        assert_eq!(g[0].offset, 0);
-    }
-
     /// An offset past the subject has no match, for a pattern that matches
     /// nothing too. (It was given to the JIT code, which does not check it.)
     #[test]

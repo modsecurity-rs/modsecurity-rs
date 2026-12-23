@@ -52,15 +52,6 @@ mod tests {
     use crate::Transformation::EscapeSeqDecode;
 
     #[test]
-    fn decodes() {
-        assert_eq!(EscapeSeqDecode.of(b"\\n\\x41\\101"), b"\nAA");
-        // octal above one byte wraps (strtol result truncated to a byte)
-        assert_eq!(EscapeSeqDecode.of(b"\\777"), vec![0xff]);
-        assert_eq!(EscapeSeqDecode.of(b"\\xZ"), b"xZ");
-        assert_eq!(EscapeSeqDecode.of(b"abc\\"), b"abc\\");
-    }
-
-    #[test]
     fn simple_escapes() {
         assert_eq!(EscapeSeqDecode.of(b"\\a\\b\\f\\n\\r\\t\\v"), b"\x07\x08\x0c\n\r\t\x0b");
         assert_eq!(EscapeSeqDecode.of(b"\\\\\\?\\'\\\""), b"\\?'\"");
@@ -71,18 +62,5 @@ mod tests {
         assert_eq!(EscapeSeqDecode.of(b"\\X41\\x6a"), b"Aj");
         // One digit is not enough.
         assert_eq!(EscapeSeqDecode.of(b"\\x4"), b"x4");
-    }
-
-    #[test]
-    fn octal_escapes_take_up_to_three_digits() {
-        assert_eq!(EscapeSeqDecode.of(b"\\0"), b"\0");
-        assert_eq!(EscapeSeqDecode.of(b"\\12x"), b"\nx");
-        assert_eq!(EscapeSeqDecode.of(b"\\1234"), b"S4");
-    }
-
-    #[test]
-    fn unknown_escapes_keep_the_character() {
-        assert_eq!(EscapeSeqDecode.of(b"\\q\\8"), b"q8");
-        assert_eq!(EscapeSeqDecode.of(b""), b"");
     }
 }

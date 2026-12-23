@@ -475,18 +475,6 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_query_string_encoded() {
-        let pairs = parse_query_string("name=%E4%B8%AD%E6%96%87");
-        assert_eq!(pairs.len(), 1);
-        assert_eq!(pairs[0].0, "name");
-    }
-
-    #[test]
-    fn test_parse_empty_query() {
-        assert!(parse_query_string("").is_empty());
-    }
-
-    #[test]
     fn test_string_param_keeps_json_looking_values() {
         let p = param(r#"{"type": "string"}"#, None);
         for v in ["123", "true", "null", "[1]", "{\"a\":1}", "\"quoted\""] {

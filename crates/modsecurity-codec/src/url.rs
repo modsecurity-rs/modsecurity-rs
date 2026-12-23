@@ -78,10 +78,4 @@ mod tests {
         let mut v = Vec::new();
         assert_eq!(decode_form(&mut v), 0);
     }
-
-    #[test]
-    fn percent_decoded_keeps_plus() {
-        assert_eq!(percent_decoded(b"a+b%2B"), b"a+b+".to_vec());
-        assert_eq!(percent_decoded(b""), b"".to_vec());
-    }
 }

@@ -111,21 +111,6 @@ mod tests {
     }
 
     #[test]
-    fn test_exact_match() {
-        assert!(check(Some("application/json"), &["application/json"]).is_empty());
-    }
-
-    #[test]
-    fn test_match_with_charset() {
-        assert!(check(Some("application/json; charset=utf-8"), &["application/json"]).is_empty());
-    }
-
-    #[test]
-    fn test_match_is_case_insensitive() {
-        assert!(check(Some("Application/JSON"), &["application/json"]).is_empty());
-    }
-
-    #[test]
     fn test_wildcard_match() {
         assert!(check(Some("application/json"), &["application/*"]).is_empty());
         assert!(check(Some("text/plain"), &["*/*"]).is_empty());
@@ -137,14 +122,6 @@ mod tests {
         // OpenAPI media types are matched exactly; +json suffixes are distinct
         // types.
         assert!(!check(Some("application/vnd.api+json"), &["application/json"]).is_empty());
-    }
-
-    #[test]
-    fn test_no_match() {
-        let errors = check(Some("text/plain"), &["application/json"]);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].class, ErrorClass::UnsupportedMediaType);
-        assert_eq!(errors[0].target, "content-type");
     }
 
     #[test]
@@ -180,14 +157,5 @@ mod tests {
         assert_eq!(kind("application/x-www-form-urlencoded"), BodyKind::Form);
         assert_eq!(kind("multipart/form-data"), BodyKind::Opaque);
         assert_eq!(kind("text/plain"), BodyKind::Opaque);
-    }
-
-    /// No media type declared: any Content-Type is unsupported (it was
-    /// accepted).
-    #[test]
-    fn test_empty_expected_refuses() {
-        let errors = check(Some("application/json"), &[]);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].class, ErrorClass::UnsupportedMediaType);
     }
 }

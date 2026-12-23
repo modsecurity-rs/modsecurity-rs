@@ -38,15 +38,6 @@ mod tests {
     use crate::UnicodeMap;
 
     #[test]
-    fn decodes_without_a_map() {
-        assert_eq!(UrlDecodeUni.of(b"%41+%u0042%uff21"), b"A BA");
-        assert_eq!(UrlDecodeUni.of(b"%u00"), b"%u00");
-        assert_eq!(UrlDecodeUni.of(b"%uzzzz"), b"%uzzzz");
-        assert_eq!(UrlDecodeUni.of(b"%4"), b"%4");
-        assert_eq!(UrlDecodeUni.of(b"%zz"), b"%zz");
-    }
-
-    #[test]
     fn uses_the_unicode_map() {
         let mut map = UnicodeMap::default();
         map.set(0x0391, b'A');
@@ -59,19 +50,5 @@ mod tests {
     #[test]
     fn upper_case_u() {
         assert_eq!(UrlDecodeUni.of(b"%U0041"), b"A");
-    }
-
-    #[test]
-    fn incomplete_sequences_are_kept() {
-        assert_eq!(UrlDecodeUni.of(b"%u004"), b"%u004");
-        assert_eq!(UrlDecodeUni.of(b"%u"), b"%u");
-        assert_eq!(UrlDecodeUni.of(b"%u0041%"), b"A%");
-        assert_eq!(UrlDecodeUni.of(b"%"), b"%");
-        assert_eq!(UrlDecodeUni.of(b""), b"");
-    }
-
-    #[test]
-    fn plus_is_a_space() {
-        assert_eq!(UrlDecodeUni.of(b"a+b%2B"), b"a b+");
     }
 }

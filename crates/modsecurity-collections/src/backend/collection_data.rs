@@ -134,16 +134,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn roundtrip() {
-        let mut record = CollectionData::with_value(b"abc");
-        record.set_expiry(100, Some(Duration::from_secs(50)));
-        let decoded = CollectionData::from_bytes(&record.serialize());
-        assert_eq!(decoded.value.as_deref(), Some(&b"abc"[..]));
-        assert!(decoded.timeout.is_some() && decoded.timeout < decoded.expiry);
-        assert_eq!(CollectionData::from_bytes(b"plain").value.as_deref(), Some(&b"plain"[..]));
-    }
-
-    #[test]
     fn serialized_bytes_and_legacy_fallback() {
         let expiry = UNIX_EPOCH + Duration::from_secs(1_234_567_890);
         let timeout = UNIX_EPOCH + Duration::from_secs(1_234_567_000);

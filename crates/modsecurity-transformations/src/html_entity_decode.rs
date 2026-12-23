@@ -207,13 +207,6 @@ mod tests {
     }
 
     #[test]
-    fn the_semicolon_is_optional() {
-        assert_eq!(HtmlEntityDecode.of(b"&amp x"), b"& x");
-        assert_eq!(HtmlEntityDecode.of(b"&#65abc"), b"Aabc");
-        assert_eq!(HtmlEntityDecode.of(b"&#X41;"), b"A");
-    }
-
-    #[test]
     fn unknown_or_incomplete_entities_are_kept() {
         assert_eq!(HtmlEntityDecode.of(b"&aposx;"), b"&aposx;");
         assert_eq!(HtmlEntityDecode.of(b"&nosuch;"), b"&nosuch;");

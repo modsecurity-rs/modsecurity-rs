@@ -85,23 +85,6 @@ mod tests {
     use crate::Transformation::{NormalisePath, NormalisePathWin};
 
     #[test]
-    fn normalises() {
-        assert_eq!(NormalisePath.of(b"/foo/./bar/../baz"), b"/foo/baz");
-        assert_eq!(NormalisePath.of(b"//a//b/"), b"/a/b/");
-        assert_eq!(NormalisePath.of(b"../../x"), b"../../x");
-        assert_eq!(NormalisePath.of(b"/../x"), b"/x");
-        assert_eq!(NormalisePathWin.of(b"a\\b\\..\\c"), b"a/c");
-        assert_eq!(NormalisePath.of(b"."), b"");
-    }
-
-    #[test]
-    fn self_references_are_removed() {
-        assert_eq!(NormalisePath.of(b"/a/./b"), b"/a/b");
-        assert_eq!(NormalisePath.of(b"./a"), b"a");
-        assert_eq!(NormalisePath.of(b"/a/."), b"/a");
-    }
-
-    #[test]
     fn back_references_do_not_go_above_the_root() {
         assert_eq!(NormalisePath.of(b"/a/b/../c"), b"/a/c");
         // An absolute path that comes to its root is the root.
@@ -126,13 +109,6 @@ mod tests {
         assert_eq!(NormalisePath.of(b"../a/../.."), b"../..");
         assert_eq!(NormalisePathWin.of(b"..\\dir\\..\\..\\file"), b"../../file");
         assert_eq!(NormalisePathWin.of(b"a\\..\\b\\..\\secret\\x"), b"secret/x");
-    }
-
-    #[test]
-    fn a_trailing_slash_is_kept_only_if_there_was_one() {
-        assert_eq!(NormalisePath.of(b"/a/b/"), b"/a/b/");
-        assert_eq!(NormalisePath.of(b"/a//"), b"/a/");
-        assert_eq!(NormalisePath.of(b"/a/b"), b"/a/b");
     }
 
     /// Only `..` is a back reference: a name that ends in two dots is a

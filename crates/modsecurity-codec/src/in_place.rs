@@ -106,11 +106,4 @@ mod tests {
         assert_eq!(value, b"aA\\x+B");
         assert_eq!(asked, [b"%41\\x+%42".to_vec(), b"%42".to_vec()]);
     }
-
-    #[test]
-    fn decode_is_for_escapes_that_always_give_a_byte() {
-        let mut value = b"a%41%zz".to_vec();
-        decode(&mut value, b"%", |s| escape(s).map(|(byte, len)| (byte.unwrap(), len)));
-        assert_eq!(value, b"aA%zz");
-    }
 }

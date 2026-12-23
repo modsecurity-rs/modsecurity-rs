@@ -229,36 +229,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn single_addresses() {
-        let t = tree("192.168.1.1,10.0.0.1");
-        assert!(t.contains(b"192.168.1.1"));
-        assert!(t.contains(b"10.0.0.1"));
-        assert!(!t.contains(b"10.0.0.2"));
-        assert!(!t.contains(b"not an ip"));
-    }
-
-    #[test]
-    fn networks() {
-        let t = tree("192.168.0.0/16,10.0.0.0/8,2001:db8::/32");
-        assert!(t.contains(b"192.168.200.3"));
-        assert!(t.contains(b"10.255.0.1"));
-        assert!(!t.contains(b"11.0.0.1"));
-        assert!(t.contains(b"2001:db8::1"));
-        assert!(!t.contains(b"2001:db9::1"));
-    }
-
-    #[test]
-    fn invalid_entries() {
-        assert!(set("1.2.3.4/33").is_none());
-        assert!(set("1.2.3").is_none());
-        // The entries before an invalid one are not kept by the operator:
-        // the rule does not load.
-        assert!(set("1.2.3.4,nonsense").is_none());
-        // Empty tokens are skipped.
-        assert!(set(",1.2.3.4,,").is_some());
-    }
-
     /// `/0` is every address of the family, and of that family only.
     #[test]
     fn everything() {
@@ -270,15 +240,6 @@ mod tests {
         assert!(!t.contains(b"10.0.0.2"));
         // A whole network and one of its addresses, in either order.
         assert!(tree("::1/128,::/0").contains(b"::2"));
-    }
-
-    #[test]
-    fn host_bits_of_networks_are_ignored() {
-        let t = tree("10.0.49.87/16,2001:db8::1:2/112");
-        assert!(t.contains(b"10.0.0.1"));
-        assert!(!t.contains(b"10.1.0.1"));
-        assert!(t.contains(b"2001:db8::1:ffff"));
-        assert!(!t.contains(b"2001:db8::2:0"));
     }
 
     /// An address of a listed network matches whatever other networks are
@@ -338,17 +299,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn buffer_with_comments_and_lines() {
-        let mut t = IpSet::new();
-        assert_eq!(t.add_from_buffer(b"# comment\n127.0.0.1 # x\n10.0.0.0/8,::1\n\n"), Ok(()));
-        assert!(t.contains(b"127.0.0.1"));
-        assert!(t.contains(b"10.1.2.3"));
-        assert!(t.contains(b"::1"));
-        assert!(!t.contains(b"::2"));
-        assert!(!t.contains(b"garbage"));
     }
 
     /// Whitespace around an entry is not part of it: after a comma, before

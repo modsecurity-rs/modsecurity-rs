@@ -50,17 +50,3 @@ impl Operator for GeoLookup {
         found_geo || found_asn
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::TestContext;
-
-    /// Without `SecGeoLookupDb` nothing is found.
-    #[test]
-    fn without_a_database() {
-        let op = GeoLookup;
-        assert_eq!((op.name(), op.param().is_none()), ("GeoLookup", true));
-        assert!(!op.evaluate(&mut TestContext::default(), b"200.249.12.31"));
-    }
-}

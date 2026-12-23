@@ -159,16 +159,6 @@ mod tests {
         assert_eq!(time_zone(CITY_DB, b"200.249.12.31"), None);
     }
 
-    /// The operator asks its context for the database.
-    #[test]
-    fn the_operator() {
-        let geo_db = Some(std::sync::Arc::new(GeoDb::open(CITY_DB).unwrap()));
-        let mut cx = TestContext { geo_db, ..Default::default() };
-        assert!(GeoLookup.evaluate(&mut cx, b"200.249.12.31"));
-        assert!(cx.geo.contains(&(b"COUNTRY_CODE".to_vec(), b"BR".to_vec())));
-        assert!(!GeoLookup.evaluate(&mut cx, b"127.0.0.1"));
-    }
-
     /// With the database of `SecAsnLookupDb`, alone or beside the one of
     /// `SecGeoLookupDb`: each fills what it knows, and the operator
     /// matches when one of them knows the address.

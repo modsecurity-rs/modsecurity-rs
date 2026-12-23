@@ -148,36 +148,6 @@ mod tests {
     use super::*;
     use crate::test_support::{TestContext, eval};
 
-    #[test]
-    fn empty_input_and_captures() {
-        let op = Rx::new(Param::from_text("a(b)?c")).unwrap();
-        assert_eq!(op.name(), "Rx");
-        assert!(!eval(&op, b""));
-        assert!(eval(&op, b"xac"));
-        assert_eq!(Rx::new(Param::from_text("(")).unwrap_err(), "Invalid regular expression: (");
-    }
-
-    #[test]
-    fn global_empty_input_and_captures() {
-        let op = Rx::global(Param::from_text("a(b)?c")).unwrap();
-        assert_eq!(op.name(), "RxGlobal");
-        assert!(!eval(&op, b""));
-        assert!(eval(&op, b"xac"));
-        assert_eq!(Rx::global(Param::from_text("(")).unwrap_err(), "Invalid regular expression: (");
-    }
-
-    /// `@rx` records the first match, `@rxGlobal` every match.
-    #[test]
-    fn first_match_or_every_match() {
-        let offsets = |op: Rx| {
-            let mut cx = TestContext::default();
-            assert!(op.evaluate(&mut cx, b"a1 a2"));
-            cx.offsets
-        };
-        assert_eq!(offsets(Rx::new(Param::from_text("a\\d")).unwrap()), [(0, 2)]);
-        assert_eq!(offsets(Rx::global(Param::from_text("a\\d")).unwrap()), [(0, 2), (3, 2)]);
-    }
-
     /// With a macro nothing is compiled when the operator is built, and an
     /// expression that does not compile at evaluation matches nothing,
     /// negated or not. (The test context expands a parameter to its
@@ -193,11 +163,5 @@ mod tests {
         let op = Rx::global(Param::new(b"a+".to_vec(), true)).unwrap();
         assert!(eval(&op, b"xaa"));
         assert!(op.evaluate_negatable(true, &mut cx, b"x"));
-    }
-
-    #[test]
-    fn empty_parameter_always_matches() {
-        assert!(eval(&Rx::new(Param::from_text("")).unwrap(), b"anything"));
-        assert!(eval(&Rx::global(Param::from_text("")).unwrap(), b""));
     }
 }

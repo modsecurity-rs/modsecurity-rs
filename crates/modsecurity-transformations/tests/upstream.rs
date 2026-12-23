@@ -14,8 +14,9 @@ use modsecurity_transformations::{Buffers, Context, Transformation};
 mod vectors;
 
 /// Transformations without vectors upstream: the crate's unit tests cover
-/// them (`simple_kinds` in `lib.rs`; `digest.rs` for `t:sha256`, which
-/// upstream does not have; the files of [`SUPERSEDED`]).
+/// them (`classes.rs` for `t:none`, `case.rs` for `t:uppercase`,
+/// `digest.rs` for `t:sha256`, which upstream does not have; the files of
+/// [`SUPERSEDED`]).
 const WITHOUT_VECTORS: &[Transformation] = &[
     Transformation::None,
     Transformation::Sha256,

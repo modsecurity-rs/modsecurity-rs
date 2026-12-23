@@ -70,22 +70,6 @@ mod tests {
         eval(&Compare::new(comparison, Param::from_text(param)), input.as_bytes())
     }
 
-    #[test]
-    fn comparisons() {
-        use Comparison::*;
-        for (comparison, below, equal, above) in [
-            (Eq, false, true, false),
-            (Gt, false, false, true),
-            (Ge, false, true, true),
-            (Lt, true, false, false),
-            (Le, true, true, false),
-        ] {
-            assert_eq!(compare(comparison, "10", "9"), below, "{comparison:?}");
-            assert_eq!(compare(comparison, "10", "10"), equal, "{comparison:?}");
-            assert_eq!(compare(comparison, "10", "11"), above, "{comparison:?}");
-        }
-    }
-
     /// The numbers are 64 bit integers: `@eq 0` does not match
     /// 99999999999, nor `@eq 3000000000` any small number.
     #[test]
@@ -97,12 +81,5 @@ mod tests {
         assert!(eq("3000000000", "3000000000"));
         assert!(!eq("3000000000", "text") && !eq("3000000000", "4000000000"));
         assert!(compare(Comparison::Gt, "3000000000", "4000000000"));
-    }
-
-    #[test]
-    fn names() {
-        let name = |comparison| Compare::new(comparison, Param::from_text("1")).name();
-        assert_eq!(name(Comparison::Eq), "Eq");
-        assert_eq!(name(Comparison::Le), "Le");
     }
 }

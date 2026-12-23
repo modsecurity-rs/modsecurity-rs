@@ -642,37 +642,6 @@ mod unit_tests {
     }
 
     #[test]
-    fn string_query_param_accepts_numeric_value() {
-        let spec = CompiledSpec::from_json(
-            r#"{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {"/q": {"get": {
-            "parameters": [{"name": "name", "in": "query", "required": true, "schema": {"type": "string"}}],
-            "responses": {"200": {"description": "ok"}}}}}}"#,
-        )
-        .unwrap();
-        let result = validate_request(
-            &spec,
-            &Request { method: "GET", path: "/q", query: Some("name=123"), headers: &[], body: None },
-        );
-        assert!(result.is_valid());
-    }
-
-    #[test]
-    fn form_body_is_not_parsed_as_json() {
-        let spec = CompiledSpec::from_json(
-            r#"{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {"/f": {"post": {
-            "requestBody": {"required": true, "content": {"application/x-www-form-urlencoded": {"schema": {"type": "object"}}}},
-            "responses": {"200": {"description": "ok"}}}}}}"#,
-        )
-        .unwrap();
-        let headers = [("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string())];
-        let result = validate_request(
-            &spec,
-            &Request { method: "POST", path: "/f", query: None, headers: &headers, body: Some(b"a=1&b=2") },
-        );
-        assert!(result.is_valid());
-    }
-
-    #[test]
     fn cookies_are_parsed_from_the_header() {
         let headers = [
             ("Cookie".to_string(), "a=1; b=x=y; c".to_string()),

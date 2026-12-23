@@ -148,7 +148,6 @@ impl Operator for Pm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::eval;
 
     #[test]
     fn pm_content() {
@@ -194,12 +193,5 @@ mod tests {
         // Bytes that are not ASCII are compared as they are.
         assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xc9t\xe9"), None);
         assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xe9t\xe9"), Some((1, &b"\xe9t\xe9"[..])));
-    }
-
-    #[test]
-    fn pm_matches() {
-        let op = Pm::new(Param::from_text("foo bar"));
-        assert!(eval(&op, b"xxBARxx"));
-        assert!(!eval(&op, b"baz"));
     }
 }

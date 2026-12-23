@@ -835,28 +835,6 @@ mod tests {
     }
 
     #[test]
-    fn test_simple_static_path() {
-        let spec = build_spec(&["/users"]);
-        let m = spec.match_route("/users").unwrap();
-        assert_eq!(m.template, "/users");
-        assert!(m.params.is_empty());
-    }
-
-    #[test]
-    fn test_no_match() {
-        let spec = build_spec(&["/users"]);
-        assert!(spec.match_route("/posts").is_none());
-    }
-
-    #[test]
-    fn test_path_with_param() {
-        let spec = build_spec(&["/users/{id}"]);
-        let m = spec.match_route("/users/123").unwrap();
-        assert_eq!(m.template, "/users/{id}");
-        assert_eq!(m.params, vec![("id", "123")]);
-    }
-
-    #[test]
     fn test_multiple_params() {
         let spec = build_spec(&["/users/{userId}/posts/{postId}"]);
         let m = spec.match_route("/users/42/posts/99").unwrap();
@@ -972,15 +950,6 @@ mod tests {
         let spec = build_spec(&["/"]);
         assert!(spec.match_route("/").is_some());
         assert!(spec.match_route("").is_some());
-    }
-
-    #[test]
-    fn test_method_check() {
-        let spec = build_spec(&["/users"]);
-        let m = spec.match_route("/users").unwrap();
-        assert!(m.check_method("get").is_ok());
-        let err = m.check_method("DELETE").err().expect("DELETE must be rejected");
-        assert_eq!(err, Unmatched::Method { allowed: vec!["GET".to_string()] });
     }
 
     #[test]

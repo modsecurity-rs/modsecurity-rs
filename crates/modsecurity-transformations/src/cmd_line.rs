@@ -62,10 +62,4 @@ mod tests {
         assert_eq!(CmdLine.of(b"echo (x)"), b"echo(x)");
         assert_eq!(CmdLine.of(b"\"Ca^t\" /etc/pass\'wd"), b"cat/etc/passwd");
     }
-
-    #[test]
-    fn lowercases() {
-        assert_eq!(CmdLine.of(b"CMD.EXE /C DIR"), b"cmd.exe/c dir");
-        assert_eq!(CmdLine.of(b""), b"");
-    }
 }
