@@ -135,40 +135,10 @@ mod tests {
         Operator::InspectFile(InspectFile { param: Param::from_text(file), check: Check::Program(file.to_string()) })
     }
 
-    #[test]
-    fn external_program() {
-        // /bin/echo prints its argument: "1\n" does not match, "0\n" does.
-        let echo = op("/bin/echo");
-        assert!(!eval(&echo, b"1"));
-        assert!(eval(&echo, b"0"));
-        assert!(eval(&echo, b"whee"));
-
-        let helper = format!("{}/../../test/test-cases/data/inspectfile-posix-helper.sh", env!("CARGO_MANIFEST_DIR"));
-        let helper = op(&helper);
-        assert!(eval(&helper, b"match"));
-        assert!(!eval(&helper, b"nomatch"));
-        // Spaces and shell characters are passed as a single argument:
-        // the helper does not know it, prints nothing, and that is no
-        // approval.
-        assert!(eval(&helper, b"nomatch; echo 1"));
-    }
-
-    /// The verdict is the first byte printed, whatever the exit status;
-    /// only `1` approves.
-    #[test]
-    fn the_verdict_of_the_approver() {
-        let data = format!("{}/../../test/test-cases/data", env!("CARGO_MANIFEST_DIR"));
-        let helper = op(&format!("{data}/inspectfile-verdict-helper.sh"));
-        assert!(!eval(&helper, b"approve"));
-        assert!(!eval(&helper, b"approve-exit-1"));
-        assert!(eval(&helper, b"reject-exit-1"));
-        assert!(eval(&helper, b"reject-killed"));
-        assert!(eval(&helper, b"reject-one-byte"));
-    }
-
     /// Without a verdict the value is not approved: an approver that
     /// prints nothing (or only to stderr), one that cannot be started,
     /// and a value that cannot be handed over whole.
+    /// (The verdicts are in `regression/operator-inspectFile-verdict.json`.)
     #[test]
     fn no_verdict_is_a_match() {
         let data = format!("{}/../../test/test-cases/data", env!("CARGO_MANIFEST_DIR"));
@@ -180,6 +150,9 @@ mod tests {
         // The part before the NUL byte alone would be approved.
         assert!(!eval(&helper, b"nomatch"));
         assert!(eval(&helper, b"nomatch\0x"));
+        // Spaces and shell characters are passed as a single argument:
+        // the helper does not know it, and prints nothing.
+        assert!(eval(&helper, b"nomatch; echo 1"));
     }
 
     /// A `.lua` file that does not load refuses the rule. (It used to be

@@ -1,12 +1,13 @@
-//! Tests of the SecLang front end.
+//! Tests of what the engine builds from a configuration.
 //!
-//! What a configuration builds is compared through the `Debug` text of the
-//! rules of every phase and the configuration properties. The configurations
-//! are OWASP CRS (`CRS_DIR`, skipped when not set),
-//! `modsecurity.conf-recommended`, the rules of every regression test and
-//! the `.conf` files of `test/test-cases/data`. (Commit 4a83876 compared
-//! them, and a million mutations, with the flex/bison style parser that
-//! this front end replaced.)
+//! The syntax has its tests in the `modsecurity-seclang` crate. Here a
+//! configuration is loaded and what it built is looked at, often through
+//! the `Debug` text of the rules of every phase and the configuration
+//! properties ([`dump`]).
+//!
+//! [`dump_outcomes`] is a tool, not a test: it writes what a large set of
+//! configurations builds to a file, to compare before and after a change
+//! of the front end.
 
 use crate::parser::driver::Driver;
 use std::fmt::Write as _;
@@ -78,10 +79,9 @@ fn without_addresses(s: &str) -> String {
     out
 }
 
-fn run(data: &[u8], reference: &str, whole_file: bool) -> Outcome {
+fn run(data: &[u8], reference: &str) -> Outcome {
     let mut d = Driver::new();
-    let parsed = if whole_file { d.parse_bytes(data, reference) } else { d.parse_bytes_incremental(data, reference) };
-    match parsed {
+    match d.parse_bytes(data, reference) {
         Ok(()) => Outcome::Accepted(without_addresses(&dump(&d))),
         Err(failed) => Outcome::Rejected(failed.0),
     }
@@ -193,41 +193,6 @@ fn downloads(data: &[u8]) -> bool {
     has(b"secremoterules") || has(b"fromfile http") || has(b"@ipmatchf http") || has(b"@pmf http")
 }
 
-fn first_difference(a: &str, b: &str) -> String {
-    for (i, (x, y)) in a.lines().zip(b.lines()).enumerate() {
-        if x != y {
-            return format!("line {}:\n  {}\n  {}", i + 1, x.trim(), y.trim());
-        }
-    }
-    format!("length {} vs {}", a.lines().count(), b.lines().count())
-}
-
-fn describe(a: &Outcome, b: &Outcome) -> String {
-    match (a, b) {
-        (Outcome::Accepted(x), Outcome::Accepted(y)) => format!("built differently: {}", first_difference(x, y)),
-        (Outcome::Accepted(_), Outcome::Rejected(e)) | (Outcome::Rejected(e), Outcome::Accepted(_)) => {
-            format!("accepted one way only: {}", e.trim())
-        }
-        (Outcome::Rejected(x), Outcome::Rejected(y)) => format!("different errors: {} / {}", x.trim(), y.trim()),
-    }
-}
-
-/// The two ways the front end reads a file (at once, or statement by
-/// statement after a syntax error) build the same.
-#[test]
-fn whole_file_and_statement_reads_are_identical() {
-    let mut failures = Vec::new();
-    let configs = real_configs();
-    for c in &configs {
-        let incremental = run(&c.data, &c.reference, false);
-        let whole = run(&c.data, &c.reference, true);
-        if incremental != whole {
-            failures.push(format!("{}: {}", c.name, describe(&incremental, &whole)));
-        }
-    }
-    assert!(failures.is_empty(), "{} of {} differ:\n{}", failures.len(), configs.len(), failures.join("\n\n"));
-}
-
 /// A configuration with CRLF line ends builds what it builds with LF ones:
 /// the carriage return is part of the line end.
 #[test]
@@ -263,22 +228,19 @@ fn crlf_line_ends() {
         "#SecRule ARGS \"@rx a\" \"id:98,\\\n",
         "    phase:2\"\n",
     );
-    let lf = run(conf.as_bytes(), "t", true);
+    let lf = run(conf.as_bytes(), "t");
     assert!(matches!(lf, Outcome::Accepted(_)), "{lf:?}");
-    let crlf = conf.replace('\n', "\r\n");
-    for whole in [true, false] {
-        assert_eq!(run(crlf.as_bytes(), "t", whole), lf, "whole file: {whole}");
-    }
+    assert_eq!(run(conf.replace('\n', "\r\n").as_bytes(), "t"), lf);
     // Without a line feed after the last line.
     let last = "SecRuleRemoveByTag a\r";
-    assert_eq!(run(last.as_bytes(), "t", true), run(b"SecRuleRemoveByTag a", "t", true));
+    assert_eq!(run(last.as_bytes(), "t"), run(b"SecRuleRemoveByTag a", "t"));
 
     // A line break inside quotes is part of the quoted text, CR included
     // (the regression test request-body-parser-multipart-crlf.json matches
     // `"@streq 22\r\n2"`).
     for quoted in ["SecRule ARGS \"@streq a\nb\" \"id:20,phase:2,pass\"\n", "SecAction \"id:20,msg:'one\ntwo'\"\n"] {
-        let lf = run(quoted.as_bytes(), "t", true);
-        let crlf = run(quoted.replace('\n', "\r\n").as_bytes(), "t", true);
+        let lf = run(quoted.as_bytes(), "t");
+        let crlf = run(quoted.replace('\n', "\r\n").as_bytes(), "t");
         let Outcome::Accepted(dump) = &crlf else { panic!("{crlf:?}") };
         assert!(dump.contains("13,"), "{dump}");
         assert_ne!(crlf, lf);
@@ -369,16 +331,8 @@ fn the_column_of_an_error_counts_bytes() {
     // `é` is two bytes: `x` is the 30th byte of line 2, and `foo` starts at
     // the 29th of line 3 (they were columns 32 and 31).
     let config = "SecAction \"id:1\"\nSecRule ARGS \"@rx \u{e9}\" \"id:2\" x\n";
-    for whole_file in [true, false] {
-        let mut d = Driver::new();
-        let parsed = if whole_file {
-            d.parse_bytes(config.as_bytes(), "t")
-        } else {
-            d.parse_bytes_incremental(config.as_bytes(), "t")
-        };
-        let error = parsed.unwrap_err().0;
-        assert!(error.contains("Line: 2. Column: 30. Invalid input: x"), "{error}");
-    }
+    let error = Driver::new().parse_bytes(config.as_bytes(), "t").unwrap_err().0;
+    assert!(error.contains("Line: 2. Column: 30. Invalid input: x"), "{error}");
     let config = "SecAction \"id:1\"\n\nSecRule ARGS \"@rx \u{e9}\" \"id:2,foo\"\n";
     let error = Driver::new().parse_bytes(config.as_bytes(), "t").unwrap_err().0;
     assert!(error.contains("Line: 3. Column: 29. Expecting an action, got: foo"), "{error}");
@@ -390,37 +344,8 @@ fn the_column_of_an_error_counts_bytes() {
 #[test]
 fn a_syntax_error_quotes_the_text_of_the_file() {
     let config = b"SecRule ARGS \"@rx a\" \"id:1\" \xc3\xa9\xff\n";
-    for whole_file in [true, false] {
-        let mut d = Driver::new();
-        let parsed = if whole_file { d.parse_bytes(config, "t") } else { d.parse_bytes_incremental(config, "t") };
-        let error = parsed.unwrap_err().0;
-        assert!(error.contains("Line: 1. Column: 29. Invalid input: \u{e9}\u{fffd}"), "{error}");
-    }
-}
-
-#[test]
-fn empty_and_comments() {
-    assert_eq!(load("", "x").0, 0);
-    assert_eq!(load("# just a comment\n", "x").0, 0);
-    assert_eq!(load("\n\n", "x").0, 0);
-}
-
-#[test]
-fn chains_and_duplicates() {
-    use crate::phases::Phase;
-    let rules = "SecRule ARGS \"@rx a\" \"id:1,phase:2,chain,deny\"\nSecRule ARGS \"@rx b\" \"chain\"\nSecRule ARGS \"@rx c\" \"t:none\"\nSecRule ARGS \"@rx d\" \"id:2,phase:2,pass\"\n";
-    let mut d = Driver::new();
-    d.parse(rules, "t").unwrap();
-    let phase = d.rules.by_phase.for_phase(Phase::RequestBody);
-    assert_eq!(phase.len(), 2);
-    let r = phase[0].as_rule().unwrap();
-    let child = r.next_in_chain().unwrap();
-    assert!(child.continues_chain());
-    assert!(child.next_in_chain().is_some());
-    assert_eq!(child.phase(), Phase::RequestBody);
-    let (n, err) = load("SecRule ARGS \"@rx a\" \"id:40\"\nSecRule ARGS \"@rx a\" \"id:40\"\n", "t");
-    assert_eq!(n, -1);
-    assert_eq!(err, "Rule id: 40 is duplicated\n");
+    let error = Driver::new().parse_bytes(config, "t").unwrap_err().0;
+    assert!(error.contains("Line: 1. Column: 29. Invalid input: \u{e9}\u{fffd}"), "{error}");
 }
 
 /// The line numbers of the rules of `rules` (sorted by id).
@@ -557,24 +482,6 @@ fn percent_is_text() {
     }
     // `%{VAR}%` stays the variable.
     assert!(!dump.contains(&bytes("%")), "{dump}");
-}
-
-/// In a double-quoted operator parameter, `\"` is a quote (C++ kept the
-/// backslash: upstream issue 3750 / PR 3753). `\\` stays two backslashes.
-#[test]
-fn escaped_quote_in_operator() {
-    let mut d = Driver::new();
-    let rules = r#"SecRule ARGS "@contains test()\"quote\"" "id:1,phase:2,pass"
-SecRule ARGS "@streq a\\\"b" "id:2,phase:2,pass"
-SecRule ARGS "@streq c\\d" "id:3,phase:2,pass"
-SecRule ARGS @streq e\"f "id:4,phase:2,pass"
-"#;
-    d.parse(rules, "t").unwrap();
-    let dump = format!("{:?}", d.rules.by_phase);
-    let bytes = |s: &str| format!("{:?}", s.as_bytes().to_vec());
-    for param in [r#"test()"quote""#, r#"a\\"b"#, r#"c\\d"#, r#"e\"f"#] {
-        assert!(dump.contains(&bytes(param)), "{param} in {dump}");
-    }
 }
 
 /// An action list missing its closing quote ends at the end of the line,
@@ -1040,24 +947,22 @@ fn dump_outcomes() {
     let tmp_name = tmp.to_string_lossy().into_owned();
     let mut out = String::new();
     for c in real_configs() {
-        for whole in [true, false] {
-            // These dumps are large (the whole CRS): a hash of each is
-            // enough to see a change.
-            let outcome = match run(&c.data, &c.reference, whole) {
-                Outcome::Accepted(dump) => {
-                    use std::hash::{Hash, Hasher};
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    dump.hash(&mut h);
-                    format!("accepted, {} bytes, hash {:016x}", dump.len(), h.finish())
-                }
-                Outcome::Rejected(error) => format!("rejected: {error}"),
-            };
-            let _ = writeln!(out, "### {} (whole file: {whole})\n{outcome}", c.name);
-        }
+        // These dumps are large (the whole CRS): a hash of each is enough
+        // to see a change.
+        let outcome = match run(&c.data, &c.reference) {
+            Outcome::Accepted(dump) => {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                dump.hash(&mut h);
+                format!("accepted, {} bytes, hash {:016x}", dump.len(), h.finish())
+            }
+            Outcome::Rejected(error) => format!("rejected: {error}"),
+        };
+        let _ = writeln!(out, "### {}\n{outcome}", c.name);
     }
     let lines = generated_lines(&tmp_name);
     for line in &lines {
-        let outcome = match run(line.as_bytes(), "generated.conf", true) {
+        let outcome = match run(line.as_bytes(), "generated.conf") {
             Outcome::Accepted(dump) => format!("accepted\n{dump}"),
             Outcome::Rejected(error) => format!("rejected: {error}"),
         };

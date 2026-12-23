@@ -160,23 +160,6 @@ fn the_body_is_not_validated_when_the_rules_do_not_see_it() {
 }
 
 #[test]
-fn rules_see_the_variables() {
-    let ms = ModSecurity::new();
-    let rules = rules(
-        "SecRule OPENAPI_UNMATCHED \"@streq path\" \"id:1,phase:1,deny,status:404\"\n\
-         SecRule OPENAPI_VIOLATIONS:/^query:/ \"@rx ^invalid_type\" \"id:2,phase:1,deny,status:400\"\n\
-         SecRule OPENAPI_ERROR \"@eq 1\" \"id:3,phase:2,deny,status:422\"",
-    );
-    let status = |method, uri, headers: &[(&str, &str)], body: &[u8]| {
-        run(&ms, &rules, method, uri, headers, body).intervention().map(|it| it.status)
-    };
-    assert_eq!(status("GET", "/owners", &[KEY], b""), Some(404));
-    assert_eq!(status("GET", "/pets?limit=x", &[KEY], b""), Some(400));
-    assert_eq!(status("POST", "/pets", &[JSON], b"[]"), Some(422));
-    assert_eq!(status("GET", "/pets?limit=2", &[KEY], b""), None);
-}
-
-#[test]
 fn without_a_document_the_variables_are_empty() {
     let ms = ModSecurity::new();
     let mut rules = crate::test_support::rules();

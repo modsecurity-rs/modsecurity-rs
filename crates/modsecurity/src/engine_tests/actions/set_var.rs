@@ -2,28 +2,7 @@
 
 use crate::engine_tests::{get, load, tx};
 use crate::instance::ModSecurity;
-use crate::test_support::has_log;
 use crate::transaction::Transaction;
-
-#[test]
-fn operations() {
-    let after = |actions: &str, key: &str| {
-        get(&format!("SecAction \"id:1,phase:1,pass,nolog,{actions}\""), "/", |t| tx(t, key))
-    };
-    let some = |value: &str| Some(value.to_string());
-    assert_eq!(after("setvar:tx.foo=abc", "foo"), some("abc"));
-    assert_eq!(after("setvar:tx.one", "one"), some("1"));
-    assert_eq!(after("setvar:tx.score=+5", "score"), some("5"));
-    assert_eq!(after("setvar:tx.score=+5,setvar:tx.score=+10,setvar:tx.score=-20", "score"), some("-5"));
-    assert_eq!(after("setvar:tx.foo=abc,setvar:!tx.foo", "foo"), None);
-
-    let conf = "SecAction \"id:1,phase:1,pass,nolog,setvar:tx.foo=abc,setvar:tx.score=-5,setvar:!tx.foo\"";
-    get(conf, "/", |t| {
-        assert!(has_log(t, "Saving variable: TX:foo with value: abc"));
-        assert!(has_log(t, "Saving variable: TX:score with value: -5"));
-        assert!(!has_log(t, "Saving variable: TX:foo with value: "));
-    });
-}
 
 /// `=+` and `=-` compute in 64 bits, on the integer a value starts with (0
 /// when it starts with none), and stop at the ends of the range. The

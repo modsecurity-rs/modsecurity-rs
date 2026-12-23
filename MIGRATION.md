@@ -645,7 +645,7 @@ code keeps it.
   `TX:` too, a level-1 debug line) and the operator does not match.
   *Why:* the directive bounds the cost of every regular expression a
   request can make run; a configuration that sets it gets it. Regression
-  tests: `engine_tests::operators::the_verify_operators_have_the_match_limit`,
+  tests: `regression/operator-verify-pcre-limits.json`,
   `candidates::tests::the_match_limit` (modsecurity-operators).
 - **`@verifySSN`, `@verifyCPF` and `@verifySVNR` search as `@verifyCC`.**
   *C++:* they searched every suffix of the value as a value of its own,
@@ -666,7 +666,7 @@ code keeps it.
   `verify_number::tests::searched_as_verify_cc_searches`,
   `verify_number::tests::a_long_value_is_searched_once`
   (modsecurity-operators),
-  `engine_tests::operators::the_verify_operators_have_the_match_limit`.
+  `regression/operator-verify-pcre-limits.json`.
 - **`@validateUtf8Encoding` refuses code points above U+10FFFF.** *C++:*
   a four byte sequence with the lead byte F4 followed by 90 to BF (U+110000
   to U+13FFFF) was accepted as valid UTF-8; only lead bytes from F5 on
@@ -1073,8 +1073,7 @@ code keeps it.
   Lua accept any case. *Here:* every place reads the name ignoring case.
   *Why:* one name, one meaning. Regression tests:
   `engine_tests::variables::persistent::collection_names_ignore_case`,
-  `engine_tests::actions::collections::expirevar`,
-  `actions::init_col::tests::collection_names_ignore_case`.
+  `engine_tests::actions::collections::expirevar`.
 - **`setvar:ip.x=+N` (and `-N`) is one step of the storage.** *C++:* the
   value of a persistent collection (`IP`, `SESSION`, `USER`, `GLOBAL`,
   `RESOURCE`) is read, and the sum stored in a second step; another
@@ -1268,8 +1267,9 @@ code keeps it.
   after opening quote: <header>`, `... (-4): parameter has no value:
   <header>`; the number and the header stay because the regression cases
   expect them (`(-15)` to `(-18)`). *Why:* the number means nothing to
-  who reads the log (upstream #3655). Regression test:
-  `engine_tests::transaction::body::multipart::an_invalid_content_disposition_says_what_is_wrong`.
+  who reads the log (upstream #3655). Regression test: the cases
+  "content-disposition errors", "filename star errors" and "quoting" of
+  `tests/data/multipart.trace` (modsecurity-body).
 - **Multipart: a parameter of Content-Disposition given twice is refused
   also when the first one is empty** (2026-12-15). *C++ and before:* a
   second `name`, `filename` or `filename*` was found by looking whether
@@ -1331,8 +1331,7 @@ code keeps it.
   and `line two` gave `line oneline two`). *Here:* the variable is the
   file as it is saved. *Why:* rules see what was uploaded (a pattern
   anchored at a line, or spanning two, matches as in the file).
-  Regression test:
-  `engine_tests::transaction::body::multipart::files_tmp_content_is_the_file`.
+  Regression test: `regression/variable-FILES_TMP_CONTENT.json`.
 - **`SecUploadFileLimit` counts files, and the last one allowed is kept
   whole.** *C++ (and v2):* the limit was checked for every piece of a
   file's data, against the number of files created so far, so the last
@@ -1362,7 +1361,7 @@ code keeps it.
   wraps around and turns negative, so a rule such as
   `FILES_COMBINED_SIZE "@gt 1000000"` stops matching an upload that is
   very large. *Here:* the sum in a 64 bit integer. Regression test:
-  `multipart::tests::combined_size_of_large_files`.
+  `multipart::tests::combined_size_of_large_files` (modsecurity-body).
 - **The temporary file of an upload that was cut short is deleted.**
   *C++* (and this engine until now): when the body ends inside a file
   part (no final boundary), that part's temporary file is not among the
@@ -1509,9 +1508,8 @@ code keeps it.
   phase (see GHSA-h297-22wh-624q below). The configuration still loads,
   because nginx loads a location's rules before merging those of the
   server, where the marker may be. *Why:* a missing marker is a mistake,
-  and the smaller skip keeps the other phases inspected. Regression tests:
-  `engine_tests::rules::loading::a_skip_after_without_its_marker_ends_with_the_phase`,
-  `engine_tests::rules::loading::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
+  and the smaller skip keeps the other phases inspected. Regression test:
+  `regression/action-skip-phase-scope.json`.
 - **A `skip` ends with its phase.** *C++:* the rules `skip:N` had not
   skipped by the end of its phase were skipped at the start of the next
   one: a phase 1 `skip:5` with two rules after it also skipped the first
@@ -1520,7 +1518,7 @@ code keeps it.
   reference describes `skip` and as a `skipAfter` without its marker
   already ends. *Why:* rules of a phase cannot know how many rules follow
   them, and the next phase's rules were turned off by accident.
-  Regression test: `engine_tests::rules::loading::a_skip_ends_with_its_phase`.
+  Regression test: `regression/action-skip-phase-scope.json`.
 - **`multiMatch` inspects every value that differs.** *C++:* with
   `multiMatch`, the value after a transformation is inspected when the
   transformation reports that it changed the value. Some report wrongly:
@@ -1583,7 +1581,7 @@ code keeps it.
   `RuleMessage::log` without a code writes `Access denied (phase N).` for
   a disruptive message. *Why:* a client could rewrite the log line by
   sending `%d`. Regression test:
-  `rule::message::tests::log_properties_and_parts`.
+  `engine_tests::rules::message::the_formats_of_the_server_log`.
 - **A handed-out intervention leaves nothing behind.** *C++:*
   `intervention::reset` after `msc_intervention` resets status and
   `disruptive` but keeps `url` and `log`, so a `deny` in a later phase
@@ -1673,7 +1671,7 @@ code keeps it.
   rule target. *Now:* the variable of the target is looked up as a rule
   target is, and compared under the name its values have. *Why:* a
   removal the configuration asks for that did nothing. Regression test:
-  `actions::ctl::tests::a_target_is_named_as_rules_name_it`.
+  `action::tests::a_target_is_named_as_rules_name_it` (modsecurity-seclang).
 - **A regex exclusion of `SecRuleUpdateTarget*` excludes its collection
   only.** *C++:* `SecRuleUpdateTargetById 1 "!ARGS:/^id$/"` ran the
   regular expression against the key of every value the rule inspected,
@@ -2051,7 +2049,7 @@ code keeps it.
   audit log server that accepted a connection and never answered held
   the thread that served the request (an nginx worker) for good. An
   entry that is not sent in time is reported as one that could not be
-  sent. Test: `utils::https_client::tests::a_server_that_never_answers`.
+  sent. Test: `utils::https_client::agent::tests::a_server_that_never_answers`.
 
 ### The engine, the C API and the Rust API
 
@@ -2110,7 +2108,7 @@ code keeps it.
   - A transformation among the actions of a rule built in code:
     "General failure". *Here:* it is one of the rule's transformations.
   Regression test:
-  `rules_set::exceptions::tests::update_action_by_id_refuses_what_makes_the_rule`.
+  `parser::tests::rule_properties_outside_of_a_rule`.
 - **A panic does not take the process down.** *C++:* an exception escaping
   the C API is undefined; in the Rust port a panic unwinding out of an
   `extern "C"` function aborted the nginx worker or the C caller's
@@ -2233,8 +2231,9 @@ Regression tests: the upstream cases in
 `request-body-parser-multipart-truncated.json`,
 `variable-MULTIPART_STRICT_ERROR.json`, `operator-validate-byte-range.json`,
 `operator-rxGlobal.json` and `collection-lua.json`;
-`engine_tests::transaction::body::multipart::a_part_header_error_ends_the_parsing`,
-`a_duplicate_part_header_in_any_case_is_refused`, `folded_part_headers`;
+`engine_tests::transaction::body::multipart::a_duplicate_part_header_in_any_case_is_refused`,
+the cases "part header errors" and "folded header too long" of
+`tests/data/multipart.trace` (modsecurity-body);
 `tests/data/multipart.trace` (modsecurity-body), where each part with a
 mistake is now a body of its own.
 
@@ -2368,7 +2367,7 @@ this code did not have. The connector's are in
   Invalid boundary in C-T (empty).`, as every other invalid boundary:
   `REQBODY_ERROR` and `MULTIPART_STRICT_ERROR` are 1. More is refused.
   Tests: upstream's `request-body-parser-multipart.json` (3 cases
-  failed); `multipart::tests::an_empty_boundary_is_an_error`.
+  failed).
 - **GHSA-7hxp-rxw5-4wmh, a refused Content-Disposition read again for
   every empty line after it** (not here), and what came with it. A
   header that is refused ends the parsing here, so it is read once
@@ -2384,7 +2383,7 @@ this code did not have. The connector's are in
   Tests: upstream's `request-body-parser-multipart-part-header-error.json`
   (2 cases failed), `variable-MULTIPART_FILENAME.json` (2),
   `variable-MULTIPART_STRICT_ERROR.json` (10);
-  `multipart::tests::{a_refused_part_header_is_read_once, an_invalid_content_disposition_says_what_is_wrong}`.
+  `engine_tests::transaction::body::multipart::a_refused_part_header_is_read_once`.
 - **`MULTIPART_UNMATCHED_BOUNDARY` is 0 for a body without a line that
   looks like a boundary** (upstream #2417, #3654; no advisory). *Before,
   and C++ up to 3.0.17:* the value was 2 as soon as the body had a
@@ -2400,7 +2399,7 @@ this code did not have. The connector's are in
   boundaries had 2 and has 1 now (refused). With `!@eq 0` valid bodies
   are no longer refused. Tests: upstream's
   `variable-MULTIPART_UNMATCHED_BOUNDARY.json` (8 cases failed);
-  `multipart::tests::unmatched_boundary`.
+  `engine_tests::transaction::body::multipart::unmatched_boundary`.
 - **GHSA-vgfq-qpqm-wp66, `FILES_TMP_CONTENT` without the line breaks of
   the file** (not here). The variable is read from the temporary file,
   which has the bytes of the upload. Tests: upstream's
@@ -2475,7 +2474,7 @@ GHSA-44gg-v9jw-j7ch below).
   libmodsecurity no longer runs that file, and neither do the runners
   here. Tests: `unit/transformation-base64DecodeExt.json`,
   `regression/action-tnf-base64-decode-ext.json`,
-  `base64_decode_ext::tests`, `base64::tests::forgiven_decode`.
+  `base64_decode_ext::tests`, `base64::tests::lenient_decode` (modsecurity-codec).
 
 - **GHSA-6g2j-2436-v8x8, `t:base64Decode`** (here too). *Before, and
   C++ up to 3.0.18:* the value was decoded up to its first NUL byte, and
@@ -2577,7 +2576,7 @@ GHSA-44gg-v9jw-j7ch below).
   errors. A rule written with such a blank changes what it matches: it
   now means what its author wrote. Tests:
   `regression/operator-negation-blank.json`,
-  `engine_tests::rules::syntax::blanks_after_the_negation`.
+  `engine_tests::rules::syntax::a_negation_and_nothing_to_negate`.
 
 - **GHSA-3qj7-7m5f-hp4v, the key of a target is loaded as written or
   refused** (here in part). *C++ up to 3.0.18:* a key in quotes kept its
@@ -2630,8 +2629,7 @@ GHSA-44gg-v9jw-j7ch below).
   also returns a warning from the load for a `skipAfter` that no
   `SecMarker` follows; this engine does not: its C API gives a message
   only with an error. Tests:
-  `regression/action-skip-phase-scope.json`,
-  `engine_tests::rules::loading::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
+  `regression/action-skip-phase-scope.json`.
 
 - **GHSA-wmv5-gp2j-p998, the messages of a multiMatch rule are bounded**
   (here too). *Before, and C++ up to 3.0.18:* a `multiMatch` rule kept
@@ -2661,8 +2659,7 @@ GHSA-44gg-v9jw-j7ch below).
   level 4). An approver that is down now blocks uploads under a `deny`
   rule. Tests: `regression/operator-inspectFile-verdict.json`,
   `regression/issue-3489-inspectfile-posix.json`,
-  `operators::inspect_file::tests::the_verdict_of_the_approver`,
-  `no_verdict_is_a_match`.
+  `operators::inspect_file::tests::no_verdict_is_a_match`.
 
 - **GHSA-vfrh-2w66-6rp2, @inspectFile and a value with a NUL byte** (here
   too). *Before, and C++ up to 3.0.18:* the approver got the value as a
@@ -2702,8 +2699,7 @@ GHSA-44gg-v9jw-j7ch below).
   error, the script ended, and its rule did not match: a rule that denies
   when a header is missing or too low let the request through. *Now, as
   3.0.19:* it returns one result, nil. Tests:
-  `regression/misc-lua-getvar-no-value.json`,
-  `engine_tests::lua::strings_with_a_nul_byte_and_no_value`.
+  `regression/misc-lua-getvar-no-value.json`.
 
 - **GHSA-6xv7-6fhc-jqxq, Lua strings with a NUL byte** (here too).
   *Before, and C++ up to 3.0.18:* `m.setvar()` stored its value up to
@@ -2716,8 +2712,7 @@ GHSA-44gg-v9jw-j7ch below).
   starts with a NUL byte is a match. The text of `m.log` and the names
   given to `m.getvar` still end at a NUL byte, as in C++. Tests:
   `regression/collection-lua-setvar-literal.json`,
-  `regression/engine-lua-return-value.json`,
-  `engine_tests::lua::strings_with_a_nul_byte_and_no_value`.
+  `regression/engine-lua-return-value.json`.
 
 - **GHSA-rhq8-q449-6r57, a configuration loaded in pieces** (here too, in
   part). A server gives the engine a configuration in pieces: nginx one
@@ -2908,7 +2903,7 @@ GHSA-44gg-v9jw-j7ch below).
   `regression/request-body-parser-xml-into-args.json`,
   `regression/config-xml_external_entity.json`,
   `xml::processor::tests::{an_internal_subset_is_refused,a_doctype_without_internal_subset_is_accepted}`
-  (modsecurity-body), `engine_tests::transaction::body::xml::internal_subset`.
+  (modsecurity-body).
 
 - **GHSA-hjm5-7qww-m57w, an entity that `SecParseXmlIntoArgs` cannot
   resolve** (here too). *Before, and C++ up to 3.0.18:* with
@@ -2985,8 +2980,7 @@ GHSA-44gg-v9jw-j7ch below).
   `regression/request-body-parser-argument-budget.json`,
   `budget::tests`, `json::tests::{total_size_of_arguments_is_bounded,the_allowance_is_exact}`,
   `xml::processor::tests::{total_size_of_arguments_is_bounded,the_allowance_is_exact}`
-  (modsecurity-body),
-  `engine_tests::transaction::body::{json,xml}::arguments_over_their_allowance`.
+  (modsecurity-body).
 
 - **GHSA-x7fw-2fmw-2rgh, an XML body of another version than 1.0** (here
   too). *Before, and C++ up to 3.0.18:* libxml2 has the rules of XML 1.0
@@ -3006,8 +3000,7 @@ GHSA-44gg-v9jw-j7ch below).
   (rule 200002 of `modsecurity.conf-recommended`). Tests:
   `regression/request-body-parser-xml-version.json`,
   `xml::processor::tests::only_version_1_0_is_accepted`
-  (modsecurity-body),
-  `engine_tests::transaction::body::xml::unsupported_version`.
+  (modsecurity-body).
 
 - **GHSA-82g5-vc3j-xfr5, an XML body in an encoding that does not keep
   ASCII** (here too). *Before, and C++ up to 3.0.18:* libxml2 decodes a
@@ -3037,8 +3030,7 @@ GHSA-44gg-v9jw-j7ch below).
   `regression/request-body-parser-xml-encoding.json`,
   `xml::encoding::tests` and
   `xml::processor::tests::only_encodings_that_keep_ascii_are_accepted`
-  (modsecurity-body),
-  `engine_tests::transaction::body::xml::unsupported_encoding`.
+  (modsecurity-body).
 
 - **GHSA-9rc3-6x6f-c8qw, an XML body that libxml2 cannot decode** (not
   here, with a guard added). *C++ up to 3.0.18:* the processor took
@@ -3511,7 +3503,7 @@ Directives, variables, operators and transformations that the C++ library does n
   `audit-log-encryption` feature refuses a valid one as not compiled in
   (until 2026-12-15 such a build refused any text that way). See
   `docs/audit-log-encryption.md`. Regression tests:
-  `audit_log::encrypted_entry_tests`, `audit_log::encryption::tests`,
+  `engine_tests::audit_log::encryption`, `audit_log::encryption::tests`,
   `tests/audit_log_decrypt.rs`,
   `parser::tests::audit_log_encryption_without_the_feature`,
   `parser::tests::an_unknown_cipher_is_an_invalid_value`.
@@ -3539,8 +3531,7 @@ Directives, variables, operators and transformations that the C++ library does n
   setvar `KEY' due to SecRemoveScore directive.". These directives weaken
   detection on purpose and only for the rules a configuration names;
   added with the owner's approval. Regression tests:
-  `rules_set::score_removal_tests`,
-  `rules_set::plan::folding_tests::the_folded_steps_of_a_phase`.
+  `engine_tests::rules::score_removal`.
 - **Requests can be validated against an OpenAPI document:
   `SecOpenApiSpec <file>`** (new, not in C++). The engine finds the
   operation of each request in an OpenAPI 3.0 or 3.1 document and
@@ -3550,7 +3541,7 @@ Directives, variables, operators and transformations that the C++ library does n
   `OPENAPI_ERROR_MSG` and `OPENAPI_VIOLATIONS` (`rules/openapi.conf`, ids
   200100-200199). Without the directive nothing changes; without the
   `openapi` feature (on by default) the directive is refused. See
-  `docs/openapi.md`. Regression tests: `openapi::transaction_tests`,
+  `docs/openapi.md`. Regression tests: `engine_tests::openapi`,
   `regression/config-openapi.json`,
   `parser::tests::openapi_spec_without_the_feature`.
 - **`@geoLookup` also reads a database of autonomous systems:

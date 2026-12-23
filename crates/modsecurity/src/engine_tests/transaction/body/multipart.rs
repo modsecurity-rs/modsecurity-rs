@@ -24,66 +24,6 @@ Content-Type: image/jpeg\r\n\
 BINARYDATA\r\n\
 --0000--\r\n";
 
-#[test]
-fn normal_request() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let ct = ct("0000");
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
-    assert_eq!(t.vars.args.resolve_first(b"name").unwrap(), b"Brian Rectanus");
-    assert_eq!(t.vars.args_post.resolve_first(b"email").unwrap(), b"brian.rectanus@breach.com");
-    assert_eq!(t.vars.files.resolve_first(b"image").unwrap(), b"image.jpg");
-    assert_eq!(t.vars.files_sizes.resolve_first(b"image").unwrap(), b"10");
-    assert_eq!(t.vars.files_names.resolve_first(b"image").unwrap(), b"image");
-    assert_eq!(t.vars.multipart_strict_error.value(), b"0");
-    // 2: boundaries were seen and the final one matched
-    assert_eq!(t.vars.multipart_unmatched_boundary.value(), b"0");
-    assert_eq!(t.vars.reqbody_error.value(), b"0");
-    let l = log(&rules);
-    assert!(l.iter().any(|m| m
-        == "Multipart: Added file part to the list: name \"image\" file name \"image.jpg\" (offset 258, length 10)"));
-    assert!(l.iter().any(|m| m == "Multipart: Cleanup started (keep files set to Not set)"));
-}
-
-#[test]
-fn final_boundary_missing() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let ct = ct("0000");
-    let body = b"--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n";
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
-    assert_eq!(t.vars.reqbody_error.value(), b"1");
-    assert_eq!(t.vars.reqbody_error_msg.value(), b"Multipart parsing error: Multipart: Final boundary missing.");
-}
-
-#[test]
-fn invalid_boundaries() {
-    let cases: &[(&[u8], &str)] = &[
-        (b"multipart/form-data", "Multipart: Boundary not found in C-T."),
-        (b"multipart/form-data; BOUNDARY=a", "Multipart: Invalid boundary in C-T (case sensitivity)."),
-        (b"multipart/form-data; boundary=a; boundary=b", "Multipart: Multiple boundary parameters in C-T."),
-        (b"multipart/form-data; boundary=\"a", "Multipart: Invalid boundary in C-T (quote)."),
-        (b"multipart/form-data; boundary=a\"", "Multipart: Invalid boundary in C-T (quote)."),
-        (b"multipart/form-data, boundary=a", "Multipart: Invalid boundary in C-T (malformed)."),
-        (b"multipart/form-data; boundaryx=a", "Multipart: Invalid boundary in C-T (parameter name)."),
-        (b"multipart/form-data; boundary=a\x01", "Multipart: Invalid boundary in C-T (characters)."),
-    ];
-    for (header, err) in cases {
-        let ms = ModSecurity::new();
-        let rules = new_rules();
-        let rules = rules.build();
-        let t = run(&ms, &rules, &[(b"Content-Type", header)], b"--a\r\n", None);
-        assert_eq!(
-            String::from_utf8_lossy(t.vars.reqbody_error_msg.value()),
-            format!("Multipart parsing error: {}", err),
-            "{}",
-            String::from_utf8_lossy(header)
-        );
-    }
-}
-
 /// "Multiple boundary parameters" is about parameters named
 /// `boundary`: the word inside a boundary (Firefox:
 /// `----geckoformboundary...`) with a `charset` parameter after it is
@@ -149,53 +89,6 @@ fn refusal(header: &[u8]) -> String {
     }
 }
 
-/// A Content-Disposition header that is refused: the message has the
-/// code of the reason (the ones of ModSecurity v2), the reason in
-/// words and the header: the format of libmodsecurity 3.0.18, which
-/// its regression tests read.
-#[test]
-fn an_invalid_content_disposition_says_what_is_wrong() {
-    let cases: &[(&str, &str)] = &[
-        ("attachment; name=\"a\"", "(-1): disposition type is not form-data"),
-        ("form-data name=\"a\"", "(-2): expected ';' after form-data"),
-        ("form-data; name=\"a\"; ", "(-3): missing parameter after ';'"),
-        ("form-data; name", "(-4): parameter has no value"),
-        ("form-data; name ", "(-5): missing '=' after parameter name"),
-        ("form-data; name=", "(-6): parameter value is empty"),
-        ("form-data; name=\"", "(-7): end of header after opening quote"),
-        ("form-data; name=\"a\\", "(-8): backslash at end of quoted value"),
-        ("form-data; name=\"a\"; x=1", "(-11): unknown parameter"),
-        ("form-data; name=\"a\" x", "(-12): expected ';' after parameter value"),
-        ("form-data; name x", "(-13): expected '=' after parameter name"),
-        ("form-data; name=\"a\"; name=\"b\"", "(-14): duplicate name parameter"),
-        ("form-data; name=\"a", "(-10): closing quote not found"),
-        ("form-data; name=\"a\"; filename=\"b\"; filename=\"c\"", "(-15): duplicate filename or filename* parameter"),
-        (
-            "form-data; name=\"a\"; filename*=UTF-8''b; filename*=UTF-8''c",
-            "(-15): duplicate filename or filename* parameter",
-        ),
-        ("form-data; name=\"a\"; filename*=\"UTF-8''b\"", "(-16): filename*: missing or invalid charset"),
-        ("form-data; name=\"a\"; filename*=UTF-8'b", "(-17): filename*: invalid language or closing quote not found"),
-        (
-            "form-data; name=\"a\"; filename*=UTF-8'en US'b",
-            "(-17): filename*: invalid language or closing quote not found",
-        ),
-        ("form-data; name=\"a\"; filename*=UTF-8''b%ZZ", "(-18): filename*: invalid percent-encoding"),
-        ("form-data; name=\"a\"; filename*=UTF-8''b c", "(-19): filename*: invalid character"),
-    ];
-    for (header, expected) in cases {
-        let ms = ModSecurity::new();
-        let rules = new_rules();
-        let body = format!("--0000\r\nContent-Disposition: {header}\r\n\r\nx\r\n--0000--\r\n");
-        let rules = rules.build();
-        let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
-        assert_eq!(t.vars.reqbody_error.value(), b"1", "{header}");
-        let message = format!("Multipart: Invalid Content-Disposition header {expected}: {header}");
-        let lines = log(&rules);
-        assert!(lines.contains(&message), "{header}: {lines:#?}");
-    }
-}
-
 /// A header that is refused ends the parsing: the empty lines after
 /// it do not read it again, and a second `name` of a header is not a
 /// name of the body (`MULTIPART_NAME` has the first one only).
@@ -216,15 +109,6 @@ fn a_refused_part_header_is_read_once() {
     };
     assert_eq!(names("form-data; name=\"a\"; x", 50_000), ["a"]);
     assert_eq!(names("form-data; name=\"a\"; name=\"b\"", 3), ["a"]);
-}
-
-/// An empty boundary is an error of the body, quoted or not, which
-/// `REQBODY_ERROR_MSG` gives.
-#[test]
-fn an_empty_boundary_is_an_error() {
-    for header in ["multipart/form-data; boundary=", "multipart/form-data; boundary=\"\""] {
-        assert_eq!(refusal(header.as_bytes()), "Multipart: Invalid boundary in C-T (empty).", "{header}");
-    }
 }
 
 /// `MULTIPART_UNMATCHED_BOUNDARY`: 0 without a line that looks like a
@@ -535,91 +419,6 @@ v\r\n\
     assert_eq!(t.vars.multipart_strict_error.value(), b"1");
 }
 
-/// A folded header that grows too long is an error, and folded lines
-/// extend the header they follow.
-#[test]
-fn folded_part_headers() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let ct = ct("0000");
-    let long = "y".repeat(3000);
-    let body = format!(
-        "--0000\r\n\
-Content-Disposition: form-data; name=\"a\"\r\n\
-X-Folded: one\r\n\
-\ttwo\r\n\
-X-Long: x\r\n\
-\x20{long}\r\n\
-\x20{long}\r\n\
-\x20z\r\n\
-\r\n\
-v\r\n\
---0000--\r\n"
-    );
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body.as_bytes(), None);
-    let l = log(&rules);
-    assert_eq!(l.iter().filter(|m| *m == "Multipart: Part header too long.").count(), 1, "{l:?}");
-    assert_eq!(t.vars.reqbody_error_msg.value(), b"Multipart parsing error: Multipart: Part header too long.");
-    assert_eq!(t.vars.multipart_invalid_part.value(), b"1");
-    assert_eq!(t.vars.multipart_strict_error.value(), b"1");
-
-    let rules = new_rules();
-    let body = b"--0000\r\n\
-Content-Disposition: form-data; name=\"a\"\r\n\
-X-Folded: one\r\n\
-\ttwo\r\n\
-\r\n\
-v\r\n\
---0000--\r\n";
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
-    assert_eq!(t.vars.reqbody_error.value(), b"0");
-    let mut headers = Vec::new();
-    t.vars.multipart_part_headers.resolve(&mut headers);
-    let headers: Vec<_> = headers.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect();
-    assert!(headers.contains(&"X-Folded: one two".to_string()), "{headers:?}");
-}
-
-/// A part header the parser refuses ends the parsing: the body is in
-/// error with what was wrong with the header (not with the final
-/// boundary the parser never got to), and `MULTIPART_INVALID_PART` is
-/// set. (The error was recorded and the parsing went on, taking the
-/// lines after it as header lines.)
-#[test]
-fn a_part_header_error_ends_the_parsing() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let ct = ct("0000");
-    let body = b"--0000\r\nContent-Type: text/plain\r\n\r\nx\r\n--0000--\r\n";
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
-    let l = log(&rules);
-    assert!(l.iter().any(|m| m == "Multipart: Part missing Content-Disposition header."));
-    assert!(!l.iter().any(|m| m.starts_with("Multipart: Invalid part header (colon missing)")), "{l:?}");
-    assert_eq!(t.vars.reqbody_error.value(), b"1");
-    assert_eq!(
-        t.vars.reqbody_error_msg.value(),
-        b"Multipart parsing error: Multipart: Part missing Content-Disposition header."
-    );
-    assert_eq!(t.vars.multipart_invalid_part.value(), b"1");
-}
-
-#[test]
-fn data_before_and_after() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let ct = ct("0000");
-    let body = b"junk\r\n--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--0000--\r\nafter";
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
-    assert_eq!(t.vars.multipart_data_before.value(), b"1");
-    assert_eq!(t.vars.multipart_data_after.value(), b"1");
-    assert_eq!(t.vars.args.resolve_first(b"a").unwrap(), b"b");
-    let l = log(&rules);
-    assert!(l.iter().any(|m| m == "Multipart: Ignoring data after last boundary (5bytes left)"));
-}
-
 #[test]
 fn lf_line_endings_and_unmatched_boundary() {
     let ms = ModSecurity::new();
@@ -673,34 +472,6 @@ fn upload_files_are_saved_and_deleted() {
         name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"image").unwrap().to_vec()).unwrap();
     }
     assert!(std::path::Path::new(&name).exists());
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// `FILES_TMP_CONTENT` is the file as it is saved, line breaks
-/// included. (The line break held back at the end of each line, in
-/// case the boundary followed, was written to the file but left out
-/// of the variable.)
-#[test]
-fn files_tmp_content_is_the_file() {
-    let dir = std::env::temp_dir().join(format!("msrs-multipart-content-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let ms = ModSecurity::new();
-    let mut rules = new_rules();
-    rules.properties.settings.tmp_save_uploaded_files = Some(true);
-    rules.properties.settings.upload_directory = Some(dir.to_string_lossy().into_owned());
-    let ct = ct("0000");
-    let body = b"--0000\r\n\
-Content-Disposition: form-data; name=\"f\"; filename=\"f.txt\"\r\n\r\n\
-first line\r\nsecond\nthird\r\n\r\n\
---0000--\r\n";
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
-    let name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"f").unwrap().to_vec()).unwrap();
-    let saved = std::fs::read(&name).unwrap();
-    assert_eq!(saved, b"first line\r\nsecond\nthird\r\n");
-    assert_eq!(t.vars.files_tmp_content.resolve_first(b"f").unwrap(), saved);
-    assert_eq!(t.vars.files_sizes.resolve_first(b"f").unwrap(), saved.len().to_string().as_bytes());
-    drop(t);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

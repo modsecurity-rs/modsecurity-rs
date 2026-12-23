@@ -172,4 +172,40 @@ mod tests {
         assert_eq!(find(b"", b""), Some(0));
         assert_eq!(find(b"ab", b"abc"), None);
     }
+
+    #[test]
+    fn to_hex_if_needed_matches_format() {
+        let all: Vec<u8> = (0..=255).collect();
+        for spec in [false, true] {
+            let expected: String = all
+                .iter()
+                .map(|&c| {
+                    if !(32..=126).contains(&c) || (spec && (c == 34 || c == 92)) {
+                        format!("\\x{:02x}", c)
+                    } else {
+                        (c as char).to_string()
+                    }
+                })
+                .collect();
+            assert_eq!(to_hex_if_needed(&all, spec), expected);
+        }
+    }
+
+    #[test]
+    fn getline_split_matches_getline() {
+        let split = |s: &'static [u8]| getline_split(s, b'&').collect::<Vec<_>>();
+        assert_eq!(split(b"a&b&"), [&b"a"[..], b"b"]);
+        assert_eq!(split(b"&a"), [&b""[..], b"a"]);
+        assert!(split(b"").is_empty());
+        assert_eq!(split(b"&"), [&b""[..]]);
+        assert_eq!(split(b"&&"), [&b""[..], b""]);
+        assert_eq!(split(b"a"), [&b"a"[..]]);
+    }
+
+    #[test]
+    fn limit_and_hex() {
+        assert_eq!(limit_to(3, b"abcdef"), b"abc (3 characters omitted)".to_vec());
+        assert_eq!(to_hex_if_needed(b"a\x01\"", true), "a\\x01\\x22");
+        assert_eq!(to_hex_if_needed(b"a\x01\"", false), "a\\x01\"");
+    }
 }

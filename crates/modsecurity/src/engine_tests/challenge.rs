@@ -3,46 +3,7 @@
 use crate::challenge::*;
 use crate::instance::ModSecurity;
 use crate::rules_set::{Rules, RulesBuilder};
-use sha2::{Digest, Sha256};
-
-fn keys(key: &[u8]) -> ChallengeKeys {
-    ChallengeKeys::with(None, key.to_vec())
-}
-
-fn client<'a>(address: &'a str, user_agent: &'a str) -> Client<'a> {
-    Client { address, user_agent: user_agent.as_bytes() }
-}
-
-const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0";
-
-/// `<token>.<nonce>` with the first nonce (0, 1, 2, ... in decimal) that
-/// does the work, as `rules/challenge/challenge.js` looks for it.
-fn solve(token: &str) -> String {
-    let difficulty: u32 = token.split('.').nth(2).unwrap().parse().unwrap();
-    (0u64..)
-        .map(|nonce| format!("{token}.{nonce}"))
-        .find(|value| leading_zero_bits(&Sha256::digest(value.as_bytes())) >= difficulty)
-        .unwrap()
-}
-
-/// A value whose work is not done: a nonce whose hash starts with a one.
-fn unsolved(token: &str) -> String {
-    (0u64..)
-        .map(|nonce| format!("{token}.{nonce}"))
-        .find(|value| leading_zero_bits(&Sha256::digest(value.as_bytes())) == 0)
-        .unwrap()
-}
-
-/// A key file in a new directory.
-fn key_file(content: &[u8]) -> String {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("msc-challenge-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("challenge.key");
-    std::fs::write(&file, content).unwrap();
-    file.to_str().unwrap().to_string()
-}
+use crate::test_support::challenge::*;
 
 /// The rules of a challenge: a request without a solved token is denied,
 /// with a new token in `TX:challenge`. (`!@verifyChallenge` on the cookie
@@ -244,20 +205,6 @@ fn the_challenge_action() {
     assert_eq!(challenged(&rules, "GET", FETCH, Some("2.1.abc")).0, Some(403));
 }
 
-/// `TX:challenge_other_requests=pass` lets the requests that are not page
-/// loads through; a page load is still challenged.
-#[test]
-fn other_requests_can_pass() {
-    let rules = load(
-        "SecRuleEngine On\n\
-         SecAction \"id:1,phase:1,pass,nolog,setvar:tx.challenge_other_requests=pass\"\n\
-         SecAction \"id:2,phase:1,challenge\"\n",
-    );
-    assert_eq!(challenged(&rules, "GET", FETCH, None), (None, None, 0));
-    assert_eq!(challenged(&rules, "POST", HTML, None), (None, None, 0));
-    assert_eq!(challenged(&rules, "GET", NAVIGATE, None).0, Some(403));
-}
-
 /// Phase 2 works as phase 1; `block` challenges when the phase's
 /// `SecDefaultAction` says so; the page is a 403 whatever `status` says,
 /// a denial takes the status; `DetectionOnly` does nothing.
@@ -386,18 +333,8 @@ fn the_rules_of_the_challenge() {
 /// connector that offers an interactive challenge or not: the status,
 /// `TX:challenge_level`, and the lines of the server log.
 fn at_level(rules: &Rules, offered: bool, cookie: Option<&str>) -> (Option<u16>, Option<String>, Vec<String>) {
-    use std::sync::{Arc, Mutex};
-    let lines = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
-    let sink = lines.clone();
-    ms.set_server_log_cb(
-        crate::instance::ServerLogFormat::Text,
-        Box::new(move |_, entry| {
-            if let crate::instance::ServerLogEntry::Text(line) = entry {
-                sink.lock().unwrap().push(line.to_string());
-            }
-        }),
-    );
+    let lines = crate::test_support::server_log(&mut ms, crate::instance::ServerLogFormat::Text);
     let mut t = crate::transaction::Transaction::new(&ms, rules, None);
     if offered {
         t.offer_interactive_challenge();

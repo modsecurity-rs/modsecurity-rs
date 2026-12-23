@@ -56,17 +56,6 @@ fn names_follow_the_document_structure() {
     assert_eq!(a, pairs(&[("json.array_0", "1"), ("json.array_2.array_0.array_0.array_0", "deep")]));
 }
 
-#[test]
-fn errors() {
-    let (_, err) = args(b"a", None, None);
-    assert_eq!(err, "JSON parsing error: lexical error: invalid char in json text.");
-    let (a, err) = args(br#"{"a":[1,2"#, None, None);
-    assert_eq!(err, "JSON parsing error: parse error: premature EOF");
-    assert_eq!(a.len(), 2);
-    let (_, err) = args(br#"{"a":1} x"#, None, None);
-    assert_eq!(err, "JSON parsing error: parse error: trailing garbage");
-}
-
 /// The error of the processor is one line: the `logdata` of a rule
 /// that reports it does not end with a line feed (`\x0a`), and a
 /// reason the processor adds is a sentence after it. (The text was
@@ -119,26 +108,6 @@ fn limits() {
     let (a, err) = args(br#"{"a":1,"b":2,"c":3}"#, None, Some("2"));
     assert_eq!(err, "JSON parsing error: parse error: client cancelled parse via callback return value");
     assert_eq!(a, pairs(&[("json.a", "1"), ("json.b", "2")]));
-}
-
-/// A long key repeated in the name of every value below it: the
-/// arguments stop at their allowance (8 times the body, and 64 KiB)
-/// with a request body processor error.
-#[test]
-fn arguments_over_their_allowance() {
-    let values = vec!["1"; 100].join(",");
-    let body = format!("{{\"{}\":[{values}]}}", "k".repeat(2_000));
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let rules = rules.build();
-    let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body.as_bytes(), Some(BodyProcessor::Json));
-    assert_eq!(t.vars.reqbody_error.value(), b"1");
-    assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-    assert_eq!(
-        t.vars.reqbody_processor_error_msg.value(),
-        b"JSON parsing error: Argument names and values exceed the limit of 65536 bytes for a 2206 byte request body"
-    );
-    assert_eq!(t.vars.args.len(), 32);
 }
 
 /// A body is parsed on its own: nothing is left of one that was

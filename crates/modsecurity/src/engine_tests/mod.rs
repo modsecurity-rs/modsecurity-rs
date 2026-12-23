@@ -21,7 +21,6 @@ mod interventions;
 mod lua;
 #[cfg(feature = "openapi")]
 mod openapi;
-mod operators;
 mod plan;
 mod rules;
 mod transaction;

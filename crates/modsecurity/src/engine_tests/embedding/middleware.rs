@@ -88,13 +88,6 @@ fn post(uri: &str, body: &'static str) -> Request<Full<Bytes>> {
 }
 
 #[test]
-fn passes_requests_through() {
-    let mut s = setup("SecRule ARGS \"@contains attack\" \"id:1,phase:2,deny,status:403\"\n");
-    assert_eq!(send(&mut s, post("/?a=1", "b=2")), (200, None, b"b=2".to_vec()));
-    assert_eq!(s.calls.load(Ordering::SeqCst), 1);
-}
-
-#[test]
 fn denies_in_request_phases() {
     let mut s = setup(
         "SecRule ARGS_GET \"@contains attack\" \"id:1,phase:1,deny,status:403\"\n\

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::parser::build::{is_json, load_json, load_with};
+use crate::parser::build::{is_json, load, load_json};
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule};
 use crate::rules_set::RulesBuilder;
@@ -117,7 +117,7 @@ impl Driver {
         }
         self.open_files.push(file);
         let name = self.add_filename(path.to_string_lossy().into_owned());
-        let loaded = if is_json(path) { load_json(self, &data, name) } else { load_with(self, &data, name, true) };
+        let loaded = if is_json(path) { load_json(self, &data, name) } else { load(self, &data, name) };
         self.open_files.pop();
         loaded.map_err(FileError::Refused)
     }
@@ -221,20 +221,9 @@ impl Driver {
     }
 
     pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> Res<()> {
-        self.parse_bytes_with(f, reference, true)
-    }
-
-    fn parse_bytes_with(&mut self, f: &[u8], reference: &str, whole_file: bool) -> Res<()> {
         self.last_rule = None;
         let file = self.add_reference(reference);
-        load_with(self, f, file, whole_file)
-    }
-
-    /// `parse_bytes`, reading the statements of the top file one by one (the
-    /// way used after a syntax error), for the tests.
-    #[cfg(test)]
-    pub(crate) fn parse_bytes_incremental(&mut self, f: &[u8], reference: &str) -> Res<()> {
-        self.parse_bytes_with(f, reference, false)
+        load(self, f, file)
     }
 
     /// Parses the rules of the file at `path`, which need not be UTF-8 (the

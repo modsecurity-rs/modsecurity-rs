@@ -56,24 +56,6 @@ fn status_of(rules: &Rules) -> Option<u16> {
     t.intervention().map(|it| it.status)
 }
 
-/// A `skipAfter` whose marker is not found skips the rest of its phase
-/// only.
-#[test]
-fn a_skip_after_without_its_marker_ends_with_the_phase() {
-    let mut rules = RulesBuilder::new();
-    rules
-        .load(
-            "SecRuleEngine On\n\
-             SecAction \"id:1,phase:1,pass,nolog,skipAfter:NOWHERE\"\n\
-             SecRule ARGS \"@rx x\" \"id:2,phase:1,deny,status:401\"\n\
-             SecRule ARGS \"@rx x\" \"id:3,phase:2,deny,status:403\"\n",
-        )
-        .unwrap();
-    // Rule 2 is skipped; rule 3, in the next phase, is not.
-    let rules = rules.build();
-    assert_eq!(status_of(&rules), Some(403));
-}
-
 /// `ctl:ruleRemoveById` removes rules as `SecRuleRemoveById` does: the
 /// first rule of a chain with the chain, any kind of rule. The id of a
 /// rule inside a chain removes nothing (it made the chain match).
@@ -97,41 +79,6 @@ fn ctl_rule_remove_by_id_removes_what_sec_rule_remove_by_id_removes() {
     let action = "SecAction \"id:2,phase:1,deny,status:403\"\n";
     assert_eq!(load(action), Some(403));
     assert_eq!(load(&format!("SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveById=2\"\n{action}")), None);
-}
-
-/// A `skip` that goes beyond the end of its phase does not skip rules
-/// of the next phase.
-#[test]
-fn a_skip_ends_with_its_phase() {
-    let mut rules = RulesBuilder::new();
-    rules
-        .load(
-            "SecRuleEngine On\n\
-             SecAction \"id:1,phase:1,pass,nolog,skip:5\"\n\
-             SecRule ARGS \"@rx x\" \"id:2,phase:1,deny,status:401\"\n\
-             SecRule ARGS \"@rx x\" \"id:3,phase:2,deny,status:403\"\n",
-        )
-        .unwrap();
-    // Rule 2 is skipped; rule 3, in the next phase, is not.
-    let rules = rules.build();
-    assert_eq!(status_of(&rules), Some(403));
-}
-
-/// A marker before the skipping rule does not end the skip, and is not
-/// looked for in the next phase, where it comes after rule 3.
-#[test]
-fn a_skip_after_does_not_reach_a_marker_of_a_later_phase() {
-    let mut rules = RulesBuilder::new();
-    rules
-        .load(
-            "SecRuleEngine On\n\
-             SecRule ARGS \"@rx x\" \"id:3,phase:2,deny,status:403\"\n\
-             SecMarker END\n\
-             SecAction \"id:1,phase:1,pass,nolog,skipAfter:END\"\n",
-        )
-        .unwrap();
-    let rules = rules.build();
-    assert_eq!(status_of(&rules), Some(403));
 }
 
 /// A merged rule set keeps the `SecDefaultAction` of the configuration

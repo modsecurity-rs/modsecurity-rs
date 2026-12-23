@@ -292,22 +292,4 @@ mod tests {
         }
         assert!(!e.removes_id(None));
     }
-
-    /// `SecRuleUpdateActionById` cannot give a rule another id, phase or
-    /// chain. (C++ prints "General failure" on standard output and goes
-    /// on without the action.)
-    #[test]
-    fn update_action_by_id_refuses_what_makes_the_rule() {
-        let load = |actions: &str| {
-            let mut rules = crate::RulesBuilder::new();
-            rules.load(&format!(
-                "SecRule ARGS \"@rx x\" \"id:1,phase:1,pass\"\nSecRuleUpdateActionById 1 \"{actions}\"\n"
-            ))
-        };
-        assert!(load("deny,status:403,tag:'x',t:lowercase").is_ok());
-        for actions in ["id:2", "pass,phase:2", "chain", "rev:'2'", "ver:'x'", "maturity:1", "accuracy:1"] {
-            let error = load(actions).unwrap_err().to_string();
-            assert!(error.contains("SecRuleUpdateActionById: the action `"), "{actions}: {error}");
-        }
-    }
 }

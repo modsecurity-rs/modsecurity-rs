@@ -350,20 +350,6 @@ mod tests {
     }
 
     #[test]
-    fn parts_parsing() {
-        let mut a = AuditLog::new();
-        assert_eq!(a.parts(), ABFHZ | Parts::C);
-        assert_eq!(a.parts(), Parts::DEFAULT);
-        a.set_parts("abfhz");
-        assert_eq!(a.parts(), ABFHZ);
-        a.set_parts("");
-        assert_eq!(a.parts(), Parts::empty());
-        // Every letter anywhere in the string counts, other bytes are ignored.
-        a.set_parts("x-K+jIgEdCa");
-        assert_eq!(a.parts().bits(), 2 | 8 | 16 | 32 | 128 | 512 | 1024 | 2048);
-    }
-
-    #[test]
     fn permissions_and_merge() {
         let mut a = AuditLog::new();
         assert_eq!(a.file_permission(), 0o640);

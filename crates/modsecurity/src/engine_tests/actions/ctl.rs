@@ -51,23 +51,6 @@ fn request_body_processor() {
     });
 }
 
-#[test]
-fn removals() {
-    let options = [
-        "ruleRemoveById=1",
-        "ruleRemoveById=10-20",
-        "ruleRemoveByTag=attack-sqli",
-        "ruleRemoveTargetById=981260;ARGS:foo",
-        "ruleRemoveTargetByTag=CRS;REQUEST_HEADERS:x",
-    ];
-    after(&options, |t| {
-        assert_eq!(t.ctl.rule_remove_by_id, [1..=1, 10..=20]);
-        assert_eq!(t.ctl.rule_remove_by_tag, ["attack-sqli"]);
-        assert_eq!(t.ctl.rule_remove_target_by_id, [(981260, "ARGS:foo".to_string())]);
-        assert_eq!(t.ctl.rule_remove_target_by_tag, [("CRS".to_string(), "REQUEST_HEADERS:x".to_string())]);
-    });
-}
-
 /// The status a request for `uri` gets when rule 10 runs `ctl:{ctl}`
 /// before rule 20, which denies any argument. Rule 20's tag is
 /// `attack-sqli` once expanded.

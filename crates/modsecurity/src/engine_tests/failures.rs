@@ -4,7 +4,6 @@ use crate::RulesBuilder;
 use crate::collection::{Collection, Persistent, StorageError};
 use crate::instance::*;
 use crate::transaction::Transaction;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// A storage that fails whatever is asked of it.
@@ -42,18 +41,9 @@ impl Collection for Broken {
 #[test]
 fn a_storage_that_fails_is_in_the_server_log() {
     for format in [ServerLogFormat::Text, ServerLogFormat::RuleMessage] {
-        let seen = Arc::new(Mutex::new(Vec::new()));
         let mut ms = ModSecurity::new();
         ms.collections[Persistent::Ip as usize] = Box::new(Broken);
-        let sink = seen.clone();
-        ms.set_server_log_cb(
-            format,
-            Box::new(move |_, entry| {
-                if let ServerLogEntry::Text(text) = entry {
-                    sink.lock().unwrap().push(text.to_string());
-                }
-            }),
-        );
+        let seen = crate::test_support::server_log(&mut ms, format);
         let mut rules = RulesBuilder::new();
         rules
             .load(
@@ -82,17 +72,8 @@ fn a_storage_that_fails_is_in_the_server_log() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_audit_log_that_fails_is_in_the_server_log() {
-    let seen = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
-    let sink = seen.clone();
-    ms.set_server_log_cb(
-        ServerLogFormat::Text,
-        Box::new(move |_, entry| {
-            if let ServerLogEntry::Text(text) = entry {
-                sink.lock().unwrap().push(text.to_string());
-            }
-        }),
-    );
+    let seen = crate::test_support::server_log(&mut ms, ServerLogFormat::Text);
     let mut rules = RulesBuilder::new();
     rules
         .load(
@@ -146,17 +127,8 @@ fn the_collections_file_is_in_sec_data_dir() {
 #[ignore = "a worker process of the_collections_file_is_in_sec_data_dir"]
 fn data_dir_worker() {
     let Ok(dir) = std::env::var("MSRS_DATA_DIR") else { return };
-    let seen = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
-    let sink = seen.clone();
-    ms.set_server_log_cb(
-        ServerLogFormat::Text,
-        Box::new(move |_, entry| {
-            if let ServerLogEntry::Text(text) = entry {
-                sink.lock().unwrap().push(text.to_string());
-            }
-        }),
-    );
+    let seen = crate::test_support::server_log(&mut ms, ServerLogFormat::Text);
     let mut rules = RulesBuilder::new();
     rules
         .load(&format!(

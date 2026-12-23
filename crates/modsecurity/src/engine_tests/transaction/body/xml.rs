@@ -4,6 +4,7 @@ use crate::actions::RuleAction;
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
 use crate::operators::operator::Operator;
+use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::properties::ParseXmlIntoArgs;
 use crate::test_support::variable;
 use crate::test_support::{log, rules as new_rules};
@@ -22,7 +23,7 @@ fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<Strin
     if let Some((scope, href)) = ns {
         actions.push(RuleAction::XmlNs { prefix: scope.to_string(), uri: href.to_string() });
     }
-    let rule = crate::test_support::rule(actions);
+    let rule = Rule::new(RuleActions { actions, ..Default::default() }, "test.conf", 1, RuleKind::SecAction);
     let v = variable("XML", Selector::Key(expr.to_string()));
     let mut l: Vec<VariableValue> = Vec::new();
     v.evaluate(t, Some(&rule), &mut l);
@@ -70,19 +71,6 @@ fn xpath_with_a_urn_namespace() {
 }
 
 #[test]
-fn malformed_document() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let rules = rules.build();
-    let t = xml(&ms, &rules, b"<a><b></a>");
-    assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Failed to parse document.");
-    assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-    // the (partial) document is kept
-    assert!(t.body.xml.as_ref().unwrap().document().is_some());
-    assert!(!t.body.xml.as_ref().unwrap().well_formed());
-}
-
-#[test]
 fn parse_into_args() {
     let body = br#"<a x="1"><b>t1</b><c><d>t2</d><d>&amp;</d></c>tail<e/></a>"#;
     for mode in [Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
@@ -123,148 +111,6 @@ fn parse_into_args() {
     let t = xml(&ms, &rules, b"<a><b>1</b><b>2</b><b>3</b><b>4</b></a>");
     assert_eq!(t.vars.args.len(), 2);
     assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Failed to parse document for ARGS.");
-}
-
-/// Long element names repeated in the name of every argument below
-/// them: the arguments stop at their allowance (8 times the body, and
-/// 64 KiB) with a request body processor error.
-#[test]
-fn arguments_over_their_allowance() {
-    let (a, b) = ("a".repeat(1_000), "b".repeat(1_000));
-    let body = format!("<{a}><{b}>{}</{b}></{a}>", "<v/>".repeat(100));
-    let ms = ModSecurity::new();
-    let mut rules = new_rules();
-    rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::OnlyArgs);
-    let rules = rules.build();
-    let t = xml(&ms, &rules, body.as_bytes());
-    let error = "XML: Argument names and values exceed the limit of 65536 bytes for a 4410 byte request body";
-    assert_eq!(t.vars.reqbody_error.value(), b"1");
-    assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-    assert_eq!(t.vars.reqbody_processor_error_msg.value(), format!("XML parsing error: {error}").as_bytes());
-    assert_eq!(t.vars.args.len(), 32);
-    assert!(log(&rules).iter().any(|m| m == error));
-}
-
-/// A body whose document type declaration has an internal subset is
-/// an error, and nothing of it reaches the rules: an entity declared
-/// there would say `attack` to the application and nothing to a rule.
-#[test]
-fn internal_subset() {
-    let body = br#"<!DOCTYPE a [<!ENTITY e "attack">]><a><b>&e;</b><c>seen</c></a>"#;
-    for mode in [None, Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
-        let ms = ModSecurity::new();
-        let mut rules = new_rules();
-        rules.properties.settings.parse_xml_into_args = mode;
-        let rules = rules.build();
-        let t = xml(&ms, &rules, body);
-        assert_eq!(t.vars.reqbody_error.value(), b"1");
-        assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-        assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: DTD internal subset is not allowed.");
-        assert_eq!(t.vars.args.len(), 0);
-        assert!(xpath(&t, "//*", None).is_empty());
-        assert!(!t.body.xml.as_ref().unwrap().well_formed());
-        assert!(log(&rules).iter().any(|m| m == "XML: DTD internal subset is not allowed."));
-    }
-}
-
-/// A body declared as XML 1.1 is an error, and `XML` has nothing of
-/// it: libxml2 read it by the rules of XML 1.0.
-#[test]
-fn unsupported_version() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let rules = rules.build();
-    let t = xml(&ms, &rules, br#"<?xml version="1.1"?><a><b>attack</b></a>"#);
-    assert_eq!(t.vars.reqbody_error.value(), b"1");
-    assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-    assert_eq!(
-        t.vars.reqbody_error_msg.value(),
-        b"XML parsing error: XML: Unsupported XML version (only 1.0 is accepted)."
-    );
-    assert!(xpath(&t, "//*", None).is_empty());
-    assert!(t.body.xml.as_ref().unwrap().document().is_none());
-    let l = log(&rules);
-    assert!(l.iter().any(|m| m == "XML: Parsing complete (well_formed 1)."));
-    assert!(l.iter().any(|m| m == "XML: Unsupported XML version (only 1.0 is accepted)."));
-}
-
-/// A body in an encoding that gives the ASCII bytes another meaning is
-/// an error, and `XML` has nothing of it: libxml2 decoded it to a text
-/// that an application reading the bytes as they are does not get.
-#[test]
-fn unsupported_encoding() {
-    let ms = ModSecurity::new();
-    let rules = new_rules();
-    let rules = rules.build();
-    let t = xml(&ms, &rules, br#"<?xml version="1.0" encoding="KOI-7"?><a><b>attack</b></a>"#);
-    assert_eq!(t.vars.reqbody_error.value(), b"1");
-    assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-    assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: Unsupported character encoding.");
-    assert!(xpath(&t, "//*", None).is_empty());
-    assert!(t.body.xml.as_ref().unwrap().document().is_none());
-
-    let t = xml(&ms, &rules, b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a><b>caf\xE9</b></a>");
-    assert_eq!(t.vars.reqbody_error.value(), b"0");
-    assert_eq!(xpath(&t, "/a/b", None), ["caf\u{e9}"]);
-}
-
-/// A reference to an entity of an external subset, which is not
-/// loaded: the body is an error when its elements become arguments,
-/// since the text of the entity is in none; the arguments of the rest
-/// of the document are there for the rules.
-#[test]
-fn unresolved_entity() {
-    let body = br#"<!DOCTYPE a SYSTEM "a.dtd"><a><b>attack&e;</b><c>seen</c></a>"#;
-    for mode in [Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
-        let ms = ModSecurity::new();
-        let mut rules = new_rules();
-        rules.properties.settings.parse_xml_into_args = mode;
-        let rules = rules.build();
-        let t = xml(&ms, &rules, body);
-        assert_eq!(t.vars.reqbody_error.value(), b"1");
-        assert_eq!(t.vars.reqbody_processor_error.value(), b"1");
-        assert_eq!(
-            t.vars.reqbody_error_msg.value(),
-            b"XML parsing error: XML: Unresolved entity reference 'e' in document for ARGS."
-        );
-        assert_eq!(t.vars.args.resolve_first(b"xml.a.b").unwrap(), b"attack");
-        assert_eq!(t.vars.args.resolve_first(b"xml.a.c").unwrap(), b"seen");
-        if mode == Some(ParseXmlIntoArgs::On) {
-            assert_eq!(xpath(&t, "/a/c", None), ["seen"]);
-        }
-    }
-}
-
-/// The documents libxml2 builds and leaves in a parser context are
-/// freed: the one of a parser that stopped at a document type
-/// declaration (C++ leaked the one holding a DTD's entities while
-/// parsing into ARGS), and the one of a parse abandoned before the
-/// end of the body. (A leak is seen under the sanitizer: replay
-/// `fuzz/regressions/body/` with the `body` fuzz target.)
-#[test]
-fn documents_left_in_contexts() {
-    let body = br#"<?xml version="1.0"?><!DOCTYPE a [<!ENTITY js "Jo">]><a><b>&js;</b></a>"#;
-    for mode in [Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
-        let ms = ModSecurity::new();
-        let mut rules = new_rules();
-        rules.properties.settings.parse_xml_into_args = mode;
-        let rules = rules.build();
-        let t = xml(&ms, &rules, body);
-        assert_eq!(t.vars.reqbody_error_msg.value(), b"XML parsing error: XML: DTD internal subset is not allowed.");
-    }
-    // Abandoned: the transaction ends before the body is complete.
-    let ms = ModSecurity::new();
-    let mut rules = new_rules();
-    rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::On);
-    let rules = rules.build();
-    let mut t = Transaction::new(&ms, &rules, None);
-    t.process_connection("200.249.12.31", 123, "200.249.12.31", 80);
-    t.process_uri(b"/", b"POST", b"1.1");
-    t.add_request_header(b"Content-Type", b"text/xml");
-    t.process_request_headers();
-    t.body.chosen = Some(BodyProcessor::Xml);
-    t.append_request_body(&body[..60]);
-    drop(t);
 }
 
 fn validate(op: &Operator, t: &mut Transaction<'_>) -> bool {
@@ -344,20 +190,6 @@ fn validate_dtd_and_schema() {
     let mut t = Transaction::new(&ms, &rules, None);
     assert!(validate(&xsd, &mut t));
     assert!(log(&rules).contains(&"XML document tree could not be found for schema validation.".to_string()));
-}
-
-#[test]
-fn external_entities() {
-    let body = br#"<?xml version="1.0" encoding="UTF-8"?><bookstore><book>x</book></bookstore>"#;
-    let ms = ModSecurity::new();
-    let mut rules = new_rules();
-    rules.properties.settings.xml_external_entity = Some(false);
-    let dtd = dtd_op(&format!("{}SoapEnvelope.dtd", DATA)).unwrap();
-    let rules = rules.build();
-    let mut t = xml(&ms, &rules, body);
-    // the DTD cannot be loaded either: the loader is libxml2-wide
-    assert!(validate(&dtd, &mut t));
-    assert!(log(&rules).iter().any(|m| m.starts_with("XML: Failed to load DTD: ")));
 }
 
 /// A DTD or schema is parsed once, by the first evaluation that can

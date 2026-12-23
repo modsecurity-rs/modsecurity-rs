@@ -1,38 +1,11 @@
-//! The challenge tokens: issue and verify, then `SecChallengeKey`,
-//! `CHALLENGE_TOKEN` and `@verifyChallenge` on transactions.
+//! The challenge tokens and passes: issue and verify. (On transactions:
+//! `engine_tests::challenge`.)
 
 use super::*;
 use crate::rules_set::RulesBuilder;
+use crate::test_support::challenge::*;
 
 const NOW: i64 = 1_765_700_000;
-
-fn keys(key: &[u8]) -> ChallengeKeys {
-    ChallengeKeys::with(None, key.to_vec())
-}
-
-fn client<'a>(address: &'a str, user_agent: &'a str) -> Client<'a> {
-    Client { address, user_agent: user_agent.as_bytes() }
-}
-
-const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0";
-
-/// `<token>.<nonce>` with the first nonce (0, 1, 2, ... in decimal) that
-/// does the work, as `rules/challenge/challenge.js` looks for it.
-fn solve(token: &str) -> String {
-    let difficulty: u32 = token.split('.').nth(2).unwrap().parse().unwrap();
-    (0u64..)
-        .map(|nonce| format!("{token}.{nonce}"))
-        .find(|value| leading_zero_bits(&Sha256::digest(value.as_bytes())) >= difficulty)
-        .unwrap()
-}
-
-/// A value whose work is not done: a nonce whose hash starts with a one.
-fn unsolved(token: &str) -> String {
-    (0u64..)
-        .map(|nonce| format!("{token}.{nonce}"))
-        .find(|value| leading_zero_bits(&Sha256::digest(value.as_bytes())) == 0)
-        .unwrap()
-}
 
 #[test]
 fn leading_zero_bits_counts_bits() {
@@ -224,17 +197,6 @@ fn a_token_as_issued_verifies_without_work() {
     for value in [format!("{token}.1"), issue_pass(&k, NOW, &c), String::new(), "1.2.3".to_string()] {
         assert_eq!(verify_token(&k, NOW, 3600, &c, value.as_bytes()), Err(Rejected::Malformed), "{value}");
     }
-}
-
-/// A key file in a new directory.
-fn key_file(content: &[u8]) -> String {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("msc-challenge-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("challenge.key");
-    std::fs::write(&file, content).unwrap();
-    file.to_str().unwrap().to_string()
 }
 
 #[test]

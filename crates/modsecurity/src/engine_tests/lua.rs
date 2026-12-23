@@ -3,7 +3,7 @@
 use crate::collection::Persistent;
 use crate::instance::ModSecurity;
 use crate::lua::Lua;
-use crate::test_support::rules_with_log;
+use crate::test_support::{rules_with_log, temp_script};
 use crate::transaction::Transaction;
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data");
@@ -13,15 +13,6 @@ fn loaded(name: &str) -> Lua {
     let l = Lua::from_script(&path).unwrap();
     assert_eq!(l.name(), path);
     l
-}
-
-/// Writes `code` to a temporary `.lua` file.
-fn temp_script(name: &str, code: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("msrs-lua-tests-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let p = dir.join(name);
-    std::fs::write(&p, code).unwrap();
-    p.to_string_lossy().into_owned()
 }
 
 #[test]
@@ -236,49 +227,6 @@ end
 "
     );
     assert!(got.contains(&expected), "{}", got);
-}
-
-/// The strings of a script are taken with their length: a value is
-/// stored with its NUL bytes, a name with one is refused (and not stored
-/// under the name that ends there), and a returned string that starts
-/// with one is a match. A variable without a value is nil.
-#[test]
-fn strings_with_a_nul_byte_and_no_value() {
-    let ms = ModSecurity::new();
-    let (rules, log) = rules_with_log();
-    let rules = rules.build();
-    let mut t = Transaction::new(&ms, &rules, None);
-    let p = temp_script(
-        "nul.lua",
-        r#"function main()
-  m.setvar('tx.whole', 'x <script')
-  m.setvar('tx.nul name', 'x')
-  m.log(1, "absent: " .. type(m.getvar('tx.nothere')) .. ", " .. tostring(tonumber(m.getvar('tx.nothere')) or 0))
-  return ' attack'
-end
-"#,
-    );
-    assert!(Lua::compile(&p).unwrap().run(&mut t, None), "{}", log.text());
-    assert_eq!(t.collections.tx.get(b"whole"), Some(&b"x\0<script"[..]));
-    assert_eq!((t.collections.tx.get(b"nul"), t.collections.tx.get(b"nul\0name")), (None, None));
-    let log = log.text();
-    assert!(log.contains("[8] m.setvar: The variable name contains a NUL byte: tx.nul\\x00name.\n"), "{log}");
-    assert!(log.contains("[1] absent: nil, 0\n"), "{log}");
-    assert!(log.contains("[9] Returning from lua script: \\x00attack\n"), "{log}");
-}
-
-#[test]
-fn getvars_lists_values() {
-    let ms = ModSecurity::new();
-    let (rules, log) = rules_with_log();
-    let rules = rules.build();
-    let mut t = Transaction::new(&ms, &rules, None);
-    t.process_uri(b"/?a=1&b=2", b"GET", b"1.1");
-    assert!(!loaded("match-getvars-args.lua").run(&mut t, None));
-    assert!(log.text().contains("ARGS count read =2"));
-    assert!(!loaded("match-getvars.lua").run(&mut t, None));
-    let s = log.text().clone();
-    assert!(s.contains("[\"name\"] = QUERY_STRING,") && s.contains("[\"value\"] = a=1&b=2,"), "{}", s);
 }
 
 /// A matching `SecRuleScript` writes its message (`msg`, `logdata`) as a

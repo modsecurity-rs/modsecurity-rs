@@ -25,6 +25,8 @@ fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
     t.variable_envs.insert(b"MSRS_SET".to_vec(), b"1".to_vec());
     assert_eq!(value(&t, "PATH"), [(b"ENV:PATH".to_vec(), b"set".to_vec())]);
     assert_eq!(value(&t, "MSRS_SET"), [(b"ENV:MSRS_SET".to_vec(), b"1".to_vec())]);
+    // A name is spelled as it was set.
+    assert_eq!(value(&t, "msrs_set"), []);
 
     // Without a name: every variable once, in the order of the names.
     let mut all = Vec::new();
@@ -32,4 +34,12 @@ fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
     let names: Vec<Vec<u8>> = all.iter().map(|v| v.key().to_vec()).collect();
     assert!(names.is_sorted() && names.iter().filter(|n| *n == b"PATH").count() == 1);
     assert!(names.contains(&b"MSRS_SET".to_vec()));
+
+    // `!ENV:name` takes one out.
+    let mut without = variable("ENV", Selector::All);
+    without.exclude(&variable("ENV", Selector::Key("MSRS_SET".into())));
+    let mut rest = Vec::new();
+    without.evaluate(&t, None, &mut rest);
+    assert_eq!(rest.len(), all.len() - 1);
+    assert!(!rest.iter().any(|v| v.key() == b"MSRS_SET"));
 }

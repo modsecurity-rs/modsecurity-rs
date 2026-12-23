@@ -7,7 +7,7 @@
 //! does with its value.
 
 use crate::audit_log::{AuditLogFormat, AuditLogType, Parts, encryption};
-use crate::parser::build::{Builder, load_with};
+use crate::parser::build::{Builder, load};
 use crate::parser::driver::{FileError, INCLUDES_ITSELF, Res, download_rules};
 use crate::parser::syntax::values;
 use crate::rule::Id;
@@ -505,7 +505,7 @@ impl Builder<'_> {
             },
         };
         let idx = self.driver.add_filename(url.to_string());
-        load_with(self.driver, &rules, idx, true)
+        load(self.driver, &rules, idx)
     }
 }
 

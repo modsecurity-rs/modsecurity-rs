@@ -78,17 +78,8 @@ fn the_formats_of_the_server_log() {
 /// (`RelevantOnly`, part `H`; empty when the transaction was not
 /// relevant).
 fn two_logs(name: &str, actions: &str) -> (Vec<String>, Option<String>, String) {
-    let seen = Arc::new(Mutex::new(Vec::new()));
     let mut ms = ModSecurity::new();
-    let sink = seen.clone();
-    ms.set_server_log_cb(
-        ServerLogFormat::Text,
-        Box::new(move |_, entry| {
-            if let ServerLogEntry::Text(text) = entry {
-                sink.lock().unwrap().push(text.to_string());
-            }
-        }),
-    );
+    let seen = crate::test_support::server_log(&mut ms, ServerLogFormat::Text);
     let file = std::env::temp_dir().join(format!("modsec-rs-two-logs-{}-{name}.log", std::process::id()));
     let _ = std::fs::remove_file(&file);
     let mut rules = RulesBuilder::new();

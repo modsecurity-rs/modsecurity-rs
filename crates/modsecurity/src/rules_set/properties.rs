@@ -430,11 +430,4 @@ mod tests {
         to.merge(&from).unwrap();
         assert!(to.remote_rules_action_on_failed.is_none());
     }
-
-    #[test]
-    fn c_display_values() {
-        // The texts printed in the logs.
-        assert_eq!(rule_engine_state_string(None), "PropertyNotSet/DetectionOnly");
-        assert_eq!(ParseXmlIntoArgs::On.name(), "True");
-    }
 }

@@ -90,27 +90,6 @@ fn transaction_variables() {
 }
 
 #[test]
-fn tx_collection() {
-    let ms = ModSecurity::new();
-    let rules = RulesBuilder::new();
-    let rules = rules.build();
-    let mut t = Transaction::new(&ms, &rules, None);
-    t.collections.tx.set(b"score", b"5");
-    t.collections.tx.set(b"other", b"7");
-
-    assert_eq!(eval(&var("TX", sel_key("score")), &t, None), vec![("TX:score".into(), "5".into())]);
-    // The backend names the value with the requested key.
-    assert_eq!(eval(&var("TX", sel_key("SCORE")), &t, None), vec![("TX:SCORE".into(), "5".into())]);
-    assert_eq!(eval(&var("TX", sel_re("^oth")), &t, None), vec![("TX:other".into(), "7".into())]);
-    let mut all = eval(&var("TX", sel_none()), &t, None);
-    all.sort();
-    assert_eq!(all, vec![("TX:other".into(), "7".into()), ("TX:score".into(), "5".into())]);
-
-    t.collections.tx.remove(b"score");
-    assert!(eval(&var("TX", sel_key("score")), &t, None).is_empty());
-}
-
-#[test]
 fn persistent_collections_are_compartmentalised() {
     let ms = ModSecurity::new();
     let (mut rules, _log) = rules_with_log();
@@ -187,34 +166,6 @@ fn rule_variable_walks_the_chain() {
     let mut values = Vec::new();
     var("RULE", sel_key("id")).evaluate(&t, Some(&parent), &mut values);
     assert_eq!(values[0].origin().len(), 1);
-}
-
-#[test]
-fn env_variable() {
-    let ms = ModSecurity::new();
-    let rules = RulesBuilder::new();
-    let rules = rules.build();
-    let mut t = Transaction::new(&ms, &rules, None);
-    t.variable_envs.insert(b"modfoo".to_vec(), b"bar".to_vec());
-    // A variable of the process: cargo sets this one for tests.
-    let (process_name, process_value) = ("CARGO_PKG_NAME", env!("CARGO_PKG_NAME"));
-
-    assert_eq!(eval(&var("ENV", sel_key("modfoo")), &t, None), vec![("ENV:modfoo".into(), "bar".into())]);
-    assert!(eval(&var("ENV", sel_key("MODFOO")), &t, None).is_empty());
-    assert_eq!(
-        eval(&var("ENV", sel_key(process_name)), &t, None),
-        vec![(format!("ENV:{process_name}"), process_value.to_string())]
-    );
-    let all = eval(&var("ENV", sel_none()), &t, None);
-    assert!(all.contains(&("ENV:modfoo".into(), "bar".into())));
-    assert!(all.contains(&(format!("ENV:{process_name}"), process_value.to_string())));
-    // setenv wins over the process environment.
-    t.variable_envs.insert(process_name.as_bytes().to_vec(), b"mine".to_vec());
-    assert_eq!(eval(&var("ENV", sel_key(process_name)), &t, None)[0].1, "mine");
-    // Exclusions.
-    let mut e = var("ENV", sel_none());
-    e.exclude(&var("ENV", sel_key("modfoo")));
-    assert!(!eval(&e, &t, None).iter().any(|(k, _)| k == "ENV:modfoo"));
 }
 
 #[test]

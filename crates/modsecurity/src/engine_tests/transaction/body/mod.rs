@@ -3,7 +3,6 @@
 
 mod json;
 mod multipart;
-mod regression_dump;
 #[cfg(feature = "libxml2")]
 mod xml;
 #[cfg(not(feature = "libxml2"))]

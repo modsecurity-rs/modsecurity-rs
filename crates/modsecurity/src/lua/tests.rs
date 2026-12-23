@@ -1,16 +1,8 @@
 use super::Lua;
-
-/// Writes `code` to a temporary `.lua` file.
-fn temp_script(name: &str, code: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("msrs-lua-tests-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let p = dir.join(name);
-    std::fs::write(&p, code).unwrap();
-    p.to_string_lossy().into_owned()
-}
+use crate::test_support::temp_script;
 
 #[test]
-fn is_compatible_errors() {
+fn scripts_that_do_not_load() {
     assert_eq!(Lua::from_script("script.txt").unwrap_err(), "Expecting a Lua script: script.txt");
 
     assert_eq!(

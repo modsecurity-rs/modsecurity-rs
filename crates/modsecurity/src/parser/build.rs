@@ -31,20 +31,17 @@ use crate::variables::variable::{Targets, Variable};
 
 /// Loads the configuration `data`, read from the file `file` (an index in
 /// the driver's file names): each statement is applied before the next is
-/// read. `whole_file: false` reads the statements one by one even when
-/// the file has no syntax error, as after one (the tests compare both
-/// ways).
-pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_file: bool) -> Res<()> {
+/// read.
+pub(crate) fn load(driver: &mut Driver, data: &[u8], file: usize) -> Res<()> {
     let source = syntax::Source::new(data);
-    let statements = if whole_file { syntax::statements(&source) } else { syntax::statements_one_by_one(&source) };
-    for statement in statements {
+    for statement in syntax::statements(&source) {
         apply(driver, file, &source, statement)?;
     }
     Ok(())
 }
 
 /// Loads the configuration in JSON `data`, read from the file `file`, as
-/// [`load_with`] does.
+/// [`load`] does.
 pub(crate) fn load_json(driver: &mut Driver, data: &[u8], file: usize) -> Res<()> {
     let source = syntax::Source::new(data);
     for directive in json::directives(&source) {

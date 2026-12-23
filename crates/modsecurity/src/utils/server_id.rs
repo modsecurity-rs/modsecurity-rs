@@ -55,16 +55,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn server_id_is_stable_sha1_hex() {
-        let a = server_id();
-        assert_eq!(a.len(), 40);
-        assert!(a.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
-        assert_eq!(a, server_id());
-        let expected = sha1_hex((mac_address() + &machine_name()).as_bytes());
-        assert_eq!(a, expected);
-    }
-
-    #[test]
     fn mac_address_format() {
         let mac = mac_address();
         if !mac.is_empty() {

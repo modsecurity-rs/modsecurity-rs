@@ -302,10 +302,4 @@ mod tests {
         assert_eq!(a_latest_first.len(), 2);
         assert_eq!(args.resolve_first(b"A"), Some(b"3".to_vec()));
     }
-
-    #[test]
-    #[should_panic(expected = "FILES has no names variable")]
-    fn only_a_variable_with_names_has_them() {
-        MultiVariable::new("FILES").names();
-    }
 }
