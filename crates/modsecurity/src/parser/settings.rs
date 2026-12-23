@@ -199,15 +199,15 @@ impl Builder<'_> {
             "SecMarker" => self.driver.add_sec_marker(v),
             "SecRuleRemoveById" => {
                 let ids = self.ids(name, v)?;
-                self.props().exceptions.remove_by_id(ids)
+                self.props().exceptions.removed_ids.extend(ids)
             }
-            "SecRuleRemoveByMsg" => self.props().exceptions.remove_by_msg(v),
+            "SecRuleRemoveByMsg" => self.props().exceptions.removed_msgs.push(v.to_string()),
             "SecRemoveScoreById" => {
                 let ids = self.ids(name, v)?;
-                self.props().exceptions.remove_score_by_id(ids)
+                self.props().exceptions.score_removed_ids.extend(ids)
             }
-            "SecRemoveScoreByTag" => self.props().exceptions.remove_score_by_tag(v),
-            "SecRuleRemoveByTag" => self.props().exceptions.remove_by_tag(v),
+            "SecRemoveScoreByTag" => self.props().exceptions.score_removed_tags.push(v.to_string()),
+            "SecRuleRemoveByTag" => self.props().exceptions.removed_tags.push(v.to_string()),
             "Include" => self.include(v)?,
             "SecRemoteRules" => self.remote_rules(v)?,
             "SecRemoteRulesFailAction" => self.props().abort_on_failed_remote_rules = v == "Abort",

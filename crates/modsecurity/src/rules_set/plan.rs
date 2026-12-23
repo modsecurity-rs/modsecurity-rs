@@ -122,9 +122,9 @@ impl Step {
         let ex = &rules.properties.exceptions;
         let by = if ex.removes_id(rule.id()) {
             Some(RemovedBy::Id)
-        } else if ex.removed_msgs().iter().any(|msg| rule.msg_is(msg)) {
+        } else if ex.removed_msgs.iter().any(|msg| rule.msg_is(msg)) {
             Some(RemovedBy::Msg)
-        } else if ex.removed_tags().iter().any(|tag| rule.has_tag_as_written(tag)) {
+        } else if ex.removed_tags.iter().any(|tag| rule.has_tag_as_written(tag)) {
             Some(RemovedBy::Tag)
         } else {
             None
@@ -150,8 +150,8 @@ impl Link {
         // SecRuleUpdateTargetByTag, ...ByMsg and ...ById, in this order:
         // a `!TARGET` excludes, anything else is added.
         let ex = &rules.properties.exceptions;
-        let by_tag = ex.target_updates_by_tag().iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, v)| v);
-        let by_msg = ex.target_updates_by_msg().iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, v)| v);
+        let by_tag = ex.target_updates_by_tag.iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, v)| v);
+        let by_msg = ex.target_updates_by_msg.iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, v)| v);
         let by_id = ex.target_updates_by_id(rule.id()).iter();
         let (mut added_targets, mut excluded_targets) = (Vec::new(), Vec::new());
         for update in by_tag.chain(by_msg).chain(by_id) {

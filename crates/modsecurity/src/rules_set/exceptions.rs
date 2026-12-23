@@ -67,22 +67,28 @@ impl TargetUpdate {
 pub struct RulesExceptions {
     /// `SecRuleUpdateTargetByTag` and `...ByMsg`: the tag or the message
     /// (one allocation for all the targets of a directive), and the update.
-    target_updates_by_tag: Vec<(Arc<str>, TargetUpdate)>,
-    target_updates_by_msg: Vec<(Arc<str>, TargetUpdate)>,
+    pub(crate) target_updates_by_tag: Vec<(Arc<str>, TargetUpdate)>,
+    pub(crate) target_updates_by_msg: Vec<(Arc<str>, TargetUpdate)>,
     target_updates_by_id: IdMultimap<TargetUpdate>,
     /// `SecRuleUpdateActionById`: the transformations it adds to a rule.
     added_transformations: IdMultimap<Transformation>,
     /// `SecRuleUpdateActionById`: the actions it adds to a rule, run on a
     /// match.
     added_actions: IdMultimap<Arc<RuleAction>>,
-    removed_msgs: Vec<String>,
-    removed_tags: Vec<String>,
+    /// `SecRuleRemoveByMsg`: the rules whose `msg` is one of these are
+    /// removed.
+    pub(crate) removed_msgs: Vec<String>,
+    /// `SecRuleRemoveByTag`: the rules with one of these tags are removed.
+    pub(crate) removed_tags: Vec<String>,
     /// The ids of `SecRuleRemoveById`: ranges, of one id for a single one.
-    removed_ids: Vec<RangeInclusive<Id>>,
-    /// The ids of `SecRemoveScoreById` (as `removed_ids`).
-    score_removed_ids: Vec<RangeInclusive<Id>>,
-    /// The tags of `SecRemoveScoreByTag`.
-    score_removed_tags: Vec<String>,
+    pub(crate) removed_ids: Vec<RangeInclusive<Id>>,
+    /// The ids of `SecRemoveScoreById` (as `removed_ids`): the rules with
+    /// these ids match and log, but do not set scores (see
+    /// `SetVar::sets_a_score`).
+    pub(crate) score_removed_ids: Vec<RangeInclusive<Id>>,
+    /// The tags of `SecRemoveScoreByTag` (as written, as
+    /// `SecRuleRemoveByTag` compares them): neither do these rules.
+    pub(crate) score_removed_tags: Vec<String>,
 }
 
 impl RulesExceptions {
@@ -95,16 +101,6 @@ impl RulesExceptions {
         for t in transformations {
             self.added_transformations.push(id, t);
         }
-    }
-
-    /// `SecRuleRemoveByMsg`: removes the rules whose `msg` is `msg`.
-    pub fn remove_by_msg(&mut self, msg: &str) {
-        self.removed_msgs.push(msg.to_string());
-    }
-
-    /// `SecRuleRemoveByTag`: removes the rules with the `tag` `tag`.
-    pub fn remove_by_tag(&mut self, tag: &str) {
-        self.removed_tags.push(tag.to_string());
     }
 
     /// `SecRuleUpdateTargetByMsg`: changes the targets of the rules whose
@@ -128,27 +124,10 @@ impl RulesExceptions {
         }
     }
 
-    /// `SecRuleRemoveById`: removes the rules with these ids.
-    pub fn remove_by_id(&mut self, ids: Vec<RangeInclusive<Id>>) {
-        self.removed_ids.extend(ids);
-    }
-
     /// Whether `SecRuleRemoveById` removes the rule `id` (never a rule
     /// without an id).
     pub fn removes_id(&self, id: Option<Id>) -> bool {
         crate::rule::id_in(id, &self.removed_ids)
-    }
-
-    /// `SecRemoveScoreById`: the rules with these ids match and log, but
-    /// do not set scores (see `SetVar::sets_a_score`).
-    pub fn remove_score_by_id(&mut self, ids: Vec<RangeInclusive<Id>>) {
-        self.score_removed_ids.extend(ids);
-    }
-
-    /// `SecRemoveScoreByTag`: the rules with the `tag` `tag` (as written,
-    /// as `SecRuleRemoveByTag` compares them) do not set scores.
-    pub fn remove_score_by_tag(&mut self, tag: &str) {
-        self.score_removed_tags.push(tag.to_string());
     }
 
     /// Whether `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
@@ -156,26 +135,6 @@ impl RulesExceptions {
     pub fn removes_score_of(&self, rule: &crate::rule::Rule) -> bool {
         crate::rule::id_in(rule.id(), &self.score_removed_ids)
             || self.score_removed_tags.iter().any(|tag| rule.has_tag_as_written(tag))
-    }
-
-    /// The messages of `SecRuleRemoveByMsg`.
-    pub fn removed_msgs(&self) -> &[String] {
-        &self.removed_msgs
-    }
-
-    /// The tags of `SecRuleRemoveByTag`.
-    pub fn removed_tags(&self) -> &[String] {
-        &self.removed_tags
-    }
-
-    /// The targets of `SecRuleUpdateTargetByTag`, each with its tag.
-    pub fn target_updates_by_tag(&self) -> &[(Arc<str>, TargetUpdate)] {
-        &self.target_updates_by_tag
-    }
-
-    /// The targets of `SecRuleUpdateTargetByMsg`, each with its message.
-    pub fn target_updates_by_msg(&self) -> &[(Arc<str>, TargetUpdate)] {
-        &self.target_updates_by_msg
     }
 
     /// The targets `SecRuleUpdateTargetById` gives the rule `id` (none
@@ -280,8 +239,8 @@ mod tests {
     #[test]
     fn removed_ids() {
         let mut e = RulesExceptions::default();
-        e.remove_by_id(vec![1..=1, 5..=9]);
-        e.remove_by_id(vec![20..=20, 4294967297..=4294967297]);
+        e.removed_ids.extend([1..=1, 5..=9]);
+        e.removed_ids.extend([20..=20, 4294967297..=4294967297]);
         for (id, removed) in [(1, true), (2, false), (5, true), (9, true), (10, false), (20, true), (4294967297, true)]
         {
             assert_eq!(e.removes_id(Some(id)), removed, "{id}");

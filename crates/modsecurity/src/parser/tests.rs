@@ -281,14 +281,14 @@ fn values_without_what_surrounds_them() {
     let p = &d.rules.properties;
     let removed: Vec<u64> = (0..10).filter(|&id| p.exceptions.removes_id(Some(id))).collect();
     assert_eq!(removed, [1, 2, 4, 5, 7, 8]);
-    assert_eq!(p.exceptions.removed_tags(), ["a b"]);
-    assert_eq!(p.exceptions.removed_msgs(), [" m "]);
+    assert_eq!(p.exceptions.removed_tags, ["a b"]);
+    assert_eq!(p.exceptions.removed_msgs, [" m "]);
     assert_eq!(p.settings.web_app_id.as_deref(), Some("my app"));
     assert_eq!(p.components, ["sig/1"]);
     assert_eq!(p.settings.upload_directory.as_deref(), Some("/tmp/a b"));
-    let by_tag: Vec<&str> = p.exceptions.target_updates_by_tag().iter().map(|(t, _)| &**t).collect();
+    let by_tag: Vec<&str> = p.exceptions.target_updates_by_tag.iter().map(|(t, _)| &**t).collect();
     assert_eq!(by_tag, [" t "]);
-    let by_msg: Vec<&str> = p.exceptions.target_updates_by_msg().iter().map(|(m, _)| &**m).collect();
+    let by_msg: Vec<&str> = p.exceptions.target_updates_by_msg.iter().map(|(m, _)| &**m).collect();
     assert_eq!(by_msg, ["m"]);
     assert_eq!(p.debug_log.level(), Some(3));
     assert_eq!(p.exceptions.target_updates_by_id(Some(10)).len(), 1);
