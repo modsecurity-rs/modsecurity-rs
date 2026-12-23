@@ -1,6 +1,6 @@
 //! The values of variables in a transaction.
 
-use crate::actions::set_var::Destination;
+use crate::actions::set_var::{self, Collection};
 use crate::collection::Persistent;
 use crate::instance::ModSecurity;
 use crate::rule::{Rule, RuleKind};
@@ -111,8 +111,8 @@ fn persistent_collections_are_compartmentalised() {
     t.collections.persistent_mut(Persistent::Resource).set_key(format!("res-{}", nonce).into_bytes());
 
     for c in ["IP", "GLOBAL", "SESSION", "USER", "RESOURCE"] {
-        let collection = Destination::parse(c.as_bytes()).unwrap();
-        collection.store(&mut t, b"key1", b"v1");
+        let collection = Collection::from_name(c).unwrap();
+        set_var::store(collection, &mut t, b"key1", b"v1");
         let got = eval(&var(c, sel_key("key1")), &t, None);
         assert_eq!(got.len(), 1, "{}", c);
         assert_eq!(got[0].1, "v1", "{}", c);
@@ -124,11 +124,11 @@ fn persistent_collections_are_compartmentalised() {
     );
 
     // IP del uses the same compartments.
-    Destination::parse(b"IP").unwrap().remove(&mut t, b"key1");
+    set_var::remove(Collection::from_name("IP").unwrap(), &mut t, b"key1");
     assert!(eval(&var("IP", sel_key("key1")), &t, None).is_empty());
     // SESSION too. (C++ deletes under the key of the IP collection
     // instead of the web application's, which removes nothing.)
-    Destination::parse(b"SESSION").unwrap().remove(&mut t, b"key1");
+    set_var::remove(Collection::from_name("SESSION").unwrap(), &mut t, b"key1");
     assert!(eval(&var("SESSION", sel_key("key1")), &t, None).is_empty());
 }
 

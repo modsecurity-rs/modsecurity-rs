@@ -4,7 +4,6 @@
 
 use std::borrow::Cow;
 
-use crate::collection::Persistent;
 use crate::rule::Rule;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
@@ -22,43 +21,24 @@ pub enum SetVarOperation {
 }
 
 /// Where a `setvar` writes: `TX` or a persistent collection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Destination {
-    Tx,
-    Persistent(Persistent),
+pub use modsecurity_seclang::values::Collection;
+
+/// Sets `key` of `collection` to `value`.
+pub(crate) fn store(collection: Collection, t: &mut Transaction<'_>, key: &[u8], value: &[u8]) {
+    match collection {
+        Collection::Tx => t.collections.tx.set(key, value),
+        Collection::Persistent(collection) => {
+            t.stored(t.collections.persistent(collection).set(key, value));
+        }
+    }
 }
 
-impl Destination {
-    /// The collection named `name` (`tx`, `ip`, ..., in any case).
-    pub fn parse(name: &[u8]) -> Option<Self> {
-        if name.eq_ignore_ascii_case(b"TX") {
-            return Some(Destination::Tx);
-        }
-        Persistent::parse(name).map(Destination::Persistent)
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Destination::Tx => "TX",
-            Destination::Persistent(collection) => collection.name(),
-        }
-    }
-
-    pub(crate) fn store(self, t: &mut Transaction<'_>, key: &[u8], value: &[u8]) {
-        match self {
-            Destination::Tx => t.collections.tx.set(key, value),
-            Destination::Persistent(collection) => {
-                t.stored(t.collections.persistent(collection).set(key, value));
-            }
-        }
-    }
-
-    pub(crate) fn remove(self, t: &mut Transaction<'_>, key: &[u8]) {
-        match self {
-            Destination::Tx => t.collections.tx.remove(key),
-            Destination::Persistent(collection) => {
-                t.stored(t.collections.persistent(collection).remove(key));
-            }
+/// Removes `key` of `collection`.
+pub(crate) fn remove(collection: Collection, t: &mut Transaction<'_>, key: &[u8]) {
+    match collection {
+        Collection::Tx => t.collections.tx.remove(key),
+        Collection::Persistent(collection) => {
+            t.stored(t.collections.persistent(collection).remove(key));
         }
     }
 }
@@ -67,7 +47,7 @@ impl Destination {
 /// done to its value.
 #[derive(Debug)]
 pub struct SetVar {
-    destination: Destination,
+    collection: Collection,
     key: RunTimeString,
     operation: SetVarOperation,
     /// Whether it sets a score (see [`SetVar::sets_a_score`]).
@@ -75,9 +55,9 @@ pub struct SetVar {
 }
 
 impl SetVar {
-    pub fn new(destination: Destination, key: RunTimeString, operation: SetVarOperation) -> Self {
+    pub fn new(collection: Collection, key: RunTimeString, operation: SetVarOperation) -> Self {
         let score = key.text().to_ascii_lowercase().windows(5).any(|w| w == b"score");
-        Self { destination, key, operation, score }
+        Self { collection, key, operation, score }
     }
 
     /// Whether it sets a score, which `SecRemoveScoreById`,
@@ -99,7 +79,7 @@ impl SetVar {
         let value = match &self.operation {
             SetVarOperation::Set(value) => value.expand_in_rule(t, rule),
             SetVarOperation::SetToOne => Cow::Borrowed(&b"1"[..]),
-            SetVarOperation::Unset => return self.destination.remove(t, &key),
+            SetVarOperation::Unset => return remove(self.collection, t, &key),
             // The result stops at the ends of the 64 bit range.
             SetVarOperation::Add(amount) => {
                 let amount = atoll(&amount.expand_in_rule(t, rule));
@@ -111,24 +91,24 @@ impl SetVar {
             }
         };
         self.log_saved(t, &key, &value);
-        self.destination.store(t, &key, &value);
+        store(self.collection, t, &key, &value);
     }
 
     /// Sets the variable to what `change` makes of its value, which counts
     /// as the integer it starts with, 0 when it starts with none.
     fn update(&self, t: &mut Transaction<'_>, key: &[u8], change: impl Fn(i64) -> i64) {
         let changed = |value: Option<&[u8]>| change(value.map_or(0, atoll)).to_string().into_bytes();
-        match self.destination {
-            Destination::Tx => {
+        match self.collection {
+            Collection::Tx => {
                 let value = changed(t.collections.tx.get(key));
                 self.log_saved(t, key, &value);
-                self.destination.store(t, key, &value);
+                store(Collection::Tx, t, key, &value);
             }
             // A persistent collection is shared with the other
             // transactions, threads and processes: it reads and writes the
             // value in one step, so that no other one's change in between
             // is lost.
-            Destination::Persistent(collection) => {
+            Collection::Persistent(collection) => {
                 let updated = t.collections.persistent(collection).update(key, &mut |value| changed(value));
                 if let Some(value) = t.stored(updated.map(Some)) {
                     self.log_saved(t, key, &value);
@@ -142,7 +122,10 @@ impl SetVar {
             t,
             8,
             "Saving variable: {}:{} with value: {}",
-            self.destination.name(),
+            match self.collection {
+                Collection::Tx => "TX",
+                Collection::Persistent(collection) => collection.name(),
+            },
             String::from_utf8_lossy(key),
             String::from_utf8_lossy(value)
         );
@@ -154,17 +137,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn destinations() {
-        assert_eq!(Destination::parse(b"tx"), Some(Destination::Tx));
-        assert_eq!(Destination::parse(b"Tx"), Some(Destination::Tx));
-        assert_eq!(Destination::parse(b"IP"), Some(Destination::Persistent(Persistent::Ip)));
-        assert_eq!(Destination::parse(b"args"), None);
-    }
-
-    #[test]
     fn scores() {
         let sets_a_score =
-            |key| SetVar::new(Destination::Tx, RunTimeString::from_text(key), SetVarOperation::SetToOne).sets_a_score();
+            |key| SetVar::new(Collection::Tx, RunTimeString::from_text(key), SetVarOperation::SetToOne).sets_a_score();
         assert!(sets_a_score("inbound_anomaly_score_pl1"));
         assert!(sets_a_score("XSS_Score"));
         assert!(!sets_a_score("blocking_paranoia_level"));

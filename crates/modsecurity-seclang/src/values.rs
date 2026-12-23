@@ -138,7 +138,8 @@ pub enum Collection {
 }
 
 impl Collection {
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
+    /// The collection named `name` (`tx`, `ip`, ..., in any case).
+    pub fn from_name(name: &str) -> Option<Self> {
         let collections = [
             ("tx", Collection::Tx),
             ("global", Collection::Persistent(Persistent::Global)),

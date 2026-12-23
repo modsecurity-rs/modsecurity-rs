@@ -12,14 +12,14 @@
 
 use std::sync::Arc;
 
-use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
+use crate::actions::set_var::{SetVar, SetVarOperation};
 use crate::actions::transformation::Transformation;
 use crate::actions::{Identifier, Logging, RuleAction, sanitize::Sanitize};
 use crate::audit_log::AuditLogStatus;
 use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Res};
-use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, Rules, Target, VarRef, json, values};
+use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, Rules, Target, VarRef, json};
 use crate::rule::sec_rule::SecRule;
 use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::properties::PhaseDefaults;
@@ -307,10 +307,6 @@ impl Builder<'_> {
             }
             ActionKind::SetUid(key) => to.add(RuleAction::SetIdentifier(Identifier::User, self.run_time_string(key)?)),
             ActionKind::SetVar { collection, key, change } => {
-                let destination = match collection {
-                    values::Collection::Tx => Destination::Tx,
-                    values::Collection::Persistent(collection) => Destination::Persistent(collection),
-                };
                 let key = self.run_time_string(key)?;
                 let operation = match change {
                     syntax::SetVar::Set(value) => SetVarOperation::Set(self.run_time_string(value)?),
@@ -319,7 +315,7 @@ impl Builder<'_> {
                     syntax::SetVar::One => SetVarOperation::SetToOne,
                     syntax::SetVar::Unset => SetVarOperation::Unset,
                 };
-                to.add(RuleAction::SetVar(SetVar::new(destination, key, operation)))
+                to.add(RuleAction::SetVar(SetVar::new(collection, key, operation)))
             }
 
             ActionKind::Ctl(change) => {

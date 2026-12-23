@@ -1,7 +1,7 @@
 //! The `m` table of a script: `m.log`, `m.getvar`, `m.getvars` and
 //! `m.setvar`.
 
-use crate::actions::set_var::Destination;
+use crate::actions::set_var::{self, Collection};
 use mlua::{MultiValue, Table, Value};
 
 use super::engine::ScriptTransaction;
@@ -103,8 +103,8 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     let variable_name = &var_name[pos + 1..];
 
     let mut t = t.borrow_mut();
-    match Destination::parse(collection) {
-        Some(destination) => destination.store(&mut t, variable_name, &var_value),
+    match std::str::from_utf8(collection).ok().and_then(Collection::from_name) {
+        Some(collection) => set_var::store(collection, &mut t, variable_name, &var_value),
         None => crate::ms_dbg!(&*t, 8, "m.setvar: Unknown collection: {}.", to_hex_if_needed(collection, false)),
     }
     Ok(())
