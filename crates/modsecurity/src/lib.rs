@@ -14,7 +14,7 @@
 //!
 //! let engine = ModSecurity::new();
 //! let mut rules = RulesBuilder::new();
-//! rules.load_from_uri("rules.conf").expect("valid rules");
+//! rules.load_file("rules.conf".as_ref()).expect("valid rules");
 //! let rules = rules.build();
 //!
 //! let outcome = (|| {

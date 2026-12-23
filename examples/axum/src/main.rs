@@ -16,7 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let mut rules = RulesBuilder::new();
     match args.next() {
-        Some(file) => rules.load_from_uri(&file)?,
+        Some(file) => rules.load_file(std::path::Path::new(&file))?,
         None => rules.load(DEFAULT_RULES)?,
     };
     let address = args.next().unwrap_or_else(|| "127.0.0.1:8080".to_string());

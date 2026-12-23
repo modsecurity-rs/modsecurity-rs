@@ -50,7 +50,7 @@ use modsecurity::{ModSecurity, RulesBuilder};
 
 let engine = ModSecurity::new();
 let mut rules = RulesBuilder::new();
-rules.load_from_uri("modsecurity.conf").ok();
+rules.load_file("modsecurity.conf".as_ref()).ok();
 // The rules transactions run: they do not change any more.
 let rules = rules.build();
 

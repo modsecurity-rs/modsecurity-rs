@@ -275,7 +275,7 @@ fn run_one(t: &RegressionTest, resources: &[&str], quiet: bool) -> Outcome {
     let mut rules = RulesBuilder::with_debug_log(Box::new(debug_log.clone()));
     rules.load(if quiet { "SecDebugLogLevel 3" } else { "SecDebugLogLevel 9" }).expect("valid directive");
     let filename = file_name(&t.filename);
-    if let Err(e) = rules.load_with_ref(&t.rules, &filename) {
+    if let Err(e) = rules.load_bytes(t.rules.as_bytes(), &filename) {
         let s = e.message();
         // Parser error
         if t.parser_error.is_empty() {

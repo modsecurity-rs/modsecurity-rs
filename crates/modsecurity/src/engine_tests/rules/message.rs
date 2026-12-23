@@ -214,11 +214,12 @@ fn a_message_as_data() {
     );
     let mut rules = RulesBuilder::new();
     rules
-        .load_with_ref(
+        .load_bytes(
             "SecRuleEngine On\n\
              SecRule ARGS:q \"@contains select\" \"id:10,phase:1,pass,log,t:lowercase,rev:'3',ver:'v1',maturity:8,\\\n\
              accuracy:9,msg:'SQL in %{MATCHED_VAR_NAME}',logdata:'%{MATCHED_VAR}',severity:2,tag:'attack-sqli',tag:'app'\"\n\
-             SecRule ARGS:q \"@rx (?i)union\" \"id:11,phase:1,deny,status:403,msg:'blocked'\"\n",
+             SecRule ARGS:q \"@rx (?i)union\" \"id:11,phase:1,deny,status:403,msg:'blocked'\"\n"
+                .as_bytes(),
             "events.conf",
         )
         .unwrap();

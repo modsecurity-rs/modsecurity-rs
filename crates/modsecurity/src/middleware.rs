@@ -16,7 +16,7 @@
 //! use modsecurity::{ModSecurity, RulesBuilder};
 //!
 //! let mut rules = RulesBuilder::new();
-//! rules.load_from_uri("modsecurity.conf").expect("valid rules");
+//! rules.load_file("modsecurity.conf".as_ref()).expect("valid rules");
 //! let layer = ModSecurityLayer::new(Arc::new(ModSecurity::new()), Arc::new(rules.build()));
 //! // e.g. axum: Router::new().route(...).layer(layer)
 //! ```

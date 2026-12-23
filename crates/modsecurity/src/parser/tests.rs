@@ -302,7 +302,7 @@ fn values_without_what_surrounds_them() {
 /// The C API view of a load: the number of rules or -1, and the errors.
 fn load(rules: &str, reference: &str) -> (i32, String) {
     let mut r = crate::rules_set::RulesBuilder::new();
-    let n = r.load_with_ref(rules, reference).map_or(-1, |n| n as i32);
+    let n = r.load_bytes(rules.as_bytes(), reference).map_or(-1, |n| n as i32);
     (n, r.parser_error())
 }
 

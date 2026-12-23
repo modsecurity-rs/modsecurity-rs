@@ -41,5 +41,5 @@ pub fn run(data: &[u8]) {
     }
     let text = String::from_utf8_lossy(data);
     let mut rules = RulesBuilder::new();
-    let _ = rules.load_with_ref(&text, "fuzz");
+    let _ = rules.load_bytes(text.as_bytes(), "fuzz");
 }

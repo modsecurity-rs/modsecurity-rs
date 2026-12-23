@@ -83,7 +83,7 @@ line and column. `statements(&source)` is the one way to read a
 configuration.
 
 **Rules are bytes end to end.** `RulesBuilder::load_bytes` is the entry
-point (`load` and `load_with_ref` wrap it), and `load_file` takes a
+point (`load` wraps it), and `load_file` takes a
 `&Path`. A rule set that is not UTF-8 loads and matches its own bytes,
 through the C API and the nginx directives too.
 
@@ -590,6 +590,10 @@ libfuzzy only with the `compare-libfuzzy` feature.
 ## Changes to the Rust API
 
 Newest first. Only names of the `modsecurity` crate's public API.
+
+- 2026-12-23: `RulesBuilder::load_from_uri` and `load_with_ref` are
+  gone: they were `load_file(Path::new(uri))` and
+  `load_bytes(text.as_bytes(), reference)`, which remain.
 
 - 2026-12-22: `Transaction::set_server_name`: a server that knows which
   host it serves the request for says so (`SERVER_NAME`), when that is

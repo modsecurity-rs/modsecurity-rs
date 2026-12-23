@@ -117,22 +117,11 @@ impl RulesBuilder {
         }
     }
 
-    /// Loads the rules of a file. Returns the number of rules loaded.
-    pub fn load_from_uri(&mut self, uri: &str) -> Result<usize, LoadError> {
-        self.load_file(Path::new(uri))
-    }
-
     /// Loads the rules of the file at `path`, which need not be UTF-8 (the
     /// messages show it with its invalid bytes replaced). Returns the number
     /// of rules loaded.
     pub fn load_file(&mut self, path: &Path) -> Result<usize, LoadError> {
         self.add(|driver| driver.parse_file(path))
-    }
-
-    /// Loads rules from text; `reference` names their origin in messages
-    /// (a file name or URL). Returns the number of rules loaded.
-    pub fn load_with_ref(&mut self, rules: &str, reference: &str) -> Result<usize, LoadError> {
-        self.load_bytes(rules.as_bytes(), reference)
     }
 
     /// Loads rules from bytes, which need not be UTF-8: a rule can match
@@ -162,7 +151,7 @@ impl RulesBuilder {
 
     /// Loads rules from text. Returns the number of rules loaded.
     pub fn load(&mut self, plain_rules: &str) -> Result<usize, LoadError> {
-        self.load_with_ref(plain_rules, "")
+        self.load_bytes(plain_rules.as_bytes(), "")
     }
 
     /// Appends the rules of `from` and merges its settings. Returns the
@@ -294,8 +283,8 @@ mod tests {
     /// be a regular file, but an included one did not.)
     #[test]
     fn a_rules_file_that_is_not_a_regular_file() {
-        assert_eq!(RulesBuilder::new().load_from_uri("/dev/null"), Ok(0));
-        let error = RulesBuilder::new().load_from_uri("/").unwrap_err();
+        assert_eq!(RulesBuilder::new().load_file("/dev/null".as_ref()), Ok(0));
+        let error = RulesBuilder::new().load_file("/".as_ref()).unwrap_err();
         assert_eq!(error.message(), "Failed to open the file: /: Is a directory\n");
     }
 }
