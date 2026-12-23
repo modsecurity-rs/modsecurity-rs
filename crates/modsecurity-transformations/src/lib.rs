@@ -75,95 +75,77 @@ pub struct Context<'a> {
     pub unicode_map: Option<&'a UnicodeMap>,
 }
 
-/// A transformation function (`t:xxx`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Transformation {
-    Base64Decode,
-    Base64DecodeExt,
-    Base64Encode,
-    CmdLine,
-    CompressWhitespace,
-    CssDecode,
-    EscapeSeqDecode,
-    HexDecode,
-    HexEncode,
-    HtmlEntityDecode,
-    JsDecode,
-    Length,
-    LowerCase,
-    Md5,
+/// Declares the transformations once: the enum, the list of them all and
+/// their names.
+macro_rules! transformations {
+    ($($(#[$doc:meta])* $variant:ident => $name:literal,)*) => {
+        /// A transformation function (`t:xxx`).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Transformation {
+            $($(#[$doc])* $variant,)*
+        }
+
+        impl Transformation {
+            /// Every transformation, in the order of their names.
+            pub const ALL: &[Transformation] = &[$(Transformation::$variant,)*];
+
+            /// The name of the transformation as the SecLang reference
+            /// spells it (`urlDecodeUni`, `utf8toUnicode`), without `t:`.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Transformation::$variant => $name,)*
+                }
+            }
+        }
+    };
+}
+
+transformations! {
+    Base64Decode => "base64Decode",
+    Base64DecodeExt => "base64DecodeExt",
+    Base64Encode => "base64Encode",
+    CmdLine => "cmdLine",
+    CompressWhitespace => "compressWhitespace",
+    CssDecode => "cssDecode",
+    EscapeSeqDecode => "escapeSeqDecode",
+    HexDecode => "hexDecode",
+    HexEncode => "hexEncode",
+    HtmlEntityDecode => "htmlEntityDecode",
+    JsDecode => "jsDecode",
+    Length => "length",
+    LowerCase => "lowercase",
+    Md5 => "md5",
     /// `t:none`: changes nothing; rules use it to discard the
     /// transformations listed before it.
-    None,
-    NormalisePath,
-    NormalisePathWin,
-    ParityEven7bit,
-    ParityOdd7bit,
-    ParityZero7bit,
-    RemoveComments,
-    RemoveCommentsChar,
-    RemoveNulls,
-    RemoveWhitespace,
-    ReplaceComments,
-    ReplaceNulls,
-    Sha1,
+    None => "none",
+    NormalisePath => "normalisePath",
+    NormalisePathWin => "normalisePathWin",
+    ParityEven7bit => "parityEven7bit",
+    ParityOdd7bit => "parityOdd7bit",
+    ParityZero7bit => "parityZero7bit",
+    RemoveComments => "removeComments",
+    RemoveCommentsChar => "removeCommentsChar",
+    RemoveNulls => "removeNulls",
+    RemoveWhitespace => "removeWhitespace",
+    ReplaceComments => "replaceComments",
+    ReplaceNulls => "replaceNulls",
+    Sha1 => "sha1",
     /// `t:sha256`: not a transformation of the original ModSecurity.
-    Sha256,
-    SqlHexDecode,
-    Trim,
-    TrimLeft,
-    TrimRight,
-    UpperCase,
-    UrlDecode,
-    UrlDecodeUni,
-    UrlEncode,
-    Utf8ToUnicode,
+    Sha256 => "sha256",
+    SqlHexDecode => "sqlHexDecode",
+    Trim => "trim",
+    TrimLeft => "trimLeft",
+    TrimRight => "trimRight",
+    UpperCase => "uppercase",
+    UrlDecode => "urlDecode",
+    UrlDecodeUni => "urlDecodeUni",
+    UrlEncode => "urlEncode",
+    Utf8ToUnicode => "utf8toUnicode",
 }
 
 use Transformation as T;
 
 impl Transformation {
-    /// Every transformation, in the order of their names.
-    pub const ALL: &[Transformation] = &[
-        T::Base64Decode,
-        T::Base64DecodeExt,
-        T::Base64Encode,
-        T::CmdLine,
-        T::CompressWhitespace,
-        T::CssDecode,
-        T::EscapeSeqDecode,
-        T::HexDecode,
-        T::HexEncode,
-        T::HtmlEntityDecode,
-        T::JsDecode,
-        T::Length,
-        T::LowerCase,
-        T::Md5,
-        T::None,
-        T::NormalisePath,
-        T::NormalisePathWin,
-        T::ParityEven7bit,
-        T::ParityOdd7bit,
-        T::ParityZero7bit,
-        T::RemoveComments,
-        T::RemoveCommentsChar,
-        T::RemoveNulls,
-        T::RemoveWhitespace,
-        T::ReplaceComments,
-        T::ReplaceNulls,
-        T::Sha1,
-        T::Sha256,
-        T::SqlHexDecode,
-        T::Trim,
-        T::TrimLeft,
-        T::TrimRight,
-        T::UpperCase,
-        T::UrlDecode,
-        T::UrlDecodeUni,
-        T::UrlEncode,
-        T::Utf8ToUnicode,
-    ];
-
     /// The transformation a rule names after `t:` (`lowercase`,
     /// `urlDecodeUni`, ...), whatever its case; `None` for an unknown
     /// name. `normalizePath` and `normalizePathWin` are also accepted.
@@ -171,50 +153,6 @@ impl Transformation {
         let alias = [("normalizePath", T::NormalisePath), ("normalizePathWin", T::NormalisePathWin)];
         let mut names = Self::ALL.iter().map(|&t| (t.name(), t)).chain(alias);
         names.find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, t)| t)
-    }
-
-    /// The name of the transformation as the SecLang reference spells it
-    /// (`urlDecodeUni`, `utf8toUnicode`), without `t:`.
-    pub fn name(self) -> &'static str {
-        match self {
-            T::Base64Decode => "base64Decode",
-            T::Base64DecodeExt => "base64DecodeExt",
-            T::Base64Encode => "base64Encode",
-            T::CmdLine => "cmdLine",
-            T::CompressWhitespace => "compressWhitespace",
-            T::CssDecode => "cssDecode",
-            T::EscapeSeqDecode => "escapeSeqDecode",
-            T::HexDecode => "hexDecode",
-            T::HexEncode => "hexEncode",
-            T::HtmlEntityDecode => "htmlEntityDecode",
-            T::JsDecode => "jsDecode",
-            T::Length => "length",
-            T::LowerCase => "lowercase",
-            T::Md5 => "md5",
-            T::None => "none",
-            T::NormalisePath => "normalisePath",
-            T::NormalisePathWin => "normalisePathWin",
-            T::ParityEven7bit => "parityEven7bit",
-            T::ParityOdd7bit => "parityOdd7bit",
-            T::ParityZero7bit => "parityZero7bit",
-            T::RemoveComments => "removeComments",
-            T::RemoveCommentsChar => "removeCommentsChar",
-            T::RemoveNulls => "removeNulls",
-            T::RemoveWhitespace => "removeWhitespace",
-            T::ReplaceComments => "replaceComments",
-            T::ReplaceNulls => "replaceNulls",
-            T::Sha1 => "sha1",
-            T::Sha256 => "sha256",
-            T::SqlHexDecode => "sqlHexDecode",
-            T::Trim => "trim",
-            T::TrimLeft => "trimLeft",
-            T::TrimRight => "trimRight",
-            T::UpperCase => "uppercase",
-            T::UrlDecode => "urlDecode",
-            T::UrlDecodeUni => "urlDecodeUni",
-            T::UrlEncode => "urlEncode",
-            T::Utf8ToUnicode => "utf8toUnicode",
-        }
     }
 
     /// Transforms `value`, with the space of `buffers` when it needs more
