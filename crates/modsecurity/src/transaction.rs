@@ -53,43 +53,7 @@ use modsecurity_seclang::values::Phase;
 pub use modsecurity_variables::TransactionVariables;
 use sha2::{Digest, Sha256};
 
-/// What parses a request body: the `Content-Type` header says it
-/// (multipart or URL-encoded), or a rule does with
-/// `ctl:requestBodyProcessor` (JSON, XML or URL-encoded).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BodyProcessor {
-    /// `application/x-www-form-urlencoded`.
-    UrlEncoded,
-    /// `multipart/form-data`.
-    Multipart,
-    Json,
-    Xml,
-}
-
-impl BodyProcessor {
-    /// The processor of the bodies with this `Content-Type`, whatever its
-    /// parameters. JSON and XML have none here: a rule chooses theirs.
-    fn from_content_type(value: &[u8]) -> Option<Self> {
-        let is = |ty: &[u8]| value.get(..ty.len()).is_some_and(|start| start.eq_ignore_ascii_case(ty));
-        if is(b"multipart/form-data") {
-            Some(BodyProcessor::Multipart)
-        } else if is(b"application/x-www-form-urlencoded") {
-            Some(BodyProcessor::UrlEncoded)
-        } else {
-            None
-        }
-    }
-
-    /// The name in `REQBODY_PROCESSOR`.
-    pub fn name(self) -> &'static str {
-        match self {
-            BodyProcessor::UrlEncoded => "URLENCODED",
-            BodyProcessor::Multipart => "MULTIPART",
-            BodyProcessor::Json => "JSON",
-            BodyProcessor::Xml => "XML",
-        }
-    }
-}
+pub(crate) use modsecurity_seclang::values::BodyProcessor;
 
 /// Which body a piece is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

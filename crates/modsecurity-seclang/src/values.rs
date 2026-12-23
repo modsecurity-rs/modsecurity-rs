@@ -190,17 +190,33 @@ impl AuditEngine {
     }
 }
 
-/// What `ctl:requestBodyProcessor` reads a request body with.
+/// What reads a request body: `ctl:requestBodyProcessor` names JSON, XML
+/// or URL-encoded; the `Content-Type` of a request chooses multipart or
+/// URL-encoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyProcessor {
     Json,
     Xml,
+    /// `application/x-www-form-urlencoded`.
     UrlEncoded,
+    /// `multipart/form-data`: not one `ctl:requestBodyProcessor` names.
+    Multipart,
 }
 
 impl BodyProcessor {
+    /// The processor `ctl:requestBodyProcessor` names.
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         choice(name, &[("JSON", Self::Json), ("XML", Self::Xml), ("URLENCODED", Self::UrlEncoded)])
+    }
+
+    /// The name in `REQBODY_PROCESSOR` (and in `ctl:requestBodyProcessor`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::UrlEncoded => "URLENCODED",
+            Self::Multipart => "MULTIPART",
+            Self::Json => "JSON",
+            Self::Xml => "XML",
+        }
     }
 }
 

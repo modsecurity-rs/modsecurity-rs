@@ -8,7 +8,7 @@ use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::rule::{Id, Rule};
 use crate::rules_set::properties::{RuleEngine, XmlIntoArgs};
 use modsecurity_collections::key_exclusions::same_name;
-use modsecurity_seclang::{Ctl, values};
+use modsecurity_seclang::Ctl;
 
 /// The settings rules changed for this transaction with `ctl:` (`None`:
 /// the rule set's value applies), and the removals they asked for.
@@ -95,12 +95,11 @@ impl Transaction<'_> {
     /// set to its name. JSON and XML are chosen over what the
     /// `Content-Type` says; `URLENCODED` only replaces what it says, so it
     /// does not undo a JSON or XML chosen before (as in C++).
-    fn set_request_body_processor(&mut self, processor: values::BodyProcessor) {
+    fn set_request_body_processor(&mut self, processor: BodyProcessor) {
         let body = &mut self.body;
-        let (processor, choice) = match processor {
-            values::BodyProcessor::Json => (BodyProcessor::Json, &mut body.chosen),
-            values::BodyProcessor::Xml => (BodyProcessor::Xml, &mut body.chosen),
-            values::BodyProcessor::UrlEncoded => (BodyProcessor::UrlEncoded, &mut body.from_content_type),
+        let choice = match processor {
+            BodyProcessor::UrlEncoded => &mut body.from_content_type,
+            _ => &mut body.chosen,
         };
         *choice = Some(processor);
         let offset = self.vars.offset;

@@ -10,7 +10,7 @@
 mod common;
 
 use common::{files, regression_configs, repo};
-use modsecurity_seclang::values::{Allow, AuditEngine, BodyProcessor, Collection, PartsChange, Persistent, Phase};
+use modsecurity_seclang::values::{Allow, AuditEngine, Collection, PartsChange, Persistent, Phase};
 use modsecurity_seclang::values::{RuleEngine, XmlIntoArgs};
 use modsecurity_seclang::{
     ActionKind, Ctl, Directive, MacroString, Modifier, Operator, Piece, Rules, Selector, SetVar, Source, Statement,
@@ -191,14 +191,7 @@ fn ctl(change: &Ctl) -> String {
         Ctl::RemoveTargetById(id, target) => ("ruleRemoveTargetById", format!("{id};{target}")),
         Ctl::RemoveTargetByTag(tag, target) => ("ruleRemoveTargetByTag", format!("{tag};{target}")),
         Ctl::RequestBodyAccess(on) => ("requestBodyAccess", on_off(on).to_string()),
-        Ctl::RequestBodyProcessor(processor) => {
-            let name = match processor {
-                BodyProcessor::Json => "JSON",
-                BodyProcessor::Xml => "XML",
-                BodyProcessor::UrlEncoded => "URLENCODED",
-            };
-            ("requestBodyProcessor", name.to_string())
-        }
+        Ctl::RequestBodyProcessor(processor) => ("requestBodyProcessor", processor.name().to_string()),
         Ctl::RuleEngine(engine) => {
             let word = match engine {
                 RuleEngine::Enabled => "On",

@@ -144,7 +144,7 @@ impl Transaction<'_> {
         }
 
         if is(b"content-type")
-            && let Some(processor) = BodyProcessor::from_content_type(value)
+            && let Some(processor) = processor_of_content_type(value)
         {
             self.body.from_content_type = Some(processor);
             self.vars.reqbody_processor.set(processor.name().as_bytes(), off);
@@ -412,6 +412,19 @@ pub(super) fn cookies(header: &[u8]) -> impl Iterator<Item = (Range<usize>, Rang
             }
         }
     })
+}
+
+/// The processor of the bodies with this `Content-Type`, whatever its
+/// parameters. JSON and XML have none here: a rule chooses theirs.
+fn processor_of_content_type(value: &[u8]) -> Option<BodyProcessor> {
+    let is = |ty: &[u8]| value.get(..ty.len()).is_some_and(|start| start.eq_ignore_ascii_case(ty));
+    if is(b"multipart/form-data") {
+        Some(BodyProcessor::Multipart)
+    } else if is(b"application/x-www-form-urlencoded") {
+        Some(BodyProcessor::UrlEncoded)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
