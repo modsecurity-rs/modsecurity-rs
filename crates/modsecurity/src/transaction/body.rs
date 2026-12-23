@@ -98,12 +98,12 @@ impl Transaction<'_> {
     }
 
     fn parse_xml_body(&mut self) -> Result<(), String> {
-        use modsecurity_body::xml::{ParseXmlIntoArgs, Settings, Xml};
+        use modsecurity_body::xml::{Settings, Xml, XmlIntoArgs};
         let settings = Settings {
             external_entities: self.rules.properties.settings.xml_external_entity == Some(true),
             into_args: (self.ctl.parse_xml_into_args)
                 .or(self.rules.properties.settings.parse_xml_into_args)
-                .unwrap_or(ParseXmlIntoArgs::Off),
+                .unwrap_or(XmlIntoArgs::Off),
         };
         let (xml, result) = self.read_request_body(|t, body| Xml::parse(t, settings, body));
         self.body.xml = Some(xml);

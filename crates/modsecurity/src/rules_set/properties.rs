@@ -15,11 +15,10 @@ use crate::audit_log::AuditLog;
 use crate::debug_log::Logger;
 use crate::rules_set::exceptions::RulesExceptions;
 use crate::utils::system::io_reason;
-pub use modsecurity_body::xml::ParseXmlIntoArgs;
 use modsecurity_operators::geo_lookup::GeoDb;
 use modsecurity_seclang::values::Phase;
 pub use modsecurity_seclang::values::RuleEngine;
-use modsecurity_seclang::values::XmlIntoArgs;
+pub use modsecurity_types::XmlIntoArgs;
 
 /// The content types of `SecResponseBodyMimeType`, in lower case.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,16 +51,6 @@ impl ConfigUnicodeMap {
             return Err(fail("the file is empty"));
         }
         Ok(ConfigUnicodeMap { code_page, map: Arc::new(UnicodeMap::parse(&text, code_page)) })
-    }
-}
-
-/// What `SecParseXmlIntoArgs` and `ctl:parseXmlIntoArgs` say to do with
-/// an XML body.
-pub(crate) fn parse_xml_into_args(value: XmlIntoArgs) -> ParseXmlIntoArgs {
-    match value {
-        XmlIntoArgs::On => ParseXmlIntoArgs::On,
-        XmlIntoArgs::Off => ParseXmlIntoArgs::Off,
-        XmlIntoArgs::OnlyArgs => ParseXmlIntoArgs::OnlyArgs,
     }
 }
 
@@ -166,7 +155,7 @@ settings! {
     /// `SecXmlExternalEntity`.
     xml_external_entity: bool,
     /// `SecParseXmlIntoArgs`.
-    parse_xml_into_args: ParseXmlIntoArgs,
+    parse_xml_into_args: XmlIntoArgs,
     /// `SecUploadKeepFiles`.
     upload_keep_files: bool,
     /// `SecTmpSaveUploadedFiles`.

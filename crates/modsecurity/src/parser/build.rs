@@ -16,7 +16,6 @@ use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
 use crate::actions::transformation::Transformation;
 use crate::actions::{Identifier, Logging, RuleAction, sanitize::Sanitize};
 use crate::audit_log::AuditLogStatus;
-use crate::collection::Persistent;
 use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Res};
@@ -297,7 +296,7 @@ impl Builder<'_> {
             ActionKind::Capture => to.add(RuleAction::Capture),
             ActionKind::ExpireVar(expiry) => to.add(RuleAction::ExpireVar(self.run_time_string(expiry)?)),
             ActionKind::InitCol { collection, key } => {
-                to.add(RuleAction::InitCol(persistent(collection), self.run_time_string(key)?))
+                to.add(RuleAction::InitCol(collection, self.run_time_string(key)?))
             }
             ActionKind::SetEnv(assignment) => to.add(RuleAction::SetEnv(self.run_time_string(assignment)?)),
             ActionKind::SetRsc(key) => {
@@ -310,7 +309,7 @@ impl Builder<'_> {
             ActionKind::SetVar { collection, key, change } => {
                 let destination = match collection {
                     values::Collection::Tx => Destination::Tx,
-                    values::Collection::Persistent(collection) => Destination::Persistent(persistent(collection)),
+                    values::Collection::Persistent(collection) => Destination::Persistent(collection),
                 };
                 let key = self.run_time_string(key)?;
                 let operation = match change {
@@ -378,19 +377,5 @@ impl Builder<'_> {
         }
         self.driver.rules.properties.default_actions[phase.index()] = defaults;
         Ok(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The values of the parser
-// ---------------------------------------------------------------------------
-
-fn persistent(collection: values::Persistent) -> Persistent {
-    match collection {
-        values::Persistent::Global => Persistent::Global,
-        values::Persistent::Ip => Persistent::Ip,
-        values::Persistent::Resource => Persistent::Resource,
-        values::Persistent::Session => Persistent::Session,
-        values::Persistent::User => Persistent::User,
     }
 }

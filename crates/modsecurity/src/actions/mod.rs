@@ -22,7 +22,7 @@ use crate::intervention::InterventionLog;
 use crate::lua::Lua;
 use crate::rule::Rule;
 use crate::rule::message::RuleMessage;
-use crate::rules_set::properties::{parse_xml_into_args, rule_engine_state_string};
+use crate::rules_set::properties::rule_engine_state_string;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
@@ -289,7 +289,7 @@ impl RuleAction {
                         t,
                         8,
                         "Setting SecParseXmlIntoArgs to {} as requested by a ctl:parseXmlIntoArgs action",
-                        parse_xml_into_args(*value).name()
+                        value.name()
                     ),
                     _ => {}
                 }

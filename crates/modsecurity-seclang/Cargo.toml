@@ -17,6 +17,9 @@ pest_derive = { version = "2.9", default-features = false }
 memchr = "2"
 # The transformations of the language (`t:lowercase`), by their names.
 modsecurity-transformations = { path = "../modsecurity-transformations" }
+# The values of the language that the engine's crates read too: the
+# persistent collections, `SecParseXmlIntoArgs`.
+modsecurity-types = { path = "../modsecurity-types" }
 # The configurations in JSON (`json.rs`): `serde` for the document, read
 # into its types; `raw_value` to read each directive on its own, for its
 # line in the file. Both are in the tree of the default build through

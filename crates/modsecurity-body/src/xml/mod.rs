@@ -32,26 +32,7 @@ pub use self::disabled::Xml;
 #[cfg(feature = "libxml2")]
 pub use self::processor::Xml;
 
-/// `SecParseXmlIntoArgs`: whether the text and the attributes of an XML
-/// body become arguments, and whether the document is still built.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseXmlIntoArgs {
-    On,
-    Off,
-    /// The arguments without the document.
-    OnlyArgs,
-}
-
-impl ParseXmlIntoArgs {
-    /// The setting as the debug log shows it.
-    pub fn name(self) -> &'static str {
-        match self {
-            ParseXmlIntoArgs::On => "True",
-            ParseXmlIntoArgs::Off => "False",
-            ParseXmlIntoArgs::OnlyArgs => "OnlyArgs",
-        }
-    }
-}
+pub use modsecurity_types::XmlIntoArgs;
 
 /// The XML settings of the configuration.
 #[derive(Debug, Clone, Copy)]
@@ -61,7 +42,7 @@ pub struct Settings {
     /// declare no entity); `@validateDTD` and `@validateSchema` have theirs.
     pub external_entities: bool,
     /// `SecParseXmlIntoArgs`.
-    pub into_args: ParseXmlIntoArgs,
+    pub into_args: XmlIntoArgs,
 }
 
 /// What the XML processor needs from the transaction it parses for:

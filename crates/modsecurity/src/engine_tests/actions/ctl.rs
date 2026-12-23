@@ -2,7 +2,7 @@
 
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::engine_tests::{get, status};
-use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
+use crate::rules_set::properties::{RuleEngine, XmlIntoArgs};
 use crate::test_support::has_log;
 use crate::transaction::{BodyProcessor, Transaction};
 
@@ -23,7 +23,7 @@ fn settings() {
         assert!(has_log(t, "Setting SecAuditEngine to 3 as requested by a ctl:auditEngine action"));
     });
     after(&["parseXmlIntoArgs=OnlyArgs"], |t| {
-        assert_eq!(t.ctl.parse_xml_into_args, Some(ParseXmlIntoArgs::OnlyArgs));
+        assert_eq!(t.ctl.parse_xml_into_args, Some(XmlIntoArgs::OnlyArgs));
         assert!(has_log(t, "Setting SecParseXmlIntoArgs to OnlyArgs as requested by a ctl:parseXmlIntoArgs action"));
     });
     after(&["requestBodyAccess=Off"], |t| assert_eq!(t.ctl.request_body_access, Some(false)));

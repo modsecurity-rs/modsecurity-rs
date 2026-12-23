@@ -12,8 +12,7 @@ use crate::parser::driver::{FileError, INCLUDES_ITSELF, Res, download_rules};
 use crate::parser::syntax::values;
 use crate::rule::Id;
 use crate::rules_set::properties::{
-    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction,
-    RulesSetProperties, parse_xml_into_args,
+    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction, RulesSetProperties,
 };
 use crate::utils::system::{expand_env, find_resource, io_reason};
 use modsecurity_operators::geo_lookup;
@@ -186,9 +185,7 @@ fn effect(name: &str) -> Option<Effect> {
             Ok(())
         }),
         "SecXmlExternalEntity" => on_off(|p, on| p.settings.xml_external_entity = Some(on)),
-        "SecParseXmlIntoArgs" => {
-            named(values::XmlIntoArgs::from_name, |p, x| p.settings.parse_xml_into_args = Some(parse_xml_into_args(x)))
-        }
+        "SecParseXmlIntoArgs" => named(values::XmlIntoArgs::from_name, |p, x| p.settings.parse_xml_into_args = Some(x)),
         "SecArgumentSeparator" => value(|b, v| {
             if v.len() != 1 {
                 return b.fail("Argument separator should be set to a single character.");

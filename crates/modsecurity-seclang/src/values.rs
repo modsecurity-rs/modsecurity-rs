@@ -3,6 +3,8 @@
 
 use std::ops::RangeInclusive;
 
+pub use modsecurity_types::{Persistent, XmlIntoArgs};
+
 /// The number `text` writes: decimal digits only.
 pub(crate) fn number<T: std::str::FromStr>(text: &str) -> Option<T> {
     let digits = !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
@@ -135,16 +137,6 @@ pub enum Collection {
     Persistent(Persistent),
 }
 
-/// A collection that is kept between transactions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Persistent {
-    Global,
-    Ip,
-    Resource,
-    Session,
-    User,
-}
-
 impl Collection {
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         let collections = [
@@ -194,20 +186,6 @@ pub enum AuditEngine {
 impl AuditEngine {
     pub fn from_name(name: &str) -> Option<Self> {
         choice(name, &[("On", Self::On), ("Off", Self::Off), ("RelevantOnly", Self::RelevantOnly)])
-    }
-}
-
-/// `SecParseXmlIntoArgs` and `ctl:parseXmlIntoArgs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum XmlIntoArgs {
-    On,
-    Off,
-    OnlyArgs,
-}
-
-impl XmlIntoArgs {
-    pub fn from_name(name: &str) -> Option<Self> {
-        choice(name, &[("On", Self::On), ("Off", Self::Off), ("OnlyArgs", Self::OnlyArgs)])
     }
 }
 

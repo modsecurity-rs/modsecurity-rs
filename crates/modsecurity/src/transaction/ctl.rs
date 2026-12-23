@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use super::{BodyProcessor, Transaction};
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::rule::{Id, Rule};
-use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine, parse_xml_into_args};
+use crate::rules_set::properties::{RuleEngine, XmlIntoArgs};
 use modsecurity_collections::key_exclusions::same_name;
 use modsecurity_seclang::{Ctl, values};
 
@@ -19,7 +19,7 @@ pub(crate) struct CtlOverrides {
     /// `ctl:requestBodyAccess`.
     pub(crate) request_body_access: Option<bool>,
     /// `ctl:parseXmlIntoArgs`.
-    pub(crate) parse_xml_into_args: Option<ParseXmlIntoArgs>,
+    pub(crate) parse_xml_into_args: Option<XmlIntoArgs>,
     /// `ctl:auditEngine`.
     pub(crate) audit_engine: Option<AuditLogStatus>,
     /// `ctl:auditLogParts` changes, in rule order.
@@ -77,7 +77,7 @@ impl Transaction<'_> {
             Ctl::RuleEngine(state) => ctl.rule_engine = Some(*state),
             Ctl::AuditEngine(status) => ctl.audit_engine = Some(*status),
             Ctl::AuditLogParts(change, parts) => ctl.audit_log_modifier.push((*change, *parts)),
-            Ctl::ParseXmlIntoArgs(value) => ctl.parse_xml_into_args = Some(parse_xml_into_args(*value)),
+            Ctl::ParseXmlIntoArgs(value) => ctl.parse_xml_into_args = Some(*value),
             Ctl::RequestBodyAccess(access) => ctl.request_body_access = Some(*access),
             Ctl::RequestBodyProcessor(processor) => self.set_request_body_processor(*processor),
             Ctl::ForceRequestBodyVariable => {}

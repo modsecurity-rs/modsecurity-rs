@@ -5,7 +5,7 @@ use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
 use crate::operators::operator::Operator;
 use crate::rule::{Rule, RuleActions, RuleKind};
-use crate::rules_set::properties::ParseXmlIntoArgs;
+use crate::rules_set::properties::XmlIntoArgs;
 use crate::test_support::variable;
 use crate::test_support::{log, rules as new_rules};
 use crate::transaction::{BodyProcessor, Transaction};
@@ -73,7 +73,7 @@ fn xpath_with_a_urn_namespace() {
 #[test]
 fn parse_into_args() {
     let body = br#"<a x="1"><b>t1</b><c><d>t2</d><d>&amp;</d></c>tail<e/></a>"#;
-    for mode in [Some(ParseXmlIntoArgs::On), Some(ParseXmlIntoArgs::OnlyArgs)] {
+    for mode in [Some(XmlIntoArgs::On), Some(XmlIntoArgs::OnlyArgs)] {
         let ms = ModSecurity::new();
         let mut rules = new_rules();
         rules.properties.settings.parse_xml_into_args = mode;
@@ -99,13 +99,13 @@ fn parse_into_args() {
         );
         assert_eq!(t.vars.reqbody_error.value(), b"0");
         // OnlyArgs: no document
-        assert_eq!(t.body.xml.as_ref().unwrap().document().is_some(), mode == Some(ParseXmlIntoArgs::On));
+        assert_eq!(t.body.xml.as_ref().unwrap().document().is_some(), mode == Some(XmlIntoArgs::On));
     }
 
     // SecArgumentsLimit stops the SAX parser
     let ms = ModSecurity::new();
     let mut rules = new_rules();
-    rules.properties.settings.parse_xml_into_args = Some(ParseXmlIntoArgs::On);
+    rules.properties.settings.parse_xml_into_args = Some(XmlIntoArgs::On);
     rules.properties.settings.arguments_limit = Some(2);
     let rules = rules.build();
     let t = xml(&ms, &rules, b"<a><b>1</b><b>2</b><b>3</b><b>4</b></a>");

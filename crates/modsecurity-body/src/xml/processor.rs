@@ -4,7 +4,7 @@ use modsecurity_codec::chars::to_hex_if_needed;
 use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
 use modsecurity_types::ms_dbg;
 
-use super::{Context, ParseXmlIntoArgs, Settings, encoding};
+use super::{Context, Settings, XmlIntoArgs, encoding};
 use crate::budget::ArgumentBudget;
 
 /// The error of a body whose document type declaration has an internal
@@ -220,14 +220,14 @@ impl Xml {
     fn read(&mut self, cx: &mut dyn Context, settings: Settings, body: &[u8]) -> Result<(), String> {
         libxml2::allow_external_entities(settings.external_entities);
         let mode = settings.into_args;
-        let into_args = matches!(mode, ParseXmlIntoArgs::On | ParseXmlIntoArgs::OnlyArgs);
+        let into_args = matches!(mode, XmlIntoArgs::On | XmlIntoArgs::OnlyArgs);
         if into_args {
             ms_dbg!(cx, 9, "XML: SecParseXmlIntoArgs is set to {}", mode.name());
         }
         ms_dbg!(cx, 4, "XML: Initialising parser.");
 
         // The SAX parser builds no document: a push parser builds it.
-        if mode != ParseXmlIntoArgs::OnlyArgs {
+        if mode != XmlIntoArgs::OnlyArgs {
             let Some(parser) = PushParser::new(body) else {
                 return fail(cx, "XML: Failed to create parsing context.");
             };
@@ -310,12 +310,12 @@ mod tests {
         }
     }
 
-    const MODES: [ParseXmlIntoArgs; 3] = [ParseXmlIntoArgs::Off, ParseXmlIntoArgs::On, ParseXmlIntoArgs::OnlyArgs];
-    const INTO_ARGS: [ParseXmlIntoArgs; 2] = [ParseXmlIntoArgs::On, ParseXmlIntoArgs::OnlyArgs];
+    const MODES: [XmlIntoArgs; 3] = [XmlIntoArgs::Off, XmlIntoArgs::On, XmlIntoArgs::OnlyArgs];
+    const INTO_ARGS: [XmlIntoArgs; 2] = [XmlIntoArgs::On, XmlIntoArgs::OnlyArgs];
 
     /// Parses `body` (given whole): the arguments, the document and the
     /// result.
-    fn parse(mode: ParseXmlIntoArgs, body: &[u8]) -> (Vec<(String, String)>, Xml, Result<(), String>) {
+    fn parse(mode: XmlIntoArgs, body: &[u8]) -> (Vec<(String, String)>, Xml, Result<(), String>) {
         libxml2::init_parser();
         let mut cx = Arguments::default();
         let settings = Settings { external_entities: false, into_args: mode };
@@ -395,10 +395,10 @@ mod tests {
                 for mode in MODES {
                     let (arguments, xml, result) = parse(mode, &body);
                     assert_eq!(result, Ok(()), "{declaration} {mode:?}");
-                    if mode != ParseXmlIntoArgs::Off {
+                    if mode != XmlIntoArgs::Off {
                         assert_eq!(pairs(&arguments), [("xml.r.a", "[seen]")]);
                     }
-                    if mode != ParseXmlIntoArgs::OnlyArgs {
+                    if mode != XmlIntoArgs::OnlyArgs {
                         assert!(xml.well_formed());
                         assert_eq!(xpath(&xml, "//a"), ["[seen]"]);
                     }
@@ -435,7 +435,7 @@ mod tests {
                 assert_eq!(result, unresolved(name), "{body}");
                 assert_eq!(pairs(&arguments), expected, "{body}");
             }
-            let (_, xml, result) = parse(ParseXmlIntoArgs::Off, body.as_bytes());
+            let (_, xml, result) = parse(XmlIntoArgs::Off, body.as_bytes());
             assert_eq!(result, Ok(()), "{body}");
             assert_eq!(xpath(&xml, "//b"), ["seen"]);
         }
@@ -443,14 +443,14 @@ mod tests {
         // A document that is not well formed is that error first.
         for mode in INTO_ARGS {
             let (_, _, result) = parse(mode, br#"<!DOCTYPE r SYSTEM "r.dtd"><r><a>&e;</a><b>x</b"#);
-            let parser = if mode == ParseXmlIntoArgs::On { "document" } else { "document for ARGS" };
+            let parser = if mode == XmlIntoArgs::On { "document" } else { "document for ARGS" };
             assert_eq!(result, Err(format!("XML: Failed to parse {parser}.")));
         }
         // Without an external identifier nothing can declare the entity:
         // the document is not well formed, for libxml2 too.
         for mode in MODES {
             let (_, _, result) = parse(mode, b"<r><a>attack&e;</a></r>");
-            let parser = if mode == ParseXmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
+            let parser = if mode == XmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
             assert_eq!(result, Err(format!("XML: Failed to parse {parser}.")));
         }
     }
@@ -462,10 +462,10 @@ mod tests {
         for mode in MODES {
             let (arguments, xml, result) = parse(mode, body);
             assert_eq!(result, Ok(()));
-            if mode != ParseXmlIntoArgs::Off {
+            if mode != XmlIntoArgs::Off {
                 assert_eq!(pairs(&arguments), [("xml.r.a", "<>&'\"AB")]);
             }
-            if mode != ParseXmlIntoArgs::OnlyArgs {
+            if mode != XmlIntoArgs::OnlyArgs {
                 assert_eq!(xpath(&xml, "//a"), ["<>&'\"AB"]);
             }
         }
@@ -484,7 +484,7 @@ mod tests {
                 assert_eq!(result.unwrap_err(), UNSUPPORTED_VERSION, "{version} {mode:?}");
                 assert!(xml.document().is_none() && !xml.well_formed(), "{version} {mode:?}");
                 let expected: &[(&str, &str)] =
-                    if mode == ParseXmlIntoArgs::OnlyArgs { &[("xml.r.a", "'\u{85}UNION\u{85}SELECT")] } else { &[] };
+                    if mode == XmlIntoArgs::OnlyArgs { &[("xml.r.a", "'\u{85}UNION\u{85}SELECT")] } else { &[] };
                 assert_eq!(pairs(&arguments), expected, "{version} {mode:?}");
             }
         }
@@ -494,14 +494,14 @@ mod tests {
             for mode in MODES {
                 let (_, xml, result) = parse(mode, body.as_bytes());
                 assert_eq!(result, Ok(()), "{declaration} {mode:?}");
-                assert_eq!(xml.document().is_some(), mode != ParseXmlIntoArgs::OnlyArgs);
+                assert_eq!(xml.document().is_some(), mode != XmlIntoArgs::OnlyArgs);
             }
         }
         // A version that is not 1.x is not well formed for libxml2, and so
         // is a 1.1 document with another error: that is the error.
         for body in [r#"<?xml version="2.0"?><r/>"#, r#"<?xml version="1.1"?><r><a></r>"#] {
             for mode in MODES {
-                let parser = if mode == ParseXmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
+                let parser = if mode == XmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
                 assert_eq!(parse(mode, body.as_bytes()).2, Err(format!("XML: Failed to parse {parser}.")), "{body}");
             }
         }
@@ -535,7 +535,7 @@ mod tests {
         }
         // A document that libxml2 decoded is not given to the rules, and
         // its elements are not arguments when the document is read first.
-        let (arguments, ..) = parse(ParseXmlIntoArgs::On, refused[0]);
+        let (arguments, ..) = parse(XmlIntoArgs::On, refused[0]);
         assert_eq!(arguments, []);
 
         let mut utf16_be = vec![0xFE, 0xFF];
@@ -560,10 +560,10 @@ mod tests {
             for mode in MODES {
                 let (arguments, xml, result) = parse(mode, body);
                 assert_eq!(result, Ok(()), "{mode:?} {}", body.escape_ascii());
-                if mode != ParseXmlIntoArgs::Off {
+                if mode != XmlIntoArgs::Off {
                     assert_eq!(pairs(&arguments), [("xml.r.a", "caf\u{e9}")], "{mode:?} {}", body.escape_ascii());
                 }
-                if mode != ParseXmlIntoArgs::OnlyArgs {
+                if mode != XmlIntoArgs::OnlyArgs {
                     assert_eq!(xpath(&xml, "/r/a"), ["caf\u{e9}"], "{mode:?} {}", body.escape_ascii());
                 }
             }
@@ -571,7 +571,7 @@ mod tests {
         // A name libxml2 has no decoder for is not an encoding to refuse:
         // the body is not parsed.
         let body = br#"<?xml version="1.0" encoding="no-such-encoding"?><r/>"#;
-        assert_eq!(parse(ParseXmlIntoArgs::Off, body).2, Err("XML: Failed to parse document.".to_owned()));
+        assert_eq!(parse(XmlIntoArgs::Off, body).2, Err("XML: Failed to parse document.".to_owned()));
     }
 
     /// The rules see nothing of the text after bytes that libxml2 cannot
@@ -595,7 +595,7 @@ mod tests {
         for body in bodies {
             for mode in MODES {
                 let (_, xml, result) = parse(mode, body);
-                let parser = if mode == ParseXmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
+                let parser = if mode == XmlIntoArgs::OnlyArgs { "document for ARGS" } else { "document" };
                 assert_eq!(result, Err(format!("XML: Failed to parse {parser}.")), "{mode:?} {}", body.escape_ascii());
                 assert!(!xml.well_formed(), "{mode:?} {}", body.escape_ascii());
             }
@@ -604,9 +604,9 @@ mod tests {
 
     /// The arguments of `body`, which is well formed, in document order.
     fn arguments(body: &str) -> Vec<(String, String)> {
-        let (on, _, result) = parse(ParseXmlIntoArgs::On, body.as_bytes());
+        let (on, _, result) = parse(XmlIntoArgs::On, body.as_bytes());
         assert_eq!(result, Ok(()), "{body}");
-        let (only_args, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, body.as_bytes());
+        let (only_args, _, result) = parse(XmlIntoArgs::OnlyArgs, body.as_bytes());
         assert_eq!(result, Ok(()), "{body}");
         assert_eq!(on, only_args, "{body}");
         on
@@ -668,7 +668,7 @@ mod tests {
         // normalizes it in a value.
         let body = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r a=\"caf\u{e9}\tx\"/>";
         let latin1: Vec<u8> = body.chars().map(|c| c as u8).collect();
-        let (arguments, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, &latin1);
+        let (arguments, _, result) = parse(XmlIntoArgs::OnlyArgs, &latin1);
         assert_eq!(result, Ok(()));
         assert_eq!(pairs(&arguments), [("xml.r.@a", "caf\u{e9} x"), ("xml.r", "")]);
     }
@@ -714,7 +714,7 @@ mod tests {
             }
         }
         libxml2::init_parser();
-        let settings = Settings { external_entities: false, into_args: ParseXmlIntoArgs::OnlyArgs };
+        let settings = Settings { external_entities: false, into_args: XmlIntoArgs::OnlyArgs };
         let cases = [
             (r#"<r a="1" b="2" c="3"><d/></r>"#, 2, vec!["xml.r.@a", "xml.r.@b"]),
             (r#"<r xmlns:a="u" xmlns:b="v" c="3"/>"#, 1, vec!["xml.r.@xmlns:a"]),
@@ -785,7 +785,7 @@ mod tests {
         // Above the floor: 4 bytes of body for each `<v/>`, 40 of name.
         let path: Vec<String> = ["root", "level", "items", "item", "values", "value"].map(String::from).to_vec();
         let body = document(&path, 20_000);
-        let (arguments, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, &body);
+        let (arguments, _, result) = parse(XmlIntoArgs::OnlyArgs, &body);
         assert_eq!(result.unwrap_err(), over_budget(body.len()));
         let limit = PER_BODY_BYTE * body.len();
         assert!(limit > FLOOR && size(&arguments) <= limit && size(&arguments) + 40 > limit);
@@ -795,7 +795,7 @@ mod tests {
         let long = "e".repeat(1_000);
         for tag in [r#"<v a="1"/>"#, r#"<v xmlns:p="u"/>"#] {
             let body = format!("<{long}>{}</{long}>", tag.repeat(100)).into_bytes();
-            let (arguments, _, result) = parse(ParseXmlIntoArgs::OnlyArgs, &body);
+            let (arguments, _, result) = parse(XmlIntoArgs::OnlyArgs, &body);
             assert_eq!(result.unwrap_err(), over_budget(body.len()), "{tag}");
             assert!(arguments.len() < 100 && size(&arguments) <= FLOOR, "{tag}");
         }

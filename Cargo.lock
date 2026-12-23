@@ -1777,6 +1777,7 @@ dependencies = [
  "insta",
  "memchr",
  "modsecurity-transformations",
+ "modsecurity-types",
  "pest",
  "pest_derive",
  "serde",
