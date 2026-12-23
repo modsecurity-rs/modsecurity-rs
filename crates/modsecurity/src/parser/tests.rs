@@ -120,12 +120,12 @@ fn sorted_files(dir: &Path, ext: &str) -> Vec<PathBuf> {
 
 /// The rules of each test of the regression JSON files.
 fn regression_configs() -> Vec<Config> {
-    use modsecurity_body::json::reader::JsonValue;
+    use modsecurity_body::json::value::JsonValue;
     let dir = repo().join("test/test-cases/regression");
     let mut out = Vec::new();
     for f in sorted_files(&dir, "json") {
         let Ok(bytes) = std::fs::read(&f) else { continue };
-        let Ok(v) = modsecurity_body::json::reader::parse_tree(&bytes) else {
+        let Ok(v) = modsecurity_body::json::value::parse_tree(&bytes) else {
             continue;
         };
         let tests = match v {

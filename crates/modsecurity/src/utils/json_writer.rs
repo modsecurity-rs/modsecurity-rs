@@ -137,7 +137,7 @@ fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
 mod tests {
     use super::*;
 
-    use modsecurity_body::json::reader::parse_tree;
+    use modsecurity_body::json::value::parse_tree;
 
     /// A string is written as UTF-8: its characters as they are, the bytes
     /// that are not of one as `\xHH`.

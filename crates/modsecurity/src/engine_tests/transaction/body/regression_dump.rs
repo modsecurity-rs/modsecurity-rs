@@ -8,7 +8,7 @@ use crate::rules_set::RulesBuilder;
 use crate::rules_set::properties::{ParseXmlIntoArgs, parse_config_number, parse_octal_mode};
 use crate::test_support::{log, rules as new_rules};
 use crate::transaction::{BodyProcessor, Transaction};
-use modsecurity_body::json::reader::{JsonValue, parse_tree};
+use modsecurity_body::json::value::{JsonValue, parse_tree};
 
 const PREFIXES: &[&str] = &[
     "Multipart",

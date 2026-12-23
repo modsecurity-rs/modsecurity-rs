@@ -3043,7 +3043,7 @@ GHSA-44gg-v9jw-j7ch below).
   follows the top-level value as JSON: any byte there that is not white
   space is "parse error: trailing garbage". Tests:
   `regression/request-body-parser-json-trailing-string.json` (its 8
-  cases passed before), `json::reader::tests::tree_and_errors`
+  cases passed before), `json::reader::tests::nothing_is_read_after_the_value`
   (modsecurity-body).
 
 - **GHSA-6vc5-6jv2-23c5, a multipart part with `filename*` and no

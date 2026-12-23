@@ -24,7 +24,7 @@
 
 use std::time::Duration;
 
-use modsecurity_body::json::reader::{JsonValue, parse_tree};
+use modsecurity_body::json::value::{JsonValue, parse_tree};
 
 use crate::utils::https_client::HttpsAgent;
 

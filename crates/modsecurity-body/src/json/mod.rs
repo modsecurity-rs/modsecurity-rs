@@ -4,39 +4,28 @@
 //!
 //! The parser reads the whole body and gives each argument to a callback.
 //! The callback returns `false` to stop parsing (at the argument limit):
-//! the arguments given so far stay, and the error is the one yajl reports
-//! for a cancelled parse.
-//!
-//! An error is the parser's text (yajl's) on one line, without the line
-//! feed yajl ends it with, and after it the reason the processor stopped
-//! for, if it did: `parse error: client cancelled parse via callback
-//! return value. Parsing depth limit exceeded`.
+//! the arguments given so far stay, and the error is `parse error: client
+//! cancelled parse via callback return value`, as yajl words it. The reason
+//! the processor stopped for, if it did, follows: `... return value. Parsing
+//! depth limit exceeded`.
 //!
 //! The names and values of the arguments of one body have a limit on
 //! their total size (`crate::budget`); past it, parsing stops, and the
 //! error is that of the limit alone.
 //!
-//! The JSON parser itself, with yajl's behavior, is [`reader`].
+//! The JSON parser itself is [`reader`].
 
 pub mod reader;
+pub mod value;
 
 use std::ops::Range;
 
-use reader::JsonHandler;
+use reader::{Event, Reader};
 
 use crate::budget::ArgumentBudget;
 
 const DEPTH_LIMIT_DEFAULT: u32 = 10000;
-const DEPTH_LIMIT_EXCEEDED: &str = "Parsing depth limit exceeded";
-
-/// Adds `reason` to `error` as a sentence of its own.
-fn add_reason(error: &mut String, reason: &str) {
-    if !error.ends_with('.') {
-        error.push('.');
-    }
-    error.push(' ');
-    error.push_str(reason);
-}
+const STOPPED: &str = "parse error: client cancelled parse via callback return value";
 
 /// An open array or object.
 #[derive(Debug)]
@@ -80,24 +69,42 @@ pub fn parse_with_spans(
         containers: Vec::new(),
         path: Vec::new(),
         current_key: Vec::new(),
-        max_depth: max_depth.unwrap_or(DEPTH_LIMIT_DEFAULT),
-        depth_limit_exceeded: false,
         on_argument,
         budget: ArgumentBudget::for_body(body.len()),
-        value_at: 0..0,
     };
-    reader::parse(body, &mut parser).map_err(|mut error| {
-        // The parser only says that the parse was cancelled.
-        if let Some(over_budget) = parser.budget.error() {
-            return over_budget;
+    let max_depth = max_depth.unwrap_or(DEPTH_LIMIT_DEFAULT) as usize;
+    let mut reader = Reader::new(body);
+    while let Some(event) = reader.next()? {
+        let value = match &event {
+            // An argument with an empty value.
+            Event::Null => &b""[..],
+            Event::Bool(true) => b"true",
+            Event::Bool(false) => b"false",
+            Event::Number(text) => text,
+            Event::String(text) => text,
+            Event::Key(key) => {
+                // The buffer is kept: its bytes are moved into the path.
+                parser.current_key.clear();
+                parser.current_key.extend_from_slice(key);
+                continue;
+            }
+            Event::StartObject | Event::StartArray => {
+                parser.start_container(event == Event::StartArray);
+                if parser.containers.len() > max_depth {
+                    return Err(format!("{STOPPED}. Parsing depth limit exceeded"));
+                }
+                continue;
+            }
+            Event::End => {
+                parser.end_container();
+                continue;
+            }
+        };
+        if !parser.add_argument(value, reader.scalar_at()) {
+            return Err(parser.budget.error().unwrap_or_else(|| STOPPED.to_string()));
         }
-        // The parser ends its text with a line feed, as yajl does.
-        error.truncate(error.trim_end_matches('\n').len());
-        if parser.depth_limit_exceeded {
-            add_reason(&mut error, DEPTH_LIMIT_EXCEEDED);
-        }
-        error
-    })
+    }
+    Ok(())
 }
 
 /// A parse in progress: the open containers, the path they make, the
@@ -110,13 +117,9 @@ struct Parser<F> {
     /// followed by its key in an object.
     path: Vec<u8>,
     current_key: Vec<u8>,
-    max_depth: u32,
-    depth_limit_exceeded: bool,
     on_argument: F,
     /// What is left of the allowance of the arguments of the body.
     budget: ArgumentBudget,
-    /// Where the value being given is in the body.
-    value_at: Range<usize>,
 }
 
 impl<F> Parser<F> {
@@ -150,9 +153,8 @@ impl<F> Parser<F> {
         }
     }
 
-    /// Opens an object or an array, named after the current key; `false`
-    /// past the depth limit.
-    fn start_container(&mut self, array: bool) -> bool {
+    /// Opens an object or an array, named after the current key.
+    fn start_container(&mut self, array: bool) {
         let start = self.path.len();
         self.push_current_key();
         self.containers.push(if array {
@@ -164,20 +166,15 @@ impl<F> Parser<F> {
             self.path.push(b'.');
             Container::Map { start }
         });
-        if self.containers.len() > self.max_depth as usize {
-            self.depth_limit_exceeded = true;
-            return false;
-        }
-        true
     }
 
-    /// Closes the innermost object or array.
-    fn end_container(&mut self) -> bool {
+    /// Closes the innermost object or array: the names go back to those of
+    /// the container around it.
+    fn end_container(&mut self) {
         if let Some(container) = self.containers.pop() {
             self.path.truncate(container.start());
         }
         self.count_array_element();
-        true
     }
 }
 
@@ -188,10 +185,10 @@ fn write_number(out: &mut Vec<u8>, n: usize) {
 }
 
 impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> Parser<F> {
-    /// Gives a scalar to the caller, named after its path; `false` cancels
-    /// the parse (the caller refused it, or it does not fit in what is
+    /// Gives a scalar, which is `at` in the body, to the caller, named after
+    /// its path; `false` stops the parse (the caller refused it, or it does not fit in what is
     /// left of the allowance of the arguments).
-    fn add_argument(&mut self, value: &[u8]) -> bool {
+    fn add_argument(&mut self, value: &[u8], at: Range<usize>) -> bool {
         let containers_path = self.path.len();
         // The name of an element of an array is the path of the array,
         // with its number; in an object the key follows the path.
@@ -199,66 +196,13 @@ impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> Parser<F> {
         if !in_array {
             self.push_current_key();
         }
-        let accepted = self.budget.charge(self.path.len(), value.len())
-            && (self.on_argument)(&self.path, value, self.value_at.clone());
+        let accepted = self.budget.charge(self.path.len(), value.len()) && (self.on_argument)(&self.path, value, at);
         if in_array {
             self.count_array_element();
         } else {
             self.path.truncate(containers_path);
         }
         accepted
-    }
-}
-
-impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> JsonHandler for Parser<F> {
-    fn value_at(&mut self, span: Range<usize>) {
-        self.value_at = span;
-    }
-
-    /// `null`: an argument with an empty value.
-    fn null(&mut self) -> bool {
-        self.add_argument(b"")
-    }
-
-    fn boolean(&mut self, v: bool) -> bool {
-        self.add_argument(if v { b"true" } else { b"false" })
-    }
-
-    /// A number, as written in the document.
-    fn number(&mut self, raw: &[u8]) -> bool {
-        self.add_argument(raw)
-    }
-
-    fn string(&mut self, s: &[u8]) -> bool {
-        self.add_argument(s)
-    }
-
-    /// An object starts, named after the current key.
-    fn start_map(&mut self) -> bool {
-        self.start_container(false)
-    }
-
-    /// A key of an object: the last part of the name of the value that
-    /// follows.
-    fn map_key(&mut self, key: &[u8]) -> bool {
-        // The buffer is kept: its bytes are moved into the path, not it.
-        self.current_key.clear();
-        self.current_key.extend_from_slice(key);
-        true
-    }
-
-    /// An object ends: the names go back to those of the container
-    /// around it.
-    fn end_map(&mut self) -> bool {
-        self.end_container()
-    }
-
-    fn start_array(&mut self) -> bool {
-        self.start_container(true)
-    }
-
-    fn end_array(&mut self) -> bool {
-        self.end_container()
     }
 }
 

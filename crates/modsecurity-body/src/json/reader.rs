@@ -1,699 +1,481 @@
-//! A JSON reader with the observable behavior of the yajl C library: what
-//! it accepts and its error texts.
+//! A JSON reader: gives the parts of a document one by one ([`Reader::next`]).
 //!
-//! * [`parse`] mirrors `yajl_parse` + `yajl_complete_parse` with the default
-//!   options (UTF-8 validated strings, no comments, no trailing garbage, no
-//!   partial values), driving a [`JsonHandler`] like yajl's callbacks.
-//!   Errors are reported with yajl's non-verbose wording, e.g.
-//!   `"parse error: premature EOF\n"`.
-//! * [`JsonValue`] / [`parse_tree`] mirror `yajl_tree` (objects keep their
-//!   key order and duplicate keys).
+//! It reads the JSON of RFC 8259, and some that is not. The rules must see
+//! what an application behind them would read, and the rest of a body that is
+//! refused is hidden from them, so what other parsers let through is
+//! accepted: half of a surrogate pair (`"\ud83d"`: valid JSON, which some
+//! parsers refuse), UTF-8 that is longer than it should be or encodes a
+//! surrogate, and vertical tabs and form feeds between tokens. This is what
+//! yajl accepts, the parser of the C++ library, and the errors are worded as
+//! its own.
 //!
-//! The parser is iterative, so deeply nested input cannot overflow the
-//! stack (yajl is iterative as well).
+//! The reader keeps the open containers in a list of its own, so nested
+//! input cannot overflow the stack.
 
-/// yajl callbacks. Returning `false` cancels the parse ("client cancelled
-/// parse via callback return value").
-pub trait JsonHandler {
-    fn null(&mut self) -> bool;
-    fn boolean(&mut self, v: bool) -> bool;
-    /// Raw number text (`yajl_number`).
-    fn number(&mut self, raw: &[u8]) -> bool;
-    /// Decoded string bytes.
-    fn string(&mut self, s: &[u8]) -> bool;
-    fn start_map(&mut self) -> bool;
-    fn map_key(&mut self, key: &[u8]) -> bool;
-    fn end_map(&mut self) -> bool;
-    fn start_array(&mut self) -> bool;
-    fn end_array(&mut self) -> bool;
-    /// Where the scalar given by the next callback (`null`, `boolean`,
-    /// `number` or `string`) is in the input: its text as written, a
-    /// string with its quotes.
-    fn value_at(&mut self, _span: std::ops::Range<usize>) {}
+use std::borrow::Cow;
+use std::ops::Range;
+
+/// Why a document is refused.
+pub type Error = &'static str;
+
+const PREMATURE_EOF: Error = "parse error: premature EOF";
+
+/// A part of a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event<'a> {
+    Null,
+    Bool(bool),
+    /// A number, as written.
+    Number(&'a [u8]),
+    /// A string, decoded. It is a part of the input when it has no escapes.
+    String(Cow<'a, [u8]>),
+    /// The key of the value that follows, in an object.
+    Key(Cow<'a, [u8]>),
+    StartObject,
+    StartArray,
+    /// The end of the innermost object or array.
+    End,
+}
+
+/// What may come next in the document.
+#[derive(Debug, Clone, Copy)]
+enum Expect {
+    Value,
+    /// After `[`: a value, or the end of the array.
+    FirstValue,
+    /// After `{`: a key, or the end of the object.
+    FirstKey,
+    /// After a value: a comma or the end of the container; outside of one,
+    /// the end of the document.
+    AfterValue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum State {
-    Start,
-    MapStart,
-    MapNeedKey,
-    MapSep,
-    MapNeedVal,
-    MapGotVal,
-    ArrayStart,
-    ArrayNeedVal,
-    ArrayGotVal,
-    ParseComplete,
+enum Container {
+    Object,
+    Array,
 }
 
-fn parse_error(msg: &str) -> String {
-    format!("parse error: {}\n", msg)
-}
-
-fn lexical_error(msg: &str) -> String {
-    format!("lexical error: {}\n", msg)
-}
-
-enum Tok {
-    Str(Vec<u8>),
-    Num(Vec<u8>),
-    True,
-    False,
-    Null,
-    LBrace,
-    RBrace,
-    LBracket,
-    RBracket,
-    Colon,
-    Comma,
-}
-
-struct Lexer<'a> {
-    s: &'a [u8],
+/// Reads a complete document.
+#[derive(Debug)]
+pub struct Reader<'a> {
+    input: &'a [u8],
     pos: usize,
+    /// Where the last value starts.
+    value_start: usize,
+    expect: Expect,
+    open: Vec<Container>,
 }
 
-impl<'a> Lexer<'a> {
-    fn skip_ws(&mut self) {
-        while self.pos < self.s.len() && matches!(self.s[self.pos], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+impl<'a> Reader<'a> {
+    pub fn new(input: &'a [u8]) -> Self {
+        Reader { input, pos: 0, value_start: 0, expect: Expect::Value, open: Vec::new() }
+    }
+
+    /// Where the scalar that [`Self::next`] just gave is in the input: its
+    /// text as written, a string with its quotes.
+    pub fn scalar_at(&self) -> Range<usize> {
+        self.value_start..self.pos
+    }
+
+    /// The next part of the document; `None` at its end.
+    #[allow(clippy::should_implement_trait)] // An iterator would go on after an error.
+    pub fn next(&mut self) -> Result<Option<Event<'a>>, Error> {
+        self.skip_space();
+        let expect = self.expect;
+        match expect {
+            Expect::Value => self.value(),
+            Expect::FirstValue if self.eat(b']') => Ok(self.end()),
+            Expect::FirstValue => self.value(),
+            Expect::FirstKey if self.eat(b'}') => Ok(self.end()),
+            Expect::FirstKey => self.key(),
+            Expect::AfterValue => match self.open.last().copied() {
+                None if self.pos == self.input.len() => Ok(None),
+                None => Err("parse error: trailing garbage"),
+                Some(Container::Object) if self.eat(b'}') => Ok(self.end()),
+                Some(Container::Object) if self.eat(b',') => {
+                    self.skip_space();
+                    self.key()
+                }
+                Some(Container::Object) => {
+                    self.unexpected("parse error: after key and value, inside map, I expect ',' or '}'")
+                }
+                Some(Container::Array) if self.eat(b']') => Ok(self.end()),
+                Some(Container::Array) if self.eat(b',') => {
+                    self.skip_space();
+                    self.value()
+                }
+                Some(Container::Array) => self.unexpected("parse error: after array element, I expect ',' or ']'"),
+            },
+        }
+    }
+
+    fn end(&mut self) -> Option<Event<'a>> {
+        self.open.pop();
+        self.expect = Expect::AfterValue;
+        Some(Event::End)
+    }
+
+    fn value(&mut self) -> Result<Option<Event<'a>>, Error> {
+        self.value_start = self.pos;
+        let event = if self.eat(b'{') {
+            self.open.push(Container::Object);
+            self.expect = Expect::FirstKey;
+            Event::StartObject
+        } else if self.eat(b'[') {
+            self.open.push(Container::Array);
+            self.expect = Expect::FirstValue;
+            Event::StartArray
+        } else if matches!(self.peek(), Some(b'}' | b']' | b':' | b',')) {
+            return Err("parse error: unallowed token at this point in JSON text");
+        } else {
+            self.expect = Expect::AfterValue;
+            self.scalar()?
+        };
+        Ok(Some(event))
+    }
+
+    /// A key and the colon after it.
+    fn key(&mut self) -> Result<Option<Event<'a>>, Error> {
+        if self.peek() != Some(b'"') {
+            return self.unexpected("parse error: invalid object key (must be a string)");
+        }
+        let key = self.string()?;
+        self.skip_space();
+        if !self.eat(b':') {
+            return self.unexpected("parse error: object key and value must be separated by a colon (':')");
+        }
+        self.expect = Expect::Value;
+        Ok(Some(Event::Key(key)))
+    }
+
+    /// The error for what is here instead of what `error` expects: `error`,
+    /// unless what is here is wrong in itself.
+    fn unexpected<T>(&mut self, error: Error) -> Result<T, Error> {
+        if !matches!(self.peek(), Some(b'{' | b'}' | b'[' | b']' | b':' | b',')) {
+            self.scalar()?;
+        }
+        Err(error)
+    }
+
+    fn scalar(&mut self) -> Result<Event<'a>, Error> {
+        match self.peek() {
+            None => Err(PREMATURE_EOF),
+            Some(b'"') => self.string().map(Event::String),
+            Some(b'-' | b'0'..=b'9') => self.number().map(Event::Number),
+            Some(b't') => self.literal(b"true", Event::Bool(true)),
+            Some(b'f') => self.literal(b"false", Event::Bool(false)),
+            Some(b'n') => self.literal(b"null", Event::Null),
+            Some(b'/') => Err("lexical error: probable comment found in input text, comments are not enabled."),
+            Some(_) => Err("lexical error: invalid char in json text."),
+        }
+    }
+
+    fn literal(&mut self, literal: &[u8], event: Event<'a>) -> Result<Event<'a>, Error> {
+        let rest = &self.input[self.pos..];
+        if rest.starts_with(literal) {
+            self.pos += literal.len();
+            Ok(event)
+        } else if literal.starts_with(rest) {
+            Err(PREMATURE_EOF)
+        } else {
+            Err("lexical error: invalid string in json text.")
+        }
+    }
+
+    fn number(&mut self) -> Result<&'a [u8], Error> {
+        let start = self.pos;
+        if self.eat(b'-') {
+            self.digit_or("lexical error: malformed number, a digit is required after the minus sign.")?;
+        }
+        // Nothing follows a leading zero.
+        if !self.eat(b'0') {
+            self.skip_digits();
+        }
+        if self.eat(b'.') {
+            self.digit_or("lexical error: malformed number, a digit is required after the decimal point.")?;
+            self.skip_digits();
+        }
+        if self.eat(b'e') || self.eat(b'E') {
+            let _sign = self.eat(b'+') || self.eat(b'-');
+            self.digit_or("lexical error: malformed number, a digit is required after the exponent.")?;
+            self.skip_digits();
+        }
+        Ok(&self.input[start..self.pos])
+    }
+
+    /// `error`, unless a digit is next.
+    fn digit_or(&self, error: Error) -> Result<(), Error> {
+        match self.peek() {
+            None => Err(PREMATURE_EOF),
+            Some(b'0'..=b'9') => Ok(()),
+            Some(_) => Err(error),
+        }
+    }
+
+    fn skip_digits(&mut self) {
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
             self.pos += 1;
         }
     }
 
-    /// The token at `pos` (white space is skipped before), `Ok(None)` at
-    /// the end of the input.
-    fn next(&mut self) -> Result<Option<Tok>, String> {
-        let Some(&c) = self.s.get(self.pos) else {
-            return Ok(None);
-        };
-        match c {
-            b'{' => {
-                self.pos += 1;
-                Ok(Some(Tok::LBrace))
-            }
-            b'}' => {
-                self.pos += 1;
-                Ok(Some(Tok::RBrace))
-            }
-            b'[' => {
-                self.pos += 1;
-                Ok(Some(Tok::LBracket))
-            }
-            b']' => {
-                self.pos += 1;
-                Ok(Some(Tok::RBracket))
-            }
-            b':' => {
-                self.pos += 1;
-                Ok(Some(Tok::Colon))
-            }
-            b',' => {
-                self.pos += 1;
-                Ok(Some(Tok::Comma))
-            }
-            b'"' => self.string().map(|s| Some(Tok::Str(s))),
-            b't' => self.literal(b"true", Tok::True),
-            b'f' => self.literal(b"false", Tok::False),
-            b'n' => self.literal(b"null", Tok::Null),
-            b'-' | b'0'..=b'9' => self.number().map(|n| Some(Tok::Num(n))),
-            b'/' => Err(lexical_error("probable comment found in input text, comments are not enabled.")),
-            _ => Err(lexical_error("invalid char in json text.")),
+    /// The string that starts here, at its quote.
+    fn string(&mut self) -> Result<Cow<'a, [u8]>, Error> {
+        self.pos += 1;
+        let mut text = Cow::Borrowed(self.unescaped()?);
+        while !self.eat(b'"') {
+            let text = text.to_mut();
+            self.escape(text)?;
+            text.extend_from_slice(self.unescaped()?);
         }
+        Ok(text)
     }
 
-    fn literal(&mut self, lit: &[u8], tok: Tok) -> Result<Option<Tok>, String> {
-        let end = self.pos + lit.len();
-        let avail = &self.s[self.pos..self.s.len().min(end)];
-        if avail == lit {
-            self.pos = end;
-            return Ok(Some(tok));
-        }
-        if lit.starts_with(avail) {
-            // ran out of input in the middle of a literal
-            return Err(parse_error("premature EOF"));
-        }
-        Err(lexical_error("invalid string in json text."))
-    }
-
-    fn number(&mut self) -> Result<Vec<u8>, String> {
+    /// The part of a string before the next escape or its closing quote.
+    fn unescaped(&mut self) -> Result<&'a [u8], Error> {
         let start = self.pos;
-        let s = self.s;
-        let mut p = self.pos;
-        if s[p] == b'-' {
-            p += 1;
-            if p >= s.len() {
-                return Err(parse_error("premature EOF"));
-            }
-            if !s[p].is_ascii_digit() {
-                return Err(lexical_error("malformed number, a digit is required after the minus sign."));
-            }
-        }
-        if s[p] == b'0' {
-            p += 1;
-        } else {
-            while p < s.len() && s[p].is_ascii_digit() {
-                p += 1;
-            }
-        }
-        if p < s.len() && s[p] == b'.' {
-            p += 1;
-            if p >= s.len() {
-                return Err(parse_error("premature EOF"));
-            }
-            if !s[p].is_ascii_digit() {
-                return Err(lexical_error("malformed number, a digit is required after the decimal point."));
-            }
-            while p < s.len() && s[p].is_ascii_digit() {
-                p += 1;
-            }
-        }
-        if p < s.len() && (s[p] == b'e' || s[p] == b'E') {
-            p += 1;
-            if p < s.len() && (s[p] == b'+' || s[p] == b'-') {
-                p += 1;
-            }
-            if p >= s.len() {
-                return Err(parse_error("premature EOF"));
-            }
-            if !s[p].is_ascii_digit() {
-                return Err(lexical_error("malformed number, a digit is required after the exponent."));
-            }
-            while p < s.len() && s[p].is_ascii_digit() {
-                p += 1;
-            }
-        }
-        self.pos = p;
-        Ok(s[start..p].to_vec())
-    }
-
-    fn hex4(&self, p: usize) -> Result<u32, String> {
-        if p + 4 > self.s.len() {
-            return Err(parse_error("premature EOF"));
-        }
-        let mut v = 0u32;
-        for i in 0..4 {
-            let c = self.s[p + i];
-            let d = match c {
-                b'0'..=b'9' => c - b'0',
-                b'a'..=b'f' => c - b'a' + 10,
-                b'A'..=b'F' => c - b'A' + 10,
-                _ => return Err(lexical_error("invalid (non-hex) character occurs after '\\u' inside string.")),
-            };
-            v = v * 16 + d as u32;
-        }
-        Ok(v)
-    }
-
-    fn string(&mut self) -> Result<Vec<u8>, String> {
-        let s = self.s;
-        let mut p = self.pos + 1;
-        let mut out = Vec::new();
         loop {
-            let Some(&c) = s.get(p) else {
-                return Err(parse_error("premature EOF"));
+            match self.peek() {
+                None => return Err(PREMATURE_EOF),
+                Some(b'"' | b'\\') => return Ok(&self.input[start..self.pos]),
+                Some(..0x20) => return Err("lexical error: invalid character inside string."),
+                Some(0x20..0x80) => self.pos += 1,
+                Some(_) => self.pos += multibyte_len(&self.input[self.pos..])?,
+            }
+        }
+    }
+
+    /// Decodes the escape that starts here, at its backslash, onto `text`.
+    fn escape(&mut self, text: &mut Vec<u8>) -> Result<(), Error> {
+        let escaped = *self.input.get(self.pos + 1).ok_or(PREMATURE_EOF)?;
+        self.pos += 2;
+        text.push(match escaped {
+            b'"' | b'\\' | b'/' => escaped,
+            b'b' => 0x08,
+            b'f' => 0x0c,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            b'u' => return self.unicode_escape(text),
+            _ => return Err("lexical error: inside a string, '\\' occurs before a character which it may not."),
+        });
+        Ok(())
+    }
+
+    /// Decodes `\uXXXX`, from its digits, and the second half of a surrogate
+    /// pair. A first half alone is `?`; a second half alone is encoded as if
+    /// it were a character.
+    fn unicode_escape(&mut self, text: &mut Vec<u8>) -> Result<(), Error> {
+        let mut code = self.hex4()?;
+        if (0xD800..0xDC00).contains(&code) {
+            let after_first = self.pos;
+            let second = if self.input[self.pos..].starts_with(b"\\u") {
+                self.pos += 2;
+                self.hex4()?
+            } else {
+                0
             };
-            match c {
-                b'"' => {
-                    self.pos = p + 1;
-                    return Ok(out);
-                }
-                b'\\' => {
-                    let Some(&e) = s.get(p + 1) else {
-                        return Err(parse_error("premature EOF"));
-                    };
-                    p += 2;
-                    match e {
-                        b'"' => out.push(b'"'),
-                        b'\\' => out.push(b'\\'),
-                        b'/' => out.push(b'/'),
-                        b'b' => out.push(0x08),
-                        b'f' => out.push(0x0c),
-                        b'n' => out.push(b'\n'),
-                        b'r' => out.push(b'\r'),
-                        b't' => out.push(b'\t'),
-                        b'u' => {
-                            let mut cp = self.hex4(p)?;
-                            p += 4;
-                            if (0xD800..0xDC00).contains(&cp) {
-                                // surrogate pair (yajl decodes it if the low
-                                // half follows, otherwise emits '?')
-                                if s.get(p) == Some(&b'\\') && s.get(p + 1) == Some(&b'u') {
-                                    let lo = self.hex4(p + 2)?;
-                                    if (0xDC00..0xE000).contains(&lo) {
-                                        cp = 0x10000 + (((cp & 0x3FF) << 10) | (lo & 0x3FF));
-                                        p += 6;
-                                    } else {
-                                        cp = '?' as u32;
-                                    }
-                                } else {
-                                    cp = '?' as u32;
-                                }
-                            }
-                            utf8_encode(cp, &mut out);
-                        }
-                        _ => {
-                            return Err(lexical_error(
-                                "inside a string, '\\' occurs before a character which it may not.",
-                            ));
-                        }
-                    }
-                }
-                c if c < 0x20 => {
-                    return Err(lexical_error("invalid character inside string."));
-                }
-                c if c < 0x80 => {
-                    out.push(c);
-                    p += 1;
-                }
-                _ => {
-                    let n = utf8_seq_len(&s[p..]);
-                    match n {
-                        Some(n) => {
-                            out.extend_from_slice(&s[p..p + n]);
-                            p += n;
-                        }
-                        None => {
-                            // a truncated sequence at the very end is an EOF
-                            if utf8_truncated(&s[p..]) {
-                                return Err(parse_error("premature EOF"));
-                            }
-                            return Err(lexical_error("invalid bytes in UTF8 string."));
-                        }
-                    }
-                }
+            if (0xDC00..0xE000).contains(&second) {
+                code = 0x10000 + ((code & 0x3FF) << 10 | (second & 0x3FF));
+            } else {
+                // The escape that follows, if there is one, is read by itself.
+                self.pos = after_first;
+                code = u32::from(b'?');
             }
         }
+        match char::from_u32(code) {
+            Some(c) => text.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+            None => {
+                text.extend([0xE0 | (code >> 12) as u8, 0x80 | (code >> 6 & 0x3F) as u8, 0x80 | (code & 0x3F) as u8])
+            }
+        }
+        Ok(())
+    }
+
+    fn hex4(&mut self) -> Result<u32, Error> {
+        let digits = self.input.get(self.pos..self.pos + 4).ok_or(PREMATURE_EOF)?;
+        self.pos += 4;
+        digits
+            .iter()
+            .try_fold(0, |code, &digit| Some(code * 16 + char::from(digit).to_digit(16)?))
+            .ok_or("lexical error: invalid (non-hex) character occurs after '\\u' inside string.")
+    }
+
+    fn skip_space(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)) {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.input.get(self.pos).copied()
+    }
+
+    /// Skips `byte` if it is next.
+    fn eat(&mut self, byte: u8) -> bool {
+        let here = self.peek() == Some(byte);
+        self.pos += usize::from(here);
+        here
     }
 }
 
-/// yajl's `Utf32toUtf8`.
-fn utf8_encode(cp: u32, out: &mut Vec<u8>) {
-    if cp < 0x80 {
-        out.push(cp as u8);
-    } else if cp < 0x800 {
-        out.push(0xC0 | (cp >> 6) as u8);
-        out.push(0x80 | (cp & 0x3F) as u8);
-    } else if cp < 0x10000 {
-        out.push(0xE0 | (cp >> 12) as u8);
-        out.push(0x80 | ((cp >> 6) & 0x3F) as u8);
-        out.push(0x80 | (cp & 0x3F) as u8);
-    } else if cp < 0x200000 {
-        out.push(0xF0 | (cp >> 18) as u8);
-        out.push(0x80 | ((cp >> 12) & 0x3F) as u8);
-        out.push(0x80 | ((cp >> 6) & 0x3F) as u8);
-        out.push(0x80 | (cp & 0x3F) as u8);
-    } else {
-        out.push(b'?');
-    }
-}
-
-/// Length of the (yajl-valid) UTF-8 sequence at the start of `s`.
-fn utf8_seq_len(s: &[u8]) -> Option<usize> {
-    let c = s[0];
-    let n = if c >> 5 == 0x6 {
-        2
-    } else if c >> 4 == 0xE {
-        3
-    } else if c >> 3 == 0x1E {
-        4
-    } else {
-        return None;
+/// The length of the character of several bytes that `s` starts with: what
+/// its first byte says, if as many bytes that continue one follow.
+fn multibyte_len(s: &[u8]) -> Result<usize, Error> {
+    let len = match s[0] {
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF7 => 4,
+        _ => return Err("lexical error: invalid bytes in UTF8 string."),
     };
-    if s.len() < n {
-        return None;
+    if !s[1..].iter().take(len - 1).all(|b| (0x80..0xC0).contains(b)) {
+        return Err("lexical error: invalid bytes in UTF8 string.");
     }
-    if s[1..n].iter().all(|&b| b >> 6 == 0x2) { Some(n) } else { None }
-}
-
-fn utf8_truncated(s: &[u8]) -> bool {
-    let c = s[0];
-    let n = if c >> 5 == 0x6 {
-        2
-    } else if c >> 4 == 0xE {
-        3
-    } else if c >> 3 == 0x1E {
-        4
-    } else {
-        return false;
-    };
-    s.len() < n && s[1..].iter().all(|&b| b >> 6 == 0x2)
-}
-
-/// Parses `input` (a complete document) driving `h`. Returns yajl's error
-/// message on failure.
-pub fn parse<H: JsonHandler>(input: &[u8], h: &mut H) -> Result<(), String> {
-    let cancelled = || parse_error("client cancelled parse via callback return value");
-    let mut lx = Lexer { s: input, pos: 0 };
-    let mut stack: Vec<State> = vec![State::Start];
-    // When a container closes, the enclosing state already holds the "got
-    // value" state that was set when the container was opened.
-    loop {
-        let state = *stack.last().expect("state");
-        if state == State::ParseComplete {
-            lx.skip_ws();
-            if lx.pos < input.len() {
-                return Err(parse_error("trailing garbage"));
-            }
-            return Ok(());
-        }
-        lx.skip_ws();
-        let start = lx.pos;
-        let tok = lx.next()?;
-        let Some(tok) = tok else {
-            return Err(parse_error("premature EOF"));
-        };
-        match state {
-            State::Start | State::MapNeedVal | State::ArrayNeedVal | State::ArrayStart => {
-                // a value is expected (or `]` right after `[`)
-                if state == State::ArrayStart
-                    && let Tok::RBracket = tok
-                {
-                    stack.pop();
-                    if !h.end_array() {
-                        return Err(cancelled());
-                    }
-                    continue;
-                }
-                let next_after = match state {
-                    State::Start => State::ParseComplete,
-                    State::MapNeedVal => State::MapGotVal,
-                    _ => State::ArrayGotVal,
-                };
-                if matches!(tok, Tok::Str(_) | Tok::Num(_) | Tok::True | Tok::False | Tok::Null) {
-                    h.value_at(start..lx.pos);
-                }
-                match tok {
-                    Tok::Str(s) => {
-                        if !h.string(&s) {
-                            return Err(cancelled());
-                        }
-                        *stack.last_mut().unwrap() = next_after;
-                    }
-                    Tok::Num(n) => {
-                        if !h.number(&n) {
-                            return Err(cancelled());
-                        }
-                        *stack.last_mut().unwrap() = next_after;
-                    }
-                    Tok::True | Tok::False => {
-                        if !h.boolean(matches!(tok, Tok::True)) {
-                            return Err(cancelled());
-                        }
-                        *stack.last_mut().unwrap() = next_after;
-                    }
-                    Tok::Null => {
-                        if !h.null() {
-                            return Err(cancelled());
-                        }
-                        *stack.last_mut().unwrap() = next_after;
-                    }
-                    Tok::LBrace => {
-                        if !h.start_map() {
-                            return Err(cancelled());
-                        }
-                        *stack.last_mut().unwrap() = next_after;
-                        stack.push(State::MapStart);
-                    }
-                    Tok::LBracket => {
-                        if !h.start_array() {
-                            return Err(cancelled());
-                        }
-                        *stack.last_mut().unwrap() = next_after;
-                        stack.push(State::ArrayStart);
-                    }
-                    _ => return Err(parse_error("unallowed token at this point in JSON text")),
-                }
-            }
-            State::MapStart | State::MapNeedKey => match tok {
-                Tok::Str(s) => {
-                    if !h.map_key(&s) {
-                        return Err(cancelled());
-                    }
-                    *stack.last_mut().unwrap() = State::MapSep;
-                }
-                Tok::RBrace if state == State::MapStart => {
-                    stack.pop();
-                    if !h.end_map() {
-                        return Err(cancelled());
-                    }
-                }
-                _ => return Err(parse_error("invalid object key (must be a string)")),
-            },
-            State::MapSep => match tok {
-                Tok::Colon => *stack.last_mut().unwrap() = State::MapNeedVal,
-                _ => return Err(parse_error("object key and value must be separated by a colon (':')")),
-            },
-            State::MapGotVal => match tok {
-                Tok::RBrace => {
-                    stack.pop();
-                    if !h.end_map() {
-                        return Err(cancelled());
-                    }
-                }
-                Tok::Comma => *stack.last_mut().unwrap() = State::MapNeedKey,
-                _ => return Err(parse_error("after key and value, inside map, I expect ',' or '}'")),
-            },
-            State::ArrayGotVal => match tok {
-                Tok::RBracket => {
-                    stack.pop();
-                    if !h.end_array() {
-                        return Err(cancelled());
-                    }
-                }
-                Tok::Comma => *stack.last_mut().unwrap() = State::ArrayNeedVal,
-                _ => return Err(parse_error("after array element, I expect ',' or ']'")),
-            },
-            State::ParseComplete => unreachable!(),
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Tree (`yajl_tree`)
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum JsonValue {
-    Null,
-    Bool(bool),
-    /// Raw number text.
-    Number(Vec<u8>),
-    String(Vec<u8>),
-    /// Key order and duplicate keys are preserved.
-    Object(Vec<(Vec<u8>, JsonValue)>),
-    Array(Vec<JsonValue>),
-}
-
-impl JsonValue {
-    pub fn get(&self, key: &str) -> Option<&JsonValue> {
-        match self {
-            JsonValue::Object(o) => o.iter().find(|(k, _)| k == key.as_bytes()).map(|(_, v)| v),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(&self) -> Option<&[u8]> {
-        match self {
-            JsonValue::String(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    pub fn as_i64(&self) -> Option<i64> {
-        match self {
-            JsonValue::Number(n) => std::str::from_utf8(n)
-                .ok()
-                .and_then(|n| n.parse::<i64>().ok().or_else(|| n.parse::<f64>().ok().map(|f| f as i64))),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Default)]
-struct TreeBuilder {
-    stack: Vec<(JsonValue, Option<Vec<u8>>)>,
-    root: Option<JsonValue>,
-    pending_key: Option<Vec<u8>>,
-}
-
-impl TreeBuilder {
-    fn add(&mut self, v: JsonValue) -> bool {
-        match self.stack.last_mut() {
-            None => self.root = Some(v),
-            Some((JsonValue::Object(o), _)) => {
-                let k = self.pending_key.take().unwrap_or_default();
-                o.push((k, v));
-            }
-            Some((JsonValue::Array(a), _)) => a.push(v),
-            Some(_) => {}
-        }
-        true
-    }
-}
-
-impl JsonHandler for TreeBuilder {
-    fn null(&mut self) -> bool {
-        self.add(JsonValue::Null)
-    }
-    fn boolean(&mut self, v: bool) -> bool {
-        self.add(JsonValue::Bool(v))
-    }
-    fn number(&mut self, raw: &[u8]) -> bool {
-        self.add(JsonValue::Number(raw.to_vec()))
-    }
-    fn string(&mut self, s: &[u8]) -> bool {
-        self.add(JsonValue::String(s.to_vec()))
-    }
-    fn start_map(&mut self) -> bool {
-        let k = self.pending_key.take();
-        self.stack.push((JsonValue::Object(Vec::new()), k));
-        true
-    }
-    fn map_key(&mut self, key: &[u8]) -> bool {
-        self.pending_key = Some(key.to_vec());
-        true
-    }
-    fn end_map(&mut self) -> bool {
-        let (v, k) = self.stack.pop().expect("open map");
-        self.pending_key = k;
-        self.add(v)
-    }
-    fn start_array(&mut self) -> bool {
-        let k = self.pending_key.take();
-        self.stack.push((JsonValue::Array(Vec::new()), k));
-        true
-    }
-    fn end_array(&mut self) -> bool {
-        let (v, k) = self.stack.pop().expect("open array");
-        self.pending_key = k;
-        self.add(v)
-    }
-}
-
-/// Parses `input` (a complete document) into a [`JsonValue`] tree, as
-/// `yajl_tree_parse` does. Returns yajl's error message on failure.
-pub fn parse_tree(input: &[u8]) -> Result<JsonValue, String> {
-    let mut b = TreeBuilder::default();
-    parse(input, &mut b)?;
-    Ok(b.root.unwrap_or(JsonValue::Null))
+    if s.len() < len { Err(PREMATURE_EOF) } else { Ok(len) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn tree_and_errors() {
-        let v = parse_tree(br#"{"a": [1, "b", null], "a": {"c": true}}"#).unwrap();
-        match &v {
-            JsonValue::Object(o) => assert_eq!(o.len(), 2),
-            _ => panic!(),
+    /// The parts of `input`, each scalar with its text in the input, and
+    /// the error that ends them.
+    fn read(input: &[u8]) -> (Vec<String>, Option<Error>) {
+        let mut reader = Reader::new(input);
+        let mut seen = Vec::new();
+        loop {
+            let event = match reader.next() {
+                Ok(Some(event)) => event,
+                Ok(None) => return (seen, None),
+                Err(error) => return (seen, Some(error)),
+            };
+            let at = input[reader.scalar_at()].escape_ascii();
+            seen.push(match event {
+                Event::Null => format!("null {at}"),
+                Event::Bool(value) => format!("{value} {at}"),
+                Event::Number(text) => format!("{} {at}", text.escape_ascii()),
+                Event::String(text) => format!("'{}' {at}", text.escape_ascii()),
+                Event::Key(text) => format!("{}:", text.escape_ascii()),
+                Event::StartObject => "{".to_string(),
+                Event::StartArray => "[".to_string(),
+                Event::End => "end".to_string(),
+            });
         }
-        assert_eq!(parse_tree(b"{\"a\":").unwrap_err(), "parse error: premature EOF\n");
-        assert_eq!(parse_tree(b"{} x").unwrap_err(), "parse error: trailing garbage\n");
-        // What follows the value is not read as JSON: a string that never
-        // ends is refused as any other byte there.
-        for tail in ["\"", "\"x", " \"x\\", "\n\"a\":1"] {
-            let body = format!("{{\"a\":1}}{tail}");
-            assert_eq!(parse_tree(body.as_bytes()).unwrap_err(), "parse error: trailing garbage\n", "{body}");
-        }
-        assert_eq!(parse_tree(b"{a}").unwrap_err(), "lexical error: invalid char in json text.\n");
-        assert_eq!(parse_tree(b"\"\xff\"").unwrap_err(), "lexical error: invalid bytes in UTF8 string.\n");
-        assert_eq!(parse_tree(br#""\u00e9""#).unwrap(), JsonValue::String(vec![0xc3, 0xa9]));
     }
 
-    /// Each scalar is announced with its text as written: a string with
-    /// its quotes and escapes, a number, `true`, `null`. Keys and
-    /// containers are not.
     #[test]
-    fn scalars_are_given_with_where_they_are() {
-        #[derive(Default)]
-        struct Spans(Vec<std::ops::Range<usize>>, usize);
-        impl JsonHandler for Spans {
-            fn null(&mut self) -> bool {
-                self.1 += 1;
-                true
-            }
-            fn boolean(&mut self, _: bool) -> bool {
-                self.1 += 1;
-                true
-            }
-            fn number(&mut self, _: &[u8]) -> bool {
-                self.1 += 1;
-                true
-            }
-            fn string(&mut self, _: &[u8]) -> bool {
-                self.1 += 1;
-                true
-            }
-            fn start_map(&mut self) -> bool {
-                true
-            }
-            fn map_key(&mut self, _: &[u8]) -> bool {
-                true
-            }
-            fn end_map(&mut self) -> bool {
-                true
-            }
-            fn start_array(&mut self) -> bool {
-                true
-            }
-            fn end_array(&mut self) -> bool {
-                true
-            }
-            fn value_at(&mut self, span: std::ops::Range<usize>) {
-                self.0.push(span);
-            }
-        }
-        let input = br#" { "k" : "a\"b" , "n":[ -1.5e3,true, null ,false],"o":{"e":""}} "#;
-        let mut spans = Spans::default();
-        parse(input, &mut spans).unwrap();
-        let texts: Vec<&[u8]> = spans.0.iter().map(|r| &input[r.clone()]).collect();
-        assert_eq!(texts, [&br#""a\"b""#[..], b"-1.5e3", b"true", b"null", b"false", br#""""#]);
-        assert_eq!(spans.1, spans.0.len());
+    fn the_parts_of_a_document() {
+        let (seen, error) = read(br#" { "k" : "ab" , "n":[ -1.5e3,true, null ,false],"o":{},"k":[]} "#);
+        let expected = [
+            "{",
+            "k:",
+            "'ab' \\\"ab\\\"",
+            "n:",
+            "[",
+            "-1.5e3 -1.5e3",
+            "true true",
+            "null null",
+            "false false",
+            "end",
+            "o:",
+            "{",
+            "end",
+            "k:",
+            "[",
+            "end",
+            "end",
+        ];
+        assert_eq!((seen, error), (expected.map(String::from).to_vec(), None));
         // A document that is only a scalar.
-        let mut spans = Spans::default();
-        parse(b"\t42\n", &mut spans).unwrap();
-        assert_eq!(spans.0, vec![std::ops::Range { start: 1, end: 3 }]);
+        assert_eq!(read(b"\t42\n"), (vec!["42 42".to_string()], None));
+    }
+
+    /// A string is a part of the input unless something in it is escaped.
+    #[test]
+    fn strings() {
+        let string = |text: &str| match Reader::new(text.as_bytes()).next() {
+            Ok(Some(Event::String(text))) => (matches!(text, Cow::Borrowed(_)), text.into_owned()),
+            other => panic!("{text}: {other:?}"),
+        };
+        assert_eq!(string("\"a \u{e9}\u{1f600}/\x7f\""), (true, "a \u{e9}\u{1f600}/\x7f".into()));
+        assert_eq!(string(r#""\"\\\/\b\f\n\r\t""#), (false, b"\"\\/\x08\x0c\n\r\t".into()));
+        assert_eq!(string(r#""x\u0041\u00e9\ud83d\ude00y""#), (false, "xA\u{e9}\u{1f600}y".into()));
+        // Halves of a pair, alone or before another escape.
+        assert_eq!(string(r#""\ud83d""#).1, b"?");
+        assert_eq!(string(r#""\ud83dx\ud83d\n""#).1, b"?x?\n");
+        assert_eq!(string(r#""\ud83d\u0041""#).1, b"?A");
+        assert_eq!(string(r#""\ud83d\ud83d\ude00""#).1, "?\u{1f600}".as_bytes());
+        assert_eq!(string(r#""\ude00""#).1, b"\xed\xb8\x80");
+    }
+
+    /// What is not JSON and is read all the same.
+    #[test]
+    fn leniencies() {
+        for (input, seen) in [
+            (&b"\x0b1\x0c"[..], "1 1"),
+            (b"\"\xc0\xaf\"", r#"'\xc0\xaf' \"\xc0\xaf\""#),
+            (b"\"\xed\xa0\x80\"", r#"'\xed\xa0\x80' \"\xed\xa0\x80\""#),
+        ] {
+            assert_eq!(read(input), (vec![seen.to_string()], None));
+        }
+        let long = [b'7'; 5000];
+        assert_eq!(read(&long).1, None);
     }
 
     #[test]
-    fn deep_nesting_is_iterative() {
-        let mut s = vec![b'['; 100_000];
-        s.extend(std::iter::repeat_n(b']', 100_000));
-        struct Count(usize);
-        impl JsonHandler for Count {
-            fn null(&mut self) -> bool {
-                true
-            }
-            fn boolean(&mut self, _: bool) -> bool {
-                true
-            }
-            fn number(&mut self, _: &[u8]) -> bool {
-                true
-            }
-            fn string(&mut self, _: &[u8]) -> bool {
-                true
-            }
-            fn start_map(&mut self) -> bool {
-                true
-            }
-            fn map_key(&mut self, _: &[u8]) -> bool {
-                true
-            }
-            fn end_map(&mut self) -> bool {
-                true
-            }
-            fn start_array(&mut self) -> bool {
-                self.0 += 1;
-                true
-            }
-            fn end_array(&mut self) -> bool {
-                true
-            }
+    fn errors() {
+        for (input, error) in [
+            (&b""[..], "parse error: premature EOF"),
+            (b"{\"a\":", "parse error: premature EOF"),
+            (b"[1", "parse error: premature EOF"),
+            (b"\"a", "parse error: premature EOF"),
+            (b"\"\xe2\x82", "parse error: premature EOF"),
+            (b"\"\\u00", "parse error: premature EOF"),
+            (b"tru", "parse error: premature EOF"),
+            (b"-", "parse error: premature EOF"),
+            (b"{} x", "parse error: trailing garbage"),
+            (b"01", "parse error: trailing garbage"),
+            (b"[1,]", "parse error: unallowed token at this point in JSON text"),
+            (b"{\"a\":1,}", "parse error: invalid object key (must be a string)"),
+            (b"{1:1}", "parse error: invalid object key (must be a string)"),
+            (b"{\"a\" 1}", "parse error: object key and value must be separated by a colon (':')"),
+            (b"{\"a\":1 2}", "parse error: after key and value, inside map, I expect ',' or '}'"),
+            (b"[1 2]", "parse error: after array element, I expect ',' or ']'"),
+            // What is wrong in itself is said first.
+            (b"[1 \"\xff\"]", "lexical error: invalid bytes in UTF8 string."),
+            (b"{a}", "lexical error: invalid char in json text."),
+            (b"NaN", "lexical error: invalid char in json text."),
+            (b"/* */1", "lexical error: probable comment found in input text, comments are not enabled."),
+            (b"trux", "lexical error: invalid string in json text."),
+            (b"\"\x01\"", "lexical error: invalid character inside string."),
+            (b"\"\\x\"", "lexical error: inside a string, '\\' occurs before a character which it may not."),
+            (b"\"\\u00g0\"", "lexical error: invalid (non-hex) character occurs after '\\u' inside string."),
+            (b"\"\xc3(\"", "lexical error: invalid bytes in UTF8 string."),
+            (b"-x", "lexical error: malformed number, a digit is required after the minus sign."),
+            (b"1.x", "lexical error: malformed number, a digit is required after the decimal point."),
+            (b"1e+x", "lexical error: malformed number, a digit is required after the exponent."),
+        ] {
+            assert_eq!(read(input).1, Some(error), "{}", input.escape_ascii());
         }
-        let mut c = Count(0);
-        assert!(parse(&s, &mut c).is_ok());
-        assert_eq!(c.0, 100_000);
+    }
+
+    /// What follows the value is not read as JSON: a string that never ends
+    /// is refused as any other byte there.
+    #[test]
+    fn nothing_is_read_after_the_value() {
+        for tail in ["\"", "\"x", " \"x\\", "\n\"a\":1"] {
+            assert_eq!(
+                read(format!("{{\"a\":1}}{tail}").as_bytes()).1,
+                Some("parse error: trailing garbage"),
+                "{tail}"
+            );
+        }
+    }
+
+    #[test]
+    fn deep_nesting_does_not_use_the_stack() {
+        let input = [vec![b'['; 100_000], vec![b']'; 100_000]].concat();
+        let (seen, error) = read(&input);
+        assert_eq!((seen.len(), error), (200_000, None));
     }
 }

@@ -20,3 +20,11 @@ modsecurity-native = { path = "../modsecurity-native" }
 modsecurity-codec = { path = "../modsecurity-codec" }
 # The files of uploads: created with a name nobody else has, as mkstemp does.
 tempfile = "3"
+
+[dev-dependencies]
+# benches/json.rs (already used by the benches of the other crates).
+criterion = "0.8"
+
+[[bench]]
+name = "json"
+harness = false

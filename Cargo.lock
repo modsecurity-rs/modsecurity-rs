@@ -1675,6 +1675,7 @@ dependencies = [
 name = "modsecurity-body"
 version = "3.0.18"
 dependencies = [
+ "criterion",
  "modsecurity-codec",
  "modsecurity-native",
  "modsecurity-types",

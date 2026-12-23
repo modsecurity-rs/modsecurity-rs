@@ -343,6 +343,15 @@ context trait (JSON through a closure). There is no streaming parser,
 on purpose: the engine keeps the whole body and the phase 2 rules run
 after it, and refusing a body during the parse is the owner's decision.
 
+**The JSON reader is our own, and lenient.** The rules do not see what
+follows an error in a body, so the reader refuses no more than yajl did.
+`jiter` was turned down although it is several times faster (0.3 against
+1 µs for a 210 byte call of an API, 2 against 38 µs for a text of 63 KB,
+beside the rules a small part of a request): it refuses half of a
+surrogate pair (`"\ud83d"`, valid JSON that Python reads), invalid
+UTF-8, vertical tabs and form feeds between tokens, and numbers of more
+than 4300 digits.
+
 **A multipart part's content is a range of the body.** Values and their
 origins are ranges of the body, an upload is written with one call, and
 a `TmpFile` has one owner: the parser makes it, the transaction deletes it
