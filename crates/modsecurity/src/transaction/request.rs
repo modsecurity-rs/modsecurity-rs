@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::arguments::ArgumentOrigin;
 use super::{BodyDirection, BodyProcessor, Given, Transaction};
 use crate::phases::Phase;
-use crate::utils::string::{getline_split, is_space, split};
+use modsecurity_codec::chars::{getline_split, is_space, split};
 use modsecurity_codec::url::percent_decoded;
 
 impl Transaction<'_> {
@@ -83,7 +83,6 @@ impl Transaction<'_> {
         {
             self.vars.request_basename.set(&path[separator + 1..], at + separator + 1);
         }
-        self.http.uri_no_query_string_decoded = path;
 
         let mut decoded = percent_decoded(sent);
         decoded.splice(0..0, origin.implied_path.unwrap_or_default().iter().copied());

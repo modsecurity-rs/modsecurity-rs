@@ -7,8 +7,8 @@ use std::cell::{Ref, RefCell, RefMut};
 use super::api::{getvar, getvars, log, setvar};
 use super::lauxlib::{lossy, lua_tolstring, mlua_error_text};
 use crate::transaction::Transaction;
-use crate::utils::string::to_hex_if_needed;
 use crate::utils::system::io_reason;
+use modsecurity_codec::chars::to_hex_if_needed;
 
 // The `m.*` callbacks share the transaction (the `&mut` the engine
 // passed in) through a `RefCell`. Borrow it only for the engine's reads

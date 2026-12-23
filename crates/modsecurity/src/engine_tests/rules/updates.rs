@@ -41,7 +41,7 @@ fn an_update_replaces_msg_logdata_and_severity() {
         t.process_request_headers();
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         let messages = t.rule_messages().iter().map(|m| (text(m.message()), text(m.data()), m.severity()));
-        (messages.collect::<Vec<_>>(), t.outcome.highest_severity_value())
+        (messages.collect::<Vec<_>>(), t.outcome.highest_severity)
     };
     let message = |msg: &str, data: &str, severity| (msg.to_string(), data.to_string(), Some(severity));
     let own = "msg:'own',logdata:'own data',severity:2";

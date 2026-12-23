@@ -86,10 +86,6 @@ pub struct RulesExceptions {
 }
 
 impl RulesExceptions {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// `SecRuleUpdateActionById`: adds the actions and transformations to
     /// the rule `id`.
     pub fn update_actions_by_id(&mut self, id: Id, actions: Vec<RuleAction>, transformations: Vec<Transformation>) {
@@ -283,7 +279,7 @@ mod tests {
 
     #[test]
     fn removed_ids() {
-        let mut e = RulesExceptions::new();
+        let mut e = RulesExceptions::default();
         e.remove_by_id(vec![1..=1, 5..=9]);
         e.remove_by_id(vec![20..=20, 4294967297..=4294967297]);
         for (id, removed) in [(1, true), (2, false), (5, true), (9, true), (10, false), (20, true), (4294967297, true)]

@@ -13,7 +13,7 @@ use crate::variables::*;
 
 fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, String)> {
     let mut values: Vec<VariableValue> = Vec::new();
-    v.evaluate(t, rule, &mut values);
+    v.evaluate(t, rule.unwrap_or(&crate::test_support::rule()), &mut values);
     values
         .iter()
         .map(|v| {
@@ -164,7 +164,7 @@ fn rule_variable_walks_the_chain() {
     // No rule: id is still looked up (finds nothing), rev needs a rule.
     assert!(eval(&var("RULE", sel_key("id")), &t, None).is_empty());
     let mut values = Vec::new();
-    var("RULE", sel_key("id")).evaluate(&t, Some(&parent), &mut values);
+    var("RULE", sel_key("id")).evaluate(&t, &parent, &mut values);
     assert_eq!(values[0].origin().len(), 1);
 }
 
@@ -181,9 +181,9 @@ fn remote_user() {
     let got = eval(&var("REMOTE_USER", sel_none()), &t, None);
     assert_eq!(got, vec![("REMOTE_USER".into(), "Aladdin".into())]);
     let mut values = Vec::new();
-    var("REMOTE_USER", sel_none()).evaluate(&t, None, &mut values);
+    var("REMOTE_USER", sel_none()).evaluate(&t, &crate::test_support::rule(), &mut values);
     let mut header = Vec::new();
-    var("REQUEST_HEADERS", sel_key("Authorization")).evaluate(&t, None, &mut header);
+    var("REQUEST_HEADERS", sel_key("Authorization")).evaluate(&t, &crate::test_support::rule(), &mut header);
     assert_eq!(values[0].origin(), header[0].origin());
     assert_eq!(computed::remote_user_name(&t), b"Aladdin");
 

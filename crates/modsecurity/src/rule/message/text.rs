@@ -6,7 +6,7 @@
 
 use super::{REFERENCE_SHOWN, RuleMessage, Shown};
 use crate::transaction::Transaction;
-use crate::utils::string::{escape_quotes, limit_to, to_hex_if_needed};
+use modsecurity_codec::chars::{escape_quotes, limit_to, to_hex_if_needed};
 
 impl RuleMessage<'_> {
     /// The log line of the message. `code` is the status code of a
@@ -82,7 +82,7 @@ impl RuleMessage<'_> {
         push(&escape_quotes(t.http.request_host_name.as_bytes()));
         push(b"\"]");
         push(b" [uri \"");
-        push(&escape_quotes(&limit_to(200, &t.http.uri_no_query_string_decoded)));
+        push(&escape_quotes(&limit_to(200, t.vars.request_filename.value())));
         push(b"\"]");
         push(b" [unique_id \"");
         push(&escape_quotes(t.id.as_bytes()));
@@ -99,7 +99,7 @@ impl RuleMessage<'_> {
         msg.extend_from_slice(b"[hostname \"");
         msg.extend_from_slice(&escape_quotes(t.http.server_ip_address.as_bytes()));
         msg.extend_from_slice(b"\"] [uri \"");
-        msg.extend_from_slice(&escape_quotes(&limit_to(200, &t.http.uri_no_query_string_decoded)));
+        msg.extend_from_slice(&escape_quotes(&limit_to(200, t.vars.request_filename.value())));
         msg.extend_from_slice(b"\"] [unique_id \"");
         msg.extend_from_slice(&escape_quotes(t.id.as_bytes()));
         msg.extend_from_slice(b"\"]");

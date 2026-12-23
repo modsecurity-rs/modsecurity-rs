@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
-use modsecurity::internal::{JsonValue, parse_tree};
+use modsecurity_body::json::value::{JsonValue, parse_tree};
 
 /// Each crate of the workspace, and the crates of the workspace it depends
 /// on (normal and build dependencies, optional ones included).

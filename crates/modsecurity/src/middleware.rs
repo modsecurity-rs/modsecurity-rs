@@ -74,13 +74,6 @@ pub struct InspectedBody<B> {
     rest: Option<Pin<Box<B>>>,
 }
 
-impl<B> InspectedBody<B> {
-    /// The body of the frames `read`, then of `rest`.
-    fn new(read: VecDeque<Frame<Bytes>>, rest: Option<Pin<Box<B>>>) -> Self {
-        InspectedBody { read, rest }
-    }
-}
-
 impl<B: Body> Body for InspectedBody<B> {
     type Data = Bytes;
     type Error = B::Error;
@@ -296,7 +289,7 @@ where
         Err(blocked) => return Ok(intercepted(blocked)),
     };
 
-    let response = inner.call(Request::from_parts(parts, InspectedBody::new(read, rest))).await?;
+    let response = inner.call(Request::from_parts(parts, InspectedBody { read, rest })).await?;
     let response_body = match response_head.response(&response) {
         Ok(stage) => stage,
         Err(blocked) => return Ok(intercepted(blocked)),
@@ -318,7 +311,7 @@ where
         (VecDeque::new(), Some(Box::pin(body)), response_body.finish())
     };
     match verdict {
-        Ok(()) => Ok(Response::from_parts(parts, Either::Right(InspectedBody::new(read, rest)))),
+        Ok(()) => Ok(Response::from_parts(parts, Either::Right(InspectedBody { read, rest }))),
         Err(blocked) => Ok(intercepted(blocked)),
     }
 }

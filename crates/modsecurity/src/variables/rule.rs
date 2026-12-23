@@ -6,23 +6,14 @@
 //! (`eval.chained_rule_parents`).
 
 use crate::rule::Rule;
+use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::variables::variable::Selector;
 use crate::variables::variable_origin::VariableOrigin;
 use crate::variables::variable_value::VariableValue;
 
-/// The collection name of the `RULE` variable.
-pub const RULE: &str = "RULE";
-/// The key of `RULE:id`.
-pub const RULE_ID: &str = "id";
-/// The key of `RULE:rev`.
-pub const RULE_REV: &str = "rev";
-/// The key of `RULE:severity`.
-pub const RULE_SEVERITY: &str = "severity";
-/// The key of `RULE:logdata`.
-pub const RULE_LOGDATA: &str = "logdata";
-/// The key of `RULE:msg`.
-pub const RULE_MSG: &str = "msg";
+/// The properties in the order `RULE` lists them.
+const PROPERTIES: [&str; 5] = ["id", "rev", "severity", "logdata", "msg"];
 
 /// The rule of the chain whose chained child is `r`, if `r` is being
 /// evaluated as part of a chain.
@@ -32,61 +23,25 @@ fn chained_rule_parent<'r>(t: &'r Transaction<'_>, r: &Rule) -> Option<&'r Rule>
 
 /// Walks from `rule` up the chain parents and returns what `get` gives
 /// for the first rule that has it.
-fn find_in_chain<'r, T>(
-    t: &'r Transaction<'_>,
-    rule: Option<&'r Rule>,
-    get: impl Fn(&'r Rule) -> Option<T>,
-) -> Option<T> {
-    std::iter::successors(rule, |r| chained_rule_parent(t, r)).find_map(get)
+fn find_in_chain<'r, T>(t: &'r Transaction<'_>, rule: &'r Rule, get: impl Fn(&'r Rule) -> Option<T>) -> Option<T> {
+    std::iter::successors(Some(rule), |r| chained_rule_parent(t, r)).find_map(get)
 }
 
-/// Appends the value of `RULE:key`, with an empty origin, to `values`.
-fn push_property(key: &str, value: &[u8], values: &mut Vec<VariableValue>) {
-    let mut var = VariableValue::with_collection(RULE.as_bytes(), key.as_bytes(), value);
-    var.add_origin(VariableOrigin::default());
-    values.push(var);
-}
-
-/// `RULE:id`: the id of the rule or of the nearest chain parent with one.
-fn id(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
-    if let Some(id) = find_in_chain(t, rule, Rule::id) {
-        push_property(RULE_ID, id.to_string().as_bytes(), values);
-    }
-}
-
-/// `RULE:rev`: the revision of the rule or of the nearest chain parent
-/// with one.
-fn rev(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
-    if let Some(rev) = find_in_chain(t, rule, |r| Some(r.metadata().rev.as_str()).filter(|rev| !rev.is_empty())) {
-        push_property(RULE_REV, rev.as_bytes(), values);
-    }
-}
-
-/// `RULE:severity`: the severity of the rule or of the nearest chain
-/// parent with one.
-fn severity(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
-    if let Some(severity) = find_in_chain(t, rule, Rule::severity) {
-        push_property(RULE_SEVERITY, severity.to_string().as_bytes(), values);
-    }
-}
-
-/// `RULE:logdata`: the expanded `logdata` of the rule or of the nearest
-/// chain parent with one.
-fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
-    if let Some((r, log_data)) = find_in_chain(t, rule, |r| Some((r, r.actions().log_data()?)))
-        && let Some(text) = expand_rule_text(t, || log_data.expand_in_rule(t, r).into_owned())
-    {
-        push_property(RULE_LOGDATA, &text, values);
-    }
-}
-
-/// `RULE:msg`: the expanded `msg` of the rule or of the nearest chain
-/// parent with one.
-fn msg(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
-    if let Some((r, msg)) = find_in_chain(t, rule, |r| Some((r, r.actions().msg()?)))
-        && let Some(text) = expand_rule_text(t, || msg.expand_in_rule(t, r).into_owned())
-    {
-        push_property(RULE_MSG, &text, values);
+/// The value of `RULE:name`: that of the rule or of the nearest chain
+/// parent that has one; `logdata` and `msg` expanded.
+fn property(name: &str, t: &Transaction<'_>, rule: &Rule) -> Option<Vec<u8>> {
+    let expanded = |text: fn(&Rule) -> Option<&RunTimeString>| {
+        let (r, text) = find_in_chain(t, rule, |r| Some((r, text(r)?)))?;
+        expand_rule_text(t, || text.expand_in_rule(t, r).into_owned())
+    };
+    match name {
+        "id" => find_in_chain(t, rule, Rule::id).map(|id| id.to_string().into_bytes()),
+        "rev" => find_in_chain(t, rule, |r| Some(r.metadata().rev.as_bytes()).filter(|rev| !rev.is_empty()))
+            .map(<[u8]>::to_vec),
+        "severity" => find_in_chain(t, rule, Rule::severity).map(|severity| severity.to_string().into_bytes()),
+        "logdata" => expanded(|r| r.actions().log_data()),
+        "msg" => expanded(|r| r.actions().msg()),
+        _ => None,
     }
 }
 
@@ -102,31 +57,21 @@ fn expand_rule_text(t: &Transaction<'_>, expand: impl FnOnce() -> Vec<u8>) -> Op
     Some(text)
 }
 
-/// The properties in the order `RULE` lists them.
-type Property = fn(&Transaction<'_>, Option<&Rule>, &mut Vec<VariableValue>);
-const PROPERTIES: [(&str, Property); 5] =
-    [(RULE_ID, id), (RULE_REV, rev), (RULE_SEVERITY, severity), (RULE_LOGDATA, log_data), (RULE_MSG, msg)];
-
-/// `RULE` (all the properties), `RULE:name` or `RULE:/regex/` (the first
-/// property whose name the regex matches).
-pub(crate) fn evaluate(selector: &Selector, t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
-    match selector {
-        Selector::All => {
-            for (_, property) in PROPERTIES {
-                property(t, rule, values);
-            }
-        }
-        // The element is compared case sensitively. Outside of a rule no
-        // property has a value.
-        Selector::Key(e) => {
-            if let Some((_, property)) = PROPERTIES.iter().find(|(name, _)| e == name) {
-                property(t, rule, values);
-            }
-        }
-        Selector::Regex(r) => {
-            if let Some((_, property)) = PROPERTIES.iter().find(|(name, _)| r.is_match(name.as_bytes())) {
-                property(t, rule, values);
-            }
+/// `RULE` (all the properties), `RULE:name` (compared case sensitively)
+/// or `RULE:/regex/` (the first property whose name the regex matches).
+/// Each value has an empty origin.
+pub(crate) fn evaluate(selector: &Selector, t: &Transaction<'_>, rule: &Rule, values: &mut Vec<VariableValue>) {
+    let selected = |name: &&&str| match selector {
+        Selector::All => true,
+        Selector::Key(key) => key == **name,
+        Selector::Regex(regex) => regex.is_match(name.as_bytes()),
+    };
+    let take = if matches!(selector, Selector::All) { PROPERTIES.len() } else { 1 };
+    for name in PROPERTIES.iter().filter(selected).take(take) {
+        if let Some(value) = property(name, t, rule) {
+            let mut var = VariableValue::with_collection(b"RULE", name.as_bytes(), &value);
+            var.add_origin(VariableOrigin::default());
+            values.push(var);
         }
     }
 }

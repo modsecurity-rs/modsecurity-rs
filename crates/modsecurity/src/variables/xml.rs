@@ -11,12 +11,7 @@ use crate::variables::variable_value::VariableValue;
 
 /// `XML:/xpath`: the content of the nodes the expression (the variable's
 /// name) selects.
-pub(crate) fn evaluate_xpath(
-    var: &Variable,
-    t: &Transaction<'_>,
-    rule: Option<&Rule>,
-    values: &mut Vec<VariableValue>,
-) {
+pub(crate) fn evaluate_xpath(var: &Variable, t: &Transaction<'_>, rule: &Rule, values: &mut Vec<VariableValue>) {
     use modsecurity_native::libxml2::XPathError;
 
     // Without a document tree there is nothing to resolve.
@@ -25,15 +20,12 @@ pub(crate) fn evaluate_xpath(
     };
 
     // The namespaces of the rule's `xmlns` actions.
-    let namespaces: Vec<(&str, &str)> = rule.map(|rule| rule.xml_namespaces(t)).unwrap_or_default();
+    let namespaces: Vec<(&str, &str)> = rule.xml_namespaces(t);
     let ns: Vec<(&[u8], &[u8])> = namespaces.iter().map(|(p, h)| (p.as_bytes(), h.as_bytes())).collect();
 
     // What was logged once the XPath context existed: the first `n`
     // namespaces registered.
     let registered = |n: usize| {
-        if rule.is_none() {
-            crate::ms_dbg!(t, 2, "XML: Can't look for xmlns, internal error.");
-        }
         for (prefix, href) in &namespaces[..n] {
             crate::ms_dbg!(t, 4, "Registered XML namespace href \"{}\" prefix \"{}\"", href, prefix);
         }

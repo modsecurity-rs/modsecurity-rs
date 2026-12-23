@@ -3,6 +3,7 @@
 
 use crate::debug_log::Logger;
 use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
+use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 use crate::variables::variable::Variable;
@@ -71,6 +72,11 @@ pub fn server_log(ms: &mut ModSecurity, format: ServerLogFormat) -> Arc<Mutex<Ve
         }),
     );
     lines
+}
+
+/// A rule with nothing in it, for what is evaluated in a rule.
+pub fn rule() -> Rule {
+    Rule::new(RuleActions::default(), "test.conf", 1, RuleKind::SecAction)
 }
 
 /// The status a `GET` of `uri` is answered with under `rules`, once the

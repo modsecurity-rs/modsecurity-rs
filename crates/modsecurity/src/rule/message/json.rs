@@ -4,7 +4,7 @@ use crate::utils::json_writer::JsonGen;
 
 use super::{REFERENCE_KEPT, RuleMessage};
 use crate::transaction::Transaction;
-use crate::utils::string::to_hex_if_needed;
+use modsecurity_codec::chars::to_hex_if_needed;
 
 impl RuleMessage<'_> {
     /// Writes the message of `t` as a JSON object: `message` and

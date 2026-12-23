@@ -60,9 +60,7 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   where no caller looks inside the string: every one is printed as it is
   (the parser's error message, the C API's error string), and the
   regression tests compare the text. Enums would add types nobody
-  matches on and a risk of changing the messages. The one place a
-  string carried a signal (an empty error meaning "fails without a
-  report", in the audit log setup) is typed now: `audit_log::SetupError`.
+  matches on and a risk of changing the messages.
   Errors that callers do tell apart are enums (`StorageError`,
   `Utf8Error`, `UrlEncodingError`, ...).
   Raised again by the architecture review (2026-12-15: a `Diagnostic`

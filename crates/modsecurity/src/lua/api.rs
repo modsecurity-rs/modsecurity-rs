@@ -8,7 +8,7 @@ use super::engine::ScriptTransaction;
 use super::lauxlib::{check_lstring, check_number, check_string, lossy, lua_type};
 use super::lookup;
 use crate::actions::transformation::Transformation;
-use crate::utils::string::to_hex_if_needed;
+use modsecurity_codec::chars::to_hex_if_needed;
 
 /// `m.log(level, text)`: writes `text` to the debug log at `level`.
 pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<()> {

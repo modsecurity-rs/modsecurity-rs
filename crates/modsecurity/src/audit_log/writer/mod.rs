@@ -1,17 +1,21 @@
 //! The audit log writers: serial file, parallel directory tree and HTTPS.
 
-pub mod https;
 pub mod parallel;
 
 use std::sync::Arc;
 
 use crate::audit_log::{AuditLog, AuditLogType, Parts, format};
 use crate::transaction::Transaction;
-use crate::utils::https_client::HttpsAgent;
+use crate::utils::https_client::{HttpsAgent, Request};
 use crate::utils::shared_files::SharedFile;
 
 /// The length of the boundary of an entry.
 const BOUNDARY_LENGTH: usize = 8;
+
+/// How long the post of an entry may take. The entry is sent by the
+/// thread that served the request (the logging phase), which waits for
+/// it: an entry that is not sent in this time is reported as not saved.
+const HTTPS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// An audit log writer (serial file, parallel directory tree or HTTPS),
 /// with the files it opened (closed when it is dropped).
@@ -33,7 +37,7 @@ impl Writer {
     pub fn open(audit: &AuditLog) -> Result<Self, String> {
         match audit.audit_type {
             Some(AuditLogType::Parallel) => parallel::open(audit),
-            Some(AuditLogType::Https) => Ok(Writer::Https { agent: HttpsAgent::new(https::TIMEOUT) }),
+            Some(AuditLogType::Https) => Ok(Writer::Https { agent: HttpsAgent::new(HTTPS_TIMEOUT) }),
             Some(AuditLogType::Serial) | None => Ok(Writer::Serial { log: SharedFile::open(audit.log())? }),
         }
     }
@@ -43,7 +47,13 @@ impl Writer {
         match self {
             Writer::Serial { log } => log.write(&format::entry(audit, transaction, parts)),
             Writer::Parallel { index } => parallel::write(index.as_deref(), audit, transaction, parts),
-            Writer::Https { agent } => https::write(agent, audit, transaction, parts),
+            // As JSON, with the connections of the agent (kept open from
+            // one entry to the next).
+            Writer::Https { agent } => {
+                crate::ms_dbg!(transaction, 7, "Sending logs to: {}", audit.log());
+                let entry = format::json(transaction, parts);
+                agent.fetch(audit.log(), Request { key: None, body: Some((&entry, "application/json")) }).map(drop)
+            }
         }
     }
 }

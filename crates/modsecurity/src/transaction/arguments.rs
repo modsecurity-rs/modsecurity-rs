@@ -4,8 +4,8 @@
 
 use super::Transaction;
 use crate::rules_set::Rules;
-use crate::utils::string::ssplit_pair;
 use crate::variables::variable_origin::VariableOrigin;
+use modsecurity_codec::chars::ssplit_pair;
 use modsecurity_codec::url::decode_form;
 
 /// Where an argument comes from. Every argument is in `ARGS`; those of

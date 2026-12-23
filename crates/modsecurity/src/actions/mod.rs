@@ -26,8 +26,8 @@ use crate::rule::message::RuleMessage;
 use crate::rules_set::properties::{parse_xml_into_args, rule_engine_state_string};
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
-use crate::utils::string::ssplit_pair;
 use crate::utils::system::find_resource;
+use modsecurity_codec::chars::ssplit_pair;
 use modsecurity_seclang::{Ctl, values};
 use sanitize::Sanitize;
 use set_var::SetVar;
@@ -252,9 +252,8 @@ impl RuleAction {
             }
             RuleAction::Severity(severity) => {
                 // `HIGHEST_SEVERITY`: the lowest number so far.
-                let highest = &mut t.outcome.highest_severity;
-                let so_far = highest.unwrap_or(u8::MAX);
-                *highest = Some(so_far.min(*severity));
+                let so_far = t.outcome.highest_severity;
+                t.outcome.highest_severity = so_far.min(*severity);
                 crate::ms_dbg!(t, 9, "This rule severity is: {} current transaction is: {}", severity, so_far);
                 rm.severity = Some(*severity);
             }

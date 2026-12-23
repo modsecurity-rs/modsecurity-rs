@@ -20,15 +20,6 @@ pub(crate) struct Failed(pub(crate) String);
 
 pub(crate) type Res<T> = Result<T, Failed>;
 
-/// A position in a configuration file, for error messages: the file (an
-/// index in the driver's file names), and 1-based line and column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Position {
-    pub file: usize,
-    pub line: usize,
-    pub column: usize,
-}
-
 /// Where the last `SecRule` lives: the rule at `index` of phase `phase`,
 /// followed `depth` times through its chained children.
 #[derive(Debug, Clone, Copy)]
@@ -44,9 +35,6 @@ pub struct Driver {
     /// The rules and the properties the configuration gives, merged into
     /// the rule set loading them once the whole load succeeded.
     pub(crate) rules: RulesBuilder,
-
-    /// The file names referenced by the locations.
-    filenames: Vec<String>,
 
     /// The files being loaded, each included by the one before it, by the
     /// one name each has ([`Driver::load_file`]).
@@ -90,7 +78,6 @@ impl Driver {
     pub fn new() -> Self {
         Driver {
             rules: RulesBuilder::new(),
-            filenames: Vec::new(),
             open_files: Vec::new(),
             last_rule: None,
             ids: HashSet::new(),
@@ -116,20 +103,10 @@ impl Driver {
             return Err(FileError::IncludesItself);
         }
         self.open_files.push(file);
-        let name = self.add_filename(path.to_string_lossy().into_owned());
-        let loaded = if is_json(path) { load_json(self, &data, name) } else { load(self, &data, name) };
+        let name = path.to_string_lossy();
+        let loaded = if is_json(path) { load_json(self, &data, &name) } else { load(self, &data, &name) };
         self.open_files.pop();
         loaded.map_err(FileError::Refused)
-    }
-
-    /// Records a file name and returns its index.
-    pub(crate) fn add_filename(&mut self, name: String) -> usize {
-        self.filenames.push(name);
-        self.filenames.len() - 1
-    }
-
-    pub(crate) fn filename(&self, index: usize) -> &str {
-        self.filenames.get(index).map(String::as_str).unwrap_or("")
     }
 
     /// Adds a `SecMarker` to every phase.
@@ -154,15 +131,7 @@ impl Driver {
     /// Loads the configuration of the JSON document `rules`; `reference`
     /// names its origin in the messages.
     pub(crate) fn parse_json(&mut self, rules: &[u8], reference: &str) -> Res<()> {
-        let file = self.add_reference(reference);
-        load_json(self, rules, file)
-    }
-
-    /// Records the name of rules that are not read from a file: where
-    /// their loader says they are from.
-    fn add_reference(&mut self, reference: &str) -> usize {
-        let name = if reference.is_empty() { "<<reference missing or not informed>>" } else { reference };
-        self.add_filename(name.to_string())
+        load_json(self, rules, reference_name(reference))
     }
 
     /// The rule `last_rule` points to.
@@ -222,8 +191,7 @@ impl Driver {
 
     pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> Res<()> {
         self.last_rule = None;
-        let file = self.add_reference(reference);
-        load(self, f, file)
+        load(self, f, reference_name(reference))
     }
 
     /// Parses the rules of the file at `path`, which need not be UTF-8 (the
@@ -237,16 +205,10 @@ impl Driver {
             FileError::Refused(failed) => failed,
         })
     }
+}
 
-    /// The text of an error at `at`: where it is, the message `m` (with a
-    /// space after it) and its context `c`.
-    pub(crate) fn error_at(&self, at: Position, m: &str, c: &str) -> String {
-        let space = if m.is_empty() { "" } else { " " };
-        format!(
-            "Rules error. File: {}. Line: {}. Column: {}. {m}{space}{c}",
-            self.filename(at.file),
-            at.line,
-            at.column
-        )
-    }
+/// The name of rules that are not read from a file: where their loader
+/// says they are from.
+fn reference_name(reference: &str) -> &str {
+    if reference.is_empty() { "<<reference missing or not informed>>" } else { reference }
 }

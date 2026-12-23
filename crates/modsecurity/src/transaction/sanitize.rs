@@ -29,6 +29,7 @@ use super::arguments::argument_separator;
 use super::request::cookies;
 use super::{Given, Transaction};
 use crate::variables::variable_value::VariableValue;
+use modsecurity_variables::MultiVariable;
 
 /// Where a value to hide is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,7 +308,7 @@ impl Transaction<'_> {
         match parsed {
             ParsedBody::UrlEncoded => sanitize.apply_to_form(&mut logged, argument_separator(self.rules)),
             ParsedBody::Multipart { base } => {
-                for v in self.hidden_arguments(|t, l| t.vars.args_post.resolve(l)) {
+                for v in self.hidden_arguments(&self.vars.args_post) {
                     let (name, value) = (v.key(), v.value());
                     let at = v.origin().first().and_then(|o| o.offset.checked_sub(base));
                     match at.and_then(|at| Some(at..at.checked_add(value.len())?)) {
@@ -337,7 +338,7 @@ impl Transaction<'_> {
                 }
             }
             ParsedBody::Xml => {
-                for v in self.hidden_arguments(|t, l| t.vars.args.resolve(l)) {
+                for v in self.hidden_arguments(&self.vars.args) {
                     sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());
                 }
             }
@@ -419,10 +420,10 @@ impl Transaction<'_> {
         Cow::Owned(form)
     }
 
-    /// The arguments `resolve` gives whose name is hidden.
-    fn hidden_arguments(&self, resolve: impl Fn(&Self, &mut Vec<VariableValue>)) -> Vec<VariableValue> {
+    /// The arguments of `variable` whose name is hidden.
+    fn hidden_arguments(&self, variable: &MultiVariable) -> Vec<VariableValue> {
         let mut l = Vec::new();
-        resolve(self, &mut l);
+        variable.resolve(&mut l);
         l.retain(|v| self.outcome.sanitize.hides(Place::Argument, v.key()));
         l
     }

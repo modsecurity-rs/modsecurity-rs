@@ -7,9 +7,9 @@ use crate::audit_log::{AuditLog, AuditLogFormat, Parts};
 use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::json_writer::JsonGen;
-use crate::utils::string::{dash_if_empty, to_hex_if_needed};
 use crate::utils::system::{iso8601_utc, strftime_local};
 use crate::variables::variable_value::VariableValue;
+use modsecurity_codec::chars::to_hex_if_needed;
 
 /// The entry of `t` with `parts`, in the format of `audit`
 /// (`SecAuditLogFormat`): JSON, or else native with a new boundary.
@@ -405,4 +405,9 @@ fn json_entry(
 /// The path of a URI: what comes before its query string.
 fn limit_to_path(uri: &[u8]) -> &[u8] {
     uri.iter().position(|&b| b == b'?').map_or(uri, |end| &uri[..end])
+}
+
+/// `-` for a value that is missing or empty.
+fn dash_if_empty(s: Option<&[u8]>) -> &[u8] {
+    s.filter(|s| !s.is_empty()).unwrap_or(b"-")
 }

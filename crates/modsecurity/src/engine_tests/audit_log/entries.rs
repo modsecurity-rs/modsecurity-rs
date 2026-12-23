@@ -40,7 +40,7 @@ fn run(rules: &Rules, id: &str, f: impl FnOnce(&mut Transaction<'_>)) {
 fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> Rules {
     let mut rules = RulesBuilder::new();
     rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
-    let mut from = AuditLog::new();
+    let mut from = AuditLog::default();
     from.set_status(AuditLogStatus::On);
     from.set_parts("ABFHZ");
     configure(&mut from);
@@ -81,7 +81,7 @@ const NATIVE_ENTRY: &str = "---BOUNDARY---A--\n\
 
 #[test]
 fn relevance() {
-    let mut a = AuditLog::new();
+    let mut a = AuditLog::default();
     assert!(!a.is_relevant(500), "no SecAuditLogRelevantStatus");
     a.set_relevant_status("^(?:5|4(?!04))").unwrap();
     assert!(a.is_relevant(500));
@@ -197,7 +197,7 @@ fn check_parallel_entry(storage: &Path, id: &str, t: i64, mode: u32) -> String {
 
 fn check_index(index: &str, id: &str, file: &str) {
     let content = std::fs::read_to_string(file).unwrap();
-    let md5 = crate::utils::string::string_to_hex(&<md5::Md5 as md5::Digest>::digest(content.as_bytes()));
+    let md5 = modsecurity_codec::hex::encode(&<md5::Md5 as md5::Digest>::digest(content.as_bytes()));
     let line = std::fs::read_to_string(index).unwrap();
     let after_date = &line[line.find(']').unwrap() + 1..];
     assert!(line.starts_with("example.com 1.2.3.4 - ["), "{}", line);

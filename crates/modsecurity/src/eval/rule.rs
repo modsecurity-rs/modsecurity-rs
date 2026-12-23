@@ -158,7 +158,7 @@ impl<'r, 'a> RuleRun<'r, 'a> {
     /// of the intervention).
     fn keep(&mut self, message: RuleMessage<'a>) {
         if message.server_logged() && !message.is_disruptive {
-            self.t.server_log(&message);
+            self.t.ms.server_log(self.t.log_cb_data.as_deref(), &message, self.t);
         }
         self.t.outcome.rule_messages.push(message);
     }

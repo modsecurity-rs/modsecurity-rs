@@ -101,7 +101,9 @@ impl Transaction<'_> {
         use modsecurity_body::xml::{ParseXmlIntoArgs, Settings, Xml};
         let settings = Settings {
             external_entities: self.rules.properties.settings.xml_external_entity == Some(true),
-            into_args: self.ctl.parse_xml_into_args.unwrap_or(ParseXmlIntoArgs::Off),
+            into_args: (self.ctl.parse_xml_into_args)
+                .or(self.rules.properties.settings.parse_xml_into_args)
+                .unwrap_or(ParseXmlIntoArgs::Off),
         };
         let (xml, result) = self.read_request_body(|t, body| Xml::parse(t, settings, body));
         self.body.xml = Some(xml);
@@ -190,25 +192,15 @@ impl Transaction<'_> {
     /// [`Self::has_request_body_access`], said in the debug log: for the
     /// request body phase.
     pub(super) fn request_body_access(&self) -> bool {
-        if self.rules.properties.settings.request_body_access == Some(false) {
-            if self.ctl.request_body_access != Some(true) {
-                crate::ms_dbg!(self, 4, "Request body processing is disabled");
-                return false;
-            }
-            crate::ms_dbg!(
-                self,
-                4,
-                "Request body processing is disabled, but enabled to this transaction due to ctl:requestBodyAccess action"
-            );
-        } else if self.ctl.request_body_access == Some(false) {
-            crate::ms_dbg!(
-                self,
-                4,
-                "Request body processing is enabled, but disabled to this transaction due to ctl:requestBodyAccess action"
-            );
-            return false;
-        }
-        true
+        let access = self.has_request_body_access();
+        let said = match (self.rules.properties.settings.request_body_access == Some(false), access) {
+            (true, false) => "disabled",
+            (true, true) => "disabled, but enabled to this transaction due to ctl:requestBodyAccess action",
+            (false, false) => "enabled, but disabled to this transaction due to ctl:requestBodyAccess action",
+            (false, true) => return true,
+        };
+        crate::ms_dbg!(self, 4, "Request body processing is {said}");
+        access
     }
 
     /// Sets `FULL_REQUEST` and its length: the request line, an empty

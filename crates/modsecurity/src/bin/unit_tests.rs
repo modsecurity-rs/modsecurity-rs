@@ -14,10 +14,12 @@ mod json2bin;
 use common::*;
 use json2bin::json2bin;
 use modsecurity::internal::{
-    JsonValue, Rule, RuleAction, RuleActions, RuleKind, Transformation, evaluate_operator, instantiate_operator,
-    new_rule_message, operator_with_a_failing_detector, to_hex_if_needed, tx_value,
+    Rule, RuleAction, RuleActions, RuleKind, Transformation, evaluate_operator, instantiate_operator, new_rule_message,
+    operator_with_a_failing_detector,
 };
 use modsecurity::{ModSecurity, RulesBuilder, Transaction};
+use modsecurity_body::json::value::JsonValue;
+use modsecurity_codec::chars::to_hex_if_needed;
 
 const DEFAULT_TEST_PATH: &str = "test-cases/secrules-language-tests/operators";
 
@@ -80,7 +82,7 @@ fn eval_operator(t: &UnitTest, transaction: &mut Transaction<'_>) -> (bool, Vec<
     let rule = Rule::new(RuleActions { actions, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
     let mut rm = new_rule_message(&rule);
     let matched = evaluate_operator(&op, transaction, &rule, &t.input, &mut rm);
-    let captured = if t.capture { tx_value(transaction, b"0") } else { None };
+    let captured = if t.capture { transaction.tx_var(b"0") } else { None };
     (matched, captured.map(|tx0| tx0.to_vec()).unwrap_or_default())
 }
 

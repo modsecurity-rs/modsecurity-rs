@@ -212,8 +212,7 @@ struct EngineResources;
 
 impl Resources for EngineResources {
     fn find(&self, resource: &str, config: &str) -> ResourceLookup {
-        let lookup = crate::utils::system::find_resource(resource, config);
-        ResourceLookup { path: lookup.path, looked_at: lookup.looked_at }
+        crate::utils::system::find_resource(resource, config)
     }
 
     fn download(&self, url: &str) -> Result<Vec<u8>, String> {

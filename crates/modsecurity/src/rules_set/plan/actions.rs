@@ -5,7 +5,7 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use crate::actions::RuleAction;
+use crate::actions::{RuleAction, sanitize::Sanitize};
 use crate::rule::{Rule, Stage, stage};
 use crate::rules_set::RulesBuilder;
 
@@ -78,7 +78,7 @@ impl MatchActions {
 
     /// Whether they have a `sanitizeMatchedBytes`.
     pub(super) fn keeps_matched_bytes(&self) -> bool {
-        self.on_chain_match.iter().any(|a| matches!(&**a, RuleAction::Sanitize(s) if s.keeps_matched_bytes()))
+        self.on_chain_match.iter().any(|a| matches!(&**a, RuleAction::Sanitize(Sanitize::MatchedBytes { .. })))
     }
 }
 

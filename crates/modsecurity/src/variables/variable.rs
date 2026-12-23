@@ -104,8 +104,8 @@ impl Variable {
     }
 
     /// Resolves the variable for `t`, appending the values to `values`. `rule`
-    /// is the rule being evaluated, when there is one.
-    pub fn evaluate(&self, t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
+    /// is the rule being evaluated.
+    pub fn evaluate(&self, t: &Transaction<'_>, rule: &Rule, values: &mut Vec<VariableValue>) {
         let ke = &self.key_exclusion;
         match &self.source {
             Source::Single(get) => get(&t.vars).evaluate_into(values),
@@ -206,19 +206,4 @@ impl Targets {
         }
         variables
     }
-}
-
-/// The full names of `vars` joined by `|`.
-pub fn variables_to_string<'a, I>(vars: I) -> String
-where
-    I: IntoIterator<Item = &'a Variable>,
-{
-    let mut joined = String::new();
-    for v in vars {
-        if !joined.is_empty() {
-            joined.push('|');
-        }
-        joined.push_str(v.full_name());
-    }
-    joined
 }

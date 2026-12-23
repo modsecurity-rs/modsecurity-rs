@@ -2,14 +2,14 @@
 
 use crate::phases::Phase;
 use crate::rule::Rule;
-use crate::rules_set::Rules;
 use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Allow;
 
 /// Runs the rules of `phase`, honouring `allow`, `skip`, `skipAfter`,
 /// the rule removals and a disruptive intervention.
-pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, t: &mut Transaction<'a>) {
+pub(crate) fn run(phase: Phase, t: &mut Transaction<'_>) {
+    let rules = t.rules;
     crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
 
     let allowed = match t.eval.allow_type {

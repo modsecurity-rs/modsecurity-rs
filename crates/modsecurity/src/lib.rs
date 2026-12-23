@@ -87,8 +87,6 @@ pub mod internal {
     pub use crate::actions::transformation::Transformation;
     pub use crate::operators::operator::{Operator, instantiate as instantiate_operator};
     pub use crate::rule::{Rule, RuleActions, RuleKind};
-    pub use crate::utils::string::to_hex_if_needed;
-    pub use modsecurity_body::json::value::{JsonValue, parse_tree};
     /// Audit log encryption: the keys, and the entries' decryption
     /// (`modsec-audit-decrypt`).
     #[cfg(feature = "audit-log-encryption")]
@@ -97,7 +95,6 @@ pub mod internal {
             Cipher, Curve, PrivateKey, PublicKey, Sealed, decrypt_entry, open, seal,
         };
     }
-    pub use modsecurity_native::regex::Regex;
 
     use crate::{RuleMessage, Rules, RulesBuilder, Transaction};
 
@@ -129,11 +126,6 @@ pub mod internal {
     /// A rule message for `rule`, to evaluate an operator alone.
     pub fn new_rule_message(rule: &Rule) -> RuleMessage<'_> {
         RuleMessage::new(rule)
-    }
-
-    /// The value of `TX:key`.
-    pub fn tx_value<'t>(t: &'t Transaction<'_>, key: &[u8]) -> Option<&'t [u8]> {
-        t.collections.tx.get(key)
     }
 
     /// The path of `SecAuditLog`.

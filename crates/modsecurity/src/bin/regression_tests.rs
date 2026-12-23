@@ -18,8 +18,9 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use modsecurity::internal::{JsonValue, audit_log_path};
+use modsecurity::internal::audit_log_path;
 use modsecurity::{MODSECURITY_VERSION, ModSecurity, RulesBuilder, ServerLogEntry, ServerLogFormat, Transaction};
+use modsecurity_body::json::value::JsonValue;
 
 const DEFAULT_TEST_PATH: &str = "test-cases/regression";
 

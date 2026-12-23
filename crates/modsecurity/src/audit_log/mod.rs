@@ -25,26 +25,6 @@ pub enum AuditLogFormat {
     Native,
 }
 
-/// `SecAuditLogRelevantStatus`: the pattern and its regex, compiled once.
-#[derive(Debug, Clone)]
-struct RelevantStatus {
-    pattern: String,
-    re: Arc<Regex>,
-}
-
-impl RelevantStatus {
-    /// `None` for an empty pattern, which matches no status; an error
-    /// for a pattern that does not compile.
-    fn new(pattern: &str) -> Result<Option<Self>, String> {
-        if pattern.is_empty() {
-            return Ok(None);
-        }
-        let re = Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi)
-            .map_err(|_| format!("Invalid regular expression: {pattern}"))?;
-        Ok(Some(RelevantStatus { pattern: pattern.to_string(), re: Arc::new(re) }))
-    }
-}
-
 /// The value of a directive; an empty one is a directive that was not
 /// given.
 fn given(value: &str) -> Option<String> {
@@ -78,7 +58,7 @@ pub struct AuditLog {
     /// `SecAuditLogType` (serial when not set).
     audit_type: Option<AuditLogType>,
     /// `SecAuditLogRelevantStatus` (`None` when not set or empty).
-    relevant: Option<RelevantStatus>,
+    relevant: Option<Arc<Regex>>,
 
     /// The writer, with the files it opened. It has no reference to this
     /// `AuditLog`: the owner passes itself to every write.
@@ -98,11 +78,6 @@ impl AuditLog {
     const DEFAULT_FILE_PERMISSION: u32 = 0o640;
     const DEFAULT_DIRECTORY_PERMISSION: u32 = 0o750;
 
-    /// A configuration with nothing set.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     pub fn set_storage_dir_mode(&mut self, permission: u32) {
         self.directory_permission = Some(permission);
     }
@@ -116,9 +91,15 @@ impl AuditLog {
     }
 
     /// `SecAuditLogRelevantStatus`: fails when the pattern does not
-    /// compile.
-    pub fn set_relevant_status(&mut self, relevant_status: &str) -> Result<(), String> {
-        self.relevant = RelevantStatus::new(relevant_status)?;
+    /// compile. An empty pattern matches no status.
+    pub fn set_relevant_status(&mut self, pattern: &str) -> Result<(), String> {
+        self.relevant = match pattern {
+            "" => None,
+            _ => Some(Arc::new(
+                Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi)
+                    .map_err(|_| format!("Invalid regular expression: {pattern}"))?,
+            )),
+        };
         Ok(())
     }
 
@@ -256,7 +237,7 @@ impl AuditLog {
                 9,
                 "Return code `{}' is not interesting to audit logs, relevant code(s): `{}'.",
                 t.http.http_code_returned,
-                self.relevant.as_ref().map_or("", |r| r.pattern.as_str())
+                self.relevant.as_ref().map_or("", |r| r.pattern())
             );
             return false;
         }
@@ -269,7 +250,7 @@ impl AuditLog {
             Some(w) => {
                 if let Err(error) = w.write(self, t, parts) {
                     crate::ms_dbg!(t, 1, "Cannot save the audit log: {}", error);
-                    t.report_audit_log_failure(&error);
+                    t.ms.report_audit_log_failure(t.log_cb_data.as_deref(), &error);
                     return false;
                 }
             }
@@ -279,7 +260,7 @@ impl AuditLog {
     }
 
     pub fn is_relevant(&self, status: u16) -> bool {
-        self.relevant.as_ref().is_some_and(|r| r.re.is_match(status.to_string().as_bytes()))
+        self.relevant.as_ref().is_some_and(|r| r.is_match(status.to_string().as_bytes()))
     }
 
     pub fn set_ctl_audit_engine_active(&mut self) {
@@ -341,7 +322,7 @@ mod tests {
     fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> Rules {
         let mut rules = RulesBuilder::new();
         rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
-        let mut from = AuditLog::new();
+        let mut from = AuditLog::default();
         from.set_status(AuditLogStatus::On);
         from.set_parts("ABFHZ");
         configure(&mut from);
@@ -351,11 +332,11 @@ mod tests {
 
     #[test]
     fn permissions_and_merge() {
-        let mut a = AuditLog::new();
+        let mut a = AuditLog::default();
         assert_eq!(a.file_permission(), 0o640);
         assert_eq!(a.directory_permission(), 0o750);
 
-        let mut from = AuditLog::new();
+        let mut from = AuditLog::default();
         from.set_log("p1");
         from.set_prefix("pre");
         from.set_file_mode(0o600);
@@ -377,14 +358,14 @@ mod tests {
         assert!(!a.is_relevant(404));
 
         // What is not set, or is empty, does not override.
-        let mut empty = AuditLog::new();
+        let mut empty = AuditLog::default();
         empty.set_log("");
         a.merge(&empty).unwrap();
         assert_eq!(a.log(), "p1");
         assert_eq!(a.parts(), Parts::A | Parts::Z);
 
         // A serial writer needs a file it can open.
-        let mut from = AuditLog::new();
+        let mut from = AuditLog::default();
         from.set_status(AuditLogStatus::On);
         from.set_log("/nonexistent-dir/x/audit.log");
         assert_eq!(
@@ -395,8 +376,8 @@ mod tests {
 
         // ctl:auditEngine alone enables the writer.
         let d = temp_dir("ctl");
-        let mut a = AuditLog::new();
-        let mut from = AuditLog::new();
+        let mut a = AuditLog::default();
+        let mut from = AuditLog::default();
         from.set_ctl_audit_engine_active();
         from.set_log(&p(&d, "a.log"));
         a.merge(&from).unwrap();
@@ -442,7 +423,7 @@ mod tests {
         let w = Writer::Parallel { index: None };
         assert_eq!(w.write(&rules.properties.audit_log, &t, ABFHZ).unwrap_err(), "Log path is not valid.");
         // Not able to create the storage directory.
-        let mut a = AuditLog::new();
+        let mut a = AuditLog::default();
         a.set_status(AuditLogStatus::On);
         a.set_type(AuditLogType::Parallel);
         a.set_storage_dir("/nonexistent-dir/x");
@@ -461,7 +442,7 @@ mod tests {
     fn reinit_with_another_file() {
         let d = temp_dir("reinit");
         let (first, second) = (p(&d, "first.log"), p(&d, "second.log"));
-        let mut a = AuditLog::new();
+        let mut a = AuditLog::default();
         a.set_status(AuditLogStatus::On);
         a.set_log(&first);
         a.init().unwrap();
@@ -478,7 +459,7 @@ mod tests {
     fn writer_keeps_its_files_open() {
         let d = temp_dir("refcount");
         let log = p(&d, "a.log");
-        let mut a = AuditLog::new();
+        let mut a = AuditLog::default();
         a.set_status(AuditLogStatus::On);
         a.set_log(&log);
         a.init().unwrap();

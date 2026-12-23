@@ -118,8 +118,6 @@ pub(crate) struct HttpData {
     pub(crate) http_version: String,
     /// The raw URI that was requested.
     pub(crate) uri: Vec<u8>,
-    /// The decoded path of the URI, as `REQUEST_FILENAME` has it.
-    pub(crate) uri_no_query_string_decoded: Vec<u8>,
     pub(crate) request_body: Vec<u8>,
     pub(crate) response_body: Vec<u8>,
     /// Combined size of all arguments (`ARGS_COMBINED_SIZE`).
@@ -173,23 +171,16 @@ pub(crate) struct Outcome<'a> {
     /// Sticky flag set the first time a disruptive intervention is consumed
     /// through [`Transaction::intervention`].
     pub(crate) is_interrupted: bool,
-    /// The highest severity (the lowest number) of the rules that matched
-    /// so far, set by the `severity` action; see [`Outcome::highest_severity_value`].
-    pub(crate) highest_severity: Option<u8>,
+    /// `HIGHEST_SEVERITY`: the highest severity (the lowest number) of the
+    /// rules that matched so far, set by the `severity` action; 255, above
+    /// every severity (0 to 7), until one did.
+    pub(crate) highest_severity: u8,
     /// What the `sanitize*` actions hide in the audit log.
     pub(crate) sanitize: Sanitize,
     /// The ids of the rules whose scores were not set
     /// (`SecRemoveScoreById`, `...ByTag`, `ctl:removeScoreById`): the
     /// `score_removals` of the JSON audit log.
     pub(crate) removed_scores: std::collections::BTreeSet<crate::rule::Id>,
-}
-
-impl Outcome<'_> {
-    /// `HIGHEST_SEVERITY`: 255, above every severity (0 to 7), until a
-    /// rule with a severity matched.
-    pub(crate) fn highest_severity_value(&self) -> u8 {
-        self.highest_severity.unwrap_or(u8::MAX)
-    }
 }
 
 pub struct Transaction<'a> {
@@ -294,7 +285,6 @@ impl<'a> Transaction<'a> {
                 request_host_name: String::new(),
                 http_version: String::new(),
                 uri: Vec::new(),
-                uri_no_query_string_decoded: Vec::new(),
                 request_body: Vec::new(),
                 response_body: Vec::new(),
                 args_combined_size: 0,
@@ -317,14 +307,14 @@ impl<'a> Transaction<'a> {
                 request_over_limit: false,
                 response_over_limit: false,
             },
-            ctl: CtlOverrides::new(rules),
+            ctl: CtlOverrides::default(),
             eval: EvalState::default(),
             challenge: Default::default(),
             outcome: Outcome {
                 rule_messages: Vec::new(),
                 intervention: PendingIntervention::default(),
                 is_interrupted: false,
-                highest_severity: None,
+                highest_severity: u8::MAX,
                 sanitize: Sanitize::default(),
                 removed_scores: std::collections::BTreeSet::new(),
             },
@@ -339,7 +329,7 @@ impl<'a> Transaction<'a> {
 
     /// Runs the rules of `phase`.
     fn evaluate_phase(&mut self, phase: Phase) {
-        crate::eval::run_phase(self.rules, phase, self);
+        crate::eval::run_phase(phase, self);
     }
 
     /// The body of the request or of the response as kept so far.
@@ -474,12 +464,6 @@ impl<'a> Transaction<'a> {
         Some(it)
     }
 
-    /// Tells the server log that this transaction is not in the audit log
-    /// (see [`ModSecurity::report_audit_log_failure`]).
-    pub(crate) fn report_audit_log_failure(&self, error: &str) {
-        self.ms.report_audit_log_failure(self.log_cb_data.as_deref(), error);
-    }
-
     /// What a persistent collection answered. When its storage failed,
     /// that is written to the debug log and the server log (see
     /// [`ModSecurity::report_storage_failure`]), and the answer is the
@@ -490,11 +474,6 @@ impl<'a> Transaction<'a> {
             self.ms.report_storage_failure(self.log_cb_data.as_deref(), &error);
             T::default()
         })
-    }
-
-    /// Sends a rule message to the server log callback.
-    pub(crate) fn server_log(&self, rm: &RuleMessage<'_>) {
-        self.ms.server_log(self.log_cb_data.as_deref(), rm, self);
     }
 
     /// The rule engine state: this transaction's `ctl:ruleEngine`, else

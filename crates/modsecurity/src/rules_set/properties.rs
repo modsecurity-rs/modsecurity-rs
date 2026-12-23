@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::audit_log::AuditLog;
-use crate::debug_log::{DebugLog, Logger};
+use crate::debug_log::Logger;
 use crate::phases::NUMBER_OF_PHASES;
 use crate::rules_set::exceptions::RulesExceptions;
 use crate::utils::system::io_reason;
@@ -238,6 +238,7 @@ settings! {
     challenge_difficulty: u8,
 }
 
+#[derive(Default)]
 pub struct RulesSetProperties {
     /// The single valued settings.
     pub settings: Settings,
@@ -254,36 +255,7 @@ pub struct RulesSetProperties {
     pub unicode_map: Option<ConfigUnicodeMap>,
 }
 
-impl Default for RulesSetProperties {
-    fn default() -> Self {
-        Self::with_logger(Logger::default())
-    }
-}
-
 impl RulesSetProperties {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Empty properties that write the debug log to `debug_log`.
-    pub fn with_debug_log(debug_log: Box<dyn DebugLog>) -> Self {
-        Self::with_logger(Logger::custom(debug_log))
-    }
-
-    fn with_logger(debug_log: Logger) -> Self {
-        RulesSetProperties {
-            settings: Settings::default(),
-            audit_log: AuditLog::new(),
-            debug_log,
-            remote_rules_action_on_failed: None,
-            exceptions: RulesExceptions::new(),
-            components: Vec::new(),
-            response_body_mime_types: None,
-            default_actions: Default::default(),
-            unicode_map: None,
-        }
-    }
-
     /// `SecWebAppId` (empty when not set).
     pub fn web_app_id(&self) -> &[u8] {
         self.settings.web_app_id.as_deref().unwrap_or_default().as_bytes()
@@ -395,8 +367,8 @@ mod tests {
 
     #[test]
     fn merge_keeps_values_set_in_to() {
-        let mut from = RulesSetProperties::new();
-        let mut to = RulesSetProperties::new();
+        let mut from = RulesSetProperties::default();
+        let mut to = RulesSetProperties::default();
         from.settings.rule_engine = Some(RuleEngine::Enabled);
         from.settings.request_body_limit = Some(10);
         from.settings.web_app_id = Some("a".into());
@@ -405,7 +377,7 @@ mod tests {
         assert_eq!(to.settings.rule_engine, Some(RuleEngine::Enabled));
         assert_eq!(to.settings.request_body_limit, Some(20));
         assert_eq!(to.web_app_id(), b"a");
-        assert_eq!(RulesSetProperties::new().web_app_id(), b"");
+        assert_eq!(RulesSetProperties::default().web_app_id(), b"");
 
         // `SecCollectionTimeout`: an hour when no configuration sets it,
         // and 0 is no timeout.
@@ -424,9 +396,11 @@ mod tests {
         assert_eq!(all.request_body_limit, Some(10));
         // `SecRemoteRulesFailAction` is not one of them: it is not merged,
         // and the value of `to` stays.
-        let mut from = RulesSetProperties::new();
-        from.remote_rules_action_on_failed = Some(OnFailedRemoteRulesAction::Warn);
-        let mut to = RulesSetProperties::new();
+        let from = RulesSetProperties {
+            remote_rules_action_on_failed: Some(OnFailedRemoteRulesAction::Warn),
+            ..Default::default()
+        };
+        let mut to = RulesSetProperties::default();
         to.merge(&from).unwrap();
         assert!(to.remote_rules_action_on_failed.is_none());
     }

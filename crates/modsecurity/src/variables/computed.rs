@@ -71,7 +71,7 @@ impl Computed {
                 "{:0>2}{:0>2}{:0>2}{:0>2}",
                 MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM
             ),
-            Computed::HighestSeverity => t.outcome.highest_severity_value().to_string(),
+            Computed::HighestSeverity => t.outcome.highest_severity.to_string(),
             Computed::RemoteUser => {
                 // At the place of the header it is decoded from.
                 if let Some((header, user)) = remote_user(t) {

@@ -19,73 +19,43 @@
 
 use crate::transaction::{Extent, Place, Transaction};
 
-/// What a `sanitize*` action hides.
+/// A `sanitize*` action: what it hides.
 #[derive(Debug)]
-enum Hides {
-    /// The values named `name` at a place.
-    Named(Place, Vec<u8>),
-    /// The variables the rule matched.
-    Matched,
-    /// What the rule matched in them, but the first `keep_start` and the
-    /// last `keep_end` bytes of it.
-    MatchedBytes { keep_start: usize, keep_end: usize },
-}
-
-#[derive(Debug)]
-pub struct Sanitize {
-    name: &'static str,
-    hides: Hides,
-}
-
-impl Sanitize {
-    /// `sanitizeArg:name`.
-    pub(crate) fn argument(name: &str) -> Self {
-        Self::named("sanitizeArg", Place::Argument, name)
-    }
-
+pub enum Sanitize {
+    /// `sanitizeArg:name`: the arguments `name`.
+    Arg(Vec<u8>),
     /// `sanitizeRequestHeader:name`.
-    pub(crate) fn request_header(name: &str) -> Self {
-        Self::named("sanitizeRequestHeader", Place::RequestHeader, name)
-    }
-
+    RequestHeader(Vec<u8>),
     /// `sanitizeResponseHeader:name`.
-    pub(crate) fn response_header(name: &str) -> Self {
-        Self::named("sanitizeResponseHeader", Place::ResponseHeader, name)
-    }
-
-    fn named(action: &'static str, place: Place, name: &str) -> Self {
-        Sanitize { name: action, hides: Hides::Named(place, name.as_bytes().to_vec()) }
-    }
-
-    /// `sanitizeMatched`.
-    pub(crate) fn matched() -> Self {
-        Sanitize { name: "sanitizeMatched", hides: Hides::Matched }
-    }
-
-    /// `sanitizeMatchedBytes` (nothing kept) or
-    /// `sanitizeMatchedBytes:start/end`.
-    pub(crate) fn matched_bytes(keep_start: usize, keep_end: usize) -> Self {
-        Sanitize { name: "sanitizeMatchedBytes", hides: Hides::MatchedBytes { keep_start, keep_end } }
-    }
-
-    /// Whether the rules of its chain must keep what their operators match.
-    pub(crate) fn keeps_matched_bytes(&self) -> bool {
-        matches!(self.hides, Hides::MatchedBytes { .. })
-    }
+    ResponseHeader(Vec<u8>),
+    /// `sanitizeMatched`: the variables the rule matched.
+    Matched,
+    /// `sanitizeMatchedBytes[:start/end]`: what the rule matched in them,
+    /// but the first `keep_start` and the last `keep_end` bytes of it
+    /// (nothing is kept when they are not given).
+    MatchedBytes { keep_start: usize, keep_end: usize },
 }
 
 impl Sanitize {
     /// The name of the action.
     pub(crate) fn name(&self) -> &'static str {
-        self.name
+        match self {
+            Sanitize::Arg(_) => "sanitizeArg",
+            Sanitize::RequestHeader(_) => "sanitizeRequestHeader",
+            Sanitize::ResponseHeader(_) => "sanitizeResponseHeader",
+            Sanitize::Matched => "sanitizeMatched",
+            Sanitize::MatchedBytes { .. } => "sanitizeMatchedBytes",
+        }
     }
 
     /// Runs it for a rule that matched in `t`.
     pub(crate) fn run(&self, t: &mut Transaction<'_>) {
-        let Hides::Named(place, name) = &self.hides else {
-            return self.hide_matched(t);
-        };
-        hide(t, *place, name, Extent::Whole);
+        match self {
+            Sanitize::Arg(name) => hide(t, Place::Argument, name, Extent::Whole),
+            Sanitize::RequestHeader(name) => hide(t, Place::RequestHeader, name, Extent::Whole),
+            Sanitize::ResponseHeader(name) => hide(t, Place::ResponseHeader, name, Extent::Whole),
+            Sanitize::Matched | Sanitize::MatchedBytes { .. } => self.hide_matched(t),
+        }
     }
 
     /// Hides the variables the rule (with the rules of its chain) matched,
@@ -97,10 +67,10 @@ impl Sanitize {
             let (collection, name) = key.split_at(key.iter().position(|&c| c == b':').unwrap_or(key.len()));
             let name = name.get(1..).unwrap_or_default();
             let Some(place) = Place::of_collection(collection) else {
-                crate::ms_dbg!(t, 4, "{}: the audit log cannot hide {}", self.name, String::from_utf8_lossy(&key));
+                crate::ms_dbg!(t, 4, "{}: the audit log cannot hide {}", self.name(), String::from_utf8_lossy(&key));
                 continue;
             };
-            let Hides::MatchedBytes { keep_start, keep_end } = self.hides else {
+            let &Sanitize::MatchedBytes { keep_start, keep_end } = self else {
                 hide(t, place, name, Extent::Whole);
                 t.outcome.sanitize.hide_in_messages(&value);
                 continue;

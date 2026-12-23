@@ -8,7 +8,7 @@ pub mod phases;
 pub mod plan;
 pub mod properties;
 
-use crate::debug_log::DebugLog;
+use crate::debug_log::{DebugLog, Logger};
 use crate::parser::driver::{Driver, Res, download_rules};
 use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::Plan;
@@ -70,18 +70,20 @@ impl Default for RulesBuilder {
 
 impl RulesBuilder {
     pub fn new() -> Self {
-        Self::with_properties(RulesSetProperties::new())
+        // Before the server forks: its processes share the key.
+        crate::challenge::make_process_key();
+        RulesBuilder {
+            properties: RulesSetProperties::default(),
+            by_phase: RulesByPhase::default(),
+            errors: String::new(),
+        }
     }
 
     /// An empty configuration that writes its debug log to `custom_log`.
     pub fn with_debug_log(custom_log: Box<dyn DebugLog>) -> Self {
-        Self::with_properties(RulesSetProperties::with_debug_log(custom_log))
-    }
-
-    fn with_properties(properties: RulesSetProperties) -> Self {
-        // Before the server forks: its processes share the key.
-        crate::challenge::make_process_key();
-        RulesBuilder { properties, by_phase: RulesByPhase::default(), errors: String::new() }
+        let mut rules = Self::new();
+        rules.properties.debug_log = Logger::custom(custom_log);
+        rules
     }
 
     /// The error of a failed load or merge: all the errors collected so

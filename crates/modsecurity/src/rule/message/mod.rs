@@ -25,9 +25,9 @@ use std::io::Write;
 use crate::operators::operator::Operator;
 use crate::rule::Rule;
 use crate::transaction::Transaction;
-use crate::utils::string::limit_to;
 use crate::variables::variable_origin::VariableOrigin;
 use crate::variables::variable_value::VariableValue;
+use modsecurity_codec::chars::limit_to;
 
 /// A match of a rule's operator: what the match message is made of. Most
 /// matches are never logged, so the text is only built on demand.
@@ -438,7 +438,7 @@ mod tests {
             assert_eq!(rm.reference_len(), whole.len());
             assert_eq!(rm.reference(), &whole[..whole.len().min(REFERENCE_KEPT)]);
             for shown in [REFERENCE_SHOWN, REFERENCE_KEPT] {
-                assert_eq!(rm.logged_reference(shown), crate::utils::string::limit_to(shown, &whole));
+                assert_eq!(rm.logged_reference(shown), modsecurity_codec::chars::limit_to(shown, &whole));
             }
         }
     }

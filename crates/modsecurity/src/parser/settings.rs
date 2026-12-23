@@ -15,26 +15,17 @@ use crate::rules_set::properties::{
     BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction,
     RulesSetProperties, parse_config_number, parse_octal_mode, parse_xml_into_args,
 };
-use crate::utils::string::parse_digits;
 use crate::utils::system::{expand_env, find_resource, io_reason};
 use modsecurity_operators::geo_lookup;
 use std::ops::RangeInclusive;
 use std::path::Path;
 
-type Apply = Box<dyn Fn(&mut Builder<'_>, &str) -> Res<()>>;
-
 /// What a directive does with its value.
-enum Effect {
-    Apply(Apply),
-    /// Accepted and ignored (`SecTmpDir`, `SecStatusEngine`, ...).
-    Ignored,
-    /// Rejected with this message (once its value is well formed).
-    Unsupported(&'static str),
-}
+type Effect = Box<dyn Fn(&mut Builder<'_>, &str) -> Res<()>>;
 
 /// A directive with a value (or a word).
 fn value(apply: impl Fn(&mut Builder<'_>, &str) -> Res<()> + 'static) -> Option<Effect> {
-    Some(Effect::Apply(Box::new(apply)))
+    Some(Box::new(apply))
 }
 
 /// A choice of words, each with the value it stands for: `set` stores the
@@ -112,12 +103,14 @@ fn ids(name: &'static str, set: fn(&mut RulesSetProperties, Vec<RangeInclusive<I
     })
 }
 
+/// Accepted and ignored (`SecTmpDir`, `SecStatusEngine`, ...).
 fn ignored() -> Option<Effect> {
-    Some(Effect::Ignored)
+    value(|_, _| Ok(()))
 }
 
+/// Rejected with this message (once its value is well formed).
 fn unsupported(message: &'static str) -> Option<Effect> {
-    Some(Effect::Unsupported(message))
+    value(move |b, _| b.fail(message))
 }
 
 const BODY_LIMIT_ACTIONS: &[(&str, BodyLimitAction)] =
@@ -277,8 +270,7 @@ fn effect(name: &str) -> Option<Effect> {
 
         // --- Rules -------------------------------------------------------
         "SecMarker" => value(|b, v| {
-            let file = b.file_name();
-            b.driver.add_sec_marker(v, &file, b.line);
+            b.driver.add_sec_marker(v, b.file, b.line);
             Ok(())
         }),
         "SecRuleRemoveById" => ids("SecRuleRemoveById", |p, ids| p.exceptions.remove_by_id(ids)),
@@ -338,11 +330,8 @@ fn effect(name: &str) -> Option<Effect> {
 impl Builder<'_> {
     /// Applies the setting directive `name` with its value.
     pub(super) fn setting(&mut self, name: &str, value: &str) -> Res<()> {
-        match effect(name).expect("every directive of the parser has an effect") {
-            Effect::Apply(apply) => apply(self, value),
-            Effect::Ignored => Ok(()),
-            Effect::Unsupported(message) => self.fail(message),
-        }
+        let apply = effect(name).expect("every directive of the parser has an effect");
+        apply(self, value)
     }
 
     /// `SecGeoLookupDb <file>`
@@ -350,7 +339,7 @@ impl Builder<'_> {
         if let Some(error) = geo_lookup::UNAVAILABLE {
             return self.fail(error);
         }
-        let lookup = find_resource(v, &self.file_name());
+        let lookup = find_resource(v, self.file);
         let Some(file) = lookup.path else {
             return self.fail(&format!("Failed to load locate the GeoDB file from: {} {}", v, lookup.looked_at));
         };
@@ -366,7 +355,7 @@ impl Builder<'_> {
     /// The file `name` of the directive, looked for as the ones of the
     /// configuration are; fails when it is not found.
     fn resource(&mut self, name: &str) -> Res<String> {
-        let lookup = find_resource(name, &self.file_name());
+        let lookup = find_resource(name, self.file);
         match lookup.path {
             Some(file) => Ok(file),
             None => self.fail_to_open(name, &lookup.looked_at),
@@ -452,7 +441,7 @@ impl Builder<'_> {
             return self
                 .fail(&format!("Failed to process unicode map, last parameter is expected to be a number: {} ", last));
         };
-        let lookup = find_resource(f, &self.file_name());
+        let lookup = find_resource(f, self.file);
         let Some(file) = lookup.path else {
             return self.fail(&format!("Failed to locate the unicode map file from: {} {}", f, lookup.looked_at));
         };
@@ -467,8 +456,7 @@ impl Builder<'_> {
 
     /// `Include <path>`: loads each file the (glob) path names, in place.
     fn include(&mut self, file: &str) -> Res<()> {
-        let current = self.file_name();
-        let lookup = find_resource(file, &current);
+        let lookup = find_resource(file, self.file);
         let Some(fi) = lookup.path else {
             return self.fail_to_open(file, &lookup.looked_at);
         };
@@ -504,12 +492,18 @@ impl Builder<'_> {
                 _ => return Ok(()),
             },
         };
-        let idx = self.driver.add_filename(url.to_string());
-        load(self.driver, &rules, idx)
+        load(self.driver, &rules, url)
     }
 }
 
 /// The syntax crate's table of setting directives, and the effects here.
+/// The number written as `text` in decimal digits only (no sign, no white
+/// space), when it fits `T`: how the numbers of a configuration are read.
+fn parse_digits<T: std::str::FromStr>(text: &str) -> Option<T> {
+    let digits = !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
+    text.parse().ok().filter(|_| digits)
+}
+
 #[cfg(test)]
 mod table_tests {
     use super::effect;

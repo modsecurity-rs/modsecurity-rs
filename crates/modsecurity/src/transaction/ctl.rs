@@ -6,19 +6,19 @@ use std::ops::RangeInclusive;
 use super::{BodyProcessor, Transaction};
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::rule::{Id, Rule};
-use crate::rules_set::Rules;
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine, parse_xml_into_args};
 use modsecurity_collections::key_exclusions::same_name;
 use modsecurity_seclang::{Ctl, values};
 
 /// The settings rules changed for this transaction with `ctl:` (`None`:
 /// the rule set's value applies), and the removals they asked for.
+#[derive(Default)]
 pub(crate) struct CtlOverrides {
     /// `ctl:ruleEngine`.
     pub(crate) rule_engine: Option<RuleEngine>,
     /// `ctl:requestBodyAccess`.
     pub(crate) request_body_access: Option<bool>,
-    /// `ctl:parseXmlIntoArgs` (starts as the rule set's value).
+    /// `ctl:parseXmlIntoArgs`.
     pub(crate) parse_xml_into_args: Option<ParseXmlIntoArgs>,
     /// `ctl:auditEngine`.
     pub(crate) audit_engine: Option<AuditLogStatus>,
@@ -37,22 +37,6 @@ pub(crate) struct CtlOverrides {
 }
 
 impl CtlOverrides {
-    /// Nothing changed yet.
-    pub(crate) fn new(rules: &Rules) -> Self {
-        CtlOverrides {
-            rule_engine: None,
-            request_body_access: None,
-            parse_xml_into_args: rules.properties.settings.parse_xml_into_args,
-            audit_engine: None,
-            audit_log_modifier: Vec::new(),
-            rule_remove_by_id: Vec::new(),
-            rule_remove_by_tag: Vec::new(),
-            rule_remove_target_by_tag: Vec::new(),
-            rule_remove_target_by_id: Vec::new(),
-            score_remove_by_id: Vec::new(),
-        }
-    }
-
     /// Whether `ctl:ruleRemoveById` removed the rule with this id.
     pub(crate) fn removes_rule_id(&self, id: Option<Id>) -> bool {
         id.is_some_and(|id| self.rule_remove_by_id.iter().any(|ids| ids.contains(&id)))

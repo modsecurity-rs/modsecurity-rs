@@ -18,16 +18,16 @@ fn variable(name: &str, key: &str) -> Variable {
 fn literal_fragments_preserve_bytes_and_can_be_borrowed() {
     let mut string = RunTimeString::new();
     assert_eq!(*string.text(), *b"");
-    string.append_text("a");
+    string.append_bytes(b"a");
     string.append_bytes(b"\0\xff");
-    string.append_text("");
-    string.append_text("z");
+    string.append_bytes(b"");
+    string.append_bytes(b"z");
     assert!(!string.contains_macro());
     assert!(matches!(string.text(), Cow::Borrowed(b"a\0\xffz")));
     let (ms, rules) = (ModSecurity::new(), RulesBuilder::new());
     let rules = rules.build();
     let transaction = Transaction::new(&ms, &rules, None);
-    assert!(matches!(string.expand(&transaction), Cow::Borrowed(b"a\0\xffz")));
+    assert!(matches!(string.expand_in_rule(&transaction, &test_support::rule()), Cow::Borrowed(b"a\0\xffz")));
 }
 
 #[test]
@@ -42,11 +42,11 @@ fn interpolation_keeps_first_value_missing_values_and_literal_order() {
     let mut string = RunTimeString::from_text("[");
     string.append_var(variable("ARGS", "key"));
     string.append_var(variable("ARGS", "missing"));
-    string.append_text("]");
+    string.append_bytes(b"]");
     string.append_bytes(b"\xff");
     assert!(string.contains_macro());
     assert_eq!(*string.text(), *b"[]\xff");
-    assert_eq!(*string.expand(&transaction), *b"[second]\xff");
+    assert_eq!(*string.expand_in_rule(&transaction, &test_support::rule()), *b"[second]\xff");
 
     let mut only_variable = RunTimeString::new();
     only_variable.append_var(variable("ARGS", "missing"));
@@ -76,5 +76,5 @@ fn rule_macros_receive_every_kind_of_rule() {
     let phase = rules.by_phase.for_phase(Phase::RequestHeaders);
     assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"10");
     assert_eq!(*string.expand_in_rule(&transaction, phase[1].as_rule().unwrap()), *b"20");
-    assert_eq!(*string.expand(&transaction), *b"");
+    assert_eq!(*string.expand_in_rule(&transaction, &test_support::rule()), *b"");
 }

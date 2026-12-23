@@ -19,7 +19,7 @@ use crate::audit_log::AuditLogStatus;
 use crate::collection::Persistent;
 use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
-use crate::parser::driver::{Driver, Failed, Position, Res};
+use crate::parser::driver::{Driver, Failed, Res};
 use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, Rules, Target, VarRef, json, values};
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
@@ -29,10 +29,9 @@ use crate::run_time_string::RunTimeString;
 use crate::variables::new_variable;
 use crate::variables::variable::{Targets, Variable};
 
-/// Loads the configuration `data`, read from the file `file` (an index in
-/// the driver's file names): each statement is applied before the next is
-/// read.
-pub(crate) fn load(driver: &mut Driver, data: &[u8], file: usize) -> Res<()> {
+/// Loads the configuration `data`, read from the file named `file`: each
+/// statement is applied before the next is read.
+pub(crate) fn load(driver: &mut Driver, data: &[u8], file: &str) -> Res<()> {
     let source = syntax::Source::new(data);
     for statement in syntax::statements(&source) {
         apply(driver, file, &source, statement)?;
@@ -42,7 +41,7 @@ pub(crate) fn load(driver: &mut Driver, data: &[u8], file: usize) -> Res<()> {
 
 /// Loads the configuration in JSON `data`, read from the file `file`, as
 /// [`load`] does.
-pub(crate) fn load_json(driver: &mut Driver, data: &[u8], file: usize) -> Res<()> {
+pub(crate) fn load_json(driver: &mut Driver, data: &[u8], file: &str) -> Res<()> {
     let source = syntax::Source::new(data);
     for directive in json::directives(&source) {
         // A rule starts a chain of its own, whatever came before it.
@@ -69,26 +68,29 @@ pub(crate) fn is_json(path: &std::path::Path) -> bool {
 /// parser gives in its place.
 fn apply(
     driver: &mut Driver,
-    file: usize,
+    file: &str,
     source: &syntax::Source<'_>,
     statement: Result<syntax::Statement<'_>, syntax::SyntaxError>,
 ) -> Res<()> {
-    let position = |at: usize| {
-        let syntax::Position { line, column } = source.position(at);
-        Position { file, line, column }
-    };
     match statement {
         Ok(syntax::Statement { directive, span, place }) => {
             // The line of the keyword.
-            let line = position(span.start).line;
-            let mut b = Builder { driver, file, position: &position, line, at: span.start, place };
+            let line = source.position(span.start).line;
+            let mut b = Builder { driver, file, source, line, at: span.start, place };
             b.directive(directive)
         }
         Err(e) => {
             let message = syntax_error_message(source.bytes(), &e);
-            Err(Failed(driver.error_at(position(e.span.start), &message, "")))
+            Err(Failed(error_at(file, source.position(e.span.start), &message, "")))
         }
     }
+}
+
+/// The text of an error at `at` of the file named `file`: where it is, the
+/// message `m` (with a space after it) and its context `c`.
+fn error_at(file: &str, at: syntax::Position, m: &str, c: &str) -> String {
+    let space = if m.is_empty() { "" } else { " " };
+    format!("Rules error. File: {file}. Line: {}. Column: {}. {m}{space}{c}", at.line, at.column)
 }
 
 /// The message of a syntax error in the configuration `data`, in the
@@ -108,9 +110,9 @@ fn syntax_error_message(data: &[u8], e: &syntax::SyntaxError) -> String {
 /// Applies one statement.
 pub(super) struct Builder<'d> {
     pub(super) driver: &'d mut Driver,
-    file: usize,
-    /// Where an offset of the file is.
-    position: &'d dyn Fn(usize) -> Position,
+    /// The name of the file of the statement, and its text.
+    pub(super) file: &'d str,
+    source: &'d syntax::Source<'d>,
     /// The line of the directive keyword.
     pub(super) line: usize,
     /// Where errors are reported: the directive, or the part of it being
@@ -124,19 +126,15 @@ pub(super) struct Builder<'d> {
 impl Builder<'_> {
     /// Fails with `msg`, at the directive or the part of it being built.
     pub(super) fn fail<T>(&mut self, msg: &str) -> Res<T> {
-        let at = (self.position)(self.at);
-        Err(Failed(self.driver.error_at(at, &format!("{}{msg}", self.place), "")))
+        let at = self.source.position(self.at);
+        Err(Failed(error_at(self.file, at, &format!("{}{msg}", self.place), "")))
     }
 
     /// Fails because the file `name` of the directive could not be opened.
     pub(super) fn fail_to_open<T>(&mut self, name: &str, looked_at: &str) -> Res<T> {
-        let at = (self.position)(self.at);
+        let at = self.source.position(self.at);
         let context = format!("{}{name}: Not able to open file. {looked_at}", self.place);
-        Err(Failed(self.driver.error_at(at, "", &context)))
-    }
-
-    pub(super) fn file_name(&self) -> String {
-        self.driver.filename(self.file).to_string()
+        Err(Failed(error_at(self.file, at, "", &context)))
     }
 
     /// Fails with the message of `result`, when it is one.
@@ -190,7 +188,7 @@ impl Builder<'_> {
         let directive = self.at;
         let actions = self.actions(actions)?;
         self.at = directive;
-        let rule = Rule::new(actions, self.driver.filename(self.file), self.line, kind);
+        let rule = Rule::new(actions, self.file, self.line, kind);
         self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
         Ok(rule)
     }
@@ -230,7 +228,7 @@ impl Builder<'_> {
 
     fn operator(&mut self, o: syntax::Operator<'_>) -> Res<RuleOperator> {
         let param = self.run_time_string(o.param)?;
-        let operator = operator::build(o.name, &param, &self.file_name());
+        let operator = operator::build(o.name, &param, self.file);
         Ok(RuleOperator::new(self.check(operator)?, param, o.negated))
     }
 
@@ -284,12 +282,16 @@ impl Builder<'_> {
             ActionKind::Msg(msg) => to.add(RuleAction::Msg(self.run_time_string(msg)?)),
             ActionKind::Severity(severity) => to.add(RuleAction::Severity(severity)),
             ActionKind::Tag(tag) => to.add(RuleAction::Tag(self.run_time_string(tag)?)),
-            ActionKind::SanitizeArg(name) => to.add(RuleAction::Sanitize(Sanitize::argument(&name))),
-            ActionKind::SanitizeRequestHeader(name) => to.add(RuleAction::Sanitize(Sanitize::request_header(&name))),
-            ActionKind::SanitizeResponseHeader(name) => to.add(RuleAction::Sanitize(Sanitize::response_header(&name))),
-            ActionKind::SanitizeMatched => to.add(RuleAction::Sanitize(Sanitize::matched())),
+            ActionKind::SanitizeArg(name) => to.add(RuleAction::Sanitize(Sanitize::Arg(name.into_bytes()))),
+            ActionKind::SanitizeRequestHeader(name) => {
+                to.add(RuleAction::Sanitize(Sanitize::RequestHeader(name.into_bytes())))
+            }
+            ActionKind::SanitizeResponseHeader(name) => {
+                to.add(RuleAction::Sanitize(Sanitize::ResponseHeader(name.into_bytes())))
+            }
+            ActionKind::SanitizeMatched => to.add(RuleAction::Sanitize(Sanitize::Matched)),
             ActionKind::SanitizeMatchedBytes { keep_start, keep_end } => {
-                to.add(RuleAction::Sanitize(Sanitize::matched_bytes(keep_start, keep_end)))
+                to.add(RuleAction::Sanitize(Sanitize::MatchedBytes { keep_start, keep_end }))
             }
 
             ActionKind::Capture => to.add(RuleAction::Capture),

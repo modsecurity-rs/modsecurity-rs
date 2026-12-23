@@ -11,9 +11,9 @@ use crate::actions::transformation::Transformation;
 use crate::rule::LogPoint;
 use crate::rule::message::Matched;
 use crate::rule::sec_rule::SecRule;
-use crate::utils::string::{limit_to, to_hex_limited};
-use crate::variables::variable::{Variable, variables_to_string};
+use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
+use modsecurity_codec::chars::{limit_to, to_hex_limited};
 
 /// The kinds of bytes of the value `v`. They are kept with it: hundreds of
 /// rules look at a value of the request.
@@ -69,7 +69,7 @@ impl<'a> RuleRun<'_, 'a> {
     /// transaction excludes (`ARGS:name`); whether one matched.
     fn inspect_target(&mut self, sec_rule: &'a SecRule, variable: &Variable) -> bool {
         let mut values = std::mem::take(&mut self.t.eval.values);
-        variable.evaluate(self.t, Some(self.rule), &mut values);
+        variable.evaluate(self.t, self.rule, &mut values);
         let mut matched = false;
         // The debug log has a line for every value at level 9.
         let skips_plain = self.link.skips_plain && !self.t.debug_enabled(9);
@@ -195,7 +195,7 @@ impl<'a> RuleRun<'_, 'a> {
     fn log_operator(&self, sec_rule: &SecRule) {
         let (t, rule) = (&*self.t, self.rule);
         // Only needed for the debug log, so it is built on demand.
-        let vars_str = || variables_to_string(&sec_rule.variables);
+        let vars_str = || sec_rule.variables.iter().map(Variable::full_name).collect::<Vec<_>>().join("|");
         if let Some(s) = &sec_rule.operator.param {
             if crate::DebugSink::debug_enabled(t, 4) {
                 // `"expanded"`, and `Was: "as written"` after it for a

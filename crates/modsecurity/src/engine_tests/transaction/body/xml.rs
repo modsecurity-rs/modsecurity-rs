@@ -26,7 +26,7 @@ fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<Strin
     let rule = Rule::new(RuleActions { actions, ..Default::default() }, "test.conf", 1, RuleKind::SecAction);
     let v = variable("XML", Selector::Key(expr.to_string()));
     let mut l: Vec<VariableValue> = Vec::new();
-    v.evaluate(t, Some(&rule), &mut l);
+    v.evaluate(t, &rule, &mut l);
     l.iter()
         .map(|v| {
             assert_eq!(v.key(), format!("XML:{}", expr).as_bytes());
@@ -54,7 +54,7 @@ fn document_and_xpath() {
 
     // XML (no element) is the whole tree, keyed by its empty name.
     let mut l = Vec::new();
-    variable("XML", Selector::All).evaluate(&t, None, &mut l);
+    variable("XML", Selector::All).evaluate(&t, &crate::test_support::rule(), &mut l);
     assert_eq!(l[0].key(), b"");
     assert_eq!(l[0].value(), b"[XML document tree]");
 }

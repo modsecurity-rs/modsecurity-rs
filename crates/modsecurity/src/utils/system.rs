@@ -7,16 +7,10 @@ use jiff::{Timestamp, Zoned};
 
 pub use modsecurity_codec::errno::io_reason;
 
-/// The result of [`find_resource`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResourceLookup {
-    /// Where the resource was found. A name matched through shell expansion
-    /// is returned unexpanded, so opening it can still fail.
-    pub path: Option<String>,
-    /// `Looking at: '…', '…'`: the places tried before, for error messages
-    /// (also when the resource was found).
-    pub looked_at: String,
-}
+/// The result of [`find_resource`]: where the resource was found (a name
+/// matched through shell expansion is returned unexpanded, so opening it
+/// can still fail), and the places tried, for error messages.
+pub use modsecurity_operators::ResourceLookup;
 
 /// Looks for `resource` as given, through shell expansion, and relative to
 /// the directory of `config`.

@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use modsecurity::DebugLog;
-use modsecurity::internal::{JsonValue, parse_tree};
+use modsecurity_body::json::value::{JsonValue, parse_tree};
 
 pub const RESET: &str = "\x1B[0m";
 pub const KRED: &str = "\x1B[31m";
@@ -99,7 +99,7 @@ pub fn file_name(path: &str) -> String {
 
 /// Whether the regex `pattern` matches somewhere in `s`.
 pub fn contains(s: &str, pattern: &str) -> bool {
-    modsecurity::internal::Regex::new(pattern).is_ok_and(|re| re.is_match(s.as_bytes()))
+    modsecurity_native::regex::Regex::new(pattern).is_ok_and(|re| re.is_match(s.as_bytes()))
 }
 
 pub fn json_int(v: Option<&JsonValue>) -> i64 {

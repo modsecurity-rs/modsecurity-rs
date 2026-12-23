@@ -3,7 +3,7 @@
 
 use super::{BodyDirection, Transaction};
 use crate::phases::Phase;
-use crate::utils::string::split;
+use modsecurity_codec::chars::split;
 
 impl Transaction<'_> {
     /// Phase 3: records the response status and protocol and runs the

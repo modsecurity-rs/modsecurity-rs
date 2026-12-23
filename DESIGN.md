@@ -204,8 +204,8 @@ next rule stays representable: it is the parser's state between the two
 rules.
 
 **Properties, transformations and actions are separate.** `id`, `phase`,
-`rev` and the other properties never run, so they are a `RuleProperty`
-that `Rule::new` applies. Transformations are a list of their own,
+`rev` and the other properties never run, so they are fields of
+`RuleActions`, which `Rule::new` takes. Transformations are a list of their own,
 including in `SecDefaultAction` (`PhaseDefaults`) and
 `SecRuleUpdateActionById`. `capture` and `multiMatch` stay actions: the
 two directives accept them, and making them properties would refuse
@@ -226,14 +226,19 @@ keeps a rule's run-time actions in the order they run.
 rules and `SecAction`s may have no id, so id and severity are `Option`s
 and 0 is a real value; logs print `Rule::logged_id()` (0 for none).
 
-**A string with macros is read two ways.** `RunTimeString::expand(t)`
-(and `expand_in_rule` for the `RULE` macros) or `text()` as written, each
-a `Cow` that borrows when there are no macros.
+**A string with macros is read two ways.**
+`RunTimeString::expand_in_rule(t, rule)` or `text()` as written, each a
+`Cow` that borrows when there are no macros. A string is always
+expanded for a rule (the macros of `RULE` give its properties), so no
+caller says whether there is one; a test that has none uses an empty
+rule. The string is the list of its pieces, texts and variables: one
+without a macro is no piece or one text.
 
 **Score removal is decided at load time.** A `setvar` knows when built
-whether it sets a score (`SetVar::sets_a_score`), and the `Link` has a
-`Score`, so a match costs a flag check. `Link::set_vars` is the one list
-of `setvar`s that the evaluation runs.
+whether it sets a score (`SetVar::sets_a_score`), and the `Link` says
+whether its rule's score is removed (`Link::score_removed`), so a match
+costs a flag check. The actions a match runs are the lists of the
+link's `MatchActions`, ordered when the plan is built.
 
 ## Variables and collections
 
@@ -393,7 +398,7 @@ libmodsecurity 3.0.19. Going past it is a processor error.
 
 **Engine-side choices are made once.** `transaction::BodyProcessor`
 (`UrlEncoded`, `Multipart`, `Json`, `Xml`) is the processor and writes
-`REQBODY_PROCESSOR`. `Transaction::response_type` decides once what
+`REQBODY_PROCESSOR`. `Transaction::response_type_is_listed` decides once what
 `SecResponseBodyMimeType` says of a response, for both appending and
 inspecting.
 
