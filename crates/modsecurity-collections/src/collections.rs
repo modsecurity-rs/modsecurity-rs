@@ -85,23 +85,20 @@ impl CollectionBinding<'_> {
     }
 
     /// Appends the variables of the record whose name matches `regex` (all of
-    /// them without one) and `exclusions` does not exclude to `out`, the last
-    /// name first.
+    /// them without one) and `exclusions` does not exclude to `out`, in the
+    /// order of their names.
     pub fn resolve_names(
         &self,
         regex: Option<&Regex>,
         out: &mut Vec<VariableValue>,
         exclusions: &KeyExclusions,
     ) -> Result<(), StorageError> {
-        let start = out.len();
         let record = self.key_of(b"");
         self.storage.walk(&record, &mut |key, value| {
             if is_selected(&key[record.len()..], regex, exclusions) {
                 out.push(self.variable(key, value));
             }
-        })?;
-        out[start..].reverse();
-        Ok(())
+        })
     }
 }
 
@@ -226,9 +223,9 @@ mod tests {
         assert_eq!(one(b"SCORE", &all), [shown("score", "1")]);
         assert_eq!(one(b"scor", &all), []);
         assert_eq!(one(b"scan", &no_scan), []);
-        assert_eq!(several(None, &all), [shown("score", "1"), shown("scan", "2"), shown("hits", "3")]);
-        assert_eq!(several(None, &no_scan), [shown("score", "1"), shown("hits", "3")]);
-        assert_eq!(several(Some("^s"), &all), [shown("score", "1"), shown("scan", "2")]);
+        assert_eq!(several(None, &all), [shown("hits", "3"), shown("scan", "2"), shown("score", "1")]);
+        assert_eq!(several(None, &no_scan), [shown("hits", "3"), shown("score", "1")]);
+        assert_eq!(several(Some("^s"), &all), [shown("scan", "2"), shown("score", "1")]);
         assert_eq!(several(Some("^1"), &all), [], "the name alone");
     }
 }

@@ -902,6 +902,15 @@ code keeps it.
   the audit logs are the same; the debug log has the same lines with the
   `TX:/regex/` targets of 1,294 lines in another order. Regression test:
   `modsecurity_collections::tx::tests::visited_in_the_order_of_the_names`.
+- **A record of a persistent collection is visited in the order of its
+  names.** *C++* (and this engine until 2026-12-23): `IP`, `&IP` and
+  `IP:/regex/` visit a record from its last name to its first, the reverse
+  of the order of the storage. *Here:* from the first to the last, as `TX`.
+  *Why:* the reverse was how the C++ code filled a list, and two orders for
+  the same kind of target surprise a rule author. *What it changes:* which
+  of several matching variables a rule sees first, and so the one its
+  message and `MATCHED_VAR` name; not whether it matches. Regression test:
+  `modsecurity_collections::collections::tests::a_record_is_read_by_name_or_expression`.
 - **The request collections are visited in the order of the request.**
   *C++:* `ARGS`, `ARGS_GET`, `ARGS_POST`, `REQUEST_HEADERS`,
   `REQUEST_COOKIES`, `RESPONSE_HEADERS`, `FILES` and the other collections
