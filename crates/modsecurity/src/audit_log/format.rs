@@ -289,7 +289,7 @@ fn json_entry(
     hidden: Parts,
     end: impl FnOnce(&mut JsonGen) -> Result<(), ()>,
 ) -> Vec<u8> {
-    let server_id = crate::server_id::server_id();
+    let server_id = crate::utils::server_id::server_id();
     let mut g = JsonGen::new();
     let shown = |part: Parts| parts.contains(part) && !hidden.contains(part);
 

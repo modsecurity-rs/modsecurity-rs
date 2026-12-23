@@ -106,7 +106,7 @@ fn new_collection(collection: Persistent) -> Box<dyn Collection> {
 impl ModSecurity {
     pub fn new() -> Self {
         // Computed once per process, here and not by the first transaction.
-        crate::server_id::server_id();
+        crate::utils::server_id::server_id();
         // libxml2 is set up once per process (nothing to do without it).
         modsecurity_body::xml::init_parser();
         ModSecurity {

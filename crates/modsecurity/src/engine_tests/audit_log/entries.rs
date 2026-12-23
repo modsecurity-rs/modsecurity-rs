@@ -160,7 +160,7 @@ fn serial_writer() {
              \"text/plain\"}}}},\"producer\":{{\"modsecurity\":\"ModSecurity v3.0.18 (Linux)\",\
              \"connector\":\"\",\"secrules_engine\":\"Enabled\",\"components\":[]}},\"messages\":[],\
              \"score_removals\":[]}}}}\n",
-            crate::server_id::server_id()
+            crate::utils::server_id::server_id()
         )
     );
 }

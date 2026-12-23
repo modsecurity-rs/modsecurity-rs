@@ -64,7 +64,7 @@ impl HttpsAgent {
     }
 
     fn perform(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, ureq::Error> {
-        let server_id = crate::server_id::server_id();
+        let server_id = crate::utils::server_id::server_id();
         // `MODSECURITY_VERSION_NUM` of the C++ library: 30180100 for 3.0.18.
         let status = format!("{MODSECURITY_MAJOR}{MODSECURITY_MINOR}{MODSECURITY_PATCHLEVEL}0{MODSECURITY_TAG_NUM}");
         let headers =
