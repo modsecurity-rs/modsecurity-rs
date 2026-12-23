@@ -43,19 +43,15 @@ impl Alphabet {
     }
 }
 
-/// Decodes `src` as `mbedtls_base64_decode` does: `None` on
+/// Strict decoding, as `mbedtls_base64_decode` does it: `None` on
 /// `MBEDTLS_ERR_BASE64_INVALID_CHARACTER`.
 ///
 /// What it accepts, line by line (lines end with `\n` or `\r\n`):
 /// digits, then at most two `=` in all, which only line breaks and
 /// spaces may follow; spaces only at the end of a line. The digits and
 /// the `=` together are a multiple of 4.
-///
-/// The bytes are written to `out`, which is cleared first; what it holds
-/// after a failure is not to be used.
-fn mbedtls_decode(src: &[u8], out: &mut Vec<u8>) -> Option<()> {
-    out.clear();
-    out.reserve(src.len() / 4 * 3);
+pub fn decode(src: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(src.len() / 4 * 3);
     // The last digits read, 6 bits each; a full group of 4 is written out.
     let mut group: u32 = 0;
     let mut digits = 0usize;
@@ -95,18 +91,11 @@ fn mbedtls_decode(src: &[u8], out: &mut Vec<u8>) -> Option<()> {
         3 => out.extend_from_slice(&(group << 6).to_be_bytes()[1..3]),
         _ => {}
     }
-    Some(())
+    Some(out)
 }
 
 /// Standard base64 with `=` padding, as `mbedtls_base64_encode`
-/// gives it (the `base64` crate). Encoding cannot fail.
-pub fn encode(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    encode_into(data, &mut out);
-    out
-}
-
-/// [`encode`] into `out`, which is cleared first.
+/// gives it (the `base64` crate), into `out`, which is cleared first.
 pub fn encode_into(data: &[u8], out: &mut Vec<u8>) {
     use base64::Engine;
     let engine = &base64::engine::general_purpose::STANDARD;
@@ -116,25 +105,11 @@ pub fn encode_into(data: &[u8], out: &mut Vec<u8>) {
     out.truncate(written);
 }
 
-/// Strict (mbedtls) decoding; `None` when the input is not valid
-/// base64. Spaces at line ends and `\n` / `\r\n` line breaks are
-/// accepted.
-pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    mbedtls_decode(data, &mut out).map(|_| out)
-}
-
-/// Lenient decoding (`t:base64Decode` and `t:base64DecodeExt`): the
-/// digits of `data` are decoded as one stream, and every other byte is
-/// skipped wherever it is, `=` too. Two digits left at the end give one
-/// byte, three give two, and one gives nothing.
-pub fn decode_lenient(data: &[u8], alphabet: Alphabet) -> Vec<u8> {
-    let mut out = Vec::new();
-    decode_lenient_into(data, alphabet, &mut out);
-    out
-}
-
-/// [`decode_lenient`] into `out`, which is cleared first.
+/// Lenient decoding (`t:base64Decode` and `t:base64DecodeExt`) into
+/// `out`, which is cleared first: the digits of `data` are decoded as one
+/// stream, and every other byte is skipped wherever it is, `=` too. Two
+/// digits left at the end give one byte, three give two, and one gives
+/// nothing.
 pub fn decode_lenient_into(data: &[u8], alphabet: Alphabet, out: &mut Vec<u8>) {
     out.clear();
     out.reserve(data.len() / 4 * 3 + 2);
@@ -158,6 +133,18 @@ pub fn decode_lenient_into(data: &[u8], alphabet: Alphabet, out: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn encode(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![b'x'];
+        encode_into(data, &mut out);
+        out
+    }
+
+    fn decode_lenient(data: &[u8], alphabet: Alphabet) -> Vec<u8> {
+        let mut out = vec![b'x'];
+        decode_lenient_into(data, alphabet, &mut out);
+        out
+    }
 
     #[test]
     fn encode_padding() {
