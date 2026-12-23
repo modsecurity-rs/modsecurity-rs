@@ -1,6 +1,7 @@
 //! The values of variables in a transaction.
 
 use crate::actions::set_var::Destination;
+use crate::collection::Persistent;
 use crate::instance::ModSecurity;
 use crate::rule::{Rule, RuleKind};
 use crate::rules_set::RulesBuilder;
@@ -124,28 +125,31 @@ fn persistent_collections_are_compartmentalised() {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     );
     let ip_key = format!("ip-{}", nonce);
-    t.collections.ip.set_key(ip_key.as_bytes().to_vec());
-    t.collections.global.set_key(format!("global-{}", nonce).into_bytes());
-    t.collections.session.set_key(format!("sess-{}", nonce).into_bytes());
-    t.collections.user.set_key(format!("user-{}", nonce).into_bytes());
-    t.collections.resource.set_key(format!("res-{}", nonce).into_bytes());
+    t.collections.persistent_mut(Persistent::Ip).set_key(ip_key.as_bytes().to_vec());
+    t.collections.persistent_mut(Persistent::Global).set_key(format!("global-{}", nonce).into_bytes());
+    t.collections.persistent_mut(Persistent::Session).set_key(format!("sess-{}", nonce).into_bytes());
+    t.collections.persistent_mut(Persistent::User).set_key(format!("user-{}", nonce).into_bytes());
+    t.collections.persistent_mut(Persistent::Resource).set_key(format!("res-{}", nonce).into_bytes());
 
     for c in ["IP", "GLOBAL", "SESSION", "USER", "RESOURCE"] {
-        let collection = Destination::parse(c).unwrap();
+        let collection = Destination::parse(c.as_bytes()).unwrap();
         collection.store(&mut t, b"key1", b"v1");
         let got = eval(&var(c, sel_key("key1")), &t, None);
         assert_eq!(got.len(), 1, "{}", c);
         assert_eq!(got[0].1, "v1", "{}", c);
     }
     // The stored key carries the collection key and the web app id.
-    assert_eq!(ms.ip_collection.get(format!("{}::app::key1", ip_key).as_bytes()), Ok(Some(b"v1".to_vec())));
+    assert_eq!(
+        ms.collection(Persistent::Ip).get(format!("{}::app::key1", ip_key).as_bytes()),
+        Ok(Some(b"v1".to_vec()))
+    );
 
     // IP del uses the same compartments.
-    Destination::parse("IP").unwrap().remove(&mut t, b"key1");
+    Destination::parse(b"IP").unwrap().remove(&mut t, b"key1");
     assert!(eval(&var("IP", sel_key("key1")), &t, None).is_empty());
     // SESSION too. (C++ deletes under the key of the IP collection
     // instead of the web application's, which removes nothing.)
-    Destination::parse("SESSION").unwrap().remove(&mut t, b"key1");
+    Destination::parse(b"SESSION").unwrap().remove(&mut t, b"key1");
     assert!(eval(&var("SESSION", sel_key("key1")), &t, None).is_empty());
 }
 

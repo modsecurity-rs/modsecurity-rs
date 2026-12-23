@@ -235,12 +235,12 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
     pub fn set_identifier(&mut self, identifier: Identifier, key: Vec<u8>) {
         let (vars, collections) = (&mut self.t.vars, &mut self.t.collections);
         let (variable, collection) = match identifier {
-            Identifier::Session => (&mut vars.session_id, &mut collections.session),
-            Identifier::User => (&mut vars.user_id, &mut collections.user),
-            Identifier::Resource => (&mut vars.resource, &mut collections.resource),
+            Identifier::Session => (&mut vars.session_id, Persistent::Session),
+            Identifier::User => (&mut vars.user_id, Persistent::User),
+            Identifier::Resource => (&mut vars.resource, Persistent::Resource),
         };
         variable.set(&key, vars.offset);
-        collection.set_key(key);
+        collections.persistent_mut(collection).set_key(key);
     }
 
     /// `initcol`: the key of a persistent collection.
@@ -255,9 +255,7 @@ impl<'c, 't, 'm> ActionContext<'c, 't, 'm> {
 
     /// `expirevar`: `name` of `collection` expires in `seconds`.
     pub fn expire(&mut self, collection: Persistent, name: &[u8], seconds: u64) {
-        let set =
-            self.t.collections.persistent(collection).set_expiry(name, self.t.rules.properties.web_app_id(), seconds);
-        self.t.stored(set);
+        self.t.stored(self.t.collections.persistent(collection).set_expiry(name, seconds));
     }
 
     /// `setenv`: `name` in the transaction's `ENV`.

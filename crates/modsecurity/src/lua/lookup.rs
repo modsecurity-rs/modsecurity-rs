@@ -40,8 +40,7 @@ fn collection_value(t: &Transaction<'_>, collection: &str, key: &[u8]) -> Option
         return Some(t.collections.tx.get(key).map(<[u8]>::to_vec));
     }
     let persistent = Persistent::parse(collection.as_bytes())?;
-    let app = t.rules.properties.web_app_id();
-    Some(t.stored(t.collections.persistent(persistent).get(key, app)))
+    Some(t.stored(t.collections.persistent(persistent).get(key)))
 }
 
 /// The first value of the variable `name` (empty when it has none), for

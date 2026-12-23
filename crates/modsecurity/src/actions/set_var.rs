@@ -31,11 +31,11 @@ pub enum Destination {
 
 impl Destination {
     /// The collection named `name` (`tx`, `ip`, ..., in any case).
-    pub fn parse(name: &str) -> Option<Self> {
-        if name.eq_ignore_ascii_case("TX") {
+    pub fn parse(name: &[u8]) -> Option<Self> {
+        if name.eq_ignore_ascii_case(b"TX") {
             return Some(Destination::Tx);
         }
-        Persistent::parse(name.as_bytes()).map(Destination::Persistent)
+        Persistent::parse(name).map(Destination::Persistent)
     }
 
     fn name(self) -> &'static str {
@@ -49,8 +49,7 @@ impl Destination {
         match self {
             Destination::Tx => t.collections.tx.set(key, value),
             Destination::Persistent(collection) => {
-                let stored = t.collections.persistent(collection).set(key, t.rules.properties.web_app_id(), value);
-                t.stored(stored);
+                t.stored(t.collections.persistent(collection).set(key, value));
             }
         }
     }
@@ -59,8 +58,7 @@ impl Destination {
         match self {
             Destination::Tx => t.collections.tx.remove(key),
             Destination::Persistent(collection) => {
-                let removed = t.collections.persistent(collection).remove(key, t.rules.properties.web_app_id());
-                t.stored(removed);
+                t.stored(t.collections.persistent(collection).remove(key));
             }
         }
     }
@@ -141,8 +139,7 @@ impl SetVar {
             // value in one step, so that no other one's change in between
             // is lost.
             Destination::Persistent(collection) => {
-                let app = t.rules.properties.web_app_id();
-                let updated = t.collections.persistent(collection).update(key, app, &mut |value| changed(value));
+                let updated = t.collections.persistent(collection).update(key, &mut |value| changed(value));
                 if let Some(value) = t.stored(updated.map(Some)) {
                     self.log_saved(t, key, &value);
                 }
@@ -168,10 +165,10 @@ mod tests {
 
     #[test]
     fn destinations() {
-        assert_eq!(Destination::parse("tx"), Some(Destination::Tx));
-        assert_eq!(Destination::parse("Tx"), Some(Destination::Tx));
-        assert_eq!(Destination::parse("IP"), Some(Destination::Persistent(Persistent::Ip)));
-        assert_eq!(Destination::parse("args"), None);
+        assert_eq!(Destination::parse(b"tx"), Some(Destination::Tx));
+        assert_eq!(Destination::parse(b"Tx"), Some(Destination::Tx));
+        assert_eq!(Destination::parse(b"IP"), Some(Destination::Persistent(Persistent::Ip)));
+        assert_eq!(Destination::parse(b"args"), None);
     }
 
     #[test]

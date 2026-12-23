@@ -35,7 +35,7 @@ use crate::rules_set::exceptions::TargetUpdate;
 use crate::variables::variable::{TxRead, Variable};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_collections::key_exclusions::same_name;
-use modsecurity_collections::transaction::TxVariables;
+use modsecurity_collections::tx::TxVariables;
 
 /// The plan of a rule set: the steps of each phase, in order.
 #[derive(Debug)]

@@ -21,3 +21,11 @@ modsecurity-native = { path = "../modsecurity-native" }
 # (multi-writer mode, redb 4.5 and later): the shared collections without
 # LMDB's C code.
 redb = { version = "5", optional = true }
+
+[dev-dependencies]
+# benches/tx.rs (already used by the benches of the other crates).
+criterion = "0.8"
+
+[[bench]]
+name = "tx"
+harness = false

@@ -303,6 +303,7 @@ impl<'a> Transaction<'a> {
             vars: TransactionVariables::new(),
             collections: Collections::new(
                 |collection| ms.collection(collection),
+                rules.properties.web_app_id(),
                 rules.properties.collection_timeout(),
             ),
             variable_envs: BTreeMap::new(),

@@ -395,7 +395,7 @@ impl Builder<'_, '_> {
         op: &Option<(SetVarOp, Vec<Piece<'_>>)>,
     ) -> Res<ParsedAction> {
         use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
-        let Some(collection) = Destination::parse(collection) else {
+        let Some(collection) = Destination::parse(collection.as_bytes()) else {
             return self.fail(&format!("Expecting a variable, got: {}", collection));
         };
         let key = self.run_time_string(key)?;

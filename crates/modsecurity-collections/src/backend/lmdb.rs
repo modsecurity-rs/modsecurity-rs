@@ -280,9 +280,6 @@ impl Store for LmdbStore {
 pub(crate) mod tests {
     use super::*;
     use crate::Collection;
-    use crate::KeyExclusions;
-    use modsecurity_native::regex::{Case, Lines, Regex};
-    use modsecurity_types::variable_value::VariableValue;
 
     /// The file is kept while the boot is the one it was written in, and
     /// deleted, with LMDB's lock file, in another boot or when nothing
@@ -369,83 +366,23 @@ pub(crate) mod tests {
         crate::backend::stored::tests::check_delete_where(&LmdbStore, &format!("dw{}-", std::process::id()));
     }
 
-    fn keys(l: &[VariableValue]) -> Vec<Vec<u8>> {
-        l.iter().map(|v| v.key().to_vec()).collect()
-    }
-
+    /// LMDB takes no value longer than 511 bytes in this file; the key is left
+    /// as it was.
     #[test]
-    fn store_resolve_expiry_regex() {
+    fn a_record_that_is_too_long_is_refused() {
         provider_in_temp_dir();
-        let p = format!(
-            "t{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
-        );
-        let k = |s: &str| format!("{}::{}", p, s).into_bytes();
         let c = Lmdb::new("IP");
-
-        // store / update / resolve
-        c.set(&k("a"), b"1", None).unwrap();
-        assert_eq!(c.get(&k("a")).unwrap(), Some(b"1".to_vec()));
-        c.set(&k("a"), b"2", None).unwrap();
-        assert_eq!(c.get(&k("a")).unwrap(), Some(b"2".to_vec()));
-        assert_eq!(c.get(&k("missing")).unwrap(), None);
-
-        // expiry kept when the value is updated
-        c.set_expiry(&k("a"), 100, None).unwrap();
-        c.set(&k("a"), b"3", None).unwrap();
-        assert_eq!(c.get(&k("a")).unwrap(), Some(b"3".to_vec()));
-
-        // an expiry alone holds no value
-        c.set_expiry(&k("noval"), 100, None).unwrap();
-        assert_eq!(c.get(&k("noval")).unwrap(), None);
-
-        // expired entries are not returned and get deleted
-        c.set(&k("b"), b"old", None).unwrap();
-        c.set_expiry(&k("b"), 0, None).unwrap();
-        assert_eq!(c.get(&k("b")).unwrap(), None);
-
-        // multi matches: the key alone, with the collection name
-        c.set(&k("ab"), b"4", None).unwrap();
-        let mut l = Vec::new();
-        c.resolve_key(&k("a"), &mut l).unwrap();
-        assert_eq!(keys(&l), vec![k("a")]);
-        assert_eq!(l[0].key_with_collection(), [b"IP:".as_slice(), &k("a")].concat());
-        assert_eq!(l[0].value(), b"3");
-
-        let mut l = Vec::new();
-        c.resolve_names(format!("{p}::").as_bytes(), None, &mut l, &KeyExclusions::default()).unwrap();
-        assert_eq!(keys(&l), vec![k("ab"), k("a")], "every name of the compartment");
-
-        // regular expression (case insensitive), in reverse key order
-        let mut l = Vec::new();
-        let prefix = format!("{p}::");
-        c.resolve_names(
-            prefix.as_bytes(),
-            Some(&Regex::compile("^A".as_bytes(), Case::Insensitive, Lines::Multi).unwrap()),
-            &mut l,
-            &KeyExclusions::default(),
-        )
-        .unwrap();
-        assert_eq!(keys(&l), vec![k("ab"), k("a")]);
-        assert_eq!(l[0].key_with_collection(), [b"IP:".as_slice(), &k("ab")].concat());
-
-        // a value longer than a record can be (the key is left as it was)
-        let long = vec![b'x'; 600];
-        let error = c.set(&k("a"), &long, None).unwrap_err();
+        let key = format!("long{}::a", std::process::id()).into_bytes();
+        c.set(&key, b"3", None).unwrap();
+        let error = c.set(&key, &[b'x'; 600], None).unwrap_err();
         assert_eq!(error.operation, "put");
-        let record = 600 + br#"{"__expire_":0000000000,"__value_":""}"#.len();
+        let record = 600 + br#"{"__value_":""}"#.len();
         let expected = format!(
             "a record of {record} bytes for a key of {}: longer than the 511 bytes LMDB takes",
-            "IP::".len() + k("a").len()
+            "IP::".len() + key.len()
         );
         assert_eq!(error.cause, expected);
-        assert_eq!(c.get(&k("a")).unwrap(), Some(b"3".to_vec()));
-
-        // delete
-        c.remove(&k("a")).unwrap();
-        assert_eq!(c.get(&k("a")).unwrap(), None);
-        c.remove(&k("ab")).unwrap();
-        c.remove(&k("noval")).unwrap();
+        assert_eq!(c.get(&key).unwrap(), Some(b"3".to_vec()));
+        c.remove(&key).unwrap();
     }
 }

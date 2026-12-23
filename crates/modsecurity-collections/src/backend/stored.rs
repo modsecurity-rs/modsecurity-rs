@@ -20,11 +20,8 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::KeyExclusions;
 use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
-use modsecurity_native::regex::Regex;
-use modsecurity_types::variable_value::VariableValue;
 
 /// A sorted key-value file: what a backend does with it.
 pub trait Store: Send + Sync {
@@ -97,9 +94,8 @@ fn expired(data: &[u8]) -> bool {
     CollectionData::from_bytes(data).is_expired()
 }
 
-/// A collection called `name` in the file of `S`.
+/// A collection in the file of `S`.
 pub struct Stored<S> {
-    name: String,
     /// What the keys of this collection start with in the file: its name
     /// and `::`. The five collections share the file, each in a keyspace
     /// of its own (`SESSION` 1.2.3.4 is not `IP` 1.2.3.4). The keys the
@@ -109,8 +105,9 @@ pub struct Stored<S> {
 }
 
 impl<S: Store + Default> Stored<S> {
+    /// The collection called `name`.
     pub fn new(name: &str) -> Self {
-        Stored { name: name.to_string(), space: format!("{name}::").into_bytes(), store: S::default() }
+        Stored { space: format!("{name}::").into_bytes(), store: S::default() }
     }
 }
 
@@ -169,43 +166,6 @@ impl<S: Store> Stored<S> {
     fn make_room(&self) -> usize {
         (0..Sweeps::STEPS_WHEN_FULL).map(|_| self.sweep(Sweeps::LOOKED_AT).unwrap_or(0)).sum()
     }
-
-    /// Deletes `key` if its value has expired. Cleaning up is best
-    /// effort: an entry that could not be deleted is found expired again.
-    fn del_if_expired(&self, key: &[u8]) {
-        let _ = self.store.delete(&self.in_space(key), expired);
-    }
-
-    /// Calls `f(key, value)` for the entries whose key `selected` accepts,
-    /// among those that start with `prefix`. Entries that have expired are
-    /// left out, and those of `prefix` are deleted afterwards, in one
-    /// transaction; entries without a value are left out.
-    fn walk(
-        &self,
-        prefix: &[u8],
-        selected: impl Fn(&[u8]) -> bool,
-        mut f: impl FnMut(&[u8], &[u8]),
-    ) -> Result<(), StorageError> {
-        let mut found_expired = false;
-        let prefix = self.in_space(prefix);
-        self.store.walk(&prefix, |key, data| {
-            let key = &key[self.space.len()..];
-            if !selected(key) {
-                return;
-            }
-            let record = CollectionData::from_bytes(data);
-            if record.is_expired() {
-                found_expired = true;
-            } else if let Some(value) = &record.value {
-                f(key, value);
-            }
-        })?;
-        if found_expired {
-            // Cleaning up is best effort, as in `del_if_expired`.
-            let _ = self.store.delete_where(&prefix, expired);
-        }
-        Ok(())
-    }
 }
 
 impl<S: Store> Collection for Stored<S> {
@@ -246,40 +206,34 @@ impl<S: Store> Collection for Stored<S> {
         })
     }
 
-    fn get(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
-        // The read transaction is over once `get` returns: an expired item
-        // can be deleted then.
-        match self.store.get(&self.in_space(var), CollectionData::from_bytes)? {
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+        let key = self.in_space(key);
+        match self.store.get(&key, CollectionData::from_bytes)? {
             Some(record) if record.is_expired() => {
-                self.del_if_expired(var);
+                // Cleaning up is best effort: an entry that could not be
+                // deleted is found expired again.
+                let _ = self.store.delete(&key, expired);
                 Ok(None)
             }
-            Some(record) => Ok(record.value),
-            None => Ok(None),
+            found => Ok(found.and_then(|record| record.value)),
         }
     }
 
-    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) -> Result<(), StorageError> {
-        let name = self.name.as_bytes();
-        // The keys that start with `key`: `key` alone.
-        self.walk(key, |k| k == key, |k, d| l.push(VariableValue::with_collection(name, k, d)))
-    }
-
-    fn resolve_names(
-        &self,
-        prefix: &[u8],
-        names: Option<&Regex>,
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError> {
-        let name = self.name.as_bytes();
-        let start = l.len();
-        let selected = |k: &[u8]| {
-            let name = &k[prefix.len()..];
-            names.is_none_or(|r| r.is_match(name)) && !ke.excludes(name)
-        };
-        self.walk(prefix, selected, |k, d| l.push(VariableValue::with_collection(name, k, d)))?;
-        l[start..].reverse();
+    fn walk(&self, prefix: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
+        let mut found_expired = false;
+        let prefix = self.in_space(prefix);
+        self.store.walk(&prefix, |key, data| {
+            let record = CollectionData::from_bytes(data);
+            if record.is_expired() {
+                found_expired = true;
+            } else if let Some(value) = &record.value {
+                visit(&key[self.space.len()..], value);
+            }
+        })?;
+        if found_expired {
+            // Best effort, as in `get`; in one transaction.
+            let _ = self.store.delete_where(&prefix, expired);
+        }
         Ok(())
     }
 }
@@ -287,7 +241,6 @@ impl<S: Store> Collection for Stored<S> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use modsecurity_native::regex::{Case, Lines};
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -422,7 +375,7 @@ pub(crate) mod tests {
     }
 
     fn stored(capacity: usize) -> Stored<Small> {
-        Stored { name: "IP".to_string(), space: b"IP::".to_vec(), store: Small::new(capacity) }
+        Stored { space: b"IP::".to_vec(), store: Small::new(capacity) }
     }
 
     /// The writes sweep the file: every 16th looks at the next 64 records
@@ -487,12 +440,10 @@ pub(crate) mod tests {
         c.set(b"p::b", b"live", None).unwrap();
         c.set_expiry(b"p::b", 1000, None).unwrap();
         let writes = c.store.writes();
-        let mut l = Vec::new();
-        c.resolve_key(b"p::", &mut l).unwrap();
-        assert!(l.is_empty(), "p:: is a prefix, not a key");
-        let selected = Regex::compile(b".", Case::Sensitive, Lines::Multi).unwrap();
-        c.resolve_names(b"p::", Some(&selected), &mut l, &KeyExclusions::default()).unwrap();
-        assert_eq!(l.iter().map(|v| v.value()).collect::<Vec<_>>(), [b"live"]);
+        assert_eq!(c.get(b"p::").unwrap(), None, "p:: is a prefix, not a key");
+        let mut seen = Vec::new();
+        c.walk(b"p::", &mut |key, value| seen.push((key.to_vec(), value.to_vec()))).unwrap();
+        assert_eq!(seen, [(b"p::b".to_vec(), b"live".to_vec())]);
         assert_eq!(c.store.writes(), writes + 1);
         assert_eq!(c.store.keys(), [&b"p::b"[..], b"q::a"]);
     }

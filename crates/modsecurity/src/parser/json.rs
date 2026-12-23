@@ -516,7 +516,7 @@ fn action(a: JsonAction) -> Built<ParsedAction> {
 fn setvar(a: JsonAction) -> Built<ParsedAction> {
     let collection = a.collection.ok_or("setvar needs a `collection`")?;
     let destination =
-        Destination::parse(&collection).ok_or_else(|| format!("Expecting a variable, got: {collection}"))?;
+        Destination::parse(collection.as_bytes()).ok_or_else(|| format!("Expecting a variable, got: {collection}"))?;
     let key = run_time_string(Some(a.key.ok_or("setvar needs a `key`")?))?;
     let operation = match (a.op, a.value) {
         (None, None) => SetVarOperation::SetToOne,

@@ -2,6 +2,7 @@
 //! runs it ([`Scenario`]), everything a transaction lets see ([`Seen`]),
 //! generated rule sets ([`generate`]) and OWASP CRS ([`crs`]).
 
+use crate::collection::Persistent;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -66,7 +67,7 @@ pub(super) struct Seen {
 
 fn tx_of(t: &Transaction<'_>) -> Vec<(String, String)> {
     let mut values = Vec::new();
-    t.collections.tx.resolve_all(&mut values, &KeyExclusions::default());
+    t.collections.tx.resolve_names(None, &mut values, &KeyExclusions::default());
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     values.iter().map(|v| (text(v.key()), text(v.value()))).collect()
 }
@@ -116,8 +117,13 @@ pub(super) fn see(rules: &Rules, scenario: &Scenario) -> Seen {
         }
         let pending = format!("{:?}", t.outcome.intervention);
         let taken = if scenario.takes_interventions { t.intervention() } else { None };
-        let named = [&t.collections.ip, &t.collections.session, &t.collections.user, &t.collections.resource]
-            .map(|collection| String::from_utf8_lossy(collection.key()).into_owned());
+        let named = [
+            &t.collections.persistent(Persistent::Ip),
+            &t.collections.persistent(Persistent::Session),
+            &t.collections.persistent(Persistent::User),
+            &t.collections.persistent(Persistent::Resource),
+        ]
+        .map(|collection| String::from_utf8_lossy(collection.key()).into_owned());
         after_calls.push(format!(
             "{call:?}: {pending} {taken:?} marker {:?} skip {} allow {:?} records {named:?} TX {:?}",
             t.eval.marker,

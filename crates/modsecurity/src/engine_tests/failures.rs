@@ -1,12 +1,9 @@
 //! Failures reported in the server log.
 
 use crate::RulesBuilder;
-use crate::collection::{Collection, StorageError};
+use crate::collection::{Collection, Persistent, StorageError};
 use crate::instance::*;
 use crate::transaction::Transaction;
-use modsecurity_collections::KeyExclusions;
-use modsecurity_native::regex::Regex;
-use modsecurity_types::variable_value::VariableValue;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,16 +31,7 @@ impl Collection for Broken {
     fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
         Err(StorageError::new("get", "the disk is full"))
     }
-    fn resolve_key(&self, _: &[u8], _: &mut Vec<VariableValue>) -> Result<(), StorageError> {
-        Err(StorageError::new("cursor", "the disk is full"))
-    }
-    fn resolve_names(
-        &self,
-        _: &[u8],
-        _: Option<&Regex>,
-        _: &mut Vec<VariableValue>,
-        _: &KeyExclusions,
-    ) -> Result<(), StorageError> {
+    fn walk(&self, _: &[u8], _: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
         Err(StorageError::new("cursor", "the disk is full"))
     }
 }
@@ -56,7 +44,7 @@ fn a_storage_that_fails_is_in_the_server_log() {
     for format in [ServerLogFormat::Text, ServerLogFormat::RuleMessage] {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let mut ms = ModSecurity::new();
-        ms.ip_collection = Box::new(Broken);
+        ms.collections[Persistent::Ip as usize] = Box::new(Broken);
         let sink = seen.clone();
         ms.set_server_log_cb(
             format,

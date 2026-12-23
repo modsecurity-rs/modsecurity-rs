@@ -1,5 +1,6 @@
 //! Lua scripts run by rules.
 
+use crate::collection::Persistent;
 use crate::instance::ModSecurity;
 use crate::lua::Lua;
 use crate::test_support::rules_with_log;
@@ -138,11 +139,14 @@ fn setvar_and_getvar() {
     let mut t = Transaction::new(&ms, &rules, None);
     // The persistent collections may live on disk (LMDB).
     let ip_key = format!("lua-test-{}", std::process::id());
-    t.collections.ip.set_key(ip_key.as_bytes().to_vec());
+    t.collections.persistent_mut(Persistent::Ip).set_key(ip_key.as_bytes().to_vec());
 
     assert!(!loaded("setvar.lua").run(&mut t, None));
     assert_eq!(t.collections.tx.get(b"lua_set_var"), Some(&b"2"[..]));
-    assert_eq!(ms.ip_collection.get(format!("{}::app::lua_set_var", ip_key).as_bytes()), Ok(Some(b"2".to_vec())));
+    assert_eq!(
+        ms.collection(Persistent::Ip).get(format!("{}::app::lua_set_var", ip_key).as_bytes()),
+        Ok(Some(b"2".to_vec()))
+    );
 
     assert!(loaded("match-set.lua").run(&mut t, None));
     assert_eq!(t.collections.tx.get(b"test"), Some(&b"whee"[..]));

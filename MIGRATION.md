@@ -901,7 +901,7 @@ code keeps it.
   when more than one matches). On the differential run the outputs and
   the audit logs are the same; the debug log has the same lines with the
   `TX:/regex/` targets of 1,294 lines in another order. Regression test:
-  `modsecurity_collections::transaction::tests::visited_in_the_order_of_the_names`.
+  `modsecurity_collections::tx::tests::visited_in_the_order_of_the_names`.
 - **The request collections are visited in the order of the request.**
   *C++:* `ARGS`, `ARGS_GET`, `ARGS_POST`, `REQUEST_HEADERS`,
   `REQUEST_COOKIES`, `RESPONSE_HEADERS`, `FILES` and the other collections

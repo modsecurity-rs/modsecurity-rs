@@ -1,11 +1,16 @@
-//! The [`Collection`] interface of the persistent collection backends.
+//! The collections of a transaction: `TX` and the persistent ones (`IP`,
+//! `SESSION`, ...).
 //!
-//! Shared persistent key/value stores (`IP`, `SESSION`, ...). Persistent
-//! collections are shared by every transaction (and thread) of a
-//! `ModSecurity` instance, so the methods take `&self` and implementations
-//! synchronise internally.
-//! Transaction-owned `TX` variables use [`transaction::TxVariables`]
-//! instead: they need neither a storage backend nor shared mutation.
+//! Rules read both in the same way: [`TxVariables`](tx::TxVariables) and
+//! [`CollectionBinding`](collections::CollectionBinding) have the same
+//! `get`, `resolve` and `resolve_names`. They are two types because of who
+//! owns the values. `TX` belongs to one transaction and goes away with it:
+//! it takes no lock, cannot fail, and lends its values. A persistent
+//! collection is shared by every transaction, thread and, in a file,
+//! process: it is a storage (a [`Collection`], with its own locks, which
+//! may fail and gives copies) of which a transaction uses one record, and
+//! its values expire.
+//!
 //! The [`KeyExclusions`] of a variable (`!ARGS:foo`, `!ARGS:/regex/`) are
 //! here too: the collections and the engine resolve keys with them.
 
@@ -15,7 +20,7 @@
 pub mod backend;
 pub mod collections;
 pub mod key_exclusions;
-pub mod transaction;
+pub mod tx;
 
 pub use key_exclusions::{KeyExclusion, KeyExclusions};
 
@@ -24,7 +29,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use modsecurity_native::regex::Regex;
-use modsecurity_types::variable_value::VariableValue;
 
 /// The directory of the file of the stored collections, once one is given.
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -60,6 +64,12 @@ pub fn compartment_key(key: &[u8], compartment: &[u8], app: &[u8]) -> Vec<u8> {
     let mut nkey = [compartment, b"::", app, b"::"].concat();
     nkey.extend(key.iter().map(u8::to_ascii_lowercase));
     nkey
+}
+
+/// Whether a lookup of several names gives `name`: `regex` matches it (any
+/// name without one) and `exclusions` does not exclude it.
+fn is_selected(name: &[u8], regex: Option<&Regex>, exclusions: &KeyExclusions) -> bool {
+    regex.is_none_or(|r| r.is_match(name)) && !exclusions.excludes(name)
 }
 
 /// The storage behind a persistent collection failed: the operation that
@@ -120,22 +130,13 @@ pub trait Collection: Send + Sync {
     /// Makes `key` expire in `expiry_seconds` (`expirevar`).
     fn set_expiry(&self, key: &[u8], expiry_seconds: u64, timeout: Option<Duration>) -> Result<(), StorageError>;
 
-    fn get(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
+    /// The live value of `key`.
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
 
-    /// Appends to `l` the live value of `key`.
-    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) -> Result<(), StorageError>;
-
-    /// Appends to `l` the live values whose key is `prefix` (a compartment,
-    /// see [`compartment_key`]) followed by a name that `names` matches
-    /// (any name without one) and `ke` does not exclude, last first (in
-    /// reverse store order).
-    fn resolve_names(
-        &self,
-        prefix: &[u8],
-        names: Option<&Regex>,
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError>;
+    /// Calls `visit(key, value)` for the live values whose key starts with
+    /// `prefix` (a compartment, see [`compartment_key`]), in the order of
+    /// the keys. `visit` must not use the collection.
+    fn walk(&self, prefix: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError>;
 }
 
 /// One of the persistent collections.
@@ -149,6 +150,10 @@ pub enum Persistent {
 }
 
 impl Persistent {
+    /// Every one, in the order of the enum: `ALL[c as usize]` is `c`.
+    pub const ALL: [Persistent; 5] =
+        [Persistent::Global, Persistent::Ip, Persistent::Resource, Persistent::Session, Persistent::User];
+
     /// The collection name (`IP`, ...).
     pub fn name(self) -> &'static str {
         match self {
@@ -164,15 +169,18 @@ impl Persistent {
     /// Every place that names a collection (targets, `setvar`, `initcol`,
     /// `expirevar`, Lua's `m.setvar`) reads it with this.
     pub fn parse(name: &[u8]) -> Option<Self> {
-        const ALL: [Persistent; 5] =
-            [Persistent::Global, Persistent::Ip, Persistent::Resource, Persistent::Session, Persistent::User];
-        ALL.into_iter().find(|c| name.eq_ignore_ascii_case(c.name().as_bytes()))
+        Self::ALL.into_iter().find(|c| name.eq_ignore_ascii_case(c.name().as_bytes()))
     }
 }
 
 #[cfg(test)]
 mod persistent_tests {
     use super::Persistent;
+
+    #[test]
+    fn all_is_in_the_order_of_the_enum() {
+        assert!(Persistent::ALL.iter().enumerate().all(|(i, &c)| c as usize == i));
+    }
 
     #[test]
     fn names_are_read_ignoring_case() {

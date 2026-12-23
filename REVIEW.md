@@ -94,7 +94,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 
 - **COL-1** A plain write to an expired, unread record keeps its stale state; a lone `expirevar` brings the old value back (`backend/stored.rs`, `backend/in_memory_per_process.rs`).
 - **COL-2** A read error in a walk ends the data without an error (`backend/lmdb.rs`, `backend/redb.rs`).
-- **COL-3** `resolve_key` is a prefix walk that keeps the exact key (`backend/stored.rs:262`).
 - **COL-5** Without `initcol`, `setvar:ip.x=1` is stored under the key `""` for every client (`collections.rs:24`).
 - **S4 (redb)** Every write to a redb collection waits for the disk (`backend/redb.rs`): 144 requests a second against 33,000 for LMDB.
 

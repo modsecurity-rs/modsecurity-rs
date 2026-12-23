@@ -1,5 +1,6 @@
 //! The order in which the actions of a rule run.
 
+use crate::collection::Persistent;
 use crate::instance::ModSecurity;
 use crate::test_support::*;
 use crate::transaction::Transaction;
@@ -50,19 +51,29 @@ fn a_setvar_writes_to_the_record_its_rule_names() {
     t.process_uri(b"/", b"GET", b"1.1");
     t.process_request_headers();
     let c = &t.collections;
-    assert_eq!(c.ip.key(), b"order-192.0.2.33");
-    assert_eq!(c.ip.get(b"hits", b"").unwrap().as_deref(), Some(&b"1"[..]));
+    assert_eq!(c.persistent(Persistent::Ip).key(), b"order-192.0.2.33");
+    assert_eq!(c.persistent(Persistent::Ip).get(b"hits").unwrap().as_deref(), Some(&b"1"[..]));
     assert_eq!(
-        (c.session.key(), c.user.key(), c.resource.key()),
+        (
+            c.persistent(Persistent::Session).key(),
+            c.persistent(Persistent::User).key(),
+            c.persistent(Persistent::Resource).key()
+        ),
         (&b"order-s1"[..], &b"order-u1"[..], &b"order-r1"[..])
     );
-    for collection in [&c.session, &c.user, &c.resource] {
-        assert_eq!(collection.get(b"seen", b"").unwrap().as_deref(), Some(&b"1"[..]));
+    for collection in
+        [&c.persistent(Persistent::Session), &c.persistent(Persistent::User), &c.persistent(Persistent::Resource)]
+    {
+        assert_eq!(collection.get(b"seen").unwrap().as_deref(), Some(&b"1"[..]));
     }
     assert!(c.tx.get(b"read").is_some(), "the next rule reads the count");
-    for (collection, name) in [(&c.ip, &b"hits"[..]), (&c.session, b"seen"), (&c.user, b"seen"), (&c.resource, b"seen")]
-    {
-        collection.remove(name, b"").unwrap();
+    for (collection, name) in [
+        (&c.persistent(Persistent::Ip), &b"hits"[..]),
+        (&c.persistent(Persistent::Session), b"seen"),
+        (&c.persistent(Persistent::User), b"seen"),
+        (&c.persistent(Persistent::Resource), b"seen"),
+    ] {
+        collection.remove(name).unwrap();
     }
 }
 
@@ -83,9 +94,9 @@ fn a_chain_reads_the_record_its_first_rule_names() {
     t.process_connection("127.0.0.1", 1234, "127.0.0.1", 80);
     t.process_uri(b"/", b"GET", b"1.1");
     t.process_request_headers();
-    assert_eq!(t.collections.ip.key(), b"order-chain");
+    assert_eq!(t.collections.persistent(Persistent::Ip).key(), b"order-chain");
     assert!(t.collections.tx.get(b"read").is_some());
     assert!(t.collections.tx.get(b"matched").is_none());
     assert_eq!(log.text().matches("Collection `ip' initialized").count(), 1, "{}", log.text());
-    t.collections.ip.remove(b"flag", b"").unwrap();
+    t.collections.persistent(Persistent::Ip).remove(b"flag").unwrap();
 }

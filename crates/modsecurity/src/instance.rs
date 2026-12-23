@@ -43,11 +43,8 @@ pub type ModSecLogCb = Box<dyn Fn(Option<&(dyn Any + Send)>, ServerLogEntry<'_, 
 /// The engine instance: persistent collections, connector information and
 /// the server log callback. Shared (read-only) by all transactions.
 pub struct ModSecurity {
-    pub(crate) global_collection: Box<dyn Collection>,
-    pub(crate) resource_collection: Box<dyn Collection>,
-    pub(crate) ip_collection: Box<dyn Collection>,
-    pub(crate) session_collection: Box<dyn Collection>,
-    pub(crate) user_collection: Box<dyn Collection>,
+    /// The storage of each persistent collection, by [`Persistent`].
+    pub(crate) collections: [Box<dyn Collection>; Persistent::ALL.len()],
     connector: String,
     /// NUL terminated for `msc_who_am_i`.
     whoami: OnceLock<CString>,
@@ -90,18 +87,19 @@ impl Default for ModSecurity {
 
 /// A persistent collection, in the backend the build chose: redb, else
 /// LMDB, else the memory of the process.
-fn new_collection(name: &str) -> Box<dyn Collection> {
+#[cfg_attr(not(any(feature = "lmdb", feature = "redb")), allow(unused_variables))] // Its name in the file.
+fn new_collection(collection: Persistent) -> Box<dyn Collection> {
     #[cfg(feature = "redb")]
     {
-        Box::new(crate::collection::backend::redb::Redb::new(name))
+        Box::new(crate::collection::backend::redb::Redb::new(collection.name()))
     }
     #[cfg(all(feature = "lmdb", not(feature = "redb")))]
     {
-        Box::new(crate::collection::backend::lmdb::Lmdb::new(name))
+        Box::new(crate::collection::backend::lmdb::Lmdb::new(collection.name()))
     }
     #[cfg(not(any(feature = "lmdb", feature = "redb")))]
     {
-        Box::new(crate::collection::backend::in_memory_per_process::InMemoryPerProcess::new(name))
+        Box::new(crate::collection::backend::in_memory_per_process::InMemoryPerProcess::new())
     }
 }
 
@@ -112,11 +110,7 @@ impl ModSecurity {
         // libxml2 is set up once per process (nothing to do without it).
         modsecurity_body::xml::init_parser();
         ModSecurity {
-            global_collection: new_collection("GLOBAL"),
-            resource_collection: new_collection("RESOURCE"),
-            ip_collection: new_collection("IP"),
-            session_collection: new_collection("SESSION"),
-            user_collection: new_collection("USER"),
+            collections: Persistent::ALL.map(new_collection),
             connector: String::new(),
             whoami: OnceLock::new(),
             log_cb: None,
@@ -135,13 +129,7 @@ impl ModSecurity {
 
     /// The storage of a persistent collection.
     pub(crate) fn collection(&self, collection: Persistent) -> &dyn Collection {
-        match collection {
-            Persistent::Global => self.global_collection.as_ref(),
-            Persistent::Ip => self.ip_collection.as_ref(),
-            Persistent::Resource => self.resource_collection.as_ref(),
-            Persistent::Session => self.session_collection.as_ref(),
-            Persistent::User => self.user_collection.as_ref(),
-        }
+        self.collections[collection as usize].as_ref()
     }
 
     /// [`who_am_i`](Self::who_am_i) as a C string (`msc_who_am_i`), which

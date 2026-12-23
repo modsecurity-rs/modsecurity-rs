@@ -11,72 +11,75 @@
 //! filled the map, a constant per write.
 
 use std::collections::BTreeMap;
-use std::sync::RwLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, SystemTime};
 
-use crate::KeyExclusions;
 use crate::backend::collection_data::CollectionData;
 use crate::{Collection, StorageError};
-use modsecurity_native::regex::Regex;
-use modsecurity_types::variable_value::VariableValue;
 
 /// The number of entries at which the first sweep runs.
 const FIRST_SWEEP: usize = 1024;
 
-type Map = BTreeMap<Vec<u8>, CollectionData>;
-
 /// Process local collection: a sorted map guarded by a reader/writer lock.
 /// Keys are bytes, compared exactly (see `compartment_key` for the case
 /// of names).
-pub struct InMemoryPerProcess {
-    name: String,
-    map: RwLock<Map>,
-    /// The number of entries at which the next sweep runs (only changed
-    /// under the write lock).
-    next_sweep: AtomicUsize,
+#[derive(Default)]
+pub struct InMemoryPerProcess(RwLock<Entries>);
+
+struct Entries {
+    map: BTreeMap<Vec<u8>, CollectionData>,
+    /// The number of entries at which the next sweep runs.
+    next_sweep: usize,
+}
+
+impl Default for Entries {
+    fn default() -> Self {
+        Entries { map: BTreeMap::new(), next_sweep: FIRST_SWEEP }
+    }
+}
+
+impl Entries {
+    /// The entry of `key`, added (without a value) if there is none; the map
+    /// is swept first when it is time to.
+    fn entry(&mut self, key: &[u8]) -> &mut CollectionData {
+        if !self.map.contains_key(key) && self.map.len() + 1 >= self.next_sweep {
+            let now = SystemTime::now();
+            self.map.retain(|_, d| !d.is_expired_at(now));
+            self.next_sweep = FIRST_SWEEP.max((self.map.len() + 1).saturating_mul(2));
+        }
+        self.map.entry(key.to_vec()).or_default()
+    }
 }
 
 impl InMemoryPerProcess {
-    pub fn new(name: &str) -> Self {
-        InMemoryPerProcess { name: name.to_string(), map: RwLock::default(), next_sweep: AtomicUsize::new(FIRST_SWEEP) }
-    }
-
-    /// The entry of `key`, added (as `data`) if there is none; the map is
-    /// swept first when it is time to.
-    fn entry<'m>(&self, m: &'m mut Map, key: &[u8], data: impl FnOnce() -> CollectionData) -> &'m mut CollectionData {
-        if !m.contains_key(key) && m.len() + 1 >= self.next_sweep.load(Ordering::Relaxed) {
-            let now = SystemTime::now();
-            m.retain(|_, d| !d.is_expired_at(now));
-            self.next_sweep.store(FIRST_SWEEP.max((m.len() + 1).saturating_mul(2)), Ordering::Relaxed);
-        }
-        m.entry(key.to_vec()).or_insert_with(data)
+    pub fn new() -> Self {
+        Self::default()
     }
 
     #[cfg(test)]
     /// The number of entries stored, live or expired.
     fn len(&self) -> usize {
-        self.read().len()
+        self.read().map.len()
     }
 
-    fn write(&self) -> std::sync::RwLockWriteGuard<'_, Map> {
-        self.map.write().unwrap_or_else(|e| e.into_inner())
+    fn write(&self) -> RwLockWriteGuard<'_, Entries> {
+        self.0.write().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn read(&self) -> std::sync::RwLockReadGuard<'_, Map> {
-        self.map.read().unwrap_or_else(|e| e.into_inner())
+    fn read(&self) -> RwLockReadGuard<'_, Entries> {
+        self.0.read().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Deletes the keys of `expired` that are still expired (a key may
     /// have been written again since it was seen), under one lock.
-    fn purge(&self, expired: Vec<Vec<u8>>) {
+    fn purge(&self, expired: &[Vec<u8>]) {
         if expired.is_empty() {
             return;
         }
-        let mut m = self.write();
+        let map = &mut self.write().map;
         for key in expired {
-            if m.get(&key).is_some_and(CollectionData::is_expired) {
-                m.remove(&key);
+            if map.get(key).is_some_and(CollectionData::is_expired) {
+                map.remove(key);
             }
         }
     }
@@ -84,7 +87,7 @@ impl InMemoryPerProcess {
 
 impl Collection for InMemoryPerProcess {
     fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
-        self.entry(&mut self.write(), key, CollectionData::default).set_value(value, timeout);
+        self.write().entry(key).set_value(value, timeout);
         Ok(())
     }
 
@@ -95,8 +98,8 @@ impl Collection for InMemoryPerProcess {
         timeout: Option<Duration>,
     ) -> Result<Vec<u8>, StorageError> {
         // Under the write lock from the read to the write.
-        let mut m = self.write();
-        let d = self.entry(&mut m, key, CollectionData::default);
+        let mut entries = self.write();
+        let d = entries.entry(key);
         if d.is_expired() {
             *d = CollectionData::default();
         }
@@ -106,65 +109,37 @@ impl Collection for InMemoryPerProcess {
     }
 
     fn remove(&self, key: &[u8]) -> Result<(), StorageError> {
-        self.write().remove(key);
+        self.write().map.remove(key);
         Ok(())
     }
 
     fn set_expiry(&self, key: &[u8], expiry_seconds: u64, timeout: Option<Duration>) -> Result<(), StorageError> {
         // An expiry may be set for a key that has no value (yet).
-        self.entry(&mut self.write(), key, CollectionData::default).set_expiry(expiry_seconds, timeout);
+        self.write().entry(key).set_expiry(expiry_seconds, timeout);
         Ok(())
     }
 
-    fn get(&self, var: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
-        let found = self.read().get(var).cloned();
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+        let found = self.read().map.get(key).cloned();
         match found {
             Some(d) if d.is_expired() => {
-                self.purge(vec![var.to_vec()]);
+                self.purge(&[key.to_vec()]);
                 Ok(None)
             }
-            Some(d) => Ok(d.value),
-            None => Ok(None),
+            found => Ok(found.and_then(|d| d.value)),
         }
     }
 
-    fn resolve_key(&self, key: &[u8], l: &mut Vec<VariableValue>) -> Result<(), StorageError> {
-        let found = self.read().get(key).cloned();
-        match found {
-            Some(d) if d.is_expired() => self.purge(vec![key.to_vec()]),
-            Some(CollectionData { value: Some(value), .. }) => {
-                l.push(VariableValue::with_collection(self.name.as_bytes(), key, &value));
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn resolve_names(
-        &self,
-        prefix: &[u8],
-        names: Option<&Regex>,
-        l: &mut Vec<VariableValue>,
-        ke: &KeyExclusions,
-    ) -> Result<(), StorageError> {
+    fn walk(&self, prefix: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
         let mut expired = Vec::new();
-        let start = l.len();
-        {
-            let m = self.read();
-            for (k, d) in m.range(prefix.to_vec()..).take_while(|(k, _)| k.starts_with(prefix)) {
-                let name = &k[prefix.len()..];
-                if names.is_some_and(|r| !r.is_match(name)) || ke.excludes(name) {
-                    continue;
-                }
-                if d.is_expired() {
-                    expired.push(k.clone());
-                } else if let Some(value) = &d.value {
-                    l.push(VariableValue::with_collection(self.name.as_bytes(), k, value));
-                }
+        for (key, d) in self.read().map.range(prefix.to_vec()..).take_while(|(key, _)| key.starts_with(prefix)) {
+            if d.is_expired() {
+                expired.push(key.clone());
+            } else if let Some(value) = &d.value {
+                visit(key, value);
             }
         }
-        l[start..].reverse();
-        self.purge(expired);
+        self.purge(&expired);
         Ok(())
     }
 }
@@ -175,7 +150,7 @@ mod tests {
 
     #[test]
     fn expiry_only_and_empty_values_remain_distinct() {
-        let collection = InMemoryPerProcess::new("TX");
+        let collection = InMemoryPerProcess::new();
         collection.set_expiry(b"key", 100, None).unwrap();
         assert_eq!(collection.get(b"key").unwrap(), None);
         collection.set(b"key", b"", None).unwrap();
@@ -189,7 +164,7 @@ mod tests {
     /// twice its live entries (or the first sweep's size).
     #[test]
     fn expired_keys_nobody_reads_are_swept() {
-        let collection = InMemoryPerProcess::new("IP");
+        let collection = InMemoryPerProcess::new();
         let key = |n: usize| format!("client-{n}::timeout").into_bytes();
         for n in 0..10 * FIRST_SWEEP {
             collection.set(&key(n), b"1", None).unwrap();

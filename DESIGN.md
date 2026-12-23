@@ -238,11 +238,19 @@ key macro (`set_var::Collection`), not a `Variable`.
 (`EvalState`) and `outcome` (`Outcome`). The connector-facing methods
 are split by direction (`transaction/request.rs`, `response.rs`).
 
-**Containers without libstdc++ semantics.** `TxVariables` is a vector
-sorted by lowercased name and `MultiVariable` (`ARGS`, headers, ...) a
+**Containers without libstdc++ semantics.** `TxVariables` is a
+`BTreeMap` by lowercased name and `MultiVariable` (`ARGS`, headers, ...) a
 vector in request order. The in-memory persistent collections are a
 `BTreeMap` with exact keys (case is `compartment_key`'s rule), swept when
 an insert doubles what the last sweep left.
+
+**`TX` and a persistent collection are read alike and owned
+differently.** `TxVariables` and `CollectionBinding` have the same `get`,
+`resolve` and `resolve_names`. They stay two types: `TX` belongs to one
+transaction, takes no lock, cannot fail and lends its values, while a
+persistent collection is a shared storage that may fail and gives copies.
+The storage (`Collection`) knows keys and values only; names, regular
+expressions, exclusions and the variables a rule sees are the binding's.
 
 **A `VariableValue` is a plain `Arc` of a struct.** Copies share it and
 the rare changes go through `Arc::make_mut`. The bytes are a `Vec` of

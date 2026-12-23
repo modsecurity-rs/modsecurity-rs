@@ -141,23 +141,21 @@ impl Variable {
             Source::Single(get) => get(&t.vars).evaluate_into(values),
             Source::Multi(get, selector) => get(&t.vars).select(selector, ke, t, values),
             Source::Names(get, selector) => get(&t.vars).names().select(selector, ke, t, values),
-            Source::Tx(key) => {
+            Source::Tx(selector) => {
                 let tx = &t.collections.tx;
-                match key {
-                    Selector::All => tx.resolve_all(values, ke),
-                    Selector::Key(key) => tx.resolve_key(key.as_bytes(), values, ke),
-                    Selector::Regex(r) => tx.resolve_regex(r, values, ke),
+                match selector {
+                    Selector::All => tx.resolve_names(None, values, ke),
+                    Selector::Key(key) => tx.resolve(key.as_bytes(), values, ke),
+                    Selector::Regex(regex) => tx.resolve_names(Some(regex), values, ke),
                 }
             }
-            Source::Persistent(collection, key) => {
-                let binding = t.collections.persistent(*collection);
-                let app = t.rules.properties.web_app_id();
-                match key {
-                    // Every variable of the record (`IP`, `&IP`).
-                    Selector::All => t.stored(binding.resolve_names(None, app, values, ke)),
-                    Selector::Key(key) => t.stored(binding.resolve(key.as_bytes(), app, values, ke)),
-                    Selector::Regex(regex) => t.stored(binding.resolve_names(Some(regex), app, values, ke)),
-                }
+            Source::Persistent(collection, selector) => {
+                let record = t.collections.persistent(*collection);
+                t.stored(match selector {
+                    Selector::All => record.resolve_names(None, values, ke),
+                    Selector::Key(key) => record.resolve(key.as_bytes(), values, ke),
+                    Selector::Regex(regex) => record.resolve_names(Some(regex), values, ke),
+                })
             }
             Source::Rule(selector) => rule::evaluate(selector, t, rule, values),
             Source::Env => env::evaluate(self, t, values),
