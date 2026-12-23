@@ -64,15 +64,6 @@ pub enum BodyLimitAction {
     Reject,
 }
 
-/// What to do when `SecRemoteRules` cannot download its rules
-/// (`SecRemoteRulesFailAction`): `Abort` refuses the configuration; `Warn`,
-/// like no setting, goes on without those rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OnFailedRemoteRulesAction {
-    Abort,
-    Warn,
-}
-
 /// The name of a rule engine state as the logs print it (`None`: no
 /// directive set it).
 pub fn rule_engine_state_string(i: Option<RuleEngine>) -> &'static str {
@@ -216,7 +207,10 @@ pub struct RulesSetProperties {
     pub settings: Settings,
     pub audit_log: AuditLog,
     pub debug_log: Logger,
-    pub remote_rules_action_on_failed: Option<OnFailedRemoteRulesAction>,
+    /// `SecRemoteRulesFailAction Abort`: a `SecRemoteRules` that cannot
+    /// download its rules refuses the configuration. With `Warn`, or no
+    /// setting, the configuration goes on without those rules.
+    pub abort_on_failed_remote_rules: bool,
     pub exceptions: RulesExceptions,
     pub components: Vec<String>,
     /// `SecResponseBodyMimeType` and `SecResponseBodyMimeTypesClear`, when
@@ -353,12 +347,9 @@ mod tests {
         assert_eq!(all.request_body_limit, Some(10));
         // `SecRemoteRulesFailAction` is not one of them: it is not merged,
         // and the value of `to` stays.
-        let from = RulesSetProperties {
-            remote_rules_action_on_failed: Some(OnFailedRemoteRulesAction::Warn),
-            ..Default::default()
-        };
+        let from = RulesSetProperties { abort_on_failed_remote_rules: true, ..Default::default() };
         let mut to = RulesSetProperties::default();
         to.merge(&from).unwrap();
-        assert!(to.remote_rules_action_on_failed.is_none());
+        assert!(!to.abort_on_failed_remote_rules);
     }
 }

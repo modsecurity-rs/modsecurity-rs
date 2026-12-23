@@ -48,7 +48,7 @@ fn dump(d: &Driver) -> String {
         p.settings.parse_xml_into_args,
         p.settings.tmp_save_uploaded_files,
         p.settings.upload_keep_files,
-        p.remote_rules_action_on_failed,
+        p.abort_on_failed_remote_rules,
         p.settings.rule_engine,
         p.debug_log.level()
     );

@@ -11,16 +11,8 @@ enum Expiry {
     NonNumeric,
     /// No `.` separates a collection from the variable.
     NoCollection,
-    /// The collection is not a persistent one.
-    InvalidCollection {
-        variable: Vec<u8>,
-        seconds: u64,
-    },
-    Valid {
-        collection: Persistent,
-        variable: Vec<u8>,
-        seconds: u64,
-    },
+    /// `collection` is `None` when the collection is not a persistent one.
+    Parsed { collection: Option<Persistent>, variable: Vec<u8>, seconds: u64 },
 }
 
 impl Expiry {
@@ -44,11 +36,8 @@ impl Expiry {
         let Some(pos_dot) = fully_qualified_var.iter().position(|&c| c == b'.') else {
             return Expiry::NoCollection;
         };
-        let variable = fully_qualified_var[pos_dot + 1..].to_vec();
-        match Persistent::parse(&fully_qualified_var[..pos_dot]) {
-            Some(collection) => Expiry::Valid { collection, variable, seconds },
-            None => Expiry::InvalidCollection { variable, seconds },
-        }
+        let collection = Persistent::parse(&fully_qualified_var[..pos_dot]);
+        Expiry::Parsed { collection, variable: fully_qualified_var[pos_dot + 1..].to_vec(), seconds }
     }
 }
 
@@ -65,16 +54,16 @@ pub(crate) fn run(expression: &[u8], t: &mut Transaction<'_>) {
             crate::ms_dbg!(t, 5, "No collection found in expirevar expression.");
             return;
         }
-        Expiry::InvalidCollection { variable, seconds } => {
+        Expiry::Parsed { collection: Some(collection), variable, seconds } => {
+            t.stored(t.collections.persistent(*collection).set_expiry(variable, *seconds));
+            (variable, *seconds)
+        }
+        Expiry::Parsed { collection: None, variable, seconds } => {
             crate::ms_dbg!(
                 t,
                 5,
                 "Invalid collection found in expirevar expression: collection must be `ip', `global', `resource', `user' or `session'"
             );
-            (variable, *seconds)
-        }
-        Expiry::Valid { collection, variable, seconds } => {
-            t.stored(t.collections.persistent(*collection).set_expiry(variable, *seconds));
             (variable, *seconds)
         }
     };
@@ -90,23 +79,23 @@ mod tests {
     fn expressions() {
         assert_eq!(
             Expiry::parse(b"ip.a=5"),
-            Expiry::Valid { collection: Persistent::Ip, variable: b"a".to_vec(), seconds: 5 }
+            Expiry::Parsed { collection: Some(Persistent::Ip), variable: b"a".to_vec(), seconds: 5 }
         );
         // The collection is named in any case, as everywhere else.
         assert_eq!(
             Expiry::parse(b"Session.a.b"),
-            Expiry::Valid { collection: Persistent::Session, variable: b"a.b".to_vec(), seconds: 0 }
+            Expiry::Parsed { collection: Some(Persistent::Session), variable: b"a.b".to_vec(), seconds: 0 }
         );
         assert_eq!(Expiry::parse(b"ip.a=1x"), Expiry::NonNumeric);
         assert_eq!(Expiry::parse(b"a=10"), Expiry::NoCollection);
-        assert_eq!(Expiry::parse(b"tx.a"), Expiry::InvalidCollection { variable: b"a".to_vec(), seconds: 0 });
+        assert_eq!(Expiry::parse(b"tx.a"), Expiry::Parsed { collection: None, variable: b"a".to_vec(), seconds: 0 });
     }
 
     /// A number too large to hold is the largest.
     #[test]
     fn seconds() {
         let seconds = |expression: &str| match Expiry::parse(expression.as_bytes()) {
-            Expiry::Valid { seconds, .. } => seconds,
+            Expiry::Parsed { collection: Some(_), seconds, .. } => seconds,
             other => panic!("{expression}: {other:?}"),
         };
         assert_eq!(seconds("ip.a="), 0);

@@ -12,7 +12,7 @@ use crate::parser::driver::{FileError, INCLUDES_ITSELF, Res, download_rules};
 use crate::parser::syntax::values;
 use crate::rule::Id;
 use crate::rules_set::properties::{
-    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction, RulesSetProperties,
+    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, RulesSetProperties,
 };
 use crate::utils::system::{expand_env, find_resource, io_reason};
 use modsecurity_operators::geo_lookup;
@@ -210,11 +210,7 @@ impl Builder<'_> {
             "SecRuleRemoveByTag" => self.props().exceptions.remove_by_tag(v),
             "Include" => self.include(v)?,
             "SecRemoteRules" => self.remote_rules(v)?,
-            "SecRemoteRulesFailAction" => {
-                let action =
-                    word(&[("Abort", OnFailedRemoteRulesAction::Abort), ("Warn", OnFailedRemoteRulesAction::Warn)], v);
-                self.props().remote_rules_action_on_failed = Some(action)
-            }
+            "SecRemoteRulesFailAction" => self.props().abort_on_failed_remote_rules = v == "Abort",
 
             "SecDataDir" => self.props().settings.data_directory = Some(v.to_string()),
 
@@ -442,12 +438,10 @@ impl Builder<'_> {
         };
         let rules = match download_rules(key, url) {
             Ok(rules) => rules,
-            Err(error) => match self.driver.rules.properties.remote_rules_action_on_failed {
-                Some(OnFailedRemoteRulesAction::Abort) => return self.fail(&error),
-                // Known limitation: the failed download is not reported in
-                // the server log.
-                _ => return Ok(()),
-            },
+            Err(error) if self.driver.rules.properties.abort_on_failed_remote_rules => return self.fail(&error),
+            // Known limitation: the failed download is not reported in the
+            // server log.
+            Err(_) => return Ok(()),
         };
         load(self.driver, &rules, url)
     }

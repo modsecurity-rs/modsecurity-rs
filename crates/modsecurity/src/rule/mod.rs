@@ -119,11 +119,10 @@ pub struct Rule {
     actions: Actions,
     transformations: Vec<Transformation>,
 
-    // Whether the rule has `capture`, `multiMatch` and `block` (the first
-    // two are not kept with its actions).
+    // Whether the rule has `capture` and `multiMatch`, which are not kept
+    // with its actions.
     capture: bool,
     multi_match: bool,
-    block: bool,
 
     kind: RuleKind,
 }
@@ -144,17 +143,12 @@ impl Rule {
             transformations,
             capture: false,
             multi_match: false,
-            block: false,
             kind,
         };
         for a in actions {
             match a {
                 RuleAction::Capture => r.capture = true,
                 RuleAction::MultiMatch => r.multi_match = true,
-                RuleAction::Block => {
-                    r.block = true;
-                    r.actions.add(a);
-                }
                 a => r.actions.add(a),
             }
         }
@@ -256,7 +250,7 @@ impl Rule {
         self.actions.disruptive().is_some()
     }
     pub fn has_block(&self) -> bool {
-        self.block
+        self.actions.all().iter().any(|a| matches!(**a, RuleAction::Block))
     }
     pub fn has_multi_match(&self) -> bool {
         self.multi_match

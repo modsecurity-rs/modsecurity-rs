@@ -30,9 +30,16 @@ fn find_in_chain<'r, T>(t: &'r Transaction<'_>, rule: &'r Rule, get: impl Fn(&'r
 /// The value of `RULE:name`: that of the rule or of the nearest chain
 /// parent that has one; `logdata` and `msg` expanded.
 fn property(name: &str, t: &Transaction<'_>, rule: &Rule) -> Option<Vec<u8>> {
+    // The macros of `msg` and `logdata` may name `RULE:msg` and
+    // `RULE:logdata`: those are expanded once, and give nothing inside.
     let expanded = |text: fn(&Rule) -> Option<&RunTimeString>| {
         let (r, text) = find_in_chain(t, rule, |r| Some((r, text(r)?)))?;
-        expand_rule_text(t, || text.expand_in_rule(t, r).into_owned())
+        if t.eval.expanding_rule_text.replace(true) {
+            return None;
+        }
+        let expanded = text.expand_in_rule(t, r).into_owned();
+        t.eval.expanding_rule_text.set(false);
+        Some(expanded)
     };
     match name {
         "id" => find_in_chain(t, rule, Rule::id).map(|id| id.to_string().into_bytes()),
@@ -43,18 +50,6 @@ fn property(name: &str, t: &Transaction<'_>, rule: &Rule) -> Option<Vec<u8>> {
         "msg" => expanded(|r| r.actions().msg()),
         _ => None,
     }
-}
-
-/// `expand()`, a rule's `msg` or `logdata` expanded, unless one of them is
-/// being expanded already: their macros may name `RULE:msg` and
-/// `RULE:logdata`, which are expanded once, and give nothing inside.
-fn expand_rule_text(t: &Transaction<'_>, expand: impl FnOnce() -> Vec<u8>) -> Option<Vec<u8>> {
-    if t.eval.expanding_rule_text.replace(true) {
-        return None;
-    }
-    let text = expand();
-    t.eval.expanding_rule_text.set(false);
-    Some(text)
 }
 
 /// `RULE` (all the properties), `RULE:name` (compared case sensitively)
