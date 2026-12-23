@@ -25,20 +25,20 @@ fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, 
         .collect()
 }
 
-fn var(token: &str, sel: WrittenKey) -> Variable {
-    new_variable(token, sel).unwrap_or_else(|e| panic!("no variable for {}: {e}", token))
+fn var(token: &str, sel: Selector) -> Variable {
+    crate::test_support::variable(token, sel)
 }
 
-fn sel_none() -> WrittenKey {
-    WrittenKey::None
+fn sel_none() -> Selector {
+    Selector::All
 }
 
-fn sel_key(k: &str) -> WrittenKey {
-    WrittenKey::Name(k.to_string())
+fn sel_key(k: &str) -> Selector {
+    Selector::Key(k.to_string())
 }
 
-fn sel_re(k: &str) -> WrittenKey {
-    WrittenKey::Regex(k.to_string())
+fn sel_re(k: &str) -> Selector {
+    Selector::Regex(k.to_string())
 }
 
 #[test]

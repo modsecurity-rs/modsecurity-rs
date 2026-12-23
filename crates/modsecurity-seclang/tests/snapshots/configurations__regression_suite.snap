@@ -1182,7 +1182,7 @@ error @133: Invalid input: ;ARGS"
   @206..213 phase "phase:2"
   @214..218 pass "pass"
   @219..222 log "log"
-  @223..255 msg: ["mycount1 is " %{ip key "mycount1"}@240..254]
+  @223..255 msg: ["mycount1 is " %{IP key "mycount1"}@240..254]
 
 ## action-expirevar.json#1
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -1205,7 +1205,7 @@ error @133: Invalid input: ;ARGS"
   @205..212 phase "phase:2"
   @213..217 pass "pass"
   @218..221 log "log"
-  @222..254 msg: ["mycount1 is " %{ip key "mycount1"}@239..253]
+  @222..254 msg: ["mycount1 is " %{IP key "mycount1"}@239..253]
 
 ## action-expirevar.json#2
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -1231,7 +1231,7 @@ error @133: Invalid input: ;ARGS"
   @227..234 phase "phase:2"
   @235..239 pass "pass"
   @240..243 log "log"
-  @244..281 msg: ["mycount1 is " %{session key "mycount1"}@261..280]
+  @244..281 msg: ["mycount1 is " %{SESSION key "mycount1"}@261..280]
 
 ## action-expirevar.json#3
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -1257,7 +1257,7 @@ error @133: Invalid input: ;ARGS"
   @226..233 phase "phase:2"
   @234..238 pass "pass"
   @239..242 log "log"
-  @243..280 msg: ["mycount1 is " %{session key "mycount1"}@260..279]
+  @243..280 msg: ["mycount1 is " %{SESSION key "mycount1"}@260..279]
 
 ## action-id.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -1329,7 +1329,7 @@ error @133: Invalid input: ;ARGS"
   @82..88 t "t:none"
   @89..95 t "t:sha1"
   @96..107 t "t:hexEncode"
-  @108..140 setvar tx . ["ua_hash"] = [%{matched_var}@126..140]
+  @108..140 setvar tx . ["ua_hash"] = [%{MATCHED_VAR}@126..140]
   @141..146 nolog "nolog"
   @147..151 pass "pass"
 @153..315 Rule
@@ -1339,8 +1339,8 @@ error @133: Invalid input: ;ARGS"
   @194..201 phase "phase:1"
   @202..208 t "t:none"
   @209..230 initcol global = ["global"]
-  @231..270 initcol ip = [%{remote_addr}@242..256 "_" %{tx key "ua_hash"}@257..270]
-  @271..303 setvar tx . ["real_ip"] = [%{remote_addr}@289..303]
+  @231..270 initcol ip = [%{REMOTE_ADDR}@242..256 "_" %{TX key "ua_hash"}@257..270]
+  @271..303 setvar tx . ["real_ip"] = [%{REMOTE_ADDR}@289..303]
   @304..309 nolog "nolog"
   @310..314 pass "pass"
 @316..425 Rule
@@ -1787,7 +1787,7 @@ error @133: Invalid input: ;ARGS"
   @48..56 operator (no name) raw "^(.*)$" (quoted) param ["^(.*)$"]
   @58..69 id "id:'900018'"
   @70..77 phase "phase:2"
-  @78..110 setenv: ["variable=" %{matched_var}@95..109]
+  @78..110 setenv: ["variable=" %{MATCHED_VAR}@95..109]
   @111..115 pass "pass"
 
 ## action-setenv.json#1
@@ -1797,7 +1797,7 @@ error @133: Invalid input: ;ARGS"
   @48..56 operator (no name) raw "^(.*)$" (quoted) param ["^(.*)$"]
   @58..69 id "id:'900018'"
   @70..77 phase "phase:2"
-  @78..108 setenv: ["variable=" %{matched_var}@94..108]
+  @78..108 setenv: ["variable=" %{MATCHED_VAR}@94..108]
   @109..113 pass "pass"
 
 ## action-setenv.json#2
@@ -1807,7 +1807,7 @@ error @133: Invalid input: ;ARGS"
   @48..56 operator (no name) raw "^(.*)$" (quoted) param ["^(.*)$"]
   @58..69 id "id:'900018'"
   @70..77 phase "phase:2"
-  @78..119 setenv: ["variable=" %{matched_var}@94..108 "==test=test"]
+  @78..119 setenv: ["variable=" %{MATCHED_VAR}@94..108 "==test=test"]
   @120..124 pass "pass"
 
 ## action-setrsc.json#0
@@ -2950,12 +2950,12 @@ error @133: Invalid input: ;ARGS"
 ## collection-case-insensitive.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..136 Rule
-  @25..40 target REQUEST_headers
+  @25..40 target REQUEST_HEADERS
   @41..62 operator @contains raw "@contains PHPSESSID" (quoted) param ["PHPSESSID"]
   @64..68 id "id:1"
   @69..80 t "t:lowercase"
   @81..87 t "t:none"
-  @88..135 setvar TX . ["something"] = ["matched_var:" %{matched_var}@120..135]
+  @88..135 setvar TX . ["something"] = ["matched_var:" %{MATCHED_VAR}@120..135]
 @137..193 Rule
   @145..147 target TX
   @148..167 operator @contains raw "@contains to_test" (quoted) param ["to_test"]
@@ -3774,7 +3774,7 @@ error @133: Invalid input: ;ARGS"
   @160..164 id "id:2"
   @165..176 t "t:lowercase"
   @177..183 t "t:none"
-  @184..225 setvar TX . ["something_else"] = [%{tx key "something"}@209..225]
+  @184..225 setvar TX . ["something_else"] = [%{TX key "something"}@209..225]
 @227..326 Rule
   @235..250 target REQUEST_HEADERS
   @251..272 operator @contains raw "@contains PHPSESSID" (quoted) param ["PHPSESSID"]
@@ -3911,7 +3911,7 @@ error @133: Invalid input: ;ARGS"
   @278..289 t "t:lowercase"
   @290..308 t "t:removewhitespace"
   @309..319 multimatch "multimatch"
-  @320..373 setvar tx . ["anomaly_score"] =+ [%{tx key "critical_anomaly_score"}@345..373]
+  @320..373 setvar tx . ["anomaly_score"] =+ [%{TX key "critical_anomaly_score"}@345..373]
 @375..414 Rule
   @383..385 target TX
   @386..405 operator @contains raw "@contains to_test" (quoted) param ["to_test"]
@@ -4109,7 +4109,7 @@ error @133: Invalid input: ;ARGS"
   @135..139 deny "deny"
   @140..150 status "status:400"
   @151..186 msg: ["Failed to parse request body."]
-  @187..217 logdata: [%{reqbody_error_msg}@196..216]
+  @187..217 logdata: [%{REQBODY_ERROR_MSG}@196..216]
   @218..228 severity "severity:2"
 
 ## config-body_limits.json#9
@@ -4126,7 +4126,7 @@ error @133: Invalid input: ;ARGS"
   @135..139 deny "deny"
   @140..150 status "status:400"
   @151..186 msg: ["Failed to parse request body."]
-  @187..217 logdata: [%{reqbody_error_msg}@196..216]
+  @187..217 logdata: [%{REQBODY_ERROR_MSG}@196..216]
   @218..228 severity "severity:2"
 
 ## config-body_limits.json#10
@@ -4153,7 +4153,7 @@ error @133: Invalid input: ;ARGS"
   @273..277 deny "deny"
   @278..288 status "status:400"
   @289..324 msg: ["Failed to parse request body."]
-  @325..355 logdata: [%{reqbody_error_msg}@334..354]
+  @325..355 logdata: [%{REQBODY_ERROR_MSG}@334..354]
   @356..366 severity "severity:2"
 
 ## config-body_limits.json#11
@@ -4180,7 +4180,7 @@ error @133: Invalid input: ;ARGS"
   @273..277 deny "deny"
   @278..288 status "status:400"
   @289..324 msg: ["Failed to parse request body."]
-  @325..355 logdata: [%{reqbody_error_msg}@334..354]
+  @325..355 logdata: [%{REQBODY_ERROR_MSG}@334..354]
   @356..366 severity "severity:2"
 
 ## config-body_limits.json#12
@@ -4207,7 +4207,7 @@ error @133: Invalid input: ;ARGS"
   @293..297 deny "deny"
   @298..308 status "status:400"
   @309..344 msg: ["Failed to parse request body."]
-  @345..375 logdata: [%{reqbody_error_msg}@354..374]
+  @345..375 logdata: [%{REQBODY_ERROR_MSG}@354..374]
   @376..386 severity "severity:2"
 
 ## config-body_limits.json#13
@@ -4234,7 +4234,7 @@ error @133: Invalid input: ;ARGS"
   @293..297 deny "deny"
   @298..308 status "status:400"
   @309..344 msg: ["Failed to parse request body."]
-  @345..375 logdata: [%{reqbody_error_msg}@354..374]
+  @345..375 logdata: [%{REQBODY_ERROR_MSG}@354..374]
   @376..386 severity "severity:2"
 
 ## config-body_limits.json#14
@@ -4251,7 +4251,7 @@ error @133: Invalid input: ;ARGS"
   @135..139 deny "deny"
   @140..150 status "status:400"
   @151..186 msg: ["Failed to parse request body."]
-  @187..217 logdata: [%{reqbody_error_msg}@196..216]
+  @187..217 logdata: [%{REQBODY_ERROR_MSG}@196..216]
   @218..228 severity "severity:2"
 
 ## config-body_limits.json#15
@@ -4268,7 +4268,7 @@ error @133: Invalid input: ;ARGS"
   @136..140 deny "deny"
   @141..151 status "status:400"
   @152..187 msg: ["Failed to parse request body."]
-  @188..218 logdata: [%{reqbody_error_msg}@197..217]
+  @188..218 logdata: [%{REQBODY_ERROR_MSG}@197..217]
   @219..229 severity "severity:2"
 
 ## config-body_limits.json#16
@@ -5634,7 +5634,7 @@ error @133: Invalid input: ;ARGS"
 ## config-update-action-by-id.json#5
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..93 UpdateAction "200004" @41..47
-  @49..92 redirect: ["https://" %{request_headers key "host"}@67..90 "/"]
+  @49..92 redirect: ["https://" %{REQUEST_HEADERS key "host"}@67..90 "/"]
 @94..156 Rule
   @102..106 target ARGS
   @107..125 operator @contains raw "@contains value1" (quoted) param ["value1"]
@@ -5811,7 +5811,7 @@ error @133: Invalid input: ;ARGS"
   @103..107 deny "deny"
   @108..118 status "status:403"
 @120..173 UpdateTarget by Id "2" @144..145
-  @147..172 target !request_cookies regex "^_ga"
+  @147..172 target !REQUEST_COOKIES regex "^_ga"
 
 ## config-update-target-by-id-regex.json#11
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -6498,8 +6498,8 @@ error @133: Invalid input: ;ARGS"
   @137..144 phase "phase:1"
   @145..151 t "t:none"
   @152..173 initcol global = ["global"]
-  @174..213 initcol ip = [%{remote_addr}@185..199 "_" %{tx key "ua_hash"}@200..213]
-  @214..246 setvar tx . ["real_ip"] = [%{remote_addr}@232..246]
+  @174..213 initcol ip = [%{REMOTE_ADDR}@185..199 "_" %{TX key "ua_hash"}@200..213]
+  @214..246 setvar tx . ["real_ip"] = [%{REMOTE_ADDR}@232..246]
   @247..252 nolog "nolog"
   @253..257 pass "pass"
 
@@ -6521,8 +6521,8 @@ error @133: Invalid input: ;ARGS"
   @137..144 phase "phase:1"
   @145..151 t "t:none"
   @152..173 initcol global = ["global"]
-  @174..213 initcol ip = [%{remote_addr}@185..199 "_" %{tx key "ua_hash"}@200..213]
-  @214..246 setvar tx . ["real_ip"] = [%{remote_addr}@232..246]
+  @174..213 initcol ip = [%{REMOTE_ADDR}@185..199 "_" %{TX key "ua_hash"}@200..213]
+  @214..246 setvar tx . ["real_ip"] = [%{REMOTE_ADDR}@232..246]
   @247..252 nolog "nolog"
 
 ## issue-1152.json#2
@@ -6542,8 +6542,8 @@ error @133: Invalid input: ;ARGS"
   @132..139 phase "phase:1"
   @140..146 t "t:none"
   @147..168 initcol global = ["global"]
-  @169..208 initcol ip = [%{remote_addr}@180..194 "_" %{tx key "ua_hash"}@195..208]
-  @209..241 setvar tx . ["real_ip"] = [%{remote_addr}@227..241]
+  @169..208 initcol ip = [%{REMOTE_ADDR}@180..194 "_" %{TX key "ua_hash"}@195..208]
+  @209..241 setvar tx . ["real_ip"] = [%{REMOTE_ADDR}@227..241]
   @242..247 nolog "nolog"
   @248..252 deny "deny"
   @253..257 pass "pass"
@@ -6580,7 +6580,7 @@ error @133: Invalid input: ;ARGS"
   @41..67 setvar tx . ["bad_value"] = ["attack"]
 @69..124 Rule
   @77..87 target ARGS key "param"
-  @88..111 operator @rx raw "@rx ^%{tx.bad_value}$" (quoted) param ["^" %{tx key "bad_value"}@94..109 "$"]
+  @88..111 operator @rx raw "@rx ^%{tx.bad_value}$" (quoted) param ["^" %{TX key "bad_value"}@94..109 "$"]
   @113..117 id "id:2"
   @118..123 block "block"
 
@@ -6847,7 +6847,7 @@ error @133: Invalid input: ;ARGS"
   @25..33 target ARGS key "foo"
   @34..38 operator (no name) raw "^$" (quoted) param ["^$"]
   @40..44 id "id:1"
-  @45..104 expirevar: ["ip.dos_burst_counter=" %{tx key "dos_burst_time_slice"}@77..103]
+  @45..104 expirevar: ["ip.dos_burst_counter=" %{TX key "dos_burst_time_slice"}@77..103]
 
 ## issue-1831.json#1
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -6858,7 +6858,7 @@ error @133: Invalid input: ;ARGS"
   @44..69 setvar ip . ["dos_counter"] = ["1"]
   @70..73 log "log"
 @74..110 Rule
-  @82..96 target ip key "dos_counter"
+  @82..96 target IP key "dos_counter"
   @97..100 operator (no name) raw "." (quoted) param ["."]
   @102..106 id "id:4"
   @107..110 log "log"
@@ -6869,7 +6869,7 @@ error @133: Invalid input: ;ARGS"
   @138..162 setvar !ip . ["dos_counter"]
   @163..166 log "log"
 @167..225 Rule
-  @175..189 target ip key "dos_counter"
+  @175..189 target IP key "dos_counter"
   @190..193 operator (no name) raw "." (quoted) param ["."]
   @195..199 id "id:3"
   @200..203 log "log"
@@ -6917,9 +6917,9 @@ error @133: Invalid input: ;ARGS"
   @346..350 target ARGS
   @351..358 operator @eq raw "@eq 0" (quoted) param ["0"]
   @360..400 setvar global . ["alerted_970018_iisDefLoc"]
-  @401..428 setvar tx . ["msg"] = [%{rule key "msg"}@416..427]
-  @429..490 setvar tx . ["outbound_anomaly_score"] =+ [%{tx key "error_anomaly_score"}@464..489]
-  @491..543 setvar tx . ["anomaly_score"] =+ [%{tx key "error_anomaly_score"}@517..542]
+  @401..428 setvar tx . ["msg"] = [%{RULE key "msg"}@416..427]
+  @429..490 setvar tx . ["outbound_anomaly_score"] =+ [%{TX key "error_anomaly_score"}@464..489]
+  @491..543 setvar tx . ["anomaly_score"] =+ [%{TX key "error_anomaly_score"}@517..542]
 
 ## issue-1844.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -7075,9 +7075,9 @@ error @133: Invalid input: ;ARGS"
   @316..338 tag: ["paranoia-level/1"]
   @339..360 ver "ver:'OWASP_CRS/3.1.0'"
   @361..378 severity "severity:'NOTICE'"
-  @379..406 setvar tx . ["msg"] = [%{rule key "msg"}@394..405]
-  @407..460 setvar tx . ["anomaly_score"] =+ [%{tx key "notice_anomaly_score"}@433..459]
-  @461..547 setvar tx . [%{rule key "id"}@472..482 "-OWASP_CRS/WEB_ATTACK/MALICIOUS-FILE-" %{matched_var_name}@519..538] = [%{tx key "0"}@539..546]
+  @379..406 setvar tx . ["msg"] = [%{RULE key "msg"}@394..405]
+  @407..460 setvar tx . ["anomaly_score"] =+ [%{TX key "notice_anomaly_score"}@433..459]
+  @461..547 setvar tx . [%{RULE key "id"}@472..482 "-OWASP_CRS/WEB_ATTACK/MALICIOUS-FILE-" %{MATCHED_VAR_NAME}@519..538] = [%{TX key "0"}@539..546]
 
 ## issue-1956.json#0
 @0..114 Rule
@@ -7443,7 +7443,7 @@ error @133: Invalid input: ;ARGS"
   @111..117 operator (no name) raw "^.*$" (quoted) param ["^.*$"]
   @119..123 id "id:2"
   @124..131 phase "phase:2"
-  @132..173 setvar tx . ["header_name_" %{tx key "0"}@155..162] = ["/" %{tx key "0"}@164..171 "/"]
+  @132..173 setvar tx . ["header_name_" %{TX key "0"}@155..162] = ["/" %{TX key "0"}@164..171 "/"]
   @174..178 deny "deny"
   @179..189 status "status:437"
   @190..195 chain "chain"
@@ -7464,14 +7464,14 @@ error @133: Invalid input: ;ARGS"
   @111..117 operator (no name) raw "^.*$" (quoted) param ["^.*$"]
   @119..123 id "id:2"
   @124..131 phase "phase:2"
-  @132..173 setvar tx . ["header_name_" %{tx key "0"}@155..162] = ["/" %{tx key "0"}@164..171 "/"]
+  @132..173 setvar tx . ["header_name_" %{TX key "0"}@155..162] = ["/" %{TX key "0"}@164..171 "/"]
   @174..178 deny "deny"
   @179..189 status "status:437"
   @190..197 capture "capture"
   @198..203 chain "chain"
 @205..294 Rule
   @213..231 target TX regex "^HEADER_NAME_"
-  @232..266 operator @within raw "@within %{tx.restricted_headers}" (quoted) param [%{tx key "restricted_headers"}@241..265]
+  @232..266 operator @within raw "@within %{tx.restricted_headers}" (quoted) param [%{TX key "restricted_headers"}@241..265]
   @268..289 setvar tx . ["matched"] = ["1"]
   @290..293 log "log"
 
@@ -7865,13 +7865,13 @@ error @133: Invalid input: ;ARGS"
   @26..29 log "log"
   @30..34 deny "deny"
   @35..45 status "status:418"
-  @46..81 tag: ["Host: " %{request_headers key "host"}@57..80]
+  @46..81 tag: ["Host: " %{REQUEST_HEADERS key "host"}@57..80]
 @83..165 DefaultAction
   @101..108 phase "phase:2"
   @109..112 log "log"
   @113..117 deny "deny"
   @118..128 status "status:418"
-  @129..164 tag: ["Host: " %{request_headers key "host"}@140..163]
+  @129..164 tag: ["Host: " %{REQUEST_HEADERS key "host"}@140..163]
 @166..271 Action
   @177..188 id "id:'900012'"
   @189..202 phase "phase:request"
@@ -7881,7 +7881,7 @@ error @133: Invalid input: ;ARGS"
   @221..270 setvar tx . ["allowed_methods"] = ["GET HEAD POST OPTIONS"]
 @272..885 Rule
   @280..294 target REQUEST_METHOD
-  @295..327 operator ! @within raw "@within %{tx.allowed_methods}" (quoted) param [%{tx key "allowed_methods"}@305..326]
+  @295..327 operator ! @within raw "@within %{tx.allowed_methods}" (quoted) param [%{TX key "allowed_methods"}@305..326]
   @329..366 msg: ["Method is not allowed by policy"]
   @367..385 severity "severity:'WARNING'"
   @386..397 id "id:'960032'"
@@ -7900,10 +7900,10 @@ error @133: Invalid input: ;ARGS"
   @624..645 tag: ["OWASP_TOP_10/A6"]
   @646..671 tag: ["OWASP_AppSensor/RE1"]
   @672..686 tag: ["PCI/12.1"]
-  @687..711 logdata: [%{matched_var}@696..710]
-  @712..739 setvar tx . ["msg"] = [%{rule key "msg"}@727..738]
-  @740..792 setvar tx . ["anomaly_score"] =+ [%{tx key "warning_anomaly_score"}@765..792]
-  @793..884 setvar tx . [%{rule key "id"}@803..813 "-OWASP_CRS/POLICY/METHOD_NOT_ALLOWED-" %{matched_var_name}@850..869] = [%{matched_var}@870..884]
+  @687..711 logdata: [%{MATCHED_VAR}@696..710]
+  @712..739 setvar tx . ["msg"] = [%{RULE key "msg"}@727..738]
+  @740..792 setvar tx . ["anomaly_score"] =+ [%{TX key "warning_anomaly_score"}@765..792]
+  @793..884 setvar tx . [%{RULE key "id"}@803..813 "-OWASP_CRS/POLICY/METHOD_NOT_ALLOWED-" %{MATCHED_VAR_NAME}@850..869] = [%{MATCHED_VAR}@870..884]
 
 ## issue-960.json#1
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -7912,13 +7912,13 @@ error @133: Invalid input: ;ARGS"
   @43..46 log "log"
   @47..51 deny "deny"
   @52..62 status "status:418"
-  @63..98 tag: ["Host: " %{request_headers key "host"}@74..97]
+  @63..98 tag: ["Host: " %{REQUEST_HEADERS key "host"}@74..97]
 @100..182 DefaultAction
   @118..125 phase "phase:2"
   @126..129 log "log"
   @130..134 deny "deny"
   @135..145 status "status:418"
-  @146..181 tag: ["Host: " %{request_headers key "host"}@157..180]
+  @146..181 tag: ["Host: " %{REQUEST_HEADERS key "host"}@157..180]
 @183..288 Action
   @194..205 id "id:'900012'"
   @206..219 phase "phase:request"
@@ -7928,7 +7928,7 @@ error @133: Invalid input: ;ARGS"
   @238..287 setvar tx . ["allowed_methods"] = ["GET HEAD POST OPTIONS"]
 @289..901 Rule
   @297..311 target REQUEST_METHOD
-  @312..343 operator @within raw "@within %{tx.allowed_methods}" (quoted) param [%{tx key "allowed_methods"}@321..342]
+  @312..343 operator @within raw "@within %{tx.allowed_methods}" (quoted) param [%{TX key "allowed_methods"}@321..342]
   @345..382 msg: ["Method is not allowed by policy"]
   @383..401 severity "severity:'WARNING'"
   @402..413 id "id:'960032'"
@@ -7947,10 +7947,10 @@ error @133: Invalid input: ;ARGS"
   @640..661 tag: ["OWASP_TOP_10/A6"]
   @662..687 tag: ["OWASP_AppSensor/RE1"]
   @688..702 tag: ["PCI/12.1"]
-  @703..727 logdata: [%{matched_var}@712..726]
-  @728..755 setvar tx . ["msg"] = [%{rule key "msg"}@743..754]
-  @756..808 setvar tx . ["anomaly_score"] =+ [%{tx key "warning_anomaly_score"}@781..808]
-  @809..900 setvar tx . [%{rule key "id"}@819..829 "-OWASP_CRS/POLICY/METHOD_NOT_ALLOWED-" %{matched_var_name}@866..885] = [%{matched_var}@886..900]
+  @703..727 logdata: [%{MATCHED_VAR}@712..726]
+  @728..755 setvar tx . ["msg"] = [%{RULE key "msg"}@743..754]
+  @756..808 setvar tx . ["anomaly_score"] =+ [%{TX key "warning_anomaly_score"}@781..808]
+  @809..900 setvar tx . [%{RULE key "id"}@819..829 "-OWASP_CRS/POLICY/METHOD_NOT_ALLOWED-" %{MATCHED_VAR_NAME}@866..885] = [%{MATCHED_VAR}@886..900]
 
 ## issue-960.json#2
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -7959,13 +7959,13 @@ error @133: Invalid input: ;ARGS"
   @43..46 log "log"
   @47..51 deny "deny"
   @52..62 status "status:418"
-  @63..98 tag: ["Host: " %{request_headers key "host"}@74..97]
+  @63..98 tag: ["Host: " %{REQUEST_HEADERS key "host"}@74..97]
 @100..182 DefaultAction
   @118..125 phase "phase:2"
   @126..129 log "log"
   @130..134 deny "deny"
   @135..145 status "status:418"
-  @146..181 tag: ["Host: " %{request_headers key "host"}@157..180]
+  @146..181 tag: ["Host: " %{REQUEST_HEADERS key "host"}@157..180]
 @183..284 Action
   @194..205 id "id:'900012'"
   @206..219 phase "phase:request"
@@ -7975,7 +7975,7 @@ error @133: Invalid input: ;ARGS"
   @238..283 setvar tx . ["allowed_methods"] = ["HEAD POST OPTIONS"]
 @285..898 Rule
   @293..307 target REQUEST_METHOD
-  @308..340 operator ! @within raw "@within %{tx.allowed_methods}" (quoted) param [%{tx key "allowed_methods"}@318..339]
+  @308..340 operator ! @within raw "@within %{tx.allowed_methods}" (quoted) param [%{TX key "allowed_methods"}@318..339]
   @342..379 msg: ["Method is not allowed by policy"]
   @380..398 severity "severity:'WARNING'"
   @399..410 id "id:'960032'"
@@ -7994,10 +7994,10 @@ error @133: Invalid input: ;ARGS"
   @637..658 tag: ["OWASP_TOP_10/A6"]
   @659..684 tag: ["OWASP_AppSensor/RE1"]
   @685..699 tag: ["PCI/12.1"]
-  @700..724 logdata: [%{matched_var}@709..723]
-  @725..752 setvar tx . ["msg"] = [%{rule key "msg"}@740..751]
-  @753..805 setvar tx . ["anomaly_score"] =+ [%{tx key "warning_anomaly_score"}@778..805]
-  @806..897 setvar tx . [%{rule key "id"}@816..826 "-OWASP_CRS/POLICY/METHOD_NOT_ALLOWED-" %{matched_var_name}@863..882] = [%{matched_var}@883..897]
+  @700..724 logdata: [%{MATCHED_VAR}@709..723]
+  @725..752 setvar tx . ["msg"] = [%{RULE key "msg"}@740..751]
+  @753..805 setvar tx . ["anomaly_score"] =+ [%{TX key "warning_anomaly_score"}@778..805]
+  @806..897 setvar tx . [%{RULE key "id"}@816..826 "-OWASP_CRS/POLICY/METHOD_NOT_ALLOWED-" %{MATCHED_VAR_NAME}@863..882] = [%{MATCHED_VAR}@883..897]
 
 ## misc-escaped-quote-after-macro-expansion.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -11923,7 +11923,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 
 ## request-body-parser-json-trailing-string.json#1
@@ -11949,7 +11949,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 
 ## request-body-parser-json-trailing-string.json#2
@@ -11975,7 +11975,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 
 ## request-body-parser-json-trailing-string.json#3
@@ -12001,7 +12001,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 
 ## request-body-parser-json-trailing-string.json#4
@@ -12027,7 +12027,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 
 ## request-body-parser-json-trailing-string.json#5
@@ -12053,7 +12053,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 @337..411 Rule
   @345..349 target ARGS
@@ -12088,7 +12088,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 @337..410 Rule
   @345..349 target ARGS
@@ -12123,7 +12123,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @242..246 deny "deny"
   @247..257 status "status:400"
   @258..293 msg: ["Failed to parse request body."]
-  @294..324 logdata: [%{reqbody_error_msg}@303..323]
+  @294..324 logdata: [%{REQBODY_ERROR_MSG}@303..323]
   @325..335 severity "severity:2"
 @337..411 Rule
   @345..349 target ARGS
@@ -12237,7 +12237,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @238..242 deny "deny"
   @243..253 status "status:403"
   @254..289 msg: ["Failed to parse request body."]
-  @290..320 logdata: [%{reqbody_error_msg}@299..319]
+  @290..320 logdata: [%{REQBODY_ERROR_MSG}@299..319]
 
 ## request-body-parser-json.json#5
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -12261,7 +12261,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @238..242 deny "deny"
   @243..253 status "status:403"
   @254..289 msg: ["Failed to parse request body."]
-  @290..320 logdata: [%{reqbody_error_msg}@299..319]
+  @290..320 logdata: [%{REQBODY_ERROR_MSG}@299..319]
 
 ## request-body-parser-multipart-boundary-in-line.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -16575,7 +16575,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @486..490 deny "deny"
   @491..501 status "status:400"
   @502..537 msg: ["Failed to parse request body."]
-  @538..568 logdata: [%{reqbody_error_msg}@547..567]
+  @538..568 logdata: [%{REQBODY_ERROR_MSG}@547..567]
   @569..579 severity "severity:2"
 
 ## request-body-parser-without-library.json#1
@@ -16612,7 +16612,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @415..419 deny "deny"
   @420..430 status "status:400"
   @431..466 msg: ["Failed to parse request body."]
-  @467..497 logdata: [%{reqbody_error_msg}@476..496]
+  @467..497 logdata: [%{REQBODY_ERROR_MSG}@476..496]
   @498..508 severity "severity:2"
 
 ## request-body-parser-without-library.json#2
@@ -16669,7 +16669,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @740..744 deny "deny"
   @745..755 status "status:400"
   @756..791 msg: ["Failed to parse request body."]
-  @792..822 logdata: [%{reqbody_error_msg}@801..821]
+  @792..822 logdata: [%{REQBODY_ERROR_MSG}@801..821]
   @823..833 severity "severity:2"
 
 ## request-body-parser-without-library.json#3
@@ -16706,7 +16706,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @415..419 deny "deny"
   @420..430 status "status:400"
   @431..466 msg: ["Failed to parse request body."]
-  @467..497 logdata: [%{reqbody_error_msg}@476..496]
+  @467..497 logdata: [%{REQBODY_ERROR_MSG}@476..496]
   @498..508 severity "severity:2"
 
 ## request-body-parser-without-library.json#4
@@ -16756,7 +16756,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @586..590 deny "deny"
   @591..601 status "status:400"
   @602..637 msg: ["Failed to parse request body."]
-  @638..668 logdata: [%{reqbody_error_msg}@647..667]
+  @638..668 logdata: [%{REQBODY_ERROR_MSG}@647..667]
   @669..679 severity "severity:2"
 
 ## request-body-parser-without-library.json#5
@@ -16793,7 +16793,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @415..419 deny "deny"
   @420..430 status "status:400"
   @431..466 msg: ["Failed to parse request body."]
-  @467..497 logdata: [%{reqbody_error_msg}@476..496]
+  @467..497 logdata: [%{REQBODY_ERROR_MSG}@476..496]
   @498..508 severity "severity:2"
 
 ## request-body-parser-without-library.json#6
@@ -16850,7 +16850,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @668..672 deny "deny"
   @673..683 status "status:400"
   @684..719 msg: ["Failed to parse request body."]
-  @720..750 logdata: [%{reqbody_error_msg}@729..749]
+  @720..750 logdata: [%{REQBODY_ERROR_MSG}@729..749]
   @751..761 severity "severity:2"
 
 ## request-body-parser-without-library.json#7
@@ -16887,7 +16887,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @415..419 deny "deny"
   @420..430 status "status:400"
   @431..466 msg: ["Failed to parse request body."]
-  @467..497 logdata: [%{reqbody_error_msg}@476..496]
+  @467..497 logdata: [%{REQBODY_ERROR_MSG}@476..496]
   @498..508 severity "severity:2"
 
 ## request-body-parser-without-library.json#8
@@ -16924,7 +16924,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @415..419 deny "deny"
   @420..430 status "status:400"
   @431..466 msg: ["Failed to parse request body."]
-  @467..497 logdata: [%{reqbody_error_msg}@476..496]
+  @467..497 logdata: [%{REQBODY_ERROR_MSG}@476..496]
   @498..508 severity "severity:2"
 
 ## request-body-parser-xml-args-attributes.json#0
@@ -22454,9 +22454,9 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @505..520 tag: ["CAPEC-272"]
   @521..542 ver "ver:'OWASP_CRS/3.1.0'"
   @543..562 severity "severity:'CRITICAL'"
-  @563..590 setvar tx . ["msg"] = [%{rule key "msg"}@578..589]
-  @591..650 setvar tx . ["anomaly_score_pl1"] =+ [%{tx key "critical_anomaly_score"}@621..649]
-  @651..749 setvar tx . [%{rule key "id"}@662..672 "-OWASP_CRS/PROTOCOL_VIOLATION/INVALID_REQ-" %{MATCHED_VAR_NAME}@714..733] = [%{MATCHED_VAR}@734..748]
+  @563..590 setvar tx . ["msg"] = [%{RULE key "msg"}@578..589]
+  @591..650 setvar tx . ["anomaly_score_pl1"] =+ [%{TX key "critical_anomaly_score"}@621..649]
+  @651..749 setvar tx . [%{RULE key "id"}@662..672 "-OWASP_CRS/PROTOCOL_VIOLATION/INVALID_REQ-" %{MATCHED_VAR_NAME}@714..733] = [%{MATCHED_VAR}@734..748]
 
 ## rule-920200.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -22488,9 +22488,9 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
 @481..712 Rule
   @489..505 target REQUEST_BASENAME
   @506..523 operator ! @endsWith raw "@endsWith .pdf" (quoted) param [".pdf"]
-  @525..552 setvar tx . ["msg"] = [%{rule key "msg"}@540..551]
-  @553..611 setvar tx . ["anomaly_score_pl2"] =+ [%{tx key "warning_anomaly_score"}@583..610]
-  @612..711 setvar tx . [%{rule key "id"}@623..633 "-OWASP_CRS/PROTOCOL_VIOLATION/INVALID_HREQ-" %{MATCHED_VAR_NAME}@676..695] = [%{MATCHED_VAR}@696..710]
+  @525..552 setvar tx . ["msg"] = [%{RULE key "msg"}@540..551]
+  @553..611 setvar tx . ["anomaly_score_pl2"] =+ [%{TX key "warning_anomaly_score"}@583..610]
+  @612..711 setvar tx . [%{RULE key "id"}@623..633 "-OWASP_CRS/PROTOCOL_VIOLATION/INVALID_HREQ-" %{MATCHED_VAR_NAME}@676..695] = [%{MATCHED_VAR}@696..710]
 
 ## rule-920274.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -22521,9 +22521,9 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @521..543 tag: ["paranoia-level/4"]
   @544..565 ver "ver:'OWASP_CRS/3.1.0'"
   @566..585 severity "severity:'CRITICAL'"
-  @586..613 setvar tx . ["msg"] = [%{rule key "msg"}@601..612]
-  @614..673 setvar tx . ["anomaly_score_pl4"] =+ [%{tx key "critical_anomaly_score"}@644..672]
-  @674..768 setvar tx . [%{rule key "id"}@685..695 "-OWASP_CRS/PROTOCOL_VIOLATION/EVASION-" %{MATCHED_VAR_NAME}@733..752] = [%{MATCHED_VAR}@753..767]
+  @586..613 setvar tx . ["msg"] = [%{RULE key "msg"}@601..612]
+  @614..673 setvar tx . ["anomaly_score_pl4"] =+ [%{TX key "critical_anomaly_score"}@644..672]
+  @674..768 setvar tx . [%{RULE key "id"}@685..695 "-OWASP_CRS/PROTOCOL_VIOLATION/EVASION-" %{MATCHED_VAR_NAME}@733..752] = [%{MATCHED_VAR}@753..767]
 
 ## sec_component_signature.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -22572,7 +22572,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @228..232 deny "deny"
   @233..243 status "status:400"
   @244..279 msg: ["Failed to parse request body."]
-  @280..310 logdata: [%{reqbody_error_msg}@289..309]
+  @280..310 logdata: [%{REQBODY_ERROR_MSG}@289..309]
 @312..394 Rule
   @320..329 target ARGS regex "k5"
   @330..338 operator @rx raw "@rx v5" (quoted) param ["v5"]
@@ -22606,7 +22606,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @228..232 deny "deny"
   @233..243 status "status:400"
   @244..279 msg: ["Failed to parse request body."]
-  @280..310 logdata: [%{reqbody_error_msg}@289..309]
+  @280..310 logdata: [%{REQBODY_ERROR_MSG}@289..309]
 @312..394 Rule
   @320..329 target ARGS regex "k5"
   @330..338 operator @rx raw "@rx v5" (quoted) param ["v5"]
@@ -29084,7 +29084,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
 ## variable-RULE.json#5
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..94 Rule
-  @25..33 target rule key "msg"
+  @25..33 target RULE key "msg"
   @34..50 operator @contains raw "@contains test" (quoted) param ["test"]
   @52..56 id "id:1"
   @57..73 msg: ["message123"]
@@ -29095,7 +29095,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
 ## variable-RULE.json#6
 @0..16 Setting SecRuleEngine rest " On" word "On"
 @17..135 Rule
-  @25..33 target rule key "msg"
+  @25..33 target RULE key "msg"
   @34..53 operator @contains raw "@contains message" (quoted) param ["message"]
   @55..59 id "id:1"
   @60..76 msg: ["message123"]
@@ -29685,13 +29685,7 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
   @91..97 t "t:trim"
 
 ## variable-WEBSERVER_ERROR_LOG.json#0
-@0..119 Rule
-  @8..27 target WEBSERVER_ERROR_LOG
-  @28..44 operator @contains raw "@contains test" (quoted) param ["test"]
-  @46..50 id "id:1"
-  @51..62 t "t:lowercase"
-  @63..69 t "t:none"
-  @70..118 msg: ["This is a test, " %{REQUEST_HEADERS key "Accept"}@91..117]
+error @8: Variable VARIABLE_WEBSERVER_ERROR_LOG is not supported by libModSecurity
 
 ## variable-XML.json#0
 @0..16 Setting SecRuleEngine rest " On" word "On"
@@ -30251,44 +30245,19 @@ error @45: Invalid input: !@rx a" "id:1,phase:1,deny,status:403"
 
 ## variable-key-selectors.json#12
 @0..16 Setting SecRuleEngine rest " On" word "On"
-@17..81 Rule
-  @25..33 target ARGS key "'id"
-  @34..50 operator @contains raw "@contains evil" (quoted) param ["evil"]
-  @52..56 id "id:5"
-  @57..64 phase "phase:1"
-  @65..69 deny "deny"
-  @70..80 status "status:403"
+error @25: Invalid collection key selector: 'id
 
 ## variable-key-selectors.json#13
 @0..16 Setting SecRuleEngine rest " On" word "On"
-@17..83 Rule
-  @25..35 target ARGS key "'id'x"
-  @36..52 operator @contains raw "@contains evil" (quoted) param ["evil"]
-  @54..58 id "id:5"
-  @59..66 phase "phase:1"
-  @67..71 deny "deny"
-  @72..82 status "status:403"
+error @25: Invalid collection key selector: 'id'x
 
 ## variable-key-selectors.json#14
 @0..16 Setting SecRuleEngine rest " On" word "On"
-@17..82 Rule
-  @25..34 target ARGS key "'//'"
-  @35..51 operator @contains raw "@contains evil" (quoted) param ["evil"]
-  @53..57 id "id:5"
-  @58..65 phase "phase:1"
-  @66..70 deny "deny"
-  @71..81 status "status:403"
+error @25: Invalid collection key selector: '//'
 
 ## variable-key-selectors.json#15
 @0..16 Setting SecRuleEngine rest " On" word "On"
-@17..93 Rule
-  @25..34 target ARGS key "'/a'"
-  @35..45 target ARGS regex "b"
-  @46..62 operator @contains raw "@contains evil" (quoted) param ["evil"]
-  @64..68 id "id:5"
-  @69..76 phase "phase:1"
-  @77..81 deny "deny"
-  @82..92 status "status:403"
+error @25: Invalid collection key selector: '/a'
 
 ## variable-key-selectors.json#16
 @0..16 Setting SecRuleEngine rest " On" word "On"

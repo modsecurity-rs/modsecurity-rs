@@ -207,7 +207,7 @@ outcome; the caller reads it after the phase.
 | An operator | `crates/modsecurity-operators/src/<name>.rs` |
 | A transformation | `crates/modsecurity-transformations/src/<name>.rs` |
 | An action | `src/actions/<name>.rs`; the table of actions is in `src/actions/seclang.rs` |
-| A variable | `src/variables/` (`table.rs` declares the transaction's variables, `mod.rs` maps names to variables) |
+| A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the transaction's variables) |
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
 | How one rule is evaluated | `src/eval/rule.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
 | Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` |

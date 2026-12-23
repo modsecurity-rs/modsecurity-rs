@@ -71,7 +71,7 @@ expression: "trees([repo().join(\"modsecurity.conf-recommended\").as_path()])"
   @5340..5344 deny "deny"
   @5345..5355 status "status:400"
   @5356..5391 msg: ["Failed to parse request body."]
-  @5392..5422 logdata: [%{reqbody_error_msg}@5401..5421]
+  @5392..5422 logdata: [%{REQBODY_ERROR_MSG}@5401..5421]
   @5423..5433 severity "severity:2"
 @5681..6273 Rule
   @5689..5711 target MULTIPART_STRICT_ERROR

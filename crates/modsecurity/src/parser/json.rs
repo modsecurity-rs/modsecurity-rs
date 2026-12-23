@@ -33,14 +33,14 @@ use crate::actions::rule_action::RuleAction;
 use crate::actions::seclang::{self, ParsedAction, other};
 use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
 use crate::operators::operator::{self, RuleOperator};
-use crate::parser::build::{Builder, operator_spec, variable};
+use crate::parser::build::{Builder, operator_spec};
 use crate::parser::driver::{Driver, Failed, Position, Res};
 use crate::parser::settings::Given;
 use crate::parser::syntax::{self, UpdateBy, setting};
 use crate::rule::RuleProperty;
 use crate::run_time_string::RunTimeString;
-use crate::variables::WrittenKey;
 use crate::variables::variable::{Targets, Variable};
+use crate::variables::{Selector, VariableName, new_variable};
 
 // ---------------------------------------------------------------------------
 // The document
@@ -437,12 +437,12 @@ fn var(v: JsonVariable, target: bool) -> Built<Variable> {
         return Err("a variable in a text is not excluded or counted".to_string());
     }
     let selector = match (v.key, v.regex) {
-        (None, None) => WrittenKey::None,
-        (Some(key), None) => WrittenKey::Name(key),
-        (None, Some(regex)) => WrittenKey::Regex(regex),
+        (None, None) => Selector::All,
+        (Some(key), None) => Selector::Key(key),
+        (None, Some(regex)) => Selector::Regex(regex),
         (Some(_), Some(_)) => return Err("a variable has a key or a regex, not both".to_string()),
     };
-    variable(&v.name, selector)
+    new_variable(VariableName::read(&v.name, &selector)?, selector).map_err(|error| error.to_string())
 }
 
 /// The string of `text`: its texts as they are, and its variables.

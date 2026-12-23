@@ -4,14 +4,14 @@
 //! `!ARGS:id`, ...). Every target is the same struct: its name, its key
 //! exclusions and a [`Source`] saying where the values come from.
 
+use crate::collection::Persistent;
 use crate::rule::Rule;
 use crate::transaction::{Transaction, TransactionVariables};
 use crate::variables::computed::Computed;
 use crate::variables::multi::MultiVariable;
-use crate::variables::persistent::Persistent;
 use crate::variables::single::SingleVariable;
 use crate::variables::variable_value::VariableValue;
-use crate::variables::{VariableError, WrittenKey, env, rule, selector_regex, xml};
+use crate::variables::{self, InvalidRegex, VariableName, env, rule, selector_regex, xml};
 use modsecurity_native::regex::Regex;
 use std::sync::Arc;
 
@@ -36,11 +36,13 @@ pub(crate) enum Selector {
 impl Selector {
     /// The selector a rule wrote, and the name it gives the variable after
     /// its collection: none, the key, or `regex(<expression>)`.
-    pub(crate) fn new(selector: WrittenKey) -> Result<(Option<String>, Selector), VariableError> {
+    pub(crate) fn new(selector: variables::Selector) -> Result<(Option<String>, Selector), InvalidRegex> {
         Ok(match selector {
-            WrittenKey::None => (None, Selector::All),
-            WrittenKey::Name(key) => (Some(key.clone()), Selector::Key(key)),
-            WrittenKey::Regex(r) => (Some(format!("regex({r})")), Selector::Regex(Arc::new(selector_regex(&r)?))),
+            variables::Selector::All => (None, Selector::All),
+            variables::Selector::Key(key) => (Some(key.clone()), Selector::Key(key)),
+            variables::Selector::Regex(r) => {
+                (Some(format!("regex({r})")), Selector::Regex(Arc::new(selector_regex(&r)?)))
+            }
         })
     }
 }
@@ -86,11 +88,12 @@ pub struct Variable {
 }
 
 impl Variable {
-    /// The variable `collection` (`ARGS`), or `collection:name` when it has
-    /// a name (`ARGS:foo`).
-    pub(crate) fn new(collection: &str, name: Option<&str>, source: Source) -> Self {
-        let full_name = match name {
-            Some(name) => format!("{collection}:{name}"),
+    /// The variable `variable` (`ARGS`), or `variable:key` when it has a key
+    /// (`ARGS:foo`).
+    pub(crate) fn new(variable: VariableName, key: Option<&str>, source: Source) -> Self {
+        let collection = variable.name();
+        let full_name = match key {
+            Some(key) => format!("{collection}:{key}"),
             None => collection.to_string(),
         };
         Variable { full_name, collection_len: collection.len(), key_exclusion: KeyExclusions::new(), source }

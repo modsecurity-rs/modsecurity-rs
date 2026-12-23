@@ -30,20 +30,20 @@ fn utf8(t: Text<'_>) -> Option<String> {
     String::from_utf8(t.bytes().into_owned()).ok()
 }
 
-fn variable(v: &VarRef<'_>, modifier: Option<Modifier>) -> Option<Value> {
+fn variable(v: &VarRef, modifier: Option<Modifier>) -> Value {
     let mut o = Map::new();
-    o.insert("name".into(), v.name.into());
-    match v.selector {
-        Selector::None => {}
-        Selector::Key(key) => drop(o.insert("key".into(), utf8(key)?.into())),
-        Selector::Regex(regex) => drop(o.insert("regex".into(), utf8(regex)?.into())),
+    o.insert("name".into(), v.name.name().into());
+    match &v.selector {
+        Selector::All => {}
+        Selector::Key(key) => drop(o.insert("key".into(), key.as_str().into())),
+        Selector::Regex(regex) => drop(o.insert("regex".into(), regex.as_str().into())),
     }
     match modifier {
         Some(Modifier::Exclusion) => drop(o.insert("exclude".into(), true.into())),
         Some(Modifier::Count) => drop(o.insert("count".into(), true.into())),
         None => {}
     }
-    Some(Value::Object(o))
+    Value::Object(o)
 }
 
 /// The pieces of a string with macros, each text as `read` reads it: a
@@ -53,7 +53,7 @@ fn text(pieces: &[Piece<'_>], read: fn(&[u8]) -> Vec<u8>) -> Option<Value> {
     for piece in pieces {
         parts.push(match piece {
             Piece::Text(t) => Value::String(String::from_utf8(read(&t.bytes())).ok()?),
-            Piece::Macro { var, .. } => variable(var, None)?,
+            Piece::Macro { var, .. } => variable(var, None),
         });
     }
     Some(match parts.as_slice() {
@@ -70,8 +70,8 @@ fn plain(v: &str) -> Value {
     }
 }
 
-fn targets(list: &[Target<'_>]) -> Option<Value> {
-    Some(list.iter().map(|t| variable(&t.var, t.modifier)).collect::<Option<Vec<_>>>()?.into())
+fn targets(list: &[Target]) -> Value {
+    list.iter().map(|t| variable(&t.var, t.modifier)).collect::<Vec<_>>().into()
 }
 
 fn as_written(text: &[u8]) -> Vec<u8> {
@@ -153,7 +153,7 @@ fn actions_alone(list: &[Action<'_>]) -> Option<Value> {
 fn rule(directive: &Directive<'_>) -> Option<(Map<String, Value>, bool)> {
     let Directive::Rule { variables, operator: op, actions: list } = directive else { return None };
     let mut json = Map::new();
-    json.insert("variables".into(), targets(variables)?);
+    json.insert("variables".into(), targets(variables));
     json.insert("operator".into(), operator(op)?);
     let (list, chain) = actions(list.as_deref().unwrap_or_default())?;
     json.insert("actions".into(), list);
@@ -202,7 +202,7 @@ fn directive(statements: &[Statement<'_>]) -> Option<(Value, usize)> {
                 UpdateBy::Tag => "SecRuleUpdateTargetByTag",
                 UpdateBy::Msg => "SecRuleUpdateTargetByMsg",
             };
-            one(json!({"directive": name, "value": plain(&utf8(selector.text)?), "variables": targets(variables)?}))
+            one(json!({"directive": name, "value": plain(&utf8(selector.text)?), "variables": targets(variables)}))
         }
         Directive::UpdateAction { id, actions: list } => one(json!({
             "directive": "SecRuleUpdateActionById",

@@ -37,8 +37,10 @@
 extern crate alloc;
 
 pub mod setting;
+pub mod variable;
 
 pub use setting::{Refused, SettingValue};
+pub use variable::{Selector, VariableName};
 
 use pest::Parser;
 use pest::iterators::{Pair, Pairs};
@@ -154,7 +156,7 @@ impl std::fmt::Debug for Text<'_> {
 #[derive(Debug)]
 pub enum Directive<'a> {
     /// `SecRule VARIABLES OPERATOR [ACTIONS]`
-    Rule { variables: Vec<Target<'a>>, operator: Operator<'a>, actions: Option<Vec<Action<'a>>> },
+    Rule { variables: Vec<Target>, operator: Operator<'a>, actions: Option<Vec<Action<'a>>> },
     /// `SecRuleScript PATH [ACTIONS]`
     Script { path: Value<'a>, actions: Option<Vec<Action<'a>>> },
     /// `SecAction ACTIONS`
@@ -162,7 +164,7 @@ pub enum Directive<'a> {
     /// `SecDefaultAction ACTIONS`
     DefaultAction(Vec<Action<'a>>),
     /// `SecRuleUpdateTargetBy{Id,Tag,Msg} SELECTOR VARIABLES`
-    UpdateTarget { by: UpdateBy, selector: Value<'a>, variables: Vec<Target<'a>> },
+    UpdateTarget { by: UpdateBy, selector: Value<'a>, variables: Vec<Target> },
     /// `SecRuleUpdateActionById ID ACTIONS`
     UpdateAction { id: Value<'a>, actions: Vec<Action<'a>> },
     /// Every other directive: a keyword and the rest of its line (after the
@@ -192,9 +194,9 @@ pub struct Value<'a> {
 
 /// A rule target: a variable, possibly excluded (`!`) or counted (`&`).
 #[derive(Debug)]
-pub struct Target<'a> {
+pub struct Target {
     pub modifier: Option<Modifier>,
-    pub var: VarRef<'a>,
+    pub var: VarRef,
     /// The target as written, the modifier included.
     pub span: Span,
 }
@@ -209,18 +211,11 @@ pub enum Modifier {
 
 /// A variable reference: `ARGS`, `ARGS:foo`, `ARGS:/regex/`.
 #[derive(Debug)]
-pub struct VarRef<'a> {
-    pub name: &'a str,
-    pub selector: Selector<'a>,
+pub struct VarRef {
+    pub name: VariableName,
+    pub selector: Selector,
     /// The name and the selector.
     pub span: Span,
-}
-
-#[derive(Debug)]
-pub enum Selector<'a> {
-    None,
-    Key(Text<'a>),
-    Regex(Text<'a>),
 }
 
 /// A piece of a string that may contain `%{VAR}` macros.
@@ -229,7 +224,7 @@ pub enum Piece<'a> {
     Text(Text<'a>),
     /// `%{VAR}`: the variable, and the macro as written.
     Macro {
-        var: VarRef<'a>,
+        var: VarRef,
         span: Span,
     },
 }
@@ -298,17 +293,16 @@ pub struct Span {
     pub end: usize,
 }
 
-/// A syntax error: where the grammar stopped, and why. The words of an
-/// error message are the reader's (the engine's are those of
-/// libmodsecurity).
+/// An error of a configuration: where it is, and what it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyntaxError {
-    /// From where the grammar stopped to the end of that line.
+    /// From where the grammar stopped to the end of that line, or the part
+    /// of the directive that is refused.
     pub span: Span,
     pub kind: SyntaxErrorKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyntaxErrorKind {
     /// The line (or the text) ended where the directive needs more: the
     /// span is empty.
@@ -316,6 +310,9 @@ pub enum SyntaxErrorKind {
     /// The grammar takes nothing that starts here: the span is the text
     /// that is left on the line.
     InvalidInput,
+    /// The language has no such name, or it does not take the value: the
+    /// message. The span is the part of the directive that is refused.
+    Refused(String),
 }
 
 /// Reads the statements of a configuration, in order: each is read when
@@ -374,11 +371,16 @@ impl<'s> Iterator for Statements<'s, '_> {
     fn next(&mut self) -> Option<Self::Item> {
         let source = self.source;
         match &mut self.read {
-            Read::Whole(pairs) => pairs
-                .by_ref()
-                .filter(|p| p.as_rule() == Rule::directive_statement)
-                .find_map(|p| statement_from_pair(source, 0, p).0)
-                .map(Ok),
+            Read::Whole(pairs) => {
+                let statement = pairs
+                    .by_ref()
+                    .filter(|p| p.as_rule() == Rule::directive_statement)
+                    .find_map(|p| statement_from_pair(source, 0, p).0);
+                if let Some(Err(_)) = statement {
+                    self.read = Read::Done;
+                }
+                statement
+            }
             &mut Read::OneByOne { from } => {
                 let pair = match SecLang::parse(Rule::statement, &source.text()[from..]) {
                     Ok(mut pairs) => pairs.next().expect("a statement"),
@@ -391,8 +393,8 @@ impl<'s> Iterator for Statements<'s, '_> {
                 match statement_from_pair(source, from, pair) {
                     (Some(statement), end) => {
                         assert!(end > from, "no progress at {from}");
-                        self.read = Read::OneByOne { from: end };
-                        Some(Ok(statement))
+                        self.read = if statement.is_ok() { Read::OneByOne { from: end } } else { Read::Done };
+                        Some(statement)
                     }
                     (None, _) => {
                         self.read = Read::Done;
@@ -411,7 +413,7 @@ fn statement_from_pair<'s>(
     source: &Source<'_>,
     base: usize,
     statement: Pair<'s, Rule>,
-) -> (Option<Statement<'s>>, usize) {
+) -> (Option<Result<Statement<'s>, SyntaxError>>, usize) {
     let end = base + statement.as_span().end();
     let inner = statement.into_inner().find(|p| {
         matches!(
@@ -430,7 +432,7 @@ fn statement_from_pair<'s>(
     };
     let at = At { source, base };
     let span = at.span(&inner);
-    (Some(Statement { directive: directive(inner, at), span }), end)
+    (Some(directive(inner, at).map(|directive| Statement { directive, span })), end)
 }
 
 /// Where the spans of pairs are: relative to the offset `base` of the text
@@ -452,6 +454,13 @@ impl At<'_, '_> {
     }
 }
 
+/// The part of a directive at `span` is refused, for the reason `message`.
+fn refused(span: Span, message: String) -> SyntaxError {
+    SyntaxError { span, kind: SyntaxErrorKind::Refused(message) }
+}
+
+type Res<T> = Result<T, SyntaxError>;
+
 /// The error where pest stopped, at an offset relative to the offset
 /// `from` of the text.
 fn syntax_error(source: &Source<'_>, from: usize, e: &pest::error::Error<Rule>) -> SyntaxError {
@@ -467,23 +476,23 @@ fn syntax_error(source: &Source<'_>, from: usize, e: &pest::error::Error<Rule>) 
 }
 
 /// The directive of a statement.
-fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
+fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Directive<'s>> {
     let rule = pair.as_rule();
     let mut inner = pair.into_inner();
-    match rule {
+    Ok(match rule {
         Rule::sec_rule => {
-            let variables = targets(inner.next().expect("variables"), at);
-            let operator = operator(inner.next().expect("operator"), at);
-            let actions = inner.next().map(|a| actions(a, at));
+            let variables = targets(inner.next().expect("variables"), at)?;
+            let operator = operator(inner.next().expect("operator"), at)?;
+            let actions = inner.next().map(|a| actions(a, at)).transpose()?;
             Directive::Rule { variables, operator, actions }
         }
         Rule::sec_rule_script => {
             let path = value(inner.next().expect("path"), at);
-            let actions = inner.next().map(|a| actions(a, at));
+            let actions = inner.next().map(|a| actions(a, at)).transpose()?;
             Directive::Script { path, actions }
         }
         Rule::sec_action | Rule::sec_default_action => {
-            let list = actions(inner.next().expect("actions"), at);
+            let list = actions(inner.next().expect("actions"), at)?;
             if rule == Rule::sec_action { Directive::Action(list) } else { Directive::DefaultAction(list) }
         }
         Rule::update_target => {
@@ -495,13 +504,13 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
             };
             inner.next().expect("separator");
             let selector = value(inner.next().expect("selector"), at);
-            let variables = targets(inner.next().expect("variables"), at);
+            let variables = targets(inner.next().expect("variables"), at)?;
             Directive::UpdateTarget { by, selector, variables }
         }
         Rule::update_action => {
             inner.next().expect("separator");
             let id = value(inner.next().expect("id"), at);
-            let actions = actions(inner.next().expect("actions"), at);
+            let actions = actions(inner.next().expect("actions"), at)?;
             Directive::UpdateAction { id, actions }
         }
         Rule::setting => {
@@ -510,7 +519,7 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Directive<'s> {
             Directive::Setting { keyword, rest, value: setting::value(keyword, rest) }
         }
         r => unreachable!("not a directive: {r:?}"),
-    }
+    })
 }
 
 /// The value of a `value` or `update_value` pair.
@@ -525,55 +534,65 @@ fn value<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Value<'s> {
     Value { text: Text(text), quoted, span }
 }
 
-fn targets<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Vec<Target<'s>> {
-    pair.into_inner()
-        .map(|target| {
-            let span = at.span(&target);
-            let mut modifier = None;
-            let mut var = None;
-            for p in target.into_inner() {
-                match p.as_rule() {
-                    Rule::modifier => {
-                        modifier = Some(if p.as_str() == "!" { Modifier::Exclusion } else { Modifier::Count })
-                    }
-                    _ => var = Some(var_ref(p, at)),
-                }
+fn targets(pair: Pair<'_, Rule>, at: At<'_, '_>) -> Res<Vec<Target>> {
+    let target = |target: Pair<'_, Rule>| {
+        let span = at.span(&target);
+        let mut inner = target.into_inner().peekable();
+        let modifier = inner.next_if(|p| p.as_rule() == Rule::modifier);
+        let modifier = modifier.map(|m| if m.as_str() == "!" { Modifier::Exclusion } else { Modifier::Count });
+        let var = var_ref(inner.next().expect("a variable"), at)?;
+        // A quote opens a quoted key or regular expression: what the
+        // grammar took as neither is a mistake (`ARGS:'id`, `ARGS:'id'x`,
+        // `ARGS:'/a'`), not a key with a quote in it.
+        match &var.selector {
+            Selector::Key(key) if key.starts_with('\'') => {
+                Err(refused(span, format!("Invalid collection key selector: {key}")))
             }
-            Target { modifier, var: var.expect("a variable"), span }
-        })
-        .collect()
+            _ => Ok(Target { modifier, var, span }),
+        }
+    };
+    pair.into_inner().map(target).collect()
 }
 
 /// The variable reference of a `var_ref` or `macro_var` pair.
-fn var_ref<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> VarRef<'s> {
+fn var_ref(pair: Pair<'_, Rule>, at: At<'_, '_>) -> Res<VarRef> {
     let span = at.span(&pair);
     let mut inner = pair.into_inner();
     let name = inner.next().expect("a name").as_str();
+    // Keys are compared as text: a byte that is not of a UTF-8 character
+    // would be replaced with U+FFFD, a key no request has.
+    let utf8 = |text: Pair<'_, Rule>| {
+        let text = Text(text.as_str());
+        String::from_utf8(text.bytes().into_owned())
+            .map_err(|_| refused(span, format!("The key of {name}:{} is not UTF-8", text.to_string_lossy())))
+    };
     let selector = match inner.next() {
-        None => Selector::None,
+        None => Selector::All,
         Some(p) => match p.as_rule() {
             Rule::regex | Rule::regex_quoted | Rule::macro_regex => {
-                Selector::Regex(Text(p.into_inner().next().expect("regex text").as_str()))
+                Selector::Regex(utf8(p.into_inner().next().expect("regex text"))?)
             }
-            Rule::key_quoted => Selector::Key(Text(p.into_inner().next().expect("key text").as_str())),
-            _ => Selector::Key(Text(p.as_str())),
+            Rule::key_quoted => Selector::Key(utf8(p.into_inner().next().expect("key text"))?),
+            _ => Selector::Key(utf8(p)?),
         },
     };
-    VarRef { name, selector, span }
+    let name = VariableName::read(name, &selector).map_err(|message| refused(span, message))?;
+    Ok(VarRef { name, selector, span })
 }
 
-fn pieces<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Vec<Piece<'s>> {
-    pair.into_inner()
-        .map(|p| match p.as_rule() {
+fn pieces<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Vec<Piece<'s>>> {
+    let piece = |p: Pair<'s, Rule>| {
+        Ok(match p.as_rule() {
             Rule::macro_ref => {
-                Piece::Macro { span: at.span(&p), var: var_ref(p.into_inner().next().expect("macro variable"), at) }
+                Piece::Macro { span: at.span(&p), var: var_ref(p.into_inner().next().expect("macro variable"), at)? }
             }
             _ => Piece::Text(Text(p.as_str())),
         })
-        .collect()
+    };
+    pair.into_inner().map(piece).collect()
 }
 
-fn operator<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Operator<'s> {
+fn operator<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Operator<'s>> {
     let span = at.span(&pair);
     let mut op = Operator { negated: false, name: None, param: Vec::new(), raw: Text(""), quoted: false, span };
     for p in pair.into_inner() {
@@ -585,21 +604,21 @@ fn operator<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Operator<'s> {
                 for q in p.into_inner() {
                     match q.as_rule() {
                         Rule::op_name => op.name = Some(q.into_inner().next().expect("operator name").as_str()),
-                        _ => op.param = pieces(q, at),
+                        _ => op.param = pieces(q, at)?,
                     }
                 }
             }
             r => unreachable!("not part of an operator: {r:?}"),
         }
     }
-    op
+    Ok(op)
 }
 
-fn actions<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Vec<Action<'s>> {
+fn actions<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Vec<Action<'s>>> {
     pair.into_inner().map(|p| action(p, at)).collect()
 }
 
-fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
+fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Action<'s>> {
     let span = at.span(&pair);
     let kind = match pair.as_rule() {
         Rule::plain_action => {
@@ -609,13 +628,16 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
         Rule::macro_action => {
             let mut inner = pair.into_inner();
             let name = inner.next().expect("an action name").as_str();
-            ActionKind::Macro { name, value: inner.next().map(|v| pieces(v, at)).unwrap_or_default() }
+            ActionKind::Macro { name, value: inner.next().map(|v| pieces(v, at)).transpose()?.unwrap_or_default() }
         }
         Rule::initcol => {
             let mut inner = pair.into_inner();
             inner.next().expect("initcol:");
             let collection = inner.next().expect("a collection").as_str();
-            ActionKind::InitCol { collection, value: inner.next().map(|v| pieces(v, at)).unwrap_or_default() }
+            ActionKind::InitCol {
+                collection,
+                value: inner.next().map(|v| pieces(v, at)).transpose()?.unwrap_or_default(),
+            }
         }
         Rule::setvar => {
             let body = pair.into_inner().next().expect("setvar body");
@@ -630,7 +652,7 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
                     Rule::setvar_target | Rule::setvar_target_q => {
                         let mut t = p.into_inner();
                         collection = t.next().expect("a collection").as_str();
-                        key = pieces(t.next().expect("a key"), at);
+                        key = pieces(t.next().expect("a key"), at)?;
                     }
                     Rule::setvar_op => {
                         op_kind = Some(match p.as_str() {
@@ -639,14 +661,14 @@ fn action<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Action<'s> {
                             _ => SetVarOp::Set,
                         })
                     }
-                    _ => op_value = pieces(p, at),
+                    _ => op_value = pieces(p, at)?,
                 }
             }
             ActionKind::SetVar { unset, collection, key, op: op_kind.map(|o| (o, op_value)) }
         }
         r => unreachable!("not an action: {r:?}"),
     };
-    Action { kind, span }
+    Ok(Action { kind, span })
 }
 
 #[cfg(test)]

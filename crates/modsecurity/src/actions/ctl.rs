@@ -11,6 +11,7 @@ use crate::rule::Id;
 use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine, rule_engine_state_string};
 use crate::transaction::BodyProcessor;
 use crate::utils::string::split_str;
+use crate::variables::VariableName;
 
 /// A `ctl:` action.
 #[derive(Debug)]
@@ -134,13 +135,12 @@ fn rule_and_target(value: &str, what: &str) -> Result<(String, String), String> 
 fn target_name(target: String) -> String {
     let sep = target.find([':', '.']).unwrap_or(target.len());
     let (variable, rest) = target.split_at(sep);
-    let variable = crate::variables::new_variable(variable, crate::variables::WrittenKey::None)
-        .map_or_else(|_| variable.to_string(), |v| v.full_name().to_string());
+    let variable = VariableName::from_name(variable).map_or(variable, |v| v.name());
     let rest = match rest.get(1..).and_then(|k| k.strip_prefix('\'')).and_then(|k| k.strip_suffix('\'')) {
         Some(key) if !key.is_empty() => format!("{}{key}", &rest[..1]),
         _ => rest.to_string(),
     };
-    variable + &rest
+    format!("{variable}{rest}")
 }
 
 impl Ctl {

@@ -8,6 +8,8 @@ use crate::debug_log::Logger;
 use crate::rule::{Rule, RuleKind};
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
+use crate::variables::variable::Variable;
+use crate::variables::{Selector, VariableName, new_variable};
 use std::sync::{Arc, Mutex};
 
 /// The messages of a debug log kept in memory, with their levels
@@ -79,4 +81,10 @@ pub fn status_of(conf: &str, uri: impl AsRef<[u8]>) -> Option<u16> {
     rules.load(&format!("SecRuleEngine On\n{conf}")).unwrap_or_else(|e| panic!("{conf}: {e}"));
     let rules = rules.build();
     status_under(&rules, uri)
+}
+
+/// The variable a rule writes as `name`, with `selector`.
+pub fn variable(name: &str, selector: Selector) -> Variable {
+    let name = VariableName::from_name(name).unwrap_or_else(|| panic!("no variable {name}"));
+    new_variable(name, selector).unwrap()
 }

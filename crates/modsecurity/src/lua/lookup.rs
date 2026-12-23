@@ -24,12 +24,12 @@ fn split(name: &str) -> (&str, Option<&str>) {
 /// The multi valued variable `collection`: `whole` is the name as given,
 /// key included (see [`Multi::lua_whole_name`]).
 fn multi(collection: &str, whole: &str) -> Option<&'static Multi> {
-    table::MULTI.iter().find(|v| v.token.eq_ignore_ascii_case(if v.lua_whole_name { whole } else { collection }))
+    table::MULTI.iter().find(|v| v.name.name().eq_ignore_ascii_case(if v.lua_whole_name { whole } else { collection }))
 }
 
 /// The single valued variable `name`, among the ones Lua knows.
 fn single<'t>(t: &'t Transaction<'_>, name: &str) -> Option<&'t SingleVariable> {
-    let v = table::SINGLE.iter().find(|v| v.lua && v.token.eq_ignore_ascii_case(name))?;
+    let v = table::SINGLE.iter().find(|v| v.lua && v.name.name().eq_ignore_ascii_case(name))?;
     Some((v.get)(&t.vars))
 }
 
@@ -74,7 +74,7 @@ pub(crate) fn values(t: &Transaction<'_>, name: &str) -> Result<Vec<VariableValu
             None => variable.resolve(&mut values),
             Some(key) => variable.resolve_key(key.as_bytes(), &mut values),
         }
-    } else if let Some(of) = table::names_of(|names| names.eq_ignore_ascii_case(collection)) {
+    } else if let Some(of) = table::names_of(|names| names.name().eq_ignore_ascii_case(collection)) {
         let names = (of.get)(&t.vars).names();
         match key {
             None => names.resolve(&mut values),

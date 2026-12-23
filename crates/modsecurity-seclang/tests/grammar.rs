@@ -400,7 +400,7 @@ fn setvar() {
         @0..152 Action
           @11..15 id "id:1"
           @16..29 setvar tx . ["a"] = ["1"]
-          @30..50 setvar tx . ["b"] =+ [%{tx key "c"}@43..50]
+          @30..50 setvar tx . ["b"] =+ [%{TX key "c"}@43..50]
           @51..65 setvar tx . ["d"] =- ["1"]
           @66..78 setvar !tx . ["e"]
           @79..96 setvar tx . ["f"] = ["a b"]
@@ -416,7 +416,7 @@ fn initcol() {
     assert_snapshot!(render(b"SecAction \"id:1,initcol:ip=%{REMOTE_ADDR}_%{tx.ua_hash},INITCOL:global=global\"\n"), @r#"
         @0..78 Action
           @11..15 id "id:1"
-          @16..55 initcol ip = [%{REMOTE_ADDR}@27..41 "_" %{tx key "ua_hash"}@42..55]
+          @16..55 initcol ip = [%{REMOTE_ADDR}@27..41 "_" %{TX key "ua_hash"}@42..55]
           @56..77 initcol global = ["global"]
     "#);
 }
@@ -431,7 +431,7 @@ fn actions_with_macros() {
           @34..39 MSG: ["x"]
           @40..64 logdata: [%{MATCHED_VAR}@49..63]
           @65..74 tag: ["a,b"]
-          @75..91 setenv: ["x=" %{tx key "a"}@84..91]
+          @75..91 setenv: ["x=" %{TX key "a"}@84..91]
           @92..109 expirevar: ["tx.a=60"]
           @110..129 redirect: ["http://a/b"]
           @130..146 setuid: [%{ARGS key "u"}@137..146]

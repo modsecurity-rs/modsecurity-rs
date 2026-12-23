@@ -4,13 +4,14 @@ use crate::instance::ModSecurity;
 use crate::phases::Phase;
 use crate::rules_set::RulesBuilder;
 use crate::run_time_string::*;
+use crate::test_support;
 use crate::transaction::Transaction;
+use crate::variables::Selector;
 use crate::variables::variable::Variable;
-use crate::variables::{WrittenKey, new_variable};
 use std::borrow::Cow;
 
 fn variable(name: &str, key: &str) -> Variable {
-    new_variable(name, WrittenKey::Name(key.into())).unwrap()
+    test_support::variable(name, Selector::Key(key.into()))
 }
 
 #[test]

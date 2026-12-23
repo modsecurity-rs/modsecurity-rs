@@ -5,6 +5,7 @@
 use crate::instance::{MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM};
 use crate::transaction::Transaction;
 use crate::utils::system::{localtime, now, strftime_local};
+use crate::variables::VariableName;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 
@@ -32,37 +33,31 @@ pub(crate) enum Computed {
 }
 
 impl Computed {
-    /// Each by its name.
-    const NAMES: [(&str, Computed); 15] = [
-        ("CHALLENGE_TOKEN", Computed::ChallengeToken),
-        ("DURATION", Computed::Duration),
-        ("HIGHEST_SEVERITY", Computed::HighestSeverity),
-        ("MODSEC_BUILD", Computed::ModsecBuild),
-        ("REMOTE_USER", Computed::RemoteUser),
-        ("TIME", Computed::Time),
-        ("TIME_DAY", Computed::TimeDay),
-        ("TIME_EPOCH", Computed::TimeEpoch),
-        ("TIME_HOUR", Computed::TimeHour),
-        ("TIME_MIN", Computed::TimeMin),
-        ("TIME_MON", Computed::TimeMon),
-        ("TIME_SEC", Computed::TimeSec),
-        ("TIME_WDAY", Computed::TimeWDay),
-        ("TIME_YEAR", Computed::TimeYear),
-        ("WEBAPPID", Computed::WebAppId),
-    ];
-
-    /// The variable named `name`, in upper case.
-    pub(crate) fn parse(name: &str) -> Option<Computed> {
-        Self::NAMES.iter().find(|(n, _)| *n == name).map(|(_, computed)| *computed)
+    /// The variable `name`, when it is a computed one.
+    pub(crate) fn of(name: VariableName) -> Option<Computed> {
+        Some(match name {
+            VariableName::ChallengeToken => Computed::ChallengeToken,
+            VariableName::Duration => Computed::Duration,
+            VariableName::HighestSeverity => Computed::HighestSeverity,
+            VariableName::ModsecBuild => Computed::ModsecBuild,
+            VariableName::RemoteUser => Computed::RemoteUser,
+            VariableName::Time => Computed::Time,
+            VariableName::TimeDay => Computed::TimeDay,
+            VariableName::TimeEpoch => Computed::TimeEpoch,
+            VariableName::TimeHour => Computed::TimeHour,
+            VariableName::TimeMin => Computed::TimeMin,
+            VariableName::TimeMon => Computed::TimeMon,
+            VariableName::TimeSec => Computed::TimeSec,
+            VariableName::TimeWday => Computed::TimeWDay,
+            VariableName::TimeYear => Computed::TimeYear,
+            VariableName::WebAppId => Computed::WebAppId,
+            _ => return None,
+        })
     }
 
-    fn name(self) -> &'static str {
-        Self::NAMES.iter().find(|(_, computed)| *computed == self).map_or("", |(name, _)| name)
-    }
-
-    /// Adds the value to `values`, under the name of the variable whatever
-    /// its spelling in the rule.
+    /// Adds the value to `values`, under the name of the variable `var`.
     pub(crate) fn evaluate(self, var: &Variable, t: &Transaction<'_>, values: &mut Vec<VariableValue>) {
+        let name = var.full_name().as_bytes();
         let local = |fmt: &str| strftime_local(now(), fmt);
         let value = match self {
             Computed::ChallengeToken => crate::challenge::token_for(t),
@@ -76,15 +71,11 @@ impl Computed {
                 "{:0>2}{:0>2}{:0>2}{:0>2}",
                 MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM
             ),
-            // This one is named as written in the rule.
-            Computed::HighestSeverity => {
-                let severity = t.outcome.highest_severity_value().to_string();
-                return values.push(VariableValue::new(var.full_name().as_bytes(), severity.as_bytes()));
-            }
+            Computed::HighestSeverity => t.outcome.highest_severity_value().to_string(),
             Computed::RemoteUser => {
                 // At the place of the header it is decoded from.
                 if let Some((header, user)) = remote_user(t) {
-                    let mut value = VariableValue::new(self.name().as_bytes(), &user);
+                    let mut value = VariableValue::new(name, &user);
                     value.reserve_origin(header.origin().len());
                     for origin in header.origin() {
                         value.add_origin(*origin);
@@ -94,7 +85,7 @@ impl Computed {
                 return;
             }
             Computed::WebAppId => {
-                return values.push(VariableValue::new(self.name().as_bytes(), t.rules.properties.web_app_id()));
+                return values.push(VariableValue::new(name, t.rules.properties.web_app_id()));
             }
             Computed::Time => local("%H:%M:%S"),
             Computed::TimeDay => local("%d"),
@@ -107,7 +98,7 @@ impl Computed {
             Computed::TimeWDay => local("%u"),
             Computed::TimeYear => local("%Y"),
         };
-        values.push(VariableValue::new(self.name().as_bytes(), value.as_bytes()));
+        values.push(VariableValue::new(name, value.as_bytes()));
     }
 }
 

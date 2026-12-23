@@ -6,10 +6,11 @@ use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
 use crate::operators::operator::Operator;
 use crate::rules_set::properties::ParseXmlIntoArgs;
+use crate::test_support::variable;
 use crate::test_support::{log, rules as new_rules};
 use crate::transaction::{BodyProcessor, Transaction};
+use crate::variables::Selector;
 use crate::variables::variable_value::VariableValue;
-use crate::variables::{WrittenKey, new_variable};
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/");
 
@@ -24,7 +25,7 @@ fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<Strin
         actions.push(RuleAction::from(x));
     }
     let rule = crate::test_support::rule(actions);
-    let v = new_variable("XML", WrittenKey::Name(expr.to_string())).unwrap();
+    let v = variable("XML", Selector::Key(expr.to_string()));
     let mut l: Vec<VariableValue> = Vec::new();
     v.evaluate(t, Some(&rule), &mut l);
     l.iter()
@@ -54,7 +55,7 @@ fn document_and_xpath() {
 
     // XML (no element) is the whole tree, keyed by its empty name.
     let mut l = Vec::new();
-    new_variable("XML", WrittenKey::None).unwrap().evaluate(&t, None, &mut l);
+    variable("XML", Selector::All).evaluate(&t, None, &mut l);
     assert_eq!(l[0].key(), b"");
     assert_eq!(l[0].value(), b"[XML document tree]");
 }

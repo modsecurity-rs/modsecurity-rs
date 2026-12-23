@@ -43,10 +43,10 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @1351..1371 tag: ["platform-multi"]
   @1375..1391 tag: ["attack-lfi"]
   @1395..1435 tag: ["OWASP_CRS/WEB_ATTACK/DIR_TRAVERSAL"]
-  @1439..1466 setvar tx . ["msg"] = [%{rule key "msg"}@1454..1465]
-  @1470..1523 setvar tx . ["anomaly_score"] =+ [%{tx key "critical_anomaly_score"}@1495..1523]
-  @1527..1576 setvar tx . ["lfi_score"] =+ [%{tx key "critical_anomaly_score"}@1548..1576]
-  @1580..1672 setvar tx . [%{rule key "id"}@1591..1601 "-OWASP_CRS/WEB_ATTACK/DIR_TRAVERSAL-" %{matched_var_name}@1637..1656] = [%{matched_var}@1657..1671]
+  @1439..1466 setvar tx . ["msg"] = [%{RULE key "msg"}@1454..1465]
+  @1470..1523 setvar tx . ["anomaly_score"] =+ [%{TX key "critical_anomaly_score"}@1495..1523]
+  @1527..1576 setvar tx . ["lfi_score"] =+ [%{TX key "critical_anomaly_score"}@1548..1576]
+  @1580..1672 setvar tx . [%{RULE key "id"}@1591..1601 "-OWASP_CRS/WEB_ATTACK/DIR_TRAVERSAL-" %{MATCHED_VAR_NAME}@1637..1656] = [%{MATCHED_VAR}@1657..1671]
 @1690..2633 Rule
   @1698..1709 target REQUEST_URI
   @1710..1722 target REQUEST_BODY
@@ -76,10 +76,10 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @2269..2289 tag: ["platform-multi"]
   @2300..2316 tag: ["attack-lfi"]
   @2327..2367 tag: ["OWASP_CRS/WEB_ATTACK/DIR_TRAVERSAL"]
-  @2378..2405 setvar tx . ["msg"] = [%{rule key "msg"}@2393..2404]
-  @2416..2469 setvar tx . ["anomaly_score"] =+ [%{tx key "critical_anomaly_score"}@2441..2469]
-  @2480..2529 setvar tx . ["lfi_score"] =+ [%{tx key "critical_anomaly_score"}@2501..2529]
-  @2540..2632 setvar tx . [%{rule key "id"}@2551..2561 "-OWASP_CRS/WEB_ATTACK/DIR_TRAVERSAL-" %{matched_var_name}@2597..2616] = [%{matched_var}@2617..2631]
+  @2378..2405 setvar tx . ["msg"] = [%{RULE key "msg"}@2393..2404]
+  @2416..2469 setvar tx . ["anomaly_score"] =+ [%{TX key "critical_anomaly_score"}@2441..2469]
+  @2480..2529 setvar tx . ["lfi_score"] =+ [%{TX key "critical_anomaly_score"}@2501..2529]
+  @2540..2632 setvar tx . [%{RULE key "id"}@2551..2561 "-OWASP_CRS/WEB_ATTACK/DIR_TRAVERSAL-" %{MATCHED_VAR_NAME}@2597..2616] = [%{MATCHED_VAR}@2617..2631]
 @2660..3561 Rule
   @2668..2683 target REQUEST_COOKIES
   @2684..2708 target !REQUEST_COOKIES regex "__utm"
@@ -112,10 +112,10 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @3209..3224 tag: ["PCI/6.5.4"]
   @3228..3308 logdata: ["Matched Data: " %{TX key "0"}@3251..3258 " found within " %{MATCHED_VAR_NAME}@3272..3291 ": " %{MATCHED_VAR}@3293..3307]
   @3312..3331 severity "severity:'CRITICAL'"
-  @3335..3362 setvar tx . ["msg"] = [%{rule key "msg"}@3350..3361]
-  @3366..3415 setvar tx . ["lfi_score"] =+ [%{tx key "critical_anomaly_score"}@3387..3415]
-  @3419..3472 setvar tx . ["anomaly_score"] =+ [%{tx key "critical_anomaly_score"}@3444..3472]
-  @3476..3560 setvar tx . [%{rule key "id"}@3486..3496 "-OWASP_CRS/WEB_ATTACK/FILE_INJECTION-" %{matched_var_name}@3533..3552] = [%{tx key "0"}@3553..3560]
+  @3335..3362 setvar tx . ["msg"] = [%{RULE key "msg"}@3350..3361]
+  @3366..3415 setvar tx . ["lfi_score"] =+ [%{TX key "critical_anomaly_score"}@3387..3415]
+  @3419..3472 setvar tx . ["anomaly_score"] =+ [%{TX key "critical_anomaly_score"}@3444..3472]
+  @3476..3560 setvar tx . [%{RULE key "id"}@3486..3496 "-OWASP_CRS/WEB_ATTACK/FILE_INJECTION-" %{MATCHED_VAR_NAME}@3533..3552] = [%{TX key "0"}@3553..3560]
 @3599..4416 Rule
   @3607..3623 target REQUEST_FILENAME
   @3624..3628 target ARGS
@@ -144,10 +144,10 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @4064..4079 tag: ["PCI/6.5.4"]
   @4083..4163 logdata: ["Matched Data: " %{TX key "0"}@4106..4113 " found within " %{MATCHED_VAR_NAME}@4127..4146 ": " %{MATCHED_VAR}@4148..4162]
   @4167..4186 severity "severity:'CRITICAL'"
-  @4190..4217 setvar tx . ["msg"] = [%{rule key "msg"}@4205..4216]
-  @4221..4270 setvar tx . ["lfi_score"] =+ [%{tx key "critical_anomaly_score"}@4242..4270]
-  @4274..4327 setvar tx . ["anomaly_score"] =+ [%{tx key "critical_anomaly_score"}@4299..4327]
-  @4331..4415 setvar tx . [%{rule key "id"}@4341..4351 "-OWASP_CRS/WEB_ATTACK/FILE_INJECTION-" %{matched_var_name}@4388..4407] = [%{tx key "0"}@4408..4415]
+  @4190..4217 setvar tx . ["msg"] = [%{RULE key "msg"}@4205..4216]
+  @4221..4270 setvar tx . ["lfi_score"] =+ [%{TX key "critical_anomaly_score"}@4242..4270]
+  @4274..4327 setvar tx . ["anomaly_score"] =+ [%{TX key "critical_anomaly_score"}@4299..4327]
+  @4331..4415 setvar tx . [%{RULE key "id"}@4341..4351 "-OWASP_CRS/WEB_ATTACK/FILE_INJECTION-" %{MATCHED_VAR_NAME}@4388..4407] = [%{TX key "0"}@4408..4415]
 @4420..4533 Rule
   @4428..4445 target TX key "PARANOIA_LEVEL"
   @4446..4453 operator @lt raw "@lt 2" (quoted) param ["2"]
@@ -225,10 +225,10 @@ expression: trees(paths.iter().map(|p| p.as_path()))
   @5709..5724 tag: ["PCI/6.5.4"]
   @5728..5808 logdata: ["Matched Data: " %{TX key "0"}@5751..5758 " found within " %{MATCHED_VAR_NAME}@5772..5791 ": " %{MATCHED_VAR}@5793..5807]
   @5812..5831 severity "severity:'CRITICAL'"
-  @5835..5862 setvar tx . ["msg"] = [%{rule key "msg"}@5850..5861]
-  @5866..5915 setvar tx . ["lfi_score"] =+ [%{tx key "critical_anomaly_score"}@5887..5915]
-  @5919..5972 setvar tx . ["anomaly_score"] =+ [%{tx key "critical_anomaly_score"}@5944..5972]
-  @5976..6060 setvar tx . [%{rule key "id"}@5986..5996 "-OWASP_CRS/WEB_ATTACK/FILE_INJECTION-" %{matched_var_name}@6033..6052] = [%{tx key "0"}@6053..6060]
+  @5835..5862 setvar tx . ["msg"] = [%{RULE key "msg"}@5850..5861]
+  @5866..5915 setvar tx . ["lfi_score"] =+ [%{TX key "critical_anomaly_score"}@5887..5915]
+  @5919..5972 setvar tx . ["anomaly_score"] =+ [%{TX key "critical_anomaly_score"}@5944..5972]
+  @5976..6060 setvar tx . [%{RULE key "id"}@5986..5996 "-OWASP_CRS/WEB_ATTACK/FILE_INJECTION-" %{MATCHED_VAR_NAME}@6033..6052] = [%{TX key "0"}@6053..6060]
 
 ## test/test-cases/data/not-so-big-file.conf
 @49..72 Setting Include rest " \"big-file.conf\"" value "big-file.conf" (form 1)

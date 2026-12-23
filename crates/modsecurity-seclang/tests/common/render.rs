@@ -27,7 +27,9 @@ pub fn render(config: &[u8]) -> String {
     let (one_by_one, error) = rendered(statements_one_by_one(&source), config);
     assert_eq!(whole, one_by_one, "the two reads give different statements");
     assert_eq!(whole_error, error, "the two reads end differently");
-    assert_eq!(at_once, error.is_none(), "read at once: {at_once}, but {error:?} one by one");
+    let syntax_error = error.as_ref().is_some_and(|e| !matches!(e.kind, SyntaxErrorKind::Refused(_)));
+    assert!(!(at_once && syntax_error), "read at once, but {error:?} one by one");
+    assert!(at_once || error.is_some(), "not read at once, and no error one by one");
     let mut out = whole.concat();
     if let Some(e) = error {
         let _ = writeln!(out, "error @{}: {}", e.span.start, message(config, &e));
@@ -59,7 +61,7 @@ fn rendered(read: Statements<'_, '_>, config: &[u8]) -> (Vec<String>, Option<Syn
 /// The message of a syntax error, as the engine words it.
 fn message(config: &[u8], e: &SyntaxError) -> String {
     within(e.span, Span { start: 0, end: config.len() }, "the error");
-    match e.kind {
+    match &e.kind {
         SyntaxErrorKind::UnexpectedEndOfLine => {
             assert_eq!(e.span.start, e.span.end, "{e:?}");
             "Unexpected end of line.".to_string()
@@ -68,6 +70,7 @@ fn message(config: &[u8], e: &SyntaxError) -> String {
             assert!(e.span.start < e.span.end, "{e:?}");
             format!("Invalid input: {}", String::from_utf8_lossy(&config[e.span.start..e.span.end]))
         }
+        SyntaxErrorKind::Refused(message) => message.clone(),
     }
 }
 
@@ -141,8 +144,12 @@ fn statement(config: &[u8], s: &Statement<'_>) -> String {
 /// A piece of the text: its original bytes in quotes, printable ASCII as
 /// it is but for `\` and `"`, which are escaped as other bytes are.
 pub fn q(t: Text<'_>) -> String {
+    quoted(&t.bytes())
+}
+
+fn quoted(bytes: &[u8]) -> String {
     let mut out = String::from("\"");
-    for &b in t.bytes().iter() {
+    for &b in bytes {
         match b {
             b'\\' => out.push_str("\\\\"),
             b'"' => out.push_str("\\\""),
@@ -187,21 +194,19 @@ impl Render<'_> {
         format!("{}{} {}", q(v.text), if v.quoted { " (quoted)" } else { "" }, at(v.span))
     }
 
-    /// A variable, checked to start with its name.
-    fn var_ref(&self, v: &VarRef<'_>) -> String {
+    /// A variable, checked to start with a letter, as a name does.
+    fn var_ref(&self, v: &VarRef) -> String {
         let written = self.text(v.span, "a variable");
-        assert!(written.starts_with(v.name.as_bytes()), "{:?} at {:?} is not {}", written, v.span, v.name);
-        match v.selector {
-            Selector::None => {
-                assert_eq!(written, v.name.as_bytes(), "a variable without a selector");
-                v.name.to_string()
-            }
-            Selector::Key(k) => format!("{} key {}", v.name, q(k)),
-            Selector::Regex(r) => format!("{} regex {}", v.name, q(r)),
+        assert!(written.first().is_some_and(u8::is_ascii_alphabetic), "{written:?} at {:?}", v.span);
+        let name = v.name.name();
+        match &v.selector {
+            Selector::All => name.to_string(),
+            Selector::Key(k) => format!("{name} key {}", quoted(k.as_bytes())),
+            Selector::Regex(r) => format!("{name} regex {}", quoted(r.as_bytes())),
         }
     }
 
-    fn targets(&mut self, list: &[Target<'_>]) {
+    fn targets(&mut self, list: &[Target]) {
         let mut after = self.statement.start;
         for t in list {
             assert!(t.span.start >= after, "targets out of order at {:?}", t.span);

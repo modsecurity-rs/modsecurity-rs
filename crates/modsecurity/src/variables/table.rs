@@ -5,27 +5,24 @@
 //! name (`m.getvar`, `crate::lua::lookup`) read.
 //!
 //! The two lookups reach different subsets: Lua does not know six of the
-//! `MULTIPART_*` flags nor the SecLang aliases (`STATUS`, ...), and its
-//! `RESOURCE` is the single variable set by `setrsc` where SecLang's is
+//! `MULTIPART_*` flags nor `STATUS`, and its `RESOURCE` is the single variable set by `setrsc` where SecLang's is
 //! the persistent collection. The variables with logic of their own (the
 //! collections, `RULE`, `ENV`, `XML`, the computed ones) are not in the
 //! table.
 
+use crate::variables::VariableName;
 use crate::variables::matches::Matches;
 use crate::variables::multi::MultiVariable;
 use crate::variables::single::SingleVariable;
+
+use VariableName as V;
 
 type Vars = TransactionVariables;
 
 /// How a single valued variable is found by name.
 pub(crate) struct Single {
-    /// The name in rules and Lua (upper case). It is also the key of the
-    /// variable's value.
-    pub(crate) token: &'static str,
-    /// The name of the SecLang variable, as it shows in the logs: the
-    /// token, but for an alias, which has the name of the variable it
-    /// stands for (`STATUS_LINE` is `STATUS`).
-    pub(crate) name: &'static str,
+    /// The key of the variable's value.
+    pub(crate) name: VariableName,
     pub(crate) get: fn(&Vars) -> &SingleVariable,
     /// Whether SecLang targets know it.
     pub(crate) seclang: bool,
@@ -35,54 +32,47 @@ pub(crate) struct Single {
 }
 
 impl Single {
-    /// Known to both lookups, named after its token.
-    const fn new(token: &'static str, get: fn(&Vars) -> &SingleVariable) -> Self {
-        Single { token, name: token, get, seclang: true, lua: true }
-    }
-
-    /// Another SecLang name of a variable.
-    const fn alias(token: &'static str, get: fn(&Vars) -> &SingleVariable) -> Self {
-        Single { lua: false, ..Single::new(token, get) }
+    /// Known to both lookups.
+    const fn new(name: VariableName, get: fn(&Vars) -> &SingleVariable) -> Self {
+        Single { name, get, seclang: true, lua: true }
     }
 }
 
 /// How a multi valued variable is found by name.
 pub(crate) struct Multi {
-    /// The name in rules and Lua, and the collection of its values.
-    pub(crate) token: &'static str,
+    /// The collection of its values.
+    pub(crate) name: VariableName,
     pub(crate) get: fn(&Vars) -> &MultiVariable,
-    /// The name of the variable of its keys (`ARGS_NAMES`), if it has one
-    /// (see [`MultiVariable::names`]).
-    pub(crate) names: Option<&'static str>,
-    /// Lua's lookup compares the whole name, key included, with the token
-    /// (sic), so it finds the variable only without a key.
+    /// The variable of its keys (`ARGS_NAMES`), if it has one (see
+    /// [`MultiVariable::names`]).
+    pub(crate) names: Option<VariableName>,
+    /// Lua's lookup compares the whole name, key included, with this
+    /// one (sic), so it finds the variable only without a key.
     #[cfg_attr(not(feature = "lua"), allow(dead_code))]
     pub(crate) lua_whole_name: bool,
 }
 
 impl Multi {
-    const fn new(token: &'static str, get: fn(&Vars) -> &MultiVariable) -> Self {
-        Multi { token, get, names: None, lua_whole_name: false }
+    const fn new(name: VariableName, get: fn(&Vars) -> &MultiVariable) -> Self {
+        Multi { name, get, names: None, lua_whole_name: false }
     }
 
     fn variable(&self) -> MultiVariable {
         match self.names {
-            Some(names) => MultiVariable::with_names(self.token, names),
-            None => MultiVariable::new(self.token),
+            Some(names) => MultiVariable::with_names(self.name.name(), names.name()),
+            None => MultiVariable::new(self.name.name()),
         }
     }
 }
 
-/// Declares the variables: `field: "TOKEN"`, optionally followed by
-/// `{ ... }` with the fields of its [`Single`] or [`Multi`] row that differ
-/// from the defaults; `aliases` are more rows for a declared single
-/// variable.
+/// Declares the variables: `field: Name`, optionally followed by `{ ... }`
+/// with the fields of its [`Single`] or [`Multi`] row that differ from the
+/// defaults. `others` are rows without a field of their own.
 macro_rules! transaction_variables {
     (
-        single { $( $sf:ident : $st:literal $({ $($sk:ident : $sv:expr),* $(,)? })? ),* $(,)? }
-        multi { $( $mf:ident : $mt:literal $({ $($mk:ident : $mv:expr),* $(,)? })? ),* $(,)? }
-        aliases { $( $at:literal => $af:ident $({ $($ak:ident : $av:expr),* $(,)? })? ),* $(,)? }
-        matches { single { $( $xst:literal => $xsg:expr ),* $(,)? } multi { $( $xmt:literal => $xmg:expr ),* $(,)? } }
+        single { $( $sf:ident : $st:ident $({ $($sk:ident : $sv:expr),* $(,)? })? ),* $(,)? }
+        multi { $( $mf:ident : $mt:ident $({ $($mk:ident : $mv:expr),* $(,)? })? ),* $(,)? }
+        others { single { $( $xs:expr ),* $(,)? } multi { $( $xm:expr ),* $(,)? } }
     ) => {
         /// The variables of a transaction that hold what it was given and
         /// what it computed (`REQUEST_METHOD`, `ARGS`, ...), one field
@@ -100,9 +90,9 @@ macro_rules! transaction_variables {
         impl TransactionVariables {
             pub fn new() -> Self {
                 TransactionVariables {
-                    $( $sf: SingleVariable::new($st), )*
+                    $( $sf: SingleVariable::new(V::$st.name()), )*
                     $( $mf: {
-                        const ROW: Multi = Multi { $($($mk: $mv,)*)? ..Multi::new($mt, |v| &v.$mf) };
+                        const ROW: Multi = Multi { $($($mk: $mv,)*)? ..Multi::new(V::$mt, |v| &v.$mf) };
                         ROW.variable()
                     }, )*
                     matches: Matches::default(),
@@ -111,120 +101,122 @@ macro_rules! transaction_variables {
             }
         }
 
-        /// The single valued variables, then the aliases.
+        /// The single valued variables.
         pub(crate) static SINGLE: &[Single] = &[
-            $( Single { $($($sk: $sv,)*)? ..Single::new($st, |v| &v.$sf) }, )*
-            $( Single { $($($ak: $av,)*)? ..Single::alias($at, |v| &v.$af) }, )*
-            $( Single::new($xst, $xsg), )*
+            $( Single { $($($sk: $sv,)*)? ..Single::new(V::$st, |v| &v.$sf) }, )*
+            $( $xs, )*
         ];
 
         /// The multi valued variables.
         pub(crate) static MULTI: &[Multi] = &[
-            $( Multi { $($($mk: $mv,)*)? ..Multi::new($mt, |v| &v.$mf) }, )*
-            $( Multi::new($xmt, $xmg), )*
+            $( Multi { $($($mk: $mv,)*)? ..Multi::new(V::$mt, |v| &v.$mf) }, )*
+            $( $xm, )*
         ];
     };
 }
 
 transaction_variables! {
     single {
-        args_combined_size: "ARGS_COMBINED_SIZE",
-        auth_type: "AUTH_TYPE",
-        files_combined_size: "FILES_COMBINED_SIZE",
-        full_request: "FULL_REQUEST",
-        full_request_length: "FULL_REQUEST_LENGTH",
-        inbound_data_error: "INBOUND_DATA_ERROR",
-        msc_pcre_error: "MSC_PCRE_ERROR",
-        msc_pcre_limits_exceeded: "MSC_PCRE_LIMITS_EXCEEDED",
-        multipart_boundary_quoted: "MULTIPART_BOUNDARY_QUOTED" { lua: false },
-        multipart_boundary_white_space: "MULTIPART_BOUNDARY_WHITESPACE" { lua: false },
-        multipart_crlf_lf_lines: "MULTIPART_CRLF_LF_LINES",
-        multipart_data_after: "MULTIPART_DATA_AFTER",
-        multipart_data_before: "MULTIPART_DATA_BEFORE" { lua: false },
-        multipart_duplicate_part_header: "MULTIPART_DUPLICATE_PART_HEADER",
-        multipart_file_limit_exceeded: "MULTIPART_FILE_LIMIT_EXCEEDED",
-        multipart_header_folding: "MULTIPART_HEADER_FOLDING",
-        multipart_invalid_header_folding: "MULTIPART_INVALID_HEADER_FOLDING",
-        multipart_invalid_part: "MULTIPART_INVALID_PART" { lua: false },
-        multipart_invalid_quoting: "MULTIPART_INVALID_QUOTING",
-        multipart_lf_line: "MULTIPART_LF_LINE" { lua: false },
-        multipart_missing_semicolon: "MULTIPART_MISSING_SEMICOLON" { lua: false },
-        multipart_strict_error: "MULTIPART_STRICT_ERROR",
-        multipart_unmatched_boundary: "MULTIPART_UNMATCHED_BOUNDARY",
+        args_combined_size: ArgsCombinedSize,
+        auth_type: AuthType,
+        files_combined_size: FilesCombinedSize,
+        full_request: FullRequest,
+        full_request_length: FullRequestLength,
+        inbound_data_error: InboundDataError,
+        msc_pcre_error: MscPcreError,
+        msc_pcre_limits_exceeded: MscPcreLimitsExceeded,
+        multipart_boundary_quoted: MultipartBoundaryQuoted { lua: false },
+        multipart_boundary_white_space: MultipartBoundaryWhitespace { lua: false },
+        multipart_crlf_lf_lines: MultipartCrlfLfLines,
+        multipart_data_after: MultipartDataAfter,
+        multipart_data_before: MultipartDataBefore { lua: false },
+        multipart_duplicate_part_header: MultipartDuplicatePartHeader,
+        multipart_file_limit_exceeded: MultipartFileLimitExceeded,
+        multipart_header_folding: MultipartHeaderFolding,
+        multipart_invalid_header_folding: MultipartInvalidHeaderFolding,
+        multipart_invalid_part: MultipartInvalidPart { lua: false },
+        multipart_invalid_quoting: MultipartInvalidQuoting,
+        multipart_lf_line: MultipartLfLine { lua: false },
+        multipart_missing_semicolon: MultipartMissingSemicolon { lua: false },
+        multipart_strict_error: MultipartStrictError,
+        multipart_unmatched_boundary: MultipartUnmatchedBoundary,
         // The validation of the request against `SecOpenApiSpec` (the
         // `openapi` module).
-        openapi_error: "OPENAPI_ERROR",
-        openapi_error_msg: "OPENAPI_ERROR_MSG",
-        openapi_operation: "OPENAPI_OPERATION",
-        openapi_unmatched: "OPENAPI_UNMATCHED",
-        outbound_data_error: "OUTBOUND_DATA_ERROR",
-        path_info: "PATH_INFO",
-        query_string: "QUERY_STRING",
-        remote_addr: "REMOTE_ADDR",
-        remote_host: "REMOTE_HOST",
-        remote_port: "REMOTE_PORT",
-        reqbody_error: "REQBODY_ERROR",
-        reqbody_error_msg: "REQBODY_ERROR_MSG",
-        reqbody_processor: "REQBODY_PROCESSOR",
-        reqbody_processor_error: "REQBODY_PROCESSOR_ERROR",
-        reqbody_processor_error_msg: "REQBODY_PROCESSOR_ERROR_MSG",
-        request_basename: "REQUEST_BASENAME",
-        request_body: "REQUEST_BODY",
-        request_body_length: "REQUEST_BODY_LENGTH",
-        request_filename: "REQUEST_FILENAME",
-        request_line: "REQUEST_LINE",
-        request_method: "REQUEST_METHOD",
-        request_protocol: "REQUEST_PROTOCOL",
-        request_uri: "REQUEST_URI",
-        request_uri_raw: "REQUEST_URI_RAW",
+        openapi_error: OpenapiError,
+        openapi_error_msg: OpenapiErrorMsg,
+        openapi_operation: OpenapiOperation,
+        openapi_unmatched: OpenapiUnmatched,
+        outbound_data_error: OutboundDataError,
+        path_info: PathInfo,
+        query_string: QueryString,
+        remote_addr: RemoteAddr,
+        remote_host: RemoteHost,
+        remote_port: RemotePort,
+        reqbody_error: ReqbodyError,
+        reqbody_error_msg: ReqbodyErrorMsg,
+        reqbody_processor: ReqbodyProcessor,
+        reqbody_processor_error: ReqbodyProcessorError,
+        reqbody_processor_error_msg: ReqbodyProcessorErrorMsg,
+        request_basename: RequestBasename,
+        request_body: RequestBody,
+        request_body_length: RequestBodyLength,
+        request_filename: RequestFilename,
+        request_line: RequestLine,
+        request_method: RequestMethod,
+        request_protocol: RequestProtocol,
+        request_uri: RequestUri,
+        request_uri_raw: RequestUriRaw,
         // `setrsc`'s value. In SecLang, `RESOURCE` is the persistent
         // collection.
-        resource: "RESOURCE" { seclang: false },
-        response_body: "RESPONSE_BODY",
-        response_content_length: "RESPONSE_CONTENT_LENGTH",
-        response_content_type: "RESPONSE_CONTENT_TYPE",
-        response_protocol: "RESPONSE_PROTOCOL",
-        response_status: "RESPONSE_STATUS",
-        server_addr: "SERVER_ADDR",
-        server_name: "SERVER_NAME",
-        server_port: "SERVER_PORT",
-        session_id: "SESSIONID",
-        unique_id: "UNIQUE_ID",
-        url_encoded_error: "URLENCODED_ERROR",
-        user_id: "USERID",
+        resource: Resource { seclang: false },
+        response_body: ResponseBody,
+        response_content_length: ResponseContentLength,
+        response_content_type: ResponseContentType,
+        response_protocol: ResponseProtocol,
+        response_status: ResponseStatus,
+        server_addr: ServerAddr,
+        server_name: ServerName,
+        server_port: ServerPort,
+        session_id: SessionId,
+        unique_id: UniqueId,
+        url_encoded_error: UrlencodedError,
+        user_id: UserId,
     }
     multi {
-        args: "ARGS" { names: Some("ARGS_NAMES") },
-        args_get: "ARGS_GET" { names: Some("ARGS_GET_NAMES") },
-        args_post: "ARGS_POST" { names: Some("ARGS_POST_NAMES") },
-        files: "FILES",
-        files_names: "FILES_NAMES",
-        files_sizes: "FILES_SIZES",
-        files_tmp_content: "FILES_TMP_CONTENT",
-        files_tmp_names: "FILES_TMPNAMES",
-        geo: "GEO",
-        multipart_file_name: "MULTIPART_FILENAME",
-        multipart_file_name_charset: "MULTIPART_FILENAME_CHARSET",
-        multipart_file_name_language: "MULTIPART_FILENAME_LANGUAGE",
-        multipart_name: "MULTIPART_NAME",
-        multipart_part_headers: "MULTIPART_PART_HEADERS",
-        openapi_violations: "OPENAPI_VIOLATIONS",
-        request_cookies: "REQUEST_COOKIES",
-        request_cookies_names: "REQUEST_COOKIES_NAMES",
-        request_headers: "REQUEST_HEADERS",
-        request_headers_names: "REQUEST_HEADERS_NAMES" { lua_whole_name: true },
-        response_headers: "RESPONSE_HEADERS",
-        response_headers_names: "RESPONSE_HEADERS_NAMES" { lua_whole_name: true },
+        args: Args { names: Some(V::ArgsNames) },
+        args_get: ArgsGet { names: Some(V::ArgsGetNames) },
+        args_post: ArgsPost { names: Some(V::ArgsPostNames) },
+        files: Files,
+        files_names: FilesNames,
+        files_sizes: FilesSizes,
+        files_tmp_content: FilesTmpContent,
+        files_tmp_names: FilesTmpNames,
+        geo: Geo,
+        multipart_file_name: MultipartFilename,
+        multipart_file_name_charset: MultipartFilenameCharset,
+        multipart_file_name_language: MultipartFilenameLanguage,
+        multipart_name: MultipartName,
+        multipart_part_headers: MultipartPartHeaders,
+        openapi_violations: OpenapiViolations,
+        request_cookies: RequestCookies,
+        request_cookies_names: RequestCookiesNames,
+        request_headers: RequestHeaders,
+        request_headers_names: RequestHeadersNames { lua_whole_name: true },
+        response_headers: ResponseHeaders,
+        response_headers_names: ResponseHeadersNames { lua_whole_name: true },
     }
-    aliases {
-        "MULTIPART_SEMICOLON_MISSING" => multipart_missing_semicolon { name: "MULTIPART_MISSING_SEMICOLON" },
-        "STATUS" => response_status,
-        "STATUS_LINE" => response_status { name: "STATUS" },
-    }
-    // Built from the matches of the rule when they are read.
-    matches {
-        single { "MATCHED_VAR" => |v| v.matches.var(), "MATCHED_VAR_NAME" => |v| v.matches.var_name() }
-        multi { "MATCHED_VARS" => |v| v.matches.vars(), "MATCHED_VARS_NAMES" => |v| v.matches.vars_names() }
+    others {
+        single {
+            // The value of another.
+            Single { lua: false, ..Single::new(V::Status, |v| &v.response_status) },
+            // Built from the matches of the rule when they are read.
+            Single::new(V::MatchedVar, |v| v.matches.var()),
+            Single::new(V::MatchedVarName, |v| v.matches.var_name()),
+        }
+        multi {
+            Multi::new(V::MatchedVars, |v| v.matches.vars()),
+            Multi::new(V::MatchedVarsNames, |v| v.matches.vars_names()),
+        }
     }
 }
 
@@ -250,19 +242,17 @@ impl TransactionVariables {
 
 /// The multi valued variable whose names variable (`ARGS_NAMES`, ...) is
 /// the one `matches` accepts.
-pub(crate) fn names_of(matches: impl Fn(&str) -> bool) -> Option<&'static Multi> {
+pub(crate) fn names_of(matches: impl Fn(VariableName) -> bool) -> Option<&'static Multi> {
     MULTI.iter().find(|m| m.names.is_some_and(&matches))
 }
 
-/// No name is declared twice.
+/// No variable is declared twice.
 #[cfg(test)]
 #[test]
 fn names_are_unique() {
-    let mut names: Vec<&str> = SINGLE.iter().map(|v| v.token).collect();
-    names.extend(MULTI.iter().map(|v| v.token));
-    names.extend(MULTI.iter().filter_map(|v| v.names));
-    let count = names.len();
-    names.sort_unstable();
-    names.dedup();
-    assert_eq!(names.len(), count);
+    let mut names = std::collections::HashSet::new();
+    let declared = SINGLE.iter().map(|v| v.name).chain(MULTI.iter().map(|v| v.name));
+    for name in declared.chain(MULTI.iter().filter_map(|v| v.names)) {
+        assert!(names.insert(name), "{name:?}");
+    }
 }

@@ -852,6 +852,15 @@ code keeps it.
   to the value, and two readings of the header that had to be kept in
   step. Regression test:
   `engine_tests::transaction::request::cookies_are_found_where_they_are`.
+- **The name of a computed variable and of `RESOURCE:/regex/`.** *C++:* the
+  computed variables (`TIME_HOUR`, `DURATION`, `HIGHEST_SEVERITY`, ...)
+  are named in the logs with the letters the rule wrote (`time_hour`),
+  every other variable in upper case; the target `RESOURCE:/a/` is
+  `RESOURCE::regex(a)`, with two colons. *Now:* a variable has one name,
+  whatever the rule wrote, and `RESOURCE:/a/` is `RESOURCE:regex(a)`.
+  *Why:* the parser knows the variables of the language, and gives the
+  variable, not its spelling. Tests: `variables::tests` (`every_variable`,
+  `keys`).
 - **`UNIQUE_ID` and `REQBODY_PROCESSOR_ERROR_MSG` have their own
   names** (2026-12-17). *C++ and before:* their values were named
   `UNIQUEID` and `PROCESSOR_ERROR_MSG`: in the logs (`against variable
@@ -859,7 +868,7 @@ code keeps it.
   Lua. *Now:* they are named as rules write them. *Why:* a name no rule
   can write; no test of the original suites depends on it. Regression
   tests: `engine_tests::variables::table::seclang_and_lua_lookups_differ_as_in_cxx`,
-  `variables::tests::factory_single_and_runtime_variables`.
+  `variables::tests::every_variable`.
 - **The value of `WEBAPPID` is named `WEBAPPID`** (2026-12-17). *C++
   and before:* it was named with the part of the variable's name after
   a `:`, which is empty: the logs said `against variable `'`,

@@ -105,11 +105,10 @@ fn xml_rules(t: &mut Transaction<'_>, lines: &[String]) {
         }
         let rule = crate::test_support::rule(acts);
         if target != "XML" {
-            let v = crate::variables::new_variable(
+            let v = crate::test_support::variable(
                 "XML",
-                crate::variables::WrittenKey::Name(target.strip_prefix("XML:").unwrap_or(&target).to_string()),
-            )
-            .unwrap();
+                crate::variables::Selector::Key(target.strip_prefix("XML:").unwrap_or(&target).to_string()),
+            );
             let mut values = Vec::new();
             v.evaluate(t, Some(&rule), &mut values);
             for x in values {

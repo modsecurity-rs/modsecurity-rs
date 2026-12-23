@@ -20,16 +20,14 @@ use crate::audit_log::AuditLogStatus;
 use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Position, Res};
-use crate::parser::syntax::{
-    self, ActionKind, Directive, Modifier, Piece, Selector, SetVarOp, Target, Text, UpdateBy, VarRef,
-};
+use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, SetVarOp, Target, Text, UpdateBy, VarRef};
 use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
 use crate::rule::{Rule, RuleKind, RuleProperty};
 use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
+use crate::variables::new_variable;
 use crate::variables::variable::{Targets, Variable};
-use crate::variables::{VariableError, WrittenKey, new_variable};
 use modsecurity_operators::{OperatorSpec, SecLangOperator, seclang_operator};
 
 /// Loads the configuration `data`, read from the file `file` (an index in
@@ -57,11 +55,12 @@ pub(crate) fn load_with(driver: &mut Driver, data: &[u8], file: usize, whole_fil
 /// it). The text after `Invalid input:` is the file's, as UTF-8 (as in
 /// every other message about the configuration).
 fn syntax_error_message(data: &[u8], e: &syntax::SyntaxError) -> String {
-    match e.kind {
+    match &e.kind {
         syntax::SyntaxErrorKind::UnexpectedEndOfLine => "Unexpected end of line.".to_string(),
         syntax::SyntaxErrorKind::InvalidInput => {
             format!("Invalid input: {}", String::from_utf8_lossy(&data[e.span.start..e.span.end]))
         }
+        syntax::SyntaxErrorKind::Refused(message) => message.clone(),
     }
 }
 
@@ -132,16 +131,16 @@ impl Builder<'_, '_> {
     fn directive(&mut self, directive: Directive<'_>) -> Res<()> {
         match directive {
             Directive::Rule { variables, operator, actions } => {
-                let vars = self.targets(&variables)?.of_rule();
-                let op = self.operator(&operator)?;
+                let vars = self.targets(variables)?.of_rule();
+                let op = self.operator(operator)?;
                 let actions = match actions {
-                    Some(list) => self.actions(&list)?,
+                    Some(list) => self.actions(list)?,
                     None => Vec::new(),
                 };
                 self.sec_rule(vars, op, actions)
             }
             Directive::Action(list) => {
-                let actions = self.actions(&list)?;
+                let actions = self.actions(list)?;
                 self.sec_action(actions)
             }
             Directive::Script { path, actions } => {
@@ -151,20 +150,20 @@ impl Builder<'_, '_> {
                 let Some(list) = actions else {
                     return self.fail("SecRuleScript needs actions.");
                 };
-                let actions = self.actions(&list)?;
+                let actions = self.actions(list)?;
                 self.sec_rule_script(&string(path.text), actions)
             }
             Directive::DefaultAction(list) => {
-                let list = self.actions(&list)?;
+                let list = self.actions(list)?;
                 self.sec_default_action(list)
             }
             Directive::UpdateTarget { by, selector, variables } => {
-                let targets = self.targets(&variables)?;
+                let targets = self.targets(variables)?;
                 self.update_targets(by, &string(selector.text), targets)
             }
             Directive::UpdateAction { id, actions } => {
                 let rule_id = self.rule_id("SecRuleUpdateActionById", &string(id.text))?;
-                let actions = self.actions(&actions)?;
+                let actions = self.actions(actions)?;
                 self.update_actions(rule_id, actions)
             }
             Directive::Setting { keyword, rest, value } => self.setting(keyword, rest, value),
@@ -244,18 +243,10 @@ impl Builder<'_, '_> {
     // Variables
     // -----------------------------------------------------------------------
 
-    fn targets(&mut self, targets: &[Target<'_>]) -> Res<Targets> {
+    fn targets(&mut self, targets: Vec<Target>) -> Res<Targets> {
         let mut list = Targets::default();
         for t in targets {
-            // A quote opens a quoted key or regular expression: what the
-            // grammar took as neither is a mistake (`ARGS:'id`,
-            // `ARGS:'id'x`, `ARGS:'/a'`), not a key with a quote in it.
-            if let Selector::Key(key) = t.var.selector
-                && key.bytes().first() == Some(&b'\'')
-            {
-                return self.fail(&format!("Invalid collection key selector: {}", string(key)));
-            }
-            let var = self.var(&t.var)?;
+            let var = self.var(t.var)?;
             match t.modifier {
                 Some(Modifier::Exclusion) => list.excluded.push(var),
                 Some(Modifier::Count) => list.inspected.push(Variable::count(var)),
@@ -266,43 +257,28 @@ impl Builder<'_, '_> {
     }
 
     /// A rule target or a macro variable.
-    fn var(&mut self, v: &VarRef<'_>) -> Res<Variable> {
-        let selector = match v.selector {
-            Selector::None => WrittenKey::None,
-            Selector::Key(k) => WrittenKey::Name(self.utf8(v.name, k)?),
-            Selector::Regex(r) => WrittenKey::Regex(self.utf8(v.name, r)?),
-        };
-        variable(v.name, selector).or_else(|error| self.fail(&error))
-    }
-
-    /// The key or the regular expression of a target, which must be
-    /// UTF-8: keys are compared as text, and a byte that is not of a UTF-8
-    /// character would be replaced with U+FFFD, a key no request has.
-    fn utf8(&mut self, name: &str, t: Text<'_>) -> Res<String> {
-        match std::str::from_utf8(&t.bytes()) {
-            Ok(text) => Ok(text.to_string()),
-            Err(_) => self.fail(&format!("The key of {name}:{} is not UTF-8", string(t))),
-        }
+    fn var(&mut self, v: VarRef) -> Res<Variable> {
+        new_variable(v.name, v.selector).or_else(|error| self.fail(&error.to_string()))
     }
 
     /// The parameter of an operator other than a regular expression.
     /// Between double quotes, `\"` is a quote (the C++ scanner kept the
     /// backslash, upstream issue 3750).
-    fn param(&mut self, o: &syntax::Operator<'_>, pieces: &[Piece<'_>]) -> Res<RunTimeString> {
-        if o.quoted {
+    fn param(&mut self, quoted: bool, pieces: Vec<Piece<'_>>) -> Res<RunTimeString> {
+        if quoted {
             self.string_of(pieces, |text| Cow::Owned(unescape_quotes(text)))
         } else {
             self.run_time_string(pieces)
         }
     }
 
-    fn run_time_string(&mut self, pieces: &[Piece<'_>]) -> Res<RunTimeString> {
+    fn run_time_string(&mut self, pieces: Vec<Piece<'_>>) -> Res<RunTimeString> {
         self.string_of(pieces, |text| Cow::Borrowed(text))
     }
 
     /// The string of `pieces`: their macros, and their text as `text`
     /// reads it.
-    fn string_of(&mut self, pieces: &[Piece<'_>], text: fn(&[u8]) -> Cow<'_, [u8]>) -> Res<RunTimeString> {
+    fn string_of(&mut self, pieces: Vec<Piece<'_>>, text: fn(&[u8]) -> Cow<'_, [u8]>) -> Res<RunTimeString> {
         let mut r = RunTimeString::new();
         for p in pieces {
             match p {
@@ -320,7 +296,7 @@ impl Builder<'_, '_> {
     // Operators
     // -----------------------------------------------------------------------
 
-    fn operator(&mut self, o: &syntax::Operator<'_>) -> Res<RuleOperator> {
+    fn operator(&mut self, o: syntax::Operator<'_>) -> Res<RuleOperator> {
         let (op, param) = match o.name {
             // A bare parameter is a regular expression.
             None => {
@@ -333,19 +309,19 @@ impl Builder<'_, '_> {
                 if raw.first() == Some(&b'@') && raw.get(1).is_some_and(u8::is_ascii_alphabetic) {
                     return self.fail(&format!("Unknown operator: {}", string(o.raw)));
                 }
-                (OperatorSpec::rx(), self.run_time_string(&o.param)?)
+                (OperatorSpec::rx(), self.run_time_string(o.param)?)
             }
             Some(name) => {
-                let op = match operator_spec(name, o.param.is_empty(), blank_param(o)) {
+                let op = match operator_spec(name, o.param.is_empty(), blank_param(&o)) {
                     Ok(op) => op,
                     Err(error) => return self.fail(&error),
                 };
                 let param = if op.regex_param {
                     // PCRE already reads `\"` as `"`; the parameter is
                     // kept as written (it is shown in the logs).
-                    self.run_time_string(&o.param)?
+                    self.run_time_string(o.param)?
                 } else {
-                    self.param(o, &o.param)?
+                    self.param(o.quoted, o.param)?
                 };
                 (op, param)
             }
@@ -360,12 +336,12 @@ impl Builder<'_, '_> {
     // Actions
     // -----------------------------------------------------------------------
 
-    fn actions(&mut self, list: &[syntax::Action<'_>]) -> Res<Vec<ParsedAction>> {
+    fn actions(&mut self, list: Vec<syntax::Action<'_>>) -> Res<Vec<ParsedAction>> {
         let mut out = Vec::with_capacity(list.len());
         for a in list {
             self.at = a.span.start;
-            let built = match &a.kind {
-                ActionKind::Plain { name, text } => actions::seclang::plain(name, &string(*text)),
+            let built = match a.kind {
+                ActionKind::Plain { name, text } => actions::seclang::plain(name, &string(text)),
                 ActionKind::Macro { name, value } => {
                     let z = self.run_time_string(value)?;
                     match actions::seclang::with_macros(name) {
@@ -377,7 +353,7 @@ impl Builder<'_, '_> {
                     let z = self.run_time_string(value)?;
                     actions::init_col::InitCol::new(collection, z).map(other)
                 }
-                ActionKind::SetVar { unset, collection, key, op } => Ok(self.setvar(*unset, collection, key, op)?),
+                ActionKind::SetVar { unset, collection, key, op } => Ok(self.setvar(unset, collection, key, op)?),
             };
             match built {
                 Ok(a) => out.push(a),
@@ -391,8 +367,8 @@ impl Builder<'_, '_> {
         &mut self,
         unset: bool,
         collection: &str,
-        key: &[Piece<'_>],
-        op: &Option<(SetVarOp, Vec<Piece<'_>>)>,
+        key: Vec<Piece<'_>>,
+        op: Option<(SetVarOp, Vec<Piece<'_>>)>,
     ) -> Res<ParsedAction> {
         use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
         let Some(collection) = Destination::parse(collection.as_bytes()) else {
@@ -486,17 +462,6 @@ impl Builder<'_, '_> {
 // ---------------------------------------------------------------------------
 // The parts of a rule, from their names
 // ---------------------------------------------------------------------------
-
-/// The variable `name` with `selector`: a rule target or a macro.
-pub(super) fn variable(name: &str, selector: WrittenKey) -> Result<Variable, String> {
-    if name.eq_ignore_ascii_case("WEBSERVER_ERROR_LOG") {
-        return Err("Variable VARIABLE_WEBSERVER_ERROR_LOG is not supported by libModSecurity".to_string());
-    }
-    new_variable(name, selector).map_err(|error| match error {
-        VariableError::Unknown => format!("Expecting a variable, got: {name}"),
-        e @ VariableError::InvalidRegex(_) => e.to_string(),
-    })
-}
 
 /// The operator `name` (without its `@`), for a parameter that is empty
 /// (`no_param`) or, for an operator that takes none, blank.
