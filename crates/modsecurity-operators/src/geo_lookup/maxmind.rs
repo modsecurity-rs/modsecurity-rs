@@ -74,12 +74,14 @@ fn lookup(reader: &maxminddb::Reader<Vec<u8>>, target: &[u8], cx: &mut dyn Conte
         return false;
     }
 
-    let strings: [(&[u8], &[maxminddb::PathElement<'_>]); 5] = [
+    let strings: [(&[u8], &[maxminddb::PathElement<'_>]); 6] = [
         (b"COUNTRY_CODE", &[Key("country"), Key("iso_code")]),
         (b"COUNTRY_NAME", &[Key("country"), Key("names"), Key("en")]),
         (b"COUNTRY_CONTINENT", &[Key("continent"), Key("names"), Key("en")]),
         (b"CITY", &[Key("city"), Key("names"), Key("en")]),
         (b"POSTAL_CODE", &[Key("postal"), Key("code")]),
+        // The IANA name of the time zone (`Europe/London`).
+        (b"TIME_ZONE", &[Key("location"), Key("time_zone")]),
     ];
     for (name, path) in strings {
         if let Ok(Some(v)) = r.decode_path::<String>(path) {
@@ -136,6 +138,25 @@ mod tests {
         assert!(!g.lookup(b"www.modsecurity.org", &mut cx));
         assert!(!g.lookup(b"127.0.0.1", &mut cx));
         assert!(cx.geo.is_empty());
+    }
+
+    /// `GEO:TIME_ZONE`: the IANA name of the location's time zone, when the
+    /// record has one. MaxMind's test database
+    /// (`GeoIP2-City-Test-MaxMind.mmdb`, from github.com/maxmind/MaxMind-DB,
+    /// Apache-2.0 or MIT) has them; ModSecurity's has none.
+    #[test]
+    fn the_time_zone() {
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/GeoIP2-City-Test-MaxMind.mmdb");
+        let time_zone = |db: &str, address: &[u8]| {
+            let mut cx = TestContext::default();
+            assert!(GeoDb::open(db).unwrap().lookup(address, &mut cx));
+            let found = cx.geo.iter().find(|(name, _)| name == b"TIME_ZONE");
+            found.map(|(_, v)| String::from_utf8(v.clone()).unwrap())
+        };
+        assert_eq!(time_zone(data, b"81.2.69.142").as_deref(), Some("Europe/London"));
+        assert_eq!(time_zone(data, b"216.160.83.56").as_deref(), Some("America/Los_Angeles"));
+        assert_eq!(time_zone(data, b"2001:218::1").as_deref(), Some("Asia/Tokyo"));
+        assert_eq!(time_zone(CITY_DB, b"200.249.12.31"), None);
     }
 
     /// The operator asks its context for the database.

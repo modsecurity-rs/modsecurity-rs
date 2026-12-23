@@ -1651,12 +1651,13 @@ SecRule GEO:COUNTRY_CODE "@within KP SY" "id:1020,phase:1,deny,status:403"
 | `CITY` | the name of the city, in English |
 | `POSTAL_CODE` | the postal code |
 | `LATITUDE`, `LONGITUDE` | the coordinates, with six decimals |
+| `TIME_ZONE` | the time zone of the location, its IANA name (`Europe/London`) |
 | `ASN` | the number of the autonomous system, in decimal |
 | `ASN_ORG` | the organization of the autonomous system |
 
 A key is there only when the database has the field for the address. A second lookup in the same transaction adds its entries to those of the first; `GEO:COUNTRY_CODE` then gives the most recent first.
 
-**Differs from libmodsecurity:** `ASN` and `ASN_ORG`, and the directive `SecAsnLookupDb`, are not in libmodsecurity. Only MaxMind databases are read, not the legacy GeoIP format (and its keys such as `COUNTRY_CODE3` and `REGION`).
+**Differs from libmodsecurity:** `TIME_ZONE`, `ASN` and `ASN_ORG`, and the directive `SecAsnLookupDb`, are not in libmodsecurity. Only MaxMind databases are read, not the legacy GeoIP format (and its keys such as `COUNTRY_CODE3` and `REGION`).
 
 ### GLOBAL
 
@@ -4255,13 +4256,13 @@ SecRule REMOTE_ADDR "@geoLookup" "id:10,phase:1,pass,nolog"
 SecRule GEO:COUNTRY_CODE "@streq BR" "id:11,phase:1,deny"
 ```
 
-The entries set, when the record has them: `GEO:COUNTRY_CODE`, `GEO:COUNTRY_NAME`, `GEO:COUNTRY_CONTINENT`, `GEO:CITY`, `GEO:POSTAL_CODE`, `GEO:LATITUDE` and `GEO:LONGITUDE` (six decimals), `GEO:ASN` (the number of the autonomous system, in decimal) and `GEO:ASN_ORG` (its organisation). Names are the English ones of the database.
+The entries set, when the record has them: `GEO:COUNTRY_CODE`, `GEO:COUNTRY_NAME`, `GEO:COUNTRY_CONTINENT`, `GEO:CITY`, `GEO:POSTAL_CODE`, `GEO:LATITUDE` and `GEO:LONGITUDE` (six decimals), `GEO:TIME_ZONE` (the IANA name of the time zone, such as `Europe/London`), `GEO:ASN` (the number of the autonomous system, in decimal) and `GEO:ASN_ORG` (its organisation). Names are the English ones of the database.
 
 The value must be an IPv4 address in dotted decimal or an IPv6 address, and nothing else; any other value is not looked up and does not match. Without a database the operator never matches, and the debug log says "Database is not open" (level 4). The databases are MaxMind DB files (GeoLite2, GeoIP2). Each rule set has its own.
 
 Needs the `maxmind` feature (on by default). Without it a rule with `@geoLookup` is not loaded ("This version of ModSecurity was not compiled with GeoIP or MaxMind support.").
 
-**Differs from libmodsecurity:** `SecAsnLookupDb`, `GEO:ASN` and `GEO:ASN_ORG` are not in libmodsecurity. libmodsecurity keeps one database for the whole process, and also reads the short and hexadecimal forms of an IPv4 address (`1.2.3`, `0x7f.1`). The legacy GeoIP format is not supported.
+**Differs from libmodsecurity:** `SecAsnLookupDb`, `GEO:TIME_ZONE`, `GEO:ASN` and `GEO:ASN_ORG` are not in libmodsecurity. libmodsecurity keeps one database for the whole process, and also reads the short and hexadecimal forms of an IPv4 address (`1.2.3`, `0x7f.1`). The legacy GeoIP format is not supported.
 
 ### gsbLookup
 

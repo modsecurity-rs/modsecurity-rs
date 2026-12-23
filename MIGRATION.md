@@ -3542,6 +3542,14 @@ Directives, variables, operators and transformations that the C++ library does n
   `geo_lookup::tests::the_asn_database` (modsecurity-operators), with
   MaxMind's test database `test/test-cases/data/GeoLite2-ASN-Test.mmdb`
   (Apache-2.0 or MIT, from github.com/maxmind/MaxMind-DB).
+- **`GEO:TIME_ZONE`** (new, not in C++). `@geoLookup` also sets the time
+  zone of the location (`location.time_zone` of a MaxMind City database,
+  its IANA name: `Europe/London`) when the record has one. *Why:* asked
+  for by the owner: rules and the connector (through `setvar` and
+  `$modsecurity_tx_<key>`) can use where the client's clock is. Regression test:
+  `geo_lookup::maxmind::tests::the_time_zone` (modsecurity-operators), with
+  MaxMind's test database `test/test-cases/data/GeoIP2-City-Test-MaxMind.mmdb`
+  (Apache-2.0 or MIT, from github.com/maxmind/MaxMind-DB).
 - **A JavaScript challenge: `CHALLENGE_TOKEN`, `@verifyChallenge`,
   `SecChallengeKey`, `SecChallengeLifetime`, `SecChallengeDifficulty`**
   (new, not in C++). `CHALLENGE_TOKEN` is a token for the client of the
