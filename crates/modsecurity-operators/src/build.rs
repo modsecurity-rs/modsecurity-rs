@@ -23,7 +23,12 @@ pub fn build(
         OperatorName::DetectXss => ready(detect_xss::DetectXSS::new()),
         OperatorName::EndsWith => ready(text::Text::new(text::TextMatch::EndsWith, param)),
         OperatorName::Eq => ready(compare::Compare::new(compare::Comparison::Eq, param)),
+        #[cfg(feature = "ssdeep")]
         OperatorName::FuzzyHash => built(fuzzy_hash::FuzzyHash::new(param, file, resources)),
+        #[cfg(not(feature = "ssdeep"))]
+        OperatorName::FuzzyHash => {
+            Err("@fuzzyHash: SSDEEP support was not enabled during the compilation.".to_string())
+        }
         OperatorName::Ge => ready(compare::Compare::new(compare::Comparison::Ge, param)),
         OperatorName::GeoLookup => match geo_lookup::UNAVAILABLE {
             None => ready(geo_lookup::GeoLookup),

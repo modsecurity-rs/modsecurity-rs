@@ -25,6 +25,7 @@ mod candidates;
 mod compare;
 pub mod detect_sqli;
 pub mod detect_xss;
+#[cfg(feature = "ssdeep")]
 mod fuzzy_hash;
 pub mod geo_lookup;
 mod ip_match;
