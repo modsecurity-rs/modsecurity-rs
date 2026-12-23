@@ -36,7 +36,7 @@ pub struct Rbl {
 /// (`::ffff:192.0.2.1`, how a dual-stack socket reports an IPv4 client) is
 /// the IPv4 address: lists have it under that one.
 fn ip_address(value: &[u8]) -> Option<IpAddr> {
-    let address: IpAddr = std::str::from_utf8(value).ok()?.parse().ok()?;
+    let address = crate::ip_set::parse_address(value)?;
     Some(match address {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(address, IpAddr::V4),
         v4 => v4,
