@@ -1,112 +1,53 @@
 //! The evaluation of a `SecRule`: its targets are resolved, transformed
 //! and passed to its operator.
 
+use std::borrow::Cow;
+
 use modsecurity_transformations::Classes;
 
-use super::EvalScratch;
 use super::rule::RuleRun;
+use crate::DebugSink;
+use crate::actions::transformation::Transformation;
+use crate::rule::LogPoint;
 use crate::rule::message::Matched;
 use crate::rule::sec_rule::SecRule;
-use crate::rule::{LogPoint, TransformationPath};
-use crate::utils::string::to_hex_limited;
+use crate::utils::string::{limit_to, to_hex_limited};
 use crate::variables::variable::{Variable, variables_to_string};
 use crate::variables::variable_value::VariableValue;
 
+/// The kinds of bytes of the value `v`. They are kept with it: hundreds of
+/// rules look at a value of the request.
+fn classes(v: &VariableValue) -> Classes {
+    Classes::from_bits(v.byte_summary(|bytes| Classes::of(bytes).bits()))
+}
+
 impl<'a> RuleRun<'_, 'a> {
-    /// Evaluates a `SecRule`: runs the operator on every transformed
-    /// target value, then the chained rule and the actions. Returns whether
-    /// the rule (with its chain) matched.
+    /// Evaluates a `SecRule`: gives the values of its targets to
+    /// [`Self::inspect`], and when one matched evaluates the rest of the
+    /// chain and runs the actions. Returns whether the rule (with its
+    /// chain) matched.
     pub(super) fn sec_rule(&mut self, sec_rule: &'a SecRule) -> bool {
-        let rule = self.rule;
-        let link = self.link;
-        let mut matched = false;
-
-        // A test of a `TX` variable that does not match does nothing
-        // (`TxTest`), but write the lines of a rule to the debug log.
-        let logs_rules = modsecurity_types::DebugSink::debug_enabled(&*self.t, 4);
-        if let Some(test) = &link.tx_test
-            && !logs_rules
-            && !test.matches(sec_rule, &self.t.collections.tx)
-        {
-            return false;
-        }
-
         self.log_operator(sec_rule);
-
-        // The transaction's buffers, reused by every rule; given back
-        // after the loop, before the next rule of the chain runs.
-        let EvalScratch { mut vars, mut values, mut transformed, mut buffers } =
-            std::mem::take(&mut self.t.eval.scratch);
-        vars.clear();
-        self.targets(sec_rule, &mut vars);
-        // Only the rules of a chain with `sanitizeMatchedBytes` keep what
-        // their operators match: the others do nothing more per value.
-        let keeps_matched_bytes = link.keeps_matched_bytes;
-        // At level 9 the debug log has a line for every value.
-        let skips_plain = link.skips_plain && !modsecurity_types::DebugSink::debug_enabled(&*self.t, 9);
-        if keeps_matched_bytes {
+        let (rule, link) = (self.rule, self.link);
+        if link.keeps_matched_bytes {
             if !rule.continues_chain() {
                 self.t.eval.matched_bytes.clear();
             }
             self.t.eval.match_ranges = Some(Vec::new());
         }
 
-        for &var in &vars {
-            values.clear();
-            var.evaluate(self.t, Some(rule), &mut values);
-            for v in values.drain(..) {
-                let value = v.value();
-                let key = v.key_with_collection();
-
-                // The kinds of bytes of the value, read once for all the
-                // rules that look at it.
-                let classes = Classes::from_bits(v.byte_summary(|bytes| Classes::of(bytes).bits()));
-
-                // A plain value the rule cannot match (`Link::skips_plain`).
-                if skips_plain && classes.is_plain() {
-                    continue;
-                }
-
-                // A value is removed like a target (`ARGS:name`).
-                if link.excludes_value(&v) || self.t.ctl.removes_target(rule, key, self.t) {
-                    continue;
-                }
-
-                self.transform(&link.transformations, value, classes, &mut transformed, &mut buffers);
-
-                for (value_after_trans, path) in &transformed {
-                    crate::ms_dbg!(
-                        self.t,
-                        9,
-                        "Target value: \"{}\" (Variable: {})",
-                        to_hex_limited(80, value_after_trans, false),
-                        String::from_utf8_lossy(key)
-                    );
-                    if keeps_matched_bytes && let Some(ranges) = &mut self.t.eval.match_ranges {
-                        ranges.clear();
-                    }
-                    if sec_rule.operator.evaluate(self.t, rule, value_after_trans, self.rm) {
-                        if !link.unreported {
-                            self.describe_match(sec_rule, &v, path);
-                        }
-                        crate::ms_dbg!(self.t, 9, "Matched vars updated.");
-                        self.t.vars.record_match(key, value_after_trans);
-                        if keeps_matched_bytes {
-                            self.keep_matched_bytes(key, value_after_trans);
-                        }
-                        self.run_actions_on_match();
-                        self.log(LogPoint::EachMatch);
-                        matched = true;
-                    }
-                }
+        let mut matched = false;
+        for variable in link.targets.iter().map(|&i| &sec_rule.variables[i]) {
+            // A transaction only removes targets the rule was written with.
+            if !self.t.ctl.removes_target(rule, variable.full_name().as_bytes(), self.t) {
+                matched |= self.inspect_target(sec_rule, variable);
             }
         }
-        vars.clear();
-        self.t.eval.scratch = EvalScratch { vars, values, transformed, buffers };
-        if keeps_matched_bytes {
-            self.t.eval.match_ranges = None;
+        for variable in &link.added_targets {
+            matched |= self.inspect_target(sec_rule, variable);
         }
 
+        self.t.eval.match_ranges = None;
         if !matched {
             crate::ms_dbg!(self.t, 4, "Rule returned 0.");
             return false;
@@ -124,19 +65,120 @@ impl<'a> RuleRun<'_, 'a> {
         true
     }
 
+    /// Inspects the values of `variable`, but those a rule or the
+    /// transaction excludes (`ARGS:name`); whether one matched.
+    fn inspect_target(&mut self, sec_rule: &'a SecRule, variable: &Variable) -> bool {
+        let mut values = std::mem::take(&mut self.t.eval.values);
+        variable.evaluate(self.t, Some(self.rule), &mut values);
+        let mut matched = false;
+        // The debug log has a line for every value at level 9.
+        let skips_plain = self.link.skips_plain && !self.t.debug_enabled(9);
+        for v in &values {
+            if skips_plain && classes(v).is_plain() {
+                continue;
+            }
+            if !self.link.excludes_value(v) && !self.t.ctl.removes_target(self.rule, v.key_with_collection(), self.t) {
+                matched |= self.inspect(sec_rule, v);
+            }
+        }
+        values.clear();
+        self.t.eval.values = values;
+        matched
+    }
+
+    /// Transforms the value `v` and tests it; whether it matched. With
+    /// `multiMatch` the value is tested as it is and after every
+    /// transformation that changed it.
+    fn inspect(&mut self, sec_rule: &'a SecRule, v: &VariableValue) -> bool {
+        let link = self.link;
+        let multi_match = self.rule.has_multi_match();
+        // The kinds of bytes of the value say which transformations would
+        // give it back unchanged: those do not run.
+        let mut classes = Some(classes(v));
+        let mut value = Cow::Borrowed(v.value());
+        let mut matched = multi_match && self.test(sec_rule, v, &value, "");
+        let mut changes = 0;
+        for transformation in &link.transformations {
+            let mut changed = false;
+            if !transformation.leaves_unchanged(*classes.get_or_insert_with(|| Classes::of(&value))) {
+                let before = multi_match.then(|| value.to_vec());
+                self.transform(transformation, &mut value);
+                classes = None;
+                changed = before.is_some_and(|before| before != *value);
+                changes += usize::from(changed);
+            }
+            crate::ms_dbg!(
+                self.t,
+                9,
+                " T ({}) {}: \"{}\"",
+                changes,
+                transformation.name(),
+                String::from_utf8_lossy(&limit_to(80, &value))
+            );
+            if changed {
+                matched |= self.test(sec_rule, v, &value, transformation.name());
+            }
+        }
+        if !multi_match {
+            matched = self.test(sec_rule, v, &value, &link.transformation_path);
+        }
+        if let Cow::Owned(buffer) = value {
+            self.t.eval.value = buffer;
+        }
+        matched
+    }
+
+    /// Applies `transformation` to `value`, which is copied to the buffer of
+    /// the transaction before it is changed for the first time.
+    fn transform(&mut self, transformation: &Transformation, value: &mut Cow<'_, [u8]>) {
+        if let Cow::Borrowed(unchanged) = *value {
+            let mut buffer = std::mem::take(&mut self.t.eval.value);
+            buffer.clear();
+            buffer.extend_from_slice(unchanged);
+            *value = Cow::Owned(buffer);
+        }
+        let mut buffers = std::mem::take(&mut self.t.eval.buffers);
+        transformation.apply(value.to_mut(), &mut buffers, &Transformation::context(self.t), Some(self.t));
+        self.t.eval.buffers = buffers;
+    }
+
+    /// Gives `value` (of the variable `v`, after the transformations
+    /// `path`) to the operator, and on a match runs what runs for each
+    /// match of the rule.
+    fn test(&mut self, sec_rule: &'a SecRule, v: &VariableValue, value: &[u8], path: &str) -> bool {
+        let key = v.key_with_collection();
+        crate::ms_dbg!(
+            self.t,
+            9,
+            "Target value: \"{}\" (Variable: {})",
+            to_hex_limited(80, value, false),
+            String::from_utf8_lossy(key)
+        );
+        if let Some(ranges) = &mut self.t.eval.match_ranges {
+            ranges.clear();
+        }
+        if !sec_rule.operator.evaluate(self.t, self.rule, value, self.rm) {
+            return false;
+        }
+        self.describe_match(sec_rule, v, path);
+        crate::ms_dbg!(self.t, 9, "Matched vars updated.");
+        self.t.vars.record_match(key, value);
+        self.keep_matched_bytes(key, value);
+        self.run_actions_on_match();
+        self.log(LogPoint::EachMatch);
+        true
+    }
+
     /// Writes to the message what matched and where: the value `v`, with
     /// the operator, and the transformations it went through.
-    fn describe_match(&mut self, sec_rule: &'a SecRule, v: &VariableValue, path: &TransformationPath) {
+    fn describe_match(&mut self, sec_rule: &'a SecRule, v: &VariableValue, path: &str) {
         let operator = &sec_rule.operator.op;
         let param = sec_rule.operator.message_param(self.t, self.rule);
         self.rm.matched = Some(Matched { operator, param, value: v.clone() });
         for &origin in v.origin() {
             self.rm.push_origin(origin);
         }
-        match path {
-            TransformationPath::Step(p) => self.rm.push_reference(p.as_bytes()),
-            TransformationPath::Full => self.rm.push_reference(self.link.transformation_path.as_bytes()),
-        }
+        self.rm.push_reference(path.as_bytes());
     }
 
     /// Keeps the bytes of `value` (of the variable `key`) the operator
@@ -184,18 +226,5 @@ impl<'a> RuleRun<'_, 'a> {
                 vars_str()
             );
         }
-    }
-
-    /// The targets to inspect: the ones of the rule's plan, minus the
-    /// ones the transaction removed (`ctl:ruleRemoveTargetById` and
-    /// `...ByTag`, which only remove targets the rule was written with).
-    fn targets(&self, sec_rule: &'a SecRule, vars: &mut Vec<&'a Variable>) {
-        let (t, rule, link) = (&*self.t, self.rule, self.link);
-        for variable in link.targets.iter().map(|&i| &sec_rule.variables[i]) {
-            if !t.ctl.removes_target(rule, variable.full_name().as_bytes(), t) {
-                vars.push(variable);
-            }
-        }
-        vars.extend(link.added_targets.iter().map(|v| v.as_ref()));
     }
 }

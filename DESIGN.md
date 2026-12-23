@@ -144,15 +144,22 @@ outcome no request changes: the paranoia checks of OWASP CRS and what
 they skip. It was removed. It had to be right about every rule and every
 way a server runs a transaction (phases left out or repeated, keys a
 connector sets, `ctl` removals), it evaluated wrongly twice, and most new
-features had to teach it something. In its place, a rule that tests one
-`TX` variable with a number comparison is not evaluated when the variable
-says it does not match (`TxTest`), and a rule whose logging actions leave
-both logs off does not describe its match (`Link::unreported`). Both look
-at one rule and at the transaction as it is. The engine is slower for it
+features had to teach it something. The engine is slower for it
 on OWASP CRS, by about 16% at paranoia level 1 and 8% at level 4 (the
 commit has the numbers), which the owner accepted for the simpler engine.
 An optimization that needs to know what other rules did is not to come
 back.
+
+**A rule is evaluated in one way.** `eval/sec_rule.rs` is the whole of it:
+the values of each target are transformed and given to the operator, and a
+match runs the actions and is logged. Two ways around it were removed on
+2026-12-23: a rule that tests one `TX` variable was decided from the
+variable without being evaluated, and a rule that no log reports did not
+describe its match. Together they saved 7 to 10% of the instructions of a
+request of OWASP CRS; making the one way cheaper gave that back (a value
+is copied only when a transformation changes it, and `TX` keeps a variable
+in the spelling its rules ask for). What still leaves work out is the next
+two entries, each one check in that loop.
 
 **A plain value is not given to a rule that cannot match one.** A plain
 value has only ASCII letters and digits. At load time an operator says

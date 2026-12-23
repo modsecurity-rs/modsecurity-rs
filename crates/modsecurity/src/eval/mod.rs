@@ -11,16 +11,14 @@ mod sec_rule;
 use std::sync::Arc;
 
 use crate::actions::disruptive::allow::AllowType;
-use crate::rule::{Rule, TransformationResults};
-use crate::variables::variable::Variable;
+use crate::rule::Rule;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_transformations::Buffers;
 
 pub(crate) use phase::run as run_phase;
 
 /// Where rule evaluation is: skips, markers, `allow`, the chain being
-/// evaluated, what a chain with `sanitizeMatchedBytes` matched, and
-/// buffers reused from rule to rule.
+/// evaluated, and what a chain with `sanitizeMatchedBytes` matched.
 #[derive(Default)]
 pub(crate) struct EvalState<'a> {
     /// Rules still to be skipped because of a `skip` action.
@@ -44,20 +42,9 @@ pub(crate) struct EvalState<'a> {
     /// `RULE:msg` or `RULE:logdata`: inside it, those two give nothing, so
     /// that `msg:'%{rule.msg}'` does not expand itself without end.
     pub(crate) expanding_rule_text: std::cell::Cell<bool>,
-    /// Buffers reused by rule evaluation.
-    scratch: EvalScratch<'a>,
-}
-
-/// Buffers of the evaluation of a `SecRule` (`RuleRun::sec_rule`), kept in
-/// the transaction so that evaluating a rule does not allocate them again.
-#[derive(Default)]
-struct EvalScratch<'a> {
-    /// The rule's final list of variables.
-    vars: Vec<&'a Variable>,
-    /// The values of one variable.
+    /// The memory of the values of a target and of a value being
+    /// transformed: kept from rule to rule, not allocated again for each.
     values: Vec<VariableValue>,
-    /// The transformation results of one value.
-    transformed: TransformationResults,
-    /// The space the transformations write a new value into.
+    value: Vec<u8>,
     buffers: Buffers,
 }

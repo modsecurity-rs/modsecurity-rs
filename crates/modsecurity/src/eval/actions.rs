@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use super::rule::RuleRun;
-use crate::DebugSink;
 use crate::actions::context::ActionContext;
 use crate::actions::rule_action::RuleAction;
 use crate::rule::{Stage, stage};
@@ -86,8 +85,6 @@ impl<'a> RuleRun<'_, 'a> {
             }
         } else {
             match stage(a) {
-                // The tags are for the message, and for the debug log.
-                Stage::Tag if self.link.unreported && !self.t.debug_enabled(4) => return,
                 Stage::Tag => crate::ms_dbg!(self.t, 4, "Running (non-disruptive) action: {}", a.name()),
                 Stage::Severity | Stage::LogData | Stage::Msg => {}
                 _ => crate::ms_dbg!(self.t, 9, "Running action: {}", a.name()),

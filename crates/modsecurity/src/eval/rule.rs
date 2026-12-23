@@ -1,14 +1,11 @@
 //! One rule being evaluated, of any kind: [`RuleRun`].
 
-use crate::actions::transformation::Transformation;
 use crate::intervention::InterventionLog;
 use crate::lua::Lua;
 use crate::rule::message::RuleMessage;
-use crate::rule::{LogPoint, Rule, RuleKind, TransformationPath, TransformationResults};
+use crate::rule::{LogPoint, Rule, RuleKind};
 use crate::rules_set::plan::Link;
 use crate::transaction::Transaction;
-use crate::utils::string::limit_to;
-use modsecurity_transformations::{Buffers, Classes};
 use std::cmp::Ordering;
 
 /// The messages kept and logged for one `multiMatch` rule in a
@@ -101,65 +98,6 @@ impl<'r, 'a> RuleRun<'r, 'a> {
         let matched = RuleRun::new(child, self.chained, self.t, self.rm).run();
         self.t.eval.chained_rule_parents.pop();
         matched
-    }
-
-    /// Applies `chain` (the transformations of the rule's [`Link`]) to
-    /// `input`, whose bytes are of the kinds `input_classes`.
-    ///
-    /// `ret` is cleared first; the buffer of its last value is reused, and
-    /// `buffers` is where a transformation writes a new value. The
-    /// path of the final value (without `multiMatch`) is
-    /// [`TransformationPath::Full`]: the path of the rule's [`Link`].
-    pub(super) fn transform(
-        &self,
-        chain: &[Transformation],
-        input: &[u8],
-        input_classes: Classes,
-        ret: &mut TransformationResults,
-        buffers: &mut Buffers,
-    ) {
-        let t = &*self.t;
-        let multi_match = self.rule.has_multi_match();
-        let mut value = match ret.pop() {
-            Some((mut v, _)) => {
-                v.clear();
-                v.extend_from_slice(input);
-                v
-            }
-            None => input.to_vec(),
-        };
-        ret.clear();
-        let mut nth = 0;
-
-        if multi_match {
-            // The original value is inspected too.
-            ret.push((value.clone(), TransformationPath::Step(String::new())));
-        }
-
-        // The kinds of bytes of the value say which transformations would
-        // give it back unchanged: those do not run. The value is read for
-        // its kinds again when a transformation asks after one that ran.
-        let context = Transformation::context(t);
-        let mut classes = Some(input_classes);
-        for a in chain {
-            if !a.leaves_unchanged(*classes.get_or_insert_with(|| Classes::of(&value))) {
-                a.apply(&mut value, buffers, &context, Some(t));
-                classes = None;
-            }
-            // With multiMatch, every value a transformation produced is
-            // inspected: the ones that differ from the value before it.
-            if multi_match && ret.last().is_some_and(|(before, _)| *before != value) {
-                ret.push((value.clone(), TransformationPath::Step(a.name().to_string())));
-                nth += 1;
-            }
-            crate::ms_dbg!(t, 9, " T ({}) {}: \"{}\"", nth, a.name(), String::from_utf8_lossy(&limit_to(80, &value)));
-        }
-
-        if multi_match {
-            crate::ms_dbg!(t, 9, "multiMatch is enabled. {} values to be tested.", ret.len());
-        } else {
-            ret.push((value, TransformationPath::Full));
-        }
     }
 
     /// Reports the message when `point` is where this rule's message is

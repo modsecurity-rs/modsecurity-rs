@@ -27,22 +27,6 @@ use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
 use crate::transaction::Transaction;
 
-/// A transformed value and the transformation path that produced it
-/// (e.g. `t:lowercase,t:urlDecode`).
-pub type TransformationResult = (Vec<u8>, TransformationPath);
-
-/// The transformation path of a [`TransformationResult`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TransformationPath {
-    /// With `multiMatch`: the original value (empty path) or the one
-    /// transformation that produced this value.
-    Step(String),
-    /// All the transformations of the rule (the `transformation_path` of
-    /// its `Link`).
-    Full,
-}
-pub type TransformationResults = Vec<TransformationResult>;
-
 /// Where a rule's message is logged from (`crate::eval`), which decides
 /// whether the message is logged there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

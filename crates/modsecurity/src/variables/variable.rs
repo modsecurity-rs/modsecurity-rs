@@ -73,15 +73,6 @@ pub(crate) enum Source {
     Count(Box<Variable>),
 }
 
-/// What a variable reads of `TX` (see [`Variable::tx_read`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TxRead<'a> {
-    /// `TX:key`: the value of the key, when it has one.
-    Value(&'a str),
-    /// `&TX:key`: how many values the key has (0 or 1).
-    Count(&'a str),
-}
-
 /// A SecRule target: its name, the keys excluded from it and where its
 /// values come from.
 #[derive(Debug)]
@@ -164,31 +155,12 @@ impl Variable {
             Source::XmlPath => xml::evaluate_xpath(self, t, rule, values),
             Source::Computed(c) => c.evaluate(self, t, values),
             Source::Count(var) => {
-                let mut counted = Vec::new();
-                var.evaluate(t, rule, &mut counted);
-                values.push(VariableValue::new(self.full_name.as_bytes(), counted.len().to_string().as_bytes()));
+                let before = values.len();
+                var.evaluate(t, rule, values);
+                let count = values.drain(before..).len();
+                values.push(VariableValue::new(self.full_name.as_bytes(), count.to_string().as_bytes()));
             }
         }
-    }
-
-    /// What the variable reads of `TX`, when it is `TX:key` or `&TX:key`
-    /// (not the whole collection, nor a regular expression).
-    pub(crate) fn tx_read(&self) -> Option<TxRead<'_>> {
-        match &self.source {
-            Source::Tx(Selector::Key(key)) => Some(TxRead::Value(key)),
-            Source::Count(var) => match &var.source {
-                Source::Tx(Selector::Key(key)) => Some(TxRead::Count(key)),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    /// Whether keys are excluded from the variable, or from the one it
-    /// counts.
-    pub(crate) fn has_key_exclusions(&self) -> bool {
-        let counted = matches!(&self.source, Source::Count(var) if !var.key_exclusion.is_empty());
-        counted || !self.key_exclusion.is_empty()
     }
 
     /// The selection regex, if this is a `COLLECTION:/regex/` variable.

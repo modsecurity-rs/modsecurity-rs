@@ -151,9 +151,9 @@ impl RuleOperator {
         RuleOperator { op, param, negated }
     }
 
-    /// Whether the rule negates the operator (`!@op`).
-    pub(crate) fn is_negated(&self) -> bool {
-        self.negated
+    /// Whether no plain value (ASCII letters and digits only) matches.
+    pub(crate) fn never_matches_plain(&self) -> bool {
+        !self.negated && self.op.never_matches_plain()
     }
 
     pub fn evaluate(&self, t: &mut Transaction<'_>, rule: &Rule, input: &[u8], rm: &mut RuleMessage<'_>) -> bool {
@@ -166,16 +166,6 @@ impl RuleOperator {
             rm.rewind_reference(mark);
         }
         matched
-    }
-
-    /// The result of the rule's operator for `input`, when the operator
-    /// gives one alone (`modsecurity_operators::Operator::evaluate_alone`).
-    /// Such an operator does not fail: negated, the result is the opposite.
-    pub(crate) fn evaluate_alone(&self, input: &[u8]) -> Option<bool> {
-        match &self.op {
-            Operator::Matcher(op) => op.evaluate_alone(input).map(|matched| matched != self.negated),
-            Operator::InspectFile(_) | Operator::VerifyChallenge => None,
-        }
     }
 
     /// The parameter as the match message shows it: expanded for `t` (as a

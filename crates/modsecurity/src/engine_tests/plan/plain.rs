@@ -107,8 +107,7 @@ fn a_transaction_cannot_tell() {
 
 /// OWASP CRS at paranoia levels 1 and 4 (when `CRS_DIR` is set): its
 /// requests give the same without a debug log and with it at level 9,
-/// where every value is given to the operators and nothing else is left
-/// out either (`shortcut_tests`). `--nocapture` prints how many rules skip
+/// where every value is given to the operators. `--nocapture` prints how many rules skip
 /// plain values.
 #[test]
 fn a_transaction_of_owasp_crs_cannot_tell() {

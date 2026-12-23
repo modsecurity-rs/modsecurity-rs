@@ -59,11 +59,6 @@ impl Operator for Compare {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         self.comparison.holds(atoll(input), atoll(&cx.param(&self.param)))
     }
-
-    fn evaluate_alone(&self, input: &[u8]) -> Option<bool> {
-        let literal = !self.param.contains_macro();
-        literal.then(|| self.comparison.holds(atoll(input), atoll(&self.param.literal)))
-    }
 }
 
 #[cfg(test)]
@@ -102,24 +97,6 @@ mod tests {
         assert!(eq("3000000000", "3000000000"));
         assert!(!eq("3000000000", "text") && !eq("3000000000", "4000000000"));
         assert!(compare(Comparison::Gt, "3000000000", "4000000000"));
-    }
-
-    /// Without a context a comparison gives what it gives with one, when
-    /// its parameter has no macro.
-    #[test]
-    fn alone() {
-        for comparison in [Comparison::Eq, Comparison::Gt, Comparison::Ge, Comparison::Lt, Comparison::Le] {
-            let op = Compare::new(comparison, Param::from_text("2"));
-            for input in ["", "1", "2", "3", " 2x", "-2", "x"] {
-                assert_eq!(
-                    op.evaluate_alone(input.as_bytes()),
-                    Some(eval(&op, input.as_bytes())),
-                    "{comparison:?} {input}"
-                );
-            }
-            let with_macro = Compare::new(comparison, Param::new(b"2".to_vec(), true));
-            assert_eq!(with_macro.evaluate_alone(b"2"), None);
-        }
     }
 
     #[test]

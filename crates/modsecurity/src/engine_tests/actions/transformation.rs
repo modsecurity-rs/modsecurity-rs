@@ -67,3 +67,30 @@ fn multi_match_inspects_every_value_that_differs() {
     // inspected once, and its length is "1" too.
     assert!(denied("@streq 1", "/?p=1"));
 }
+
+/// The debug log shows each value of a `multiMatch` rule where it is
+/// inspected: after the transformation that gave it.
+#[test]
+fn the_debug_log_follows_multi_match() {
+    let (mut rules, captured) = crate::test_support::rules_with_log();
+    let rule = "SecRule ARGS:p \"@streq no\" \"id:1,phase:1,pass,multiMatch,t:none,t:lowercase,t:trim,t:length\"";
+    rules.load(&format!("SecDebugLogLevel 9\nSecRuleEngine On\n{rule}")).unwrap();
+    let rules = rules.build();
+    crate::test_support::status_under(&rules, "/?p=ABC");
+    let text = captured.text();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.find(" T (").or_else(|| line.find("Target value")).map(|at| line[at..].trim()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "Target value: \"ABC\" (Variable: ARGS:p)",
+            "T (1) t:lowercase: \"abc\"",
+            "Target value: \"abc\" (Variable: ARGS:p)",
+            "T (1) t:trim: \"abc\"",
+            "T (2) t:length: \"3\"",
+            "Target value: \"3\" (Variable: ARGS:p)",
+        ]
+    );
+}

@@ -1764,6 +1764,15 @@ code keeps it.
   rule cannot be updated" and "The action 'NAME' is not suitable to be part
   of the SecDefaultActions". A transformation is still named as written
   (`t:lowercase`). `ctl:forceRequestBodyVariable` is named `ctl` too.
+- **The debug log of a `multiMatch` rule** shows each value where it is
+  inspected (`Target value`), after the line of the transformation that
+  gave it (`T (1) t:lowercase`). *Before, and in C++:* the lines of all the
+  transformations came first, then "multiMatch is enabled. N values to be
+  tested." and those of all the values. *Why:* a value is given to the
+  operator when it is made, so no list of them is kept. The same values
+  are inspected in the same order, and the actions, messages and other
+  logs are the same. Regression test:
+  `engine_tests::actions::transformation::the_debug_log_follows_multi_match`.
 - **Debug log text**: messages are `String`, so request bytes that are not
   valid UTF-8 appear as U+FFFD in the debug log (C++ writes the raw bytes).
   Error/audit logs and all matching are byte-exact.

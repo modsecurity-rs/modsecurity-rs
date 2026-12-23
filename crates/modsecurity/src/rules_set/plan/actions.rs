@@ -80,21 +80,6 @@ impl MatchActions {
     pub(super) fn keeps_matched_bytes(&self) -> bool {
         self.on_chain_match.iter().any(|a| matches!(&**a, RuleAction::Sanitize(s) if s.keeps_matched_bytes()))
     }
-
-    /// Whether the logging actions (`log`, `nolog`, `auditlog`,
-    /// `noauditlog`), in the order they run, report the message of the rule:
-    /// to the server log or to the audit log, as `RuleMessage::server_logged`
-    /// and `audit_logged` say after them.
-    pub(super) fn reports(&self) -> bool {
-        let (mut server_log, mut audit_log) = (None, true);
-        for a in &self.on_chain_match {
-            if let RuleAction::Logging(a) = &**a {
-                server_log = a.server_log().or(server_log);
-                audit_log = a.audit_log();
-            }
-        }
-        server_log.unwrap_or(audit_log) || audit_log
-    }
 }
 
 #[cfg(test)]

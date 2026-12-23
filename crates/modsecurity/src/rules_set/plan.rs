@@ -5,32 +5,22 @@
 //! targets on `SecRuleUpdateTargetById`, `...ByTag` and `...ByMsg`; and
 //! `SecRuleRemoveById`, `...ByTag` and `...ByMsg` decide whether it runs
 //! at all; its actions are its own and those of `SecDefaultAction` and
-//! `SecRuleUpdateActionById`. All of these are directives of the rule set, so the answer is
-//! the same for every transaction: [`Plan::compile`] works it out when
-//! the rule set is built (`RulesBuilder::build`) and the evaluation
-//! follows the plan.
+//! `SecRuleUpdateActionById`. All of these are directives of the rule set,
+//! so the answer is the same for every transaction: [`Plan::compile`] works
+//! it out when the rule set is built (`RulesBuilder::build`) and the
+//! evaluation follows the plan.
 //!
 //! What a transaction changes while it runs (`ctl:ruleRemoveById`,
 //! `ctl:ruleRemoveTargetById`, ...) is still looked at during the
 //! evaluation.
-//!
-//! The plan also says what the evaluation of a rule leaves out because no
-//! one can tell: a plain value, for a rule that cannot match one
-//! ([`Link::skips_plain`]); a test of a `TX` variable that does not match
-//! ([`TxTest`]); the description of a match that no log reports
-//! ([`Link::unreported`]). Each is decided from the rule alone, whatever
-//! the other rules do. The debug log can tell, so a rule set that logs its
-//! rules leaves nothing out: at level 9 every rule is evaluated in full.
 
 mod actions;
-mod tx_test;
 
 use std::sync::Arc;
 
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
-use crate::rule::sec_rule::SecRule;
-use crate::rule::{Rule, RuleKind};
+use crate::rule::Rule;
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::rules_set::exceptions::TargetUpdate;
@@ -39,7 +29,6 @@ use crate::variables::variable_value::VariableValue;
 use modsecurity_collections::key_exclusions::same_name;
 
 pub(crate) use actions::MatchActions;
-pub(crate) use tx_test::TxTest;
 
 /// The plan of a rule set: the steps of each phase, in order.
 #[derive(Debug)]
@@ -102,23 +91,13 @@ pub struct Link {
     /// match.
     pub(crate) keeps_matched_bytes: bool,
     /// Whether the rule cannot match a plain value (ASCII letters and
-    /// digits only): its operator does not match one, and its
-    /// transformations give a plain value for a plain value. Such values
-    /// are not transformed or given to the operator.
+    /// digits only), as most values of a request are: its operator matches
+    /// none, and its transformations give a plain value for one.
     pub(crate) skips_plain: bool,
     /// Whether a `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
     /// scores the rule sets. They name the chain by its first rule, whose id
     /// and tags are the chain's.
     pub(crate) score_removed: bool,
-    /// The `TX` variable that decides whether the rule matches, when one
-    /// does.
-    pub(crate) tx_test: Option<TxTest>,
-    /// Whether no message of the rule is ever reported: it is a rule of
-    /// no chain, without `multiMatch`, and the logging actions that run
-    /// when it matches leave the server log and the audit log off
-    /// ([`MatchActions::reports`]). What only describes the match in the
-    /// message is then left out: the tags, what matched and where.
-    pub(crate) unreported: bool,
 }
 
 impl Plan {
@@ -164,8 +143,7 @@ impl Step {
 impl Link {
     fn compile(rule: &Rule, keeps_matched_bytes: bool, score_removed: bool, rules: &RulesBuilder) -> Link {
         let transformations = Self::transformations(rule, rules);
-        let skips_plain = matches!(rule.kind(), RuleKind::SecRule(r)
-            if !r.operator.is_negated() && r.operator.op.never_matches_plain())
+        let skips_plain = rule.as_sec_rule().is_some_and(|r| r.operator.never_matches_plain())
             && transformations.iter().all(Transformation::keeps_plain);
         let transformation_path = transformations.iter().map(Transformation::name).collect::<Vec<_>>().join(",");
 
@@ -188,27 +166,6 @@ impl Link {
         let targets = (0..own.len()).filter(|&i| !excluded(&own[i])).collect();
 
         let actions = MatchActions::compile(rule, rules);
-        let alone = !rule.has_chain_action() && !rule.continues_chain() && !rule.has_multi_match();
-        let unreported = alone && !actions.reports();
-
-        // The one target is all the rule reads, and evaluating the rule
-        // does nothing before its operator matches (a chain that keeps
-        // what it matched first forgets what the chain before it kept).
-        let tx_test = match rule.as_sec_rule() {
-            Some(SecRule { variables, operator, .. })
-                if added_targets.is_empty()
-                    && transformations.is_empty()
-                    && !keeps_matched_bytes
-                    && operator.evaluate_alone(b"").is_some() =>
-            {
-                match &variables[..] {
-                    [variable] => TxTest::of(variable),
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-
         Link {
             transformations,
             transformation_path,
@@ -218,8 +175,6 @@ impl Link {
             actions,
             keeps_matched_bytes,
             skips_plain,
-            tx_test,
-            unreported,
             score_removed,
         }
     }

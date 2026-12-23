@@ -3,4 +3,4 @@
 
 mod plain;
 mod scenarios;
-mod shortcuts;
+mod tx_rules;
