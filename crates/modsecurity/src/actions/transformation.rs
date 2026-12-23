@@ -111,10 +111,6 @@ impl Transformation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::ModSecurity;
-    use crate::rules_set::RulesBuilder;
-    use crate::rules_set::properties::{ConfigUnicodeMap, UnicodeMap};
-    use std::sync::Arc;
 
     #[test]
     fn names() {
@@ -123,57 +119,17 @@ mod tests {
         assert!(matches!(named("TRIMLEFT").kind, Kind::BuiltIn(TransformationKind::TrimLeft)));
         assert!(Transformation::named("trimLeftX").is_none());
         assert!(named("none").is_none());
-        let mut v = b"aB".to_vec();
-        named("uppercase").transform(&mut v, None);
-        assert_eq!(v, b"AB");
     }
 
-    /// `t:sha256` (not in the original ModSecurity) in a rule: the value
-    /// becomes the 32 bytes of its digest, which `t:hexEncode` writes in
-    /// hexadecimal. The name is read in any case, as every other.
+    /// Without a transaction, `urlDecodeUni` uses no map.
     #[test]
-    fn sha256_in_a_rule() {
-        const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        for name in ["sha256", "SHA256"] {
-            let conf = format!(
-                "SecRuleEngine On\n\
-                 SecRule ARGS:a \"@streq {ABC}\" \"id:1,phase:1,deny,status:403,t:none,t:{name},t:hexEncode\"\n\
-                 SecRule ARGS:b \"@eq 32\" \"id:2,phase:1,deny,status:402,t:none,t:{name},t:length\""
-            );
-            assert_eq!(crate::test_support::status_of(&conf, "/?a=abc"), Some(403), "{name}");
-            assert_eq!(crate::test_support::status_of(&conf, "/?a=abd"), None, "{name}");
-            assert_eq!(crate::test_support::status_of(&conf, "/?b="), Some(402), "{name}");
-        }
-    }
-
-    #[test]
-    fn url_decode_uni_uses_the_configured_map() {
-        let ms = ModSecurity::new();
-        let mut rules = RulesBuilder::new();
-        let mut table = UnicodeMap::default();
-        table.set(0x0391, b'A');
-        let map = Arc::new(table);
-        rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page: 20127, map: map.clone() });
-        let tfn = Transformation::named("urlDecodeUni").unwrap();
-        {
-            let rules = rules.build();
-            let t = Transaction::new(&ms, &rules, None);
-            let mut v = b"%u0391".to_vec();
-            tfn.transform(&mut v, Some(&t));
-            assert_eq!(v, b"A");
-            // Without a transaction no map is used.
-            let mut v = b"%u0391".to_vec();
-            tfn.transform(&mut v, None);
-            assert_eq!(v, b"\x91");
-        }
-
-        // Without a code page the map is ignored.
-        let mut rules = RulesBuilder::new();
-        rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page: 0, map });
-        let rules = rules.build();
-        let t = Transaction::new(&ms, &rules, None);
-        let mut v = b"%u0391".to_vec();
-        tfn.transform(&mut v, Some(&t));
-        assert_eq!(v, b"\x91");
+    fn transform() {
+        let of = |name, value: &[u8]| {
+            let mut value = value.to_vec();
+            Transformation::named(name).unwrap().transform(&mut value, None);
+            value
+        };
+        assert_eq!(of("uppercase", b"aB"), b"AB");
+        assert_eq!(of("urlDecodeUni", b"%u0391"), b"\x91");
     }
 }

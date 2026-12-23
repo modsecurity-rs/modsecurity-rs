@@ -381,7 +381,7 @@ code keeps it.
   -2147483648). *Here:* 64 bit integers, and a result stops at the ends
   of that range. A value still counts as the integer it starts with
   (`5abc` is 5, text is 0). Regression test:
-  `actions::set_var::tests::arithmetic_is_64_bit_on_the_integer_a_value_starts_with`.
+  `engine_tests::actions::set_var::arithmetic_is_64_bit_on_the_integer_a_value_starts_with`.
 - **Two sizes are whole numbers.** *C++* keeps them as `double` and
   prints them with six decimals:
   - `ARGS_COMBINED_SIZE` has the value `8.000000`. *Here:* `8`. A
@@ -937,7 +937,7 @@ code keeps it.
   written, as for the persistent collections. *Why:* counters named
   after the rule did not count, and an empty key added to an unrelated
   value. Regression test:
-  `actions::set_var::tests::arithmetic_reads_the_key_it_writes`.
+  `engine_tests::actions::set_var::arithmetic_reads_the_key_it_writes`.
 - **`%{rule.*}` expands in every string of a `SecRule`.** *C++:* the
   macros of `RULE` (`%{rule.id}`, `%{rule.msg}`, `%{rule.logdata}`,
   `%{rule.rev}`, `%{rule.severity}`) gave the rule's properties in
@@ -1055,7 +1055,7 @@ code keeps it.
   Lua accept any case. *Here:* every place reads the name ignoring case.
   *Why:* one name, one meaning. Regression tests:
   `engine_tests::variables::persistent::collection_names_ignore_case`,
-  `actions::expire_var::tests::collection_names_ignore_case`,
+  `engine_tests::actions::collections::expirevar`,
   `actions::init_col::tests::collection_names_ignore_case`.
 - **`setvar:ip.x=+N` (and `-N`) is one step of the storage.** *C++:* the
   value of a persistent collection (`IP`, `SESSION`, `USER`, `GLOBAL`,
@@ -1074,7 +1074,7 @@ code keeps it.
   after the value is stored, and is not written when the storage fails
   (the failure is). *Why:* counters in persistent collections exist to
   count across requests. Regression tests:
-  `actions::set_var::tests::concurrent_additions_to_a_persistent_collection_are_all_counted`,
+  `engine_tests::actions::set_var::concurrent_additions_to_a_persistent_collection_are_all_counted`,
   `backend::contract::lmdb_processes_share`,
   `backend::contract::redb_processes_share`.
 - **`initcol`, `setsid`, `setuid` and `setrsc` run before the `setvar`s
@@ -1511,7 +1511,7 @@ code keeps it.
   `t:length` of `1` reports a change that is none. *Here:* the engine
   compares the value before and after each transformation itself.
   Regression test:
-  `actions::multi_match::tests::every_value_that_differs_is_inspected`.
+  `engine_tests::actions::transformation::multi_match_inspects_every_value_that_differs`.
 - **`block` and `xmlns` in capitals.** Action names ignore case, but
   *C++* recognises these two by their name in lower case afterwards. A
   `BLOCK` action was not treated as disruptive: it ran the disruptive
@@ -1519,7 +1519,7 @@ code keeps it.
   so a request was denied in a mode that must only detect. An `XMLNS`
   action was ignored by `XML:/xpath` targets. *Here:* both are what they
   are however they are written. Regression test:
-  `actions::block::tests::block_in_capitals_is_still_disruptive`.
+  `engine_tests::actions::disruptive::block_in_capitals_is_still_disruptive`.
 - **`xmlns` takes any URI.** *C++:* the `xmlns` action accepts a namespace
   only when it starts with `http://`; `xmlns:p=urn:example:ns` and
   `xmlns:p=https://example.com/ns` are load errors. *Here:* any value with
@@ -1540,7 +1540,7 @@ code keeps it.
   `@inspectFile` in that transaction gets it in its environment. Not
   seen any more: by other transactions, by `os.getenv` in a Lua script,
   and by the server itself. Regression test:
-  `actions::set_env::tests::setenv`.
+  `engine_tests::actions::collections::setenv`.
 - **A `setvar` of `SecDefaultAction` or `SecRuleUpdateActionById` runs on
   every match.** *C++:* the `setvar`s a rule got from `SecDefaultAction`
   or `SecRuleUpdateActionById` ran with its other actions, once, when its
@@ -1552,7 +1552,7 @@ code keeps it.
   `SecDefaultAction` or `SecRuleUpdateActionById` counts every match, as
   in ModSecurity v2. *Why:* a `setvar` should count the same wherever it
   is written; the change adds to counts and removes none. Regression
-  test: `actions::set_var::tests::default_and_update_setvars_count_every_match`.
+  test: `engine_tests::actions::set_var::default_and_update_setvars_count_every_match`.
 - **The status code is put into an intervention's log, not replaced in
   it.** *C++:* the log of a disruptive rule message is a template with
   `%d` where the status goes, and `Transaction::intervention` replaces
@@ -1764,7 +1764,7 @@ code keeps it.
   body is disabled (SecResponseBodyAccess Off), returning..." or "(no
   SecResponseBodyAccess)", and "redirect". *Why:* readable log; a typo.
   Regression tests: `engine_tests::transaction::bodies_and_limits::response_body_disabled`,
-  `actions::disruptive::redirect::tests::redirect`.
+  `engine_tests::actions::disruptive::redirect`.
 - **`log` / `nolog` and `auditlog` / `noauditlog` are two switches.**
   *C++:* one flag of the rule message serves both logs: `log,noauditlog`
   writes nothing to the error log, `nolog,auditlog` writes to it, and a
@@ -3466,7 +3466,7 @@ Directives, variables, operators and transformations that the C++ library does n
   in any case. C++ refuses the action, so a rule file that uses it loads
   here only. Tests: `digest::tests::sha256_gives_the_bytes_of_the_digest`
   (crate `modsecurity-transformations`; the vectors of FIPS 180-4) and
-  `actions::transformation::tests::sha256_in_a_rule`.
+  `engine_tests::actions::transformation::sha256_in_a_rule`.
 - **Audit log encryption: `SecAuditLogEncryptionKey`,
   `SecAuditLogEncryptedParts`, `SecAuditLogEncryptionCipher`** (new; C++
   refuses the directives): parts of the JSON audit log entry are

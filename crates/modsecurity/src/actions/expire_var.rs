@@ -109,72 +109,32 @@ impl Action for ExpireVar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::ModSecurity;
-    use crate::rule::message::RuleMessage;
-    use crate::test_support::*;
-    use crate::transaction::Transaction;
 
     #[test]
-    fn expire() {
-        let ms = ModSecurity::new();
-        let rules = rules();
-        let r = rule(vec![]);
-        let rules = rules.build();
-        let mut t = Transaction::new(&ms, &rules, None);
-        let mut rm = RuleMessage::new(&r);
-        t.collections.ip.set_key(b"1.2.3.4".to_vec());
-        let app = t.rules.properties.settings.web_app_id.clone().unwrap_or_default();
-        t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
-        assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_some());
-
-        ExpireVar::new(rts("ip.foo=0")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(has_log(&t, "Setting variable `foo' to expire in 0 seconds."));
-        assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_none());
-
-        ExpireVar::new(rts("ip.foo=1x")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(has_log(&t, "Non-numeric expiry seconds found in expirevar expression."));
-        ExpireVar::new(rts("foo=10")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(has_log(&t, "No collection found in expirevar expression."));
-        ExpireVar::new(rts("tx.bar=10")).evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert!(has_log(
-            &t,
-            "Invalid collection found in expirevar expression: collection must be `ip', `global', `resource', `user' or `session'"
-        ));
-        assert!(has_log(&t, "Setting variable `bar' to expire in 10 seconds."));
+    fn expressions() {
+        assert_eq!(
+            Expiry::parse(b"ip.a=5"),
+            Expiry::Valid { collection: Persistent::Ip, variable: b"a".to_vec(), seconds: 5 }
+        );
+        // The collection is named in any case, as everywhere else.
+        assert_eq!(
+            Expiry::parse(b"Session.a.b"),
+            Expiry::Valid { collection: Persistent::Session, variable: b"a.b".to_vec(), seconds: 0 }
+        );
+        assert_eq!(Expiry::parse(b"ip.a=1x"), Expiry::NonNumeric);
+        assert_eq!(Expiry::parse(b"a=10"), Expiry::NoCollection);
+        assert_eq!(Expiry::parse(b"tx.a"), Expiry::InvalidCollection { variable: b"a".to_vec(), seconds: 0 });
     }
 
-    /// The collection is named in any case, as everywhere else. (`expirevar`
-    /// used to know only lowercase names: `expirevar:IP.foo=0` did
-    /// nothing.) The collection key differs from the one of `expire`: the
-    /// persistent storage may be shared by tests running at once.
+    /// A number too large to hold is the largest.
     #[test]
-    fn collection_names_ignore_case() {
-        use crate::variables::{WrittenKey, new_variable};
-        let ms = ModSecurity::new();
-        let rules = rules();
-        let r = rule(vec![]);
-        let app = rules.properties.settings.web_app_id.clone().unwrap_or_default();
-        let with_macro = || {
-            let mut z = rts("IP.");
-            z.append_var(new_variable("TX", WrittenKey::Name("name".into())).unwrap());
-            z.append_text("=0");
-            z
+    fn seconds() {
+        let seconds = |expression: &str| match Expiry::parse(expression.as_bytes()) {
+            Expiry::Valid { seconds, .. } => seconds,
+            other => panic!("{expression}: {other:?}"),
         };
-        let rules = rules.build();
-        for z in [rts("IP.foo=0"), rts("Ip.foo=0"), with_macro()] {
-            let mut t = Transaction::new(&ms, &rules, None);
-            let mut rm = RuleMessage::new(&r);
-            t.collections.tx.set(b"name", b"foo");
-            t.collections.ip.set_key(b"192.0.2.7".to_vec());
-            t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
-            let action = ExpireVar::new(z);
-            action.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-            assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_none(), "{:?}", action.string);
-        }
-        assert_eq!(
-            Expiry::parse(b"Session.a=5"),
-            Expiry::Valid { collection: Persistent::Session, variable: b"a".to_vec(), seconds: 5 }
-        );
-        assert_eq!(Expiry::parse(b"tx.a"), Expiry::InvalidCollection { variable: b"a".to_vec(), seconds: 0 });
+        assert_eq!(seconds("ip.a="), 0);
+        assert_eq!(seconds("ip.a=007"), 7);
+        assert_eq!(seconds("ip.a=99999999999999999999"), u64::MAX);
     }
 }

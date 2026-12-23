@@ -7,7 +7,6 @@ use crate::actions::seclang::RuleActions;
 use crate::debug_log::Logger;
 use crate::rule::{Rule, RuleKind};
 use crate::rules_set::{Rules, RulesBuilder};
-use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use std::sync::{Arc, Mutex};
 
@@ -62,10 +61,6 @@ pub fn has_log(t: &Transaction<'_>, msg: &str) -> bool {
 /// A `SecAction` with these actions.
 pub fn rule(actions: Vec<RuleAction>) -> Rule {
     Rule::new(RuleActions { actions, ..Default::default() }, "test.conf", 1, RuleKind::SecAction)
-}
-
-pub fn rts(s: &str) -> RunTimeString {
-    RunTimeString::from_text(s)
 }
 
 /// The status a `GET` of `uri` is answered with under `rules`, once the

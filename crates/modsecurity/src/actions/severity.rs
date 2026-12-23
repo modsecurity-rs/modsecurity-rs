@@ -50,41 +50,14 @@ impl Action for Severity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::ModSecurity;
-    use crate::rule::message::RuleMessage;
-    use crate::test_support::*;
-    use crate::transaction::Transaction;
-
-    fn sev(p: &str) -> Result<u8, String> {
-        Severity::new(p).map(|s| s.severity)
-    }
 
     #[test]
-    fn init() {
-        assert_eq!(sev("CRITICAL"), Ok(2));
-        assert_eq!(sev("Warning"), Ok(4));
-        assert_eq!(sev("debug"), Ok(7));
-        assert_eq!(sev("3"), Ok(3));
-        assert_eq!(sev("Foo"), Err("Severity: The input \"foo\" is not a number.".to_string()));
-    }
-
-    #[test]
-    fn evaluate() {
-        let ms = ModSecurity::new();
-        let rules = rules();
-        let s = Severity::new("2").unwrap();
-        let r = rule(vec![]);
-        let rules = rules.build();
-        let mut t = Transaction::new(&ms, &rules, None);
-        let mut rm = RuleMessage::new(&r);
-        assert_eq!((t.outcome.highest_severity, t.outcome.highest_severity_value()), (None, 255));
-        s.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(rm.severity, Some(2));
-        assert_eq!(t.outcome.highest_severity, Some(2));
-        assert!(has_log(&t, "This rule severity is: 2 current transaction is: 255"));
-        let s5 = Severity::new("5").unwrap();
-        s5.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(rm.severity, Some(5));
-        assert_eq!(t.outcome.highest_severity, Some(2));
+    fn names_and_numbers() {
+        let severity = |payload| Severity::new(payload).map(|s| s.severity);
+        assert_eq!(severity("CRITICAL"), Ok(2));
+        assert_eq!(severity("Warning"), Ok(4));
+        assert_eq!(severity("debug"), Ok(7));
+        assert_eq!(severity("3"), Ok(3));
+        assert_eq!(severity("Foo"), Err("Severity: The input \"foo\" is not a number.".to_string()));
     }
 }

@@ -25,3 +25,14 @@ impl Action for Status {
         cx.set_intervention_status(self.status);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_status_is_a_number() {
+        assert_eq!(Status::new("404").unwrap().status, 404);
+        assert_eq!(Status::new("abc").unwrap_err(), "Not a valid number: abc");
+    }
+}

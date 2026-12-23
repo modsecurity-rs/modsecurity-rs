@@ -31,28 +31,10 @@ impl Action for Skip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::skip_after::SkipAfter;
-    use crate::instance::ModSecurity;
-    use crate::rule::message::RuleMessage;
-    use crate::test_support::*;
-    use crate::transaction::Transaction;
 
     #[test]
-    fn skip_and_skip_after() {
+    fn the_number_of_rules() {
+        assert_eq!(Skip::new("2").unwrap().skip_next, 2);
         assert_eq!(Skip::new("a").unwrap_err(), "Skip: The input \"a\" is not a number.");
-        let ms = ModSecurity::new();
-        let rules = rules();
-        let r = rule(vec![]);
-        let rules = rules.build();
-        let mut t = Transaction::new(&ms, &rules, None);
-        let mut rm = RuleMessage::new(&r);
-        let s = Skip::new("2").unwrap();
-        s.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(t.eval.skip_next, 2);
-        assert!(has_log(&t, "Skipping the next 2 rules."));
-
-        SkipAfter::new("END_HOST_CHECK").evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(t.eval.marker.as_deref(), Some("END_HOST_CHECK"));
-        assert!(has_log(&t, "Setting skipAfter for: END_HOST_CHECK"));
     }
 }

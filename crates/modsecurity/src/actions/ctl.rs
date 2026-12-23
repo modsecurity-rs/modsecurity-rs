@@ -184,15 +184,11 @@ impl Action for Ctl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::ModSecurity;
-    use crate::rule::message::RuleMessage;
-    use crate::test_support::*;
-    use crate::transaction::Transaction;
 
-    /// The `ctl` action of `option`.
-    fn ctl(option: &str) -> Ctl {
+    /// What the `ctl` action of `option` changes.
+    fn change(option: &str) -> Change {
         match parse(option) {
-            Some(Ok(c)) => c,
+            Some(Ok(ctl)) => ctl.change,
             _ => panic!("not a ctl action: {option}"),
         }
     }
@@ -204,82 +200,14 @@ mod tests {
         }
     }
 
-    fn run(options: &[&str], t: &mut Transaction<'_>) {
-        let r = rule(vec![]);
-        let mut rm = RuleMessage::new(&r);
-        for option in options {
-            ctl(option).evaluate(&mut ActionContext::new(t, &r, &mut rm));
-        }
-    }
-
-    /// A target is named as a rule's targets name it: through an alias,
-    /// or under the name its values have.
-    #[test]
-    fn a_target_is_named_as_rules_name_it() {
-        let target = |t: &str| target_name(t.to_string());
-        assert_eq!(target("ARGS:'a'"), "ARGS:a");
-        assert_eq!(target("args:b"), "ARGS:b");
-        assert_eq!(target("TX.score"), "TX.score");
-        assert_eq!(target("STATUS_LINE"), target("STATUS"));
-        assert_eq!(target("MULTIPART_SEMICOLON_MISSING"), target("MULTIPART_MISSING_SEMICOLON"));
-        assert_eq!(target("UNIQUE_ID"), target("unique_id"));
-        assert_eq!(target("NOT_A_VARIABLE:x"), "NOT_A_VARIABLE:x");
-        // Before, a removal of `UNIQUE_ID` did not reach the values of
-        // `UNIQUE_ID`, which have another name.
-        let conf = |target: &str| {
-            format!(
-                "SecAction \"id:10,phase:1,pass,nolog,ctl:ruleRemoveTargetById=20;{target}\"\n\
-                 SecRule UNIQUE_ID \"@rx .\" \"id:20,phase:1,deny,status:403\"\n"
-            )
-        };
-        let status = |target: &str| {
-            let mut rules = crate::rules_set::RulesBuilder::new();
-            rules.load(&format!("SecRuleEngine On\n{}", conf(target))).unwrap();
-            let rules = rules.build();
-            let ms = ModSecurity::new();
-            let mut t = Transaction::new(&ms, &rules, None);
-            t.process_connection("10.0.0.7", 1234, "10.0.0.1", 80);
-            t.process_uri(b"/", b"GET", b"1.1");
-            t.process_request_headers();
-            t.intervention().map(|it| it.status)
-        };
-        assert_eq!(status("ARGS:a"), Some(403));
-        assert_eq!(status("UNIQUE_ID"), None);
-        assert_eq!(status("unique_id"), None);
-    }
-
     #[test]
     fn settings() {
-        let ms = ModSecurity::new();
-        let rules = rules();
-        let rules = rules.build();
-        let mut t = Transaction::new(&ms, &rules, None);
-        run(&["ruleEngine=DetectionOnly"], &mut t);
-        assert_eq!(t.ctl.rule_engine, Some(RuleEngine::DetectionOnly));
-        assert!(has_log(&t, "Setting SecRuleEngine to DetectionOnly as requested by a ctl:ruleEngine action"));
-        run(&["auditEngine=RelevantOnly"], &mut t);
-        assert_eq!(t.ctl.audit_engine, Some(AuditLogStatus::RelevantOnly));
-        assert!(has_log(&t, "Setting SecAuditEngine to 3 as requested by a ctl:auditEngine action"));
-        run(&["parseXmlIntoArgs=OnlyArgs"], &mut t);
-        assert_eq!(t.ctl.parse_xml_into_args, Some(ParseXmlIntoArgs::OnlyArgs));
-        assert!(has_log(&t, "Setting SecParseXmlIntoArgs to OnlyArgs as requested by a ctl:parseXmlIntoArgs action"));
-        run(&["requestBodyAccess=Off"], &mut t);
-        assert_eq!(t.ctl.request_body_access, Some(false));
-        run(&["requestBodyAccess=On"], &mut t);
-        assert_eq!(t.ctl.request_body_access, Some(true));
-        run(&["auditLogParts=+E", "auditLogParts=-HK"], &mut t);
-        assert_eq!(
-            t.ctl.audit_log_modifier,
-            vec![(PartsChange::Add, Parts::E), (PartsChange::Remove, Parts::H | Parts::K)]
-        );
-        run(&["requestBodyProcessor=JSON"], &mut t);
-        assert_eq!(t.body.chosen, Some(BodyProcessor::Json));
-        assert_eq!(t.vars.reqbody_processor.value(), b"JSON");
-        run(&["requestBodyProcessor=XML"], &mut t);
-        assert_eq!(t.body.chosen, Some(BodyProcessor::Xml));
-        run(&["requestBodyProcessor=URLENCODED"], &mut t);
-        assert_eq!(t.body.from_content_type, Some(BodyProcessor::UrlEncoded));
-        assert_eq!(t.vars.reqbody_processor.value(), b"URLENCODED");
+        assert_eq!(change("ruleEngine=DetectionOnly"), Change::RuleEngine(RuleEngine::DetectionOnly));
+        assert_eq!(change("AUDITENGINE=relevantonly"), Change::AuditEngine(AuditLogStatus::RelevantOnly));
+        assert_eq!(change("auditLogParts=-HK"), Change::AuditLogParts(PartsChange::Remove, Parts::H | Parts::K));
+        assert_eq!(change("requestBodyAccess=Off"), Change::RequestBodyAccess(false));
+        assert_eq!(change("requestBodyProcessor=XML"), Change::RequestBodyProcessor(BodyProcessor::Xml));
+        assert_eq!(change("forceRequestBodyVariable=On"), Change::ForceRequestBodyVariable);
     }
 
     #[test]
@@ -289,7 +217,14 @@ mod tests {
         {
             assert!(parse(option).is_none(), "{option}");
         }
-        assert_eq!(*ctl("forceRequestBodyVariable=On").change(), Change::ForceRequestBodyVariable);
+    }
+
+    #[test]
+    fn removals() {
+        assert_eq!(change("ruleRemoveById=10-20"), Change::RemoveById(std::iter::once(10..=20).collect()));
+        assert_eq!(change("ruleRemoveByTag=attack-sqli"), Change::RemoveByTag("attack-sqli".into()));
+        assert_eq!(change("ruleRemoveTargetById=1;ARGS:a"), Change::RemoveTargetById(1, "ARGS:a".into()));
+        assert_eq!(change("ruleRemoveTargetByTag=t;ARGS:a"), Change::RemoveTargetByTag("t".into(), "ARGS:a".into()));
     }
 
     #[test]
@@ -303,25 +238,17 @@ mod tests {
         assert_eq!(error("ruleRemoveTargetByTag=t"), "t is not a valid 'TAG;VARIABLE'");
     }
 
+    /// A target is named as a rule's targets name it: through an alias, or
+    /// under the name its values have.
     #[test]
-    fn removals() {
-        let ms = ModSecurity::new();
-        let rules = rules();
-        let rules = rules.build();
-        let mut t = Transaction::new(&ms, &rules, None);
-        run(
-            &[
-                "ruleRemoveById=1",
-                "ruleRemoveById=10-20",
-                "ruleRemoveByTag=attack-sqli",
-                "ruleRemoveTargetById=981260;ARGS:foo",
-                "ruleRemoveTargetByTag=CRS;REQUEST_HEADERS:x",
-            ],
-            &mut t,
-        );
-        assert_eq!(t.ctl.rule_remove_by_id, vec![1..=1, 10..=20]);
-        assert_eq!(t.ctl.rule_remove_by_tag, vec!["attack-sqli".to_string()]);
-        assert_eq!(t.ctl.rule_remove_target_by_id, vec![(981260, "ARGS:foo".to_string())]);
-        assert_eq!(t.ctl.rule_remove_target_by_tag, vec![("CRS".to_string(), "REQUEST_HEADERS:x".to_string())]);
+    fn a_target_is_named_as_rules_name_it() {
+        let target = |t: &str| target_name(t.to_string());
+        assert_eq!(target("ARGS:'a'"), "ARGS:a");
+        assert_eq!(target("args:b"), "ARGS:b");
+        assert_eq!(target("TX.score"), "TX.score");
+        assert_eq!(target("STATUS_LINE"), target("STATUS"));
+        assert_eq!(target("MULTIPART_SEMICOLON_MISSING"), target("MULTIPART_MISSING_SEMICOLON"));
+        assert_eq!(target("UNIQUE_ID"), target("unique_id"));
+        assert_eq!(target("NOT_A_VARIABLE:x"), "NOT_A_VARIABLE:x");
     }
 }

@@ -65,28 +65,13 @@ impl Action for Allow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::ModSecurity;
-    use crate::rule::message::RuleMessage;
-    use crate::test_support::*;
-    use crate::transaction::Transaction;
 
     #[test]
-    fn allow() {
-        let ty = |payload: Option<&str>| Allow::new(payload).map(|x| x.allow_type);
-        assert_eq!(ty(None), Ok(AllowType::FromNowOn));
-        assert_eq!(ty(Some("phase")), Ok(AllowType::Phase));
-        assert_eq!(ty(Some("REQUEST")), Ok(AllowType::Request));
-        assert_eq!(ty(Some("foo")), Err("Allow: if specified, the parameter must be: phase, request".to_string()));
-
-        let ms = ModSecurity::new();
-        let rules = rules();
-        let r = rule(vec![]);
-        let rules = rules.build();
-        let mut t = Transaction::new(&ms, &rules, None);
-        let mut rm = RuleMessage::new(&r);
-        let a = Allow::new(Some("phase")).unwrap();
-        a.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
-        assert_eq!(t.eval.allow_type, Some(AllowType::Phase));
-        assert!(has_log(&t, "Dropping the evaluation of upcoming rules in favor of an `allow' action of type: Phase"));
+    fn what_is_allowed() {
+        let allowed = |payload| Allow::new(payload).map(|allow| allow.allow_type);
+        assert_eq!(allowed(None), Ok(AllowType::FromNowOn));
+        assert_eq!(allowed(Some("phase")), Ok(AllowType::Phase));
+        assert_eq!(allowed(Some("REQUEST")), Ok(AllowType::Request));
+        assert_eq!(allowed(Some("foo")), Err("Allow: if specified, the parameter must be: phase, request".to_string()));
     }
 }
