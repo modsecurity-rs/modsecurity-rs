@@ -395,6 +395,16 @@ impl Builder<'_, '_> {
         Ok(())
     }
 
+    /// The file `name` of the directive, looked for as the ones of the
+    /// configuration are; fails when it is not found.
+    fn resource(&mut self, name: &str) -> Res<String> {
+        let lookup = find_resource(name, &self.file_name());
+        match lookup.path {
+            Some(file) => Ok(file),
+            None => self.fail_to_open(name, &lookup.looked_at),
+        }
+    }
+
     /// `SecAsnLookupDb <file>`: a MaxMind database of autonomous systems
     /// (GeoLite2-ASN, GeoIP2-ISP or one in their format), which
     /// `@geoLookup` reads besides the one of `SecGeoLookupDb`. Unlike
@@ -404,10 +414,7 @@ impl Builder<'_, '_> {
         if let Some(error) = geo_lookup::UNAVAILABLE {
             return self.fail(error);
         }
-        let lookup = find_resource(v, &self.file_name());
-        let Some(file) = lookup.path else {
-            return self.fail_to_open(v, &lookup.looked_at);
-        };
+        let file = self.resource(v)?;
         match geo_lookup::GeoDb::open(&file) {
             Ok(db) => {
                 self.driver.rules.properties.settings.asn_db = Some(std::sync::Arc::new(db));
@@ -423,10 +430,7 @@ impl Builder<'_, '_> {
         if let Some(error) = crate::openapi::UNAVAILABLE {
             return self.fail(error);
         }
-        let lookup = find_resource(v, &self.file_name());
-        let Some(file) = lookup.path else {
-            return self.fail_to_open(v, &lookup.looked_at);
-        };
+        let file = self.resource(v)?;
         match crate::openapi::OpenApiSpec::load(&file) {
             Ok(spec) => {
                 self.driver.rules.properties.settings.openapi_spec = Some(std::sync::Arc::new(spec));
@@ -440,10 +444,7 @@ impl Builder<'_, '_> {
     /// one given signs; each one given verifies, so that a key can be
     /// replaced without failing the tokens it signed.
     fn challenge_key(&mut self, v: &str) -> Res<()> {
-        let lookup = find_resource(v, &self.file_name());
-        let Some(file) = lookup.path else {
-            return self.fail_to_open(v, &lookup.looked_at);
-        };
+        let file = self.resource(v)?;
         match crate::challenge::read_key(&file) {
             Ok(key) => {
                 let settings = &mut self.driver.rules.properties.settings;
@@ -461,10 +462,7 @@ impl Builder<'_, '_> {
         if let Some(error) = encryption::UNAVAILABLE {
             return self.fail(error);
         }
-        let lookup = find_resource(v, &self.file_name());
-        let Some(file) = lookup.path else {
-            return self.fail_to_open(v, &lookup.looked_at);
-        };
+        let file = self.resource(v)?;
         let key = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|pem| encryption::PublicKey::from_pem(&pem));
         match key {
             Ok(key) => {

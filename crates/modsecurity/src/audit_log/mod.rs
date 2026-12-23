@@ -151,44 +151,21 @@ impl Parts {
     /// The parts logged when `SecAuditLogParts` is not set.
     pub const DEFAULT: Parts = Parts::A.union(Parts::B).union(Parts::C).union(Parts::F).union(Parts::H).union(Parts::Z);
 
-    /// The letters of the parts, in order.
-    pub const LETTERS: &'static str = "ABCDEFGHIJKZ";
-
     /// Whether `c` is the letter of a part (in upper case, as
     /// `ctl:auditLogParts` takes them).
     pub fn is_letter(c: u8) -> bool {
-        Self::LETTERS.as_bytes().contains(&c)
+        Self::from_name(char::from(c).encode_utf8(&mut [0; 4])).is_some()
     }
 
     /// The parts whose letter (either case) appears anywhere in `letters`;
     /// other bytes are ignored.
     pub fn from_letters(letters: &str) -> Parts {
-        const LETTERS: [(u8, Parts); 12] = [
-            (b'A', Parts::A),
-            (b'B', Parts::B),
-            (b'C', Parts::C),
-            (b'D', Parts::D),
-            (b'E', Parts::E),
-            (b'F', Parts::F),
-            (b'G', Parts::G),
-            (b'H', Parts::H),
-            (b'I', Parts::I),
-            (b'J', Parts::J),
-            (b'K', Parts::K),
-            (b'Z', Parts::Z),
-        ];
-        let b = letters.as_bytes();
-        LETTERS
-            .iter()
-            .filter(|(c, _)| b.contains(c) || b.contains(&c.to_ascii_lowercase()))
-            .fold(Parts::empty(), |acc, (_, p)| acc | *p)
+        letters.chars().filter_map(|c| Self::from_name(c.to_ascii_uppercase().encode_utf8(&mut [0; 4]))).collect()
     }
-}
 
-impl Parts {
     /// The letters of the parts, in order (`ABCFHZ`).
     pub fn letters(self) -> String {
-        Self::LETTERS.chars().filter(|&c| self.contains(Parts::from_letters(&c.to_string()))).collect()
+        self.iter_names().map(|(letter, _)| letter).collect()
     }
 }
 

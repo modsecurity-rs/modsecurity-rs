@@ -441,25 +441,25 @@ fn extents() {
             s.hide(Place::Argument, b"a", e.clone());
         }
         let mut v = value.as_bytes().to_vec();
-        let hid = s.apply(Place::Argument, b"A", &mut v);
-        (hid, String::from_utf8(v).unwrap())
+        s.apply(Place::Argument, b"A", &mut v);
+        String::from_utf8(v).unwrap()
     };
     let bytes = |b: &str, keep_start, keep_end| Extent::Bytes { bytes: b.as_bytes().to_vec(), keep_start, keep_end };
-    assert_eq!(hidden(&[Extent::Whole], "value"), (true, "*****".into()));
-    assert_eq!(hidden(&[], "value"), (false, "value".into()));
-    assert_eq!(hidden(&[Extent::Whole], ""), (false, "".into()));
-    assert_eq!(hidden(&[bytes("123", 0, 0)], "a123b123"), (true, "a***b***".into()));
-    assert_eq!(hidden(&[bytes("12345", 1, 2)], "x12345"), (true, "x1**45".into()));
+    assert_eq!(hidden(&[Extent::Whole], "value"), "*****");
+    assert_eq!(hidden(&[], "value"), "value");
+    assert_eq!(hidden(&[Extent::Whole], ""), "");
+    assert_eq!(hidden(&[bytes("123", 0, 0)], "a123b123"), "a***b***");
+    assert_eq!(hidden(&[bytes("12345", 1, 2)], "x12345"), "x1**45");
     // What is kept can be all of it.
-    assert_eq!(hidden(&[bytes("12", 1, 1)], "x12"), (true, "x12".into()));
-    assert_eq!(hidden(&[bytes("123", 5, 5)], "123"), (true, "123".into()));
+    assert_eq!(hidden(&[bytes("12", 1, 1)], "x12"), "x12");
+    assert_eq!(hidden(&[bytes("123", 5, 5)], "123"), "123");
     // Not there: all of the value.
-    assert_eq!(hidden(&[bytes("zz", 0, 0)], "value"), (true, "*****".into()));
-    assert_eq!(hidden(&[bytes("", 0, 0)], "value"), (true, "*****".into()));
+    assert_eq!(hidden(&[bytes("zz", 0, 0)], "value"), "*****");
+    assert_eq!(hidden(&[bytes("", 0, 0)], "value"), "*****");
     // Two of them, found in the value before either is hidden.
-    assert_eq!(hidden(&[bytes("abc", 0, 0), bytes("bcd", 0, 0)], "xabcdx"), (true, "x****x".into()));
+    assert_eq!(hidden(&[bytes("abc", 0, 0), bytes("bcd", 0, 0)], "xabcdx"), "x****x");
     // `Whole` wins.
-    assert_eq!(hidden(&[bytes("a", 0, 0), Extent::Whole], "abc"), (true, "***".into()));
+    assert_eq!(hidden(&[bytes("a", 0, 0), Extent::Whole], "abc"), "***");
 }
 
 /// The actions are read with their values: a name for the named ones,

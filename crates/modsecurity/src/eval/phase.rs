@@ -29,33 +29,29 @@ pub(crate) fn run<'a>(rules: &'a Rules, phase: Phase, t: &mut Transaction<'a>) {
 
     let plan = rules.plan();
     for step in plan.for_phase(phase) {
-        let rule = match step {
+        match step {
             Step::Marker { name } => {
                 // The marker the transaction is skipping to ends the skip
                 // (not written to the debug log).
                 if t.eval.marker.as_deref() == Some(name.as_str()) {
                     t.eval.marker = None;
                 }
-                continue;
             }
-            Step::Rule { rule, .. } | Step::Removed { rule, .. } => &**rule,
-        };
-        if skips(t, rule) {
-            continue;
-        }
-        match step {
-            Step::Marker { .. } => {}
-            Step::Removed { by, .. } => {
-                crate::ms_dbg!(
-                    t,
-                    9,
-                    "Skipped rule id '{}'. Removed by {} directive.",
-                    rule.reference(),
-                    by.directive()
-                );
+            Step::Removed { rule, by } => {
+                if !skips(t, rule) {
+                    crate::ms_dbg!(
+                        t,
+                        9,
+                        "Skipped rule id '{}'. Removed by {} directive.",
+                        rule.reference(),
+                        by.directive()
+                    );
+                }
             }
-            Step::Rule { .. } if removed_by_ctl(t, rule) => {}
-            Step::Rule { chain, .. } => {
+            Step::Rule { rule, chain } => {
+                if skips(t, rule) || removed_by_ctl(t, rule) {
+                    continue;
+                }
                 super::rule::run(rule, chain, t);
                 crate::ms_dbg!(t, 9, "Matched vars cleaned.");
                 t.vars.clear_matches();

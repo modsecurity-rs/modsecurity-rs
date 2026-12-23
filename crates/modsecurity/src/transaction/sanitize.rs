@@ -133,14 +133,11 @@ impl Sanitize {
     }
 
     /// Hides in `value` (its text as the log writes it) what is marked of
-    /// the values named `name` at `place`. Returns whether it hid
-    /// something.
-    fn apply(&self, place: Place, name: &[u8], value: &mut [u8]) -> bool {
+    /// the values named `name` at `place`.
+    fn apply(&self, place: Place, name: &[u8], value: &mut [u8]) {
         let mut whole = false;
         let mut parts = Vec::new();
-        let mut marked = false;
         for extent in self.extents(place, name) {
-            marked = true;
             match extent {
                 Extent::Whole => whole = true,
                 Extent::Bytes { bytes, keep_start, keep_end } => {
@@ -155,49 +152,41 @@ impl Sanitize {
                 value[part].fill(b'*');
             }
         }
-        marked && !value.is_empty()
     }
 
     /// Hides the values of the arguments of `form` (a query string or a
     /// URL-encoded body) whose name is marked, its pairs separated by
     /// `separator` as [`Transaction::extract_arguments`] reads them.
-    /// Returns whether it hid something.
-    fn apply_to_form(&self, form: &mut [u8], separator: u8) -> bool {
-        let mut hid = false;
+    fn apply_to_form(&self, form: &mut [u8], separator: u8) {
         let mut start = 0;
         while start < form.len() {
             let end = form[start..].iter().position(|&c| c == separator).map_or(form.len(), |p| start + p);
             if let Some(eq) = form[start..end].iter().position(|&c| c == b'=') {
                 let mut name = form[start..start + eq].to_vec();
                 decode_form(&mut name);
-                hid |= self.apply(Place::Argument, &name, &mut form[start + eq + 1..end]);
+                self.apply(Place::Argument, &name, &mut form[start + eq + 1..end]);
             }
             start = end + 1;
         }
-        hid
     }
 
     /// Hides the values of the cookies of a `Cookie` header whose name
-    /// is marked. Returns whether it hid something.
-    fn apply_to_cookies(&self, header: &mut [u8]) -> bool {
-        let mut hid = false;
+    /// is marked.
+    fn apply_to_cookies(&self, header: &mut [u8]) {
         let found: Vec<_> = cookies(header).collect();
         for (name, value) in found {
             let name = header[name].to_vec();
-            hid |= self.apply(Place::Cookie, &name, &mut header[value]);
+            self.apply(Place::Cookie, &name, &mut header[value]);
         }
-        hid
     }
 
     /// Hides, everywhere in `text`, `value` (an argument named `name`, as
     /// it was read) with what is marked for that argument. For a body
     /// whose text of a value is not known.
-    fn apply_to_occurrences(&self, text: &mut [u8], name: &[u8], value: &[u8]) -> bool {
-        let mut hid = false;
+    fn apply_to_occurrences(&self, text: &mut [u8], name: &[u8], value: &[u8]) {
         for at in occurrences(text, value) {
-            hid |= self.apply(Place::Argument, name, &mut text[at]);
+            self.apply(Place::Argument, name, &mut text[at]);
         }
-        hid
     }
 }
 
@@ -261,11 +250,8 @@ impl Transaction<'_> {
             return Cow::Borrowed(uri);
         };
         let mut logged = uri.clone();
-        if sanitize.apply_to_form(&mut logged[query + 1..], argument_separator(self.rules)) {
-            Cow::Owned(logged)
-        } else {
-            Cow::Borrowed(uri)
-        }
+        sanitize.apply_to_form(&mut logged[query + 1..], argument_separator(self.rules));
+        Cow::Owned(logged)
     }
 
     /// The value of the request header `name`, hidden when it is, and
@@ -277,11 +263,11 @@ impl Transaction<'_> {
             return Cow::Borrowed(value);
         }
         let mut logged = value.to_vec();
-        let mut hid = sanitize.apply(Place::RequestHeader, name, &mut logged);
+        sanitize.apply(Place::RequestHeader, name, &mut logged);
         if name.eq_ignore_ascii_case(b"cookie") && sanitize.hides_at(Place::Cookie) {
-            hid |= sanitize.apply_to_cookies(&mut logged);
+            sanitize.apply_to_cookies(&mut logged);
         }
-        if hid { Cow::Owned(logged) } else { Cow::Borrowed(value) }
+        Cow::Owned(logged)
     }
 
     /// The value of the response header `name`, hidden when it is.
@@ -318,21 +304,19 @@ impl Transaction<'_> {
             return Cow::Borrowed(body);
         };
         let mut logged = body.clone();
-        let hid = match parsed {
+        match parsed {
             ParsedBody::UrlEncoded => sanitize.apply_to_form(&mut logged, argument_separator(self.rules)),
             ParsedBody::Multipart { base } => {
-                let mut hid = false;
                 for v in self.hidden_arguments(|t, l| t.vars.args_post.resolve(l)) {
                     let (name, value) = (v.key(), v.value());
                     let at = v.origin().first().and_then(|o| o.offset.checked_sub(base));
                     match at.and_then(|at| Some(at..at.checked_add(value.len())?)) {
                         Some(at) if !value.is_empty() && body.get(at.clone()) == Some(value) => {
-                            hid |= sanitize.apply(Place::Argument, name, &mut logged[at]);
+                            sanitize.apply(Place::Argument, name, &mut logged[at]);
                         }
-                        _ => hid |= sanitize.apply_to_occurrences(&mut logged, name, value),
+                        _ => sanitize.apply_to_occurrences(&mut logged, name, value),
                     }
                 }
-                hid
             }
             ParsedBody::Json => {
                 let mut found = Vec::new();
@@ -348,21 +332,17 @@ impl Transaction<'_> {
                     }
                     true
                 });
-                let mut hid = false;
                 for (name, at) in found {
-                    hid |= sanitize.apply(Place::Argument, &name, &mut logged[at]);
+                    sanitize.apply(Place::Argument, &name, &mut logged[at]);
                 }
-                hid
             }
             ParsedBody::Xml => {
-                let mut hid = false;
                 for v in self.hidden_arguments(|t, l| t.vars.args.resolve(l)) {
-                    hid |= sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());
+                    sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());
                 }
-                hid
             }
-        };
-        if hid { Cow::Owned(logged) } else { Cow::Borrowed(body) }
+        }
+        Cow::Owned(logged)
     }
 
     /// `text` (a part of a rule message: `msg`, `logdata`, a tag, the

@@ -9,8 +9,6 @@ use crate::run_time_string::RunTimeString;
 #[derive(Debug)]
 pub struct ExpireVar {
     string: RunTimeString,
-    /// The expression, read when the action is built if it has no macro.
-    parsed: Option<Expiry>,
 }
 
 /// What an `expirevar` expression says.
@@ -63,8 +61,7 @@ impl Expiry {
 
 impl ExpireVar {
     pub fn new(string: RunTimeString) -> Self {
-        let parsed = (!string.contains_macro()).then(|| Expiry::parse(&string.text()));
-        ExpireVar { string, parsed }
+        ExpireVar { string }
     }
 }
 
@@ -74,15 +71,8 @@ impl Action for ExpireVar {
     }
 
     fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        let expanded;
-        let expiry = match &self.parsed {
-            Some(expiry) => expiry,
-            None => {
-                expanded = Expiry::parse(&cx.expand(&self.string));
-                &expanded
-            }
-        };
-        let (variable, seconds) = match expiry {
+        let expiry = Expiry::parse(&cx.expand(&self.string));
+        let (variable, seconds) = match &expiry {
             Expiry::NonNumeric => {
                 crate::ms_dbg!(cx, 5, "Non-numeric expiry seconds found in expirevar expression.");
                 return;
@@ -171,14 +161,13 @@ mod tests {
             z
         };
         let rules = rules.build();
-        for (z, static_text) in [(rts("IP.foo=0"), true), (rts("Ip.foo=0"), true), (with_macro(), false)] {
+        for z in [rts("IP.foo=0"), rts("Ip.foo=0"), with_macro()] {
             let mut t = Transaction::new(&ms, &rules, None);
             let mut rm = RuleMessage::new(&r);
             t.collections.tx.set(b"name", b"foo");
             t.collections.ip.set_key(b"192.0.2.7".to_vec());
             t.collections.ip.set(b"foo", app.as_bytes(), b"v").unwrap();
             let action = ExpireVar::new(z);
-            assert_eq!(action.parsed.is_some(), static_text);
             action.evaluate(&mut ActionContext::new(&mut t, &r, &mut rm));
             assert!(t.collections.ip.get(b"foo", app.as_bytes()).unwrap().is_none(), "{:?}", action.string);
         }
