@@ -147,13 +147,15 @@ back.
 **A plain value is not given to a rule that cannot match one.** A plain
 value has only ASCII letters and digits. At load time an operator says
 whether it can match one (`Operator::never_matches_plain`): `@rx` from
-its syntax tree (read with `regex-syntax`; PCRE2 still matches), `@pm`
-from its phrases, `@detectSQLi` and `@detectXSS` from claims tested in
+what PCRE2 says of the compiled expression (the bytes a match starts
+with, and a byte it must have), `@pm` from its phrases, `@detectSQLi` and `@detectXSS` from claims tested in
 `libinjection`. The plan keeps the answer (`Link::skips_plain`) when the
 operator is not negated and every transformation keeps plain values
 plain (`keeps_plain`). Anything not decided is evaluated: an expression
-`regex-syntax` refuses or reads as less than PCRE2, macros, a Lua
-transformation, a detector given by the unit runner, debug log level 9.
+PCRE2 says nothing of, macros, a Lua transformation, a detector given by
+the unit runner, debug log level 9. A second parser (`regex-syntax`)
+decides more expressions (PL1 with 6% fewer instructions), but where it
+read an expression otherwise than PCRE2 an attack was not seen, twice.
 
 **Transformations that cannot change a value do not run.**
 `Transformation::leaves_unchanged(classes)` answers from the kinds of

@@ -265,17 +265,52 @@ impl Regex {
         };
         // SAFETY: pc is a valid compiled pattern.
         let jit = unsafe { pcre2_jit_compile_8(pc.as_ptr(), PCRE2_JIT_COMPLETE) } == 0;
-        let mut captures: u32 = 0;
-        // SAFETY: pc is valid; PCRE2_INFO_CAPTURECOUNT writes a uint32_t.
-        unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_CAPTURECOUNT, &mut captures as *mut u32 as *mut _) };
-        let mut min_length: u32 = 0;
-        // SAFETY: pc is valid; PCRE2_INFO_MINLENGTH writes a uint32_t.
-        unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_MINLENGTH, &mut min_length as *mut u32 as *mut _) };
-        let mut all_options: u32 = 0;
-        // SAFETY: pc is valid; PCRE2_INFO_ALLOPTIONS writes a uint32_t.
-        unsafe { pcre2_pattern_info_8(pc.as_ptr(), PCRE2_INFO_ALLOPTIONS, &mut all_options as *mut u32 as *mut _) };
-        let utf = all_options & PCRE2_UTF != 0;
-        Ok(Regex { pattern, pc, jit, pairs: captures + 1, min_length: min_length as usize, utf })
+        let mut re = Regex { pattern, pc, jit, pairs: 0, min_length: 0, utf: false };
+        re.pairs = re.info(PCRE2_INFO_CAPTURECOUNT) + 1;
+        re.min_length = re.info(PCRE2_INFO_MINLENGTH) as usize;
+        re.utf = re.info(PCRE2_INFO_ALLOPTIONS) & PCRE2_UTF != 0;
+        Ok(re)
+    }
+
+    /// What PCRE2 says of the compiled pattern: a `PCRE2_INFO_` value that
+    /// is a number of 32 bits.
+    fn info(&self, what: u32) -> u32 {
+        let mut value: u32 = 0;
+        // SAFETY: pc is a valid compiled pattern; the callers pass only
+        // values of `what` for which PCRE2 writes a uint32_t.
+        unsafe { pcre2_pattern_info_8(self.pc.as_ptr(), what, (&raw mut value).cast()) };
+        value
+    }
+
+    /// Whether PCRE2 knows that no value of ASCII letters and digits only
+    /// matches: every match starts with another byte, or has a certain
+    /// other byte in it. `false` when it does not know.
+    pub fn never_matches_plain(&self) -> bool {
+        // In UTF mode a letter can match another character in caseless
+        // mode (`k` and the Kelvin sign): not decided.
+        if self.utf {
+            return false;
+        }
+        let is_other = |byte: u32| u8::try_from(byte).is_ok_and(|b| !b.is_ascii_alphanumeric());
+        // A type of 1: the code unit is one that every match has.
+        let starts_with_other =
+            self.info(PCRE2_INFO_FIRSTCODETYPE) == 1 && is_other(self.info(PCRE2_INFO_FIRSTCODEUNIT));
+        let has_other = self.info(PCRE2_INFO_LASTCODETYPE) == 1 && is_other(self.info(PCRE2_INFO_LASTCODEUNIT));
+        starts_with_other
+            || has_other
+            || self.first_bytes().is_some_and(|mut bytes| !bytes.any(|b| b.is_ascii_alphanumeric()))
+    }
+
+    /// The bytes a match can start with, when PCRE2 has worked them out.
+    fn first_bytes(&self) -> Option<impl Iterator<Item = u8>> {
+        let mut bitmap: *const [u8; 32] = ptr::null();
+        // SAFETY: pc is a valid compiled pattern; PCRE2_INFO_FIRSTBITMAP
+        // writes a pointer.
+        unsafe { pcre2_pattern_info_8(self.pc.as_ptr(), PCRE2_INFO_FIRSTBITMAP, (&raw mut bitmap).cast()) };
+        // SAFETY: null, or a bitmap of 256 bits in the compiled pattern,
+        // which lives as long as `self`; it is copied.
+        let bitmap = *unsafe { bitmap.as_ref() }?;
+        Some((0..=u8::MAX).filter(move |b| bitmap[usize::from(b / 8)] & (1 << (b % 8)) != 0))
     }
 
     /// Whether the subject is read as UTF-8: a search then starts at the

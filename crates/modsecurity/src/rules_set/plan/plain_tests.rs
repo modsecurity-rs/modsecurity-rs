@@ -24,7 +24,7 @@ fn skipping(conf: &str) -> Vec<crate::rule::Id> {
 fn the_rules_that_skip_plain_values() {
     let conf = r#"
         SecRule ARGS "@rx <script" "id:1,phase:1,deny"
-        SecRule ARGS "@rx (?i)union\s+select" "id:2,phase:1,deny,t:none,t:urlDecodeUni,t:lowercase,t:cmdLine"
+        SecRule ARGS "@rx (?i)union\s+select\s*\(" "id:2,phase:1,deny,t:none,t:urlDecodeUni,t:lowercase,t:cmdLine"
         SecRule ARGS "@pm /etc/passwd ../" "id:3,phase:1,deny"
         SecRule ARGS "@detectSQLi" "id:4,phase:1,deny,t:none,t:urlDecodeUni"
         SecRule ARGS "@detectXSS" "id:5,phase:1,deny"
@@ -40,6 +40,7 @@ fn the_rules_that_skip_plain_values() {
         SecRule ARGS "!@detectSQLi" "id:18,phase:1,deny"
         SecRule ARGS "@detectXSS" "id:19,phase:1,deny,t:base64Decode"
         SecRule ARGS "@rx [[:<:]]admin[[:>:]]" "id:20,phase:1,deny"
+        SecRule ARGS "@rx (?i)union\s+select" "id:21,phase:1,deny"
     "#;
     assert_eq!(skipping(conf), [1, 2, 3, 4, 5]);
 }
