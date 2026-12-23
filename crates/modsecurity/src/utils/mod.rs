@@ -1,6 +1,5 @@
-//! Helpers of the engine: digests, strings, the JSON writer, shared log
-//! files, operating system calls, the identifier of the machine and the
-//! HTTPS client.
+//! Helpers of the engine: the JSON writer, shared log files, operating
+//! system calls, the identifier of the machine and the HTTPS client.
 
 pub mod https_client;
 pub mod json_writer;

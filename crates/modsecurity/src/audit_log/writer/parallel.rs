@@ -26,12 +26,8 @@ pub(super) fn open(audit: &AuditLog) -> Result<Writer, String> {
 }
 
 /// Saves the entry, and its index line into `index`.
-pub(super) fn write(
-    index: Option<&SharedFile>,
-    audit: &AuditLog,
-    transaction: &Transaction<'_>,
-    parts: Parts,
-) -> Result<(), String> {
+pub(super) fn write(index: Option<&SharedFile>, transaction: &Transaction<'_>, parts: Parts) -> Result<(), String> {
+    let audit = &transaction.rules.properties.audit_log;
     let Some(storage_dir) = &audit.storage_dir else {
         return Err("Log path is not valid.".to_string());
     };
@@ -44,7 +40,7 @@ pub(super) fn write(
     let day = format!("{storage_dir}{}", strftime_local(time, "/%Y%m%d"));
     let minute = format!("{day}{}", strftime_local(time, "/%Y%m%d-%H%M"));
     let file_name = format!("{minute}{}-{}", strftime_local(time, "/%Y%m%d-%H%M%S"), transaction.id_in_file_name());
-    let log = format::entry(audit, transaction, parts);
+    let log = format::entry(transaction, parts);
 
     let dir_mode = audit.directory_permission();
     create_dir(&day, dir_mode)?;

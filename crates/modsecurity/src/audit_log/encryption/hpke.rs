@@ -54,21 +54,17 @@ impl Cipher {
 
 /// The curve of a key, which gives the HPKE key exchange.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Curve {
+enum Curve {
     X25519,
     P256,
 }
 
 impl Curve {
-    pub fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Curve::X25519 => "X25519",
             Curve::P256 => "P-256",
         }
-    }
-
-    fn from_name(name: &[u8]) -> Option<Curve> {
-        [Curve::X25519, Curve::P256].into_iter().find(|c| c.name().as_bytes() == name)
     }
 }
 
@@ -131,11 +127,11 @@ impl PublicKey {
 
     /// The key's id: the first bytes of the SHA-256 of its
     /// SubjectPublicKeyInfo, in hex.
-    pub fn id(&self) -> &str {
+    fn id(&self) -> &str {
         &self.id
     }
 
-    pub fn curve(&self) -> Curve {
+    fn curve(&self) -> Curve {
         match self.key {
             PublicKeyKind::X25519(_) => Curve::X25519,
             PublicKeyKind::P256(_) => Curve::P256,
@@ -181,11 +177,11 @@ impl PrivateKey {
     }
 
     /// The id of the key's public key (see [`PublicKey::id`]).
-    pub fn id(&self) -> &str {
+    fn id(&self) -> &str {
         &self.id
     }
 
-    pub fn curve(&self) -> Curve {
+    fn curve(&self) -> Curve {
         match self.key {
             PrivateKeyKind::X25519(_) => Curve::X25519,
             PrivateKeyKind::P256(_) => Curve::P256,
@@ -196,9 +192,9 @@ impl PrivateKey {
 /// What sealing gives: the encapsulated key and the ciphertext (with its
 /// tag).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sealed {
-    pub enc: Vec<u8>,
-    pub ciphertext: Vec<u8>,
+struct Sealed {
+    enc: Vec<u8>,
+    ciphertext: Vec<u8>,
 }
 
 fn seal_with<A: Aead, K: Kem>(key: &K::PublicKey, plaintext: &[u8], aad: &[u8]) -> Result<Sealed, String> {
@@ -227,7 +223,7 @@ macro_rules! with_cipher {
 
 /// Seals `plaintext` to `key` with `cipher`; `aad` is authenticated, not
 /// encrypted.
-pub fn seal(key: &PublicKey, cipher: Cipher, plaintext: &[u8], aad: &[u8]) -> Result<Sealed, String> {
+fn seal(key: &PublicKey, cipher: Cipher, plaintext: &[u8], aad: &[u8]) -> Result<Sealed, String> {
     match &key.key {
         PublicKeyKind::X25519(k) => with_cipher!(cipher, seal_with, X25519HkdfSha256, k, plaintext, aad),
         PublicKeyKind::P256(k) => with_cipher!(cipher, seal_with, DhP256HkdfSha256, k, plaintext, aad),
@@ -236,7 +232,7 @@ pub fn seal(key: &PublicKey, cipher: Cipher, plaintext: &[u8], aad: &[u8]) -> Re
 
 /// Opens what [`seal`] sealed to the public key of `key` with `cipher` and
 /// `aad`.
-pub fn open(key: &PrivateKey, cipher: Cipher, sealed: &Sealed, aad: &[u8]) -> Result<Vec<u8>, String> {
+fn open(key: &PrivateKey, cipher: Cipher, sealed: &Sealed, aad: &[u8]) -> Result<Vec<u8>, String> {
     match &key.key {
         PrivateKeyKind::X25519(k) => with_cipher!(cipher, open_with, X25519HkdfSha256, k, sealed, aad),
         PrivateKeyKind::P256(k) => with_cipher!(cipher, open_with, DhP256HkdfSha256, k, sealed, aad),
@@ -250,17 +246,17 @@ fn entry_aad(unique_id: &[u8], parts: &str) -> Vec<u8> {
 }
 
 /// Seals the JSON entry `entry` (without its line feed), whose unique id is
-/// `unique_id`, and writes the value of `transaction.encrypted` to `g`.
-pub(crate) fn write_sealed_entry(
-    g: &mut JsonGen,
+/// `unique_id`: the value of `transaction.encrypted`, in JSON.
+pub(crate) fn sealed_entry(
     key: &PublicKey,
     cipher: Cipher,
     parts: Parts,
     unique_id: &[u8],
     entry: &[u8],
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     let letters = parts.letters();
     let sealed = seal(key, cipher, entry, &entry_aad(unique_id, &letters))?;
+    let mut g = JsonGen::default();
     g.map_open();
     g.add_num("version", VERSION);
     g.add("key", key.id().as_bytes());
@@ -270,7 +266,7 @@ pub(crate) fn write_sealed_entry(
     g.add("enc", BASE64.encode(&sealed.enc).as_bytes());
     g.add("data", BASE64.encode(&sealed.ciphertext).as_bytes());
     g.map_close();
-    Ok(())
+    Ok(g.into_buf())
 }
 
 /// The entry sealed in the JSON audit log entry `line` (a line of a serial
@@ -298,7 +294,7 @@ pub fn decrypt_entry(line: &[u8], key: &PrivateKey) -> Result<Option<Vec<u8>>, S
         ));
     }
     let kem = field("kem")?;
-    if Curve::from_name(kem) != Some(key.curve()) {
+    if kem != key.curve().name().as_bytes() {
         return Err(format!("the entry's key exchange is {}", String::from_utf8_lossy(kem)));
     }
     let cipher_name = String::from_utf8_lossy(field("cipher")?).into_owned();
@@ -383,13 +379,12 @@ mod tests {
     /// An entry is sealed into `transaction.encrypted` and opens back, with
     /// the right key and in its own entry only.
     #[test]
-    fn sealed_entry() {
+    fn an_entry_is_sealed_and_opens_with_its_key() {
         let (public, private) = keys("x25519");
         let original = br#"{"transaction":{"unique_id":"tx-1","request":{"body":"password=hunter2"}}}"#;
         let parts = Parts::C | Parts::H;
-        let mut g = JsonGen::new();
-        write_sealed_entry(&mut g, &public, Cipher::ChaCha20Poly1305, parts, b"tx-1", original).unwrap();
-        let encrypted = String::from_utf8(g.into_buf()).unwrap();
+        let encrypted = sealed_entry(&public, Cipher::ChaCha20Poly1305, parts, b"tx-1", original).unwrap();
+        let encrypted = String::from_utf8(encrypted).unwrap();
         assert!(encrypted.starts_with(
             r#"{"version":1,"key":"08765df7d7df1821","kem":"X25519","cipher":"ChaCha20-Poly1305","parts":"CH","enc":""#
         ));

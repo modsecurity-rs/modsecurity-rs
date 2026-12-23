@@ -9,9 +9,6 @@ use crate::transaction::Transaction;
 use crate::utils::https_client::{HttpsAgent, Request};
 use crate::utils::shared_files::SharedFile;
 
-/// The length of the boundary of an entry.
-const BOUNDARY_LENGTH: usize = 8;
-
 /// How long the post of an entry may take. The entry is sent by the
 /// thread that served the request (the logging phase), which waits for
 /// it: an entry that is not sent in this time is reported as not saved.
@@ -42,11 +39,13 @@ impl Writer {
         }
     }
 
-    /// Saves the `parts` of `transaction`.
-    pub fn write(&self, audit: &AuditLog, transaction: &Transaction<'_>, parts: Parts) -> Result<(), String> {
+    /// Saves the `parts` of `transaction`, as the audit log of its rules
+    /// says.
+    pub fn write(&self, transaction: &Transaction<'_>, parts: Parts) -> Result<(), String> {
+        let audit = &transaction.rules.properties.audit_log;
         match self {
-            Writer::Serial { log } => log.write(&format::entry(audit, transaction, parts)),
-            Writer::Parallel { index } => parallel::write(index.as_deref(), audit, transaction, parts),
+            Writer::Serial { log } => log.write(&format::entry(transaction, parts)),
+            Writer::Parallel { index } => parallel::write(index.as_deref(), transaction, parts),
             // As JSON, with the connections of the agent (kept open from
             // one entry to the next).
             Writer::Https { agent } => {
@@ -55,29 +54,5 @@ impl Writer {
                 agent.fetch(audit.log(), Request { key: None, body: Some((&entry, "application/json")) }).map(drop)
             }
         }
-    }
-}
-
-/// A boundary of `BOUNDARY_LENGTH` random alphanumeric
-/// characters, from the `rand` crate's thread local generator. The C
-/// library `rand()` is not used, so creating an engine does not reseed the
-/// host process's `rand()`.
-pub fn generate_boundary() -> String {
-    use rand::Rng;
-    const ALPHANUM: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-    let mut rng = rand::rng();
-    (0..BOUNDARY_LENGTH).map(|_| char::from(ALPHANUM[rng.random_range(0..ALPHANUM.len())])).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn boundary_is_alphanumeric() {
-        let b = generate_boundary();
-        assert_eq!(b.len(), BOUNDARY_LENGTH);
-        assert!(b.bytes().all(|c| c.is_ascii_alphanumeric()));
     }
 }

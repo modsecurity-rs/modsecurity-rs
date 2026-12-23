@@ -2,8 +2,7 @@
 //! (sections `--<boundary>-A--` ... `Z`), its index line for concurrent
 //! logs, and the JSON format.
 
-use crate::audit_log::writer::generate_boundary;
-use crate::audit_log::{AuditLog, AuditLogFormat, Parts};
+use crate::audit_log::{AuditLogFormat, Parts};
 use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::json_writer::JsonGen;
@@ -11,9 +10,25 @@ use crate::utils::system::{iso8601_utc, strftime_local};
 use crate::variables::variable_value::VariableValue;
 use modsecurity_codec::chars::to_hex_if_needed;
 
-/// The entry of `t` with `parts`, in the format of `audit`
+/// The length of the boundary of an entry.
+const BOUNDARY_LENGTH: usize = 8;
+
+/// A boundary of `BOUNDARY_LENGTH` random alphanumeric
+/// characters, from the `rand` crate's thread local generator. The C
+/// library `rand()` is not used, so creating an engine does not reseed the
+/// host process's `rand()`.
+fn generate_boundary() -> String {
+    use rand::Rng;
+    const ALPHANUM: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+    let mut rng = rand::rng();
+    (0..BOUNDARY_LENGTH).map(|_| char::from(ALPHANUM[rng.random_range(0..ALPHANUM.len())])).collect()
+}
+
+/// The entry of `t` with `parts`, in the format of its audit log
 /// (`SecAuditLogFormat`): JSON, or else native with a new boundary.
-pub(crate) fn entry(audit: &AuditLog, t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
+pub(crate) fn entry(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
+    let audit = &t.rules.properties.audit_log;
     match audit.format {
         Some(AuditLogFormat::Json) => json(t, parts),
         _ => {
@@ -253,23 +268,19 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
     // with or without part B: it is hidden with B encrypted, logged or not.
     let hidden = encrypted | (encrypted_parts & Parts::B);
     if encrypted.is_empty() {
-        return json_entry(t, parts, hidden, |_| Ok(()));
+        return json_entry(t, parts, hidden, None);
     }
     if let Some((key, cipher)) = t.rules.properties.audit_log.encryption() {
-        let whole = json_entry(t, parts, Parts::empty(), |_| Ok(()));
+        let whole = json_entry(t, parts, Parts::empty(), None);
         let whole = whole.strip_suffix(b"\n").unwrap_or(&whole);
-        let mut failed = None;
-        let entry = json_entry(t, parts, hidden, |g| {
-            g.string(b"encrypted");
-            super::encryption::write_sealed_entry(g, key, cipher, encrypted, t.id.as_bytes(), whole)
-                .map_err(|error| failed = Some(error))
-        });
-        // An entry that cannot be sealed is not written in clear.
-        if let Some(error) = failed {
-            crate::ms_dbg!(t, 1, "Cannot encrypt the audit log entry: {}", error);
-            return Vec::new();
-        }
-        return entry;
+        return match super::encryption::sealed_entry(key, cipher, encrypted, t.id.as_bytes(), whole) {
+            Ok(sealed) => json_entry(t, parts, hidden, Some(&sealed)),
+            // An entry that cannot be sealed is not written in clear.
+            Err(error) => {
+                crate::ms_dbg!(t, 1, "Cannot encrypt the audit log entry: {}", error);
+                Vec::new()
+            }
+        };
     }
     crate::ms_dbg!(
         t,
@@ -277,20 +288,16 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
         "Audit log parts {} are left out: SecAuditLogEncryptedParts without SecAuditLogEncryptionKey.",
         encrypted.letters()
     );
-    json_entry(t, parts, hidden, |_| Ok(()))
+    json_entry(t, parts, hidden, None)
 }
 
 /// The JSON entry with `parts`, without what `hidden` has (the parts of
 /// it that are in `parts`, and with part B the query string of the URI);
-/// `end` writes the last keys of `transaction`.
-fn json_entry(
-    t: &Transaction<'_>,
-    parts: Parts,
-    hidden: Parts,
-    end: impl FnOnce(&mut JsonGen) -> Result<(), ()>,
-) -> Vec<u8> {
+/// `encrypted` is the sealed entry, when there is one
+/// (`transaction.encrypted`).
+fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Option<&[u8]>) -> Vec<u8> {
     let server_id = crate::utils::server_id::server_id();
-    let mut g = JsonGen::new();
+    let mut g = JsonGen::default();
     let shown = |part: Parts| parts.contains(part) && !hidden.contains(part);
 
     g.map_open();
@@ -392,8 +399,9 @@ fn json_entry(
         g.array_close();
     }
 
-    if end(&mut g).is_err() {
-        return Vec::new();
+    if let Some(sealed) = encrypted {
+        g.string(b"encrypted");
+        g.raw(sealed);
     }
     g.map_close();
     g.map_close();
@@ -410,4 +418,16 @@ fn limit_to_path(uri: &[u8]) -> &[u8] {
 /// `-` for a value that is missing or empty.
 fn dash_if_empty(s: Option<&[u8]>) -> &[u8] {
     s.filter(|s| !s.is_empty()).unwrap_or(b"-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boundary_is_alphanumeric() {
+        let b = generate_boundary();
+        assert_eq!(b.len(), BOUNDARY_LENGTH);
+        assert!(b.bytes().all(|c| c.is_ascii_alphanumeric()));
+    }
 }

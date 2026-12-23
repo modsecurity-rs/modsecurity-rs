@@ -7,13 +7,12 @@ use jiff::{Timestamp, Zoned};
 
 pub use modsecurity_codec::errno::io_reason;
 
-/// The result of [`find_resource`]: where the resource was found (a name
-/// matched through shell expansion is returned unexpanded, so opening it
-/// can still fail), and the places tried, for error messages.
-pub use modsecurity_operators::ResourceLookup;
+use modsecurity_operators::ResourceLookup;
 
 /// Looks for `resource` as given, through shell expansion, and relative to
-/// the directory of `config`.
+/// the directory of `config`: where it was found (a name matched through
+/// shell expansion is returned unexpanded, so opening it can still fail),
+/// and the places tried, for error messages.
 pub fn find_resource(resource: &str, config: &str) -> ResourceLookup {
     let relative = format!("{}/{}", parent_dir(config), resource);
     // Each name is tried as a file, then through shell expansion.
@@ -32,7 +31,7 @@ pub fn find_resource(resource: &str, config: &str) -> ResourceLookup {
 
 /// The directory part of `file`. A name without any separator is returned
 /// unchanged, and a separator at position 0 yields an empty string.
-pub fn parent_dir(file: &str) -> String {
+fn parent_dir(file: &str) -> String {
     match file.rfind(['/', '\\']) {
         Some(0) => String::new(),
         Some(found) => file[..found].to_string(),

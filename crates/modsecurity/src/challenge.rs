@@ -117,7 +117,7 @@ pub(crate) fn make_process_key() {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Client<'a> {
     pub address: &'a str,
-    pub user_agent: &'a [u8],
+    pub user_agent: Vec<u8>,
 }
 
 impl Client<'_> {
@@ -149,14 +149,14 @@ fn mac_of(key: &HmacSha256, fields: &[&[u8]]) -> HmacSha256 {
 /// The mac of a token, before it is cut to [`MAC_LEN`].
 fn mac(key: &HmacSha256, issued: i64, difficulty: u8, client: &Client<'_>) -> HmacSha256 {
     let issued = issued.to_string();
-    mac_of(key, &[VERSION.as_bytes(), issued.as_bytes(), &[difficulty], &client.address_bytes(), client.user_agent])
+    mac_of(key, &[VERSION.as_bytes(), issued.as_bytes(), &[difficulty], &client.address_bytes(), &client.user_agent])
 }
 
 /// The mac of a pass, before it is cut to [`MAC_LEN`]. Its first field,
 /// the version, keeps it from being the mac of a token.
 fn pass_mac(key: &HmacSha256, issued: i64, client: &Client<'_>) -> HmacSha256 {
     let issued = issued.to_string();
-    mac_of(key, &[PASS_VERSION.as_bytes(), issued.as_bytes(), &client.address_bytes(), client.user_agent])
+    mac_of(key, &[PASS_VERSION.as_bytes(), issued.as_bytes(), &client.address_bytes(), &client.user_agent])
 }
 
 /// A new token for `client`, issued at `now`.
@@ -329,13 +329,11 @@ pub(crate) fn leading_zero_bits(hash: &[u8]) -> u32 {
     bits
 }
 
-/// The client of `t`: `REMOTE_ADDR` and the first `User-Agent` header.
-fn client_of<'t>(
-    t: &'t Transaction<'_>,
-    user_agent: &'t mut Vec<crate::variables::variable_value::VariableValue>,
-) -> Client<'t> {
-    t.vars.request_headers.resolve_key(b"user-agent", user_agent);
-    Client { address: &t.http.client_ip_address, user_agent: user_agent.first().map_or(&[][..], |v| v.value()) }
+/// The client of `t`: `REMOTE_ADDR` and the `User-Agent` header (the last
+/// one of a request with several).
+fn client_of<'t>(t: &'t Transaction<'_>) -> Client<'t> {
+    let user_agent = t.vars.request_headers.resolve_first(b"user-agent").unwrap_or_default();
+    Client { address: &t.http.client_ip_address, user_agent }
 }
 
 /// The keys of the rules of `t`: `SecChallengeKey`, or the process's own.
@@ -350,17 +348,13 @@ fn keys_of<'a>(t: &'a Transaction<'_>) -> &'a ChallengeKeys {
 pub(crate) fn token_for(t: &Transaction<'_>) -> String {
     let settings = &t.rules.properties.settings;
     let difficulty = settings.challenge_difficulty.unwrap_or(DEFAULT_DIFFICULTY);
-    let mut user_agent = Vec::new();
-    let client = client_of(t, &mut user_agent);
-    issue(keys_of(t), crate::utils::system::now(), difficulty, &client)
+    issue(keys_of(t), crate::utils::system::now(), difficulty, &client_of(t))
 }
 
 /// `@verifyChallenge`: whether `value` is a token solved by the client of
 /// `t`, or a pass issued to it, not expired: the level it passed.
 pub(crate) fn verify_for(t: &Transaction<'_>, value: &[u8]) -> Result<Level, Rejected> {
-    let mut user_agent = Vec::new();
-    let client = client_of(t, &mut user_agent);
-    verify(keys_of(t), crate::utils::system::now(), t.challenge_lifetime(), &client, value)
+    verify(keys_of(t), crate::utils::system::now(), t.challenge_lifetime(), &client_of(t), value)
 }
 
 /// The cookie a client keeps its solved challenge or its pass in.
@@ -506,8 +500,7 @@ impl Transaction<'_> {
     /// The client is `REMOTE_ADDR` and the `User-Agent` header: call it
     /// once the request headers are processed.
     pub fn verify_challenge_token(&self, token: &[u8]) -> Result<(), &'static str> {
-        let mut user_agent = Vec::new();
-        let client = client_of(self, &mut user_agent);
+        let client = client_of(self);
         verify_token(keys_of(self), crate::utils::system::now(), self.challenge_lifetime(), &client, token).map_err(
             |rejected| match rejected {
                 Rejected::Malformed => "not a challenge token",
@@ -521,9 +514,7 @@ impl Transaction<'_> {
     /// `SecChallengeLifetime`. For a client that a challenge provider
     /// vouched for; it costs the client no proof of work.
     pub fn issue_challenge_pass(&self) -> String {
-        let mut user_agent = Vec::new();
-        let client = client_of(self, &mut user_agent);
-        issue_pass(keys_of(self), crate::utils::system::now(), &client)
+        issue_pass(keys_of(self), crate::utils::system::now(), &client_of(self))
     }
 
     /// Says that the connector can show an interactive challenge (a

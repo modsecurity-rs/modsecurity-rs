@@ -3,7 +3,7 @@
 
 use std::any::Any;
 use std::ffi::{CStr, CString};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::collection::{Collection, Persistent, StorageError};
@@ -46,8 +46,9 @@ pub struct ModSecurity {
     /// The storage of each persistent collection, by [`Persistent`].
     pub(crate) collections: [Box<dyn Collection>; Persistent::ALL.len()],
     connector: String,
-    /// NUL terminated for `msc_who_am_i`.
-    whoami: OnceLock<CString>,
+    /// The library version and platform, NUL terminated for
+    /// `msc_who_am_i`.
+    whoami: CString,
     log_cb: Option<(ModSecLogCb, ServerLogFormat)>,
     storage_failures: Mutex<FailureReports>,
     audit_log_failures: Mutex<FailureReports>,
@@ -103,6 +104,24 @@ fn new_collection(collection: Persistent) -> Box<dyn Collection> {
     }
 }
 
+/// `ModSecurity v3.0.18 (Linux)`: the version and the platform, as the
+/// C++ library names it.
+fn who_am_i() -> CString {
+    let platform = match std::env::consts::OS {
+        "aix" => "AIX",
+        "linux" => "Linux",
+        "openbsd" => "OpenBSD",
+        "solaris" => "Solaris",
+        "macos" => "MacOSX",
+        "freebsd" => "FreeBSD",
+        "dragonfly" => "DragonFlyBSD",
+        "netbsd" => "NetBSD",
+        "windows" => "Windows",
+        _ => "Unknown platform",
+    };
+    CString::new(format!("ModSecurity v{MODSECURITY_VERSION} ({platform})")).unwrap_or_default()
+}
+
 impl ModSecurity {
     pub fn new() -> Self {
         // Computed once per process, here and not by the first transaction.
@@ -112,7 +131,7 @@ impl ModSecurity {
         ModSecurity {
             collections: Persistent::ALL.map(new_collection),
             connector: String::new(),
-            whoami: OnceLock::new(),
+            whoami: who_am_i(),
             log_cb: None,
             storage_failures: Mutex::default(),
             audit_log_failures: Mutex::default(),
@@ -135,30 +154,7 @@ impl ModSecurity {
     /// [`who_am_i`](Self::who_am_i) as a C string (`msc_who_am_i`), which
     /// lives as long as the instance.
     pub fn who_am_i_c(&self) -> &CStr {
-        self.whoami.get_or_init(|| {
-            let platform = if cfg!(target_os = "aix") {
-                "AIX"
-            } else if cfg!(target_os = "linux") {
-                "Linux"
-            } else if cfg!(target_os = "openbsd") {
-                "OpenBSD"
-            } else if cfg!(target_os = "solaris") {
-                "Solaris"
-            } else if cfg!(target_os = "macos") {
-                "MacOSX"
-            } else if cfg!(target_os = "freebsd") {
-                "FreeBSD"
-            } else if cfg!(target_os = "dragonfly") {
-                "DragonFlyBSD"
-            } else if cfg!(target_os = "netbsd") {
-                "NetBSD"
-            } else if cfg!(target_os = "windows") {
-                "Windows"
-            } else {
-                "Unknown platform"
-            };
-            CString::new(format!("ModSecurity v{} ({})", MODSECURITY_VERSION, platform)).unwrap_or_default()
-        })
+        &self.whoami
     }
 
     pub fn set_connector_information(&mut self, connector: &str) {

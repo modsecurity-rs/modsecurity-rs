@@ -61,7 +61,7 @@ pub struct AuditLog {
     relevant: Option<Arc<Regex>>,
 
     /// The writer, with the files it opened. It has no reference to this
-    /// `AuditLog`: the owner passes itself to every write.
+    /// `AuditLog`: a write reads it through the transaction's rules.
     writer: Option<Writer>,
     /// Rules have at least one `ctl:auditEngine` action On or RelevantOnly.
     ctl_audit_engine_active: bool,
@@ -248,7 +248,7 @@ impl AuditLog {
                 crate::ms_dbg!(t, 1, "Internal error, audit log writer is null");
             }
             Some(w) => {
-                if let Err(error) = w.write(self, t, parts) {
+                if let Err(error) = w.write(t, parts) {
                     crate::ms_dbg!(t, 1, "Cannot save the audit log: {}", error);
                     t.ms.report_audit_log_failure(t.log_cb_data.as_deref(), &error);
                     return false;
@@ -406,7 +406,7 @@ mod tests {
         std::os::unix::fs::symlink("/dev/full", minute.join(format!("{}-id-full", time("%Y%m%d-%H%M%S")))).unwrap();
 
         let audit = &rules.properties.audit_log;
-        let error = audit.writer.as_ref().unwrap().write(audit, &t, ABFHZ).unwrap_err();
+        let error = audit.writer.as_ref().unwrap().write(&t, ABFHZ).unwrap_err();
         assert!(error.starts_with("Not able to write: "), "{error}");
         assert_eq!(std::fs::read_to_string(&index).unwrap(), "");
         std::fs::remove_dir_all(&d).unwrap();
@@ -421,7 +421,7 @@ mod tests {
         });
         let t = Transaction::with_id(&ms, &rules, "x", None);
         let w = Writer::Parallel { index: None };
-        assert_eq!(w.write(&rules.properties.audit_log, &t, ABFHZ).unwrap_err(), "Log path is not valid.");
+        assert_eq!(w.write(&t, ABFHZ).unwrap_err(), "Log path is not valid.");
         // Not able to create the storage directory.
         let mut a = AuditLog::default();
         a.set_status(AuditLogStatus::On);

@@ -32,11 +32,11 @@ mod hpke;
 #[cfg(not(feature = "audit-log-encryption"))]
 pub use self::disabled::PublicKey;
 #[cfg(not(feature = "audit-log-encryption"))]
-pub(crate) use self::disabled::write_sealed_entry;
+pub(crate) use self::disabled::sealed_entry;
 #[cfg(feature = "audit-log-encryption")]
-pub(crate) use self::hpke::write_sealed_entry;
+pub(crate) use self::hpke::sealed_entry;
 #[cfg(feature = "audit-log-encryption")]
-pub use self::hpke::{Curve, PrivateKey, PublicKey, Sealed, decrypt_entry, open, seal};
+pub use self::hpke::{PrivateKey, PublicKey, decrypt_entry};
 
 /// Why this build has no `SecAuditLogEncryptionKey`, when it has none.
 pub(crate) const UNAVAILABLE: Option<&str> = if cfg!(feature = "audit-log-encryption") {

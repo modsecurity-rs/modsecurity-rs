@@ -220,8 +220,7 @@ fn encrypted_parts_are_left_out_when_they_cannot_be_encrypted() {
     };
     let rules = rules.build();
     let t = login(&ms, &rules);
-    let native =
-        String::from_utf8(format::entry(&rules.properties.audit_log, &t, Parts::from_letters("ABCFHZ"))).unwrap();
+    let native = String::from_utf8(format::entry(&t, Parts::from_letters("ABCFHZ"))).unwrap();
     for secret in ["secret-token", "secret-cookie"] {
         assert!(!native.contains(secret), "{secret} in {native}");
     }
@@ -248,7 +247,7 @@ fn the_request_body_parts_are_encrypted_together() {
     };
     let rules = rules.build();
     let t = login(&ms, &rules);
-    let native = String::from_utf8(format::entry(&rules.properties.audit_log, &t, Parts::from_letters("ACZ"))).unwrap();
+    let native = String::from_utf8(format::entry(&t, Parts::from_letters("ACZ"))).unwrap();
     assert!(!native.contains("-C--"), "{native}");
 }
 

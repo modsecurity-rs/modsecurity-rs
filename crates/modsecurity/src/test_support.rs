@@ -123,8 +123,8 @@ pub mod challenge {
         ChallengeKeys::with(None, key.to_vec())
     }
 
-    pub fn client<'a>(address: &'a str, user_agent: &'a str) -> Client<'a> {
-        Client { address, user_agent: user_agent.as_bytes() }
+    pub fn client<'a>(address: &'a str, user_agent: &str) -> Client<'a> {
+        Client { address, user_agent: user_agent.as_bytes().to_vec() }
     }
 
     pub const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0";

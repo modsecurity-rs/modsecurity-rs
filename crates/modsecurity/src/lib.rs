@@ -82,19 +82,17 @@ pub(crate) mod variables;
 /// notice.
 #[doc(hidden)]
 pub mod internal {
-    pub use crate::actions::RuleAction;
     pub use crate::actions::transformation::Transformation;
     pub use crate::operators::operator::{Operator, instantiate as instantiate_operator};
-    pub use crate::rule::{Rule, RuleActions, RuleKind};
-    /// Audit log encryption: the keys, and the entries' decryption
+    /// Audit log encryption: the private key, and the entries' decryption
     /// (`modsec-audit-decrypt`).
     #[cfg(feature = "audit-log-encryption")]
     pub mod audit_log_encryption {
-        pub use crate::audit_log::encryption::{
-            Cipher, Curve, PrivateKey, PublicKey, Sealed, decrypt_entry, open, seal,
-        };
+        pub use crate::audit_log::encryption::{PrivateKey, decrypt_entry};
     }
 
+    use crate::actions::RuleAction;
+    use crate::rule::{Rule, RuleActions, RuleKind};
     use crate::{RuleMessage, Rules, RulesBuilder, Transaction};
 
     /// `@detectSQLi` and `@detectXSS` with a detector whose parser fails on
@@ -111,20 +109,13 @@ pub mod internal {
         Some(Operator::Matcher(matcher))
     }
 
-    /// Whether `op` matches `input`, evaluated alone for `rule` in `t`.
-    pub fn evaluate_operator(
-        op: &Operator,
-        t: &mut Transaction<'_>,
-        rule: &Rule,
-        input: &[u8],
-        rm: &mut RuleMessage<'_>,
-    ) -> bool {
-        op.evaluate(&mut crate::operators::operator::MatchContext::new(t, rule, rm, None), input)
-    }
-
-    /// A rule message for `rule`, to evaluate an operator alone.
-    pub fn new_rule_message(rule: &Rule) -> RuleMessage<'_> {
-        RuleMessage::new(rule)
+    /// Whether `op` matches `input`, evaluated alone in `t` as the
+    /// operator of a rule that captures (`TX:0`) when `capture` is set.
+    pub fn evaluate_operator(op: &Operator, t: &mut Transaction<'_>, input: &[u8], capture: bool) -> bool {
+        let actions = if capture { vec![RuleAction::Capture] } else { Vec::new() };
+        let rule = Rule::new(RuleActions { actions, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
+        let mut rm = RuleMessage::new(&rule);
+        op.evaluate(&mut crate::operators::operator::MatchContext::new(t, &rule, &mut rm, None), input)
     }
 
     /// The path of `SecAuditLog`.

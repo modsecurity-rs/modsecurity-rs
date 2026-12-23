@@ -11,7 +11,7 @@ use crate::transaction::Transaction;
 /// An OpenAPI document, compiled once when the rules are loaded and shared
 /// by the transactions (`SecOpenApiSpec`).
 pub struct OpenApiSpec {
-    /// The file it was read from, for the debug log.
+    /// The file it was read from (what `Debug` shows of it).
     file: String,
     compiled: CompiledSpec,
 }

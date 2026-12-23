@@ -41,6 +41,7 @@ pub enum LogPoint {
 
 /// Which directive a rule is, with what only that kind has.
 #[derive(Debug)]
+#[expect(clippy::enum_variant_names, reason = "the variants are the names of the directives")]
 pub enum RuleKind {
     /// A `SecRule`: its variables and operator.
     SecRule(SecRule),

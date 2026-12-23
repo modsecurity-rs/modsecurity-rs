@@ -13,10 +13,6 @@ pub struct JsonGen {
 }
 
 impl JsonGen {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     fn before_value(&mut self) {
         if let Some((is_map, n)) = self.stack.last_mut() {
             if *is_map {
@@ -53,6 +49,12 @@ impl JsonGen {
     pub fn bool(&mut self, v: bool) {
         self.before_value();
         self.buf.extend_from_slice(if v { b"true" } else { b"false" });
+    }
+
+    /// Writes a value that is JSON already.
+    pub fn raw(&mut self, json: &[u8]) {
+        self.before_value();
+        self.buf.extend_from_slice(json);
     }
 
     /// Opens an object.
@@ -143,7 +145,7 @@ mod tests {
     /// that are not of one as `\xHH`.
     #[test]
     fn gen_writes_utf8() {
-        let mut g = JsonGen::new();
+        let mut g = JsonGen::default();
         g.string("caf\u{e9} \u{5e9} \u{1f600}".as_bytes());
         assert_eq!(g.as_bytes(), "\"caf\u{e9} \u{5e9} \u{1f600}\"".as_bytes());
         // A byte alone, a character cut short, an overlong form, a surrogate.
@@ -155,7 +157,7 @@ mod tests {
             (b"\xed\xa0\x80", r#""\\xed\\xa0\\x80""#),
             (b"\xc3\xa9\x80\n", "\"\u{e9}\\\\x80\\n\""),
         ] {
-            let mut g = JsonGen::new();
+            let mut g = JsonGen::default();
             g.string(bytes);
             assert_eq!(std::str::from_utf8(g.as_bytes()), Ok(written));
             assert!(parse_tree(g.as_bytes()).is_ok());
@@ -164,7 +166,7 @@ mod tests {
 
     #[test]
     fn gen_compact() {
-        let mut g = JsonGen::new();
+        let mut g = JsonGen::default();
         g.map_open();
         g.add("a", b"x\"y\n");
         g.add_num("n", 5);
