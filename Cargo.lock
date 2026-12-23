@@ -1647,6 +1647,7 @@ dependencies = [
  "modsecurity-seclang",
  "modsecurity-transformations",
  "modsecurity-types",
+ "modsecurity-variables",
  "nix",
  "pkcs8",
  "rand 0.9.5",
@@ -1801,6 +1802,16 @@ version = "3.0.18"
 dependencies = [
  "criterion",
  "smallvec",
+]
+
+[[package]]
+name = "modsecurity-variables"
+version = "3.0.18"
+dependencies = [
+ "modsecurity-collections",
+ "modsecurity-native",
+ "modsecurity-seclang",
+ "modsecurity-types",
 ]
 
 [[package]]

@@ -26,7 +26,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **VAR-6** `ENV:/regex/` looks up a variable named like the regex (`variables/mod.rs:124-127`).
 - **VAR-7** `RULE:key` is the one key compared with case: `%{RULE.ID}` is empty (`variables/rule.rs`).
 - **VAR-8** `inspection`: an intervention with status 200 and no URL marks the transaction interrupted and loses its log line (`inspection.rs:62-68`, `transaction.rs:480-484`).
-- **G7** `wrapping_sub` in `translate` needs a proof that no origin is smaller than the key (`variables/multi.rs:222`).
+- **G7** `wrapping_sub` in `translate` needs a proof that no origin is smaller than the key (`crates/modsecurity-variables/src/multi.rs`).
 - **ACT-1 / R3 (find_resource)** `exec:` and `t:lua:` look for a relative script in the working directory, then `/`, never beside the rules file (`actions/exec.rs:16`, `actions/transformation.rs:44`); `find_resource` (`utils/system.rs`) returns the name unexpanded, and five operators load a resource in five ways.
 - **ACT-3** A wrong literal `expirevar` (`expirevar:tx.foo=60`) loads and does nothing (`actions/expire_var.rs`).
 - **ACT-4** `expirevar` and `setenv` split the expanded text: a `=` in the macro's value sets no expiry (`actions/expire_var.rs`, `actions/set_env.rs`).

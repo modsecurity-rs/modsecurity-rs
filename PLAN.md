@@ -15,7 +15,7 @@ These are behavior questions, not refactors: each needs a decision first,
 then a commit of its own with a test and an entry in `MIGRATION.md`.
 
 - **`ctl:auditLogParts` accepts `|` as a sign.** Only `+` and `-` mean
-  anything (add or remove parts), but `crates/modsecurity/src/actions/ctl.rs`
+  anything (add or remove parts), but `crates/modsecurity-seclang/src/action.rs`
   also lets `|` through, and the action treats it as `-`: it removes the
   parts.
 - **Multipart header lines made of line ends.** `chomp` in

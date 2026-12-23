@@ -5,8 +5,7 @@
 
 use std::cell::OnceCell;
 
-use crate::variables::variable_origin::VariableOrigin;
-use crate::variables::variable_value::VariableValue;
+use modsecurity_types::{VariableOrigin, VariableValue};
 
 #[derive(Debug, Clone)]
 pub struct SingleVariable {
@@ -92,7 +91,6 @@ impl SingleVariable {
         values.push(self.var().clone());
     }
 
-    #[cfg_attr(not(feature = "lua"), allow(dead_code))] // Used by the Lua engine.
     /// The current value, or `None` when it is empty.
     pub fn resolve_first(&self) -> Option<Vec<u8>> {
         Some(self.value()).filter(|v| !v.is_empty()).map(<[u8]>::to_vec)

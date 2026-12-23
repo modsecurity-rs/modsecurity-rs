@@ -16,6 +16,7 @@ from the C++ library, `MIGRATION.md`; for the rules of working on it,
 | `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend, a transaction's `TX` variables, and the key exclusions of a variable (`!ARGS:name`, `!ARGS:/regex/`). |
+| `modsecurity-variables` | `crates/modsecurity-variables` | The variables a transaction holds (`REQUEST_METHOD`, `ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, ...): `TransactionVariables` with one field each, declared once in a table (`table.rs`) with the names rules and Lua find them by; a field is a `SingleVariable` or a `MultiVariable`. It does not see the transaction. |
 | `modsecurity-types` | `crates/modsecurity-types` | What the crates above share with the engine: `VariableValue`, `VariableOrigin`, the debug log interface (`DebugSink`, `ms_dbg!`). It links no C library. |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2, libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
@@ -100,8 +101,8 @@ the `ModSecurity` instance and the `Rules`, and holds:
 - `http`: the exchange as reported (addresses, URI, bodies, status);
 - `vars`: the variables rules inspect, one field per variable
   (`ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, the `MULTIPART_*` flags, ...),
-  declared once in `src/variables/table.rs` with the names rules and Lua
-  find them by;
+  declared once in the `modsecurity-variables` crate (`table.rs`) with
+  the names rules and Lua find them by;
 - `collections`: `TX` and the persistent collections;
 - `ctl`: what `ctl:` actions changed for this transaction;
 - `eval`: the state of the rule evaluation (skips, markers, the chain

@@ -1,34 +1,30 @@
 //! The variables a transaction holds, declared once: the table below
 //! makes the [`TransactionVariables`] struct (one field per variable), its
-//! constructor, and the rows that SecLang targets
-//! ([`new_variable`](super::new_variable)) and the Lua engine's lookup by
-//! name (`m.getvar`, `crate::lua::lookup`) read.
+//! constructor, and the rows the two lookups by name read: the targets of
+//! SecLang rules and the Lua engine's `m.getvar`.
 //!
 //! The two lookups reach different subsets: Lua does not know six of the
-//! `MULTIPART_*` flags nor `STATUS`, and its `RESOURCE` is the single variable set by `setrsc` where SecLang's is
-//! the persistent collection. The variables with logic of their own (the
-//! collections, `RULE`, `ENV`, `XML`, the computed ones) are not in the
-//! table.
+//! `MULTIPART_*` flags nor `STATUS`, and its `RESOURCE` is the single
+//! variable set by `setrsc` where SecLang's is the persistent collection.
 
-use crate::variables::VariableName;
-use crate::variables::matches::Matches;
-use crate::variables::multi::MultiVariable;
-use crate::variables::single::SingleVariable;
+use crate::matches::Matches;
+use crate::multi::MultiVariable;
+use crate::single::SingleVariable;
+use modsecurity_seclang::VariableName;
 
 use VariableName as V;
 
 type Vars = TransactionVariables;
 
 /// How a single valued variable is found by name.
-pub(crate) struct Single {
+pub struct Single {
     /// The key of the variable's value.
-    pub(crate) name: VariableName,
-    pub(crate) get: fn(&Vars) -> &SingleVariable,
+    pub name: VariableName,
+    pub get: fn(&Vars) -> &SingleVariable,
     /// Whether SecLang targets know it.
-    pub(crate) seclang: bool,
+    pub seclang: bool,
     /// Whether Lua's lookup by name knows it.
-    #[cfg_attr(not(feature = "lua"), allow(dead_code))]
-    pub(crate) lua: bool,
+    pub lua: bool,
 }
 
 impl Single {
@@ -39,17 +35,16 @@ impl Single {
 }
 
 /// How a multi valued variable is found by name.
-pub(crate) struct Multi {
+pub struct Multi {
     /// The collection of its values.
-    pub(crate) name: VariableName,
-    pub(crate) get: fn(&Vars) -> &MultiVariable,
+    pub name: VariableName,
+    pub get: fn(&Vars) -> &MultiVariable,
     /// The variable of its keys (`ARGS_NAMES`), if it has one (see
     /// [`MultiVariable::names`]).
-    pub(crate) names: Option<VariableName>,
+    pub names: Option<VariableName>,
     /// Lua's lookup compares the whole name, key included, with this
     /// one (sic), so it finds the variable only without a key.
-    #[cfg_attr(not(feature = "lua"), allow(dead_code))]
-    pub(crate) lua_whole_name: bool,
+    pub lua_whole_name: bool,
 }
 
 impl Multi {
@@ -102,13 +97,13 @@ macro_rules! transaction_variables {
         }
 
         /// The single valued variables.
-        pub(crate) static SINGLE: &[Single] = &[
+        pub static SINGLE: &[Single] = &[
             $( Single { $($($sk: $sv,)*)? ..Single::new(V::$st, |v| &v.$sf) }, )*
             $( $xs, )*
         ];
 
         /// The multi valued variables.
-        pub(crate) static MULTI: &[Multi] = &[
+        pub static MULTI: &[Multi] = &[
             $( Multi { $($($mk: $mv,)*)? ..Multi::new(V::$mt, |v| &v.$mf) }, )*
             $( $xm, )*
         ];
@@ -230,19 +225,19 @@ impl TransactionVariables {
     /// Records a matched target, its name `key` and its (transformed)
     /// `value`, for `MATCHED_VAR`, `MATCHED_VAR_NAME`, `MATCHED_VARS` and
     /// `MATCHED_VARS_NAMES`.
-    pub(crate) fn record_match(&mut self, key: &[u8], value: &[u8]) {
+    pub fn record_match(&mut self, key: &[u8], value: &[u8]) {
         self.matches.record(key, value, self.offset);
     }
 
     /// Forgets the matches (after each rule).
-    pub(crate) fn clear_matches(&mut self) {
+    pub fn clear_matches(&mut self) {
         self.matches.clear();
     }
 }
 
 /// The multi valued variable whose names variable (`ARGS_NAMES`, ...) is
 /// the one `matches` accepts.
-pub(crate) fn names_of(matches: impl Fn(VariableName) -> bool) -> Option<&'static Multi> {
+pub fn names_of(matches: impl Fn(VariableName) -> bool) -> Option<&'static Multi> {
     MULTI.iter().find(|m| m.names.is_some_and(&matches))
 }
 

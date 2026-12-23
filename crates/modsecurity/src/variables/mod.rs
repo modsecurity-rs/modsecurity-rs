@@ -1,18 +1,15 @@
 //! `variables`: the targets of rules.
 //!
 //! [`variable::Variable`] is a target; [`new_variable`] builds it from the
-//! variable the parser read. The variables that only read a value of the
-//! transaction are declared in [`table`]. The ones with logic of their own have a
-//! module ([`rule`], [`env`](mod@env), [`xml`] and the [`computed`] ones, as
-//! `TIME`), but for the collections (`TX`, `IP`, ...), which have a crate.
+//! variable the parser read. The variables that hold what the transaction
+//! was given are in the `modsecurity-variables` crate ([`table`]). The
+//! ones with logic of their own have a module here ([`rule`],
+//! [`env`](mod@env), [`xml`] and the [`computed`] ones, as `TIME`), but
+//! for the collections (`TX`, `IP`, ...), which have a crate.
 
 pub(crate) mod computed;
 pub mod env;
-pub mod matches;
-pub mod multi;
 pub mod rule;
-pub mod single;
-pub(crate) mod table;
 pub mod variable;
 pub mod xml;
 
@@ -20,28 +17,10 @@ pub mod xml;
 pub(crate) use modsecurity_types::{variable_origin, variable_value};
 
 use crate::collection::Persistent;
-use modsecurity_native::regex::{Case, Lines, Regex};
 pub use modsecurity_seclang::{Selector, VariableName};
+pub use modsecurity_variables::InvalidRegex;
+use modsecurity_variables::table;
 use variable::{Source, Variable};
-
-/// The regular expression of a `COLLECTION:/regex/` selector does not
-/// compile: the pattern.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidRegex(String);
-
-impl std::fmt::Display for InvalidRegex {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Invalid regular expression: {}", self.0)
-    }
-}
-
-impl std::error::Error for InvalidRegex {}
-
-/// Compiles the regex of a `COLLECTION:/regex/` selector: case
-/// insensitive, multi-line.
-pub(crate) fn selector_regex(pattern: &str) -> Result<Regex, InvalidRegex> {
-    Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).map_err(|_| InvalidRegex(pattern.to_string()))
-}
 
 /// The variable `name` of the transaction, and which of its values
 /// `selector` selects. (A variable without keys comes without a selector:

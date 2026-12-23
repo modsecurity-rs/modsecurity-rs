@@ -12,10 +12,9 @@
 //! the request has arguments or headers, and visiting all of them is what
 //! most rules do anyway.
 
-use crate::transaction::Transaction;
-use crate::variables::variable::{KeyExclusions, Selector};
-use crate::variables::variable_origin::VariableOrigin;
-use crate::variables::variable_value::VariableValue;
+use crate::Selector;
+use modsecurity_collections::KeyExclusions;
+use modsecurity_types::{DebugSink, VariableOrigin, VariableValue, ms_dbg};
 
 /// An entry: the value and, for a variable with [`Names`] (`ARGS`,
 /// `ARGS_GET`, `ARGS_POST`), its key as a value of the names variable,
@@ -81,7 +80,6 @@ impl MultiVariable {
         self.entries.len()
     }
 
-    #[cfg_attr(not(any(test, feature = "openapi")), allow(dead_code))]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -142,14 +140,14 @@ impl MultiVariable {
     /// whose key matches the expression, in the order they were added and
     /// without the keys excluded by `ke`; or the values under a key, the
     /// most recent first.
-    pub(crate) fn select(
+    pub fn select(
         &self,
         selector: &Selector,
         ke: &KeyExclusions,
-        t: &Transaction<'_>,
+        debug: &dyn DebugSink,
         values: &mut Vec<VariableValue>,
     ) {
-        self.select_pick(Pick::Value, selector, ke, t, values)
+        self.select_pick(Pick::Value, selector, ke, debug, values)
     }
 
     fn select_pick(
@@ -157,7 +155,7 @@ impl MultiVariable {
         pick: Pick,
         selector: &Selector,
         ke: &KeyExclusions,
-        t: &Transaction<'_>,
+        debug: &dyn DebugSink,
         values: &mut Vec<VariableValue>,
     ) {
         let regex = match selector {
@@ -171,7 +169,7 @@ impl MultiVariable {
                 continue;
             }
             if ke.excludes(k) {
-                crate::ms_dbg!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
+                ms_dbg!(debug, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
             } else {
                 values.push(e.get(pick).clone());
             }
@@ -189,25 +187,23 @@ pub struct Names<'v> {
 }
 
 impl Names<'_> {
-    #[cfg_attr(not(feature = "lua"), allow(dead_code))] // Used by the Lua engine.
     pub fn resolve(&self, values: &mut Vec<VariableValue>) {
         self.of.resolve_pick(Pick::Name, values)
     }
 
-    #[cfg_attr(not(feature = "lua"), allow(dead_code))] // Used by the Lua engine.
     pub fn resolve_key(&self, key: &[u8], values: &mut Vec<VariableValue>) {
         self.of.resolve_key_pick(Pick::Name, key, values)
     }
 
     /// [`MultiVariable::select`], of the names.
-    pub(crate) fn select(
+    pub fn select(
         &self,
         selector: &Selector,
         ke: &KeyExclusions,
-        t: &Transaction<'_>,
+        debug: &dyn DebugSink,
         values: &mut Vec<VariableValue>,
     ) {
-        self.of.select_pick(Pick::Name, selector, ke, t, values)
+        self.of.select_pick(Pick::Name, selector, ke, debug, values)
     }
 }
 
@@ -228,10 +224,19 @@ fn translate(name: &str, v: &VariableValue) -> VariableValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::ModSecurity;
-    use crate::test_support::rules;
     use modsecurity_native::regex::Regex;
     use std::sync::Arc;
+
+    /// A debug log that takes nothing.
+    struct NoDebugLog;
+
+    impl DebugSink for NoDebugLog {
+        fn debug_enabled(&self, _level: u8) -> bool {
+            false
+        }
+
+        fn debug(&self, _level: u8, _message: &str) {}
+    }
 
     /// Each resolution of the names is the variable's resolution with every
     /// value translated.
@@ -242,9 +247,7 @@ mod tests {
             args.set(k, v, off);
         }
         let names = args.names();
-        let (ms, rules) = (ModSecurity::new(), rules());
-        let rules = rules.build();
-        let t = Transaction::new(&ms, &rules, None);
+        let t = NoDebugLog;
         let ke = KeyExclusions::default();
         let run = |f: &dyn Fn(&mut Vec<VariableValue>)| {
             let mut values = Vec::new();
@@ -282,9 +285,7 @@ mod tests {
         assert_eq!(values, [b"1", b"2", b"3"]);
         let a_latest_first: Vec<_> = in_order.iter().rev().filter(|v| v.key() == b"a").cloned().collect();
         let existing = VariableValue::new(b"existing", b"x");
-        let (ms, rules) = (ModSecurity::new(), rules());
-        let rules = rules.build();
-        let t = Transaction::new(&ms, &rules, None);
+        let t = NoDebugLog;
         let ke = KeyExclusions::default();
         let check = |resolve: &dyn Fn(&mut Vec<VariableValue>)| {
             let mut values = vec![existing.clone()];

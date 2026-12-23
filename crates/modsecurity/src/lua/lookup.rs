@@ -1,12 +1,12 @@
 //! The variables a script reads by name (`m.getvar`, `m.getvars`). The
 //! lookup is Lua's own: it differs from the one of SecLang targets (see
-//! the test in `variables::table`).
+//! the test in `engine_tests::variables::table`).
 
 use crate::collection::Persistent;
 use crate::transaction::Transaction;
-use crate::variables::single::SingleVariable;
-use crate::variables::table::{self, Multi};
 use crate::variables::variable_value::VariableValue;
+use modsecurity_variables::SingleVariable;
+use modsecurity_variables::table::{self, Multi};
 
 /// No variable has the name given.
 #[derive(Debug, Clone, PartialEq, Eq)]

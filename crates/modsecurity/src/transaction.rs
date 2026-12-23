@@ -10,7 +10,7 @@
 //!
 //! - `http` ([`HttpData`]): the request and response as the connector
 //!   reported them (addresses, URI, bodies, status);
-//! - `vars` ([`TransactionVariables`], declared in `variables::table`), `collections` and
+//! - `vars` ([`TransactionVariables`], of the `modsecurity-variables` crate), `collections` and
 //!   `variable_envs`: the variables rules inspect (`ARGS` is
 //!   `t.vars.args`);
 //! - `body` ([`BodyProcessing`]): the request body processors' state;
@@ -48,9 +48,9 @@ use crate::phases::Phase;
 use crate::rule::message::RuleMessage;
 use crate::rules_set::Rules;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
-pub use crate::variables::table::TransactionVariables;
 use modsecurity_body::multipart::TmpFile;
 use modsecurity_body::xml::Xml;
+pub use modsecurity_variables::TransactionVariables;
 use sha2::{Digest, Sha256};
 
 /// What parses a request body: the `Content-Type` header says it

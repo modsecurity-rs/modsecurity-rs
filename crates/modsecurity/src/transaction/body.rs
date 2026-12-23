@@ -306,7 +306,7 @@ impl Transaction<'_> {
     }
 
     /// The variable of a multipart [`Flag`].
-    fn flag(&mut self, flag: Flag) -> &mut crate::variables::single::SingleVariable {
+    fn flag(&mut self, flag: Flag) -> &mut modsecurity_variables::SingleVariable {
         let v = &mut self.vars;
         match flag {
             Flag::MultipartBoundaryQuoted => &mut v.multipart_boundary_quoted,
@@ -328,7 +328,7 @@ impl Transaction<'_> {
     }
 
     /// The variable of multipart [`Entries`].
-    fn entries(&mut self, entries: Entries) -> &mut crate::variables::multi::MultiVariable {
+    fn entries(&mut self, entries: Entries) -> &mut modsecurity_variables::MultiVariable {
         let v = &mut self.vars;
         match entries {
             Entries::Files => &mut v.files,

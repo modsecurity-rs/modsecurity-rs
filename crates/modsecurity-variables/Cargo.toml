@@ -1,0 +1,17 @@
+[package]
+name = "modsecurity-variables"
+version.workspace = true
+edition.workspace = true
+description = "The variables of a ModSecurity transaction that hold what it was given (REQUEST_METHOD, ARGS, ...): one field each, filled while the request and the response are read, and selected by the targets of rules"
+license.workspace = true
+publish = false
+
+[dependencies]
+# VariableValue, VariableOrigin and the debug log interface.
+modsecurity-types = { path = "../modsecurity-types" }
+# The key exclusions of a target (`!ARGS:foo`).
+modsecurity-collections = { path = "../modsecurity-collections" }
+# PCRE2: the regular expression of a `COLLECTION:/regex/` selector.
+modsecurity-native = { path = "../modsecurity-native" }
+# The names of the variables and the selector a rule writes.
+modsecurity-seclang = { path = "../modsecurity-seclang" }

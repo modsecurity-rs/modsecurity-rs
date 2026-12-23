@@ -237,11 +237,23 @@ of `setvar`s that the evaluation runs.
 
 ## Variables and collections
 
-**Transaction variables are declared once.** `variables/table.rs` has one
-line per variable, and a macro makes `TransactionVariables`, its
+**The variables a transaction holds are a crate; the targets that read
+them are the engine's.** `modsecurity-variables` has
+`TransactionVariables`, `SingleVariable`, `MultiVariable` and the recorded
+matches: what reading a request fills. It does not see the transaction
+(the debug log line of an excluded key goes to a `DebugSink`). A target
+(`Variable`, `src/variables/variable.rs`) stays in the engine, because
+most of its other sources are the engine itself: `RULE` reads the chain
+being evaluated, `XML:/xpath` the namespaces of the rule, `DURATION` and
+`CHALLENGE_TOKEN` the transaction, a persistent collection its storage
+and what to do when it fails. A context trait for them would be as wide
+as the transaction, for no caller but one.
+
+**Transaction variables are declared once.** `table.rs` of the
+`modsecurity-variables` crate has one line per variable, and a macro makes `TransactionVariables`, its
 constructor and the lookup rows (`SINGLE`, `MULTI`). SecLang-only aliases
 are rows without a field. `MATCHED_VAR` and its family are built when
-read from the recorded matches (`variables::matches::Matches`).
+read from the recorded matches (`matches::Matches`).
 
 **One selector, one name.** The keys of a variable are one
 `Selector { All, Key, Regex }`; a `Variable` keeps its full name and the

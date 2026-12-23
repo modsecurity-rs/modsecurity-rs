@@ -769,6 +769,7 @@ dependencies = [
  "modsecurity-seclang",
  "modsecurity-transformations",
  "modsecurity-types",
+ "modsecurity-variables",
  "nix",
  "rand",
  "rustix",
@@ -883,6 +884,16 @@ name = "modsecurity-types"
 version = "3.0.18"
 dependencies = [
  "smallvec",
+]
+
+[[package]]
+name = "modsecurity-variables"
+version = "3.0.18"
+dependencies = [
+ "modsecurity-collections",
+ "modsecurity-native",
+ "modsecurity-seclang",
+ "modsecurity-types",
 ]
 
 [[package]]

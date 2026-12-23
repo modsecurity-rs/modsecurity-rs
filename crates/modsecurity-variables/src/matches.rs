@@ -8,8 +8,8 @@
 
 use std::cell::OnceCell;
 
-use crate::variables::multi::MultiVariable;
-use crate::variables::single::SingleVariable;
+use crate::multi::MultiVariable;
+use crate::single::SingleVariable;
 
 /// A recorded match: where its name and its value are in
 /// [`Matches::bytes`] (the value follows the name), and where the value
@@ -46,7 +46,7 @@ struct Variables {
 impl Matches {
     /// Records a matched target: its `name` (`ARGS:a`), its (transformed)
     /// `value`, and where in the request it is.
-    pub(crate) fn record(&mut self, name: &[u8], value: &[u8], offset: usize) {
+    pub fn record(&mut self, name: &[u8], value: &[u8], offset: usize) {
         let start = self.bytes.len();
         self.bytes.extend_from_slice(name);
         self.bytes.extend_from_slice(value);
@@ -55,7 +55,7 @@ impl Matches {
     }
 
     /// Forgets the matches (after each rule).
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         // Nothing was built when nothing was read.
         if !self.matches.is_empty() {
             self.bytes.clear();
@@ -66,7 +66,7 @@ impl Matches {
 
     /// The matches in order: the name, the value, and where the value is
     /// in the request.
-    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = (&[u8], &[u8], usize)> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&[u8], &[u8], usize)> {
         self.matches.iter().map(|m| (&self.bytes[m.name..m.value], &self.bytes[m.value..m.end], m.offset))
     }
 
@@ -120,8 +120,7 @@ impl Matches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::variables::variable_origin::VariableOrigin;
-    use crate::variables::variable_value::VariableValue;
+    use modsecurity_types::{VariableOrigin, VariableValue};
 
     fn single(v: &SingleVariable) -> VariableValue {
         let mut values = Vec::new();

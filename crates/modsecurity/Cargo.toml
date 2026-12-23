@@ -77,6 +77,8 @@ nix = { version = "0.31.3", default-features = false, features = ["net"] }
 modsecurity-types = { path = "../modsecurity-types" }
 # The persistent collections and their backends, and the TX variables.
 modsecurity-collections = { path = "../modsecurity-collections" }
+# The variables a transaction holds (REQUEST_METHOD, ARGS, ...).
+modsecurity-variables = { path = "../modsecurity-variables" }
 # The request body processors (multipart, JSON, XML).
 modsecurity-body = { path = "../modsecurity-body" }
 # The operators that only match (@rx, @pm, ...).

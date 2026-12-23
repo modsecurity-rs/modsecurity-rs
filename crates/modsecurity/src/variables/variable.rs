@@ -8,11 +8,11 @@ use crate::collection::Persistent;
 use crate::rule::Rule;
 use crate::transaction::{Transaction, TransactionVariables};
 use crate::variables::computed::Computed;
-use crate::variables::multi::MultiVariable;
-use crate::variables::single::SingleVariable;
 use crate::variables::variable_value::VariableValue;
-use crate::variables::{self, InvalidRegex, VariableName, env, rule, selector_regex, xml};
+use crate::variables::{VariableName, env, rule, xml};
 use modsecurity_native::regex::Regex;
+pub(crate) use modsecurity_variables::Selector;
+use modsecurity_variables::{MultiVariable, SingleVariable};
 use std::sync::Arc;
 
 pub use modsecurity_collections::key_exclusions::{KeyExclusion, KeyExclusions, same_name};
@@ -22,30 +22,6 @@ pub use modsecurity_collections::key_exclusions::{KeyExclusion, KeyExclusions, s
 // ---------------------------------------------------------------------------
 
 type Vars = TransactionVariables;
-
-/// Which entries of a variable with keys are selected: `ARGS`, `ARGS:key`
-/// or `ARGS:/regex/` (and the same for `TX`, the persistent collections
-/// and `RULE`).
-#[derive(Debug)]
-pub(crate) enum Selector {
-    All,
-    Key(String),
-    Regex(Arc<Regex>),
-}
-
-impl Selector {
-    /// The selector a rule wrote, and the name it gives the variable after
-    /// its collection: none, the key, or `regex(<expression>)`.
-    pub(crate) fn new(selector: variables::Selector) -> Result<(Option<String>, Selector), InvalidRegex> {
-        Ok(match selector {
-            variables::Selector::All => (None, Selector::All),
-            variables::Selector::Key(key) => (Some(key.clone()), Selector::Key(key)),
-            variables::Selector::Regex(r) => {
-                (Some(format!("regex({r})")), Selector::Regex(Arc::new(selector_regex(&r)?)))
-            }
-        })
-    }
-}
 
 /// Where the values of a variable come from.
 #[derive(Debug)]
