@@ -100,7 +100,7 @@ fn new_collection(collection: Persistent) -> Box<dyn Collection> {
     }
     #[cfg(not(any(feature = "lmdb", feature = "redb")))]
     {
-        Box::new(crate::collection::backend::in_memory_per_process::InMemoryPerProcess::new())
+        Box::new(crate::collection::backend::in_memory_per_process::InMemoryPerProcess::default())
     }
 }
 
@@ -127,7 +127,7 @@ impl ModSecurity {
         // Computed once per process, here and not by the first transaction.
         crate::utils::server_id::server_id();
         // libxml2 is set up once per process (nothing to do without it).
-        modsecurity_body::xml::init_parser();
+        modsecurity_native::libxml2::init_parser();
         ModSecurity {
             collections: Persistent::ALL.map(new_collection),
             connector: String::new(),

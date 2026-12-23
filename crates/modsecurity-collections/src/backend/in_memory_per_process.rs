@@ -52,10 +52,6 @@ impl Entries {
 }
 
 impl InMemoryPerProcess {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     #[cfg(test)]
     /// The number of entries stored, live or expired.
     fn len(&self) -> usize {
@@ -150,7 +146,7 @@ mod tests {
 
     #[test]
     fn expiry_only_and_empty_values_remain_distinct() {
-        let collection = InMemoryPerProcess::new();
+        let collection = InMemoryPerProcess::default();
         collection.set_expiry(b"key", 100, None).unwrap();
         assert_eq!(collection.get(b"key").unwrap(), None);
         collection.set(b"key", b"", None).unwrap();
@@ -164,7 +160,7 @@ mod tests {
     /// twice its live entries (or the first sweep's size).
     #[test]
     fn expired_keys_nobody_reads_are_swept() {
-        let collection = InMemoryPerProcess::new();
+        let collection = InMemoryPerProcess::default();
         let key = |n: usize| format!("client-{n}::timeout").into_bytes();
         for n in 0..10 * FIRST_SWEEP {
             collection.set(&key(n), b"1", None).unwrap();

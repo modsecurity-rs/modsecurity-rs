@@ -72,7 +72,7 @@ impl Variable {
             Some(key) => format!("{collection}:{key}"),
             None => collection.to_string(),
         };
-        Variable { full_name, collection_len: collection.len(), key_exclusion: KeyExclusions::new(), source }
+        Variable { full_name, collection_len: collection.len(), key_exclusion: KeyExclusions::default(), source }
     }
 
     /// `&var`, named like `var`.
@@ -80,7 +80,7 @@ impl Variable {
         Variable {
             full_name: var.full_name.clone(),
             collection_len: var.collection_len,
-            key_exclusion: KeyExclusions::new(),
+            key_exclusion: KeyExclusions::default(),
             source: Source::Count(Box::new(var)),
         }
     }

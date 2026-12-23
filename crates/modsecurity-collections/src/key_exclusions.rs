@@ -41,10 +41,6 @@ impl KeyExclusion {
 pub struct KeyExclusions(Vec<KeyExclusion>);
 
 impl KeyExclusions {
-    pub fn new() -> Self {
-        KeyExclusions(Vec::new())
-    }
-
     /// Whether the key `a` is excluded.
     pub fn excludes(&self, a: &[u8]) -> bool {
         self.0.iter().any(|z| z.matches(a))
@@ -72,7 +68,7 @@ mod tests {
 
     #[test]
     fn keys_and_regexes_are_case_insensitive() {
-        let mut ke = KeyExclusions::new();
+        let mut ke = KeyExclusions::default();
         assert!(ke.is_empty());
         assert!(!ke.excludes(b"id"));
         ke.push(KeyExclusion::string("Id"));

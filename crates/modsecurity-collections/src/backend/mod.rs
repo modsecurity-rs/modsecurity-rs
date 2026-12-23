@@ -120,8 +120,8 @@ mod contract {
     #[test]
     fn in_memory() {
         use super::in_memory_per_process::InMemoryPerProcess;
-        check(&InMemoryPerProcess::new(), &run_id());
-        check_keyspaces(&InMemoryPerProcess::new(), &InMemoryPerProcess::new(), &run_id());
+        check(&InMemoryPerProcess::default(), &run_id());
+        check_keyspaces(&InMemoryPerProcess::default(), &InMemoryPerProcess::default(), &run_id());
     }
 
     // The multi-process tests, for the backends whose file processes share.

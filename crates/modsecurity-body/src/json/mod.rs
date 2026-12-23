@@ -45,22 +45,13 @@ impl Container {
     }
 }
 
-/// Parses `body`, giving each argument (name, value) to `on_argument` in
-/// document order; `on_argument` returns `false` to stop parsing. Parsing
+/// Parses `body`, giving each argument (name, value, and where the value is in
+/// `body`: its text as written, a string with its quotes and escapes) to
+/// `on_argument` in document order; `on_argument` returns `false` to stop parsing. Parsing
 /// also stops with an error past `max_depth` open containers
 /// (`SecRequestBodyJsonDepthLimit`; 10000 when not set), and when the
 /// names and values of the arguments of `body` exceed their allowance.
 pub fn parse(
-    body: &[u8],
-    max_depth: Option<u32>,
-    mut on_argument: impl FnMut(&[u8], &[u8]) -> bool,
-) -> Result<(), String> {
-    parse_with_spans(body, max_depth, |name, value, _| on_argument(name, value))
-}
-
-/// [`parse`], with where each value is in `body` (its text as written: a
-/// string with its quotes and escapes).
-pub fn parse_with_spans(
     body: &[u8],
     max_depth: Option<u32>,
     on_argument: impl FnMut(&[u8], &[u8], Range<usize>) -> bool,
@@ -215,7 +206,7 @@ mod tests {
     /// names and values, and the result.
     fn arguments(body: &[u8]) -> (usize, usize, Result<(), String>) {
         let (mut count, mut total) = (0, 0);
-        let result = parse(body, None, |name, value| {
+        let result = parse(body, None, |name, value, _| {
             count += 1;
             total += name.len() + value.len();
             true
@@ -235,7 +226,7 @@ mod tests {
     fn arguments_with_where_their_values_are() {
         let body = br#"{"a":{"b":"x\u0041"},"c":[1,null],"d":true}"#;
         let mut got = Vec::new();
-        parse_with_spans(body, None, |name, value, span| {
+        parse(body, None, |name, value, span| {
             got.push((name.to_vec(), value.to_vec(), body[span].to_vec()));
             true
         })

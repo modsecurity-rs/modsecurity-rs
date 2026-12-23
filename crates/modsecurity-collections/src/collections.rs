@@ -190,7 +190,7 @@ mod tests {
     /// application, by the name (in any case), an expression, or all.
     #[test]
     fn a_record_is_read_by_name_or_expression() {
-        let storage = InMemoryPerProcess::new();
+        let storage = InMemoryPerProcess::default();
         let of = |app: &'static [u8], record: &[u8]| {
             let mut collections = Collections::new(|_| &storage, app, None);
             collections.persistent_mut(Persistent::Ip).set_key(record.to_vec());

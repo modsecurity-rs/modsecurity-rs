@@ -212,7 +212,7 @@ impl Builder<'_> {
 
     /// A rule target or a macro variable.
     fn var(&mut self, v: VarRef) -> Res<Variable> {
-        new_variable(v.name, v.selector).or_else(|error| self.fail(&error.to_string()))
+        new_variable(v.name, v.selector).or_else(|error| self.fail(&error))
     }
 
     fn run_time_string(&mut self, pieces: Vec<Piece<'_>>) -> Res<RunTimeString> {

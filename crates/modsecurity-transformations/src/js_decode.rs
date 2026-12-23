@@ -37,20 +37,9 @@ fn escape(s: &[u8]) -> Option<(u8, usize)> {
         let value = s[1..=len].iter().fold(0u32, |acc, &c| acc * 8 + u32::from(c - b'0'));
         return Some((value as u8, 1 + len));
     }
-    // \C. `\u` and `\x` without their hex digits are here too.
-    let byte = match escape {
-        b'a' => 0x07,
-        b'b' => 0x08,
-        b'f' => 0x0c,
-        b'n' => b'\n',
-        b'r' => b'\r',
-        b't' => b'\t',
-        b'v' => 0x0b,
-        // Any other character (`\?`, `\\`, `\'`, `\"`, `\u`, ...) is kept,
-        // without its backslash.
-        &other => other,
-    };
-    Some((byte, 2))
+    // \C. Any other character (`\?`, `\\`, `\'`, `\"`, and `\u` and `\x`
+    // without their hex digits) is kept, without its backslash.
+    Some((crate::escape_seq_decode::control_escape(*escape).unwrap_or(*escape), 2))
 }
 
 /// Transforms `value` in place.

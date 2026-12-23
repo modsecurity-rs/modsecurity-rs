@@ -32,13 +32,6 @@ pub use self::disabled::Xml;
 #[cfg(feature = "libxml2")]
 pub use self::processor::Xml;
 
-/// Initialises libxml2, once per process (see
-/// `modsecurity_native::libxml2::init_parser`); the `ModSecurity`
-/// constructor calls it.
-pub fn init_parser() {
-    modsecurity_native::libxml2::init_parser();
-}
-
 /// `SecParseXmlIntoArgs`: whether the text and the attributes of an XML
 /// body become arguments, and whether the document is still built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

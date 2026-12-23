@@ -30,23 +30,11 @@ use std::sync::Arc;
 
 use modsecurity_native::regex::{Case, Lines, Regex};
 
-/// The regular expression of a `COLLECTION:/regex/` selector does not
-/// compile: the pattern.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidRegex(pub String);
-
-impl std::fmt::Display for InvalidRegex {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Invalid regular expression: {}", self.0)
-    }
-}
-
-impl std::error::Error for InvalidRegex {}
-
 /// Compiles the regex of a `COLLECTION:/regex/` selector: case
-/// insensitive, multi-line.
-pub fn selector_regex(pattern: &str) -> Result<Regex, InvalidRegex> {
-    Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).map_err(|_| InvalidRegex(pattern.to_string()))
+/// insensitive, multi-line. The error says the pattern does not compile.
+fn selector_regex(pattern: &str) -> Result<Regex, String> {
+    Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi)
+        .map_err(|_| format!("Invalid regular expression: {pattern}"))
 }
 
 /// Which entries of a variable with keys are selected: `ARGS`, `ARGS:key`
@@ -62,7 +50,7 @@ pub enum Selector {
 impl Selector {
     /// The selector a rule wrote, and the name it gives the variable after
     /// its collection: none, the key, or `regex(<expression>)`.
-    pub fn new(selector: modsecurity_seclang::Selector) -> Result<(Option<String>, Selector), InvalidRegex> {
+    pub fn new(selector: modsecurity_seclang::Selector) -> Result<(Option<String>, Selector), String> {
         Ok(match selector {
             modsecurity_seclang::Selector::All => (None, Selector::All),
             modsecurity_seclang::Selector::Key(key) => (Some(key.clone()), Selector::Key(key)),

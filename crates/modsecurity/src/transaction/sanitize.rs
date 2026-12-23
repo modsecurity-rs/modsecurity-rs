@@ -324,7 +324,7 @@ impl Transaction<'_> {
                 let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
                 // What was parsed before an error is all the arguments
                 // there are.
-                let _ = json::parse_with_spans(body, max_depth, |name, _, mut at| {
+                let _ = json::parse(body, max_depth, |name, _, mut at| {
                     if sanitize.hides(Place::Argument, name) {
                         if body[at.clone()].starts_with(b"\"") {
                             at = at.start + 1..at.end - 1;

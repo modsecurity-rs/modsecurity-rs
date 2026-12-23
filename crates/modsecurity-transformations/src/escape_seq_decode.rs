@@ -5,11 +5,10 @@ use modsecurity_codec::chars::isodigit;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
 
-/// The byte the escape sequence at the start of `seq` (just after its
-/// backslash) decodes to, and the length of the sequence; `None` when it
-/// is not one.
-fn decode_escape(seq: &[u8]) -> Option<(u8, usize)> {
-    let byte = match *seq.first()? {
+/// The control character of the C escape `\c` (`\n`, `\t`, ...), for the
+/// letters of C's simple escapes.
+pub(crate) fn control_escape(c: u8) -> Option<u8> {
+    Some(match c {
         b'a' => 0x07,
         b'b' => 0x08,
         b'f' => 0x0c,
@@ -17,6 +16,19 @@ fn decode_escape(seq: &[u8]) -> Option<(u8, usize)> {
         b'r' => b'\r',
         b't' => b'\t',
         b'v' => 0x0b,
+        _ => return None,
+    })
+}
+
+/// The byte the escape sequence at the start of `seq` (just after its
+/// backslash) decodes to, and the length of the sequence; `None` when it
+/// is not one.
+fn decode_escape(seq: &[u8]) -> Option<(u8, usize)> {
+    let first = *seq.first()?;
+    if let Some(byte) = control_escape(first) {
+        return Some((byte, 1));
+    }
+    let byte = match first {
         c @ (b'\\' | b'?' | b'\'' | b'"') => c,
         // \xHH
         b'x' | b'X' => return hex::pair(&seq[1..]).map(|byte| (byte, 3)),

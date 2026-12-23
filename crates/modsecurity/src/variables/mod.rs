@@ -18,7 +18,6 @@ pub(crate) use modsecurity_types::{variable_origin, variable_value};
 
 use crate::collection::Persistent;
 pub use modsecurity_seclang::{Selector, VariableName};
-pub use modsecurity_variables::InvalidRegex;
 use modsecurity_variables::table;
 use variable::{Source, Variable};
 
@@ -26,7 +25,7 @@ use variable::{Source, Variable};
 /// `selector` selects. (A variable without keys comes without a selector:
 /// the parser refuses `REQUEST_METHOD:foo`.) The `!` and `&` modifiers are
 /// applied by the caller.
-pub fn new_variable(name: VariableName, selector: Selector) -> Result<Variable, InvalidRegex> {
+pub fn new_variable(name: VariableName, selector: Selector) -> Result<Variable, String> {
     use VariableName as V;
 
     match (name, selector) {
@@ -129,6 +128,6 @@ mod tests {
         let mut rules = RulesBuilder::new();
         rules.load("SecRule ARGS:/^a(b)?$/|!ARGS:/c+/|ENV:/(/|XML:/(/ \"@rx x\" \"id:1,phase:1,pass\"").unwrap();
         let invalid = new_variable(VariableName::Args, Selector::Regex("(".into()));
-        assert_eq!(invalid.unwrap_err(), InvalidRegex("(".into()));
+        assert_eq!(invalid.unwrap_err(), "Invalid regular expression: (");
     }
 }

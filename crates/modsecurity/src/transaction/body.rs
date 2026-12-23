@@ -113,7 +113,7 @@ impl Transaction<'_> {
     fn parse_json_body(&mut self) -> Result<(), String> {
         let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
         self.read_request_body(|t, body| {
-            json::parse(body, max_depth, |key, value| t.add_argument(ArgumentOrigin::Json, key, value, 0))
+            json::parse(body, max_depth, |key, value, _| t.add_argument(ArgumentOrigin::Json, key, value, 0))
         })
     }
 

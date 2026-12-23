@@ -23,7 +23,7 @@ fn bench(c: &mut Criterion) {
         group.throughput(Throughput::Bytes(body.len() as u64));
         group.bench_function(name, |b| {
             b.iter(|| {
-                parse(black_box(body.as_bytes()), None, |name, value| {
+                parse(black_box(body.as_bytes()), None, |name, value, _| {
                     black_box((name, value));
                     true
                 })
