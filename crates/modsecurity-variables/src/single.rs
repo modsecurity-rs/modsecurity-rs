@@ -10,8 +10,6 @@ use modsecurity_types::{VariableOrigin, VariableValue};
 #[derive(Debug, Clone)]
 pub struct SingleVariable {
     name: &'static str,
-    /// Where the value starts in the request.
-    offset: usize,
     /// The name (as the key), the value and where the value comes from;
     /// created when the variable is first set or read. Every transaction
     /// has all of these variables, and a request sets a few of them.
@@ -21,7 +19,7 @@ pub struct SingleVariable {
 impl SingleVariable {
     /// An empty variable; it allocates nothing until it is set or read.
     pub fn new(name: &'static str) -> Self {
-        SingleVariable { name, offset: 0, var: OnceCell::new() }
+        SingleVariable { name, var: OnceCell::new() }
     }
 
     /// The variable's value, created empty if it has none yet.
@@ -39,15 +37,15 @@ impl SingleVariable {
         self.var.get().map_or(b"", VariableValue::value)
     }
 
-    /// Where the current value starts in the request.
+    /// Where the current value starts in the request: the offset of its
+    /// last origin.
     pub fn offset(&self) -> usize {
-        self.offset
+        self.var.get().and_then(|v| v.origin().last()).map_or(0, |o| o.offset)
     }
 
     /// Sets the value to `a`, found at `offset` in `offset_len` bytes of
     /// the request (its origin).
     pub fn set_with_len(&mut self, a: &[u8], offset: usize, offset_len: usize) {
-        self.offset = offset;
         let origin = VariableOrigin { offset, length: offset_len };
         match self.var.get_mut() {
             Some(var) => {
@@ -80,7 +78,6 @@ impl SingleVariable {
     pub fn set_adding_origins(&mut self, a: &[u8], origins: impl IntoIterator<Item = VariableOrigin>) {
         self.var_mut().set_value(a);
         for origin in origins {
-            self.offset = origin.offset;
             self.var_mut().add_origin(origin);
         }
     }

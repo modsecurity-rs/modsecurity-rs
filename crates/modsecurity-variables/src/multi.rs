@@ -104,9 +104,7 @@ impl MultiVariable {
     /// Adds a value under `key`; its origin is the whole value at
     /// `offset`.
     pub fn set(&mut self, key: &[u8], value: &[u8], offset: usize) {
-        let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
-        var.add_origin(VariableOrigin { offset, length: value.len() });
-        self.insert(var);
+        self.set_with_len(key, value, offset, value.len());
     }
 
     /// Appends every value to `values`, in the order they were added (the
