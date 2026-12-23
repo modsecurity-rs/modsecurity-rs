@@ -214,7 +214,7 @@ impl CompiledSpec {
     }
 
     /// The OpenAPI document after dialect rewrites.
-    pub fn document(&self) -> &Value {
+    pub(crate) fn document(&self) -> &Value {
         &self.document
     }
 
@@ -231,7 +231,7 @@ impl CompiledSpec {
     /// counterparts"). A path that two templates match, or one template
     /// more than one way, is [`Miss::Ambiguous`] ("In case of ambiguous
     /// matching, it's up to the tooling to decide which one to use").
-    pub fn find<'s, 'p>(&'s self, method: &str, request_path: &'p str) -> Result<MatchedRoute<'s, 'p>, Miss> {
+    pub(crate) fn find<'s, 'p>(&'s self, method: &str, request_path: &'p str) -> Result<MatchedRoute<'s, 'p>, Miss> {
         let mut unmatched = Unmatched::Path;
         for server in &self.servers {
             let Some(rest) = strip_server(request_path, server) else { continue };

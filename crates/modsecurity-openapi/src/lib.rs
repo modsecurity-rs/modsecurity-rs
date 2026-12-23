@@ -28,7 +28,8 @@ mod xml;
 mod yaml;
 
 pub use error::{ErrorClass, Location, Unmatched, ValidationResult, Violation};
-pub use spec::{CompiledOperation, CompiledSpec};
+use spec::CompiledOperation;
+pub use spec::CompiledSpec;
 
 /// The outcome of looking up a request's operation.
 pub enum Match<'s> {
@@ -47,8 +48,8 @@ pub struct MatchedOperation<'s> {
     pub template: &'s str,
     /// Path parameters captured from the request path, in template order.
     /// A `/` inside a value stays encoded as `%2F`.
-    pub path_params: Vec<(&'s str, String)>,
-    pub operation: &'s CompiledOperation,
+    path_params: Vec<(&'s str, String)>,
+    operation: &'s CompiledOperation,
 }
 
 impl CompiledSpec {
@@ -86,56 +87,6 @@ impl CompiledSpec {
                 "The request path matches more than one path template, or one in more than one way",
             )),
         }
-    }
-
-    /// Check the `Content-Type` and the body against `operation`'s request
-    /// body. `body` is `None` when the request has none.
-    ///
-    /// An operation without a request body refuses a body: OpenAPI does
-    /// not say what it means, and a backend may well read it. (It was
-    /// accepted unchecked.)
-    pub fn validate_body(
-        &self,
-        operation: &CompiledOperation,
-        content_type: Option<&str>,
-        body: Option<&[u8]>,
-    ) -> Vec<Violation> {
-        let mut violations = Vec::new();
-        let has_body = body.is_some_and(|b| !b.is_empty());
-        let Some(req_body) = &operation.request_body else {
-            if has_body {
-                violations.push(Violation::new(
-                    Location::Body,
-                    ErrorClass::ConstraintViolation,
-                    Some("unexpected_body"),
-                    "",
-                    "The request has a body, and its operation declares none",
-                ));
-            }
-            return violations;
-        };
-
-        // A request that carries no body has nothing for Content-Type to
-        // describe, so the header is only demanded when a body is present or
-        // required.
-        if has_body || req_body.required {
-            let expected: Vec<&mime::Mime> = req_body.media_types().collect();
-            content_type::validate_content_type(content_type, &expected, &mut violations);
-        }
-
-        let request_media_type = content_type.and_then(content_type::parse_media_type);
-        // The declared media type that accepts the request's Content-Type.
-        let media = request_media_type.as_ref().and_then(|ct| req_body.find_media_type(ct));
-        if has_body && media.is_none() {
-            // The Content-Type was refused above: the body has no schema
-            // to be validated against, and is not decoded for nothing.
-            return violations;
-        }
-        // A body has a media type by now. Without a body, the kind is not
-        // used: only `required` is checked.
-        let kind = request_media_type.as_ref().map_or(body::BodyKind::Json, content_type::body_kind);
-        body::validate_body(body, req_body.required, media, kind, self.document(), &mut violations);
-        violations
     }
 }
 
@@ -251,10 +202,49 @@ impl MatchedOperation<'_> {
             .collect()
     }
 
-    /// Check the `Content-Type` and the body; see
-    /// [`CompiledSpec::validate_body`].
+    /// Check the `Content-Type` and the body against the operation's
+    /// request body. `body` is `None` when the request has none.
+    ///
+    /// An operation without a request body refuses a body: OpenAPI does
+    /// not say what it means, and a backend may well read it. (It was
+    /// accepted unchecked.)
     pub fn validate_body(&self, content_type: Option<&str>, body: Option<&[u8]>) -> Vec<Violation> {
-        self.spec.validate_body(self.operation, content_type, body)
+        let mut violations = Vec::new();
+        let has_body = body.is_some_and(|b| !b.is_empty());
+        let Some(req_body) = &self.operation.request_body else {
+            if has_body {
+                violations.push(Violation::new(
+                    Location::Body,
+                    ErrorClass::ConstraintViolation,
+                    Some("unexpected_body"),
+                    "",
+                    "The request has a body, and its operation declares none",
+                ));
+            }
+            return violations;
+        };
+
+        // A request that carries no body has nothing for Content-Type to
+        // describe, so the header is only demanded when a body is present or
+        // required.
+        if has_body || req_body.required {
+            let expected: Vec<&mime::Mime> = req_body.media_types().collect();
+            content_type::validate_content_type(content_type, &expected, &mut violations);
+        }
+
+        let request_media_type = content_type.and_then(content_type::parse_media_type);
+        // The declared media type that accepts the request's Content-Type.
+        let media = request_media_type.as_ref().and_then(|ct| req_body.find_media_type(ct));
+        if has_body && media.is_none() {
+            // The Content-Type was refused above: the body has no schema
+            // to be validated against, and is not decoded for nothing.
+            return violations;
+        }
+        // A body has a media type by now. Without a body, the kind is not
+        // used: only `required` is checked.
+        let kind = request_media_type.as_ref().map_or(body::BodyKind::Json, content_type::body_kind);
+        body::validate_body(body, req_body.required, media, kind, self.spec.document(), &mut violations);
+        violations
     }
 }
 
@@ -283,8 +273,8 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
 }
 
-/// Extract cookies from the Cookie headers into name-value pairs, parsed
-/// the same way as the `http.request.cookies` field.
+/// The cookies of the `Cookie` headers, as name-value pairs (RFC 6265,
+/// by the `cookie` crate).
 fn extract_cookies(headers: &[(String, String)]) -> Vec<(String, String)> {
     headers
         .iter()
