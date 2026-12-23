@@ -46,14 +46,16 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
 
 ## Decided against
 
-- **Actions in a crate.** The actions that use only `ActionContext` could
-  move to a crate, as the operators did. What it would take: the macro
-  strings of 11 actions (`RunTimeString`, which resolves engine variables)
-  behind an opaque type the context expands, and the engine enums they
-  use (`Phase`, `Persistent`, `RequestBodyType`, `AuditLogStatus`, ...)
-  in `modsecurity-types`. `setvar` and `exec` (which use
-  `ActionContext::engine()`) stay in the engine regardless. Most actions
-  are a few lines, so the gain is small next to the work.
+- **Actions in a crate.** The actions could move to a crate, as the
+  operators did. What it would take: a context trait with an operation
+  for everything an action does to the transaction and to the rule's
+  message, the macro strings of 11 actions (`RunTimeString`, which
+  resolves engine variables) behind an opaque type the context expands,
+  and the engine enums they use (`Phase`, `Persistent`, `AuditLogStatus`,
+  ...) in `modsecurity-types`. `setvar` and `exec` would stay in the
+  engine regardless. Most actions are a line or two, so the gain is small
+  next to the work: they are one enum and one function of the engine
+  (`src/actions/mod.rs`).
 - **Typed errors everywhere.** Many signatures return `Result<_, String>`
   where no caller looks inside the string: every one is printed as it is
   (the parser's error message, the C API's error string), and the

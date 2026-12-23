@@ -85,7 +85,6 @@ fn configure(rules: &mut RulesBuilder, lines: &[String]) -> (Option<BodyProcesso
 /// Emulates the `SecRule XML...` rules of a test: XPath targets (with
 /// the rule's `xmlns` actions) and the validation operators.
 fn xml_rules(t: &mut Transaction<'_>, lines: &[String]) {
-    use crate::actions::xmlns::XmlNs;
     use crate::operators::operator::Operator;
 
     for l in lines {
@@ -96,12 +95,12 @@ fn xml_rules(t: &mut Transaction<'_>, lines: &[String]) {
         let quoted: Vec<&str> = l.split('"').collect();
         let op = quoted.get(1).copied().unwrap_or("");
         let actions = quoted.get(3).copied().unwrap_or("");
-        let mut acts: Vec<crate::actions::rule_action::RuleAction> = Vec::new();
+        let mut acts: Vec<crate::actions::RuleAction> = Vec::new();
         for a in actions.split(',') {
             if let Some(payload) = a.strip_prefix("xmlns:") {
                 let (prefix, uri) = payload.split_once('=').unwrap();
-                let x = XmlNs { prefix: prefix.to_string(), uri: uri.trim_matches('\'').to_string() };
-                acts.push(crate::actions::rule_action::RuleAction::from(x));
+                let uri = uri.trim_matches('\'').to_string();
+                acts.push(crate::actions::RuleAction::XmlNs { prefix: prefix.to_string(), uri });
             }
         }
         let rule = crate::test_support::rule(acts);

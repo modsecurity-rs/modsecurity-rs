@@ -123,7 +123,7 @@ Decided by the owner on 2026-12-16 (operators), each to be its own commit with a
 Each changes what is refused, what a rule sees, a load or the C API.
 
 - **E2 / TX-1 / RS-3** Merge precedence: settings, `SecDefaultAction`, debug log: `to` wins; audit log, `SecUnicodeMapFile`: `from` wins (an nginx `location` cannot change its `http` block's audit log); mime types are a union (`crates/modsecurity/src/rules_set/properties.rs:314-347`, `crates/modsecurity/src/audit_log/mod.rs:390-421`).
-- **E3** `ctl:requestBodyProcessor=URLENCODED` does not undo a JSON or XML a rule chose (`crates/modsecurity/src/actions/context.rs:201-209`). Proposed: the last one wins.
+- **E3** `ctl:requestBodyProcessor=URLENCODED` does not undo a JSON or XML a rule chose (`Transaction::set_request_body_processor`, `crates/modsecurity/src/transaction/ctl.rs`). Proposed: the last one wins.
 - **BODY-1 / TX-3** Multipart fields skip `SecArgumentsLimit` and `ARGS_COMBINED_SIZE`: CRS 920390 cannot fire on multipart.
 - **BODY-10** (`PLAN.md`) `chomp` keeps a header value that is only a line break.
 - **K2 1.3** A broken multipart body gives no parts, not the ones read so far.

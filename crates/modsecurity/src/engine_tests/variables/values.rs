@@ -161,8 +161,7 @@ fn rule_variable_walks_the_chain() {
     let metadata = Metadata { rev: "3".to_string(), ..Default::default() };
     let actions = RuleActions { id: Some(10), metadata, ..Default::default() };
     let mut parent = Rule::new(actions, "f", 1, RuleKind::SecAction);
-    let sev = crate::actions::severity::Severity(2);
-    let actions = vec![crate::actions::rule_action::RuleAction::Severity(sev)];
+    let actions = vec![crate::actions::RuleAction::Severity(2)];
     let child = Rule::new(RuleActions { actions, ..Default::default() }, "f", 2, RuleKind::SecAction);
     parent.chain_to(child);
     let child = parent.next_in_chain().unwrap();

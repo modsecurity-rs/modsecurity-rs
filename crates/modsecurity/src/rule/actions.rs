@@ -11,11 +11,8 @@
 
 use std::sync::Arc;
 
-use crate::actions::log_data::LogData;
-use crate::actions::msg::Msg;
-use crate::actions::rule_action::RuleAction;
-use crate::actions::severity::Severity;
-use crate::actions::tag::Tag;
+use crate::actions::RuleAction;
+use crate::run_time_string::RunTimeString;
 
 /// The run time actions of a rule, in the order they run (see [`stage`]).
 #[derive(Debug, Default)]
@@ -38,7 +35,7 @@ pub(crate) enum Stage {
 /// The stage of `a`.
 pub(crate) fn stage(a: &RuleAction) -> Stage {
     match a {
-        RuleAction::InitCol(_) | RuleAction::SetIdentifier(_) => Stage::Record,
+        RuleAction::InitCol(..) | RuleAction::SetIdentifier(..) => Stage::Record,
         RuleAction::SetVar(_) => Stage::SetVar,
         RuleAction::Tag(_) => Stage::Tag,
         RuleAction::Severity(_) => Stage::Severity,
@@ -66,28 +63,28 @@ impl Actions {
         &self.0
     }
 
-    pub fn tags(&self) -> impl Iterator<Item = &Tag> {
+    pub fn tags(&self) -> impl Iterator<Item = &RunTimeString> {
         self.0.iter().filter_map(|a| match &**a {
             RuleAction::Tag(tag) => Some(tag),
             _ => None,
         })
     }
 
-    pub fn severity(&self) -> Option<&Severity> {
+    pub fn severity(&self) -> Option<u8> {
         self.0.iter().find_map(|a| match &**a {
-            RuleAction::Severity(s) => Some(s),
+            RuleAction::Severity(severity) => Some(*severity),
             _ => None,
         })
     }
 
-    pub fn log_data(&self) -> Option<&LogData> {
+    pub fn log_data(&self) -> Option<&RunTimeString> {
         self.0.iter().find_map(|a| match &**a {
             RuleAction::LogData(l) => Some(l),
             _ => None,
         })
     }
 
-    pub fn msg(&self) -> Option<&Msg> {
+    pub fn msg(&self) -> Option<&RunTimeString> {
         self.0.iter().find_map(|a| match &**a {
             RuleAction::Msg(m) => Some(m),
             _ => None,
@@ -130,7 +127,7 @@ mod tests {
         let actions = rule.actions();
         assert_eq!(actions.all().len(), 3);
         assert_eq!(rule.severity(), Some(5));
-        assert_eq!(*actions.msg().unwrap().string.text(), *b"second");
+        assert_eq!(*actions.msg().unwrap().text(), *b"second");
         assert_eq!(actions.disruptive().unwrap().name(), "pass");
     }
 }

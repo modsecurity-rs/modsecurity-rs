@@ -2,7 +2,7 @@
 //! memory, rule sets that write to one, and rules and variables built in
 //! code.
 
-pub use crate::actions::rule_action::RuleAction;
+pub use crate::actions::RuleAction;
 use crate::debug_log::Logger;
 use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::{Rules, RulesBuilder};

@@ -12,34 +12,9 @@
 
 use std::sync::Arc;
 
-use crate::actions::block::Block;
-use crate::actions::capture::Capture;
-use crate::actions::ctl::Ctl;
-use crate::actions::disruptive::allow::Allow;
-use crate::actions::disruptive::challenge::Challenge;
-use crate::actions::disruptive::deny::Deny;
-use crate::actions::disruptive::drop::Drop;
-use crate::actions::disruptive::pass::Pass;
-use crate::actions::disruptive::redirect::Redirect;
-use crate::actions::exec::Exec;
-use crate::actions::expire_var::ExpireVar;
-use crate::actions::init_col::InitCol;
-use crate::actions::log_data::LogData;
-use crate::actions::logging::Logging;
-use crate::actions::msg::Msg;
-use crate::actions::multi_match::MultiMatch;
-use crate::actions::rule_action::RuleAction;
-use crate::actions::sanitize::Sanitize;
-use crate::actions::set_env::SetEnv;
-use crate::actions::set_identifier::{Identifier, SetIdentifier};
 use crate::actions::set_var::{Destination, SetVar, SetVarOperation};
-use crate::actions::severity::Severity;
-use crate::actions::skip::Skip;
-use crate::actions::skip_after::SkipAfter;
-use crate::actions::status::Status;
-use crate::actions::tag::Tag;
 use crate::actions::transformation::Transformation;
-use crate::actions::xmlns::XmlNs;
+use crate::actions::{Identifier, Logging, RuleAction, sanitize::Sanitize};
 use crate::audit_log::AuditLogStatus;
 use crate::collection::Persistent;
 use crate::lua::Lua;
@@ -295,40 +270,44 @@ impl Builder<'_> {
                 to.transformations.push(transformation);
             }
 
-            ActionKind::Allow(allow) => to.add(Allow(allow)),
-            ActionKind::Block => to.add(Block),
-            ActionKind::Challenge(level) => to.add(Challenge(level)),
-            ActionKind::Deny => to.add(Deny),
-            ActionKind::Drop => to.add(Drop),
-            ActionKind::Pass => to.add(Pass),
-            ActionKind::Redirect(url) => to.add(Redirect::new(self.run_time_string(url)?)),
-            ActionKind::Status(status) => to.add(Status(status)),
+            ActionKind::Allow(allow) => to.add(RuleAction::Allow(allow)),
+            ActionKind::Block => to.add(RuleAction::Block),
+            ActionKind::Challenge(level) => to.add(RuleAction::Challenge(level)),
+            ActionKind::Deny => to.add(RuleAction::Deny),
+            ActionKind::Drop => to.add(RuleAction::Drop),
+            ActionKind::Pass => to.add(RuleAction::Pass),
+            ActionKind::Redirect(url) => to.add(RuleAction::Redirect(self.run_time_string(url)?)),
+            ActionKind::Status(status) => to.add(RuleAction::Status(status)),
 
-            ActionKind::AuditLog => to.add(Logging::AuditLog),
-            ActionKind::NoAuditLog => to.add(Logging::NoAuditLog),
-            ActionKind::Log => to.add(Logging::Log),
-            ActionKind::NoLog => to.add(Logging::NoLog),
-            ActionKind::LogData(data) => to.add(LogData::new(self.run_time_string(data)?)),
-            ActionKind::Msg(msg) => to.add(Msg::new(self.run_time_string(msg)?)),
-            ActionKind::Severity(severity) => to.add(Severity(severity)),
-            ActionKind::Tag(tag) => to.add(Tag::new(self.run_time_string(tag)?)),
-            ActionKind::SanitizeArg(name) => to.add(Sanitize::argument(&name)),
-            ActionKind::SanitizeRequestHeader(name) => to.add(Sanitize::request_header(&name)),
-            ActionKind::SanitizeResponseHeader(name) => to.add(Sanitize::response_header(&name)),
-            ActionKind::SanitizeMatched => to.add(Sanitize::matched()),
+            ActionKind::AuditLog => to.add(RuleAction::Logging(Logging::AuditLog)),
+            ActionKind::NoAuditLog => to.add(RuleAction::Logging(Logging::NoAuditLog)),
+            ActionKind::Log => to.add(RuleAction::Logging(Logging::Log)),
+            ActionKind::NoLog => to.add(RuleAction::Logging(Logging::NoLog)),
+            ActionKind::LogData(data) => to.add(RuleAction::LogData(self.run_time_string(data)?)),
+            ActionKind::Msg(msg) => to.add(RuleAction::Msg(self.run_time_string(msg)?)),
+            ActionKind::Severity(severity) => to.add(RuleAction::Severity(severity)),
+            ActionKind::Tag(tag) => to.add(RuleAction::Tag(self.run_time_string(tag)?)),
+            ActionKind::SanitizeArg(name) => to.add(RuleAction::Sanitize(Sanitize::argument(&name))),
+            ActionKind::SanitizeRequestHeader(name) => to.add(RuleAction::Sanitize(Sanitize::request_header(&name))),
+            ActionKind::SanitizeResponseHeader(name) => to.add(RuleAction::Sanitize(Sanitize::response_header(&name))),
+            ActionKind::SanitizeMatched => to.add(RuleAction::Sanitize(Sanitize::matched())),
             ActionKind::SanitizeMatchedBytes { keep_start, keep_end } => {
-                to.add(Sanitize::matched_bytes(keep_start, keep_end))
+                to.add(RuleAction::Sanitize(Sanitize::matched_bytes(keep_start, keep_end)))
             }
 
-            ActionKind::Capture => to.add(Capture),
-            ActionKind::ExpireVar(expiry) => to.add(ExpireVar::new(self.run_time_string(expiry)?)),
+            ActionKind::Capture => to.add(RuleAction::Capture),
+            ActionKind::ExpireVar(expiry) => to.add(RuleAction::ExpireVar(self.run_time_string(expiry)?)),
             ActionKind::InitCol { collection, key } => {
-                to.add(InitCol::new(persistent(collection), self.run_time_string(key)?))
+                to.add(RuleAction::InitCol(persistent(collection), self.run_time_string(key)?))
             }
-            ActionKind::SetEnv(assignment) => to.add(SetEnv::new(self.run_time_string(assignment)?)),
-            ActionKind::SetRsc(key) => to.add(SetIdentifier::new(Identifier::Resource, self.run_time_string(key)?)),
-            ActionKind::SetSid(key) => to.add(SetIdentifier::new(Identifier::Session, self.run_time_string(key)?)),
-            ActionKind::SetUid(key) => to.add(SetIdentifier::new(Identifier::User, self.run_time_string(key)?)),
+            ActionKind::SetEnv(assignment) => to.add(RuleAction::SetEnv(self.run_time_string(assignment)?)),
+            ActionKind::SetRsc(key) => {
+                to.add(RuleAction::SetIdentifier(Identifier::Resource, self.run_time_string(key)?))
+            }
+            ActionKind::SetSid(key) => {
+                to.add(RuleAction::SetIdentifier(Identifier::Session, self.run_time_string(key)?))
+            }
+            ActionKind::SetUid(key) => to.add(RuleAction::SetIdentifier(Identifier::User, self.run_time_string(key)?)),
             ActionKind::SetVar { collection, key, change } => {
                 let destination = match collection {
                     values::Collection::Tx => Destination::Tx,
@@ -342,7 +321,7 @@ impl Builder<'_> {
                     syntax::SetVar::One => SetVarOperation::SetToOne,
                     syntax::SetVar::Unset => SetVarOperation::Unset,
                 };
-                to.add(SetVar::new(destination, key, operation))
+                to.add(RuleAction::SetVar(SetVar::new(destination, key, operation)))
             }
 
             ActionKind::Ctl(change) => {
@@ -351,13 +330,13 @@ impl Builder<'_> {
                 if matches!(&change, syntax::Ctl::AuditEngine(status) if *status != AuditLogStatus::Off) {
                     self.driver.rules.properties.audit_log.set_ctl_audit_engine_active();
                 }
-                to.add(Ctl(change))
+                to.add(RuleAction::Ctl(change))
             }
-            ActionKind::Exec(script) => to.add(self.check(Exec::new(&script))?),
-            ActionKind::MultiMatch => to.add(MultiMatch),
-            ActionKind::Skip(rules) => to.add(Skip(rules)),
-            ActionKind::SkipAfter(marker) => to.add(SkipAfter::new(&marker)),
-            ActionKind::XmlNs { prefix, uri } => to.add(XmlNs { prefix, uri }),
+            ActionKind::Exec(script) => to.add(self.check(RuleAction::exec(&script))?),
+            ActionKind::MultiMatch => to.add(RuleAction::MultiMatch),
+            ActionKind::Skip(rules) => to.add(RuleAction::Skip(rules)),
+            ActionKind::SkipAfter(marker) => to.add(RuleAction::SkipAfter(marker.into())),
+            ActionKind::XmlNs { prefix, uri } => to.add(RuleAction::XmlNs { prefix, uri }),
         }
         Ok(())
     }
@@ -384,7 +363,7 @@ impl Builder<'_> {
             return self.fail("The transformation none is not suitable to be part of the SecDefaultActions");
         }
         // `block` stands for the action given here.
-        if !actions.iter().any(|a| a.is_disruptive() && !matches!(a, RuleAction::Block(_))) {
+        if !actions.iter().any(|a| a.is_disruptive() && !matches!(a, RuleAction::Block)) {
             return self.fail("SecDefaultAction must specify a disruptive action.");
         }
         let phase = phase.unwrap_or(Phase::RequestHeaders);

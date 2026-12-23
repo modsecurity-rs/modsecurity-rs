@@ -3,12 +3,13 @@
 
 use std::ops::RangeInclusive;
 
-use super::Transaction;
+use super::{BodyProcessor, Transaction};
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::rule::{Id, Rule};
 use crate::rules_set::Rules;
-use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine};
+use crate::rules_set::properties::{ParseXmlIntoArgs, RuleEngine, parse_xml_into_args};
 use modsecurity_collections::key_exclusions::same_name;
+use modsecurity_seclang::{Ctl, values};
 
 /// The settings rules changed for this transaction with `ctl:` (`None`:
 /// the rule set's value applies), and the removals they asked for.
@@ -80,5 +81,45 @@ impl CtlOverrides {
                 .rule_remove_target_by_tag
                 .iter()
                 .any(|(tag, target)| same_name(target.as_bytes(), name) && rule.has_expanded_tag(tag, t))
+    }
+}
+
+impl Transaction<'_> {
+    /// Makes the `change` of a `ctl:` action, for the rest of the
+    /// transaction.
+    pub(crate) fn change(&mut self, change: &Ctl) {
+        let ctl = &mut self.ctl;
+        match change {
+            Ctl::RuleEngine(state) => ctl.rule_engine = Some(*state),
+            Ctl::AuditEngine(status) => ctl.audit_engine = Some(*status),
+            Ctl::AuditLogParts(change, parts) => ctl.audit_log_modifier.push((*change, *parts)),
+            Ctl::ParseXmlIntoArgs(value) => ctl.parse_xml_into_args = Some(parse_xml_into_args(*value)),
+            Ctl::RequestBodyAccess(access) => ctl.request_body_access = Some(*access),
+            Ctl::RequestBodyProcessor(processor) => self.set_request_body_processor(*processor),
+            Ctl::ForceRequestBodyVariable => {}
+            Ctl::RemoveById(ids) => ctl.rule_remove_by_id.extend_from_slice(ids),
+            Ctl::RemoveByTag(tag) => ctl.rule_remove_by_tag.push(tag.clone()),
+            Ctl::RemoveTargetById(id, target) => ctl.rule_remove_target_by_id.push((*id, target.clone())),
+            Ctl::RemoveTargetByTag(tag, target) => {
+                ctl.rule_remove_target_by_tag.push((tag.clone(), target.clone()));
+            }
+            Ctl::RemoveScoreById(ids) => ctl.score_remove_by_id.extend_from_slice(ids),
+        }
+    }
+
+    /// `ctl:requestBodyProcessor`: the processor, and `REQBODY_PROCESSOR`
+    /// set to its name. JSON and XML are chosen over what the
+    /// `Content-Type` says; `URLENCODED` only replaces what it says, so it
+    /// does not undo a JSON or XML chosen before (as in C++).
+    fn set_request_body_processor(&mut self, processor: values::BodyProcessor) {
+        let body = &mut self.body;
+        let (processor, choice) = match processor {
+            values::BodyProcessor::Json => (BodyProcessor::Json, &mut body.chosen),
+            values::BodyProcessor::Xml => (BodyProcessor::Xml, &mut body.chosen),
+            values::BodyProcessor::UrlEncoded => (BodyProcessor::UrlEncoded, &mut body.from_content_type),
+        };
+        *choice = Some(processor);
+        let offset = self.vars.offset;
+        self.vars.reqbody_processor.set(processor.name().as_bytes(), offset);
     }
 }

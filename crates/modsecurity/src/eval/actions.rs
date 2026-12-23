@@ -4,16 +4,11 @@
 use std::sync::Arc;
 
 use super::rule::RuleRun;
-use crate::actions::context::ActionContext;
-use crate::actions::rule_action::RuleAction;
+use crate::actions::{self, RuleAction};
 use crate::rule::{Stage, stage};
 use crate::rules_set::properties::RuleEngine;
 
 impl<'a> RuleRun<'_, 'a> {
-    fn context(&mut self) -> ActionContext<'_, 'a, 'a> {
-        ActionContext::new(self.t, self.rule, self.rm)
-    }
-
     /// Runs the actions of a match of the rule, whatever becomes of its
     /// chain. The `setvar`s that set a score do not run when the chain's
     /// scores are removed (`SecRemoveScoreById`, `...ByTag`,
@@ -37,7 +32,7 @@ impl<'a> RuleRun<'_, 'a> {
             if stage(a) < Stage::Tag {
                 crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
             }
-            a.evaluate(&mut self.context());
+            a.run(self.t, self.rule, self.rm);
         }
     }
 
@@ -59,7 +54,7 @@ impl<'a> RuleRun<'_, 'a> {
     fn run_action(&mut self, a: &'a Arc<RuleAction>) {
         // `block` is the disruptive action of SecDefaultAction.
         let stands_for = match **a {
-            RuleAction::Block(_) => &self.link.actions.block[..],
+            RuleAction::Block => &self.link.actions.block[..],
             _ => std::slice::from_ref(a),
         };
         if a.is_disruptive_or_block() {
@@ -73,14 +68,14 @@ impl<'a> RuleRun<'_, 'a> {
                 // A challenge that would let the request through keeps the
                 // rule from being logged, as when it runs.
                 for a in stands_for {
-                    if let RuleAction::Challenge(c) = &**a {
-                        self.context().challenge_not_run(c.0);
+                    if let RuleAction::Challenge(level) = **a {
+                        actions::challenge_not_run(level, self.t, self.rm);
                     }
                 }
                 return;
             }
             crate::ms_dbg!(self.t, 4, "Running (disruptive)     action: {}.", a.name());
-            if matches!(**a, RuleAction::Block(_)) {
+            if matches!(**a, RuleAction::Block) {
                 crate::ms_dbg!(self.t, 8, "Marking request as disruptive.");
             }
         } else {
@@ -91,7 +86,7 @@ impl<'a> RuleRun<'_, 'a> {
             }
         }
         for a in stands_for {
-            a.evaluate(&mut self.context());
+            a.run(self.t, self.rule, self.rm);
         }
     }
 }

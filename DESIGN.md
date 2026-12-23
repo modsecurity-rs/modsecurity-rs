@@ -211,14 +211,15 @@ including in `SecDefaultAction` (`PhaseDefaults`) and
 two directives accept them, and making them properties would refuse
 configurations that load today.
 
-**Actions are a closed enum on a narrow context.** `RuleAction` has one
-variant per action type, made by a macro with the dispatch as a `match`;
-`ctl:` is one `Ctl` action whose option is parsed once into a `Change`.
-An action's value is read once, in `actions::seclang::build`. Actions see
-an `ActionContext` with typed operations, not the transaction; only
-`setvar` and `exec` reach the transaction, through
-`ActionContext::engine()`. `rule::Actions` keeps a rule's run-time
-actions in the order they run.
+**Actions are one enum and one function.** `RuleAction` has a variant
+per action with its value, and `RuleAction::run` is what each does to the
+transaction and to the rule's message; the three with more to them
+(`setvar`, `expirevar`, the `sanitize*` ones) have a module. An action is
+not a type of its own behind a trait, and it does not reach the
+transaction through a context of typed operations: that was the shape for
+moving the actions to a crate, which was decided against (`PLAN.md`), and
+it cost a file per action for what is a line or two. `rule::Actions`
+keeps a rule's run-time actions in the order they run.
 
 **A rule id is a `u64`, and it may be absent.** `rule::Id` is `u64`;
 `rule::id::parse` and `parse_list` are the one way ids are read. Chained

@@ -1,15 +1,8 @@
 //! `expirevar:collection.variable=seconds` — sets the expiry of a variable
 //! of a persistent collection.
 
-use crate::actions::action::Action;
-use crate::actions::context::ActionContext;
 use crate::collection::Persistent;
-use crate::run_time_string::RunTimeString;
-
-#[derive(Debug)]
-pub struct ExpireVar {
-    string: RunTimeString,
-}
+use crate::transaction::Transaction;
 
 /// What an `expirevar` expression says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,51 +52,34 @@ impl Expiry {
     }
 }
 
-impl ExpireVar {
-    pub fn new(string: RunTimeString) -> Self {
-        ExpireVar { string }
-    }
-}
-
-impl Action for ExpireVar {
-    fn name(&self) -> &'static str {
-        "expirevar"
-    }
-
-    fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        let expiry = Expiry::parse(&cx.expand(&self.string));
-        let (variable, seconds) = match &expiry {
-            Expiry::NonNumeric => {
-                crate::ms_dbg!(cx, 5, "Non-numeric expiry seconds found in expirevar expression.");
-                return;
-            }
-            Expiry::NoCollection => {
-                crate::ms_dbg!(cx, 5, "No collection found in expirevar expression.");
-                return;
-            }
-            Expiry::InvalidCollection { variable, seconds } => {
-                crate::ms_dbg!(
-                    cx,
-                    5,
-                    "Invalid collection found in expirevar expression: collection must be `ip', `global', `resource', `user' or `session'"
-                );
-                (variable, *seconds)
-            }
-            Expiry::Valid { collection, variable, seconds } => {
-                cx.expire(*collection, variable, *seconds);
-                (variable, *seconds)
-            }
-        };
-
-        // Logged even for an invalid collection.
-        crate::ms_dbg!(
-            cx,
-            9,
-            "Setting variable `{}' to expire in {} seconds.",
-            String::from_utf8_lossy(variable),
-            seconds
-        );
-    }
+/// Runs an `expirevar` whose expression, with its macros expanded, is
+/// `expression`.
+pub(crate) fn run(expression: &[u8], t: &mut Transaction<'_>) {
+    let expiry = Expiry::parse(expression);
+    let (variable, seconds) = match &expiry {
+        Expiry::NonNumeric => {
+            crate::ms_dbg!(t, 5, "Non-numeric expiry seconds found in expirevar expression.");
+            return;
+        }
+        Expiry::NoCollection => {
+            crate::ms_dbg!(t, 5, "No collection found in expirevar expression.");
+            return;
+        }
+        Expiry::InvalidCollection { variable, seconds } => {
+            crate::ms_dbg!(
+                t,
+                5,
+                "Invalid collection found in expirevar expression: collection must be `ip', `global', `resource', `user' or `session'"
+            );
+            (variable, *seconds)
+        }
+        Expiry::Valid { collection, variable, seconds } => {
+            t.stored(t.collections.persistent(*collection).set_expiry(variable, *seconds));
+            (variable, *seconds)
+        }
+    };
+    // Logged even for an invalid collection.
+    crate::ms_dbg!(t, 9, "Setting variable `{}' to expire in {} seconds.", String::from_utf8_lossy(variable), seconds);
 }
 
 #[cfg(test)]

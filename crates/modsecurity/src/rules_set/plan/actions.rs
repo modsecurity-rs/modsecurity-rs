@@ -5,7 +5,7 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use crate::actions::rule_action::RuleAction;
+use crate::actions::RuleAction;
 use crate::rule::{Rule, Stage, stage};
 use crate::rules_set::RulesBuilder;
 
@@ -50,7 +50,7 @@ impl MatchActions {
             .cloned()
             .partition(|a| a.is_disruptive());
         // A `block` there does nothing for a rule that has none.
-        defaults.retain(|a| rule.has_block() || !matches!(**a, RuleAction::Block(_)));
+        defaults.retain(|a| rule.has_block() || !matches!(**a, RuleAction::Block));
         let mut own = rule.actions().all().to_vec();
         own.retain(|a| !updates.iter().any(|update| replaces(update, a)));
 

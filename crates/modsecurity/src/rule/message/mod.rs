@@ -13,7 +13,7 @@
 //! id) is taken from the transaction.
 //!
 //! While its rule is evaluated the message is also where the actions
-//! write (`ActionContext`); it borrows the rule, which outlives every
+//! write (`RuleAction::run`); it borrows the rule, which outlives every
 //! transaction.
 
 mod json;
@@ -166,8 +166,8 @@ impl<'r> RuleMessage<'r> {
         summary.is_disruptive = self.is_disruptive;
         summary.severity = self.severity;
         summary.message = format!("Further matches of this rule are not logged ({limit} messages per rule).").into();
-        let fixed = self.rule.actions.tags().filter(|tag| !tag.string.contains_macro());
-        summary.tags = fixed.map(|tag| tag.string.text().into_owned()).collect();
+        let fixed = self.rule.actions.tags().filter(|tag| !tag.contains_macro());
+        summary.tags = fixed.map(|tag| tag.text().into_owned()).collect();
         summary
     }
 

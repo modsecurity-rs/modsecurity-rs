@@ -1,7 +1,6 @@
 //! XML bodies.
 
-use crate::actions::rule_action::RuleAction;
-use crate::actions::xmlns::XmlNs;
+use crate::actions::RuleAction;
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
 use crate::operators::operator::Operator;
@@ -21,8 +20,7 @@ fn xml<'a>(ms: &'a ModSecurity, rules: &'a crate::rules_set::Rules, body: &[u8])
 fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<String> {
     let mut actions: Vec<RuleAction> = Vec::new();
     if let Some((scope, href)) = ns {
-        let x = XmlNs { prefix: scope.to_string(), uri: href.to_string() };
-        actions.push(RuleAction::from(x));
+        actions.push(RuleAction::XmlNs { prefix: scope.to_string(), uri: href.to_string() });
     }
     let rule = crate::test_support::rule(actions);
     let v = variable("XML", Selector::Key(expr.to_string()));

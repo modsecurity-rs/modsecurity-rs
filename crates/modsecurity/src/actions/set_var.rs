@@ -4,9 +4,8 @@
 
 use std::borrow::Cow;
 
-use crate::actions::action::Action;
-use crate::actions::context::ActionContext;
 use crate::collection::Persistent;
+use crate::rule::Rule;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use modsecurity_codec::cnum::atoll;
@@ -93,16 +92,9 @@ impl SetVar {
     pub(crate) fn key(&self) -> &RunTimeString {
         &self.key
     }
-}
 
-impl Action for SetVar {
-    fn name(&self) -> &'static str {
-        "setvar"
-    }
-
-    fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        // Part of the engine: resolves and writes any variable.
-        let (t, rule) = cx.engine();
+    /// Runs it for `rule`, which matched in `t`.
+    pub(crate) fn run(&self, t: &mut Transaction<'_>, rule: &Rule) {
         let key = self.key.expand_in_rule(t, rule);
         let value = match &self.operation {
             SetVarOperation::Set(value) => value.expand_in_rule(t, rule),
@@ -121,9 +113,7 @@ impl Action for SetVar {
         self.log_saved(t, &key, &value);
         self.destination.store(t, &key, &value);
     }
-}
 
-impl SetVar {
     /// Sets the variable to what `change` makes of its value, which counts
     /// as the integer it starts with, 0 when it starts with none.
     fn update(&self, t: &mut Transaction<'_>, key: &[u8], change: impl Fn(i64) -> i64) {

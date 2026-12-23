@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::actions::rule_action::RuleAction;
+use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::audit_log::AuditLog;
 use crate::debug_log::{DebugLog, Logger};

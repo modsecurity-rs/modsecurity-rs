@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use crate::actions::rule_action::RuleAction;
+use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::rule::Id;
 use crate::variables::variable::{Targets, Variable};
@@ -248,7 +248,7 @@ mod tests {
                 .added_actions(Some(1))
                 .iter()
                 .filter_map(|a| match &**a {
-                    RuleAction::Tag(tag) => Some(String::from_utf8_lossy(&tag.string.text()).into_owned()),
+                    RuleAction::Tag(tag) => Some(String::from_utf8_lossy(&tag.text()).into_owned()),
                     _ => None,
                 })
                 .collect();

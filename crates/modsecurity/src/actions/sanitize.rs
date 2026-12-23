@@ -17,9 +17,7 @@
 //!
 //! The messages of the rules the logs write hide the same values.
 
-use crate::actions::action::Action;
-use crate::actions::context::ActionContext;
-use crate::transaction::{Extent, Place};
+use crate::transaction::{Extent, Place, Transaction};
 
 /// What a `sanitize*` action hides.
 #[derive(Debug)]
@@ -76,49 +74,54 @@ impl Sanitize {
     }
 }
 
-impl Action for Sanitize {
-    fn name(&self) -> &'static str {
+impl Sanitize {
+    /// The name of the action.
+    pub(crate) fn name(&self) -> &'static str {
         self.name
     }
 
-    fn evaluate(&self, cx: &mut ActionContext<'_, '_, '_>) {
-        match &self.hides {
-            Hides::Named(place, name) => hide(cx, *place, name, Extent::Whole),
-            Hides::Matched | Hides::MatchedBytes { .. } => {
-                for (key, value) in cx.matched_variables() {
-                    let (collection, name) = key.split_at(key.iter().position(|&c| c == b':').unwrap_or(key.len()));
-                    let name = name.get(1..).unwrap_or_default();
-                    let Some(place) = Place::of_collection(collection) else {
-                        crate::ms_dbg!(
-                            cx,
-                            4,
-                            "{}: the audit log cannot hide {}",
-                            self.name(),
-                            String::from_utf8_lossy(&key)
-                        );
-                        continue;
-                    };
-                    let Hides::MatchedBytes { keep_start, keep_end } = self.hides else {
-                        hide(cx, place, name, Extent::Whole);
-                        cx.hide_in_messages(&value);
-                        continue;
-                    };
-                    let matched = cx.matched_bytes(&key);
-                    if matched.is_empty() {
-                        // The operator did not say what it matched.
-                        hide(cx, place, name, Extent::Whole);
-                        cx.hide_in_messages(&value);
-                    }
-                    for bytes in matched {
-                        hide(cx, place, name, Extent::Bytes { bytes, keep_start, keep_end });
-                    }
-                }
+    /// Runs it for a rule that matched in `t`.
+    pub(crate) fn run(&self, t: &mut Transaction<'_>) {
+        let Hides::Named(place, name) = &self.hides else {
+            return self.hide_matched(t);
+        };
+        hide(t, *place, name, Extent::Whole);
+    }
+
+    /// Hides the variables the rule (with the rules of its chain) matched,
+    /// as `MATCHED_VARS` has them: the variable (`ARGS:a`) and its value
+    /// after the transformations.
+    fn hide_matched(&self, t: &mut Transaction<'_>) {
+        let matched: Vec<_> = t.vars.matches.iter().map(|(name, value, _)| (name.to_vec(), value.to_vec())).collect();
+        for (key, value) in matched {
+            let (collection, name) = key.split_at(key.iter().position(|&c| c == b':').unwrap_or(key.len()));
+            let name = name.get(1..).unwrap_or_default();
+            let Some(place) = Place::of_collection(collection) else {
+                crate::ms_dbg!(t, 4, "{}: the audit log cannot hide {}", self.name, String::from_utf8_lossy(&key));
+                continue;
+            };
+            let Hides::MatchedBytes { keep_start, keep_end } = self.hides else {
+                hide(t, place, name, Extent::Whole);
+                t.outcome.sanitize.hide_in_messages(&value);
+                continue;
+            };
+            // What the operators of the chain matched in the variable, when
+            // they say it.
+            let bytes_of = |(k, bytes): &(Vec<u8>, Vec<u8>)| (*k == key).then(|| bytes.clone());
+            let matched: Vec<_> = t.eval.matched_bytes.iter().filter_map(bytes_of).collect();
+            if matched.is_empty() {
+                hide(t, place, name, Extent::Whole);
+                t.outcome.sanitize.hide_in_messages(&value);
+            }
+            for bytes in matched {
+                hide(t, place, name, Extent::Bytes { bytes, keep_start, keep_end });
             }
         }
     }
 }
 
-fn hide(cx: &mut ActionContext<'_, '_, '_>, place: Place, name: &[u8], extent: Extent) {
-    crate::ms_dbg!(cx, 9, "The audit log hides the {} {}", place.describe(), String::from_utf8_lossy(name));
-    cx.hide_in_audit_log(place, name, extent);
+/// The audit log hides `extent` of the values named `name` at `place`.
+fn hide(t: &mut Transaction<'_>, place: Place, name: &[u8], extent: Extent) {
+    crate::ms_dbg!(t, 9, "The audit log hides the {} {}", place.describe(), String::from_utf8_lossy(name));
+    t.outcome.sanitize.hide(place, name, extent);
 }

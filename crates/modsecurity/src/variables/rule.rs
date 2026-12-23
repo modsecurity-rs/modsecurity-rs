@@ -74,7 +74,7 @@ fn severity(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableV
 /// chain parent with one.
 fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     if let Some((r, log_data)) = find_in_chain(t, rule, |r| Some((r, r.actions().log_data()?)))
-        && let Some(text) = expand_rule_text(t, || log_data.string.expand_in_rule(t, r).into_owned())
+        && let Some(text) = expand_rule_text(t, || log_data.expand_in_rule(t, r).into_owned())
     {
         push_property(RULE_LOGDATA, &text, values);
     }
@@ -84,7 +84,7 @@ fn log_data(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableV
 /// parent with one.
 fn msg(t: &Transaction<'_>, rule: Option<&Rule>, values: &mut Vec<VariableValue>) {
     if let Some((r, msg)) = find_in_chain(t, rule, |r| Some((r, r.actions().msg()?)))
-        && let Some(text) = expand_rule_text(t, || msg.string.expand_in_rule(t, r).into_owned())
+        && let Some(text) = expand_rule_text(t, || msg.expand_in_rule(t, r).into_owned())
     {
         push_property(RULE_MSG, &text, values);
     }
