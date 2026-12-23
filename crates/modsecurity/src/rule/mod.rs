@@ -18,6 +18,11 @@ pub(crate) use actions::{Stage, stage};
 /// none, a chained rule has none) holds `None` in its `Option<Id>`.
 pub use modsecurity_seclang::values::Id;
 
+/// Whether `id` is in one of `ranges` (a rule without an id is in none).
+pub(crate) fn id_in(id: Option<Id>, ranges: &[std::ops::RangeInclusive<Id>]) -> bool {
+    id.is_some_and(|id| ranges.iter().any(|range| range.contains(&id)))
+}
+
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::lua::Lua;

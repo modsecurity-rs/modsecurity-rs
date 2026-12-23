@@ -39,13 +39,13 @@ pub(crate) struct CtlOverrides {
 impl CtlOverrides {
     /// Whether `ctl:ruleRemoveById` removed the rule with this id.
     pub(crate) fn removes_rule_id(&self, id: Option<Id>) -> bool {
-        id.is_some_and(|id| self.rule_remove_by_id.iter().any(|ids| ids.contains(&id)))
+        crate::rule::id_in(id, &self.rule_remove_by_id)
     }
 
     /// Whether `ctl:removeScoreById` removed the scores of the chain whose
     /// first rule has this id.
     pub(crate) fn removes_score_of_id(&self, id: Option<Id>) -> bool {
-        id.is_some_and(|id| self.score_remove_by_id.iter().any(|ids| ids.contains(&id)))
+        crate::rule::id_in(id, &self.score_remove_by_id)
     }
 
     /// Whether `ctl:ruleRemoveByTag` removed `rule`: one of its tags

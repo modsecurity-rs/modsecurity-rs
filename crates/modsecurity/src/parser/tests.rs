@@ -279,7 +279,7 @@ fn values_without_what_surrounds_them() {
     // A dump of the rules names a marker by its name.
     assert_eq!(d.rules.by_phase.for_phase(Phase::RequestHeaders)[0].reference(), "SecMarker END");
     let p = &d.rules.properties;
-    let removed: Vec<u64> = (0..10).filter(|&id| p.exceptions.removes_id(id)).collect();
+    let removed: Vec<u64> = (0..10).filter(|&id| p.exceptions.removes_id(Some(id))).collect();
     assert_eq!(removed, [1, 2, 4, 5, 7, 8]);
     assert_eq!(p.exceptions.removed_tags(), ["a b"]);
     assert_eq!(p.exceptions.removed_msgs(), [" m "]);

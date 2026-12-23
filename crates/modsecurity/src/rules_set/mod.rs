@@ -217,12 +217,6 @@ impl Rules {
         &self.plan
     }
 
-    /// Writes `msg` to the debug log for the transaction `id` handling
-    /// `uri`.
-    pub(crate) fn debug(&self, level: u8, id: &str, uri: &str, msg: &str) {
-        self.properties.debug_log.write(level, id, uri, msg);
-    }
-
     pub fn dump(&self) {
         self.by_phase.dump();
     }

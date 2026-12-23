@@ -215,7 +215,7 @@ impl Builder<'_> {
     }
 
     fn run_time_string(&mut self, pieces: Vec<Piece<'_>>) -> Res<RunTimeString> {
-        let mut string = RunTimeString::new();
+        let mut string = RunTimeString::default();
         for piece in pieces {
             match piece {
                 Piece::Text(text) => string.append_bytes(&text),

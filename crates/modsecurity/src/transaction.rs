@@ -108,6 +108,7 @@ const RESPONSE_BODY_DEFAULT_LIMIT: u64 = 524_288;
 
 /// The HTTP exchange as the connector reported it, and what is derived
 /// from it directly (decoded URIs, the bodies, the status code).
+#[derive(Default)]
 pub(crate) struct HttpData {
     pub(crate) client_ip_address: String,
     pub(crate) client_port: u16,
@@ -164,6 +165,7 @@ pub(crate) struct BodyProcessing {
 
 /// What the rules decided and reported: the intervention, the messages
 /// for the logs, the highest severity.
+#[derive(Default)]
 pub(crate) struct Outcome<'a> {
     /// Messages saved by `log`/`msg`/... for the audit log.
     pub(crate) rule_messages: Vec<RuleMessage<'a>>,
@@ -279,19 +281,7 @@ impl<'a> Transaction<'a> {
             id: transaction_id(id, timestamp),
             time_stamp: timestamp,
             created: std::time::Instant::now(),
-            http: HttpData {
-                client_ip_address: String::new(),
-                client_port: 0,
-                server_ip_address: String::new(),
-                server_port: 0,
-                request_host_name: String::new(),
-                http_version: String::new(),
-                uri: Vec::new(),
-                request_body: Vec::new(),
-                response_body: Vec::new(),
-                args_combined_size: 0,
-                http_code_returned: 200,
-            },
+            http: HttpData { http_code_returned: 200, ..Default::default() },
             vars: TransactionVariables::new(),
             collections: Collections::new(
                 |collection| ms.collection(collection),
@@ -303,14 +293,7 @@ impl<'a> Transaction<'a> {
             ctl: CtlOverrides::default(),
             eval: EvalState::default(),
             challenge: Default::default(),
-            outcome: Outcome {
-                rule_messages: Vec::new(),
-                intervention: PendingIntervention::default(),
-                is_interrupted: false,
-                highest_severity: u8::MAX,
-                sanitize: Sanitize::default(),
-                removed_scores: std::collections::BTreeSet::new(),
-            },
+            outcome: Outcome { highest_severity: u8::MAX, ..Default::default() },
             log_cb_data,
         };
         t.vars.url_encoded_error.set_flag(false, 0);
@@ -322,7 +305,7 @@ impl<'a> Transaction<'a> {
 
     /// Runs the rules of `phase`.
     fn evaluate_phase(&mut self, phase: Phase) {
-        crate::eval::run_phase(phase, self);
+        crate::eval::phase::run(phase, self);
     }
 
     /// The body of the request or of the response as kept so far.
@@ -516,7 +499,7 @@ impl crate::DebugSink for Transaction<'_> {
     }
 
     fn debug(&self, level: u8, message: &str) {
-        self.rules.debug(level, &self.id, &String::from_utf8_lossy(&self.http.uri), message);
+        self.rules.properties.debug_log.write(level, &self.id, &String::from_utf8_lossy(&self.http.uri), message);
     }
 }
 

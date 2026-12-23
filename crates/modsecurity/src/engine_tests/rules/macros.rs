@@ -16,7 +16,7 @@ fn variable(name: &str, key: &str) -> Variable {
 
 #[test]
 fn literal_fragments_preserve_bytes_and_can_be_borrowed() {
-    let mut string = RunTimeString::new();
+    let mut string = RunTimeString::default();
     assert_eq!(*string.text(), *b"");
     string.append_bytes(b"a");
     string.append_bytes(b"\0\xff");
@@ -48,7 +48,7 @@ fn interpolation_keeps_first_value_missing_values_and_literal_order() {
     assert_eq!(*string.text(), *b"[]\xff");
     assert_eq!(*string.expand_in_rule(&transaction, &test_support::rule()), *b"[second]\xff");
 
-    let mut only_variable = RunTimeString::new();
+    let mut only_variable = RunTimeString::default();
     only_variable.append_var(variable("ARGS", "missing"));
     assert!(only_variable.contains_macro());
     assert_eq!(*only_variable.text(), *b"");
@@ -71,7 +71,7 @@ fn rule_macros_receive_every_kind_of_rule() {
         .unwrap();
     let rules = rules.build();
     let transaction = Transaction::new(&ms, &rules, None);
-    let mut string = RunTimeString::new();
+    let mut string = RunTimeString::default();
     string.append_var(variable("RULE", "id"));
     let phase = rules.by_phase.for_phase(Phase::RequestHeaders);
     assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"10");

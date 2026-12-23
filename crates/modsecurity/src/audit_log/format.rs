@@ -68,7 +68,7 @@ pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize
     let header = |name: &[u8]| {
         let value = t.vars.request_headers.resolve_first(name);
         let logged = value.as_ref().map(|value| t.logged_request_header(name, value));
-        dash_if_empty(logged.as_deref()).to_vec()
+        dash_if_empty(logged.as_deref().unwrap_or_default()).to_vec()
     };
     let hidden_header = |name: &[u8]| if b_encrypted { b"-".to_vec() } else { header(name) };
     let (host, referer, user_agent) = (header(b"Host"), hidden_header(b"REFERER"), hidden_header(b"User-Agent"));
@@ -81,13 +81,13 @@ pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize
     [
         &host[..],
         b" ",
-        dash_if_empty(Some(t.http.client_ip_address.as_bytes())),
+        dash_if_empty(t.http.client_ip_address.as_bytes()),
         b" ",
-        dash_if_empty(Some(&remote_user)),
+        dash_if_empty(&remote_user),
         b" ",
         timestamp(t).as_bytes(),
         b" \"",
-        dash_if_empty(Some(t.vars.request_method.value())),
+        dash_if_empty(t.vars.request_method.value()),
         b" ",
         uri,
         b" HTTP/",
@@ -137,7 +137,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
 
     if parts.contains(Parts::B) {
         section(&mut a, "B");
-        let method = dash_if_empty(Some(t.vars.request_method.value()));
+        let method = dash_if_empty(t.vars.request_method.value());
         line(&mut a, &[method, b" ", &t.logged_uri(), b" HTTP/", t.http.http_version.as_bytes()]);
         let mut l = Vec::new();
         t.vars.request_headers.resolve(&mut l);
@@ -319,7 +319,7 @@ fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Optio
     // request
     g.string(b"request");
     g.map_open();
-    g.add("method", dash_if_empty(Some(t.vars.request_method.value())));
+    g.add("method", dash_if_empty(t.vars.request_method.value()));
     g.add("http_version", t.http.http_version.as_bytes());
     g.add("hostname", t.http.request_host_name.as_bytes());
     // The query string is request data: with part B encrypted, only in
@@ -416,8 +416,8 @@ fn limit_to_path(uri: &[u8]) -> &[u8] {
 }
 
 /// `-` for a value that is missing or empty.
-fn dash_if_empty(s: Option<&[u8]>) -> &[u8] {
-    s.filter(|s| !s.is_empty()).unwrap_or(b"-")
+fn dash_if_empty(s: &[u8]) -> &[u8] {
+    if s.is_empty() { b"-" } else { s }
 }
 
 #[cfg(test)]

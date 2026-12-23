@@ -135,8 +135,8 @@ impl RulesExceptions {
 
     /// Whether `SecRuleRemoveById` removes the rule `id` (never a rule
     /// without an id).
-    pub fn removes_id(&self, id: impl Into<Option<Id>>) -> bool {
-        id.into().is_some_and(|id| self.removed_ids.iter().any(|range| range.contains(&id)))
+    pub fn removes_id(&self, id: Option<Id>) -> bool {
+        crate::rule::id_in(id, &self.removed_ids)
     }
 
     /// `SecRemoveScoreById`: the rules with these ids match and log, but
@@ -154,7 +154,7 @@ impl RulesExceptions {
     /// Whether `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
     /// scores of the chain whose first rule is `rule`.
     pub fn removes_score_of(&self, rule: &crate::rule::Rule) -> bool {
-        rule.id().is_some_and(|id| self.score_removed_ids.iter().any(|range| range.contains(&id)))
+        crate::rule::id_in(rule.id(), &self.score_removed_ids)
             || self.score_removed_tags.iter().any(|tag| rule.has_tag_as_written(tag))
     }
 
@@ -284,7 +284,7 @@ mod tests {
         e.remove_by_id(vec![20..=20, 4294967297..=4294967297]);
         for (id, removed) in [(1, true), (2, false), (5, true), (9, true), (10, false), (20, true), (4294967297, true)]
         {
-            assert_eq!(e.removes_id(id), removed, "{id}");
+            assert_eq!(e.removes_id(Some(id)), removed, "{id}");
         }
         assert!(!e.removes_id(None));
     }

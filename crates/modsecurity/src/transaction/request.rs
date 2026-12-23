@@ -210,7 +210,7 @@ impl Transaction<'_> {
     /// over the limit, and the rest is cut off or rejected anyway.
     pub fn request_body_from_file(&mut self, path: &str) -> std::io::Result<bool> {
         use std::io::Read;
-        if !self.rules_run() || !self.has_request_body_access() {
+        if !self.request_body_is_inspected() {
             crate::ms_dbg!(
                 self,
                 4,

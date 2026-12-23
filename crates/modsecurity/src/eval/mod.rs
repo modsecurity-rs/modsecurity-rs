@@ -4,7 +4,7 @@
 //! keeps where the run is in the transaction ([`EvalState`]).
 
 mod actions;
-mod phase;
+pub(crate) mod phase;
 mod rule;
 mod sec_rule;
 
@@ -13,8 +13,6 @@ use std::sync::Arc;
 use crate::rule::Rule;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_transformations::Buffers;
-
-pub(crate) use phase::run as run_phase;
 
 /// Where rule evaluation is: skips, markers, `allow`, the chain being
 /// evaluated, and what a chain with `sanitizeMatchedBytes` matched.

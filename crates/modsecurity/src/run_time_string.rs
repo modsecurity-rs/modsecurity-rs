@@ -23,13 +23,9 @@ pub struct RunTimeString {
 }
 
 impl RunTimeString {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// A string made of a single literal.
     pub fn from_text(text: &str) -> Self {
-        let mut r = Self::new();
+        let mut r = Self::default();
         r.append_bytes(text.as_bytes());
         r
     }

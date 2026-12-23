@@ -10,10 +10,8 @@ impl Transaction<'_> {
     /// response headers rules.
     pub fn process_response_headers(&mut self, code: u16, proto: &str) {
         crate::ms_dbg!(self, 4, "Starting phase RESPONSE_HEADERS. (SecRules 3)");
-        self.http.http_code_returned = code;
-        let off = self.vars.offset;
-        self.vars.response_status.set(code.to_string().as_bytes(), off);
-        self.vars.response_protocol.set(proto.as_bytes(), off);
+        self.update_status_code(code);
+        self.vars.response_protocol.set(proto.as_bytes(), self.vars.offset);
 
         if !self.phase_runs() {
             return;
