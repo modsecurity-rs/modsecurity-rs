@@ -140,14 +140,8 @@ impl Answer {
     /// which takes letters, digits, `-` and `_`): the token, with `_` for
     /// its dots.
     pub fn echoed_data(&self) -> String {
-        echoed_data(&self.token)
+        self.token.replace('.', "_")
     }
-}
-
-/// The value of `token` that the page gives the widget as Turnstile's
-/// `cData`: `_` for its dots.
-pub fn echoed_data(token: &str) -> String {
-    token.replace('.', "_")
 }
 
 /// A form value, percent-decoded, when it is a token: non-empty, at most
@@ -187,7 +181,7 @@ fn form_encode(value: &[u8], out: &mut String) {
 
 /// The form a `siteverify` takes: the site's secret, the widget's answer
 /// and the client's address.
-pub fn request_body(secret: &[u8], response: &str, remote_ip: &str) -> String {
+fn request_body(secret: &[u8], response: &str, remote_ip: &str) -> String {
     let mut body = String::from("secret=");
     form_encode(secret, &mut body);
     body.push_str("&response=");

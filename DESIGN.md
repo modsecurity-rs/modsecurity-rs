@@ -594,6 +594,9 @@ Newest first. Only names of the `modsecurity` crate's public API.
 - 2026-12-23: `RulesBuilder::load_from_uri` and `load_with_ref` are
   gone: they were `load_file(Path::new(uri))` and
   `load_bytes(text.as_bytes(), reference)`, which remain.
+- 2026-12-23: `challenge::provider::request_body` and the free
+  `echoed_data` are no longer public: a connector uses `Verifier` and
+  `Answer::echoed_data`.
 
 - 2026-12-22: `Transaction::set_server_name`: a server that knows which
   host it serves the request for says so (`SERVER_NAME`), when that is
