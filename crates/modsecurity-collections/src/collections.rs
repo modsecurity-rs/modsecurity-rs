@@ -218,7 +218,9 @@ mod tests {
             text(out)
         };
         let shown = |name: &str, value: &str| (format!("IP:1.1.1.1::app::{name}"), value.to_string());
-        let (all, no_scan) = (KeyExclusions::default(), KeyExclusions::from_iter([KeyExclusion::string("SCAN")]));
+        let all = KeyExclusions::default();
+        let mut no_scan = KeyExclusions::default();
+        no_scan.push(KeyExclusion::string("SCAN"));
 
         assert_eq!(one(b"SCORE", &all), [shown("score", "1")]);
         assert_eq!(one(b"scor", &all), []);

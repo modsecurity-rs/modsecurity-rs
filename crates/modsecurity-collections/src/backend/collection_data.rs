@@ -46,6 +46,22 @@ impl CollectionData {
         self.written(SystemTime::now(), timeout);
     }
 
+    /// Sets the value to what `compute` makes of the current one (none
+    /// when the record expired, which starts afresh), in a write with
+    /// `timeout`; returns the new value.
+    pub(super) fn update(
+        &mut self,
+        compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
+        timeout: Option<Duration>,
+    ) -> Vec<u8> {
+        if self.is_expired() {
+            *self = CollectionData::default();
+        }
+        let value = compute(self.value.as_deref());
+        self.set_value(&value, timeout);
+        value
+    }
+
     /// Makes the record expire in `seconds` (`expirevar`), in a write
     /// with `timeout`.
     pub fn set_expiry(&mut self, seconds: u64, timeout: Option<Duration>) {

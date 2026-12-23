@@ -185,11 +185,7 @@ impl<S: Store> Collection for Stored<S> {
         // One write transaction: one process writes at a time.
         let mut stored = Vec::new();
         self.replace(key, |mut record| {
-            if record.is_expired() {
-                record = CollectionData::default();
-            }
-            stored = compute(record.value.as_deref());
-            record.set_value(&stored, timeout);
+            stored = record.update(compute, timeout);
             record
         })?;
         Ok(stored)

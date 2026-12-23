@@ -94,14 +94,7 @@ impl Collection for InMemoryPerProcess {
         timeout: Option<Duration>,
     ) -> Result<Vec<u8>, StorageError> {
         // Under the write lock from the read to the write.
-        let mut entries = self.write();
-        let d = entries.entry(key);
-        if d.is_expired() {
-            *d = CollectionData::default();
-        }
-        let value = compute(d.value.as_deref());
-        d.set_value(&value, timeout);
-        Ok(value)
+        Ok(self.write().entry(key).update(compute, timeout))
     }
 
     fn remove(&self, key: &[u8]) -> Result<(), StorageError> {

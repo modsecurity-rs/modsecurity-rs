@@ -49,16 +49,6 @@ impl KeyExclusions {
     pub fn push(&mut self, k: KeyExclusion) {
         self.0.push(k);
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl FromIterator<KeyExclusion> for KeyExclusions {
-    fn from_iter<I: IntoIterator<Item = KeyExclusion>>(keys: I) -> Self {
-        KeyExclusions(keys.into_iter().collect())
-    }
 }
 
 #[cfg(test)]
@@ -69,7 +59,6 @@ mod tests {
     #[test]
     fn keys_and_regexes_are_case_insensitive() {
         let mut ke = KeyExclusions::default();
-        assert!(ke.is_empty());
         assert!(!ke.excludes(b"id"));
         ke.push(KeyExclusion::string("Id"));
         ke.push(KeyExclusion::Regex(Arc::new(Regex::compile(b"^pass", Case::Insensitive, Lines::Multi).unwrap())));
