@@ -45,17 +45,6 @@ macro_rules! ms_dbg {
     }};
 }
 
-/// [`ms_dbg`](crate::ms_dbg) where the sink is optional: nothing is logged
-/// without one.
-#[macro_export]
-macro_rules! ms_dbg_opt {
-    ($sink:expr, $lvl:expr, $($arg:tt)*) => {{
-        if let Some(sink) = $sink {
-            $crate::ms_dbg!(sink, $lvl, $($arg)*);
-        }
-    }};
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -94,10 +83,8 @@ mod tests {
         {
             let by_ref: &mut dyn Context = &mut sink;
             crate::ms_dbg!(by_ref, 1, "through a context {}", text("c"));
-            crate::ms_dbg_opt!(Some(&*by_ref), 2, "optional {}", text("d"));
-            crate::ms_dbg_opt!(None::<&dyn Context>, 2, "absent {}", text("e"));
         }
-        assert_eq!(*sink.lines.borrow(), ["[4] by value a", "[1] through a context c", "[2] optional d"]);
-        assert_eq!(*formatted.borrow(), 3);
+        assert_eq!(*sink.lines.borrow(), ["[4] by value a", "[1] through a context c"]);
+        assert_eq!(*formatted.borrow(), 2);
     }
 }

@@ -4,7 +4,7 @@
 use modsecurity_types::ms_dbg;
 
 use super::part::{Located, Part};
-use super::{Context, Entries, Parser};
+use super::{Context, Entries, Parser, is_blank};
 
 const MIME_CHARSET_SPECIAL: &[u8] = b"!#$%&+-^_`{}~";
 const ATTR_CHAR_SPECIAL: &[u8] = b"!#$&+-.^_`~";
@@ -20,11 +20,6 @@ fn is_token_char(c: u8) -> bool {
         c,
         b'(' | b')' | b'<' | b'>' | b'@' | b',' | b';' | b':' | b'\\' | b'"' | b'/' | b'[' | b']' | b'?' | b'='
     )
-}
-
-/// Whether `c` is a space or a tab.
-fn is_blank(c: u8) -> bool {
-    c == b'\t' || c == b' '
 }
 
 /// Whether `c` may be in a value of `name` or `filename` that is not in
@@ -107,56 +102,32 @@ pub(super) enum Invalid {
     BadFilenameCharacter,
 }
 
-impl Invalid {
-    /// The number of the reason in the error message: the ones of
-    /// ModSecurity v2, which the regression tests of the original
-    /// ModSecurity read.
-    pub(super) fn code(self) -> i32 {
-        match self {
-            Invalid::NotFormData => -1,
-            Invalid::NoSemicolonAfterFormData => -2,
-            Invalid::NothingAfterSemicolon => -3,
-            Invalid::EndsInName => -4,
-            Invalid::EndsAfterName => -5,
-            Invalid::NoValue => -6,
-            Invalid::OnlyAnOpeningQuote => -7,
-            Invalid::EndsWithBackslash => -8,
-            Invalid::NoClosingQuote => -10,
-            Invalid::UnknownParameter => -11,
-            Invalid::NoSemicolonAfterValue => -12,
-            Invalid::NoEqualsAfterName => -13,
-            Invalid::DuplicateName => -14,
-            Invalid::DuplicateFilename => -15,
-            Invalid::NoCharset => -16,
-            Invalid::BadLanguage => -17,
-            Invalid::BadPercentEncoding => -18,
-            Invalid::BadFilenameCharacter => -19,
-        }
-    }
-
-    /// What is wrong with the header, for the error message: the words
-    /// of libmodsecurity 3.0.18, which its regression tests read.
-    pub(super) fn reason(self) -> &'static str {
-        match self {
-            Invalid::NotFormData => "disposition type is not form-data",
-            Invalid::NoSemicolonAfterFormData => "expected ';' after form-data",
-            Invalid::NothingAfterSemicolon => "missing parameter after ';'",
-            Invalid::EndsInName => "parameter has no value",
-            Invalid::EndsAfterName => "missing '=' after parameter name",
-            Invalid::NoValue => "parameter value is empty",
-            Invalid::OnlyAnOpeningQuote => "end of header after opening quote",
-            Invalid::EndsWithBackslash => "backslash at end of quoted value",
-            Invalid::UnknownParameter => "unknown parameter",
-            Invalid::NoSemicolonAfterValue => "expected ';' after parameter value",
-            Invalid::NoEqualsAfterName => "expected '=' after parameter name",
-            Invalid::DuplicateName => "duplicate name parameter",
-            Invalid::NoClosingQuote => "closing quote not found",
-            Invalid::DuplicateFilename => "duplicate filename or filename* parameter",
-            Invalid::NoCharset => "filename*: missing or invalid charset",
-            Invalid::BadLanguage => "filename*: invalid language or closing quote not found",
-            Invalid::BadPercentEncoding => "filename*: invalid percent-encoding",
-            Invalid::BadFilenameCharacter => "filename*: invalid character",
-        }
+/// The error message: the number of the reason, as in ModSecurity v2,
+/// and what is wrong with the header, in the words of libmodsecurity
+/// 3.0.18 (the regression tests of the original ModSecurity read both).
+impl std::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (code, reason) = match self {
+            Invalid::NotFormData => (-1, "disposition type is not form-data"),
+            Invalid::NoSemicolonAfterFormData => (-2, "expected ';' after form-data"),
+            Invalid::NothingAfterSemicolon => (-3, "missing parameter after ';'"),
+            Invalid::EndsInName => (-4, "parameter has no value"),
+            Invalid::EndsAfterName => (-5, "missing '=' after parameter name"),
+            Invalid::NoValue => (-6, "parameter value is empty"),
+            Invalid::OnlyAnOpeningQuote => (-7, "end of header after opening quote"),
+            Invalid::EndsWithBackslash => (-8, "backslash at end of quoted value"),
+            Invalid::NoClosingQuote => (-10, "closing quote not found"),
+            Invalid::UnknownParameter => (-11, "unknown parameter"),
+            Invalid::NoSemicolonAfterValue => (-12, "expected ';' after parameter value"),
+            Invalid::NoEqualsAfterName => (-13, "expected '=' after parameter name"),
+            Invalid::DuplicateName => (-14, "duplicate name parameter"),
+            Invalid::DuplicateFilename => (-15, "duplicate filename or filename* parameter"),
+            Invalid::NoCharset => (-16, "filename*: missing or invalid charset"),
+            Invalid::BadLanguage => (-17, "filename*: invalid language or closing quote not found"),
+            Invalid::BadPercentEncoding => (-18, "filename*: invalid percent-encoding"),
+            Invalid::BadFilenameCharacter => (-19, "filename*: invalid character"),
+        };
+        write!(f, "({code}): {reason}")
     }
 }
 

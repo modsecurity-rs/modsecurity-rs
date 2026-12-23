@@ -7,7 +7,7 @@ use std::ops::Range;
 use modsecurity_codec::chars::{is_space, to_hex_if_needed};
 use modsecurity_types::ms_dbg;
 
-use super::{Context, MULTIPART_BUF_SIZE, Parser, Refused, TmpFile, without_line_break};
+use super::{Context, MULTIPART_BUF_SIZE, Parser, Refused, TmpFile, is_blank, without_line_break};
 
 /// What a part holds: a form field or a file, as its headers say.
 #[derive(Debug, Default)]
@@ -21,8 +21,9 @@ pub(super) enum PartKind {
 }
 
 /// What the lines of a part are read as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum PartState {
+    #[default]
     Headers,
     Data,
 }
@@ -204,9 +205,7 @@ impl Parser<'_> {
                 return self.refuse_header(
                     cx,
                     format!(
-                        "Multipart: Invalid Content-Disposition header ({}): {}: {}",
-                        invalid.code(),
-                        invalid.reason(),
+                        "Multipart: Invalid Content-Disposition header {invalid}: {}",
                         String::from_utf8_lossy(&header.value)
                     ),
                 );
@@ -270,25 +269,16 @@ impl Parser<'_> {
         self.flags.header_folding = true;
 
         // Header folding is SP or HTAB (RFC 5322), but PHP and perhaps
-        // others take any whitespace: it is accepted, with a flag set.
-        if line[0] != b'\t' && line[0] != b' ' {
+        // others take any whitespace: it is accepted, with a flag set (also
+        // when the line is then refused).
+        let data = line.iter().take_while(|&&c| is_space(c)).count();
+        if !line[..data].iter().all(|&c| is_blank(c)) {
             self.flags.invalid_header_folding = true;
         }
 
         if part.last_header_name.is_empty() {
             // we are not building a header at this moment
             return self.refuse_header(cx, "Multipart: Invalid part header (folding error).");
-        }
-
-        // locate the beginning of data
-        let mut data = 0;
-        while line.get(data).is_some_and(|&c| is_space(c)) {
-            // Any other whitespace in the folding prefix is invalid header
-            // folding too.
-            if line[data] != b'\t' && line[data] != b' ' {
-                self.flags.invalid_header_folding = true;
-            }
-            data += 1;
         }
 
         let mut continuation = line[data..].to_vec();
@@ -354,10 +344,7 @@ impl Parser<'_> {
         }
 
         // The value, after the colon and blanks.
-        let mut data = colon + 1;
-        while matches!(line.get(data), Some(b'\t' | b' ')) {
-            data += 1;
-        }
+        let data = colon + 1 + line[colon + 1..].iter().take_while(|&&c| is_blank(c)).count();
         let mut value = line[data..].to_vec();
         chomp(&mut value);
 

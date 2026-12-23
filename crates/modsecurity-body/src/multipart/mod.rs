@@ -293,8 +293,9 @@ fn next_piece(rest: &[u8]) -> Option<(&[u8], bool)> {
     }
 }
 
-/// The padding that RFC 2046 allows between a boundary and its line break.
-fn is_padding(c: &u8) -> bool {
+/// Whether `c` is a space or a tab: the padding that RFC 2046 allows
+/// between a boundary and its line break, and the blanks of a header.
+fn is_blank(c: u8) -> bool {
     matches!(c, b' ' | b'\t')
 }
 
@@ -319,7 +320,7 @@ enum Refused {
 }
 
 /// The state of the multipart parser for one request body.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Parser<'b> {
     uploads: Uploads,
     /// `SecRequestBodyNoFilesLimit`.
@@ -385,24 +386,8 @@ impl<'b> Parser<'b> {
             uploads: settings.uploads,
             no_files_limit: settings.no_files_limit,
             body,
-            no_files_length: 0,
-            part_header_names_length: 0,
-            part_header_names_over_limit: false,
-            error: None,
-            parts: Vec::new(),
-            nfiles: 0,
-            boundary: Vec::new(),
-            delimiter: Vec::new(),
-            boundary_count: 0,
-            next_delimiter: None,
             at_line_start: true,
-            after_bare_lf: false,
-            part: None,
-            part_state: PartState::Headers,
-            is_complete: false,
-            flags: Flags::default(),
-            file_names_differ: false,
-            fields_refused: false,
+            ..Default::default()
         }
     }
 
@@ -432,7 +417,7 @@ impl<'b> Parser<'b> {
     /// as the one of the upload file limit, is replaced.)
     fn fail_at_end(&mut self, cx: &dyn Context, message: &str) {
         ms_dbg!(cx, 1, "{}", message);
-        if !self.flags.error || self.error.is_none() {
+        if !self.flags.error {
             self.error = Some(message.to_string());
         }
     }
@@ -593,7 +578,7 @@ impl<'b> Parser<'b> {
         let is_final = has_at(line, end, b"--");
         if is_final {
             end += 2;
-            end += line[end..].iter().take_while(|c| is_padding(c)).count();
+            end += line[end..].iter().take_while(|&&c| is_blank(c)).count();
         }
 
         // Allow for CRLF and LF line endings.
@@ -836,7 +821,7 @@ impl<'b> Parser<'b> {
     /// Whether `line` is the final boundary, without a line break after
     /// it.
     fn is_final_boundary(&self, line: &[u8]) -> bool {
-        let padding = line.iter().rev().take_while(|c| is_padding(c)).count();
+        let padding = line.iter().rev().take_while(|&&c| is_blank(c)).count();
         let line = &line[..line.len() - padding];
         line.strip_prefix(b"--").and_then(|line| line.strip_suffix(b"--")) == Some(&self.boundary[..])
     }

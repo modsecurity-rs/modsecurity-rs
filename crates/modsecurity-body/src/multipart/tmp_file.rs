@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 
-use modsecurity_types::{DebugSink, ms_dbg_opt};
+use modsecurity_types::{DebugSink, ms_dbg};
 
 /// A temporary file with the content of an uploaded file part.
 ///
@@ -84,15 +84,17 @@ impl TmpFile {
         if !std::mem::take(&mut self.on_disk) || self.keep {
             return;
         }
-        match std::fs::remove_file(&self.path) {
-            Err(e) => ms_dbg_opt!(
+        let removed = std::fs::remove_file(&self.path);
+        let Some(debug) = debug else { return };
+        match removed {
+            Err(e) => ms_dbg!(
                 debug,
                 1,
                 "Multipart: Failed to delete file (part) \"{}\": {}",
                 self.path,
                 modsecurity_codec::errno::io_reason(&e)
             ),
-            Ok(()) => ms_dbg_opt!(debug, 4, "Multipart: file deleted successfully (part) \"{}\"", self.path),
+            Ok(()) => ms_dbg!(debug, 4, "Multipart: file deleted successfully (part) \"{}\"", self.path),
         }
     }
 }
