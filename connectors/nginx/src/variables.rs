@@ -24,7 +24,7 @@ use nginx_sys::{
     ngx_http_request_t, ngx_http_variable_value_t, ngx_int_t, ngx_str_t, ngx_uint_t,
 };
 
-use crate::context::{Ctx, Ended, loc_conf};
+use crate::context::{Ctx, Ended};
 use crate::nginx::{Request, catch_panic};
 
 /// A variable of the module, but `$modsecurity_tx_<key>`.
@@ -126,7 +126,7 @@ impl Variable {
     fn value(self, request: &mut Request<'_>) -> Option<Vec<u8>> {
         // The provider of the location; its variables are empty without
         // one, not "not found".
-        let provider = loc_conf(request).and_then(|conf| conf.challenge.as_deref());
+        let provider = request.loc_conf().and_then(|conf| conf.challenge.as_deref());
         // What ModSecurity did with the request: nothing when it does not
         // inspect it. Whoever had nginx evaluate the variable holds no
         // reference to the context (`Ctx::of`).

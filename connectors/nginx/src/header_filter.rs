@@ -6,7 +6,7 @@ use nginx_sys::{
     ngx_int_t,
 };
 
-use crate::context::{Ctx, Response, finalize_from_filter, finalize_intervention_from_filter};
+use crate::context::{Ctx, Response, finalize_intervention_from_filter};
 use crate::intervention::{Intervention, process_intervention};
 use crate::nginx::{Framing, Request, catch_panic};
 
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_header_filter(r: *mut ngx_http_req
     catch_panic(
         &mut request,
         "the header filter",
-        |request| finalize_from_filter(request, NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+        |request| request.finalize_from_filter(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
         header_filter,
     )
 }

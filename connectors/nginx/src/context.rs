@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use modsecurity::{LoadError, ModSecurity, Rules, RulesBuilder, Transaction};
 use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
 
-use crate::module::ngx_http_modsecurity_module;
 use crate::nginx::Request;
 
 /// The connector this module stands in for, as ModSecurity reports it.
@@ -218,27 +217,6 @@ pub struct TxVar {
     pub value: ptr::NonNull<ngx_http_complex_value_t>,
 }
 
-/// The module's configuration of the location of `request`.
-pub fn loc_conf<'r>(request: &Request<'r>) -> Option<&'r LocConf> {
-    // SAFETY: the location configuration of this module is a `LocConf`
-    // (`ngx_http_modsecurity_create_conf`).
-    unsafe { request.loc_conf(ptr::addr_of!(ngx_http_modsecurity_module)) }
-}
-
-/// The module's main configuration.
-fn main_conf<'r>(request: &Request<'r>) -> Option<&'r MainConf> {
-    // SAFETY: the main configuration of this module is a `MainConf`
-    // (`ngx_http_modsecurity_create_main_conf`).
-    unsafe { request.main_conf(ptr::addr_of!(ngx_http_modsecurity_module)) }
-}
-
-/// `ngx_http_filter_finalize_request(r, &ngx_http_modsecurity_module, rc)`:
-/// ends the request from one of this module's filters, with `rc`.
-pub fn finalize_from_filter(request: &mut Request<'_>, rc: ngx_int_t) -> ngx_int_t {
-    // SAFETY: the callers are this module's filters.
-    unsafe { request.finalize_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), rc) }
-}
-
 /// Ends the request from one of this module's filters with the status of
 /// an intervention, which [`crate::intervention::process_intervention`]
 /// just gave: its page, or with `redirect` the redirect whose `Location`
@@ -250,11 +228,7 @@ pub fn finalize_intervention_from_filter(request: &mut Request<'_>, redirect: bo
     // is told `Connection: keep-alive`, and loses the next request it sends
     // on the connection.
     request.close_after_response();
-    if !redirect {
-        return finalize_from_filter(request, status);
-    }
-    // SAFETY: the callers are this module's filters.
-    unsafe { request.finalize_redirect_from_filter(ptr::addr_of_mut!(ngx_http_modsecurity_module), status) }
+    if redirect { request.finalize_redirect_from_filter(status) } else { request.finalize_from_filter(status) }
 }
 
 /// Request pool cleanup releasing the context, and with it the
@@ -284,7 +258,7 @@ impl Ctx {
     /// `modsecurity_tx_var` cannot be evaluated.
     fn new(request: &mut Request<'_>) -> Option<Ctx> {
         let started = Instant::now();
-        let (main, conf) = (main_conf(request)?, loc_conf(request)?);
+        let (main, conf) = (request.main_conf()?, request.loc_conf()?);
 
         // SAFETY (lifetime): the ModSecurity instance and the rule set live
         // in nginx's configuration pool, which outlives every request served
@@ -375,8 +349,7 @@ impl Ctx {
             return false;
         }
 
-        // SAFETY: this module is an HTTP module.
-        unsafe { request.set_module_ctx(ptr::addr_of!(ngx_http_modsecurity_module), ctx as *mut c_void) };
+        request.set_module_ctx(ctx);
         true
     }
 
@@ -398,7 +371,7 @@ impl Ctx {
     /// point where it can still be inspected with them: the transaction
     /// did not disrupt it, and has seen nothing of a response.
     pub fn has_other_rules(&self, request: &Request<'_>) -> bool {
-        let rules = loc_conf(request).and_then(|conf| conf.rules.built());
+        let rules = request.loc_conf().and_then(|conf| conf.rules.built());
         rules.is_some_and(|rules| !ptr::eq(rules, self.rules))
             && self.ended.is_none()
             && matches!(self.response, Response::NotSeen)
@@ -430,8 +403,7 @@ impl Ctx {
     /// request. It shares the pool of its main request, so the lookup of
     /// the pool cleanup below would find the main request's context.
     fn find(request: &Request<'_>) -> *mut Ctx {
-        // SAFETY: this module is an HTTP module.
-        let ctx = unsafe { request.module_ctx(ptr::addr_of!(ngx_http_modsecurity_module)) } as *mut Ctx;
+        let ctx = request.module_ctx();
         if !ctx.is_null() || request.is_subrequest() {
             return ctx;
         }

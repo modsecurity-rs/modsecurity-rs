@@ -5,7 +5,7 @@ use nginx_sys::{
     ngx_http_top_body_filter, ngx_int_t, ngx_uint_t,
 };
 
-use crate::context::{Ctx, Response, finalize_from_filter, finalize_intervention_from_filter};
+use crate::context::{Ctx, Response, finalize_intervention_from_filter};
 use crate::header_filter::next_header_filter;
 use crate::intervention::{Intervention, process_intervention};
 use crate::nginx::{Buffers, Request, catch_panic, consume};
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_body_filter(
     catch_panic(
         &mut request,
         "the body filter",
-        |request| finalize_from_filter(request, NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
+        |request| request.finalize_from_filter(NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t),
         // SAFETY: the chain nginx called the filter with.
         |request| unsafe { body_filter(request, input) },
     )
@@ -173,7 +173,7 @@ unsafe fn body_filter(request: &mut Request<'_>, input: *mut ngx_chain_t) -> ngx
         // SAFETY: what this filter was called with.
         Outcome::Pass => unsafe { next_body_filter(request, input) },
         Outcome::Return(rc) => rc,
-        Outcome::Finalize(rc) => finalize_from_filter(request, rc),
+        Outcome::Finalize(rc) => request.finalize_from_filter(rc),
         // What `ngx_http_filter_finalize_request` comes to once the head
         // is sent, without its attempt at an error page (an "header
         // already sent" alert in the error log for every such request).

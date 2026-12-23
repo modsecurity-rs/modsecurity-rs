@@ -10,7 +10,7 @@ use nginx_sys::{
     NGX_HTTP_SPECIAL_RESPONSE, NGX_LOG_ERR, ngx_http_request_t, ngx_int_t, ngx_uint_t,
 };
 
-use crate::context::{Ctx, RequestBody, loc_conf};
+use crate::context::{Ctx, RequestBody};
 use crate::intervention::{Intervention, process_intervention};
 use crate::nginx::{Request, catch_panic};
 
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn ngx_http_modsecurity_precontent_handler(r: *mut ngx_htt
 /// what a phase handler returns. `fallback` says the caller is the
 /// precontent handler.
 fn request_phases(request: &mut Request<'_>, fallback: bool) -> ngx_int_t {
-    if loc_conf(request).is_none_or(|conf| conf.enable != 1) {
+    if request.loc_conf().is_none_or(|conf| conf.enable != 1) {
         return NGX_DECLINED as ngx_int_t;
     }
 

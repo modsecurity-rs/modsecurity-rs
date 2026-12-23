@@ -32,8 +32,8 @@ use nginx_sys::{
     ngx_http_complex_value_t, ngx_http_core_loc_conf_t, ngx_http_core_module, ngx_http_core_run_phases,
     ngx_http_core_srv_conf_t, ngx_http_discard_request_body, ngx_http_filter_finalize_request, ngx_http_max_module,
     ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_special_response_handler, ngx_http_time,
-    ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_module_t, ngx_pcalloc,
-    ngx_pnalloc, ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_pcalloc, ngx_pnalloc,
+    ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -43,6 +43,17 @@ const NGX_SOCKADDR_STRLEN: usize =
     5 + core::mem::size_of::<nginx_sys::sockaddr_un>() - core::mem::offset_of!(nginx_sys::sockaddr_un, sun_path);
 
 pub use nginx_common::{Log, bytes, c_str, ngx_string, pool_move};
+
+use crate::context::{Ctx, LocConf, MainConf};
+use crate::module::ngx_http_modsecurity_module;
+
+/// The index of this module's entries in a request's configurations and
+/// contexts.
+fn module_index() -> usize {
+    // SAFETY: nginx sets the index while it reads the configuration, before
+    // any request, and does not change it after.
+    unsafe { (*ptr::addr_of!(ngx_http_modsecurity_module)).ctx_index }
+}
 
 /// Runs `f`, the body of a handler nginx called with `request`. A panic in
 /// it does not unwind into nginx ([`nginx_common::catch_panic`]): it is
@@ -196,45 +207,34 @@ impl<'r> Request<'r> {
         self.r.as_ptr()
     }
 
-    // --- Module data -----------------------------------------------------
+    // --- This module's data ----------------------------------------------
 
-    /// `ngx_http_get_module_loc_conf(r, module)` as a `T`.
-    ///
-    /// # Safety
-    /// `module` must be an HTTP module whose location configuration is a
-    /// `T` (or null).
-    pub unsafe fn loc_conf<T>(&self, module: *const ngx_module_t) -> Option<&'r T> {
+    /// This module's configuration of the location of the request.
+    pub fn loc_conf(&self) -> Option<&'r LocConf> {
         // SAFETY: loc_conf has an entry for every HTTP module's ctx_index,
+        // this module's is a `LocConf` (`ngx_http_modsecurity_create_conf`),
         // and configurations outlive the requests served with them.
-        unsafe { (*(*self.as_ptr()).loc_conf.add((*module).ctx_index) as *const T).as_ref() }
+        unsafe { (*(*self.as_ptr()).loc_conf.add(module_index()) as *const LocConf).as_ref() }
     }
 
-    /// `ngx_http_get_module_main_conf(r, module)` as a `T`.
-    ///
-    /// # Safety
-    /// `module` must be an HTTP module whose main configuration is a `T`
-    /// (or null).
-    pub unsafe fn main_conf<T>(&self, module: *const ngx_module_t) -> Option<&'r T> {
-        // SAFETY: as for `loc_conf`.
-        unsafe { (*(*self.as_ptr()).main_conf.add((*module).ctx_index) as *const T).as_ref() }
+    /// This module's main configuration.
+    pub fn main_conf(&self) -> Option<&'r MainConf> {
+        // SAFETY: as for `loc_conf`; this module's main configuration is a
+        // `MainConf` (`ngx_http_modsecurity_create_main_conf`).
+        unsafe { (*(*self.as_ptr()).main_conf.add(module_index()) as *const MainConf).as_ref() }
     }
 
-    /// `ngx_http_get_module_ctx(r, module)`.
-    ///
-    /// # Safety
-    /// `module` must be an HTTP module.
-    pub unsafe fn module_ctx(&self, module: *const ngx_module_t) -> *mut c_void {
+    /// This module's context of the request (`ngx_http_get_module_ctx`), or
+    /// null.
+    pub fn module_ctx(&self) -> *mut Ctx {
         // SAFETY: ctx has an entry for every HTTP module's ctx_index.
-        unsafe { *(*self.as_ptr()).ctx.add((*module).ctx_index) }
+        unsafe { *(*self.as_ptr()).ctx.add(module_index()) as *mut Ctx }
     }
 
-    /// `ngx_http_set_ctx(r, ctx, module)`.
-    ///
-    /// # Safety
-    /// `module` must be an HTTP module.
-    pub unsafe fn set_module_ctx(&self, module: *const ngx_module_t, ctx: *mut c_void) {
+    /// Sets this module's context of the request (`ngx_http_set_ctx`).
+    pub fn set_module_ctx(&self, ctx: *mut Ctx) {
         // SAFETY: as for `module_ctx`.
-        unsafe { *(*self.as_ptr()).ctx.add((*module).ctx_index) = ctx };
+        unsafe { *(*self.as_ptr()).ctx.add(module_index()) = ctx as *mut c_void };
     }
 
     /// Has `handler` called with `data` when the request's pool is
@@ -1179,38 +1179,33 @@ impl<'r> Request<'r> {
         unsafe { nginx_sys::ngx_http_finalize_request(self.as_ptr(), rc) }
     }
 
-    /// `ngx_http_filter_finalize_request(r, module, rc)`: ends the request
-    /// from a filter, with the response `rc`.
-    ///
-    /// # Safety
-    /// `module` must be the module the filter belongs to.
-    pub unsafe fn finalize_from_filter(&mut self, module: *mut ngx_module_t, rc: ngx_int_t) -> ngx_int_t {
-        // SAFETY: a valid request, in a filter of `module`.
-        unsafe { ngx_http_filter_finalize_request(self.as_ptr(), module, rc) }
+    /// `ngx_http_filter_finalize_request(r, &ngx_http_modsecurity_module,
+    /// rc)`: ends the request from one of this module's filters, with the
+    /// response `rc`.
+    pub fn finalize_from_filter(&mut self, rc: ngx_int_t) -> ngx_int_t {
+        // SAFETY: a valid request, and this module.
+        unsafe { ngx_http_filter_finalize_request(self.as_ptr(), ptr::addr_of_mut!(ngx_http_modsecurity_module), rc) }
     }
 
     /// As [`Request::finalize_from_filter`] for a redirect: the response
     /// `status` with the `Location` the response has now, and nothing else
     /// of it. (`ngx_http_filter_finalize_request` drops every header of
     /// the response it replaces, the `Location` with them.)
-    ///
-    /// # Safety
-    /// `module` must be the module the filter belongs to.
-    pub unsafe fn finalize_redirect_from_filter(&mut self, module: *mut ngx_module_t, status: ngx_int_t) -> ngx_int_t {
-        // SAFETY: a valid request, in a filter of `module`; what follows is
-        // `ngx_http_filter_finalize_request` with the `Location` put back
-        // after the headers are cleared.
+    pub fn finalize_redirect_from_filter(&mut self, status: ngx_int_t) -> ngx_int_t {
+        // SAFETY: a valid request, in a filter of this module; what follows
+        // is `ngx_http_filter_finalize_request` with the `Location` put
+        // back after the headers are cleared.
         unsafe {
             let r = self.as_ptr();
             let Some(location) = (*r).headers_out.location.as_ref() else {
-                return ngx_http_filter_finalize_request(r, module, status);
+                return self.finalize_from_filter(status);
             };
             let url = bytes(&location.value).to_vec();
             ngx_http_clean_header(r);
             if !self.set_location(&url) {
                 return NGX_ERROR as ngx_int_t;
             }
-            let own = (*module).ctx_index;
+            let own = module_index();
             let ctx = *(*r).ctx.add(own);
             ptr::write_bytes((*r).ctx, 0, ngx_http_max_module);
             *(*r).ctx.add(own) = ctx;

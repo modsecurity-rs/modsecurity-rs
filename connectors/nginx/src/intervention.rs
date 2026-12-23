@@ -2,7 +2,7 @@
 
 use nginx_sys::{NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_LOG_ERR, ngx_int_t, ngx_uint_t};
 
-use crate::context::{Ctx, Ended, loc_conf};
+use crate::context::{Ctx, Ended};
 use crate::nginx::Request;
 
 /// What a pending intervention of ModSecurity asks of the request.
@@ -26,7 +26,7 @@ fn take_intervention(ctx: &mut Ctx, request: &Request<'_>) -> Option<modsecurity
     // `modsecurity_use_error_log off` keeps the intervention out of the
     // nginx error log, and so does `nolog` in the rule that interrupted:
     // its intervention has no log text.
-    if loc_conf(request).is_some_and(|conf| conf.use_error_log != 0) && !it.log.is_empty() {
+    if request.loc_conf().is_some_and(|conf| conf.use_error_log != 0) && !it.log.is_empty() {
         request.log().error(NGX_LOG_ERR as ngx_uint_t, it.log.as_bytes());
     }
     Some(it)
@@ -64,7 +64,7 @@ pub fn process_intervention(ctx: &mut Ctx, request: &Request<'_>, early_log: boo
 /// `Location` of a redirect, the status for the audit log.
 fn apply(ctx: &mut Ctx, request: &Request<'_>, it: &modsecurity::Intervention, early_log: bool) -> Intervention {
     let error = Intervention::Status { status: NGX_HTTP_INTERNAL_SERVER_ERROR as ngx_int_t, redirect: false };
-    let Some(conf) = loc_conf(request) else {
+    let Some(conf) = request.loc_conf() else {
         return error;
     };
 

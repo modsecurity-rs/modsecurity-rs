@@ -26,7 +26,7 @@ use nginx_sys::{
     ngx_http_request_t, ngx_int_t, ngx_uint_t,
 };
 
-use crate::context::{Ctx, LocConf, loc_conf};
+use crate::context::{Ctx, LocConf};
 use crate::module::{NGX_CONF_ERROR, NGX_CONF_OK, arg, conf_catch_panic, conf_loc_conf, pool_cstr};
 use crate::nginx::{Log, Request, bytes, catch_panic};
 
@@ -413,7 +413,7 @@ fn start(request: &mut Request<'_>) -> ngx_int_t {
         log.error(NGX_LOG_INFO as ngx_uint_t, format!("ModSecurity: challenge answer refused: {why}").as_bytes());
         status as ngx_int_t
     };
-    let Some(conf) = loc_conf(request).and_then(|c| c.challenge.clone()) else {
+    let Some(conf) = request.loc_conf().and_then(|c| c.challenge.clone()) else {
         return refuse(NGX_HTTP_NOT_FOUND, "no modsecurity_challenge_provider for this location");
     };
     // The page posts from the site itself: a browser says so.
