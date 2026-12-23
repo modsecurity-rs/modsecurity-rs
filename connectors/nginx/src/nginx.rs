@@ -33,7 +33,7 @@ use nginx_sys::{
     ngx_http_core_srv_conf_t, ngx_http_discard_request_body, ngx_http_filter_finalize_request, ngx_http_max_module,
     ngx_http_read_client_request_body, ngx_http_request_t, ngx_http_special_response_handler, ngx_http_time,
     ngx_http_variable_value_t, ngx_inet_get_port, ngx_int_t, ngx_list_part_t, ngx_list_push, ngx_pcalloc, ngx_pnalloc,
-    ngx_pool_cleanup_add, ngx_str_t, ngx_table_elt_t, ngx_uint_t,
+    ngx_str_t, ngx_table_elt_t, ngx_uint_t,
 };
 
 /// `NGX_SOCKADDR_STRLEN` (an expression macro bindgen does not emit):
@@ -42,7 +42,11 @@ use nginx_sys::{
 const NGX_SOCKADDR_STRLEN: usize =
     5 + core::mem::size_of::<nginx_sys::sockaddr_un>() - core::mem::offset_of!(nginx_sys::sockaddr_un, sun_path);
 
+use nginx_common::Pooled;
 pub use nginx_common::{Log, bytes, c_str, ngx_string, pool_move};
+
+/// How a request's context is found in the request's pool.
+static CONTEXTS: Pooled<Ctx> = Pooled::new();
 
 use crate::context::{Ctx, LocConf, MainConf};
 use crate::module::ngx_http_modsecurity_module;
@@ -237,40 +241,19 @@ impl<'r> Request<'r> {
         unsafe { *(*self.as_ptr()).ctx.add(module_index()) = ctx as *mut c_void };
     }
 
-    /// Has `handler` called with `data` when the request's pool is
-    /// destroyed; `false` when nginx is out of memory.
-    ///
-    /// # Safety
-    /// `handler` must be sound to call with `data` when the pool is
-    /// destroyed, whatever happened to the request before.
-    pub unsafe fn add_cleanup(&self, handler: unsafe extern "C" fn(*mut c_void), data: *mut c_void) -> bool {
-        // SAFETY: a valid request has a pool; the new cleanup is filled in
-        // before nginx can run it.
-        unsafe {
-            let cln = ngx_pool_cleanup_add((*self.as_ptr()).pool, 0);
-            if cln.is_null() {
-                return false;
-            }
-            (*cln).handler = Some(handler);
-            (*cln).data = data;
-            true
-        }
+    /// Moves `ctx` into the request's pool, which drops it when the pool is
+    /// destroyed; null when nginx is out of memory.
+    pub fn pool_ctx(&self, ctx: Ctx) -> *mut Ctx {
+        // SAFETY: a valid request has a pool.
+        unsafe { CONTEXTS.move_into((*self.as_ptr()).pool, ctx) }
     }
 
-    /// The data of the first cleanup of the request's pool whose handler
-    /// is `handler`.
-    pub fn cleanup_data(&self, handler: unsafe extern "C" fn(*mut c_void)) -> Option<*mut c_void> {
-        // SAFETY: walks the cleanups of the request's pool.
-        unsafe {
-            let mut cln = (*(*self.as_ptr()).pool).cleanup;
-            while !cln.is_null() {
-                if (*cln).handler.is_some_and(|h| core::ptr::fn_addr_eq(h, handler)) {
-                    return Some((*cln).data);
-                }
-                cln = (*cln).next;
-            }
-            None
-        }
+    /// The context [`Request::pool_ctx`] moved into the request's pool, or
+    /// null. (A subrequest has the pool of its main request.)
+    pub fn pooled_ctx(&self) -> *mut Ctx {
+        // SAFETY: a valid request has a pool, and a `Ctx` is the only value
+        // this module moves into the pool of a request.
+        unsafe { CONTEXTS.find((*self.as_ptr()).pool) }
     }
 
     /// The value of a complex value (a string with variables) for this

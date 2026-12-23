@@ -1,7 +1,6 @@
 //! The module's configuration structures, and the per-request context
 //! with its creation and lookup.
 
-use core::ffi::c_void;
 use core::ptr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,9 +23,8 @@ pub struct Header {
 
 /// Per-request state (`ngx_http_modsecurity_ctx_t`).
 ///
-/// The C struct is allocated from the request pool and its transaction is
-/// freed by a pool cleanup; here the context is boxed and the same pool
-/// cleanup drops it (see [`Ctx::start`]).
+/// It is in the request's pool, which drops it, and with it the
+/// transaction, when it is destroyed (see [`Ctx::start`]).
 pub struct Ctx {
     pub transaction: Transaction<'static>,
     /// The rules the transaction has ([`LevelRules::built`]).
@@ -231,26 +229,6 @@ pub fn finalize_intervention_from_filter(request: &mut Request<'_>, redirect: bo
     if redirect { request.finalize_redirect_from_filter(status) } else { request.finalize_from_filter(status) }
 }
 
-/// Request pool cleanup releasing the context, and with it the
-/// transaction (`ngx_http_modsecurity_cleanup`).
-///
-/// # Safety
-/// Called by nginx with the context pointer registered in [`Ctx::start`].
-pub unsafe extern "C" fn ngx_http_modsecurity_cleanup(data: *mut c_void) {
-    if !data.is_null() {
-        // SAFETY: data is the Box<Ctx> leaked by `Ctx::start`, released once.
-        let ctx = unsafe { Box::from_raw(data as *mut Ctx) };
-        let what = "ModSecurity: internal error in the request cleanup";
-        nginx_common::catch_panic(nginx_common::cycle_log(), what, || (), || drop(ctx));
-    }
-}
-
-/// The cleanup handler as registered on request pools. Requests are
-/// recognised by this exact value (see [`Ctx::find`]), so it is taken from
-/// one static rather than from the function item at each use (Rust does
-/// not guarantee a function has a single address).
-static CLEANUP_HANDLER: unsafe extern "C" fn(*mut c_void) = ngx_http_modsecurity_cleanup;
-
 impl Ctx {
     /// A context for `request`, with a transaction that has the rules of
     /// its location. `None` when the location has no configuration of
@@ -339,16 +317,10 @@ impl Ctx {
             *ctx = new;
             return true;
         }
-        let ctx = Box::into_raw(Box::new(new));
-
-        // SAFETY: the handler drops the box, which the context is until
-        // then, and nothing else frees it.
-        if !unsafe { request.add_cleanup(CLEANUP_HANDLER, ctx as *mut c_void) } {
-            // SAFETY: the box made above, which nothing else has.
-            drop(unsafe { Box::from_raw(ctx) });
+        let ctx = request.pool_ctx(new);
+        if ctx.is_null() {
             return false;
         }
-
         request.set_module_ctx(ctx);
         true
     }
@@ -387,8 +359,8 @@ impl Ctx {
     /// handler takes the context here too.
     pub fn of<'a, 'r>(request: &'a mut Request<'r>) -> Option<(&'a mut Ctx, &'a Request<'r>)> {
         let ctx = Ctx::find(request);
-        // SAFETY: the context is a box the pool of the request drops,
-        // which is after the handler that has `request`. No other
+        // SAFETY: the context is in the pool of the request, which drops it
+        // after the handler that has `request`. No other
         // reference to it is live: a handler has one `Request`
         // (`Request::new`), whose borrow the reference holds, and the
         // handlers nginx calls from this one run inside a call that needs
@@ -410,6 +382,6 @@ impl Ctx {
         // nginx clears the module contexts on an internal redirect; the
         // context is then found through its pool cleanup, as
         // `ngx_http_realip_module.c` finds its own.
-        request.cleanup_data(CLEANUP_HANDLER).map_or(ptr::null_mut(), |data| data as *mut Ctx)
+        request.pooled_ctx()
     }
 }

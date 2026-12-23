@@ -3,6 +3,7 @@
 
 use core::ffi::{CStr, c_void};
 use core::fmt::Display;
+use core::marker::PhantomData;
 use core::ptr;
 
 use nginx_sys::{
@@ -100,6 +101,59 @@ pub const fn ngx_string(s: &'static CStr) -> ngx_str_t {
 /// # Safety
 /// `pool` must be a valid pool.
 pub unsafe fn pool_move<T>(pool: *mut ngx_pool_t, value: T) -> *mut T {
+    // SAFETY: by the contract of this function.
+    unsafe { move_with(pool, value, pool_drop::<T>) }
+}
+
+/// The values of type `T` that are found again in their pool: a value is
+/// known by the cleanup that drops it, so the one static of the type holds
+/// the cleanup that [`Pooled::move_into`] gives and [`Pooled::find`] looks
+/// for. (Rust does not guarantee that a function has one address: the
+/// cleanup taken at each use could be another copy.)
+pub struct Pooled<T>(unsafe extern "C" fn(*mut c_void), PhantomData<fn(T)>);
+
+impl<T> Pooled<T> {
+    #[expect(clippy::new_without_default, reason = "a `Pooled` is a static, and `new` its initializer")]
+    pub const fn new() -> Self {
+        Pooled(pool_drop::<T>, PhantomData)
+    }
+
+    /// [`pool_move`], for [`Pooled::find`].
+    ///
+    /// # Safety
+    /// `pool` must be a valid pool.
+    pub unsafe fn move_into(&'static self, pool: *mut ngx_pool_t, value: T) -> *mut T {
+        // SAFETY: by the contract of this function.
+        unsafe { move_with(pool, value, self.0) }
+    }
+
+    /// The value [`Pooled::move_into`] put into `pool` last; null without
+    /// one.
+    ///
+    /// # Safety
+    /// `pool` must be a valid pool, and `T` the only type this module moves
+    /// into it: the linker may merge the cleanups of two types.
+    pub unsafe fn find(&'static self, pool: *mut ngx_pool_t) -> *mut T {
+        // SAFETY: the cleanups of a valid pool are a list; one with this
+        // handler has the value `move_into` wrote.
+        unsafe {
+            let mut cln = (*pool).cleanup;
+            while !cln.is_null() {
+                if (*cln).handler.is_some_and(|handler| ptr::fn_addr_eq(handler, self.0)) {
+                    return (*cln).data as *mut T;
+                }
+                cln = (*cln).next;
+            }
+            ptr::null_mut()
+        }
+    }
+}
+
+/// [`pool_move`] with the cleanup `drop`.
+///
+/// # Safety
+/// `pool` must be a valid pool, and `drop` [`pool_drop::<T>`].
+unsafe fn move_with<T>(pool: *mut ngx_pool_t, value: T, drop: unsafe extern "C" fn(*mut c_void)) -> *mut T {
     // ngx_palloc aligns to NGX_ALIGNMENT, the size of a word.
     const { assert!(core::mem::align_of::<T>() <= core::mem::align_of::<usize>()) };
     // SAFETY: the allocation and the cleanup are checked before the value
@@ -111,30 +165,9 @@ pub unsafe fn pool_move<T>(pool: *mut ngx_pool_t, value: T) -> *mut T {
             return ptr::null_mut();
         }
         ptr::write(p, value);
-        (*cln).handler = Some(pool_drop::<T>);
+        (*cln).handler = Some(drop);
         (*cln).data = p as *mut c_void;
         p
-    }
-}
-
-/// The value [`pool_move`] put into `pool` last; null without one.
-///
-/// # Safety
-/// `pool` must be a valid pool, and `T` the only type this module moves
-/// into it: a value is known by its cleanup, and the linker may merge the
-/// cleanups of two types.
-pub unsafe fn pool_value<T>(pool: *mut ngx_pool_t) -> *mut T {
-    // SAFETY: the cleanups of a valid pool are a list; one that is ours has
-    // the value `pool_move` wrote.
-    unsafe {
-        let mut cln = (*pool).cleanup;
-        while !cln.is_null() {
-            if (*cln).handler.is_some_and(|handler| handler as usize == pool_drop::<T> as *const () as usize) {
-                return (*cln).data as *mut T;
-            }
-            cln = (*cln).next;
-        }
-        ptr::null_mut()
     }
 }
 

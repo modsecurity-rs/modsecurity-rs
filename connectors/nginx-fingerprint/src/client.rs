@@ -3,8 +3,11 @@
 use core::cell::OnceCell;
 
 use client_fingerprint::{ClientHello, ExtensionOrder, Transport, ja3_hash};
-use nginx_common::{pool_move, pool_value};
+use nginx_common::Pooled;
 use nginx_sys::ngx_connection_t;
+
+/// How a connection's client is found in its pool.
+static CLIENTS: Pooled<Client> = Pooled::new();
 
 #[derive(Default)]
 pub struct Client {
@@ -24,7 +27,7 @@ impl Client {
     pub unsafe fn of<'c>(c: *mut ngx_connection_t) -> Option<&'c Client> {
         // SAFETY: a connection has a pool, and `Client` is the only type
         // this module puts into one. It is changed through cells only.
-        unsafe { pool_value::<Client>((*client_connection(c)).pool).as_ref() }
+        unsafe { CLIENTS.find((*client_connection(c)).pool).as_ref() }
     }
 
     /// The same, made now if there is none. `None` when nginx is out of
@@ -34,7 +37,7 @@ impl Client {
     /// As [`Client::of`].
     pub unsafe fn of_or_new<'c>(c: *mut ngx_connection_t) -> Option<&'c Client> {
         // SAFETY: as above.
-        unsafe { Client::of(c).or_else(|| pool_move((*client_connection(c)).pool, Client::default()).as_ref()) }
+        unsafe { Client::of(c).or_else(|| CLIENTS.move_into((*client_connection(c)).pool, Client::default()).as_ref()) }
     }
 }
 

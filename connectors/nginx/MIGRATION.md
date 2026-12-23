@@ -37,8 +37,8 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   its parent) are
   allocated in nginx's configuration pool and dropped by pool
   cleanups (C: `cleanup_instance`/`cleanup_rules`). The per-request context
-  (with its `Transaction`) is boxed and dropped by a request pool cleanup,
-  which is also how the context is found again after nginx resets module
+  (with its `Transaction`) is allocated in the request pool and dropped by
+  a cleanup of the pool, which is also how the context is found again after nginx resets module
   contexts (C: the realip-style lookup in
   `ngx_http_modsecurity_get_module_ctx`).
 - **Lifetimes**: a Rust `Transaction` borrows its `ModSecurity` and
