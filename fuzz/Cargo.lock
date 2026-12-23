@@ -820,7 +820,6 @@ dependencies = [
 name = "modsecurity-native"
 version = "3.0.18"
 dependencies = [
- "libc",
  "pcre2-sys",
 ]
 
