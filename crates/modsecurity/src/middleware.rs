@@ -58,7 +58,7 @@ use http_body_util::{BodyExt, Either, Full};
 use tower_layer::Layer;
 use tower_service::Service;
 
-use crate::inspection::{self, Blocked, Inspection};
+use crate::inspection::{Blocked, Inspection, RequestBody, ResponseBody as InspectedResponseBody};
 use crate::instance::ModSecurity;
 use crate::rules_set::Rules;
 
@@ -194,32 +194,6 @@ fn empty<B>(status: StatusCode) -> Response<ResponseBody<B>> {
     response
 }
 
-/// The stage of an exchange that takes a body.
-trait BodyStage<'a>: Sized {
-    fn write(self, piece: &[u8]) -> Result<Self, Blocked<'a>>;
-    fn limit_reached(&self) -> bool;
-}
-
-impl<'a> BodyStage<'a> for inspection::RequestBody<'a> {
-    fn write(self, piece: &[u8]) -> Result<Self, Blocked<'a>> {
-        inspection::RequestBody::write(self, piece)
-    }
-
-    fn limit_reached(&self) -> bool {
-        inspection::RequestBody::limit_reached(self)
-    }
-}
-
-impl<'a> BodyStage<'a> for inspection::ResponseBody<'a> {
-    fn write(self, piece: &[u8]) -> Result<Self, Blocked<'a>> {
-        inspection::ResponseBody::write(self, piece)
-    }
-
-    fn limit_reached(&self) -> bool {
-        inspection::ResponseBody::limit_reached(self)
-    }
-}
-
 /// Why a body was not read to its end or its limit.
 enum Unread<'a, St> {
     /// The rules interrupted the exchange (a limit that rejects).
@@ -232,14 +206,16 @@ enum Unread<'a, St> {
 /// rest of the body (`None` when it ended).
 type Read<St, B> = (St, VecDeque<Frame<Bytes>>, Option<Pin<Box<B>>>);
 
-/// Gives `body` to `stage` frame by frame, until its end or until it goes
-/// past its limit.
-async fn read_body<'a, St: BodyStage<'a>, B: Body>(
+/// Gives `body` to `stage` frame by frame (`write`), until its end or
+/// until it goes past its limit (`limit_reached`).
+async fn read_body<'a, St, B: Body>(
     mut stage: St,
     mut body: Pin<Box<B>>,
+    write: fn(St, &[u8]) -> Result<St, Blocked<'a>>,
+    limit_reached: fn(&St) -> bool,
 ) -> Result<Read<St, B>, Unread<'a, St>> {
     let mut read = VecDeque::new();
-    while !stage.limit_reached() {
+    while !limit_reached(&stage) {
         let Some(frame) = body.frame().await else {
             return Ok((stage, read, None));
         };
@@ -248,7 +224,7 @@ async fn read_body<'a, St: BodyStage<'a>, B: Body>(
         };
         let frame = frame.map_data(|mut d| d.copy_to_bytes(d.remaining()));
         if let Some(data) = frame.data_ref() {
-            stage = stage.write(data).map_err(Unread::Blocked)?;
+            stage = write(stage, data).map_err(Unread::Blocked)?;
         }
         read.push_back(frame);
     }
@@ -276,14 +252,15 @@ where
     };
 
     let (parts, body) = request.into_parts();
-    let (request_body, read, rest) = match read_body(request_body, Box::pin(body)).await {
-        Ok(read) => read,
-        Err(Unread::Blocked(blocked)) => return Ok(intercepted(blocked)),
-        Err(Unread::Failed(stage)) => {
-            stage.abort(StatusCode::BAD_REQUEST.as_u16());
-            return Ok(empty(StatusCode::BAD_REQUEST));
-        }
-    };
+    let (request_body, read, rest) =
+        match read_body(request_body, Box::pin(body), RequestBody::write, RequestBody::limit_reached).await {
+            Ok(read) => read,
+            Err(Unread::Blocked(blocked)) => return Ok(intercepted(blocked)),
+            Err(Unread::Failed(stage)) => {
+                stage.abort(StatusCode::BAD_REQUEST.as_u16());
+                return Ok(empty(StatusCode::BAD_REQUEST));
+            }
+        };
     let response_head = match request_body.finish() {
         Ok(stage) => stage,
         Err(blocked) => return Ok(intercepted(blocked)),
@@ -299,7 +276,14 @@ where
     // through.
     let (parts, body) = response.into_parts();
     let (read, rest, verdict) = if response_body.is_inspected() {
-        match read_body(response_body, Box::pin(body)).await {
+        match read_body(
+            response_body,
+            Box::pin(body),
+            InspectedResponseBody::write,
+            InspectedResponseBody::limit_reached,
+        )
+        .await
+        {
             Ok((stage, read, rest)) => (read, rest, stage.finish()),
             Err(Unread::Blocked(blocked)) => return Ok(intercepted(blocked)),
             Err(Unread::Failed(stage)) => {
