@@ -465,43 +465,32 @@ impl<'a> Tokenizer<'a> {
     /// `<? >`, `</ >` with a non-letter, `<! >` without a known keyword: up to
     /// the next `>`.
     fn bogus_comment(&mut self) -> Option<Token<'a>> {
-        let start = self.pos;
-        match self.find_byte(b'>', start) {
-            Some(gt) => self.emit(Token::Comment, start, gt, gt + 1, State::Data),
-            None => self.emit_rest(Token::Comment, start),
-        }
+        self.emit_until(Token::Comment, b">")
     }
 
     fn percent_comment(&mut self) -> Option<Token<'a>> {
-        let start = self.pos;
-        let mut from = start;
-        while let Some(pct) = self.find_byte(b'%', from) {
-            if self.input.get(pct + 1) == Some(&b'>') {
-                return self.emit(Token::Comment, start, pct, pct + 2, State::Data);
-            }
-            from = pct + 1;
-        }
-        self.emit_rest(Token::Comment, start)
+        self.emit_until(Token::Comment, b"%>")
     }
 
     fn cdata(&mut self) -> Option<Token<'a>> {
-        let start = self.pos;
-        let mut from = start;
-        while let Some(rb) = self.find_byte(b']', from) {
-            if self.input[rb..].starts_with(b"]]>") {
-                return self.emit(Token::Text, start, rb, rb + 3, State::Data);
-            }
-            from = rb + 1;
-        }
-        self.emit_rest(Token::Text, start)
+        self.emit_until(Token::Text, b"]]>")
     }
 
     fn doctype(&mut self) -> Option<Token<'a>> {
+        self.emit_until(Token::Doctype, b">")
+    }
+
+    /// The text up to `end`, which is skipped, or all the rest without one.
+    fn emit_until(&mut self, token: fn(&'a [u8]) -> Token<'a>, end: &[u8]) -> Option<Token<'a>> {
         let start = self.pos;
-        match self.find_byte(b'>', start) {
-            Some(gt) => self.emit(Token::Doctype, start, gt, gt + 1, State::Data),
-            None => self.emit_rest(Token::Doctype, start),
+        let mut from = start;
+        while let Some(at) = self.find_byte(end[0], from) {
+            if self.input[at..].starts_with(end) {
+                return self.emit(token, start, at, at + end.len(), State::Data);
+            }
+            from = at + 1;
         }
+        self.emit_rest(token, start)
     }
 }
 

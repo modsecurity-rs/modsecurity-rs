@@ -59,23 +59,14 @@ pub fn to_hex_if_needed(s: &[u8], escape_spec: bool) -> String {
 /// bytes that are kept: what the logs show of a value, which can be a
 /// whole request body.
 pub fn to_hex_limited(amount: usize, s: &[u8], escape_spec: bool) -> String {
-    let width = |c: u8| if needs_hex(c, escape_spec) { 4 } else { 1 };
-    let escaped_len: usize = s.iter().map(|&c| width(c)).sum();
-    if escaped_len <= amount {
-        return to_hex_if_needed(s, escape_spec);
+    let escaped_len: usize = s.iter().map(|&c| if needs_hex(c, escape_spec) { 4 } else { 1 }).sum();
+    // Each byte gives at least one character, so the first `amount` do.
+    let mut res = to_hex_if_needed(&s[..s.len().min(amount)], escape_spec);
+    if escaped_len > amount {
+        // An escape cut in the middle, as `limit_to` cuts it.
+        res.truncate(amount);
+        res.push_str(&format!(" ({} characters omitted)", escaped_len - amount));
     }
-    // The bytes whose escapes reach `amount`.
-    let mut kept = 0;
-    let mut len = 0;
-    while len < amount {
-        len += width(s[kept]);
-        kept += 1;
-    }
-    let mut res = String::with_capacity(len + 32);
-    push_hex_if_needed(&mut res, &s[..kept], escape_spec);
-    // An escape cut in the middle, as `limit_to` cuts it.
-    res.truncate(amount);
-    res.push_str(&format!(" ({} characters omitted)", escaped_len - amount));
     res
 }
 

@@ -49,8 +49,9 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
             0x00..=0x7F => 1,
             0xC0..=0xDF => 2,
             0xE0..=0xEF => 3,
-            0xF0..=0xF7 => 4,
-            // A continuation byte or a byte UTF-8 never uses: copied.
+            0xF0..=0xF4 => 4,
+            // A continuation byte, a byte UTF-8 never uses, or one that only
+            // starts sequences beyond U+10FFFF: copied.
             _ => 0,
         };
         if len <= 1 {
@@ -59,13 +60,6 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
             if !(c == 0 && i + 1 < input.len()) {
                 data.push(c);
             }
-            i += 1;
-            continue;
-        }
-        // A lead byte that only starts sequences beyond U+10FFFF is copied,
-        // and so are the bytes after it, one by one.
-        if c >= 0xF5 {
-            data.push(c);
             i += 1;
             continue;
         }

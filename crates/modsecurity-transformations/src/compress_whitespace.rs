@@ -5,25 +5,16 @@ use modsecurity_codec::chars::is_space;
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    let old_len = value.len();
     let mut in_white_space = false;
-    let mut d = 0usize;
-    for s in 0..old_len {
-        let c = value[s];
-        if is_space(c) {
-            if in_white_space {
-                continue;
-            }
-            in_white_space = true;
-            value[d] = b' ';
-            d += 1;
-        } else {
-            in_white_space = false;
-            value[d] = c;
-            d += 1;
+    value.retain_mut(|c| {
+        let space = is_space(*c);
+        let keep = !(space && in_white_space);
+        in_white_space = space;
+        if space {
+            *c = b' ';
         }
-    }
-    value.truncate(d);
+        keep
+    });
 }
 
 #[cfg(test)]
