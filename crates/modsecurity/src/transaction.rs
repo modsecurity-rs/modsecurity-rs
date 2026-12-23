@@ -44,12 +44,12 @@ use crate::collection::collections::Collections;
 use crate::eval::EvalState;
 use crate::instance::ModSecurity;
 use crate::intervention::{Intervention, InterventionLog, PendingIntervention};
-use crate::phases::Phase;
 use crate::rule::message::RuleMessage;
 use crate::rules_set::Rules;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
 use modsecurity_body::multipart::TmpFile;
 use modsecurity_body::xml::Xml;
+use modsecurity_seclang::values::Phase;
 pub use modsecurity_variables::TransactionVariables;
 use sha2::{Digest, Sha256};
 

@@ -2,8 +2,8 @@
 //! the body, each step followed by the rules of its phase.
 
 use super::{BodyDirection, Transaction};
-use crate::phases::Phase;
 use modsecurity_codec::chars::split;
+use modsecurity_seclang::values::Phase;
 
 impl Transaction<'_> {
     /// Phase 3: records the response status and protocol and runs the

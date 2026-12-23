@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::parser::build::{is_json, load, load_json};
-use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::{Id, Rule};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::utils::https_client::{self, Request};
 use crate::utils::system::io_reason;
+use modsecurity_seclang::values::Phase;
 
 /// The load stopped, with this error message.
 #[derive(Debug, PartialEq, Eq)]
@@ -49,7 +49,7 @@ pub struct Driver {
     /// The phases for which the rule set this driver loads into has a
     /// `SecDefaultAction` already: a second one is refused as within one
     /// load.
-    pub(crate) default_actions_taken: [bool; NUMBER_OF_PHASES],
+    pub(crate) default_actions_taken: [bool; Phase::ALL.len()],
 }
 
 /// What the message of [`FileError::IncludesItself`] says after the name
@@ -80,7 +80,7 @@ impl Driver {
             open_files: Vec::new(),
             last_rule: None,
             ids: HashSet::new(),
-            default_actions_taken: [false; NUMBER_OF_PHASES],
+            default_actions_taken: [false; Phase::ALL.len()],
         }
     }
 

@@ -190,6 +190,14 @@ A wrong answer would hide a decoding step from a rule, so the test of
 generated values. Transformations that change nearly every value
 (`length`, `md5`, the base64 ones, ...) always run.
 
+**The phases are the six a rule can name.** `Phase` is the parser's
+(`modsecurity_seclang::values::Phase`), and the engine uses it as it is:
+the order of its variants is the order the phases happen in, its number
+is the one rules write (`phase:2`) and its position in a table of one
+entry per phase. The engine had a second enum with a seventh phase, the
+one of the URI as libmodsecurity has it, which no rule can be in and
+which is never run, and a function from one enum to the other.
+
 **Rule evaluation lives in `crate::eval`.** `eval/phase.rs` walks a phase
 (skips, markers, `allow`, removed rules), `eval/rule.rs` runs one rule
 (`RuleRun`), `eval/sec_rule.rs` the `SecRule` kind, `eval/actions.rs` the

@@ -231,7 +231,7 @@ impl Rules {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::phases::Phase;
+    use modsecurity_seclang::values::Phase;
 
     /// The plan of built rules has a step for each of their rules, also
     /// when more are loaded or merged into a builder made of them.
@@ -249,6 +249,17 @@ mod tests {
         other.load("SecAction \"id:3,phase:1,pass,nolog\"\n").unwrap();
         rules.merge(&other.build()).unwrap();
         assert_eq!(steps(&rules.build()), 3);
+    }
+
+    /// There are six phases, the ones a rule can be in. A marker is in
+    /// each, and the number of rules a load returns counts it there.
+    #[test]
+    fn a_marker_is_in_every_phase() {
+        let mut rules = RulesBuilder::new();
+        assert_eq!(rules.load("SecMarker END\nSecAction \"id:1,phase:1,pass,nolog\"\n"), Ok(7));
+        let entries = |phase| rules.by_phase.for_phase(phase).len();
+        assert_eq!(Phase::ALL.map(entries), [1, 2, 1, 1, 1, 1]);
+        assert_eq!(Phase::ALL.map(Phase::number), [0, 1, 2, 3, 4, 5]);
     }
 
     #[test]

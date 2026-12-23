@@ -1,9 +1,9 @@
 //! `SecRuleUpdate*` and the removals of targets.
 
-use crate::phases::Phase;
 use crate::rules_set::plan::*;
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::test_support::status_of;
+use modsecurity_seclang::values::Phase;
 
 fn rules(conf: &str) -> Rules {
     let mut rules = RulesBuilder::new();

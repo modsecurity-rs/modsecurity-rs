@@ -1,12 +1,12 @@
 //! Phase-indexed rule storage and ordered rule-set merging.
 
-use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rules_set::entry::Entry;
+use modsecurity_seclang::values::Phase;
 
 #[derive(Debug, Default, Clone)]
 pub struct RulesByPhase {
     /// One list per phase.
-    rules_at_phase: [Vec<Entry>; NUMBER_OF_PHASES],
+    rules_at_phase: [Vec<Entry>; Phase::ALL.len()],
 }
 
 impl RulesByPhase {

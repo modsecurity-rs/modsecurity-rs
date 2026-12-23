@@ -1,10 +1,10 @@
 //! The rules of one phase: which run, and what stops them.
 
-use crate::phases::Phase;
 use crate::rule::Rule;
 use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Allow;
+use modsecurity_seclang::values::Phase;
 
 /// Runs the rules of `phase`, honouring `allow`, `skip`, `skipAfter`,
 /// the rule removals and a disruptive intervention.

@@ -19,7 +19,6 @@ mod actions;
 use std::sync::Arc;
 
 use crate::actions::transformation::Transformation;
-use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::Rule;
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
@@ -27,13 +26,14 @@ use crate::rules_set::exceptions::TargetUpdate;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_collections::key_exclusions::same_name;
+use modsecurity_seclang::values::Phase;
 
 pub(crate) use actions::MatchActions;
 
 /// The plan of a rule set: the steps of each phase, in order.
 #[derive(Debug)]
 pub(crate) struct Plan {
-    phases: [Vec<Step>; NUMBER_OF_PHASES],
+    phases: [Vec<Step>; Phase::ALL.len()],
 }
 
 /// An entry of a phase.

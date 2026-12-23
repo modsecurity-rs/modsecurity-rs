@@ -1,8 +1,8 @@
 //! Rules loaded, merged, skipped and removed.
 
-use crate::phases::Phase;
 use crate::rules_set::*;
 use crate::transaction::Transaction;
+use modsecurity_seclang::values::Phase;
 
 /// A Latin-1 rule: `@rx \xe9t\xe9` ("été" in Latin-1).
 const LATIN1_RULES: &[u8] = b"SecRuleEngine On\nSecRule ARGS \"@rx \xe9t\xe9\" \"id:1,phase:1,deny,status:403\"\n";

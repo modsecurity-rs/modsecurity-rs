@@ -21,9 +21,9 @@ pub use modsecurity_seclang::values::Id;
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::lua::Lua;
-use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
 use crate::transaction::Transaction;
+use modsecurity_seclang::values::Phase;
 
 /// Where a rule's message is logged from (`crate::eval`), which decides
 /// whether the message is logged there.

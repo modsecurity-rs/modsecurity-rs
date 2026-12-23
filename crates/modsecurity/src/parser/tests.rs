@@ -251,7 +251,7 @@ fn crlf_line_ends() {
 /// around a value are not part of it.
 #[test]
 fn values_without_what_surrounds_them() {
-    use crate::phases::Phase;
+    use modsecurity_seclang::values::Phase;
     let conf = concat!(
         "SecMarker END\n",
         "SecMarker \"QUOTED\"\n",
@@ -349,7 +349,7 @@ fn a_syntax_error_quotes_the_text_of_the_file() {
 fn rule_lines(rules: &str) -> Vec<(u64, usize)> {
     let mut d = Driver::new();
     d.parse(rules, "t").unwrap();
-    let mut out: Vec<(u64, usize)> = crate::phases::Phase::ALL
+    let mut out: Vec<(u64, usize)> = modsecurity_seclang::values::Phase::ALL
         .iter()
         .flat_map(|&p| d.rules.by_phase.for_phase(p).iter())
         .filter_map(|r| r.as_rule().map(|r| (r.logged_id(), r.line_number())))
@@ -523,7 +523,7 @@ fn unknown_operators() {
 /// scanner's `allow` rule also matches `phase:'request'` and comes first).
 #[test]
 fn quoted_phase_name() {
-    use crate::phases::Phase;
+    use modsecurity_seclang::values::Phase;
     let mut d = Driver::new();
     d.parse("SecAction \"id:1,phase:'request',pass\"\n", "t").unwrap();
     let rule = d.rules.by_phase.for_phase(Phase::RequestBody)[0].as_rule().unwrap();
@@ -998,7 +998,10 @@ fn rule_properties_outside_of_a_rule() {
     // `phase` says which phase the default actions are for.
     let mut d = Driver::new();
     d.parse("SecDefaultAction \"phase:3,log,deny,status:403\"\n", "t").unwrap();
-    assert_eq!(d.rules.properties.default_actions[crate::phases::Phase::ResponseHeaders.index()].actions.len(), 3);
+    assert_eq!(
+        d.rules.properties.default_actions[modsecurity_seclang::values::Phase::ResponseHeaders.index()].actions.len(),
+        3
+    );
 }
 
 /// The settings declared with a choice of words, `On`/`Off`, a limit or a

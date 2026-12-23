@@ -85,8 +85,8 @@ impl MatchActions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::phases::Phase;
     use crate::rules_set::plan::Step;
+    use modsecurity_seclang::values::Phase;
 
     /// The names of the three lists, for the first rule of `phase`.
     fn compiled(conf: &str, phase: Phase) -> [String; 3] {

@@ -2123,8 +2123,21 @@ code keeps it.
   `transaction::tests::a_transaction_that_panicked_fails_closed`.
 - `xmlCleanupParser()` is not called when a `ModSecurity` instance is
   dropped (unsafe with several instances).
-- **`msc_rules_dump`** prints the seven phases; C++ prints an eighth,
-  always empty list ("Phase: 7 (0 rules)").
+- **There are six phases, the ones a rule can be in.** *C++:* seven
+  lists of rules: the six, and between the connection and the request
+  headers one for the phase of the URI, which no rule can name; it holds
+  a copy of every `SecMarker` and is never run. *Was, here:* the same
+  seven lists. *Now:* six. Two things show it:
+  - the number of rules `msc_rules_add`, `msc_rules_add_file` and
+    `msc_rules_add_remote` return counts a `SecMarker` six times (once
+    per phase) where it counted seven;
+  - `msc_rules_dump` prints six lists, numbered as rules number the
+    phases (`Phase: 1` holds the rules of `phase:1`, where it was
+    `Phase: 2`); C++ prints eight, the last one always empty.
+  *Why:* the engine had two lists of the phases, the parser's six and
+  its own seven, and a function between them, for a phase without
+  rules. Nothing else changes: which rules run, when, and what is
+  logged. Regression test: `rules_set::tests::a_marker_is_in_every_phase`.
 - **`msc_rules_dump` names a `SecMarker` by its name**
   (`Rule ID: SecMarker END_HOST_CHECK`); C++ prints the file and line of
   the directive, as it does for a `SecAction`. *Why:* a marker is its

@@ -13,11 +13,11 @@ use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::audit_log::AuditLog;
 use crate::debug_log::Logger;
-use crate::phases::NUMBER_OF_PHASES;
 use crate::rules_set::exceptions::RulesExceptions;
 use crate::utils::system::io_reason;
 pub use modsecurity_body::xml::ParseXmlIntoArgs;
 use modsecurity_operators::geo_lookup::GeoDb;
+use modsecurity_seclang::values::Phase;
 pub use modsecurity_seclang::values::RuleEngine;
 use modsecurity_seclang::values::XmlIntoArgs;
 
@@ -121,7 +121,7 @@ pub const MAX_COLLECTION_TIMEOUT: u32 = 2_592_000;
 
 /// Default actions (`SecDefaultAction`) per phase; shared between the
 /// driver and every rule set they are merged into.
-pub type DefaultActions = [PhaseDefaults; NUMBER_OF_PHASES];
+pub type DefaultActions = [PhaseDefaults; Phase::ALL.len()];
 
 /// The `SecDefaultAction` of one phase.
 #[derive(Debug, Clone, Default)]

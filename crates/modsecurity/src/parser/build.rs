@@ -21,13 +21,13 @@ use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Res};
 use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, Rules, Target, VarRef, json, values};
-use crate::phases::Phase;
 use crate::rule::sec_rule::SecRule;
 use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
 use crate::variables::new_variable;
 use crate::variables::variable::{Targets, Variable};
+use modsecurity_seclang::values::Phase;
 
 /// Loads the configuration `data`, read from the file named `file`: each
 /// statement is applied before the next is read.
@@ -250,7 +250,7 @@ impl Builder<'_> {
         match action {
             // What a rule says of itself: the last one counts.
             ActionKind::Id(id) => to.id = Some(id),
-            ActionKind::Phase(phase) => to.phase = Some(phase_of(phase)),
+            ActionKind::Phase(phase) => to.phase = Some(phase),
             ActionKind::Rev(rev) => to.metadata.rev = rev,
             ActionKind::Ver(ver) => to.metadata.ver = ver,
             ActionKind::Accuracy(accuracy) => to.metadata.accuracy = accuracy,
@@ -384,17 +384,6 @@ impl Builder<'_> {
 // ---------------------------------------------------------------------------
 // The values of the parser
 // ---------------------------------------------------------------------------
-
-fn phase_of(phase: values::Phase) -> Phase {
-    match phase {
-        values::Phase::Connection => Phase::Connection,
-        values::Phase::RequestHeaders => Phase::RequestHeaders,
-        values::Phase::RequestBody => Phase::RequestBody,
-        values::Phase::ResponseHeaders => Phase::ResponseHeaders,
-        values::Phase::ResponseBody => Phase::ResponseBody,
-        values::Phase::Logging => Phase::Logging,
-    }
-}
 
 fn persistent(collection: values::Persistent) -> Persistent {
     match collection {

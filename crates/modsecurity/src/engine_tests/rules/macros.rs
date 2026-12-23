@@ -1,13 +1,13 @@
 //! Macros (`%{...}`) in the strings of a rule.
 
 use crate::instance::ModSecurity;
-use crate::phases::Phase;
 use crate::rules_set::RulesBuilder;
 use crate::run_time_string::*;
 use crate::test_support;
 use crate::transaction::Transaction;
 use crate::variables::Selector;
 use crate::variables::variable::Variable;
+use modsecurity_seclang::values::Phase;
 use std::borrow::Cow;
 
 fn variable(name: &str, key: &str) -> Variable {

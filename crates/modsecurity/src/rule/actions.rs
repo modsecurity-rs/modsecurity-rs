@@ -110,7 +110,7 @@ mod tests {
                  tag:'t1',logdata:'d',capture,severity:2,tag:'t2',setvar:tx.b=2,setuid:u,skip:1,t:none\"",
             )
             .unwrap();
-        let entry = &rules.by_phase.for_phase(crate::phases::Phase::RequestHeaders)[0];
+        let entry = &rules.by_phase.for_phase(modsecurity_seclang::values::Phase::RequestHeaders)[0];
         let names: Vec<_> = entry.as_rule().unwrap().actions().all().iter().map(|a| a.name()).collect();
         assert_eq!(names.join(" "), "setuid setvar setvar tag tag severity logdata msg status ctl skip deny");
     }
@@ -122,7 +122,7 @@ mod tests {
         rules
             .load("SecRule ARGS \"@rx x\" \"id:1,phase:1,deny,msg:'first',severity:2,pass,msg:'second',severity:5\"")
             .unwrap();
-        let entry = &rules.by_phase.for_phase(crate::phases::Phase::RequestHeaders)[0];
+        let entry = &rules.by_phase.for_phase(modsecurity_seclang::values::Phase::RequestHeaders)[0];
         let rule = entry.as_rule().unwrap();
         let actions = rule.actions();
         assert_eq!(actions.all().len(), 3);

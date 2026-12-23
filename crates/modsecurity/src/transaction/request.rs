@@ -6,9 +6,9 @@ use std::ops::Range;
 
 use super::arguments::ArgumentOrigin;
 use super::{BodyDirection, BodyProcessor, Given, Transaction};
-use crate::phases::Phase;
 use modsecurity_codec::chars::{getline_split, is_space, split};
 use modsecurity_codec::url::percent_decoded;
+use modsecurity_seclang::values::Phase;
 
 impl Transaction<'_> {
     /// [`Self::process_connection`] with socket addresses. IPv6 addresses

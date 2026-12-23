@@ -62,24 +62,48 @@ fn unquoted(item: &str) -> &str {
     inside(inside(item, '"'), '\'')
 }
 
-/// The phase of a rule (`phase:2`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A phase of a transaction: a stage of an HTTP exchange at which the
+/// rules of that phase (`phase:2`) inspect what is known so far. They
+/// are in the order they happen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Phase {
-    /// `0`.
+    /// `0`: the connection is established, nothing of the request is
+    /// read.
     Connection,
-    /// `1`.
+    /// `1`: the server has the request line and the request headers.
     RequestHeaders,
-    /// `2` or `request`.
+    /// `2` or `request`: the request body.
     RequestBody,
-    /// `3`.
+    /// `3`: just before the response headers are delivered.
     ResponseHeaders,
-    /// `4` or `response`.
+    /// `4` or `response`: the response body.
     ResponseBody,
-    /// `5` or `logging`.
+    /// `5` or `logging`: no disruptive action can happen here.
     Logging,
 }
 
 impl Phase {
+    /// Every phase, in order.
+    pub const ALL: [Phase; 6] = [
+        Phase::Connection,
+        Phase::RequestHeaders,
+        Phase::RequestBody,
+        Phase::ResponseHeaders,
+        Phase::ResponseBody,
+        Phase::Logging,
+    ];
+
+    /// The number rules and logs know the phase by (`phase:2`), which is
+    /// its position in [`Phase::ALL`].
+    pub fn number(self) -> u8 {
+        self as u8
+    }
+
+    /// The position of the phase in a table of one entry per phase.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         let phases = [
             ("0", Phase::Connection),
