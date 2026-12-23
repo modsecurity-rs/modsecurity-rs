@@ -28,8 +28,6 @@ pub struct CompiledSpec {
     /// The templates the router cannot hold (several parameters in a
     /// segment), with their index in `routes`.
     templates: Vec<(Template, usize)>,
-    /// Normalized path template to an index in `routes`.
-    by_template: HashMap<String, usize>,
     /// The OpenAPI document after dialect rewrites, used to follow `$ref`s at
     /// request time (e.g. to learn a parameter's declared type).
     document: Arc<Value>,
@@ -179,38 +177,26 @@ pub enum Miss {
     Ambiguous,
 }
 
-/// Result of matching a request path against the compiled spec.
+/// The operation a request path and method matched.
 pub struct MatchedRoute<'s, 'p> {
     /// The OpenAPI path template that matched.
     pub template: &'s str,
     /// Captured path parameter names (from the template) and values (from
     /// the request path), in template order.
     pub params: Vec<(&'s str, &'p str)>,
-    route: &'s CompiledRoute,
+    pub operation: &'s CompiledOperation,
 }
 
 impl CompiledRoute {
-    /// Look up the operation for an HTTP method on this route.
+    /// The operation for an HTTP method on this route.
     ///
     /// A HEAD request falls back to the GET operation when the spec does not
     /// declare HEAD, since servers answer HEAD from the GET handler.
-    pub fn operation(&self, method: &str) -> Result<&CompiledOperation, Unmatched> {
+    fn operation(&self, method: &str) -> Option<&CompiledOperation> {
         let method_upper = method.to_ascii_uppercase();
         self.operations
             .get(&method_upper)
             .or_else(|| (method_upper == "HEAD").then(|| self.operations.get("GET")).flatten())
-            .ok_or_else(|| {
-                let mut allowed: Vec<String> = self.operations.keys().cloned().collect();
-                allowed.sort_unstable();
-                Unmatched::Method { allowed }
-            })
-    }
-}
-
-impl<'s> MatchedRoute<'s, '_> {
-    /// Look up the operation for an HTTP method on this route.
-    pub fn check_method(&self, method: &str) -> Result<&'s CompiledOperation, Unmatched> {
-        self.route.operation(method)
     }
 }
 
@@ -225,12 +211,6 @@ impl CompiledSpec {
     /// How the YAML is read: [`super::yaml::parse`].
     pub fn from_yaml(yaml: &str) -> Result<Self, SpecError> {
         compile_document(super::yaml::parse(yaml)?)
-    }
-
-    /// The path prefixes of the servers, longest first.
-    #[cfg(test)]
-    pub fn server_prefixes(&self) -> &[String] {
-        &self.servers
     }
 
     /// The OpenAPI document after dialect rewrites.
@@ -251,21 +231,17 @@ impl CompiledSpec {
     /// counterparts"). A path that two templates match, or one template
     /// more than one way, is [`Miss::Ambiguous`] ("In case of ambiguous
     /// matching, it's up to the tooling to decide which one to use").
-    pub fn find<'s, 'p>(
-        &'s self,
-        method: &str,
-        request_path: &'p str,
-    ) -> Result<(MatchedRoute<'s, 'p>, &'s CompiledOperation), Miss> {
+    pub fn find<'s, 'p>(&'s self, method: &str, request_path: &'p str) -> Result<MatchedRoute<'s, 'p>, Miss> {
         let mut unmatched = Unmatched::Path;
         for server in &self.servers {
             let Some(rest) = strip_server(request_path, server) else { continue };
             let Some((route, params)) = self.route(normalize_path(rest))? else { continue };
             let route = &self.routes[route];
             let served = |op: &CompiledOperation| op.servers.contains(server);
-            if let Ok(op) = route.operation(method)
-                && served(op)
+            if let Some(operation) = route.operation(method)
+                && served(operation)
             {
-                return Ok((MatchedRoute { template: route.template.as_str(), params, route }, op));
+                return Ok(MatchedRoute { template: route.template.as_str(), params, operation });
             }
             let mut allowed: Vec<String> =
                 route.operations.iter().filter(|(_, op)| served(op)).map(|(method, _)| method.clone()).collect();
@@ -295,24 +271,6 @@ impl CompiledSpec {
             }
         }
         Ok(found)
-    }
-
-    /// The route of a request path under any server prefix, whatever the
-    /// method.
-    #[cfg(test)]
-    pub fn match_route<'s, 'p>(&'s self, request_path: &'p str) -> Option<MatchedRoute<'s, 'p>> {
-        self.servers.iter().find_map(|server| {
-            let (route, params) = self.route(normalize_path(strip_server(request_path, server)?)).ok()??;
-            let route = &self.routes[route];
-            Some(MatchedRoute { template: route.template.as_str(), params, route })
-        })
-    }
-
-    /// The operation declared for `method` on the path `template`, as
-    /// returned in [`MatchedRoute::template`].
-    pub fn operation(&self, template: &str, method: &str) -> Option<&CompiledOperation> {
-        let route = &self.routes[*self.by_template.get(normalize_path(template))?];
-        route.operation(method).ok()
     }
 }
 
@@ -469,10 +427,6 @@ struct Document {
 }
 
 impl Document {
-    fn node(&self) -> (String, &Value) {
-        (String::new(), &self.root)
-    }
-
     /// Child of `parent` under `key`, with its pointer.
     fn child<'v>(&self, parent_pointer: &str, parent: &'v Value, key: &str) -> Option<(String, &'v Value)> {
         let value = parent.get(key)?;
@@ -541,23 +495,15 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
     // Routes keyed by normalized template, so `/users` and `/users/` merge
     // into one route instead of colliding in the router.
     let mut routes: Vec<(String, CompiledRoute)> = Vec::new();
-    let (root_pointer, root) = document.node();
-    let Some((paths_pointer, paths)) = document.child(&root_pointer, root, "paths") else {
-        return Ok(CompiledSpec {
-            servers: Vec::new(),
-            routes: Vec::new(),
-            router: Router::new(),
-            templates: Vec::new(),
-            by_template: HashMap::new(),
-            document: document.root,
-        });
-    };
-    let Some(paths) = paths.as_object() else {
-        return Err(SpecError::Parse("'paths' must be an object".to_string()));
+    // A document without `paths` has no operations.
+    let no_paths = serde_json::Map::new();
+    let paths = match document.root.get("paths") {
+        None => &no_paths,
+        Some(paths) => paths.as_object().ok_or_else(|| SpecError::Parse("'paths' must be an object".to_string()))?,
     };
 
     for (path_template, item) in paths {
-        let item_pointer = format!("{paths_pointer}/{}", escape_pointer_token(path_template));
+        let item_pointer = format!("/paths/{}", escape_pointer_token(path_template));
         let (item_pointer, item) = document.deref(item_pointer, item)?;
 
         let path_level_params = collect_params(&document, &item_pointer, item)?;
@@ -643,7 +589,6 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
 
     let mut router = Router::new();
     let mut templates = Vec::new();
-    let mut by_template = HashMap::new();
     let routes: Vec<CompiledRoute> = routes
         .into_iter()
         .enumerate()
@@ -651,9 +596,8 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
             let refused = |e: String| SpecError::PathTemplate(route.template.clone(), e);
             match Template::several_in_a_segment(&normalized) {
                 Some(template) => templates.push((template.map_err(refused)?, index)),
-                None => router.insert(normalized.clone(), index).map_err(|e| refused(e.to_string()))?,
+                None => router.insert(normalized, index).map_err(|e| refused(e.to_string()))?,
             }
-            by_template.insert(normalized, index);
             Ok(route)
         })
         .collect::<Result<_, SpecError>>()?;
@@ -668,7 +612,7 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
     }
     servers.sort_by_key(|server| std::cmp::Reverse(server.len()));
 
-    Ok(CompiledSpec { servers, routes, router, templates, by_template, document: document.root })
+    Ok(CompiledSpec { servers, routes, router, templates, document: document.root })
 }
 
 /// A parameter object located in the document, with `$ref` already followed.
@@ -837,7 +781,7 @@ mod tests {
     #[test]
     fn test_multiple_params() {
         let spec = build_spec(&["/users/{userId}/posts/{postId}"]);
-        let m = spec.match_route("/users/42/posts/99").unwrap();
+        let m = spec.find("GET", "/users/42/posts/99").unwrap();
         assert_eq!(m.template, "/users/{userId}/posts/{postId}");
         assert_eq!(m.params, vec![("userId", "42"), ("postId", "99")]);
     }
@@ -845,23 +789,23 @@ mod tests {
     #[test]
     fn test_no_match_extra_segments() {
         let spec = build_spec(&["/users/{id}"]);
-        assert!(spec.match_route("/users/123/extra").is_none());
+        assert!(spec.find("GET", "/users/123/extra").is_err());
     }
 
     #[test]
     fn test_no_match_too_few_segments() {
         let spec = build_spec(&["/users/{id}"]);
-        assert!(spec.match_route("/users").is_none());
+        assert!(spec.find("GET", "/users").is_err());
     }
 
     #[test]
     fn test_static_over_param_priority() {
         let spec = build_spec(&["/users/me", "/users/{id}"]);
-        let m = spec.match_route("/users/me").unwrap();
+        let m = spec.find("GET", "/users/me").unwrap();
         assert_eq!(m.template, "/users/me");
         assert!(m.params.is_empty());
 
-        let m = spec.match_route("/users/123").unwrap();
+        let m = spec.find("GET", "/users/123").unwrap();
         assert_eq!(m.template, "/users/{id}");
         assert_eq!(m.params, vec![("id", "123")]);
     }
@@ -869,10 +813,10 @@ mod tests {
     #[test]
     fn test_different_param_names_at_same_position() {
         let spec = build_spec(&["/users/{id}", "/users/{userId}/posts"]);
-        let m = spec.match_route("/users/5").unwrap();
+        let m = spec.find("GET", "/users/5").unwrap();
         assert_eq!(m.params, vec![("id", "5")]);
 
-        let m = spec.match_route("/users/5/posts").unwrap();
+        let m = spec.find("GET", "/users/5/posts").unwrap();
         assert_eq!(m.template, "/users/{userId}/posts");
         assert_eq!(m.params, vec![("userId", "5")]);
     }
@@ -880,9 +824,9 @@ mod tests {
     #[test]
     fn test_param_with_suffix() {
         let spec = build_spec(&["/files/{name}.json"]);
-        let m = spec.match_route("/files/report.json").unwrap();
+        let m = spec.find("GET", "/files/report.json").unwrap();
         assert_eq!(m.params, vec![("name", "report")]);
-        assert!(spec.match_route("/files/report.xml").is_none());
+        assert!(spec.find("GET", "/files/report.xml").is_err());
     }
 
     #[test]
@@ -897,19 +841,19 @@ mod tests {
     #[test]
     fn test_multiple_routes() {
         let spec = build_spec(&["/users", "/users/{id}", "/posts", "/posts/{id}/comments"]);
-        assert!(spec.match_route("/users").is_some());
-        assert!(spec.match_route("/users/5").is_some());
-        assert!(spec.match_route("/posts").is_some());
-        assert!(spec.match_route("/posts/1/comments").is_some());
-        assert!(spec.match_route("/other").is_none());
+        assert!(spec.find("GET", "/users").is_ok());
+        assert!(spec.find("GET", "/users/5").is_ok());
+        assert!(spec.find("GET", "/posts").is_ok());
+        assert!(spec.find("GET", "/posts/1/comments").is_ok());
+        assert!(spec.find("GET", "/other").is_err());
     }
 
     #[test]
     fn test_trailing_slash() {
         let spec = build_spec(&["/users", "/posts/"]);
-        assert!(spec.match_route("/users/").is_some());
-        assert!(spec.match_route("/posts").is_some());
-        assert!(spec.match_route("/posts/").is_some());
+        assert!(spec.find("GET", "/users/").is_ok());
+        assert!(spec.find("GET", "/posts").is_ok());
+        assert!(spec.find("GET", "/posts/").is_ok());
     }
 
     #[test]
@@ -919,9 +863,8 @@ mod tests {
             "/users/": {"post": {"responses": {"200": {"description": "ok"}}}}
         }}"#;
         let spec = CompiledSpec::from_json(json).unwrap();
-        let m = spec.match_route("/users").unwrap();
-        assert!(m.check_method("GET").is_ok());
-        assert!(m.check_method("POST").is_ok());
+        assert!(spec.find("GET", "/users").is_ok());
+        assert!(spec.find("POST", "/users").is_ok());
 
         let json = r#"{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {
             "/users": {"get": {"responses": {"200": {"description": "ok"}}}},
@@ -933,23 +876,22 @@ mod tests {
     #[test]
     fn test_head_falls_back_to_get() {
         let spec = build_spec(&["/users"]);
-        let m = spec.match_route("/users").unwrap();
-        assert!(m.check_method("HEAD").is_ok());
-        assert!(m.check_method("head").is_ok());
-        assert!(m.check_method("OPTIONS").is_err());
+        assert!(spec.find("HEAD", "/users").is_ok());
+        assert!(spec.find("head", "/users").is_ok());
+        assert!(spec.find("OPTIONS", "/users").is_err());
     }
 
     #[test]
     fn test_param_rejects_empty_segment() {
         let spec = build_spec(&["/users/{id}/posts"]);
-        assert!(spec.match_route("/users//posts").is_none());
+        assert!(spec.find("GET", "/users//posts").is_err());
     }
 
     #[test]
     fn test_root_path() {
         let spec = build_spec(&["/"]);
-        assert!(spec.match_route("/").is_some());
-        assert!(spec.match_route("").is_some());
+        assert!(spec.find("GET", "/").is_ok());
+        assert!(spec.find("GET", "").is_ok());
     }
 
     #[test]
@@ -963,8 +905,7 @@ mod tests {
             "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pet"}}}},
             "responses": {"201": {"description": "ok"}}}}}}"##;
         let spec = CompiledSpec::from_json(json).expect("nested $ref must compile");
-        let m = spec.match_route("/pets").unwrap();
-        let op = m.check_method("POST").unwrap();
+        let op = spec.find("POST", "/pets").unwrap().operation;
         let body = op.request_body.as_ref().unwrap();
         let validator = body.content[0].schema_validator.as_ref().unwrap();
         assert!(validator.is_valid(&json!({"owner": {"name": "x"}})));
@@ -983,7 +924,7 @@ mod tests {
             "requestBody": {"$ref": "#/components/requestBodies/Pet"},
             "responses": {"201": {"description": "ok"}}}}}}"##;
         let spec = CompiledSpec::from_json(json).unwrap();
-        let op = spec.match_route("/pets").unwrap().check_method("POST").unwrap();
+        let op = spec.find("POST", "/pets").unwrap().operation;
         assert_eq!(op.query_params[0].name, "page");
         let body = op.request_body.as_ref().unwrap();
         assert!(body.required);
@@ -1000,7 +941,7 @@ mod tests {
             ],
             "responses": {"200": {"description": "ok"}}}}}}"#;
         let spec = CompiledSpec::from_json(json).unwrap();
-        let op = spec.match_route("/x").unwrap().check_method("GET").unwrap();
+        let op = spec.find("GET", "/x").unwrap().operation;
         let names: Vec<&str> = op.header_params.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, vec!["X-Trace"]);
     }
@@ -1023,7 +964,7 @@ mod tests {
             }}}},
             "responses": {"200": {"description": "ok"}}}}}}"#;
         let spec = CompiledSpec::from_json(json).unwrap();
-        let op = spec.match_route("/x").unwrap().check_method("POST").unwrap();
+        let op = spec.find("POST", "/x").unwrap().operation;
         let v = op.request_body.as_ref().unwrap().content[0].schema_validator.as_ref().unwrap();
         assert!(!v.is_valid(&json!({"forbidden": 1})));
         assert!(!v.is_valid(&json!({"n_a": "x"})));
@@ -1061,7 +1002,7 @@ paths:
 "#,
         )
         .unwrap();
-        let op = spec.match_route("/pets").unwrap().check_method("POST").unwrap();
+        let op = spec.find("POST", "/pets").unwrap().operation;
         let v = op.request_body.as_ref().unwrap().content[0].schema_validator.as_ref().unwrap();
         assert!(v.is_valid(&json!({"name": "Rex"})));
         assert!(!v.is_valid(&json!({})));
@@ -1098,7 +1039,7 @@ paths:
 "#,
         )
         .unwrap();
-        let op = spec.match_route("/pets").unwrap().check_method("POST").unwrap();
+        let op = spec.find("POST", "/pets").unwrap().operation;
         let v = op.request_body.as_ref().unwrap().content[0].schema_validator.as_ref().unwrap();
         assert!(v.is_valid(&json!({"name": "Rex"})));
         assert!(!v.is_valid(&json!({"name": "Rexy"})));
@@ -1146,7 +1087,7 @@ paths:
                 {"url": "https://{env}.example.com/{version}", "variables": {
                     "env": {"default": "prod"}, "version": {"default": "v3", "enum": ["v3", "v4"]}}}]"#,
         );
-        assert_eq!(spec.server_prefixes(), ["/v1", "/v2", "/v3", "/v4"]);
+        assert_eq!(spec.servers, ["/v1", "/v2", "/v3", "/v4"]);
         for path in ["/v1/pets", "/v2/pets/", "/v3/pets", "/v4/pets"] {
             assert!(spec.find("GET", path).is_ok(), "{path}");
         }
@@ -1164,21 +1105,21 @@ paths:
     #[test]
     fn servers_without_a_path_serve_at_the_root() {
         let spec = spec_with_servers(r#"[{"url": "https://api.example.com"}, {"url": "/"}]"#);
-        assert_eq!(spec.server_prefixes(), [""]);
+        assert_eq!(spec.servers, [""]);
         assert!(spec.find("GET", "/pets").is_ok());
 
         let spec = spec_with_servers(r#"[{"url": "https://api.example.com"}, {"url": "/v1"}]"#);
-        assert_eq!(spec.server_prefixes(), ["/v1", ""]);
+        assert_eq!(spec.servers, ["/v1", ""]);
         assert!(spec.find("GET", "/pets").is_ok());
         assert!(spec.find("GET", "/v1/pets").is_ok());
 
         let longest_first = spec_with_servers(r#"[{"url": "/api"}, {"url": "/api/v1"}]"#);
-        assert_eq!(longest_first.server_prefixes(), ["/api/v1", "/api"]);
+        assert_eq!(longest_first.servers, ["/api/v1", "/api"]);
         assert!(longest_first.find("GET", "/api/v1/pets").is_ok());
         assert!(longest_first.find("GET", "/api/pets").is_ok());
 
         let relative = spec_with_servers(r#"[{"url": "v1"}, {"url": "./v2/"}, {"url": "//cdn.example.com/v3?x#y"}]"#);
-        assert_eq!(relative.server_prefixes(), ["/v1", "/v2", "/v3"]);
+        assert_eq!(relative.servers, ["/v1", "/v2", "/v3"]);
         assert!(CompiledSpec::from_json(
             r#"{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "servers": [{"url": "../v1"}], "paths": {}}"#
         )
@@ -1230,7 +1171,7 @@ paths:
     }
 
     #[test]
-    fn operation_by_template_and_most_specific_media_type() {
+    fn operation_and_most_specific_media_type() {
         let json = r#"{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {"/pets/{id}": {"post": {
             "requestBody": {"content": {
                 "*/*": {},
@@ -1239,9 +1180,9 @@ paths:
             }},
             "responses": {"200": {"description": "ok"}}}}}}"#;
         let spec = CompiledSpec::from_json(json).unwrap();
-        let op = spec.operation("/pets/{id}", "post").unwrap();
-        assert!(spec.operation("/pets/{id}", "DELETE").is_none());
-        assert!(spec.operation("/pets", "POST").is_none());
+        let op = spec.find("post", "/pets/1").unwrap().operation;
+        assert!(spec.find("DELETE", "/pets/1").is_err());
+        assert!(spec.find("POST", "/pets").is_err());
 
         let body = op.request_body.as_ref().unwrap();
         let pick = |ct: &str| body.find_media_type(&ct.parse().unwrap()).unwrap().media_type.to_string();

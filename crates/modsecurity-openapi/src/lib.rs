@@ -71,11 +71,11 @@ impl CompiledSpec {
         }
         let decoded = decode_path(path);
         match self.find(method, &decoded) {
-            Ok((route, operation)) => Match::Operation(MatchedOperation {
+            Ok(route) => Match::Operation(MatchedOperation {
                 spec: self,
                 template: route.template,
                 path_params: route.params.iter().map(|(name, value)| (*name, value.to_string())).collect(),
-                operation,
+                operation: route.operation,
             }),
             Err(spec::Miss::Unmatched(unmatched)) => Match::Unmatched(unmatched),
             Err(spec::Miss::Ambiguous) => Match::Refused(Violation::new(
