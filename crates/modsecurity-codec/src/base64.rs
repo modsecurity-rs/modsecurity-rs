@@ -121,13 +121,7 @@ pub fn encode_into(data: &[u8], out: &mut Vec<u8>) {
 /// accepted.
 pub fn decode(data: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    decode_into(data, &mut out).then_some(out)
-}
-
-/// [`decode`] into `out`, which is cleared first: `false` when the input
-/// is not valid base64 (and `out` is then not to be used).
-pub fn decode_into(data: &[u8], out: &mut Vec<u8>) -> bool {
-    mbedtls_decode(data, out).is_some()
+    mbedtls_decode(data, &mut out).map(|_| out)
 }
 
 /// Lenient decoding (`t:base64Decode` and `t:base64DecodeExt`): the

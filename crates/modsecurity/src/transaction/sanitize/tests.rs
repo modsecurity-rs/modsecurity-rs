@@ -17,20 +17,12 @@ fn a_multipart_value_not_at_its_place_is_hidden_where_it_is() {
     t.process_request_headers();
     t.append_request_body(body);
     t.process_request_body();
-    assert_eq!(t.logged_request_body().as_ref(), &body.replace_value());
+    let hidden = String::from_utf8_lossy(body).replace("\r\nvalue\r\n", "\r\n*****\r\n").into_bytes();
+    assert_eq!(t.logged_request_body().as_ref(), &hidden);
     // As if the parser had reported another place.
     let Some(ParsedBody::Multipart { base }) = t.body.parsed else { panic!("{:?}", t.body.parsed) };
     t.body.parsed = Some(ParsedBody::Multipart { base: base + 3 });
-    assert_eq!(t.logged_request_body().as_ref(), &body.replace_value());
-
-    trait ReplaceValue {
-        fn replace_value(&self) -> Vec<u8>;
-    }
-    impl ReplaceValue for [u8] {
-        fn replace_value(&self) -> Vec<u8> {
-            String::from_utf8_lossy(self).replace("\r\nvalue\r\n", "\r\n*****\r\n").into_bytes()
-        }
-    }
+    assert_eq!(t.logged_request_body().as_ref(), &hidden);
 }
 
 /// The cookies the audit log finds in a `Cookie` header are the ones the
