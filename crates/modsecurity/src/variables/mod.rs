@@ -53,15 +53,13 @@ fn source(name: VariableName, selector: variable::Selector) -> Source {
     if let Some(v) = table::SINGLE.iter().find(|v| v.seclang && v.name == name) {
         return Source::Single(v.get);
     }
-    if let Some(computed) = computed::Computed::of(name) {
-        return Source::Computed(computed);
-    }
     match name {
         VariableName::Tx => Source::Tx(selector),
         VariableName::Rule => Source::Rule(selector),
         name => match Persistent::parse(name.name().as_bytes()) {
             Some(collection) => Source::Persistent(collection, selector),
-            None => unreachable!("{name:?} has no source"),
+            // `TIME`, `DURATION`, ... (the `computed` module).
+            None => Source::Computed(name),
         },
     }
 }
@@ -76,12 +74,19 @@ mod tests {
         new_variable(name, selector).unwrap()
     }
 
-    /// Every variable of SecLang has a source, and is named as it is there.
+    /// Every variable of SecLang has a source, is named as it is there,
+    /// and is evaluated (a variable without a source of its own is a
+    /// computed one, which would panic otherwise).
     #[test]
     fn every_variable() {
+        let ms = crate::ModSecurity::new();
+        let rules = RulesBuilder::new().build();
+        let t = crate::Transaction::new(&ms, &rules, None);
+        let rule = crate::rule::Rule::new(Default::default(), "", 0, crate::rule::RuleKind::SecAction);
         for &name in VariableName::ALL {
             let v = var(name, Selector::All);
             assert_eq!((v.full_name(), v.collection_name(), v.name()), (name.name(), name.name(), ""));
+            v.evaluate(&t, &rule, &mut Vec::new());
         }
     }
 

@@ -7,15 +7,14 @@
 use crate::collection::Persistent;
 use crate::rule::Rule;
 use crate::transaction::{Transaction, TransactionVariables};
-use crate::variables::computed::Computed;
 use crate::variables::variable_value::VariableValue;
-use crate::variables::{VariableName, env, rule, xml};
+use crate::variables::{VariableName, computed, env, rule, xml};
 use modsecurity_native::regex::Regex;
 pub(crate) use modsecurity_variables::Selector;
 use modsecurity_variables::{MultiVariable, SingleVariable};
 use std::sync::Arc;
 
-pub use modsecurity_collections::key_exclusions::{KeyExclusion, KeyExclusions, same_name};
+use modsecurity_collections::key_exclusions::{KeyExclusion, KeyExclusions, same_name};
 
 // ---------------------------------------------------------------------------
 // Variable
@@ -45,8 +44,9 @@ pub(crate) enum Source {
     XmlDocument,
     /// `XML:/xpath`.
     XmlPath,
-    /// A value computed on evaluation (`TIME`, `DURATION`, ...).
-    Computed(Computed),
+    /// A value computed on evaluation (`TIME`, `DURATION`, ...): the
+    /// variable of that name.
+    Computed(VariableName),
     /// `&VAR`: the number of values of `VAR`.
     Count(Box<Variable>),
 }
@@ -132,7 +132,7 @@ impl Variable {
             // The key is the variable's (empty) name.
             Source::XmlDocument => values.push(VariableValue::new(self.name().as_bytes(), b"[XML document tree]")),
             Source::XmlPath => xml::evaluate_xpath(self, t, rule, values),
-            Source::Computed(c) => c.evaluate(self, t, values),
+            Source::Computed(name) => computed::evaluate(*name, self, t, values),
             Source::Count(var) => {
                 let before = values.len();
                 var.evaluate(t, rule, values);

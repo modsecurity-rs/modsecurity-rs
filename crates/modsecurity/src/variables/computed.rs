@@ -9,97 +9,53 @@ use crate::variables::VariableName;
 use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Computed {
-    /// A new challenge token for the client (see [`crate::challenge`]).
-    ChallengeToken,
-    /// The time since the transaction was created, in seconds.
-    Duration,
-    ModsecBuild,
-    HighestSeverity,
-    RemoteUser,
-    WebAppId,
-    /// `TIME`: `HH:MM:SS`.
-    Time,
-    TimeDay,
-    TimeEpoch,
-    TimeHour,
-    TimeMin,
-    /// The month, 1 to 12, not zero padded.
-    TimeMon,
-    TimeSec,
-    TimeWDay,
-    TimeYear,
-}
-
-impl Computed {
-    /// The variable `name`, when it is a computed one.
-    pub(crate) fn of(name: VariableName) -> Option<Computed> {
-        Some(match name {
-            VariableName::ChallengeToken => Computed::ChallengeToken,
-            VariableName::Duration => Computed::Duration,
-            VariableName::HighestSeverity => Computed::HighestSeverity,
-            VariableName::ModsecBuild => Computed::ModsecBuild,
-            VariableName::RemoteUser => Computed::RemoteUser,
-            VariableName::Time => Computed::Time,
-            VariableName::TimeDay => Computed::TimeDay,
-            VariableName::TimeEpoch => Computed::TimeEpoch,
-            VariableName::TimeHour => Computed::TimeHour,
-            VariableName::TimeMin => Computed::TimeMin,
-            VariableName::TimeMon => Computed::TimeMon,
-            VariableName::TimeSec => Computed::TimeSec,
-            VariableName::TimeWday => Computed::TimeWDay,
-            VariableName::TimeYear => Computed::TimeYear,
-            VariableName::WebAppId => Computed::WebAppId,
-            _ => return None,
-        })
-    }
-
-    /// Adds the value to `values`, under the name of the variable `var`.
-    pub(crate) fn evaluate(self, var: &Variable, t: &Transaction<'_>, values: &mut Vec<VariableValue>) {
-        let name = var.full_name().as_bytes();
-        let local = |fmt: &str| strftime_local(now(), fmt);
-        let value = match self {
-            Computed::ChallengeToken => crate::challenge::token_for(t),
-            // Elapsed time on the monotonic clock: waiting counts, a change
-            // of the system time does not. In seconds with six decimals:
-            // the regression test issue-1725.json expects `0.[0-9]+`. (The
-            // reference manual says milliseconds.)
-            Computed::Duration => format!("{:.6}", t.created.elapsed().as_secs_f64()),
-            // Each part is zero padded to two digits.
-            Computed::ModsecBuild => format!(
-                "{:0>2}{:0>2}{:0>2}{:0>2}",
-                MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM
-            ),
-            Computed::HighestSeverity => t.outcome.highest_severity.to_string(),
-            Computed::RemoteUser => {
-                // At the place of the header it is decoded from.
-                if let Some((header, user)) = remote_user(t) {
-                    let mut value = VariableValue::new(name, &user);
-                    value.reserve_origin(header.origin().len());
-                    for origin in header.origin() {
-                        value.add_origin(*origin);
-                    }
-                    values.push(value);
+/// Adds the value of `var`, the computed variable `variable`, to `values`
+/// under the name of `var`.
+pub(crate) fn evaluate(variable: VariableName, var: &Variable, t: &Transaction<'_>, values: &mut Vec<VariableValue>) {
+    use VariableName as V;
+    let name = var.full_name().as_bytes();
+    let local = |fmt: &str| strftime_local(now(), fmt);
+    let value = match variable {
+        V::ChallengeToken => crate::challenge::token_for(t),
+        // Elapsed time on the monotonic clock: waiting counts, a change
+        // of the system time does not. In seconds with six decimals:
+        // the regression test issue-1725.json expects `0.[0-9]+`. (The
+        // reference manual says milliseconds.)
+        V::Duration => format!("{:.6}", t.created.elapsed().as_secs_f64()),
+        // Each part is zero padded to two digits.
+        V::ModsecBuild => format!(
+            "{:0>2}{:0>2}{:0>2}{:0>2}",
+            MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_TAG_NUM
+        ),
+        V::HighestSeverity => t.outcome.highest_severity.to_string(),
+        V::RemoteUser => {
+            // At the place of the header it is decoded from.
+            if let Some((header, user)) = remote_user(t) {
+                let mut value = VariableValue::new(name, &user);
+                value.reserve_origin(header.origin().len());
+                for origin in header.origin() {
+                    value.add_origin(*origin);
                 }
-                return;
+                values.push(value);
             }
-            Computed::WebAppId => {
-                return values.push(VariableValue::new(name, t.rules.properties.web_app_id()));
-            }
-            Computed::Time => local("%H:%M:%S"),
-            Computed::TimeDay => local("%d"),
-            Computed::TimeEpoch => now().to_string(),
-            Computed::TimeHour => local("%H"),
-            Computed::TimeMin => local("%M"),
-            // jiff months are 1 to 12.
-            Computed::TimeMon => localtime(now()).month().to_string(),
-            Computed::TimeSec => local("%S"),
-            Computed::TimeWDay => local("%u"),
-            Computed::TimeYear => local("%Y"),
-        };
-        values.push(VariableValue::new(name, value.as_bytes()));
-    }
+            return;
+        }
+        V::WebAppId => {
+            return values.push(VariableValue::new(name, t.rules.properties.web_app_id()));
+        }
+        V::Time => local("%H:%M:%S"),
+        V::TimeDay => local("%d"),
+        V::TimeEpoch => now().to_string(),
+        V::TimeHour => local("%H"),
+        V::TimeMin => local("%M"),
+        // jiff months are 1 to 12.
+        V::TimeMon => localtime(now()).month().to_string(),
+        V::TimeSec => local("%S"),
+        V::TimeWday => local("%u"),
+        V::TimeYear => local("%Y"),
+        _ => unreachable!("{variable:?} is not a computed variable"),
+    };
+    values.push(VariableValue::new(name, value.as_bytes()));
 }
 
 /// The `Authorization` header (the last one of a request with several) and
