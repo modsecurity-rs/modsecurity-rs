@@ -41,8 +41,7 @@ impl Rx {
         let pattern = if param.contains_macro() {
             Pattern::Expanded
         } else {
-            let re = Regex::compile(&param.literal, Case::Sensitive, LINES)
-                .map_err(|_| format!("Invalid regular expression: {}", String::from_utf8_lossy(&param.literal)))?;
+            let re = Regex::compile(&param.literal, Case::Sensitive, LINES).map_err(|e| e.to_string())?;
             Pattern::Compiled(re)
         };
         let never_matches_plain = matches!(&pattern, Pattern::Compiled(re) if re.never_matches_plain());

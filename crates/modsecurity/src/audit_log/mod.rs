@@ -96,8 +96,7 @@ impl AuditLog {
         self.relevant = match pattern {
             "" => None,
             _ => Some(Arc::new(
-                Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi)
-                    .map_err(|_| format!("Invalid regular expression: {pattern}"))?,
+                Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi).map_err(|e| e.to_string())?,
             )),
         };
         Ok(())

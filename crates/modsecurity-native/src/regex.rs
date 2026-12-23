@@ -29,6 +29,13 @@ pub struct CompileError {
     pub pattern: String,
 }
 
+/// The message of a rule or setting whose pattern does not compile.
+impl std::fmt::Display for CompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Invalid regular expression: {}", self.pattern)
+    }
+}
+
 /// Whether a pattern ignores case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Case {
@@ -764,7 +771,7 @@ mod tests {
 
     #[test]
     fn invalid_pattern() {
-        assert_eq!(Regex::new("(").unwrap_err().pattern, "(");
+        assert_eq!(Regex::new("(").unwrap_err().to_string(), "Invalid regular expression: (");
         assert_eq!(Regex::compile(b"(", Case::Insensitive, Lines::EndOnly).unwrap_err().pattern, "(");
     }
 

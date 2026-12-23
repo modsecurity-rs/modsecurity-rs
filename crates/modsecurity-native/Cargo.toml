@@ -13,7 +13,7 @@ libxml2 = []
 lua = ["dep:mlua"]
 lmdb = ["dep:lmdb-master-sys"]
 # The C functions the engine's tests compare with (`testing` module).
-testing = []
+testing = ["dep:libc"]
 # libfuzzy (ssdeep), in `testing`: the Rust ssdeep of the operators is
 # compared with it. Only their tests link it.
 libfuzzy = ["testing"]
@@ -24,7 +24,7 @@ libfuzzy = ["testing"]
 pcre2-sys = "0.2.10"
 # The C functions of the system that the `testing` module calls for the
 # tests to compare with (`strtol`, `inet_pton`, ...).
-libc = "0.2"
+libc = { version = "0.2", optional = true }
 # Lua 5.4, built from the source the crate brings (no system Lua needed):
 # `exec`, `@inspectFile` and `SecRuleScript` scripts.
 mlua = { version = "0.12", features = ["lua54", "vendored"], optional = true }
@@ -33,5 +33,7 @@ mlua = { version = "0.12", features = ["lua54", "vendored"], optional = true }
 lmdb-master-sys = { version = "0.2", optional = true }
 
 [dev-dependencies]
+# The guard page of the test of the regex scratch space (`mmap`).
+libc = "0.2"
 # Seeded generated inputs for the tests (as in the other crates).
 rand = "0.9"

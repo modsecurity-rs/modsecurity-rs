@@ -19,7 +19,7 @@ use lmdb_master_sys::{MDB_dbi, MDB_env, MDB_txn, MDB_val};
 /// An LMDB return code (0 for success, an `MDB_*` code or an errno).
 pub type Code = c_int;
 
-pub use lmdb_master_sys::{MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_MAP_RESIZED, MDB_NOTFOUND, MDB_PANIC, MDB_READERS_FULL};
+pub use lmdb_master_sys::{MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND};
 
 /// The size of the memory map, which is the largest the file can grow to:
 /// 1 GiB (256 MiB where addresses have 32 bits). LMDB's default, 10 MiB,

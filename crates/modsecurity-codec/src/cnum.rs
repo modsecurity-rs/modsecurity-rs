@@ -73,7 +73,7 @@ mod tests {
             let len = rng.random_range(0..24);
             let text: Vec<u8> = (0..len).map(|_| alphabet[rng.random_range(0..alphabet.len())]).collect();
             for base in [8u32, 10, 16] {
-                let (value, _) = modsecurity_native::testing::c_strtol(&text, base as i32).unwrap();
+                let value = modsecurity_native::testing::c_strtol(&text, base as i32).unwrap();
                 assert_eq!(strtoll(&text, base), value, "{:?} base {base}", String::from_utf8_lossy(&text));
             }
         }

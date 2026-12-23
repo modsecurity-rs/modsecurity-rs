@@ -33,8 +33,7 @@ use modsecurity_native::regex::{Case, Lines, Regex};
 /// Compiles the regex of a `COLLECTION:/regex/` selector: case
 /// insensitive, multi-line. The error says the pattern does not compile.
 fn selector_regex(pattern: &str) -> Result<Regex, String> {
-    Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi)
-        .map_err(|_| format!("Invalid regular expression: {pattern}"))
+    Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).map_err(|e| e.to_string())
 }
 
 /// Which entries of a variable with keys are selected: `ARGS`, `ARGS:key`

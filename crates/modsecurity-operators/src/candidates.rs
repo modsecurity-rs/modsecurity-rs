@@ -47,8 +47,7 @@ impl Candidates {
     /// pattern that does not compile fails with the message of `@rx`.
     pub(crate) fn new(param: &Param, parts: Parts) -> Result<Self, String> {
         let pattern = &param.literal;
-        let re = Regex::compile(pattern, Case::Sensitive, Lines::Multi)
-            .map_err(|_| format!("Invalid regular expression: {}", String::from_utf8_lossy(pattern)))?;
+        let re = Regex::compile(pattern, Case::Sensitive, Lines::Multi).map_err(|e| e.to_string())?;
         let has = |needle: &[u8]| pattern.windows(needle.len()).any(|w| w == needle);
         let after_no_match = ANCHOR_AND_VERBS.iter().any(|needle| has(needle));
         Ok(Candidates { re, parts, every_start: after_no_match || has(b"\\K"), after_no_match })
