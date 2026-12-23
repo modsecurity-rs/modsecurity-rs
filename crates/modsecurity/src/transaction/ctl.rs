@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use super::{BodyProcessor, Transaction};
 use crate::audit_log::{AuditLogStatus, Parts, PartsChange};
 use crate::rule::{Id, Rule};
-use crate::rules_set::properties::{RuleEngine, XmlIntoArgs};
+use crate::rules_set::properties::{RuleEngine, XmlIntoArgs, rule_engine_state_string};
 use modsecurity_collections::key_exclusions::same_name;
 use modsecurity_seclang::Ctl;
 
@@ -72,22 +72,38 @@ impl Transaction<'_> {
     /// Makes the `change` of a `ctl:` action, for the rest of the
     /// transaction.
     pub(crate) fn change(&mut self, change: &Ctl) {
-        let ctl = &mut self.ctl;
         match change {
-            Ctl::RuleEngine(state) => ctl.rule_engine = Some(*state),
-            Ctl::AuditEngine(status) => ctl.audit_engine = Some(*status),
-            Ctl::AuditLogParts(change, parts) => ctl.audit_log_modifier.push((*change, *parts)),
-            Ctl::ParseXmlIntoArgs(value) => ctl.parse_xml_into_args = Some(*value),
-            Ctl::RequestBodyAccess(access) => ctl.request_body_access = Some(*access),
+            Ctl::RuleEngine(state) => {
+                let state = Some(*state);
+                let name = rule_engine_state_string(state);
+                crate::ms_dbg!(self, 8, "Setting SecRuleEngine to {name} as requested by a ctl:ruleEngine action");
+                self.ctl.rule_engine = state;
+            }
+            Ctl::AuditEngine(status) => {
+                let number = *status as i32;
+                crate::ms_dbg!(self, 8, "Setting SecAuditEngine to {number} as requested by a ctl:auditEngine action");
+                self.ctl.audit_engine = Some(*status);
+            }
+            Ctl::ParseXmlIntoArgs(value) => {
+                let name = value.name();
+                crate::ms_dbg!(
+                    self,
+                    8,
+                    "Setting SecParseXmlIntoArgs to {name} as requested by a ctl:parseXmlIntoArgs action"
+                );
+                self.ctl.parse_xml_into_args = Some(*value);
+            }
+            Ctl::AuditLogParts(change, parts) => self.ctl.audit_log_modifier.push((*change, *parts)),
+            Ctl::RequestBodyAccess(access) => self.ctl.request_body_access = Some(*access),
             Ctl::RequestBodyProcessor(processor) => self.set_request_body_processor(*processor),
             Ctl::ForceRequestBodyVariable => {}
-            Ctl::RemoveById(ids) => ctl.rule_remove_by_id.extend_from_slice(ids),
-            Ctl::RemoveByTag(tag) => ctl.rule_remove_by_tag.push(tag.clone()),
-            Ctl::RemoveTargetById(id, target) => ctl.rule_remove_target_by_id.push((*id, target.clone())),
+            Ctl::RemoveById(ids) => self.ctl.rule_remove_by_id.extend_from_slice(ids),
+            Ctl::RemoveByTag(tag) => self.ctl.rule_remove_by_tag.push(tag.clone()),
+            Ctl::RemoveTargetById(id, target) => self.ctl.rule_remove_target_by_id.push((*id, target.clone())),
             Ctl::RemoveTargetByTag(tag, target) => {
-                ctl.rule_remove_target_by_tag.push((tag.clone(), target.clone()));
+                self.ctl.rule_remove_target_by_tag.push((tag.clone(), target.clone()));
             }
-            Ctl::RemoveScoreById(ids) => ctl.score_remove_by_id.extend_from_slice(ids),
+            Ctl::RemoveScoreById(ids) => self.ctl.score_remove_by_id.extend_from_slice(ids),
         }
     }
 

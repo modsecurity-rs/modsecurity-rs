@@ -22,7 +22,6 @@ use crate::intervention::InterventionLog;
 use crate::lua::Lua;
 use crate::rule::Rule;
 use crate::rule::message::RuleMessage;
-use crate::rules_set::properties::rule_engine_state_string;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
@@ -271,30 +270,7 @@ impl RuleAction {
                 crate::ms_dbg!(t, 5, "Setting skipAfter for: {}", marker);
                 t.eval.marker = Some(Arc::clone(marker));
             }
-            RuleAction::Ctl(change) => {
-                match change {
-                    Ctl::RuleEngine(state) => crate::ms_dbg!(
-                        t,
-                        8,
-                        "Setting SecRuleEngine to {} as requested by a ctl:ruleEngine action",
-                        rule_engine_state_string(Some(*state))
-                    ),
-                    Ctl::AuditEngine(status) => crate::ms_dbg!(
-                        t,
-                        8,
-                        "Setting SecAuditEngine to {} as requested by a ctl:auditEngine action",
-                        *status as i32
-                    ),
-                    Ctl::ParseXmlIntoArgs(value) => crate::ms_dbg!(
-                        t,
-                        8,
-                        "Setting SecParseXmlIntoArgs to {} as requested by a ctl:parseXmlIntoArgs action",
-                        value.name()
-                    ),
-                    _ => {}
-                }
-                t.change(change);
-            }
+            RuleAction::Ctl(change) => t.change(change),
             RuleAction::Exec(script) => {
                 crate::ms_dbg!(t, 8, "Running script... {}", script.name());
                 script.run(t, None);
