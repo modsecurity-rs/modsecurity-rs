@@ -16,12 +16,12 @@ pub fn build(
     resources: &dyn Resources,
 ) -> Option<Result<Box<dyn Operator>, String>> {
     Some(match operator {
-        OperatorName::BeginsWith => ready(begins_with::BeginsWith::new(param)),
-        OperatorName::Contains => ready(contains::Contains::new(param)),
-        OperatorName::ContainsWord => ready(contains_word::ContainsWord::new(param)),
+        OperatorName::BeginsWith => ready(text::Text::new(text::TextMatch::BeginsWith, param)),
+        OperatorName::Contains => ready(text::Text::new(text::TextMatch::Contains, param)),
+        OperatorName::ContainsWord => ready(text::Text::new(text::TextMatch::ContainsWord, param)),
         OperatorName::DetectSqli => ready(detect_sqli::DetectSQLi::new()),
         OperatorName::DetectXss => ready(detect_xss::DetectXSS::new()),
-        OperatorName::EndsWith => ready(ends_with::EndsWith::new(param)),
+        OperatorName::EndsWith => ready(text::Text::new(text::TextMatch::EndsWith, param)),
         OperatorName::Eq => ready(compare::Compare::new(compare::Comparison::Eq, param)),
         OperatorName::FuzzyHash => built(fuzzy_hash::FuzzyHash::new(param, file, resources)),
         OperatorName::Ge => ready(compare::Compare::new(compare::Comparison::Ge, param)),
@@ -40,8 +40,8 @@ pub fn build(
         OperatorName::Rbl => ready(rbl::Rbl::new(param)),
         OperatorName::Rx => built(rx::Rx::new(param, false)),
         OperatorName::RxGlobal => built(rx::Rx::new(param, true)),
-        OperatorName::StrEq => ready(str_eq::StrEq::new(param)),
-        OperatorName::StrMatch => ready(str_match::StrMatch::new(param)),
+        OperatorName::StrEq => ready(text::Text::new(text::TextMatch::StrEq, param)),
+        OperatorName::StrMatch => ready(text::Text::new(text::TextMatch::StrMatch, param)),
         OperatorName::UnconditionalMatch => ready(unconditional_match::UnconditionalMatch),
         OperatorName::ValidateByteRange => built(validate_byte_range::ValidateByteRange::new(param)),
         OperatorName::ValidateDtd => built(validate_xml::ValidateDTD::new(param, file, resources)),
@@ -52,7 +52,7 @@ pub fn build(
         OperatorName::VerifyCpf => built(verify_number::VerifyNumber::new(verify_number::Kind::Cpf, param)),
         OperatorName::VerifySsn => built(verify_number::VerifyNumber::new(verify_number::Kind::Ssn, param)),
         OperatorName::VerifySvnr => built(verify_number::VerifyNumber::new(verify_number::Kind::Svnr, param)),
-        OperatorName::Within => ready(within::Within::new(param)),
+        OperatorName::Within => ready(text::Text::new(text::TextMatch::Within, param)),
     })
 }
 

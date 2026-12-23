@@ -20,29 +20,23 @@ use std::borrow::Cow;
 pub use modsecurity_types::DebugSink;
 pub(crate) use modsecurity_types::ms_dbg;
 
-mod begins_with;
 mod build;
 mod candidates;
 mod compare;
-mod contains;
-mod contains_word;
 pub mod detect_sqli;
 pub mod detect_xss;
-mod ends_with;
 mod fuzzy_hash;
 pub mod geo_lookup;
 mod ip_match;
 mod ip_set;
 pub mod libinjection_adapter;
-mod needle;
 mod no_match;
 mod pm;
 mod rbl;
 mod rx;
 #[cfg(test)]
 mod side_effects;
-mod str_eq;
-mod str_match;
+mod text;
 mod unconditional_match;
 #[cfg(test)]
 mod upstream_vectors;
@@ -55,7 +49,6 @@ mod verify_cpf;
 mod verify_number;
 mod verify_ssn;
 mod verify_svnr;
-mod within;
 
 /// The parameter of an operator (`@op parameter`), as the operator keeps
 /// it: the text without its macros, and whether it has any. When it does
