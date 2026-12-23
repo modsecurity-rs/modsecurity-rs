@@ -1621,7 +1621,7 @@ code keeps it.
   *C++:* the directive's `msg`, `logdata` or `severity` runs before the
   rule's own, which overwrites it: the directive can add one, not change
   one. *Here:* the directive's action takes the place of the rule's own of
-  the same kind (decided in the plan: `Link::own_actions`); with
+  the same kind (decided in the plan: `MatchActions`); with
   `multiMatch`, in every message of the rule, which also get the
   directive's tags. `RULE:msg`, `RULE:logdata`, `RULE:severity` and the
   `...ByMsg` directives still read the rule as written. *Why:* changing

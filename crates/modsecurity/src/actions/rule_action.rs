@@ -38,12 +38,10 @@ macro_rules! rule_actions {
                 match self { $(RuleAction::$variant(a) => a.is_disruptive(),)* }
             }
 
-            /// Whether the action names the record of a persistent
-            /// collection for the transaction (`initcol`, `setsid`,
-            /// `setuid`, `setrsc`). These run on every match of their
-            /// rule, before its `setvar`s, which may write to the record.
-            pub fn selects_a_record(&self) -> bool {
-                matches!(self, Self::InitCol(_) | Self::SetIdentifier(_))
+            /// Whether the action is a disruptive one, or `block`, which
+            /// stands for the one of `SecDefaultAction`.
+            pub fn is_disruptive_or_block(&self) -> bool {
+                self.is_disruptive() || matches!(self, Self::Block(_))
             }
 
             /// Runs the action.

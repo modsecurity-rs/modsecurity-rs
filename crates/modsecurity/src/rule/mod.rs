@@ -295,12 +295,9 @@ impl Rule {
     /// the added ones.
     pub fn xml_namespaces<'s>(&'s self, t: &'s Transaction<'_>) -> Vec<(&'s str, &'s str)> {
         let ex = &t.rules.properties.exceptions;
-        let updates = ex.added_actions(self.rule_id).iter().map(|a| a.as_ref());
-        self.actions
-            .after_tags()
-            .iter()
-            .chain(updates)
-            .filter_map(|a| match a {
+        let own = self.actions.all().iter();
+        own.chain(ex.added_actions(self.rule_id))
+            .filter_map(|a| match &**a {
                 RuleAction::XmlNs(x) => Some(x.namespace()),
                 _ => None,
             })

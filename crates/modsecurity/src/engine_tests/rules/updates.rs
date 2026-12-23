@@ -61,14 +61,14 @@ fn an_update_replaces_msg_logdata_and_severity() {
     let both = vec![message("new", "own data", 5), message("new", "own data", 5)];
     assert_eq!(seen(&format!("multiMatch,{own}"), "msg:'new',severity:5"), (both, 5));
 
-    // The plan says which of the rule's own actions run.
+    // The plan has what is left of the rule's own, after the update's.
     let rules = rules(&format!(
         "SecRule ARGS \"@rx x\" \"id:1,phase:1,deny,skip:1,{own}\"\n\
          SecRuleUpdateActionById 1 \"msg:'new',pass\""
     ));
-    let Step::Rule { rule, chain } = &rules.plan().for_phase(Phase::RequestHeaders)[0] else { panic!("a rule") };
-    let names: Vec<&str> = chain[0].own_actions(rule).map(|a| a.name()).collect();
-    assert_eq!(names, ["severity", "logdata", "skip"]);
+    let Step::Rule { chain, .. } = &rules.plan().for_phase(Phase::RequestHeaders)[0] else { panic!("a rule") };
+    let names: Vec<&str> = chain[0].actions.on_chain_match.iter().map(|a| a.name()).collect();
+    assert_eq!(names, ["msg", "pass", "severity", "logdata", "skip"]);
 }
 
 /// Every way of removing a target by its name compares names ignoring

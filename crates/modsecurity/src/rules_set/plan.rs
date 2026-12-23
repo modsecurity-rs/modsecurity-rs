@@ -4,7 +4,8 @@
 //! `SecDefaultAction` of its phase and on `SecRuleUpdateActionById`; its
 //! targets on `SecRuleUpdateTargetById`, `...ByTag` and `...ByMsg`; and
 //! `SecRuleRemoveById`, `...ByTag` and `...ByMsg` decide whether it runs
-//! at all. All of these are directives of the rule set, so the answer is
+//! at all; its actions are its own and those of `SecDefaultAction` and
+//! `SecRuleUpdateActionById`. All of these are directives of the rule set, so the answer is
 //! the same for every transaction: [`Plan::compile`] works it out when
 //! the rule set is built (`RulesBuilder::build`) and the evaluation
 //! follows the plan.
@@ -21,21 +22,24 @@
 //! the other rules do. The debug log can tell, so a rule set that logs its
 //! rules leaves nothing out: at level 9 every rule is evaluated in full.
 
+mod actions;
+mod tx_test;
+
 use std::sync::Arc;
 
-use crate::actions::rule_action::RuleAction;
-use crate::actions::set_var::SetVar;
 use crate::actions::transformation::Transformation;
 use crate::phases::{NUMBER_OF_PHASES, Phase};
 use crate::rule::sec_rule::SecRule;
-use crate::rule::{Id, Rule, RuleKind, Stage, stage};
+use crate::rule::{Rule, RuleKind};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::rules_set::exceptions::TargetUpdate;
-use crate::variables::variable::{TxRead, Variable};
+use crate::variables::variable::Variable;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_collections::key_exclusions::same_name;
-use modsecurity_collections::tx::TxVariables;
+
+pub(crate) use actions::MatchActions;
+pub(crate) use tx_test::TxTest;
 
 /// The plan of a rule set: the steps of each phase, in order.
 #[derive(Debug)]
@@ -91,26 +95,8 @@ pub struct Link {
     pub(crate) added_targets: Vec<Arc<Variable>>,
     /// The `!TARGET`s of `SecRuleUpdateTarget...` directives.
     excluded_targets: Vec<Arc<Variable>>,
-    /// The actions of the phase's `SecDefaultAction` that run when the
-    /// rule matches: all but the disruptive one and the `setvar`s.
-    pub(crate) default_actions: Vec<Arc<RuleAction>>,
-    /// The `setvar`s of the phase's `SecDefaultAction`: they run on every
-    /// match of the rule, before the rule's own.
-    pub(crate) default_set_vars: Vec<Arc<RuleAction>>,
-    /// What `block` does: the disruptive action of the phase's
-    /// `SecDefaultAction`.
-    pub(crate) block_actions: Vec<Arc<RuleAction>>,
-    /// The actions that `SecRuleUpdateActionById` adds to the rule, but
-    /// the `setvar`s.
-    pub(crate) update_actions: Vec<Arc<RuleAction>>,
-    /// The `setvar`s that `SecRuleUpdateActionById` adds: they run on every
-    /// match of the rule, after the rule's own.
-    pub(crate) update_set_vars: Vec<Arc<RuleAction>>,
-    /// Whether an action of the rule, with what the rule set adds, names
-    /// the record of a collection ([`Link::selections`]).
-    selects_a_record: bool,
-    /// Which of the rule's own actions `update_actions` replace.
-    replaced: Replaced,
+    /// What runs when the rule matches.
+    pub(crate) actions: MatchActions,
     /// Whether the actions of the chain (the ones its first rule runs)
     /// have a `sanitizeMatchedBytes`: its rules keep what their operators
     /// match.
@@ -120,128 +106,19 @@ pub struct Link {
     /// transformations give a plain value for a plain value. Such values
     /// are not transformed or given to the operator.
     pub(crate) skips_plain: bool,
-    /// What removes the scores the rule sets.
-    pub(crate) score: Score,
+    /// Whether a `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
+    /// scores the rule sets. They name the chain by its first rule, whose id
+    /// and tags are the chain's.
+    pub(crate) score_removed: bool,
     /// The `TX` variable that decides whether the rule matches, when one
     /// does.
     pub(crate) tx_test: Option<TxTest>,
     /// Whether no message of the rule is ever reported: it is a rule of
     /// no chain, without `multiMatch`, and the logging actions that run
     /// when it matches leave the server log and the audit log off
-    /// ([`reports`]). What only describes the match in the message is
-    /// then left out: the tags, what matched and where.
+    /// ([`MatchActions::reports`]). What only describes the match in the
+    /// message is then left out: the tags, what matched and where.
     pub(crate) unreported: bool,
-}
-
-/// A rule that tests one `TX` variable: `SecRule TX:key "@lt 2"` or
-/// `SecRule &TX:key "@eq 0"`, as the paranoia checks and the defaults of
-/// OWASP CRS. The variable is the only thing the rule reads, as it is
-/// stored (no transformation), and the operator gives its result alone
-/// (`RuleOperator::evaluate_alone`). So the variable says whether the rule
-/// matches, and one that does not match is not evaluated
-/// (`RuleRun::sec_rule`): it would do nothing.
-#[derive(Debug)]
-pub(crate) struct TxTest {
-    /// The key, in lower case: a lookup does not have to lower it.
-    key: Vec<u8>,
-    /// `&TX:key`: the rule tests how many values the key has, 0 or 1.
-    counted: bool,
-}
-
-impl TxTest {
-    /// The test `variable` is, when it is `TX:key` or `&TX:key`.
-    fn of(variable: &Variable) -> Option<TxTest> {
-        if variable.has_key_exclusions() {
-            return None;
-        }
-        let (key, counted) = match variable.tx_read()? {
-            TxRead::Value(key) => (key, false),
-            TxRead::Count(key) => (key, true),
-        };
-        Some(TxTest { key: key.to_ascii_lowercase().into_bytes(), counted })
-    }
-
-    /// Whether the rule `sec_rule` of this test matches with the
-    /// variables `tx`. (What a transaction removed from the rule's targets
-    /// is not looked at: a rule said to match is evaluated.)
-    pub(crate) fn matches(&self, sec_rule: &SecRule, tx: &TxVariables) -> bool {
-        let input: &[u8] = match (self.counted, tx.get(&self.key)) {
-            (true, Some(_)) => b"1",
-            (true, None) => b"0",
-            (false, Some(value)) => value,
-            // Without a value the operator is not asked.
-            (false, None) => return false,
-        };
-        sec_rule.operator.evaluate_alone(input).unwrap_or(true)
-    }
-}
-
-/// Whether a rule whose logging actions are those of `actions` (`log`,
-/// `nolog`, `auditlog`, `noauditlog`), in the order they run, reports its
-/// message: to the server log or to the audit log, as
-/// `RuleMessage::server_logged` and `audit_logged` say after them.
-fn reports<'a>(actions: impl Iterator<Item = &'a RuleAction>) -> bool {
-    let (mut server_log, mut audit_log) = (None, true);
-    for a in actions {
-        if let RuleAction::Logging(a) = a {
-            server_log = a.server_log().or(server_log);
-            audit_log = a.audit_log();
-        }
-    }
-    server_log.unwrap_or(audit_log) || audit_log
-}
-
-/// The scores of a rule (the `setvar`s that set one, see
-/// `SetVar::sets_a_score`) and what removes them: `SecRemoveScoreById`,
-/// `SecRemoveScoreByTag` and `ctl:removeScoreById` name the chain by its
-/// first rule, whose id and tags are the chain's.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct Score {
-    /// Whether the rule has a `setvar` that sets a score (its own, or one
-    /// of `SecDefaultAction` or `SecRuleUpdateActionById`).
-    pub(crate) set: bool,
-    /// The id of the first rule of the chain.
-    pub(crate) id: Option<Id>,
-    /// Whether a `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
-    /// chain's scores.
-    pub(crate) removed: bool,
-}
-
-/// The actions of a rule that `SecRuleUpdateActionById` replaces: a rule
-/// has one of each, and the one of the directive is it.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct Replaced {
-    severity: bool,
-    log_data: bool,
-    msg: bool,
-    /// The disruptive action or `block`: one of them in the directive
-    /// replaces either.
-    disruptive: bool,
-}
-
-impl Replaced {
-    /// What the actions `updates` of `SecRuleUpdateActionById` replace.
-    fn by(updates: &[Arc<RuleAction>]) -> Replaced {
-        let has = |at: Stage| updates.iter().any(|a| stage(a) == at);
-        Replaced {
-            severity: has(Stage::Severity),
-            log_data: has(Stage::LogData),
-            msg: has(Stage::Msg),
-            disruptive: has(Stage::Disruptive) || updates.iter().any(|a| matches!(**a, RuleAction::Block(_))),
-        }
-    }
-
-    /// Whether the rule's own action `a` is replaced.
-    fn replaces(self, a: &RuleAction) -> bool {
-        match stage(a) {
-            Stage::Tag => false,
-            Stage::Severity => self.severity,
-            Stage::LogData => self.log_data,
-            Stage::Msg => self.msg,
-            Stage::Other => self.disruptive && matches!(a, RuleAction::Block(_)),
-            Stage::Disruptive => self.disruptive,
-        }
-    }
 }
 
 impl Plan {
@@ -276,52 +153,16 @@ impl Step {
         if let Some(by) = by {
             return Step::Removed { rule: rule.clone(), by };
         }
-        let of_chain = OfChain::compile(rule, rules);
-        let chain = rule.chain().map(|r| Link::compile(r, &of_chain, rules)).collect();
+        // What the first rule of a chain says for all of them.
+        let keeps_matched_bytes = MatchActions::compile(rule, rules).keeps_matched_bytes();
+        let score_removed = ex.removes_score_of(rule);
+        let chain = rule.chain().map(|r| Link::compile(r, keeps_matched_bytes, score_removed, rules)).collect();
         Step::Rule { rule: rule.clone(), chain }
     }
 }
 
-/// The `setvar`s of a rule, in the order they run ([`Link::set_vars`]).
-fn set_vars<'a>(
-    defaults: &'a [Arc<RuleAction>],
-    rule: &'a Rule,
-    updates: &'a [Arc<RuleAction>],
-) -> impl Iterator<Item = &'a SetVar> + use<'a> {
-    let of = |actions: &'a [Arc<RuleAction>]| {
-        actions.iter().filter_map(|a| match &**a {
-            RuleAction::SetVar(set_var) => Some(set_var),
-            _ => None,
-        })
-    };
-    of(defaults).chain(rule.actions().set_vars()).chain(of(updates))
-}
-
-/// What the first rule of a chain says for all of its rules.
-struct OfChain {
-    /// [`Link::keeps_matched_bytes`].
-    keeps_matched_bytes: bool,
-    /// The id of the rule.
-    id: Option<Id>,
-    /// Whether a directive removes the scores the chain sets.
-    score_removed: bool,
-}
-
-impl OfChain {
-    fn compile(first: &Rule, rules: &RulesBuilder) -> OfChain {
-        let (defaults, ex) = (&rules.properties.default_actions[first.phase().index()], &rules.properties.exceptions);
-        let added = defaults.actions.iter().chain(ex.added_actions(first.id())).map(|a| &**a);
-        OfChain {
-            keeps_matched_bytes: (first.actions().after_tags().iter().chain(added))
-                .any(|a| matches!(a, RuleAction::Sanitize(s) if s.keeps_matched_bytes())),
-            id: first.id(),
-            score_removed: ex.removes_score_of(first),
-        }
-    }
-}
-
 impl Link {
-    fn compile(rule: &Rule, of_chain: &OfChain, rules: &RulesBuilder) -> Link {
+    fn compile(rule: &Rule, keeps_matched_bytes: bool, score_removed: bool, rules: &RulesBuilder) -> Link {
         let transformations = Self::transformations(rule, rules);
         let skips_plain = matches!(rule.kind(), RuleKind::SecRule(r)
             if !r.operator.is_negated() && r.operator.op.never_matches_plain())
@@ -346,21 +187,9 @@ impl Link {
         let excluded = |v: &Variable| excluded_targets.iter().any(|e: &Arc<Variable>| v.same_as(e));
         let targets = (0..own.len()).filter(|&i| !excluded(&own[i])).collect();
 
-        let defaults = &rules.properties.default_actions[rule.phase().index()];
-        let (block_actions, default_actions): (Vec<_>, Vec<_>) =
-            defaults.actions.iter().cloned().partition(|a| a.is_disruptive());
-        // A `setvar` runs on every match, as the rule's own do.
-        let is_set_var = |a: &Arc<RuleAction>| matches!(**a, RuleAction::SetVar(_));
-        let (default_set_vars, default_actions): (Vec<_>, Vec<_>) = default_actions.into_iter().partition(is_set_var);
-        let (update_set_vars, update_actions): (Vec<_>, Vec<_>) =
-            ex.added_actions(rule.id()).iter().cloned().partition(is_set_var);
-        let replaced = Replaced::by(&update_actions);
-
-        let added = || default_actions.iter().chain(&update_actions).map(|a| &**a);
-        let selects_a_record = added().chain(rule.actions().after_tags()).any(RuleAction::selects_a_record);
-        let sets_a_score = set_vars(&default_set_vars, rule, &update_set_vars).any(SetVar::sets_a_score);
+        let actions = MatchActions::compile(rule, rules);
         let alone = !rule.has_chain_action() && !rule.continues_chain() && !rule.has_multi_match();
-        let unreported = alone && !reports(added().chain(rule.actions().after_tags()));
+        let unreported = alone && !actions.reports();
 
         // The one target is all the rule reads, and evaluating the rule
         // does nothing before its operator matches (a chain that keeps
@@ -369,7 +198,7 @@ impl Link {
             Some(SecRule { variables, operator, .. })
                 if added_targets.is_empty()
                     && transformations.is_empty()
-                    && !of_chain.keeps_matched_bytes
+                    && !keeps_matched_bytes
                     && operator.evaluate_alone(b"").is_some() =>
             {
                 match &variables[..] {
@@ -386,56 +215,13 @@ impl Link {
             targets,
             added_targets,
             excluded_targets,
-            default_actions,
-            default_set_vars,
-            block_actions,
-            update_actions,
-            update_set_vars,
-            replaced,
-            selects_a_record,
-            keeps_matched_bytes: of_chain.keeps_matched_bytes,
+            actions,
+            keeps_matched_bytes,
             skips_plain,
             tx_test,
             unreported,
-            score: Score { set: sets_a_score, id: of_chain.id, removed: of_chain.score_removed },
+            score_removed,
         }
-    }
-
-    /// The `setvar`s that run on every match of `rule` (the rule of this
-    /// plan), in the order they run: the ones of `SecDefaultAction`, the
-    /// rule's own, then the ones of `SecRuleUpdateActionById`.
-    pub(crate) fn set_vars<'a>(&'a self, rule: &'a Rule) -> impl Iterator<Item = &'a SetVar> + use<'a> {
-        set_vars(&self.default_set_vars, rule, &self.update_set_vars)
-    }
-
-    /// What the rule set adds to the actions of the rule that are not
-    /// `setvar`s: the ones of `SecDefaultAction`, then the ones of
-    /// `SecRuleUpdateActionById`.
-    pub(crate) fn added_actions(&self) -> impl Iterator<Item = &RuleAction> {
-        self.default_actions.iter().chain(&self.update_actions).map(|a| &**a)
-    }
-
-    /// The actions that name the record of a collection (`initcol`,
-    /// `setsid`, `setuid`, `setrsc`), in the order they run: on every
-    /// match of `rule` (the rule of this plan), before its `setvar`s. So
-    /// `initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1` counts in the record
-    /// it names, as in ModSecurity v2. (They used to run with the other
-    /// actions, once the chain matched: the `setvar` wrote to the record
-    /// selected before the rule, the one without a name in the first rule
-    /// to select one.)
-    pub(crate) fn selections<'a>(&'a self, rule: &'a Rule) -> impl Iterator<Item = &'a RuleAction> + use<'a> {
-        let all = self.added_actions().chain(rule.actions().after_tags());
-        all.filter(|a| self.selects_a_record && a.selects_a_record())
-    }
-
-    /// The actions of `rule` (the rule of this plan) that run once its
-    /// chain matched, after its tags: its own, but the ones an action of
-    /// `SecRuleUpdateActionById` replaces (`severity`, `logdata`, `msg`,
-    /// and the disruptive action or `block`). The ones of
-    /// [`Link::selections`] are among them, and are not run again.
-    pub(crate) fn own_actions<'a>(&self, rule: &'a Rule) -> impl Iterator<Item = &'a RuleAction> + use<'a> {
-        let replaced = self.replaced;
-        rule.actions().after_tags().iter().filter(move |a| !replaced.replaces(a))
     }
 
     fn transformations(rule: &Rule, rules: &RulesBuilder) -> Vec<Transformation> {
@@ -583,36 +369,6 @@ mod tests {
             SecRuleRemoveByTag -xss
         "#;
         assert_eq!(phase1(&rules(conf)), ["[] ", "[] ARGS", "removed by a SecRuleRemoveByTag"]);
-    }
-
-    #[test]
-    fn actions_of_the_rule_set() {
-        let rules = rules(
-            r#"
-            SecDefaultAction "phase:1,log,auditlog,deny,status:403,t:lowercase,setvar:tx.a=+1"
-            SecRule ARGS "@rx x" "id:1,phase:1,block"
-            SecRule ARGS "@rx x" "id:2,phase:2,block"
-            SecRuleUpdateActionById 1 "pass,tag:'updated',t:trim,setvar:tx.b=+1"
-            "#,
-        );
-        let names = |list: &[Arc<RuleAction>]| list.iter().map(|a| a.name().to_string()).collect::<Vec<_>>();
-        let link = |phase| match &rules.plan().for_phase(phase)[0] {
-            Step::Rule { chain, .. } => &chain[0],
-            _ => panic!("a rule"),
-        };
-        let one = link(Phase::RequestHeaders);
-        assert_eq!(names(&one.default_actions), ["log", "auditlog", "status"]);
-        assert_eq!(names(&one.block_actions), ["deny"]);
-        // The transformation is with the transformations.
-        assert_eq!(names(&one.update_actions), ["pass", "tag"]);
-        // The setvars run on every match, apart.
-        assert_eq!(names(&one.default_set_vars), ["setvar"]);
-        assert_eq!(names(&one.update_set_vars), ["setvar"]);
-        assert_eq!(one.transformation_path, "t:lowercase,t:trim");
-        // Phase 2 has no SecDefaultAction.
-        let two = link(Phase::RequestBody);
-        assert!(two.default_actions.is_empty() && two.block_actions.is_empty() && two.update_actions.is_empty());
-        assert!(two.default_set_vars.is_empty() && two.update_set_vars.is_empty());
     }
 
     #[test]
