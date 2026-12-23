@@ -1751,6 +1751,7 @@ name = "modsecurity-operators"
 version = "3.0.18"
 dependencies = [
  "aho-corasick",
+ "criterion",
  "dns-lookup",
  "ipnet",
  "libc",

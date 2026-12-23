@@ -177,7 +177,7 @@ pub(crate) static OPERATORS: &[OperatorSpec] = &[
     plain("validateUrlEncoding", |_, _, _| ready(validate_url_encoding::ValidateUrlEncoding)),
     plain("validateUtf8Encoding", |_, _, _| ready(validate_utf8_encoding::ValidateUtf8Encoding)),
     engine("verifyChallenge", false, EngineOperator::VerifyChallenge),
-    with_param("verifyCC", |p, _, _| built(verify_cc::VerifyCC::new(p))),
+    with_param("verifyCC", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Cc, p))),
     with_param("verifyCPF", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Cpf, p))),
     with_param("verifySSN", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Ssn, p))),
     with_param("verifySVNR", |p, _, _| built(verify_number::VerifyNumber::new(verify_number::Kind::Svnr, p))),

@@ -1,7 +1,6 @@
-//! `@verifySSN`, `@verifyCPF` and `@verifySVNR`: the first number the
-//! parameter's expression finds whose digits pass the check of its kind,
-//! searched as `@verifyCC` searches (see [`Candidates`]), in the groups of
-//! a match too.
+//! `@verifyCC`, `@verifySSN`, `@verifyCPF` and `@verifySVNR`: the first
+//! number the parameter's expression finds whose digits pass the check of
+//! its kind (see [`Candidates`]).
 
 use crate::candidates::{Candidates, Parts};
 use crate::{Context, Operator, Param};
@@ -9,6 +8,8 @@ use crate::{Context, Operator, Param};
 /// The kind of number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// A credit card number ([`crate::verify_cc`]).
+    Cc,
     /// A US social security number ([`crate::verify_ssn`]).
     Ssn,
     /// A Brazilian CPF ([`crate::verify_cpf`]).
@@ -20,6 +21,7 @@ pub enum Kind {
 impl Kind {
     fn name(self) -> &'static str {
         match self {
+            Kind::Cc => "VerifyCC",
             Kind::Ssn => "VerifySSN",
             Kind::Cpf => "VerifyCPF",
             Kind::Svnr => "VerifySVNR",
@@ -30,6 +32,7 @@ impl Kind {
     /// a search fails).
     fn operator(self) -> &'static str {
         match self {
+            Kind::Cc => "verifyCC",
             Kind::Ssn => "verifySSN",
             Kind::Cpf => "verifyCPF",
             Kind::Svnr => "verifySVNR",
@@ -39,11 +42,17 @@ impl Kind {
     /// Whether the digits of `number` are a number of this kind.
     pub fn is_valid(self, number: &[u8]) -> bool {
         match self {
+            Kind::Cc => crate::verify_cc::is_valid(number),
             Kind::Ssn => crate::verify_ssn::is_valid(number),
             Kind::Cpf => crate::verify_cpf::is_valid(number),
             Kind::Svnr => crate::verify_svnr::is_valid(number),
         }
     }
+}
+
+/// The digits of `number`; any other byte is a separator.
+pub(crate) fn digits(number: &[u8]) -> impl DoubleEndedIterator<Item = u32> {
+    number.iter().filter_map(|&c| char::from(c).to_digit(10))
 }
 
 #[derive(Debug)]
@@ -57,7 +66,8 @@ impl VerifyNumber {
     /// Compiles the expression of `param`; a pattern that does not
     /// compile is an error.
     pub fn new(kind: Kind, param: Param) -> Result<Self, String> {
-        let candidates = Candidates::new(&param, Parts::MatchAndGroups)?;
+        let parts = if kind == Kind::Cc { Parts::Match } else { Parts::MatchAndGroups };
+        let candidates = Candidates::new(&param, parts)?;
         Ok(VerifyNumber { kind, param, candidates })
     }
 
@@ -65,7 +75,7 @@ impl VerifyNumber {
     /// failed (it hit the match limit), which is neither a match nor a
     /// mismatch.
     fn try_match(&self, cx: &mut dyn Context, input: &[u8]) -> Option<bool> {
-        if self.param.literal.is_empty() {
+        if self.kind != Kind::Cc && self.param.literal.is_empty() {
             return Some(false);
         }
         let found = self.candidates.first_verified(input, cx.pcre_match_limit(), |m| self.kind.is_valid(m));
@@ -113,7 +123,7 @@ mod tests {
     /// A pattern that does not compile is a configuration error.
     #[test]
     fn invalid_pattern() {
-        for kind in [Kind::Ssn, Kind::Cpf, Kind::Svnr] {
+        for kind in [Kind::Cc, Kind::Ssn, Kind::Cpf, Kind::Svnr] {
             assert_eq!(VerifyNumber::new(kind, Param::from_text("(")).unwrap_err(), "Invalid regular expression: (");
         }
     }

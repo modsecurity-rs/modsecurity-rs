@@ -1,56 +1,21 @@
 //! The check of `@verifySSN` ([`crate::verify_number`]): plausible US
 //! social security numbers.
 
+use crate::verify_number::digits;
+
 /// Whether `ssnumber` is a plausible SSN: nine digits, not all
 /// sequential or repeated, no zero area, group or serial, and an area
 /// below 740 other than 666.
 pub fn is_valid(ssnumber: &[u8]) -> bool {
-    let mut num = [0i32; 9];
-    let mut digits = 0usize;
-
-    for &c in ssnumber {
-        if c.is_ascii_digit() {
-            if digits < 9 {
-                num[digits] = i32::from(c - b'0');
-            }
-            digits += 1;
-        }
-    }
-
-    if digits != 9 {
+    let Ok(num) = <[u32; 9]>::try_from(digits(ssnumber).collect::<Vec<_>>()) else {
         return false;
-    }
+    };
+    let sequential = num.windows(2).all(|w| w[1] == w[0] + 1);
+    let repeated = num.iter().all(|&d| d == num[0]);
 
-    let mut sequencial = 0;
-    let mut repetitions = 0;
-    for i in 0..8 {
-        if num[i] == num[i + 1] - 1 {
-            sequencial += 1;
-        }
-        if num[i] == num[i + 1] {
-            repetitions += 1;
-        }
-    }
-
-    // Nine digits in sequence or all the same are not an SSN.
-    if sequencial == 8 || repetitions == 8 {
-        return false;
-    }
-
-    let area = num[0] * 100 + num[1] * 10 + num[2];
-    let grp = num[3] * 10 + num[4];
-    let serial = num[5] * 1000 + num[6] * 100 + num[7] * 10 + num[8];
-
-    // No part is all zeros.
-    if area == 0 || serial == 0 || grp == 0 {
-        return false;
-    }
-
-    if area >= 740 || area == 666 {
-        return false;
-    }
-
-    true
+    let number = |digits: &[u32]| digits.iter().fold(0, |n, d| 10 * n + d);
+    let (area, group, serial) = (number(&num[..3]), number(&num[3..5]), number(&num[5..]));
+    !sequential && !repeated && area != 0 && group != 0 && serial != 0 && area < 740 && area != 666
 }
 
 #[cfg(test)]

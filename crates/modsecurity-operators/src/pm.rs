@@ -90,9 +90,10 @@ impl Matcher {
         self.patterns.iter().all(|p| !p.iter().all(u8::is_ascii_alphanumeric))
     }
 
+    /// Where the first match starts, and its phrase.
     fn find(&self, input: &[u8]) -> Option<(usize, &[u8])> {
         let m = self.ac.find(input)?;
-        Some((m.end() - 1, &self.patterns[m.pattern().as_usize()]))
+        Some((m.start(), &self.patterns[m.pattern().as_usize()]))
     }
 }
 
@@ -130,18 +131,13 @@ impl Operator for Pm {
     /// Searches `input` for the first phrase; a match is recorded with its
     /// position and, with `capture`, stored in `TX.0`.
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let rc = self.p.find(input);
-
-        if let Some((offset, m)) = rc {
-            cx.offset((offset + 1).saturating_sub(m.len()), m.len());
-
-            if cx.captures() {
-                cx.set_capture(0, m);
-                crate::ms_dbg!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(m));
-            }
+        let Some((start, phrase)) = self.p.find(input) else { return false };
+        cx.offset(start, phrase.len());
+        if cx.captures() {
+            cx.set_capture(0, phrase);
+            crate::ms_dbg!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(phrase));
         }
-
-        rc.is_some()
+        true
     }
 
     fn never_matches_plain(&self) -> bool {
@@ -178,11 +174,11 @@ mod tests {
     #[test]
     fn matcher() {
         let m = matcher_of(&[b"foo", b"Bar", b""]);
-        assert_eq!(m.find(b"xxbARfoo"), Some((4, &b"Bar"[..])));
+        assert_eq!(m.find(b"xxbARfoo"), Some((2, &b"Bar"[..])));
         assert_eq!(m.find(b"nothing"), None);
         assert_eq!(matcher_of(&[b""]).find(b"abc"), None);
         // "she" and "he" both end at offset 2: the longer one is reported.
-        assert_eq!(matcher_of(&[b"he", b"she"]).find(b"she"), Some((2, &b"she"[..])));
+        assert_eq!(matcher_of(&[b"he", b"she"]).find(b"she"), Some((0, &b"she"[..])));
     }
 
     /// Every occurrence is found, and the phrase reported is the one that
@@ -192,12 +188,12 @@ mod tests {
         // "B" occurs in the input, after the start of "aaBa".
         assert_eq!(matcher_of(&[b"aaBa", b"B", b"bcbA", b"ccc"]).find(b"AAAb"), Some((3, &b"B"[..])));
         // "bc", not the start of "abcd" that the input has.
-        assert_eq!(matcher_of(&[b"abcd", b"bc"]).find(b"abcx"), Some((2, &b"bc"[..])));
+        assert_eq!(matcher_of(&[b"abcd", b"bc"]).find(b"abcx"), Some((1, &b"bc"[..])));
         // A phrase with a NUL byte.
-        assert_eq!(matcher_of(&[b"a\0b"]).find(b"xa\0b"), Some((3, &b"a\0b"[..])));
+        assert_eq!(matcher_of(&[b"a\0b"]).find(b"xa\0b"), Some((1, &b"a\0b"[..])));
         // Bytes that are not ASCII are compared as they are.
         assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xc9t\xe9"), None);
-        assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xe9t\xe9"), Some((3, &b"\xe9t\xe9"[..])));
+        assert_eq!(matcher_of(&[b"\xe9t\xe9"]).find(b"x\xe9t\xe9"), Some((1, &b"\xe9t\xe9"[..])));
     }
 
     #[test]

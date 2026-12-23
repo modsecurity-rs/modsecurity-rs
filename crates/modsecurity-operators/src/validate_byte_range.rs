@@ -6,23 +6,22 @@ use crate::{Context, Operator, Param};
 #[derive(Debug)]
 pub struct ValidateByteRange {
     param: Param,
-    /// Bitmap of the accepted byte values.
-    table: [u8; 32],
+    /// Whether each byte value is accepted.
+    accepted: [bool; 256],
 }
 
 impl ValidateByteRange {
     pub fn new(param: Param) -> Result<Self, String> {
-        let mut table = [0; 32];
+        let mut accepted = [false; 256];
         // Comma separated list of ranges (empty pieces fail to convert).
         for range in param.literal.split(|&c| c == b',') {
-            Self::add_range(&mut table, range)?;
+            Self::add_range(&mut accepted, range)?;
         }
-        Ok(ValidateByteRange { param, table })
+        Ok(ValidateByteRange { param, accepted })
     }
 
-    /// Adds `N` or `N-M` to `table`.
-    fn add_range(table: &mut [u8; 32], range_representation: &[u8]) -> Result<(), String> {
-        let mut set = |b: u8| table[usize::from(b >> 3)] |= 1 << (b & 0x7);
+    /// Adds `N` or `N-M` to `accepted`.
+    fn add_range(accepted: &mut [bool; 256], range_representation: &[u8]) -> Result<(), String> {
         // A number in decimal digits, with white space around it allowed
         // (`37-102, 127-255`); `byte` checks that it fits a byte.
         let number = |text: &[u8]| {
@@ -36,7 +35,7 @@ impl ValidateByteRange {
 
         let Some(pos) = range_representation.iter().position(|&c| c == b'-') else {
             let value = byte(number(range_representation)?, "byte")?;
-            set(value);
+            accepted[usize::from(value)] = true;
             return Ok(());
         };
         let (start, end) = (number(&range_representation[..pos])?, number(&range_representation[pos + 1..])?);
@@ -44,9 +43,7 @@ impl ValidateByteRange {
         if start > end {
             return Err(format!("Invalid range: {}-{}", start, end));
         }
-        for b in start..=end {
-            set(b);
-        }
+        accepted[usize::from(start)..=usize::from(end)].fill(true);
         Ok(())
     }
 }
@@ -63,7 +60,7 @@ impl Operator for ValidateByteRange {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let mut out_of_range = false;
         for (i, &x) in input.iter().enumerate() {
-            if self.table[usize::from(x >> 3)] & (1 << (x & 0x7)) == 0 {
+            if !self.accepted[usize::from(x)] {
                 cx.offset(i, 1);
                 out_of_range = true;
             }

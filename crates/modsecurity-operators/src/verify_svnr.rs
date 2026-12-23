@@ -1,61 +1,27 @@
 //! The check of `@verifySVNR` ([`crate::verify_number`]): Austrian social
 //! security numbers whose check digit is valid.
 
-const BAD_SVNR: [&[u8; 10]; 12] = [
-    b"0000000000",
-    b"0123456789",
-    b"1234567890",
-    b"1111111111",
-    b"2222222222",
-    b"3333333333",
-    b"4444444444",
-    b"5555555555",
-    b"6666666666",
-    b"7777777777",
-    b"8888888888",
-    b"9999999999",
-];
+use crate::verify_number::digits;
+
+/// The weights: 3, 7, 9 for the serial number (the first three digits) and
+/// 5, 8, 4, 2, 1, 6 for the date of birth (the last six); the fourth digit is
+/// the check digit.
+const WEIGHTS: [u32; 10] = [3, 7, 9, 0, 5, 8, 4, 2, 1, 6];
 
 /// Whether `svnrnumber` holds a valid SVNR: 10 digits, not a known bad
 /// number, and the check digit right.
 pub fn is_valid(svnrnumber: &[u8]) -> bool {
-    const SVNR_LEN: usize = 10;
-    let mut svnr = [0i32; 11];
-    let mut s_svnr = [0u8; SVNR_LEN];
-    let mut i = 0usize;
-
-    for &c in svnrnumber {
-        if i < SVNR_LEN && c.is_ascii_digit() {
-            s_svnr[i] = c;
-            svnr[i] = i32::from(c - b'0');
-            i += 1;
-        }
-    }
-
-    if i != SVNR_LEN {
+    let Ok(svnr) = <[u32; 10]>::try_from(digits(svnrnumber).take(10).collect::<Vec<_>>()) else {
+        return false;
+    };
+    // Known bad: one digit repeated, and the digits in order.
+    let in_order = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]];
+    if svnr.iter().all(|&d| d == svnr[0]) || in_order.contains(&svnr) {
         return false;
     }
-    if BAD_SVNR.iter().any(|bad| s_svnr == **bad) {
-        return false;
-    }
-
-    // The weights: 3, 7, 9 for the serial number (the first three
-    // digits) and 5, 8, 4, 2, 1, 6 for the date of birth (the last six);
-    // the fourth digit is the check digit.
-    let mut sum = svnr[0] * 3
-        + svnr[1] * 7
-        + svnr[2] * 9
-        + svnr[4] * 5
-        + svnr[5] * 8
-        + svnr[6] * 4
-        + svnr[7] * 2
-        + svnr[8]
-        + svnr[9] * 6;
-    sum %= 11;
-    if sum == 10 {
-        sum = 0;
-    }
-    sum == svnr[3]
+    let sum: u32 = svnr.iter().zip(WEIGHTS).map(|(d, weight)| d * weight).sum();
+    // A remainder of 10 is written 0.
+    sum % 11 % 10 == svnr[3]
 }
 
 #[cfg(test)]
@@ -70,13 +36,15 @@ mod tests {
         assert!(!is_valid(b"123"));
     }
 
-    /// Every known bad number is refused, the last two included (their
-    /// check digit is right).
+    /// Every known bad number is refused, also 8888888888 and
+    /// 9999999999, whose check digit is right.
     #[test]
     fn known_bad_numbers() {
-        for bad in BAD_SVNR {
-            assert!(!is_valid(bad), "{}", String::from_utf8_lossy(bad));
+        for d in b'0'..=b'9' {
+            assert!(!is_valid(&[d; 10]), "{}", char::from(d));
         }
+        assert!(!is_valid(b"0123456789"));
+        assert!(!is_valid(b"1234567890"));
         assert!(!is_valid(b"8888888888"));
         assert!(!is_valid(b"9999 999999"));
     }
