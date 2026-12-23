@@ -27,7 +27,7 @@ use nginx_sys::{
 };
 
 use crate::context::{Ctx, LocConf, loc_conf};
-use crate::module::{NGX_CONF_ERROR, NGX_CONF_OK, conf_catch_panic, conf_loc_conf, pool_cstr};
+use crate::module::{NGX_CONF_ERROR, NGX_CONF_OK, arg, conf_catch_panic, conf_loc_conf, pool_cstr};
 use crate::nginx::{Log, Request, bytes, catch_panic};
 
 /// The most the page may post to `/.msc/verify`, in bytes: a token and an
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn ngx_conf_set_challenge_provider(
                 return error("is duplicate".to_string());
             }
             let count = (*(*cf).args).nelts;
-            let args: Vec<&[u8]> = (1..count).map(|n| bytes(arg_ref(cf, n))).collect();
+            let args: Vec<&[u8]> = (1..count).map(|n| bytes(arg(cf, n))).collect();
             let parsed = match parse_args(&args) {
                 Ok(parsed) => parsed,
                 Err(message) => return error(message),
@@ -318,16 +318,6 @@ unsafe fn provider_conf(_cf: *mut ngx_conf_t, _parsed: &ProviderArgs<'_>) -> Res
 /// Why `modsecurity_challenge_provider` is refused by an nginx without
 /// thread pools.
 const NEEDS_THREADS: &str = "needs an nginx built with --with-threads";
-
-/// The `n`-th argument of the directive, in place.
-///
-/// # Safety
-/// `cf` must be a configuration with at least `n + 1` arguments.
-unsafe fn arg_ref<'a>(cf: *mut ngx_conf_t, n: usize) -> &'a nginx_sys::ngx_str_t {
-    // SAFETY: per the contract; the arguments live in the configuration's
-    // pool, as long as the configuration.
-    unsafe { &*((*(*cf).args).elts as *const nginx_sys::ngx_str_t).add(n) }
-}
 
 /// `modsecurity_challenge_verify`: the location answers the challenge page
 /// with [`ngx_http_modsecurity_challenge_verify_handler`].

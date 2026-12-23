@@ -97,13 +97,14 @@ pub(crate) unsafe fn conf_catch_panic<T>(cf: *mut ngx_conf_t, handler: &str, on_
 // Directives
 // ---------------------------------------------------------------------------
 
-/// The value of the directive's `n`-th argument.
+/// The directive's `n`-th argument, in place.
 ///
 /// # Safety
 /// `cf` must be a configuration with at least `n + 1` arguments.
-unsafe fn arg(cf: *mut ngx_conf_t, n: usize) -> ngx_str_t {
-    // SAFETY: per the contract.
-    unsafe { *((*(*cf).args).elts as *mut ngx_str_t).add(n) }
+pub(crate) unsafe fn arg<'a>(cf: *mut ngx_conf_t, n: usize) -> &'a ngx_str_t {
+    // SAFETY: per the contract; the arguments live in the configuration's
+    // pool, as long as the configuration.
+    unsafe { &*((*(*cf).args).elts as *const ngx_str_t).add(n) }
 }
 
 /// Shared tail of the `modsecurity_rules*` setters: counts the loaded rules
@@ -139,7 +140,7 @@ unsafe extern "C" fn ngx_conf_set_rules(
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules", NGX_CONF_ERROR, || {
             let rules = arg(cf, 1);
-            let res = (*mcf).rules.builder().load_bytes(bytes(&rules), "");
+            let res = (*mcf).rules.builder().load_bytes(bytes(rules), "");
             rules_result(cf, res, |m| &mut m.rules_inline)
         })
     }
@@ -156,7 +157,7 @@ unsafe extern "C" fn ngx_conf_set_rules_file(
     unsafe {
         conf_catch_panic(cf, "modsecurity_rules_file", NGX_CONF_ERROR, || {
             let file = arg(cf, 1);
-            let res = (*mcf).rules.builder().load_file(Path::new(OsStr::from_bytes(bytes(&file))));
+            let res = (*mcf).rules.builder().load_file(Path::new(OsStr::from_bytes(bytes(file))));
             rules_result(cf, res, |m| &mut m.rules_file)
         })
     }
@@ -177,7 +178,7 @@ unsafe extern "C" fn ngx_conf_set_rules_remote(
             let res = (*mcf)
                 .rules
                 .builder()
-                .load_remote(&String::from_utf8_lossy(bytes(&key)), &String::from_utf8_lossy(bytes(&server)));
+                .load_remote(&String::from_utf8_lossy(bytes(key)), &String::from_utf8_lossy(bytes(server)));
             rules_result(cf, res, |m| &mut m.rules_remote)
         })
     }
@@ -195,7 +196,7 @@ unsafe fn compile_complex_value(cf: *mut ngx_conf_t, n: usize) -> Option<ptr::No
     // SAFETY: per the contract; the compiled value is copied into the conf
     // pool, which outlives the requests that evaluate it.
     unsafe {
-        let mut value = arg(cf, n);
+        let mut value = *arg(cf, n);
         let mut cv: ngx_http_complex_value_t = core::mem::zeroed();
         let mut ccv: ngx_http_compile_complex_value_t = core::mem::zeroed();
         ccv.cf = cf;
@@ -242,7 +243,7 @@ unsafe extern "C" fn ngx_conf_set_tx_var(
     // SAFETY: as above.
     unsafe {
         conf_catch_panic(cf, "modsecurity_tx_var", NGX_CONF_ERROR, || {
-            let key = bytes(&arg(cf, 1)).to_vec();
+            let key = bytes(arg(cf, 1)).to_vec();
             if key.is_empty() {
                 return pool_cstr((*cf).pool, "modsecurity_tx_var: the variable needs a name");
             }
@@ -257,85 +258,48 @@ unsafe extern "C" fn ngx_conf_set_tx_var(
 
 const ANY_CONF: u32 = NGX_HTTP_LOC_CONF | NGX_HTTP_SRV_CONF | NGX_HTTP_MAIN_CONF;
 
+/// A directive's setter.
+type Setter = unsafe extern "C" fn(*mut ngx_conf_t, *mut ngx_command_t, *mut c_void) -> *mut c_char;
+
+/// A directive of the location configuration, in the contexts and with the
+/// arguments of `type_`. `offset` is the field `ngx_conf_set_flag_slot`
+/// sets; the module's own setters get the whole configuration and use none.
+const fn command(name: &'static core::ffi::CStr, type_: u32, set: Setter, offset: usize) -> ngx_command_t {
+    ngx_command_t {
+        name: ngx_string(name),
+        type_: type_ as ngx_uint_t,
+        set: Some(set),
+        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
+        offset: offset as ngx_uint_t,
+        post: ptr::null_mut(),
+    }
+}
+
 static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 10] = [
-    ngx_command_t {
-        name: ngx_string(c"modsecurity"),
-        type_: (ANY_CONF | NGX_CONF_FLAG) as ngx_uint_t,
-        set: Some(ngx_conf_set_flag_slot),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        offset: offset_of!(LocConf, enable) as ngx_uint_t,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_rules"),
-        type_: (ANY_CONF | NGX_CONF_TAKE1) as ngx_uint_t,
-        set: Some(ngx_conf_set_rules),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        // The setter reads the whole configuration, not one field.
-        offset: 0,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_rules_file"),
-        type_: (ANY_CONF | NGX_CONF_TAKE1) as ngx_uint_t,
-        set: Some(ngx_conf_set_rules_file),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        // The setter reads the whole configuration, not one field.
-        offset: 0,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_rules_remote"),
-        type_: (ANY_CONF | NGX_CONF_TAKE2) as ngx_uint_t,
-        set: Some(ngx_conf_set_rules_remote),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        // The setter reads the whole configuration, not one field.
-        offset: 0,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_transaction_id"),
-        type_: (ANY_CONF | NGX_CONF_TAKE1) as ngx_uint_t,
-        set: Some(ngx_conf_set_transaction_id),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        offset: 0,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_tx_var"),
-        type_: (ANY_CONF | NGX_CONF_TAKE2) as ngx_uint_t,
-        set: Some(ngx_conf_set_tx_var),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        // The setter adds to a list, not one field.
-        offset: 0,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_challenge_provider"),
-        type_: (ANY_CONF | NGX_CONF_1MORE) as ngx_uint_t,
-        set: Some(crate::challenge::ngx_conf_set_challenge_provider),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        // The setter reads the whole configuration, not one field.
-        offset: 0,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_challenge_verify"),
-        type_: (NGX_HTTP_LOC_CONF | NGX_CONF_NOARGS) as ngx_uint_t,
-        set: Some(crate::challenge::ngx_conf_set_challenge_verify),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        // The setter sets the content handler of the location.
-        offset: 0,
-        post: ptr::null_mut(),
-    },
-    ngx_command_t {
-        name: ngx_string(c"modsecurity_use_error_log"),
-        type_: (ANY_CONF | NGX_CONF_FLAG) as ngx_uint_t,
-        set: Some(ngx_conf_set_flag_slot),
-        conf: NGX_HTTP_LOC_CONF_OFFSET as ngx_uint_t,
-        offset: offset_of!(LocConf, use_error_log) as ngx_uint_t,
-        post: ptr::null_mut(),
-    },
+    command(c"modsecurity", ANY_CONF | NGX_CONF_FLAG, ngx_conf_set_flag_slot, offset_of!(LocConf, enable)),
+    command(c"modsecurity_rules", ANY_CONF | NGX_CONF_TAKE1, ngx_conf_set_rules, 0),
+    command(c"modsecurity_rules_file", ANY_CONF | NGX_CONF_TAKE1, ngx_conf_set_rules_file, 0),
+    command(c"modsecurity_rules_remote", ANY_CONF | NGX_CONF_TAKE2, ngx_conf_set_rules_remote, 0),
+    command(c"modsecurity_transaction_id", ANY_CONF | NGX_CONF_TAKE1, ngx_conf_set_transaction_id, 0),
+    command(c"modsecurity_tx_var", ANY_CONF | NGX_CONF_TAKE2, ngx_conf_set_tx_var, 0),
+    command(
+        c"modsecurity_challenge_provider",
+        ANY_CONF | NGX_CONF_1MORE,
+        crate::challenge::ngx_conf_set_challenge_provider,
+        0,
+    ),
+    command(
+        c"modsecurity_challenge_verify",
+        NGX_HTTP_LOC_CONF | NGX_CONF_NOARGS,
+        crate::challenge::ngx_conf_set_challenge_verify,
+        0,
+    ),
+    command(
+        c"modsecurity_use_error_log",
+        ANY_CONF | NGX_CONF_FLAG,
+        ngx_conf_set_flag_slot,
+        offset_of!(LocConf, use_error_log),
+    ),
     ngx_command_t::empty(),
 ];
 
