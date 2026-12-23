@@ -94,7 +94,7 @@ impl Builder<'_> {
                 }
             }
             // A number too large for a level asks for everything.
-            "SecDebugLogLevel" => self.props().debug_log.set_level(parse_digits(v).unwrap_or(u8::MAX)),
+            "SecDebugLogLevel" => self.props().debug_log.set_level(values::number(v).unwrap_or(u8::MAX)),
 
             // --- The engine and what it inspects -------------------------
             "SecRuleEngine" => {
@@ -121,7 +121,7 @@ impl Builder<'_> {
                 self.props().settings.argument_separator = Some(v.to_string())
             }
             "SecCookieFormat" => {
-                if parse_digits(v) == Some(1u32) {
+                if values::number(v) == Some(1u32) {
                     return self.fail("SecCookieFormat 1 is not yet supported.");
                 }
             }
@@ -130,13 +130,13 @@ impl Builder<'_> {
             "SecAsnLookupDb" => self.asn_lookup_db(v)?,
             "SecOpenApiSpec" => self.openapi_spec(v)?,
             "SecChallengeKey" => self.challenge_key(v)?,
-            "SecChallengeLifetime" => match parse_digits::<u32>(v) {
+            "SecChallengeLifetime" => match values::number::<u32>(v) {
                 Some(seconds) if seconds > 0 => self.props().settings.challenge_lifetime = Some(seconds),
                 _ => {
                     return self.fail(&format!("Invalid value for SecChallengeLifetime: {} (seconds, more than 0)", v));
                 }
             },
-            "SecChallengeDifficulty" => match parse_digits::<u8>(v) {
+            "SecChallengeDifficulty" => match values::number::<u8>(v) {
                 Some(bits) if bits <= crate::challenge::MAX_DIFFICULTY => {
                     self.props().settings.challenge_difficulty = Some(bits)
                 }
@@ -149,7 +149,7 @@ impl Builder<'_> {
                 }
             },
             "SecHttpBlKey" => self.props().settings.httpbl_key = Some(v.to_string()),
-            "SecCollectionTimeout" => match parse_digits(v) {
+            "SecCollectionTimeout" => match values::number(v) {
                 Some(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
                     self.props().settings.collection_timeout = Some(seconds)
                 }
@@ -394,7 +394,7 @@ impl Builder<'_> {
             return self.fail(&format!("Failed to process unicode map, missing parameter: {} ", v));
         };
         let f = f.trim_end_matches(' ');
-        let Some(num) = parse_digits(last) else {
+        let Some(num) = values::number(last) else {
             return self
                 .fail(&format!("Failed to process unicode map, last parameter is expected to be a number: {} ", last));
         };
@@ -460,12 +460,6 @@ fn parse_config_number<T: std::str::FromStr>(a: &str) -> Result<T, String> {
         return Err("Invalid number format (not numeric)".to_string());
     }
     a.parse().map_err(|_| "Value is too big.".to_string())
-}
-
-/// [`parse_config_number`] for the directives that do not say why a number
-/// is refused.
-fn parse_digits<T: std::str::FromStr>(text: &str) -> Option<T> {
-    parse_config_number(text).ok()
 }
 
 /// A file mode (`SecUploadFileMode 0640`): octal digits that fit a `u32`.

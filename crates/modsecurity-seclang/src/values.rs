@@ -5,8 +5,8 @@ use std::ops::RangeInclusive;
 
 pub use modsecurity_types::{Persistent, XmlIntoArgs};
 
-/// The number `text` writes: decimal digits only.
-pub(crate) fn number<T: std::str::FromStr>(text: &str) -> Option<T> {
+/// The number `text` writes: decimal digits only, which fit `T`.
+pub fn number<T: std::str::FromStr>(text: &str) -> Option<T> {
     let digits = !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
     text.parse().ok().filter(|_| digits)
 }
