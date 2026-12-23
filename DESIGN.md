@@ -44,6 +44,16 @@ per-thread PCRE2 match scratch.
 with the C++ code. Names that mean something to users stay: SecLang
 directives, actions, operators, variables, `msc_*`.
 
+**Tests that run a transaction are in one place.** A test inside a source
+file calls the functions of that file with an input and checks what they
+give, as those of `modsecurity-operators` and `modsecurity-transformations`
+do. A test of what a rule, a variable or a body does to a transaction takes
+the parser, the plan and the evaluation together: it is in
+`crates/modsecurity/src/engine_tests`, by subject, written as a
+configuration and a request where that can say it. They are in the crate and
+not in `tests/` because many look at the state of the transaction, which is
+not public.
+
 ## SecLang front end
 
 **A `pest` grammar in a syntax-only crate.** `modsecurity-seclang`

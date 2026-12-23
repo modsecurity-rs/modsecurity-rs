@@ -54,6 +54,8 @@ pub mod challenge;
 /// The collections (the `modsecurity-collections` crate).
 pub(crate) use modsecurity_collections as collection;
 pub(crate) mod debug_log;
+#[cfg(test)]
+mod engine_tests;
 pub(crate) mod eval;
 #[cfg(feature = "http")]
 mod http_support;

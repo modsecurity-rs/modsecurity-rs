@@ -62,6 +62,7 @@ fn summary(t: &Transaction<'_>) -> (String, String, String, Vec<String>) {
 }
 
 const KEY: (&str, &str) = ("X-Api-Key", "k");
+
 const JSON: (&str, &str) = ("Content-Type", "application/json");
 
 #[test]

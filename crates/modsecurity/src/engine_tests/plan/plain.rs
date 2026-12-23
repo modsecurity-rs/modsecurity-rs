@@ -3,8 +3,9 @@
 //! that a transaction cannot tell.
 
 use super::scenarios::{Call, Scenario, crs, crs_dir, crs_scenarios, see};
-use super::*;
-use crate::rules_set::Rules;
+use crate::phases::Phase;
+use crate::rules_set::plan::*;
+use crate::rules_set::{Rules, RulesBuilder};
 
 /// The ids of the rules of the request headers phase of `conf` that skip
 /// plain values.

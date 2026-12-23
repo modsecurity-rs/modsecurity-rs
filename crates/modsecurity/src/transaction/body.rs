@@ -350,12 +350,3 @@ impl modsecurity_body::xml::Context for Transaction<'_> {
         Transaction::add_argument(self, ArgumentOrigin::Xml, name, value, 0)
     }
 }
-
-/// The body processors through a transaction (each is tested alone in the
-/// `modsecurity-body` crate).
-#[cfg(test)]
-pub(crate) mod tests {
-    mod json;
-    pub(crate) mod multipart;
-    mod xml;
-}

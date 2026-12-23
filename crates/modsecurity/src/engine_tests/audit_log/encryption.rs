@@ -2,8 +2,8 @@
 //! what is written in clear, what is sealed, and the logs of the rule
 //! messages.
 
-use super::encryption::{PrivateKey, decrypt_entry};
-use super::{Parts, format};
+use crate::audit_log::encryption::{PrivateKey, decrypt_entry};
+use crate::audit_log::{Parts, format};
 use crate::instance::ModSecurity;
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;

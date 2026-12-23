@@ -189,7 +189,8 @@ outcome; the caller reads it after the phase.
 
 | What | Where | Run by |
 |---|---|---|
-| Unit tests | next to the code, and `crates/*/tests/` | `cargo test` |
+| Unit tests: the functions of a file | in that file, and `crates/*/tests/` | `cargo test` |
+| Engine tests: rules on a request, through a transaction | `crates/modsecurity/src/engine_tests/` | `cargo test` |
 | The original ModSecurity's regression and unit suites | cases in `test/test-cases/`, runners `src/bin/regression_tests.rs` and `src/bin/unit_tests.rs`, entry point `crates/modsecurity/tests/suites.rs` | `cargo test` |
 | Comparison with the C++ library on CRS traffic (a report, not a gate) | `test/differential/` | `test/differential/run.sh` |
 | OWASP CRS regression suite through nginx | `test/crs/` | `test/crs/run.sh` |

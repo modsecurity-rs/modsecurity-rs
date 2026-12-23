@@ -99,7 +99,7 @@ code keeps it.
   regular expression (`ARGS:/^'foo'$/`). No CRS rule or regression test writes a
   quoted key. *Why:* a quoted key looked like it worked and inspected
   nothing. Regression test:
-  `parser::tests::a_key_in_single_quotes_is_inside_them`.
+  `engine_tests::rules::syntax::a_key_in_single_quotes_is_inside_them`.
 - **An action says why it refuses a value**: a value written the way the
   action takes it, and that the action then refuses, is reported with the
   action's message: `allow:foo` "Allow: if specified, the parameter must
@@ -224,8 +224,8 @@ code keeps it.
   gets the error a second one gets within one load. *Why:* every other
   setting keeps the value already set; stacked lists make `block` do the
   opposite of what the location says. Regression tests:
-  `rules_set::tests::merged_default_actions_come_from_one_configuration`,
-  `rules_set::tests::default_actions_once_per_phase_across_loads`.
+  `engine_tests::rules::loading::merged_default_actions_come_from_one_configuration`,
+  `engine_tests::rules::loading::default_actions_once_per_phase_across_loads`.
 - **Entries of a `SecUnicodeMapFile` are `code:byte` in hexadecimal, or
   ignored.** *C++* splits an entry with `strtok` and reads each number
   with `strtol`: a sign, a `0x` prefix and text after the number are
@@ -290,7 +290,7 @@ code keeps it.
   `RuleMessage::rule_id()`/`severity()` return `Option`. The logs and
   `msc_get_rules_messages_rule_ids` still write 0 for none. *Why:* 0 is a
   value, not an absence. Regression test:
-  `rule::message::tests::no_id_and_no_severity_are_not_zero`.
+  `engine_tests::rules::message::no_id_and_no_severity_are_not_zero`.
 - **The id of `SecRuleUpdateTargetById` and `SecRuleUpdateActionById`,
   and the code page of `SecUnicodeMapFile`.** *C++:* each is read with
   `std::stod`: the longest floating point prefix of the text, so
@@ -393,7 +393,7 @@ code keeps it.
     collectors read.
   Regression tests:
   `transaction::arguments::tests::form_decoding_preserves_bytes_offsets_and_limit_logging`,
-  `audit_log::tests::parallel_writer`.
+  `engine_tests::audit_log::entries::parallel_writer`.
 
 ### Operators
 
@@ -645,7 +645,7 @@ code keeps it.
   `TX:` too, a level-1 debug line) and the operator does not match.
   *Why:* the directive bounds the cost of every regular expression a
   request can make run; a configuration that sets it gets it. Regression
-  tests: `operators::operator::tests::the_verify_operators_have_the_match_limit`,
+  tests: `engine_tests::operators::the_verify_operators_have_the_match_limit`,
   `candidates::tests::the_match_limit` (modsecurity-operators).
 - **`@verifySSN`, `@verifyCPF` and `@verifySVNR` search as `@verifyCC`.**
   *C++:* they searched every suffix of the value as a value of its own,
@@ -666,7 +666,7 @@ code keeps it.
   `verify_number::tests::searched_as_verify_cc_searches`,
   `verify_number::tests::a_long_value_is_searched_once`
   (modsecurity-operators),
-  `operators::operator::tests::the_verify_operators_have_the_match_limit`.
+  `engine_tests::operators::the_verify_operators_have_the_match_limit`.
 - **`@validateUtf8Encoding` refuses code points above U+10FFFF.** *C++:*
   a four byte sequence with the lead byte F4 followed by 90 to BF (U+110000
   to U+13FFFF) was accepted as valid UTF-8; only lead bytes from F5 on
@@ -751,7 +751,7 @@ code keeps it.
   SecXMLExternalEntity Off the load still fails at every evaluation, as
   before), so a file edited or removed later is not read again until the
   rules are reloaded. *Why:* parsing a schema per request is costly. Test:
-  `transaction::body::tests::xml::tests::dtd_and_schema_are_parsed_once`.
+  `engine_tests::transaction::body::xml::dtd_and_schema_are_parsed_once`.
 - **`@validateSchema` in the debug log**: when no validation context can
   be made, the errors of loading the schema follow the line ("XML: Failed
   to create validation context. XML Error: ..."). Before, and in C++,
@@ -825,7 +825,7 @@ code keeps it.
   FILES_COMBINED_SIZE still carry the origins of every argument or file.
   *Why:* memory grew with the number of matches, and the reference was
   wrong. Regression test:
-  `variables::single::tests::matched_var_has_the_origin_of_its_value`.
+  `engine_tests::variables::single::matched_var_has_the_origin_of_its_value`.
 - **The request line is at the start of the request** (2026-12-17). The
   origins of `REQUEST_LINE`, `REQUEST_PROTOCOL`, `PATH_INFO`,
   `REQUEST_FILENAME` and `REQUEST_BASENAME` are offsets in a request that
@@ -836,7 +836,7 @@ code keeps it.
   (`v<offset>,<length>`) further on. *Why:* one request line has one
   place. No rule sees an origin; nginx gives the URI once, first.
   Regression test:
-  `transaction::request::tests::the_request_line_is_at_the_start`.
+  `engine_tests::transaction::request::the_request_line_is_at_the_start`.
 - **The origin of a cookie is where it is in the `Cookie` header**
   (2026-12-17). The origins of `REQUEST_COOKIES` and
   `REQUEST_COOKIES_NAMES` are the `v<offset>,<length>` of a match's
@@ -851,14 +851,14 @@ code keeps it.
   Names and values are as before. *Why:* a reference that does not lead
   to the value, and two readings of the header that had to be kept in
   step. Regression test:
-  `transaction::request::tests::cookies_are_found_where_they_are`.
+  `engine_tests::transaction::request::cookies_are_found_where_they_are`.
 - **`UNIQUE_ID` and `REQBODY_PROCESSOR_ERROR_MSG` have their own
   names** (2026-12-17). *C++ and before:* their values were named
   `UNIQUEID` and `PROCESSOR_ERROR_MSG`: in the logs (`against variable
   `UNIQUEID'`), in `MATCHED_VAR_NAME` and `MATCHED_VARS_NAMES`, and to
   Lua. *Now:* they are named as rules write them. *Why:* a name no rule
   can write; no test of the original suites depends on it. Regression
-  tests: `variables::table::tests::seclang_and_lua_lookups_differ_as_in_cxx`,
+  tests: `engine_tests::variables::table::seclang_and_lua_lookups_differ_as_in_cxx`,
   `variables::tests::factory_single_and_runtime_variables`.
 - **The value of `WEBAPPID` is named `WEBAPPID`** (2026-12-17). *C++
   and before:* it was named with the part of the variable's name after
@@ -866,7 +866,7 @@ code keeps it.
   `MATCHED_VAR_NAME` was empty, and `ctl:ruleRemoveTarget*` could not
   name it. *Now:* `WEBAPPID`. *Why:* an empty name says nothing, and a
   removal of the target did nothing. Regression test:
-  `variables::tests::computed_variables`.
+  `engine_tests::variables::values::computed_variables`.
 - **The value of `REMOTE_USER` is named `REMOTE_USER`** (2026-12-17).
   *C++ and before:* it was named `REQUEST_HEADERS:Authorization`, the
   header it is decoded from: the logs and `MATCHED_VAR_NAME` said so,
@@ -875,7 +875,7 @@ code keeps it.
   `REQUEST_HEADERS:Authorization` removed it too. *Now:* it is named
   `REMOTE_USER`, at the place of the header (its origin is the
   header's). *Why:* the name of another variable. Regression test:
-  `variables::tests::remote_user`.
+  `engine_tests::variables::values::remote_user`.
 - **`DURATION` is elapsed time.** *C++:* the CPU time the whole process
   used since the transaction was created (`CLOCK_PROCESS_CPUTIME_ID`), in
   seconds with six decimals: it does not advance while a request waits and
@@ -885,7 +885,7 @@ code keeps it.
   (upstream #3694). The unit stays (the reference manual says
   milliseconds) because the regression case `issue-1725.json` expects
   `0.[0-9]+`. Regression test:
-  `variables::tests::duration_is_the_elapsed_time`.
+  `engine_tests::variables::values::duration_is_the_elapsed_time`.
 - **The whole `TX` collection is visited in the order of its names.**
   *C++:* `TX`, `&TX` and `TX:/regex/` visit the variables in the reverse
   of the bucket order of a libstdc++ `std::unordered_multimap` with 1,000
@@ -926,7 +926,7 @@ code keeps it.
   native and JSON audit logs differ in the place of one request header
   in 7 and 5 entries. Regression tests:
   `variables::multi::tests::resolutions_append_in_the_order_of_the_request`,
-  `audit_log::tests::repeated_headers_are_one_key_of_the_json_entry`.
+  `engine_tests::audit_log::entries::repeated_headers_are_one_key_of_the_json_entry`.
 - **`setvar:tx.KEY=+N` (and `-N`) reads the key it writes.** *C++:* the
   key written was expanded with the rule (`%{rule.id}` and the other
   `RULE` macros give the rule's properties), the key read without it:
@@ -950,7 +950,7 @@ code keeps it.
   `%{rule.msg}` is expanded once instead of without end. *Why:* approved
   by the owner; a message or tag naming its rule's id is a common need.
   Regression test:
-  `variables::rule::tests::rule_macros_in_the_strings_of_a_rule`.
+  `engine_tests::variables::rule::rule_macros_in_the_strings_of_a_rule`.
 - **`%{rule.*}` in `SecAction` and `SecRuleScript` rules.** *C++:* the
   macros of `RULE` gave nothing in these rules, also in `setvar`:
   `RunTimeString::evaluate` casts the rule to `RuleWithOperator`, which a
@@ -959,9 +959,9 @@ code keeps it.
   the rule's properties in any kind of rule. *Why:* approved by the
   owner; the cast is a leftover of a C++ refactoring, and `%{RULE.id}` in
   a `SecAction` is the rule's id. Regression tests:
-  `run_time_string::tests::rule_macros_receive_every_kind_of_rule`,
-  `variables::rule::tests::rule_macros_in_the_strings_of_a_rule`,
-  `lua::tests::rule_macros_in_a_script_rule`.
+  `engine_tests::rules::macros::rule_macros_receive_every_kind_of_rule`,
+  `engine_tests::variables::rule::rule_macros_in_the_strings_of_a_rule`,
+  `engine_tests::lua::rule_macros_in_a_script_rule`.
 
 ### Persistent collections
 
@@ -994,7 +994,7 @@ code keeps it.
   capitals is no longer found (it expires or is swept). *Why:* approved by
   the owner; one rule for every backend, and session ids are case
   sensitive. Regression test:
-  `variables::persistent::tests::names_ignore_case_records_do_not`.
+  `engine_tests::variables::persistent::names_ignore_case_records_do_not`.
 - **Each persistent collection has keys of its own in LMDB's and redb's
   file.** *C++:* the five collections shared the LMDB file's keys:
   `<record>::<SecWebAppId>::<name>`, without the collection, so `SESSION`
@@ -1006,7 +1006,7 @@ code keeps it.
   longer found: they are swept once expired. A C++ libmodsecurity sharing
   the file does not find what this library stores, nor this library what
   it stores. *Why:* approved by the owner. Regression tests:
-  `variables::persistent::tests::collections_do_not_share_records`,
+  `engine_tests::variables::persistent::collections_do_not_share_records`,
   `backend::contract` (modsecurity-collections).
 - **An exclusion from a persistent collection takes effect.** *C++:* an
   exclusion such as `IP:/^score/|!IP:score_x` or `IP|!IP:a` was compared
@@ -1016,7 +1016,7 @@ code keeps it.
   `a` out of `IP`, `IP:/regex/` and `IP:a`. A rule with such an exclusion
   no longer matches the variable it excludes. *Why:* approved by the
   owner (a detection change: the rule writer's exclusion is honoured).
-  Regression test: `variables::persistent::tests::exclusions_name_variables`.
+  Regression test: `engine_tests::variables::persistent::exclusions_name_variables`.
 - **Regular expression keys of persistent collections (`IP:/regex/`,
   `GLOBAL:/regex/`, ...).** *C++:* the expression is prefixed with the
   compartment of the transaction (`10.0.0.1::app::` + expression),
@@ -1030,7 +1030,7 @@ code keeps it.
   client's keys, and `^` should work. The tests of the original
   ModSecurity (`collection-regular_expression_selection.json`) pass.
   Regression test:
-  `variables::persistent::tests::regex_keys_of_a_persistent_collection`.
+  `engine_tests::variables::persistent::regex_keys_of_a_persistent_collection`.
 - **`SecRule IP` and `&IP` see the variables of the record.** *C++:* a
   persistent collection without a key as a target (`IP`, `SESSION`,
   `USER`, `GLOBAL`, `RESOURCE`, and their counts `&IP`, ...) found
@@ -1041,20 +1041,20 @@ code keeps it.
   the variables are named as `IP:/regex/` names them. *Why:* the targets
   are documented, and found nothing because of how the C++ code built the
   key; the change adds matches and removes none. Regression test:
-  `variables::persistent::tests::every_variable_of_a_record`.
+  `engine_tests::variables::persistent::every_variable_of_a_record`.
 - **`setvar:!session.name` removes the variable.** *C++:* a variable of
   the `SESSION` collection is stored under the session key and the web
   application id, and deleted under the session key and the key of the
   `IP` collection: the deletion finds nothing and the variable stays.
   *Here:* it is deleted where it was stored, as for the other
   collections. Regression test:
-  `variables::tests::persistent_collections_are_compartmentalised`.
+  `engine_tests::variables::values::persistent_collections_are_compartmentalised`.
 - **Collection names in initcol and expirevar.** *C++:* `initcol` and
   `expirevar` accept only lowercase collection names (`expirevar:IP.x=60`
   does nothing, `initcol:IP=...` is refused), while targets, `setvar` and
   Lua accept any case. *Here:* every place reads the name ignoring case.
   *Why:* one name, one meaning. Regression tests:
-  `variables::persistent::tests::collection_names_ignore_case`,
+  `engine_tests::variables::persistent::collection_names_ignore_case`,
   `actions::expire_var::tests::collection_names_ignore_case`,
   `actions::init_col::tests::collection_names_ignore_case`.
 - **`setvar:ip.x=+N` (and `-N`) is one step of the storage.** *C++:* the
@@ -1097,7 +1097,7 @@ code keeps it.
   the owner (2026-12-11); a counter per client written in one rule
   counted all clients together, without a word in a log. The CRS rules
   are not affected (the differential run is identical). Regression
-  tests: `eval::actions::tests::a_setvar_writes_to_the_record_its_rule_names`,
+  tests: `engine_tests::rules::order_of_actions::a_setvar_writes_to_the_record_its_rule_names`,
   `a_chain_reads_the_record_its_first_rule_names`.
 - **A storage failure of the persistent collections is in the server
   log.** *C++:* when the storage of `IP`, `SESSION`, `USER`, `GLOBAL` or
@@ -1145,7 +1145,7 @@ code keeps it.
   reloaded nginx starts new workers, which take the new value). *Why:*
   the directive is documented for this, and the recommended configuration
   sets it. Regression test:
-  `instance::tests::the_collections_file_is_in_sec_data_dir`.
+  `engine_tests::failures::the_collections_file_is_in_sec_data_dir`.
 - **The LMDB collections file does not wait for the disk, and is good for
   one boot of the system (Linux).** *C++:* every commit to the persistent
   collections is flushed to the disk before it returns, in the thread
@@ -1226,7 +1226,7 @@ code keeps it.
   there, and Ruby's Rack goes on with the part before it, so that the
   content of a file for this engine would be a form field for the
   application. Regression tests:
-  `transaction::body::tests::multipart::tests::padding_after_the_final_boundary`,
+  `engine_tests::transaction::body::multipart::padding_after_the_final_boundary`,
   `padding_after_another_boundary_is_refused`.
 - **Multipart: the word `boundary` inside a boundary is not a second
   parameter.** *C++:* "Multiple boundary parameters in C-T" counts the
@@ -1240,7 +1240,7 @@ code keeps it.
   check "Invalid boundary in C-T (content)" is removed. *Why:* a false
   positive on a common client (upstream #3610), without accepting a header
   in which a server could find a second boundary. Regression test:
-  `transaction::body::tests::multipart::tests::the_word_boundary_in_a_boundary_is_not_a_second_parameter`,
+  `engine_tests::transaction::body::multipart::the_word_boundary_in_a_boundary_is_not_a_second_parameter`,
   `two_boundary_parameters_are_refused`;
   `multipart::content_type::tests::helpers` (modsecurity-body).
 - **Multipart: an invalid Content-Disposition is explained.** *C++ 3.0.17:*
@@ -1251,7 +1251,7 @@ code keeps it.
   <header>`; the number and the header stay because the regression cases
   expect them (`(-15)` to `(-18)`). *Why:* the number means nothing to
   who reads the log (upstream #3655). Regression test:
-  `transaction::body::tests::multipart::tests::an_invalid_content_disposition_says_what_is_wrong`.
+  `engine_tests::transaction::body::multipart::an_invalid_content_disposition_says_what_is_wrong`.
 - **Multipart: a parameter of Content-Disposition given twice is refused
   also when the first one is empty** (2026-12-15). *C++ and before:* a
   second `name`, `filename` or `filename*` was found by looking whether
@@ -1314,7 +1314,7 @@ code keeps it.
   file as it is saved. *Why:* rules see what was uploaded (a pattern
   anchored at a line, or spanning two, matches as in the file).
   Regression test:
-  `transaction::body::tests::multipart::tests::files_tmp_content_is_the_file`.
+  `engine_tests::transaction::body::multipart::files_tmp_content_is_the_file`.
 - **`SecUploadFileLimit` counts files, and the last one allowed is kept
   whole.** *C++ (and v2):* the limit was checked for every piece of a
   file's data, against the number of files created so far, so the last
@@ -1327,7 +1327,7 @@ code keeps it.
   exactly N files of several lines is no longer blocked by the strict
   error. *Why:* approved by the owner (a detection change: it removes a
   false error). Regression test:
-  `transaction::body::tests::multipart::tests::upload_file_limit`.
+  `engine_tests::transaction::body::multipart::upload_file_limit`.
 - **`MULTIPART_FILE_LIMIT_EXCEEDED` is 1 for a body with more files than
   `SecUploadFileLimit`** (2026-12-15). *C++ and before:* the variable
   exists and is never set; a body over the limit only showed in
@@ -1338,7 +1338,7 @@ code keeps it.
   reads `FL %{MULTIPART_FILE_LIMIT_EXCEEDED}` as `FL ` and nothing
   (`request-body-parser-multipart.json`). *Why:* a documented variable
   that no body can set. Regression test:
-  `transaction::body::tests::multipart::tests::upload_file_limit`.
+  `engine_tests::transaction::body::multipart::upload_file_limit`.
 - **`FILES_COMBINED_SIZE` is the sum of the file sizes, however large.**
   *C++* adds the sizes in an `int`: past 2 GB in total the variable
   wraps around and turns negative, so a rule such as
@@ -1382,7 +1382,7 @@ code keeps it.
   has no line feed, and an added reason is a sentence after it
   ("...callback return value. Parsing depth limit exceeded"). *Why:* the `\x0a` in `logdata` reads as if it were
   part of the request; upstream #2278. Regression test:
-  `transaction::body::tests::json::tests::the_error_message_is_one_line`.
+  `engine_tests::transaction::body::json::the_error_message_is_one_line`.
 - **The arguments of a JSON or XML body have a total size limit.**
   *C++ up to 3.0.18:* every argument of a JSON body (or an XML body with
   `SecParseXmlIntoArgs`) is named after its whole path, so a long key or
@@ -1409,7 +1409,7 @@ code keeps it.
   `ProcessPartial`; INBOUND_DATA_ERROR (OUTBOUND_DATA_ERROR) is 1; the
   return value is unchanged (1); `On` still rejects with 403. *Why:*
   DetectionOnly should show what `On` would block. Regression test:
-  `transaction::tests::detection_only_sees_the_body_up_to_the_limit`.
+  `engine_tests::transaction::bodies_and_limits::detection_only_sees_the_body_up_to_the_limit`.
 - **The rules of phases 2 and 4 run without access to the body.** *C++:*
   with `SecRequestBodyAccess Off` (or `ctl:requestBodyAccess=Off`) phase 2
   returned before its rules, so a phase 2 rule on the URI or the headers
@@ -1428,7 +1428,7 @@ code keeps it.
   GHSA-chwp-3pfw-qxhq, GHSA-2h3m-xwfc-8qw3). *Why:* `Off` is documented as "do not buffer or process the body", not "skip
   the phase"; approved by the owner, including that the body's arguments
   are no longer seen by the rules of phases 3 to 5. Regression test:
-  `transaction::tests::the_rules_of_a_body_phase_run_without_the_body`.
+  `engine_tests::transaction::bodies_and_limits::the_rules_of_a_body_phase_run_without_the_body`.
 - **Without `SecResponseBodyAccess On` the response body is not kept.**
   *C++:* the body is kept and written to the audit log (part E) whatever
   `SecResponseBodyAccess` says, unless its content type is not listed.
@@ -1442,7 +1442,7 @@ code keeps it.
   part E is documented as present only when response bodies are
   intercepted, and the body cost memory for nothing; upstream #2425.
   Regression test:
-  `transaction::response::tests::a_response_body_without_access_is_not_kept_nor_logged`.
+  `engine_tests::transaction::response::a_response_body_without_access_is_not_kept_nor_logged`.
 - **The types listed after `SecResponseBodyMimeTypesClear` are
   inspected.** *C++:* a configuration that cleared the list and then set
   its own (`SecResponseBodyMimeTypesClear`, then `SecResponseBodyMimeType
@@ -1455,7 +1455,7 @@ code keeps it.
   ends with none, and types without a clear still add to the list.
   *Why:* the configuration asked for these types to be inspected.
   Regression test:
-  `transaction::response::tests::the_types_listed_after_a_clear_are_inspected`.
+  `engine_tests::transaction::response::the_types_listed_after_a_clear_are_inspected`.
 - **The media type of a response is without the white space around
   it** (2026-12-14). *C++ and before:* `RESPONSE_CONTENT_TYPE` was the
   `Content-Type` header up to its first `;`, so `text/html ;
@@ -1464,7 +1464,7 @@ code keeps it.
   inspected. *Now:* the white space around the type is left out, in the
   variable and for the list. More is inspected, nothing less.
   Regression test:
-  `transaction::response::tests::the_media_type_is_without_white_space`.
+  `engine_tests::transaction::response::the_media_type_is_without_white_space`.
 
 ### Rules, actions and evaluation
 
@@ -1481,7 +1481,7 @@ code keeps it.
   others are then inspected and logged, and not blocked). Rules of phase 0
   can turn the engine off, or from `DetectionOnly` to `On`, as before.
   Approved by the owner. Regression test:
-  `transaction::request::tests::the_engine_off_skips_phase_0`.
+  `engine_tests::transaction::request::the_engine_off_skips_phase_0`.
 - **A `skipAfter` without its `SecMarker` ends with its phase.** *C++:*
   `skipAfter:NAME` with no `SecMarker NAME` anywhere in the rule set skips
   every later rule of every phase: one mistyped marker turns off the rest
@@ -1492,8 +1492,8 @@ code keeps it.
   because nginx loads a location's rules before merging those of the
   server, where the marker may be. *Why:* a missing marker is a mistake,
   and the smaller skip keeps the other phases inspected. Regression tests:
-  `rules_set::tests::a_skip_after_without_its_marker_ends_with_the_phase`,
-  `rules_set::tests::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
+  `engine_tests::rules::loading::a_skip_after_without_its_marker_ends_with_the_phase`,
+  `engine_tests::rules::loading::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
 - **A `skip` ends with its phase.** *C++:* the rules `skip:N` had not
   skipped by the end of its phase were skipped at the start of the next
   one: a phase 1 `skip:5` with two rules after it also skipped the first
@@ -1502,7 +1502,7 @@ code keeps it.
   reference describes `skip` and as a `skipAfter` without its marker
   already ends. *Why:* rules of a phase cannot know how many rules follow
   them, and the next phase's rules were turned off by accident.
-  Regression test: `rules_set::tests::a_skip_ends_with_its_phase`.
+  Regression test: `engine_tests::rules::loading::a_skip_ends_with_its_phase`.
 - **`multiMatch` inspects every value that differs.** *C++:* with
   `multiMatch`, the value after a transformation is inspected when the
   transformation reports that it changed the value. Some report wrongly:
@@ -1530,7 +1530,7 @@ code keeps it.
   nodes of a document that declares such a namespace (upstream #2358).
   Regression test: `actions::xmlns::tests::any_uri_is_a_namespace`,
   `a_rule_with_a_urn_namespace_loads`,
-  `transaction::body::tests::xml::tests::xpath_with_a_urn_namespace`.
+  `engine_tests::transaction::body::xml::xpath_with_a_urn_namespace`.
 - **`setenv` does not change the environment of the process.** *C++:*
   the `setenv` action calls `setenv(3)`: the variable is set for the
   whole process, so every later transaction sees it in `ENV` (one
@@ -1572,7 +1572,7 @@ code keeps it.
   and a disruptive action replaces whatever was pending; a status set by
   `status` is still used by a later `deny`/`redirect`. *Why:* stale URL
   and log leaked into later interventions. Regression test:
-  `intervention::tests::a_later_intervention_has_no_url_of_an_earlier_redirect`.
+  `engine_tests::interventions::a_later_intervention_has_no_url_of_an_earlier_redirect`.
 - **The log of an intervention is the line of the rule when its actions
   have all run.** *C++, and here until 2026-12-13:* the line is made when
   the disruptive action runs. The actions `SecRuleUpdateActionById` gives
@@ -1584,7 +1584,7 @@ code keeps it.
   where the message is complete; a rule with `nolog` makes none. *Why:*
   the block line in the error log is what an operator reads first.
   Regression test:
-  `intervention::tests::the_log_of_an_updated_disruptive_action_has_the_message`.
+  `engine_tests::interventions::the_log_of_an_updated_disruptive_action_has_the_message`.
 
 ### Removing and updating rules
 
@@ -1607,7 +1607,7 @@ code keeps it.
   `deny`, `redirect`, ...) or a `block`. *Why:* adding a tag or a
   `setvar` to a rule should not disarm it. This makes the engine block
   where C++ does not. Regression test:
-  `rules_set::plan::tests::an_update_replaces_the_disruptive_action_only_with_another`.
+  `engine_tests::rules::updates::an_update_replaces_the_disruptive_action_only_with_another`.
 - **`SecRuleUpdateActionById` replaces `msg`, `logdata` and `severity`.**
   *C++:* the directive's `msg`, `logdata` or `severity` runs before the
   rule's own, which overwrites it: the directive can add one, not change
@@ -1618,7 +1618,7 @@ code keeps it.
   `...ByMsg` directives still read the rule as written. *Why:* changing
   the severity or the message of a third-party rule is what the directive
   is for (upstream #2928). Regression test:
-  `rules_set::plan::tests::an_update_replaces_msg_logdata_and_severity`.
+  `engine_tests::rules::updates::an_update_replaces_msg_logdata_and_severity`.
 - **Directives that select rules by tag or message match them as
   written.** `SecRuleRemoveByTag`, `SecRuleRemoveByMsg`,
   `SecRuleUpdateTargetByTag` and `SecRuleUpdateTargetByMsg` name a tag or
@@ -1641,7 +1641,7 @@ code keeps it.
   compare exactly, so `?Password=x` escapes the exclusion. *Here:* all of
   them compare the collection and the key ignoring case. *Why:* approved
   by the owner; CRS exclusions gave false positives. Regression test:
-  `rules_set::plan::tests::target_removals_ignore_case`.
+  `engine_tests::rules::updates::target_removals_ignore_case`.
 - **`ctl:ruleRemoveTarget*` names a variable as a rule does**
   (2026-12-17). *C++ and before:* the target was compared, as written,
   with the name of each value, so a variable whose values have another
@@ -1671,7 +1671,7 @@ code keeps it.
   (`\d` is not `\D`). *Why:* the exclusion names one collection, and
   hiding the same names in the others hid values rules should see.
   Regression tests:
-  `rules_set::plan::exclusion_tests::{a_regex_exclusion_excludes_its_collection_only, an_exclusion_of_a_whole_target}`.
+  `engine_tests::rules::exclusions::{a_regex_exclusion_excludes_its_collection_only, an_exclusion_of_a_whole_target}`.
 - **`ctl:ruleRemoveById` removes what `SecRuleRemoveById` removes.**
   *C++:* the check was made when a `SecRule` was evaluated, and a removed
   rule counted as matched: a rule inside a chain whose id was removed made
@@ -1684,7 +1684,7 @@ code keeps it.
   message is the same; a removed rule is not followed by "Matched vars
   cleaned.". *Why:* a removal must not make a rule block, and the
   directive and the action should name the same rules. Regression test:
-  `rules_set::tests::ctl_rule_remove_by_id_removes_what_sec_rule_remove_by_id_removes`.
+  `engine_tests::rules::loading::ctl_rule_remove_by_id_removes_what_sec_rule_remove_by_id_removes`.
 
 ### Lua and `SecRuleScript`
 
@@ -1698,7 +1698,7 @@ code keeps it.
   transformation: ..." at debug level 2). *Why:* one set of names for
   rules and scripts, and a misspelt name that silently skips a decoding
   step hides what the script inspects. Regression test:
-  `lua::tests::transformation_names`.
+  `engine_tests::lua::transformation_names`.
 - **Lua: `none` resets, `m.getvars` transforms.** *C++:* in
   `m.getvar(name, {"lowercase", "none", "trim"})` the `none` is skipped
   and both transformations run; `m.getvars` ignores a second argument.
@@ -1707,7 +1707,7 @@ code keeps it.
   or a list of names to each value, and reports an unknown name in the
   debug log. *Why:* the script API should mean what the same list means in
   a rule (upstream #3737, #3740). Regression test:
-  `lua::tests::none_resets_and_getvars_transforms`.
+  `engine_tests::lua::none_resets_and_getvars_transforms`.
 - **Lua**: an error raised by a bad `m.*` call in tail position lacks the
   `file:line:` prefix.
 - **A matching `SecRuleScript` writes its message.** *C++:* a script rule
@@ -1717,7 +1717,7 @@ code keeps it.
   intervention's own log line). *Here:* it writes its message as a
   matching `SecRule` does. *Why:* a rule that logs should log, whichever
   directive it is written with. Regression test:
-  `lua::tests::a_matching_script_rule_writes_its_message`.
+  `engine_tests::lua::a_matching_script_rule_writes_its_message`.
 - **A `SecRuleScript` is a rule of a chain, with an id of its own.**
   *C++:* a `SecRuleScript` was added as a rule of its own, whatever came
   before it (ModSecurity-nginx#213, owasp-modsecurity/ModSecurity#3108):
@@ -1732,7 +1732,7 @@ code keeps it.
   still not checked). *Why:* chains are documented for `SecRuleScript`,
   as in ModSecurity v2; a rule set that relied on the old behaviour had a
   starter that never matched. Regression test:
-  `lua::tests::a_script_in_a_chain`.
+  `engine_tests::lua::a_script_in_a_chain`.
 - **The `setvar`s of a `SecRuleScript` run when its script matches.**
   *C++:* a `SecRuleScript` ran its `setvar`s (and, with `multiMatch`, its
   `msg`, `logdata` and tags) before the script, whatever the script
@@ -1741,7 +1741,7 @@ code keeps it.
   adds to a score in `setvar` no longer adds to it for a request its
   script does not match. *Why:* approved by the owner (a detection
   change). Regression test:
-  `lua::tests::the_setvars_of_a_script_run_when_it_matches`.
+  `engine_tests::lua::the_setvars_of_a_script_run_when_it_matches`.
 
 ### Logs (audit, error, debug)
 
@@ -1763,7 +1763,7 @@ code keeps it.
   set), and the redirect action is named "redirert". *Here:* "Response
   body is disabled (SecResponseBodyAccess Off), returning..." or "(no
   SecResponseBodyAccess)", and "redirect". *Why:* readable log; a typo.
-  Regression tests: `transaction::tests::response_body_disabled`,
+  Regression tests: `engine_tests::transaction::bodies_and_limits::response_body_disabled`,
   `actions::disruptive::redirect::tests::redirect`.
 - **`log` / `nolog` and `auditlog` / `noauditlog` are two switches.**
   *C++:* one flag of the rule message serves both logs: `log,noauditlog`
@@ -1783,7 +1783,7 @@ code keeps it.
   ran, the server log follows the audit log's switch, so `noauditlog`
   alone logs nowhere. *Why:* the reference manual describes two switches;
   upstream #3180, #2698. Regression test:
-  `rule::message::tests::the_server_log_and_the_audit_log_are_two_switches`.
+  `engine_tests::rules::message::the_server_log_and_the_audit_log_are_two_switches`.
 - **A quote from the request cannot close a field of a log line.** *C++
   3.0.17:* the text log lines of a rule message (error log, part H of the
   native audit log, the server log) wrote request data as it came in
@@ -1806,13 +1806,13 @@ code keeps it.
   not ASCII) is hidden too. (Until 2026-12-17 the JSON audit log hid them
   in the whole message, and had the start of such a value in clear; and
   the quotes of `msg` were not escaped with part H encrypted.) Regression
-  tests: `transaction::sanitize::tests::the_match_message_of_a_value_it_does_not_show_as_it_is`,
-  `audit_log::encrypted_entry_tests::the_quotes_of_a_masked_message`.
+  tests: `engine_tests::transaction::sanitize::the_match_message_of_a_value_it_does_not_show_as_it_is`,
+  `engine_tests::audit_log::encryption::the_quotes_of_a_masked_message`.
   What is lost:
   `\x22` in a log does not say whether the request had a quote or the
   four characters. *Why:* a log line must say what the rule set wrote,
   not what the request wrote. Regression test:
-  `rule::message::tests::a_quote_from_the_request_does_not_close_a_field`.
+  `engine_tests::rules::message::a_quote_from_the_request_does_not_close_a_field`.
 - **A rule message's reference is bounded, and the JSON audit log cuts it
   and `logdata`.** *C++:* the reference of a rule
   message (`[ref "..."]`, `reference`: where the match is, `o<offset>,<len>`,
@@ -1833,7 +1833,7 @@ code keeps it.
   *Why:* a request must not
   be able to make each alert as large as itself (log storage) nor make the
   engine build it (memory, time). Regression tests:
-  `rule::message::tests::a_long_match_makes_a_short_message`,
+  `engine_tests::rules::message::a_long_match_makes_a_short_message`,
   `rule::message::tests::the_reference_is_cut_as_the_logs_cut_it`.
 - **The `sanitise*` actions hide values in the audit log.** *C++:*
   `sanitiseArg`, `sanitiseMatched`, `sanitiseMatchedBytes`,
@@ -1868,7 +1868,7 @@ code keeps it.
   the rules wrote them. A short hidden value hides each of its
   occurrences in a message. *Why:* approved by the owner; a value hidden
   in the request should not be in the message next to it. Regression
-  test: `transaction::sanitize::tests::messages`.
+  test: `engine_tests::transaction::sanitize::messages`.
 - **Audit log part I has the compact request body.** *C++:* part I is a
   header and nothing (and nothing in JSON), so `SecAuditLogParts
   ABIJDEFHZ` logs no request body. *Here:* part I is the request body
@@ -1878,7 +1878,7 @@ code keeps it.
   I, C has the body and I stays a header. Parts D, G, J and K stay a
   header. *Why:* the reference manual's "compact request body"; upstream
   #3109, #2684. Regression test:
-  `transaction::sanitize::tests::part_i_is_the_request_body_without_the_files`.
+  `engine_tests::transaction::sanitize::part_i_is_the_request_body_without_the_files`.
 - **A repeated header is one key of the JSON audit log.** *C++:* each
   header line is a key, so a repeated header gives duplicate keys in
   `headers`. *Here:* one key per name (compared without case, written as
@@ -1887,7 +1887,7 @@ code keeps it.
   array of its values. The native format is unchanged. *Why:* objects with
   duplicate keys are refused or truncated by most JSON parsers; upstream
   #2777, #3368, ModSecurity-nginx#230. Regression test:
-  `audit_log::tests::repeated_headers_are_one_key_of_the_json_entry`.
+  `engine_tests::audit_log::entries::repeated_headers_are_one_key_of_the_json_entry`.
 - **The JSON audit log's `time_stamp` is in UTC, in ISO 8601.** *C++:*
   local time without the zone (`Tue Dec  8 10:15:30 2026`, `strftime`'s
   `%c`), which a reader cannot place in time without knowing the server's
@@ -1898,7 +1898,7 @@ code keeps it.
   one that only looks for it does not. The test `auditlog.json` of the
   original ModSecurity fixed the old form (a regular expression of `%c`);
   its expected entry now has the ISO form, with the owner's approval.
-  Regression tests: `audit_log::tests::json_entry_has_the_time_in_utc_iso8601`,
+  Regression tests: `engine_tests::audit_log::entries::json_entry_has_the_time_in_utc_iso8601`,
   `utils::system::tests::iso8601_utc_is_utc`.
 - **The JSON audit log entry is UTF-8** (2026-12-14). *C++ and
   before:* the URI, the response headers, the response body and the
@@ -1910,7 +1910,7 @@ code keeps it.
   writes every byte that is not of a UTF-8 character as the text
   `\xHH`; what is UTF-8 is written as before (a response body in UTF-8
   stays readable). Regression tests:
-  `audit_log::tests::the_json_entry_is_valid_utf8`, and
+  `engine_tests::audit_log::entries::the_json_entry_is_valid_utf8`, and
   `utils::json_writer::tests::gen_writes_utf8`.
 - **The body of a request that ended before its body phase is logged
   only when it could have been** (2026-12-14). A request whose body goes
@@ -1922,7 +1922,7 @@ code keeps it.
   the parsed body. *Now:* that body is logged when the rules would have
   been given it and no argument is to be hidden; otherwise parts C and I
   are empty. Regression test:
-  `transaction::sanitize::tests::a_body_that_did_not_reach_its_phase`.
+  `engine_tests::transaction::sanitize::a_body_that_did_not_reach_its_phase`.
 - **Time formatting** (audit/error log timestamps,
   parallel audit log and upload directory names) always uses the C locale's
   formats and English names. C++'s `strftime` follows the process `LC_TIME`
@@ -1956,8 +1956,8 @@ code keeps it.
   the other bytes become `_` and the first 16 hex digits of its SHA-256
   follow (`a/b` is `a_b-<hash>`). The id in the entry, in the index line
   and in `UNIQUE_ID` is unchanged. Regression tests:
-  `audit_log::tests::parallel_writer_with_any_transaction_id`,
-  `transaction::tests::an_id_in_a_file_name`.
+  `engine_tests::audit_log::entries::parallel_writer_with_any_transaction_id`,
+  `engine_tests::transaction::bodies_and_limits::an_id_in_a_file_name`.
 - **An audit log keeps its file after a merge that changes it**: when a
   later configuration merged into a rule set changed `SecAuditLog` (or
   `SecAuditLog2`), C++ released the new file with the previous writer (its
@@ -1975,7 +1975,7 @@ code keeps it.
   and C++ opens `SecAuditLog` as well: an empty file nothing is written
   to, or a configuration refused because it cannot be opened. It is not
   opened (nor created) any more. *Why:* a file that is not used need not
-  be there. Regression test: `audit_log::tests::parallel_writer`.
+  be there. Regression test: `engine_tests::audit_log::entries::parallel_writer`.
 - **A `SecAuditLogStorageDir` with a NUL byte is a configuration error**:
   "Not able to create directory: DIR: REASON.", as for any directory that
   cannot be created. Before, and in C++, the configuration was accepted
@@ -2005,7 +2005,7 @@ code keeps it.
   time and then at most once a minute with the number of failures in
   between, as for the persistent collections. The request is served as
   before. Regression test:
-  `instance::tests::an_audit_log_that_fails_is_in_the_server_log`.
+  `engine_tests::failures::an_audit_log_that_fails_is_in_the_server_log`.
 - **A failed remote load and a failed HTTPS audit upload are reported.**
   `RulesBuilder::load_remote` (`msc_rules_add_remote`, nginx's
   `modsecurity_rules_remote`) puts the reason in its error: "URL - Failed
@@ -2040,7 +2040,7 @@ code keeps it.
   - *Audit log* (native: the request line, request and response header
     names and values; JSON: header names): written whole. C++ logs
     `X: before` for the header `X: before\0after`. Regression test:
-    `audit_log::tests::nul_byte_in_a_header`.
+    `engine_tests::audit_log::entries::nul_byte_in_a_header`.
   - *Multipart, the Content-Type header:* a NUL byte is a character of
     the header, so `boundary=XyZ\0abc` is refused ("Invalid boundary in
     C-T (characters)"); C++ parses the body with the boundary `XyZ`.
@@ -2130,7 +2130,7 @@ code keeps it.
   the middleware streams it through. The rules see the same bodies as
   before. *Why:* reading a body nobody inspects only holds the response
   back. Regression test:
-  `inspection::tests::a_response_type_that_is_not_listed_is_not_wanted`.
+  `engine_tests::embedding::inspection::a_response_type_that_is_not_listed_is_not_wanted`.
 
 ### Changes of the C++ library after 3.0.17 that are here too
 
@@ -2204,7 +2204,7 @@ Regression tests: the upstream cases in
 `request-body-parser-multipart-truncated.json`,
 `variable-MULTIPART_STRICT_ERROR.json`, `operator-validate-byte-range.json`,
 `operator-rxGlobal.json` and `collection-lua.json`;
-`transaction::body::tests::multipart::tests::a_part_header_error_ends_the_parsing`,
+`engine_tests::transaction::body::multipart::a_part_header_error_ends_the_parsing`,
 `a_duplicate_part_header_in_any_case_is_refused`, `folded_part_headers`;
 `tests/data/multipart.trace` (modsecurity-body), where each part with a
 mistake is now a body of its own.
@@ -2265,14 +2265,14 @@ this code did not have. The connector's are in
   of 3.0.18): see "A quote from the request cannot close a field of a log
   line". Tests: upstream's `issue-3601.json` (9 cases failed) and
   `misc-escaped-quote-after-macro-expansion.json`;
-  `rule::message::tests::a_quote_from_the_request_does_not_close_a_field`.
+  `engine_tests::rules::message::a_quote_from_the_request_does_not_close_a_field`.
 
 - **GHSA-q794-hcfq-9599, a regex exclusion of `SecRuleUpdateTargetBy*`
   applies to any collection** (fixed here before; two things were left,
   which are as in 3.0.18 now): see "A regex exclusion of
   `SecRuleUpdateTarget*` excludes its collection only". Tests: upstream's
   `config-update-target-by-id.json` (2 cases failed);
-  `rules_set::plan::exclusion_tests::{a_regex_exclusion_excludes_its_collection_only, an_exclusion_of_a_whole_target}`.
+  `engine_tests::rules::exclusions::{a_regex_exclusion_excludes_its_collection_only, an_exclusion_of_a_whole_target}`.
 - **GHSA-36c5-qm92-2fc5, the key of a persistent collection in a
   `:/regex/` selector** (not here). C++ made one regular expression of
   the record's key and the selector, so a key such as `.*` (from
@@ -2324,7 +2324,7 @@ this code did not have. The connector's are in
   upstream's `config-body_limits.json` (19 cases failed),
   `config-secrequestbodyaccess.json` (1), `variable-INBOUND_DATA_ERROR.json`,
   `variable-OUTBOUND_DATA_ERROR.json`;
-  `transaction::response::tests::{a_limit_that_is_not_set_is_the_default, a_response_body_without_access_is_not_kept_nor_logged, what_is_kept_and_what_is_inspected}`.
+  `engine_tests::transaction::response::{a_limit_that_is_not_set_is_the_default, a_response_body_without_access_is_not_kept_nor_logged, what_is_kept_and_what_is_inspected}`.
 - **GHSA-2h3m-xwfc-8qw3, the rules of phase 4 did not run when the
   response body was not inspected** (fixed here before): see "The rules
   of phases 2 and 4 run without access to the body". Tests: upstream's
@@ -2548,7 +2548,7 @@ GHSA-44gg-v9jw-j7ch below).
   errors. A rule written with such a blank changes what it matches: it
   now means what its author wrote. Tests:
   `regression/operator-negation-blank.json`,
-  `parser::tests::blanks_after_the_negation`.
+  `engine_tests::rules::syntax::blanks_after_the_negation`.
 
 - **GHSA-3qj7-7m5f-hp4v, the key of a target is loaded as written or
   refused** (here in part). *C++ up to 3.0.18:* a key in quotes kept its
@@ -2570,7 +2570,7 @@ GHSA-44gg-v9jw-j7ch below).
   (`ARGS:'/a'`). A quoted key may still hold spaces, `,` and `|` here
   (3.0.19 refuses those). Tests:
   `regression/variable-key-selectors.json`,
-  `parser::tests::a_key_in_single_quotes_is_inside_them`.
+  `engine_tests::rules::syntax::a_key_in_single_quotes_is_inside_them`.
 
 - **GHSA-2qcj-gv95-j6mv, SecArgumentSeparator with text after it** (here
   too). *Before, and C++ up to 3.0.18:* a separator followed by other
@@ -2602,7 +2602,7 @@ GHSA-44gg-v9jw-j7ch below).
   `SecMarker` follows; this engine does not: its C API gives a message
   only with an error. Tests:
   `regression/action-skip-phase-scope.json`,
-  `rules_set::tests::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
+  `engine_tests::rules::loading::a_skip_after_does_not_reach_a_marker_of_a_later_phase`.
 
 - **GHSA-wmv5-gp2j-p998, the messages of a multiMatch rule are bounded**
   (here too). *Before, and C++ up to 3.0.18:* a `multiMatch` rule kept
@@ -2616,7 +2616,7 @@ GHSA-44gg-v9jw-j7ch below).
   other actions (`setvar`, scores) still run for every match, and rules
   without `multiMatch` are unchanged. The audit log has the same
   messages. Tests: `regression/action-multimatch-message-limit.json`,
-  `rule::message::tests::the_messages_of_a_multi_match_rule_are_bounded`.
+  `engine_tests::rules::message::the_messages_of_a_multi_match_rule_are_bounded`.
 
 - **GHSA-925v-h679-9fj7, @inspectFile without a verdict is a match**
   (here too). *Before, and C++ up to 3.0.18:* the program of
@@ -2674,7 +2674,7 @@ GHSA-44gg-v9jw-j7ch below).
   when a header is missing or too low let the request through. *Now, as
   3.0.19:* it returns one result, nil. Tests:
   `regression/misc-lua-getvar-no-value.json`,
-  `lua::tests::strings_with_a_nul_byte_and_no_value`.
+  `engine_tests::lua::strings_with_a_nul_byte_and_no_value`.
 
 - **GHSA-6xv7-6fhc-jqxq, Lua strings with a NUL byte** (here too).
   *Before, and C++ up to 3.0.18:* `m.setvar()` stored its value up to
@@ -2688,7 +2688,7 @@ GHSA-44gg-v9jw-j7ch below).
   given to `m.getvar` still end at a NUL byte, as in C++. Tests:
   `regression/collection-lua-setvar-literal.json`,
   `regression/engine-lua-return-value.json`,
-  `lua::tests::strings_with_a_nul_byte_and_no_value`.
+  `engine_tests::lua::strings_with_a_nul_byte_and_no_value`.
 
 - **GHSA-rhq8-q449-6r57, a configuration loaded in pieces** (here too, in
   part). A server gives the engine a configuration in pieces: nginx one
@@ -2712,7 +2712,7 @@ GHSA-44gg-v9jw-j7ch below).
   Not taken from 3.0.19: on a merge it keeps an outer blocking
   `SecDefaultAction` when the inner one would turn it into `pass`; here
   the inner context's list is used, as documented above. Tests:
-  `rules_set::tests::a_later_load_replaces_the_settings_of_an_earlier_one`,
+  `engine_tests::rules::loading::a_later_load_replaces_the_settings_of_an_earlier_one`,
   `rules_set::phases::tests::a_duplicated_id_appends_nothing`.
 
 - **GHSA-gp35-rwgg-2p8w, the lock of a shared log file** (here in part).
@@ -2751,7 +2751,7 @@ GHSA-44gg-v9jw-j7ch below).
   `regression/request-header-value-whitespace.json`, the case "boundary
   whitespace in C-T - after value" of
   `regression/request-body-parser-multipart.json` (now upstream's),
-  `transaction::request::tests::a_header_value_is_without_the_blanks_around_it`.
+  `engine_tests::transaction::request::a_header_value_is_without_the_blanks_around_it`.
 
 - **GHSA-3whg-22vv-595h, `SERVER_NAME`** (here too). *Before, and C++
   up to 3.0.18:* `SERVER_NAME` was the `Host` header up to its first
@@ -2767,7 +2767,7 @@ GHSA-44gg-v9jw-j7ch below).
   expression that is not `(?i)`), or that expects the dot, no longer
   matches.** `REQUEST_HEADERS:Host` is the header as sent. Tests:
   `regression/variable-SERVER_NAME-normalised.json`,
-  `transaction::request::tests::server_name_is_the_host_as_the_server_reads_it`.
+  `engine_tests::transaction::request::server_name_is_the_host_as_the_server_reads_it`.
 
 - **GHSA-g6w5-g5v7-94m5, a cookie with an empty name** (here too).
   *Before, and C++ up to 3.0.18:* a piece of the `Cookie` header with
@@ -2781,7 +2781,7 @@ GHSA-44gg-v9jw-j7ch below).
   (`sanitizeMatched`). A piece with neither a name nor a `=` (`a=1; ;
   b=2`) is still nothing. More is inspected, nothing less. Tests:
   `regression/variable-REQUEST_COOKIES-empty-name.json`,
-  `transaction::request::tests::a_cookie_with_an_empty_name_is_kept`.
+  `engine_tests::transaction::request::a_cookie_with_an_empty_name_is_kept`.
 
 - **GHSA-p9mv-4x95-hm55, a request target that is not in origin form**
   (here too). *Before, and C++ up to 3.0.18:* only `REQUEST_URI` left
@@ -2837,7 +2837,7 @@ GHSA-44gg-v9jw-j7ch below).
   nothing less. Tests:
   `regression/variable-FULL_REQUEST-request-line.json`,
   `regression/variable-FULL_REQUEST_LENGTH.json` (688 is 701 now),
-  `transaction::request::tests::full_request_starts_with_the_request_line`.
+  `engine_tests::transaction::request::full_request_starts_with_the_request_line`.
 
 - **GHSA-44j9-r678-m47c, white space before the `;` of a response
   `Content-Type`** (not here). C++ up to 3.0.18 took the header up to
@@ -2879,7 +2879,7 @@ GHSA-44gg-v9jw-j7ch below).
   `regression/request-body-parser-xml-into-args.json`,
   `regression/config-xml_external_entity.json`,
   `xml::processor::tests::{an_internal_subset_is_refused,a_doctype_without_internal_subset_is_accepted}`
-  (modsecurity-body), `transaction::body::tests::xml::tests::internal_subset`.
+  (modsecurity-body), `engine_tests::transaction::body::xml::internal_subset`.
 
 - **GHSA-hjm5-7qww-m57w, an entity that `SecParseXmlIntoArgs` cannot
   resolve** (here too). *Before, and C++ up to 3.0.18:* with
@@ -2905,7 +2905,7 @@ GHSA-44gg-v9jw-j7ch below).
   `regression/request-body-parser-xml-internal-subset.json`,
   `xml::processor::tests::{an_unresolved_entity_is_an_error_of_the_arguments,predefined_entities_and_character_references}`
   (modsecurity-body),
-  `transaction::body::tests::xml::tests::unresolved_entity`.
+  `engine_tests::transaction::body::xml::unresolved_entity`.
 
 - **GHSA-4678-fgqf-c58f, attributes and mixed content with
   `SecParseXmlIntoArgs`** (here too). *Before, and C++ up to 3.0.18:*
@@ -2928,7 +2928,7 @@ GHSA-44gg-v9jw-j7ch below).
   `ARGS_NAMES` has names with `.@` in them. Tests:
   `regression/request-body-parser-xml-args-attributes.json`,
   `xml::processor::tests::{attributes_are_arguments,namespace_declarations_are_arguments,text_next_to_child_elements_is_an_argument,elements_without_children_are_arguments,parsing_stops_when_an_argument_is_refused}`
-  (modsecurity-body), `transaction::body::tests::xml::tests::parse_into_args`.
+  (modsecurity-body), `engine_tests::transaction::body::xml::parse_into_args`.
 
 - **GHSA-96jg-6hw7-88gr, the bytes of the arguments of a JSON or XML
   body** (here too, with another limit). *Before:* this engine bounded
@@ -2957,7 +2957,7 @@ GHSA-44gg-v9jw-j7ch below).
   `budget::tests`, `json::tests::{total_size_of_arguments_is_bounded,the_allowance_is_exact}`,
   `xml::processor::tests::{total_size_of_arguments_is_bounded,the_allowance_is_exact}`
   (modsecurity-body),
-  `transaction::body::tests::{json,xml}::tests::arguments_over_their_allowance`.
+  `engine_tests::transaction::body::{json,xml}::arguments_over_their_allowance`.
 
 - **GHSA-x7fw-2fmw-2rgh, an XML body of another version than 1.0** (here
   too). *Before, and C++ up to 3.0.18:* libxml2 has the rules of XML 1.0
@@ -2978,7 +2978,7 @@ GHSA-44gg-v9jw-j7ch below).
   `regression/request-body-parser-xml-version.json`,
   `xml::processor::tests::only_version_1_0_is_accepted`
   (modsecurity-body),
-  `transaction::body::tests::xml::tests::unsupported_version`.
+  `engine_tests::transaction::body::xml::unsupported_version`.
 
 - **GHSA-82g5-vc3j-xfr5, an XML body in an encoding that does not keep
   ASCII** (here too). *Before, and C++ up to 3.0.18:* libxml2 decodes a
@@ -3009,7 +3009,7 @@ GHSA-44gg-v9jw-j7ch below).
   `xml::encoding::tests` and
   `xml::processor::tests::only_encodings_that_keep_ascii_are_accepted`
   (modsecurity-body),
-  `transaction::body::tests::xml::tests::unsupported_encoding`.
+  `engine_tests::transaction::body::xml::unsupported_encoding`.
 
 - **GHSA-9rc3-6x6f-c8qw, an XML body that libxml2 cannot decode** (not
   here, with a guard added). *C++ up to 3.0.18:* the processor took
@@ -3084,7 +3084,7 @@ GHSA-44gg-v9jw-j7ch below).
   `both_file_names_of_a_part_are_reported`,
   `file_names_no_client_sends_are_invalid` (crate `modsecurity-body`,
   `tests/multipart.rs`),
-  `transaction::body::tests::multipart::tests::file_names_that_differ_set_a_tx_variable`.
+  `engine_tests::transaction::body::multipart::file_names_that_differ_set_a_tx_variable`.
 
 - **GHSA-3f8r-632r-7f7r, the charset of a multipart `filename*`** (here
   too). *Before, and C++ up to 3.0.18:* the charset of
@@ -3339,7 +3339,7 @@ GHSA-44gg-v9jw-j7ch below).
   that path beforehand, and the path is the value. Tests:
   `regression/request-body-parser-multipart-files-tmpnames.json` (7
   cases failed); the tests of the saved files (crate `modsecurity`,
-  `transaction/body/tests/multipart.rs`) and
+  `engine_tests/transaction/body/multipart.rs`) and
   `an_origin_is_where_the_value_is` (crate `modsecurity-body`) read the
   entry by the name of the part.
 
@@ -3381,7 +3381,7 @@ GHSA-44gg-v9jw-j7ch below).
   engine has `22` (see "Two sizes are whole numbers" above); the other
   15 pass. Tests: `form_fields_count_against_the_arguments_limit` and
   `form_fields_count_in_the_combined_size_of_the_arguments` (crate
-  `modsecurity`, `transaction/body/tests/multipart.rs`), which have
+  `modsecurity`, `engine_tests/transaction/body/multipart.rs`), which have
   the cases of that file.
 
 - **GHSA-rhcj-369w-cjx7, the part names of `MULTIPART_PART_HEADERS` count
@@ -3569,7 +3569,7 @@ Directives, variables, operators and transformations that the C++ library does n
   `TX:challenge`; anything else is denied as by `deny`, or goes on when
   `TX:challenge_other_requests` is `pass`. `rules/challenge.conf` uses it
   (rule 200301 is gone: the action checks the cookie). Regression tests:
-  `challenge::tests::the_challenge_action` and the tests after it.
+  `engine_tests::challenge::the_challenge_action` and the tests after it.
   `challenge:pow` and `challenge:interactive` ask for a level: a solved
   proof of work passes `pow`, a challenge provider's pass both; without a
   level, `interactive` where the connector offers a provider
@@ -3577,7 +3577,7 @@ Directives, variables, operators and transformations that the C++ library does n
   is in `TX:challenge_level`. With a provider, a solved proof of work no
   longer lets a client through `challenge.conf`'s rules, which it did when
   `@verifyChallenge` took any cookie. Regression tests:
-  `challenge::tests::the_levels_of_a_challenge` and the two after it.
+  `engine_tests::challenge::the_levels_of_a_challenge` and the two after it.
 
 ## Verification
 

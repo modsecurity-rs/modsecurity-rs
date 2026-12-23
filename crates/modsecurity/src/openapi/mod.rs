@@ -22,8 +22,6 @@
 
 #[cfg(not(feature = "openapi"))]
 mod disabled;
-#[cfg(all(test, feature = "openapi"))]
-mod tests;
 #[cfg(feature = "openapi")]
 mod validate;
 

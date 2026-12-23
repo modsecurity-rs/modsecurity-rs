@@ -97,7 +97,7 @@ impl ChallengeKeys {
 /// loads the rules before it starts its workers, so they share it, and it
 /// lasts across reloads; a restart makes a new one (and every client is
 /// challenged again).
-static PROCESS_KEY: LazyLock<ChallengeKeys> = LazyLock::new(|| {
+pub(crate) static PROCESS_KEY: LazyLock<ChallengeKeys> = LazyLock::new(|| {
     let mut key = vec![0u8; MIN_KEY_LEN];
     rand::RngCore::fill_bytes(&mut rand::rng(), &mut key);
     ChallengeKeys::with(None, key)

@@ -5,9 +5,10 @@
 //! cannot tell: with the debug log at level 9 nothing is left out.
 
 use super::scenarios::{Call, Random, Scenario, call_orders, generate, see, seeds};
-use super::*;
 use crate::instance::ModSecurity;
-use crate::rules_set::Rules;
+use crate::phases::Phase;
+use crate::rules_set::plan::*;
+use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 fn load(conf: &str) -> Rules {
