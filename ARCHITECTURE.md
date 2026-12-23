@@ -168,7 +168,7 @@ outcome; the caller reads it after the phase.
   receives the ones that do not interrupt. `text.rs` and `json.rs` render
   a message for the logs.
 - **The audit log** (`src/audit_log/`): written in the logging phase.
-  `format.rs` produces the native and JSON entries; `writer/` has the
+  `format.rs` produces the native and JSON entries; `writer.rs` has the
   serial, parallel (one file per transaction plus an index) and HTTPS
   writers.
 - **The debug log** (`src/debug_log.rs`): what `ms_dbg!` writes, by level.

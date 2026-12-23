@@ -127,7 +127,7 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **BODY-1 / TX-3** Multipart fields skip `SecArgumentsLimit` and `ARGS_COMBINED_SIZE`: CRS 920390 cannot fire on multipart.
 - **BODY-10** (`PLAN.md`) `chomp` keeps a header value that is only a line break.
 - **K2 1.3** A broken multipart body gives no parts, not the ones read so far.
-- **TX-9** The serial audit log and the index have the umask's mode, not `SecAuditLogFileMode` (`crates/modsecurity/src/audit_log/writer/mod.rs:37`).
+- **TX-9** The serial audit log and the index have the umask's mode, not `SecAuditLogFileMode` (`crates/modsecurity/src/audit_log/writer.rs`, `Writer::open`).
 - **VAR-1** A rule's own `!ARGS:x` is ignored by `ARGS:key`, `RULE`, `XML:/xpath` and `&VAR` (`crates/modsecurity/src/variables/variable.rs`).
 - **TFN-1** A final `9` empties the output of `t:base64DecodeExt` (`crates/modsecurity-codec/src/base64.rs:130-133`).
 - **TFN-2** `t:utf8toUnicode` drops every NUL byte but a last one (`crates/modsecurity-transformations/src/utf8_to_unicode.rs:57-61`).
