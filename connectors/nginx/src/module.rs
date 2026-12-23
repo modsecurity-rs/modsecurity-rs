@@ -378,11 +378,9 @@ unsafe fn init(cf: *mut ngx_conf_t) -> ngx_int_t {
             *slot = handler;
         }
 
-        let rc = ngx_http_modsecurity_header_filter_init();
-        if rc != NGX_OK as ngx_int_t {
-            return rc;
-        }
-        ngx_http_modsecurity_body_filter_init()
+        ngx_http_modsecurity_header_filter_init();
+        ngx_http_modsecurity_body_filter_init();
+        NGX_OK as ngx_int_t
     }
 }
 

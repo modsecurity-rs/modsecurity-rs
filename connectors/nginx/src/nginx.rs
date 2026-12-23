@@ -4,7 +4,7 @@
 //! Everything the handlers read from or write to nginx's structures goes
 //! through here, so that the handlers themselves are safe code. A
 //! [`Request`] is made from the pointer nginx hands to a handler
-//! ([`Request::new`], the one `unsafe` step of a handler) and is valid
+//! ([`Request::new`]) and is valid
 //! while that handler runs.
 //!
 //! The methods take `&self` although some change the request: nginx
@@ -42,7 +42,7 @@ use nginx_sys::{
 const NGX_SOCKADDR_STRLEN: usize =
     5 + core::mem::size_of::<nginx_sys::sockaddr_un>() - core::mem::offset_of!(nginx_sys::sockaddr_un, sun_path);
 
-pub use nginx_common::{Log, bytes, c_str, cycle_log, ngx_string, pool_move};
+pub use nginx_common::{Log, bytes, c_str, ngx_string, pool_move};
 
 /// Runs `f`, the body of a handler nginx called with `request`. A panic in
 /// it does not unwind into nginx ([`nginx_common::catch_panic`]): it is
@@ -340,50 +340,40 @@ impl<'r> Request<'r> {
     }
 
     /// Makes `value`, copied into the request's pool, the value of a
-    /// variable nginx asked this module for; false when nginx is out of
-    /// memory, or when the value is too long for a variable.
+    /// variable nginx asked this module for, or the variable not found
+    /// without one (nginx writes `-` for it in a log); false when nginx is
+    /// out of memory, or when the value is too long for a variable.
     ///
     /// # Safety
     /// `v` must be the value nginx called a variable handler with, for this
     /// request.
-    pub unsafe fn set_variable(&self, v: *mut ngx_http_variable_value_t, value: &[u8]) -> bool {
+    pub unsafe fn set_variable(&self, v: *mut ngx_http_variable_value_t, value: Option<&[u8]>) -> bool {
+        // SAFETY: per the contract.
+        let v = unsafe { &mut *v };
+        v.set_valid(0);
+        v.set_no_cacheable(0);
+        v.set_not_found(1);
+        let Some(value) = value else {
+            return true;
+        };
         // `len` is a bit field of 28 bits.
-        let Ok(len) = u32::try_from(value.len()) else {
+        let Some(len) = u32::try_from(value.len()).ok().filter(|&len| len < 1 << 28) else {
             return false;
         };
-        if len >= 1 << 28 {
-            return false;
-        }
-        // SAFETY: a valid request and variable value; the copy lives in the
-        // request's pool, as long as nginx may read the value.
+        // SAFETY: a valid request; the copy lives in the request's pool, as
+        // long as nginx may read the value.
         unsafe {
             let data = ngx_pnalloc((*self.as_ptr()).pool, value.len()) as *mut u8;
             if data.is_null() {
                 return false;
             }
             ptr::copy_nonoverlapping(value.as_ptr(), data, value.len());
-            let v = &mut *v;
             v.data = data;
-            v.set_len(len);
-            v.set_valid(1);
-            v.set_no_cacheable(0);
-            v.set_not_found(0);
         }
+        v.set_len(len);
+        v.set_valid(1);
+        v.set_not_found(0);
         true
-    }
-
-    /// Sets the variable value `v` to not found (nginx writes `-` for it
-    /// in a log).
-    ///
-    /// # Safety
-    /// `v` must be the value nginx called a variable handler with, for this
-    /// request.
-    pub unsafe fn set_variable_not_found(&self, v: *mut ngx_http_variable_value_t) {
-        // SAFETY: per the contract.
-        let v = unsafe { &mut *v };
-        v.set_valid(0);
-        v.set_no_cacheable(0);
-        v.set_not_found(1);
     }
 
     // --- The connection --------------------------------------------------
@@ -551,12 +541,6 @@ impl<'r> Request<'r> {
     pub fn post_action(&self) -> bool {
         // SAFETY: a read of a valid request.
         unsafe { (*self.as_ptr()).post_action() != 0 }
-    }
-
-    /// Whether nginx is serving an `error_page` for the request.
-    pub fn error_page(&self) -> bool {
-        // SAFETY: a read of a valid request.
-        unsafe { (*self.as_ptr()).error_page() != 0 }
     }
 
     // --- The request body ------------------------------------------------
@@ -756,7 +740,6 @@ impl<'r> Request<'r> {
 
     // --- The response ----------------------------------------------------
 
-    /// Whether the response header was sent.
     /// Whether a part of the response waits to be written to the client
     /// (`r->connection->buffered`).
     pub fn output_pending(&self) -> bool {
@@ -764,17 +747,16 @@ impl<'r> Request<'r> {
         unsafe { (*(*self.as_ptr()).connection).buffered() != 0 }
     }
 
+    /// Whether the response header was sent.
     pub fn header_sent(&self) -> bool {
         // SAFETY: a read of a valid request.
         unsafe { (*self.as_ptr()).header_sent() != 0 }
     }
 
     /// Makes `url` the `Location` header of the response, replacing the
-    /// one it has, and gives the header as nginx keeps it; `None` when
-    /// nginx is out of memory.
-    pub fn set_location(&self, url: &[u8]) -> Option<(&[u8], &[u8])> {
-        // SAFETY: a valid request; the header is allocated from its pool,
-        // which outlives `self`.
+    /// one it has; false when nginx is out of memory.
+    pub fn set_location(&self, url: &[u8]) -> bool {
+        // SAFETY: a valid request.
         unsafe {
             let r = self.as_ptr();
             // As `ngx_http_send_error_page` (`ngx_http_special_response.c`)
@@ -784,40 +766,35 @@ impl<'r> Request<'r> {
                 (*(*r).headers_out.location).hash = 0;
                 (*r).headers_out.location = ptr::null_mut();
             }
-
-            let data = ngx_pnalloc((*r).pool, url.len()) as *mut u8;
-            let location = ngx_list_push(&mut (*r).headers_out.headers) as *mut ngx_table_elt_t;
-            if data.is_null() || location.is_null() {
-                return None;
-            }
-            ptr::copy_nonoverlapping(url.as_ptr(), data, url.len());
-            ptr::write_bytes(location, 0, 1);
-            (*location).key = ngx_str_t { len: 8, data: c"Location".as_ptr() as *mut u8 };
-            (*location).value = ngx_str_t { len: url.len(), data };
-            (*r).headers_out.location = location;
-            (*(*r).headers_out.location).hash = 1;
-            Some(((*location).key.as_bytes(), (*location).value.as_bytes()))
+            let Some(location) = self.push_header_out(c"Location", url) else {
+                return false;
+            };
+            (*r).headers_out.location = location.as_ptr();
+            true
         }
     }
 
     /// Adds the header `name: value` to the response; false when nginx is
     /// out of memory.
     pub fn add_header_out(&self, name: &'static core::ffi::CStr, value: &[u8]) -> bool {
+        self.push_header_out(name, value).is_some()
+    }
+
+    /// Adds the header `name: value` to the response and gives it as nginx
+    /// keeps it; `None` when nginx is out of memory.
+    fn push_header_out(&self, name: &'static core::ffi::CStr, value: &[u8]) -> Option<ptr::NonNull<ngx_table_elt_t>> {
         // SAFETY: a valid request; the header is allocated from its pool,
         // which outlives `self`, and the name is static.
         unsafe {
             let r = self.as_ptr();
-            let data = ngx_pnalloc((*r).pool, value.len()) as *mut u8;
-            let header = ngx_list_push(&mut (*r).headers_out.headers) as *mut ngx_table_elt_t;
-            if data.is_null() || header.is_null() {
-                return false;
-            }
-            ptr::copy_nonoverlapping(value.as_ptr(), data, value.len());
-            ptr::write_bytes(header, 0, 1);
-            (*header).hash = 1;
-            (*header).key = ngx_str_t { len: name.count_bytes(), data: name.as_ptr() as *mut u8 };
-            (*header).value = ngx_str_t { len: value.len(), data };
-            true
+            let data = ptr::NonNull::new(ngx_pnalloc((*r).pool, value.len()) as *mut u8)?;
+            let header = ptr::NonNull::new(ngx_list_push(&mut (*r).headers_out.headers) as *mut ngx_table_elt_t)?;
+            ptr::copy_nonoverlapping(value.as_ptr(), data.as_ptr(), value.len());
+            header.write_bytes(0, 1);
+            (*header.as_ptr()).hash = 1;
+            (*header.as_ptr()).key = ngx_str_t { len: name.count_bytes(), data: name.as_ptr() as *mut u8 };
+            (*header.as_ptr()).value = ngx_str_t { len: value.len(), data: data.as_ptr() };
+            Some(header)
         }
     }
 
@@ -1230,7 +1207,7 @@ impl<'r> Request<'r> {
             };
             let url = bytes(&location.value).to_vec();
             ngx_http_clean_header(r);
-            if self.set_location(&url).is_none() {
+            if !self.set_location(&url) {
                 return NGX_ERROR as ngx_int_t;
             }
             let own = (*module).ctx_index;

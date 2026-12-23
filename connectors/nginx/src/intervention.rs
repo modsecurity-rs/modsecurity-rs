@@ -18,16 +18,6 @@ pub enum Intervention {
     HeadersSent,
 }
 
-impl Intervention {
-    /// The status to end the request with, if any.
-    pub fn status(self) -> Option<ngx_int_t> {
-        match self {
-            Intervention::Status { status, .. } => Some(status),
-            _ => None,
-        }
-    }
-}
-
 /// The pending intervention of the transaction, if any, written to the
 /// error log.
 fn take_intervention(ctx: &mut Ctx, request: &Request<'_>) -> Option<modsecurity::Intervention> {
@@ -93,11 +83,11 @@ fn apply(ctx: &mut Ctx, request: &Request<'_>, it: &modsecurity::Intervention, e
         if request.header_sent() {
             return Intervention::HeadersSent;
         }
-        let Some(_location) = request.set_location(url) else {
+        if !request.set_location(url) {
             return error;
-        };
+        }
         #[cfg(feature = "sanity-checks")]
-        crate::header_filter::store_header(ctx, _location.0, _location.1);
+        crate::header_filter::store_header(ctx, b"Location", url);
         return Intervention::Status { status: it.status as ngx_int_t, redirect: true };
     }
 

@@ -14,7 +14,9 @@
 //! `modsecurity_rules_file`, `modsecurity_rules_remote`,
 //! `modsecurity_transaction_id`, `modsecurity_use_error_log`) and their
 //! behaviour are those of the C module (ModSecurity-nginx v1.0.4).
-//! `modsecurity_tx_var` and the [`variables`] are this module's own.
+//! `modsecurity_tx_var`, the directives of a challenge provider
+//! (`modsecurity_challenge_provider`, `modsecurity_challenge_verify`) and
+//! the [`variables`] are this module's own.
 //!
 //! | module | what it has |
 //! |---|---|
@@ -33,16 +35,16 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-pub mod access;
-pub mod body_filter;
-pub mod challenge;
-pub mod context;
-pub mod header_filter;
-pub mod intervention;
-pub mod log;
-pub mod module;
-pub mod nginx;
-pub mod variables;
+mod access;
+mod body_filter;
+mod challenge;
+mod context;
+mod header_filter;
+mod intervention;
+mod log;
+mod module;
+mod nginx;
+mod variables;
 
 /// The tables nginx looks up in a dynamic module built outside its build
 /// system (`ngx_modules`, `ngx_module_names`, `ngx_module_order`), as

@@ -23,7 +23,7 @@ use nginx_sys::{
     NGX_DONE, NGX_ERROR, NGX_HTTP_BAD_REQUEST, NGX_HTTP_FORBIDDEN, NGX_HTTP_INTERNAL_SERVER_ERROR, NGX_HTTP_NO_CONTENT,
     NGX_HTTP_NOT_ALLOWED, NGX_HTTP_NOT_FOUND, NGX_HTTP_SERVICE_UNAVAILABLE, NGX_HTTP_SPECIAL_RESPONSE, NGX_LOG_INFO,
     NGX_LOG_WARN, NGX_OK, ngx_command_t, ngx_conf_t, ngx_http_core_loc_conf_t, ngx_http_core_module,
-    ngx_http_request_t, ngx_http_variable_value_t, ngx_int_t, ngx_uint_t,
+    ngx_http_request_t, ngx_int_t, ngx_uint_t,
 };
 
 use crate::context::{Ctx, LocConf, loc_conf};
@@ -337,65 +337,6 @@ pub unsafe extern "C" fn ngx_conf_set_challenge_verify(
             NGX_CONF_OK
         })
     }
-}
-
-// ---------------------------------------------------------------------------
-// The page's variables
-// ---------------------------------------------------------------------------
-
-/// `$modsecurity_challenge_provider`: the provider of the location
-/// (`turnstile`, ...), empty without one.
-///
-/// # Safety
-/// Called by nginx, as a variable handler.
-pub unsafe extern "C" fn provider_variable(
-    r: *mut ngx_http_request_t,
-    v: *mut ngx_http_variable_value_t,
-    _: usize,
-) -> ngx_int_t {
-    // SAFETY: called by nginx.
-    unsafe { conf_variable(r, v, "$modsecurity_challenge_provider", |c| c.provider.name().as_bytes().to_vec()) }
-}
-
-/// `$modsecurity_challenge_site_key`: the provider's site key, empty
-/// without a provider.
-///
-/// # Safety
-/// Called by nginx, as a variable handler.
-pub unsafe extern "C" fn site_key_variable(
-    r: *mut ngx_http_request_t,
-    v: *mut ngx_http_variable_value_t,
-    _: usize,
-) -> ngx_int_t {
-    // SAFETY: called by nginx.
-    unsafe { conf_variable(r, v, "$modsecurity_challenge_site_key", |c| c.site_key.clone()) }
-}
-
-/// Gives nginx `value` of the provider of the request's location, or an
-/// empty value.
-///
-/// # Safety
-/// Called by nginx, from a variable handler, with its arguments.
-unsafe fn conf_variable(
-    r: *mut ngx_http_request_t,
-    v: *mut ngx_http_variable_value_t,
-    name: &str,
-    value: impl FnOnce(&ProviderConf) -> Vec<u8>,
-) -> ngx_int_t {
-    // SAFETY: nginx calls a variable handler with a valid request.
-    let Some(mut request) = (unsafe { Request::new(r) }) else {
-        return NGX_ERROR as ngx_int_t;
-    };
-    catch_panic(
-        &mut request,
-        name,
-        |_| NGX_ERROR as ngx_int_t,
-        |request| {
-            let value = loc_conf(request).and_then(|c| c.challenge.as_deref()).map(value).unwrap_or_default();
-            // SAFETY: the value nginx called the handler with.
-            if unsafe { request.set_variable(v, &value) } { NGX_OK as ngx_int_t } else { NGX_ERROR as ngx_int_t }
-        },
-    )
 }
 
 // ---------------------------------------------------------------------------

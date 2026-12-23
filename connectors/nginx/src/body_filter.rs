@@ -16,13 +16,12 @@ static mut NGX_HTTP_NEXT_BODY_FILTER: ngx_http_output_body_filter_pt = None;
 ///
 /// # Safety
 /// Called once from postconfiguration.
-pub unsafe fn ngx_http_modsecurity_body_filter_init() -> ngx_int_t {
+pub unsafe fn ngx_http_modsecurity_body_filter_init() {
     // SAFETY: nginx configures filters single-threaded.
     unsafe {
         NGX_HTTP_NEXT_BODY_FILTER = ngx_http_top_body_filter;
         ngx_http_top_body_filter = Some(ngx_http_modsecurity_body_filter);
     }
-    nginx_sys::NGX_OK as ngx_int_t
 }
 
 /// Gives `chain` to the filter after this one.

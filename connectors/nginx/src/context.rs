@@ -1,5 +1,5 @@
-//! Versions, the module's configuration structures, and the per-request
-//! context with its creation and lookup.
+//! The module's configuration structures, and the per-request context
+//! with its creation and lookup.
 
 use core::ffi::c_void;
 use core::ptr;
@@ -264,7 +264,7 @@ pub fn finalize_intervention_from_filter(request: &mut Request<'_>, redirect: bo
 /// Called by nginx with the context pointer registered in [`Ctx::start`].
 pub unsafe extern "C" fn ngx_http_modsecurity_cleanup(data: *mut c_void) {
     if !data.is_null() {
-        // SAFETY: data is the Box<Ctx> leaked by `create`, released once.
+        // SAFETY: data is the Box<Ctx> leaked by `Ctx::start`, released once.
         let ctx = unsafe { Box::from_raw(data as *mut Ctx) };
         let what = "ModSecurity: internal error in the request cleanup";
         nginx_common::catch_panic(nginx_common::cycle_log(), what, || (), || drop(ctx));

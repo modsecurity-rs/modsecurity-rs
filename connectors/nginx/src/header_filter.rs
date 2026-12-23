@@ -87,13 +87,12 @@ fn add_connection_headers(request: &Request<'_>, framing: &Framing, ctx: &mut Ct
 ///
 /// # Safety
 /// Called once from postconfiguration.
-pub unsafe fn ngx_http_modsecurity_header_filter_init() -> ngx_int_t {
+pub unsafe fn ngx_http_modsecurity_header_filter_init() {
     // SAFETY: nginx configures filters single-threaded.
     unsafe {
         NGX_HTTP_NEXT_HEADER_FILTER = ngx_http_top_header_filter;
         ngx_http_top_header_filter = Some(ngx_http_modsecurity_header_filter);
     }
-    nginx_sys::NGX_OK as ngx_int_t
 }
 
 pub(crate) fn next_header_filter(request: &mut Request<'_>) -> ngx_int_t {
@@ -132,7 +131,7 @@ fn inspect_headers(request: &Request<'_>, ctx: &mut Ctx) -> Intervention {
     // Also for the response of an `error_page` (see the access handler).
     let intervention = process_intervention(ctx, request, false);
 
-    if intervention.status().is_none() && ctx.transaction.response_body_is_inspected() {
+    if !matches!(intervention, Intervention::Status { .. }) && ctx.transaction.response_body_is_inspected() {
         // The body filter is given the body in memory. Only for a body
         // the rules inspect: any other file is nginx's to send as it does
         // best (`sendfile`). (Before, every response of a request that is
