@@ -13,7 +13,7 @@ use crate::parser::syntax::values;
 use crate::rule::Id;
 use crate::rules_set::properties::{
     BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, OnFailedRemoteRulesAction,
-    RulesSetProperties, parse_config_number, parse_octal_mode, parse_xml_into_args,
+    RulesSetProperties, parse_xml_into_args,
 };
 use crate::utils::system::{expand_env, find_resource, io_reason};
 use modsecurity_operators::geo_lookup;
@@ -204,15 +204,15 @@ fn effect(name: &str) -> Option<Effect> {
         "SecAsnLookupDb" => value(|b, v| b.asn_lookup_db(v)),
         "SecOpenApiSpec" => value(|b, v| b.openapi_spec(v)),
         "SecChallengeKey" => value(|b, v| b.challenge_key(v)),
-        "SecChallengeLifetime" => value(|b, v| match parse_config_number::<u32>(v) {
-            Ok(seconds) if seconds > 0 => {
+        "SecChallengeLifetime" => value(|b, v| match parse_digits::<u32>(v) {
+            Some(seconds) if seconds > 0 => {
                 b.driver.rules.properties.settings.challenge_lifetime = Some(seconds);
                 Ok(())
             }
             _ => b.fail(&format!("Invalid value for SecChallengeLifetime: {} (seconds, more than 0)", v)),
         }),
-        "SecChallengeDifficulty" => value(|b, v| match parse_config_number::<u8>(v) {
-            Ok(bits) if bits <= crate::challenge::MAX_DIFFICULTY => {
+        "SecChallengeDifficulty" => value(|b, v| match parse_digits::<u8>(v) {
+            Some(bits) if bits <= crate::challenge::MAX_DIFFICULTY => {
                 b.driver.rules.properties.settings.challenge_difficulty = Some(bits);
                 Ok(())
             }
@@ -223,8 +223,8 @@ fn effect(name: &str) -> Option<Effect> {
             )),
         }),
         "SecHttpBlKey" => text(|p, key| p.settings.httpbl_key = Some(key)),
-        "SecCollectionTimeout" => value(|b, v| match parse_config_number(v) {
-            Ok(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
+        "SecCollectionTimeout" => value(|b, v| match parse_digits(v) {
+            Some(seconds) if seconds <= MAX_COLLECTION_TIMEOUT => {
                 b.driver.rules.properties.settings.collection_timeout = Some(seconds);
                 Ok(())
             }
@@ -496,12 +496,47 @@ impl Builder<'_> {
     }
 }
 
-/// The syntax crate's table of setting directives, and the effects here.
-/// The number written as `text` in decimal digits only (no sign, no white
-/// space), when it fits `T`: how the numbers of a configuration are read.
+/// The number of a numeric directive (`SecRequestBodyLimit 131072`):
+/// decimal digits only (no sign, no white space) that fit `T`.
+fn parse_config_number<T: std::str::FromStr>(a: &str) -> Result<T, String> {
+    if a.is_empty() || !a.bytes().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid number format (not numeric)".to_string());
+    }
+    a.parse().map_err(|_| "Value is too big.".to_string())
+}
+
+/// [`parse_config_number`] for the directives that do not say why a number
+/// is refused.
 fn parse_digits<T: std::str::FromStr>(text: &str) -> Option<T> {
-    let digits = !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
-    text.parse().ok().filter(|_| digits)
+    parse_config_number(text).ok()
+}
+
+/// A file mode (`SecUploadFileMode 0640`): octal digits that fit a `u32`.
+fn parse_octal_mode(a: &str) -> Result<u32, String> {
+    if a.is_empty() || a.bytes().any(|c| !(b'0'..=b'7').contains(&c)) {
+        return Err("Invalid octal number".to_string());
+    }
+    u32::from_str_radix(a, 8).map_err(|_| "Value is too big.".to_string())
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::*;
+
+    #[test]
+    fn config_value_parse() {
+        assert_eq!(parse_config_number::<u32>("10"), Ok(10));
+        assert_eq!(parse_config_number::<u32>("99999999999").unwrap_err(), "Value is too big.");
+        assert_eq!(parse_config_number::<u32>("x").unwrap_err(), "Invalid number format (not numeric)");
+        assert_eq!(parse_config_number::<u64>("99999999999999999999999").unwrap_err(), "Value is too big.");
+        for not_digits in ["", " 1", "-1", "+1", "1x"] {
+            assert!(parse_config_number::<u64>(not_digits).is_err(), "{not_digits:?}");
+        }
+        assert_eq!(parse_octal_mode("0640"), Ok(0o640));
+        assert_eq!(parse_octal_mode("000000000640"), Ok(0o640));
+        assert_eq!(parse_octal_mode("08").unwrap_err(), "Invalid octal number");
+        assert_eq!(parse_octal_mode("777777777777").unwrap_err(), "Value is too big.");
+    }
 }
 
 #[cfg(test)]

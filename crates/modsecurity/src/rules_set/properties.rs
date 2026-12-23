@@ -21,23 +21,6 @@ use modsecurity_seclang::values::Phase;
 pub use modsecurity_seclang::values::RuleEngine;
 use modsecurity_seclang::values::XmlIntoArgs;
 
-/// The number of a numeric directive (`SecRequestBodyLimit 131072`):
-/// decimal digits that fit `T`.
-pub fn parse_config_number<T: std::str::FromStr>(a: &str) -> Result<T, String> {
-    if a.is_empty() || !a.bytes().all(|c| c.is_ascii_digit()) {
-        return Err("Invalid number format (not numeric)".to_string());
-    }
-    a.parse().map_err(|_| "Value is too big.".to_string())
-}
-
-/// A file mode (`SecUploadFileMode 0640`): octal digits that fit a `u32`.
-pub fn parse_octal_mode(a: &str) -> Result<u32, String> {
-    if a.is_empty() || a.bytes().any(|c| !(b'0'..=b'7').contains(&c)) {
-        return Err("Invalid octal number".to_string());
-    }
-    u32::from_str_radix(a, 8).map_err(|_| "Value is too big.".to_string())
-}
-
 /// The content types of `SecResponseBodyMimeType`, in lower case.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MimeTypes {
@@ -331,21 +314,6 @@ impl RulesSetProperties {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn config_value_parse() {
-        assert_eq!(parse_config_number::<u32>("10"), Ok(10));
-        assert_eq!(parse_config_number::<u32>("99999999999").unwrap_err(), "Value is too big.");
-        assert_eq!(parse_config_number::<u32>("x").unwrap_err(), "Invalid number format (not numeric)");
-        assert_eq!(parse_config_number::<u64>("99999999999999999999999").unwrap_err(), "Value is too big.");
-        for not_digits in ["", " 1", "-1", "+1", "1x"] {
-            assert!(parse_config_number::<u64>(not_digits).is_err(), "{not_digits:?}");
-        }
-        assert_eq!(parse_octal_mode("0640"), Ok(0o640));
-        assert_eq!(parse_octal_mode("000000000640"), Ok(0o640));
-        assert_eq!(parse_octal_mode("08").unwrap_err(), "Invalid octal number");
-        assert_eq!(parse_octal_mode("777777777777").unwrap_err(), "Value is too big.");
-    }
 
     /// The file is read by `UnicodeMap::parse` (whose tests are the
     /// entries); one that cannot be read or is empty is an error.

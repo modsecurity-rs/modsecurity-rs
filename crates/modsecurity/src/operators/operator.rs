@@ -29,13 +29,14 @@ pub struct MatchContext<'c, 't, 'm> {
 }
 
 impl<'c, 't, 'm> MatchContext<'c, 't, 'm> {
-    pub fn new(t: &'c mut Transaction<'t>, rule: &'c Rule, rm: &'c mut RuleMessage<'m>) -> Self {
-        MatchContext { t, rule, rm, param: None }
-    }
-
-    /// The context of an operator whose parameter is `param`.
-    pub fn with_param(self, param: Option<&'c RunTimeString>) -> Self {
-        MatchContext { param, ..self }
+    /// The context of an operator of `rule` whose parameter is `param`.
+    pub fn new(
+        t: &'c mut Transaction<'t>,
+        rule: &'c Rule,
+        rm: &'c mut RuleMessage<'m>,
+        param: Option<&'c RunTimeString>,
+    ) -> Self {
+        MatchContext { t, rule, rm, param }
     }
 }
 
@@ -157,7 +158,7 @@ impl RuleOperator {
 
     pub fn evaluate(&self, t: &mut Transaction<'_>, rule: &Rule, input: &[u8], rm: &mut RuleMessage<'_>) -> bool {
         let mark = rm.reference_mark();
-        let mut cx = MatchContext::new(t, rule, rm).with_param(self.param.as_ref());
+        let mut cx = MatchContext::new(t, rule, rm, self.param.as_ref());
         let matched = self.op.evaluate_negatable(self.negated, &mut cx, input);
         if !matched {
             // What the operator found in a value the rule does not match
@@ -354,6 +355,6 @@ pub(crate) mod test_support {
     pub fn eval_in(op: &Operator, t: &mut Transaction<'_>, input: &[u8]) -> bool {
         let rule = Rule::new(Default::default(), "", 0, RuleKind::SecAction);
         let mut rm = RuleMessage::new(&rule);
-        op.evaluate(&mut super::MatchContext::new(t, &rule, &mut rm), input)
+        op.evaluate(&mut super::MatchContext::new(t, &rule, &mut rm, None), input)
     }
 }

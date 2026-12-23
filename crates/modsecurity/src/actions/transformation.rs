@@ -64,39 +64,27 @@ impl Transformation {
         matches!(self.kind, Kind::BuiltIn(kind) if kind.keeps_plain())
     }
 
-    /// Transforms `value`, with the `context` of `t` and the space of
-    /// `buffers`. A script that fails leaves the value as it is, and says
-    /// so in the debug log of `t`.
-    pub(crate) fn apply(
-        &self,
-        value: &mut Vec<u8>,
-        buffers: &mut Buffers,
-        context: &Context<'_>,
-        t: Option<&Transaction<'_>>,
-    ) {
+    /// Transforms `value` in the transaction `t`, with the space of
+    /// `buffers`. Of the transaction, `urlDecodeUni` uses the map of
+    /// `SecUnicodeMapFile`, when one is set with a code page. A script
+    /// that fails leaves the value as it is, and says so in the debug log.
+    pub(crate) fn apply(&self, value: &mut Vec<u8>, buffers: &mut Buffers, t: &Transaction<'_>) {
         match &self.kind {
-            Kind::BuiltIn(kind) => kind.apply(value, buffers, context),
+            Kind::BuiltIn(kind) => {
+                let config = t.rules.properties.unicode_map.as_ref().filter(|config| config.code_page > 0);
+                kind.apply(value, buffers, &Context { unicode_map: config.map(|config| &*config.map) });
+            }
             Kind::Lua(lua) => {
-                if let (Err(error), Some(t)) = (lua.apply(value), t) {
+                if let Err(error) = lua.apply(value) {
                     crate::ms_dbg!(t, 2, "Failed to execute lua script: {}", error);
                 }
             }
         }
     }
 
-    /// Transforms `value` in place. Only `urlDecodeUni` uses the
-    /// transaction: for the map of
-    /// `SecUnicodeMapFile`, when one is set with a code page (without a
-    /// transaction no map is used).
-    pub fn transform(&self, value: &mut Vec<u8>, t: Option<&Transaction<'_>>) {
-        self.apply(value, &mut Buffers::default(), &t.map(Self::context).unwrap_or_default(), t);
-    }
-
-    /// What the transformations of a transaction use besides the value:
-    /// the map of `SecUnicodeMapFile`, when one is set with a code page.
-    pub(crate) fn context<'t>(t: &'t Transaction<'_>) -> Context<'t> {
-        let config = t.rules.properties.unicode_map.as_ref().filter(|config| config.code_page > 0);
-        Context { unicode_map: config.map(|config| &*config.map) }
+    /// Transforms `value` in place, in the transaction `t`.
+    pub fn transform(&self, value: &mut Vec<u8>, t: &Transaction<'_>) {
+        self.apply(value, &mut Buffers::default(), t);
     }
 }
 
@@ -119,17 +107,5 @@ mod tests {
         assert!(matches!(named("TRIMLEFT").kind, Kind::BuiltIn(TransformationKind::TrimLeft)));
         assert!(Transformation::named("trimLeftX").is_none());
         assert!(named("none").is_none());
-    }
-
-    /// Without a transaction, `urlDecodeUni` uses no map.
-    #[test]
-    fn transform() {
-        let of = |name, value: &[u8]| {
-            let mut value = value.to_vec();
-            Transformation::named(name).unwrap().transform(&mut value, None);
-            value
-        };
-        assert_eq!(of("uppercase", b"aB"), b"AB");
-        assert_eq!(of("urlDecodeUni", b"%u0391"), b"\x91");
     }
 }

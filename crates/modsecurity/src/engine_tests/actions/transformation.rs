@@ -40,7 +40,7 @@ fn url_decode_uni_uses_the_configured_map() {
         let rules = rules.build();
         let t = Transaction::new(&ms, &rules, None);
         let mut value = b"%u0391".to_vec();
-        Transformation::named("urlDecodeUni").unwrap().transform(&mut value, Some(&t));
+        Transformation::named("urlDecodeUni").unwrap().transform(&mut value, &t);
         value
     };
     assert_eq!(decoded(20127), b"A");

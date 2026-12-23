@@ -119,7 +119,7 @@ pub mod internal {
         input: &[u8],
         rm: &mut RuleMessage<'_>,
     ) -> bool {
-        op.evaluate(&mut crate::operators::operator::MatchContext::new(t, rule, rm), input)
+        op.evaluate(&mut crate::operators::operator::MatchContext::new(t, rule, rm, None), input)
     }
 
     /// A rule message for `rule`, to evaluate an operator alone.

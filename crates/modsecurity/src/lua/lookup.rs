@@ -8,10 +8,6 @@ use crate::variables::variable_value::VariableValue;
 use modsecurity_variables::SingleVariable;
 use modsecurity_variables::table::{self, Multi};
 
-/// No variable has the name given.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct VariableNotFound;
-
 /// `name` split at its first `.` or `:`: the collection and, when there is
 /// one, the key.
 fn split(name: &str) -> (&str, Option<&str>) {
@@ -44,28 +40,29 @@ fn collection_value(t: &Transaction<'_>, collection: &str, key: &[u8]) -> Option
 }
 
 /// The first value of the variable `name` (empty when it has none), for
-/// `m.getvar`.
-pub(crate) fn first_value(t: &Transaction<'_>, name: &str) -> Result<Vec<u8>, VariableNotFound> {
+/// `m.getvar`; `None` when no variable has that name.
+pub(crate) fn first_value(t: &Transaction<'_>, name: &str) -> Option<Vec<u8>> {
     let (collection, key) = split(name);
     let value = match key {
         // Without a key, RESOURCE is the single variable `setrsc` sets, not
         // the persistent collection.
         None => match single(t, name) {
             Some(variable) => variable.resolve_first(),
-            None => collection_value(t, name, b"").ok_or(VariableNotFound)?,
+            None => collection_value(t, name, b"")?,
         },
         // With a key, only the multi valued variables and the collections
         // are looked up (the `*_NAMES` variables are not found).
         Some(key) => match multi(collection, name) {
             Some(variable) => (variable.get)(&t.vars).resolve_first(key.as_bytes()),
-            None => collection_value(t, collection, key.as_bytes()).ok_or(VariableNotFound)?,
+            None => collection_value(t, collection, key.as_bytes())?,
         },
     };
-    Ok(value.unwrap_or_default())
+    Some(value.unwrap_or_default())
 }
 
-/// Every value of the variable `name`, for `m.getvars`.
-pub(crate) fn values(t: &Transaction<'_>, name: &str) -> Result<Vec<VariableValue>, VariableNotFound> {
+/// Every value of the variable `name`, for `m.getvars`; `None` when no
+/// variable has that name.
+pub(crate) fn values(t: &Transaction<'_>, name: &str) -> Option<Vec<VariableValue>> {
     let (collection, key) = split(name);
     let mut values = Vec::new();
     if let Some(variable) = multi(collection, name) {
@@ -81,9 +78,9 @@ pub(crate) fn values(t: &Transaction<'_>, name: &str) -> Result<Vec<VariableValu
             Some(key) => names.resolve_key(key.as_bytes(), &mut values),
         }
     } else if key.is_some() {
-        return Err(VariableNotFound);
+        return None;
     } else {
-        single(t, name).ok_or(VariableNotFound)?.evaluate_into(&mut values);
+        single(t, name)?.evaluate_into(&mut values);
     }
-    Ok(values)
+    Some(values)
 }

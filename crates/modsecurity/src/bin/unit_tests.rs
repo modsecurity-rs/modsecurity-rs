@@ -94,7 +94,7 @@ fn eval_transformation(t: &UnitTest, transaction: &Transaction<'_>) -> Vec<u8> {
     // A transformation the engine does not have (`phpArgsNames`) leaves
     // the input as it is.
     if let Some(tfn) = Transformation::named(name) {
-        tfn.transform(&mut ret, Some(transaction));
+        tfn.transform(&mut ret, transaction);
     }
     ret
 }

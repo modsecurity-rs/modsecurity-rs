@@ -2,19 +2,14 @@
 
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
-use crate::rules_set::properties::parse_config_number;
 use crate::test_support::{log, rules as new_rules};
 use crate::transaction::BodyProcessor;
 
-fn args(body: &[u8], depth: Option<&str>, limit: Option<&str>) -> (Vec<(String, String)>, String) {
+fn args(body: &[u8], depth: Option<u32>, limit: Option<u32>) -> (Vec<(String, String)>, String) {
     let ms = ModSecurity::new();
     let mut rules = new_rules();
-    if let Some(d) = depth {
-        rules.properties.settings.request_body_json_depth_limit = Some(parse_config_number(d).unwrap());
-    }
-    if let Some(l) = limit {
-        rules.properties.settings.arguments_limit = Some(parse_config_number(l).unwrap());
-    }
+    rules.properties.settings.request_body_json_depth_limit = depth;
+    rules.properties.settings.arguments_limit = limit;
     let rules = rules.build();
     let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(BodyProcessor::Json));
     let mut l = Vec::new();
@@ -95,17 +90,17 @@ fn the_error_message_is_one_line() {
 #[test]
 fn limits() {
     let body = br#"{"key1":{"key2":{"key3":{"key4":{"key5":"thevalue"}}}}}"#;
-    let (a, err) = args(body, Some("5"), None);
+    let (a, err) = args(body, Some(5), None);
     assert_eq!(err, "");
     assert_eq!(a, pairs(&[("json.key1.key2.key3.key4.key5", "thevalue")]));
-    let (a, err) = args(body, Some("4"), None);
+    let (a, err) = args(body, Some(4), None);
     assert_eq!(
         err,
         "JSON parsing error: parse error: client cancelled parse via callback return value. Parsing depth limit exceeded"
     );
     assert!(a.is_empty());
 
-    let (a, err) = args(br#"{"a":1,"b":2,"c":3}"#, None, Some("2"));
+    let (a, err) = args(br#"{"a":1,"b":2,"c":3}"#, None, Some(2));
     assert_eq!(err, "JSON parsing error: parse error: client cancelled parse via callback return value");
     assert_eq!(a, pairs(&[("json.a", "1"), ("json.b", "2")]));
 }

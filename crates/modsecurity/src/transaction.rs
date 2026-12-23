@@ -128,10 +128,11 @@ pub(crate) struct HttpData {
 }
 
 /// Whether the rules were given the request body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Given {
     /// The request body phase has not run (and never does, for a request
     /// that ends before it: a body past its limit, for one).
+    #[default]
     NotYet,
     /// The phase ran with the body, parsed when it has a processor.
     Yes,
@@ -141,6 +142,7 @@ pub(crate) enum Given {
 
 /// Request body processing: the body's type, the processor chosen for it
 /// and the processors' state.
+#[derive(Default)]
 pub(crate) struct BodyProcessing {
     /// The processor of the `Content-Type` (`None`: a type without one).
     /// `ctl:requestBodyProcessor=URLENCODED` replaces it.
@@ -297,16 +299,7 @@ impl<'a> Transaction<'a> {
                 rules.properties.collection_timeout(),
             ),
             variable_envs: BTreeMap::new(),
-            body: BodyProcessing {
-                from_content_type: None,
-                chosen: None,
-                xml: None,
-                upload_files: Vec::new(),
-                parsed: None,
-                given_to_rules: Given::NotYet,
-                request_over_limit: false,
-                response_over_limit: false,
-            },
+            body: BodyProcessing::default(),
             ctl: CtlOverrides::default(),
             eval: EvalState::default(),
             challenge: Default::default(),

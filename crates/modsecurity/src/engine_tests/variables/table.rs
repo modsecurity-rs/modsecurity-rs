@@ -25,9 +25,9 @@ fn seclang_and_lua_lookups_differ_as_in_cxx() {
     assert_eq!(first_value(&t, "RESOURCE").unwrap(), b"setrsc-value");
     // Six MULTIPART_* flags and STATUS are SecLang only.
     assert_eq!(seclang("multipart_lf_line"), Some("MULTIPART_LF_LINE"));
-    assert!(first_value(&t, "MULTIPART_LF_LINE").is_err());
+    assert!(first_value(&t, "MULTIPART_LF_LINE").is_none());
     assert_eq!(seclang("STATUS_LINE"), Some("STATUS"));
-    assert!(first_value(&t, "STATUS").is_err());
+    assert!(first_value(&t, "STATUS").is_none());
     // Named as written; before, `UNIQUEID` and `PROCESSOR_ERROR_MSG`.
     assert_eq!(seclang("UNIQUE_ID"), Some("UNIQUE_ID"));
     assert_eq!(seclang("REQBODY_PROCESSOR_ERROR_MSG"), Some("REQBODY_PROCESSOR_ERROR_MSG"));
@@ -35,10 +35,10 @@ fn seclang_and_lua_lookups_differ_as_in_cxx() {
     // Lua compares REQUEST_HEADERS_NAMES with the whole name, key
     // included: found without a key only.
     assert_eq!(values(&t, "REQUEST_HEADERS_NAMES").unwrap().len(), 1);
-    assert!(values(&t, "REQUEST_HEADERS_NAMES:k").is_err());
+    assert!(values(&t, "REQUEST_HEADERS_NAMES:k").is_none());
     // ARGS_NAMES: found with a key by the multi-value lookup, never by
     // the single-value one.
     assert_eq!(values(&t, "ARGS_NAMES:k").unwrap()[0].value(), b"k");
-    assert!(first_value(&t, "ARGS_NAMES:k").is_err());
-    assert!(first_value(&t, "ARGS_NAMES").is_err());
+    assert!(first_value(&t, "ARGS_NAMES:k").is_none());
+    assert!(first_value(&t, "ARGS_NAMES").is_none());
 }

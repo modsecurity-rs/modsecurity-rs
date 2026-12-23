@@ -24,15 +24,12 @@ pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiVal
 pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<MultiValue> {
     let varname = check_string(lua, args.front(), 1)?;
 
-    let mut var = match lookup::first_value(&t.borrow(), &lossy(&varname)) {
-        Ok(v) => v,
-        Err(_) => {
-            crate::ms_dbg!(t, 2, "Lua: m.getvar(): unknown variable: {}.", to_hex_if_needed(&varname, false));
-            return Ok(MultiValue::from_iter([Value::Nil]));
-        }
+    let Some(mut var) = lookup::first_value(&t.borrow(), &lossy(&varname)) else {
+        crate::ms_dbg!(t, 2, "Lua: m.getvar(): unknown variable: {}.", to_hex_if_needed(&varname, false));
+        return Ok(MultiValue::from_iter([Value::Nil]));
     };
     for transformation in transformations(lua, t, "m.getvar", args.get(1))? {
-        transformation.transform(&mut var, Some(&t.borrow()));
+        transformation.transform(&mut var, &t.borrow());
     }
 
     // A variable without a value, or with an empty one, is nil: one
@@ -50,7 +47,7 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
 pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<Table> {
     let varname = check_string(lua, args.front(), 1)?;
 
-    let Ok(l) = lookup::values(&t.borrow(), &lossy(&varname)) else {
+    let Some(l) = lookup::values(&t.borrow(), &lossy(&varname)) else {
         crate::ms_dbg!(t, 2, "Lua: m.getvars(): unknown variable: {}.", to_hex_if_needed(&varname, false));
         return lua.create_table();
     };
@@ -63,7 +60,7 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
         entry.set("name", lua.create_string(i.key_with_collection())?)?;
         let mut value = i.value().to_vec();
         for transformation in &transformations {
-            transformation.transform(&mut value, Some(&t.borrow()));
+            transformation.transform(&mut value, &t.borrow());
         }
         entry.set("value", lua.create_string(&value)?)?;
         list.set(idx + 1, entry)?;

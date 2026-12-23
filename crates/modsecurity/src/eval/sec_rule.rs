@@ -138,7 +138,7 @@ impl<'a> RuleRun<'_, 'a> {
             *value = Cow::Owned(buffer);
         }
         let mut buffers = std::mem::take(&mut self.t.eval.buffers);
-        transformation.apply(value.to_mut(), &mut buffers, &Transformation::context(self.t), Some(self.t));
+        transformation.apply(value.to_mut(), &mut buffers, self.t);
         self.t.eval.buffers = buffers;
     }
 
