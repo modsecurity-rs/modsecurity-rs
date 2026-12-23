@@ -47,7 +47,7 @@ pub struct Http2Opening {
 }
 
 /// What the next bytes are.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy)]
 enum Next {
     /// The connection preface, maybe after a PROXY protocol header.
     #[default]

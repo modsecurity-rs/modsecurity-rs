@@ -479,7 +479,7 @@ fn compile_document(mut doc: Value) -> Result<CompiledSpec, SpecError> {
 
     let root_servers = server_paths(doc.get("servers"))?.unwrap_or_else(|| vec![String::new()]);
 
-    let openapi_30 = dialect::is_openapi_30(&version);
+    let openapi_30 = version.starts_with("3.0");
     if openapi_30 {
         dialect::apply_openapi_30(&mut doc)?;
     }

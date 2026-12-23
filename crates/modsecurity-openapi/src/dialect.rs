@@ -43,10 +43,6 @@ const NAME_MAP_KEYS: &[&str] = &[
     "pathItems",
 ];
 
-pub fn is_openapi_30(version: &str) -> bool {
-    version.starts_with("3.0")
-}
-
 /// Rewrite OpenAPI 3.0 schema keywords into JSON Schema 2020-12 form.
 pub fn apply_openapi_30(doc: &mut Value) -> Result<(), SpecError> {
     walk_schemas(doc, &mut |obj| {

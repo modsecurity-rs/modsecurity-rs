@@ -1,5 +1,5 @@
 /// The part of the request a violation was found in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Location {
     Path,
     Query,

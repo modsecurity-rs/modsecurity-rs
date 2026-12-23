@@ -3,7 +3,7 @@ use mime::Mime;
 use super::body::BodyKind;
 use super::error::{ErrorClass, Location, Violation};
 
-/// Parse a `Content-Type` header value or a spec media type into a [`Mime`].
+/// Parse a `Content-Type` header value into a [`Mime`].
 ///
 /// Parameters such as `charset` are retained on the value but ignored when
 /// matching. Returns `None` for a malformed value.
