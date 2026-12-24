@@ -153,6 +153,13 @@ code keeps it.
   and changed what a marker, tag or path names. Regression tests:
   `parser::tests::values_without_what_surrounds_them`,
   `crates/modsecurity-seclang/tests/values.rs`.
+- **A path may have an `@`** (2026-12-24). *C++:* `Include
+  /etc/waf@2/a.conf` was a syntax error, as for every directive with a
+  path (`SecAuditLog`, `SecUploadDir`, `SecRuleScript`, ...). *Here:* it is
+  the path as written. *Why:* it is a character of file names, and the
+  usual start of the names of rules a program carries
+  (`Include @owasp_crs/*.conf`). Regression test: `a_path_plain_or_quoted`
+  in `crates/modsecurity-seclang/src/setting.rs`.
 - **CRLF line ends.** *C++:* a setting directive's value ran up to the
   line feed, so in a CRLF file it ended in "\r". `SecRuleRemoveByTag a`
   removed the rules tagged "a\r",

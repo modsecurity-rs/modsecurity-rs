@@ -177,7 +177,7 @@ pub(crate) fn read_line(keyword: &str, rest: Text<'_>) -> Result<(&'static str, 
 /// Whether `c` may appear in an unquoted path (`SecRuleScript`, and the
 /// directives with a path value).
 pub(crate) fn is_path(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || b"_/.*: \\()-".contains(&c)
+    c.is_ascii_alphanumeric() || b"_/.*: \\()-@".contains(&c)
 }
 
 /// A class of characters a value is made of.
@@ -473,6 +473,7 @@ mod tests {
         assert_eq!(value("\t\"/a b \" ", path), got("/a b "));
         assert_eq!(value(" /a,b", path), Err(No::Trailing(b",b")));
         assert_eq!(value(" \"/a", path), Err(No::NotAValue(b"\"/a")));
+        assert_eq!(value(" @crs/*.conf", path), got("@crs/*.conf"));
         // White space only is not a value.
         assert_eq!(value("   ", path), Err(No::NotAValue(b"")));
     }
