@@ -1,18 +1,15 @@
-//! An entry of a rule set: a rule, or a `SecMarker` (a position in the
-//! list that `skipAfter` jumps to).
+//! An entry of a rule set: a chain of rules, or a `SecMarker` (a position
+//! in the list that `skipAfter` jumps to).
 
-use std::sync::Arc;
+use crate::rule::{Chain, Id, RuleKind};
 
-use crate::rule::Rule;
-
-/// A rule is shared by the rule sets it was merged into and by their
-/// plans.
 #[derive(Debug, Clone)]
 pub enum Entry {
     /// The name of the marker. Each phase has it at its place among the
     /// rules of that phase.
     Marker(String),
-    Rule(Arc<Rule>),
+    /// A rule, with the ones chained to it.
+    Chain(Chain),
 }
 
 impl Entry {
@@ -21,7 +18,7 @@ impl Entry {
     pub fn reference(&self) -> String {
         match self {
             Entry::Marker(name) => format!("SecMarker {name}"),
-            Entry::Rule(r) => r.reference(),
+            Entry::Chain(chain) => chain.first().reference(),
         }
     }
 
@@ -30,15 +27,15 @@ impl Entry {
     pub fn as_marker(&self) -> Option<&str> {
         match self {
             Entry::Marker(name) => Some(name),
-            Entry::Rule(_) => None,
+            Entry::Chain(_) => None,
         }
     }
 
-    /// The rule, unless this is a marker.
+    /// The (first) rule, unless this is a marker.
     #[cfg(test)]
-    pub fn as_rule(&self) -> Option<&Rule> {
+    pub fn as_rule(&self) -> Option<&crate::rule::Rule> {
         match self {
-            Entry::Rule(r) => Some(r),
+            Entry::Chain(chain) => Some(chain.first()),
             Entry::Marker(_) => None,
         }
     }
@@ -46,9 +43,9 @@ impl Entry {
     /// The id of a `SecRule` or `SecRuleScript`, which no other of these
     /// may have; `None` for a `SecAction` (whose id is not checked, as in
     /// C++) and a marker.
-    pub fn unique_id(&self) -> Option<crate::rule::Id> {
+    pub fn unique_id(&self) -> Option<Id> {
         match self {
-            Entry::Rule(r) if !matches!(r.kind(), crate::rule::RuleKind::SecAction) => r.id(),
+            Entry::Chain(chain) if !matches!(chain.first().kind(), RuleKind::SecAction) => chain.first().id(),
             _ => None,
         }
     }

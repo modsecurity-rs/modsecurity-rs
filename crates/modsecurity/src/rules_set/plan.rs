@@ -19,7 +19,7 @@ mod actions;
 use std::sync::Arc;
 
 use crate::actions::transformation::Transformation;
-use crate::rule::Rule;
+use crate::rule::{Chain, Rule};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::variables::variable::Target;
@@ -38,13 +38,13 @@ pub(crate) struct Plan {
 pub(crate) enum Step {
     /// A `SecMarker`, by its name.
     Marker { name: String },
-    /// A rule that runs, with the plan of each rule of its chain (itself
-    /// first).
-    Rule { rule: Arc<Rule>, chain: Arc<[Link]> },
+    /// A rule that runs, with the ones chained to it.
+    Chain(ChainPlan),
     /// A rule that a directive removed. It keeps its place: `skip` counts
     /// it.
     Removed { rule: Arc<Rule>, by: RemovedBy },
 }
+
 /// The directive that removed a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RemovedBy {
@@ -64,9 +64,25 @@ impl RemovedBy {
     }
 }
 
+/// What a chain of rules does in its rule set.
+#[derive(Debug)]
+pub(crate) struct ChainPlan {
+    /// Its rules, in order: one for a rule alone.
+    pub(crate) links: Vec<Link>,
+    /// Whether the actions of its first rule have a `sanitizeMatchedBytes`:
+    /// the rules keep what their operators match.
+    pub(crate) keeps_matched_bytes: bool,
+    /// Whether a `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
+    /// scores its rules set. They name the chain by its first rule, whose id
+    /// and tags are the chain's.
+    pub(crate) score_removed: bool,
+}
+
 /// What one rule of a chain does in its rule set.
 #[derive(Debug)]
-pub struct Link {
+pub(crate) struct Link {
+    /// The rule as the configuration gave it.
+    pub(crate) rule: Arc<Rule>,
     /// The transformations applied to each value, in order: the ones of
     /// `SecDefaultAction` (unless the rule has a `t:none`), the rule's
     /// own after its last `t:none`, then the ones of
@@ -80,18 +96,10 @@ pub struct Link {
     pub(crate) targets: Vec<Target>,
     /// What runs when the rule matches.
     pub(crate) actions: MatchActions,
-    /// Whether the actions of the chain (the ones its first rule runs)
-    /// have a `sanitizeMatchedBytes`: its rules keep what their operators
-    /// match.
-    pub(crate) keeps_matched_bytes: bool,
     /// Whether the rule cannot match a plain value (ASCII letters and
     /// digits only), as most values of a request are: its operator matches
     /// none, and its transformations give a plain value for one.
     pub(crate) skips_plain: bool,
-    /// Whether a `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
-    /// scores the rule sets. They name the chain by its first rule, whose id
-    /// and tags are the chain's.
-    pub(crate) score_removed: bool,
 }
 
 impl Plan {
@@ -109,10 +117,12 @@ impl Plan {
 
 impl Step {
     fn compile(entry: &Entry, rules: &RulesBuilder) -> Step {
-        let rule = match entry {
+        let chain = match entry {
             Entry::Marker(name) => return Step::Marker { name: name.clone() },
-            Entry::Rule(rule) => rule,
+            Entry::Chain(chain) => chain,
         };
+        // It is removed as its first rule is.
+        let rule = chain.first();
         let ex = &rules.properties.exceptions;
         let by = if ex.removes_id(rule.id()) {
             Some(RemovedBy::Id)
@@ -123,23 +133,32 @@ impl Step {
         } else {
             None
         };
-        if let Some(by) = by {
-            return Step::Removed { rule: rule.clone(), by };
+        match by {
+            Some(by) => Step::Removed { rule: rule.clone(), by },
+            None => Step::Chain(ChainPlan::compile(chain, rules)),
         }
-        // What the first rule of a chain says for all of them.
-        let score_removed = ex.removes_score_of(rule);
-        let mut chain: Vec<Link> = rule.chain().map(|r| Link::compile(r, score_removed, rules)).collect();
-        let keeps_matched_bytes = chain[0].actions.keeps_matched_bytes();
-        for link in &mut chain {
-            link.keeps_matched_bytes = keeps_matched_bytes;
+    }
+}
+
+impl ChainPlan {
+    fn compile(chain: &Chain, rules: &RulesBuilder) -> ChainPlan {
+        let links: Vec<Link> = chain.rules().map(|rule| Link::compile(rule, chain, rules)).collect();
+        ChainPlan {
+            keeps_matched_bytes: links[0].actions.keeps_matched_bytes(),
+            score_removed: rules.properties.exceptions.removes_score_of(chain.first()),
+            links,
         }
-        Step::Rule { rule: rule.clone(), chain: chain.into() }
+    }
+
+    /// The first rule: the one that names the chain.
+    pub(crate) fn first(&self) -> &Rule {
+        &self.links[0].rule
     }
 }
 
 impl Link {
-    /// The link of `rule`; `keeps_matched_bytes` is set by the chain.
-    fn compile(rule: &Rule, score_removed: bool, rules: &RulesBuilder) -> Link {
+    /// The link of `rule`, a rule of `chain`.
+    fn compile(rule: &Arc<Rule>, chain: &Chain, rules: &RulesBuilder) -> Link {
         let transformations = Self::transformations(rule, rules);
         let skips_plain = rule.as_sec_rule().is_some_and(|r| r.operator.never_matches_plain())
             && transformations.iter().all(Transformation::keeps_plain);
@@ -154,16 +173,9 @@ impl Link {
         let by_id = ex.target_updates_by_id(rule.id()).iter().map(|t| &**t);
         let targets = Target::of(&own.into_iter().chain(by_tag).chain(by_msg).chain(by_id).collect::<Vec<_>>());
 
-        let actions = MatchActions::compile(rule, rules);
-        Link {
-            transformations,
-            transformation_path,
-            targets,
-            actions,
-            keeps_matched_bytes: false,
-            skips_plain,
-            score_removed,
-        }
+        let is_first = Arc::ptr_eq(rule, chain.first());
+        let actions = MatchActions::compile(rule, is_first, rules);
+        Link { rule: rule.clone(), transformations, transformation_path, targets, actions, skips_plain }
     }
 
     fn transformations(rule: &Rule, rules: &RulesBuilder) -> Vec<Transformation> {
@@ -212,7 +224,7 @@ mod tests {
             .map(|step| match step {
                 Step::Marker { .. } => "marker".to_string(),
                 Step::Removed { by, .. } => format!("removed by {}", by.directive()),
-                Step::Rule { chain, .. } => chain.iter().map(describe).collect::<Vec<_>>().join(" -> "),
+                Step::Chain(chain) => chain.links.iter().map(describe).collect::<Vec<_>>().join(" -> "),
             })
             .collect()
     }

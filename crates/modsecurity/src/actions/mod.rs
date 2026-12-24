@@ -323,7 +323,7 @@ impl RuleAction {
 /// Interrupts the transaction with `status` (and a redirection to `url`):
 /// the rule's message is marked disruptive. Its log line becomes the
 /// intervention's log when the actions of the rule have all run
-/// (`RuleRun::log`): the ones after this one may still set the message, its
+/// (`ChainRun::log_chain`): the ones after this one may still set the message, its
 /// data and its severity.
 fn disrupt(t: &mut Transaction<'_>, rm: &mut RuleMessage<'_>, status: u16, url: Option<Vec<u8>>) {
     rm.is_disruptive = true;

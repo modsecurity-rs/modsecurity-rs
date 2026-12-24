@@ -186,6 +186,15 @@ commit has the numbers), which the owner accepted for the simpler engine.
 An optimization that needs to know what other rules did is not to come
 back.
 
+**A chain is a list.** Until 2026-12-25 a rule owned the one chained to
+it, as in C++, and nothing led back. The plan had a list beside it, walked
+in step; the evaluation called itself for the next rule and kept the
+rules before it in the transaction, for `RULE`; and each rule asked
+whether it was the first one before it was logged. A `Chain` is now the
+entry of a phase, a rule alone is a chain of one, and its plan has the
+rules: evaluating it is a loop over them, then one over their actions
+backwards.
+
 **A rule is evaluated in one way.** `eval/sec_rule.rs` is the whole of it:
 the values of each target are transformed and given to the operator, and a
 match runs the actions and is logged. Two ways around it were removed on

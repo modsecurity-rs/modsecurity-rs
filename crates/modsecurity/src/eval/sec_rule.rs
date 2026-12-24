@@ -3,27 +3,24 @@
 
 use std::borrow::Cow;
 
-use super::rule::RuleRun;
+use super::chain::ChainRun;
 use crate::DebugSink;
 use crate::actions::transformation::Transformation;
-use crate::rule::LogPoint;
 use crate::rule::message::Matched;
 use crate::rule::sec_rule::SecRule;
+use crate::rules_set::plan::Link;
 use crate::variables::VariableValue;
 use crate::variables::variable::Target;
 use modsecurity_codec::chars::{limit_to, to_hex_limited};
 use modsecurity_codec::classes::Classes;
 
-impl<'a> RuleRun<'_, 'a> {
+impl<'a> ChainRun<'_, 'a> {
     /// Evaluates a `SecRule`: gives the values of its targets to
-    /// [`Self::inspect`], and when one matched evaluates the rest of the
-    /// chain and runs the actions. Returns whether the rule (with its
-    /// chain) matched.
-    pub(super) fn sec_rule(&mut self, sec_rule: &'a SecRule) -> bool {
-        self.log_operator(sec_rule);
-        let link = self.link;
-        if link.keeps_matched_bytes {
-            if !self.rule.continues_chain() {
+    /// [`Self::inspect`]. Returns whether one matched.
+    pub(super) fn sec_rule(&mut self, link: &'a Link, sec_rule: &'a SecRule) -> bool {
+        self.log_operator(link, sec_rule);
+        if self.chain.keeps_matched_bytes {
+            if std::ptr::eq(link, &self.chain.links[0]) {
                 self.t.eval.matched_bytes.clear();
             }
             self.t.eval.match_ranges = Some(Vec::new());
@@ -31,43 +28,30 @@ impl<'a> RuleRun<'_, 'a> {
 
         let mut matched = false;
         for target in &link.targets {
-            if !self.t.ctl.removes_target(self.rule, target.variable.full_name().as_bytes(), self.t) {
-                matched |= self.inspect_target(sec_rule, target);
+            if !self.t.ctl.removes_target(&link.rule, target.variable.full_name().as_bytes(), self.t) {
+                matched |= self.inspect_target(link, sec_rule, target);
             }
         }
 
         self.t.eval.match_ranges = None;
-        if !matched {
-            crate::ms_dbg!(self.t, 4, "Rule returned 0.");
-            return false;
-        }
-        crate::ms_dbg!(self.t, 4, "Rule returned 1.");
-
-        if !self.run_chained() {
-            return false;
-        }
-
-        self.run_actions_on_chain_match();
-        // The chain matched from this rule on. Only its first rule logs the
-        // message (see `log`).
-        self.log(LogPoint::RuleEnd);
-        true
+        crate::ms_dbg!(self.t, 4, "Rule returned {}.", u8::from(matched));
+        matched
     }
 
     /// Inspects the values of `target`, but those the transaction excludes
     /// (`ctl:ruleRemoveTargetById=1;ARGS:name`); whether one matched.
-    fn inspect_target(&mut self, sec_rule: &'a SecRule, target: &Target) -> bool {
+    fn inspect_target(&mut self, link: &'a Link, sec_rule: &'a SecRule, target: &Target) -> bool {
         let mut values = std::mem::take(&mut self.t.eval.values);
-        target.evaluate(self.t, self.rule, &mut values);
+        target.evaluate(self.t, &link.rule, &mut values);
         let mut matched = false;
         // The debug log has a line for every value at level 9.
-        let skips_plain = self.link.skips_plain && !self.t.debug_enabled(9);
+        let skips_plain = link.skips_plain && !self.t.debug_enabled(9);
         for v in &values {
             if skips_plain && v.classes().is_plain() {
                 continue;
             }
-            if !self.t.ctl.removes_target(self.rule, v.key_with_collection(), self.t) {
-                matched |= self.inspect(sec_rule, v);
+            if !self.t.ctl.removes_target(&link.rule, v.key_with_collection(), self.t) {
+                matched |= self.inspect(link, sec_rule, v);
             }
         }
         values.clear();
@@ -78,14 +62,13 @@ impl<'a> RuleRun<'_, 'a> {
     /// Transforms the value `v` and tests it; whether it matched. With
     /// `multiMatch` the value is tested as it is and after every
     /// transformation that changed it.
-    fn inspect(&mut self, sec_rule: &'a SecRule, v: &VariableValue) -> bool {
-        let link = self.link;
-        let multi_match = self.rule.has_multi_match();
+    fn inspect(&mut self, link: &'a Link, sec_rule: &'a SecRule, v: &VariableValue) -> bool {
+        let multi_match = link.rule.has_multi_match();
         // The kinds of bytes of the value say which transformations would
         // give it back unchanged: those do not run.
         let mut classes = Some(v.classes());
         let mut value = Cow::Borrowed(v.value());
-        let mut matched = multi_match && self.test(sec_rule, v, &value, "");
+        let mut matched = multi_match && self.test(link, sec_rule, v, &value, "");
         let mut changes = 0;
         for transformation in &link.transformations {
             let mut changed = false;
@@ -105,11 +88,11 @@ impl<'a> RuleRun<'_, 'a> {
                 String::from_utf8_lossy(&limit_to(80, &value))
             );
             if changed {
-                matched |= self.test(sec_rule, v, &value, transformation.name());
+                matched |= self.test(link, sec_rule, v, &value, transformation.name());
             }
         }
         if !multi_match {
-            matched = self.test(sec_rule, v, &value, &link.transformation_path);
+            matched = self.test(link, sec_rule, v, &value, &link.transformation_path);
         }
         if let Cow::Owned(buffer) = value {
             self.t.eval.value = buffer;
@@ -134,7 +117,7 @@ impl<'a> RuleRun<'_, 'a> {
     /// Gives `value` (of the variable `v`, after the transformations
     /// `path`) to the operator, and on a match runs what runs for each
     /// match of the rule.
-    fn test(&mut self, sec_rule: &'a SecRule, v: &VariableValue, value: &[u8], path: &str) -> bool {
+    fn test(&mut self, link: &'a Link, sec_rule: &'a SecRule, v: &VariableValue, value: &[u8], path: &str) -> bool {
         let key = v.key_with_collection();
         crate::ms_dbg!(
             self.t,
@@ -146,23 +129,25 @@ impl<'a> RuleRun<'_, 'a> {
         if let Some(ranges) = &mut self.t.eval.match_ranges {
             ranges.clear();
         }
-        if !sec_rule.operator.evaluate(self.t, self.rule, value, self.rm) {
+        if !sec_rule.operator.evaluate(self.t, &link.rule, value, &mut self.rm) {
             return false;
         }
-        self.describe_match(sec_rule, v, path);
+        self.describe_match(link, sec_rule, v, path);
         crate::ms_dbg!(self.t, 9, "Matched vars updated.");
         self.t.vars.record_match(key, value);
         self.keep_matched_bytes(key, value);
-        self.run_actions_on_match();
-        self.log(LogPoint::EachMatch);
+        self.run_actions_on_match(link);
+        if link.rule.has_multi_match() {
+            self.log_match();
+        }
         true
     }
 
     /// Writes to the message what matched and where: the value `v`, with
     /// the operator, and the transformations it went through.
-    fn describe_match(&mut self, sec_rule: &'a SecRule, v: &VariableValue, path: &str) {
+    fn describe_match(&mut self, link: &'a Link, sec_rule: &'a SecRule, v: &VariableValue, path: &str) {
         let operator = &sec_rule.operator.op;
-        let param = sec_rule.operator.message_param(self.t, self.rule);
+        let param = sec_rule.operator.message_param(self.t, &link.rule);
         self.rm.matched = Some(Matched { operator, param, value: v.clone() });
         for &origin in v.origin() {
             self.rm.push_origin(origin);
@@ -181,10 +166,10 @@ impl<'a> RuleRun<'_, 'a> {
     }
 
     /// Writes the operator, its parameter and the targets to the debug log.
-    fn log_operator(&self, sec_rule: &SecRule) {
-        let (t, rule) = (&*self.t, self.rule);
+    fn log_operator(&self, link: &Link, sec_rule: &SecRule) {
+        let (t, rule) = (&*self.t, &*link.rule);
         // Only needed for the debug log, so it is built on demand.
-        let vars_str = || self.link.targets.iter().map(|t| t.variable.full_name()).collect::<Vec<_>>().join("|");
+        let vars_str = || link.targets.iter().map(|t| t.variable.full_name()).collect::<Vec<_>>().join("|");
         if let Some(s) = &sec_rule.operator.param {
             if crate::DebugSink::debug_enabled(t, 4) {
                 // `"expanded"`, and `Was: "as written"` after it for a

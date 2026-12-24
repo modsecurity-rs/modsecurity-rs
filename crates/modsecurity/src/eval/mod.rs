@@ -4,13 +4,13 @@
 //! keeps where the run is in the transaction ([`EvalState`]).
 
 mod actions;
+mod chain;
 pub(crate) mod phase;
-mod rule;
 mod sec_rule;
 
 use std::sync::Arc;
 
-use crate::rule::Rule;
+use crate::rules_set::plan::Link;
 use crate::variables::VariableValue;
 use modsecurity_transformations::Buffers;
 
@@ -25,9 +25,9 @@ pub(crate) struct EvalState<'a> {
     /// Set by a matching `allow` action, until the rules it covers are
     /// skipped.
     pub(crate) allow_type: Option<modsecurity_seclang::values::Allow>,
-    /// Chain ancestors of the rule being evaluated, innermost last (a
-    /// rule has no pointer to its parent).
-    pub(crate) chained_rule_parents: Vec<&'a Rule>,
+    /// The chain being evaluated: `RULE` looks in the rules before the one
+    /// being evaluated for what that one does not say.
+    pub(crate) chain: &'a [Link],
     /// While a rule of a chain with `sanitizeMatchedBytes` runs: where its
     /// operator matched in the value it was given, as the operator
     /// reported it.

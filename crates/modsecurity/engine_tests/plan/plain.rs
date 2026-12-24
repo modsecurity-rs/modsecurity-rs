@@ -15,7 +15,7 @@ fn skipping(conf: &str) -> Vec<crate::rule::Id> {
     let rules = rules.build();
     let steps = rules.plan().for_phase(Phase::RequestHeaders);
     let skips = |step: &Step| match step {
-        Step::Rule { rule, chain } if chain.iter().any(|link| link.skips_plain) => rule.id(),
+        Step::Chain(chain) if chain.links.iter().any(|link| link.skips_plain) => chain.first().id(),
         _ => None,
     };
     steps.iter().filter_map(skips).collect()
@@ -126,7 +126,7 @@ fn a_transaction_of_owasp_crs_cannot_tell() {
         let rules = Phase::ALL.iter().flat_map(|&phase| plan.for_phase(phase));
         let (mut links, mut skipping) = (0, 0);
         for step in rules {
-            if let Step::Rule { chain, .. } = step {
+            if let Step::Chain(ChainPlan { links: chain, .. }) = step {
                 links += chain.len();
                 skipping += chain.iter().filter(|link| link.skips_plain).count();
             }

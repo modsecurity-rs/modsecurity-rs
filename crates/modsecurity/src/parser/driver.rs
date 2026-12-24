@@ -3,10 +3,9 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use crate::parser::build::{is_json, load, load_json};
-use crate::rule::{Id, Rule};
+use crate::rule::{Chain, Id, Rule};
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::utils::https_client::{self, Request};
@@ -20,15 +19,6 @@ pub(crate) struct Failed(pub(crate) String);
 
 pub(crate) type Res<T> = Result<T, Failed>;
 
-/// Where the last `SecRule` lives: the rule at `index` of phase `phase`,
-/// followed `depth` times through its chained children.
-#[derive(Debug, Clone, Copy)]
-struct LastRule {
-    phase: Phase,
-    index: usize,
-    depth: usize,
-}
-
 /// One load of a configuration: the rule set it builds, and what only the
 /// parsing needs.
 pub struct Driver {
@@ -40,8 +30,9 @@ pub struct Driver {
     /// one name each has ([`Driver::load_file`]).
     open_files: Vec<PathBuf>,
 
-    /// The last `SecRule` added, which a chained rule attaches to.
-    last_rule: Option<LastRule>,
+    /// Where the chain is that the next `SecRule` continues: its phase, and
+    /// its place there.
+    open_chain: Option<(Phase, usize)>,
 
     /// The ids of this load that no other rule may have
     /// ([`Entry::unique_id`]).
@@ -79,7 +70,7 @@ impl Driver {
         Driver {
             rules: RulesBuilder::new(),
             open_files: Vec::new(),
-            last_rule: None,
+            open_chain: None,
             ids: HashSet::new(),
             default_actions_taken: [false; Phase::ALL.len()],
         }
@@ -119,13 +110,13 @@ impl Driver {
     /// Adds a `SecAction` rule (a `SecRule` or `SecRuleScript` is added by
     /// [`Self::add_sec_rule`], which also chains it).
     pub fn add_rule(&mut self, rule: Rule) {
-        self.rules.by_phase.insert(rule.phase(), Entry::Rule(Arc::new(rule)));
+        self.rules.by_phase.insert(rule.phase(), Entry::Chain(Chain::new(rule)));
     }
 
     /// The next rule starts a chain of its own, also after a rule with the
     /// `chain` action.
     pub(crate) fn end_chain(&mut self) {
-        self.last_rule = None;
+        self.open_chain = None;
     }
 
     /// Loads the configuration of the JSON document `rules`; `reference`
@@ -134,50 +125,36 @@ impl Driver {
         load_json(self, rules, reference_name(reference))
     }
 
-    /// The rule `last_rule` points to.
-    fn last_rule_mut(&mut self) -> Option<&mut Rule> {
-        let lr = self.last_rule?;
-        let Entry::Rule(rule) = self.rules.by_phase.for_phase_mut(lr.phase).get_mut(lr.index)? else {
-            return None;
-        };
-        // While parsing, the driver holds the only reference to its rules.
-        let mut r = Arc::get_mut(rule)?;
-        for _ in 0..lr.depth {
-            r = r.next_in_chain_mut()?;
-        }
-        Some(r)
-    }
-
     /// Adds a `SecRule` or `SecRuleScript`, or chains it to the previous
     /// one when that one has the `chain` action.
-    pub fn add_sec_rule(&mut self, mut r: Rule) -> Result<(), String> {
-        // A rule after one with the `chain` action continues that chain.
-        if let Some(last) = self.last_rule_mut()
-            && last.has_chain_action()
+    pub fn add_sec_rule(&mut self, mut rule: Rule) -> Result<(), String> {
+        let is_continued = rule.is_continued();
+        if let Some((phase, index)) = self.open_chain
+            && let Some(chain) = self.rules.by_phase.chain_mut(phase, index)
         {
-            r.set_phase(last.phase());
-            if r.has_disruptive_action() {
+            if rule.has_disruptive_action() {
                 return Err("Disruptive actions can only be specified by chain starter rules.".to_string());
             }
-            last.chain_to(r);
-            if let Some(lr) = self.last_rule.as_mut() {
-                lr.depth += 1;
+            rule.set_phase(phase);
+            chain.push(rule);
+            if !is_continued {
+                self.end_chain();
             }
             return Ok(());
         }
 
         // The rule must have an id (0 is one), used by no other rule.
-        let Some(id) = r.id() else {
-            return Err(format!("Rules must have an ID. File: {} at line: {}\n", r.file_name(), r.line_number()));
+        let Some(id) = rule.id() else {
+            return Err(format!("Rules must have an ID. File: {} at line: {}\n", rule.file_name(), rule.line_number()));
         };
         if !self.ids.insert(id) {
             return Err(format!("Rule id: {} is duplicated\n", id));
         }
 
-        let phase = r.phase();
-        self.rules.by_phase.insert(r.phase(), Entry::Rule(Arc::new(r)));
-        let index = self.rules.by_phase.for_phase(phase).len() - 1;
-        self.last_rule = Some(LastRule { phase, index, depth: 0 });
+        let phase = rule.phase();
+        let index = self.rules.by_phase.for_phase(phase).len();
+        self.add_rule(rule);
+        self.open_chain = is_continued.then_some((phase, index));
         Ok(())
     }
 
@@ -190,7 +167,7 @@ impl Driver {
     }
 
     pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> Res<()> {
-        self.last_rule = None;
+        self.end_chain();
         load(self, f, reference_name(reference))
     }
 

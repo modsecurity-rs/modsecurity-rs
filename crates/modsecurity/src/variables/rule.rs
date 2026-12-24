@@ -1,9 +1,7 @@
 //! The `RULE` variable (`RULE:id`, `RULE:rev`, `RULE:severity`,
 //! `RULE:logdata` and `RULE:msg`): properties of the rule being evaluated.
-//! Inside a chain, a property the rule does not set is looked up in its
-//! chain parents. A rule has no pointer to its parent: the ancestors of
-//! the rule being evaluated are in the transaction
-//! (`eval.chained_rule_parents`).
+//! Inside a chain, a property the rule does not set is looked up in
+//! the rules of the chain before it, the nearest first.
 
 use crate::rule::Rule;
 use crate::run_time_string::RunTimeString;
@@ -15,20 +13,19 @@ use crate::variables::variable::Selector;
 /// The properties in the order `RULE` lists them.
 const PROPERTIES: [&str; 5] = ["id", "rev", "severity", "logdata", "msg"];
 
-/// The rule of the chain whose chained child is `r`, if `r` is being
-/// evaluated as part of a chain.
-fn chained_rule_parent<'r>(t: &'r Transaction<'_>, r: &Rule) -> Option<&'r Rule> {
-    t.eval.chained_rule_parents.iter().rev().find(|p| p.next_in_chain().is_some_and(|c| std::ptr::eq(c, r))).copied()
-}
-
-/// Walks from `rule` up the chain parents and returns what `get` gives
-/// for the first rule that has it.
+/// What `get` gives for `rule`, or for the nearest rule before it in the
+/// chain being evaluated that has it.
 fn find_in_chain<'r, T>(t: &'r Transaction<'_>, rule: &'r Rule, get: impl Fn(&'r Rule) -> Option<T>) -> Option<T> {
-    std::iter::successors(Some(rule), |r| chained_rule_parent(t, r)).find_map(get)
+    let chain = t.eval.chain;
+    // A rule that is not being evaluated (`ctl:ruleRemoveByTag` expands the
+    // tags of one) has none before it.
+    let at = chain.iter().position(|link| std::ptr::eq(&*link.rule, rule)).unwrap_or(0);
+    let before = chain[..at].iter().rev().map(|link| &*link.rule);
+    std::iter::once(rule).chain(before).find_map(get)
 }
 
-/// The value of `RULE:name`: that of the rule or of the nearest chain
-/// parent that has one; `logdata` and `msg` expanded.
+/// The value of `RULE:name`: that of the rule or of the nearest one
+/// before it in the chain that has one; `logdata` and `msg` expanded.
 fn property(name: &str, t: &Transaction<'_>, rule: &Rule) -> Option<Vec<u8>> {
     // The macros of `msg` and `logdata` may name `RULE:msg` and
     // `RULE:logdata`: those are expanded once, and give nothing inside.

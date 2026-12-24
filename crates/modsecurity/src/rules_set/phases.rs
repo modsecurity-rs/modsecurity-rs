@@ -1,5 +1,6 @@
 //! Phase-indexed rule storage and ordered rule-set merging.
 
+use crate::rule::Chain;
 use crate::rules_set::entry::Entry;
 use modsecurity_seclang::values::Phase;
 
@@ -44,8 +45,12 @@ impl RulesByPhase {
         &self.rules_at_phase[phase.index()]
     }
 
-    pub fn for_phase_mut(&mut self, phase: Phase) -> &mut [Entry] {
-        &mut self.rules_at_phase[phase.index()]
+    /// The chain at `index` of `phase`.
+    pub fn chain_mut(&mut self, phase: Phase, index: usize) -> Option<&mut Chain> {
+        match self.rules_at_phase[phase.index()].get_mut(index)? {
+            Entry::Chain(chain) => Some(chain),
+            Entry::Marker(_) => None,
+        }
     }
 }
 
@@ -57,7 +62,7 @@ mod tests {
 
     /// Whether two entries are the same rule (not a copy of it).
     fn same_rule(a: &Entry, b: &Entry) -> bool {
-        matches!((a, b), (Entry::Rule(a), Entry::Rule(b)) if Arc::ptr_eq(a, b))
+        matches!((a, b), (Entry::Chain(a), Entry::Chain(b)) if Arc::ptr_eq(a.first(), b.first()))
     }
 
     fn parse(text: &str) -> RulesByPhase {

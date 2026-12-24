@@ -1,6 +1,7 @@
 //! Rules: how they are loaded, updated, removed and skipped, and the
 //! messages they write.
 
+mod chains;
 mod exclusions;
 mod loading;
 mod macros;

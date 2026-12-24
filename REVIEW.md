@@ -43,7 +43,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **RS-4** `SecRemoteRulesFailAction` is of one load: `Abort` does not reach a `SecRemoteRules` of a later load.
 - **RS-9** `Include /etc/rules/*.conf` skips the files it cannot open without an error (`utils/system.rs`, `expand_env`): rules that silently are not there. An error would be a behaviour change of its own.
 - **RS-5** A merge whose settings fail returns `Ok`, and an audit log failure skips the debug log merge (`rules_set/mod.rs:224-239`, `rules_set/properties.rs:344-346`); a behaviour change of its own ("Rules are built once" in `DESIGN.md`).
-- **MAN-1** A `multiMatch` rule that starts a chain writes its log line at each match, also when the chain does not match (`eval/rule.rs`).
+- **MAN-1** A `multiMatch` rule that starts a chain writes its log line at each match, also when the chain does not match (`eval/chain.rs`).
 - **MAN-2** After `ctl:ruleEngine=Off` the rules that follow are still evaluated and their other actions run; only the disruptive ones stop. `SecRuleEngine Off` runs no rule.
 - **MAN-3** `block` in a rule that continues a chain loads, where `deny`, `pass` and `allow` are load errors (`parser/driver.rs`).
 - **MAN-4** An action that is not supported says so without a value (`Action: Append is not yet supported.`) and "Expecting an action" with one. `capture` and `multiMatch` in a `SecDefaultAction` load and do nothing.

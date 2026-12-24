@@ -9,8 +9,8 @@ use modsecurity_seclang::values::Phase;
 /// Runs the rules of `phase`, honouring `allow`, `skip`, `skipAfter`,
 /// the rule removals and a disruptive intervention.
 pub(crate) fn run(phase: Phase, t: &mut Transaction<'_>) {
-    let rules = t.rules;
-    crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", rules.by_phase.for_phase(phase).len());
+    let steps = t.rules.plan().for_phase(phase);
+    crate::ms_dbg!(t, 9, "This phase consists of {} rule(s).", steps.len());
 
     let allowed = match t.eval.allow_type {
         Some(Allow::FromNowOn) => phase != Phase::Logging,
@@ -27,8 +27,7 @@ pub(crate) fn run(phase: Phase, t: &mut Transaction<'_>) {
     }
     t.eval.allow_type = None;
 
-    let plan = rules.plan();
-    for step in plan.for_phase(phase) {
+    for step in steps {
         match step {
             Step::Marker { name } => {
                 // The marker the transaction is skipping to ends the skip
@@ -48,11 +47,11 @@ pub(crate) fn run(phase: Phase, t: &mut Transaction<'_>) {
                     );
                 }
             }
-            Step::Rule { rule, chain } => {
-                if skips(t, rule) || removed_by_ctl(t, rule) {
+            Step::Chain(chain) => {
+                if skips(t, chain.first()) || removed_by_ctl(t, chain.first()) {
                     continue;
                 }
-                super::rule::run(rule, chain, t);
+                super::chain::run(chain, t);
                 crate::ms_dbg!(t, 9, "Matched vars cleaned.");
                 t.vars.clear_matches();
 

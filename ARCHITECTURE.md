@@ -76,15 +76,15 @@ for operators, for instance). That is what lets them be tested alone.
    `src/parser/settings.rs` has what each setting directive sets: a
    `match` over `Setting`, which the compiler checks covers them all. One load is a `Driver` (`src/parser/driver.rs`): it
    builds a `RulesBuilder` of its own (the rules of each phase and the
-   properties) and keeps what only parsing needs (the file names, the rule
-   a `chain` continues).
+   properties) and keeps what only parsing needs (the file names, the
+   chain the next rule continues).
 3. **The rule set.** A `RulesBuilder` (`src/rules_set/`) appends what
    each load that succeeded parsed, and merges `Rules` built elsewhere
    (`RulesBuilder::merge`, a parent level of a connector's
    configuration); `RulesBuilder::build` makes the `Rules` transactions
    run, which do not change. Their parts:
-   - `phases.rs`: the rules, one list per phase. An entry is a rule or a
-     `SecMarker`.
+   - `phases.rs`: the rules, one list per phase. An entry is a chain of
+     rules (a rule alone is a chain of one) or a `SecMarker`.
    - `properties.rs`: every setting (`SecRuleEngine`, body limits, audit
      log, debug log, unicode map, ...).
    - `files.rs`: where a load finds and reads the files its configuration
@@ -93,17 +93,18 @@ for operators, for instance). That is what lets them be tested alone.
      directives say about rules.
 4. **The plan.** A rule alone does not say what runs: default actions,
    updates and removals are separate directives. `plan.rs` works that out
-   once per rule set, when it is built. For each phase it gives the steps (rule,
-   removed rule, marker), and for each rule of a chain a `Link`: its
-   effective transformations, its targets, the actions the rule set
-   adds to it, in the order a match runs them, and whether its scores
-   are removed (`SecRemoveScoreBy*`). Removals by tag or message are
+   once per rule set, when it is built. For each phase it gives the steps (chain,
+   removed rule, marker). A `ChainPlan` says whether the scores of the
+   chain are removed (`SecRemoveScoreBy*`), and has a `Link` for each of
+   its rules: the rule, its effective transformations, its targets, and
+   its actions with those the rule set adds, in the order a match runs
+   them. Removals by tag or message are
    decided here, with the text as written. Evaluation only looks at what
    a transaction can change (`ctl:`).
 
 A rule (`src/rule/`) is a `Rule` with a `RuleKind`: `SecRule` (targets
-and an operator), `SecAction`, or `SecRuleScript` (Lua, `src/lua/`). A
-chained rule owns its child. What its actions say about the rule (`id`,
+and an operator), `SecAction`, or `SecRuleScript` (Lua, `src/lua/`). The
+rules that `chain` joins are a `Chain`, a list. What its actions say about the rule (`id`,
 `phase`, `rev`, `ver`, `accuracy`, `maturity`, `chain`) is set when it is
 built (`rule::RuleActions`); its run time actions are a `rule::Actions`
 (`src/rule/actions.rs`), kept in the order they run. A text with macros
@@ -238,11 +239,12 @@ plan's steps and handles what is not a rule's business: `skip`,
 `skipAfter` and markers, `allow`, removed rules, and stopping after a
 disruptive intervention.
 
-### One rule
+### One chain
 
-A `RuleRun` (`src/eval/rule.rs`) is one rule being evaluated: the rule,
-its `Link`, the transaction and the rule message. For a `SecRule`
-(`src/eval/sec_rule.rs`) it:
+`src/eval/chain.rs` evaluates the rules of a chain in order until one does
+not match; a rule alone is a chain of one. A `ChainRun` is what they
+share: the plan of the chain, the transaction, and the message they all
+write to. A `SecRule` (`src/eval/sec_rule.rs`):
 
 1. Takes the targets from the rule's `Link`, minus what `ctl:` actions
    removed for this transaction.
@@ -252,13 +254,12 @@ its `Link`, the transaction and the rule message. For a `SecRule`
 4. Runs the operator on the result.
 5. On a match: records it in the rule message and in `MATCHED_VAR*`, and
    runs the `setvar`s.
-6. If the rule matched and has a chained rule, evaluates that one; the
-   chain matches when every rule of it does.
-7. For a matched chain: runs the actions (default actions of the phase,
-   tags, updates, `severity`/`logdata`/`msg`, the others, the disruptive
-   action, which runs only with `SecRuleEngine On`; `src/eval/actions.rs`)
-   and decides whether the message is logged, by the first rule of the
-   chain.
+
+When every rule matched, the actions of each run, from the last rule to
+the first (default actions of the phase, tags, updates,
+`severity`/`logdata`/`msg`, the others, the disruptive action, which runs
+only with `SecRuleEngine On`; `src/eval/actions.rs`). The message is then
+logged as the first rule says.
 
 A disruptive action writes the `Intervention` in the transaction's
 outcome; the caller reads it after the phase.
@@ -389,7 +390,7 @@ wherever they show them.
 | An action | its name and value in `crates/modsecurity-seclang/src/action.rs`; `src/actions/mod.rs` (the variant of `RuleAction` and what `run` does for it), made in `src/parser/build.rs` |
 | A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the ones a transaction holds) |
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
-| How one rule is evaluated | `src/eval/rule.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
+| How a chain and its rules are evaluated | `src/eval/chain.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
 | Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` (`crates/modsecurity-body/tests/data/multipart.trace` is the golden trace of everything the multipart parser reports) |
 | Log output | `src/rule/message/`, `src/audit_log/` |
 | The C API | `crates/modsecurity-capi/src/` |

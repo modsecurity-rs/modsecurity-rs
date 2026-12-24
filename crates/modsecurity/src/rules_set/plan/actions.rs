@@ -42,7 +42,8 @@ fn replaces(update: &RuleAction, own: &RuleAction) -> bool {
 }
 
 impl MatchActions {
-    pub(super) fn compile(rule: &Rule, rules: &RulesBuilder) -> MatchActions {
+    /// The actions of `rule`; `is_first`: it is the first of its chain.
+    pub(super) fn compile(rule: &Rule, is_first: bool, rules: &RulesBuilder) -> MatchActions {
         let updates = rules.properties.exceptions.added_actions(rule.id());
         let (block, mut defaults): (Vec<_>, Vec<_>) = rules.properties.default_actions[rule.phase().index()]
             .actions
@@ -63,7 +64,7 @@ impl MatchActions {
             .chain(at(&own, set_vars.clone()))
             .chain(at(updates, set_vars))
             .collect();
-        if rule.has_multi_match() && !rule.continues_chain() {
+        if rule.has_multi_match() && is_first {
             on_match.extend(at(&own, Stage::Severity..=Stage::Msg));
             on_match.extend(at(&own, Stage::Tag..=Stage::Tag));
             on_match.extend(at(updates, Stage::Tag..=Stage::Msg));
@@ -93,8 +94,8 @@ mod tests {
         let mut rules = RulesBuilder::new();
         rules.load(conf).unwrap();
         let rules = rules.build();
-        let Step::Rule { chain, .. } = &rules.plan().for_phase(phase)[0] else { panic!("a rule") };
-        let actions = &chain[0].actions;
+        let Step::Chain(chain) = &rules.plan().for_phase(phase)[0] else { panic!("a rule") };
+        let actions = &chain.links[0].actions;
         [&actions.on_match, &actions.on_chain_match, &actions.block]
             .map(|list| list.iter().map(|a| a.name()).collect::<Vec<_>>().join(" "))
     }

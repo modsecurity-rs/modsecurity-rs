@@ -3,14 +3,16 @@
 use crate::actions::set_var;
 use crate::engine_tests::support::rules_with_log;
 use crate::instance::ModSecurity;
-use crate::rule::{Rule, RuleKind};
+use crate::rule::Rule;
 use crate::rules_set::RulesBuilder;
+use crate::rules_set::plan::Step;
 use crate::transaction::Transaction;
 use crate::variables::VariableValue;
 use crate::variables::variable::Variable;
 use crate::variables::*;
 use modsecurity_seclang::values::Collection;
 use modsecurity_seclang::values::Persistent;
+use modsecurity_seclang::values::Phase;
 
 fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, String)> {
     let mut values: Vec<VariableValue> = Vec::new();
@@ -143,22 +145,18 @@ fn persistent_collections_are_compartmentalised() {
 #[test]
 fn rule_variable_walks_the_chain() {
     let ms = ModSecurity::new();
-    let rules = RulesBuilder::new();
-    use crate::rule::{Metadata, RuleActions};
-    let metadata = Metadata { rev: "3".to_string(), ..Default::default() };
-    let actions = RuleActions { id: Some(10), metadata, ..Default::default() };
-    let mut parent = Rule::new(actions, "f", 1, RuleKind::SecAction);
-    let actions = vec![crate::actions::RuleAction::Severity(2)];
-    let child = Rule::new(RuleActions { actions, ..Default::default() }, "f", 2, RuleKind::SecAction);
-    parent.chain_to(child);
-    let child = parent.next_in_chain().unwrap();
-
+    let mut rules = RulesBuilder::new();
+    rules
+        .load("SecRule ARGS \"@rx x\" \"id:10,phase:1,pass,rev:3,chain\"\nSecRule ARGS \"@rx y\" \"severity:2\"\n")
+        .unwrap();
     let rules = rules.build();
+    let Step::Chain(chain) = &rules.plan().for_phase(Phase::RequestHeaders)[0] else { panic!("a chain") };
+    let (parent, child) = (chain.first(), &*chain.links[1].rule);
     let mut t = Transaction::new(&ms, &rules, None);
-    // Outside of the chain evaluation the child has no parent.
+    // Outside of the evaluation of its chain it has no rule before it.
     assert!(eval(&var("RULE", sel_key("id")), &t, Some(child)).is_empty());
 
-    t.eval.chained_rule_parents.push(&parent);
+    t.eval.chain = &chain.links;
     assert_eq!(eval(&var("RULE", sel_key("id")), &t, Some(child)), vec![("RULE:id".into(), "10".into())]);
     assert_eq!(eval(&var("RULE", sel_key("rev")), &t, Some(child)), vec![("RULE:rev".into(), "3".into())]);
     assert_eq!(eval(&var("RULE", sel_key("severity")), &t, Some(child)), vec![("RULE:severity".into(), "2".into())]);
@@ -172,7 +170,7 @@ fn rule_variable_walks_the_chain() {
     // No rule: id is still looked up (finds nothing), rev needs a rule.
     assert!(eval(&var("RULE", sel_key("id")), &t, None).is_empty());
     let mut values = Vec::new();
-    var("RULE", sel_key("id")).evaluate(&t, &parent, &mut values);
+    var("RULE", sel_key("id")).evaluate(&t, parent, &mut values);
     assert_eq!(values[0].origin().len(), 1);
 }
 

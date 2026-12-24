@@ -2,11 +2,7 @@
 //! transformations, as the configuration gave it (`crate::eval` runs it).
 //!
 //! What the three have in common is [`Rule`]; what differs is its
-//! [`RuleKind`]. The first rule of a chain owns the next one
-//! ([`Rule::next_in_chain`]); a rule is not linked back to the one before
-//! it ([`Rule::continues_chain`] says there is one), and the transaction
-//! keeps the stack of chain ancestors during evaluation (the `RULE`
-//! variable walks it).
+//! [`RuleKind`]. The rules that `chain` joins are a [`Chain`]: a list.
 
 mod actions;
 pub mod message;
@@ -23,26 +19,14 @@ pub(crate) fn id_in(id: Option<Id>, ranges: &[std::ops::RangeInclusive<Id>]) -> 
     id.is_some_and(|id| ranges.iter().any(|range| range.contains(&id)))
 }
 
+use std::sync::Arc;
+
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::lua::Lua;
 use crate::rule::sec_rule::SecRule;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Phase;
-
-/// Where a rule's message is logged from (`crate::eval`), which decides
-/// whether the message is logged there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogPoint {
-    /// A match of a `SecRule`: logs `multiMatch` rules.
-    EachMatch,
-    /// The end of a matching `SecRule`: logs the other rules, unless
-    /// the rule is a chained child.
-    RuleEnd,
-    /// The end of a `SecAction`: logs a rule with a block action, or
-    /// one to be logged that has a message.
-    UnconditionalEnd,
-}
 
 /// Which directive a rule is, with what only that kind has.
 #[derive(Debug)]
@@ -89,19 +73,34 @@ impl RuleActions {
     }
 }
 
-/// A rule's place in a chain. With the `chain` action, the rule that comes
-/// next in the configuration continues it; the first rule of a chain owns
-/// the others.
-#[derive(Debug, Default)]
-struct Chain {
-    /// The rule has the `chain` action.
-    has_action: bool,
-    /// The rule that continues it: `None` until the parser reads it, and
-    /// for good when the configuration ends first (the chain then does not
-    /// match).
-    next: Option<Box<Rule>>,
-    /// The rule continues another one (it is not the first of its chain).
-    continues_another: bool,
+/// A rule and the rules that continue it (the ones after a rule with the
+/// `chain` action), in order: it matches when all of them do. A rule alone
+/// is a chain of one. The first one names the chain: only it has an id and
+/// a disruptive action.
+#[derive(Debug, Clone)]
+pub struct Chain {
+    /// Shared by the rule sets the chain was merged into and their plans.
+    first: Arc<Rule>,
+    others: Vec<Arc<Rule>>,
+}
+
+impl Chain {
+    pub fn new(first: Rule) -> Self {
+        Chain { first: Arc::new(first), others: Vec::new() }
+    }
+
+    /// Adds the rule that continues the chain.
+    pub fn push(&mut self, rule: Rule) {
+        self.others.push(Arc::new(rule));
+    }
+
+    pub fn first(&self) -> &Arc<Rule> {
+        &self.first
+    }
+
+    pub fn rules(&self) -> impl Iterator<Item = &Arc<Rule>> {
+        std::iter::once(&self.first).chain(&self.others)
+    }
 }
 
 /// A rule of a configuration.
@@ -114,7 +113,9 @@ pub struct Rule {
     /// `id:N`: every `SecRule` that starts a chain has one.
     rule_id: Option<Id>,
     metadata: Metadata,
-    chain: Chain,
+    /// The next `SecRule` or `SecRuleScript` continues this rule (the
+    /// `chain` action).
+    is_continued: bool,
 
     actions: Actions,
     transformations: Vec<Transformation>,
@@ -129,7 +130,8 @@ pub struct Rule {
 
 impl Rule {
     /// Builds a rule from its actions and its kind specific part. Without
-    /// a `phase`, a rule is in the phase of the request headers.
+    /// a `phase`, a rule is in the phase of the request headers. A
+    /// `SecAction` is a rule alone, whatever its actions say.
     pub fn new(actions: RuleActions, file_name: &str, line_number: usize, kind: RuleKind) -> Self {
         let RuleActions { id, phase, metadata, chain, actions, transformations } = actions;
         let mut r = Rule {
@@ -138,7 +140,7 @@ impl Rule {
             phase: phase.unwrap_or(Phase::RequestHeaders),
             rule_id: id,
             metadata,
-            chain: Chain { has_action: chain, ..Default::default() },
+            is_continued: chain && !matches!(kind, RuleKind::SecAction),
             actions: Actions::default(),
             transformations,
             capture: false,
@@ -180,38 +182,10 @@ impl Rule {
         &self.kind
     }
 
-    /// Whether the rule has the `chain` action: the rule that comes next
-    /// in the configuration continues it.
-    pub fn has_chain_action(&self) -> bool {
-        self.chain.has_action
-    }
-
-    /// The rule that continues this one. `None` for a rule without the
-    /// `chain` action, and for one with it that the configuration ended
-    /// after (the chain then does not match).
-    pub fn next_in_chain(&self) -> Option<&Rule> {
-        self.chain.next.as_deref()
-    }
-
-    /// This rule and the rules that continue it.
-    pub fn chain(&self) -> impl Iterator<Item = &Rule> {
-        std::iter::successors(Some(self), |r| r.next_in_chain())
-    }
-
-    pub(crate) fn next_in_chain_mut(&mut self) -> Option<&mut Rule> {
-        self.chain.next.as_deref_mut()
-    }
-
-    /// Whether the rule continues another one (it is not the first of its
-    /// chain).
-    pub fn continues_chain(&self) -> bool {
-        self.chain.continues_another
-    }
-
-    /// Makes `next` the rule that continues this one.
-    pub(crate) fn chain_to(&mut self, mut next: Rule) {
-        next.chain.continues_another = true;
-        self.chain.next = Some(Box::new(next));
+    /// Whether the rule that comes next in the configuration continues this
+    /// one. When there is none, the chain does not match.
+    pub fn is_continued(&self) -> bool {
+        self.is_continued
     }
 
     /// The phase the rule runs in.
