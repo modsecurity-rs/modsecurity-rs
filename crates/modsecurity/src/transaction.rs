@@ -32,7 +32,7 @@ mod body;
 mod ctl;
 mod request;
 mod response;
-mod sanitize;
+pub(crate) mod sanitize;
 
 pub(crate) use ctl::CtlOverrides;
 pub(crate) use sanitize::{Extent, Place, Sanitize};

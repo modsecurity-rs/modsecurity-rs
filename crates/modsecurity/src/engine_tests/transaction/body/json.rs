@@ -146,3 +146,27 @@ fn an_error_is_about_its_own_body() {
     assert_eq!(t.vars.reqbody_error.value(), b"0");
     assert_eq!(t.vars.reqbody_error_msg.value(), error);
 }
+
+/// The origin of a value is where it is written in the body: inside the
+/// quotes of a string, with its escapes. (It used to be the length of
+/// the name plus one, as if the value followed `name=` at the start of
+/// the request.)
+#[test]
+fn a_value_is_where_it_is_written() {
+    use crate::transaction::sanitize::ParsedBody;
+    let ms = ModSecurity::new();
+    let rules = new_rules().build();
+    let body = br#"{"a":"x\"y","b":[null,-1.5]}"#;
+    let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(BodyProcessor::Json));
+    let Some(ParsedBody::Json { base, unread_from: None }) = t.body.parsed else { panic!("{:?}", t.body.parsed) };
+    let mut l = Vec::new();
+    t.vars.args.resolve(&mut l);
+    let written: Vec<_> = l
+        .iter()
+        .map(|v| {
+            let o = v.origin()[0];
+            String::from_utf8_lossy(&body[o.offset - base..][..o.length]).into_owned()
+        })
+        .collect();
+    assert_eq!(written, [r#"x\"y"#, "null", "-1.5"]);
+}

@@ -2,6 +2,8 @@
 //! string, a URL-encoded form body, the form fields of a multipart body
 //! and the JSON and XML body processors add them.
 
+use std::ops::Range;
+
 use super::Transaction;
 use crate::rules_set::Rules;
 use crate::variables::variable_origin::VariableOrigin;
@@ -44,11 +46,13 @@ impl Transaction<'_> {
     /// (`SecArgumentsLimit`) was reached.
     pub(crate) fn add_argument(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
         // The value follows the key and its `=`.
-        self.add_argument_at(origin, key, value, offset, offset + key.len() + 1)
+        let value_at = offset + key.len() + 1;
+        self.add_argument_at(origin, key, value, offset, value_at..value_at + value.len())
     }
 
     /// Adds the argument `key` = `value`, which are at `key_offset` and
-    /// at `value_offset` in the request. `false` when the arguments limit
+    /// at `value_at` in the request (as written there: `value_at` may be
+    /// longer than `value`). `false` when the arguments limit
     /// (`SecArgumentsLimit`) was reached.
     pub(crate) fn add_argument_at(
         &mut self,
@@ -56,7 +60,7 @@ impl Transaction<'_> {
         key: &[u8],
         value: &[u8],
         key_offset: usize,
-        value_offset: usize,
+        value_at: Range<usize>,
     ) -> bool {
         crate::ms_dbg!(
             self,
@@ -72,10 +76,13 @@ impl Transaction<'_> {
             crate::ms_dbg!(self, 4, "Skipping request argument, over limit ({})", limit);
             return false;
         }
-        self.vars.args.set(key, value, value_offset);
+        let (offset, length) = (value_at.start, value_at.len());
+        self.vars.args.set_with_len(key, value, offset, length);
         match origin {
-            ArgumentOrigin::Get => self.vars.args_get.set(key, value, value_offset),
-            ArgumentOrigin::Post | ArgumentOrigin::Multipart => self.vars.args_post.set(key, value, value_offset),
+            ArgumentOrigin::Get => self.vars.args_get.set_with_len(key, value, offset, length),
+            ArgumentOrigin::Post | ArgumentOrigin::Multipart => {
+                self.vars.args_post.set_with_len(key, value, offset, length)
+            }
             ArgumentOrigin::Json | ArgumentOrigin::Xml => {}
         }
         self.http.args_combined_size += key.len() + value.len();
@@ -83,10 +90,7 @@ impl Transaction<'_> {
         let size = size.format(self.http.args_combined_size);
         // The size comes from every argument: each adds its name and value
         // to the origins.
-        let origins = [
-            VariableOrigin { offset: key_offset, length: key.len() },
-            VariableOrigin { offset: value_offset, length: value.len() },
-        ];
+        let origins = [VariableOrigin { offset: key_offset, length: key.len() }, VariableOrigin { offset, length }];
         self.vars.args_combined_size.set_adding_origins(size.as_bytes(), origins);
         true
     }

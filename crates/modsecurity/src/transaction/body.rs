@@ -35,7 +35,6 @@ impl Transaction<'_> {
                 self.set_reqbody_result("XML parsing error: ", result);
             }
             Some(BodyProcessor::Json) => {
-                self.body.parsed = Some(ParsedBody::Json);
                 // An empty body is not an error.
                 let result =
                     self.parse_json_body().or_else(|e| if self.http.request_body.is_empty() { Ok(()) } else { Err(e) });
@@ -110,11 +109,27 @@ impl Transaction<'_> {
         result
     }
 
+    /// Parses a JSON body. A value is where it is written in the body:
+    /// inside the quotes of a string, with its escapes. The name of an
+    /// argument is a path, which is nowhere in the body: it is given the
+    /// place of the value.
     fn parse_json_body(&mut self) -> Result<(), String> {
         let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
-        self.read_request_body(|t, body| {
-            json::parse(body, max_depth, |key, value, _| t.add_argument(ArgumentOrigin::Json, key, value, 0))
-        })
+        let base = self.request_body_offset();
+        let mut unread_from = None;
+        let result = self.read_request_body(|t, body| {
+            json::parse(body, max_depth, |key, value, at| {
+                let text = if body[at.clone()].starts_with(b"\"") { at.start + 1..at.end - 1 } else { at.clone() };
+                let value_at = base + text.start..base + text.end;
+                let added = t.add_argument_at(ArgumentOrigin::Json, key, value, value_at.start, value_at);
+                if !added {
+                    unread_from = Some(at.start);
+                }
+                added
+            })
+        });
+        self.body.parsed = Some(ParsedBody::Json { base, unread_from });
+        result
     }
 
     /// Gives the request body to a processor, which writes to the
@@ -145,7 +160,7 @@ impl Transaction<'_> {
             self.collections.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
             crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
         }
-        self.body.parsed = Some(ParsedBody::Multipart { base: self.multipart_body_offset() });
+        self.body.parsed = Some(ParsedBody::Multipart { base: self.request_body_offset() });
 
         match (parsed.error, no_files_limit) {
             (Some(error), _) => self.set_reqbody_result("Multipart parsing error: ", Err(error)),
@@ -257,8 +272,9 @@ impl multipart::Context for Transaction<'_> {
     fn add_field(&mut self, name: &[u8], value: &[u8], name_at: usize, value_at: usize) -> bool {
         // As an argument like those of the other bodies, so the limit of
         // arguments and `ARGS_COMBINED_SIZE` count it.
-        let base = self.multipart_body_offset();
-        self.add_argument_at(ArgumentOrigin::Multipart, name, value, base + name_at, base + value_at)
+        let base = self.request_body_offset();
+        let value_at = base + value_at;
+        self.add_argument_at(ArgumentOrigin::Multipart, name, value, base + name_at, value_at..value_at + value.len())
     }
 
     fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {
@@ -286,15 +302,15 @@ impl Transaction<'_> {
         }
     }
 
-    /// Where a multipart body starts, as the origins of the variables
+    /// Where the request body starts, as the origins of the variables
     /// count.
-    fn multipart_body_offset(&self) -> usize {
+    fn request_body_offset(&self) -> usize {
         self.vars.offset + 1
     }
 
     /// The origin of what is at `at` in a multipart body.
     fn multipart_origin(&self, at: Range<usize>) -> VariableOrigin {
-        VariableOrigin { offset: self.multipart_body_offset() + at.start, length: at.len() }
+        VariableOrigin { offset: self.request_body_offset() + at.start, length: at.len() }
     }
 
     /// The variable of a multipart [`Flag`].

@@ -20,7 +20,6 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use modsecurity_body::json;
 use modsecurity_codec::chars::find_from;
 use modsecurity_codec::hex;
 use modsecurity_codec::url::decode_form;
@@ -237,7 +236,13 @@ pub(crate) enum ParsedBody {
     Multipart {
         base: usize,
     },
-    Json,
+    /// The origins of the `ARGS` values of the body are their place in it
+    /// after `base`. `unread_from`: the parser stopped at the arguments
+    /// limit (`SecArgumentsLimit`) there, and what follows is no argument.
+    Json {
+        base: usize,
+        unread_from: Option<usize>,
+    },
     Xml,
 }
 
@@ -283,9 +288,11 @@ impl Transaction<'_> {
     }
 
     /// The request body, the values of its hidden arguments hidden: found
-    /// as its processor found them (a URL-encoded or JSON body), at the
-    /// place the processor reported (multipart), or wherever their value
-    /// is (XML, or a multipart value not at its place). Nothing when the
+    /// as its processor found them (a URL-encoded body), at the place the
+    /// processor reported (JSON, multipart), or wherever their value is
+    /// (XML, or a multipart value not at its place). Of a JSON body that
+    /// was not read to its end (the arguments limit), what was not read is
+    /// hidden whole: it may have arguments to hide. Nothing when the
     /// rules were not given the body; and for a request that ended before
     /// its body phase, nothing when the phase would not have been given
     /// it, or when an argument is hidden: the body was not parsed, so
@@ -319,22 +326,17 @@ impl Transaction<'_> {
                     }
                 }
             }
-            ParsedBody::Json => {
-                let mut found = Vec::new();
-                let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
-                // What was parsed before an error is all the arguments
-                // there are.
-                let _ = json::parse(body, max_depth, |name, _, mut at| {
-                    if sanitize.hides(Place::Argument, name) {
-                        if body[at.clone()].starts_with(b"\"") {
-                            at = at.start + 1..at.end - 1;
-                        }
-                        found.push((name.to_vec(), at));
+            ParsedBody::Json { base, unread_from } => {
+                // `ARGS` has those of the query string too, before the body.
+                for v in self.hidden_arguments(&self.vars.args) {
+                    let at =
+                        v.origin().first().and_then(|o| Some(o.offset.checked_sub(base)?..o.offset - base + o.length));
+                    if let Some(value) = at.and_then(|at| logged.get_mut(at)) {
+                        sanitize.apply(Place::Argument, v.key(), value);
                     }
-                    true
-                });
-                for (name, at) in found {
-                    sanitize.apply(Place::Argument, &name, &mut logged[at]);
+                }
+                if let Some(from) = unread_from {
+                    logged[from..].fill(b'*');
                 }
             }
             ParsedBody::Xml => {

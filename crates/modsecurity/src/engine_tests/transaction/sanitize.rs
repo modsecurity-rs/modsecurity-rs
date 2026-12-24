@@ -248,6 +248,25 @@ fn bodies() {
     assert!(l.native.contains(r#"{"a":{"b":"****","c":"x\"y"},"n":****,"secret":1}"#), "{}", l.native);
 }
 
+/// A JSON body that was not read to its end, at the arguments limit, is
+/// hidden from where the parser stopped: what follows was not read, and
+/// may have arguments to hide. (The audit log used to parse the body
+/// again, to its end, and hide only the values of those arguments.)
+#[test]
+fn a_json_body_read_up_to_the_arguments_limit() {
+    let conf = r#"
+        SecArgumentsLimit 2
+        SecRule REQUEST_HEADERS:Content-Type "@rx json" "id:1,phase:1,pass,nolog,ctl:requestBodyProcessor=JSON,sanitizeArg:json.pin"
+    "#;
+    let body = br#"{"pin":"1234","x":1,"pin":"5678","y":2}"#;
+    let exchange = Exchange { uri: "/", headers: &[("Content-Type", "application/json")], body, ..Default::default() };
+    let l = logged(conf, &exchange);
+    assert!(l.native.contains(r#"{"pin":"****","x":1,"pin":*************"#), "{}", l.native);
+    // Without a hidden argument, it is written as it is.
+    let l = logged(&conf.replace(",sanitizeArg:json.pin", ""), &exchange);
+    assert!(l.native.contains(std::str::from_utf8(body).unwrap()), "{}", l.native);
+}
+
 /// An argument of an XML body is hidden wherever its value is in the
 /// body (the parser does not say where it found it).
 #[cfg(feature = "libxml2")]
