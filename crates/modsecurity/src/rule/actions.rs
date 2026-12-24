@@ -46,10 +46,21 @@ pub(crate) fn stage(a: &RuleAction) -> Stage {
     }
 }
 
+impl From<Vec<RuleAction>> for Actions {
+    /// The actions of a rule, as written.
+    fn from(written: Vec<RuleAction>) -> Self {
+        let mut actions = Actions::default();
+        for a in written {
+            actions.add(a);
+        }
+        actions
+    }
+}
+
 impl Actions {
     /// Adds a run time action. A rule has one `severity`, `logdata`, `msg`
     /// and disruptive action: a later one replaces the earlier.
-    pub(super) fn add(&mut self, a: RuleAction) {
+    fn add(&mut self, a: RuleAction) {
         let at = stage(&a);
         if matches!(at, Stage::Severity | Stage::LogData | Stage::Msg | Stage::Disruptive) {
             self.0.retain(|b| stage(b) != at);
@@ -111,7 +122,7 @@ mod tests {
             )
             .unwrap();
         let entry = &rules.by_phase.for_phase(modsecurity_seclang::values::Phase::RequestHeaders)[0];
-        let names: Vec<_> = entry.as_rule().unwrap().actions().all().iter().map(|a| a.name()).collect();
+        let names: Vec<_> = entry.as_rule().unwrap().actions.all().iter().map(|a| a.name()).collect();
         assert_eq!(names.join(" "), "setuid setvar setvar tag tag severity logdata msg status ctl skip deny");
     }
 
@@ -124,9 +135,9 @@ mod tests {
             .unwrap();
         let entry = &rules.by_phase.for_phase(modsecurity_seclang::values::Phase::RequestHeaders)[0];
         let rule = entry.as_rule().unwrap();
-        let actions = rule.actions();
+        let actions = &rule.actions;
         assert_eq!(actions.all().len(), 3);
-        assert_eq!(rule.severity(), Some(5));
+        assert_eq!(rule.actions.severity(), Some(5));
         assert_eq!(*actions.msg().unwrap().text(), *b"second");
         assert_eq!(actions.disruptive().unwrap().name(), "pass");
     }

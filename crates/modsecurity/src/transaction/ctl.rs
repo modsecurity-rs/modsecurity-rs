@@ -60,7 +60,7 @@ impl CtlOverrides {
     pub(crate) fn removes_target(&self, rule: &Rule, name: &[u8], t: &Transaction<'_>) -> bool {
         self.rule_remove_target_by_id
             .iter()
-            .any(|(id, target)| rule.id() == Some(*id) && same_name(target.as_bytes(), name))
+            .any(|(id, target)| rule.id == Some(*id) && same_name(target.as_bytes(), name))
             || self
                 .rule_remove_target_by_tag
                 .iter()

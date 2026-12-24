@@ -226,32 +226,32 @@ impl<'r> RuleMessage<'r> {
 
     /// The `id` of the rule.
     pub fn rule_id(&self) -> Option<crate::rule::Id> {
-        self.rule.id()
+        self.rule.id
     }
 
     /// The file the rule was read from, and its line there.
     pub fn rule_location(&self) -> (&'r str, usize) {
-        (self.rule.file_name(), self.rule.line_number())
+        (&self.rule.file_name, self.rule.line_number)
     }
 
     /// The `rev` of the rule.
     pub fn rev(&self) -> &'r str {
-        &self.rule.metadata().rev
+        &self.rule.metadata.rev
     }
 
     /// The `ver` of the rule.
     pub fn ver(&self) -> &'r str {
-        &self.rule.metadata().ver
+        &self.rule.metadata.ver
     }
 
     /// The `maturity` of the rule.
     pub fn maturity(&self) -> u8 {
-        self.rule.metadata().maturity
+        self.rule.metadata.maturity
     }
 
     /// The `accuracy` of the rule.
     pub fn accuracy(&self) -> u8 {
-        self.rule.metadata().accuracy
+        self.rule.metadata.accuracy
     }
 
     // --- what the rule says about the match ---
@@ -406,7 +406,7 @@ impl<'r> RuleMessage<'r> {
 
     /// The number of the rule's phase (`phase:2`).
     pub fn phase_number(&self) -> u8 {
-        self.rule.phase().number()
+        self.rule.phase.number()
     }
 }
 

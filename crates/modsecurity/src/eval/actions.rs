@@ -27,7 +27,7 @@ impl<'a> ChainRun<'_, 'a> {
                     "Skipping score setvar `{}' due to SecRemoveScore directive.",
                     String::from_utf8_lossy(&set_var.key().text())
                 );
-                self.t.outcome.removed_scores.extend(self.rm.rule.id());
+                self.t.outcome.removed_scores.extend(self.rm.rule.id);
                 continue;
             }
             if stage(a) < Stage::Tag {
@@ -40,7 +40,7 @@ impl<'a> ChainRun<'_, 'a> {
     /// Whether the scores of the chain are removed. (The rule of the message
     /// is the first one of the chain.)
     fn removes_scores(&self) -> bool {
-        self.chain.score_removed || self.t.ctl.removes_score_of_id(self.rm.rule.id())
+        self.chain.score_removed || self.t.ctl.removes_score_of_id(self.rm.rule.id)
     }
 
     /// Runs the actions of a rule whose chain matched.

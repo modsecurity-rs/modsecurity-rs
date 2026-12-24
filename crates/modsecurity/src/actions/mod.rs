@@ -4,7 +4,7 @@
 //! (`modsecurity_seclang::ActionKind`), which `parser/build.rs` makes one of
 //! these.
 //!
-//! What an action says about its rule (`id`, `phase` and the like) is a
+//! What an action says about its rule (`id`, `capture` and the like) is a
 //! field of the [`Rule`], and a transformation (`t:`) rewrites a value
 //! before the operator runs ([`transformation`]): neither is here. The
 //! order the actions of a rule run in is `crate::eval`'s.
@@ -40,9 +40,6 @@ pub enum RuleAction {
     Allow(values::Allow),
     /// `block`: stands for the disruptive action of `SecDefaultAction`.
     Block,
-    /// `capture`: the operator keeps what it captured in `TX:0` to `TX:9`.
-    /// The rule records that it has one.
-    Capture,
     /// `challenge`, `challenge:level`: lets a client that passed a challenge
     /// through and answers another one with the challenge page.
     Challenge(Option<Level>),
@@ -64,9 +61,6 @@ pub enum RuleAction {
     Logging(Logging),
     /// `msg:'...'`: the rule's message.
     Msg(RunTimeString),
-    /// `multiMatch`: the operator is given the value before and after each
-    /// transformation that changes it. The rule records that it has one.
-    MultiMatch,
     /// `pass`: the rule matches and the transaction goes on.
     Pass,
     /// `redirect:url`: answers with a redirection (302, or the 3xx status
@@ -134,7 +128,6 @@ impl RuleAction {
         match self {
             RuleAction::Allow(_) => "allow",
             RuleAction::Block => "block",
-            RuleAction::Capture => "capture",
             RuleAction::Challenge(_) => "challenge",
             RuleAction::Ctl(_) => "ctl",
             RuleAction::Deny => "deny",
@@ -148,7 +141,6 @@ impl RuleAction {
             RuleAction::Logging(Logging::AuditLog) => "auditlog",
             RuleAction::Logging(Logging::NoAuditLog) => "noauditlog",
             RuleAction::Msg(_) => "msg",
-            RuleAction::MultiMatch => "multiMatch",
             RuleAction::Pass => "pass",
             RuleAction::Redirect(_) => "redirect",
             RuleAction::Sanitize(sanitize) => sanitize.name(),
@@ -191,7 +183,7 @@ impl RuleAction {
     pub(crate) fn run(&self, t: &mut Transaction<'_>, rule: &Rule, rm: &mut RuleMessage<'_>) {
         match self {
             // What the rule and the rule set read from them.
-            RuleAction::Block | RuleAction::Capture | RuleAction::MultiMatch | RuleAction::XmlNs { .. } => {}
+            RuleAction::Block | RuleAction::XmlNs { .. } => {}
 
             RuleAction::Allow(allow) => {
                 crate::ms_dbg!(
@@ -354,7 +346,7 @@ fn not_logged(rm: &mut RuleMessage<'_>) {
 /// `SecRuleUpdateActionById`; a rule is refused when it is loaded) no page
 /// can be shown: denied.
 fn run_challenge(level: Option<Level>, t: &mut Transaction<'_>, rule: &Rule, rm: &mut RuleMessage<'_>) {
-    if rule.phase() > Phase::RequestBody {
+    if rule.phase > Phase::RequestBody {
         crate::ms_dbg!(t, 4, "Challenge: not in phase 1 or 2, where a page can answer the request: denied");
         return deny(t, rm);
     }

@@ -92,7 +92,6 @@ pub mod internal {
         pub use crate::audit_log::encryption::{PrivateKey, decrypt_entry};
     }
 
-    use crate::actions::RuleAction;
     use crate::rule::{Rule, RuleActions, RuleKind};
     use crate::{RuleMessage, Rules, RulesBuilder, Transaction};
 
@@ -113,8 +112,7 @@ pub mod internal {
     /// Whether `op` matches `input`, evaluated alone in `t` as the
     /// operator of a rule that captures (`TX:0`) when `capture` is set.
     pub fn evaluate_operator(op: &Operator, t: &mut Transaction<'_>, input: &[u8], capture: bool) -> bool {
-        let actions = if capture { vec![RuleAction::Capture] } else { Vec::new() };
-        let rule = Rule::new(RuleActions { actions, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
+        let rule = Rule::new(RuleActions { capture, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
         let mut rm = RuleMessage::new(&rule);
         op.evaluate(&mut crate::operators::operator::MatchContext::new(t, &rule, &mut rm, None), input)
     }

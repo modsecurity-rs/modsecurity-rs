@@ -44,15 +44,15 @@ fn replaces(update: &RuleAction, own: &RuleAction) -> bool {
 impl MatchActions {
     /// The actions of `rule`; `is_first`: it is the first of its chain.
     pub(super) fn compile(rule: &Rule, is_first: bool, rules: &RulesBuilder) -> MatchActions {
-        let updates = rules.properties.exceptions.added_actions(rule.id());
-        let (block, mut defaults): (Vec<_>, Vec<_>) = rules.properties.default_actions[rule.phase().index()]
+        let updates = rules.properties.exceptions.added_actions(rule.id);
+        let (block, mut defaults): (Vec<_>, Vec<_>) = rules.properties.default_actions[rule.phase.index()]
             .actions
             .iter()
             .cloned()
             .partition(|a| a.is_disruptive());
         // A `block` there does nothing for a rule that has none.
         defaults.retain(|a| rule.has_block() || !matches!(**a, RuleAction::Block));
-        let mut own = rule.actions().all().to_vec();
+        let mut own = rule.actions.all().to_vec();
         own.retain(|a| !updates.iter().any(|update| replaces(update, a)));
 
         let records = Stage::Record..=Stage::Record;
@@ -64,7 +64,7 @@ impl MatchActions {
             .chain(at(&own, set_vars.clone()))
             .chain(at(updates, set_vars))
             .collect();
-        if rule.has_multi_match() && is_first {
+        if rule.multi_match && is_first {
             on_match.extend(at(&own, Stage::Severity..=Stage::Msg));
             on_match.extend(at(&own, Stage::Tag..=Stage::Tag));
             on_match.extend(at(updates, Stage::Tag..=Stage::Msg));

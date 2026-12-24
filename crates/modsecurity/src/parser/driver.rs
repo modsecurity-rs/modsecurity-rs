@@ -110,7 +110,7 @@ impl Driver {
     /// Adds a `SecAction` rule (a `SecRule` or `SecRuleScript` is added by
     /// [`Self::add_sec_rule`], which also chains it).
     pub fn add_rule(&mut self, rule: Rule) {
-        self.rules.by_phase.insert(rule.phase(), Entry::Chain(Chain::new(rule)));
+        self.rules.by_phase.insert(rule.phase, Entry::Chain(Chain::new(rule)));
     }
 
     /// The next rule starts a chain of its own, also after a rule with the
@@ -128,14 +128,14 @@ impl Driver {
     /// Adds a `SecRule` or `SecRuleScript`, or chains it to the previous
     /// one when that one has the `chain` action.
     pub fn add_sec_rule(&mut self, mut rule: Rule) -> Result<(), String> {
-        let is_continued = rule.is_continued();
+        let is_continued = rule.is_continued;
         if let Some((phase, index)) = self.open_chain
             && let Some(chain) = self.rules.by_phase.chain_mut(phase, index)
         {
-            if rule.has_disruptive_action() {
+            if rule.actions.disruptive().is_some() {
                 return Err("Disruptive actions can only be specified by chain starter rules.".to_string());
             }
-            rule.set_phase(phase);
+            rule.phase = phase;
             chain.push(rule);
             if !is_continued {
                 self.end_chain();
@@ -144,14 +144,14 @@ impl Driver {
         }
 
         // The rule must have an id (0 is one), used by no other rule.
-        let Some(id) = rule.id() else {
-            return Err(format!("Rules must have an ID. File: {} at line: {}\n", rule.file_name(), rule.line_number()));
+        let Some(id) = rule.id else {
+            return Err(format!("Rules must have an ID. File: {} at line: {}\n", rule.file_name, rule.line_number));
         };
         if !self.ids.insert(id) {
             return Err(format!("Rule id: {} is duplicated\n", id));
         }
 
-        let phase = rule.phase();
+        let phase = rule.phase;
         let index = self.rules.by_phase.for_phase(phase).len();
         self.add_rule(rule);
         self.open_chain = is_continued.then_some((phase, index));

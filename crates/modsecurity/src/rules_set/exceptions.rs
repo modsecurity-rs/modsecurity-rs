@@ -112,7 +112,7 @@ impl RulesExceptions {
     /// Whether `SecRemoveScoreById` or `SecRemoveScoreByTag` removes the
     /// scores of the chain whose first rule is `rule`.
     pub fn removes_score_of(&self, rule: &crate::rule::Rule) -> bool {
-        crate::rule::id_in(rule.id(), &self.score_removed_ids)
+        crate::rule::id_in(rule.id, &self.score_removed_ids)
             || self.score_removed_tags.iter().any(|tag| rule.has_tag_as_written(tag))
     }
 

@@ -119,7 +119,7 @@ fn skips(t: &mut Transaction<'_>, rule: &Rule) -> bool {
 fn removed_by_ctl(t: &Transaction<'_>, rule: &Rule) -> bool {
     if t.ctl.removes_rule_by_tag(rule, t) {
         crate::ms_dbg!(t, 9, "Skipped rule id '{}'. Skipped due to a ruleRemoveByTag action.", rule.reference());
-    } else if t.ctl.removes_rule_id(rule.id()) {
+    } else if t.ctl.removes_rule_id(rule.id) {
         // A rule of any kind, as `SecRuleRemoveById` removes them; the
         // rules of a chain go with its first one.
         crate::ms_dbg!(t, 9, "Rule id: {} was skipped due to a ruleRemoveById action...", rule.logged_id());

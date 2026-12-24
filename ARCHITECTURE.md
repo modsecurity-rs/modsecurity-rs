@@ -104,10 +104,11 @@ for operators, for instance). That is what lets them be tested alone.
 
 A rule (`src/rule/`) is a `Rule` with a `RuleKind`: `SecRule` (targets
 and an operator), `SecAction`, or `SecRuleScript` (Lua, `src/lua/`). The
-rules that `chain` joins are a `Chain`, a list. What its actions say about the rule (`id`,
-`phase`, `rev`, `ver`, `accuracy`, `maturity`, `chain`) is set when it is
-built (`rule::RuleActions`); its run time actions are a `rule::Actions`
-(`src/rule/actions.rs`), kept in the order they run. A text with macros
+rules that `chain` joins are a `Chain`, a list. What a rule's actions say
+about the rule (`id`, `phase`, `rev`, `ver`, `accuracy`, `maturity`,
+`chain`, `capture`, `multiMatch`) are fields of the `Rule`; the ones that
+do something are a `rule::Actions` (`src/rule/actions.rs`), kept in the
+order they run. A text with macros
 (`msg`, `logdata`, a `setvar` value, ...) is a `RunTimeString`, its
 pieces of text and variables, expanded for the rule being evaluated (the
 macros of `RULE` give its properties).

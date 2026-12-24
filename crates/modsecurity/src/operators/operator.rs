@@ -283,7 +283,7 @@ impl Context for MatchContext<'_, '_, '_> {
 
     /// Whether the rule has the `capture` action.
     fn captures(&self) -> bool {
-        self.rule.has_capture()
+        self.rule.capture
     }
 
     /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for

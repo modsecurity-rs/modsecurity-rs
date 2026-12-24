@@ -48,7 +48,7 @@ impl<'a> ChainRun<'_, 'a> {
                 return false;
             }
         }
-        if links.last().is_some_and(|link| link.rule.is_continued()) {
+        if links.last().is_some_and(|link| link.rule.is_continued) {
             crate::ms_dbg!(self.t, 4, "Rule is marked as chained but there isn't a subsequent rule.");
             return false;
         }
@@ -57,7 +57,7 @@ impl<'a> ChainRun<'_, 'a> {
 
     /// Whether the rule of `link` matches.
     fn rule_matches(&mut self, link: &'a Link) -> bool {
-        match link.rule.kind() {
+        match &link.rule.kind {
             RuleKind::SecRule(rule) => self.sec_rule(link, rule),
             RuleKind::SecAction => {
                 crate::ms_dbg!(self.t, 4, "(Rule: {}) Executing unconditional rule...", link.rule.logged_id());
@@ -117,8 +117,8 @@ impl<'a> ChainRun<'_, 'a> {
         // `multiMatch` reported each match. A `SecAction` always matches: it
         // is reported when it has a `block` or a message.
         let says_something =
-            !matches!(rule.kind(), RuleKind::SecAction) || rule.has_block() || !self.rm.message.is_empty();
-        if self.is_reported() && !rule.has_multi_match() && says_something {
+            !matches!(rule.kind, RuleKind::SecAction) || rule.has_block() || !self.rm.message.is_empty();
+        if self.is_reported() && !rule.multi_match && says_something {
             keep(self.t, self.rm);
         }
     }

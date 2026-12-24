@@ -20,8 +20,7 @@ use crate::lua::Lua;
 use crate::operators::operator::{self, RuleOperator};
 use crate::parser::driver::{Driver, Failed, Res};
 use crate::parser::syntax::{self, ActionKind, Directive, Modifier, Piece, Rules, Target, VarRef, json};
-use crate::rule::sec_rule::SecRule;
-use crate::rule::{Rule, RuleActions, RuleKind};
+use crate::rule::{Rule, RuleActions, RuleKind, SecRule};
 use crate::rules_set::properties::PhaseDefaults;
 use crate::run_time_string::RunTimeString;
 use crate::variables::new_variable;
@@ -188,7 +187,7 @@ impl Builder<'_> {
         let actions = self.actions(actions)?;
         self.at = directive;
         let rule = Rule::new(actions, self.file, self.line, kind);
-        self.challenge_phase(rule.phase(), rule.actions().disruptive())?;
+        self.challenge_phase(rule.phase, rule.actions.disruptive())?;
         Ok(rule)
     }
 
@@ -293,7 +292,7 @@ impl Builder<'_> {
                 to.add(RuleAction::Sanitize(Sanitize::MatchedBytes { keep_start, keep_end }))
             }
 
-            ActionKind::Capture => to.add(RuleAction::Capture),
+            ActionKind::Capture => to.capture = true,
             ActionKind::ExpireVar(expiry) => to.add(RuleAction::ExpireVar(self.run_time_string(expiry)?)),
             ActionKind::InitCol { collection, key } => {
                 to.add(RuleAction::InitCol(collection, self.run_time_string(key)?))
@@ -327,7 +326,7 @@ impl Builder<'_> {
                 to.add(RuleAction::Ctl(change))
             }
             ActionKind::Exec(script) => to.add(self.check(RuleAction::exec(&script))?),
-            ActionKind::MultiMatch => to.add(RuleAction::MultiMatch),
+            ActionKind::MultiMatch => to.multi_match = true,
             ActionKind::Skip(rules) => to.add(RuleAction::Skip(rules)),
             ActionKind::SkipAfter(marker) => to.add(RuleAction::SkipAfter(marker.into())),
             ActionKind::XmlNs { prefix, uri } => to.add(RuleAction::XmlNs { prefix, uri }),

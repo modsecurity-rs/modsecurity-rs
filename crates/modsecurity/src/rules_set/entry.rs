@@ -45,7 +45,7 @@ impl Entry {
     /// C++) and a marker.
     pub fn unique_id(&self) -> Option<Id> {
         match self {
-            Entry::Chain(chain) if !matches!(chain.first().kind(), RuleKind::SecAction) => chain.first().id(),
+            Entry::Chain(chain) if !matches!(chain.first().kind, RuleKind::SecAction) => chain.first().id,
             _ => None,
         }
     }

@@ -124,7 +124,7 @@ impl Step {
         // It is removed as its first rule is.
         let rule = chain.first();
         let ex = &rules.properties.exceptions;
-        let by = if ex.removes_id(rule.id()) {
+        let by = if ex.removes_id(rule.id) {
             Some(RemovedBy::Id)
         } else if ex.removed_msgs.iter().any(|msg| rule.msg_is(msg)) {
             Some(RemovedBy::Msg)
@@ -170,7 +170,7 @@ impl Link {
         let own = rule.as_sec_rule().map(|r| &r.targets);
         let by_tag = ex.target_updates_by_tag.iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, t)| &**t);
         let by_msg = ex.target_updates_by_msg.iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, t)| &**t);
-        let by_id = ex.target_updates_by_id(rule.id()).iter().map(|t| &**t);
+        let by_id = ex.target_updates_by_id(rule.id).iter().map(|t| &**t);
         let targets = Target::of(&own.into_iter().chain(by_tag).chain(by_msg).chain(by_id).collect::<Vec<_>>());
 
         let is_first = Arc::ptr_eq(rule, chain.first());
@@ -180,11 +180,11 @@ impl Link {
 
     fn transformations(rule: &Rule, rules: &RulesBuilder) -> Vec<Transformation> {
         let mut list = Vec::new();
-        let own = rule.transformations();
+        let own = &rule.transformations;
 
         // The ones of SecDefaultAction, unless the rule has a `t:none`.
         if !own.iter().any(Transformation::is_none) {
-            let defaults = &rules.properties.default_actions[rule.phase().index()];
+            let defaults = &rules.properties.default_actions[rule.phase.index()];
             list.extend(defaults.transformations.iter().cloned());
         }
 
@@ -194,7 +194,7 @@ impl Link {
             &all[all.iter().rposition(Transformation::is_none).map_or(0, |i| i + 1)..]
         }
         list.extend_from_slice(after_last_none(own));
-        list.extend_from_slice(after_last_none(rules.properties.exceptions.added_transformations(rule.id())));
+        list.extend_from_slice(after_last_none(rules.properties.exceptions.added_transformations(rule.id)));
         list
     }
 }

@@ -352,7 +352,7 @@ fn rule_lines(rules: &str) -> Vec<(u64, usize)> {
     let mut out: Vec<(u64, usize)> = modsecurity_seclang::values::Phase::ALL
         .iter()
         .flat_map(|&p| d.rules.by_phase.for_phase(p).iter())
-        .filter_map(|r| r.as_rule().map(|r| (r.logged_id(), r.line_number())))
+        .filter_map(|r| r.as_rule().map(|r| (r.logged_id(), r.line_number)))
         .collect();
     out.sort();
     out.dedup();
@@ -527,7 +527,7 @@ fn quoted_phase_name() {
     let mut d = Driver::new();
     d.parse("SecAction \"id:1,phase:'request',pass\"\n", "t").unwrap();
     let rule = d.rules.by_phase.for_phase(Phase::RequestBody)[0].as_rule().unwrap();
-    assert_eq!(rule.phase(), Phase::RequestBody);
+    assert_eq!(rule.phase, Phase::RequestBody);
     assert!(!format!("{rule:?}").contains("Allow"), "{rule:?}");
     assert_eq!(load("SecAction \"id:1,phase:'phase',pass\"\n", "t").0, -1);
 }

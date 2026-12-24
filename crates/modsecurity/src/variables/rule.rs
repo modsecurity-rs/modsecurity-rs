@@ -39,12 +39,14 @@ fn property(name: &str, t: &Transaction<'_>, rule: &Rule) -> Option<Vec<u8>> {
         Some(expanded)
     };
     match name {
-        "id" => find_in_chain(t, rule, Rule::id).map(|id| id.to_string().into_bytes()),
-        "rev" => find_in_chain(t, rule, |r| Some(r.metadata().rev.as_bytes()).filter(|rev| !rev.is_empty()))
+        "id" => find_in_chain(t, rule, |r| r.id).map(|id| id.to_string().into_bytes()),
+        "rev" => find_in_chain(t, rule, |r| Some(r.metadata.rev.as_bytes()).filter(|rev| !rev.is_empty()))
             .map(<[u8]>::to_vec),
-        "severity" => find_in_chain(t, rule, Rule::severity).map(|severity| severity.to_string().into_bytes()),
-        "logdata" => expanded(|r| r.actions().log_data()),
-        "msg" => expanded(|r| r.actions().msg()),
+        "severity" => {
+            find_in_chain(t, rule, |r| r.actions.severity()).map(|severity| severity.to_string().into_bytes())
+        }
+        "logdata" => expanded(|r| r.actions.log_data()),
+        "msg" => expanded(|r| r.actions.msg()),
         _ => None,
     }
 }

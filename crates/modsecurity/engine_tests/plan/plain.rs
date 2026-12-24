@@ -15,7 +15,7 @@ fn skipping(conf: &str) -> Vec<crate::rule::Id> {
     let rules = rules.build();
     let steps = rules.plan().for_phase(Phase::RequestHeaders);
     let skips = |step: &Step| match step {
-        Step::Chain(chain) if chain.links.iter().any(|link| link.skips_plain) => chain.first().id(),
+        Step::Chain(chain) if chain.links.iter().any(|link| link.skips_plain) => chain.first().id,
         _ => None,
     };
     steps.iter().filter_map(skips).collect()

@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use super::chain::ChainRun;
 use crate::DebugSink;
 use crate::actions::transformation::Transformation;
+use crate::rule::SecRule;
 use crate::rule::message::Matched;
-use crate::rule::sec_rule::SecRule;
 use crate::rules_set::plan::Link;
 use crate::variables::VariableValue;
 use crate::variables::variable::Target;
@@ -63,7 +63,7 @@ impl<'a> ChainRun<'_, 'a> {
     /// `multiMatch` the value is tested as it is and after every
     /// transformation that changed it.
     fn inspect(&mut self, link: &'a Link, sec_rule: &'a SecRule, v: &VariableValue) -> bool {
-        let multi_match = link.rule.has_multi_match();
+        let multi_match = link.rule.multi_match;
         // The kinds of bytes of the value say which transformations would
         // give it back unchanged: those do not run.
         let mut classes = Some(v.classes());
@@ -137,7 +137,7 @@ impl<'a> ChainRun<'_, 'a> {
         self.t.vars.record_match(key, value);
         self.keep_matched_bytes(key, value);
         self.run_actions_on_match(link);
-        if link.rule.has_multi_match() {
+        if link.rule.multi_match {
             self.log_match();
         }
         true
@@ -185,7 +185,7 @@ impl<'a> ChainRun<'_, 'a> {
                     4,
                     "(Rule: {}) Executing operator \"{}\" with param {} against {}.",
                     rule.logged_id(),
-                    sec_rule.operator_name(),
+                    sec_rule.operator.op.name(),
                     String::from_utf8_lossy(&eparam),
                     vars_str()
                 );
@@ -196,7 +196,7 @@ impl<'a> ChainRun<'_, 'a> {
                 4,
                 "(Rule: {}) Executing operator \"{} against {}.",
                 rule.logged_id(),
-                sec_rule.operator_name(),
+                sec_rule.operator.op.name(),
                 vars_str()
             );
         }
