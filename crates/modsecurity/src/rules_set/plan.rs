@@ -133,15 +133,19 @@ impl Step {
             return Step::Removed { rule: rule.clone(), by };
         }
         // What the first rule of a chain says for all of them.
-        let keeps_matched_bytes = MatchActions::compile(rule, rules).keeps_matched_bytes();
         let score_removed = ex.removes_score_of(rule);
-        let chain = rule.chain().map(|r| Link::compile(r, keeps_matched_bytes, score_removed, rules)).collect();
-        Step::Rule { rule: rule.clone(), chain }
+        let mut chain: Vec<Link> = rule.chain().map(|r| Link::compile(r, score_removed, rules)).collect();
+        let keeps_matched_bytes = chain[0].actions.keeps_matched_bytes();
+        for link in &mut chain {
+            link.keeps_matched_bytes = keeps_matched_bytes;
+        }
+        Step::Rule { rule: rule.clone(), chain: chain.into() }
     }
 }
 
 impl Link {
-    fn compile(rule: &Rule, keeps_matched_bytes: bool, score_removed: bool, rules: &RulesBuilder) -> Link {
+    /// The link of `rule`; `keeps_matched_bytes` is set by the chain.
+    fn compile(rule: &Rule, score_removed: bool, rules: &RulesBuilder) -> Link {
         let transformations = Self::transformations(rule, rules);
         let skips_plain = rule.as_sec_rule().is_some_and(|r| r.operator.never_matches_plain())
             && transformations.iter().all(Transformation::keeps_plain);
@@ -173,7 +177,7 @@ impl Link {
             added_targets,
             excluded_targets,
             actions,
-            keeps_matched_bytes,
+            keeps_matched_bytes: false,
             skips_plain,
             score_removed,
         }
