@@ -3,8 +3,8 @@
 Source: libmodsecurity v3.0.17 (`ModSecurity` repository, commit `1ebdc390`).
 The library has followed the C++ one since and says it is 3.0.19, the
 release it was last checked against (`UPSTREAM.md`). What it took from
-libmodsecurity's releases is in `CHANGELOG.md`, "Fixes from
-libmodsecurity"; this file has only what it does otherwise.
+libmodsecurity's releases is in `CHANGELOG.md`, "Fixes from upstream";
+this file has only what it does otherwise.
 
 ## From C++ to Rust
 

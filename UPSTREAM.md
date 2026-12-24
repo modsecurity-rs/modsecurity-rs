@@ -38,7 +38,7 @@ What each row covers:
   `pass`. The library reports the version 3.0.19. Two C++ tests of the
   library itself (`test/rules_set`, `test/shared_files`) are not run:
   their cases are unit tests here. What the checks changed here is in
-  `CHANGELOG.md`, "Fixes from libmodsecurity"; the advisories this code
+  `CHANGELOG.md`, "Fixes from upstream"; the advisories this code
   did not have, each checked by its tests or by reading the code:
   - 3.0.19: GHSA-rgrg-m6jp-jjcg (the engine compares a value before and
     after each transformation, so a wrong report of one does not hide a
@@ -71,13 +71,23 @@ What each row covers:
   this module through nginx. The
   module's own tests (`tests/*.t`, Perl) are read for their cases and
   not run: the cases are in `test/nginx/bypass.sh`. What the checks
-  changed here is in `connectors/nginx/MIGRATION.md`, "Fixes of the C
-  module after 1.0.4 that are here too", "The advisories of
-  ModSecurity-nginx 1.0.5" and "The fixes of ModSecurity-nginx 1.0.6",
-  which also says what of 1.0.6 is left for the owner to decide. One
-  thing of 1.0.5 is not here: its new
-  directive `modsecurity_early_hints` (a new directive needs the
-  owner's approval).
+  changed here is in `CHANGELOG.md`, "Fixes from upstream"; what of the C
+  module is not here (its directive `modsecurity_early_hints`, and what
+  of 1.0.6 is left for the owner to decide) is in
+  `connectors/nginx/MIGRATION.md`, "What the C module does that this one
+  does not". What this module did not have: of 1.0.6, a request an
+  internal redirect takes under `satisfy any` to a location with rules
+  of its own (already inspected with those rules), phase results that
+  can be dropped, an intervention that does not end the transaction, a
+  second status line after a deny of phase 4, and a transaction id as a
+  C string; of 1.0.5, the response of the backend after an intervention
+  of phase 3, the body of a request nginx refuses with a 413 for its
+  `Content-Length`, and an HTTP/2 request without `:method`; of the
+  master after 1.0.4, the `Server` header with a NUL byte, a zero
+  `Content-Length`, `Connection` over HTTP/2 and HTTP/3, "HTTP 3.0",
+  `Transfer-Encoding` and `Connection` as nginx sends them, the absolute
+  `Location`, and the leaks and unchecked results of the C code (#385,
+  #386, #397, #411, #414, #417, #421, #423, #427, #428, #429).
 - **libinjection** (`crates/libinjection`). The SQL injection detector is
   a reimplementation that keeps libinjection's tokenizer, folding and
   data: its keyword table and fingerprints, the test suites in

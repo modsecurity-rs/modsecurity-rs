@@ -1,6 +1,8 @@
 # ModSecurity-nginx C → Rust migration notes
 
-Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
+Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`), checked since
+against every commit up to 1.0.6 (`UPSTREAM.md`); what was taken from
+its releases is in `CHANGELOG.md`, "Fixes from upstream".
 
 ## Layout
 
@@ -267,15 +269,6 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
   issue ModSecurity-nginx #401. Checked by `test/nginx/http3.sh` ("what
   the rules see", "the rules see the :authority as the Host header").
 
-- **The target of a request line without a path is `/`.** *C module up
-  to 1.0.5 (and here until now):* of `GET http://host?a=b HTTP/1.1`
-  nginx keeps `?a=b` as the target the client sent, and serves `/?a=b`.
-  The rules got `?a=b`: `REQUEST_FILENAME` was empty, and rule 200017 of
-  `modsecurity.conf-recommended` (a request target without a path,
-  libmodsecurity 3.0.19) answered such a request with 400. *Here:* the
-  rules get `/?a=b`, what nginx serves, as with ModSecurity-nginx 1.0.6.
-  Checked by `test/nginx/bypass.sh` ("absolute URI without a path").
-
 - **`SERVER_NAME` is the host nginx serves.** *C module (and here until
   now):* `SERVER_NAME` came from the `Host` header. For a request line
   with an absolute URI (`GET http://admin.test/ HTTP/1.1`) nginx takes
@@ -314,68 +307,6 @@ Source: ModSecurity-nginx v1.0.4 (commit `28bfa42`).
 C behaviour kept on purpose: the location merge appends the parent's rules
 after the child's (`msc_rules_merge(child, parent)`), and `Content-Length`
 is not cleared (commented out in C).
-
-### Fixes of the C module after 1.0.4 that are here too
-
-The C module's master got 32 fixes between 2026-11-20 and 2026-12-10
-(pull requests #385 to #442). Each was checked against this module
-(2026-12-11), by test where a test could tell. The ones this module
-needed, all checked by `test/nginx/smoke.sh`:
-
-- **An intervention is applied under `satisfy any`** (C #410). The
-  access phase takes a 401 or 403 of a handler as that handler's vote:
-  with `allow`, `auth_basic` or `auth_request` admitting the client, a
-  request the rules denied was served, with the deny in the logs. The
-  access handler now ends the request itself there
-  (`ngx_http_finalize_request`, then `NGX_DONE`). With `satisfy all`
-  (the default) nothing changes.
-- **The request is inspected when another module ends the access phase
-  first** (C #442). Under `satisfy any` the phase ends at the first
-  handler that admits the client; the handler of a module loaded after
-  this one runs before this one's, and the request was served without a
-  rule having run. A handler in the precontent phase now runs the request
-  phases for such a request (`ngx_http_modsecurity_precontent_handler`).
-  What stays open, as in C: a module that ends the precontent phase
-  first.
-- **A redirect of phase 3 is sent with its `Location`** (C #385).
-  `ngx_http_filter_finalize_request` drops the headers of the response it
-  replaces, the `Location` just set with them: the client got a 302
-  without one. The redirect is now finalized with the `Location` put
-  back, and no other header of the replaced response
-  (`Request::finalize_redirect_from_filter`).
-- **A redirect URL with CR or LF is refused** (C #385). nginx writes the
-  `Location` as given, and `redirect:/login?next=%{ARGS.next}` expands
-  what the client sent: `%0d%0a` in it added response headers of the
-  client's making. Such an intervention is now a 500, with a line in the
-  error log (unless `modsecurity_use_error_log off`).
-- **The output of a subrequest is kept in memory** (C #394). With
-  `sendfile on`, a file included by SSI or `add_after_body` reached the
-  body filter as a buffer without data, and the client without the
-  response body rules having seen it. (That a subrequest has no
-  transaction of its own, the other half of #394, was so here already.)
-- **What the rules see of the response headers** (C #416, #414): a
-  header another module deleted is not given; `Server`, `Date` and
-  `Last-Modified` of a proxied response that passes them on are given
-  once, under the name sent; `Last-Modified` from nginx's own time only
-  for a 200, 206 or 304; `server_tokens build`; no `Content-Length` or
-  `Content-Type` for a 204 over HTTP/2 or HTTP/3.
-- **Nothing is appended after the last buffer of the response** (C
-  #386): a filter before this one may put buffers after it.
-- **`modsecurity_transaction_id` takes one argument** (C #414, issue
-  #412): `modsecurity_transaction_id a b;` was accepted and `b` dropped;
-  it is now refused when the configuration is read. This is the one
-  change to a directive; approved by the owner with the request to follow
-  these fixes (2026-12-11).
-
-Already so here, or not applicable: the `Server` header without a NUL
-byte, a zero `Content-Length`, no `Connection` for HTTP/2 and HTTP/3,
-"HTTP 3.0", `Transfer-Encoding` and `Connection` as nginx sends them, the
-absolute `Location` (C #411, #414, #417, #421, #423: all under
-"Differences" above); the leaks and unchecked results of the C code
-(C #397, #411, #427, #428, #429, the rest of #385 and #386), which Rust's
-ownership and the engine's API do not have: a context that cannot be made
-is a 500, the logging phase runs once, and an intervention is asked for
-through one typed call.
 
 ### Ways around that are closed (2026-12-11)
 
@@ -418,149 +349,17 @@ each way it has to build one. The C module (1.0.4 and its master of
   too (nginx writes nothing: the response is over). Requests that were
   not disrupted go there as before.
 
-### The advisories of ModSecurity-nginx 1.0.5 (2026-12-15)
+### What the C module does that this one does not (1.0.6)
 
-ModSecurity-nginx 1.0.5 (2026-12-14) fixes 12 security advisories. Each
-was tried against this module through nginx (`test/nginx/bypass.sh` has
-the cases now). What was the same here and is fixed:
+The checks of the C module's releases are in `CHANGELOG.md` ("Fixes from
+upstream"); these are what was left out, or is left to the owner
+(`REVIEW.md`).
 
-- **A request whose body nginx refuses while it reads it is freed.**
-  *C module up to 1.0.4, and before:* the reference to the request that
-  `ngx_http_read_client_request_body` takes was given back by the handler
-  nginx calls once the body is read. nginx does not call it when it
-  refuses the body half way (a chunked or HTTP/2 body over
-  `client_max_body_size`): the client got its 413, and the request, its
-  connection and its transaction stayed until the worker left (`open
-  socket left in connection` at shutdown). Ten such requests held ten
-  connections; `worker_connections` of them, and the worker serves no
-  one. *Now:* the reference is given back when the read call returns, as
-  `ngx_http_finalize_request(r, NGX_DONE)` does for a content handler.
-  Test: "a chunked body over the limit: 413, and the connection is
-  closed".
-
-- **A request body in a file is read through the descriptor nginx
-  holds.** *C module up to 1.0.4, and before:* the file was opened again
-  by its name, and a file that could not be opened was a body the rules
-  did not see: phase 2 ran without it and the request went on. That is
-  the case of a body nginx read for another module before this one asked
-  for it: its file is unlinked when it is made. A POST to a location with
-  `modsecurity off` whose backend answers `X-Accel-Redirect` (or whose
-  error is an `error_page`) to a location with ModSecurity: a body of
-  20,000 bytes the rules of that location deny reached its backend, one
-  of 13 bytes (in memory) did not. And of a worker that is out of
-  descriptors. *Now:* the file is read with `pread` on nginx's
-  descriptor, piece by piece, until ModSecurity takes no more (the body
-  limit). When it cannot be read, the request is a 500 with an error log
-  line, also for the `error_page` of that 500. A body ModSecurity does
-  not keep (the engine off, no access to the request body) is not read
-  from the file at all. New in the engine for this:
-  `Transaction::request_body_is_inspected`. Tests: "a body read where
-  ModSecurity is off: ..." and "fileonly: ...". Not tested: a file that
-  cannot be read (it needs a worker out of descriptors).
-
-- **A body nginx gives up on is inspected where the request goes on
-  to.** When nginx stops reading a body (a chunked or HTTP/2 body over
-  `client_max_body_size`, an invalid chunk, a client that left), it sends
-  the request to the `error_page` of the error or to the location of
-  `post_action`, with the part of the body it had read. *C module up to
-  1.0.4, and before:* nothing was inspected there and phase 2 did not
-  run. With `error_page 413 = @backend` (or `= /app$uri`), a chunked
-  request with a body over the limit reached the backend past every rule
-  of phase 2, on its headers and on its body: the rules of CRS that block
-  are of phase 2. *Now:* the rules are given the part that was read (from
-  the file, then from memory), phase 2 runs, and what it says holds on
-  the error page too: the client gets the 403 in place of the page. A
-  body that was cut may not parse (a multipart body without its last
-  boundary): a rule on `REQBODY_ERROR` then denies it. Tests: "ep413:
-  ...", "ep413-named: ...", "ep400: ...".
-- **A body nginx refused before the access phase is not read on its
-  error page.** nginx refuses a framing it does not take (`Content-Length`
-  with `Transfer-Encoding`, `Transfer-Encoding` on HTTP/1.0, an unknown
-  `Transfer-Encoding`: 400, 501) and a `TRACE` or `CONNECT` with a body
-  (405); when the error has an `error_page`, it does not discard the
-  body. *C module up to 1.0.4, and before:* this module asked for the
-  body in the location of the page, and nginx read it by the
-  `Content-Length` it had refused: of `Content-Length: 9` with a chunked
-  body, the nine bytes `9\r\nattack`, which the rules were given and a
-  proxied page sent to its backend. *Now:* the length is dropped
-  (`Request::drop_refused_body`), so nobody reads the body; phase 2 runs
-  without it, the connection is closed after the response, and what the
-  client still sends is read and dropped. Tests: "Content-Length with
-  Transfer-Encoding: ...", "an unknown Transfer-Encoding: ...",
-  "Transfer-Encoding on HTTP/1.0: ...". Not tested: `TRACE` and
-  `CONNECT`.
-
-- **A request is inspected with the rules of the location that serves
-  it.** *C module up to 1.0.4, and before:* a transaction has the rules
-  of the location it was made in, and went with the request through an
-  internal redirect (`try_files`, `error_page`, `X-Accel-Redirect`, a
-  named location). The rules a location has of its own
-  (`modsecurity_rules*` in it) did not apply to a request that came to
-  it from a location with other rules: with rules in `location ~
-  \.php$` and `try_files $uri /index.php?$args` in `location /`, the
-  request for `/anything` ran the PHP script past them. *Now:* when the
-  request comes to a location whose rules are another level's
-  (a level has its own when it has a `modsecurity_rules*` directive; two
-  locations that only inherit have the same, `LevelRules`), the
-  transaction so far is logged and a new one, with the rules of that
-  location, inspects the request from phase 1; its phases 3 and 4 and
-  its logging are that transaction's. What this means for a
-  configuration:
-  - The rules both locations inherit run in each transaction: a counter
-    in a persistent collection (`ip`, `global`) is counted twice for
-    such a request, and the audit log has a record of each (the first
-    without a response; with `modsecurity_transaction_id` both have the
-    same id).
-  - Exclusions and tuning that only the first location has
-    (`SecRuleRemoveById`, `ctl:` of its rules) do not hold in the second
-    transaction: a request the first location lets through can be
-    denied where it is served. Put them in the location that serves the
-    request, or at the `server` or `http` level.
-  - Nothing starts again after an intervention, once ModSecurity has
-    seen the response headers, or in a location with `modsecurity off`:
-    there the transaction the request came with goes on.
-  Tests: "lax-tryfiles: ...", "lax-errorpage: ...", "lax-named: ...",
-  "lax-accel: ...", "strict: ...".
-
-- **A response that is cut short has its response body phase.** The
-  body filter runs the phase at the last buffer of the response. *C
-  module up to 1.0.4, and before:* a response that ended without one (the
-  backend left before the end of the body it announced, the client went
-  away) had none: no rule of phase 4 ran on what had come, and the audit
-  log had no response body. *Now:* the phase runs when the request is
-  logged, on what came of the body; an intervention is written to the
-  error log and counted for `$modsecurity_intervention`, and nothing
-  else is done with it (the response is over; a response that is held
-  never reached the client). Not for a response without a body (`HEAD`,
-  204, 304, 101), nor after an intervention. Test: "a response the
-  backend cut short: the response body phase ran on what came".
-
-What this module did not have, with the check that shows it:
-
-- **An intervention of phase 3 and the response it replaces.** A deny or
-  a redirect of phase 3 ends the response of the backend at once: the
-  client gets the page of nginx or the `error_page` of the site, whole,
-  with `Connection: close`, and nothing of the backend's head or body,
-  also while the backend is still sending (buffered or not). Tests:
-  "deny-page: ...". Not tried: a FastCGI backend.
-- **A request nginx refuses with a 413 for its `Content-Length`** has
-  no body to read (nginx discards it): its `error_page` is served by the
-  rules, without a body. Tests: "ep413: a body over the limit by its
-  length, ...".
-- **An HTTP/2 request without `:method`** has an empty method for the
-  rules, and its error page is served by them. One without `:path` has
-  no URI to give them and is answered 500. Tests: "HTTP/2 without
-  :method: ...", "HTTP/2 without :path: not served".
 - **A request line nginx does not take** (HTTP/1.x: 400, 414, 505) is
   answered 500 where its `error_page` is in a location with ModSecurity:
   there is no URI to give the rules. The C module 1.0.5 runs the rules
   on such a request and does not apply what they say; here it is not
   served.
-- **The output of a subrequest, a file sent with `sendfile`, a cached
-  response and a range** were closed on 2026-12-11 (above).
-
-What is still open:
-
 - **`103 Early Hints`.** With nginx's `early_hints` directive (1.29.0
   and later) the headers of a 103 that a backend sends go to the client
   before the final response, past the rules and the audit log: nginx
@@ -575,98 +374,6 @@ What is still open:
   pass such a body to the library at all, and says so in its README.
   Both leave the text unseen; `proxy_set_header Accept-Encoding "";` in
   the locations that are inspected keeps the backend from compressing.
-
-### The fixes of ModSecurity-nginx 1.0.6 (2026-12-22)
-
-ModSecurity-nginx 1.0.6 (2026-12-21) has nine fixes after 1.0.5. Each
-was tried against this module through nginx, with a case of
-`test/nginx/bypass.sh` written first. What was the same here and is
-fixed:
-
-- **Nothing is sent after the end of a response** (GHSA-9f3j-c4wv-h6jg).
-  *C module up to 1.0.5, and before:* a page that takes the place of a
-  response ends it: the 412 nginx answers a failed `If-Match` or
-  `If-Unmodified-Since` with, or the page of an intervention of phase 3.
-  When the page cannot be written at once (a client that reads slowly,
-  `limit_rate`, an HTTP/2 window of 0), the handler of the response that
-  was replaced is not stopped (a file, a directory listing, a cached
-  response): it sends its body, after the response body phase has run on
-  the page. That body was passed on. `GET /secret.txt` with `If-Match:
-  "x"` got the 412 page and, behind it, the file the rules of phase 4
-  deny; a file denied by a rule of phase 3 followed the 403 page the same
-  way. *Now:* once the last buffer of a response has gone to the next
-  filters, what a handler still sends for the request is dropped
-  (`Ctx::response_over`); what is left of the page is still written.
-  nginx closes the connection after such a page, as before. Tests:
-  "after the end: ..." (3 cases).
-
-- **The captures of a location are kept when the module reads its
-  values.** *C module up to 1.0.5, and before:* a request has one set of
-  numbered captures (`$1`, `$2`, ...), and `modsecurity_transaction_id`
-  is read when the transaction starts, between the match of the location
-  and its use. A variable in it that runs a regular expression of its
-  own (a `map` with regular expressions) left its match there: with
-  `location ~ ^/page/(\w+)$ { proxy_pass http://backend/$1; }` and a map
-  on a request header in the id, the backend was asked for what the
-  header said, or for `/`, and not for the page the rules inspected.
-  *Now:* the captures are put back after each value is read, the offsets
-  and not only the pointer (a regular expression writes them in place).
-  Here that covers `modsecurity_tx_var` too, which the C module does not
-  have. Tests: "txid-nogroup", "txid-group", "txvar-group: the capture of
-  the location" (6 cases).
-
-- **A `post_action` pass has the HTTP version of the request.** *C
-  module up to 1.0.5, and before:* nginx makes the request of a
-  `post_action` pass an HTTP/0.9 one (it sends no response). A
-  transaction that starts in that pass, after a location that did not
-  inspect the request (`modsecurity off`, a `return`), had
-  `REQUEST_PROTOCOL` as `HTTP/0.9`: a rule that refuses that version
-  (CRS 920430) denied every such pass. *Now:* in a `post_action` pass
-  the version is read from the request line, as nginx read it. Test:
-  "pa-return: the rules see the HTTP version of the client".
-
-- **A deny ends a `post_action` pass in every phase, and under `satisfy
-  any`** (part of GHSA-9mwg-4g8r-7jrf). *C module up to 1.0.5, and
-  before:* two ways were left for a request the rules deny to reach the
-  location of a `post_action`. (1) In a pass that starts the transaction
-  (the location of the request did not inspect it), the head of the
-  response is out: a deny of phase 2 could set no status, was logged,
-  and the pass went on. A deny of phase 1 did end it. (2) A request
-  denied where it was served, with its `post_action` in a location whose
-  access phase another module ends before this one (`satisfy any`): the
-  precontent handler took the request for the access handler's and
-  declined. *Now:* an intervention in the access phase of a request
-  whose response is out ends the pass, and the precontent handler
-  refuses the `post_action` pass of a request the transaction ended, as
-  the access handler does. Tests: "pa-return: denied by a header in
-  phase 2", "pa-off: denied by its body", "pa-okfirst: denied by a query
-  argument".
-
-- **The page of an intervention is not given the body of the request**
-  (part of GHSA-9mwg-4g8r-7jrf). *C module up to 1.0.5, and before:*
-  with `error_page 403 /page` and a location for `/page` that passes it
-  to a backend, nginx sends the request there as a `GET` with the body
-  it came with: the body the rules of phase 2 refused, or, after a deny
-  of phase 1, a body they never saw. *Now:* when a request the
-  transaction ended comes to the access phase again, its body is
-  dropped: one nginx has read is forgotten, and one it has not is read
-  and discarded (`ngx_http_discard_request_body`, as nginx does for a
-  request it answers itself; over HTTP/2 the stream skips it). The
-  backend of the page gets the request line and the headers. Tests:
-  "ep403-uri: ..., the page without the body" (2 cases).
-
-What 1.0.6 fixes and this module did not have: a request that an
-internal redirect takes, under `satisfy any`, to a location with rules
-of its own was inspected with those rules here already (tests:
-"lax-okfirst: ...", 5 cases, new); the results of the phases cannot be
-dropped (the engine's phases return nothing), an intervention of any
-phase ends the transaction, a deny of phase 4 after the head closes the
-connection without a second status line, and the transaction id is not a
-C string. The connector has no `nginx` older than 1.13.4 to mind: it
-needs the precontent phase to build.
-
-What is still open (`REVIEW.md`):
-
 - **A named location that serves the page of a deny gets the denied
   request** (NGX-106-1, the rest of GHSA-9mwg-4g8r-7jrf). With
   `error_page 403 = @app` and `proxy_pass` in `@app`, nginx sends the
@@ -675,7 +382,7 @@ What is still open (`REVIEW.md`):
   unless the named location has `modsecurity off`: a page of the site's
   own in a named location is then no longer shown. That takes away
   something sites use, so it waits for the owner. The body of the
-  request no longer goes there (above). Tests: "ep403-named: ..."
+  request no longer goes there, as in 1.0.6. Tests: "ep403-named: ..."
   (4 cases, listed as known to fail).
 - **A `post_action` or named location where `modsecurity off` is
   inherited** (NGX-106-2). 1.0.6 ends a denied request there too, and

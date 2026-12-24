@@ -6,14 +6,62 @@ types re-exported at its root, `inspection` and `middleware`). The C API
 and the nginx directives do not change without the owner's approval;
 where the engine does otherwise than libmodsecurity is in `MIGRATION.md`.
 
-## Fixes from libmodsecurity
+## Fixes from upstream
 
-What the checks of libmodsecurity's releases changed here (`UPSTREAM.md`
-says how far it was read). Each fix behaves as the release named; the
-lines in bold change what a deployment sees. Where this engine still
-does otherwise, `MIGRATION.md` says so.
+What the checks of the releases of libmodsecurity and of
+ModSecurity-nginx changed here (`UPSTREAM.md` says how far each was
+read). Each fix behaves as the release named; the lines in bold change
+what a deployment sees. Where this engine still does otherwise,
+`MIGRATION.md` (and `connectors/nginx/MIGRATION.md`) says so.
 
-### 3.0.19 (2026-12-21; taken 2026-12-22)
+### ModSecurity-nginx 1.0.6 (2026-12-21; taken 2026-12-22)
+
+- **GHSA-9f3j-c4wv-h6jg**: nothing is sent after the end of a response. A
+  412 or the page of an intervention of phase 3 that could not be written
+  at once let the body of the response it replaced follow it.
+- The numbered captures of a location (`$1`) are kept while the module
+  reads `modsecurity_transaction_id` and `modsecurity_tx_var`.
+- A `post_action` pass has the HTTP version of the request, not
+  HTTP/0.9 (CRS 920430 denied every such pass).
+- **GHSA-9mwg-4g8r-7jrf**, in part: a deny ends a `post_action` pass in
+  every phase and under `satisfy any`, and the page of an intervention
+  (`error_page 403 /page` passed to a backend) is not given the body of
+  the request.
+- The target of a request line without a path (`GET http://host?a=b`) is
+  `/?a=b` for the rules, what nginx serves.
+
+### ModSecurity-nginx 1.0.5 (2026-12-14; taken 2026-12-15)
+
+- A request whose body nginx refuses while it reads it (over
+  `client_max_body_size`) is freed; it held its connection until the
+  worker left.
+- A request body in a file is read through nginx's descriptor; one that
+  cannot be read is a 500. It was opened again by its name, and a body
+  that could not be opened was not inspected.
+- A body nginx gives up on is inspected where the request goes on
+  (`error_page`, `post_action`), and one nginx refused before the access
+  phase is not read on its error page.
+- **A request is inspected with the rules of the location that serves
+  it**: after an internal redirect to a location with rules of its own, a
+  new transaction starts. **A counter in a persistent collection counts
+  such a request twice, the audit log has a record of each, and the
+  exclusions of the first location do not hold in the second.**
+- A response that is cut short has its response body phase.
+
+### ModSecurity-nginx master after 1.0.4 (up to 2026-12-10)
+
+- An intervention is applied under `satisfy any` (#410), and the request
+  is inspected when another module ends the access phase first (#442).
+- A redirect of phase 3 keeps its `Location`, and a redirect URL with CR
+  or LF is a 500 (#385).
+- The output of a subrequest is kept in memory (#394).
+- What the rules see of the response headers: no deleted header, the
+  headers of a proxied response once (#416, #414).
+- Nothing is appended after the last buffer of the response (#386).
+- **`modsecurity_transaction_id` takes one argument** (#414): a second one
+  is refused when the configuration is read.
+
+### libmodsecurity 3.0.19 (2026-12-21; taken 2026-12-22)
 
 Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
@@ -143,7 +191,7 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   - **GHSA-rhcj-369w-cjx7**: the part names of `MULTIPART_PART_HEADERS`
     count against `SecRequestBodyNoFilesLimit` (1 MiB without it).
 
-### 3.0.18 (2026-12-14; taken 2026-12-15)
+### libmodsecurity 3.0.18 (2026-12-14; taken 2026-12-15)
 
 - **GHSA-67wx-88wj-22fj**: a `@rxGlobal` match that `\K` places before
   the start of the search no longer loops; such an `@rx` match is an
@@ -168,7 +216,7 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   without a line that looks like a boundary (#2417, #3654); the error
   texts of multipart part headers are in words.
 
-### `v3/master` after 3.0.17 (up to 2026-12-10)
+### libmodsecurity `v3/master` after 3.0.17 (up to 2026-12-10)
 
 - A multipart part header that is refused ends the parsing and puts the
   body in error (#3650); more quoting mistakes set
