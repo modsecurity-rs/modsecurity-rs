@@ -1,9 +1,10 @@
 //! Failures reported in the server log.
 
 use crate::RulesBuilder;
-use crate::collection::{Collection, Persistent, StorageError};
+use crate::collection::{Collection, StorageError};
 use crate::instance::*;
 use crate::transaction::Transaction;
+use modsecurity_seclang::values::Persistent;
 use std::time::Duration;
 
 /// A storage that fails whatever is asked of it.

@@ -17,7 +17,6 @@ pub mod transformation;
 use std::sync::Arc;
 
 use crate::challenge::{self, Challenged, Level};
-use crate::collection::Persistent;
 use crate::intervention::InterventionLog;
 use crate::lua::Lua;
 use crate::rule::Rule;
@@ -26,6 +25,7 @@ use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
 use modsecurity_codec::chars::ssplit_pair;
+use modsecurity_seclang::values::Persistent;
 use modsecurity_seclang::values::Phase;
 use modsecurity_seclang::{Ctl, values};
 use sanitize::Sanitize;
@@ -278,13 +278,13 @@ impl RuleAction {
 
             RuleAction::InitCol(collection, key) => {
                 let key = key.expand_in_rule(t, rule).into_owned();
-                t.collections.persistent_mut(*collection).set_key(key);
+                t.records[*collection].set_key(key);
                 crate::ms_dbg!(
                     t,
                     5,
                     "Collection `{}' initialized with value: {}",
                     collection.name().to_ascii_lowercase(),
-                    String::from_utf8_lossy(t.collections.persistent(*collection).key())
+                    String::from_utf8_lossy(t.records[*collection].key())
                 );
             }
             RuleAction::SetIdentifier(identifier, key) => {
@@ -297,7 +297,7 @@ impl RuleAction {
                 };
                 variable.set(&key, vars.offset);
                 crate::ms_dbg!(t, 8, "{} initiated with value: '{}'.", what, String::from_utf8_lossy(&key));
-                t.collections.persistent_mut(collection).set_key(key);
+                t.records[collection].set_key(key);
             }
             RuleAction::SetVar(set_var) => set_var.run(t, rule),
             RuleAction::ExpireVar(expression) => expire_var::run(&expression.expand_in_rule(t, rule), t),

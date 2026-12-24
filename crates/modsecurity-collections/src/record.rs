@@ -1,11 +1,11 @@
-//! The record of a transaction in each persistent collection.
+//! The record of a transaction in a persistent collection.
 
-use crate::{Collection, Persistent, StorageError, compartment_key};
+use crate::{Collection, StorageError, compartment_key};
 use std::time::Duration;
 
 /// The record of a transaction in a persistent collection: the storage, which
 /// the engine owns, and what the keys of the record start with there.
-pub struct CollectionBinding<'a> {
+pub struct Record<'a> {
     storage: &'a dyn Collection,
     /// `SecCollectionTimeout`: what the transaction writes is gone when it
     /// has not been written again for this long.
@@ -17,13 +17,20 @@ pub struct CollectionBinding<'a> {
     key: Vec<u8>,
 }
 
-impl CollectionBinding<'_> {
-    /// The record of the transaction in the collection.
+impl<'a> Record<'a> {
+    /// The record of a transaction of the application `app` in `storage`, not
+    /// named yet; `timeout` is the one of what it writes there (see
+    /// [`Collection`]).
+    pub fn new(storage: &'a dyn Collection, app: &'a [u8], timeout: Option<Duration>) -> Self {
+        Record { storage, timeout, app, key: Vec::new() }
+    }
+
+    /// What names the record.
     pub fn key(&self) -> &[u8] {
         &self.key
     }
 
-    /// Names the record of the transaction in the collection.
+    /// Names the record.
     pub fn set_key(&mut self, key: Vec<u8>) {
         self.key = key;
     }
@@ -73,31 +80,6 @@ impl CollectionBinding<'_> {
     }
 }
 
-/// The records of a transaction, by [`Persistent`].
-pub struct Collections<'a>([CollectionBinding<'a>; Persistent::ALL.len()]);
-
-impl<'a> Collections<'a> {
-    /// The records of a transaction of the application `app`; `storage` gives
-    /// the storage of each collection, and `timeout` is the one of what the
-    /// transaction writes there (see [`Collection`]).
-    pub fn new(storage: impl Fn(Persistent) -> &'a dyn Collection, app: &'a [u8], timeout: Option<Duration>) -> Self {
-        Self(Persistent::ALL.map(|collection| CollectionBinding {
-            storage: storage(collection),
-            timeout,
-            app,
-            key: Vec::new(),
-        }))
-    }
-
-    pub fn persistent(&self, collection: Persistent) -> &CollectionBinding<'a> {
-        &self.0[collection as usize]
-    }
-
-    pub fn persistent_mut(&mut self, collection: Persistent) -> &mut CollectionBinding<'a> {
-        &mut self.0[collection as usize]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,10 +124,10 @@ mod tests {
     fn writes_are_made_with_the_timeout_of_the_transaction() {
         for timeout in [None, Some(Duration::from_secs(600))] {
             let storage = Timeouts::default();
-            let collections = Collections::new(|_| &storage, b"", timeout);
-            collections.persistent(Persistent::Ip).set(b"a", b"1").unwrap();
-            collections.persistent(Persistent::Session).update(b"a", &mut |_| Vec::new()).unwrap();
-            collections.persistent(Persistent::Global).set_expiry(b"a", 5).unwrap();
+            let record = Record::new(&storage, b"", timeout);
+            record.set(b"a", b"1").unwrap();
+            record.update(b"a", &mut |_| Vec::new()).unwrap();
+            record.set_expiry(b"a", 5).unwrap();
             assert_eq!(*storage.0.lock().unwrap(), [timeout; 3]);
         }
     }
@@ -156,16 +138,15 @@ mod tests {
     fn a_record_is_read_by_name_or_whole() {
         let storage = InMemoryPerProcess::default();
         let of = |app: &'static [u8], record: &[u8]| {
-            let mut collections = Collections::new(|_| &storage, app, None);
-            collections.persistent_mut(Persistent::Ip).set_key(record.to_vec());
-            collections
+            let mut of = Record::new(&storage, app, None);
+            of.set_key(record.to_vec());
+            of
         };
-        let (c, other_record, other_app) = (of(b"app", b"1.1.1.1"), of(b"app", b"1.1.1.10"), of(b"b", b"1.1.1.1"));
-        let ip = c.persistent(Persistent::Ip);
+        let (ip, other_record, other_app) = (of(b"app", b"1.1.1.1"), of(b"app", b"1.1.1.10"), of(b"b", b"1.1.1.1"));
         for (name, value) in [("Score", "1"), ("scan", "2"), ("hits", "3")] {
             ip.set(name.as_bytes(), value.as_bytes()).unwrap();
-            other_record.persistent(Persistent::Ip).set(name.as_bytes(), b"other").unwrap();
-            other_app.persistent(Persistent::Ip).set(name.as_bytes(), b"other").unwrap();
+            other_record.set(name.as_bytes(), b"other").unwrap();
+            other_app.set(name.as_bytes(), b"other").unwrap();
         }
         let entry = |name: &str, value: &str| (format!("1.1.1.1::app::{name}").into_bytes(), value.as_bytes().to_vec());
 

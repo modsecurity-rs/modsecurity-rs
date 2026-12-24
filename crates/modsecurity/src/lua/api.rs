@@ -1,8 +1,9 @@
 //! The `m` table of a script: `m.log`, `m.getvar`, `m.getvars` and
 //! `m.setvar`.
 
-use crate::actions::set_var::{self, Collection};
+use crate::actions::set_var;
 use mlua::{MultiValue, Table, Value};
+use modsecurity_seclang::values::Collection;
 
 use super::engine::ScriptTransaction;
 use super::lauxlib::{check_lstring, check_number, check_string, lossy, lua_type};

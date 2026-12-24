@@ -2,9 +2,9 @@
 //! ones SecLang names, but that `RESOURCE` without a key is the value
 //! `setrsc` sets, not the persistent collection.
 
-use crate::collection::Persistent;
 use crate::transaction::Transaction;
 use crate::variables::VariableValue;
+use modsecurity_seclang::values::Persistent;
 use modsecurity_variables::SingleVariable;
 use modsecurity_variables::table::{self, Multi};
 
@@ -40,8 +40,8 @@ fn collection_value(t: &Transaction<'_>, collection: &str, key: &[u8]) -> Option
     if collection.eq_ignore_ascii_case("TX") {
         return Some(t.tx.get(key).map(<[u8]>::to_vec));
     }
-    let persistent = Persistent::parse(collection.as_bytes())?;
-    Some(t.stored(t.collections.persistent(persistent).get(key)))
+    let persistent = Persistent::from_name(collection)?;
+    Some(t.stored(t.records[persistent].get(key)))
 }
 
 /// The first value of the variable `name` (empty when it has none), for

@@ -4,11 +4,11 @@
 //! `!ARGS:id`, ...). Every target is the same struct: its name and a
 //! [`Source`] saying where the values come from.
 
-use crate::collection::Persistent;
 use crate::rule::Rule;
 use crate::transaction::{Transaction, TransactionVariables};
 use crate::variables::{VariableName, VariableValue, computed, env, persistent, rule, xml};
 use modsecurity_native::regex::Regex;
+use modsecurity_seclang::values::Persistent;
 pub(crate) use modsecurity_variables::Selector;
 use modsecurity_variables::{MultiVariable, SingleVariable};
 use std::sync::Arc;
@@ -143,7 +143,7 @@ impl Variable {
     /// the record in it.
     fn key_of<'v>(&self, v: &'v VariableValue, t: &Transaction<'_>) -> &'v [u8] {
         match &self.source {
-            Source::Persistent(collection, _) => t.collections.persistent(*collection).name_of(v.key()),
+            Source::Persistent(collection, _) => t.records[*collection].name_of(v.key()),
             _ => v.key(),
         }
     }

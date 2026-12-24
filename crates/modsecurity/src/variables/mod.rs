@@ -14,7 +14,7 @@ pub mod rule;
 pub mod variable;
 pub mod xml;
 
-use crate::collection::Persistent;
+use modsecurity_seclang::values::Persistent;
 pub use modsecurity_seclang::{Selector, VariableName};
 use modsecurity_variables::table;
 pub(crate) use modsecurity_variables::{VariableOrigin, VariableValue};
@@ -65,7 +65,7 @@ fn source(name: VariableName, selector: variable::Selector) -> Source {
     match name {
         VariableName::Tx => Source::Tx(selector),
         VariableName::Rule => Source::Rule(selector),
-        name => match Persistent::parse(name.name().as_bytes()) {
+        name => match Persistent::from_name(name.name()) {
             Some(collection) => Source::Persistent(collection, selector),
             // `TIME`, `DURATION`, ... (the `computed` module).
             None => Source::Computed(name),

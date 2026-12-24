@@ -301,7 +301,7 @@ a 64th of the map free.
 is stored with each record, beside `expirevar`'s expiry, so readers and
 sweeps only ask `is_expired`. The storage is shared by rule sets and the
 timeout belongs to one, so `Collection::set`, `update` and `set_expiry`
-take it, and a `CollectionBinding` holds its rule set's.
+take it, and a `Record` holds its rule set's.
 
 ## Operators and transformations
 

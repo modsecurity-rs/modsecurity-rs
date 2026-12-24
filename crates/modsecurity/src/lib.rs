@@ -68,6 +68,7 @@ pub mod middleware;
 pub(crate) mod openapi;
 pub(crate) mod operators;
 pub(crate) mod parser;
+pub(crate) mod records;
 pub(crate) mod rule;
 pub(crate) mod rules_set;
 pub(crate) mod run_time_string;

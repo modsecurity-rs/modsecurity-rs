@@ -228,6 +228,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: `modsecurity-collections` does not name the collections:
+  `Persistent` and `Collections` are gone, and `CollectionBinding` is
+  `Record`, made with `Record::new` for any storage. The list of them is
+  `modsecurity_seclang::values::Persistent` (`ALL`, `from_name`).
 - 2026-12-24: `modsecurity-seclang` depends on no other crate of the
   workspace, and `modsecurity-operators` not on it: `ActionKind::Transformation`
   has a `TransformationName`, and `modsecurity_operators::build` takes the
@@ -242,8 +246,7 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   values: `CollectionBinding::key_of`, `get` and `walk` in place of
   `resolve` and `resolve_names`, and `Collections` has no `tx`.
 - 2026-12-24: the values of `modsecurity_types::config`: the persistent
-  collections are `modsecurity_seclang::values::Persistent` (as rules name
-  them) and `modsecurity_collections::Persistent` (the storages),
+  collections are `modsecurity_seclang::values::Persistent`,
   `SecParseXmlIntoArgs` is `modsecurity_seclang::values::XmlIntoArgs`, and
   `modsecurity_body::xml::Settings` has `arguments` and `document` in
   place of `into_args`.

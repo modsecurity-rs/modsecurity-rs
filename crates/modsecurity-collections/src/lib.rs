@@ -3,7 +3,7 @@
 //! A persistent collection is shared by every transaction, thread and, in a
 //! file, process: it is a storage (a [`Collection`], with its own locks,
 //! which may fail and gives copies) of which a transaction uses one record
-//! ([`CollectionBinding`](collections::CollectionBinding)), and its values
+//! ([`Record`]), and its values
 //! expire. This crate knows keys and values; which of them a rule selects,
 //! and how it sees them, is the engine's.
 
@@ -11,10 +11,9 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
-pub mod collections;
-mod persistent;
+mod record;
 
-pub use persistent::Persistent;
+pub use record::Record;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

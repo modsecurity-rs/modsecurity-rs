@@ -2,7 +2,7 @@
 //! runs it ([`Scenario`]), everything a transaction lets see ([`Seen`]) and
 //! OWASP CRS ([`crs`]).
 
-use crate::collection::Persistent;
+use modsecurity_seclang::values::Persistent;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -116,10 +116,10 @@ pub(super) fn see(rules: &Rules, scenario: &Scenario) -> Seen {
         let pending = format!("{:?}", t.outcome.intervention);
         let taken = if scenario.takes_interventions { t.intervention() } else { None };
         let named = [
-            &t.collections.persistent(Persistent::Ip),
-            &t.collections.persistent(Persistent::Session),
-            &t.collections.persistent(Persistent::User),
-            &t.collections.persistent(Persistent::Resource),
+            &t.records[Persistent::Ip],
+            &t.records[Persistent::Session],
+            &t.records[Persistent::User],
+            &t.records[Persistent::Resource],
         ]
         .map(|collection| String::from_utf8_lossy(collection.key()).into_owned());
         after_calls.push(format!(

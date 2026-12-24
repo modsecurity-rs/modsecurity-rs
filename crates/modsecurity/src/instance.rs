@@ -6,9 +6,10 @@ use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::collection::{Collection, Persistent, StorageError};
+use crate::collection::{Collection, StorageError};
 use crate::rule::message::RuleMessage;
 use crate::transaction::Transaction;
+use modsecurity_seclang::values::Persistent;
 
 // The version of libmodsecurity this library says it is: the version of
 // the crate, which `Cargo.toml` of the workspace has.

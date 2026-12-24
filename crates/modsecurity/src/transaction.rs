@@ -11,7 +11,7 @@
 //! - `http` ([`HttpData`]): the request and response as the connector
 //!   reported them (addresses, URI, bodies, status);
 //! - `vars` ([`TransactionVariables`]) and `tx` ([`TxVariables`]), of the
-//!   `modsecurity-variables` crate, `collections` (its records in the
+//!   `modsecurity-variables` crate, `records` (its records in the
 //!   persistent ones) and `variable_envs`: the variables rules inspect
 //!   (`ARGS` is `t.vars.args`);
 //! - `body` ([`BodyProcessing`]): the request body processors' state;
@@ -41,10 +41,11 @@ use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use crate::collection::collections::Collections;
+use crate::collection::Record;
 use crate::eval::EvalState;
 use crate::instance::ModSecurity;
 use crate::intervention::{Intervention, InterventionLog, PendingIntervention};
+use crate::records::Records;
 use crate::rule::message::RuleMessage;
 use crate::rules_set::Rules;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
@@ -171,7 +172,7 @@ pub struct Transaction<'a> {
     /// The variables rules set (`TX`).
     pub(crate) tx: TxVariables,
     /// Its records in the persistent collections.
-    pub(crate) collections: Collections<'a>,
+    pub(crate) records: Records<'a>,
     /// Environment variables set by `setenv`.
     pub(crate) variable_envs: BTreeMap<Vec<u8>, Vec<u8>>,
     pub(crate) body: BodyProcessing,
@@ -256,11 +257,10 @@ impl<'a> Transaction<'a> {
             http: HttpData { http_code_returned: 200, ..Default::default() },
             vars: TransactionVariables::new(),
             tx: TxVariables::default(),
-            collections: Collections::new(
-                |collection| ms.collection(collection),
-                rules.properties.web_app_id(),
-                rules.properties.collection_timeout(),
-            ),
+            records: Records::new(|collection| {
+                let properties = &rules.properties;
+                Record::new(ms.collection(collection), properties.web_app_id(), properties.collection_timeout())
+            }),
             variable_envs: BTreeMap::new(),
             body: BodyProcessing::default(),
             ctl: CtlOverrides::default(),

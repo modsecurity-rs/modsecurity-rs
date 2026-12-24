@@ -1,16 +1,16 @@
 //! `initcol`, `setsid`, `setuid`, `setrsc`, `expirevar` and `setenv`.
 
-use crate::collection::Persistent;
 use crate::engine_tests::get;
 use crate::test_support::has_log;
+use modsecurity_seclang::values::Persistent;
 
 #[test]
 fn collection_keys() {
     let conf = "SecAction \"id:1,phase:1,pass,nolog,setsid:s1,setuid:u1,setrsc:r1\"";
     get(conf, "/", |t| {
-        assert_eq!(t.collections.persistent(Persistent::Session).key(), b"s1");
-        assert_eq!(t.collections.persistent(Persistent::User).key(), b"u1");
-        assert_eq!(t.collections.persistent(Persistent::Resource).key(), b"r1");
+        assert_eq!(t.records[Persistent::Session].key(), b"s1");
+        assert_eq!(t.records[Persistent::User].key(), b"u1");
+        assert_eq!(t.records[Persistent::Resource].key(), b"r1");
         assert!(has_log(t, "Session ID initiated with value: 's1'."));
         assert!(has_log(t, "User collection initiated with value: 'u1'."));
         assert!(has_log(t, "RESOURCE initiated with value: 'r1'."));
@@ -18,9 +18,9 @@ fn collection_keys() {
 
     let conf = "SecAction \"id:1,phase:1,pass,nolog,initcol:ip=k1,initcol:global=k2,initcol:resource=k3\"";
     get(conf, "/", |t| {
-        assert_eq!(t.collections.persistent(Persistent::Ip).key(), b"k1");
-        assert_eq!(t.collections.persistent(Persistent::Global).key(), b"k2");
-        assert_eq!(t.collections.persistent(Persistent::Resource).key(), b"k3");
+        assert_eq!(t.records[Persistent::Ip].key(), b"k1");
+        assert_eq!(t.records[Persistent::Global].key(), b"k2");
+        assert_eq!(t.records[Persistent::Resource].key(), b"k3");
         assert!(has_log(t, "Collection `ip' initialized with value: k1"));
         assert!(has_log(t, "Collection `global' initialized with value: k2"));
         assert!(has_log(t, "Collection `resource' initialized with value: k3"));
@@ -40,9 +40,7 @@ fn expirevar() {
              SecAction \"id:2,phase:1,pass,nolog{expire}\""
         )
     };
-    let is_set = |expire: &str| {
-        get(&conf(expire), "/", |t| t.collections.persistent(Persistent::Ip).get(b"foo").unwrap().is_some())
-    };
+    let is_set = |expire: &str| get(&conf(expire), "/", |t| t.records[Persistent::Ip].get(b"foo").unwrap().is_some());
     assert!(is_set(""));
     for name in ["ip.foo", "IP.foo", "Ip.foo", "IP.%{tx.name}"] {
         assert!(!is_set(&format!(",expirevar:{name}=0")), "{name}");

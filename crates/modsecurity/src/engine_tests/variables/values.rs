@@ -1,7 +1,6 @@
 //! The values of variables in a transaction.
 
-use crate::actions::set_var::{self, Collection};
-use crate::collection::Persistent;
+use crate::actions::set_var;
 use crate::instance::ModSecurity;
 use crate::rule::{Rule, RuleKind};
 use crate::rules_set::RulesBuilder;
@@ -10,6 +9,8 @@ use crate::transaction::Transaction;
 use crate::variables::VariableValue;
 use crate::variables::variable::Variable;
 use crate::variables::*;
+use modsecurity_seclang::values::Collection;
+use modsecurity_seclang::values::Persistent;
 
 fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, String)> {
     let mut values: Vec<VariableValue> = Vec::new();
@@ -99,11 +100,11 @@ fn persistent_collections_are_compartmentalised() {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     );
     let ip_key = format!("ip-{}", nonce);
-    t.collections.persistent_mut(Persistent::Ip).set_key(ip_key.as_bytes().to_vec());
-    t.collections.persistent_mut(Persistent::Global).set_key(format!("global-{}", nonce).into_bytes());
-    t.collections.persistent_mut(Persistent::Session).set_key(format!("sess-{}", nonce).into_bytes());
-    t.collections.persistent_mut(Persistent::User).set_key(format!("user-{}", nonce).into_bytes());
-    t.collections.persistent_mut(Persistent::Resource).set_key(format!("res-{}", nonce).into_bytes());
+    t.records[Persistent::Ip].set_key(ip_key.as_bytes().to_vec());
+    t.records[Persistent::Global].set_key(format!("global-{}", nonce).into_bytes());
+    t.records[Persistent::Session].set_key(format!("sess-{}", nonce).into_bytes());
+    t.records[Persistent::User].set_key(format!("user-{}", nonce).into_bytes());
+    t.records[Persistent::Resource].set_key(format!("res-{}", nonce).into_bytes());
 
     for c in ["IP", "GLOBAL", "SESSION", "USER", "RESOURCE"] {
         let collection = Collection::from_name(c).unwrap();

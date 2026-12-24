@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use crate::actions::set_var::{self, SetVar, SetVarOperation};
+use crate::actions::set_var::{SetVar, SetVarOperation};
 use crate::actions::transformation::Transformation;
 use crate::actions::{Identifier, Logging, RuleAction, sanitize::Sanitize};
 use crate::audit_log::AuditEngine;
@@ -296,7 +296,7 @@ impl Builder<'_> {
             ActionKind::Capture => to.add(RuleAction::Capture),
             ActionKind::ExpireVar(expiry) => to.add(RuleAction::ExpireVar(self.run_time_string(expiry)?)),
             ActionKind::InitCol { collection, key } => {
-                to.add(RuleAction::InitCol(set_var::persistent(collection), self.run_time_string(key)?))
+                to.add(RuleAction::InitCol(collection, self.run_time_string(key)?))
             }
             ActionKind::SetEnv(assignment) => to.add(RuleAction::SetEnv(self.run_time_string(assignment)?)),
             ActionKind::SetRsc(key) => {
@@ -315,7 +315,7 @@ impl Builder<'_> {
                     syntax::SetVar::One => SetVarOperation::SetToOne,
                     syntax::SetVar::Unset => SetVarOperation::Unset,
                 };
-                to.add(RuleAction::SetVar(SetVar::new(collection.into(), key, operation)))
+                to.add(RuleAction::SetVar(SetVar::new(collection, key, operation)))
             }
 
             ActionKind::Ctl(change) => {

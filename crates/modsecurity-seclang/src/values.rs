@@ -140,6 +140,15 @@ pub enum Persistent {
 }
 
 impl Persistent {
+    /// Every one, in the order of the enum: `ALL[c as usize]` is `c`.
+    pub const ALL: [Persistent; 5] =
+        [Persistent::Global, Persistent::Ip, Persistent::Resource, Persistent::Session, Persistent::User];
+
+    /// The collection named `name` (`ip`, `IP`, ..., in any case).
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| name.eq_ignore_ascii_case(c.name()))
+    }
+
     /// The collection name (`IP`, ...).
     pub fn name(self) -> &'static str {
         match self {
@@ -189,15 +198,10 @@ pub enum Collection {
 impl Collection {
     /// The collection named `name` (`tx`, `ip`, ..., in any case).
     pub fn from_name(name: &str) -> Option<Self> {
-        let collections = [
-            ("tx", Collection::Tx),
-            ("global", Collection::Persistent(Persistent::Global)),
-            ("ip", Collection::Persistent(Persistent::Ip)),
-            ("resource", Collection::Persistent(Persistent::Resource)),
-            ("session", Collection::Persistent(Persistent::Session)),
-            ("user", Collection::Persistent(Persistent::User)),
-        ];
-        choice(name, &collections)
+        if name.eq_ignore_ascii_case("tx") {
+            return Some(Collection::Tx);
+        }
+        Persistent::from_name(name).map(Collection::Persistent)
     }
 }
 
@@ -404,6 +408,20 @@ mod tests {
         assert_eq!(id("18446744073709551615"), Some(u64::MAX));
         for text in ["", "+1", "-1", " 1", "1.0", "9.421e5", "0x10", "942100abc", "18446744073709551616"] {
             assert_eq!(id(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn collections() {
+        assert!(Persistent::ALL.iter().enumerate().all(|(i, &c)| c as usize == i));
+        for name in ["ip", "IP", "Ip"] {
+            assert_eq!(Collection::from_name(name), Some(Collection::Persistent(Persistent::Ip)));
+        }
+        assert_eq!(Collection::from_name("Session"), Some(Collection::Persistent(Persistent::Session)));
+        assert_eq!(Collection::from_name("tx"), Some(Collection::Tx));
+        assert_eq!(Persistent::from_name("tx"), None);
+        for name in ["ips", "", "i"] {
+            assert_eq!(Collection::from_name(name), None, "{name}");
         }
     }
 

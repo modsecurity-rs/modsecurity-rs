@@ -1,8 +1,8 @@
 //! `expirevar:collection.variable=seconds` — sets the expiry of a variable
 //! of a persistent collection.
 
-use crate::collection::Persistent;
 use crate::transaction::Transaction;
+use modsecurity_seclang::values::Persistent;
 
 /// What an `expirevar` expression says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +36,7 @@ impl Expiry {
         let Some(pos_dot) = fully_qualified_var.iter().position(|&c| c == b'.') else {
             return Expiry::NoCollection;
         };
-        let collection = Persistent::parse(&fully_qualified_var[..pos_dot]);
+        let collection = std::str::from_utf8(&fully_qualified_var[..pos_dot]).ok().and_then(Persistent::from_name);
         Expiry::Parsed { collection, variable: fully_qualified_var[pos_dot + 1..].to_vec(), seconds }
     }
 }
@@ -55,7 +55,7 @@ pub(crate) fn run(expression: &[u8], t: &mut Transaction<'_>) {
             return;
         }
         Expiry::Parsed { collection: Some(collection), variable, seconds } => {
-            t.stored(t.collections.persistent(*collection).set_expiry(variable, *seconds));
+            t.stored(t.records[*collection].set_expiry(variable, *seconds));
             (variable, *seconds)
         }
         Expiry::Parsed { collection: None, variable, seconds } => {

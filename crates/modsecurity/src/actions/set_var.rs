@@ -2,6 +2,7 @@
 //! `setvar:tx.name`, `setvar:!tx.name` — creates, updates or removes a
 //! variable of the TX or of a persistent collection.
 
+use modsecurity_seclang::values::Collection;
 use std::borrow::Cow;
 
 use crate::rule::Rule;
@@ -20,53 +21,12 @@ pub enum SetVarOperation {
     Unset,
 }
 
-use crate::collection::Persistent;
-use modsecurity_seclang::values as syntax;
-
-/// Where a `setvar` writes: `TX` or a persistent collection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Collection {
-    Tx,
-    Persistent(Persistent),
-}
-
-impl Collection {
-    /// The collection named `name` (`tx`, `ip`, ..., in any case).
-    pub fn from_name(name: &str) -> Option<Self> {
-        if name.eq_ignore_ascii_case("tx") {
-            return Some(Collection::Tx);
-        }
-        Persistent::parse(name.as_bytes()).map(Collection::Persistent)
-    }
-}
-
-/// The collection a rule names.
-impl From<syntax::Collection> for Collection {
-    fn from(collection: syntax::Collection) -> Self {
-        match collection {
-            syntax::Collection::Tx => Collection::Tx,
-            syntax::Collection::Persistent(collection) => Collection::Persistent(persistent(collection)),
-        }
-    }
-}
-
-/// The storage of the persistent collection a rule names.
-pub(crate) fn persistent(collection: syntax::Persistent) -> Persistent {
-    match collection {
-        syntax::Persistent::Global => Persistent::Global,
-        syntax::Persistent::Ip => Persistent::Ip,
-        syntax::Persistent::Resource => Persistent::Resource,
-        syntax::Persistent::Session => Persistent::Session,
-        syntax::Persistent::User => Persistent::User,
-    }
-}
-
 /// Sets `key` of `collection` to `value`.
 pub(crate) fn store(collection: Collection, t: &mut Transaction<'_>, key: &[u8], value: &[u8]) {
     match collection {
         Collection::Tx => t.tx.set(key, value),
         Collection::Persistent(collection) => {
-            t.stored(t.collections.persistent(collection).set(key, value));
+            t.stored(t.records[collection].set(key, value));
         }
     }
 }
@@ -76,7 +36,7 @@ pub(crate) fn remove(collection: Collection, t: &mut Transaction<'_>, key: &[u8]
     match collection {
         Collection::Tx => t.tx.remove(key),
         Collection::Persistent(collection) => {
-            t.stored(t.collections.persistent(collection).remove(key));
+            t.stored(t.records[collection].remove(key));
         }
     }
 }
@@ -147,7 +107,7 @@ impl SetVar {
             // value in one step, so that no other one's change in between
             // is lost.
             Collection::Persistent(collection) => {
-                let updated = t.collections.persistent(collection).update(key, &mut |value| changed(value));
+                let updated = t.records[collection].update(key, &mut |value| changed(value));
                 if let Some(value) = t.stored(updated.map(Some)) {
                     self.log_saved(t, key, &value);
                 }

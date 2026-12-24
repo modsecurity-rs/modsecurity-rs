@@ -1,9 +1,10 @@
 //! The persistent collections (`IP`, `SESSION`, ...) as rules see them.
 
 use super::variable::Selector;
-use crate::collection::{Persistent, StorageError};
+use crate::collection::StorageError;
 use crate::transaction::Transaction;
 use crate::variables::VariableValue;
+use modsecurity_seclang::values::Persistent;
 
 /// Appends what `selector` selects of the transaction's record in
 /// `collection` to `values`: the value of a name; or every value, or those
@@ -15,7 +16,7 @@ pub(super) fn select(
     selector: &Selector,
     values: &mut Vec<VariableValue>,
 ) -> Result<(), StorageError> {
-    let record = t.collections.persistent(collection);
+    let record = &t.records[collection];
     let variable = |key: &[u8], value: &[u8]| VariableValue::with_collection(collection.name().as_bytes(), key, value);
     match selector {
         Selector::All => record.walk(&mut |key, value| values.push(variable(key, value))),

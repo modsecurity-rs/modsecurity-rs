@@ -16,7 +16,7 @@ it, `CLAUDE.md`.
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
 | `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
-| `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend. It knows keys and values: the engine makes the variables rules see of them (`src/variables/persistent.rs`). |
+| `modsecurity-collections` | `crates/modsecurity-collections` | The storage of a persistent collection (`IP`, `SESSION`, ...), with an in-memory, an LMDB and a redb backend, and a transaction's `Record` in it. It knows keys and values. Which collections there are is the language's (`values::Persistent`); the engine has one storage for each, and makes the variables rules see of them (`src/variables/persistent.rs`). |
 | `modsecurity-variables` | `crates/modsecurity-variables` | The variables a transaction holds (`REQUEST_METHOD`, `ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, ...): `TransactionVariables` with one field each, declared once in a table (`table.rs`) with their names, as SecLang writes them; a field is a `SingleVariable` or a `MultiVariable`. Also the variables rules set (`TxVariables`), and what every variable resolves to (`VariableValue`, with its `VariableOrigin`s). It does not see the transaction nor the language: the engine finds a variable for a rule's target and for Lua (`src/variables/mod.rs`, `src/lua/lookup.rs`). |
 | `modsecurity-debug` | `crates/modsecurity-debug` | The debug log as the crates write to it: the `DebugSink` trait and `ms_dbg!`. |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2 (or, without the feature `pcre2`, the Rust crate fancy-regex), libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
@@ -121,7 +121,7 @@ the `ModSecurity` instance and the `Rules`, and holds:
   declared once in the `modsecurity-variables` crate (`table.rs`) with
   the names rules and Lua find them by;
 - `tx`: the variables rules set (`TX`);
-- `collections`: its records in the persistent collections;
+- `records`: its record in each persistent collection (`src/records.rs`);
 - `ctl`: what `ctl:` actions changed for this transaction;
 - `eval`: the state of the rule evaluation (skips, markers, the chain
   being evaluated);
