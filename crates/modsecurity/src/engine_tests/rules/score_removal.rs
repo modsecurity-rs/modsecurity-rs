@@ -111,7 +111,7 @@ fn chains_defaults_updates_and_the_audit_log() {
     t.process_uri(b"/?a=1", b"GET", b"1.1");
     t.process_request_headers();
     t.process_request_body();
-    let tx = |key: &str| t.collections.tx.get(key.as_bytes()).map(|v| String::from_utf8_lossy(v).into_owned());
+    let tx = |key: &str| t.tx.get(key.as_bytes()).map(|v| String::from_utf8_lossy(v).into_owned());
     for (key, value) in [
         ("chain_score", None),
         ("chain_hit", Some("1")),

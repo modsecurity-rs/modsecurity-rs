@@ -16,9 +16,9 @@ it, `CLAUDE.md`.
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
 | `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
-| `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend, and a transaction's `TX` variables. |
-| `modsecurity-variables` | `crates/modsecurity-variables` | The variables a transaction holds (`REQUEST_METHOD`, `ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, ...): `TransactionVariables` with one field each, declared once in a table (`table.rs`) with their names, as SecLang writes them; a field is a `SingleVariable` or a `MultiVariable`. It does not see the transaction nor the language: the engine finds a variable for a rule's target and for Lua (`src/variables/mod.rs`, `src/lua/lookup.rs`). |
-| `modsecurity-types` | `crates/modsecurity-types` | What the crates above share with the engine: `VariableValue`, `VariableOrigin`, the debug log interface (`DebugSink`, `ms_dbg!`), and the values of the configuration that the language and the crates that act on them both name (`Persistent`, `XmlIntoArgs`). It links no C library. |
+| `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend. It knows keys and values: the engine makes the variables rules see of them (`src/variables/persistent.rs`). |
+| `modsecurity-variables` | `crates/modsecurity-variables` | The variables a transaction holds (`REQUEST_METHOD`, `ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, ...): `TransactionVariables` with one field each, declared once in a table (`table.rs`) with their names, as SecLang writes them; a field is a `SingleVariable` or a `MultiVariable`. Also the variables rules set (`TxVariables`), and what every variable resolves to (`VariableValue`, with its `VariableOrigin`s). It does not see the transaction nor the language: the engine finds a variable for a rule's target and for Lua (`src/variables/mod.rs`, `src/lua/lookup.rs`). |
+| `modsecurity-debug` | `crates/modsecurity-debug` | The debug log as the crates write to it: the `DebugSink` trait and `ms_dbg!`. |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2 (or, without the feature `pcre2`, the Rust crate fancy-regex), libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
 | `modsecurity-nginx` | `connectors/nginx` | The nginx module. It uses the engine's Rust API directly, not the C API. |
@@ -29,13 +29,13 @@ it, `CLAUDE.md`.
 | `nginx-fingerprint` | `connectors/nginx-fingerprint` | An nginx module that gives the fingerprints of `client-fingerprint` as nginx variables, without patches to nginx or OpenSSL. It does not use the engine. |
 | example | `examples/axum` | An axum server behind the tower middleware. |
 
-Dependencies point one way. `native`, `codec` and `types` are at the
+Dependencies point one way. `native`, `codec` and `debug` are at the
 bottom, on nothing, and so are `openapi`, `libinjection` and
-`client-fingerprint`. `transformations`, `body` and `collections` are on
-the first three; `seclang` is on `transformations` (the names of `t:`);
-`operators` is on the first three, `libinjection` and `seclang` (the names
-of the operators); `variables` is on `native`, `types` and `seclang` (the
-names of the variables); the engine is on all of these but `libinjection` and
+`client-fingerprint`. The crates of the stages use those only:
+`transformations` is on `codec`; `body` on the first three; `variables`
+and `collections` on `native`; `seclang` is on `transformations` (the
+names of `t:`); `operators` is on the first three, `libinjection` and
+`seclang` (the names of the operators). The engine is on all of these but `libinjection` and
 `client-fingerprint` (on `openapi` with its `openapi` feature only);
 `capi`, the nginx connector and the axum example are on the engine.
 `nginx-common` is on nothing; the nginx connector is on it, and
@@ -119,7 +119,8 @@ the `ModSecurity` instance and the `Rules`, and holds:
   (`ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, the `MULTIPART_*` flags, ...),
   declared once in the `modsecurity-variables` crate (`table.rs`) with
   the names rules and Lua find them by;
-- `collections`: `TX` and the persistent collections;
+- `tx`: the variables rules set (`TX`);
+- `collections`: its records in the persistent collections;
 - `ctl`: what `ctl:` actions changed for this transaction;
 - `eval`: the state of the rule evaluation (skips, markers, the chain
   being evaluated);
@@ -185,8 +186,10 @@ A variable is what a rule target names. `Variable::evaluate`
   order of the request (`ARGS`, `REQUEST_HEADERS`). `ARGS_NAMES`,
   `ARGS_GET_NAMES` and `ARGS_POST_NAMES` are the keys of `ARGS`, `ARGS_GET`
   and `ARGS_POST`, each with the origin of the name.
-- **Collections:** `TX` and the persistent ones (`IP`, `SESSION`, ...),
-  which `setvar` writes (the `modsecurity-collections` crate).
+- **Set by rules** (`setvar`): `TX`, which goes away with the transaction
+  (`modsecurity-variables`, `tx.rs`), and the persistent collections
+  (`IP`, `SESSION`, ...), which do not (the `modsecurity-collections`
+  crate).
 - **Matches:** `MATCHED_VAR` and the three like it. Each match of the rule
   being evaluated is recorded; the variables are built when they are
   read, and forgotten after the rule (`modsecurity-variables`,

@@ -380,7 +380,7 @@ fn file_names_that_differ_set_a_tx_variable() {
         let t = run(&ms, &rules, &[(b"Content-Type", &ct("0000"))], body.as_bytes(), None);
         assert_eq!(t.vars.multipart_strict_error.value(), b"0", "{disposition}");
         assert_eq!(t.vars.reqbody_error.value(), b"0", "{disposition}");
-        t.collections.tx.get(b"MSC_MULTIPART_FILENAME_MISMATCH").map(<[u8]>::to_vec)
+        t.tx.get(b"MSC_MULTIPART_FILENAME_MISMATCH").map(<[u8]>::to_vec)
     };
     assert_eq!(
         mismatch("form-data; name=\"a\"; filename=\"x.php\"; filename*=utf-8''x.jpg").as_deref(),

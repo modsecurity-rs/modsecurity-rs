@@ -1,11 +1,18 @@
-//! Resolved variable values ([`VariableValue`]).
+//! What a variable resolves to: [`VariableValue`], and where in the
+//! request it was found, [`VariableOrigin`].
 //!
 //! Keys and values are byte strings: they come straight from the HTTP
 //! request.
 
 use std::sync::{Arc, OnceLock};
 
-use crate::variable_origin::VariableOrigin;
+/// Where a value was found in the original request; the logs write it
+/// `v<offset>,<length>`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VariableOrigin {
+    pub offset: usize,
+    pub length: usize,
+}
 
 /// Where a value came from. Almost every value has one origin, which is
 /// kept inline.

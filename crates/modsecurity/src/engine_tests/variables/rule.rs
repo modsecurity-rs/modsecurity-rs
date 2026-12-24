@@ -50,5 +50,5 @@ fn rule_macros_in_the_strings_of_a_rule() {
             (b"action 108".to_vec(), vec![], vec![]),
         ]
     );
-    assert_eq!(t.collections.tx.get(b"rule_id"), Some(&b"108"[..]));
+    assert_eq!(t.tx.get(b"rule_id"), Some(&b"108"[..]));
 }

@@ -1,6 +1,8 @@
 //! The debug log as the code that writes to it sees it: [`DebugSink`], and
-//! the [`ms_dbg`](crate::ms_dbg) macro that formats a message only when
-//! its level is logged.
+//! the [`ms_dbg`] macro that formats a message only when its level is
+//! logged.
+
+#![forbid(unsafe_code)]
 
 /// Something that takes debug log messages: a transaction, or one of the
 /// contexts that stand for it (of an operator, an action, a body

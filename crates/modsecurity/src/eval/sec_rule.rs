@@ -11,8 +11,8 @@ use crate::actions::transformation::Transformation;
 use crate::rule::LogPoint;
 use crate::rule::message::Matched;
 use crate::rule::sec_rule::SecRule;
+use crate::variables::VariableValue;
 use crate::variables::variable::Target;
-use crate::variables::variable_value::VariableValue;
 use modsecurity_codec::chars::{limit_to, to_hex_limited};
 
 /// The kinds of bytes of the value `v`. They are kept with it: hundreds of

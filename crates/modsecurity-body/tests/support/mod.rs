@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use modsecurity_body::multipart::{self, Entries, Flag, Settings, Uploads};
 use modsecurity_codec::chars::to_hex_if_needed;
-use modsecurity_types::DebugSink;
+use modsecurity_debug::DebugSink;
 
 /// The Content-Type of the bodies: the boundary is `XyZ`.
 pub const CONTENT_TYPE: &[u8] = b"multipart/form-data; boundary=XyZ";

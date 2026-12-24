@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io::Write;
 
-use modsecurity_types::{DebugSink, ms_dbg};
+use modsecurity_debug::{DebugSink, ms_dbg};
 
 /// A temporary file with the content of an uploaded file part.
 ///

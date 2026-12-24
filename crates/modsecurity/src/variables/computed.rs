@@ -6,8 +6,8 @@ use crate::instance::{MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEV
 use crate::transaction::Transaction;
 use crate::utils::system::{localtime, now, strftime_local};
 use crate::variables::VariableName;
+use crate::variables::VariableValue;
 use crate::variables::variable::Variable;
-use crate::variables::variable_value::VariableValue;
 
 /// Adds the value of `var`, the computed variable `variable`, to `values`
 /// under the name of `var`.

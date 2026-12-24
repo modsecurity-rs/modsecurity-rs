@@ -8,7 +8,7 @@ use std::ops::Range;
 use crate::transaction::arguments::ArgumentOrigin;
 use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
-use crate::variables::variable_origin::VariableOrigin;
+use crate::variables::VariableOrigin;
 use modsecurity_body::json;
 use modsecurity_body::multipart::{self, Entries, Flag, Uploads};
 
@@ -163,7 +163,7 @@ impl Transaction<'_> {
         let parsed = self.read_request_body(|t, body| multipart::parse(t, settings, &content_type, body));
         self.body.upload_files = parsed.tmp_files;
         if parsed.file_names_differ {
-            self.collections.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
+            self.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
             crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
         }
         let base = self.request_body_offset();

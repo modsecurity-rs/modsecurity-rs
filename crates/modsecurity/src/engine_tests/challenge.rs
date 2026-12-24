@@ -31,7 +31,7 @@ fn request(rules: &Rules, address: &str, cookie: Option<&str>) -> (Option<u16>, 
         t.add_request_header(b"Cookie", format!("msc_pass={cookie}").as_bytes());
     }
     t.process_request_headers();
-    let token = t.collections.tx.get(b"challenge").map(|v| String::from_utf8(v.to_vec()).unwrap());
+    let token = t.tx.get(b"challenge").map(|v| String::from_utf8(v.to_vec()).unwrap());
     (t.intervention().map(|it| it.status), token)
 }
 
@@ -163,7 +163,7 @@ fn challenged(
     }
     t.process_request_headers();
     t.process_request_body();
-    let token = t.collections.tx.get(b"challenge").map(|v| String::from_utf8(v.to_vec()).unwrap());
+    let token = t.tx.get(b"challenge").map(|v| String::from_utf8(v.to_vec()).unwrap());
     let messages = t.rule_messages().len();
     (t.intervention().map(|it| it.status), token, messages)
 }
@@ -264,7 +264,7 @@ fn the_challenge_action_is_for_the_request() {
     t.process_request_body();
     t.process_response_headers(200, "HTTP/1.1");
     assert_eq!(t.intervention().map(|it| it.status), Some(403));
-    assert!(t.collections.tx.get(b"challenge").is_none());
+    assert!(t.tx.get(b"challenge").is_none());
 }
 
 /// A request: its method, headers and cookie `msc_pass`.
@@ -347,7 +347,7 @@ fn at_level(rules: &Rules, offered: bool, cookie: Option<&str>) -> (Option<u16>,
         t.add_request_header(b"Cookie", format!("msc_pass={cookie}").as_bytes());
     }
     t.process_request_headers();
-    let level = t.collections.tx.get(b"challenge_level").map(|v| String::from_utf8(v.to_vec()).unwrap());
+    let level = t.tx.get(b"challenge_level").map(|v| String::from_utf8(v.to_vec()).unwrap());
     let status = t.intervention().map(|it| it.status);
     let lines = lines.lock().unwrap().clone();
     (status, level, lines)

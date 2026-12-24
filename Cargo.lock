@@ -1641,12 +1641,12 @@ dependencies = [
  "modsecurity-body",
  "modsecurity-codec",
  "modsecurity-collections",
+ "modsecurity-debug",
  "modsecurity-native",
  "modsecurity-openapi",
  "modsecurity-operators",
  "modsecurity-seclang",
  "modsecurity-transformations",
- "modsecurity-types",
  "modsecurity-variables",
  "nix",
  "pkcs8",
@@ -1676,8 +1676,8 @@ version = "3.0.19"
 dependencies = [
  "criterion",
  "modsecurity-codec",
+ "modsecurity-debug",
  "modsecurity-native",
- "modsecurity-types",
  "tempfile",
 ]
 
@@ -1703,11 +1703,13 @@ dependencies = [
 name = "modsecurity-collections"
 version = "3.0.19"
 dependencies = [
- "criterion",
  "modsecurity-native",
- "modsecurity-types",
  "redb",
 ]
+
+[[package]]
+name = "modsecurity-debug"
+version = "3.0.19"
 
 [[package]]
 name = "modsecurity-native"
@@ -1761,9 +1763,9 @@ dependencies = [
  "maxminddb",
  "memchr",
  "modsecurity-codec",
+ "modsecurity-debug",
  "modsecurity-native",
  "modsecurity-seclang",
- "modsecurity-types",
  "prefix-trie",
  "rand 0.9.5",
  "serde_json",
@@ -1798,19 +1800,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "modsecurity-types"
-version = "3.0.19"
-dependencies = [
- "criterion",
- "smallvec",
-]
-
-[[package]]
 name = "modsecurity-variables"
 version = "3.0.19"
 dependencies = [
+ "criterion",
  "modsecurity-native",
- "modsecurity-types",
+ "smallvec",
 ]
 
 [[package]]

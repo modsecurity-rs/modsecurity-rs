@@ -4,7 +4,7 @@
 
 use crate::collection::Persistent;
 use crate::transaction::Transaction;
-use crate::variables::variable_value::VariableValue;
+use crate::variables::VariableValue;
 use modsecurity_variables::SingleVariable;
 use modsecurity_variables::table::{self, Multi};
 
@@ -38,7 +38,7 @@ fn single<'t>(t: &'t Transaction<'_>, name: &str) -> Option<&'t SingleVariable> 
 /// one); `None` when there is no such collection.
 fn collection_value(t: &Transaction<'_>, collection: &str, key: &[u8]) -> Option<Option<Vec<u8>>> {
     if collection.eq_ignore_ascii_case("TX") {
-        return Some(t.collections.tx.get(key).map(<[u8]>::to_vec));
+        return Some(t.tx.get(key).map(<[u8]>::to_vec));
     }
     let persistent = Persistent::parse(collection.as_bytes())?;
     Some(t.stored(t.collections.persistent(persistent).get(key)))

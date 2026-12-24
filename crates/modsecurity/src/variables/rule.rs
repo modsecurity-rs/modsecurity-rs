@@ -8,9 +8,9 @@
 use crate::rule::Rule;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
+use crate::variables::VariableOrigin;
+use crate::variables::VariableValue;
 use crate::variables::variable::Selector;
-use crate::variables::variable_origin::VariableOrigin;
-use crate::variables::variable_value::VariableValue;
 
 /// The properties in the order `RULE` lists them.
 const PROPERTIES: [&str; 5] = ["id", "rev", "severity", "logdata", "msg"];

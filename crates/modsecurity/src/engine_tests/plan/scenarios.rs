@@ -65,7 +65,7 @@ pub(super) struct Seen {
 
 fn tx_of(t: &Transaction<'_>) -> Vec<(String, String)> {
     let mut values = Vec::new();
-    t.collections.tx.resolve_names(None, &mut values);
+    t.tx.select(&modsecurity_variables::Selector::All, &mut values);
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     values.iter().map(|v| (text(v.key()), text(v.value()))).collect()
 }

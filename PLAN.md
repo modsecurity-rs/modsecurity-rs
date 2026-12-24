@@ -52,7 +52,7 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   message, the macro strings of 11 actions (`RunTimeString`, which
   resolves engine variables) behind an opaque type the context expands,
   and the engine enums they use (`Phase`, `Persistent`, `AuditEngine`,
-  ...) in `modsecurity-types`. `setvar` and `exec` would stay in the
+  ...) in a crate of their own. `setvar` and `exec` would stay in the
   engine regardless. Most actions are a line or two, so the gain is small
   next to the work: they are one enum and one function of the engine
   (`src/actions/mod.rs`).

@@ -1,6 +1,6 @@
 //! The dependencies between the crates of the workspace, as `cargo
 //! metadata` gives them, are the ones below. The graph is part of the
-//! design: the crates at the bottom (`native`, `codec`, `types`) depend on
+//! design: the crates at the bottom (`native`, `codec`, `debug`) depend on
 //! no other crate of the workspace, the crates that hold rule logic do not
 //! see the engine, the connectors and the C API depend on the engine only
 //! (and the nginx modules on what they share), and the fingerprint module
@@ -19,7 +19,7 @@ use modsecurity_body::json::value::{JsonValue, parse_tree};
 const GRAPH: &[(&str, &[&str])] = &[
     ("modsecurity-native", &[]),
     ("modsecurity-codec", &[]),
-    ("modsecurity-types", &[]),
+    ("modsecurity-debug", &[]),
     ("modsecurity-seclang", &["modsecurity-transformations"]),
     ("modsecurity-openapi", &[]),
     ("libinjection", &[]),
@@ -27,11 +27,11 @@ const GRAPH: &[(&str, &[&str])] = &[
     ("modsecurity-transformations", &["modsecurity-codec"]),
     (
         "modsecurity-operators",
-        &["libinjection", "modsecurity-codec", "modsecurity-native", "modsecurity-seclang", "modsecurity-types"],
+        &["libinjection", "modsecurity-codec", "modsecurity-native", "modsecurity-seclang", "modsecurity-debug"],
     ),
-    ("modsecurity-body", &["modsecurity-codec", "modsecurity-native", "modsecurity-types"]),
-    ("modsecurity-collections", &["modsecurity-native", "modsecurity-types"]),
-    ("modsecurity-variables", &["modsecurity-native", "modsecurity-types"]),
+    ("modsecurity-body", &["modsecurity-codec", "modsecurity-native", "modsecurity-debug"]),
+    ("modsecurity-collections", &["modsecurity-native"]),
+    ("modsecurity-variables", &["modsecurity-native"]),
     (
         "modsecurity",
         &[
@@ -43,7 +43,7 @@ const GRAPH: &[(&str, &[&str])] = &[
             "modsecurity-operators",
             "modsecurity-seclang",
             "modsecurity-transformations",
-            "modsecurity-types",
+            "modsecurity-debug",
             "modsecurity-variables",
         ],
     ),

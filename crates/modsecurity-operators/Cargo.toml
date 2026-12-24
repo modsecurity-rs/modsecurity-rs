@@ -28,7 +28,7 @@ maxmind = ["dep:maxminddb"]
 # The operators of SecLang, by their names.
 modsecurity-seclang = { path = "../modsecurity-seclang" }
 # The debug log interface (DebugSink, ms_dbg).
-modsecurity-types = { path = "../modsecurity-types" }
+modsecurity-debug = { path = "../modsecurity-debug" }
 # PCRE2 (@rx, @verifyCC, ...).
 modsecurity-native = { path = "../modsecurity-native", default-features = false }
 # The hexadecimal digits of a @pm phrase (`|41|`).

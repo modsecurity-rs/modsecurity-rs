@@ -290,14 +290,14 @@ impl Transaction<'_> {
             String::from_utf8_lossy(key),
             String::from_utf8_lossy(value)
         );
-        self.collections.tx.set(key, value);
+        self.tx.set(key, value);
     }
 
     /// The value of `TX:key` so far (keys ignore case), for the connector
     /// to give to the server: nginx's `$modsecurity_tx_<key>`, a score the
     /// rules computed for the access log, for instance.
     pub fn tx_var(&self, key: &[u8]) -> Option<&[u8]> {
-        self.collections.tx.get(key)
+        self.tx.get(key)
     }
 }
 

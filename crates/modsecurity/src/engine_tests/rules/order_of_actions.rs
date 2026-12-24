@@ -66,7 +66,7 @@ fn a_setvar_writes_to_the_record_its_rule_names() {
     {
         assert_eq!(collection.get(b"seen").unwrap().as_deref(), Some(&b"1"[..]));
     }
-    assert!(c.tx.get(b"read").is_some(), "the next rule reads the count");
+    assert!(t.tx.get(b"read").is_some(), "the next rule reads the count");
     for (collection, name) in [
         (&c.persistent(Persistent::Ip), &b"hits"[..]),
         (&c.persistent(Persistent::Session), b"seen"),
@@ -95,8 +95,8 @@ fn a_chain_reads_the_record_its_first_rule_names() {
     t.process_uri(b"/", b"GET", b"1.1");
     t.process_request_headers();
     assert_eq!(t.collections.persistent(Persistent::Ip).key(), b"order-chain");
-    assert!(t.collections.tx.get(b"read").is_some());
-    assert!(t.collections.tx.get(b"matched").is_none());
+    assert!(t.tx.get(b"read").is_some());
+    assert!(t.tx.get(b"matched").is_none());
     assert_eq!(log.text().matches("Collection `ip' initialized").count(), 1, "{}", log.text());
     t.collections.persistent(Persistent::Ip).remove(b"flag").unwrap();
 }

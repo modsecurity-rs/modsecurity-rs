@@ -221,7 +221,7 @@ impl MatchContext<'_, '_, '_> {
         let t = &mut *self.t;
         let off = t.vars.offset;
         t.vars.msc_pcre_error.set_flag(true, off);
-        t.collections.tx.set(b"MSC_PCRE_ERROR", b"1");
+        t.tx.set(b"MSC_PCRE_ERROR", b"1");
         crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
     }
 }
@@ -244,7 +244,7 @@ impl Context for MatchContext<'_, '_, '_> {
     /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
     /// rules that capture ([`Self::captures`]).
     fn set_capture(&mut self, group: usize, value: &[u8]) {
-        self.t.collections.tx.set(group.to_string().as_bytes(), value);
+        self.t.tx.set(group.to_string().as_bytes(), value);
     }
 
     /// Records the position of a match in the input (`o<offset>,<length>`
@@ -290,7 +290,7 @@ impl Context for MatchContext<'_, '_, '_> {
         let off = t.vars.offset;
         if match_limit {
             t.vars.msc_pcre_limits_exceeded.set_flag(true, off);
-            t.collections.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1");
+            t.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1");
             crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_LIMITS_EXCEEDED to 1");
         }
         crate::ms_dbg!(

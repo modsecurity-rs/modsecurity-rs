@@ -22,7 +22,7 @@ fn finalizers_can_reenter_transaction_callbacks() {
     let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     for i in 0..200 {
-        t.collections.tx.set(format!("entry-{i}").as_bytes(), b"value");
+        t.tx.set(format!("entry-{i}").as_bytes(), b"value");
         t.vars.args.set(format!("arg-{i}").as_bytes(), b"value", 0);
     }
     let path = temp_script(
@@ -62,8 +62,8 @@ fn finalizers_can_reenter_transaction_callbacks() {
     );
     let script = Lua::from_script(&path).unwrap();
     assert!(script.run(&mut t, None), "{}", log.text());
-    assert_eq!(t.collections.tx.get(b"finalized"), Some(&b"1000"[..]));
-    assert_eq!(t.collections.tx.get(b"after_error"), Some(&b"still usable"[..]));
+    assert_eq!(t.tx.get(b"finalized"), Some(&b"1000"[..]));
+    assert_eq!(t.tx.get(b"after_error"), Some(&b"still usable"[..]));
     std::fs::remove_file(path).unwrap();
 }
 
@@ -133,22 +133,22 @@ fn setvar_and_getvar() {
     t.collections.persistent_mut(Persistent::Ip).set_key(ip_key.as_bytes().to_vec());
 
     assert!(!loaded("setvar.lua").run(&mut t, None));
-    assert_eq!(t.collections.tx.get(b"lua_set_var"), Some(&b"2"[..]));
+    assert_eq!(t.tx.get(b"lua_set_var"), Some(&b"2"[..]));
     assert_eq!(
         ms.collection(Persistent::Ip).get(format!("{}::app::lua_set_var", ip_key).as_bytes()),
         Ok(Some(b"2".to_vec()))
     );
 
     assert!(loaded("match-set.lua").run(&mut t, None));
-    assert_eq!(t.collections.tx.get(b"test"), Some(&b"whee"[..]));
+    assert_eq!(t.tx.get(b"test"), Some(&b"whee"[..]));
 
-    t.collections.tx.set(b"test", b"FELIPE");
+    t.tx.set(b"test", b"FELIPE");
     assert!(loaded("match-getvar-transformation.lua").run(&mut t, None));
     assert!(log.text().contains("Just fine."));
     assert!(loaded("match-getvar-multi-transformations.lua").run(&mut t, None));
     assert!(log.text().contains("Whee. Working like a charm. That is what we have: FELIPE"));
 
-    t.collections.tx.set(b"test", b"2");
+    t.tx.set(b"test", b"2");
     assert!(loaded("match-getvar.lua").run(&mut t, None));
     assert!(log.text().contains("Number is bigger than one."));
 
@@ -269,7 +269,7 @@ fn rule_macros_in_a_script_rule() {
     let mut t = Transaction::new(&ms, &rules, None);
     t.process_uri(b"/", b"GET", b"1.1");
     t.process_request_headers();
-    assert_eq!(t.collections.tx.get(b"rule_id"), Some(&b"107"[..]));
+    assert_eq!(t.tx.get(b"rule_id"), Some(&b"107"[..]));
 }
 
 /// A `SecRuleScript` is a rule of a chain as a `SecRule` is: after a rule
@@ -292,7 +292,7 @@ fn a_script_in_a_chain() {
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(format!("/?a={a}").as_bytes(), b"GET", b"1.1");
         t.process_request_headers();
-        (t.intervention().map(|it| it.status), t.collections.tx.get(b"ran").is_some())
+        (t.intervention().map(|it| it.status), t.tx.get(b"ran").is_some())
     };
     let after = format!(
         "SecRule ARGS:a \"@streq x\" \"id:1,phase:1,deny,status:403,chain\"\nSecRuleScript {script} \"t:none\"\n"
@@ -331,7 +331,7 @@ fn the_setvars_of_a_script_run_when_it_matches() {
         let mut t = Transaction::new(&ms, &rules, None);
         t.process_uri(b"/", b"GET", b"1.1");
         t.process_request_headers();
-        t.collections.tx.get(b"score").map(<[u8]>::to_vec)
+        t.tx.get(b"score").map(<[u8]>::to_vec)
     };
     assert_eq!(set("match", "'matched'"), Some(b"5".to_vec()));
     assert_eq!(set("nil", "nil"), None);
@@ -345,7 +345,7 @@ fn transformation_names() {
     let (rules, log) = rules_with_log();
     let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
-    t.collections.tx.set(b"v", b"aB");
+    t.tx.set(b"v", b"aB");
     let path = temp_script(
         "transformation-names.lua",
         r#"
@@ -358,9 +358,9 @@ fn transformation_names() {
         "#,
     );
     Lua::from_script(&path).unwrap().run(&mut t, None);
-    assert_eq!(t.collections.tx.get(b"upper"), Some(&b"AB"[..]));
-    assert_eq!(t.collections.tx.get(b"longer"), Some(&b"aB"[..]));
-    assert_eq!(t.collections.tx.get(b"list"), Some(&b"ab"[..]));
+    assert_eq!(t.tx.get(b"upper"), Some(&b"AB"[..]));
+    assert_eq!(t.tx.get(b"longer"), Some(&b"aB"[..]));
+    assert_eq!(t.tx.get(b"list"), Some(&b"ab"[..]));
     let log = log.text();
     assert!(log.contains("[2] Lua: m.getvar(): unknown transformation: uppercaseX.\n"), "{log}");
     assert!(log.contains("[2] Lua: m.getvar(): unknown transformation: nosuch.\n"), "{log}");
@@ -375,7 +375,7 @@ fn none_resets_and_getvars_transforms() {
     let (rules, log) = rules_with_log();
     let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
-    t.collections.tx.set(b"v", b" aB ");
+    t.tx.set(b"v", b" aB ");
     t.vars.args.set(b"one", b" aB ", 0);
     t.vars.args.set(b"two", b"Cd", 0);
     let path = temp_script(
@@ -403,7 +403,7 @@ fn none_resets_and_getvars_transforms() {
         "#,
     );
     Lua::from_script(&path).unwrap().run(&mut t, None);
-    let tx = |name: &[u8]| t.collections.tx.get(name).map(|v| String::from_utf8_lossy(v).into_owned());
+    let tx = |name: &[u8]| t.tx.get(name).map(|v| String::from_utf8_lossy(v).into_owned());
     assert_eq!(tx(b"reset").as_deref(), Some("aB"));
     assert_eq!(tx(b"reset_any_case").as_deref(), Some("aB"));
     assert_eq!(tx(b"last_none").as_deref(), Some(" aB "));

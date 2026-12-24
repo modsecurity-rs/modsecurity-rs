@@ -5,7 +5,7 @@
 
 use std::cell::OnceCell;
 
-use modsecurity_types::{VariableOrigin, VariableValue};
+use crate::{VariableOrigin, VariableValue};
 
 #[derive(Debug, Clone)]
 pub struct SingleVariable {

@@ -120,7 +120,7 @@ impl Matches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use modsecurity_types::{VariableOrigin, VariableValue};
+    use crate::{VariableOrigin, VariableValue};
 
     fn single(v: &SingleVariable) -> VariableValue {
         let mut values = Vec::new();

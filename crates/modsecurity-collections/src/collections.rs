@@ -1,16 +1,11 @@
-//! The collections of a transaction: its `TX` variables, and its record in
-//! each persistent collection.
+//! The record of a transaction in each persistent collection.
 
-use crate::tx::TxVariables;
 use crate::{Collection, Persistent, StorageError, compartment_key};
-use modsecurity_native::regex::Regex;
-use modsecurity_types::variable_value::VariableValue;
 use std::time::Duration;
 
 /// The record of a transaction in a persistent collection: the storage, which
 /// the engine owns, and what the keys of the record start with there.
 pub struct CollectionBinding<'a> {
-    collection: Persistent,
     storage: &'a dyn Collection,
     /// `SecCollectionTimeout`: what the transaction writes is gone when it
     /// has not been written again for this long.
@@ -34,7 +29,7 @@ impl CollectionBinding<'_> {
     }
 
     /// The key of `name` in the storage.
-    fn key_of(&self, name: &[u8]) -> Vec<u8> {
+    pub fn key_of(&self, name: &[u8]) -> Vec<u8> {
         compartment_key(name, &self.key, self.app)
     }
 
@@ -42,12 +37,6 @@ impl CollectionBinding<'_> {
     /// (what [`Self::key_of`] made it of).
     pub fn name_of<'k>(&self, key: &'k [u8]) -> &'k [u8] {
         &key[self.key.len() + self.app.len() + 2 * b"::".len()..]
-    }
-
-    /// The variable a rule sees for `value`: its key is the one in the
-    /// storage.
-    fn variable(&self, key: &[u8], value: &[u8]) -> VariableValue {
-        VariableValue::with_collection(self.collection.name().as_bytes(), key, value)
     }
 
     pub fn get(&self, name: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
@@ -76,52 +65,36 @@ impl CollectionBinding<'_> {
         self.storage.set_expiry(&self.key_of(name), seconds, self.timeout)
     }
 
-    /// Appends the value of `name` to `out`.
-    pub fn resolve(&self, name: &[u8], out: &mut Vec<VariableValue>) -> Result<(), StorageError> {
-        let key = self.key_of(name);
-        out.extend(self.storage.get(&key)?.map(|value| self.variable(&key, &value)));
-        Ok(())
-    }
-
-    /// Appends the variables of the record whose name matches `regex` (all of
-    /// them without one) to `out`, in the order of their names.
-    pub fn resolve_names(&self, regex: Option<&Regex>, out: &mut Vec<VariableValue>) -> Result<(), StorageError> {
-        self.storage.walk(&self.key_of(b""), &mut |key, value| {
-            if regex.is_none_or(|r| r.is_match(self.name_of(key))) {
-                out.push(self.variable(key, value));
-            }
-        })
+    /// Calls `visit(key, value)` for the values of the record, in the order
+    /// of their names ([`Self::name_of`] the key in the storage). `visit`
+    /// must not use the collection.
+    pub fn walk(&self, visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
+        self.storage.walk(&self.key_of(b""), visit)
     }
 }
 
-/// The collections of a transaction.
-pub struct Collections<'a> {
-    pub tx: TxVariables,
-    /// By [`Persistent`].
-    persistent: [CollectionBinding<'a>; Persistent::ALL.len()],
-}
+/// The records of a transaction, by [`Persistent`].
+pub struct Collections<'a>([CollectionBinding<'a>; Persistent::ALL.len()]);
 
 impl<'a> Collections<'a> {
-    /// The collections of a transaction of the application `app`; `storage`
-    /// gives the storage of each persistent one, and `timeout` is the one of
-    /// what it writes there (see [`Collection`]).
+    /// The records of a transaction of the application `app`; `storage` gives
+    /// the storage of each collection, and `timeout` is the one of what the
+    /// transaction writes there (see [`Collection`]).
     pub fn new(storage: impl Fn(Persistent) -> &'a dyn Collection, app: &'a [u8], timeout: Option<Duration>) -> Self {
-        let persistent = Persistent::ALL.map(|collection| CollectionBinding {
-            collection,
+        Self(Persistent::ALL.map(|collection| CollectionBinding {
             storage: storage(collection),
             timeout,
             app,
             key: Vec::new(),
-        });
-        Self { tx: TxVariables::default(), persistent }
+        }))
     }
 
     pub fn persistent(&self, collection: Persistent) -> &CollectionBinding<'a> {
-        &self.persistent[collection as usize]
+        &self.0[collection as usize]
     }
 
     pub fn persistent_mut(&mut self, collection: Persistent) -> &mut CollectionBinding<'a> {
-        &mut self.persistent[collection as usize]
+        &mut self.0[collection as usize]
     }
 }
 
@@ -177,10 +150,10 @@ mod tests {
         }
     }
 
-    /// What a rule reads of a record: the values of the record and the
-    /// application, by the name (in any case), an expression, or all.
+    /// A transaction reads the values of its record and its application
+    /// only: one by its name (in any case), or all of them.
     #[test]
-    fn a_record_is_read_by_name_or_expression() {
+    fn a_record_is_read_by_name_or_whole() {
         let storage = InMemoryPerProcess::default();
         let of = |app: &'static [u8], record: &[u8]| {
             let mut collections = Collections::new(|_| &storage, app, None);
@@ -194,27 +167,14 @@ mod tests {
             other_record.persistent(Persistent::Ip).set(name.as_bytes(), b"other").unwrap();
             other_app.persistent(Persistent::Ip).set(name.as_bytes(), b"other").unwrap();
         }
-        let text = |out: Vec<VariableValue>| {
-            let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-            out.iter().map(|v| (text(v.key_with_collection()), text(v.value()))).collect::<Vec<_>>()
-        };
-        let one = |name: &[u8]| {
-            let mut out = Vec::new();
-            ip.resolve(name, &mut out).unwrap();
-            text(out)
-        };
-        let several = |regex: Option<&str>| {
-            let mut out = Vec::new();
-            ip.resolve_names(regex.map(|r| Regex::new(r).unwrap()).as_ref(), &mut out).unwrap();
-            text(out)
-        };
-        let shown = |name: &str, value: &str| (format!("IP:1.1.1.1::app::{name}"), value.to_string());
+        let entry = |name: &str, value: &str| (format!("1.1.1.1::app::{name}").into_bytes(), value.as_bytes().to_vec());
 
-        assert_eq!(one(b"SCORE"), [shown("score", "1")]);
-        assert_eq!(one(b"scor"), []);
-        assert_eq!(several(None), [shown("hits", "3"), shown("scan", "2"), shown("score", "1")]);
-        assert_eq!(several(Some("^s")), [shown("scan", "2"), shown("score", "1")]);
-        assert_eq!(several(Some("^1")), [], "the name alone");
+        assert_eq!(ip.key_of(b"SCORE"), b"1.1.1.1::app::score");
+        assert_eq!(ip.get(b"SCORE").unwrap().as_deref(), Some(&b"1"[..]));
+        assert_eq!(ip.get(b"scor").unwrap(), None);
+        let mut all = Vec::new();
+        ip.walk(&mut |key, value| all.push((key.to_vec(), value.to_vec()))).unwrap();
+        assert_eq!(all, [entry("hits", "3"), entry("scan", "2"), entry("score", "1")]);
         assert_eq!(ip.name_of(b"1.1.1.1::app::a::b"), b"a::b");
     }
 }

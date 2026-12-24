@@ -2,14 +2,14 @@
 //! an argument, copies it for each rule that looks at it, and rarely
 //! changes it. Values of 16 bytes (most) and of 4 KB.
 //!
-//! `cargo bench -p modsecurity-types --bench variable_value [-- <filter>]`; to compare a change:
+//! `cargo bench -p modsecurity-variables --bench value [-- <filter>]`; to compare a change:
 //! `-- --save-baseline before`, then `-- --baseline before`.
 
 use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use modsecurity_types::{VariableOrigin, VariableValue};
+use modsecurity_variables::{VariableOrigin, VariableValue};
 
 fn make(value: &[u8]) -> VariableValue {
     let mut v = VariableValue::with_collection(b"REQUEST_HEADERS", b"User-Agent", value);

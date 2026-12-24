@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use super::Transaction;
 use crate::rules_set::Rules;
-use crate::variables::variable_origin::VariableOrigin;
+use crate::variables::VariableOrigin;
 use modsecurity_codec::chars::ssplit_pair;
 use modsecurity_codec::url::decode_form;
 
@@ -142,7 +142,7 @@ mod tests {
     use crate::instance::ModSecurity;
     use crate::test_support::{log, rules as new_rules};
     use crate::transaction::Transaction;
-    use crate::variables::variable_origin::VariableOrigin;
+    use crate::variables::VariableOrigin;
 
     #[test]
     fn form_decoding_preserves_bytes_offsets_and_limit_logging() {

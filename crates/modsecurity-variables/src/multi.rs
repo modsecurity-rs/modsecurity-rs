@@ -13,7 +13,7 @@
 //! most rules do anyway.
 
 use crate::Selector;
-use modsecurity_types::{VariableOrigin, VariableValue};
+use crate::{VariableOrigin, VariableValue};
 
 /// An entry: the value and, for a variable with [`Names`] (`ARGS`,
 /// `ARGS_GET`, `ARGS_POST`), its key as a value of the names variable,

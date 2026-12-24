@@ -2,30 +2,20 @@
 name = "modsecurity-collections"
 version.workspace = true
 edition.workspace = true
-description = "The ModSecurity collections: the persistent ones (IP, SESSION, USER, GLOBAL, RESOURCE) with their in-memory, LMDB and redb backends, and a transaction's TX variables"
+description = "The persistent collections of ModSecurity (IP, SESSION, USER, GLOBAL, RESOURCE) and their storages: in memory, LMDB and redb"
 license.workspace = true
 publish = false
 
 [features]
 # The LMDB backend (the engine's feature of the same name).
-lmdb = ["modsecurity-native/lmdb"]
+lmdb = ["dep:modsecurity-native", "modsecurity-native/lmdb"]
 # The redb backend (the engine's feature of the same name).
 redb = ["dep:redb"]
 
 [dependencies]
-# VariableValue and the key exclusions the collections resolve with.
-modsecurity-types = { path = "../modsecurity-types" }
-# PCRE2 (regex lookups and the key exclusions `!ARGS:/regex/`) and LMDB.
-modsecurity-native = { path = "../modsecurity-native", default-features = false }
+# LMDB.
+modsecurity-native = { path = "../modsecurity-native", default-features = false, optional = true }
 # A pure Rust store whose files several processes can open at once
 # (multi-writer mode, redb 4.5 and later): the shared collections without
 # LMDB's C code.
 redb = { version = "5", optional = true }
-
-[dev-dependencies]
-# benches/tx.rs (already used by the benches of the other crates).
-criterion = "0.8"
-
-[[bench]]
-name = "tx"
-harness = false

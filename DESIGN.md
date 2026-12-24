@@ -34,7 +34,7 @@ every crate that needed one helper got all of it.
 **A stage's crate does not know the other stages; the engine binds them.**
 The crates of the stages (the language, the body processors, the
 variables, the collections, the operators, the transformations) depend
-only on the crates of common utilities (`native`, `codec`). What connects
+only on the crates of common utilities (`native`, `codec`, `debug`). What connects
 two stages (which variable a SecLang name is, which operator, which
 setting a body processor gets) is the engine's, which depends on all of
 them. `modsecurity-variables` names its variables with strings, as
@@ -249,13 +249,20 @@ vector in request order. The in-memory persistent collections are a
 `BTreeMap` with exact keys (case is `compartment_key`'s rule), swept when
 an insert doubles what the last sweep left.
 
-**`TX` and a persistent collection are read alike and owned
-differently.** `TxVariables` and `CollectionBinding` have the same `get`,
-`resolve` and `resolve_names`. They stay two types: `TX` belongs to one
-transaction, takes no lock, cannot fail and lends its values, while a
-persistent collection is a shared storage that may fail and gives copies.
-The storage (`Collection`) knows keys and values only; names, regular
-expressions and the variables a rule sees are the binding's.
+**`TX` is a variable; a persistent collection is a storage.** Rules read
+both alike, but `TX` belongs to one transaction, takes no lock, cannot
+fail and lends its values, so `TxVariables` is with the transaction's
+other variables (`modsecurity-variables`) and holds them ready to be
+matched. A persistent collection is shared, may fail and gives copies:
+`modsecurity-collections` knows keys and values only, and what a rule
+selects of a record and how it sees it is the engine's
+(`src/variables/persistent.rs`).
+
+**No crate for shared types.** `modsecurity-types` had whatever two
+crates both named (the values of variables, settings of the parser, the
+debug log), so it tied together crates that had nothing else in common.
+A type belongs to the crate of its stage; when two stages name the same
+thing, each has its own and the engine converts.
 
 **An exclusion is applied in one place.** `!ARGS:id` is honoured by
 `Target::evaluate`, on the values the variable gave, whether the rule, a

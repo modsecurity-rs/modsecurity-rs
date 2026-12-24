@@ -361,8 +361,8 @@ fn run_challenge(level: Option<Level>, t: &mut Transaction<'_>, rule: &Rule, rm:
     match challenge::challenge(t, level) {
         Challenged::Passed => not_logged(rm),
         Challenged::Page(token, level) => {
-            t.collections.tx.set(b"challenge", token.as_bytes());
-            t.collections.tx.set(b"challenge_level", level.name().as_bytes());
+            t.tx.set(b"challenge", token.as_bytes());
+            t.tx.set(b"challenge_level", level.name().as_bytes());
             disrupt(t, rm, 403, None);
         }
         Challenged::Denied => deny(t, rm),

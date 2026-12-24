@@ -1,12 +1,12 @@
-//! The `TX` variables. They belong to one transaction (see the crate for how
-//! they differ from the persistent collections). Names compare without case.
+//! The `TX` variables, which rules set. They belong to one transaction and
+//! go away with it: reading them takes no lock, cannot fail, and lends the
+//! values. Names compare without case.
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
-use modsecurity_native::regex::Regex;
-use modsecurity_types::variable_value::VariableValue;
+use crate::{Selector, VariableValue};
 
 /// The variables, by their name in lower case.
 #[derive(Default)]
@@ -70,17 +70,19 @@ impl TxVariables {
         self.0.remove(&*lowercased(key));
     }
 
-    /// Appends the value of `key` to `out`. It has the spelling asked for
-    /// ([`Self::resolve_names`] gives the stored one).
-    pub fn resolve(&self, key: &[u8], out: &mut Vec<VariableValue>) {
-        out.extend(self.find(key).map(|variable| variable.spelled(key)));
-    }
-
-    /// Appends the variables whose name matches `regex` (all of them
-    /// without one) to `out`, in the order of their names.
-    pub fn resolve_names(&self, regex: Option<&Regex>, out: &mut Vec<VariableValue>) {
-        let selected = |v: &&VariableValue| regex.is_none_or(|r| r.is_match(v.key()));
-        out.extend(self.0.values().map(|v| &v.stored).filter(selected).cloned());
+    /// Appends what `selector` selects to `values`: the variable of a key,
+    /// spelled as the key is; or every variable, or those whose name matches
+    /// the expression, in the order of their names and spelled as stored.
+    pub fn select(&self, selector: &Selector, values: &mut Vec<VariableValue>) {
+        let stored = self.0.values().map(|variable| &variable.stored);
+        match selector {
+            Selector::All => values.extend(stored.cloned()),
+            Selector::Key(key) => {
+                let key = key.as_bytes();
+                values.extend(self.find(key).map(|variable| variable.spelled(key)));
+            }
+            Selector::Regex(regex) => values.extend(stored.filter(|v| regex.is_match(v.key())).cloned()),
+        }
     }
 }
 
@@ -97,7 +99,7 @@ mod tests {
         tx.set(b"name", b"");
         assert_eq!(tx.get(b"NAME"), Some(&b""[..]));
         let mut out = Vec::new();
-        tx.resolve_names(None, &mut out);
+        tx.select(&Selector::All, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].key_with_collection(), b"TX:Name");
         tx.remove(b"nAmE");
@@ -113,7 +115,7 @@ mod tests {
         let mut tx = TxVariables::default();
         let read = |tx: &TxVariables, key: &[u8]| {
             let mut out = Vec::new();
-            tx.resolve(key, &mut out);
+            tx.select(&Selector::Key(String::from_utf8(key.to_vec()).unwrap()), &mut out);
             out.iter().map(|v| [v.key_with_collection(), b"=", v.value()].concat()).collect::<Vec<_>>()
         };
         for value in [&b"1"[..], b"2"] {
@@ -140,11 +142,11 @@ mod tests {
             out.iter().map(|v| String::from_utf8_lossy(v.key_with_collection()).into_owned()).collect::<Vec<_>>()
         };
         let mut all = Vec::new();
-        tx.resolve_names(None, &mut all);
+        tx.select(&Selector::All, &mut all);
         assert_eq!(names(all), ["TX:0", "TX:alpha", "TX:Beta", "TX:score"]);
         assert_eq!(tx.get(b"Score"), Some(&b"SCORE"[..]));
         let mut some = Vec::new();
-        tx.resolve_names(Some(&Regex::new("(?i)^[ab]").unwrap()), &mut some);
+        tx.select(&Selector::regex("^[ab]").unwrap(), &mut some);
         assert_eq!(names(some), ["TX:alpha", "TX:Beta"]);
     }
 }

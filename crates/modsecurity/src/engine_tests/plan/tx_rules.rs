@@ -96,5 +96,5 @@ fn a_phase_that_starts_with_an_intervention() {
     t.process_response_headers(200, "HTTP/1.1");
     assert_eq!(t.intervention(), None);
     assert_eq!(t.outcome.intervention.status(), Some(404));
-    assert_eq!(t.collections.tx.get(b"a"), Some(&b"1"[..]));
+    assert_eq!(t.tx.get(b"a"), Some(&b"1"[..]));
 }

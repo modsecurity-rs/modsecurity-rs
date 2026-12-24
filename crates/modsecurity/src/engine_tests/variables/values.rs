@@ -7,8 +7,8 @@ use crate::rule::{Rule, RuleKind};
 use crate::rules_set::RulesBuilder;
 use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
+use crate::variables::VariableValue;
 use crate::variables::variable::Variable;
-use crate::variables::variable_value::VariableValue;
 use crate::variables::*;
 
 fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, String)> {
@@ -117,6 +117,18 @@ fn persistent_collections_are_compartmentalised() {
         ms.collection(Persistent::Ip).get(format!("{}::app::key1", ip_key).as_bytes()),
         Ok(Some(b"v1".to_vec()))
     );
+
+    // A rule sees that key; an expression selects by the name alone, and the
+    // values come in the order of their names.
+    let ip = Collection::from_name("IP").unwrap();
+    for (name, value) in [(&b"Score"[..], &b"1"[..]), (b"scan", b"2")] {
+        set_var::store(ip, &mut t, name, value);
+    }
+    let seen = |name: &str, value: &str| (format!("IP:{ip_key}::app::{name}"), value.to_string());
+    assert_eq!(eval(&var("IP", sel_key("SCORE")), &t, None), [seen("score", "1")]);
+    assert_eq!(eval(&var("IP", sel_re("^s")), &t, None), [seen("scan", "2"), seen("score", "1")]);
+    assert_eq!(eval(&var("IP", sel_re("^ip-")), &t, None), []);
+    assert_eq!(eval(&var("IP", sel_none()), &t, None), [seen("key1", "v1"), seen("scan", "2"), seen("score", "1")]);
 
     // IP del uses the same compartments.
     set_var::remove(Collection::from_name("IP").unwrap(), &mut t, b"key1");

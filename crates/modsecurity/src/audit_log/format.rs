@@ -7,7 +7,7 @@ use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::json_writer::JsonGen;
 use crate::utils::system::{iso8601_utc, strftime_local};
-use crate::variables::variable_value::VariableValue;
+use crate::variables::VariableValue;
 use modsecurity_codec::chars::to_hex_if_needed;
 
 /// The length of the boundary of an entry.

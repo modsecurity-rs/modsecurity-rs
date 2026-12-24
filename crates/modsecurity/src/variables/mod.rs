@@ -9,16 +9,15 @@
 
 pub(crate) mod computed;
 pub mod env;
+mod persistent;
 pub mod rule;
 pub mod variable;
 pub mod xml;
 
-/// The resolved values and their origin (the `modsecurity-types` crate).
-pub(crate) use modsecurity_types::{variable_origin, variable_value};
-
 use crate::collection::Persistent;
 pub use modsecurity_seclang::{Selector, VariableName};
 use modsecurity_variables::table;
+pub(crate) use modsecurity_variables::{VariableOrigin, VariableValue};
 use variable::{Source, Variable};
 
 /// The variable `name` of the transaction, and which of its values

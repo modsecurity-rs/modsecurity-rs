@@ -58,5 +58,5 @@ fn status(conf: &str, uri: &str) -> Option<u16> {
 
 /// The value of `TX:key`.
 fn tx(t: &Transaction<'_>, key: &str) -> Option<String> {
-    t.collections.tx.get(key.as_bytes()).map(|value| String::from_utf8_lossy(value).into_owned())
+    t.tx.get(key.as_bytes()).map(|value| String::from_utf8_lossy(value).into_owned())
 }

@@ -19,7 +19,7 @@
 //! libxml2 itself is behind the safe API of `modsecurity_native::libxml2`.
 //! Without the `libxml2` feature every XML body is an error.
 
-use modsecurity_types::DebugSink;
+use modsecurity_debug::DebugSink;
 
 #[cfg(not(feature = "libxml2"))]
 mod disabled;

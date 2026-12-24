@@ -7,8 +7,7 @@
 use crate::collection::Persistent;
 use crate::rule::Rule;
 use crate::transaction::{Transaction, TransactionVariables};
-use crate::variables::variable_value::VariableValue;
-use crate::variables::{VariableName, computed, env, rule, xml};
+use crate::variables::{VariableName, VariableValue, computed, env, persistent, rule, xml};
 use modsecurity_native::regex::Regex;
 pub(crate) use modsecurity_variables::Selector;
 use modsecurity_variables::{MultiVariable, SingleVariable};
@@ -110,22 +109,8 @@ impl Variable {
             Source::Single(get) => get(&t.vars).evaluate_into(values),
             Source::Multi(get, selector) => get(&t.vars).select(selector, values),
             Source::Names(get, selector) => get(&t.vars).names().select(selector, values),
-            Source::Tx(selector) => {
-                let tx = &t.collections.tx;
-                match selector {
-                    Selector::All => tx.resolve_names(None, values),
-                    Selector::Key(key) => tx.resolve(key.as_bytes(), values),
-                    Selector::Regex(regex) => tx.resolve_names(Some(regex), values),
-                }
-            }
-            Source::Persistent(collection, selector) => {
-                let record = t.collections.persistent(*collection);
-                t.stored(match selector {
-                    Selector::All => record.resolve_names(None, values),
-                    Selector::Key(key) => record.resolve(key.as_bytes(), values),
-                    Selector::Regex(regex) => record.resolve_names(Some(regex), values),
-                })
-            }
+            Source::Tx(selector) => t.tx.select(selector, values),
+            Source::Persistent(collection, selector) => t.stored(persistent::select(t, *collection, selector, values)),
             Source::Rule(selector) => rule::evaluate(selector, t, rule, values),
             Source::Env => env::evaluate(self, t, values),
             // The key is the variable's (empty) name.

@@ -70,12 +70,11 @@ rand = "0.9"
 # Local time and strftime-style formatting (audit log timestamps and
 # directories, TIME* variables); replaces libc localtime_r/strftime.
 jiff = "0.2"
-# VariableValue, VariableOrigin and the key exclusions, shared with the
-# collections.
-modsecurity-types = { path = "../modsecurity-types" }
-# The persistent collections and their backends, and the TX variables.
+# The debug log interface (DebugSink, ms_dbg).
+modsecurity-debug = { path = "../modsecurity-debug" }
+# The persistent collections and their backends.
 modsecurity-collections = { path = "../modsecurity-collections" }
-# The variables a transaction holds (REQUEST_METHOD, ARGS, ...).
+# The variables a transaction holds (REQUEST_METHOD, ARGS, TX, ...).
 modsecurity-variables = { path = "../modsecurity-variables" }
 # The request body processors (multipart, JSON, XML).
 modsecurity-body = { path = "../modsecurity-body" }

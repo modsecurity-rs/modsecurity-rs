@@ -1,15 +1,11 @@
-//! The collections of a transaction: `TX` and the persistent ones (`IP`,
-//! `SESSION`, ...).
+//! The persistent collections (`IP`, `SESSION`, ...).
 //!
-//! Rules read both in the same way: [`TxVariables`](tx::TxVariables) and
-//! [`CollectionBinding`](collections::CollectionBinding) have the same
-//! `get`, `resolve` and `resolve_names`. They are two types because of who
-//! owns the values. `TX` belongs to one transaction and goes away with it:
-//! it takes no lock, cannot fail, and lends its values. A persistent
-//! collection is shared by every transaction, thread and, in a file,
-//! process: it is a storage (a [`Collection`], with its own locks, which
-//! may fail and gives copies) of which a transaction uses one record, and
-//! its values expire.
+//! A persistent collection is shared by every transaction, thread and, in a
+//! file, process: it is a storage (a [`Collection`], with its own locks,
+//! which may fail and gives copies) of which a transaction uses one record
+//! ([`CollectionBinding`](collections::CollectionBinding)), and its values
+//! expire. This crate knows keys and values; which of them a rule selects,
+//! and how it sees them, is the engine's.
 
 // LMDB is called through the `modsecurity-native` crate.
 #![forbid(unsafe_code)]
@@ -17,7 +13,6 @@
 pub mod backend;
 pub mod collections;
 mod persistent;
-pub mod tx;
 
 pub use persistent::Persistent;
 

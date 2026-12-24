@@ -6,8 +6,8 @@
 
 use crate::rule::Rule;
 use crate::transaction::Transaction;
+use crate::variables::VariableValue;
 use crate::variables::variable::Variable;
-use crate::variables::variable_value::VariableValue;
 
 /// `XML:/xpath`: the content of the nodes the expression (the variable's
 /// name) selects.

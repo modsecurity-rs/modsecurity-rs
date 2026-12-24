@@ -12,9 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use modsecurity_debug::DebugSink;
 use modsecurity_native::{libxml2::Document, regex::MatchError};
 use modsecurity_operators::{Context, Param, ResourceLookup, Resources, geo_lookup::GeoDb, instantiate};
-use modsecurity_types::DebugSink;
 
 /// A transaction that keeps nothing.
 struct Nothing;

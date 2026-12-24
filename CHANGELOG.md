@@ -228,7 +228,14 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
-- 2026-12-24: `modsecurity-types` has no `config` module: the persistent
+- 2026-12-24: `modsecurity-types` is gone. `VariableValue` and
+  `VariableOrigin` are in `modsecurity-variables`, as is `TxVariables`
+  (from `modsecurity-collections`; `select(&Selector, ..)` in place of
+  `resolve` and `resolve_names`); `DebugSink` and `ms_dbg!` are the crate
+  `modsecurity-debug`. `modsecurity-collections` gives stored keys and
+  values: `CollectionBinding::key_of`, `get` and `walk` in place of
+  `resolve` and `resolve_names`, and `Collections` has no `tx`.
+- 2026-12-24: the values of `modsecurity_types::config`: the persistent
   collections are `modsecurity_seclang::values::Persistent` (as rules name
   them) and `modsecurity_collections::Persistent` (the storages),
   `SecParseXmlIntoArgs` is `modsecurity_seclang::values::XmlIntoArgs`, and

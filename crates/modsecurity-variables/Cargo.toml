@@ -7,7 +7,20 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# VariableValue and VariableOrigin.
-modsecurity-types = { path = "../modsecurity-types" }
+# A value's origins: almost every value has one, kept inline instead of in
+# an allocation of its own.
+smallvec = "1.13"
 # PCRE2: the regular expression of a `COLLECTION:/regex/` selector.
 modsecurity-native = { path = "../modsecurity-native", default-features = false }
+
+[dev-dependencies]
+# benches/ (already used by the benches of the other crates).
+criterion = "0.8"
+
+[[bench]]
+name = "tx"
+harness = false
+
+[[bench]]
+name = "value"
+harness = false

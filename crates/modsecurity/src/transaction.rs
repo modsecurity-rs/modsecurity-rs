@@ -10,9 +10,10 @@
 //!
 //! - `http` ([`HttpData`]): the request and response as the connector
 //!   reported them (addresses, URI, bodies, status);
-//! - `vars` ([`TransactionVariables`], of the `modsecurity-variables` crate), `collections` and
-//!   `variable_envs`: the variables rules inspect (`ARGS` is
-//!   `t.vars.args`);
+//! - `vars` ([`TransactionVariables`]) and `tx` ([`TxVariables`]), of the
+//!   `modsecurity-variables` crate, `collections` (its records in the
+//!   persistent ones) and `variable_envs`: the variables rules inspect
+//!   (`ARGS` is `t.vars.args`);
 //! - `body` ([`BodyProcessing`]): the request body processors' state;
 //! - `ctl` ([`CtlOverrides`]): the settings rules changed with `ctl:`;
 //! - `eval` ([`EvalState`], see `crate::eval`): where rule evaluation is (skips, the
@@ -51,6 +52,7 @@ use modsecurity_body::multipart::TmpFile;
 use modsecurity_body::xml::Xml;
 use modsecurity_seclang::values::Phase;
 pub use modsecurity_variables::TransactionVariables;
+use modsecurity_variables::TxVariables;
 use sha2::{Digest, Sha256};
 
 pub(crate) use modsecurity_seclang::values::BodyProcessor;
@@ -166,6 +168,9 @@ pub struct Transaction<'a> {
     pub(crate) created: std::time::Instant,
     pub(crate) http: HttpData,
     pub(crate) vars: TransactionVariables,
+    /// The variables rules set (`TX`).
+    pub(crate) tx: TxVariables,
+    /// Its records in the persistent collections.
     pub(crate) collections: Collections<'a>,
     /// Environment variables set by `setenv`.
     pub(crate) variable_envs: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -250,6 +255,7 @@ impl<'a> Transaction<'a> {
             created: std::time::Instant::now(),
             http: HttpData { http_code_returned: 200, ..Default::default() },
             vars: TransactionVariables::new(),
+            tx: TxVariables::default(),
             collections: Collections::new(
                 |collection| ms.collection(collection),
                 rules.properties.web_app_id(),

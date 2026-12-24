@@ -11,7 +11,7 @@ mod sec_rule;
 use std::sync::Arc;
 
 use crate::rule::Rule;
-use crate::variables::variable_value::VariableValue;
+use crate::variables::VariableValue;
 use modsecurity_transformations::Buffers;
 
 /// Where rule evaluation is: skips, markers, `allow`, the chain being

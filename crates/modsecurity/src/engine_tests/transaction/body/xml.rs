@@ -10,7 +10,7 @@ use crate::test_support::variable;
 use crate::test_support::{log, rules as new_rules};
 use crate::transaction::{BodyProcessor, Transaction};
 use crate::variables::Selector;
-use crate::variables::variable_value::VariableValue;
+use crate::variables::VariableValue;
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/");
 

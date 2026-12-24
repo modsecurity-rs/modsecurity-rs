@@ -64,7 +64,7 @@ pub(crate) fn persistent(collection: syntax::Persistent) -> Persistent {
 /// Sets `key` of `collection` to `value`.
 pub(crate) fn store(collection: Collection, t: &mut Transaction<'_>, key: &[u8], value: &[u8]) {
     match collection {
-        Collection::Tx => t.collections.tx.set(key, value),
+        Collection::Tx => t.tx.set(key, value),
         Collection::Persistent(collection) => {
             t.stored(t.collections.persistent(collection).set(key, value));
         }
@@ -74,7 +74,7 @@ pub(crate) fn store(collection: Collection, t: &mut Transaction<'_>, key: &[u8],
 /// Removes `key` of `collection`.
 pub(crate) fn remove(collection: Collection, t: &mut Transaction<'_>, key: &[u8]) {
     match collection {
-        Collection::Tx => t.collections.tx.remove(key),
+        Collection::Tx => t.tx.remove(key),
         Collection::Persistent(collection) => {
             t.stored(t.collections.persistent(collection).remove(key));
         }
@@ -138,7 +138,7 @@ impl SetVar {
         let changed = |value: Option<&[u8]>| change(value.map_or(0, atoll)).to_string().into_bytes();
         match self.collection {
             Collection::Tx => {
-                let value = changed(t.collections.tx.get(key));
+                let value = changed(t.tx.get(key));
                 self.log_saved(t, key, &value);
                 store(Collection::Tx, t, key, &value);
             }

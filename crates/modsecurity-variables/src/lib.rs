@@ -9,10 +9,13 @@
 //! read them: a whole variable, one key or the keys a regular expression
 //! matches ([`Selector`]).
 //!
-//! The variables with values of their own kind are not here: the
-//! collections (`TX`, `IP`, ...) have the `modsecurity-collections` crate,
-//! and the ones computed when they are read (`TIME`, `RULE`, `ENV`, `XML`)
-//! are the engine's.
+//! [`TxVariables`] are the variables rules set (`TX`). Whatever holds
+//! them, variables resolve to [`VariableValue`]s.
+//!
+//! The variables that are not a transaction's own are not here: the
+//! persistent collections (`IP`, ...) have the `modsecurity-collections`
+//! crate, and the ones computed when they are read (`TIME`, `RULE`, `ENV`,
+//! `XML`) are the engine's.
 
 #![forbid(unsafe_code)]
 
@@ -20,11 +23,15 @@ pub mod matches;
 pub mod multi;
 pub mod single;
 pub mod table;
+pub mod tx;
+pub mod value;
 
 pub use matches::Matches;
 pub use multi::MultiVariable;
 pub use single::SingleVariable;
 pub use table::TransactionVariables;
+pub use tx::TxVariables;
+pub use value::{VariableOrigin, VariableValue};
 
 use std::sync::Arc;
 

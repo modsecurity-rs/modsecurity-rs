@@ -25,8 +25,8 @@ use std::io::Write;
 use crate::operators::operator::Operator;
 use crate::rule::Rule;
 use crate::transaction::Transaction;
-use crate::variables::variable_origin::VariableOrigin;
-use crate::variables::variable_value::VariableValue;
+use crate::variables::VariableOrigin;
+use crate::variables::VariableValue;
 use modsecurity_codec::chars::limit_to;
 
 /// A match of a rule's operator: what the match message is made of. Most

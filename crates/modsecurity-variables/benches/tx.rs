@@ -1,14 +1,14 @@
 //! What the rules of a transaction do with `TX`, with as many variables as
 //! OWASP CRS sets: fill it (its `setvar`s of phase 1), read one, change one.
 //!
-//! `cargo bench -p modsecurity-collections --bench tx [-- <filter>]`; to compare a change:
+//! `cargo bench -p modsecurity-variables --bench tx [-- <filter>]`; to compare a change:
 //! `-- --save-baseline before`, then `-- --baseline before`.
 
 use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use modsecurity_collections::tx::TxVariables;
+use modsecurity_variables::{Selector, TxVariables};
 
 /// Names as those of CRS, in the order they are set.
 fn names() -> Vec<String> {
@@ -52,17 +52,17 @@ fn bench(c: &mut Criterion) {
     });
     c.bench_function("get_missing", |b| b.iter(|| tx.get(black_box(b"inbound_anomaly_score")).is_some()));
     c.bench_function("resolve", |b| {
-        let mut out = Vec::new();
+        let (key, mut out) = (Selector::Key("detection_paranoia_level".into()), Vec::new());
         b.iter(|| {
             out.clear();
-            tx.resolve(black_box(b"detection_paranoia_level"), &mut out);
+            tx.select(black_box(&key), &mut out);
         })
     });
     c.bench_function("resolve_names", |b| {
         let mut out = Vec::new();
         b.iter(|| {
             out.clear();
-            tx.resolve_names(None, &mut out);
+            tx.select(&Selector::All, &mut out);
         })
     });
     c.bench_function("set_again", |b| b.iter(|| tx.set(black_box(b"xss_score"), b"5")));

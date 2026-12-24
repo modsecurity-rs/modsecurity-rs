@@ -26,7 +26,7 @@ use modsecurity_codec::hex;
 
 use super::request::cookies;
 use super::{Given, Transaction};
-use crate::variables::variable_value::VariableValue;
+use crate::variables::VariableValue;
 
 /// Where a value to hide is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

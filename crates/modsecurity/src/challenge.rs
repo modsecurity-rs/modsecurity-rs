@@ -431,7 +431,7 @@ pub(crate) fn lets_through(t: &mut Transaction<'_>, level: Level) -> bool {
         ),
         None => {}
     }
-    if !is_page_load(t) && t.collections.tx.get(b"challenge_other_requests").is_some_and(|v| v == b"pass") {
+    if !is_page_load(t) && t.tx.get(b"challenge_other_requests").is_some_and(|v| v == b"pass") {
         crate::ms_dbg!(*t, 4, "Challenge: not a page load, and TX:challenge_other_requests is pass");
         return true;
     }

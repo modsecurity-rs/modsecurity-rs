@@ -1,8 +1,8 @@
 //! The processor, with libxml2.
 
 use modsecurity_codec::chars::to_hex_if_needed;
+use modsecurity_debug::ms_dbg;
 use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
-use modsecurity_types::ms_dbg;
 
 use super::{Context, Settings, encoding};
 use crate::budget::ArgumentBudget;
@@ -285,7 +285,7 @@ impl Xml {
 mod tests {
     use super::*;
     use crate::budget::{FLOOR, PER_BODY_BYTE};
-    use modsecurity_types::DebugSink;
+    use modsecurity_debug::DebugSink;
 
     /// Keeps the arguments.
     #[derive(Default)]

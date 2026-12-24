@@ -763,12 +763,12 @@ dependencies = [
  "modsecurity-body",
  "modsecurity-codec",
  "modsecurity-collections",
+ "modsecurity-debug",
  "modsecurity-native",
  "modsecurity-openapi",
  "modsecurity-operators",
  "modsecurity-seclang",
  "modsecurity-transformations",
- "modsecurity-types",
  "modsecurity-variables",
  "nix",
  "rand",
@@ -782,8 +782,8 @@ name = "modsecurity-body"
 version = "3.0.19"
 dependencies = [
  "modsecurity-codec",
+ "modsecurity-debug",
  "modsecurity-native",
- "modsecurity-types",
  "tempfile",
 ]
 
@@ -798,10 +798,10 @@ dependencies = [
 [[package]]
 name = "modsecurity-collections"
 version = "3.0.19"
-dependencies = [
- "modsecurity-native",
- "modsecurity-types",
-]
+
+[[package]]
+name = "modsecurity-debug"
+version = "3.0.19"
 
 [[package]]
 name = "modsecurity-fuzz"
@@ -850,9 +850,9 @@ dependencies = [
  "libinjection",
  "memchr",
  "modsecurity-codec",
+ "modsecurity-debug",
  "modsecurity-native",
  "modsecurity-seclang",
- "modsecurity-types",
  "prefix-trie",
 ]
 
@@ -863,7 +863,6 @@ dependencies = [
  "bitflags",
  "memchr",
  "modsecurity-transformations",
- "modsecurity-types",
  "pest",
  "pest_derive",
  "serde",
@@ -881,19 +880,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "modsecurity-types"
-version = "3.0.19"
-dependencies = [
- "smallvec",
-]
-
-[[package]]
 name = "modsecurity-variables"
 version = "3.0.19"
 dependencies = [
  "modsecurity-native",
- "modsecurity-seclang",
- "modsecurity-types",
+ "smallvec",
 ]
 
 [[package]]
