@@ -697,7 +697,6 @@ A reference to an entity that is not one of the five of XML (`&nbsp;` in an XHTM
 
 The arguments count against [SecArgumentsLimit](#secargumentslimit), and their names and values may total 8 times the size of the body (64 KiB for a body smaller than 8 KiB); past either, parsing stops with a body error. Needs the `libxml2` feature (on by default).
 
-**Differs from libmodsecurity:** up to 3.0.18, only elements without child elements became arguments, an unresolved entity was read as nothing without an error, and nothing bounded the size of the arguments. 3.0.19 does as described here.
 
 ### SecPcreMatchLimit
 
@@ -792,7 +791,6 @@ With `Off` the body is not kept, not parsed and not limited: there is no `REQUES
 
 Which processor parses a body: `application/x-www-form-urlencoded` and `multipart/form-data` are parsed by their `Content-Type`; JSON and XML only when a rule chooses the processor (`ctl:requestBodyProcessor=JSON`, as rules 200000 and 200001 of `modsecurity.conf-recommended`). A body of another type is kept as `REQUEST_BODY` and not parsed.
 
-**Differs from libmodsecurity:** With `Off`, libmodsecurity up to 3.0.17 skipped the rules of phase 2 and still parsed the body for later phases and the audit log.
 
 ### SecRequestBodyInMemoryLimit
 
@@ -822,7 +820,6 @@ A body nested deeper stops being parsed and is a body error: `REQBODY_ERROR` is 
 
 A body that goes past the limit sets `INBOUND_DATA_ERROR` to 1, and [SecRequestBodyLimitAction](#secrequestbodylimitaction) decides what happens. `0` is no limit. The limit does not apply to a body the engine does not keep: with [SecRuleEngine](#secruleengine) `Off` or [SecRequestBodyAccess](#secrequestbodyaccess) `Off`. The server's own limit (nginx `client_max_body_size`) applies before it.
 
-**Differs from libmodsecurity:** The default is the one of ModSecurity 2 and of libmodsecurity 3.0.18; up to 3.0.17 there was no limit when the directive was absent.
 
 ### SecRequestBodyLimitAction
 
@@ -871,7 +868,6 @@ With `On`, the body of a response whose content type is listed (see [SecResponse
 
 Without `On` the body is not kept, not counted and not limited: `RESPONSE_BODY` is empty and the audit log has no part `E`. The rules of phase 4 run either way, on everything else.
 
-**Differs from libmodsecurity:** Up to 3.0.17 libmodsecurity kept the body for the audit log whatever the directive said, and skipped the rules of phase 4 when the body was not inspected.
 
 ### SecResponseBodyLimit
 
@@ -887,7 +883,6 @@ A body that goes past the limit sets `OUTBOUND_DATA_ERROR` to 1, and [SecRespons
 
 With `SecResponseBodyAccess On`, `SecRuleEngine On` and the default limit action (`Reject`), a response of an inspected type over 512 KB is refused with 403. Set `SecResponseBodyLimitAction ProcessPartial` to let it through, as `modsecurity.conf-recommended` does.
 
-**Differs from libmodsecurity:** The default is the one of ModSecurity 2 and of libmodsecurity 3.0.18; up to 3.0.17 there was no limit when the directive was absent.
 
 ### SecResponseBodyLimitAction
 
@@ -1081,7 +1076,7 @@ The action list is required and is written as in [SecRule](#secrule). The rule n
 
 Needs the `lua` feature (on by default); without it the directive is a load error (`Lua support was not enabled.`). A Lua script can also be a transformation: see [Lua transformations](lua-transformation.md).
 
-**Differs from libmodsecurity:** In libmodsecurity a `SecRuleScript` is never part of a chain, its id is not checked, a match writes no message, and its `setvar`s run whatever the script returns. Up to 3.0.18, `m.getvar` returned no value where it now returns `nil` (a script that passed the result on ended with an error, and its rule did not match), and `m.setvar` stored a value up to its first NUL byte.
+**Differs from libmodsecurity:** In libmodsecurity a `SecRuleScript` is never part of a chain, its id is not checked, a match writes no message, and its `setvar`s run whatever the script returns.
 
 ### SecRuleUpdateActionById
 
@@ -1408,7 +1403,7 @@ Where the arguments come from:
 
 The arguments of JSON and XML bodies are in `ARGS` only, not in [ARGS_POST](#args_post). With `SecArgumentsLimit`, the arguments of the query string, of a URL-encoded body and of a JSON or XML body beyond the limit are not added. The names and values of the arguments of one JSON or XML body may total 8 times the size of the body (64 KiB for a body smaller than 8 KiB); past that, parsing stops and [REQBODY_ERROR](#reqbody_error) is 1. Without access to the request body (`SecRequestBodyAccess Off`, `ctl:requestBodyAccess=Off`) the body is not parsed and gives no argument in any phase.
 
-**Differs from libmodsecurity:** the entries are visited in the order of the request, where libmodsecurity visits them in the order of a hash table. libmodsecurity up to 3.0.17 parses the body, and fills `ARGS` from it for phases 3 to 5, even without access to the request body.
+**Differs from libmodsecurity:** the entries are visited in the order of the request, where libmodsecurity visits them in the order of a hash table.
 
 ### ARGS_COMBINED_SIZE
 
@@ -1422,7 +1417,7 @@ The sum of the lengths of the names and the values of the arguments, in bytes af
 
 It counts the arguments of the query string and of URL-encoded, JSON and XML bodies, and the form fields of a multipart body (not its files). For a request without arguments it is empty, not `0`.
 
-**Differs from libmodsecurity:** the value is a whole number (`8`), where libmodsecurity writes `8.000000`. Up to 3.0.18, the form fields of a multipart body were not counted.
+**Differs from libmodsecurity:** the value is a whole number (`8`), where libmodsecurity writes `8.000000`.
 
 ### ARGS_GET
 
@@ -1468,7 +1463,7 @@ The arguments of a URL-encoded request body and the form fields of a multipart b
 
 The arguments of a JSON or XML body are not here, only in [ARGS](#args). The form fields of a multipart body are added only when the body was parsed to its final boundary. Without access to the request body the collection is empty.
 
-**Differs from libmodsecurity:** visited in the order of the body. libmodsecurity up to 3.0.17 fills it for phases 3 to 5 even without access to the request body.
+**Differs from libmodsecurity:** visited in the order of the body.
 
 ### ARGS_POST_NAMES
 
@@ -1544,7 +1539,7 @@ The file names of the files uploaded in a `multipart/form-data` body, as the cli
 
 A part is a file when its `Content-Disposition` has a `filename` that is not empty; a part with `filename*` alone is a form field, in `ARGS`, and sets [MULTIPART_INVALID_PART](#multipart_invalid_part). When a part has both `filename` and `filename*` there is an entry for each name, the decoded `filename*` first (one entry when they are the same), and when the two differ `TX:MSC_MULTIPART_FILENAME_MISMATCH` is 1, which rule 200005 of `modsecurity.conf-recommended` denies. The `FILES*` collections are filled only when the body was parsed to its final boundary; a body cut short gives none (and sets [REQBODY_ERROR](#reqbody_error)).
 
-**Differs from libmodsecurity:** visited in the order of the body, and `filename*` before `filename`. Up to 3.0.18, `filename*` alone made a part a file, and only its name was reported when the part had both.
+**Differs from libmodsecurity:** visited in the order of the body, and `filename*` before `filename`.
 
 ### FILES_COMBINED_SIZE
 
@@ -1590,7 +1585,6 @@ The content of each uploaded file.
 
 The content is there only when the files are written to disk, with `SecUploadKeepFiles On` or `SecTmpSaveUploadedFiles On`. Otherwise every file has an entry with an empty value. The value is the file as it is saved, with its line breaks.
 
-**Differs from libmodsecurity:** libmodsecurity up to 3.0.17 gave the content without the line breaks between its lines.
 
 ### FILES_TMPNAMES
 
@@ -1616,7 +1610,6 @@ The request in one value: the request line, an empty line, each header as `Name:
 
 Without access to the request body (`SecRequestBodyAccess Off`, `ctl:requestBodyAccess=Off`) it is everything but the body.
 
-**Differs from libmodsecurity:** up to 3.0.18, the headers, two line feeds and the body, without the request line, and empty without access to the body. 3.0.19 has the layout described here.
 
 ### FULL_REQUEST_LENGTH
 
@@ -2063,7 +2056,6 @@ A rule with `@eq 1` lets files with such lines through; `!@eq 0` refuses them to
 
 `--` and the boundary inside a line also set [MULTIPART_INVALID_PART](#multipart_invalid_part).
 
-**Differs from libmodsecurity:** the values are those of libmodsecurity 3.0.18, with the short lines (`--`, `--x`) that 3.0.19 counts. Up to 3.0.17 the value was `2` for every body with two boundary lines.
 
 ### OPENAPI_ERROR
 
@@ -2318,7 +2310,7 @@ The cookies of the request, from its `Cookie` headers.
 
 A `Cookie` header is split at `;`. White space before a name is dropped; the name ends at the first `=` and the value is the rest, as sent (not decoded, quotes kept). A piece without `=` is a cookie with an empty value. A piece with nothing before its `=` is a cookie with an empty name (`Cookie: a=1; =x` has two cookies), and an empty piece is nothing.
 
-**Differs from libmodsecurity:** visited in the order of the header. Up to 3.0.18, a cookie with an empty name was skipped with its value.
+**Differs from libmodsecurity:** visited in the order of the header.
 
 ### REQUEST_COOKIES_NAMES
 
@@ -2354,7 +2346,7 @@ The request headers.
 
 Names are as the server gives them, and values without the spaces and tabs around them (they are not part of the value of a field): `Content-Type:<TAB>text/xml` has the value `text/xml`, here and in everything read from a header (the body processor, the cookies, `AUTH_TYPE`, `SERVER_NAME`). `REQUEST_HEADERS:host` and `REQUEST_HEADERS:Host` select the same entries.
 
-**Differs from libmodsecurity:** visited in the order the headers were sent. Up to 3.0.18, a value kept the blanks the server left around it.
+**Differs from libmodsecurity:** visited in the order the headers were sent.
 
 ### REQUEST_HEADERS_NAMES
 
@@ -2424,7 +2416,6 @@ The value is of the origin form of the request target, the path and the query a 
 
 [PATH_INFO](#path_info) and [REQUEST_BASENAME](#request_basename) follow `REQUEST_FILENAME`. nginx gives the engine the origin form itself.
 
-**Differs from libmodsecurity:** up to 3.0.18, only `REQUEST_URI` left out the scheme and the host, from the first `/` after `://` wherever that was; `REQUEST_FILENAME` and `PATH_INFO` were the whole target.
 
 ### REQUEST_URI_RAW
 
@@ -2463,7 +2454,6 @@ The response body, up to `SecResponseBodyLimit`.
 
 The body is kept, and the variable set, only with `SecResponseBodyAccess On` and for a response whose content type `SecResponseBodyMimeType` lists (every type, when no such directive is given). Otherwise the rules of phase 4 run with an empty `RESPONSE_BODY`.
 
-**Differs from libmodsecurity:** libmodsecurity up to 3.0.17 keeps the body whatever `SecResponseBodyAccess` says, and does not run the rules of phase 4 for a response it does not inspect.
 
 ### RESPONSE_CONTENT_LENGTH
 
@@ -2569,7 +2559,7 @@ The value comes from the client and is not the name the server is configured wit
 
 With nginx it is the host nginx chose the server by (its `$host`, when the request names one). That is not always the `Host` header: for a request line with an absolute URI (`GET http://admin.test/ HTTP/1.1`) nginx takes the host of the request line and ignores the header.
 
-**Differs from libmodsecurity:** up to 3.0.18, the header up to its first `:` as written; 3.0.19 reads it as described here. The host of the request line with nginx is of this engine's module.
+**Differs from libmodsecurity:** The host of the request line with nginx is of this engine's module.
 
 ### SERVER_PORT
 
@@ -2834,7 +2824,7 @@ The XML processor runs only when a rule chooses it with `ctl:requestBodyProcesso
 
 The prefixes of an expression are declared with `xmlns` actions in the same rule. An expression that cannot be evaluated gives no value, and so does any expression when there is no document: the body was not XML, the rules have no access to it, or `SecParseXmlIntoArgs OnlyArgs` kept only the arguments. `XML:/text/` is not a regular expression selector: what follows `XML:` is always XPath.
 
-**Differs from libmodsecurity:** `xmlns` takes any URI as a namespace (`urn:...`, `https://...`), not only one that starts with `http://`. Up to 3.0.18, libmodsecurity read the three kinds of body that are refused here; 3.0.19 refuses them too.
+**Differs from libmodsecurity:** `xmlns` takes any URI as a namespace (`urn:...`, `https://...`), not only one that starts with `http://`.
 
 ## Transformation functions
 
@@ -2921,7 +2911,6 @@ No value is left as it is: one that is not base64 is decoded too (`!!!!` gives t
 | `Zm9v.Ym-Fy` | `foobar` |
 | `!!!!` | (empty) |
 
-**Differs from libmodsecurity:** up to 3.0.18, libmodsecurity read the value up to its first NUL byte and left it unchanged when it was not well-formed base64. 3.0.19 decodes as described here.
 
 ### base64DecodeExt
 
@@ -2935,7 +2924,6 @@ Decodes base64 as [base64Decode](#base64decode) does, and reads the digits of th
 | `Zm9vY=` | `foo` |
 | `PHNjc=mlwdD4=` | `<script>` |
 
-**Differs from libmodsecurity:** up to 3.0.18, a `=` after the first digit of a group of four emptied the result. 3.0.19 decodes as described here.
 
 ### base64Encode
 
@@ -3104,7 +3092,6 @@ Normalises a path whose separator is `/`. Empty segments (repeated `/`) and `.` 
 | `../dir/../../secret` | `../../secret` |
 | `/etc/passwd..` | `/etc/passwd..` |
 
-**Differs from libmodsecurity:** the same as libmodsecurity 3.0.18. Up to 3.0.17 a segment that only ended in `..` was a back reference (`/etc/passwd..` became `/etc`).
 
 ### normalisePathWin
 
@@ -3174,7 +3161,6 @@ Removes comments, with what is in them: from `/*` or `<!--` to the first `*/` or
 | `a -- x\x0ab` | `a \x0ab` |
 | `a/*xyz` | `a\x20` |
 
-**Differs from libmodsecurity:** up to 3.0.18, a `--` or a `#` ended the value, also when a line followed. 3.0.19 does as described here.
 
 ### removeCommentsChar
 
@@ -3259,7 +3245,6 @@ Decodes SQL hexadecimal literals: `0x` or `0X` followed by hexadecimal digits is
 | `0x9` | `\x09` |
 | `0xZZ` | `0xZZ` |
 
-**Differs from libmodsecurity:** up to 3.0.18, the digits were paired from the left and an odd last digit stayed (`0x414` gave `A4`). 3.0.19 does as described here.
 
 ### trim
 
@@ -4019,7 +4004,7 @@ The next N rules of the same phase are not evaluated. A chain counts as one rule
 
 Counting rules breaks when a rule is added between the two; [skipAfter](#skipafter) names its target.
 
-**Differs from libmodsecurity:** up to 3.0.18, what a `skip` had not skipped at the end of its phase was skipped at the start of the next one. The number is decimal digits only (`skip:+3` is refused).
+**Differs from libmodsecurity:** The number is decimal digits only (`skip:+3` is refused).
 
 ### skipAfter
 
@@ -4039,7 +4024,8 @@ SecMarker END_STATIC
 
 The evaluation goes on with the first rule after the marker of that name. A marker stands at its place in every phase. The skip ends with the phase of its rule: when no marker of that name follows the rule in its phase (it is written before the rule, or not at all), the rest of that phase is skipped and the next phase starts with its first rule. The configuration still loads, and the debug log says so at level 4. `skipAfter` runs with `SecRuleEngine DetectionOnly` too.
 
-**Differs from libmodsecurity:** up to 3.0.18, a `skipAfter` whose marker was not found skipped every later rule of every phase. 3.0.19 ends the skip with its phase, as here, and also returns a warning when the rules are loaded.
+**Differs from libmodsecurity:** libmodsecurity also returns a warning when the rules are loaded for a `skipAfter` that no `SecMarker` follows; this engine gives none (its C API gives a message only with an error).
+
 
 ### status (action)
 
@@ -4294,7 +4280,7 @@ Without a verdict the operator matches: an approver that cannot be started or pr
 
 The file must exist when the rules are loaded. A `.lua` file needs the `lua` feature (on by default); without it the rule is not loaded.
 
-**Differs from libmodsecurity:** A `.lua` file that does not compile, or any `.lua` file in a build without Lua, is an error when the rules are loaded; libmodsecurity runs such a file as a program. A variable set with `setenv` is given to the program without changing the environment of the server process. Up to 3.0.18, libmodsecurity let a value through when the approver gave no verdict or exited with a status other than 0, and gave it a value up to its first NUL byte; 3.0.19 does as described here.
+**Differs from libmodsecurity:** A `.lua` file that does not compile, or any `.lua` file in a build without Lua, is an error when the rules are loaded; libmodsecurity runs such a file as a program. A variable set with `setenv` is given to the program without changing the environment of the server process.
 
 ### ipMatch
 
@@ -4310,7 +4296,7 @@ The value must be exactly one address, in the same syntax: `10.0.0.1:80`, ` 10.0
 
 A value with a NUL byte is not an address. `@ipMatch` looks up the part before the NUL byte, so a list of refused addresses still refuses `10.0.0.1\x00x`; `!@ipMatch` matches every value with a NUL byte, so a list of allowed addresses does not let it through. Both write a line in the debug log (level 1).
 
-**Differs from libmodsecurity:** An address inside a listed network always matches; libmodsecurity misses some when overlapping networks are listed together (`@ipMatch 10.0.49.87/16,10.0.42.94/18` does not match `10.0.70.67` there). Entries are read strictly: `/0` and `::1/128` are accepted, `1.2.3.4/24abc` is refused (libmodsecurity: the opposite). Spaces around entries are allowed. A value with a NUL byte is handled as in libmodsecurity 3.0.18; up to 3.0.17 the value ended at the NUL byte.
+**Differs from libmodsecurity:** An address inside a listed network always matches; libmodsecurity misses some when overlapping networks are listed together (`@ipMatch 10.0.49.87/16,10.0.42.94/18` does not match `10.0.70.67` there). Entries are read strictly: `/0` and `::1/128` are accepted, `1.2.3.4/24abc` is refused (libmodsecurity: the opposite). Spaces around entries are allowed.
 
 ### ipMatchF
 
@@ -4369,7 +4355,7 @@ ASCII letters match in either case; other bytes are compared as they are. All ph
 
 A phrase cannot contain white space: use [pmFromFile](#pmfromfile) for those. Between two `|`, pairs of hexadecimal digits are bytes (`a|3c|b` is the phrase `a<b`), and `\:`, `\;`, `\\` and `\"` are the character after the backslash. When the parameter has an invalid hexadecimal digit or another backslash escape, it is used as written.
 
-**Differs from libmodsecurity:** The matcher is the `aho-corasick` crate, not the automaton of libmodsecurity: every occurrence of a phrase is found, and the phrase reported is one of the list. The automaton of libmodsecurity up to 3.0.17 misses some occurrences (`@pm aaBa B bcbA ccc` does not match `AAAb` there), can report a text that is not a phrase of the list, and on some platforms never matches bytes above `\x7f` (its advisory GHSA-j87m-vm3f-93p4).
+**Differs from libmodsecurity:** The matcher is the `aho-corasick` crate, not the automaton of libmodsecurity; bytes are compared as bytes.
 
 ### pmf
 
@@ -4552,7 +4538,7 @@ The expression is searched through the value from one candidate to the next. Onl
 
 An expression that does not compile is an error when the rules are loaded. `SecPcreMatchLimit` applies, and a search that hits it is reported as for `@rx`: the rule does not match, negated (`!@verifyCC`) or not. An expression with `\K`, `\G` or a backtracking verb (`(*COMMIT)`, `(*SKIP)`, `(*PRUNE)`, `(*THEN)`) is searched again from every byte of the value, because one search of it can pass over a number.
 
-**Differs from libmodsecurity:** The value is searched once, where libmodsecurity up to 3.0.18 starts a search at every byte, without `SecPcreMatchLimit`, and takes a failed search for no match. The place of the match is recorded.
+**Differs from libmodsecurity:** The place of the match is recorded.
 
 ### verifyChallenge
 
@@ -4584,7 +4570,7 @@ Write the rule as in the example and not as `!@verifyChallenge` on the cookie: a
 
 The search is the one of [verifyCC](#verifycc). A candidate is valid when its first 11 digits (other characters are skipped) are not one digit repeated or `01234567890`, and the two check digits are right. The capture groups of a match are candidates too, the last one first: `x(\d{11})` finds the number in its group. With `capture`, `TX:0` is the match.
 
-**Differs from libmodsecurity:** The expression is searched once through the value, with `SecPcreMatchLimit`; libmodsecurity up to 3.0.18 starts a search at every byte, in time quadratic in the length of the value. An expression anchored with `^` therefore finds a number at the start of a line only. An expression that does not compile is an error; libmodsecurity loads the rule, and it never matches.
+**Differs from libmodsecurity:** The expression is searched once through the value, with `SecPcreMatchLimit`. An expression anchored with `^` finds a number at the start of a line only. An expression that does not compile is an error; libmodsecurity loads the rule, and it never matches.
 
 ### verifySSN
 

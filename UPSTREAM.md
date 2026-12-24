@@ -30,16 +30,40 @@ What each row covers:
   `request-body-parser-multipart-arguments-limit.json`: one of its 16
   cases expects `ARGS_COMBINED_SIZE` as `22.0...` in the debug log, and
   this engine has `22` (`MIGRATION.md`, "Two sizes are whole numbers");
-  its cases are in two tests of the engine. Three things of 3.0.19 are
+  its cases are in two tests of the engine. Two things of 3.0.19 are
   not taken, each for the owner to decide: the warnings a load returns
   without an error (a `skipAfter` without its `SecMarker`, a setting a
-  later load changes), which the C API here has no way to give; an outer
-  blocking `SecDefaultAction` kept on a merge under an inner `pass`; and
-  the version the library reports. Two C++ tests of the library itself
-  (`test/rules_set`, `test/shared_files`) are not run: their cases are
-  unit tests here. What the checks changed here is in `MIGRATION.md`,
-  "Changes of the C++ library after 3.0.17 that are here too", "The
-  advisories of 3.0.18" and "The advisories of 3.0.19".
+  later load changes), which the C API here has no way to give; and an
+  outer blocking `SecDefaultAction` kept on a merge under an inner
+  `pass`. The library reports the version 3.0.19. Two C++ tests of the
+  library itself (`test/rules_set`, `test/shared_files`) are not run:
+  their cases are unit tests here. What the checks changed here is in
+  `CHANGELOG.md`, "Fixes from libmodsecurity"; the advisories this code
+  did not have, each checked by its tests or by reading the code:
+  - 3.0.19: GHSA-rgrg-m6jp-jjcg (the engine compares a value before and
+    after each transformation, so a wrong report of one does not hide a
+    stage from `multiMatch`); GHSA-44j9-r678-m47c (the media type of a
+    response was already without the blanks around it);
+    GHSA-9rc3-6x6f-c8qw (the libxml2 the engine needs, 2.14 and later,
+    already fails such a body; the engine now also checks the last call
+    of the parser); GHSA-9cv2-877h-9hmm (the JSON reader reads nothing
+    after the top-level value); GHSA-5xf6-vj93-f8mr (a parameter of
+    Content-Disposition given again after an empty one was already
+    refused).
+  - 3.0.18: GHSA-36c5-qm92-2fc5 (a collection record is found by its key
+    as bytes, and the selector runs on the names of its variables);
+    GHSA-7hxp-rxw5-4wmh (a refused part header ends the parsing, so it is
+    read once); GHSA-vgfq-qpqm-wp66 (`FILES_TMP_CONTENT` is read from the
+    file as uploaded); GHSA-j87m-vm3f-93p4 (`@pm` is the `aho-corasick`
+    crate); GHSA-2h3m-xwfc-8qw3 (the rules of phase 4 already ran without
+    the body); and the advisories of 3.0.18 without a test: the libxml2
+    document of the XML-into-ARGS parser is freed with its context; the
+    origins of `MATCHED_VAR` and a lookup among 16,000 cookies are linear
+    (measured); `whoAmI` is a `OnceLock`; `GEO:REGION` of a legacy GeoIP
+    database (not supported).
+  - `v3/master` after 3.0.17: values are appended to a list, not put at
+    its front (#3749); the XML parser context of `ARGS` is freed with its
+    owner (#3633); a body cut short closes and deletes its file (#3632).
 - **ModSecurity-nginx** (`connectors/nginx`). Every commit after v1.0.4
   was checked: the seven before 2026-11-20 change `README.md` and
   `SECURITY.md` only; the 102 of 1.0.5, with its 12 security
