@@ -130,6 +130,39 @@ Callers drive it in one of three ways:
   `process_request_headers`, ...): what the C API and the nginx connector
   call.
 
+### From the exchange to variables
+
+Whichever way it is driven, the exchange reaches the transaction as these
+steps, in this order (`src/transaction/request.rs`, `response.rs`,
+`body.rs`). Each fills variables; five of them then run a phase.
+
+| Step | What it fills | Rules |
+|---|---|---|
+| `process_connection` | `REMOTE_ADDR`, `REMOTE_PORT`, `SERVER_ADDR`, `SERVER_PORT`, `UNIQUE_ID` | phase 0 |
+| `process_uri` | `REQUEST_LINE`, `REQUEST_METHOD`, `REQUEST_PROTOCOL`, `REQUEST_URI_RAW`; from the target read in origin form (`OriginForm`): `REQUEST_URI`, `REQUEST_FILENAME`, `PATH_INFO`, `REQUEST_BASENAME`, `QUERY_STRING` and the query string's arguments | |
+| `add_request_header`, for each | `REQUEST_HEADERS`; from `Authorization` `AUTH_TYPE`, from `Cookie` `REQUEST_COOKIES`, from `Content-Type` the body processor (`REQBODY_PROCESSOR`), from `Host` `SERVER_NAME` | |
+| `process_request_headers` | | phase 1 |
+| `append_request_body` | nothing yet: the body is kept, up to `SecRequestBodyLimit`, and only when a rule will see it | |
+| `process_request_body` | the body parsed by its processor (the `Content-Type`'s, or one a rule chose with `ctl:requestBodyProcessor`): arguments, `FILES*` and `MULTIPART_*`, the `XML` document, `REQBODY_ERROR`; `REQUEST_BODY`, `FULL_REQUEST` | phase 2 |
+| `add_response_header`, then `process_response_headers` | `RESPONSE_HEADERS`, `RESPONSE_CONTENT_TYPE`, `RESPONSE_STATUS`, `RESPONSE_PROTOCOL` | phase 3 |
+| `append_response_body`, then `process_response_body` | `RESPONSE_BODY`, when the body is inspected (`SecResponseBodyAccess`, `SecResponseBodyMimeType`) | phase 4 |
+| `process_logging` | | phase 5, then the audit log |
+
+Every argument, wherever it comes from (the query string, a URL-encoded,
+multipart, JSON or XML body), goes through `add_argument_at`
+(`src/transaction/arguments.rs`): it applies `SecArgumentsLimit`, adds to
+`ARGS` and `ARGS_GET` or `ARGS_POST`, and counts `ARGS_COMBINED_SIZE`. The
+body processors (`modsecurity-body`) know nothing of the transaction:
+each reports what it finds through a small `Context` trait (multipart,
+XML) or a closure (JSON), which the transaction implements (`body.rs`).
+
+A value records its origin: where it is in the request, counted from the
+start of the request line, then the headers, then the body. Matches are
+logged with it (`o<offset>,<len>`), and the audit log hides a value of a
+`sanitize*` action at its origin (`src/transaction/sanitize.rs`). Only the
+arguments of an XML body, whose places libxml2 does not give, are found
+by their value.
+
 ### Phases
 
 A phase is a point in the exchange where rules run: request headers (1),
@@ -137,9 +170,6 @@ request body (2), response headers (3), response body (4), logging (5),
 and connection (0, before the request line). `Phase` is the language
 crate's enum: the order of its variants is the order the phases happen
 in, and its number is the one rules write (`phase:2`).
-Before phase 2 the body is parsed by the processor that the content type
-or a `ctl:` action selects (`src/transaction/body.rs`, using
-`modsecurity-body`); its results become variables.
 
 Rules are run by `src/eval/`, apart from the rule set, which is only
 what was loaded. For a phase, `eval::phase::run` walks the
