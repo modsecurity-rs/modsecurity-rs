@@ -9,6 +9,7 @@
 
 use crate::lua::Lua;
 use crate::transaction::Transaction;
+use crate::utils::os::run_program;
 use crate::utils::system::find_resource;
 use modsecurity_operators::Param;
 
@@ -85,42 +86,6 @@ impl InspectFile {
             }
         }
     }
-}
-
-/// Runs `file` with `arg`, as `posix_spawn` would: the path is
-/// not searched in `PATH`, stdin and stderr are inherited and stdout
-/// is captured. The program gets the environment of the process plus
-/// `envs`, what `setenv` actions set in the transaction. Returns what
-/// the program printed, whatever its exit status (a program that prints
-/// its verdict and is then killed has given it).
-fn run_program(
-    file: &str,
-    arg: &[u8],
-    envs: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>,
-) -> std::io::Result<Vec<u8>> {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-
-    // The path is used as it is; `std::process` would search PATH
-    // for a bare name, so make such a path explicitly relative.
-    let program = if file.contains('/') { file.to_string() } else { format!("./{}", file) };
-    // What the system cannot take as an environment entry is left out.
-    let passable = |(name, value): &(&Vec<u8>, &Vec<u8>)| {
-        !name.is_empty() && !name.contains(&b'=') && !name.contains(&0) && !value.contains(&0)
-    };
-    let envs = envs.iter().filter(passable).map(|(n, v)| (OsStr::from_bytes(n), OsStr::from_bytes(v)));
-
-    let output = Command::new(program)
-        .arg0(file)
-        .arg(OsStr::from_bytes(arg))
-        .envs(envs)
-        .stdin(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .stdout(Stdio::piped())
-        .output()?;
-    Ok(output.stdout)
 }
 
 #[cfg(test)]

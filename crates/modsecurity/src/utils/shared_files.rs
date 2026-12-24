@@ -15,12 +15,10 @@
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
+use crate::utils::os::{FileLock, is_file_at};
 use crate::utils::system::io_reason;
-use rustix::fs::{FlockOperation, fcntl_lock};
-use rustix::io::retry_on_intr;
 
 /// A file open for appending, shared by the handles to it.
 #[derive(Debug)]
@@ -36,38 +34,12 @@ fn registry() -> MutexGuard<'static, HashMap<String, Weak<SharedFile>>> {
     FILES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// An exclusive `fcntl` lock on a whole file, released on drop. A wait
-/// that a signal interrupts is started again; other errors are ignored
-/// (the record is written without the lock).
-struct FileLock<'f>(&'f File);
-
-impl<'f> FileLock<'f> {
-    fn exclusive(file: &'f File) -> Self {
-        let _ = retry_on_intr(|| fcntl_lock(file, FlockOperation::LockExclusive));
-        FileLock(file)
-    }
-}
-
-impl Drop for FileLock<'_> {
-    fn drop(&mut self) {
-        let _ = fcntl_lock(self.0, FlockOperation::Unlock);
-    }
-}
-
 fn open_append(name: &str) -> Result<File, String> {
     OpenOptions::new()
         .append(true)
         .create(true)
         .open(name)
         .map_err(|e| format!("Failed to open file: {}: {}", name, io_reason(&e)))
-}
-
-/// Whether `name` is still the path of `file`.
-fn is_file_at(file: &File, name: &str) -> bool {
-    match (file.metadata(), std::fs::metadata(name)) {
-        (Ok(open), Ok(at_path)) => open.dev() == at_path.dev() && open.ino() == at_path.ino(),
-        _ => false,
-    }
 }
 
 impl SharedFile {

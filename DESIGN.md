@@ -59,6 +59,17 @@ configuration and a request where that can say it. They are in the crate and
 not in `tests/` because many look at the state of the transaction, which is
 not public.
 
+**WebAssembly is one target, `wasm32-wasip1`, and what is not Unix is in one
+place.** `crates/modsecurity/src/utils/os` has the calls `std` does not have
+for every system, once for Unix and once for the others, with the same
+functions. Outside it only the mode of an uploaded file, `@rbl` (not there
+without DNS) and `wordexp` ask which system it is. WASI has
+the clock and the random numbers that `wasm32-unknown-unknown` has not, a
+proxy that loads plugins has them, and a browser can be given them with a
+few lines of JavaScript: one build serves both. Measured with CRS at
+paranoia level 1 in wasmtime 52: a 4 MB module, about 300 us for a request
+against 200 us for the same engine as native code and 155 us with PCRE2.
+
 ## SecLang front end
 
 **One crate knows the language.** `modsecurity-seclang` holds the grammar

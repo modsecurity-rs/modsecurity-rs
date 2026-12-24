@@ -80,6 +80,29 @@ something else:
   (`MSC_PCRE_LIMITS_EXCEEDED`).
 - `@rxGlobal` can give fewer empty matches.
 
+## WebAssembly
+
+Without its optional features the engine has no C in it, and builds for
+WebAssembly:
+
+```sh
+rustup target add wasm32-wasip1
+cargo build --release --target wasm32-wasip1 -p modsecurity --lib --no-default-features
+```
+
+It loads and runs OWASP CRS there. The runtime gives it what WASI has: a
+clock, random numbers, and files only where it allows them. What such a
+build does not have:
+
+- `@rbl` (no DNS): a rule with it does not load;
+- `@inspectFile` with a program: every value is a match, as when the
+  program cannot be run;
+- the features left out: XML, Lua, `@geoLookup`, `@fuzzyHash`, HTTPS, and
+  collections shared between processes (each instance has its own, in
+  memory);
+- PCRE2: see [above](#regular-expressions-without-pcre2);
+- permissions of files, locks on them, and log rotation.
+
 ## From Rust
 
 ```rust

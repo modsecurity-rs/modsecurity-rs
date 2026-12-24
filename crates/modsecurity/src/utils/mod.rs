@@ -3,6 +3,7 @@
 
 pub mod https_client;
 pub mod json_writer;
+pub mod os;
 pub mod server_id;
 pub mod shared_files;
 pub mod system;

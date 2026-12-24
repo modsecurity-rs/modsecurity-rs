@@ -42,7 +42,10 @@ pub fn build(
         OperatorName::Lt => ready(compare::Compare::new(compare::Comparison::Lt, param)),
         OperatorName::Pm => ready(pm::Pm::new(param)),
         OperatorName::PmFromFile => built(pm::Pm::from_files(param, file, resources)),
+        #[cfg(unix)]
         OperatorName::Rbl => ready(rbl::Rbl::new(param)),
+        #[cfg(not(unix))]
+        OperatorName::Rbl => Err("@rbl needs DNS lookups, which this system does not have.".to_string()),
         OperatorName::Rx => built(rx::Rx::new(param, false)),
         OperatorName::RxGlobal => built(rx::Rx::new(param, true)),
         OperatorName::StrEq => ready(text::Text::new(text::TextMatch::StrEq, param)),

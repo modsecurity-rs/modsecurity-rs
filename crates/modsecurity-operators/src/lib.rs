@@ -33,6 +33,7 @@ mod ip_set;
 pub mod libinjection_adapter;
 mod no_match;
 mod pm;
+#[cfg(unix)]
 mod rbl;
 mod rx;
 #[cfg(test)]

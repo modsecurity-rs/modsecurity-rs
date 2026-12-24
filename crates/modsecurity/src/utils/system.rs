@@ -7,6 +7,7 @@ use jiff::{Timestamp, Zoned};
 
 pub use modsecurity_codec::errno::io_reason;
 
+use crate::utils::os;
 use modsecurity_operators::ResourceLookup;
 
 /// Looks for `resource` as given, through shell expansion, and relative to
@@ -42,14 +43,13 @@ fn parent_dir(file: &str) -> String {
 /// The `wordexp(3)` expansion (no command substitution) of `var`, keeping
 /// only the results that can be opened.
 pub fn expand_env(var: &str) -> Vec<String> {
-    modsecurity_native::posix::word_expansion(var).into_iter().filter(|w| std::fs::File::open(w).is_ok()).collect()
+    os::word_expansion(var).into_iter().filter(|w| std::fs::File::open(w).is_ok()).collect()
 }
 
 /// Creates the directory `dir` (`mkdir(dir, mode)`), accepting an existing
 /// one. The error is the message to report.
 pub fn create_dir(dir: &str, mode: u32) -> Result<(), String> {
-    use std::os::unix::fs::DirBuilderExt;
-    match std::fs::DirBuilder::new().mode(mode).create(dir) {
+    match os::dir_builder(mode).create(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(format!("Not able to create directory: {}: {}.", dir, io_reason(&e))),

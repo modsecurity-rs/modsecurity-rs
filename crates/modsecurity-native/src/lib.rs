@@ -4,6 +4,7 @@
 //! (`modsecurity`) forbids it. Each module wraps one library and states,
 //! next to every `unsafe` block, why the call is sound.
 
+#[cfg(unix)]
 pub mod posix;
 pub mod regex;
 

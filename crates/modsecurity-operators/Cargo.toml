@@ -40,12 +40,14 @@ aho-corasick = "1"
 # @contains, @containsWord and @strmatch: a substring searcher built once
 # for the parameter (and `find` of modsecurity-codec for @within).
 memchr = "2"
-# @rbl: the DNS lookup of the block list, with the platform getaddrinfo.
-dns-lookup = "4.0.2"
 # The networks of an @ipMatch list: a set with longest-prefix lookups.
 prefix-trie = { version = "0.10", default-features = false, features = ["ipnet"] }
 ipnet = "2"
 maxminddb = { version = "0.32", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# @rbl: the DNS lookup of the block list, with the platform getaddrinfo.
+dns-lookup = "4.0.2"
 
 [dev-dependencies]
 # inet_pton, which the address parsers of @ipMatch are compared with

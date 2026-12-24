@@ -2,7 +2,6 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 
 use modsecurity_types::{DebugSink, ms_dbg};
 
@@ -25,15 +24,25 @@ pub struct TmpFile {
     keep: bool,
 }
 
+#[cfg(unix)]
+fn set_mode(file: &File, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    file.set_permissions(std::fs::Permissions::from_mode(mode))
+}
+
+/// The files of WebAssembly have no permissions.
+#[cfg(not(unix))]
+fn set_mode(_file: &File, _mode: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
 impl TmpFile {
     /// Makes the file `<prefix>-file-<six random characters>`, readable and
     /// writable by its owner only, or with the permissions `mode` when it
     /// is not 0 (`SecUploadFileMode`). `Err`: the name of the file that
     /// could not be made, or given its permissions (it is deleted then).
     pub(super) fn create(prefix: &str, mode: u32) -> Result<TmpFile, String> {
-        Self::create_with(prefix, |file| {
-            if mode == 0 { Ok(()) } else { file.set_permissions(std::fs::Permissions::from_mode(mode)) }
-        })
+        Self::create_with(prefix, |file| if mode == 0 { Ok(()) } else { set_mode(file, mode) })
     }
 
     /// [`Self::create`], giving the file its permissions with `chmod`.
@@ -108,6 +117,7 @@ impl Drop for TmpFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     fn directory(name: &str) -> std::path::PathBuf {

@@ -1,8 +1,6 @@
 //! The audit log writers: serial file, parallel directory tree and HTTPS.
 
-use std::fs::OpenOptions;
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 
 use md5::Digest;
@@ -10,6 +8,7 @@ use md5::Digest;
 use crate::audit_log::{AuditLog, AuditLogType, Parts, format};
 use crate::transaction::Transaction;
 use crate::utils::https_client::{HttpsAgent, Request};
+use crate::utils::os;
 use crate::utils::shared_files::SharedFile;
 use crate::utils::system::{create_dir, io_reason, strftime_local};
 
@@ -90,10 +89,9 @@ fn write_parallel(index: Option<&SharedFile>, transaction: &Transaction<'_>, par
     create_dir(&day, dir_mode)?;
     create_dir(&minute, dir_mode)?;
 
-    let mut file = OpenOptions::new()
+    let mut file = os::open_options(audit.file_permission())
         .create(true)
         .append(true)
-        .mode(audit.file_permission())
         .open(&file_name)
         .map_err(|e| format!("Not able to open: {}. {}", file_name, io_reason(&e)))?;
     // No index line for an entry that is not in its file.
