@@ -3,8 +3,6 @@
 
 use std::borrow::Cow;
 
-use modsecurity_transformations::Classes;
-
 use super::rule::RuleRun;
 use crate::DebugSink;
 use crate::actions::transformation::Transformation;
@@ -14,12 +12,7 @@ use crate::rule::sec_rule::SecRule;
 use crate::variables::VariableValue;
 use crate::variables::variable::Target;
 use modsecurity_codec::chars::{limit_to, to_hex_limited};
-
-/// The kinds of bytes of the value `v`. They are kept with it: hundreds of
-/// rules look at a value of the request.
-fn classes(v: &VariableValue) -> Classes {
-    Classes::from_bits(v.byte_summary(|bytes| Classes::of(bytes).bits()))
-}
+use modsecurity_codec::classes::Classes;
 
 impl<'a> RuleRun<'_, 'a> {
     /// Evaluates a `SecRule`: gives the values of its targets to
@@ -70,7 +63,7 @@ impl<'a> RuleRun<'_, 'a> {
         // The debug log has a line for every value at level 9.
         let skips_plain = self.link.skips_plain && !self.t.debug_enabled(9);
         for v in &values {
-            if skips_plain && classes(v).is_plain() {
+            if skips_plain && v.classes().is_plain() {
                 continue;
             }
             if !self.t.ctl.removes_target(self.rule, v.key_with_collection(), self.t) {
@@ -90,7 +83,7 @@ impl<'a> RuleRun<'_, 'a> {
         let multi_match = self.rule.has_multi_match();
         // The kinds of bytes of the value say which transformations would
         // give it back unchanged: those do not run.
-        let mut classes = Some(classes(v));
+        let mut classes = Some(v.classes());
         let mut value = Cow::Borrowed(v.value());
         let mut matched = multi_match && self.test(sec_rule, v, &value, "");
         let mut changes = 0;

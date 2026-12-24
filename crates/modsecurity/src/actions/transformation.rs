@@ -2,9 +2,10 @@
 //! `modsecurity-transformations` crate, or a Lua script
 //! (`t:lua:script.lua`), as an action of a rule.
 
+use modsecurity_codec::classes::Classes;
 use modsecurity_seclang::TransformationName;
 pub use modsecurity_transformations::Transformation as TransformationKind;
-use modsecurity_transformations::{Buffers, Classes, Context};
+use modsecurity_transformations::{Buffers, Context};
 
 use crate::lua::LuaTransformation;
 use crate::transaction::Transaction;

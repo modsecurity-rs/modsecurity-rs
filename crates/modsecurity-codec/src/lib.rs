@@ -11,6 +11,7 @@
 //! - [`chars`]: byte classes, searching and splitting, and the escapes of
 //!   values in logs, with the corner cases of their C and C++
 //!   counterparts;
+//! - [`classes`]: the kinds of bytes a value has;
 //! - [`cnum`]: the integer a text starts with, as C's `strtoll` and
 //!   `atoll` read it;
 //! - [`errno`]: the text of an error number, as C's `strerror` gives it,
@@ -23,6 +24,7 @@
 
 pub mod base64;
 pub mod chars;
+pub mod classes;
 pub mod cnum;
 pub mod errno;
 pub mod find;

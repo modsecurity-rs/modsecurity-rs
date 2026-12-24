@@ -881,6 +881,7 @@ dependencies = [
 name = "modsecurity-variables"
 version = "3.0.19"
 dependencies = [
+ "modsecurity-codec",
  "modsecurity-native",
  "smallvec",
 ]

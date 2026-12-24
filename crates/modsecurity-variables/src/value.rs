@@ -6,6 +6,8 @@
 
 use std::sync::{Arc, OnceLock};
 
+use modsecurity_codec::classes::Classes;
+
 /// Where a value was found in the original request; the logs write it
 /// `v<offset>,<length>`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -36,22 +38,22 @@ struct Data {
     /// Length of the collection name (`None`: no collection).
     collection_len: Option<usize>,
     origin: Origins,
-    /// See [`VariableValue::byte_summary`].
-    byte_summary: ByteSummary,
+    /// See [`VariableValue::classes`].
+    classes: KeptClasses,
 }
 
-/// What was computed from the bytes of a value, once it was. It says
-/// nothing the value does not, so two values are equal whatever theirs is.
+/// The classes of a value, once they were asked for. They say nothing the
+/// value does not, so two values are equal whatever theirs is.
 #[derive(Debug, Clone, Default)]
-struct ByteSummary(OnceLock<u32>);
+struct KeptClasses(OnceLock<Classes>);
 
-impl PartialEq for ByteSummary {
+impl PartialEq for KeptClasses {
     fn eq(&self, _: &Self) -> bool {
         true
     }
 }
 
-impl Eq for ByteSummary {}
+impl Eq for KeptClasses {}
 
 impl VariableValue {
     /// A value with a key but no collection name.
@@ -93,16 +95,14 @@ impl VariableValue {
         let data = Arc::make_mut(&mut self.0);
         data.bytes.truncate(data.kwc_len);
         data.bytes.extend_from_slice(value);
-        data.byte_summary = ByteSummary::default();
+        data.classes = KeptClasses::default();
     }
 
-    /// `summarize` of the value, computed the first time it is asked for
-    /// and kept with the value, for all its copies: a value of the request
-    /// is looked at by hundreds of rules, and what they first want to know
-    /// about its bytes is the same each time. The caller decides what the
-    /// number means, and always asks with the same function.
-    pub fn byte_summary(&self, summarize: impl FnOnce(&[u8]) -> u32) -> u32 {
-        *self.0.byte_summary.0.get_or_init(|| summarize(self.value()))
+    /// The kinds of bytes of the value, read the first time they are asked
+    /// for and kept with the value, for all its copies: hundreds of rules
+    /// ask for those of a value of the request.
+    pub fn classes(&self) -> Classes {
+        *self.0.classes.0.get_or_init(|| Classes::of(self.value()))
     }
 
     pub fn add_origin(&mut self, origin: VariableOrigin) {
@@ -143,18 +143,16 @@ mod tests {
         assert_eq!((c.value(), c.origin().len()), (&b"2"[..], 1));
     }
 
-    /// The summary is computed once for a value and its copies, and again
-    /// after the value changes; it is not part of what a value is.
+    /// The classes follow the value when it changes, also once they were
+    /// asked for; they are not part of what a value is.
     #[test]
-    fn byte_summary_is_kept_until_the_value_changes() {
-        let len = |bytes: &[u8]| bytes.len() as u32;
+    fn classes_follow_the_value() {
         let mut v = VariableValue::with_collection(b"ARGS", b"a", b"123");
         let copy = v.clone();
-        assert_eq!(v.byte_summary(len), 3);
-        assert_eq!(copy.byte_summary(|_| unreachable!("computed already")), 3);
+        assert!(v.classes().is_plain());
         assert_eq!(v, VariableValue::with_collection(b"ARGS", b"a", b"123"));
-        v.set_value(b"12345");
-        assert_eq!(v.byte_summary(len), 5);
-        assert_eq!(copy.byte_summary(len), 3);
+        v.set_value(b"%41");
+        assert_eq!(v.classes(), Classes::PERCENT);
+        assert!(copy.classes().is_plain());
     }
 }

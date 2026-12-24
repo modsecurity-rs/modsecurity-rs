@@ -10,6 +10,8 @@ publish = false
 # A value's origins: almost every value has one, kept inline instead of in
 # an allocation of its own.
 smallvec = "1.13"
+# The kinds of bytes of a value, kept with it.
+modsecurity-codec = { path = "../modsecurity-codec" }
 # PCRE2: the regular expression of a selector.
 modsecurity-native = { path = "../modsecurity-native", default-features = false }
 

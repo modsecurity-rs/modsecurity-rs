@@ -211,9 +211,9 @@ read an expression otherwise than PCRE2 an attack was not seen, twice.
 
 **Transformations that cannot change a value do not run.**
 `Transformation::leaves_unchanged(classes)` answers from the kinds of
-bytes in a value, which a `VariableValue` remembers (`byte_summary`).
+bytes in a value, which a `VariableValue` remembers (`classes`).
 A wrong answer would hide a decoding step from a rule, so the test of
-`classes.rs` and the `transformations` fuzz target check every claim on
+`unchanged.rs` and the `transformations` fuzz target check every claim on
 generated values. Transformations that change nearly every value
 (`length`, `md5`, the base64 ones, ...) always run.
 

@@ -14,7 +14,7 @@ it, `CLAUDE.md`.
 | `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang language: a pest grammar, the directives, variables, operators and actions there are, and the values they take. Reads a configuration, in SecLang or in JSON, into typed statements. Knows nothing of the engine. |
 | `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), each a type with a constructor, written against a small `Context` trait. The engine builds the one a rule names (`src/operators/operator.rs`). |
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes: the variants of `Transformation`. The engine finds the one a rule names (`src/actions/transformation.rs`). |
-| `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
+| `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the variables, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`), the kinds of bytes a value has (`classes`) and C's number parsing (`cnum`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The storage of a persistent collection (`IP`, `SESSION`, ...), with an in-memory, an LMDB and a redb backend, and a transaction's `Record` in it. It knows keys and values. Which collections there are is the language's (`values::Persistent`); the engine has one storage for each, and makes the variables rules see of them (`src/variables/persistent.rs`). |
 | `modsecurity-variables` | `crates/modsecurity-variables` | Variables that rules can match, for any program that has some: one value (`SingleVariable`), values under keys (`MultiVariable`), variables set by name (`NamedVariables`), what they resolve to (`VariableValue`, with its name and its `VariableOrigin`s) and which values are meant (`Selector`). It does not know which variables there are: the engine names them (`src/variables/table.rs`). |
@@ -218,7 +218,7 @@ A rule applies its transformations, in order, to each value of its
 targets (`src/eval/sec_rule.rs`); `t:none` drops the ones before it, also
 those of `SecDefaultAction`. The value is copied only when one changes
 it. Which kinds of bytes a value has (a capital, `%`, `&`, ...) is read
-once (`Classes`, `classes.rs`), and a transformation that cannot change a
+once and kept with it (`VariableValue::classes`), and a transformation that cannot change a
 value with those bytes is not run. With `multiMatch` the operator is run
 on the value as it was and after each transformation that changed it;
 otherwise once, at the end.

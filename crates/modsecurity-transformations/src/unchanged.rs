@@ -2,122 +2,19 @@
 //! it has.
 //!
 //! Most transformations of a rule leave most values as they are:
-//! `t:htmlEntityDecode` a value without `&`, `t:lowercase` one without a
-//! capital. [`Classes::of`] reads a value once and keeps which kinds of
-//! bytes it has; [`Transformation::leaves_unchanged`] then says, without
-//! reading the value again, that a transformation would give it back
-//! unchanged, so that it need not run. Nothing is kept from one value to
-//! the next.
+//! `HtmlEntityDecode` a value without `&`, `LowerCase` one without a
+//! capital. [`Transformation::leaves_unchanged`] says so from the
+//! [`Classes`] of the value, without reading it again, and the
+//! transformation need not run.
 //!
 //! The answer may be "it can change" for a value the transformation would
-//! in fact leave alone (it then runs, as it did), never the other way: the
-//! test of this module applies every transformation to generated values
-//! and checks that the ones said to be left unchanged are.
+//! in fact leave alone (it then runs), never the other way: the test of
+//! this module applies every transformation to generated values and checks
+//! that the ones said to be left unchanged are.
+
+use modsecurity_codec::classes::Classes;
 
 use crate::Transformation;
-
-/// The kinds of bytes a value has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Classes(u32);
-
-const UPPER: u32 = 1 << 0;
-const LOWER: u32 = 1 << 1;
-const PERCENT: u32 = 1 << 2;
-const PLUS: u32 = 1 << 3;
-const AMPERSAND: u32 = 1 << 4;
-const BACKSLASH: u32 = 1 << 5;
-const NUL: u32 = 1 << 6;
-/// A byte that is not ASCII.
-const HIGH: u32 = 1 << 7;
-/// White space as C's `isspace` has it.
-const SPACE: u32 = 1 << 8;
-const SLASH: u32 = 1 << 9;
-const STAR: u32 = 1 << 10;
-const DASH: u32 = 1 << 11;
-const HASH: u32 = 1 << 12;
-const LESS_THAN: u32 = 1 << 13;
-const DOT: u32 = 1 << 14;
-const ZERO: u32 = 1 << 15;
-/// `x` or `X`.
-const X: u32 = 1 << 16;
-/// What `t:cmdLine` removes or replaces besides white space and `\`:
-/// `"`, `'`, `^`, `,` and `;`. (It also drops a space before `/` and `(`,
-/// which takes a space.)
-const COMMAND: u32 = 1 << 17;
-/// Any other byte that is not an ASCII letter or digit.
-const OTHER: u32 = 1 << 18;
-/// The kinds of the ASCII letters and digits.
-const PLAIN: u32 = UPPER | LOWER | X | ZERO;
-
-const fn class_of(byte: u8) -> u32 {
-    match byte {
-        b'A'..=b'Z' if byte == b'X' => UPPER | X,
-        b'A'..=b'Z' => UPPER,
-        b'a'..=b'z' if byte == b'x' => LOWER | X,
-        b'a'..=b'z' => LOWER,
-        b'%' => PERCENT,
-        b'+' => PLUS,
-        b'&' => AMPERSAND,
-        b'\\' => BACKSLASH,
-        0 => NUL,
-        0x80..=0xff => HIGH,
-        b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ' => SPACE,
-        b'/' => SLASH,
-        b'*' => STAR,
-        b'-' => DASH,
-        b'#' => HASH,
-        b'<' => LESS_THAN,
-        b'.' => DOT,
-        b'0' => ZERO,
-        b'"' | b'\'' | b'^' | b',' | b';' => COMMAND,
-        b'1'..=b'9' => 0,
-        _ => OTHER,
-    }
-}
-
-static CLASS: [u32; 256] = {
-    let mut table = [0; 256];
-    let mut byte = 0;
-    while byte < 256 {
-        table[byte] = class_of(byte as u8);
-        byte += 1;
-    }
-    table
-};
-
-impl Classes {
-    /// The kinds of bytes of `value`.
-    pub fn of(value: &[u8]) -> Classes {
-        Classes(value.iter().fold(0, |classes, &byte| classes | CLASS[usize::from(byte)]))
-    }
-
-    /// The kinds as a number, to keep with a value
-    /// ([`Self::from_bits`] reads it back).
-    ///
-    /// This exists for the engine, which keeps the kinds of a value with
-    /// the value (`VariableValue::byte_summary` of `modsecurity-variables`),
-    /// so that the rules that look at it do not each read its bytes
-    /// again. That crate cannot depend on this one, so it keeps a plain
-    /// `u32`; the number means nothing else.
-    pub fn bits(self) -> u32 {
-        self.0
-    }
-
-    /// The kinds that [`Self::bits`] gave.
-    pub fn from_bits(bits: u32) -> Classes {
-        Classes(bits)
-    }
-
-    fn has(self, any_of: u32) -> bool {
-        self.0 & any_of != 0
-    }
-
-    /// Whether the value is plain: ASCII letters and digits only (an
-    /// empty value is).
-    pub fn is_plain(self) -> bool {
-        !self.has(!PLAIN)
-    }
-}
 
 impl Transformation {
     /// Whether the transformation gives a plain value ([`Classes::is_plain`])
@@ -125,33 +22,34 @@ impl Transformation {
     pub fn keeps_plain(self) -> bool {
         use Transformation as T;
         // These change the case of a plain value and nothing else.
-        matches!(self, T::LowerCase | T::UpperCase | T::CmdLine) || self.leaves_unchanged(Classes(PLAIN))
+        matches!(self, T::LowerCase | T::UpperCase | T::CmdLine) || self.leaves_unchanged(Classes::PLAIN)
     }
 
     /// Whether the transformation gives back unchanged every value whose
     /// bytes are of these kinds. `false` when it may change one.
     pub fn leaves_unchanged(self, value: Classes) -> bool {
+        use Classes as C;
         use Transformation as T;
-        let unless = |any_of: u32| !value.has(any_of);
+        let unless = |any_of: Classes| !value.has(any_of);
         match self {
             T::None => true,
-            T::LowerCase => unless(UPPER),
-            T::UpperCase => unless(LOWER),
-            T::UrlDecode | T::UrlDecodeUni => unless(PERCENT | PLUS),
-            T::HtmlEntityDecode => unless(AMPERSAND),
-            T::JsDecode | T::CssDecode | T::EscapeSeqDecode => unless(BACKSLASH),
-            T::RemoveNulls | T::ReplaceNulls => unless(NUL),
+            T::LowerCase => unless(C::UPPER),
+            T::UpperCase => unless(C::LOWER),
+            T::UrlDecode | T::UrlDecodeUni => unless(C::PERCENT | C::PLUS),
+            T::HtmlEntityDecode => unless(C::AMPERSAND),
+            T::JsDecode | T::CssDecode | T::EscapeSeqDecode => unless(C::BACKSLASH),
+            T::RemoveNulls | T::ReplaceNulls => unless(C::NUL),
             // With the bytes of a non-breaking space (0xa0, and 0xc2).
-            T::RemoveWhitespace | T::CompressWhitespace => unless(SPACE | HIGH),
-            T::Trim | T::TrimLeft | T::TrimRight => unless(SPACE),
-            T::ReplaceComments => unless(SLASH | STAR),
-            T::RemoveComments | T::RemoveCommentsChar => unless(SLASH | STAR | DASH | HASH | LESS_THAN),
-            T::Utf8ToUnicode => unless(HIGH | NUL),
-            T::NormalisePath => unless(SLASH | DOT),
-            T::NormalisePathWin => unless(SLASH | DOT | BACKSLASH),
+            T::RemoveWhitespace | T::CompressWhitespace => unless(C::SPACE | C::HIGH),
+            T::Trim | T::TrimLeft | T::TrimRight => unless(C::SPACE),
+            T::ReplaceComments => unless(C::SLASH | C::STAR),
+            T::RemoveComments | T::RemoveCommentsChar => unless(C::SLASH | C::STAR | C::DASH | C::HASH | C::LESS_THAN),
+            T::Utf8ToUnicode => unless(C::HIGH | C::NUL),
+            T::NormalisePath => unless(C::SLASH | C::DOT),
+            T::NormalisePathWin => unless(C::SLASH | C::DOT | C::BACKSLASH),
             // `0x` and hexadecimal digits after it.
-            T::SqlHexDecode => !(value.has(ZERO) && value.has(X)),
-            T::CmdLine => unless(UPPER | SPACE | BACKSLASH | COMMAND),
+            T::SqlHexDecode => !(value.has(C::ZERO) && value.has(C::X)),
+            T::CmdLine => unless(C::UPPER | C::SPACE | C::BACKSLASH | C::SHELL),
             // These give another value for (nearly) every value.
             T::Base64Decode
             | T::Base64DecodeExt
@@ -184,7 +82,6 @@ mod tests {
         // the one before it left there.
         let mut buffers = Buffers::default();
         let classes = Classes::of(value);
-        assert_eq!(classes.is_plain(), value.iter().all(u8::is_ascii_alphanumeric));
         for (i, &t) in Transformation::ALL.iter().enumerate() {
             if classes.is_plain() && t.keeps_plain() {
                 let mut transformed = value.to_vec();
@@ -296,21 +193,13 @@ mod tests {
         // The test means something: each transformation that can be
         // skipped was, on some value.
         for (i, &t) in Transformation::ALL.iter().enumerate() {
-            let never = !t.leaves_unchanged(Classes(0));
+            let never = !t.leaves_unchanged(Classes::of(b""));
             assert_eq!(skipped[i] == 0, never, "{t:?}");
         }
     }
 
     #[test]
-    fn classes() {
-        assert_eq!(Classes::of(b""), Classes(0));
-        assert_eq!(Classes::of(b"abc19"), Classes(LOWER));
-        assert_eq!(Classes::of(b"abc_19"), Classes(LOWER | OTHER));
-        assert!(Classes::of(b"aX09").is_plain() && Classes::of(b"").is_plain());
-        assert!(
-            !Classes::of(b"a b").is_plain() && !Classes::of(b"a_b").is_plain() && !Classes::of(b"a\xe9").is_plain()
-        );
-        assert_eq!(Classes::of(b"aX"), Classes(LOWER | UPPER | X));
+    fn cases() {
         assert!(Transformation::LowerCase.leaves_unchanged(Classes::of(b"abc_19")));
         assert!(!Transformation::LowerCase.leaves_unchanged(Classes::of(b"aBc")));
         assert!(Transformation::SqlHexDecode.leaves_unchanged(Classes::of(b"x41")));

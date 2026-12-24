@@ -28,7 +28,6 @@ mod base64_decode;
 mod base64_decode_ext;
 mod base64_encode;
 mod case;
-mod classes;
 mod cmd_line;
 mod compress_whitespace;
 mod css_decode;
@@ -49,13 +48,14 @@ mod replace_comments;
 mod replace_nulls;
 mod sql_hex_decode;
 mod trim;
+mod unchanged;
 mod unicode_map;
 mod url_decode;
 mod url_decode_uni;
 mod url_encode;
 mod utf8_to_unicode;
 
-pub use classes::Classes;
+pub use modsecurity_codec::classes::Classes;
 pub use unicode_map::UnicodeMap;
 
 /// Space a transformation may write a new value into, kept by the caller

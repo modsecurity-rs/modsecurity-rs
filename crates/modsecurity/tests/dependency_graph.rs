@@ -28,7 +28,7 @@ const GRAPH: &[(&str, &[&str])] = &[
     ("modsecurity-operators", &["libinjection", "modsecurity-codec", "modsecurity-native", "modsecurity-debug"]),
     ("modsecurity-body", &["modsecurity-codec", "modsecurity-native", "modsecurity-debug"]),
     ("modsecurity-collections", &["modsecurity-native"]),
-    ("modsecurity-variables", &["modsecurity-native"]),
+    ("modsecurity-variables", &["modsecurity-codec", "modsecurity-native"]),
     (
         "modsecurity",
         &[

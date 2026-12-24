@@ -248,6 +248,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   `SecParseXmlIntoArgs` is `modsecurity_seclang::values::XmlIntoArgs`, and
   `modsecurity_body::xml::Settings` has `arguments` and `document` in
   place of `into_args`.
+- 2026-12-25: `Classes` is `modsecurity_codec::classes::Classes` (still
+  re-exported by `modsecurity-transformations`), with its kinds public;
+  `bits` and `from_bits` are gone. `VariableValue::classes` is in place of
+  `byte_summary`.
 - 2026-12-24: `modsecurity-operators` and `modsecurity-transformations` do
   not have SecLang's names. The operators are public types with
   constructors (`Rx::new(param, global)`, `Text::new(TextMatch::Contains,

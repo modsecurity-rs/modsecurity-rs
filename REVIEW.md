@@ -169,7 +169,6 @@ From reading; check against the code before changing.
 - **R3 (libxml2) / K2 1.5** A push API over whole input with five `unsafe impl Send`; the external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2.rs:294-305`).
 - **C10** libxml2 structs transcribed by hand (`crates/modsecurity-native/src/libxml2.rs`); CI does not pin the libxml2 version.
 - **K6** `SaxParser` keeps a table libxml2 copies; a `SAFETY` comment says "only read"; `SchemaError::Load` comes out as `Parse`; libxml2 linked twice; public items unused outside.
-- **R3 (VariableValue)** `byte_summary` is a cache slot whose meaning is its one caller's (`crates/modsecurity-variables/src/value.rs`).
 - **K7** `allow(dead_code)` on the record codec; the boot marker's failure names the data file.
 - **K8 / S2 (second pass)** A hand-written UTF-8 check; `Operator::Matcher` is `unreachable!` in `Operator::evaluate_in_engine` (`crates/modsecurity/src/operators/operator.rs`); C-shaped number checks.
 - **K8 (second pass)** `Context` mixes settings with what a match records.

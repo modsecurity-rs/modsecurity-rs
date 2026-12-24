@@ -1802,6 +1802,7 @@ name = "modsecurity-variables"
 version = "3.0.19"
 dependencies = [
  "criterion",
+ "modsecurity-codec",
  "modsecurity-native",
  "smallvec",
 ]
