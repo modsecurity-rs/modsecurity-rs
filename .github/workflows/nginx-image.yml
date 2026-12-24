@@ -1,15 +1,16 @@
 # Builds the nginx image with the modules of this repository
 # (docker/nginx/Dockerfile) for amd64 and arm64, each on a runner of its
 # own architecture (no emulation), checks each image (nginx loads the
-# modules and ModSecurity blocks: docker/nginx/smoke-test.sh), and publishes them
-# under one multi-platform tag in the GitHub Container Registry as
-# ghcr.io/<owner>/nginx-modsecurity:
-#   - master: `latest`, `nginx-<nginx version>` and `sha-<commit>`;
-#   - a tag v1.2.3: `1.2.3` too;
-#   - a pull request: built and checked, not pushed;
+# modules and ModSecurity blocks: docker/nginx/smoke-test.sh). A release
+# publishes them under one multi-platform tag in the GitHub Container
+# Registry as ghcr.io/<owner>/nginx-modsecurity:
+#   - a tag v1.2.3: `1.2.3`, `1.2`, `latest`, `nginx-<nginx version>` and
+#     `sha-<commit>` (a pre-release, v1.3.0-rc.1: its version and
+#     `sha-<commit>` only);
+#   - master and pull requests: built and checked, not pushed;
 #   - by hand (Actions > nginx image > Run workflow), with another nginx
-#     version if wanted: pushed when run on master or a tag, only built
-#     and checked on another branch.
+#     version if wanted: pushed when run on a tag, only built and checked
+#     on a branch.
 name: nginx image
 
 on:
@@ -41,8 +42,8 @@ permissions:
 
 env:
   NGINX_VERSION: ${{ inputs.nginx_version || '1.30.9' }}
-  # Pushed from master and from tags only.
-  PUSH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) }}
+  # Pushed from release tags only.
+  PUSH: ${{ startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   build:
@@ -124,7 +125,7 @@ jobs:
   # One multi-platform image per tag, from the images the builds pushed.
   merge:
     needs: build
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - name: Image name
@@ -138,16 +139,19 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      # `latest` comes with a release that is not a pre-release (the
+      # action's default `latest=auto`), and so does `nginx-<version>`;
+      # `1.2` is not given for a pre-release (`v1.3.0-rc.1`) either.
       - name: Tags
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=nginx-${{ env.NGINX_VERSION }},enable={{is_default_branch}}
-            type=sha,prefix=sha-
             type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=nginx-${{ env.NGINX_VERSION }},enable=${{ !contains(github.ref_name, '-') }}
+            type=sha,prefix=sha-
 
       - name: Log in to the GitHub Container Registry
         uses: docker/login-action@v3

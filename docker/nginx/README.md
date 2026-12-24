@@ -10,10 +10,11 @@ it on.
 
 The workflow `.github/workflows/nginx-image.yml` builds it for `linux/amd64`
 and `linux/arm64`, each on a GitHub runner of its own architecture, checks
-each with `smoke-test.sh`, and pushes them to the GitHub Container Registry
-as one multi-platform image, `ghcr.io/<owner>/nginx-modsecurity` (tags
-`latest`, `nginx-<version>`, `sha-<commit>`, and the version of a `v*`
-tag): `docker pull` gets the image of its machine.
+each with `smoke-test.sh`. A release tag (`v1.2.3`) pushes them to the GitHub
+Container Registry as one multi-platform image,
+`ghcr.io/<owner>/nginx-modsecurity` (tags `1.2.3`, `1.2`, `latest`,
+`nginx-<version>` and `sha-<commit>`): `docker pull` gets the image of its
+machine. A push to master or a pull request only builds and checks it.
 
 ## Use
 
