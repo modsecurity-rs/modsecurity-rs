@@ -21,8 +21,7 @@ pub type Origins = smallvec::SmallVec<[VariableOrigin; 1]>;
 /// A resolved variable: collection name, key and value, plus where the value
 /// came from. Resolution produces owned values in a `Vec`.
 ///
-/// Resolving a collection (e.g. `ARGS`, once per rule that targets it)
-/// copies its values, so the data is shared behind a reference count and a
+/// Resolving a variable (once per rule that reads it) copies its values, so the data is shared behind a reference count and a
 /// copy only bumps it; the rare modifications (`set_value`, `add_origin`)
 /// copy on write.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

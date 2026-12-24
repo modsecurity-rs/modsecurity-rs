@@ -1,14 +1,14 @@
 //! What the rules of a transaction do with `TX`, with as many variables as
 //! OWASP CRS sets: fill it (its `setvar`s of phase 1), read one, change one.
 //!
-//! `cargo bench -p modsecurity-variables --bench tx [-- <filter>]`; to compare a change:
+//! `cargo bench -p modsecurity-variables --bench named [-- <filter>]`; to compare a change:
 //! `-- --save-baseline before`, then `-- --baseline before`.
 
 use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use modsecurity_variables::{Selector, TxVariables};
+use modsecurity_variables::{NamedVariables, Selector};
 
 /// Names as those of CRS, in the order they are set.
 fn names() -> Vec<String> {
@@ -35,8 +35,8 @@ fn names() -> Vec<String> {
     names
 }
 
-fn filled(names: &[String]) -> TxVariables {
-    let mut tx = TxVariables::default();
+fn filled(names: &[String]) -> NamedVariables {
+    let mut tx = NamedVariables::new("TX");
     for name in names {
         tx.set(name.as_bytes(), b"0");
     }

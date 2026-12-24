@@ -1,6 +1,5 @@
-//! The `TX` variables, which rules set. They belong to one transaction and
-//! go away with it: reading them takes no lock, cannot fail, and lends the
-//! values. Names compare without case.
+//! Variables that are set by name, one value each. Names compare without
+//! case. Reading them takes no lock, cannot fail, and lends the values.
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
@@ -8,25 +7,30 @@ use std::collections::BTreeMap;
 
 use crate::{Selector, VariableValue};
 
-/// The variables, by their name in lower case.
-#[derive(Default)]
-pub struct TxVariables(BTreeMap<Vec<u8>, TxVariable>);
+/// Variables of one collection, each under a name.
+pub struct NamedVariables {
+    /// The name of the collection, which the name of each value starts with
+    /// (`collection:name`).
+    collection: &'static str,
+    /// By their name in lower case.
+    variables: BTreeMap<Vec<u8>, Named>,
+}
 
-/// A variable as a rule sees it: `TX:name` and the value. A rule that reads
-/// it shares it.
-struct TxVariable {
+/// A variable as it is read: `collection:name` and the value. Who reads it
+/// shares it.
+struct Named {
     /// With the name as it was first written.
     stored: VariableValue,
-    /// With the first other spelling a rule asked for: OWASP CRS sets
-    /// `tx.detection_paranoia_level`, and 190 of its rules read
-    /// `TX:DETECTION_PARANOIA_LEVEL`.
+    /// With the first other spelling it was read by. Readers tend to agree
+    /// on one: OWASP CRS sets `detection_paranoia_level`, and 190 of its
+    /// rules read `DETECTION_PARANOIA_LEVEL`.
     respelled: OnceCell<VariableValue>,
 }
 
-impl TxVariable {
-    /// The variable with its name spelled `key`.
-    fn spelled(&self, key: &[u8]) -> VariableValue {
-        let respell = || VariableValue::with_collection(b"TX", key, self.stored.value());
+impl Named {
+    /// The variable of `collection` with its name spelled `key`.
+    fn spelled(&self, collection: &str, key: &[u8]) -> VariableValue {
+        let respell = || VariableValue::with_collection(collection.as_bytes(), key, self.stored.value());
         if self.stored.key() == key {
             return self.stored.clone();
         }
@@ -40,10 +44,15 @@ fn lowercased(name: &[u8]) -> Cow<'_, [u8]> {
     if name.iter().any(u8::is_ascii_uppercase) { Cow::Owned(name.to_ascii_lowercase()) } else { Cow::Borrowed(name) }
 }
 
-impl TxVariables {
+impl NamedVariables {
+    /// No variable yet, of the collection named `collection`.
+    pub fn new(collection: &'static str) -> Self {
+        NamedVariables { collection, variables: BTreeMap::new() }
+    }
+
     /// The variable `key`, in any case.
-    fn find(&self, key: &[u8]) -> Option<&TxVariable> {
-        self.0.get(&*lowercased(key))
+    fn find(&self, key: &[u8]) -> Option<&Named> {
+        self.variables.get(&*lowercased(key))
     }
 
     pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
@@ -54,32 +63,32 @@ impl TxVariables {
     /// already, in any case, keeps its spelling.
     pub fn set(&mut self, key: &[u8], value: &[u8]) {
         let name = lowercased(key);
-        match self.0.get_mut(&*name) {
+        match self.variables.get_mut(&*name) {
             Some(variable) => {
                 variable.stored.set_value(value);
                 variable.respelled.take();
             }
             None => {
-                let stored = VariableValue::with_collection(b"TX", key, value);
-                self.0.insert(name.into_owned(), TxVariable { stored, respelled: OnceCell::new() });
+                let stored = VariableValue::with_collection(self.collection.as_bytes(), key, value);
+                self.variables.insert(name.into_owned(), Named { stored, respelled: OnceCell::new() });
             }
         }
     }
 
     pub fn remove(&mut self, key: &[u8]) {
-        self.0.remove(&*lowercased(key));
+        self.variables.remove(&*lowercased(key));
     }
 
     /// Appends what `selector` selects to `values`: the variable of a key,
     /// spelled as the key is; or every variable, or those whose name matches
     /// the expression, in the order of their names and spelled as stored.
     pub fn select(&self, selector: &Selector, values: &mut Vec<VariableValue>) {
-        let stored = self.0.values().map(|variable| &variable.stored);
+        let stored = self.variables.values().map(|variable| &variable.stored);
         match selector {
             Selector::All => values.extend(stored.cloned()),
             Selector::Key(key) => {
                 let key = key.as_bytes();
-                values.extend(self.find(key).map(|variable| variable.spelled(key)));
+                values.extend(self.find(key).map(|variable| variable.spelled(self.collection, key)));
             }
             Selector::Regex(regex) => values.extend(stored.filter(|v| regex.is_match(v.key())).cloned()),
         }
@@ -92,7 +101,7 @@ mod tests {
 
     #[test]
     fn empty_binary_and_case_insensitive_values() {
-        let mut tx = TxVariables::default();
+        let mut tx = NamedVariables::new("TX");
         assert_eq!(tx.get(b"name"), None);
         tx.set(b"Name", b"\xff\0value");
         assert_eq!(tx.get(b"NAME"), Some(&b"\xff\0value"[..]));
@@ -108,12 +117,12 @@ mod tests {
         assert_eq!(tx.get(b""), Some(&b"empty key"[..]));
     }
 
-    /// A rule that names a variable gets it spelled as the rule does, with
-    /// the value it has now.
+    /// Who names a variable gets it spelled as they do, with the value it
+    /// has now.
     #[test]
     fn spelled_as_asked() {
-        let mut tx = TxVariables::default();
-        let read = |tx: &TxVariables, key: &[u8]| {
+        let mut tx = NamedVariables::new("TX");
+        let read = |tx: &NamedVariables, key: &[u8]| {
             let mut out = Vec::new();
             tx.select(&Selector::Key(String::from_utf8(key.to_vec()).unwrap()), &mut out);
             out.iter().map(|v| [v.key_with_collection(), b"=", v.value()].concat()).collect::<Vec<_>>()
@@ -133,7 +142,7 @@ mod tests {
     /// however they were written.
     #[test]
     fn visited_in_the_order_of_the_names() {
-        let mut tx = TxVariables::default();
+        let mut tx = NamedVariables::new("TX");
         for name in [&b"score"[..], b"Beta", b"alpha", b"0", b"SCORE", b"gamma"] {
             tx.set(name, name);
         }

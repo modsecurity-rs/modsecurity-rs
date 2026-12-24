@@ -1,7 +1,7 @@
-//! A single valued transaction variable (e.g. `REQUEST_METHOD`).
+//! A variable with one value (the method of a request).
 //!
 //! The variable holds its name, value and origin; it has no reference to
-//! the transaction that owns it.
+//! what owns it.
 
 use std::cell::OnceCell;
 
@@ -11,8 +11,8 @@ use crate::{VariableOrigin, VariableValue};
 pub struct SingleVariable {
     name: &'static str,
     /// The name (as the key), the value and where the value comes from;
-    /// created when the variable is first set or read. Every transaction
-    /// has all of these variables, and a request sets a few of them.
+    /// created when the variable is first set or read. Many are created
+    /// for each request, which sets a few.
     var: OnceCell<VariableValue>,
 }
 
@@ -67,7 +67,7 @@ impl SingleVariable {
         self.set_with_len(a, offset, a.len());
     }
 
-    /// Sets the value to `1` or `0`: the variable is a flag for the rules.
+    /// Sets the value to `1` or `0`: the variable is a flag.
     pub fn set_flag(&mut self, on: bool, offset: usize) {
         self.set(if on { b"1" } else { b"0" }, offset);
     }

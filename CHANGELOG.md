@@ -239,7 +239,7 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   `modsecurity_transformations::Transformation::from_name` does not accept
   the spelling `normalizePath`, which is the language's to know.
 - 2026-12-24: `modsecurity-types` is gone. `VariableValue` and
-  `VariableOrigin` are in `modsecurity-variables`, as is `TxVariables`
+  `VariableOrigin` are in `modsecurity-variables`, as are the variables of `TX`
   (from `modsecurity-collections`; `select(&Selector, ..)` in place of
   `resolve` and `resolve_names`); `DebugSink` and `ms_dbg!` are the crate
   `modsecurity-debug`. `modsecurity-collections` gives stored keys and
@@ -250,12 +250,14 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   `SecParseXmlIntoArgs` is `modsecurity_seclang::values::XmlIntoArgs`, and
   `modsecurity_body::xml::Settings` has `arguments` and `document` in
   place of `into_args`.
-- 2026-12-24: `modsecurity-variables` does not depend on
-  `modsecurity-seclang`: the rows of `table` name their variables with
-  strings (`Single::name`, `Multi::name`, `Multi::names`), `table::names_of`
-  takes a `Fn(&str) -> bool`, `Single::seclang` is gone, and
-  `Selector::new` (from the parser's selector) is `Selector::regex` (from
-  a pattern); the engine converts the parser's selector.
+- 2026-12-24: `modsecurity-variables` names no variable and does not
+  depend on `modsecurity-seclang`. It has `SingleVariable`,
+  `MultiVariable` (`with_names` is a builder method), `NamedVariables`
+  (was `TxVariables`; `new` takes the collection's name),
+  `VariableValue` and `Selector` (`Selector::regex` from a pattern, in
+  place of `Selector::new` from the parser's selector).
+  `TransactionVariables` is `modsecurity::transaction`'s; `Matches` and
+  the table of the variables are internal to the engine.
 - 2026-12-24: `modsecurity-seclang`: a setting directive is a
   `Setting` (one variant per directive, `Setting::name` for its keyword):
   `Directive::Setting { setting, value }`, and `SETTINGS` pairs each with

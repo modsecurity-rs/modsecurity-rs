@@ -8,8 +8,8 @@
 
 use std::cell::OnceCell;
 
-use crate::multi::MultiVariable;
-use crate::single::SingleVariable;
+use modsecurity_seclang::VariableName;
+use modsecurity_variables::{MultiVariable, SingleVariable};
 
 /// A recorded match: where its name and its value are in
 /// [`Matches::bytes`] (the value follows the name), and where the value
@@ -72,7 +72,7 @@ impl Matches {
 
     /// `MATCHED_VAR`: the value of the last match.
     pub fn var(&self) -> &SingleVariable {
-        self.variables.var.get_or_init(|| self.last("MATCHED_VAR", |_, value| value))
+        self.variables.var.get_or_init(|| self.last(VariableName::MatchedVar, |_, value| value))
     }
 
     /// `MATCHED_VAR_NAME`: the name of the last match.
@@ -83,23 +83,23 @@ impl Matches {
     /// `v<offset>,<length of the name>` for it. `MATCHED_VARS_NAMES` is
     /// the same.
     pub fn var_name(&self) -> &SingleVariable {
-        self.variables.var_name.get_or_init(|| self.last("MATCHED_VAR_NAME", |name, _| name))
+        self.variables.var_name.get_or_init(|| self.last(VariableName::MatchedVarName, |name, _| name))
     }
 
     /// `MATCHED_VARS`: the value of every match, under its name.
     pub fn vars(&self) -> &MultiVariable {
-        self.variables.vars.get_or_init(|| self.all("MATCHED_VARS", |_, value| value))
+        self.variables.vars.get_or_init(|| self.all(VariableName::MatchedVars, |_, value| value))
     }
 
     /// `MATCHED_VARS_NAMES`: the name of every match, under itself.
     pub fn vars_names(&self) -> &MultiVariable {
-        self.variables.vars_names.get_or_init(|| self.all("MATCHED_VARS_NAMES", |name, _| name))
+        self.variables.vars_names.get_or_init(|| self.all(VariableName::MatchedVarsNames, |name, _| name))
     }
 
     /// The variable `variable`, with what `pick` takes of the last match
     /// (empty when there is none).
-    fn last(&self, variable: &'static str, pick: Pick) -> SingleVariable {
-        let mut single = SingleVariable::new(variable);
+    fn last(&self, variable: VariableName, pick: Pick) -> SingleVariable {
+        let mut single = SingleVariable::new(variable.name());
         if let Some((name, value, offset)) = self.iter().next_back() {
             single.set(pick(name, value), offset);
         }
@@ -108,8 +108,8 @@ impl Matches {
 
     /// The variable `variable`, with what `pick` takes of each match under
     /// the name of the match.
-    fn all(&self, variable: &'static str, pick: Pick) -> MultiVariable {
-        let mut multi = MultiVariable::new(variable);
+    fn all(&self, variable: VariableName, pick: Pick) -> MultiVariable {
+        let mut multi = MultiVariable::new(variable.name());
         for (name, value, offset) in self.iter() {
             multi.set(name, pick(name, value), offset);
         }
@@ -120,7 +120,7 @@ impl Matches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{VariableOrigin, VariableValue};
+    use crate::variables::{VariableOrigin, VariableValue};
 
     fn single(v: &SingleVariable) -> VariableValue {
         let mut values = Vec::new();

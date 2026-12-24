@@ -1,45 +1,47 @@
-//! The variables of a transaction that hold what it was given and what it
-//! computed from it: `REQUEST_METHOD`, `ARGS`, `REQUEST_HEADERS`,
-//! `MATCHED_VAR`, ...
+//! Variables that rules can match: values that remember their name and
+//! where in the input they were found.
 //!
-//! [`TransactionVariables`] has one field for each, declared in [`table`].
-//! A field is a [`SingleVariable`] (one value) or a [`MultiVariable`]
-//! (values under keys, in the order of the request). The engine fills them
-//! while it reads the request and the response, and the targets of rules
-//! read them: a whole variable, one key or the keys a regular expression
-//! matches ([`Selector`]).
+//! - [`VariableValue`]: a value, its name and its [`VariableOrigin`]s;
+//!   copies share it;
+//! - [`SingleVariable`]: a variable with one value;
+//! - [`MultiVariable`]: values under keys, a key more than once, in the
+//!   order they were added;
+//! - [`NamedVariables`]: variables set by name, one value each;
+//! - [`Selector`]: which values of a variable with keys are meant: all, the
+//!   ones of a key, or the ones whose key a regular expression matches.
 //!
-//! [`TxVariables`] are the variables rules set (`TX`). Whatever holds
-//! them, variables resolve to [`VariableValue`]s.
+//! The crate does not know which variables there are: whoever uses it names
+//! them.
 //!
-//! The variables that are not a transaction's own are not here: the
-//! persistent collections (`IP`, ...) have the `modsecurity-collections`
-//! crate, and the ones computed when they are read (`TIME`, `RULE`, `ENV`,
-//! `XML`) are the engine's.
+//! ```
+//! use modsecurity_variables::{MultiVariable, Selector};
+//!
+//! let mut headers = MultiVariable::new("HEADERS");
+//! headers.set(b"Host", b"example.com", 6);
+//! let mut values = Vec::new();
+//! headers.select(&Selector::Key("host".into()), &mut values);
+//! assert_eq!(values[0].key_with_collection(), b"HEADERS:Host");
+//! assert_eq!(values[0].value(), b"example.com");
+//! assert_eq!(values[0].origin()[0].offset, 6);
+//! ```
 
 #![forbid(unsafe_code)]
 
-pub mod matches;
 pub mod multi;
+pub mod named;
 pub mod single;
-pub mod table;
-pub mod tx;
 pub mod value;
 
-pub use matches::Matches;
 pub use multi::MultiVariable;
+pub use named::NamedVariables;
 pub use single::SingleVariable;
-pub use table::TransactionVariables;
-pub use tx::TxVariables;
 pub use value::{VariableOrigin, VariableValue};
 
 use std::sync::Arc;
 
 use modsecurity_native::regex::{Case, Lines, Regex};
 
-/// Which entries of a variable with keys are selected: `ARGS`, `ARGS:key`
-/// or `ARGS:/regex/` (and the same for `TX`, the persistent collections
-/// and `RULE`).
+/// Which values of a variable with keys are meant.
 #[derive(Debug)]
 pub enum Selector {
     All,

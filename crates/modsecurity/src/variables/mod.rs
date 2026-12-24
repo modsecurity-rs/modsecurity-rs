@@ -2,22 +2,26 @@
 //!
 //! [`variable::Variable`] is a target; [`new_variable`] builds it from the
 //! variable the parser read. The variables that hold what the transaction
-//! was given are in the `modsecurity-variables` crate ([`table`]). The
+//! was given are the fields of [`table::TransactionVariables`]; what a
+//! variable is made of (one value, values under keys) is the
+//! `modsecurity-variables` crate, which knows none of them by name. The
 //! ones with logic of their own have a module here ([`rule`],
-//! [`env`](mod@env), [`xml`] and the [`computed`] ones, as `TIME`), but
-//! for the collections (`TX`, `IP`, ...), which have a crate.
+//! [`env`](mod@env), [`xml`], [`matches`] and the [`computed`] ones, as
+//! `TIME`).
 
 pub(crate) mod computed;
 pub mod env;
+pub mod matches;
 mod persistent;
 pub mod rule;
+pub mod table;
 pub mod variable;
 pub mod xml;
 
 use modsecurity_seclang::values::Persistent;
 pub use modsecurity_seclang::{Selector, VariableName};
-use modsecurity_variables::table;
 pub(crate) use modsecurity_variables::{VariableOrigin, VariableValue};
+use table::Stored;
 use variable::{Source, Variable};
 
 /// The variable `name` of the transaction, and which of its values
@@ -48,24 +52,13 @@ pub fn new_variable(name: VariableName, selector: Selector) -> Result<Variable, 
 
 /// Where the values of the variable `name` come from.
 fn source(name: VariableName, selector: variable::Selector) -> Source {
-    let name_of = |table_name: &str| table_name == name.name();
-    if let Some(v) = table::MULTI.iter().find(|v| name_of(v.name)) {
-        return Source::Multi(v.get, selector);
-    }
-    if let Some(v) = table::names_of(name_of) {
-        return Source::Names(v.get, selector);
-    }
-    // `RESOURCE` is the persistent collection: the single variable of
-    // that name is the value `setrsc` sets, which only Lua reads.
-    if name != VariableName::Resource
-        && let Some(v) = table::SINGLE.iter().find(|v| name_of(v.name))
-    {
-        return Source::Single(v.get);
-    }
-    match name {
-        VariableName::Tx => Source::Tx(selector),
-        VariableName::Rule => Source::Rule(selector),
-        name => match Persistent::from_name(name.name()) {
+    match (table::stored(name), name) {
+        (Some(Stored::Single(get)), _) => Source::Single(get),
+        (Some(Stored::Multi(get)), _) => Source::Multi(get, selector),
+        (Some(Stored::Names(get)), _) => Source::Names(get, selector),
+        (None, VariableName::Tx) => Source::Tx(selector),
+        (None, VariableName::Rule) => Source::Rule(selector),
+        (None, name) => match Persistent::from_name(name.name()) {
             Some(collection) => Source::Persistent(collection, selector),
             // `TIME`, `DURATION`, ... (the `computed` module).
             None => Source::Computed(name),
@@ -96,19 +89,6 @@ mod tests {
             let v = var(name, Selector::All);
             assert_eq!((v.full_name(), v.collection_name(), v.name()), (name.name(), name.name(), ""));
             v.evaluate(&t, &rule, &mut Vec::new());
-        }
-    }
-
-    /// Every variable of the table is named as a variable of SecLang (the
-    /// crate of the table does not know the language).
-    #[test]
-    fn the_table_names_variables_of_seclang() {
-        let names = table::SINGLE
-            .iter()
-            .map(|v| v.name)
-            .chain(table::MULTI.iter().flat_map(|v| [Some(v.name), v.names]).flatten());
-        for name in names {
-            assert!(VariableName::ALL.iter().any(|v| v.name() == name), "{name}");
         }
     }
 

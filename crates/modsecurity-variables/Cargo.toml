@@ -2,7 +2,7 @@
 name = "modsecurity-variables"
 version.workspace = true
 edition.workspace = true
-description = "The variables of a ModSecurity transaction that hold what it was given (REQUEST_METHOD, ARGS, ...): one field each, filled while the request and the response are read, and selected by the targets of rules"
+description = "Variables that rules can match: one value, values under keys or variables set by name, each value with its name and where in the input it was found"
 license.workspace = true
 publish = false
 
@@ -10,7 +10,7 @@ publish = false
 # A value's origins: almost every value has one, kept inline instead of in
 # an allocation of its own.
 smallvec = "1.13"
-# PCRE2: the regular expression of a `COLLECTION:/regex/` selector.
+# PCRE2: the regular expression of a selector.
 modsecurity-native = { path = "../modsecurity-native", default-features = false }
 
 [dev-dependencies]
@@ -18,7 +18,7 @@ modsecurity-native = { path = "../modsecurity-native", default-features = false 
 criterion = "0.8"
 
 [[bench]]
-name = "tx"
+name = "named"
 harness = false
 
 [[bench]]

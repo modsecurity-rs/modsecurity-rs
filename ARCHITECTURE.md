@@ -17,7 +17,7 @@ it, `CLAUDE.md`.
 | `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The storage of a persistent collection (`IP`, `SESSION`, ...), with an in-memory, an LMDB and a redb backend, and a transaction's `Record` in it. It knows keys and values. Which collections there are is the language's (`values::Persistent`); the engine has one storage for each, and makes the variables rules see of them (`src/variables/persistent.rs`). |
-| `modsecurity-variables` | `crates/modsecurity-variables` | The variables a transaction holds (`REQUEST_METHOD`, `ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, ...): `TransactionVariables` with one field each, declared once in a table (`table.rs`) with their names, as SecLang writes them; a field is a `SingleVariable` or a `MultiVariable`. Also the variables rules set (`TxVariables`), and what every variable resolves to (`VariableValue`, with its `VariableOrigin`s). It does not see the transaction nor the language: the engine finds a variable for a rule's target and for Lua (`src/variables/mod.rs`, `src/lua/lookup.rs`). |
+| `modsecurity-variables` | `crates/modsecurity-variables` | Variables that rules can match, for any program that has some: one value (`SingleVariable`), values under keys (`MultiVariable`), variables set by name (`NamedVariables`), what they resolve to (`VariableValue`, with its name and its `VariableOrigin`s) and which values are meant (`Selector`). It does not know which variables there are: the engine names them (`src/variables/table.rs`). |
 | `modsecurity-debug` | `crates/modsecurity-debug` | The debug log as the crates write to it: the `DebugSink` trait and `ms_dbg!`. |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2 (or, without the feature `pcre2`, the Rust crate fancy-regex), libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
@@ -118,8 +118,8 @@ the `ModSecurity` instance and the `Rules`, and holds:
 - `http`: the exchange as reported (addresses, URI, bodies, status);
 - `vars`: the variables rules inspect, one field per variable
   (`ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, the `MULTIPART_*` flags, ...),
-  declared once in the `modsecurity-variables` crate (`table.rs`) with
-  the names rules and Lua find them by;
+  declared once in `src/variables/table.rs` with the names rules and Lua
+  find them by;
 - `tx`: the variables rules set (`TX`);
 - `records`: its record in each persistent collection (`src/records.rs`);
 - `ctl`: what `ctl:` actions changed for this transaction;
@@ -181,20 +181,19 @@ A variable is what a rule target names. `Variable::evaluate`
 `VariableValue`: a key, a value and its origins. There are four kinds:
 
 - **Stored:** what the steps above fill, and nothing changes after: one
-  field each of `TransactionVariables` (the `modsecurity-variables` crate,
-  declared once in `table.rs`). A `SingleVariable` has one value
+  field each of `TransactionVariables` (declared once in
+  `src/variables/table.rs`). A `SingleVariable` has one value
   (`REQUEST_METHOD`); a `MultiVariable` has values under keys, in the
   order of the request (`ARGS`, `REQUEST_HEADERS`). `ARGS_NAMES`,
   `ARGS_GET_NAMES` and `ARGS_POST_NAMES` are the keys of `ARGS`, `ARGS_GET`
   and `ARGS_POST`, each with the origin of the name.
 - **Set by rules** (`setvar`): `TX`, which goes away with the transaction
-  (`modsecurity-variables`, `tx.rs`), and the persistent collections
+  (a `NamedVariables`), and the persistent collections
   (`IP`, `SESSION`, ...), which do not (the `modsecurity-collections`
   crate).
 - **Matches:** `MATCHED_VAR` and the three like it. Each match of the rule
   being evaluated is recorded; the variables are built when they are
-  read, and forgotten after the rule (`modsecurity-variables`,
-  `matches.rs`).
+  read, and forgotten after the rule (`matches.rs`).
 - **Computed when read:** `TIME*`, `DURATION`, `REMOTE_USER`, ...
   (`computed.rs`), `ENV` (`env.rs`), `RULE` (`rule.rs`) and `XML`, an
   XPath on the parsed document (`xml.rs`), all in `src/variables/`.
@@ -387,7 +386,7 @@ wherever they show them.
 | An operator | its name in `crates/modsecurity-seclang/src/operator.rs`; `crates/modsecurity-operators/src/<name>.rs`, built in `build.rs` |
 | A transformation | `crates/modsecurity-transformations/src/<name>.rs` |
 | An action | its name and value in `crates/modsecurity-seclang/src/action.rs`; `src/actions/mod.rs` (the variant of `RuleAction` and what `run` does for it), made in `src/parser/build.rs` |
-| A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/`, and in `crates/modsecurity-variables/` for the ones a transaction holds (`table.rs` declares them) |
+| A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the ones a transaction holds) |
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
 | How one rule is evaluated | `src/eval/rule.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
 | Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` (`crates/modsecurity-body/tests/data/multipart.trace` is the golden trace of everything the multipart parser reports) |

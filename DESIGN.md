@@ -239,19 +239,20 @@ and 0 is a real value; logs print `Rule::logged_id()` (0 for none).
 
 ## Variables and collections
 
-**The variables a transaction holds are a crate; the targets that read
-them are the engine's.** `modsecurity-variables` has
-`TransactionVariables`, `SingleVariable`, `MultiVariable` and the recorded
-matches: what reading a request fills. It does not see the transaction.
-A target
-(`Variable`, `src/variables/variable.rs`) stays in the engine, because
-most of its other sources are the engine itself: `RULE` reads the chain
+**What a variable is made of is a crate; which variables there are is the
+engine's.** `modsecurity-variables` has one value, values under keys and
+variables set by name, and could serve another rule engine: it lists no
+variable of ModSecurity. The engine's table (`src/variables/table.rs`)
+pairs each field of `TransactionVariables` with its `VariableName`, so a
+name is written once, in the language, and the compiler finds a name used
+twice. A target (`Variable`, `src/variables/variable.rs`) is the engine's
+too, because most of its other sources are the engine itself: `RULE` reads the chain
 being evaluated, `XML:/xpath` the namespaces of the rule, `DURATION` and
 `CHALLENGE_TOKEN` the transaction, a persistent collection its storage
 and what to do when it fails. A context trait for them would be as wide
 as the transaction, for no caller but one.
 
-**Containers without libstdc++ semantics.** `TxVariables` is a
+**Containers without libstdc++ semantics.** `NamedVariables` (`TX`) is a
 `BTreeMap` by lowercased name and `MultiVariable` (`ARGS`, headers, ...) a
 vector in request order. The in-memory persistent collections are a
 `BTreeMap` with exact keys (case is `compartment_key`'s rule), swept when
@@ -259,9 +260,9 @@ an insert doubles what the last sweep left.
 
 **`TX` is a variable; a persistent collection is a storage.** Rules read
 both alike, but `TX` belongs to one transaction, takes no lock, cannot
-fail and lends its values, so `TxVariables` is with the transaction's
-other variables (`modsecurity-variables`) and holds them ready to be
-matched. A persistent collection is shared, may fail and gives copies:
+fail and lends its values, so it is a kind of variable
+(`NamedVariables` of `modsecurity-variables`) and holds its values ready
+to be matched. A persistent collection is shared, may fail and gives copies:
 `modsecurity-collections` knows keys and values only, and what a rule
 selects of a record and how it sees it is the engine's
 (`src/variables/persistent.rs`).

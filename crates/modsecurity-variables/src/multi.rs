@@ -1,23 +1,20 @@
-//! A multi valued transaction variable (e.g. `ARGS`), keyed case
-//! insensitively.
+//! A variable with values under keys (the headers of a request, its
+//! arguments), keyed case insensitively.
 //!
-//! The entries are kept in the order they were added, which is the order
-//! of the request: the whole variable (`ARGS`, `ARGS:/regex/`) is visited
-//! first to last. Under one key the most recent value comes first
-//! (`ARGS:name`, `%{ARGS.name}`, the header a lookup by name gives): which
-//! of two headers of one name counts is not something to change in
-//! passing.
+//! The values are kept in the order they were added, and the whole variable
+//! is visited first to last. Under one key the most recent value comes
+//! first: which of two headers of one name counts is not something to
+//! change in passing.
 //!
-//! A key is found by going through the entries: a variable has as many as
-//! the request has arguments or headers, and visiting all of them is what
-//! most rules do anyway.
+//! A key is found by going through the values: there are as many as a
+//! request has arguments or headers, and most readers visit all of them
+//! anyway.
 
 use crate::Selector;
 use crate::{VariableOrigin, VariableValue};
 
-/// An entry: the value and, for a variable with [`Names`] (`ARGS`,
-/// `ARGS_GET`, `ARGS_POST`), its key as a value of the names variable,
-/// with the key's own origin.
+/// An entry: the value and, for a variable with [`Names`], its key as a
+/// value of the names variable, with the key's own origin.
 #[derive(Debug, Clone)]
 struct Entry {
     value: VariableValue,
@@ -50,26 +47,25 @@ pub struct MultiVariable {
     pub name: &'static str,
     /// The entries, in the order they were added.
     entries: Vec<Entry>,
-    /// The name of the variable of its keys (`ARGS_NAMES` of `ARGS`), if
-    /// it has one.
+    /// The name of the variable of its keys, if it has one.
     names_collection: Option<&'static str>,
 }
 
 impl MultiVariable {
     /// An empty variable. It allocates nothing until a value is added:
-    /// every transaction creates all of them, and a request fills a few.
+    /// many are created for each request, which fills a few.
     pub fn new(name: &'static str) -> Self {
         MultiVariable { name, entries: Vec::new(), names_collection: None }
     }
 
-    /// A variable whose keys are also the variable `names` (e.g. `ARGS`
-    /// and `ARGS_NAMES`), see [`Self::names`].
-    pub fn with_names(name: &'static str, names: &'static str) -> Self {
-        MultiVariable { names_collection: Some(names), ..Self::new(name) }
+    /// The variable, whose keys are also a variable, named `names`: see
+    /// [`Self::names`].
+    pub fn with_names(self, names: &'static str) -> Self {
+        MultiVariable { names_collection: Some(names), ..self }
     }
 
-    /// The keys as a variable of their own (`ARGS_NAMES` of `ARGS`). Only
-    /// a variable made [`Self::with_names`] has them.
+    /// The keys as a variable of their own. Only a variable made
+    /// [`Self::with_names`] has them.
     pub fn names(&self) -> Names<'_> {
         assert!(self.names_collection.is_some(), "{} has no names variable", self.name);
         Names { of: self }
@@ -115,8 +111,7 @@ impl MultiVariable {
         self.set_with_len(key, value, offset, value.len());
     }
 
-    /// Appends every value to `values`, in the order they were added (the
-    /// first one is the value of a macro such as `%{ARGS}`). A keyed
+    /// Appends every value to `values`, in the order they were added. A keyed
     /// resolution ([`Self::resolve_key`]) appends the most recent first.
     pub fn resolve(&self, values: &mut Vec<VariableValue>) {
         self.resolve_pick(Pick::Value, values)
@@ -161,8 +156,7 @@ impl MultiVariable {
     }
 }
 
-/// The keys of a [`MultiVariable`] as a variable of their own: `ARGS_NAMES`
-/// is the keys of `ARGS`. Each value has the key as its key and value, and
+/// The keys of a [`MultiVariable`] as a variable of their own. Each value has the key as its key and value, and
 /// its origin points at the key. The resolutions are the variable's, with
 /// these values.
 #[derive(Clone, Copy)]
@@ -195,7 +189,7 @@ mod tests {
     /// gives each key as the value, with the key's origin.
     #[test]
     fn names_are_the_keys_where_they_are() {
-        let mut args = MultiVariable::with_names("ARGS", "ARGS_NAMES");
+        let mut args = MultiVariable::new("ARGS").with_names("ARGS_NAMES");
         let origin = |offset, length| VariableOrigin { offset, length };
         for (k, v, at) in [(&b"a"[..], &b"1"[..], 3), (b"b", b"22", 0), (b"a", b"333", 9), (b"", b"x", 1)] {
             args.set_at(k, v, origin(at + 100, v.len()), origin(at, k.len()));
