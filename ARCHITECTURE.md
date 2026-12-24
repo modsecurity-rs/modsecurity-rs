@@ -56,17 +56,23 @@ for operators, for instance). That is what lets them be tested alone.
 
 1. **Reading.** `modsecurity-seclang` reads the text into statements
    (`SecRule`, `SecAction`, settings, `Include`, ...) whose names and
-   values are typed: a variable is a `VariableName`, an action an
-   `ActionKind` with its value. An unknown name and a value of the wrong
-   kind are errors here, as a missing quote is. A file named `*.json`
-   holds a configuration written in JSON (`docs/json-configuration.md`);
-   the crate's `json` module reads it into the same statements.
+   values are typed: a variable is a `VariableName`, an operator an
+   `OperatorName`, an action an `ActionKind` with its value, a setting
+   directive a `Setting` (each of the four lists is written once, in a
+   macro of its module). An unknown name and a value of the wrong kind
+   are errors here, as a missing quote is. `statements` reads one
+   statement at a time, each when it is asked for, with the pest grammar
+   (`seclang.pest`); a setting is read there as its keyword and the rest
+   of its line, and `setting.rs` reads the value in the form of the
+   directive. A file named `*.json` holds a configuration written in JSON
+   (`docs/json-configuration.md`); the crate's `json` module reads it into
+   the same statements.
 2. **Building.** `src/parser/build.rs` applies each statement: it makes
    the engine's variables (`src/variables/`), operator (`src/operators/`)
    and actions (`src/actions/`), and reports what only building them
    shows (a regular expression that does not compile, a missing file).
-   `src/parser/settings.rs` holds one entry per configuration directive
-   and what it sets. One load is a `Driver` (`src/parser/driver.rs`): it
+   `src/parser/settings.rs` has what each setting directive sets: a
+   `match` over `Setting`, which the compiler checks covers them all. One load is a `Driver` (`src/parser/driver.rs`): it
    builds a `RulesBuilder` of its own (the rules of each phase and the
    properties) and keeps what only parsing needs (the file names, the rule
    a `chain` continues).
