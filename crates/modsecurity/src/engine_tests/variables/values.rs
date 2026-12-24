@@ -200,7 +200,7 @@ fn computed_variables() {
     let rules = rules.build();
     let t = Transaction::new(&ms, &rules, None);
 
-    assert_eq!(eval(&var("MODSEC_BUILD", sel_none()), &t, None), vec![("MODSEC_BUILD".into(), "030018100".into())]);
+    assert_eq!(eval(&var("MODSEC_BUILD", sel_none()), &t, None), vec![("MODSEC_BUILD".into(), "030019100".into())]);
     assert_eq!(eval(&var("HIGHEST_SEVERITY", sel_none()), &t, None), vec![("HIGHEST_SEVERITY".into(), "255".into())]);
     // Before, the value had an empty name.
     assert_eq!(eval(&var("WEBAPPID", sel_none()), &t, None), vec![("WEBAPPID".into(), "bisteka".into())]);

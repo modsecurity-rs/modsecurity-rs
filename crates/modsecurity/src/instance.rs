@@ -104,7 +104,7 @@ fn new_collection(collection: Persistent) -> Box<dyn Collection> {
     }
 }
 
-/// `ModSecurity v3.0.18 (Linux)`: the version and the platform, as the
+/// `ModSecurity v3.0.19 (Linux)`: the version and the platform, as the
 /// C++ library names it.
 fn who_am_i() -> CString {
     let platform = match std::env::consts::OS {
@@ -140,7 +140,7 @@ impl ModSecurity {
     }
 
     /// The library version and platform, e.g.
-    /// `ModSecurity v3.0.18 (Linux)`.
+    /// `ModSecurity v3.0.19 (Linux)`.
     pub fn who_am_i(&self) -> &str {
         // ASCII: the conversion cannot fail.
         self.who_am_i_c().to_str().unwrap_or_default()

@@ -1768,13 +1768,13 @@ SecRule ARGS "@detectSQLi" "id:1030,phase:2,deny,status:403,chain"
 
 ### MODSEC_BUILD
 
-The version of the engine as a number: the major, minor and patch numbers in two digits each, then `100`. Version 3.0.18 is `030018100`.
+The version of the engine as a number: the major, minor and patch numbers in two digits each, then `100`. Version 3.0.19 is `030019100`.
 
 **Type:** single value.
 
 **Available from:** phase 1.
 
-**Example:** `SecRule MODSEC_BUILD "@lt 030018100" "id:1031,phase:1,pass,log,msg:'This rule set needs ModSecurity 3.0.18'"`
+**Example:** `SecRule MODSEC_BUILD "@lt 030019100" "id:1031,phase:1,pass,log,msg:'This rule set needs ModSecurity 3.0.19'"`
 
 ### MSC_PCRE_ERROR
 

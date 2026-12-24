@@ -228,6 +228,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: the version is 3.0.19 (`MODSECURITY_VERSION`,
+  `MODSECURITY_PATCHLEVEL`, `msc_who_am_i`, `MODSEC_BUILD`): the release
+  of libmodsecurity this engine was last checked against.
+
 - 2026-12-23: `RulesBuilder::load_from_uri` and `load_with_ref` are
   gone: they were `load_file(Path::new(uri))` and
   `load_bytes(text.as_bytes(), reference)`, which remain.

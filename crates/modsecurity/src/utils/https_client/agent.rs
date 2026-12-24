@@ -65,7 +65,7 @@ impl HttpsAgent {
 
     fn perform(&self, uri: &str, request: Request<'_>) -> Result<Vec<u8>, ureq::Error> {
         let server_id = crate::utils::server_id::server_id();
-        // `MODSECURITY_VERSION_NUM` of the C++ library: 30180100 for 3.0.18.
+        // `MODSECURITY_VERSION_NUM` of the C++ library: 30190100 for 3.0.19.
         let status = format!("{MODSECURITY_MAJOR}{MODSECURITY_MINOR}{MODSECURITY_PATCHLEVEL}0{MODSECURITY_TAG_NUM}");
         let headers =
             [("ModSec-unique-id", Some(server_id)), ("ModSec-status", Some(&status)), ("ModSec-key", request.key)];
@@ -100,7 +100,7 @@ mod tests {
         let request = String::from_utf8(server.join().unwrap()).unwrap().to_ascii_lowercase();
         assert!(request.starts_with("get /rules.conf http/1.1\r\n"), "{request}");
         for header in
-            ["modsec-key: secret", "modsec-status: 30180100", "user-agent: modsecurity3", "modsec-unique-id: "]
+            ["modsec-key: secret", "modsec-status: 30190100", "user-agent: modsecurity3", "modsec-unique-id: "]
         {
             assert!(request.contains(header), "{header} in {request}");
         }

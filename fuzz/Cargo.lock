@@ -753,7 +753,7 @@ checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 
 [[package]]
 name = "modsecurity"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "base64",
  "hmac",
@@ -779,7 +779,7 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-body"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "modsecurity-codec",
  "modsecurity-native",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-codec"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "base64",
  "memchr",
@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-collections"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "modsecurity-native",
  "modsecurity-types",
@@ -818,14 +818,14 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-native"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "pcre2-sys",
 ]
 
 [[package]]
 name = "modsecurity-openapi"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "base64",
  "cookie",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-operators"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "aho-corasick",
  "dns-lookup",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-seclang"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "bitflags",
  "memchr",
@@ -871,7 +871,7 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-transformations"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "md-5",
  "modsecurity-codec",
@@ -881,14 +881,14 @@ dependencies = [
 
 [[package]]
 name = "modsecurity-types"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "smallvec",
 ]
 
 [[package]]
 name = "modsecurity-variables"
-version = "3.0.18"
+version = "3.0.19"
 dependencies = [
  "modsecurity-collections",
  "modsecurity-native",
