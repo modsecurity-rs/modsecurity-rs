@@ -58,7 +58,7 @@ use std::borrow::Cow;
 use values::Id;
 
 use pest::Parser;
-use pest::iterators::{Pair, Pairs};
+use pest::iterators::Pair;
 use pest_derive::Parser;
 
 #[derive(Parser)]
@@ -286,95 +286,41 @@ pub enum SyntaxErrorKind {
     Refused(String),
 }
 
-/// Reads the statements of a configuration, in order: each is read when
-/// it is asked for, and the first syntax error ends them.
-///
-/// A whole configuration is read at once, which is the fastest. When it
-/// has a syntax error, the statements before the error are read one by
-/// one instead (with the blank lines and comments before each), each when
-/// it is asked for: a reader that applies each statement before it asks
-/// for the next applies those before the error, in order, and stops at the
+/// Reads the statements of a configuration, in order, each when it is
+/// asked for (with the blank lines and comments before it); the first
+/// error ends them. A reader that applies each statement before it asks
+/// for the next applies those before an error, in order, and stops at the
 /// first that fails (as ModSecurity does, when the error is after an
 /// `Include` that fails, for instance).
 pub fn statements<'s, 'a>(source: &'s Source<'a>) -> Statements<'s, 'a> {
-    let read = match SecLang::parse(Rule::file, source.text()) {
-        Ok(file) => Read::Whole(file.into_iter().next().expect("a file").into_inner()),
-        Err(_) => Read::OneByOne { from: 0 },
-    };
-    Statements { source, read }
+    Statements { source, from: Some(0) }
 }
 
-/// [`statements`], read one by one even when the configuration has no
-/// syntax error: the tests compare both reads.
-#[doc(hidden)]
-pub fn statements_one_by_one<'s, 'a>(source: &'s Source<'a>) -> Statements<'s, 'a> {
-    Statements { source, read: Read::OneByOne { from: 0 } }
-}
-
-/// The statements of a configuration ([`statements`]), and the syntax
-/// error that ends them.
+/// The statements of a configuration ([`statements`]), and the error that
+/// ends them.
 pub struct Statements<'s, 'a> {
     source: &'s Source<'a>,
-    read: Read<'s>,
-}
-
-enum Read<'s> {
-    /// The configuration, read at once: the pairs of its statements.
-    Whole(Pairs<'s, Rule>),
-    /// The next statement is read from the offset `from` of the text.
-    OneByOne { from: usize },
-    /// After a syntax error.
-    Done,
-}
-
-impl Statements<'_, '_> {
-    /// Whether the configuration was read at once (it has no syntax
-    /// error): the tests check that reading it one by one agrees.
-    #[doc(hidden)]
-    pub fn at_once(&self) -> bool {
-        matches!(self.read, Read::Whole(_))
-    }
+    /// Where the next statement starts in the text; `None` after the last
+    /// one or an error.
+    from: Option<usize>,
 }
 
 impl<'s> Iterator for Statements<'s, '_> {
     type Item = Result<Statement<'s>, SyntaxError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let source = self.source;
-        match &mut self.read {
-            Read::Whole(pairs) => {
-                let statement = pairs
-                    .by_ref()
-                    .filter(|p| p.as_rule() == Rule::directive_statement)
-                    .find_map(|p| statement_from_pair(source, 0, p).0);
-                if let Some(Err(_)) = statement {
-                    self.read = Read::Done;
-                }
-                statement
-            }
-            &mut Read::OneByOne { from } => {
-                let pair = match SecLang::parse(Rule::statement, &source.text()[from..]) {
-                    Ok(mut pairs) => pairs.next().expect("a statement"),
-                    Err(e) => {
-                        self.read = Read::Done;
-                        return Some(Err(syntax_error(source, from, &e)));
-                    }
-                };
-                // A statement, or the end of the text.
-                match statement_from_pair(source, from, pair) {
-                    (Some(statement), end) => {
-                        assert!(end > from, "no progress at {from}");
-                        self.read = if statement.is_ok() { Read::OneByOne { from: end } } else { Read::Done };
-                        Some(statement)
-                    }
-                    (None, _) => {
-                        self.read = Read::Done;
-                        None
-                    }
-                }
-            }
-            Read::Done => None,
+        let (source, from) = (self.source, self.from.take()?);
+        let pair = match SecLang::parse(Rule::statement, &source.text()[from..]) {
+            Ok(mut pairs) => pairs.next().expect("a statement"),
+            Err(e) => return Some(Err(syntax_error(source, from, &e))),
+        };
+        // A statement, or the end of the text.
+        let (statement, end) = statement_from_pair(source, from, pair);
+        if let Some(Ok(_)) = statement {
+            assert!(end > from, "no progress at {from}");
+            self.from = Some(end);
         }
+        statement
     }
 }
 

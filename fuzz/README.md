@@ -8,7 +8,7 @@ workspace.
 |---|---|---|
 | `seclang` | a configuration | the SecLang grammar and every directive, operator and action constructor |
 | `json_config` | a document | a configuration written in JSON (`docs/json-configuration.md`): the reader of the document, and every directive, operator and action constructor through it |
-| `seclang_syntax` | a configuration | the SecLang grammar alone (`modsecurity-seclang`), without the engine (through the renderer of its snapshot tests): no panic, every span inside its statement and in order, and reading at once or statement by statement agree (the same statements, or an error both ways) |
+| `seclang_syntax` | a configuration | the SecLang grammar alone (`modsecurity-seclang`), without the engine (through the renderer of its snapshot tests): no panic, and every span inside its statement and in order |
 | `transaction` | a request and response (`arbitrary`) | URI, header and cookie parsing, every transformation and the input-sensitive operators on every request variable, macros and `setvar`, response inspection, logging |
 | `body` | a request body | the URL-encoded, JSON, XML (also parsed into `ARGS`) and multipart body processors, with and without saved uploads (`SecTmpSaveUploadedFiles`, written to `modsecurity-fuzz-uploads` in the temporary directory and deleted with their transaction), with the body appended in pieces |
 | `openapi` | a document (one byte: OpenAPI 3.0 or 3.1) and a request as text | the OpenAPI validator (`SecOpenApiSpec`) on the documents of `openapi/`: path matching, every parameter location and style, JSON, form and XML bodies against their schemas, and the `OPENAPI_*` variables |

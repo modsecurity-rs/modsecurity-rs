@@ -3,10 +3,8 @@
 //! the tree it gives. After a change that is meant, `INSTA_UPDATE=always
 //! cargo test -p modsecurity-seclang` writes the new trees, for review.
 //!
-//! Every configuration is read both ways (at once, and statement by
-//! statement), which must agree (`common::render`). With `CRS_DIR` set (an
-//! OWASP CRS checkout), the CRS files are read both ways too, without a
-//! snapshot (they depend on the CRS version).
+//! With `CRS_DIR` set (an OWASP CRS checkout), the CRS files are read
+//! too, without a snapshot (they depend on the CRS version).
 
 mod common;
 

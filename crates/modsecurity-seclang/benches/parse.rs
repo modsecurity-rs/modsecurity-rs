@@ -1,6 +1,4 @@
-//! Reading OWASP CRS with the grammar: each file at once (`statements`, the
-//! usual case), and statement by statement (as after a syntax error),
-//! building the whole syntax tree.
+//! Reading OWASP CRS with the grammar, building the whole syntax tree.
 //!
 //! `CRS_DIR` names a CRS checkout (`rules/*.conf` and
 //! `crs-setup.conf.example` are read); without it, the configurations of
@@ -13,7 +11,7 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use modsecurity_seclang::{Source, Statements, statements, statements_one_by_one};
+use modsecurity_seclang::{Source, statements};
 
 fn conf_files(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -50,18 +48,17 @@ fn bench(c: &mut Criterion) {
     let sources: Vec<Source<'_>> = configs.iter().map(|data| Source::new(data)).collect();
     let mut group = c.benchmark_group(what);
     group.throughput(Throughput::Bytes(configs.iter().map(|d| d.len() as u64).sum()));
-    let read = |read: for<'s, 'a> fn(&'s Source<'a>) -> Statements<'s, 'a>| {
-        let mut statements = 0;
+    let read = || {
+        let mut read = 0;
         for source in &sources {
-            for s in read(black_box(source)) {
+            for s in statements(black_box(source)) {
                 black_box(s.expect("the configuration parses"));
-                statements += 1;
+                read += 1;
             }
         }
-        statements
+        read
     };
-    group.bench_function("whole_file", |b| b.iter(|| read(statements)));
-    group.bench_function("statement_by_statement", |b| b.iter(|| read(statements_one_by_one)));
+    group.bench_function("statements", |b| b.iter(read));
     group.finish();
 }
 

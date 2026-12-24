@@ -30,9 +30,8 @@ rest     = @{ (!"\n" ~ ANY)* }
 // Statements
 // ---------------------------------------------------------------------------
 
-// A whole configuration (read at once when it has no syntax error).
-file      = { SOI ~ directive_statement* ~ filler ~ EOI }
-directive_statement = { filler ~ directive ~ trailer }
+// A configuration is read one statement after the other: a directive,
+// with the blank lines and comments before it, or the end of the text.
 statement = { filler ~ (end | directive ~ trailer) }
 end       =  { EOI }
 filler    = _{ (ws | nl | "\r" | cont | comment)* }

@@ -1,6 +1,5 @@
 //! The grammar, one form or quirk at a time: the syntax tree of each
-//! input, inline (`common::render`, which also checks that reading the
-//! input at once and statement by statement agree). The quirks are those
+//! input, inline (`common::render`). The quirks are those
 //! the comments of `src/seclang.pest` describe.
 
 mod common;

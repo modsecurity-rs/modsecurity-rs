@@ -1,35 +1,19 @@
-//! A rendering of the syntax tree that the snapshot tests compare, read
-//! as the engine reads a file and one statement at a time, with the checks that the two reads
-//! agree and that every span is where its node is. The fuzz target
+//! A rendering of the syntax tree that the snapshot tests compare, with
+//! the check that every span is where its node is. The fuzz target
 //! `seclang_syntax` runs it too (`fuzz/src/seclang_syntax.rs`).
 
 use std::fmt::Write;
 
 use modsecurity_seclang::{
     Action, ActionKind, Directive, MacroString, Modifier, Operator, Piece, Selector, SetVar, Source, Span, Statement,
-    Statements, SyntaxError, SyntaxErrorKind, Target, VarRef, statements, statements_one_by_one,
+    Statements, SyntaxError, SyntaxErrorKind, Target, VarRef, statements,
 };
 
 /// The syntax tree of `config`, one statement after the other, and the
 /// syntax error that ends it, if any.
-///
-/// The configuration is read as the engine reads it, and one statement at
-/// a time, and the two reads must agree: the same statements and the same
-/// error; no error when the configuration could be read at once, and one
-/// when it could not (otherwise the engine would apply a configuration the
-/// grammar refuses).
 pub fn render(config: &[u8]) -> String {
-    let source = Source::new(config);
-    let read = statements(&source);
-    let at_once = read.at_once();
-    let (whole, whole_error) = rendered(read, config);
-    let (one_by_one, error) = rendered(statements_one_by_one(&source), config);
-    assert_eq!(whole, one_by_one, "the two reads give different statements");
-    assert_eq!(whole_error, error, "the two reads end differently");
-    let syntax_error = error.as_ref().is_some_and(|e| !matches!(e.kind, SyntaxErrorKind::Refused(_)));
-    assert!(!(at_once && syntax_error), "read at once, but {error:?} one by one");
-    assert!(at_once || error.is_some(), "not read at once, and no error one by one");
-    let mut out = whole.concat();
+    let (statements, error) = rendered(statements(&Source::new(config)), config);
+    let mut out = statements.concat();
     if let Some(e) = error {
         let _ = writeln!(out, "error @{}: {}", e.span.start, message(config, &e));
     }
