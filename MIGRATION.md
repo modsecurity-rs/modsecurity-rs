@@ -1786,8 +1786,9 @@ code keeps it.
   (`RuleMessage::server_logged`, `audit_logged`). A rule that interrupts
   with the first switch off hands out an intervention with an empty `log`,
   and the nginx connector writes no error log line for it. Kept as in C++,
-  because the CRS regression suite for nginx depends on it
-  (`nginx-overrides.yaml`, 980170-1 and -2): while no `log` or `nolog`
+  because the regression suite of CRS 4.8 for nginx depends on it
+  (`nginx-overrides.yaml`, 980170-1 and -2; the setup of CRS 4.25 says
+  `log` for that rule, so it is logged): while no `log` or `nolog`
   ran, the server log follows the audit log's switch, so `noauditlog`
   alone logs nowhere. *Why:* the reference manual describes two switches;
   upstream #3180, #2698. Regression test:

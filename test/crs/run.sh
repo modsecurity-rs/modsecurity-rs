@@ -4,8 +4,9 @@
 #
 # The WAF configuration reproduces the `modsec3-nginx` service of CRS's own
 # CI (tests/docker-compose.yml + the owasp/modsecurity-crs:nginx image
-# templates), and go-ftw is run with CRS's nginx-overrides.yaml, as upstream
-# (with one status changed for nginx 1.29.3 and later, see below).
+# templates), and go-ftw is run with CRS's nginx-overrides.yaml, as upstream.
+# It is written for CRS v4.25.3, of the LTS line. Its overrides expect an
+# nginx of 1.29.3 or later, which answers CONNECT with 405.
 #
 # Required environment:
 #   LIBMODSEC_DIR  directory holding the libmodsecurity.so to test
@@ -17,8 +18,8 @@
 #   NGINX_SRC      nginx source tree
 #   CRS_DIR        coreruleset checkout (rules/, tests/, crs-setup.conf.example)
 #   CRS_DOCKER_DIR modsecurity-crs-docker checkout (configure-rules.sh)
-#   FTW            go-ftw binary (v1.0.3, as pinned by CRS CI)
-#   ALBEDO         albedo binary (v0.0.14, as pinned by CRS CI)
+#   FTW            go-ftw binary (v2.1.0, as pinned by CRS CI)
+#   ALBEDO         albedo binary (v0.3.0, as pinned by CRS CI)
 # Optional: WORK_DIR (default target/crs-<name>), NAME (default "test"),
 #   PORT (default 8080), BACKEND_PORT (default 8000), FTW_ARGS (extra args),
 #   RETRIES (default 3): how often tests that failed are run again, alone;
@@ -79,6 +80,13 @@ plugins="$CRS_DIR/tests/regression/plugins"
 [ -d "$plugins" ] || plugins="$CRS_DIR/plugins"
 cp -rL "$plugins" "$conf/owasp-crs/plugins"
 cp "$CRS_DIR/crs-setup.conf.example" "$conf/owasp-crs/crs-setup.conf"
+# The two rules CRS's tests/docker-compose.yml adds: its tests expect the
+# attributes of XML to be inspected, unless a header of theirs says not to.
+cat >> "$conf/owasp-crs/crs-setup.conf" <<'XML'
+
+SecAction "id:900511,phase:1,pass,nolog,setvar:tx.crs_xml_attr_inspect=1"
+SecRule REQUEST_HEADERS:X-CRS-Test-XML-Attr-Inspect "@streq 0" "id:900512,phase:1,pass,nolog,setvar:tx.crs_xml_attr_inspect=0"
+XML
 cp "$root/unicode.mapping" "$conf/unicode.mapping"
 
 export MODSEC_RULE_ENGINE=DetectionOnly MODSEC_REQ_BODY_ACCESS=on \
@@ -115,7 +123,7 @@ sed -e "s#/etc/modsecurity.d#$conf#g" -e 's%^# \(Include .*/plugins/\)%\1%' \
 env -i PATH="$PATH" MANUAL_MODE=0 CONFIG_FILE="$conf/owasp-crs/crs-setup.conf" \
     ANOMALY_INBOUND=5 ANOMALY_OUTBOUND=4 BLOCKING_PARANOIA=4 \
     COMBINED_FILE_SIZES=65535 MAX_FILE_SIZE=64100 VALIDATE_UTF8_ENCODING=1 \
-    ARG_LENGTH=400 CRS_ENABLE_TEST_MARKER=1 MODSEC_TAG=modsecurity \
+    ARG_LENGTH=400 TOTAL_ARG_LENGTH=6400 CRS_ENABLE_TEST_MARKER=1 MODSEC_TAG=modsecurity \
     MODSEC_DEFAULT_PHASE1_ACTION="phase:1,pass,log,tag:'\${MODSEC_TAG}'" \
     MODSEC_DEFAULT_PHASE2_ACTION="phase:2,pass,log,tag:'\${MODSEC_TAG}'" \
     sh "$CRS_DOCKER_DIR/src/opt/modsecurity/configure-rules.sh" > "$work/configure-rules.log"
@@ -192,30 +200,19 @@ testoverride:
     port: $PORT
 FTWCONF
 
-# CRS's overrides are written for nginx before 1.29.3, which refuses a
-# CONNECT request line with 400 (920100-4). Later versions parse it and
-# answer 405 unless a module allows the method. Either way nginx answers
-# before the access phase, so ModSecurity never sees the request; the copy
-# only expects nginx's new status.
-overrides="$CRS_DIR/tests/regression/nginx-overrides.yaml"
-nginx_version=$("$work/nginx/sbin/nginx" -v 2>&1 | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')
-if [ "$(printf '1.29.3\n%s\n' "$nginx_version" | sort -V | head -n 1)" = "1.29.3" ]; then
-    awk '
-        /^  - rule_id:/ { rule = ($3 == "920100"); test4 = 0 }
-        rule && /^    test_ids: \[4\]$/ { test4 = 1 }
-        test4 && /^      status: 400$/ { sub(/400/, "405"); test4 = 0; done = 1 }
-        { print }
-        END { if (!done) exit 1 }
-    ' "$overrides" > "$work/nginx-overrides.yaml" ||
-        { echo "nginx-overrides.yaml: no 920100-4 status 400 to change" >&2; exit 2; }
-    overrides="$work/nginx-overrides.yaml"
-fi
+# CRS's tests expect a log line for rule 980170 (`noauditlog`, with the
+# `log` of a SecDefaultAction). Its overrides for nginx expect none, since
+# the C++ library takes `noauditlog` for both logs. This engine writes the
+# line (MIGRATION.md), so the tests are run as they are; the C++ library
+# fails 980170-1 and 980170-2 here.
+awk '/^  - rule_id:/ { skip = $3 == "980170" } !skip' \
+    "$CRS_DIR/tests/regression/nginx-overrides.yaml" > "$work/nginx-overrides.yaml"
 
 cd "$work"
 set +e
 ftw() {
     "$FTW" run --config "$work/.ftw.yaml" -d "$CRS_DIR/tests/regression/tests" \
-        --overrides "$overrides" \
+        --overrides "$work/nginx-overrides.yaml" \
         --log-file "$work/logs/error.log" "$@"
 }
 # shellcheck disable=SC2086

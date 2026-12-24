@@ -486,6 +486,10 @@ and "limit, ..."), `test/nginx/smoke.sh` and `test/nginx/http3.sh`.
 
 ## Verification
 
+- OWASP CRS v4.25.3 (LTS) regression suite (go-ftw 2.1.0, the
+  configuration and the nginx-overrides of CRS's own `modsec3-nginx` CI
+  service, but for rule 980170, see `test/crs/run.sh`): 5171/5171 pass
+  through nginx 1.30.9 with this module.
 - OWASP CRS v4.8.0 regression suite (go-ftw 1.0.3, nginx-overrides, the
   configuration of CRS's own `modsec3-nginx` CI service): 3876/3876 pass
   through nginx 1.28.0 with this module, as with the C module. The

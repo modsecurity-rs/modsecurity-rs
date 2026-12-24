@@ -294,10 +294,11 @@ impl<'r> RuleMessage<'r> {
     // While no `log` or `nolog` ran (the rule's, its chain's, or the
     // `SecDefaultAction`'s), the server log follows the audit log's
     // switch: a rule with `noauditlog` alone is not logged anywhere. The
-    // OWASP CRS regression suite needs exactly that, as it is run for
-    // nginx (`tests/regression/nginx-overrides.yaml`, tests 980170-1 and
-    // 980170-2: no log line for rule 980170, which has `noauditlog` and no
-    // `log`).
+    // regression suite of OWASP CRS 4.8 needs exactly that, as it is run
+    // for nginx (`tests/regression/nginx-overrides.yaml`, tests 980170-1
+    // and 980170-2: no log line for rule 980170, which has `noauditlog`
+    // and no `log`). CRS 4.25 has a `SecDefaultAction` with `log` for that
+    // rule, so it is logged.
 
     /// Whether the message goes to the server (error) log: to the server
     /// log callback, or for a rule that interrupts, in the log of the
