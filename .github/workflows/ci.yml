@@ -58,7 +58,16 @@ jobs:
           key: cargo-${{ runner.os }}-${{ matrix.features }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ matrix.features }}-
       - run: cargo clippy --all-targets ${{ matrix.features }} -- -D warnings
-      - run: cargo test ${{ matrix.features }}
+      # What failed is an annotation too: it can be read without an account,
+      # the log cannot. (`shell: bash` fails when `cargo test` does.)
+      - name: test
+        shell: bash
+        run: |
+          cargo test ${{ matrix.features }} 2>&1 | tee target/test.log || {
+            grep -E -A3 'panicked at|^test .*FAILED|^error' target/test.log | head -40 |
+              awk 'BEGIN { printf "::error title=failed tests::" } { printf "%s%%0A", $0 } END { print "" }'
+            exit 1
+          }
       # The engine turns the feature `file` of the crate on for the whole
       # workspace: without it only when tested alone.
       - if: matrix.features == ''
