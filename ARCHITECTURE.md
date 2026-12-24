@@ -243,11 +243,29 @@ its `Link`, the transaction and the rule message. For a `SecRule`
    chain matches when every rule of it does.
 7. For a matched chain: runs the actions (default actions of the phase,
    tags, updates, `severity`/`logdata`/`msg`, the others, the disruptive
-   action; `src/eval/actions.rs`) and decides whether the message is
-   logged.
+   action, which runs only with `SecRuleEngine On`; `src/eval/actions.rs`)
+   and decides whether the message is logged, by the first rule of the
+   chain.
 
 A disruptive action writes the `Intervention` in the transaction's
 outcome; the caller reads it after the phase.
+
+### Operators
+
+An operator (`@rx`, `@pm`, `@detectSQLi`, ...) is built once, when the
+rules are loaded: `modsecurity-operators` (`build.rs`) compiles its
+regular expression, its phrase list or its IP set, or loads the file or
+the database it names, and a configuration with one that cannot be built
+does not load. While a rule runs, an operator is a function of the value
+that answers whether it matches. What it may do besides is its `Context`,
+which the engine implements (`src/operators/operator.rs`): expand a
+parameter with macros for the transaction, set the captures of
+`capture` (`TX:0` to `TX:9`), record where it matched, write to the debug
+log. `!@op` negates the answer. `@inspectFile` and `@verifyChallenge` are
+the engine's own, as they need the transaction. Before an operator runs,
+a rule whose operator matches no value of ASCII letters and digits alone,
+and whose transformations keep such a value as it is, skips such values
+(`Link::skips_plain`).
 
 ## What comes out
 
