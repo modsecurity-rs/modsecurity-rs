@@ -257,7 +257,7 @@ impl Builder<'_> {
             ActionKind::Chain => to.chain = true,
 
             ActionKind::Transformation(transformation, written) => {
-                to.transformations.push(Transformation::new(transformation, &written));
+                to.transformations.push(Transformation::of_rule(transformation, &written));
             }
             ActionKind::LuaTransformation(script, written) => {
                 let transformation = self.check(Transformation::lua(&script, &written))?;

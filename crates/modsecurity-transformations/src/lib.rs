@@ -146,13 +146,9 @@ transformations! {
 use Transformation as T;
 
 impl Transformation {
-    /// The transformation a rule names after `t:` (`lowercase`,
-    /// `urlDecodeUni`, ...), whatever its case; `None` for an unknown
-    /// name. `normalizePath` and `normalizePathWin` are also accepted.
+    /// The transformation of that [`Self::name`], whatever its case.
     pub fn from_name(name: &str) -> Option<Transformation> {
-        let alias = [("normalizePath", T::NormalisePath), ("normalizePathWin", T::NormalisePathWin)];
-        let mut names = Self::ALL.iter().map(|&t| (t.name(), t)).chain(alias);
-        names.find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, t)| t)
+        Self::ALL.iter().copied().find(|t| t.name().eq_ignore_ascii_case(name))
     }
 
     /// Transforms `value`, with the space of `buffers` when it needs more
@@ -229,7 +225,6 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(Transformation::from_name("LowerCase"), Some(T::LowerCase));
-        assert_eq!(Transformation::from_name("normalizePathWin"), Some(T::NormalisePathWin));
         assert_eq!(Transformation::from_name("cmdLine"), Some(T::CmdLine));
         assert_eq!(Transformation::from_name("trimLeftX"), None);
         assert_eq!(Transformation::from_name("transformation"), None);

@@ -2,6 +2,7 @@
 //! `modsecurity-transformations` crate, or a Lua script
 //! (`t:lua:script.lua`), as an action of a rule.
 
+use modsecurity_seclang::TransformationName;
 pub use modsecurity_transformations::Transformation as TransformationKind;
 use modsecurity_transformations::{Buffers, Classes, Context};
 
@@ -27,14 +28,18 @@ enum Kind {
 }
 
 impl Transformation {
-    pub fn new(kind: TransformationKind, name: &str) -> Self {
-        Transformation { name: name.into(), kind: Kind::BuiltIn(kind) }
-    }
-
     /// The transformation `name` (`lowercase`, `urlDecodeUni`, ..., in any
     /// case), as `t:<name>`; `None` when there is none of that name.
     pub fn named(name: &str) -> Option<Self> {
-        Some(Transformation::new(TransformationKind::from_name(name)?, &format!("t:{name}")))
+        Some(Transformation::of_rule(TransformationName::from_name(name)?, &format!("t:{name}")))
+    }
+
+    /// The transformation `transformation` of SecLang, which the rule wrote
+    /// as `name`.
+    pub(crate) fn of_rule(transformation: TransformationName, name: &str) -> Self {
+        let kind = TransformationKind::from_name(transformation.name());
+        let kind = kind.expect("the crate has those of SecLang (tested below)");
+        Transformation { name: name.into(), kind: Kind::BuiltIn(kind) }
     }
 
     /// The transformation of the Lua script `script` (`t:lua:<script>`),
@@ -97,6 +102,14 @@ impl Transformation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The language and the crate have the same transformations.
+    #[test]
+    fn every_transformation_of_seclang_is_one_of_the_crate() {
+        let seclang: Vec<_> = TransformationName::ALL.iter().map(|t| t.name()).collect();
+        let of_the_crate: Vec<_> = TransformationKind::ALL.iter().map(|t| t.name()).collect();
+        assert_eq!(seclang, of_the_crate);
+    }
 
     #[test]
     fn names() {

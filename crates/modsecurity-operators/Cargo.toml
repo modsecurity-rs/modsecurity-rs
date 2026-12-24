@@ -25,8 +25,6 @@ regex-dollar-endonly = []
 maxmind = ["dep:maxminddb"]
 
 [dependencies]
-# The operators of SecLang, by their names.
-modsecurity-seclang = { path = "../modsecurity-seclang" }
 # The debug log interface (DebugSink, ms_dbg).
 modsecurity-debug = { path = "../modsecurity-debug" }
 # PCRE2 (@rx, @verifyCC, ...).

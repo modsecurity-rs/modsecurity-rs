@@ -228,6 +228,12 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: `modsecurity-seclang` depends on no other crate of the
+  workspace, and `modsecurity-operators` not on it: `ActionKind::Transformation`
+  has a `TransformationName`, and `modsecurity_operators::build` takes the
+  operator's name as a string (`instantiate` is gone, `names` lists them).
+  `modsecurity_transformations::Transformation::from_name` does not accept
+  the spelling `normalizePath`, which is the language's to know.
 - 2026-12-24: `modsecurity-types` is gone. `VariableValue` and
   `VariableOrigin` are in `modsecurity-variables`, as is `TxVariables`
   (from `modsecurity-collections`; `select(&Selector, ..)` in place of

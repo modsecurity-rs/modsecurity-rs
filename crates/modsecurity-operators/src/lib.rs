@@ -1,8 +1,7 @@
 //! The SecLang operators: `@rx`, `@pm`, `@contains`, `@detectSQLi`,
-//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ... (their names
-//! are the ones of the parser, `modsecurity_seclang::OperatorName`).
+//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ...
 //!
-//! An [`Operator`] is built from its [`Param`] by [`build()`], which
+//! An [`Operator`] is built from its name and its [`Param`] by [`build()`], which
 //! compiles or loads what the parameter names (files and URLs through
 //! [`Resources`]) and fails with a message when it cannot: an operator
 //! that exists is ready to be asked whether values match. What it may do
@@ -100,7 +99,7 @@ impl Param {
     }
 }
 
-pub use build::{build, instantiate};
+pub use build::{build, names};
 
 /// What an operator may do while it evaluates a value.
 pub trait Context: DebugSink {

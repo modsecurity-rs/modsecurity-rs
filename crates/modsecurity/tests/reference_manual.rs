@@ -4,9 +4,8 @@
 use std::collections::HashSet;
 
 use modsecurity::RulesBuilder;
-use modsecurity_seclang::OperatorName;
 use modsecurity_seclang::setting::SETTINGS;
-use modsecurity_transformations::Transformation;
+use modsecurity_seclang::{OperatorName, TransformationName};
 
 const MANUAL: &str = include_str!("../../../docs/reference-manual.md");
 
@@ -66,12 +65,12 @@ fn every_directive_has_an_entry() {
 #[test]
 fn every_transformation_has_an_entry() {
     let entries = entries("Transformation functions");
-    for transformation in Transformation::ALL {
+    for transformation in TransformationName::ALL {
         assert!(entries.contains(&transformation.name()), "t:{} has no entry", transformation.name());
     }
     // `t:lua:FILE` is a script, not one of the list.
     for entry in entries.into_iter().filter(|entry| *entry != "lua") {
-        assert!(Transformation::from_name(entry).is_some(), "t:{entry} is not a transformation");
+        assert!(TransformationName::from_name(entry).is_some(), "t:{entry} is not a transformation");
     }
 }
 

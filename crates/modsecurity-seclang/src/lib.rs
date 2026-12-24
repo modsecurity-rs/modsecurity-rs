@@ -46,12 +46,14 @@ pub mod action;
 pub mod json;
 pub mod operator;
 pub mod setting;
+pub mod transformation;
 pub mod values;
 pub mod variable;
 
 pub use action::{ActionKind, Ctl, MacroString, SetVar};
 pub use operator::OperatorName;
 pub use setting::Setting;
+pub use transformation::TransformationName;
 pub use variable::{Selector, VariableName};
 
 use std::borrow::Cow;

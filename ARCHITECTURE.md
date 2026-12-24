@@ -32,13 +32,14 @@ it, `CLAUDE.md`.
 Dependencies point one way. `native`, `codec` and `debug` are at the
 bottom, on nothing, and so are `openapi`, `libinjection` and
 `client-fingerprint`. The crates of the stages use those only:
-`transformations` is on `codec`; `body` on the first three; `variables`
-and `collections` on `native`; `seclang` is on `transformations` (the
-names of `t:`); `operators` is on the first three, `libinjection` and
-`seclang` (the names of the operators). The engine is on all of these but `libinjection` and
-`client-fingerprint` (on `openapi` with its `openapi` feature only);
-`capi`, the nginx connector and the axum example are on the engine.
-`nginx-common` is on nothing; the nginx connector is on it, and
+`transformations` is on `codec`; `variables` and `collections` on
+`native`; `body` on the first three; `operators` on the first three and
+`libinjection`; `seclang` on nothing. The engine binds them: it is on all
+of these but `libinjection` and `client-fingerprint` (on `openapi` with
+its `openapi` feature only), and finds what a name of the language
+(`OperatorName`, `TransformationName`, `VariableName`) is in the crate
+that has it. `capi`, the nginx connector and the axum example are on the
+engine. `nginx-common` is on nothing; the nginx connector is on it, and
 `nginx-fingerprint` is on it and on `client-fingerprint`.
 `crates/modsecurity/tests/dependency_graph.rs` holds this graph and fails
 when a crate gains or loses a dependency on another crate of the

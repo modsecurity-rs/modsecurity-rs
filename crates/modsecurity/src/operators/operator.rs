@@ -186,7 +186,7 @@ pub fn instantiate(op: &str, param_str: &str, file: &str) -> Option<Result<Opera
     if let Some(op) = OperatorName::from_name(op) {
         return Some(build(op, &RunTimeString::from_text(param_str), file, &Files::default()));
     }
-    let built = modsecurity_operators::instantiate(op, Param::from_text(param_str), file, &Files::default())?;
+    let built = modsecurity_operators::build(op, Param::from_text(param_str), file, &Files::default())?;
     Some(built.map(Operator::Matcher))
 }
 
@@ -199,8 +199,8 @@ pub(crate) fn build(op: OperatorName, param: &RunTimeString, file: &str, files: 
         OperatorName::InspectFile => InspectFile::new(param, file).map(Operator::InspectFile),
         OperatorName::VerifyChallenge => Ok(Operator::VerifyChallenge),
         op => {
-            let built = modsecurity_operators::build(op, param, file, files);
-            built.expect("the other operators are of that crate").map(Operator::Matcher)
+            let built = modsecurity_operators::build(op.name(), param, file, files);
+            built.expect("the other operators are of that crate (tested below)").map(Operator::Matcher)
         }
     }
 }
@@ -313,6 +313,23 @@ impl Context for MatchContext<'_, '_, '_> {
     /// `@validateSchema`; `None` without a document.
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
         self.t.body.xml.as_ref().and_then(|x| Some((x.document()?, x.well_formed())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Every operator of the language is built by the operators crate or by
+    /// the engine, and the crate has no other (`noMatch` is of the unit
+    /// suite).
+    #[test]
+    fn every_operator_of_seclang_is_built() {
+        let seclang: BTreeSet<_> = OperatorName::ALL.iter().map(|op| op.name()).collect();
+        let of_the_crate = modsecurity_operators::names().filter(|&name| name != "noMatch");
+        let built: BTreeSet<_> = of_the_crate.chain(["inspectFile", "verifyChallenge"]).collect();
+        assert_eq!(seclang, built);
     }
 }
 

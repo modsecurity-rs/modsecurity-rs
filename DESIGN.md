@@ -34,12 +34,16 @@ every crate that needed one helper got all of it.
 **A stage's crate does not know the other stages; the engine binds them.**
 The crates of the stages (the language, the body processors, the
 variables, the collections, the operators, the transformations) depend
-only on the crates of common utilities (`native`, `codec`, `debug`). What connects
-two stages (which variable a SecLang name is, which operator, which
-setting a body processor gets) is the engine's, which depends on all of
-them. `modsecurity-variables` names its variables with strings, as
-SecLang writes them; the engine finds them by `VariableName::name`, and a
-test of the engine checks that every name of the table is one of SecLang.
+only on the crates of common utilities (`native`, `codec`, `debug`; the
+operators on `libinjection` too). What connects two stages (which
+variable a SecLang name is, which operator, which setting a body
+processor gets) is the engine's, which depends on all of them. The crates
+name their variables, operators and transformations with strings, as
+SecLang writes them; the engine finds them by the name of the language's
+enum (`VariableName`, `OperatorName`, `TransformationName`), and its tests
+check that both sides have the same names. The cost is that the names are
+written twice, and that a missing one fails a test instead of the
+build.
 
 **Fat LTO with one codegen unit.** Without LTO the first split cost 1-2%
 of throughput (calls into other crates were not inlined), and thin LTO
@@ -306,8 +310,8 @@ holds the operators that only match. The engine's `MatchContext`
 implements `Context` (parameter expansion, captures, offsets, the debug
 log), and a constructor gets `Resources` for the files and URLs a
 parameter names. Construction is fallible, so no operator exists half
-built. `build` makes the operator of an `OperatorName`, which the SecLang
-crate reads (with the operator's names and what its parameter is). The
+built. `build` makes an operator from its name; the SecLang crate knows
+the names rules may write and what the parameter is (`OperatorName`). The
 modules are private; the engine uses `build` and the traits.
 
 **Engine operators stay out of the hot loop.** `@inspectFile` and

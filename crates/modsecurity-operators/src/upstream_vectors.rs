@@ -10,18 +10,15 @@
 use std::collections::BTreeSet;
 
 use crate::test_support::{LocalFiles, TestContext};
-use crate::{Param, instantiate};
-use modsecurity_seclang::OperatorName;
+use crate::{Param, build};
 
 #[path = "../../../test/vectors/read.rs"]
 mod vectors;
 
 /// Operators that no vector checks here: none upstream, or only ones that
 /// are skipped (`@geoLookup`). Their own modules test them, or the engine's
-/// suites (`@validateDTD`, `@validateSchema`; the last two are built by the
-/// engine).
-const WITHOUT_VECTORS: &[&str] =
-    &["fuzzyHash", "geoLookup", "ipMatchF", "rbl", "validateDTD", "validateSchema", "inspectFile", "verifyChallenge"];
+/// suites (`@validateDTD`, `@validateSchema`).
+const WITHOUT_VECTORS: &[&str] = &["fuzzyHash", "geoLookup", "ipMatchF", "rbl", "validateDTD", "validateSchema"];
 
 /// The vectors that need a resource this test does not have: the
 /// `@geoLookup` ones need a GeoIP database (the engine's runner has one).
@@ -51,12 +48,10 @@ fn upstream_vectors() {
         let input = vectors::bytes(&vector, "input");
         let expected = vector["ret"].as_i64().unwrap() != 0;
         count += 1;
-        if let Some(op) = OperatorName::from_name(&name) {
-            covered.insert(op.name());
-        }
+        covered.insert(name.to_ascii_lowercase());
 
         let mut cx = TestContext::default();
-        let matched = match instantiate(&name, Param::from_text(&param), &config, &LocalFiles) {
+        let matched = match build(&name, Param::from_text(&param), &config, &LocalFiles) {
             Some(Ok(op)) => op.evaluate_negatable(false, &mut cx, &input),
             // An operator whose parameter is not valid is not built and
             // matches nothing; except `@validateByteRange`: no byte is in
@@ -100,8 +95,7 @@ fn upstream_vectors() {
 
     // Every operator is checked here or by its own module, and the list of
     // those without vectors is not out of date.
-    for op in OperatorName::ALL {
-        let name = op.name();
-        assert_ne!(covered.contains(name), WITHOUT_VECTORS.contains(&name), "@{name}");
+    for name in crate::names() {
+        assert_ne!(covered.contains(&name.to_ascii_lowercase()), WITHOUT_VECTORS.contains(&name), "@{name}");
     }
 }

@@ -852,7 +852,6 @@ dependencies = [
  "modsecurity-codec",
  "modsecurity-debug",
  "modsecurity-native",
- "modsecurity-seclang",
  "prefix-trie",
 ]
 
@@ -862,7 +861,6 @@ version = "3.0.19"
 dependencies = [
  "bitflags",
  "memchr",
- "modsecurity-transformations",
  "pest",
  "pest_derive",
  "serde",

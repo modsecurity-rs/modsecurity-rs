@@ -14,7 +14,7 @@ use std::time::Duration;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use modsecurity_debug::DebugSink;
 use modsecurity_native::{libxml2::Document, regex::MatchError};
-use modsecurity_operators::{Context, Param, ResourceLookup, Resources, geo_lookup::GeoDb, instantiate};
+use modsecurity_operators::{Context, Param, ResourceLookup, Resources, build, geo_lookup::GeoDb};
 
 /// A transaction that keeps nothing.
 struct Nothing;
@@ -87,7 +87,7 @@ fn bench(c: &mut Criterion) {
     let short = b"id=12345&name=john smith";
     let long: Vec<u8> = short.iter().copied().cycle().take(4096).collect();
     for &(name, param, matching) in OPERATORS {
-        let op = instantiate(name, Param::from_text(param), "", &NoFiles).expect("an operator").expect("it builds");
+        let op = build(name, Param::from_text(param), "", &NoFiles).expect("an operator").expect("it builds");
         assert!(op.evaluate(&mut Nothing, matching), "{name}");
         assert!(!op.evaluate(&mut Nothing, &long), "{name}");
         let mut group = c.benchmark_group(name);

@@ -1,91 +1,85 @@
-//! Building an operator of SecLang from its parameter.
-
-use modsecurity_seclang::OperatorName;
+//! Building an operator from its name and its parameter.
 
 use crate::*;
+use compare::{Compare, Comparison};
+use text::{Text, TextMatch};
+use verify_number::{Kind, VerifyNumber};
 
-/// Builds `operator` with the parameter `param`, compiling or loading what
-/// the parameter names; `file` is the configuration file of the rule. The
-/// error is the message to report. `None` for the operators that need the
-/// transaction, which the engine builds: `@inspectFile` runs Lua with it,
-/// and `@verifyChallenge` checks a challenge token against its client.
-pub fn build(
-    operator: OperatorName,
-    param: Param,
-    file: &str,
-    resources: &dyn Resources,
-) -> Option<Result<Box<dyn Operator>, String>> {
-    Some(match operator {
-        OperatorName::BeginsWith => ready(text::Text::new(text::TextMatch::BeginsWith, param)),
-        OperatorName::Contains => ready(text::Text::new(text::TextMatch::Contains, param)),
-        OperatorName::ContainsWord => ready(text::Text::new(text::TextMatch::ContainsWord, param)),
-        OperatorName::DetectSqli => ready(detect_sqli::DetectSQLi::new()),
-        OperatorName::DetectXss => ready(detect_xss::DetectXSS::new()),
-        OperatorName::EndsWith => ready(text::Text::new(text::TextMatch::EndsWith, param)),
-        OperatorName::Eq => ready(compare::Compare::new(compare::Comparison::Eq, param)),
-        #[cfg(feature = "ssdeep")]
-        OperatorName::FuzzyHash => built(fuzzy_hash::FuzzyHash::new(param, file, resources)),
-        #[cfg(not(feature = "ssdeep"))]
-        OperatorName::FuzzyHash => {
-            Err("@fuzzyHash: SSDEEP support was not enabled during the compilation.".to_string())
-        }
-        OperatorName::Ge => ready(compare::Compare::new(compare::Comparison::Ge, param)),
-        OperatorName::GeoLookup => match geo_lookup::UNAVAILABLE {
-            None => ready(geo_lookup::GeoLookup),
-            Some(error) => Err(error.to_string()),
-        },
-        OperatorName::Gt => ready(compare::Compare::new(compare::Comparison::Gt, param)),
-        OperatorName::InspectFile | OperatorName::VerifyChallenge => return None,
-        OperatorName::IpMatch => built(ip_match::IpMatch::new(param)),
-        OperatorName::IpMatchFromFile => built(ip_match::IpMatch::from_file(param, file, resources)),
-        OperatorName::Le => ready(compare::Compare::new(compare::Comparison::Le, param)),
-        OperatorName::Lt => ready(compare::Compare::new(compare::Comparison::Lt, param)),
-        OperatorName::Pm => ready(pm::Pm::new(param)),
-        OperatorName::PmFromFile => built(pm::Pm::from_files(param, file, resources)),
-        #[cfg(unix)]
-        OperatorName::Rbl => ready(rbl::Rbl::new(param)),
-        #[cfg(not(unix))]
-        OperatorName::Rbl => Err("@rbl needs DNS lookups, which this system does not have.".to_string()),
-        OperatorName::Rx => built(rx::Rx::new(param, false)),
-        OperatorName::RxGlobal => built(rx::Rx::new(param, true)),
-        OperatorName::StrEq => ready(text::Text::new(text::TextMatch::StrEq, param)),
-        OperatorName::StrMatch => ready(text::Text::new(text::TextMatch::StrMatch, param)),
-        OperatorName::UnconditionalMatch => ready(unconditional_match::UnconditionalMatch),
-        OperatorName::ValidateByteRange => built(validate_byte_range::ValidateByteRange::new(param)),
-        OperatorName::ValidateDtd => built(validate_xml::ValidateDTD::new(param, file, resources)),
-        OperatorName::ValidateSchema => built(validate_xml::ValidateSchema::new(param, file, resources)),
-        OperatorName::ValidateUrlEncoding => ready(validate_url_encoding::ValidateUrlEncoding),
-        OperatorName::ValidateUtf8Encoding => ready(validate_utf8_encoding::ValidateUtf8Encoding),
-        OperatorName::VerifyCc => built(verify_number::VerifyNumber::new(verify_number::Kind::Cc, param)),
-        OperatorName::VerifyCpf => built(verify_number::VerifyNumber::new(verify_number::Kind::Cpf, param)),
-        OperatorName::VerifySsn => built(verify_number::VerifyNumber::new(verify_number::Kind::Ssn, param)),
-        OperatorName::VerifySvnr => built(verify_number::VerifyNumber::new(verify_number::Kind::Svnr, param)),
-        OperatorName::Within => ready(text::Text::new(text::TextMatch::Within, param)),
-    })
+type Built = Result<Box<dyn Operator>, String>;
+
+/// Builds an operator with a parameter, for a rule of a configuration file.
+type Build = fn(Param, &str, &dyn Resources) -> Built;
+
+/// The operators of this crate, by the names SecLang gives them.
+#[rustfmt::skip]
+const OPERATORS: &[(&str, Build)] = &[
+    ("beginsWith", |param, _, _| ready(Text::new(TextMatch::BeginsWith, param))),
+    ("contains", |param, _, _| ready(Text::new(TextMatch::Contains, param))),
+    ("containsWord", |param, _, _| ready(Text::new(TextMatch::ContainsWord, param))),
+    ("detectSQLi", |_, _, _| ready(detect_sqli::DetectSQLi::new())),
+    ("detectXSS", |_, _, _| ready(detect_xss::DetectXSS::new())),
+    ("endsWith", |param, _, _| ready(Text::new(TextMatch::EndsWith, param))),
+    ("eq", |param, _, _| ready(Compare::new(Comparison::Eq, param))),
+    #[cfg(feature = "ssdeep")]
+    ("fuzzyHash", |param, file, resources| built(fuzzy_hash::FuzzyHash::new(param, file, resources))),
+    #[cfg(not(feature = "ssdeep"))]
+    ("fuzzyHash", |_, _, _| Err("@fuzzyHash: SSDEEP support was not enabled during the compilation.".to_string())),
+    ("ge", |param, _, _| ready(Compare::new(Comparison::Ge, param))),
+    ("geoLookup", |_, _, _| match geo_lookup::UNAVAILABLE {
+        None => ready(geo_lookup::GeoLookup),
+        Some(error) => Err(error.to_string()),
+    }),
+    ("gt", |param, _, _| ready(Compare::new(Comparison::Gt, param))),
+    ("ipMatch", |param, _, _| built(ip_match::IpMatch::new(param))),
+    ("ipMatchF", |param, file, resources| built(ip_match::IpMatch::from_file(param, file, resources))),
+    ("le", |param, _, _| ready(Compare::new(Comparison::Le, param))),
+    ("lt", |param, _, _| ready(Compare::new(Comparison::Lt, param))),
+    // Not an operator of SecLang: only the unit suite of the original
+    // ModSecurity has it.
+    ("noMatch", |_, _, _| ready(no_match::NoMatch)),
+    ("pm", |param, _, _| ready(pm::Pm::new(param))),
+    ("pmFromFile", |param, file, resources| built(pm::Pm::from_files(param, file, resources))),
+    #[cfg(unix)]
+    ("rbl", |param, _, _| ready(rbl::Rbl::new(param))),
+    #[cfg(not(unix))]
+    ("rbl", |_, _, _| Err("@rbl needs DNS lookups, which this system does not have.".to_string())),
+    ("rx", |param, _, _| built(rx::Rx::new(param, false))),
+    ("rxGlobal", |param, _, _| built(rx::Rx::new(param, true))),
+    ("streq", |param, _, _| ready(Text::new(TextMatch::StrEq, param))),
+    ("strmatch", |param, _, _| ready(Text::new(TextMatch::StrMatch, param))),
+    ("unconditionalMatch", |_, _, _| ready(unconditional_match::UnconditionalMatch)),
+    ("validateByteRange", |param, _, _| built(validate_byte_range::ValidateByteRange::new(param))),
+    ("validateDTD", |param, file, resources| built(validate_xml::ValidateDTD::new(param, file, resources))),
+    ("validateSchema", |param, file, resources| built(validate_xml::ValidateSchema::new(param, file, resources))),
+    ("validateUrlEncoding", |_, _, _| ready(validate_url_encoding::ValidateUrlEncoding)),
+    ("validateUtf8Encoding", |_, _, _| ready(validate_utf8_encoding::ValidateUtf8Encoding)),
+    ("verifyCC", |param, _, _| built(VerifyNumber::new(Kind::Cc, param))),
+    ("verifyCPF", |param, _, _| built(VerifyNumber::new(Kind::Cpf, param))),
+    ("verifySSN", |param, _, _| built(VerifyNumber::new(Kind::Ssn, param))),
+    ("verifySVNR", |param, _, _| built(VerifyNumber::new(Kind::Svnr, param))),
+    ("within", |param, _, _| ready(Text::new(TextMatch::Within, param))),
+];
+
+/// The names of the operators of this crate.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    OPERATORS.iter().map(|&(name, _)| name)
 }
 
-/// Builds the operator named `name` (in any case, without the `@`) as
-/// [`build`] does, for the tests; `None` when it is not one of this
-/// crate's. It has `noMatch` too, which only the unit suite of the original
-/// ModSecurity uses.
-pub fn instantiate(
-    name: &str,
-    param: Param,
-    file: &str,
-    resources: &dyn Resources,
-) -> Option<Result<Box<dyn Operator>, String>> {
-    if name.eq_ignore_ascii_case("noMatch") {
-        return Some(ready(no_match::NoMatch));
-    }
-    build(OperatorName::from_name(name)?, param, file, resources)
+/// Builds the operator named `name` (in any case, without the `@`) with the
+/// parameter `param`, compiling or loading what the parameter names; `file`
+/// is the configuration file of the rule. The error is the message to
+/// report. `None` when it is not an operator of this crate.
+pub fn build(name: &str, param: Param, file: &str, resources: &dyn Resources) -> Option<Built> {
+    let (_, build) = OPERATORS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name))?;
+    Some(build(param, file, resources))
 }
 
 /// An operator that cannot fail to be built.
-fn ready(op: impl Operator + 'static) -> Result<Box<dyn Operator>, String> {
+fn ready(op: impl Operator + 'static) -> Built {
     Ok(Box::new(op))
 }
 
 /// An operator that compiles or loads something to be built.
-fn built(op: Result<impl Operator + 'static, String>) -> Result<Box<dyn Operator>, String> {
+fn built(op: Result<impl Operator + 'static, String>) -> Built {
     op.map(|op| Box::new(op) as Box<dyn Operator>)
 }

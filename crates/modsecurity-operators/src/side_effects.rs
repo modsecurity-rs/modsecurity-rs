@@ -12,14 +12,14 @@
 //! `@validateSchema`).
 
 use crate::test_support::{LocalFiles, TestContext};
-use crate::{Param, instantiate};
+use crate::{Param, build};
 
 /// What evaluating an operator gave: `match` or `no`, then each offset as
 /// `@offset+length`, then each capture as `group=value`.
 fn effects(name: &str, param: &str, input: &[u8]) -> String {
     // A configuration file in `test/`, which the files named are relative to.
     let config = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/vectors.json");
-    let op = match instantiate(name, Param::from_text(param), config, &LocalFiles) {
+    let op = match build(name, Param::from_text(param), config, &LocalFiles) {
         Some(Ok(op)) => op,
         other => panic!("@{name} {param:?}: {:?}", other.map(|r| r.map(|_| ()))),
     };

@@ -7,7 +7,7 @@
 
 use std::ops::RangeInclusive;
 
-use modsecurity_transformations::Transformation;
+use crate::TransformationName;
 
 use crate::values::{self, *};
 use crate::{Piece, VariableName};
@@ -29,7 +29,7 @@ pub enum ActionKind<'a> {
     Chain,
 
     /// `t:name`: the transformation, and `t:name` as the rule writes it.
-    Transformation(Transformation, String),
+    Transformation(TransformationName, String),
     /// `t:lua:script`: the script, and the action as the rule writes it.
     LuaTransformation(String, String),
 
@@ -376,8 +376,7 @@ fn kind(name: &str, value: Value<'_>, whole: &str) -> Result<ActionKind<'static>
                     LuaTransformation(script.to_string(), whole.to_string())
                 }
                 _ => Transformation(
-                    modsecurity_transformations::Transformation::from_name(transformation)
-                        .ok_or(Refused::Unexpected)?,
+                    TransformationName::from_name(transformation).ok_or(Refused::Unexpected)?,
                     whole.to_string(),
                 ),
             }
