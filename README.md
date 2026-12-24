@@ -115,6 +115,8 @@ the three. [How to run it](test/benchmark/run_nginx.sh).
 - [connectors/nginx](connectors/nginx/README.md): the nginx module
 - [docker/nginx](docker/nginx/README.md): the container image
 - [MIGRATION.md](MIGRATION.md): what differs from the C++ library
+- [UPSTREAM-SUGGESTIONS.md](UPSTREAM-SUGGESTIONS.md): drafts of what the
+  original projects could use from here
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the code is organised
 - [DESIGN.md](DESIGN.md): why it has that shape, and what was turned down
 - [CHANGELOG.md](CHANGELOG.md): changes to the Rust API
