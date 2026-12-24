@@ -33,14 +33,52 @@ On by default:
 | `https-client` | `SecRemoteRules`, the HTTPS audit log, remote `@pmFromFile` and `@ipMatchFromFile` lists |
 | `audit-log-encryption` | parts of the JSON audit log encrypted to a public key (`SecAuditLogEncryptedParts`), and `modsec-audit-decrypt` |
 | `openapi` | `SecOpenApiSpec`: requests checked against an OpenAPI document |
+| `pcre2` | the regular expressions are PCRE2's; without it, see [below](#regular-expressions-without-pcre2) |
 
-The first six are the optional dependencies of the C++ build; the last two
-are not in the C++ library. Off by default: `redb` (persistent collections
+The first six are the optional dependencies of the C++ build; the last three
+are not in the C++ library, or not optional there. Off by default: `redb` (persistent collections
 in a pure Rust store instead of LMDB), `http` and `tower` (the Rust
 middleware), and `regex-dollar-endonly` (`$` in `@rx` matches only at the
 end of the value, as with the C++ build option
 `MODSEC_REGEX_DOLLAR_ENDONLY`). `--no-default-features` builds the core
-alone.
+alone; add `--features pcre2` to keep PCRE2 in it.
+
+## Regular expressions without PCRE2
+
+A build without the feature `pcre2` uses the Rust crate
+[fancy-regex](https://docs.rs/fancy-regex), and no C library for regular
+expressions (for example, for WebAssembly). It loads every rule of OWASP
+CRS. It is another engine, though, and rules written for PCRE2 can need a
+change: read this before you use such a build.
+
+**The same spelling, another meaning.** Such a rule loads, and matches
+something else:
+
+| Expression | In PCRE2 | Without it | Write |
+|---|---|---|---|
+| `\h` | a space or a tab | a hexadecimal digit | `[ \t]` |
+| `\H` | not a space or a tab | not a hexadecimal digit | `[^ \t]` |
+| `\v` | any line break character | the byte `\x0b` only | `[\n\x0b\f\r]` |
+| `\R` | a line break, `\x85` too | a line break, not `\x85` | `(?:\r\n\|[\n\x0b\f\r\x85])` |
+| `\Z` | the end, or before one last line break | before several of them too | `(?=\n?\z)` |
+| `(?R)` | the whole expression again | a flag | `\g<0>` |
+| `[[:<:]]`, `[[:>:]]` | the start, the end of a word | the characters `:`, `<`, `>` | `\b` |
+| `a{,2}` | that text (before PCRE2 10.43) | up to two `a` | `a\{,2}` |
+| `[a-z--]` | `--` is a `-` | what is before it, less what is after it | `[a-z\-]` |
+
+**Refused.** The rules do not load, and the error says why: `(?|...)`,
+`(?&name)`, `(*COMMIT)` and the other verbs, `(*UTF)`, `\cA`, `\012`, `\X`,
+`\p{...}`.
+
+**While matching.**
+
+- `^` also matches after a line break that ends the value.
+- `SecPcreMatchLimit` is not used. Most expressions are searched without
+  backtracking, in a time that grows with the length of the value. One with
+  a lookaround, a backreference, or a possessive or atomic group does
+  backtrack, and fails after 10 million steps as with PCRE2's own limit
+  (`MSC_PCRE_LIMITS_EXCEEDED`).
+- `@rxGlobal` can give fewer empty matches.
 
 ## From Rust
 

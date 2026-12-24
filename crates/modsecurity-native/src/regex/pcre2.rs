@@ -1,73 +1,14 @@
-//! PCRE2 regular expressions, used by `@rx`, `@rxGlobal`, regular
-//! expression variable keys (`ARGS:/^id/`) and other parts of the engine.
-//!
-//! The PCRE2 C library is used directly through `pcre2-sys` so that the
-//! engine chooses the compile options, decides when the JIT is used, sets
-//! the match limit and sees PCRE2's error codes (a match limit hit is told
-//! apart from other errors). All `unsafe` code of the regex layer is
-//! confined to this module.
+//! PCRE2, through `pcre2-sys`: the engine chooses the compile options,
+//! decides when the JIT is used, sets the match limit and sees PCRE2's
+//! error codes (a match limit hit is told apart from other errors). All
+//! `unsafe` code of the regex layer is in this module.
 
+use super::{Capture, Case, CompileError, Lines, MatchError};
 use pcre2_sys::*;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::num::NonZeroU32;
 use std::ptr::{self, NonNull};
-
-/// Why a search failed (neither a match nor a mismatch).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MatchError {
-    /// It hit the match limit (`SecPcreMatchLimit`).
-    MatchLimit,
-    /// Any other PCRE2 error.
-    Other,
-}
-
-/// A pattern PCRE2 does not compile.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompileError {
-    /// The pattern, as text (invalid UTF-8 replaced).
-    pub pattern: String,
-}
-
-/// The message of a rule or setting whose pattern does not compile.
-impl std::fmt::Display for CompileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Invalid regular expression: {}", self.pattern)
-    }
-}
-
-/// Whether a pattern ignores case.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Case {
-    Sensitive,
-    Insensitive,
-}
-
-/// Where `^` and `$` match.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lines {
-    /// At line breaks too (`PCRE2_MULTILINE`).
-    Multi,
-    /// `^` at the start and `$` at the very end only
-    /// (`PCRE2_DOLLAR_ENDONLY`).
-    EndOnly,
-}
-
-/// A capture group of a match.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Capture {
-    /// E.g. 0 = full match; 6 = capture group 6.
-    pub group: usize,
-    /// Offset of the match within the analyzed string.
-    pub offset: usize,
-    pub length: usize,
-}
-
-impl Capture {
-    pub fn new(group: usize, offset: usize, length: usize) -> Self {
-        Capture { group, offset, length }
-    }
-}
 
 /// Whether the PCRE2 build treats CRLF as a newline sequence.
 pub fn crlf_is_newline() -> bool {
@@ -268,7 +209,7 @@ impl Regex {
         };
         let pattern = String::from_utf8_lossy(&pattern).into_owned();
         let Some(pc) = NonNull::new(pc) else {
-            return Err(CompileError { pattern });
+            return Err(CompileError { pattern, reason: String::new() });
         };
         // SAFETY: pc is a valid compiled pattern.
         let jit = unsafe { pcre2_jit_compile_8(pc.as_ptr(), PCRE2_JIT_COMPLETE) } == 0;
@@ -695,57 +636,6 @@ mod tests {
         assert!(Regex::new("(*UTF)x").unwrap().is_utf() && !Regex::new(r"\(*UTF").unwrap().is_utf());
     }
 
-    /// Every match is found once, an empty one too, and the search goes on
-    /// after it. (An empty match further on than where the search started
-    /// was found again from every offset before it: `$` on a subject of n
-    /// bytes was n searches of the whole subject and n matches.)
-    #[test]
-    fn global_matches_once() {
-        let all = |pattern: &str, subject: &[u8]| {
-            let mut found = Vec::new();
-            Regex::new(pattern).unwrap().search_global(subject, &mut found, None).unwrap();
-            found.iter().map(|capture| (capture.offset, capture.length)).collect::<Vec<_>>()
-        };
-        assert_eq!(all("(?=b)", b"aab"), [(2, 0)]);
-        assert_eq!(all("$", b"abc"), [(3, 0)]);
-        assert_eq!(all(r"\s*$", b"ab  "), [(2, 2), (4, 0)]);
-        assert_eq!(all("b*", b"aab"), [(0, 0), (1, 0), (2, 1), (3, 0)]);
-        assert_eq!(all(r"\b", b"ab cd"), [(0, 0), (2, 0), (3, 0), (5, 0)]);
-        assert_eq!(all("(?m)^", b"a\nb\n"), [(0, 0), (2, 0)]);
-        assert_eq!(all("x*", b""), [(0, 0)]);
-        assert_eq!(all("(a)|$", b"ba"), [(1, 1), (1, 1), (2, 0)]);
-        // `\\K`: a match that is empty after it, one that ends where the
-        // search started, and one that starts after its end. (The first
-        // never ended; the other two went round without end.)
-        assert_eq!(all(r"id=\K\d*", b"/?id="), [(5, 0)]);
-        assert_eq!(all(r"(?=x)|xab\K", b"xab"), [(0, 0), (3, 0)]);
-        assert!(all(r"(?<=(?&k))(?(DEFINE)(?<k>\Ka))", b"aaa").len() <= 8);
-        // The first match of such a pattern is an empty one.
-        let mut one = Vec::new();
-        Regex::new(r"(?=(?1))a|(ab\K)").unwrap().search_one_match(b"abc", &mut one, None).unwrap();
-        assert!(one.first().is_none_or(|whole| whole.length == 0), "{one:?}");
-        let start = std::time::Instant::now();
-        assert_eq!(all("$", &vec![b'a'; 1 << 20]), [(1 << 20, 0)]);
-        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
-    }
-
-    /// A NUL byte in a pattern is a byte to match: the pattern is compiled
-    /// with its length, not up to its first NUL.
-    #[test]
-    fn nul_byte_in_a_pattern() {
-        let r = Regex::new("a\0b").unwrap();
-        assert!(r.is_match(b"xa\0bx"));
-        assert!(!r.is_match(b"a"));
-    }
-
-    #[test]
-    fn empty_subject() {
-        assert!(Regex::new("^$").unwrap().is_match(b""));
-        assert!(!Regex::new("a").unwrap().is_match(&Vec::new()));
-        let mut c = Vec::new();
-        assert_eq!(Regex::new("x*").unwrap().search_global(b"", &mut c, None), Ok(()));
-    }
-
     /// The per-thread match data grows for patterns with more groups than
     /// it has room for, and a match limit does not stick to later matches.
     #[test]
@@ -767,24 +657,5 @@ mod tests {
         let input = [&[b'a'; 30][..], b"b"].concat();
         assert_eq!(slow.search_one_match(&input, &mut Vec::new(), NonZeroU32::new(10)), Err(MatchError::MatchLimit));
         assert_eq!(small.search_one_match(b"a", &mut Vec::new(), None), Ok(()));
-    }
-
-    #[test]
-    fn invalid_pattern() {
-        assert_eq!(Regex::new("(").unwrap_err().to_string(), "Invalid regular expression: (");
-        assert_eq!(Regex::compile(b"(", Case::Insensitive, Lines::EndOnly).unwrap_err().pattern, "(");
-    }
-
-    #[test]
-    fn options() {
-        let compile = |p: &str, case, lines| Regex::compile(p.as_bytes(), case, lines).unwrap();
-        assert!(compile("^b$", Case::Sensitive, Lines::Multi).is_match(b"a\nb\nc"));
-        assert!(!compile("^b$", Case::Sensitive, Lines::EndOnly).is_match(b"a\nb\nc"));
-        assert!(!compile("a$", Case::Sensitive, Lines::EndOnly).is_match(b"a\n"));
-        assert!(compile("A", Case::Insensitive, Lines::Multi).is_match(b"a"));
-        assert!(!compile("A", Case::Sensitive, Lines::Multi).is_match(b"a"));
-        // `.` matches newlines; an empty pattern is `.*`.
-        assert!(compile("a.b", Case::Sensitive, Lines::Multi).is_match(b"a\nb"));
-        assert_eq!(compile("", Case::Sensitive, Lines::Multi).pattern(), ".*");
     }
 }

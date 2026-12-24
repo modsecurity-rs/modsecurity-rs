@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 
 [features]
+# As in the engine, for this crate's own tests and benchmark.
+default = ["pcre2"]
+pcre2 = ["modsecurity-native/pcre2"]
 # Enabled by the engine's features of the same names.
 # @validateDTD and @validateSchema (without it they log that they are not
 # implemented and match).
@@ -27,7 +30,7 @@ modsecurity-seclang = { path = "../modsecurity-seclang" }
 # The debug log interface (DebugSink, ms_dbg).
 modsecurity-types = { path = "../modsecurity-types" }
 # PCRE2 (@rx, @verifyCC, ...).
-modsecurity-native = { path = "../modsecurity-native" }
+modsecurity-native = { path = "../modsecurity-native", default-features = false }
 # The hexadecimal digits of a @pm phrase (`|41|`).
 modsecurity-codec = { path = "../modsecurity-codec" }
 # @detectSQLi and @detectXSS.
@@ -47,7 +50,7 @@ maxminddb = { version = "0.32", optional = true }
 [dev-dependencies]
 # inet_pton, which the address parsers of @ipMatch are compared with
 # (libfuzzy too, with `compare-libfuzzy`).
-modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
+modsecurity-native = { path = "../modsecurity-native", default-features = false, features = ["testing"] }
 # The address families of inet_pton.
 libc = "0.2"
 # Seeded generated inputs for the tests that compare two implementations.

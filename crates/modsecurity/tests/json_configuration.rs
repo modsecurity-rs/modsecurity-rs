@@ -460,7 +460,11 @@ fn errors_say_where() {
     );
     in_directive(
         with_chain(json!({"variables": [{"name": "ARGS"}], "operator": {"name": "rx", "value": "("}})),
-        "chain: chain: Invalid regular expression: (",
+        if cfg!(feature = "pcre2") {
+            "chain: chain: Invalid regular expression: ("
+        } else {
+            "chain: chain: Invalid regular expression: ( (Parsing error at position 1: Opening parenthesis without closing parenthesis)"
+        },
     );
     in_directive(
         with_chain(

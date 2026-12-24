@@ -141,6 +141,7 @@
   {
     "enabled": 1,
     "version_min": 300000,
+    "resource": "pcre2",
     "title": "Testing Operator :: @rx with PCRE error",
     "client": {
       "ip": "200.249.12.31",
@@ -190,6 +191,7 @@
   {
     "enabled": 1,
     "version_min": 300000,
+    "resource": "pcre2",
     "title": "Testing Operator :: @rx with PCRE match limits exceeded",
     "client": {
       "ip": "200.249.12.31",
@@ -239,6 +241,7 @@
   {
     "enabled": 1,
     "version_min": 300000,
+    "resource": "pcre2",
     "title": "Testing Operator :: @rx with PCRE match limits exceeded",
     "client": {
       "ip": "200.249.12.31",
@@ -471,6 +474,7 @@
   {
     "enabled": 1,
     "version_min": 300000,
+    "resource": "pcre2",
     "title": "Testing Operator :: !@rx with PCRE match limits exceeded does not match (issue #3123)",
     "client": {
       "ip": "200.249.12.31",
@@ -617,6 +621,7 @@
   {
     "enabled": 1,
     "version_min": 300000,
+    "resource": "pcre2",
     "title": "Testing Operator :: @rx stores an empty TX.0 for a macro pattern whose match starts after its end (PCRE2 10.46 and older; later releases reject the match)",
     "client": {
       "ip": "200.249.12.31",

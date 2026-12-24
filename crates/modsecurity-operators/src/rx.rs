@@ -2,7 +2,8 @@
 //! the same, but with `capture` it stores the groups of every match,
 //! numbered consecutively in `TX`.
 
-#[cfg(test)]
+// Only PCRE2 tells what an expression needs.
+#[cfg(all(test, feature = "pcre2"))]
 mod plain_tests;
 
 use crate::{Context, Operator, Param};

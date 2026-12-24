@@ -133,6 +133,6 @@ mod tests {
         let mut rules = RulesBuilder::new();
         rules.load("SecRule ARGS:/^a(b)?$/|!ARGS:/c+/|ENV:/(/|XML:/(/ \"@rx x\" \"id:1,phase:1,pass\"").unwrap();
         let invalid = new_variable(VariableName::Args, Selector::Regex("(".into()));
-        assert_eq!(invalid.unwrap_err(), "Invalid regular expression: (");
+        assert!(invalid.unwrap_err().starts_with("Invalid regular expression: ("));
     }
 }

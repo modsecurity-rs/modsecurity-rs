@@ -316,6 +316,19 @@ return a `Detection` (`Clean`, `Attack`, `ParserError`); tokenizers are
 private. Operators hold their detector (`with_detector`), so the unit
 suite's forced errors need no test hook in the detection path.
 
+**PCRE2 is a feature, and fancy-regex is what is there without it.** Rules
+are written for PCRE2, so it is the default and what the nginx module and
+the C library have. The other engine is for builds without C (WebAssembly).
+It is not made to act as PCRE2: `translate` (`modsecurity-native`,
+`regex/rust.rs`) writes anew only what OWASP CRS and the test suites need,
+and `docs/building.md` lists what differs for those who choose it. An
+expression it cannot compile refuses the configuration, as with PCRE2; a
+rule is never skipped. Measured on the 273 `@rx` expressions of CRS and
+14,290 values: the same matches and groups, except `^` after a last line
+break (multi-line mode). Turned down: the crate `regex` alone (it refuses
+10 of the 273, and has no lookaround), and a translation of all of PCRE2's
+syntax (rare spellings, and never complete).
+
 ## Body processors
 
 **Body processors are functions over the whole body.**

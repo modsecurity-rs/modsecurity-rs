@@ -20,4 +20,4 @@ memchr = "2"
 # Seeded generated inputs for the tests (as in the other crates).
 rand = "0.9"
 # C's strtol and strerror, which `cnum` and `errno` are compared with.
-modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
+modsecurity-native = { path = "../modsecurity-native", default-features = false, features = ["testing"] }

@@ -1713,6 +1713,7 @@ dependencies = [
 name = "modsecurity-native"
 version = "3.0.19"
 dependencies = [
+ "fancy-regex",
  "libc",
  "lmdb-master-sys",
  "mlua",

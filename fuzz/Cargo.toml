@@ -24,7 +24,7 @@ arbitrary = { version = "1", features = ["derive"] }
 [dependencies.modsecurity]
 path = "../crates/modsecurity"
 default-features = false
-features = ["libxml2", "openapi"]
+features = ["pcre2", "libxml2", "openapi"]
 
 # The seclang_syntax target reads configurations with the grammar alone.
 [dependencies.modsecurity-seclang]

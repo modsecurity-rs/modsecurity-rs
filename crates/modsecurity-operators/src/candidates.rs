@@ -152,6 +152,11 @@ mod tests {
     fn a_search_without_a_match_is_not_the_end() {
         let at_the_start = candidates(r"\G\d{3}", Parts::Match);
         assert_eq!(at_the_start.first_verified(b"x129", None, ends_in_nine), Ok(Some((1, &b"129"[..]))));
+    }
+
+    #[cfg(feature = "pcre2")]
+    #[test]
+    fn backtracking_verbs() {
         let committed = candidates(r"a(*COMMIT)\d{3}", Parts::Match);
         assert_eq!(committed.first_verified(b"a1 a129", None, ends_in_nine), Ok(Some((3, &b"a129"[..]))));
         // A verb can pass over a start that a later search takes: `a1`
@@ -163,6 +168,7 @@ mod tests {
 
     /// A search of UTF-8 text starts at a character: after `é123`, at
     /// `1`, not inside the `é`.
+    #[cfg(feature = "pcre2")]
     #[test]
     fn utf8_text() {
         let utf = candidates(r"(*UTF).\d{3}", Parts::Match);
@@ -173,6 +179,7 @@ mod tests {
     }
 
     /// A search that hits the match limit ends the scan with the error.
+    #[cfg(feature = "pcre2")]
     #[test]
     fn the_match_limit() {
         let nested = candidates(r"(w+)+$", Parts::Match);

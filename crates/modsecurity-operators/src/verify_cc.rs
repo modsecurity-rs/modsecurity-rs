@@ -38,6 +38,7 @@ mod tests {
         // An empty expression matches all that is left of the value (the
         // other `@verify*` operators match nothing with it).
         assert!(eval(&VerifyNumber::new(Kind::Cc, Param::from_text("")).unwrap(), b"cc: 4111111111111111"));
-        assert_eq!(VerifyNumber::new(Kind::Cc, Param::from_text("((")).unwrap_err(), "Invalid regular expression: ((");
+        let error = VerifyNumber::new(Kind::Cc, Param::from_text("((")).unwrap_err();
+        assert!(error.starts_with("Invalid regular expression: (("), "{error}");
     }
 }

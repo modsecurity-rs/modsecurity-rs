@@ -43,7 +43,9 @@ fn the_rules_that_skip_plain_values() {
         SecRule ARGS "@rx [[:<:]]admin[[:>:]]" "id:20,phase:1,deny"
         SecRule ARGS "@rx (?i)union\s+select" "id:21,phase:1,deny"
     "#;
-    assert_eq!(skipping(conf), [1, 2, 3, 4, 5]);
+    // Only PCRE2 tells what an expression needs (1 and 2).
+    let expected: &[crate::rule::Id] = if cfg!(feature = "pcre2") { &[1, 2, 3, 4, 5] } else { &[3, 4, 5] };
+    assert_eq!(skipping(conf), expected);
 }
 
 /// The same rules with the debug log at level 9, where every value is

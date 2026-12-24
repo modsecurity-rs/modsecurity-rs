@@ -15,7 +15,8 @@ crate-type = ["cdylib", "staticlib"]
 
 [features]
 # The engine's features, forwarded (see the engine's Cargo.toml).
-default = ["libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption", "openapi"]
+default = ["pcre2", "libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption", "openapi"]
+pcre2 = ["engine/pcre2"]
 libxml2 = ["engine/libxml2"]
 lua = ["engine/lua"]
 maxmind = ["engine/maxmind"]

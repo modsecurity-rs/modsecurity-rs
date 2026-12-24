@@ -820,6 +820,7 @@ dependencies = [
 name = "modsecurity-native"
 version = "3.0.19"
 dependencies = [
+ "fancy-regex",
  "pcre2-sys",
 ]
 

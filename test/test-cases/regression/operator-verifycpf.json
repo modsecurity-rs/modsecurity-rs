@@ -94,6 +94,7 @@
   {
     "enabled": 1,
     "version_min": 300000,
+    "resource": "pcre2",
     "title": "Testing Operator :: @verifycpf candidate found by restarting after a lookbehind capture (#3808)",
     "client": {
       "ip": "200.249.12.31",

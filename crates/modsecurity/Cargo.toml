@@ -9,8 +9,12 @@ license.workspace = true
 # original ModSecurity's test suites and `modsec-rules-check`.
 
 [features]
-default = ["libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption", "openapi"]
-# Each feature mirrors one of the optional dependencies of the C++ build
+default = ["pcre2", "libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption", "openapi"]
+# The regular expressions are PCRE2's. Without it they are those of the
+# crate fancy-regex, which has PCRE's syntax and no C library (see
+# `modsecurity_native::regex`). Not a C++ option.
+pcre2 = ["modsecurity-native/pcre2"]
+# Each feature below mirrors one of the optional dependencies of the C++ build
 # (WITH_LIBXML2, WITH_LUA, WITH_MAXMIND, WITH_LMDB, WITH_SSDEEP, WITH_CURL).
 libxml2 = ["modsecurity-native/libxml2", "modsecurity-body/libxml2", "modsecurity-operators/libxml2"]
 lua = ["dep:mlua", "modsecurity-native/lua"]
@@ -47,7 +51,7 @@ openapi = ["dep:modsecurity-openapi"]
 itoa = "1"
 # The C libraries (PCRE2, libxml2, LMDB, Lua, libc calls) behind safe
 # APIs: all the unsafe code.
-modsecurity-native = { path = "../modsecurity-native" }
+modsecurity-native = { path = "../modsecurity-native", default-features = false }
 # The transformations (t:...).
 modsecurity-transformations = { path = "../modsecurity-transformations" }
 # URL and base64 decoding, hexadecimal digits.
@@ -82,7 +86,7 @@ modsecurity-variables = { path = "../modsecurity-variables" }
 # The request body processors (multipart, JSON, XML).
 modsecurity-body = { path = "../modsecurity-body" }
 # The operators that only match (@rx, @pm, ...).
-modsecurity-operators = { path = "../modsecurity-operators" }
+modsecurity-operators = { path = "../modsecurity-operators", default-features = false }
 # The OpenAPI validator (the `openapi` feature).
 modsecurity-openapi = { path = "../modsecurity-openapi", optional = true }
 # SecLang, and its form in JSON: a configuration read into typed statements.
@@ -120,7 +124,7 @@ base64 = "0.23"
 
 [dev-dependencies]
 # The C functions the tests compare with (inet_pton, snprintf, strftime).
-modsecurity-native = { path = "../modsecurity-native", features = ["testing"] }
+modsecurity-native = { path = "../modsecurity-native", default-features = false, features = ["testing"] }
 # The documents of the tests of JSON configurations.
 serde_json = "1"
 # The benchmarks (`benches/`).

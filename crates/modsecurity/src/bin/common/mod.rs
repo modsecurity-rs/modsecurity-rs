@@ -19,7 +19,11 @@ pub const KWHT: &str = "\x1B[37m";
 pub fn resources() -> Vec<&'static str> {
     // The regular expressions are PCRE2's, of a version (10.34 and later)
     // that has the assertions written with letters, `(*plb:...)`.
-    let mut r = vec!["pcre2"];
+    // (Without them: what only PCRE2 has, as `(?|..)` and its match limit.)
+    let mut r = Vec::new();
+    if cfg!(feature = "pcre2") {
+        r.push("pcre2");
+    }
     if cfg!(feature = "maxmind") {
         r.push("geoip-or-maxmind");
         r.push("maxmind");

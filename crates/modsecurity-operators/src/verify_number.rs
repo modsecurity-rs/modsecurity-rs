@@ -124,7 +124,8 @@ mod tests {
     #[test]
     fn invalid_pattern() {
         for kind in [Kind::Cc, Kind::Ssn, Kind::Cpf, Kind::Svnr] {
-            assert_eq!(VerifyNumber::new(kind, Param::from_text("(")).unwrap_err(), "Invalid regular expression: (");
+            let error = VerifyNumber::new(kind, Param::from_text("(")).unwrap_err();
+            assert!(error.starts_with("Invalid regular expression: ("), "{error}");
         }
     }
 

@@ -228,6 +228,11 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: the feature `pcre2`, on by default. A build with
+  `default-features = false` that wants PCRE2 names it; without it the
+  regular expressions are those of the crate fancy-regex, which differ
+  (`docs/building.md`).
+
 - 2026-12-24: the version is 3.0.19 (`MODSECURITY_VERSION`,
   `MODSECURITY_PATCHLEVEL`, `msc_who_am_i`, `MODSEC_BUILD`): the release
   of libmodsecurity this engine was last checked against.

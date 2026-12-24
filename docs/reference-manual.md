@@ -4408,7 +4408,7 @@ Not supported: a rule with `@rsub` is not loaded ("Operator: Rsub is not yet sup
 
 **Description:** Matches when the regular expression of the parameter finds a match in the value. It is the operator of a rule that names none.
 
-**Parameter:** A regular expression in the syntax of PCRE2. Macros are expanded.
+**Parameter:** A regular expression in the syntax of PCRE2. Macros are expanded. A build without PCRE2 has [another engine](building.md#regular-expressions-without-pcre2), with differences.
 
 **Example:** `SecRule REQUEST_HEADERS:User-Agent "@rx (?i)\b(?:curl|wget)/(\d+)" "id:21,phase:1,deny,capture,msg:'Tool, version %{TX.1}'"`
 

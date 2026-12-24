@@ -8,6 +8,9 @@ build = "build.rs"
 publish = false
 
 [features]
+default = ["pcre2"]
+# The regular expressions are PCRE2's; without it they are fancy-regex's.
+pcre2 = ["dep:pcre2-sys"]
 # Enabled by the engine's features of the same names.
 libxml2 = []
 lua = ["dep:mlua"]
@@ -21,7 +24,12 @@ libfuzzy = ["testing"]
 [dependencies]
 # PCRE2 is used through its C API (as the C++ code does) so that match
 # limits, JIT fallback and error codes behave identically.
-pcre2-sys = "0.2.10"
+pcre2-sys = { version = "0.2.10", optional = true }
+# The regular expressions without PCRE2 (no C library, for WebAssembly).
+# Over `regex`: it reads PCRE's syntax (`x{`, possessive and atomic groups,
+# lookarounds, backreferences) and still searches with regex's engine what
+# that can do. jsonschema (the feature `openapi`) needs it too.
+fancy-regex = "0.20.2"
 # The C functions of the system that the `testing` module calls for the
 # tests to compare with (`strtol`, `inet_pton`, ...).
 libc = { version = "0.2", optional = true }
