@@ -14,7 +14,10 @@ use std::time::Duration;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use modsecurity_debug::DebugSink;
 use modsecurity_native::{libxml2::Document, regex::MatchError};
-use modsecurity_operators::{Context, Param, ResourceLookup, Resources, build, geo_lookup::GeoDb};
+use modsecurity_operators::{
+    Context, DetectSQLi, DetectXSS, IpMatch, Number, Operator, Param, Pm, Rx, Text, TextMatch, ValidateByteRange,
+    ValidateUtf8Encoding, VerifyNumber, geo_lookup::GeoDb,
+};
 
 /// A transaction that keeps nothing.
 struct Nothing;
@@ -57,37 +60,25 @@ impl Context for Nothing {
     }
 }
 
-/// The operators below name no file.
-struct NoFiles;
-
-impl Resources for NoFiles {
-    fn find(&self, _: &str, _: &str) -> ResourceLookup {
-        ResourceLookup { path: None, looked_at: String::new() }
-    }
-    fn download(&self, _: &str) -> Result<Vec<u8>, String> {
-        Err(String::new())
-    }
-}
-
-/// An operator, its parameter, and a value it matches.
-const OPERATORS: &[(&str, &str, &[u8])] = &[
-    ("contains", "select", b"a select b"),
-    ("detectSQLi", "", b"1' or '1'='1"),
-    ("detectXSS", "", b"<script>alert(1)</script>"),
-    ("ipMatch", "10.0.0.0/8,192.168.0.0/16", b"10.1.2.3"),
-    ("pm", "select insert update delete union", b"a union b"),
-    ("rx", r"(?i)\b(?:union\s+select|insert\s+into)\b", b"1 UNION select 2"),
-    ("validateByteRange", "9,10,13,32-126", b"a\x01b"),
-    ("validateUtf8Encoding", "", b"ab\xff"),
-    ("verifyCC", r"\d{13,16}", b"cc 4111111111111111 x"),
-    ("verifySSN", r"\d{3}-?\d{2}-?\d{4}", b"ssn 078-05-1120 x"),
-];
-
 fn bench(c: &mut Criterion) {
+    let param = Param::from_text;
+    // An operator and a value it matches.
+    let operators: [(Box<dyn Operator>, &[u8]); 10] = [
+        (Box::new(Text::new(TextMatch::Contains, param("select"))), b"a select b"),
+        (Box::new(DetectSQLi::new()), b"1' or '1'='1"),
+        (Box::new(DetectXSS::new()), b"<script>alert(1)</script>"),
+        (Box::new(IpMatch::new(param("10.0.0.0/8,192.168.0.0/16")).unwrap()), b"10.1.2.3"),
+        (Box::new(Pm::new(param("select insert update delete union"))), b"a union b"),
+        (Box::new(Rx::new(param(r"(?i)\b(?:union\s+select|insert\s+into)\b"), false).unwrap()), b"1 UNION select 2"),
+        (Box::new(ValidateByteRange::new(param("9,10,13,32-126")).unwrap()), b"a\x01b"),
+        (Box::new(ValidateUtf8Encoding), b"ab\xff"),
+        (Box::new(VerifyNumber::new(Number::Cc, param(r"\d{13,16}")).unwrap()), b"cc 4111111111111111 x"),
+        (Box::new(VerifyNumber::new(Number::Ssn, param(r"\d{3}-?\d{2}-?\d{4}")).unwrap()), b"ssn 078-05-1120 x"),
+    ];
     let short = b"id=12345&name=john smith";
     let long: Vec<u8> = short.iter().copied().cycle().take(4096).collect();
-    for &(name, param, matching) in OPERATORS {
-        let op = build(name, Param::from_text(param), "", &NoFiles).expect("an operator").expect("it builds");
+    for (op, matching) in operators {
+        let name = op.name();
         assert!(op.evaluate(&mut Nothing, matching), "{name}");
         assert!(!op.evaluate(&mut Nothing, &long), "{name}");
         let mut group = c.benchmark_group(name);

@@ -6,7 +6,7 @@
 //! of a rule; this test runs them without the engine, so that a change in
 //! the crate is checked by the crate's own tests.
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use modsecurity_transformations::{Buffers, Context, Transformation};
 
@@ -34,11 +34,18 @@ const SUPERSEDED: &[&str] = &["base64Decode.json", "base64DecodeExt.json"];
 /// (libmodsecurity does not have it either).
 const NOT_HERE: &str = "phpArgsNames";
 
+/// The transformation the vectors call `name`: as its variant, but for the
+/// case and the underscore of `cmd_line`.
+fn named(name: &str) -> Option<Transformation> {
+    let name = name.replace('_', "");
+    Transformation::ALL.iter().copied().find(|t| format!("{t:?}").eq_ignore_ascii_case(&name))
+}
+
 #[test]
 fn upstream_vectors() {
     // Kept from one vector to the next, as the engine keeps it.
     let mut buffers = Buffers::default();
-    let mut covered = BTreeSet::new();
+    let mut covered = HashSet::new();
     let mut failures = Vec::new();
     let mut count = 0;
     for (file, i, vector) in vectors::read("transformations") {
@@ -50,10 +57,8 @@ fn upstream_vectors() {
         if name == NOT_HERE {
             continue;
         }
-        // The suite's own spelling of `cmdLine`.
-        let rule_name = if name == "cmd_line" { "cmdLine" } else { &name };
-        let t = Transformation::from_name(rule_name).unwrap_or_else(|| panic!("{file} #{i}: no t:{name}"));
-        covered.insert(t.name());
+        let t = named(&name).unwrap_or_else(|| panic!("{file} #{i}: no t:{name}"));
+        covered.insert(t);
         count += 1;
 
         let input = vectors::bytes(&vector, "input");
@@ -74,8 +79,8 @@ fn upstream_vectors() {
     // Every transformation is checked here or by the unit tests, and the
     // list of those without vectors is not out of date.
     for &t in Transformation::ALL {
-        let has_vectors = covered.contains(t.name());
-        assert_ne!(has_vectors, WITHOUT_VECTORS.contains(&t), "t:{}", t.name());
+        let has_vectors = covered.contains(&t);
+        assert_ne!(has_vectors, WITHOUT_VECTORS.contains(&t), "{t:?}");
     }
     assert!(count > 300, "only {count} vectors");
 }

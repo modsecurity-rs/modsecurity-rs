@@ -186,11 +186,10 @@ mod tests {
         let classes = Classes::of(value);
         assert_eq!(classes.is_plain(), value.iter().all(u8::is_ascii_alphanumeric));
         for (i, &t) in Transformation::ALL.iter().enumerate() {
-            let name = t.name();
             if classes.is_plain() && t.keeps_plain() {
                 let mut transformed = value.to_vec();
                 t.apply(&mut transformed, &mut buffers, &Context { unicode_map: Some(map) });
-                assert!(Classes::of(&transformed).is_plain(), "t:{name} of {value:?} is not plain");
+                assert!(Classes::of(&transformed).is_plain(), "{t:?} of {value:?} is not plain");
             }
             if !t.leaves_unchanged(classes) {
                 continue;
@@ -199,7 +198,7 @@ mod tests {
             for context in [Context::default(), Context { unicode_map: Some(map) }] {
                 let mut transformed = value.to_vec();
                 t.apply(&mut transformed, &mut buffers, &context);
-                assert_eq!(transformed, value, "t:{name} changes {value:?}");
+                assert_eq!(transformed, value, "{t:?} changes {value:?}");
             }
         }
     }
@@ -297,9 +296,8 @@ mod tests {
         // The test means something: each transformation that can be
         // skipped was, on some value.
         for (i, &t) in Transformation::ALL.iter().enumerate() {
-            let name = t.name();
             let never = !t.leaves_unchanged(Classes(0));
-            assert_eq!(skipped[i] == 0, never, "t:{name}");
+            assert_eq!(skipped[i] == 0, never, "{t:?}");
         }
     }
 

@@ -1,11 +1,12 @@
-//! The persistent collections (`IP`, `SESSION`, ...).
+//! Collections of records whose values expire (what is known of an address,
+//! of a session, ...).
 //!
-//! A persistent collection is shared by every transaction, thread and, in a
-//! file, process: it is a storage (a [`Collection`], with its own locks,
+//! A collection is shared by every transaction, thread and, in a file,
+//! process: it is a storage (a [`Collection`], with its own locks,
 //! which may fail and gives copies) of which a transaction uses one record
 //! ([`Record`]), and its values
-//! expire. This crate knows keys and values; which of them a rule selects,
-//! and how it sees them, is the engine's.
+//! expire. This crate knows keys and values; which collections there are,
+//! and what is read of them, is for who uses it.
 
 // LMDB is called through the `modsecurity-native` crate.
 #![forbid(unsafe_code)]

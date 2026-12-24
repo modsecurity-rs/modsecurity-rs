@@ -169,7 +169,7 @@ mod tests {
             }
             for t in [NormalisePath, NormalisePathWin] {
                 let normalised = t.of(&path);
-                let shown = format!("t:{} of {:?}", t.name(), String::from_utf8_lossy(&path));
+                let shown = format!("{t:?} of {:?}", String::from_utf8_lossy(&path));
                 let absolute = normalised.starts_with(b"/");
                 let inner = normalised.strip_prefix(b"/").unwrap_or(&normalised);
                 let inner = inner.strip_suffix(b"/").unwrap_or(inner);

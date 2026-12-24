@@ -2,7 +2,7 @@
 name = "modsecurity-body"
 version.workspace = true
 edition.workspace = true
-description = "The request body processors of ModSecurity (multipart, JSON, XML), against small context interfaces"
+description = "Processors of request bodies (multipart, JSON, XML) that report the arguments, the files and what is wrong with the body, against small context interfaces"
 license.workspace = true
 publish = false
 

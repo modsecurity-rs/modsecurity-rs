@@ -14,7 +14,7 @@ pub fn is_valid(number: &[u8]) -> bool {
 mod tests {
     use super::*;
     use crate::tests::eval;
-    use crate::verify_number::{Kind, VerifyNumber};
+    use crate::verify_number::{Number, VerifyNumber};
     use crate::{Operator, Param};
 
     #[test]
@@ -28,7 +28,7 @@ mod tests {
 
     #[test]
     fn verify_cc() {
-        let op = VerifyNumber::new(Kind::Cc, Param::from_text("\\d{13,16}")).unwrap();
+        let op = VerifyNumber::new(Number::Cc, Param::from_text("\\d{13,16}")).unwrap();
         assert!(eval(&op, b"cc: 4111111111111111 x"));
         // Where the number is, as the other `@verify*` operators say.
         let mut cx = crate::tests::TestContext::default();
@@ -37,8 +37,8 @@ mod tests {
         assert!(!eval(&op, b"cc: 4111111111112 x"));
         // An empty expression matches all that is left of the value (the
         // other `@verify*` operators match nothing with it).
-        assert!(eval(&VerifyNumber::new(Kind::Cc, Param::from_text("")).unwrap(), b"cc: 4111111111111111"));
-        let error = VerifyNumber::new(Kind::Cc, Param::from_text("((")).unwrap_err();
+        assert!(eval(&VerifyNumber::new(Number::Cc, Param::from_text("")).unwrap(), b"cc: 4111111111111111"));
+        let error = VerifyNumber::new(Number::Cc, Param::from_text("((")).unwrap_err();
         assert!(error.starts_with("Invalid regular expression: (("), "{error}");
     }
 }

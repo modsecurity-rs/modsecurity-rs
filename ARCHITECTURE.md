@@ -12,8 +12,8 @@ it, `CLAUDE.md`.
 |---|---|---|
 | `modsecurity` | `crates/modsecurity` | The engine and its Rust API. No `unsafe` code. |
 | `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang language: a pest grammar, the directives, variables, operators and actions there are, and the values they take. Reads a configuration, in SecLang or in JSON, into typed statements. Knows nothing of the engine. |
-| `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), written against a small `Context` trait. |
-| `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
+| `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), each a type with a constructor, written against a small `Context` trait. The engine builds the one a rule names (`src/operators/operator.rs`). |
+| `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes: the variants of `Transformation`. The engine finds the one a rule names (`src/actions/transformation.rs`). |
 | `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The storage of a persistent collection (`IP`, `SESSION`, ...), with an in-memory, an LMDB and a redb backend, and a transaction's `Record` in it. It knows keys and values. Which collections there are is the language's (`values::Persistent`); the engine has one storage for each, and makes the variables rules see of them (`src/variables/persistent.rs`). |
@@ -208,7 +208,7 @@ case.
 
 A transformation (`t:lowercase`) is a function of a value alone: the
 `modsecurity-transformations` crate has one module for each, and the 37
-names in `lib.rs`. It rewrites the value in place, and the ones that need
+of them as an enum in `lib.rs`. It rewrites the value in place, and the ones that need
 room write into a buffer the caller keeps from value to value. The
 engine's `actions::Transformation` (`src/actions/transformation.rs`) adds
 the scripts (`t:lua:`) and gives `t:urlDecodeUni` the map of
@@ -265,7 +265,7 @@ outcome; the caller reads it after the phase.
 ### Operators
 
 An operator (`@rx`, `@pm`, `@detectSQLi`, ...) is built once, when the
-rules are loaded: `modsecurity-operators` (`build.rs`) compiles its
+rules are loaded: `src/operators/operator.rs` (`build`) compiles its
 regular expression, its phrase list or its IP set, or loads the file or
 the database it names, and a configuration with one that cannot be built
 does not load. While a rule runs, an operator is a function of the value
@@ -383,8 +383,8 @@ wherever they show them.
 | To change | Start at |
 |---|---|
 | A directive | `crates/modsecurity-seclang/src/` (the grammar, `setting.rs` for a keyword and a value), `src/parser/settings.rs` (what a setting does) |
-| An operator | its name in `crates/modsecurity-seclang/src/operator.rs`; `crates/modsecurity-operators/src/<name>.rs`, built in `build.rs` |
-| A transformation | `crates/modsecurity-transformations/src/<name>.rs` |
+| An operator | its name in `crates/modsecurity-seclang/src/operator.rs`; `crates/modsecurity-operators/src/<name>.rs`; how it is built in `src/operators/operator.rs` (`build`) |
+| A transformation | its name in `crates/modsecurity-seclang/src/transformation.rs`; `crates/modsecurity-transformations/src/<name>.rs`; which is which in `src/actions/transformation.rs` |
 | An action | its name and value in `crates/modsecurity-seclang/src/action.rs`; `src/actions/mod.rs` (the variant of `RuleAction` and what `run` does for it), made in `src/parser/build.rs` |
 | A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the ones a transaction holds) |
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |

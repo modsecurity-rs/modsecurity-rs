@@ -84,3 +84,42 @@ impl Resources for LocalFiles {
 pub fn eval(op: &dyn Operator, input: &[u8]) -> bool {
     op.evaluate(&mut TestContext::default(), input)
 }
+
+/// The operator that a vector or a table of the tests names `name`, with
+/// the parameter `param`; the files it names are relative to `test/`.
+pub fn named(name: &str, param: &str) -> Result<Box<dyn Operator>, String> {
+    let config = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/vectors.json");
+    let param = Param::from_text(param);
+    Ok(match name.to_ascii_lowercase().as_str() {
+        "beginswith" => Box::new(Text::new(TextMatch::BeginsWith, param)),
+        "contains" => Box::new(Text::new(TextMatch::Contains, param)),
+        "containsword" => Box::new(Text::new(TextMatch::ContainsWord, param)),
+        "detectsqli" => Box::new(DetectSQLi::new()),
+        "detectxss" => Box::new(DetectXSS::new()),
+        "endswith" => Box::new(Text::new(TextMatch::EndsWith, param)),
+        "eq" => Box::new(Compare::new(Comparison::Eq, param)),
+        "ge" => Box::new(Compare::new(Comparison::Ge, param)),
+        "gt" => Box::new(Compare::new(Comparison::Gt, param)),
+        "ipmatch" => Box::new(IpMatch::new(param)?),
+        "ipmatchf" => Box::new(IpMatch::from_file(param, config, &LocalFiles)?),
+        "le" => Box::new(Compare::new(Comparison::Le, param)),
+        "lt" => Box::new(Compare::new(Comparison::Lt, param)),
+        "nomatch" => Box::new(NoMatch),
+        "pm" => Box::new(Pm::new(param)),
+        "pmfromfile" => Box::new(Pm::from_files(param, config, &LocalFiles)?),
+        "rx" => Box::new(Rx::new(param, false)?),
+        "rxglobal" => Box::new(Rx::new(param, true)?),
+        "streq" => Box::new(Text::new(TextMatch::StrEq, param)),
+        "strmatch" => Box::new(Text::new(TextMatch::StrMatch, param)),
+        "unconditionalmatch" => Box::new(UnconditionalMatch),
+        "validatebyterange" => Box::new(ValidateByteRange::new(param)?),
+        "validateurlencoding" => Box::new(ValidateUrlEncoding),
+        "validateutf8encoding" => Box::new(ValidateUtf8Encoding),
+        "verifycc" => Box::new(VerifyNumber::new(Number::Cc, param)?),
+        "verifycpf" => Box::new(VerifyNumber::new(Number::Cpf, param)?),
+        "verifyssn" => Box::new(VerifyNumber::new(Number::Ssn, param)?),
+        "verifysvnr" => Box::new(VerifyNumber::new(Number::Svnr, param)?),
+        "within" => Box::new(Text::new(TextMatch::Within, param)),
+        _ => panic!("no operator {name}"),
+    })
+}

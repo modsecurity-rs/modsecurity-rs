@@ -15,7 +15,7 @@ use libfuzzer_sys::fuzz_target;
 use modsecurity::ModSecurity;
 use modsecurity::Transaction;
 use modsecurity::{Rules, RulesBuilder, ServerLogFormat};
-use modsecurity_transformations::Transformation;
+use modsecurity_seclang::TransformationName;
 
 const OPERATORS: &[&str] = &[
     "@detectSQLi",
@@ -67,7 +67,7 @@ fn rules(json_audit_log: bool) -> String {
          SecRule REQUEST_HEADERS:Content-Type \"@rx (?i)xml\" \"id:2,phase:1,pass,nolog,ctl:requestBodyProcessor=XML\"\n",
     );
     let mut id = 100;
-    for t in Transformation::ALL.iter().filter(|&&t| t != Transformation::None) {
+    for t in TransformationName::ALL.iter().filter(|&&t| t != TransformationName::None) {
         id += 1;
         let t = t.name();
         r.push_str(&format!("SecRule {TARGETS} \"@rx ^(?:a|<)\" \"id:{id},phase:2,pass,log,t:none,t:{t}\"\n"));

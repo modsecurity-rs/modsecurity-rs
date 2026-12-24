@@ -233,11 +233,9 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   `Record`, made with `Record::new` for any storage. The list of them is
   `modsecurity_seclang::values::Persistent` (`ALL`, `from_name`).
 - 2026-12-24: `modsecurity-seclang` depends on no other crate of the
-  workspace, and `modsecurity-operators` not on it: `ActionKind::Transformation`
-  has a `TransformationName`, and `modsecurity_operators::build` takes the
-  operator's name as a string (`instantiate` is gone, `names` lists them).
-  `modsecurity_transformations::Transformation::from_name` does not accept
-  the spelling `normalizePath`, which is the language's to know.
+  workspace, and `modsecurity-operators` not on it:
+  `ActionKind::Transformation` has a `TransformationName`, and
+  `modsecurity_operators::instantiate` is gone.
 - 2026-12-24: `modsecurity-types` is gone. `VariableValue` and
   `VariableOrigin` are in `modsecurity-variables`, as are the variables of `TX`
   (from `modsecurity-collections`; `select(&Selector, ..)` in place of
@@ -250,6 +248,11 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   `SecParseXmlIntoArgs` is `modsecurity_seclang::values::XmlIntoArgs`, and
   `modsecurity_body::xml::Settings` has `arguments` and `document` in
   place of `into_args`.
+- 2026-12-24: `modsecurity-operators` and `modsecurity-transformations` do
+  not have SecLang's names. The operators are public types with
+  constructors (`Rx::new(param, global)`, `Text::new(TextMatch::Contains,
+  param)`, `VerifyNumber::new(Number::Cc, param)`, ...); `build` and
+  `names` are gone. `Transformation::name` and `from_name` are gone.
 - 2026-12-24: `modsecurity-variables` names no variable and does not
   depend on `modsecurity-seclang`. It has `SingleVariable`,
   `MultiVariable` (`with_names` is a builder method), `NamedVariables`

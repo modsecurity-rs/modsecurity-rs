@@ -10,9 +10,9 @@ mod dtd;
 mod schema;
 
 #[cfg(not(feature = "libxml2"))]
-pub(crate) use self::disabled::{ValidateDTD, ValidateSchema};
+pub use self::disabled::{ValidateDTD, ValidateSchema};
 #[cfg(feature = "libxml2")]
-pub(crate) use self::{dtd::ValidateDTD, schema::ValidateSchema};
+pub use self::{dtd::ValidateDTD, schema::ValidateSchema};
 
 /// The file `param` names, looked for from `file`, the configuration
 /// file of the rule.

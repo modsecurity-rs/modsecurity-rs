@@ -2,7 +2,7 @@
 name = "modsecurity-collections"
 version.workspace = true
 edition.workspace = true
-description = "The persistent collections of ModSecurity (IP, SESSION, USER, GLOBAL, RESOURCE) and their storages: in memory, LMDB and redb"
+description = "Collections of records whose values expire, shared by threads and processes, and their storages: in memory, LMDB and redb"
 license.workspace = true
 publish = false
 

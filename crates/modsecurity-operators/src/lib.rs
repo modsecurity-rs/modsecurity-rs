@@ -1,16 +1,17 @@
-//! The SecLang operators: `@rx`, `@pm`, `@contains`, `@detectSQLi`,
-//! `@ipMatch`, `@rbl`, `@validateSchema`, `@geoLookup`, ...
+//! The operators of ModSecurity rules, which ask whether a value matches:
+//! regular expressions ([`Rx`]), phrases ([`Pm`]), text and number
+//! comparisons ([`Text`], [`Compare`]), SQL injection and XSS
+//! ([`DetectSQLi`], [`DetectXSS`]), addresses ([`IpMatch`]), encodings,
+//! card numbers, ...
 //!
-//! An [`Operator`] is built from its name and its [`Param`] by [`build()`], which
-//! compiles or loads what the parameter names (files and URLs through
-//! [`Resources`]) and fails with a message when it cannot: an operator
-//! that exists is ready to be asked whether values match. What it may do
-//! while matching is the [`Context`] it is given: read its parameter for
-//! the transaction at hand, record captures and match positions, write to
-//! the debug log. Nothing here knows about rules or transactions; the
-//! ModSecurity engine implements [`Context`] and [`Resources`].
-//! (`@inspectFile` and `@verifyChallenge` are part of the engine: they
-//! need the transaction.)
+//! An operator is built from its [`Param`]. That compiles or loads what the
+//! parameter names (files and URLs through [`Resources`]) and fails with a
+//! message when it cannot: an operator that exists is ready to be asked
+//! whether values match. What it may do while matching is the [`Context`]
+//! it is given: read its parameter for the transaction at hand, record
+//! captures and match positions, write to the debug log. Nothing here
+//! knows about rules, transactions or how a rule names its operator: that
+//! is for who implements [`Context`] and [`Resources`].
 
 #![forbid(unsafe_code)]
 
@@ -19,12 +20,10 @@ use std::borrow::Cow;
 pub use modsecurity_debug::DebugSink;
 pub(crate) use modsecurity_debug::ms_dbg;
 
-mod build;
 mod candidates;
 mod compare;
-pub mod detect_sqli;
-pub mod detect_xss;
-#[cfg(feature = "ssdeep")]
+mod detect_sqli;
+mod detect_xss;
 mod fuzzy_hash;
 pub mod geo_lookup;
 mod ip_match;
@@ -48,6 +47,25 @@ mod verify_cpf;
 mod verify_number;
 mod verify_ssn;
 mod verify_svnr;
+
+pub use compare::{Compare, Comparison};
+pub use detect_sqli::DetectSQLi;
+pub use detect_xss::DetectXSS;
+pub use fuzzy_hash::FuzzyHash;
+pub use geo_lookup::GeoLookup;
+pub use ip_match::IpMatch;
+pub use no_match::NoMatch;
+pub use pm::Pm;
+#[cfg(unix)]
+pub use rbl::Rbl;
+pub use rx::Rx;
+pub use text::{Text, TextMatch};
+pub use unconditional_match::UnconditionalMatch;
+pub use validate_byte_range::ValidateByteRange;
+pub use validate_url_encoding::ValidateUrlEncoding;
+pub use validate_utf8_encoding::ValidateUtf8Encoding;
+pub use validate_xml::{ValidateDTD, ValidateSchema};
+pub use verify_number::{Number, VerifyNumber};
 
 /// The parameter of an operator (`@op parameter`), as the operator keeps
 /// it: the text without its macros, and whether it has any. When it does
@@ -96,8 +114,6 @@ impl Param {
         String::from_utf8_lossy(&self.literal).into_owned()
     }
 }
-
-pub use build::{build, names};
 
 /// What an operator may do while it evaluates a value.
 pub trait Context: DebugSink {
@@ -173,7 +189,7 @@ pub trait Resources {
     fn download(&self, url: &str) -> Result<Vec<u8>, String>;
 }
 
-/// A SecRule operator (`@rx`, `@pm`, ...).
+/// Whether a value matches.
 pub trait Operator: Send + Sync + std::fmt::Debug {
     /// The operator name shown in match messages and the debug log (e.g.
     /// `Rx`).

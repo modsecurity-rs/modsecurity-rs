@@ -11,18 +11,12 @@
 //! (`@fuzzyHash`), a parsed XML document (`@validateDTD`,
 //! `@validateSchema`).
 
-use crate::tests::{LocalFiles, TestContext};
-use crate::{Param, build};
+use crate::tests::{TestContext, named};
 
 /// What evaluating an operator gave: `match` or `no`, then each offset as
 /// `@offset+length`, then each capture as `group=value`.
 fn effects(name: &str, param: &str, input: &[u8]) -> String {
-    // A configuration file in `test/`, which the files named are relative to.
-    let config = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/vectors.json");
-    let op = match build(name, Param::from_text(param), config, &LocalFiles) {
-        Some(Ok(op)) => op,
-        other => panic!("@{name} {param:?}: {:?}", other.map(|r| r.map(|_| ()))),
-    };
+    let op = named(name, param).unwrap_or_else(|error| panic!("@{name} {param:?}: {error}"));
     let mut cx = TestContext::default();
     let matched = op.evaluate_negatable(false, &mut cx, input);
     let mut out = vec![if matched { "match".to_string() } else { "no".to_string() }];

@@ -7,18 +7,10 @@
 //! by the crate's own tests. It also checks the groups an `@rx` captures
 //! (`re_groups`), which the engine's runner does not look at.
 
-use std::collections::BTreeSet;
-
-use crate::tests::{LocalFiles, TestContext};
-use crate::{Param, build};
+use crate::tests::{TestContext, named};
 
 #[path = "../../../../test/vectors/read.rs"]
 mod vectors;
-
-/// Operators that no vector checks here: none upstream, or only ones that
-/// are skipped (`@geoLookup`). Their own modules test them, or the engine's
-/// suites (`@validateDTD`, `@validateSchema`).
-const WITHOUT_VECTORS: &[&str] = &["fuzzyHash", "geoLookup", "ipMatchF", "rbl", "validateDTD", "validateSchema"];
 
 /// The vectors that need a resource this test does not have: the
 /// `@geoLookup` ones need a GeoIP database (the engine's runner has one).
@@ -32,9 +24,6 @@ const EMPTY_MATCHES: &[(&str, usize, &[&str])] =
 
 #[test]
 fn upstream_vectors() {
-    // The vectors name their files relative to `test/`.
-    let config = vectors::test_dir().join("vectors.json").to_string_lossy().into_owned();
-    let mut covered = BTreeSet::new();
     let mut failures = Vec::new();
     let (mut count, mut skipped) = (0, 0);
     for (file, i, vector) in vectors::read("operators") {
@@ -48,17 +37,15 @@ fn upstream_vectors() {
         let input = vectors::bytes(&vector, "input");
         let expected = vector["ret"].as_i64().unwrap() != 0;
         count += 1;
-        covered.insert(name.to_ascii_lowercase());
 
         let mut cx = TestContext::default();
-        let matched = match build(&name, Param::from_text(&param), &config, &LocalFiles) {
-            Some(Ok(op)) => op.evaluate_negatable(false, &mut cx, &input),
+        let matched = match named(&name, &param) {
+            Ok(op) => op.evaluate_negatable(false, &mut cx, &input),
             // An operator whose parameter is not valid is not built and
             // matches nothing; except `@validateByteRange`: no byte is in
             // a range that is not valid, so any byte of the input matches
             // (as the engine's runner has it).
-            Some(Err(_)) => name.eq_ignore_ascii_case("validateByteRange") && !input.is_empty(),
-            None => panic!("{file} #{i}: no operator {name}"),
+            Err(_) => name.eq_ignore_ascii_case("validateByteRange") && !input.is_empty(),
         };
         let mut problems = Vec::new();
         if matched != expected {
@@ -92,10 +79,4 @@ fn upstream_vectors() {
     assert!(failures.is_empty(), "{} of {count} vectors fail:\n{}", failures.len(), failures.join("\n"));
     assert_eq!(skipped, 5, "vectors skipped for their resource");
     assert!(count > 3900, "only {count} vectors");
-
-    // Every operator is checked here or by its own module, and the list of
-    // those without vectors is not out of date.
-    for name in crate::names() {
-        assert_ne!(covered.contains(&name.to_ascii_lowercase()), WITHOUT_VECTORS.contains(&name), "@{name}");
-    }
 }

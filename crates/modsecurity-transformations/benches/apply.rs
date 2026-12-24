@@ -27,7 +27,7 @@ fn bench(c: &mut Criterion) {
     let sizes = [6, 15, 4096];
     let inputs: Vec<Vec<u8>> = sizes.iter().map(|&len| value(len)).collect();
     for &t in Transformation::ALL {
-        let mut group = c.benchmark_group(t.name());
+        let mut group = c.benchmark_group(format!("{t:?}"));
         for input in &inputs {
             group.throughput(Throughput::Bytes(input.len() as u64));
             let mut buffer = Vec::new();

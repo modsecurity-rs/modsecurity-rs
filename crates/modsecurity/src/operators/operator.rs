@@ -5,7 +5,11 @@
 use std::borrow::Cow;
 
 use modsecurity_native::regex::MatchError;
-use modsecurity_operators::{Context, Param};
+use modsecurity_operators::{
+    Compare, Comparison, Context, DetectSQLi, DetectXSS, FuzzyHash, GeoLookup, IpMatch, NoMatch, Number,
+    Operator as Matcher, Param, Pm, Rx, Text, TextMatch, UnconditionalMatch, ValidateByteRange, ValidateDTD,
+    ValidateSchema, ValidateUrlEncoding, ValidateUtf8Encoding, VerifyNumber, geo_lookup, match_message,
+};
 use modsecurity_seclang::OperatorName;
 
 use crate::operators::inspect_file::InspectFile;
@@ -46,7 +50,7 @@ impl<'c, 't, 'm> MatchContext<'c, 't, 'm> {
 /// itself.
 #[derive(Debug)]
 pub enum Operator {
-    Matcher(Box<dyn modsecurity_operators::Operator>),
+    Matcher(Box<dyn Matcher>),
     InspectFile(InspectFile),
     /// `@verifyChallenge`: a challenge token solved by the client of the
     /// transaction (see [`crate::challenge`]).
@@ -126,7 +130,7 @@ impl Operator {
             Operator::Matcher(op) => op.resolve_match_message(param, key, value),
             // The parameter of an operator of the engine is the rule's own
             // text.
-            _ => modsecurity_operators::match_message(self.name(), param, false, key, value),
+            _ => match_message(self.name(), param, false, key, value),
         }
     }
 }
@@ -180,14 +184,20 @@ impl RuleOperator {
 /// Builds the operator named `op` (case insensitive, without the `@`)
 /// with a literal parameter, for the tests; `file` is the configuration
 /// file of the rule. `None` when there is no such operator,
-/// `Some(Err(message))` when it cannot be built. It has `noMatch` too, of
-/// the unit suite.
+/// `Some(Err(message))` when it cannot be built. It has `noMatch` too,
+/// which is not of SecLang but of the unit suite.
 pub fn instantiate(op: &str, param_str: &str, file: &str) -> Option<Result<Operator, String>> {
-    if let Some(op) = OperatorName::from_name(op) {
-        return Some(build(op, &RunTimeString::from_text(param_str), file, &Files::default()));
+    if op.eq_ignore_ascii_case("noMatch") {
+        return Some(Ok(NoMatch.into()));
     }
-    let built = modsecurity_operators::build(op, Param::from_text(param_str), file, &Files::default())?;
-    Some(built.map(Operator::Matcher))
+    let op = OperatorName::from_name(op)?;
+    Some(build(op, &RunTimeString::from_text(param_str), file, &Files::default()))
+}
+
+impl<M: Matcher + 'static> From<M> for Operator {
+    fn from(matcher: M) -> Self {
+        Operator::Matcher(Box::new(matcher))
+    }
 }
 
 /// Builds the operator `op` of a rule of the configuration file `file`
@@ -195,14 +205,49 @@ pub fn instantiate(op: &str, param_str: &str, file: &str) -> Option<Result<Opera
 /// the parameter names.
 pub(crate) fn build(op: OperatorName, param: &RunTimeString, file: &str, files: &Files) -> Result<Operator, String> {
     let param = Param::new(param.text().into_owned(), param.contains_macro());
-    match op {
-        OperatorName::InspectFile => InspectFile::new(param, file).map(Operator::InspectFile),
-        OperatorName::VerifyChallenge => Ok(Operator::VerifyChallenge),
-        op => {
-            let built = modsecurity_operators::build(op.name(), param, file, files);
-            built.expect("the other operators are of that crate (tested below)").map(Operator::Matcher)
-        }
-    }
+    Ok(match op {
+        OperatorName::BeginsWith => Text::new(TextMatch::BeginsWith, param).into(),
+        OperatorName::Contains => Text::new(TextMatch::Contains, param).into(),
+        OperatorName::ContainsWord => Text::new(TextMatch::ContainsWord, param).into(),
+        OperatorName::DetectSqli => DetectSQLi::new().into(),
+        OperatorName::DetectXss => DetectXSS::new().into(),
+        OperatorName::EndsWith => Text::new(TextMatch::EndsWith, param).into(),
+        OperatorName::Eq => Compare::new(Comparison::Eq, param).into(),
+        OperatorName::FuzzyHash => FuzzyHash::new(param, file, files)?.into(),
+        OperatorName::Ge => Compare::new(Comparison::Ge, param).into(),
+        OperatorName::GeoLookup => match geo_lookup::UNAVAILABLE {
+            None => GeoLookup.into(),
+            Some(error) => return Err(error.to_string()),
+        },
+        OperatorName::Gt => Compare::new(Comparison::Gt, param).into(),
+        OperatorName::InspectFile => Operator::InspectFile(InspectFile::new(param, file)?),
+        OperatorName::IpMatch => IpMatch::new(param)?.into(),
+        OperatorName::IpMatchFromFile => IpMatch::from_file(param, file, files)?.into(),
+        OperatorName::Le => Compare::new(Comparison::Le, param).into(),
+        OperatorName::Lt => Compare::new(Comparison::Lt, param).into(),
+        OperatorName::Pm => Pm::new(param).into(),
+        OperatorName::PmFromFile => Pm::from_files(param, file, files)?.into(),
+        #[cfg(unix)]
+        OperatorName::Rbl => modsecurity_operators::Rbl::new(param).into(),
+        #[cfg(not(unix))]
+        OperatorName::Rbl => return Err("@rbl needs DNS lookups, which this system does not have.".to_string()),
+        OperatorName::Rx => Rx::new(param, false)?.into(),
+        OperatorName::RxGlobal => Rx::new(param, true)?.into(),
+        OperatorName::StrEq => Text::new(TextMatch::StrEq, param).into(),
+        OperatorName::StrMatch => Text::new(TextMatch::StrMatch, param).into(),
+        OperatorName::UnconditionalMatch => UnconditionalMatch.into(),
+        OperatorName::ValidateByteRange => ValidateByteRange::new(param)?.into(),
+        OperatorName::ValidateDtd => ValidateDTD::new(param, file, files)?.into(),
+        OperatorName::ValidateSchema => ValidateSchema::new(param, file, files)?.into(),
+        OperatorName::ValidateUrlEncoding => ValidateUrlEncoding.into(),
+        OperatorName::ValidateUtf8Encoding => ValidateUtf8Encoding.into(),
+        OperatorName::VerifyCc => VerifyNumber::new(Number::Cc, param)?.into(),
+        OperatorName::VerifyChallenge => Operator::VerifyChallenge,
+        OperatorName::VerifyCpf => VerifyNumber::new(Number::Cpf, param)?.into(),
+        OperatorName::VerifySsn => VerifyNumber::new(Number::Ssn, param)?.into(),
+        OperatorName::VerifySvnr => VerifyNumber::new(Number::Svnr, param)?.into(),
+        OperatorName::Within => Text::new(TextMatch::Within, param).into(),
+    })
 }
 
 impl crate::DebugSink for MatchContext<'_, '_, '_> {
@@ -256,11 +301,11 @@ impl Context for MatchContext<'_, '_, '_> {
         }
     }
 
-    fn geo_db(&self) -> Option<std::sync::Arc<modsecurity_operators::geo_lookup::GeoDb>> {
+    fn geo_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>> {
         self.t.rules.properties.settings.geo_db.clone()
     }
 
-    fn asn_db(&self) -> Option<std::sync::Arc<modsecurity_operators::geo_lookup::GeoDb>> {
+    fn asn_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>> {
         self.t.rules.properties.settings.asn_db.clone()
     }
 
@@ -313,23 +358,6 @@ impl Context for MatchContext<'_, '_, '_> {
     /// `@validateSchema`; `None` without a document.
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
         self.t.body.xml.as_ref().and_then(|x| Some((x.document()?, x.well_formed())))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
-
-    /// Every operator of the language is built by the operators crate or by
-    /// the engine, and the crate has no other (`noMatch` is of the unit
-    /// suite).
-    #[test]
-    fn every_operator_of_seclang_is_built() {
-        let seclang: BTreeSet<_> = OperatorName::ALL.iter().map(|op| op.name()).collect();
-        let of_the_crate = modsecurity_operators::names().filter(|&name| name != "noMatch");
-        let built: BTreeSet<_> = of_the_crate.chain(["inspectFile", "verifyChallenge"]).collect();
-        assert_eq!(seclang, built);
     }
 }
 

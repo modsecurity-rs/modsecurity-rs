@@ -2,7 +2,7 @@
 name = "modsecurity-transformations"
 version.workspace = true
 edition.workspace = true
-description = "The SecLang transformations (t:lowercase, t:urlDecodeUni, ...) as functions on bytes"
+description = "Transformations of a value before it is matched (URL, HTML, JavaScript and CSS decoding, comment removal, path normalisation, ...) as functions on bytes"
 license.workspace = true
 publish = false
 

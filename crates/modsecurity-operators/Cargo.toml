@@ -2,7 +2,7 @@
 name = "modsecurity-operators"
 version.workspace = true
 edition.workspace = true
-description = "The SecLang operators that only match (@rx, @pm, @contains, ...), against a small context interface"
+description = "Operators that ask whether a value matches (regular expressions, phrases, SQL injection, XSS, addresses, encodings, ...), against a small context interface"
 license.workspace = true
 publish = false
 

@@ -1,16 +1,17 @@
-//! The SecLang transformations (`t:lowercase`, `t:urlDecodeUni`, ...): pure
-//! functions that rewrite a value in place.
+//! Pure functions that rewrite a value in place, so that a rule can match
+//! what an attacker encoded or disguised: decoders, comment and white space
+//! removal, path normalisation, digests.
 //!
-//! A [`Transformation`] names one of them; [`Transformation::apply`] runs
-//! it. Nothing here knows about rules or transactions: the only outside
-//! input is the [`Context`] (the unicode map of `t:urlDecodeUni`).
+//! A [`Transformation`] is one of them; [`Transformation::apply`] runs it.
+//! Nothing here knows about rules, or how they name a transformation: the
+//! only outside input is the [`Context`] (the unicode map of
+//! [`Transformation::UrlDecodeUni`]).
 //!
 //! ```
 //! use modsecurity_transformations::{Buffers, Context, Transformation};
 //!
-//! let t = Transformation::from_name("urlDecode").unwrap();
 //! let mut value = b"a%20b".to_vec();
-//! t.apply(&mut value, &mut Buffers::default(), &Context::default());
+//! Transformation::UrlDecode.apply(&mut value, &mut Buffers::default(), &Context::default());
 //! assert_eq!(value, b"a b");
 //! ```
 //!
@@ -60,7 +61,7 @@ pub use unicode_map::UnicodeMap;
 /// Space a transformation may write a new value into, kept by the caller
 /// from one value to the next so that its capacity is reused.
 ///
-/// A transformation that cannot rewrite a value where it is (`t:hexEncode`
+/// A transformation that cannot rewrite a value where it is (`HexEncode`
 /// makes it longer) writes the new value here and swaps it with the old
 /// one: both buffers keep their capacity.
 #[derive(Debug, Default)]
@@ -71,86 +72,70 @@ pub struct Buffers {
 /// What a transformation may use besides the value.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Context<'a> {
-    /// The map of `t:urlDecodeUni`, when one is configured.
+    /// The map of `UrlDecodeUni`, when one is configured.
     pub unicode_map: Option<&'a UnicodeMap>,
 }
 
-/// Declares the transformations once: the enum, the list of them all and
-/// their names.
+/// Declares the transformations once: the enum and the list of them all.
 macro_rules! transformations {
-    ($($(#[$doc:meta])* $variant:ident => $name:literal,)*) => {
-        /// A transformation function (`t:xxx`).
+    ($($(#[$doc:meta])* $variant:ident,)*) => {
+        /// A transformation.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum Transformation {
             $($(#[$doc])* $variant,)*
         }
 
         impl Transformation {
-            /// Every transformation, in the order of their names.
+            /// Every transformation.
             pub const ALL: &[Transformation] = &[$(Transformation::$variant,)*];
-
-            /// The name of the transformation as the SecLang reference
-            /// spells it (`urlDecodeUni`, `utf8toUnicode`), without `t:`.
-            pub fn name(self) -> &'static str {
-                match self {
-                    $(Transformation::$variant => $name,)*
-                }
-            }
         }
     };
 }
 
 transformations! {
-    Base64Decode => "base64Decode",
-    Base64DecodeExt => "base64DecodeExt",
-    Base64Encode => "base64Encode",
-    CmdLine => "cmdLine",
-    CompressWhitespace => "compressWhitespace",
-    CssDecode => "cssDecode",
-    EscapeSeqDecode => "escapeSeqDecode",
-    HexDecode => "hexDecode",
-    HexEncode => "hexEncode",
-    HtmlEntityDecode => "htmlEntityDecode",
-    JsDecode => "jsDecode",
-    Length => "length",
-    LowerCase => "lowercase",
-    Md5 => "md5",
-    /// `t:none`: changes nothing; rules use it to discard the
-    /// transformations listed before it.
-    None => "none",
-    NormalisePath => "normalisePath",
-    NormalisePathWin => "normalisePathWin",
-    ParityEven7bit => "parityEven7bit",
-    ParityOdd7bit => "parityOdd7bit",
-    ParityZero7bit => "parityZero7bit",
-    RemoveComments => "removeComments",
-    RemoveCommentsChar => "removeCommentsChar",
-    RemoveNulls => "removeNulls",
-    RemoveWhitespace => "removeWhitespace",
-    ReplaceComments => "replaceComments",
-    ReplaceNulls => "replaceNulls",
-    Sha1 => "sha1",
-    /// `t:sha256`: not a transformation of the original ModSecurity.
-    Sha256 => "sha256",
-    SqlHexDecode => "sqlHexDecode",
-    Trim => "trim",
-    TrimLeft => "trimLeft",
-    TrimRight => "trimRight",
-    UpperCase => "uppercase",
-    UrlDecode => "urlDecode",
-    UrlDecodeUni => "urlDecodeUni",
-    UrlEncode => "urlEncode",
-    Utf8ToUnicode => "utf8toUnicode",
+    Base64Decode,
+    Base64DecodeExt,
+    Base64Encode,
+    CmdLine,
+    CompressWhitespace,
+    CssDecode,
+    EscapeSeqDecode,
+    HexDecode,
+    HexEncode,
+    HtmlEntityDecode,
+    JsDecode,
+    Length,
+    LowerCase,
+    Md5,
+    /// Changes nothing.
+    None,
+    NormalisePath,
+    NormalisePathWin,
+    ParityEven7bit,
+    ParityOdd7bit,
+    ParityZero7bit,
+    RemoveComments,
+    RemoveCommentsChar,
+    RemoveNulls,
+    RemoveWhitespace,
+    ReplaceComments,
+    ReplaceNulls,
+    Sha1,
+    Sha256,
+    SqlHexDecode,
+    Trim,
+    TrimLeft,
+    TrimRight,
+    UpperCase,
+    UrlDecode,
+    UrlDecodeUni,
+    UrlEncode,
+    Utf8ToUnicode,
 }
 
 use Transformation as T;
 
 impl Transformation {
-    /// The transformation of that [`Self::name`], whatever its case.
-    pub fn from_name(name: &str) -> Option<Transformation> {
-        Self::ALL.iter().copied().find(|t| t.name().eq_ignore_ascii_case(name))
-    }
-
     /// Transforms `value`, with the space of `buffers` when it needs more
     /// than the value's own.
     pub fn apply(self, value: &mut Vec<u8>, buffers: &mut Buffers, context: &Context<'_>) {
@@ -222,24 +207,6 @@ impl Transformation {
 mod tests {
     use super::*;
 
-    #[test]
-    fn names() {
-        assert_eq!(Transformation::from_name("LowerCase"), Some(T::LowerCase));
-        assert_eq!(Transformation::from_name("cmdLine"), Some(T::CmdLine));
-        assert_eq!(Transformation::from_name("trimLeftX"), None);
-        assert_eq!(Transformation::from_name("transformation"), None);
-        assert_eq!(Transformation::from_name("NORMALISEPATH"), Some(T::NormalisePath));
-        // Every transformation is in ALL once, and its name finds it.
-        let mut seen = std::collections::HashSet::new();
-        for &t in Transformation::ALL {
-            assert!(seen.insert(t), "{t:?}");
-            assert_eq!(Transformation::from_name(t.name()), Some(t));
-            assert_eq!(Transformation::from_name(&t.name().to_ascii_uppercase()), Some(t));
-        }
-        assert_eq!(Transformation::ALL.len(), 37);
-        assert!(Transformation::ALL.is_sorted_by_key(|t| t.name().to_ascii_lowercase()));
-    }
-
     /// No transformation panics, whatever the value: empty, every byte
     /// value, and escapes or comments cut short at the end.
     #[test]
@@ -283,13 +250,12 @@ mod tests {
         map.set(0x0041, b'Z');
         let mut buffers = Buffers::default();
         for &t in Transformation::ALL {
-            let name = t.name();
             for input in &inputs {
                 for context in [Context::default(), Context { unicode_map: Some(&map) }] {
                     let mut v = input.clone();
                     t.apply(&mut v, &mut buffers, &context);
                     if t == T::Length {
-                        assert_eq!(v, input.len().to_string().as_bytes(), "{name}");
+                        assert_eq!(v, input.len().to_string().as_bytes());
                     }
                 }
             }
@@ -323,7 +289,7 @@ mod tests {
                 T::Base64Encode.apply(&mut long.clone(), &mut used, &Context::default());
                 let mut again = input.to_vec();
                 t.apply(&mut again, &mut used, &Context::default());
-                assert_eq!(again, fresh, "t:{} of {:?}", t.name(), input.escape_ascii().to_string());
+                assert_eq!(again, fresh, "{t:?} of {:?}", input.escape_ascii().to_string());
             }
         }
     }

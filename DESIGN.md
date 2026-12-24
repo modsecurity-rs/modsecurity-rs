@@ -37,13 +37,16 @@ variables, the collections, the operators, the transformations) depend
 only on the crates of common utilities (`native`, `codec`, `debug`; the
 operators on `libinjection` too). What connects two stages (which
 variable a SecLang name is, which operator, which setting a body
-processor gets) is the engine's, which depends on all of them. The crates
-name their variables, operators and transformations with strings, as
-SecLang writes them; the engine finds them by the name of the language's
-enum (`VariableName`, `OperatorName`, `TransformationName`), and its tests
-check that both sides have the same names. The cost is that the names are
-written twice, and that a missing one fails a test instead of the
-build.
+processor gets) is the engine's, which depends on all of them.
+
+The crates are for other programs too, so they do not have SecLang's
+words, not even as strings: `modsecurity-variables` lists no variable,
+`modsecurity-collections` no collection, and an operator or a
+transformation is a type or a variant, not a name. Names are in the
+language's enums (`VariableName`, `OperatorName`, `TransformationName`),
+and the engine binds each with a `match`, so that one that is missing does
+not compile. Tables of names in the crates, looked up by string, were
+turned down: every name was written twice, and only a test compared them.
 
 **Fat LTO with one codegen unit.** Without LTO the first split cost 1-2%
 of throughput (calls into other crates were not inlined), and thin LTO

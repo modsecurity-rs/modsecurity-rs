@@ -37,9 +37,7 @@ impl Transformation {
     /// The transformation `transformation` of SecLang, which the rule wrote
     /// as `name`.
     pub(crate) fn of_rule(transformation: TransformationName, name: &str) -> Self {
-        let kind = TransformationKind::from_name(transformation.name());
-        let kind = kind.expect("the crate has those of SecLang (tested below)");
-        Transformation { name: name.into(), kind: Kind::BuiltIn(kind) }
+        Transformation { name: name.into(), kind: Kind::BuiltIn(kind(transformation)) }
     }
 
     /// The transformation of the Lua script `script` (`t:lua:<script>`),
@@ -99,17 +97,30 @@ impl Transformation {
     }
 }
 
+/// What each transformation of SecLang is. The two enums name them alike.
+fn kind(transformation: TransformationName) -> TransformationKind {
+    macro_rules! same {
+        ($($variant:ident)*) => {
+            match transformation {
+                $(TransformationName::$variant => TransformationKind::$variant,)*
+            }
+        };
+    }
+    same! {
+        Base64Decode Base64DecodeExt Base64Encode CmdLine CompressWhitespace
+        CssDecode EscapeSeqDecode HexDecode HexEncode HtmlEntityDecode
+        JsDecode Length LowerCase Md5 None
+        NormalisePath NormalisePathWin ParityEven7bit ParityOdd7bit ParityZero7bit
+        RemoveComments RemoveCommentsChar RemoveNulls RemoveWhitespace ReplaceComments
+        ReplaceNulls Sha1 Sha256 SqlHexDecode Trim
+        TrimLeft TrimRight UpperCase UrlDecode UrlDecodeUni
+        UrlEncode Utf8ToUnicode
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The language and the crate have the same transformations.
-    #[test]
-    fn every_transformation_of_seclang_is_one_of_the_crate() {
-        let seclang: Vec<_> = TransformationName::ALL.iter().map(|t| t.name()).collect();
-        let of_the_crate: Vec<_> = TransformationKind::ALL.iter().map(|t| t.name()).collect();
-        assert_eq!(seclang, of_the_crate);
-    }
 
     #[test]
     fn names() {

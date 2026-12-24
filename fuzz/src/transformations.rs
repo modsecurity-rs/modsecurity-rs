@@ -7,9 +7,9 @@
 //! - one that says it leaves a value of these kinds of bytes unchanged
 //!   (`leaves_unchanged`) gives the value back as it was;
 //! - one that says it keeps a plain value plain (`keeps_plain`) does;
-//! - `t:length` gives the length.
+//! - `Length` gives the length.
 //!
-//! Each is run without a unicode map and with one (`t:urlDecodeUni`).
+//! Each is run without a unicode map and with one (`UrlDecodeUni`).
 
 use std::sync::LazyLock;
 
@@ -34,12 +34,11 @@ pub fn run(value: &[u8]) {
             transformed.clear();
             transformed.extend_from_slice(value);
             t.apply(&mut transformed, &mut buffers, &context);
-            let name = t.name();
             if t.leaves_unchanged(classes) {
-                assert_eq!(transformed, value, "t:{name} changed a value it says it leaves unchanged");
+                assert_eq!(transformed, value, "{t:?} changed a value it says it leaves unchanged");
             }
             if classes.is_plain() && t.keeps_plain() {
-                assert!(Classes::of(&transformed).is_plain(), "t:{name} of a plain value is not plain");
+                assert!(Classes::of(&transformed).is_plain(), "{t:?} of a plain value is not plain");
             }
             if t == Transformation::Length {
                 assert_eq!(transformed, value.len().to_string().as_bytes());
