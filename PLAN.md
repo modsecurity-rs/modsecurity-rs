@@ -3,7 +3,7 @@
 What is planned or decided against, and what was learned
 verifying changes. `ARCHITECTURE.md` describes the code as it is;
 `DESIGN.md` has the decisions that shape it; `MIGRATION.md` lists the
-intentional behavior changes.
+intentional behavior changes; `CHANGELOG.md` the changes to the Rust API.
 
 When a step here is done, remove it from this file: its record is its
 commit message, and a decision that will keep shaping the code gets an
@@ -51,7 +51,7 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   for everything an action does to the transaction and to the rule's
   message, the macro strings of 11 actions (`RunTimeString`, which
   resolves engine variables) behind an opaque type the context expands,
-  and the engine enums they use (`Phase`, `Persistent`, `AuditLogStatus`,
+  and the engine enums they use (`Phase`, `Persistent`, `AuditEngine`,
   ...) in `modsecurity-types`. `setvar` and `exec` would stay in the
   engine regardless. Most actions are a line or two, so the gain is small
   next to the work: they are one enum and one function of the engine

@@ -116,6 +116,8 @@ the three. [How to run it](test/benchmark/run_nginx.sh).
 - [docker/nginx](docker/nginx/README.md): the container image
 - [MIGRATION.md](MIGRATION.md): what differs from the C++ library
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the code is organised
+- [DESIGN.md](DESIGN.md): why it has that shape, and what was turned down
+- [CHANGELOG.md](CHANGELOG.md): changes to the Rust API
 - [docs/](docs/): the features above, in detail
 
 ## License

@@ -1646,7 +1646,7 @@ code keeps it.
   to nothing: `SecRuleRemoveByTag attack-sqli` no longer removes a rule
   tagged `%{tx.kind}-sqli` when `tx.kind` happens to be `attack`. *Why:*
   which rules a configuration removes or retargets is a property of the
-  configuration (it is part of the rule plan, see `DESIGN.md`), not
+  configuration (it is part of the rule plan, see `ARCHITECTURE.md`), not
   of a request. Tags and messages of CRS that these directives are used
   with have no macros. `ctl:ruleRemoveByTag` and
   `ctl:ruleRemoveTargetByTag`, which act during a transaction, still

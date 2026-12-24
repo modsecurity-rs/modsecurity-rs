@@ -1,9 +1,10 @@
 # Architecture
 
 How the code is organised today and what happens to a configuration and
-to a request. For why it has this shape, see `DESIGN.md`; for what differs
-from the C++ library, `MIGRATION.md`; for the rules of working on it,
-`CLAUDE.md`.
+to a request. For why it has this shape and what was turned down, see
+`DESIGN.md`; for what differs from the C++ library, `MIGRATION.md`; for
+the changes to the Rust API, `CHANGELOG.md`; for the rules of working on
+it, `CLAUDE.md`.
 
 ## The workspace
 
@@ -83,15 +84,21 @@ for operators, for instance). That is what lets them be tested alone.
    updates and removals are separate directives. `plan.rs` works that out
    once per rule set, when it is built. For each phase it gives the steps (rule,
    removed rule, marker), and for each rule of a chain a `Link`: its
-   effective transformations, its targets, and the actions the rule set
-   adds to it.
+   effective transformations, its targets, the actions the rule set
+   adds to it, in the order a match runs them, and whether its scores
+   are removed (`SecRemoveScoreBy*`). Removals by tag or message are
+   decided here, with the text as written. Evaluation only looks at what
+   a transaction can change (`ctl:`).
 
 A rule (`src/rule/`) is a `Rule` with a `RuleKind`: `SecRule` (targets
 and an operator), `SecAction`, or `SecRuleScript` (Lua, `src/lua/`). A
 chained rule owns its child. What its actions say about the rule (`id`,
 `phase`, `rev`, `ver`, `accuracy`, `maturity`, `chain`) is set when it is
 built (`rule::RuleActions`); its run time actions are a `rule::Actions`
-(`src/rule/actions.rs`), kept in the order they run.
+(`src/rule/actions.rs`), kept in the order they run. A text with macros
+(`msg`, `logdata`, a `setvar` value, ...) is a `RunTimeString`, its
+pieces of text and variables, expanded for the rule being evaluated (the
+macros of `RULE` give its properties).
 
 ## A request
 
@@ -116,7 +123,9 @@ Callers drive it in one of three ways:
   `ResponseBody`). Each step gives the next stage or `Blocked`. This is
   the API for Rust callers.
 - `modsecurity::middleware` (`src/middleware.rs`, the `tower` feature): a
-  tower layer written with `inspection`.
+  tower layer written with `inspection`. The `http` feature adds methods
+  that take `http::Request` and `Response`, and
+  `Intervention::to_response`.
 - `Transaction`'s own methods (`process_uri`, `add_request_header`,
   `process_request_headers`, ...): what the C API and the nginx connector
   call.
@@ -124,7 +133,10 @@ Callers drive it in one of three ways:
 ### Phases
 
 A phase is a point in the exchange where rules run: request headers (1),
-request body (2), response headers (3), response body (4), logging (5).
+request body (2), response headers (3), response body (4), logging (5),
+and connection (0, before the request line). `Phase` is the language
+crate's enum: the order of its variants is the order the phases happen
+in, and its number is the one rules write (`phase:2`).
 Before phase 2 the body is parsed by the processor that the content type
 or a `ctl:` action selects (`src/transaction/body.rs`, using
 `modsecurity-body`); its results become variables.
@@ -215,7 +227,7 @@ outcome; the caller reads it after the phase.
 | A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the transaction's variables) |
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
 | How one rule is evaluated | `src/eval/rule.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
-| Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` |
+| Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` (`crates/modsecurity-body/tests/data/multipart.trace` is the golden trace of everything the multipart parser reports) |
 | Log output | `src/rule/message/`, `src/audit_log/` |
 | The C API | `crates/modsecurity-capi/src/` |
 | The nginx module | `connectors/nginx/src/` |

@@ -5,8 +5,13 @@ chosen, why, and what was turned down when that matters to someone
 tempted to change it. The full reasoning, the measurements and how each
 change was checked are in the commit messages (`git log --grep`,
 `git log -S`). The design log this file replaces is
-`git show b4a5c91:REFACTORING.md`. `ARCHITECTURE.md` describes the code
-as it is; `MIGRATION.md` lists the intentional behavior changes.
+`git show b4a5c91:REFACTORING.md`.
+
+An entry is here when it records a choice someone could undo without
+knowing why it was made: what was turned down, a measurement, or a "not
+again". What the code is and where it is belongs in `ARCHITECTURE.md`;
+the intentional behavior changes in `MIGRATION.md`; the changes to the
+public Rust API in `CHANGELOG.md`.
 
 ## Workspace and crates
 
@@ -135,16 +140,6 @@ API reports them; a merge whose settings fail still succeeds and records
 the error. Making that an error is a behavior change of its own, not
 done.
 
-**The rule plan works out once what a rule set means.** A rule alone
-does not say what runs: `SecDefaultAction`, `SecRuleUpdate...` and
-`SecRuleRemove...` change it. `rules_set::plan` compiles, per phase, the
-steps, and each `Link` holds a rule's effective transformations,
-targets, default and added actions, `block` actions, `setvar`s and what
-the load-time optimizations decided. Removals by tag or message are
-decided there, with the text as written. Evaluation only looks at what a
-transaction can change (`ctl:`). The rule's own actions and its operator
-stay in the rule.
-
 **What the plan knows of a rule comes from that rule alone.** Until
 2026-12-18 an analysis walked the plan when the rules were loaded, with
 what was known of `TX` at each rule, and folded away the rules whose
@@ -190,27 +185,6 @@ A wrong answer would hide a decoding step from a rule, so the test of
 generated values. Transformations that change nearly every value
 (`length`, `md5`, the base64 ones, ...) always run.
 
-**The phases are the six a rule can name.** `Phase` is the parser's
-(`modsecurity_seclang::values::Phase`), and the engine uses it as it is:
-the order of its variants is the order the phases happen in, its number
-is the one rules write (`phase:2`) and its position in a table of one
-entry per phase. The engine had a second enum with a seventh phase, the
-one of the URI as libmodsecurity has it, which no rule can be in and
-which is never run, and a function from one enum to the other.
-
-**Rule evaluation lives in `crate::eval`.** `eval/phase.rs` walks a phase
-(skips, markers, `allow`, removed rules), `eval/rule.rs` runs one rule
-(`RuleRun`), `eval/sec_rule.rs` the `SecRule` kind, `eval/actions.rs` the
-actions. `rule/` and `rules_set/` hold what the configuration says and
-the questions asked of it at load time.
-
-**A rule and an entry are different things.** `Rule` is a `SecRule`,
-`SecAction` or `SecRuleScript` (`RuleKind`); a marker is a position in
-the list, so a rule set lists `Entry::Rule(Arc<Rule>)` or
-`Entry::Marker(name)`. A rule's fields are private. A rule with `chain` and no
-next rule stays representable: it is the parser's state between the two
-rules.
-
 **Properties, transformations and actions are separate.** `id`, `phase`,
 `rev` and the other properties never run, so they are fields of
 `RuleActions`, which `Rule::new` takes. Transformations are a list of their own,
@@ -234,20 +208,6 @@ keeps a rule's run-time actions in the order they run.
 rules and `SecAction`s may have no id, so id and severity are `Option`s
 and 0 is a real value; logs print `Rule::logged_id()` (0 for none).
 
-**A string with macros is read two ways.**
-`RunTimeString::expand_in_rule(t, rule)` or `text()` as written, each a
-`Cow` that borrows when there are no macros. A string is always
-expanded for a rule (the macros of `RULE` give its properties), so no
-caller says whether there is one; a test that has none uses an empty
-rule. The string is the list of its pieces, texts and variables: one
-without a macro is no piece or one text.
-
-**Score removal is decided at load time.** A `setvar` knows when built
-whether it sets a score (`SetVar::sets_a_score`), and the `Link` says
-whether its rule's score is removed (`Link::score_removed`), so a match
-costs a flag check. The actions a match runs are the lists of the
-link's `MatchActions`, ordered when the plan is built.
-
 ## Variables and collections
 
 **The variables a transaction holds are a crate; the targets that read
@@ -261,23 +221,6 @@ being evaluated, `XML:/xpath` the namespaces of the rule, `DURATION` and
 `CHALLENGE_TOKEN` the transaction, a persistent collection its storage
 and what to do when it fails. A context trait for them would be as wide
 as the transaction, for no caller but one.
-
-**Transaction variables are declared once.** `table.rs` of the
-`modsecurity-variables` crate has one line per variable, and a macro makes `TransactionVariables`, its
-constructor and the lookup rows (`SINGLE`, `MULTI`). SecLang-only aliases
-are rows without a field. `MATCHED_VAR` and its family are built when
-read from the recorded matches (`matches::Matches`).
-
-**One selector, one name.** The keys of a variable are one
-`Selector { All, Key, Regex }`; a `Variable` keeps its full name and the
-length of its collection part. `setvar` holds its target collection and
-key macro (`set_var::Collection`), not a `Variable`.
-
-**`Transaction` state is grouped by purpose.** `http` (`HttpData`),
-`body` (`BodyProcessing`), `ctl` (`CtlOverrides`, with the questions
-`removes_rule_id`, `removes_rule_by_tag`, `removes_target`), `eval`
-(`EvalState`) and `outcome` (`Outcome`). The connector-facing methods
-are split by direction (`transaction/request.rs`, `response.rs`).
 
 **Containers without libstdc++ semantics.** `TxVariables` is a
 `BTreeMap` by lowercased name and `MultiVariable` (`ARGS`, headers, ...) a
@@ -345,12 +288,6 @@ calling PCRE2.
 promises no concurrent use, and DTD validation writes into the DTD. With
 external entities off the file is loaded again at each evaluation.
 
-**The transformations crate stands on its own.** `Transformation::ALL`,
-`name()` and `uses_context()` say what the engine needs to know; the
-upstream vectors run on the crate (`tests/upstream.rs`). Each
-transformation has its module. `apply` writes into `Buffers` the caller
-keeps, so buffers keep their capacity across values.
-
 **A transformation can be a Lua script** (`t:lua:...`,
 `docs/lua-transformation.md`). `actions::Transformation` is a name and a
 private `Kind` (`BuiltIn` or `Lua`); for a script every load-time answer
@@ -359,14 +296,9 @@ is the careful one. Its state is per thread because mlua's state is not
 the CRS command-injection rules it was slower than the regex it replaced
 and lost 7 CRS tests.
 
-**Byte encodings are `modsecurity-codec`.** Hex digits (as `Option`s),
-URL and base64 decoding, the shared in-place decoder loop and byte
-search, used by the engine, body processors and transformations. Decoders
-search for their marks (`find::first_of`, `memchr`) instead of testing
-every byte. Nothing in the codec reads a value as a C string.
-
 **A NUL byte is a byte.** `chars::c_str` cuts at a NUL only where a value
-goes to C or a test of the original suite expects it (`t:base64Decode`).
+goes to C or a test of the original suite expects it (`t:base64Decode`);
+nothing in `modsecurity-codec` reads a value as a C string.
 Only `t:hexDecode` keeps unchecked hex arithmetic, because the unit
 suite expects it.
 
@@ -393,30 +325,12 @@ surrogate pair (`"\ud83d"`, valid JSON that Python reads), invalid
 UTF-8, vertical tabs and form feeds between tokens, and numbers of more
 than 4300 digits.
 
-**A multipart part's content is a range of the body.** Values and their
-origins are ranges of the body, an upload is written with one call, and
-a `TmpFile` has one owner: the parser makes it, the transaction deletes it
-unless kept. `tests/data/multipart.trace` is the golden trace of
-everything the parser reports.
-
 **Arguments from a body have an allowance.** `ArgumentBudget` bounds
 the total size of the names and values of the arguments a JSON or XML
 body may produce: 8 bytes per body byte, and 64 KiB for a small body, as
 libmodsecurity 3.0.19. Going past it is a processor error.
 
-**Engine-side choices are made once.** `transaction::BodyProcessor`
-(`UrlEncoded`, `Multipart`, `Json`, `Xml`) is the processor and writes
-`REQBODY_PROCESSOR`. `Transaction::response_type_is_listed` decides once what
-`SecResponseBodyMimeType` says of a response, for both appending and
-inspecting.
-
 ## Logs
-
-**One debug log interface.** `DebugSink` and `ms_dbg!` (in
-`modsecurity-types`) are used everywhere; the message is formatted only
-when the level is logged. The public `DebugLog` trait is one method,
-`write`; the level and file are settings of the rule set
-(`debug_log::Logger`).
 
 **A rule message is data; the logs render it.** `RuleMessage` has
 accessors, so an embedder does not parse text; `rule/message/text.rs`
@@ -451,22 +365,14 @@ crate root, plus `inspection` and `middleware`; everything else is
 `pub(crate)`. `modsecurity::internal` is `#[doc(hidden)]` and only for
 the repository's test tools.
 
-**A staged API on top of `Transaction`.** `inspection` puts the phase
-order in types (`Inspection` → `RequestHead` → ... → `ResponseBody`); a
-step gives `Result<next, Blocked>`, and logging runs when the last value
-is dropped. `Transaction` keeps the shape of the C API, which the C API
-and the nginx connector use.
-
-**Embedding features are opt-in.** `http` adds `http::Request` and
-`Response` methods and `Intervention::to_response`; `tower` adds
-`middleware::ModSecurityLayer`, which streams bodies frame by frame up to
-the limit and passes them on as `InspectedBody`.
-
-**An optional feature is a pair of modules.** The module that needs a
-library has a `disabled.rs` beside it with the same API: a type that
-cannot exist (`enum Lua {}`) or does nothing, and constructors that fail.
-`mod.rs` chooses between them, and nobody else asks whether the feature
-is on. `UNAVAILABLE` there is what a directive that needs it answers.
+**An optional feature is decided in one place.** A module whose API
+the rest of the engine uses with or without the library has a
+`disabled.rs` beside it with the same API: a type that cannot exist
+(`enum Lua {}`) or does nothing, and constructors that fail. `mod.rs`
+chooses between them, and nobody else asks whether the feature is on.
+An operator that cannot be built without its library (`@fuzzyHash`,
+`@geoLookup`) is instead one arm of `modsecurity_operators::build` that
+fails, with no stand-in type: the operator exists only with the feature.
 
 **Panics stop at the C boundary.** Every `msc_*` function and every
 function nginx calls runs under `catch_panic`. After a panic a
@@ -586,71 +492,3 @@ a time limit.
 ssdeep's sources. `ffuzzy` was turned down for its GPL licence, which
 would make the library and the nginx module GPL. Tests compare with
 libfuzzy only with the `compare-libfuzzy` feature.
-
-## Changes to the Rust API
-
-Newest first. Only names of the `modsecurity` crate's public API.
-
-- 2026-12-23: `RulesBuilder::load_from_uri` and `load_with_ref` are
-  gone: they were `load_file(Path::new(uri))` and
-  `load_bytes(text.as_bytes(), reference)`, which remain.
-- 2026-12-23: `challenge::provider::request_body` and the free
-  `echoed_data` are no longer public: a connector uses `Verifier` and
-  `Answer::echoed_data`.
-
-- 2026-12-22: `Transaction::set_server_name`: a server that knows which
-  host it serves the request for says so (`SERVER_NAME`), when that is
-  not the `Host` header.
-- 2026-12-22: `RulesBuilder::load_json`: a configuration written in JSON
-  (`docs/json-configuration.md`), from memory. `load_file` reads a file
-  named `*.json` as one.
-
-- 2026-12-21: `challenge::Level` and
-  `Transaction::offer_interactive_challenge`: the level of a challenge,
-  and a connector with a challenge provider says so.
-
-- 2026-12-21: `challenge::provider::Provider::is_test_secret`: whether a
-  secret is one a provider publishes for tests, whose verdicts are for a
-  site of the provider's and without the page's data.
-- 2026-12-21: `challenge::provider` (`Provider`, `Answer`, `Verdict`,
-  `Verifier`, `request_body`, `echoed_data`) and
-  `Transaction::verify_challenge_token`, `issue_challenge_pass` and
-  `challenge_lifetime`: a connector checks a challenge provider's answer
-  and gives the client a pass that `@verifyChallenge` accepts.
-
-- 2026-12-18: `Transaction::response_body_is_inspected` is false with the
-  rule engine off (no rule gets the body), and
-  `Transaction::response_body_limit_reached` is public.
-- 2026-12-18: `RulesBuilder::declare_tx_vars` is gone: nothing needs to
-  know which `TX` keys a connector sets (`Transaction::set_tx_var`).
-- 2026-12-15: `RulesSet` is gone. `RulesBuilder` loads, merges built
-  `Rules` (`merge(&Rules)`) and takes `declare_tx_vars` and
-  `with_debug_log`; `build()` gives the `Rules` that transactions,
-  `inspection` and the tower layer take; `Rules::into_builder` goes back.
-  `RulesSet::prepare` is gone.
-- 2026-12-15: the cargo feature `curl` is gone; use `https-client`.
-- 2026-12-17: a `DebugLog` need not be `Any` (it was a supertrait).
-- 2026-12-17: `ModSecurity::set_server_log_cb(format, callback)` says what
-  the callback receives, a `ServerLogFormat` (`Text` or `RuleMessage`);
-  `set_server_log_cb_with_properties` and `LogProperties` are gone.
-- 2026-12-07: `DebugLog` has one method, `write(level, id, uri, msg)`;
-  `level`, `set_level`, `file`, `set_file`, the `write` without a
-  transaction and `DefaultDebugLog` are gone.
-- 2026-12-07: `RuleMessage::log` takes no `LogParts` (no longer
-  exported): `log(t, code)` and `error_log(t)`.
-- 2026-11-21: `RuleMessage::rule_id()` returns `Option<u64>` and
-  `severity()` `Option<u8>` (0 is a real id and severity).
-- 2026-11-21: `Intervention` has no `disruptive` field and no `Default`:
-  what `Transaction::intervention` gives is always disruptive.
-- 2026-11-21: the tower inner service takes
-  `Request<InspectedBody<ReqBody>>`, and `ResponseBody<B>` is
-  `Either<Full<Bytes>, InspectedBody<B>>`.
-- 2026-11-20: `RuleMessage::rule_id()` returns a `u64` (was `i64`).
-- 2026-11-16: `ModSecurity::set_server_log_cb_with_properties` takes
-  `LogProperties` instead of the `i32` `*_LOG_PROPERTY` constants.
-- 2026-11-14: loading and merging return `LoadError` instead of
-  `Result<usize, String>`.
-- 2026-11-14: the modules are private; the API is the root re-exports
-  (`ModSecurity`, `Transaction`, `Intervention`, `RuleMessage`,
-  `DebugLog`, the log callback types, the version constants, ...), and
-  the debug macros are not exported.
