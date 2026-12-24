@@ -3297,14 +3297,23 @@ Decodes URL encoding: `%` and two hexadecimal digits become the byte, and `+` be
 
 ### urlDecodeUni
 
-As [urlDecode](#urldecode), and also decodes `%uXXXX` (four hexadecimal digits, `%U` too), each to one byte. With a map loaded by [SecUnicodeMapFile](#secunicodemapfile), a code point the map has becomes the byte the map gives it. Otherwise the result is the low byte of the code point, or the ASCII character for a full-width form (U+FF01 to U+FF5E). A `%u` without four hexadecimal digits stays as it is.
+As [urlDecode](#urldecode), and also decodes `%uXXXX` (four hexadecimal digits, `%U` too):
+
+- With a map loaded by [SecUnicodeMapFile](#secunicodemapfile), a code point the map has becomes the byte the map gives it.
+- A code point below U+0100 becomes that byte, and a full-width form (U+FF01 to U+FF5E) its ASCII character.
+- Any other code point becomes the character in UTF-8 when there is a map, and its low byte when there is none. Load the map: without it, text in many languages turns into arbitrary ASCII characters, which rules can take for an attack.
+
+A `%u` without four hexadecimal digits stays as it is.
 
 | Input | Output |
 |---|---|
 | `%41+%u0042%uff21` | `A BA` |
 | `%u0391` without a map | `\x91` |
 | `%u0391` with a map that has `0391:41` | `A` |
+| `%ub530` with a map that does not have it | `따` in UTF-8 |
 | `%u00` | `%u00` |
+
+**Differs from libmodsecurity:** libmodsecurity gives the low byte of a code point that the map does not have.
 
 ### urlEncode
 

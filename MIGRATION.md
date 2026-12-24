@@ -802,6 +802,23 @@ code keeps it.
   transformation then overwrites. Regression test:
   `parity_7bit::tests::every_byte_gets_the_parity_asked_for` of
   `modsecurity-transformations`.
+- **`t:urlDecodeUni` keeps a character that the unicode map does not
+  have** (2026-12-24). *C++ and before:* `%uHHHH` was the byte the map of
+  `SecUnicodeMapFile` gives, and for a code point it does not have, its
+  low byte: `%ub530%ub77c%uc640` (`따라와`) was `0|@`. *Now:* with a map,
+  such a code point is the character itself, in UTF-8 (U+FFFD for a
+  surrogate). Unchanged: the characters of the map, code points below
+  U+0100, the full width forms of ASCII, and everything when no map is
+  loaded, where the vectors of the unit suite ask for the low byte. *Why:*
+  `t:utf8toUnicode,t:urlDecodeUni` turned text in many languages into
+  arbitrary ASCII, which libinjection took for SQL (CRS issue 5062). *What
+  it costs:* an attack written with characters whose low byte is the one
+  meant (`ħ`, U+0127, for `'`) is mostly not seen anymore; it works only
+  on an application that cuts characters to a byte. *What it does not
+  change:* a rule with `multiMatch` still inspects the `%uHHHH` text
+  between the two transformations, which can match by itself. Regression
+  test: `url_decode_uni::tests::a_character_that_is_not_in_the_map_is_itself`
+  of `modsecurity-transformations`.
 
 ### Variables, macros and TX
 
