@@ -2,8 +2,8 @@
 
 use crate::audit_log::*;
 use crate::instance::ModSecurity;
-use crate::rule::message::RuleMessage;
 use crate::rule::{Rule, RuleKind};
+use crate::rule_message::RuleMessage;
 use crate::rules_set::properties::RuleEngine;
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;

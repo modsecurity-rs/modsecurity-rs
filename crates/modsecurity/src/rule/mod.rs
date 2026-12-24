@@ -5,7 +5,6 @@
 //! [`RuleKind`]. The rules that `chain` joins are a [`Chain`]: a list.
 
 mod actions;
-pub mod message;
 
 pub use actions::Actions;
 pub(crate) use actions::{Stage, stage};

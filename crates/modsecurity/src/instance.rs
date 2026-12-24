@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::collection::{Collection, StorageError};
-use crate::rule::message::RuleMessage;
+use crate::rule_message::RuleMessage;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Persistent;
 

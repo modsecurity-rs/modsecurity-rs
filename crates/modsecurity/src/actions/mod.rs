@@ -20,7 +20,7 @@ use crate::challenge::{self, Challenged, Level};
 use crate::intervention::InterventionLog;
 use crate::lua::Lua;
 use crate::rule::Rule;
-use crate::rule::message::RuleMessage;
+use crate::rule_message::RuleMessage;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;

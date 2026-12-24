@@ -1,7 +1,7 @@
 //! The message of a rule, and how the logs write it.
 
 use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
-use crate::rule::message::*;
+use crate::rule_message::*;
 use crate::rules_set::RulesBuilder;
 use crate::transaction::Transaction;
 use std::sync::{Arc, Mutex};

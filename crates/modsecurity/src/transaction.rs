@@ -46,7 +46,7 @@ use crate::eval::EvalState;
 use crate::instance::ModSecurity;
 use crate::intervention::{Intervention, InterventionLog, PendingIntervention};
 use crate::records::Records;
-use crate::rule::message::RuleMessage;
+use crate::rule_message::RuleMessage;
 use crate::rules_set::Rules;
 use crate::rules_set::properties::{BodyLimitAction, RuleEngine};
 use crate::variables::VariableName;

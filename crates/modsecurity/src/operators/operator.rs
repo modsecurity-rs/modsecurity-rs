@@ -14,7 +14,7 @@ use modsecurity_seclang::OperatorName;
 
 use crate::operators::inspect_file::InspectFile;
 use crate::rule::Rule;
-use crate::rule::message::RuleMessage;
+use crate::rule_message::RuleMessage;
 use crate::rules_set::files::Files;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
@@ -366,8 +366,8 @@ impl Context for MatchContext<'_, '_, '_> {
 pub(crate) mod test_support {
     use super::Operator;
     use crate::instance::ModSecurity;
-    use crate::rule::message::RuleMessage;
     use crate::rule::{Rule, RuleKind};
+    use crate::rule_message::RuleMessage;
     use crate::rules_set::RulesBuilder;
     use crate::transaction::Transaction;
 

@@ -415,7 +415,7 @@ libmodsecurity 3.0.19. Going past it is a processor error.
 ## Logs
 
 **A rule message is data; the logs render it.** `RuleMessage` has
-accessors, so an embedder does not parse text; `rule/message/text.rs`
+accessors, so an embedder does not parse text; `rule_message/text.rs`
 and `json.rs` render it. nginx takes messages (`ServerLogFormat::RuleMessage`)
 and formats one only when the request's error log keeps `info`.
 

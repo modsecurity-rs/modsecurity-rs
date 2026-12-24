@@ -314,7 +314,7 @@ phase, and `pass` clears it.
 ## What comes out
 
 - **The intervention** (`src/intervention.rs`): a status or a redirect.
-- **Rule messages** (`src/rule/message/`): one per reported match, as
+- **Rule messages** (`src/rule_message/`): one per reported match, as
   data (rule id, message, severity, tags, the variable that matched).
   `Transaction::rule_messages` has all of them; the server log callback
   receives the ones that do not interrupt. `text.rs` and `json.rs` render
@@ -393,6 +393,6 @@ wherever they show them.
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
 | How a chain and its rules are evaluated | `src/eval/chain.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
 | Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` (`crates/modsecurity-body/tests/data/multipart.trace` is the golden trace of everything the multipart parser reports) |
-| Log output | `src/rule/message/`, `src/audit_log/` |
+| Log output | `src/rule_message/`, `src/audit_log/` |
 | The C API | `crates/modsecurity-capi/src/` |
 | The nginx module | `connectors/nginx/src/` |

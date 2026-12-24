@@ -7,7 +7,7 @@ use super::chain::ChainRun;
 use crate::DebugSink;
 use crate::actions::transformation::Transformation;
 use crate::rule::SecRule;
-use crate::rule::message::Matched;
+use crate::rule_message::Matched;
 use crate::rules_set::plan::Link;
 use crate::variables::VariableValue;
 use crate::variables::variable::Target;

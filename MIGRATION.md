@@ -1859,7 +1859,7 @@ code keeps it.
   be able to make each alert as large as itself (log storage) nor make the
   engine build it (memory, time). Regression tests:
   `engine_tests::rules::message::a_long_match_makes_a_short_message`,
-  `rule::message::tests::the_reference_is_cut_as_the_logs_cut_it`.
+  `rule_message::tests::the_reference_is_cut_as_the_logs_cut_it`.
 - **The `sanitise*` actions hide values in the audit log.** *C++:*
   `sanitiseArg`, `sanitiseMatched`, `sanitiseMatchedBytes`,
   `sanitiseRequestHeader` and `sanitiseResponseHeader` were refused

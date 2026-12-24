@@ -43,7 +43,7 @@ pub use crate::instance::{
     ServerLogEntry, ServerLogFormat,
 };
 pub use crate::intervention::Intervention;
-pub use crate::rule::message::RuleMessage;
+pub use crate::rule_message::RuleMessage;
 pub use crate::rules_set::{LoadError, Rules, RulesBuilder};
 pub use crate::transaction::Transaction;
 pub use modsecurity_log::DebugLog;
@@ -72,6 +72,7 @@ pub(crate) mod operators;
 pub(crate) mod parser;
 pub(crate) mod records;
 pub(crate) mod rule;
+pub(crate) mod rule_message;
 pub(crate) mod rules_set;
 pub(crate) mod run_time_string;
 pub(crate) mod transaction;
