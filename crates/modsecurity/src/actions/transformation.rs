@@ -86,9 +86,7 @@ impl Transformation {
     pub fn transform(&self, value: &mut Vec<u8>, t: &Transaction<'_>) {
         self.apply(value, &mut Buffers::default(), t);
     }
-}
 
-impl Transformation {
     /// The name as written in the rule (`t:lowercase`): what the debug log
     /// and a transformation path print.
     pub fn name(&self) -> &str {

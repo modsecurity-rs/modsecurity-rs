@@ -8,14 +8,8 @@ use modsecurity_codec::find::first_of;
 pub fn transform(value: &mut Vec<u8>) {
     let mut written = 0;
     let mut read = 0;
-    // The first `#` at or after `read`: searched for again only once a
-    // comment has passed over it, so that the value is read for it once.
-    let mut hash = first_of(b"#", value);
     loop {
-        if hash.is_some_and(|at| at < read) {
-            hash = first_of(b"#", &value[read..]).map(|at| read + at);
-        }
-        let (text, mark) = match next_mark(value, read, hash) {
+        let (text, mark) = match next_mark(value, read) {
             Some((at, mark)) => (at, Some(mark)),
             None => (value.len(), None),
         };
@@ -51,20 +45,19 @@ enum Mark {
     Line,
 }
 
-/// The first mark at or after `from`, given the first `#` there: where it
-/// is, and what it is.
-fn next_mark(value: &[u8], from: usize, hash: Option<usize>) -> Option<(usize, Mark)> {
+/// The first mark at or after `from`: where it is, and what it is.
+fn next_mark(value: &[u8], from: usize) -> Option<(usize, Mark)> {
     let mut at = from;
-    while let Some(found) = first_of(b"/<-", &value[at..hash.unwrap_or(value.len())]) {
+    while let Some(found) = first_of(b"/<-#", &value[at..]) {
         at += found;
         match &value[at..] {
             [b'/', b'*', ..] => return Some((at, Mark::Open(2))),
             [b'<', b'!', b'-', b'-', ..] => return Some((at, Mark::Open(4))),
-            [b'-', b'-', ..] => return Some((at, Mark::Line)),
+            [b'-', b'-', ..] | [b'#', ..] => return Some((at, Mark::Line)),
             _ => at += 1,
         }
     }
-    hash.map(|at| (at, Mark::Line))
+    None
 }
 
 /// Where the comment `text` is in ends: after its first `*/` or `-->`
