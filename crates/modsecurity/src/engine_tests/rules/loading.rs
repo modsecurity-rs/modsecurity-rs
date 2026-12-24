@@ -26,6 +26,37 @@ fn rules_that_are_not_utf8_load_and_match_their_bytes() {
     assert_eq!(denied(&rules, b"/?a=%C3%A9t%C3%A9"), None);
 }
 
+/// A configuration and all it names, without a file on the disk.
+#[test]
+fn files_in_memory() {
+    let mut rules = RulesBuilder::new();
+    rules.add_file("main.conf", b"SecRuleEngine On\nInclude @crs/*.conf\nSecUnicodeMapFile map 20127\n");
+    rules.add_file("map", b"20127 (US-ASCII)\n00aa:61\n");
+    rules.add_file("@crs/1.conf", b"SecRule ARGS:a \"@pmFromFile words.data\" \"id:1,phase:1,deny,status:401\"");
+    rules.add_file("@crs/2.conf", b"SecRule ARGS:b \"@ipMatchFromFile ips.data\" \"id:2,phase:1,deny,status:402\"");
+    rules.add_file("@crs/words.data", b"# words\nbadword\n");
+    rules.add_file("@crs/ips.data", b"192.0.2.0/24\n");
+    assert_eq!(rules.load_file("main.conf".as_ref()), Ok(2));
+    let rules = rules.build();
+    assert_eq!(denied(&rules, b"/?a=a+badword"), Some(401));
+    assert_eq!(denied(&rules, b"/?b=192.0.2.7"), Some(402));
+    assert_eq!(denied(&rules, b"/?a=words&b=198.51.100.7"), None);
+}
+
+/// Files in memory fail as those of the disk do.
+#[test]
+fn files_in_memory_that_do_not_load() {
+    let error = |main: &'static str| {
+        let mut rules = RulesBuilder::new();
+        rules.add_file("main.conf", main.as_bytes());
+        rules.load_file("main.conf".as_ref()).unwrap_err().to_string()
+    };
+    assert!(error("Include main.conf\n").contains("main.conf: the file includes itself"));
+    assert!(error("Include missing.conf\n").contains("missing.conf"));
+    assert!(error("SecRule ARGS \"@pmFromFile missing.data\" \"id:1\"").contains("missing.data"));
+    assert!(error("SecRuleEngine On\nNoSuchDirective\n").contains("main.conf. Line: 2."));
+}
+
 #[test]
 fn a_file_of_rules_that_are_not_utf8_at_a_path_that_is_not_utf8() {
     use std::os::unix::ffi::OsStrExt;

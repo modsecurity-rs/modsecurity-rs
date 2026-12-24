@@ -14,7 +14,9 @@ use crate::actions::transformation::Transformation;
 use crate::audit_log::AuditLog;
 use crate::debug_log::Logger;
 use crate::rules_set::exceptions::RulesExceptions;
+use crate::rules_set::files::Files;
 use crate::utils::system::io_reason;
+use modsecurity_operators::Resources;
 use modsecurity_operators::geo_lookup::GeoDb;
 use modsecurity_seclang::values::Phase;
 pub use modsecurity_seclang::values::RuleEngine;
@@ -41,12 +43,12 @@ pub struct ConfigUnicodeMap {
 }
 
 impl ConfigUnicodeMap {
-    /// Loads the map of the code page `code_page` from the file `f`
-    /// (`unicode.mapping`; [`UnicodeMap::parse`] reads it). A file that
+    /// Loads the map of the code page `code_page` from the file `f` of
+    /// `files` (`unicode.mapping`; [`UnicodeMap::parse`] reads it). A file that
     /// cannot be read or is empty is an error.
-    pub fn load(f: &str, code_page: u32) -> Result<Self, String> {
+    pub(crate) fn load(files: &Files, f: &str, code_page: u32) -> Result<Self, String> {
         let fail = |reason: &str| format!("Failed to open the unicode map file from: {f}: {reason}");
-        let text = std::fs::read(f).map_err(|e| fail(&io_reason(&e)))?;
+        let text = files.read(f.as_ref()).map_err(|e| fail(&io_reason(&e)))?;
         if text.is_empty() {
             return Err(fail("the file is empty"));
         }
@@ -307,13 +309,14 @@ mod tests {
         let file = dir.join("map.txt");
         let path = file.to_str().unwrap();
         std::fs::write(&file, "9999 (test)\n0041:42\n").unwrap();
-        let map = ConfigUnicodeMap::load(path, 9999).unwrap();
+        let load = || ConfigUnicodeMap::load(&Files::default(), path, 9999);
+        let map = load().unwrap();
         assert_eq!((map.code_page, map.map.get(0x41)), (9999, Some(0x42)));
         std::fs::write(&file, "").unwrap();
         let error = |reason: &str| format!("Failed to open the unicode map file from: {path}: {reason}");
-        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error("the file is empty"));
+        assert_eq!(load().unwrap_err(), error("the file is empty"));
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(ConfigUnicodeMap::load(path, 9999).unwrap_err(), error("No such file or directory"));
+        assert_eq!(load().unwrap_err(), error("No such file or directory"));
     }
 
     #[test]

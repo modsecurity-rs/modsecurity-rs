@@ -10,7 +10,6 @@ use std::net::IpAddr;
 
 use ipnet::{IpNet, Ipv4Net, Ipv6Net};
 use modsecurity_codec::chars::getline_split;
-use modsecurity_codec::errno::io_reason;
 
 /// The addresses and networks of an `@ipMatch` list.
 #[derive(Debug, Default)]
@@ -33,13 +32,6 @@ impl IpSet {
             };
             self.add_entries(line)
         })
-    }
-
-    /// Adds the entries of the file `file`.
-    pub fn add_from_file(&mut self, file: &str) -> Result<(), String> {
-        // A file that cannot be read completely is not used at all.
-        let content = std::fs::read(file).map_err(|e| format!("Failed to open file: {}: {}", file, io_reason(&e)))?;
-        self.add_from_buffer(&content)
     }
 
     /// Adds the comma separated entries of `entries`, without the
@@ -311,16 +303,6 @@ mod tests {
         assert!(set("1.2. 3.4").is_none());
     }
 
-    /// A file that can be opened and not read (a directory, here) is an
-    /// error, not an empty list. (Its content up to the failure used to be
-    /// taken as the list.)
-    #[test]
-    fn a_file_that_cannot_be_read() {
-        let directory = std::env::temp_dir();
-        let error = IpSet::default().add_from_file(directory.to_str().unwrap()).unwrap_err();
-        assert!(error.starts_with("Failed to open file: "), "{error}");
-    }
-
     /// A NUL byte is not the end of the text: an entry with one is not an
     /// entry, and a value with one is not an address.
     #[test]
@@ -333,15 +315,6 @@ mod tests {
         assert!(!t.contains(b"1.2.3.4\0junk"));
         // Nor is whitespace around a value ignored.
         assert!(!t.contains(b" 1.2.3.4"));
-    }
-
-    #[test]
-    fn missing_file() {
-        let mut t = IpSet::default();
-        assert_eq!(
-            t.add_from_file("/nonexistent/ips.txt"),
-            Err("Failed to open file: /nonexistent/ips.txt: No such file or directory".into())
-        );
     }
 
     /// An address is what `IpAddr` parses: the forms `inet_aton` also

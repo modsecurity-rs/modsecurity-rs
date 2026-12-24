@@ -3,16 +3,20 @@
 
 pub mod entry;
 pub mod exceptions;
+pub(crate) mod files;
 pub mod phases;
 pub mod plan;
 pub mod properties;
 
 use crate::debug_log::{DebugLog, Logger};
 use crate::parser::driver::{Driver, Res, download_rules};
+use crate::rules_set::files::Files;
 use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::Plan;
 use crate::rules_set::properties::RulesSetProperties;
+use std::borrow::Cow;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Rules that could not be loaded or merged.
 ///
@@ -47,6 +51,8 @@ pub struct RulesBuilder {
     /// The errors of the loads and merges that failed, one after the
     /// other (what the C API reports).
     errors: String,
+    /// Where the files the configuration names are read.
+    pub(crate) files: Arc<Files>,
 }
 
 /// A complete configuration, ready for transactions: the rules of every
@@ -75,6 +81,7 @@ impl RulesBuilder {
             properties: RulesSetProperties::default(),
             by_phase: RulesByPhase::default(),
             errors: String::new(),
+            files: Arc::default(),
         }
     }
 
@@ -110,11 +117,34 @@ impl RulesBuilder {
     /// Adds what `parse` loads, when nothing of it is refused.
     fn add(&mut self, parse: impl FnOnce(&mut Driver) -> Res<()>) -> Result<usize, LoadError> {
         let mut driver = Driver::new();
+        driver.rules.files = self.files.clone();
         driver.default_actions_taken = self.properties.default_actions.each_ref().map(|list| !list.is_empty());
         match parse(&mut driver) {
             Ok(()) => self.append(driver.rules),
             Err(failed) => self.fail(&failed.0),
         }
+    }
+
+    /// Gives a file in memory: what is loaded after it finds `name` as it
+    /// finds a file on the disk, and before one. It is for a program that
+    /// carries its rules, or has no disk (WebAssembly).
+    ///
+    /// [`RulesBuilder::load_file`], `Include` (also with one `*`),
+    /// `@pmFromFile`, `@ipMatchFromFile`, `@fuzzyHash` and
+    /// `SecUnicodeMapFile` read such files; scripts, databases, keys, DTDs
+    /// and XML schemas are read from the disk only.
+    ///
+    /// ```
+    /// let mut rules = modsecurity::RulesBuilder::new();
+    /// rules.add_file("@my/bots.data", b"badbot\n");
+    /// rules.add_file(
+    ///     "@my/bots.conf",
+    ///     b"SecRule REQUEST_HEADERS:User-Agent \"@pmFromFile bots.data\" \"id:1,phase:1,deny\"",
+    /// );
+    /// assert_eq!(rules.load("Include @my/*.conf"), Ok(1));
+    /// ```
+    pub fn add_file(&mut self, name: impl Into<String>, contents: impl Into<Cow<'static, [u8]>>) {
+        Arc::make_mut(&mut self.files).add(name.into(), contents.into());
     }
 
     /// Loads the rules of the file at `path`, which need not be UTF-8 (the
@@ -196,9 +226,14 @@ impl RulesBuilder {
 
 impl Rules {
     /// A builder with these rules, to add more (the plan is compiled again
-    /// by [`RulesBuilder::build`]).
+    /// by [`RulesBuilder::build`]). The files given in memory are not kept.
     pub fn into_builder(self) -> RulesBuilder {
-        RulesBuilder { properties: self.properties, by_phase: self.by_phase, errors: self.errors }
+        RulesBuilder {
+            properties: self.properties,
+            by_phase: self.by_phase,
+            errors: self.errors,
+            files: Arc::default(),
+        }
     }
 
     /// The plan the rules are evaluated by.

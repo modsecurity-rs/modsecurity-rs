@@ -227,7 +227,7 @@ impl Builder<'_> {
 
     fn operator(&mut self, o: syntax::Operator<'_>) -> Res<RuleOperator> {
         let param = self.run_time_string(o.param)?;
-        let operator = operator::build(o.name, &param, self.file);
+        let operator = operator::build(o.name, &param, self.file, &self.driver.rules.files);
         Ok(RuleOperator::new(self.check(operator)?, param, o.negated))
     }
 

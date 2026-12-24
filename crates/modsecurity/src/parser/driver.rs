@@ -11,6 +11,7 @@ use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
 use crate::utils::https_client::{self, Request};
 use crate::utils::system::io_reason;
+use modsecurity_operators::Resources;
 use modsecurity_seclang::values::Phase;
 
 /// The load stopped, with this error message.
@@ -95,7 +96,7 @@ impl Driver {
     /// applied so far. A file named `*.json` holds a configuration written
     /// in JSON, any other one in SecLang.
     pub(crate) fn load_file(&mut self, path: &Path) -> Result<(), FileError> {
-        let data = std::fs::read(path).map_err(FileError::Unreadable)?;
+        let data = self.rules.files.read(path).map_err(FileError::Unreadable)?;
         // Two names of one file (a link, `rules/../main.conf`) are one.
         let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if self.open_files.contains(&file) {

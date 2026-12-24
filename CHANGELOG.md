@@ -228,6 +228,8 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: `RulesBuilder::add_file`: a file in memory, which `Include`,
+  `@pmFromFile` and the like find as one on the disk.
 - 2026-12-24: the feature `pcre2`, on by default. A build with
   `default-features = false` that wants PCRE2 names it; without it the
   regular expressions are those of the crate fancy-regex, which differ

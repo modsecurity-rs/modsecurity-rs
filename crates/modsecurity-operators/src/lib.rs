@@ -165,6 +165,12 @@ pub trait Resources {
     /// file `config`.
     fn find(&self, resource: &str, config: &str) -> ResourceLookup;
 
+    /// The contents of the file at `path`, a path that [`Resources::find`]
+    /// gave.
+    fn read(&self, path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+
     /// Downloads `url` (`https://...`); the error is the message to
     /// report.
     fn download(&self, url: &str) -> Result<Vec<u8>, String>;

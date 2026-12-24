@@ -5,6 +5,7 @@
 
 use crate::ip_set::IpSet;
 use crate::{Context, Operator, Param, Resources, ms_dbg};
+use modsecurity_codec::errno::io_reason;
 
 #[derive(Debug)]
 pub struct IpMatch {
@@ -34,7 +35,10 @@ impl IpMatch {
             let Some(path) = lookup.path else {
                 return Err(lookup.looked_at);
             };
-            tree.add_from_file(&path)?;
+            // A file that cannot be read completely is not used at all.
+            let content =
+                resources.read(path.as_ref()).map_err(|e| format!("Failed to open file: {path}: {}", io_reason(&e)))?;
+            tree.add_from_buffer(&content)?;
         }
 
         Ok(IpMatch { name: "IpMatchFromFile", param, tree })
@@ -127,6 +131,17 @@ mod tests {
         assert!(!negated(b"10.0.0.1"));
         assert!(negated(b"192.0.2.1"));
         assert!(negated(b"unknown"));
+    }
+
+    /// A file that cannot be read is an error, not an empty list: a missing
+    /// one, and one that can be opened only (a directory, here).
+    #[test]
+    fn a_file_that_cannot_be_read() {
+        let error =
+            |name: &str| IpMatch::from_file(Param::from_text(name), "", &crate::test_support::LocalFiles).unwrap_err();
+        assert!(error("/nonexistent/ips.txt").starts_with("Looking at: "));
+        let directory = std::env::temp_dir().display().to_string();
+        assert!(error(&directory).starts_with(&format!("Failed to open file: {directory}: ")));
     }
 
     #[test]

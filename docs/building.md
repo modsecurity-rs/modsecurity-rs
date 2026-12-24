@@ -91,7 +91,9 @@ cargo build --release --target wasm32-wasip1 -p modsecurity --lib --no-default-f
 ```
 
 It loads and runs OWASP CRS there. The runtime gives it what WASI has: a
-clock, random numbers, and files only where it allows them. What such a
+clock, random numbers, and files only where it allows them. Where there
+are none, `RulesBuilder::add_file` gives the engine its rule files, and the
+lists they name, from memory. What such a
 build does not have:
 
 - `@rbl` (no DNS): a rule with it does not load;

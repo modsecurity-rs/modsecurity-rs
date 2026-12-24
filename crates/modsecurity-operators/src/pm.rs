@@ -131,7 +131,7 @@ impl Pm {
             } else {
                 let lookup = resources.find(&token, config);
                 // A file that cannot be read completely is not used at all.
-                let Ok(content) = std::fs::read(lookup.path.unwrap_or_default()) else {
+                let Ok(content) = resources.read(lookup.path.unwrap_or_default().as_ref()) else {
                     return Err(format!("Failed to open file: '{}'. {}", token, lookup.looked_at));
                 };
                 contents.push(content);

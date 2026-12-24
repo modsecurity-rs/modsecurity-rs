@@ -5,12 +5,13 @@
 use std::borrow::Cow;
 
 use modsecurity_native::regex::MatchError;
-use modsecurity_operators::{Context, Param, ResourceLookup, Resources};
+use modsecurity_operators::{Context, Param};
 use modsecurity_seclang::OperatorName;
 
 use crate::operators::inspect_file::InspectFile;
 use crate::rule::Rule;
 use crate::rule::message::RuleMessage;
+use crate::rules_set::files::Files;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 
@@ -183,38 +184,24 @@ impl RuleOperator {
 /// the unit suite.
 pub fn instantiate(op: &str, param_str: &str, file: &str) -> Option<Result<Operator, String>> {
     if let Some(op) = OperatorName::from_name(op) {
-        return Some(build(op, &RunTimeString::from_text(param_str), file));
+        return Some(build(op, &RunTimeString::from_text(param_str), file, &Files::default()));
     }
-    let built = modsecurity_operators::instantiate(op, Param::from_text(param_str), file, &EngineResources)?;
+    let built = modsecurity_operators::instantiate(op, Param::from_text(param_str), file, &Files::default())?;
     Some(built.map(Operator::Matcher))
 }
 
 /// Builds the operator `op` of a rule of the configuration file `file`
-/// with the parameter `param`, compiling or loading what the parameter
-/// names.
-pub(crate) fn build(op: OperatorName, param: &RunTimeString, file: &str) -> Result<Operator, String> {
+/// with the parameter `param`, compiling or loading (from `files`) what
+/// the parameter names.
+pub(crate) fn build(op: OperatorName, param: &RunTimeString, file: &str, files: &Files) -> Result<Operator, String> {
     let param = Param::new(param.text().into_owned(), param.contains_macro());
     match op {
         OperatorName::InspectFile => InspectFile::new(param, file).map(Operator::InspectFile),
         OperatorName::VerifyChallenge => Ok(Operator::VerifyChallenge),
         op => {
-            let built = modsecurity_operators::build(op, param, file, &EngineResources);
+            let built = modsecurity_operators::build(op, param, file, files);
             built.expect("the other operators are of that crate").map(Operator::Matcher)
         }
-    }
-}
-
-/// How the matchers get files and URLs: the engine's resource lookup and
-/// its HTTPS client.
-struct EngineResources;
-
-impl Resources for EngineResources {
-    fn find(&self, resource: &str, config: &str) -> ResourceLookup {
-        crate::utils::system::find_resource(resource, config)
-    }
-
-    fn download(&self, url: &str) -> Result<Vec<u8>, String> {
-        crate::utils::https_client::fetch(url, Default::default())
     }
 }
 

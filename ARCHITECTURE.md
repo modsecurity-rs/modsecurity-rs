@@ -79,6 +79,8 @@ for operators, for instance). That is what lets them be tested alone.
      `SecMarker`.
    - `properties.rs`: every setting (`SecRuleEngine`, body limits, audit
      log, debug log, unicode map, ...).
+   - `files.rs`: where a load finds and reads the files its configuration
+     names: those given in memory (`RulesBuilder::add_file`), then the disk.
    - `exceptions.rs`: what `SecRuleRemoveBy*` and `SecRuleUpdate*`
      directives say about rules.
 4. **The plan.** A rule alone does not say what runs: default actions,

@@ -14,8 +14,8 @@ use crate::rule::Id;
 use crate::rules_set::properties::{
     BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, RulesSetProperties,
 };
-use crate::utils::system::{expand_env, find_resource, io_reason};
-use modsecurity_operators::geo_lookup;
+use crate::utils::system::{find_resource, io_reason};
+use modsecurity_operators::{Resources, geo_lookup};
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -394,11 +394,12 @@ impl Builder<'_> {
             return self
                 .fail(&format!("Failed to process unicode map, last parameter is expected to be a number: {} ", last));
         };
-        let lookup = find_resource(f, self.file);
+        let files = &self.driver.rules.files;
+        let lookup = files.find(f, self.file);
         let Some(file) = lookup.path else {
             return self.fail(&format!("Failed to locate the unicode map file from: {} {}", f, lookup.looked_at));
         };
-        match ConfigUnicodeMap::load(&file, num) {
+        match ConfigUnicodeMap::load(files, &file, num) {
             Ok(map) => {
                 self.driver.rules.properties.unicode_map = Some(map);
                 Ok(())
@@ -409,14 +410,11 @@ impl Builder<'_> {
 
     /// `Include <path>`: loads each file the (glob) path names, in place.
     fn include(&mut self, file: &str) -> Res<()> {
-        let lookup = find_resource(file, self.file);
+        let lookup = self.driver.rules.files.find(file, self.file);
         let Some(fi) = lookup.path else {
             return self.fail_to_open(file, &lookup.looked_at);
         };
-        // A name that is a file as it is written is that file, whatever a
-        // shell would make of it (a space splits it, a parenthesis is an
-        // error); any other is expanded (`*.conf`, `$DIR/rules.conf`).
-        let files = if Path::new(&fi).is_file() { vec![fi] } else { expand_env(&fi) };
+        let files = self.driver.rules.files.expand(&fi);
         if files.is_empty() {
             return self.fail_to_open(file, &lookup.looked_at);
         }

@@ -32,7 +32,7 @@ pub fn find_resource(resource: &str, config: &str) -> ResourceLookup {
 
 /// The directory part of `file`. A name without any separator is returned
 /// unchanged, and a separator at position 0 yields an empty string.
-fn parent_dir(file: &str) -> String {
+pub(crate) fn parent_dir(file: &str) -> String {
     match file.rfind(['/', '\\']) {
         Some(0) => String::new(),
         Some(found) => file[..found].to_string(),
