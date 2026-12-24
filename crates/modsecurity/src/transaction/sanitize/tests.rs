@@ -1,29 +1,5 @@
 use super::*;
 use crate::instance::ModSecurity;
-use crate::test_support::rules as new_rules;
-
-/// A multipart value that is not where the parser says is hidden
-/// wherever it is in the body.
-#[test]
-fn a_multipart_value_not_at_its_place_is_hidden_where_it_is() {
-    let ms = ModSecurity::new();
-    let mut rules = new_rules();
-    rules.load("SecRequestBodyAccess On\nSecAction \"id:1,phase:1,pass,nolog,sanitizeArg:a\"").unwrap();
-    let body = b"--0000\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nvalue\r\n--0000--\r\n";
-    let rules = rules.build();
-    let mut t = Transaction::with_id(&ms, &rules, "ID", None);
-    t.process_uri(b"/", b"POST", b"1.1");
-    t.add_request_header(b"Content-Type", b"multipart/form-data; boundary=0000");
-    t.process_request_headers();
-    t.append_request_body(body);
-    t.process_request_body();
-    let hidden = String::from_utf8_lossy(body).replace("\r\nvalue\r\n", "\r\n*****\r\n").into_bytes();
-    assert_eq!(t.logged_request_body().as_ref(), &hidden);
-    // As if the parser had reported another place.
-    let Some(ParsedBody::Multipart { base }) = t.body.parsed else { panic!("{:?}", t.body.parsed) };
-    t.body.parsed = Some(ParsedBody::Multipart { base: base + 3 });
-    assert_eq!(t.logged_request_body().as_ref(), &hidden);
-}
 
 /// The cookies the audit log finds in a `Cookie` header are the ones the
 /// engine reads (`REQUEST_COOKIES`), with their values where they are.

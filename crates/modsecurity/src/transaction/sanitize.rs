@@ -221,8 +221,9 @@ pub(crate) enum ParsedBody {
         base: usize,
         unread_from: Option<usize>,
     },
-    /// The origins of the `ARGS_POST` values are their place in the body
-    /// after `base`.
+    /// A multipart body: as `Located`, and every field was read (one
+    /// over the limit is an error of the body). The audit log writes its
+    /// compact form without the files.
     Multipart {
         base: usize,
     },
@@ -290,8 +291,7 @@ impl Transaction<'_> {
 
     /// The request body, the values of its hidden arguments hidden: at the
     /// place the processor reported (URL-encoded, JSON, multipart), or
-    /// wherever their value is (XML, or a multipart value not at its
-    /// place). Of a URL-encoded or JSON body that went past the arguments
+    /// wherever their value is (XML). Of a URL-encoded or JSON body that went past the arguments
     /// limit, what follows the last argument taken is hidden whole: it may
     /// have arguments to hide. Nothing when the
     /// rules were not given the body; and for a request that ended before
@@ -314,19 +314,8 @@ impl Transaction<'_> {
         };
         let mut logged = body.clone();
         match parsed {
-            ParsedBody::Multipart { base } => {
-                for v in self.hidden_arguments(&self.vars.args_post) {
-                    let (name, value) = (v.key(), v.value());
-                    let at = v.origin().first().and_then(|o| o.offset.checked_sub(base));
-                    match at.and_then(|at| Some(at..at.checked_add(value.len())?)) {
-                        Some(at) if !value.is_empty() && body.get(at.clone()) == Some(value) => {
-                            sanitize.apply(Place::Argument, name, &mut logged[at]);
-                        }
-                        _ => sanitize.apply_to_occurrences(&mut logged, name, value),
-                    }
-                }
-            }
             ParsedBody::Located { base, unread_from } => self.hide_arguments(&mut logged, base, unread_from),
+            ParsedBody::Multipart { base } => self.hide_arguments(&mut logged, base, None),
             ParsedBody::Xml => {
                 for v in self.hidden_arguments(&self.vars.args) {
                     sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());
