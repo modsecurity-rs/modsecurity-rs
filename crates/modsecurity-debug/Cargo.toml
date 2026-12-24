@@ -1,7 +1,0 @@
-[package]
-name = "modsecurity-debug"
-version.workspace = true
-edition.workspace = true
-description = "The debug log as the crates of ModSecurity write to it (DebugSink, ms_dbg)"
-license.workspace = true
-publish = false

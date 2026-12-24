@@ -8,6 +8,7 @@
 //! - [`in_place`]: the loop of the decoders whose escapes are never
 //!   shorter than what they decode to, which these and the
 //!   transformations' decoders share;
+//! - [`json_writer`]: JSON of values that may not be UTF-8;
 //! - [`chars`]: byte classes, searching and splitting, and the escapes of
 //!   values in logs, with the corner cases of their C and C++
 //!   counterparts;
@@ -30,4 +31,5 @@ pub mod errno;
 pub mod find;
 pub mod hex;
 pub mod in_place;
+pub mod json_writer;
 pub mod url;

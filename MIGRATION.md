@@ -1936,7 +1936,7 @@ code keeps it.
   `\xHH`; what is UTF-8 is written as before (a response body in UTF-8
   stays readable). Regression tests:
   `engine_tests::audit_log::entries::the_json_entry_is_valid_utf8`, and
-  `utils::json_writer::tests::gen_writes_utf8`.
+  `json_writer::tests::writes_utf8` (`modsecurity-codec`).
 - **The body of a request that ended before its body phase is logged
   only when it could have been** (2026-12-14). A request whose body goes
   past `SecRequestBodyLimit` with `Reject` is refused while its body is
@@ -2022,7 +2022,8 @@ code keeps it.
   the old file as before. *Why:* a rotation otherwise loses the audit log
   silently, and the disk fills with a file that has no name. *What it
   costs:* two `stat` calls per log write. Regression test:
-  `utils::shared_files::tests::shared_while_a_handle_lives`.
+  `shared_file::tests::shared_while_a_handle_lives`
+  (`modsecurity-log`).
 - **An audit log that cannot be written is reported.** *C++:* a failed
   write (a full disk, an HTTPS log server that does not answer) is only in
   the debug log, at level 1. *Here:* it is also a warning in the server log

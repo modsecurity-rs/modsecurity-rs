@@ -12,10 +12,10 @@ use std::time::Duration;
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::audit_log::AuditLog;
-use crate::debug_log::Logger;
 use crate::rules_set::exceptions::RulesExceptions;
 use crate::rules_set::files::Files;
 use crate::utils::system::io_reason;
+use modsecurity_log::Logger;
 use modsecurity_operators::Resources;
 use modsecurity_operators::geo_lookup::GeoDb;
 use modsecurity_seclang::values::Phase;
@@ -209,6 +209,9 @@ pub struct RulesSetProperties {
     pub settings: Settings,
     pub audit_log: AuditLog,
     pub debug_log: Logger,
+    /// The messages of `debug_log`, when a test keeps them in memory.
+    #[cfg(test)]
+    pub captured_log: Option<crate::engine_tests::support::Captured>,
     /// `SecRemoteRulesFailAction Abort`: a `SecRemoteRules` that cannot
     /// download its rules refuses the configuration. With `Warn`, or no
     /// setting, the configuration goes on without those rules.

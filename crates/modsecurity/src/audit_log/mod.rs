@@ -447,7 +447,7 @@ mod tests {
         a.init().unwrap();
         a.set_log(&second);
         a.init().unwrap();
-        use crate::utils::shared_files::SharedFile;
+        use modsecurity_log::SharedFile;
         assert!(SharedFile::is_open(&second));
         assert!(!SharedFile::is_open(&first));
         drop(a);
@@ -464,7 +464,7 @@ mod tests {
         a.init().unwrap();
         // Re-initialising keeps the file open (new writer opened first).
         a.init().unwrap();
-        use crate::utils::shared_files::SharedFile;
+        use modsecurity_log::SharedFile;
         assert!(SharedFile::is_open(&log));
         drop(a);
         assert!(!SharedFile::is_open(&log));

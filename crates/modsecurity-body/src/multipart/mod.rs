@@ -30,7 +30,7 @@ use std::ops::Range;
 
 use modsecurity_codec::chars::{find, find_from, is_space};
 use modsecurity_codec::errno::io_reason;
-use modsecurity_debug::{DebugSink, ms_dbg};
+use modsecurity_log::{DebugSink, ms_dbg};
 
 mod content_disposition;
 mod content_type;
@@ -943,7 +943,7 @@ impl<'b> Parser<'b> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use modsecurity_debug::DebugSink;
+    use modsecurity_log::DebugSink;
 
     /// A context that keeps the values of `FILES_COMBINED_SIZE`.
     #[derive(Default)]

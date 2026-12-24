@@ -70,8 +70,8 @@ rand = "0.9"
 # Local time and strftime-style formatting (audit log timestamps and
 # directories, TIME* variables); replaces libc localtime_r/strftime.
 jiff = "0.2"
-# The debug log interface (DebugSink, ms_dbg).
-modsecurity-debug = { path = "../modsecurity-debug" }
+# The debug log, and the files of the logs.
+modsecurity-log = { path = "../modsecurity-log", features = ["file"] }
 # The persistent collections and their backends.
 modsecurity-collections = { path = "../modsecurity-collections" }
 # The variables a transaction holds (REQUEST_METHOD, ARGS, TX, ...).
@@ -116,9 +116,8 @@ hmac = "0.13"
 base64 = "0.23"
 
 [target.'cfg(unix)'.dependencies]
-# The system calls std does not have: uname (the name of the machine), and
-# the locks between processes on a log file (fcntl).
-rustix = { version = "1.1.6", features = ["system", "fs", "process"] }
+# The name of the machine (uname), which std does not have.
+rustix = { version = "1.1.6", features = ["system"] }
 # The network interfaces (getifaddrs, for the id of the server), which
 # rustix does not have.
 nix = { version = "0.31.3", default-features = false, features = ["net"] }
@@ -130,6 +129,10 @@ modsecurity-native = { path = "../modsecurity-native", default-features = false,
 serde_json = "1"
 # The benchmarks (`benches/`).
 criterion = "0.8"
+
+[target.'cfg(unix)'.dev-dependencies]
+# The umask, for the permissions of the files of the audit log.
+rustix = { version = "1.1.6", features = ["fs", "process"] }
 
 [[bench]]
 name = "request_body"

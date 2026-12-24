@@ -1,6 +1,6 @@
 //! A rule message as an entry of `messages` in the JSON audit log.
 
-use crate::utils::json_writer::JsonGen;
+use modsecurity_codec::json_writer::JsonWriter;
 
 use super::{REFERENCE_KEPT, RuleMessage};
 use crate::transaction::Transaction;
@@ -10,7 +10,7 @@ impl RuleMessage<'_> {
     /// Writes the message of `t` as a JSON object: `message` and
     /// `details`, the values the `sanitize*` actions hide hidden, and with
     /// `mask` (part H encrypted) the request data masked.
-    pub(crate) fn write_json(&self, t: &Transaction<'_>, g: &mut JsonGen, mask: bool) {
+    pub(crate) fn write_json(&self, t: &Transaction<'_>, g: &mut JsonWriter, mask: bool) {
         // What the message kept of the reference: the text logs show less.
         let shown = self.shown(t, mask, REFERENCE_KEPT);
         g.map_open();

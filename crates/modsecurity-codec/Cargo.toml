@@ -17,6 +17,8 @@ base64 = "0.23"
 memchr = "2"
 
 [dev-dependencies]
+# What the JSON writer writes is read back (as in the other crates).
+serde_json = "1"
 # Seeded generated inputs for the tests (as in the other crates).
 rand = "0.9"
 # C's strtol and strerror, which `cnum` and `errno` are compared with.

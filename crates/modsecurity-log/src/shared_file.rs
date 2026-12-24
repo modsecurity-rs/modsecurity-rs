@@ -1,4 +1,4 @@
-//! Append-mode files shared by the debug and audit logs.
+//! Log files that are appended to by threads and processes.
 //!
 //! A [`SharedFile`] is opened by path; the logs of this process that open
 //! the same path share it (one descriptor, one mutex), and it is closed when
@@ -17,8 +17,64 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
-use crate::utils::os::{FileLock, is_file_at};
-use crate::utils::system::io_reason;
+use modsecurity_codec::errno::io_reason;
+
+use system::{FileLock, is_file_at};
+
+/// What `std` does not have for every system.
+#[cfg(unix)]
+mod system {
+    use std::fs::File;
+    use std::os::unix::fs::MetadataExt;
+
+    use rustix::fs::{FlockOperation, fcntl_lock};
+    use rustix::io::retry_on_intr;
+
+    /// Whether `name` is still the path of `file`.
+    pub fn is_file_at(file: &File, name: &str) -> bool {
+        match (file.metadata(), std::fs::metadata(name)) {
+            (Ok(open), Ok(at_path)) => open.dev() == at_path.dev() && open.ino() == at_path.ino(),
+            _ => false,
+        }
+    }
+
+    /// An exclusive `fcntl` lock on a whole file, released on drop. A wait
+    /// that a signal interrupts is started again; other errors are ignored
+    /// (the record is written without the lock).
+    pub struct FileLock<'f>(&'f File);
+
+    impl<'f> FileLock<'f> {
+        pub fn exclusive(file: &'f File) -> Self {
+            let _ = retry_on_intr(|| fcntl_lock(file, FlockOperation::LockExclusive));
+            FileLock(file)
+        }
+    }
+
+    impl Drop for FileLock<'_> {
+        fn drop(&mut self) {
+            let _ = fcntl_lock(self.0, FlockOperation::Unlock);
+        }
+    }
+}
+
+/// A system that is not Unix (WebAssembly): one process, and nothing
+/// renames a log file.
+#[cfg(not(unix))]
+mod system {
+    use std::fs::File;
+
+    pub fn is_file_at(_file: &File, _name: &str) -> bool {
+        true
+    }
+
+    pub struct FileLock;
+
+    impl FileLock {
+        pub fn exclusive(_file: &File) -> Self {
+            FileLock
+        }
+    }
+}
 
 /// A file open for appending, shared by the handles to it.
 #[derive(Debug)]
@@ -73,9 +129,8 @@ impl SharedFile {
         ret
     }
 
-    /// Whether the process has `name` open (for the tests).
-    #[cfg(test)]
-    pub(crate) fn is_open(name: &str) -> bool {
+    /// Whether the process has `name` open.
+    pub fn is_open(name: &str) -> bool {
         registry().get(name).is_some_and(|w| w.strong_count() > 0)
     }
 }

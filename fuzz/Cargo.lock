@@ -763,7 +763,7 @@ dependencies = [
  "modsecurity-body",
  "modsecurity-codec",
  "modsecurity-collections",
- "modsecurity-debug",
+ "modsecurity-log",
  "modsecurity-native",
  "modsecurity-openapi",
  "modsecurity-operators",
@@ -782,7 +782,7 @@ name = "modsecurity-body"
 version = "3.0.19"
 dependencies = [
  "modsecurity-codec",
- "modsecurity-debug",
+ "modsecurity-log",
  "modsecurity-native",
  "tempfile",
 ]
@@ -800,10 +800,6 @@ name = "modsecurity-collections"
 version = "3.0.19"
 
 [[package]]
-name = "modsecurity-debug"
-version = "3.0.19"
-
-[[package]]
 name = "modsecurity-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -814,6 +810,14 @@ dependencies = [
  "modsecurity",
  "modsecurity-seclang",
  "modsecurity-transformations",
+]
+
+[[package]]
+name = "modsecurity-log"
+version = "3.0.19"
+dependencies = [
+ "modsecurity-codec",
+ "rustix",
 ]
 
 [[package]]
@@ -850,7 +854,7 @@ dependencies = [
  "libinjection",
  "memchr",
  "modsecurity-codec",
- "modsecurity-debug",
+ "modsecurity-log",
  "modsecurity-native",
  "prefix-trie",
 ]

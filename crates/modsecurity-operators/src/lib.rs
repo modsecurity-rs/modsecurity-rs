@@ -17,8 +17,8 @@
 
 use std::borrow::Cow;
 
-pub use modsecurity_debug::DebugSink;
-pub(crate) use modsecurity_debug::ms_dbg;
+pub use modsecurity_log::DebugSink;
+pub(crate) use modsecurity_log::ms_dbg;
 
 mod candidates;
 mod compare;

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use modsecurity_debug::DebugSink;
+use modsecurity_log::DebugSink;
 use modsecurity_native::{libxml2::Document, regex::MatchError};
 use modsecurity_operators::{
     Context, DetectSQLi, DetectXSS, IpMatch, Number, Operator, Param, Pm, Rx, Text, TextMatch, ValidateByteRange,

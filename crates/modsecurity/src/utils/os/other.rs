@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{DirBuilder, OpenOptions};
 
 /// There is no shell: the words are one name.
 pub fn word_expansion(words: &str) -> Vec<String> {
@@ -24,20 +24,6 @@ pub fn dir_builder(_mode: u32) -> DirBuilder {
 
 pub fn open_options(_mode: u32) -> OpenOptions {
     OpenOptions::new()
-}
-
-/// Nothing renames a log file here.
-pub fn is_file_at(_file: &File, _name: &str) -> bool {
-    true
-}
-
-/// No other process writes to a file.
-pub struct FileLock;
-
-impl FileLock {
-    pub fn exclusive(_file: &File) -> Self {
-        FileLock
-    }
 }
 
 pub fn machine_name() -> String {

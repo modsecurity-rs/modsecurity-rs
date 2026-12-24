@@ -1,6 +1,6 @@
 //! The processor of a build without the `libxml2` feature.
 
-use modsecurity_debug::ms_dbg;
+use modsecurity_log::ms_dbg;
 use modsecurity_native::libxml2::Document;
 
 use super::{Context, Settings};

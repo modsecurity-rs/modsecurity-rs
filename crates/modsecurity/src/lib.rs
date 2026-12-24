@@ -36,9 +36,8 @@
 // The calls into C libraries are in the `modsecurity-native` crate.
 #![forbid(unsafe_code)]
 
-pub(crate) use modsecurity_debug::{DebugSink, ms_dbg};
+pub(crate) use modsecurity_log::{DebugSink, ms_dbg};
 
-pub use crate::debug_log::DebugLog;
 pub use crate::instance::{
     MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_VERSION, ModSecLogCb, ModSecurity,
     ServerLogEntry, ServerLogFormat,
@@ -47,13 +46,13 @@ pub use crate::intervention::Intervention;
 pub use crate::rule::message::RuleMessage;
 pub use crate::rules_set::{LoadError, Rules, RulesBuilder};
 pub use crate::transaction::Transaction;
+pub use modsecurity_log::DebugLog;
 
 pub(crate) mod actions;
 pub(crate) mod audit_log;
 pub mod challenge;
 /// The collections (the `modsecurity-collections` crate).
 pub(crate) use modsecurity_collections as collection;
-pub(crate) mod debug_log;
 #[cfg(test)]
 mod engine_tests;
 pub(crate) mod eval;

@@ -12,7 +12,7 @@ libxml2 = ["modsecurity-native/libxml2"]
 
 [dependencies]
 # The debug log interface (DebugSink, ms_dbg).
-modsecurity-debug = { path = "../modsecurity-debug" }
+modsecurity-log = { path = "../modsecurity-log" }
 # libxml2 (the XML processor).
 modsecurity-native = { path = "../modsecurity-native", default-features = false }
 # URL decoding (multipart `filename*`), the byte helpers, C's byte classes

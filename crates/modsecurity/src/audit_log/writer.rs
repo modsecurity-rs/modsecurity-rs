@@ -9,8 +9,8 @@ use crate::audit_log::{AuditLog, AuditLogType, Parts, format};
 use crate::transaction::Transaction;
 use crate::utils::https_client::{HttpsAgent, Request};
 use crate::utils::os;
-use crate::utils::shared_files::SharedFile;
 use crate::utils::system::{create_dir, io_reason, strftime_local};
+use modsecurity_log::SharedFile;
 
 /// How long the post of an entry may take. The entry is sent by the
 /// thread that served the request (the logging phase), which waits for

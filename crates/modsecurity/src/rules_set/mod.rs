@@ -8,12 +8,12 @@ pub mod phases;
 pub mod plan;
 pub mod properties;
 
-use crate::debug_log::{DebugLog, Logger};
 use crate::parser::driver::{Driver, Res, download_rules};
 use crate::rules_set::files::Files;
 use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::Plan;
 use crate::rules_set::properties::RulesSetProperties;
+use modsecurity_log::{DebugLog, Logger};
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;

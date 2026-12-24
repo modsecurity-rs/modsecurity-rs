@@ -1641,7 +1641,7 @@ dependencies = [
  "modsecurity-body",
  "modsecurity-codec",
  "modsecurity-collections",
- "modsecurity-debug",
+ "modsecurity-log",
  "modsecurity-native",
  "modsecurity-openapi",
  "modsecurity-operators",
@@ -1676,7 +1676,7 @@ version = "3.0.19"
 dependencies = [
  "criterion",
  "modsecurity-codec",
- "modsecurity-debug",
+ "modsecurity-log",
  "modsecurity-native",
  "tempfile",
 ]
@@ -1697,6 +1697,7 @@ dependencies = [
  "memchr",
  "modsecurity-native",
  "rand 0.9.5",
+ "serde_json",
 ]
 
 [[package]]
@@ -1708,8 +1709,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "modsecurity-debug"
+name = "modsecurity-log"
 version = "3.0.19"
+dependencies = [
+ "modsecurity-codec",
+ "rustix",
+]
 
 [[package]]
 name = "modsecurity-native"
@@ -1763,7 +1768,7 @@ dependencies = [
  "maxminddb",
  "memchr",
  "modsecurity-codec",
- "modsecurity-debug",
+ "modsecurity-log",
  "modsecurity-native",
  "prefix-trie",
  "rand 0.9.5",

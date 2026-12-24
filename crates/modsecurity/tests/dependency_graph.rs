@@ -1,7 +1,7 @@
 //! The dependencies between the crates of the workspace, as `cargo
 //! metadata` gives them, are the ones below. The graph is part of the
-//! design: the crates at the bottom (`native`, `codec`, `debug`) depend on
-//! no other crate of the workspace, the crates that hold rule logic do not
+//! design: the crates at the bottom (`native`, `codec`, `log`) depend on
+//! no other crate of the workspace (but `log`, for its files, on `codec`), the crates that hold rule logic do not
 //! see the engine, the connectors and the C API depend on the engine only
 //! (and the nginx modules on what they share), and the fingerprint module
 //! does not see the engine. A change to it is a change to this table, made
@@ -19,14 +19,14 @@ use modsecurity_body::json::value::{JsonValue, parse_tree};
 const GRAPH: &[(&str, &[&str])] = &[
     ("modsecurity-native", &[]),
     ("modsecurity-codec", &[]),
-    ("modsecurity-debug", &[]),
+    ("modsecurity-log", &["modsecurity-codec"]),
     ("modsecurity-seclang", &[]),
     ("modsecurity-openapi", &[]),
     ("libinjection", &[]),
     ("client-fingerprint", &[]),
     ("modsecurity-transformations", &["modsecurity-codec"]),
-    ("modsecurity-operators", &["libinjection", "modsecurity-codec", "modsecurity-native", "modsecurity-debug"]),
-    ("modsecurity-body", &["modsecurity-codec", "modsecurity-native", "modsecurity-debug"]),
+    ("modsecurity-operators", &["libinjection", "modsecurity-codec", "modsecurity-native", "modsecurity-log"]),
+    ("modsecurity-body", &["modsecurity-codec", "modsecurity-native", "modsecurity-log"]),
     ("modsecurity-collections", &["modsecurity-native"]),
     ("modsecurity-variables", &["modsecurity-codec", "modsecurity-native"]),
     (
@@ -40,7 +40,7 @@ const GRAPH: &[(&str, &[&str])] = &[
             "modsecurity-operators",
             "modsecurity-seclang",
             "modsecurity-transformations",
-            "modsecurity-debug",
+            "modsecurity-log",
             "modsecurity-variables",
         ],
     ),

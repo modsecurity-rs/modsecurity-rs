@@ -1,12 +1,27 @@
-//! The debug log as the code that writes to it sees it: [`DebugSink`], and
-//! the [`ms_dbg`] macro that formats a message only when its level is
-//! logged.
+//! Logs: a debug log with levels, and the files logs are written to.
+//!
+//! - [`DebugSink`]: the debug log as the code that writes to it sees it,
+//!   and the [`ms_dbg`] macro, which formats a message only when its level
+//!   is logged;
+//! - `Logger` (feature `file`): a debug log, which writes to a file or to a
+//!   `DebugLog` of the program;
+//! - `SharedFile` (feature `file`): a file that threads and processes
+//!   append whole records to, and that follows a rotation.
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "file")]
+mod debug_log;
+#[cfg(feature = "file")]
+mod shared_file;
+
+#[cfg(feature = "file")]
+pub use debug_log::{DebugLog, Logger};
+#[cfg(feature = "file")]
+pub use shared_file::SharedFile;
+
 /// Something that takes debug log messages: a transaction, or one of the
-/// contexts that stand for it (of an operator, an action, a body
-/// processor).
+/// contexts that stand for it.
 pub trait DebugSink {
     /// Whether the debug log takes messages of `level`.
     fn debug_enabled(&self, level: u8) -> bool;

@@ -1,25 +1,20 @@
 //! Helpers shared by the unit tests of the crate: a debug log kept in
 //! memory, rule sets that write to one, and variables built in code.
 
-use crate::debug_log::Logger;
 use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
 use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 use crate::variables::variable::Variable;
 use crate::variables::{Selector, VariableName, new_variable};
+use modsecurity_log::{DebugLog, Logger};
 use std::sync::{Arc, Mutex};
 
-/// The messages of a debug log kept in memory, with their levels
-/// (`Logger::captured`).
+/// The messages of a debug log kept in memory, with their levels.
 #[derive(Debug, Default, Clone)]
 pub struct Captured(Arc<Mutex<Vec<(u8, String)>>>);
 
 impl Captured {
-    pub fn push(&self, level: u8, message: &str) {
-        self.0.lock().unwrap().push((level, message.to_string()));
-    }
-
     /// The messages so far.
     pub fn messages(&self) -> Vec<String> {
         self.0.lock().unwrap().iter().map(|(_, m)| m.clone()).collect()
@@ -31,18 +26,27 @@ impl Captured {
     }
 }
 
+impl DebugLog for Captured {
+    fn write(&self, level: u8, _id: &str, _uri: &str, message: &str) {
+        self.0.lock().unwrap().push((level, message.to_string()));
+    }
+}
+
 /// A configuration whose debug log (level 9) is kept in memory, and the
 /// messages of that log.
 pub fn rules_with_log() -> (RulesBuilder, Captured) {
     let captured = Captured::default();
     let mut rules = RulesBuilder::new();
-    rules.properties.debug_log = Logger::captured(captured.clone());
+    let mut log = Logger::custom(Box::new(captured.clone()));
+    log.set_level(9);
+    rules.properties.debug_log = log;
+    rules.properties.captured_log = Some(captured.clone());
     (rules, captured)
 }
 
 /// The messages so far of the log of `rules` ([`rules_with_log`]).
 pub fn log(rules: &Rules) -> Vec<String> {
-    rules.properties.debug_log.captured_lines().expect("a captured log").messages()
+    rules.properties.captured_log.as_ref().expect("a captured log").messages()
 }
 
 pub fn rules() -> RulesBuilder {

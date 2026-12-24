@@ -34,7 +34,7 @@ every crate that needed one helper got all of it.
 **A stage's crate does not know the other stages; the engine binds them.**
 The crates of the stages (the language, the body processors, the
 variables, the collections, the operators, the transformations) depend
-only on the crates of common utilities (`native`, `codec`, `debug`; the
+only on the crates of common utilities (`native`, `codec`, `log`; the
 operators on `libinjection` too). What connects two stages (which
 variable a SecLang name is, which operator, which setting a body
 processor gets) is the engine's, which depends on all of them.
@@ -83,7 +83,8 @@ not public.
 **WebAssembly is one target, `wasm32-wasip1`, and what is not Unix is in one
 place.** `crates/modsecurity/src/utils/os` has the calls `std` does not have
 for every system, once for Unix and once for the others, with the same
-functions. Outside it only the mode of an uploaded file, `@rbl` (not there
+functions. Outside it only the lock of a log file (`modsecurity-log`), the
+mode of an uploaded file, `@rbl` (not there
 without DNS) and `wordexp` ask which system it is. WASI has
 the clock and the random numbers that `wasm32-unknown-unknown` has not, a
 proxy that loads plugins has them, and a browser can be given them with a
@@ -275,6 +276,16 @@ crates both named (the values of variables, settings of the parser, the
 debug log), so it tied together crates that had nothing else in common.
 A type belongs to the crate of its stage; when two stages name the same
 thing, each has its own and the engine converts.
+
+**No crate for "utils" either: a helper is in the crate of what it does.**
+The debug log and the shared log files are `modsecurity-log`, the JSON
+writer is `modsecurity-codec`. What only the engine needs (finding rule
+files, local time, the server id, running a program) stays in its
+`src/utils`. The files of `modsecurity-log` are behind a feature, `file`:
+a crate that only writes messages (`modsecurity-operators`,
+`modsecurity-body`) depends on a trait and a macro, and brings nothing
+else to a program that uses it alone. A build of the workspace turns the
+feature on for all, so CI also tests the crate without it.
 
 **An exclusion is applied in one place.** `!ARGS:id` is honoured by
 `Target::evaluate`, on the values the variable gave, whether the rule, a

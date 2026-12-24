@@ -14,11 +14,11 @@ it, `CLAUDE.md`.
 | `modsecurity-seclang` | `crates/modsecurity-seclang` | The SecLang language: a pest grammar, the directives, variables, operators and actions there are, and the values they take. Reads a configuration, in SecLang or in JSON, into typed statements. Knows nothing of the engine. |
 | `modsecurity-operators` | `crates/modsecurity-operators` | The operators that only match (`@rx`, `@pm`, `@ipMatch`, `@detectSQLi`, ...), each a type with a constructor, written against a small `Context` trait. The engine builds the one a rule names (`src/operators/operator.rs`). |
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes: the variants of `Transformation`. The engine finds the one a rule names (`src/actions/transformation.rs`). |
-| `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the variables, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`), the kinds of bytes a value has (`classes`) and C's number parsing (`cnum`). |
+| `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the variables, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`), the kinds of bytes a value has (`classes`) C's number parsing (`cnum`) and the JSON writer of the logs (`json_writer`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
 | `modsecurity-collections` | `crates/modsecurity-collections` | The storage of a persistent collection (`IP`, `SESSION`, ...), with an in-memory, an LMDB and a redb backend, and a transaction's `Record` in it. It knows keys and values. Which collections there are is the language's (`values::Persistent`); the engine has one storage for each, and makes the variables rules see of them (`src/variables/persistent.rs`). |
 | `modsecurity-variables` | `crates/modsecurity-variables` | Variables that rules can match, for any program that has some: one value (`SingleVariable`), values under keys (`MultiVariable`), variables set by name (`NamedVariables`), what they resolve to (`VariableValue`, with its name and its `VariableOrigin`s) and which values are meant (`Selector`). It does not know which variables there are: the engine names them (`src/variables/table.rs`). |
-| `modsecurity-debug` | `crates/modsecurity-debug` | The debug log as the crates write to it: the `DebugSink` trait and `ms_dbg!`. |
+| `modsecurity-log` | `crates/modsecurity-log` | The debug log as the crates write to it: the `DebugSink` trait and `ms_dbg!`, without any dependency. With the feature `file`, which the engine turns on, also the log itself (`Logger`) and the files of the logs (`SharedFile`: whole records from threads and processes, and it follows a rotation). |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2 (or, without the feature `pcre2`, the Rust crate fancy-regex), libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
 | `modsecurity-nginx` | `connectors/nginx` | The nginx module. It uses the engine's Rust API directly, not the C API. |
@@ -29,8 +29,9 @@ it, `CLAUDE.md`.
 | `nginx-fingerprint` | `connectors/nginx-fingerprint` | An nginx module that gives the fingerprints of `client-fingerprint` as nginx variables, without patches to nginx or OpenSSL. It does not use the engine. |
 | example | `examples/axum` | An axum server behind the tower middleware. |
 
-Dependencies point one way. `native`, `codec` and `debug` are at the
-bottom, on nothing, and so are `openapi`, `libinjection` and
+Dependencies point one way. `native`, `codec` and `log` are at the
+bottom, on nothing (but `log` with its feature `file`, which is on
+`codec`), and so are `openapi`, `libinjection` and
 `client-fingerprint`. The crates of the stages use those only:
 `transformations` is on `codec`; `variables` and `collections` on
 `native`; `body` on the first three; `operators` on the first three and
@@ -317,7 +318,7 @@ phase, and `pass` clears it.
   receives the ones that do not interrupt. `text.rs` and `json.rs` render
   a message for the logs.
 - **The audit log** (`src/audit_log/`): see below.
-- **The debug log** (`src/debug_log.rs`): what `ms_dbg!` writes, by level.
+- **The debug log** (`Logger` of `modsecurity-log`): what `ms_dbg!` writes, by level.
 
 ### The audit log
 

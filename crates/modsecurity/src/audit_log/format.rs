@@ -5,10 +5,10 @@
 use crate::audit_log::{AuditLogFormat, Parts};
 use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
-use crate::utils::json_writer::JsonGen;
 use crate::utils::system::{iso8601_utc, strftime_local};
 use crate::variables::VariableValue;
 use modsecurity_codec::chars::to_hex_if_needed;
+use modsecurity_codec::json_writer::JsonWriter;
 
 /// The length of the boundary of an entry.
 const BOUNDARY_LENGTH: usize = 8;
@@ -230,7 +230,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
 /// under the name as it was first written. `Set-Cookie` is the header
 /// that cannot be combined so: when it occurs more than once its value is
 /// an array of the values.
-fn json_headers(g: &mut JsonGen, headers: Vec<(Vec<u8>, Vec<u8>)>) {
+fn json_headers(g: &mut JsonWriter, headers: Vec<(Vec<u8>, Vec<u8>)>) {
     let mut by_name: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::with_capacity(headers.len());
     for (name, value) in headers {
         match by_name.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(&name)) {
@@ -297,7 +297,7 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
 /// (`transaction.encrypted`).
 fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Option<&[u8]>) -> Vec<u8> {
     let server_id = crate::utils::server_id::server_id();
-    let mut g = JsonGen::default();
+    let mut g = JsonWriter::default();
     let shown = |part: Parts| parts.contains(part) && !hidden.contains(part);
 
     g.map_open();

@@ -1,7 +1,7 @@
 //! The Content-Disposition header of a part: `form-data; name="a";
 //! filename="b"; filename*=UTF-8'en'c`.
 
-use modsecurity_debug::ms_dbg;
+use modsecurity_log::ms_dbg;
 
 use super::part::{Located, Part};
 use super::{Context, Entries, Parser, is_blank};

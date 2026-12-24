@@ -1,18 +1,17 @@
-//! A compact JSON writer, like the yajl generator with ModSecurity's
-//! options (compact output, `/` not escaped), producing byte strings: the
-//! JSON of the audit log and of the rule messages. Unlike yajl with those
-//! options, what it writes is UTF-8: a byte that is not of a UTF-8
-//! character is written `\xHH`.
+//! A JSON writer for byte strings: compact, `/` is not escaped, and what
+//! it writes is always UTF-8, since a byte that is not of a UTF-8 character
+//! is written as the text `\xHH`.
 
-/// A compact JSON writer, like `yajl_gen` with ModSecurity's options.
+/// JSON being written: values one after the other, in the containers that
+/// are open.
 #[derive(Debug, Default)]
-pub struct JsonGen {
+pub struct JsonWriter {
     buf: Vec<u8>,
     /// Per open container: (is_map, number of items written).
     stack: Vec<(bool, usize)>,
 }
 
-impl JsonGen {
+impl JsonWriter {
     fn before_value(&mut self) {
         if let Some((is_map, n)) = self.stack.last_mut() {
             if *is_map {
@@ -95,21 +94,14 @@ impl JsonGen {
         self.integer(value);
     }
 
-    /// The JSON written so far.
-    #[cfg(test)]
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.buf
-    }
-
+    /// The JSON.
     pub fn into_buf(self) -> Vec<u8> {
         self.buf
     }
 }
 
-/// yajl's string escaping (`yajl_string_encode` without solidus escaping),
-/// for what is UTF-8 in `s`. A byte that is not of a UTF-8 character is
-/// written as the text `\xHH` (yajl writes it as it is: the output was
-/// then not JSON, which is UTF-8).
+/// Escapes `s` as the content of a string. A byte that is not of a UTF-8
+/// character is written as the text `\xHH`: JSON is UTF-8.
 fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
     for chunk in s.utf8_chunks() {
         for &c in chunk.valid().as_bytes() {
@@ -123,14 +115,14 @@ fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
                 b'\t' => out.extend_from_slice(b"\\t"),
                 c if c < 0x20 => {
                     out.extend_from_slice(b"\\u00");
-                    out.extend_from_slice(&modsecurity_codec::hex::upper(c));
+                    out.extend_from_slice(&crate::hex::upper(c));
                 }
                 c => out.push(c),
             }
         }
         for &c in chunk.invalid() {
             out.extend_from_slice(b"\\\\x");
-            out.extend_from_slice(&modsecurity_codec::hex::lower(c));
+            out.extend_from_slice(&crate::hex::lower(c));
         }
     }
 }
@@ -139,15 +131,13 @@ fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
 mod tests {
     use super::*;
 
-    use modsecurity_body::json::value::parse_tree;
-
     /// A string is written as UTF-8: its characters as they are, the bytes
     /// that are not of one as `\xHH`.
     #[test]
-    fn gen_writes_utf8() {
-        let mut g = JsonGen::default();
+    fn writes_utf8() {
+        let mut g = JsonWriter::default();
         g.string("caf\u{e9} \u{5e9} \u{1f600}".as_bytes());
-        assert_eq!(g.as_bytes(), "\"caf\u{e9} \u{5e9} \u{1f600}\"".as_bytes());
+        assert_eq!(g.into_buf(), "\"caf\u{e9} \u{5e9} \u{1f600}\"".as_bytes());
         // A byte alone, a character cut short, an overlong form, a surrogate.
         for (bytes, written) in [
             (&b"a\xffb"[..], r#""a\\xffb""#),
@@ -157,16 +147,17 @@ mod tests {
             (b"\xed\xa0\x80", r#""\\xed\\xa0\\x80""#),
             (b"\xc3\xa9\x80\n", "\"\u{e9}\\\\x80\\n\""),
         ] {
-            let mut g = JsonGen::default();
+            let mut g = JsonWriter::default();
             g.string(bytes);
-            assert_eq!(std::str::from_utf8(g.as_bytes()), Ok(written));
-            assert!(parse_tree(g.as_bytes()).is_ok());
+            let json = g.into_buf();
+            assert_eq!(std::str::from_utf8(&json), Ok(written));
+            assert!(serde_json::from_slice::<String>(&json).is_ok());
         }
     }
 
     #[test]
-    fn gen_compact() {
-        let mut g = JsonGen::default();
+    fn writes_compact_json() {
+        let mut g = JsonWriter::default();
         g.map_open();
         g.add("a", b"x\"y\n");
         g.add_num("n", 5);
@@ -176,6 +167,6 @@ mod tests {
         g.bool(true);
         g.array_close();
         g.map_close();
-        assert_eq!(g.as_bytes(), br#"{"a":"x\"y\n","n":5,"arr":["1",true]}"#);
+        assert_eq!(g.into_buf(), br#"{"a":"x\"y\n","n":5,"arr":["1",true]}"#);
     }
 }

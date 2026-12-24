@@ -248,6 +248,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   `SecParseXmlIntoArgs` is `modsecurity_seclang::values::XmlIntoArgs`, and
   `modsecurity_body::xml::Settings` has `arguments` and `document` in
   place of `into_args`.
+- 2026-12-25: `modsecurity-debug` is `modsecurity-log`. With its feature
+  `file` it also has `Logger`, `DebugLog` (still `modsecurity::DebugLog`)
+  and `SharedFile`, which were the engine's. `JsonWriter` (was `JsonGen`)
+  is in `modsecurity_codec::json_writer`.
 - 2026-12-25: `Classes` is `modsecurity_codec::classes::Classes` (still
   re-exported by `modsecurity-transformations`), with its kinds public;
   `bits` and `from_bits` are gone. `VariableValue::classes` is in place of

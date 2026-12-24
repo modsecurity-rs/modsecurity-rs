@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 use super::Cipher;
 use crate::audit_log::Parts;
-use crate::utils::json_writer::JsonGen;
+use modsecurity_codec::json_writer::JsonWriter;
 
 /// The HPKE info string: what the keys are used for, and the version of
 /// the format.
@@ -233,7 +233,7 @@ pub(crate) fn sealed_entry(
 ) -> Result<Vec<u8>, String> {
     let letters = parts.letters();
     let sealed = seal(key, cipher, entry, &entry_aad(unique_id, &letters))?;
-    let mut g = JsonGen::default();
+    let mut g = JsonWriter::default();
     g.map_open();
     g.add_num("version", VERSION);
     g.add("key", key.id.as_bytes());

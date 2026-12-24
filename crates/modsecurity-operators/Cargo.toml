@@ -26,7 +26,7 @@ maxmind = ["dep:maxminddb"]
 
 [dependencies]
 # The debug log interface (DebugSink, ms_dbg).
-modsecurity-debug = { path = "../modsecurity-debug" }
+modsecurity-log = { path = "../modsecurity-log" }
 # PCRE2 (@rx, @verifyCC, ...).
 modsecurity-native = { path = "../modsecurity-native", default-features = false }
 # The hexadecimal digits of a @pm phrase (`|41|`).

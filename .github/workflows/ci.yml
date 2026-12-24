@@ -59,6 +59,12 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-${{ matrix.features }}-
       - run: cargo clippy --all-targets ${{ matrix.features }} -- -D warnings
       - run: cargo test ${{ matrix.features }}
+      # The engine turns the feature `file` of the crate on for the whole
+      # workspace: without it only when tested alone.
+      - if: matrix.features == ''
+        run: |
+          cargo clippy -p modsecurity-log --all-targets -- -D warnings
+          cargo test -p modsecurity-log
 
   # The members outside default-members, and the fuzz targets (their own
   # workspace): built and linted; the test of the axum example is run (it

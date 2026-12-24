@@ -2,14 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-
-use rustix::fs::{FlockOperation, fcntl_lock};
-use rustix::io::retry_on_intr;
 
 pub use modsecurity_native::posix::word_expansion;
 
@@ -35,32 +32,6 @@ pub fn open_options(mode: u32) -> OpenOptions {
     let mut options = OpenOptions::new();
     options.mode(mode);
     options
-}
-
-/// Whether `name` is still the path of `file`.
-pub fn is_file_at(file: &File, name: &str) -> bool {
-    match (file.metadata(), std::fs::metadata(name)) {
-        (Ok(open), Ok(at_path)) => open.dev() == at_path.dev() && open.ino() == at_path.ino(),
-        _ => false,
-    }
-}
-
-/// An exclusive `fcntl` lock on a whole file, released on drop. A wait
-/// that a signal interrupts is started again; other errors are ignored
-/// (the record is written without the lock).
-pub struct FileLock<'f>(&'f File);
-
-impl<'f> FileLock<'f> {
-    pub fn exclusive(file: &'f File) -> Self {
-        let _ = retry_on_intr(|| fcntl_lock(file, FlockOperation::LockExclusive));
-        FileLock(file)
-    }
-}
-
-impl Drop for FileLock<'_> {
-    fn drop(&mut self) {
-        let _ = fcntl_lock(self.0, FlockOperation::Unlock);
-    }
 }
 
 /// The machine name: the `uname` node name.
