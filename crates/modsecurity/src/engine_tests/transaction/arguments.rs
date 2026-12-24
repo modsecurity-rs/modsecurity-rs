@@ -5,8 +5,9 @@ use crate::test_support::rules as new_rules;
 use crate::transaction::Transaction;
 
 /// The variables of the request line, and what a second URI without a
-/// query string does: QUERY_STRING keeps the first one, whose arguments
-/// are added again.
+/// query string does: QUERY_STRING keeps the first one, and no argument
+/// is added. (Its arguments used to be added again, a second time, as in
+/// C++.)
 #[test]
 fn request_line_variables_and_a_second_uri() {
     let ms = ModSecurity::new();
@@ -26,5 +27,6 @@ fn request_line_variables_and_a_second_uri() {
     t.process_uri(b"/other", b"GET", b"1.1");
     assert_eq!(t.vars.query_string.value(), b"a=1&b=%32");
     assert_eq!(t.vars.request_uri.value(), b"/other");
-    assert_eq!(t.vars.args_get.len(), 4);
+    assert_eq!(t.vars.args_get.len(), 2);
+    assert_eq!(t.vars.args.len(), 2);
 }

@@ -1983,6 +1983,15 @@ code keeps it.
 
 ### The engine, the C API and the Rust API
 
+- **A second URI without a query string.** *C++:* when a transaction
+  is given a URI again (`msc_process_uri` called twice) and the new one
+  has no query string, the arguments of the `QUERY_STRING` the first one
+  set are added again, so `ARGS` has each of them twice. *Here:* only a
+  query string of the URI given adds arguments. `QUERY_STRING` still
+  keeps the first one. *Why:* the arguments were already there; the
+  copies came from how the C++ code read the query string, and doubled
+  `ARGS_COMBINED_SIZE` and the count against `SecArgumentsLimit`.
+  Regression test: `engine_tests::transaction::arguments::request_line_variables_and_a_second_uri`.
 - **C++ undefined behaviour / crashes** were given defined behaviour instead
   of being reproduced: reads past buffers in the scanner, `unique_id` and the
   LMDB prefix compare; operators called without a transaction; a leaked XML

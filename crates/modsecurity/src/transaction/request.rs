@@ -89,14 +89,11 @@ impl Transaction<'_> {
         self.vars.request_uri.set_with_len(&decoded, at, sent.len());
 
         if let Some(query) = sent.get(path_len + 1..) {
-            self.vars.query_string.set(query, at + path_len + 1);
-        }
-        // Without a query string, QUERY_STRING keeps what an earlier URI of
-        // the transaction set, and its arguments are added again.
-        let query = self.vars.query_string.value().to_vec();
-        if !query.is_empty() {
-            let query_at = self.vars.query_string.offset();
-            self.http.query_refused_at = self.extract_arguments(ArgumentOrigin::Get, &query, query_at);
+            let query_at = at + path_len + 1;
+            self.vars.query_string.set(query, query_at);
+            if !query.is_empty() {
+                self.http.query_refused_at = self.extract_arguments(ArgumentOrigin::Get, query, query_at);
+            }
         }
 
         self.vars.offset += 1;
