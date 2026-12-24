@@ -163,6 +163,35 @@ logged with it (`o<offset>,<len>`), and the audit log hides a value of a
 arguments of an XML body, whose places libxml2 does not give, are found
 by their value.
 
+### Variables
+
+A variable is what a rule target names. `Variable::evaluate`
+(`src/variables/variable.rs`) appends its values to a list, each a
+`VariableValue`: a key, a value and its origins. There are four kinds:
+
+- **Stored:** what the steps above fill, and nothing changes after: one
+  field each of `TransactionVariables` (the `modsecurity-variables` crate,
+  declared once in `table.rs`). A `SingleVariable` has one value
+  (`REQUEST_METHOD`); a `MultiVariable` has values under keys, in the
+  order of the request (`ARGS`, `REQUEST_HEADERS`). `ARGS_NAMES`,
+  `ARGS_GET_NAMES` and `ARGS_POST_NAMES` are the keys of `ARGS`, `ARGS_GET`
+  and `ARGS_POST`, each with the origin of the name.
+- **Collections:** `TX` and the persistent ones (`IP`, `SESSION`, ...),
+  which `setvar` writes (the `modsecurity-collections` crate).
+- **Matches:** `MATCHED_VAR` and the three like it. Each match of the rule
+  being evaluated is recorded; the variables are built when they are
+  read, and forgotten after the rule (`modsecurity-variables`,
+  `matches.rs`).
+- **Computed when read:** `TIME*`, `DURATION`, `REMOTE_USER`, ...
+  (`computed.rs`), `ENV` (`env.rs`), `RULE` (`rule.rs`) and `XML`, an
+  XPath on the parsed document (`xml.rs`), all in `src/variables/`.
+
+A target takes all the values of a variable, the ones under a key
+(`ARGS:id`, the most recent first) or the ones whose key a regular
+expression matches (`ARGS:/^id/`), without the keys it excludes
+(`!ARGS:id`); `&ARGS` is how many there are. Keys are compared without
+case.
+
 ### Phases
 
 A phase is a point in the exchange where rules run: request headers (1),
