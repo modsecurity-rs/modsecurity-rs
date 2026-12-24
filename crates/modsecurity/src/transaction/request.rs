@@ -96,7 +96,7 @@ impl Transaction<'_> {
         let query = self.vars.query_string.value().to_vec();
         if !query.is_empty() {
             let query_at = self.vars.query_string.offset();
-            self.extract_arguments(ArgumentOrigin::Get, &query, query_at);
+            let _ = self.extract_arguments(ArgumentOrigin::Get, &query, query_at);
         }
 
         self.vars.offset += 1;

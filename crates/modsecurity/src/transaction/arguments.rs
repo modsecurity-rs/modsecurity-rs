@@ -95,9 +95,18 @@ impl Transaction<'_> {
         true
     }
 
-    /// Adds the arguments of a query string or a URL-encoded form body.
-    pub(crate) fn extract_arguments(&mut self, origin: ArgumentOrigin, body: &[u8], mut offset: usize) {
+    /// Adds the arguments of a query string or a URL-encoded form body,
+    /// which is at `offset` in the request; a value's origin is its text
+    /// as written there. Returns where the first argument over
+    /// `SecArgumentsLimit` starts, if one is.
+    pub(crate) fn extract_arguments(
+        &mut self,
+        origin: ArgumentOrigin,
+        body: &[u8],
+        mut offset: usize,
+    ) -> Option<usize> {
         let separator = argument_separator(self.rules);
+        let mut refused = None;
         // An empty input or a trailing separator produces no extra
         // argument. Each part is borrowed from the input; only its name and
         // value are copied, to be decoded.
@@ -111,9 +120,14 @@ impl Transaction<'_> {
             }
             // Form decoding keeps scanning after an argument limit is hit,
             // so a later invalid escape still sets URLENCODED_ERROR.
-            self.add_argument(origin, &key, &value, offset);
+            let eq = part.iter().position(|&c| c == b'=').unwrap_or(part.len());
+            let value_at = offset + eq + 1..(offset + part.len()).max(offset + eq + 1);
+            if !self.add_argument_at(origin, &key, &value, offset, value_at) && refused.is_none() {
+                refused = Some(offset);
+            }
             offset = offset + part.len() + 1;
         }
+        refused
     }
 }
 
@@ -155,7 +169,8 @@ mod tests {
             values[0].origin(),
             &[
                 VariableOrigin { offset: 10, length: 2 },
-                VariableOrigin { offset: 13, length: 2 },
+                // The value as written, `%ff+` after `a%00=`.
+                VariableOrigin { offset: 15, length: 4 },
                 VariableOrigin { offset: 20, length: 4 },
                 VariableOrigin { offset: 25, length: 0 },
             ]
@@ -164,6 +179,28 @@ mod tests {
             "Adding request argument (POST): name \"bad\", value \"%Q0\"".into(),
             "Skipping request argument, over limit (2)".into(),
         ]));
+    }
+
+    /// The origin of a value is its text as written, escapes and all.
+    /// (It used to start after the decoded name and have the length of the
+    /// decoded value.)
+    #[test]
+    fn a_value_is_where_it_is_written() {
+        let ms = ModSecurity::new();
+        let rules = new_rules().build();
+        let mut t = Transaction::new(&ms, &rules, None);
+        let form = b"pass%77ord=s%65cret&b=%2B";
+        assert_eq!(t.extract_arguments(ArgumentOrigin::Post, form, 100), None);
+        let mut values = Vec::new();
+        t.vars.args_post.resolve(&mut values);
+        let written: Vec<_> = values
+            .iter()
+            .map(|v| {
+                let o = v.origin()[0];
+                (v.value().to_vec(), form[o.offset - 100..][..o.length].to_vec())
+            })
+            .collect();
+        assert_eq!(written, [(b"secret".to_vec(), b"s%65cret".to_vec()), (b"+".to_vec(), b"%2B".to_vec())]);
     }
 
     /// An invalid escape in the name of an argument sets URLENCODED_ERROR,

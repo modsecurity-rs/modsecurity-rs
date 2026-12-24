@@ -248,6 +248,27 @@ fn bodies() {
     assert!(l.native.contains(r#"{"a":{"b":"****","c":"x\"y"},"n":****,"secret":1}"#), "{}", l.native);
 }
 
+/// A URL-encoded body past the arguments limit is hidden from the first
+/// argument that was not taken: what follows may have arguments to hide.
+/// (The audit log used to split the body again, and hide only the values
+/// of those arguments.)
+#[test]
+fn a_form_body_past_the_arguments_limit() {
+    let conf = "SecArgumentsLimit 2\nSecAction \"id:1,phase:1,pass,nolog,sanitizeArg:pin\"";
+    let body = b"pin=1234&x=1&pin=5678&y=2";
+    let exchange = Exchange {
+        uri: "/",
+        headers: &[("Content-Type", "application/x-www-form-urlencoded")],
+        body,
+        ..Default::default()
+    };
+    let l = logged(conf, &exchange);
+    assert!(l.native.contains("pin=****&x=1&************"), "{}", l.native);
+    // Within the limit, the values only.
+    let l = logged(&conf.replace("SecArgumentsLimit 2", "SecArgumentsLimit 4"), &exchange);
+    assert!(l.native.contains("pin=****&x=1&pin=****&y=2"), "{}", l.native);
+}
+
 /// A JSON body that was not read to its end, at the arguments limit, is
 /// hidden from where the parser stopped: what follows was not read, and
 /// may have arguments to hide. (The audit log used to parse the body

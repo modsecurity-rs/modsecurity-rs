@@ -1290,28 +1290,35 @@ code keeps it.
   `modsecurity-body`, `tests/multipart.rs`):
   `an_origin_is_where_the_value_is`,
   `the_content_of_a_part_is_at_its_origin`.
-- **The origin of a JSON argument is where its value is in the body.**
-  *Before:* every argument of a JSON body had the origin it would have
-  after `name=` at the start of the request (the length of its name plus
-  one), and the length of its value; the `v<offset>,<len>` of a match in
-  one led nowhere. *Now:* it is the place of the value in the request, as
-  written: inside the quotes of a string, with its escapes (`"x\"y"` is 4
-  bytes long), and `null`, a number or a boolean as it is. *Why:* the
-  audit log hides a JSON argument at its origin instead of parsing the
-  body a second time (below), and a reference should lead to the value.
-  No rule sees an origin. Regression test:
-  `engine_tests::transaction::body::json::a_value_is_where_it_is_written`.
-- **A JSON body that stopped at `SecArgumentsLimit` is hidden from where
-  it stopped**, when a `sanitizeArg` names an argument (and only then).
-  *Before:* the audit log parsed the body again, to its end, and hid the
-  values of the hidden arguments, those past the limit too. *Now:* it
-  hides the values of the arguments at their origin, and everything from
-  the first value that was not read to the end of the body: what was not
-  read may have an argument to hide, and is no argument the rules saw.
-  The log never shows more than before; it may hide more of a body over
-  the limit (which has `REQBODY_ERROR` set). *Why:* the audit log no
-  longer parses the request; approved by the owner. Regression test:
-  `engine_tests::transaction::sanitize::a_json_body_read_up_to_the_arguments_limit`.
+- **The origin of an argument is where its value is written.** *Before:*
+  every argument of a JSON body had the origin it would have after
+  `name=` at the start of the request (the length of its name plus one),
+  and the length of its value; an argument of a query string or a
+  URL-encoded body started after its name as decoded and had the length
+  of its decoded value, so the `v<offset>,<len>` of a match in
+  `pass%77ord=s%65cret` led to the wrong bytes. *Now:* the origin is the
+  value in the request as written: with its escapes (`s%65cret` is 8 bytes
+  long), inside the quotes of a JSON string (`"x\"y"` is 4), and `null`, a
+  number or a boolean as it is. *Why:* the audit log hides an argument of
+  a URL-encoded or JSON body at its origin instead of reading the body a
+  second time (below), and a reference should lead to the value. No rule
+  sees an origin. Regression tests:
+  `engine_tests::transaction::body::json::a_value_is_where_it_is_written`,
+  `transaction::arguments::tests::a_value_is_where_it_is_written`.
+- **A URL-encoded or JSON body past `SecArgumentsLimit` is hidden from the
+  first argument that was not taken**, when a `sanitizeArg` names an
+  argument (and only then). *Before:* the audit log split or parsed the
+  body again, to its end, and hid the values of the hidden arguments,
+  those past the limit too. *Now:* it hides the values of the arguments
+  at their origin, and everything from the first argument over the limit
+  to the end of the body: what follows may have an argument to hide, and
+  holds no argument the rules saw. The log never shows more than before;
+  it may hide more of a body over the limit (a JSON body over it has
+  `REQBODY_ERROR` set, a URL-encoded one does not). *Why:* the audit log
+  no longer reads the request body again; approved by the owner.
+  Regression tests:
+  `engine_tests::transaction::sanitize::a_json_body_read_up_to_the_arguments_limit`,
+  `engine_tests::transaction::sanitize::a_form_body_past_the_arguments_limit`.
 - **`FILES_TMP_CONTENT` keeps the file's line breaks.** *C++:* the
   multipart parser holds back the line break at the end of each line of a
   part, in case the boundary follows, and adds it before the next data:

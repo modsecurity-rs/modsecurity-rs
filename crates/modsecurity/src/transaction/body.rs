@@ -42,11 +42,13 @@ impl Transaction<'_> {
             }
             Some(BodyProcessor::Multipart) => self.parse_multipart_body(),
             Some(BodyProcessor::UrlEncoded) => {
+                let base = self.request_body_offset();
                 self.vars.offset += 1;
                 if !over_limit {
-                    self.body.parsed = Some(ParsedBody::UrlEncoded);
-                    let off = self.vars.offset;
-                    self.read_request_body(|t, body| t.extract_arguments(ArgumentOrigin::Post, body, off));
+                    let refused =
+                        self.read_request_body(|t, body| t.extract_arguments(ArgumentOrigin::Post, body, base));
+                    let unread_from = refused.map(|at| at - base);
+                    self.body.parsed = Some(ParsedBody::Located { base, unread_from });
                 }
             }
             None => self.set_reqbody_result("", Ok(())),
@@ -128,7 +130,7 @@ impl Transaction<'_> {
                 added
             })
         });
-        self.body.parsed = Some(ParsedBody::Json { base, unread_from });
+        self.body.parsed = Some(ParsedBody::Located { base, unread_from });
         result
     }
 

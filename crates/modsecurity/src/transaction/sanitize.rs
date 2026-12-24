@@ -230,18 +230,18 @@ fn occurrences(haystack: &[u8], needle: &[u8]) -> Vec<Range<usize>> {
 /// arguments in it again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParsedBody {
-    UrlEncoded,
+    /// A URL-encoded or JSON body: the origins of the `ARGS` values of the
+    /// body are their place in it after `base`. `unread_from`: the first
+    /// argument over the arguments limit (`SecArgumentsLimit`) starts
+    /// there, and no argument after it was taken.
+    Located {
+        base: usize,
+        unread_from: Option<usize>,
+    },
     /// The origins of the `ARGS_POST` values are their place in the body
     /// after `base`.
     Multipart {
         base: usize,
-    },
-    /// The origins of the `ARGS` values of the body are their place in it
-    /// after `base`. `unread_from`: the parser stopped at the arguments
-    /// limit (`SecArgumentsLimit`) there, and what follows is no argument.
-    Json {
-        base: usize,
-        unread_from: Option<usize>,
     },
     Xml,
 }
@@ -287,12 +287,12 @@ impl Transaction<'_> {
         Cow::Owned(logged)
     }
 
-    /// The request body, the values of its hidden arguments hidden: found
-    /// as its processor found them (a URL-encoded body), at the place the
-    /// processor reported (JSON, multipart), or wherever their value is
-    /// (XML, or a multipart value not at its place). Of a JSON body that
-    /// was not read to its end (the arguments limit), what was not read is
-    /// hidden whole: it may have arguments to hide. Nothing when the
+    /// The request body, the values of its hidden arguments hidden: at the
+    /// place the processor reported (URL-encoded, JSON, multipart), or
+    /// wherever their value is (XML, or a multipart value not at its
+    /// place). Of a URL-encoded or JSON body that went past the arguments
+    /// limit, what follows the last argument taken is hidden whole: it may
+    /// have arguments to hide. Nothing when the
     /// rules were not given the body; and for a request that ended before
     /// its body phase, nothing when the phase would not have been given
     /// it, or when an argument is hidden: the body was not parsed, so
@@ -313,7 +313,6 @@ impl Transaction<'_> {
         };
         let mut logged = body.clone();
         match parsed {
-            ParsedBody::UrlEncoded => sanitize.apply_to_form(&mut logged, argument_separator(self.rules)),
             ParsedBody::Multipart { base } => {
                 for v in self.hidden_arguments(&self.vars.args_post) {
                     let (name, value) = (v.key(), v.value());
@@ -326,7 +325,7 @@ impl Transaction<'_> {
                     }
                 }
             }
-            ParsedBody::Json { base, unread_from } => {
+            ParsedBody::Located { base, unread_from } => {
                 // `ARGS` has those of the query string too, before the body.
                 for v in self.hidden_arguments(&self.vars.args) {
                     let at =
