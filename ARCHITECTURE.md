@@ -192,6 +192,25 @@ expression matches (`ARGS:/^id/`), without the keys it excludes
 (`!ARGS:id`); `&ARGS` is how many there are. Keys are compared without
 case.
 
+### Transformations
+
+A transformation (`t:lowercase`) is a function of a value alone: the
+`modsecurity-transformations` crate has one module for each, and the 37
+names in `lib.rs`. It rewrites the value in place, and the ones that need
+room write into a buffer the caller keeps from value to value. The
+engine's `actions::Transformation` (`src/actions/transformation.rs`) adds
+the scripts (`t:lua:`) and gives `t:urlDecodeUni` the map of
+`SecUnicodeMapFile`.
+
+A rule applies its transformations, in order, to each value of its
+targets (`src/eval/sec_rule.rs`); `t:none` drops the ones before it, also
+those of `SecDefaultAction`. The value is copied only when one changes
+it. Which kinds of bytes a value has (a capital, `%`, `&`, ...) is read
+once (`Classes`, `classes.rs`), and a transformation that cannot change a
+value with those bytes is not run. With `multiMatch` the operator is run
+on the value as it was and after each transformation that changed it;
+otherwise once, at the end.
+
 ### Phases
 
 A phase is a point in the exchange where rules run: request headers (1),
