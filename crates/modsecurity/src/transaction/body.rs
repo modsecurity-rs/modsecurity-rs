@@ -26,8 +26,10 @@ impl Transaction<'_> {
         // A body over `SecRequestBodyNoFilesLimit` is reported and not
         // parsed (a multipart body is measured without its files, once
         // parsed).
-        let over_limit = self.request_body_over_no_files_limit();
-        match self.request_body_processor() {
+        let processor = self.request_body_processor();
+        let over_limit =
+            !matches!(processor, None | Some(BodyProcessor::Multipart)) && self.request_body_over_no_files_limit();
+        match processor {
             Some(BodyProcessor::Xml | BodyProcessor::Json) if over_limit => {}
             Some(BodyProcessor::Xml) => {
                 self.body.parsed = Some(ParsedBody::Xml);
@@ -55,13 +57,9 @@ impl Transaction<'_> {
         }
     }
 
-    /// Whether the body is larger than `SecRequestBodyNoFilesLimit`, for
-    /// the bodies without files (URL-encoded, JSON, XML). Reports it.
+    /// Whether the body is larger than `SecRequestBodyNoFilesLimit`. Reports
+    /// it.
     fn request_body_over_no_files_limit(&mut self) -> bool {
-        let body = &self.body;
-        if body.from_content_type != Some(BodyProcessor::UrlEncoded) && body.chosen.is_none() {
-            return false;
-        }
         match self.rules.properties.settings.request_body_no_files_limit {
             Some(limit) if self.http.request_body.len() as u64 > limit => {
                 self.set_reqbody_over_no_files_limit(limit);
