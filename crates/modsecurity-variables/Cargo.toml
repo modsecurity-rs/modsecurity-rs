@@ -7,10 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
-# VariableValue, VariableOrigin and the debug log interface.
+# VariableValue and VariableOrigin.
 modsecurity-types = { path = "../modsecurity-types" }
-# The key exclusions of a target (`!ARGS:foo`).
-modsecurity-collections = { path = "../modsecurity-collections" }
 # PCRE2: the regular expression of a `COLLECTION:/regex/` selector.
 modsecurity-native = { path = "../modsecurity-native" }
 # The names of the variables and the selector a rule writes.

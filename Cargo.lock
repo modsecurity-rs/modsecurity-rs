@@ -1809,7 +1809,6 @@ dependencies = [
 name = "modsecurity-variables"
 version = "3.0.19"
 dependencies = [
- "modsecurity-collections",
  "modsecurity-native",
  "modsecurity-seclang",
  "modsecurity-types",

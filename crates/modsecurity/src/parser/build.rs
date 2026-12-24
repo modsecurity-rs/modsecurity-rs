@@ -144,9 +144,9 @@ impl Builder<'_> {
     fn directive(&mut self, directive: Directive<'_>) -> Res<()> {
         match directive {
             Directive::Rule { variables, operator, actions } => {
-                let variables = self.targets(variables)?.of_rule();
+                let targets = self.targets(variables)?;
                 let operator = self.operator(operator)?;
-                let rule = self.rule(actions, RuleKind::SecRule(SecRule::new(operator, variables)))?;
+                let rule = self.rule(actions, RuleKind::SecRule(SecRule { targets, operator }))?;
                 self.driver.add_sec_rule(rule).map_err(Failed)
             }
             Directive::Action(actions) => {
@@ -201,9 +201,9 @@ impl Builder<'_> {
         for t in targets {
             let var = self.var(t.var)?;
             match t.modifier {
-                Some(Modifier::Exclusion) => list.excluded.push(var),
-                Some(Modifier::Count) => list.inspected.push(Variable::count(var)),
-                None => list.inspected.push(var),
+                Some(Modifier::Exclusion) => list.excluded.push(Arc::new(var)),
+                Some(Modifier::Count) => list.inspected.push(Arc::new(Variable::count(var))),
+                None => list.inspected.push(Arc::new(var)),
             }
         }
         Ok(list)

@@ -22,10 +22,7 @@ use crate::actions::transformation::Transformation;
 use crate::rule::Rule;
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::entry::Entry;
-use crate::rules_set::exceptions::TargetUpdate;
-use crate::variables::variable::Variable;
-use crate::variables::variable_value::VariableValue;
-use modsecurity_collections::key_exclusions::same_name;
+use crate::variables::variable::Target;
 use modsecurity_seclang::values::Phase;
 
 pub(crate) use actions::MatchActions;
@@ -77,13 +74,10 @@ pub struct Link {
     pub(crate) transformations: Vec<Transformation>,
     /// Their names, joined with `,`.
     pub(crate) transformation_path: String,
-    /// The rule's own targets that no `SecRuleUpdateTarget...` excludes:
-    /// positions in the variables of the `SecRule`.
-    pub(crate) targets: Vec<usize>,
-    /// The targets that `SecRuleUpdateTarget...` directives add.
-    pub(crate) added_targets: Vec<Arc<Variable>>,
-    /// The `!TARGET`s of `SecRuleUpdateTarget...` directives.
-    excluded_targets: Vec<Arc<Variable>>,
+    /// What the rule inspects: its own targets, then the ones
+    /// `SecRuleUpdateTarget...` directives add, without what it or they
+    /// exclude.
+    pub(crate) targets: Vec<Target>,
     /// What runs when the rule matches.
     pub(crate) actions: MatchActions,
     /// Whether the actions of the chain (the ones its first rule runs)
@@ -151,31 +145,20 @@ impl Link {
             && transformations.iter().all(Transformation::keeps_plain);
         let transformation_path = transformations.iter().map(Transformation::name).collect::<Vec<_>>().join(",");
 
-        // SecRuleUpdateTargetByTag, ...ByMsg and ...ById, in this order:
-        // a `!TARGET` excludes, anything else is added.
+        // Its own, then those of SecRuleUpdateTargetByTag, ...ByMsg and
+        // ...ById.
         let ex = &rules.properties.exceptions;
-        let by_tag = ex.target_updates_by_tag.iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, v)| v);
-        let by_msg = ex.target_updates_by_msg.iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, v)| v);
-        let by_id = ex.target_updates_by_id(rule.id()).iter();
-        let (mut added_targets, mut excluded_targets) = (Vec::new(), Vec::new());
-        for update in by_tag.chain(by_msg).chain(by_id) {
-            match update {
-                TargetUpdate::Add(target) => added_targets.push(Arc::clone(target)),
-                TargetUpdate::Exclude(target) => excluded_targets.push(Arc::clone(target)),
-            }
-        }
-
-        let own = rule.as_sec_rule().map_or(&[][..], |r| &r.variables);
-        let excluded = |v: &Variable| excluded_targets.iter().any(|e: &Arc<Variable>| v.same_as(e));
-        let targets = (0..own.len()).filter(|&i| !excluded(&own[i])).collect();
+        let own = rule.as_sec_rule().map(|r| &r.targets);
+        let by_tag = ex.target_updates_by_tag.iter().filter(|(tag, _)| rule.has_tag_as_written(tag)).map(|(_, t)| &**t);
+        let by_msg = ex.target_updates_by_msg.iter().filter(|(msg, _)| rule.msg_is(msg)).map(|(_, t)| &**t);
+        let by_id = ex.target_updates_by_id(rule.id()).iter().map(|t| &**t);
+        let targets = Target::of(&own.into_iter().chain(by_tag).chain(by_msg).chain(by_id).collect::<Vec<_>>());
 
         let actions = MatchActions::compile(rule, rules);
         Link {
             transformations,
             transformation_path,
             targets,
-            added_targets,
-            excluded_targets,
             actions,
             keeps_matched_bytes: false,
             skips_plain,
@@ -202,18 +185,6 @@ impl Link {
         list.extend_from_slice(after_last_none(rules.properties.exceptions.added_transformations(rule.id())));
         list
     }
-
-    /// Whether a `!TARGET` of a `SecRuleUpdateTarget...` directive
-    /// excludes the value `v`: for `COLLECTION:/regex/`, a value of that
-    /// collection whose key the regex matches (`!ARGS:/regex/` excludes no
-    /// value of `ARGS_NAMES`; that is `!ARGS_NAMES:/regex/`); otherwise by
-    /// full name. Names ignore case ([`same_name`]).
-    pub(crate) fn excludes_value(&self, v: &VariableValue) -> bool {
-        self.excluded_targets.iter().any(|e| match e.regex() {
-            Some(r) => same_name(v.collection(), e.collection_name().as_bytes()) && r.is_match(v.key()),
-            None => same_name(v.key_with_collection(), e.full_name().as_bytes()),
-        })
-    }
 }
 
 #[cfg(test)]
@@ -230,11 +201,9 @@ mod tests {
     /// The plan of the rules of phase 1: `removed` or the transformation
     /// path and the targets of each rule of the chain.
     fn phase1(rules: &Rules) -> Vec<String> {
-        let describe = |rule: &Rule, link: &Link| {
-            let own = rule.as_sec_rule().map_or(&[][..], |r| &r.variables);
-            let targets = link.targets.iter().map(|&i| own[i].full_name());
-            let added = link.added_targets.iter().map(|v| v.full_name());
-            format!("[{}] {}", link.transformation_path, targets.chain(added).collect::<Vec<_>>().join("|"))
+        let describe = |link: &Link| {
+            let targets: Vec<_> = link.targets.iter().map(|target| target.variable.full_name()).collect();
+            format!("[{}] {}", link.transformation_path, targets.join("|"))
         };
         rules
             .plan()
@@ -243,9 +212,7 @@ mod tests {
             .map(|step| match step {
                 Step::Marker { .. } => "marker".to_string(),
                 Step::Removed { by, .. } => format!("removed by {}", by.directive()),
-                Step::Rule { rule, chain } => {
-                    rule.chain().zip(chain.iter()).map(|(r, l)| describe(r, l)).collect::<Vec<_>>().join(" -> ")
-                }
+                Step::Rule { chain, .. } => chain.iter().map(describe).collect::<Vec<_>>().join(" -> "),
             })
             .collect()
     }

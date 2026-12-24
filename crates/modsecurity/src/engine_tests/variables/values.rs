@@ -62,11 +62,6 @@ fn transaction_variables() {
     assert_eq!(eval(&var("ARGS", sel_key("B")), &t, None), vec![("ARGS:b".into(), "2".into())]);
     assert_eq!(eval(&var("ARGS", sel_re("^b$")), &t, None), vec![("ARGS:b".into(), "2".into())]);
 
-    // Exclusions (`!ARGS:a`).
-    let mut args = var("ARGS", sel_none());
-    args.exclude(&var("ARGS", sel_key("a")));
-    assert_eq!(eval(&args, &t, None), vec![("ARGS:b".into(), "2".into())]);
-
     // The `*_NAMES` variables.
     let mut n = eval(&var("ARGS_NAMES", sel_none()), &t, None);
     n.sort();

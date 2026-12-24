@@ -11,7 +11,7 @@ use crate::actions::transformation::Transformation;
 use crate::rule::LogPoint;
 use crate::rule::message::Matched;
 use crate::rule::sec_rule::SecRule;
-use crate::variables::variable::Variable;
+use crate::variables::variable::Target;
 use crate::variables::variable_value::VariableValue;
 use modsecurity_codec::chars::{limit_to, to_hex_limited};
 
@@ -28,23 +28,19 @@ impl<'a> RuleRun<'_, 'a> {
     /// chain) matched.
     pub(super) fn sec_rule(&mut self, sec_rule: &'a SecRule) -> bool {
         self.log_operator(sec_rule);
-        let (rule, link) = (self.rule, self.link);
+        let link = self.link;
         if link.keeps_matched_bytes {
-            if !rule.continues_chain() {
+            if !self.rule.continues_chain() {
                 self.t.eval.matched_bytes.clear();
             }
             self.t.eval.match_ranges = Some(Vec::new());
         }
 
         let mut matched = false;
-        for variable in link.targets.iter().map(|&i| &sec_rule.variables[i]) {
-            // A transaction only removes targets the rule was written with.
-            if !self.t.ctl.removes_target(rule, variable.full_name().as_bytes(), self.t) {
-                matched |= self.inspect_target(sec_rule, variable);
+        for target in &link.targets {
+            if !self.t.ctl.removes_target(self.rule, target.variable.full_name().as_bytes(), self.t) {
+                matched |= self.inspect_target(sec_rule, target);
             }
-        }
-        for variable in &link.added_targets {
-            matched |= self.inspect_target(sec_rule, variable);
         }
 
         self.t.eval.match_ranges = None;
@@ -65,11 +61,11 @@ impl<'a> RuleRun<'_, 'a> {
         true
     }
 
-    /// Inspects the values of `variable`, but those a rule or the
-    /// transaction excludes (`ARGS:name`); whether one matched.
-    fn inspect_target(&mut self, sec_rule: &'a SecRule, variable: &Variable) -> bool {
+    /// Inspects the values of `target`, but those the transaction excludes
+    /// (`ctl:ruleRemoveTargetById=1;ARGS:name`); whether one matched.
+    fn inspect_target(&mut self, sec_rule: &'a SecRule, target: &Target) -> bool {
         let mut values = std::mem::take(&mut self.t.eval.values);
-        variable.evaluate(self.t, self.rule, &mut values);
+        target.evaluate(self.t, self.rule, &mut values);
         let mut matched = false;
         // The debug log has a line for every value at level 9.
         let skips_plain = self.link.skips_plain && !self.t.debug_enabled(9);
@@ -77,7 +73,7 @@ impl<'a> RuleRun<'_, 'a> {
             if skips_plain && classes(v).is_plain() {
                 continue;
             }
-            if !self.link.excludes_value(v) && !self.t.ctl.removes_target(self.rule, v.key_with_collection(), self.t) {
+            if !self.t.ctl.removes_target(self.rule, v.key_with_collection(), self.t) {
                 matched |= self.inspect(sec_rule, v);
             }
         }
@@ -195,7 +191,7 @@ impl<'a> RuleRun<'_, 'a> {
     fn log_operator(&self, sec_rule: &SecRule) {
         let (t, rule) = (&*self.t, self.rule);
         // Only needed for the debug log, so it is built on demand.
-        let vars_str = || sec_rule.variables.iter().map(Variable::full_name).collect::<Vec<_>>().join("|");
+        let vars_str = || self.link.targets.iter().map(|t| t.variable.full_name()).collect::<Vec<_>>().join("|");
         if let Some(s) = &sec_rule.operator.param {
             if crate::DebugSink::debug_enabled(t, 4) {
                 // `"expanded"`, and `Was: "as written"` after it for a

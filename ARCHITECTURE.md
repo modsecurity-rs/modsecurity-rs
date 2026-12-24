@@ -16,7 +16,7 @@ it, `CLAUDE.md`.
 | `modsecurity-transformations` | `crates/modsecurity-transformations` | The `t:` transformations, as functions on bytes. |
 | `modsecurity-codec` | `crates/modsecurity-codec` | Byte helpers shared by the engine, the body processors, the operators and the transformations: hexadecimal digits, URL (`%XX`) decoding, base64, the loop of the in-place decoders, substring search, C's byte classes (`chars`) and C's number parsing (`cnum`). |
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
-| `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend, a transaction's `TX` variables, and the key exclusions of a variable (`!ARGS:name`, `!ARGS:/regex/`). |
+| `modsecurity-collections` | `crates/modsecurity-collections` | The persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`) with an in-memory, an LMDB and a redb backend, and a transaction's `TX` variables. |
 | `modsecurity-variables` | `crates/modsecurity-variables` | The variables a transaction holds (`REQUEST_METHOD`, `ARGS`, `REQUEST_HEADERS`, `MATCHED_VAR`, ...): `TransactionVariables` with one field each, declared once in a table (`table.rs`) with the names rules and Lua find them by; a field is a `SingleVariable` or a `MultiVariable`. It does not see the transaction. |
 | `modsecurity-types` | `crates/modsecurity-types` | What the crates above share with the engine: `VariableValue`, `VariableOrigin`, the debug log interface (`DebugSink`, `ms_dbg!`), and the values of the configuration that the language and the crates that act on them both name (`Persistent`, `XmlIntoArgs`). It links no C library. |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2, libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
@@ -34,7 +34,8 @@ bottom, on nothing, and so are `openapi`, `libinjection` and
 `client-fingerprint`. `transformations`, `body` and `collections` are on
 the first three; `seclang` is on `transformations` (the names of `t:`);
 `operators` is on the first three, `libinjection` and `seclang` (the names
-of the operators); the engine is on all of these but `libinjection` and
+of the operators); `variables` is on `native`, `types` and `seclang` (the
+names of the variables); the engine is on all of these but `libinjection` and
 `client-fingerprint` (on `openapi` with its `openapi` feature only);
 `capi`, the nginx connector and the axum example are on the engine.
 `nginx-common` is on nothing; the nginx connector is on it, and
@@ -374,7 +375,7 @@ wherever they show them.
 | An operator | its name in `crates/modsecurity-seclang/src/operator.rs`; `crates/modsecurity-operators/src/<name>.rs`, built in `build.rs` |
 | A transformation | `crates/modsecurity-transformations/src/<name>.rs` |
 | An action | its name and value in `crates/modsecurity-seclang/src/action.rs`; `src/actions/mod.rs` (the variant of `RuleAction` and what `run` does for it), made in `src/parser/build.rs` |
-| A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the transaction's variables) |
+| A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/`, and in `crates/modsecurity-variables/` for the ones a transaction holds (`table.rs` declares them) |
 | How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
 | How one rule is evaluated | `src/eval/rule.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
 | Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` (`crates/modsecurity-body/tests/data/multipart.trace` is the golden trace of everything the multipart parser reports) |

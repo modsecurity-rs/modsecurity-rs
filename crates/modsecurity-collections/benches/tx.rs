@@ -8,7 +8,6 @@ use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use modsecurity_collections::KeyExclusions;
 use modsecurity_collections::tx::TxVariables;
 
 /// Names as those of CRS, in the order they are set.
@@ -56,14 +55,14 @@ fn bench(c: &mut Criterion) {
         let mut out = Vec::new();
         b.iter(|| {
             out.clear();
-            tx.resolve(black_box(b"detection_paranoia_level"), &mut out, &KeyExclusions::default());
+            tx.resolve(black_box(b"detection_paranoia_level"), &mut out);
         })
     });
     c.bench_function("resolve_names", |b| {
         let mut out = Vec::new();
         b.iter(|| {
             out.clear();
-            tx.resolve_names(None, &mut out, &KeyExclusions::default());
+            tx.resolve_names(None, &mut out);
         })
     });
     c.bench_function("set_again", |b| b.iter(|| tx.set(black_box(b"xss_score"), b"5")));

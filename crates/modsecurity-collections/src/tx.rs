@@ -5,7 +5,6 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
-use crate::{KeyExclusions, is_selected};
 use modsecurity_native::regex::Regex;
 use modsecurity_types::variable_value::VariableValue;
 
@@ -71,22 +70,17 @@ impl TxVariables {
         self.0.remove(&*lowercased(key));
     }
 
-    /// Appends the value of `key` to `out`, unless `exclusions` excludes
-    /// it. It has the spelling asked for ([`Self::resolve_names`] gives the
-    /// stored one).
-    pub fn resolve(&self, key: &[u8], out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
-        if !exclusions.excludes(key)
-            && let Some(variable) = self.find(key)
-        {
-            out.push(variable.spelled(key));
-        }
+    /// Appends the value of `key` to `out`. It has the spelling asked for
+    /// ([`Self::resolve_names`] gives the stored one).
+    pub fn resolve(&self, key: &[u8], out: &mut Vec<VariableValue>) {
+        out.extend(self.find(key).map(|variable| variable.spelled(key)));
     }
 
     /// Appends the variables whose name matches `regex` (all of them
-    /// without one) and `exclusions` does not exclude to `out`, in the order
-    /// of their names.
-    pub fn resolve_names(&self, regex: Option<&Regex>, out: &mut Vec<VariableValue>, exclusions: &KeyExclusions) {
-        out.extend(self.0.values().map(|v| &v.stored).filter(|v| is_selected(v.key(), regex, exclusions)).cloned());
+    /// without one) to `out`, in the order of their names.
+    pub fn resolve_names(&self, regex: Option<&Regex>, out: &mut Vec<VariableValue>) {
+        let selected = |v: &&VariableValue| regex.is_none_or(|r| r.is_match(v.key()));
+        out.extend(self.0.values().map(|v| &v.stored).filter(selected).cloned());
     }
 }
 
@@ -103,7 +97,7 @@ mod tests {
         tx.set(b"name", b"");
         assert_eq!(tx.get(b"NAME"), Some(&b""[..]));
         let mut out = Vec::new();
-        tx.resolve_names(None, &mut out, &KeyExclusions::default());
+        tx.resolve_names(None, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].key_with_collection(), b"TX:Name");
         tx.remove(b"nAmE");
@@ -119,7 +113,7 @@ mod tests {
         let mut tx = TxVariables::default();
         let read = |tx: &TxVariables, key: &[u8]| {
             let mut out = Vec::new();
-            tx.resolve(key, &mut out, &KeyExclusions::default());
+            tx.resolve(key, &mut out);
             out.iter().map(|v| [v.key_with_collection(), b"=", v.value()].concat()).collect::<Vec<_>>()
         };
         for value in [&b"1"[..], b"2"] {
@@ -146,11 +140,11 @@ mod tests {
             out.iter().map(|v| String::from_utf8_lossy(v.key_with_collection()).into_owned()).collect::<Vec<_>>()
         };
         let mut all = Vec::new();
-        tx.resolve_names(None, &mut all, &KeyExclusions::default());
+        tx.resolve_names(None, &mut all);
         assert_eq!(names(all), ["TX:0", "TX:alpha", "TX:Beta", "TX:score"]);
         assert_eq!(tx.get(b"Score"), Some(&b"SCORE"[..]));
         let mut some = Vec::new();
-        tx.resolve_names(Some(&Regex::new("(?i)^[ab]").unwrap()), &mut some, &KeyExclusions::default());
+        tx.resolve_names(Some(&Regex::new("(?i)^[ab]").unwrap()), &mut some);
         assert_eq!(names(some), ["TX:alpha", "TX:Beta"]);
     }
 }

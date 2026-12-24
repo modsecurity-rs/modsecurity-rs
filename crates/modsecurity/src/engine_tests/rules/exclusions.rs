@@ -59,8 +59,7 @@ fn a_regex_exclusion_excludes_its_collection_only() {
 
 /// An exclusion that names a whole target of the rule removes it: a
 /// name whatever its case, a regular expression only as it is
-/// written. For a persistent collection there is no other way: the
-/// keys of its values have the key of the record in them.
+/// written.
 #[test]
 fn an_exclusion_of_a_whole_target() {
     let status = |target: &str, update: &str| {
@@ -80,4 +79,52 @@ fn an_exclusion_of_a_whole_target() {
     // `\D` is not `\d`.
     assert_eq!(status("ARGS:/^\\D/", "!ARGS:/^\\D/"), None);
     assert_eq!(status("ARGS:/^\\D/", "!ARGS:/^\\d/"), Some(403));
+}
+
+/// An exclusion is honoured wherever it is written and whatever the target
+/// it takes values from. (In a rule, `!X:/regex/` was ignored by the
+/// target `X:key`, and by targets that an update adds; one in an update by
+/// persistent collections and by targets another update adds.)
+#[test]
+fn an_exclusion_applies_to_every_target_of_its_collection() {
+    let status = |targets: &str, updates: &str| {
+        let conf = format!(
+            "SecAction \"id:1,phase:1,pass,nolog,initcol:ip=%{{REMOTE_ADDR}},setvar:ip.foo=x,setvar:tx.foo=x\"\n\
+             SecRule {targets} \"@rx ^x$\" \"id:2,phase:1,deny,status:403\"\n{updates}"
+        );
+        crate::test_support::status_of(&conf, "/?foo=x")
+    };
+    let update = |targets: &str| format!("SecRuleUpdateTargetById 2 \"{targets}\"\n");
+    for collection in ["ARGS", "ARGS_GET", "TX", "IP"] {
+        let target = |key: &str| format!("{collection}{key}");
+        for inspected in ["", ":foo", ":/^f/"].map(target) {
+            assert_eq!(status(&inspected, ""), Some(403), "{inspected}");
+            for (excluded, applies) in
+                [(":foo", true), (":FOO", true), (":/^FO/", true), (":bar", false), (":/^o/", false)]
+            {
+                let excluded = format!("!{}", target(excluded));
+                let expected = if applies { None } else { Some(403) };
+                let both = format!("{inspected}|{excluded}");
+                // Both in the rule, the exclusion in an update, the target
+                // in an update, both in updates (in either order).
+                assert_eq!(status(&both, ""), expected, "{both}");
+                assert_eq!(status(&inspected, &update(&excluded)), expected, "{both}");
+                assert_eq!(status(&format!("REQUEST_METHOD|{excluded}"), &update(&inspected)), expected, "{both}");
+                for updates in [[&inspected, &excluded], [&excluded, &inspected]] {
+                    let updates = updates.map(|targets| update(targets)).concat();
+                    assert_eq!(status("REQUEST_METHOD", &updates), expected, "{both}");
+                }
+            }
+        }
+    }
+    // The number of values is of all of them.
+    let count = "SecRule &ARGS|!ARGS:foo \"@eq 1\" \"id:1,phase:1,deny,status:403\"";
+    assert_eq!(crate::test_support::status_of(count, "/?foo=x"), Some(403));
+    // A target the transaction removes, that an update added.
+    let removed = format!(
+        "SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveTargetById=2;ARGS\"\n\
+         SecRule REQUEST_METHOD \"@rx ^x$\" \"id:2,phase:1,deny,status:403\"\n{}",
+        update("ARGS")
+    );
+    assert_eq!(crate::test_support::status_of(&removed, "/?foo=x"), None);
 }

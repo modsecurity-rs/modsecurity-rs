@@ -34,12 +34,4 @@ fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
     let names: Vec<Vec<u8>> = all.iter().map(|v| v.key().to_vec()).collect();
     assert!(names.is_sorted() && names.iter().filter(|n| *n == b"PATH").count() == 1);
     assert!(names.contains(&b"MSRS_SET".to_vec()));
-
-    // `!ENV:name` takes one out.
-    let mut without = variable("ENV", Selector::All);
-    without.exclude(&variable("ENV", Selector::Key("MSRS_SET".into())));
-    let mut rest = Vec::new();
-    without.evaluate(&t, &rule(), &mut rest);
-    assert_eq!(rest.len(), all.len() - 1);
-    assert!(!rest.iter().any(|v| v.key() == b"MSRS_SET"));
 }

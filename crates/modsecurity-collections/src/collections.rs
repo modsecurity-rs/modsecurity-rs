@@ -2,7 +2,7 @@
 //! each persistent collection.
 
 use crate::tx::TxVariables;
-use crate::{Collection, KeyExclusions, Persistent, StorageError, compartment_key, is_selected};
+use crate::{Collection, Persistent, StorageError, compartment_key};
 use modsecurity_native::regex::Regex;
 use modsecurity_types::variable_value::VariableValue;
 use std::time::Duration;
@@ -38,7 +38,13 @@ impl CollectionBinding<'_> {
         compartment_key(name, &self.key, self.app)
     }
 
-    /// The variable a rule sees for `value`: its name is the key in the
+    /// The name in `key`, the key in the storage of a value of this record
+    /// (what [`Self::key_of`] made it of).
+    pub fn name_of<'k>(&self, key: &'k [u8]) -> &'k [u8] {
+        &key[self.key.len() + self.app.len() + 2 * b"::".len()..]
+    }
+
+    /// The variable a rule sees for `value`: its key is the one in the
     /// storage.
     fn variable(&self, key: &[u8], value: &[u8]) -> VariableValue {
         VariableValue::with_collection(self.collection.name().as_bytes(), key, value)
@@ -70,32 +76,18 @@ impl CollectionBinding<'_> {
         self.storage.set_expiry(&self.key_of(name), seconds, self.timeout)
     }
 
-    /// Appends the value of `name` to `out`, unless `exclusions` excludes it.
-    pub fn resolve(
-        &self,
-        name: &[u8],
-        out: &mut Vec<VariableValue>,
-        exclusions: &KeyExclusions,
-    ) -> Result<(), StorageError> {
-        if !exclusions.excludes(name) {
-            let key = self.key_of(name);
-            out.extend(self.storage.get(&key)?.map(|value| self.variable(&key, &value)));
-        }
+    /// Appends the value of `name` to `out`.
+    pub fn resolve(&self, name: &[u8], out: &mut Vec<VariableValue>) -> Result<(), StorageError> {
+        let key = self.key_of(name);
+        out.extend(self.storage.get(&key)?.map(|value| self.variable(&key, &value)));
         Ok(())
     }
 
     /// Appends the variables of the record whose name matches `regex` (all of
-    /// them without one) and `exclusions` does not exclude to `out`, in the
-    /// order of their names.
-    pub fn resolve_names(
-        &self,
-        regex: Option<&Regex>,
-        out: &mut Vec<VariableValue>,
-        exclusions: &KeyExclusions,
-    ) -> Result<(), StorageError> {
-        let record = self.key_of(b"");
-        self.storage.walk(&record, &mut |key, value| {
-            if is_selected(&key[record.len()..], regex, exclusions) {
+    /// them without one) to `out`, in the order of their names.
+    pub fn resolve_names(&self, regex: Option<&Regex>, out: &mut Vec<VariableValue>) -> Result<(), StorageError> {
+        self.storage.walk(&self.key_of(b""), &mut |key, value| {
+            if regex.is_none_or(|r| r.is_match(self.name_of(key))) {
                 out.push(self.variable(key, value));
             }
         })
@@ -136,7 +128,6 @@ impl<'a> Collections<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::KeyExclusion;
     use crate::backend::in_memory_per_process::InMemoryPerProcess;
     use std::sync::Mutex;
 
@@ -207,27 +198,23 @@ mod tests {
             let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
             out.iter().map(|v| (text(v.key_with_collection()), text(v.value()))).collect::<Vec<_>>()
         };
-        let one = |name: &[u8], exclusions: &KeyExclusions| {
+        let one = |name: &[u8]| {
             let mut out = Vec::new();
-            ip.resolve(name, &mut out, exclusions).unwrap();
+            ip.resolve(name, &mut out).unwrap();
             text(out)
         };
-        let several = |regex: Option<&str>, exclusions: &KeyExclusions| {
+        let several = |regex: Option<&str>| {
             let mut out = Vec::new();
-            ip.resolve_names(regex.map(|r| Regex::new(r).unwrap()).as_ref(), &mut out, exclusions).unwrap();
+            ip.resolve_names(regex.map(|r| Regex::new(r).unwrap()).as_ref(), &mut out).unwrap();
             text(out)
         };
         let shown = |name: &str, value: &str| (format!("IP:1.1.1.1::app::{name}"), value.to_string());
-        let all = KeyExclusions::default();
-        let mut no_scan = KeyExclusions::default();
-        no_scan.push(KeyExclusion::string("SCAN"));
 
-        assert_eq!(one(b"SCORE", &all), [shown("score", "1")]);
-        assert_eq!(one(b"scor", &all), []);
-        assert_eq!(one(b"scan", &no_scan), []);
-        assert_eq!(several(None, &all), [shown("hits", "3"), shown("scan", "2"), shown("score", "1")]);
-        assert_eq!(several(None, &no_scan), [shown("hits", "3"), shown("score", "1")]);
-        assert_eq!(several(Some("^s"), &all), [shown("scan", "2"), shown("score", "1")]);
-        assert_eq!(several(Some("^1"), &all), [], "the name alone");
+        assert_eq!(one(b"SCORE"), [shown("score", "1")]);
+        assert_eq!(one(b"scor"), []);
+        assert_eq!(several(None), [shown("hits", "3"), shown("scan", "2"), shown("score", "1")]);
+        assert_eq!(several(Some("^s")), [shown("scan", "2"), shown("score", "1")]);
+        assert_eq!(several(Some("^1")), [], "the name alone");
+        assert_eq!(ip.name_of(b"1.1.1.1::app::a::b"), b"a::b");
     }
 }

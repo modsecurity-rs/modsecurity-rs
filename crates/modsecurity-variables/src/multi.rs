@@ -13,8 +13,7 @@
 //! most rules do anyway.
 
 use crate::Selector;
-use modsecurity_collections::KeyExclusions;
-use modsecurity_types::{DebugSink, VariableOrigin, VariableValue, ms_dbg};
+use modsecurity_types::{VariableOrigin, VariableValue};
 
 /// An entry: the value and, for a variable with [`Names`] (`ARGS`,
 /// `ARGS_GET`, `ARGS_POST`), its key as a value of the names variable,
@@ -144,41 +143,19 @@ impl MultiVariable {
     }
 
     /// Appends what `selector` selects to `values`: every value or the values
-    /// whose key matches the expression, in the order they were added and
-    /// without the keys excluded by `ke`; or the values under a key, the
-    /// most recent first.
-    pub fn select(
-        &self,
-        selector: &Selector,
-        ke: &KeyExclusions,
-        debug: &dyn DebugSink,
-        values: &mut Vec<VariableValue>,
-    ) {
-        self.select_pick(Pick::Value, selector, ke, debug, values)
+    /// whose key matches the expression, in the order they were added; or
+    /// the values under a key, the most recent first.
+    pub fn select(&self, selector: &Selector, values: &mut Vec<VariableValue>) {
+        self.select_pick(Pick::Value, selector, values)
     }
 
-    fn select_pick(
-        &self,
-        pick: Pick,
-        selector: &Selector,
-        ke: &KeyExclusions,
-        debug: &dyn DebugSink,
-        values: &mut Vec<VariableValue>,
-    ) {
-        let regex = match selector {
-            Selector::All => None,
-            Selector::Regex(regex) => Some(regex),
-            Selector::Key(key) => return self.resolve_key_pick(pick, key.as_bytes(), values),
-        };
-        for e in self.entries.iter() {
-            let k = e.key();
-            if regex.is_some_and(|regex| !regex.is_match(k)) {
-                continue;
-            }
-            if ke.excludes(k) {
-                ms_dbg!(debug, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(k));
-            } else {
-                values.push(e.get(pick).clone());
+    fn select_pick(&self, pick: Pick, selector: &Selector, values: &mut Vec<VariableValue>) {
+        match selector {
+            Selector::All => self.resolve_pick(pick, values),
+            Selector::Key(key) => self.resolve_key_pick(pick, key.as_bytes(), values),
+            Selector::Regex(regex) => {
+                let selected = self.entries.iter().filter(|e| regex.is_match(e.key()));
+                values.extend(selected.map(|e| e.get(pick).clone()));
             }
         }
     }
@@ -203,14 +180,8 @@ impl Names<'_> {
     }
 
     /// [`MultiVariable::select`], of the names.
-    pub fn select(
-        &self,
-        selector: &Selector,
-        ke: &KeyExclusions,
-        debug: &dyn DebugSink,
-        values: &mut Vec<VariableValue>,
-    ) {
-        self.of.select_pick(Pick::Name, selector, ke, debug, values)
+    pub fn select(&self, selector: &Selector, values: &mut Vec<VariableValue>) {
+        self.of.select_pick(Pick::Name, selector, values)
     }
 }
 
@@ -219,17 +190,6 @@ mod tests {
     use super::*;
     use modsecurity_native::regex::Regex;
     use std::sync::Arc;
-
-    /// A debug log that takes nothing.
-    struct NoDebugLog;
-
-    impl DebugSink for NoDebugLog {
-        fn debug_enabled(&self, _level: u8) -> bool {
-            false
-        }
-
-        fn debug(&self, _level: u8, _message: &str) {}
-    }
 
     /// Each resolution of the names selects what the variable's does, and
     /// gives each key as the value, with the key's origin.
@@ -241,8 +201,6 @@ mod tests {
             args.set_at(k, v, origin(at + 100, v.len()), origin(at, k.len()));
         }
         let names = args.names();
-        let t = NoDebugLog;
-        let ke = KeyExclusions::default();
         let run = |f: &dyn Fn(&mut Vec<VariableValue>)| {
             let mut values = Vec::new();
             f(&mut values);
@@ -266,8 +224,8 @@ mod tests {
             [Selector::All, Selector::Key("a".to_string()), Selector::Regex(Arc::new(Regex::new("^a").unwrap()))]
         {
             assert_eq!(
-                run(&|values| names.select(&selector, &ke, &t, values)),
-                names_of(run(&|values| args.select(&selector, &ke, &t, values)))
+                run(&|values| names.select(&selector, values)),
+                names_of(run(&|values| args.select(&selector, values)))
             );
         }
     }
@@ -286,8 +244,6 @@ mod tests {
         assert_eq!(values, [b"1", b"2", b"3"]);
         let a_latest_first: Vec<_> = in_order.iter().rev().filter(|v| v.key() == b"a").cloned().collect();
         let existing = VariableValue::new(b"existing", b"x");
-        let t = NoDebugLog;
-        let ke = KeyExclusions::default();
         let check = |resolve: &dyn Fn(&mut Vec<VariableValue>)| {
             let mut values = vec![existing.clone()];
             resolve(&mut values);
@@ -295,8 +251,8 @@ mod tests {
             assert!(values[1..].iter().eq(in_order.iter()));
         };
         check(&|values| args.resolve(values));
-        check(&|values| args.select(&Selector::All, &ke, &t, values));
-        check(&|values| args.select(&Selector::Regex(Arc::new(Regex::new(".").unwrap())), &ke, &t, values));
+        check(&|values| args.select(&Selector::All, values));
+        check(&|values| args.select(&Selector::Regex(Arc::new(Regex::new(".").unwrap())), values));
         let mut values = vec![existing.clone()];
         args.resolve_key(b"A", &mut values);
         assert_eq!(values[0], existing);

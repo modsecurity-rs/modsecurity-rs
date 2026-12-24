@@ -7,7 +7,7 @@ use super::{BodyProcessor, Transaction};
 use crate::audit_log::{AuditEngine, Parts, PartsChange};
 use crate::rule::{Id, Rule};
 use crate::rules_set::properties::{RuleEngine, XmlIntoArgs, rule_engine_state_string};
-use modsecurity_collections::key_exclusions::same_name;
+use crate::variables::variable::same_name;
 use modsecurity_seclang::Ctl;
 
 /// The settings rules changed for this transaction with `ctl:` (`None`:

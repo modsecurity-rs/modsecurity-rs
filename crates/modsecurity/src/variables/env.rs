@@ -19,11 +19,7 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, values: &mut Vec<Var
         // One variable: what `setenv` set wins over the process's.
         let of_process = || std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec());
         let value = t.variable_envs.get(name).cloned().or_else(of_process);
-        if let Some(value) = value
-            && !var.key_exclusion().excludes(name)
-        {
-            values.push(VariableValue::with_collection(collection, name, &value));
-        }
+        values.extend(value.map(|value| VariableValue::with_collection(collection, name, &value)));
         return;
     }
 
@@ -37,8 +33,6 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, values: &mut Vec<Var
         envs.entry(k.as_bytes().to_vec()).or_insert_with(|| v.as_bytes().to_vec());
     }
     for (k, v) in &envs {
-        if !var.key_exclusion().excludes(k) {
-            values.push(VariableValue::with_collection(collection, k, v));
-        }
+        values.push(VariableValue::with_collection(collection, k, v));
     }
 }

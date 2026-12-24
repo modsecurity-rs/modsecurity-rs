@@ -1114,7 +1114,7 @@ The id is one decimal rule id, optionally in quotes; a range is a load error. Fo
 - `!VARIABLE` excludes: `!ARGS:comment` leaves that argument out of what the rule inspects, and `!ARGS:/regex/` every argument whose name matches. An exclusion that names one of the rule's own variables as written removes it.
 - A variable without `!` is added to the rule's variables.
 
-Exclusions compare the collection and the key ignoring case (`!ARGS:password` also excludes `Password`). A regular expression exclusion excludes the keys of its own collection only: `!ARGS:/^id$/` does not exclude a cookie named `id`, nor `ARGS_NAMES`. The directive applies wherever the rule is written, and several for one rule apply in the order they are written. The form of ModSecurity 2 with a third argument (a replacement) is not accepted. `ctl:ruleRemoveTargetById` excludes for one transaction.
+Exclusions compare the collection and the key ignoring case (`!ARGS:password` also excludes `Password`). A regular expression exclusion excludes the keys of its own collection only: `!ARGS:/^id$/` does not exclude a cookie named `id`, nor `ARGS_NAMES`. The directive applies wherever the rule is written, and several for one rule add up: the targets they add are inspected in the order they are written, and an exclusion applies to all of them. The form of ModSecurity 2 with a third argument (a replacement) is not accepted. `ctl:ruleRemoveTargetById` excludes for one transaction.
 
 **Differs from libmodsecurity:** The id must be a whole decimal number (libmodsecurity reads `942100abc` and `9.421e5` as 942100). Exclusions ignore case. A regular expression exclusion is limited to its collection.
 

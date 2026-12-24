@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::rule::Id;
-use crate::variables::variable::{Targets, Variable};
+use crate::variables::variable::Targets;
 
 /// What `SecRuleUpdate...ById` directives give to rules: per rule id, in
 /// the order of the configuration.
@@ -46,30 +46,13 @@ impl<V: Clone> IdMultimap<V> {
     }
 }
 
-/// What a `SecRuleUpdateTarget...` directive does to the targets of the
-/// rules it names.
-#[derive(Debug, Clone)]
-pub enum TargetUpdate {
-    /// `TARGET`.
-    Add(Arc<Variable>),
-    /// `!TARGET`.
-    Exclude(Arc<Variable>),
-}
-
-impl TargetUpdate {
-    fn of(targets: Targets) -> impl Iterator<Item = TargetUpdate> {
-        let added = targets.inspected.into_iter().map(|v| TargetUpdate::Add(Arc::new(v)));
-        added.chain(targets.excluded.into_iter().map(|v| TargetUpdate::Exclude(Arc::new(v))))
-    }
-}
-
 #[derive(Debug, Default)]
 pub struct RulesExceptions {
-    /// `SecRuleUpdateTargetByTag` and `...ByMsg`: the tag or the message
-    /// (one allocation for all the targets of a directive), and the update.
-    pub(crate) target_updates_by_tag: Vec<(Arc<str>, TargetUpdate)>,
-    pub(crate) target_updates_by_msg: Vec<(Arc<str>, TargetUpdate)>,
-    target_updates_by_id: IdMultimap<TargetUpdate>,
+    /// `SecRuleUpdateTargetByTag` and `...ByMsg`: the tag or the message,
+    /// and the targets given to its rules.
+    pub(crate) target_updates_by_tag: Vec<(String, Arc<Targets>)>,
+    pub(crate) target_updates_by_msg: Vec<(String, Arc<Targets>)>,
+    target_updates_by_id: IdMultimap<Arc<Targets>>,
     /// `SecRuleUpdateActionById`: the transformations it adds to a rule.
     added_transformations: IdMultimap<Transformation>,
     /// `SecRuleUpdateActionById`: the actions it adds to a rule, run on a
@@ -106,22 +89,18 @@ impl RulesExceptions {
     /// `SecRuleUpdateTargetByMsg`: changes the targets of the rules whose
     /// `msg` is `msg`.
     pub fn update_targets_by_msg(&mut self, msg: &str, targets: Targets) {
-        let msg: Arc<str> = Arc::from(msg);
-        self.target_updates_by_msg.extend(TargetUpdate::of(targets).map(|update| (Arc::clone(&msg), update)));
+        self.target_updates_by_msg.push((msg.to_string(), Arc::new(targets)));
     }
 
     /// `SecRuleUpdateTargetByTag`: changes the targets of the rules with
     /// the `tag` `tag`.
     pub fn update_targets_by_tag(&mut self, tag: &str, targets: Targets) {
-        let tag: Arc<str> = Arc::from(tag);
-        self.target_updates_by_tag.extend(TargetUpdate::of(targets).map(|update| (Arc::clone(&tag), update)));
+        self.target_updates_by_tag.push((tag.to_string(), Arc::new(targets)));
     }
 
     /// `SecRuleUpdateTargetById`: changes the targets of the rule `id`.
     pub fn update_targets_by_id(&mut self, id: Id, targets: Targets) {
-        for update in TargetUpdate::of(targets) {
-            self.target_updates_by_id.push(id, update);
-        }
+        self.target_updates_by_id.push(id, Arc::new(targets));
     }
 
     /// Whether `SecRuleRemoveById` removes the rule `id` (never a rule
@@ -139,7 +118,7 @@ impl RulesExceptions {
 
     /// The targets `SecRuleUpdateTargetById` gives the rule `id` (none
     /// for a rule without an id).
-    pub fn target_updates_by_id(&self, id: Option<Id>) -> &[TargetUpdate] {
+    pub fn target_updates_by_id(&self, id: Option<Id>) -> &[Arc<Targets>] {
         self.target_updates_by_id.for_rule(id)
     }
 
@@ -210,10 +189,8 @@ mod tests {
             let targets: Vec<&str> = ex
                 .target_updates_by_id(Some(1))
                 .iter()
-                .map(|update| match update {
-                    TargetUpdate::Add(target) => target.full_name(),
-                    TargetUpdate::Exclude(target) => panic!("!{}", target.full_name()),
-                })
+                .flat_map(|targets| &targets.inspected)
+                .map(|variable| variable.full_name())
                 .collect();
             (tags.join(","), targets.join("|"))
         };

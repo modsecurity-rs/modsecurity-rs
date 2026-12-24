@@ -10,26 +10,19 @@
 //! process: it is a storage (a [`Collection`], with its own locks, which
 //! may fail and gives copies) of which a transaction uses one record, and
 //! its values expire.
-//!
-//! The [`KeyExclusions`] of a variable (`!ARGS:foo`, `!ARGS:/regex/`) are
-//! here too: the collections and the engine resolve keys with them.
 
 // LMDB is called through the `modsecurity-native` crate.
 #![forbid(unsafe_code)]
 
 pub mod backend;
 pub mod collections;
-pub mod key_exclusions;
 pub mod tx;
 
-pub use key_exclusions::{KeyExclusion, KeyExclusions};
 pub use modsecurity_types::Persistent;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
-
-use modsecurity_native::regex::Regex;
 
 /// The directory of the file of the stored collections, once one is given.
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -65,12 +58,6 @@ pub fn compartment_key(key: &[u8], compartment: &[u8], app: &[u8]) -> Vec<u8> {
     let mut nkey = [compartment, b"::", app, b"::"].concat();
     nkey.extend(key.iter().map(u8::to_ascii_lowercase));
     nkey
-}
-
-/// Whether a lookup of several names gives `name`: `regex` matches it (any
-/// name without one) and `exclusions` does not exclude it.
-fn is_selected(name: &[u8], regex: Option<&Regex>, exclusions: &KeyExclusions) -> bool {
-    regex.is_none_or(|r| r.is_match(name)) && !exclusions.excludes(name)
 }
 
 /// The storage behind a persistent collection failed: the operation that

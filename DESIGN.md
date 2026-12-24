@@ -213,8 +213,8 @@ and 0 is a real value; logs print `Rule::logged_id()` (0 for none).
 **The variables a transaction holds are a crate; the targets that read
 them are the engine's.** `modsecurity-variables` has
 `TransactionVariables`, `SingleVariable`, `MultiVariable` and the recorded
-matches: what reading a request fills. It does not see the transaction
-(the debug log line of an excluded key goes to a `DebugSink`). A target
+matches: what reading a request fills. It does not see the transaction.
+A target
 (`Variable`, `src/variables/variable.rs`) stays in the engine, because
 most of its other sources are the engine itself: `RULE` reads the chain
 being evaluated, `XML:/xpath` the namespaces of the rule, `DURATION` and
@@ -234,7 +234,16 @@ differently.** `TxVariables` and `CollectionBinding` have the same `get`,
 transaction, takes no lock, cannot fail and lends its values, while a
 persistent collection is a shared storage that may fail and gives copies.
 The storage (`Collection`) knows keys and values only; names, regular
-expressions, exclusions and the variables a rule sees are the binding's.
+expressions and the variables a rule sees are the binding's.
+
+**An exclusion is applied in one place.** `!ARGS:id` is honoured by
+`Target::evaluate`, on the values the variable gave, whether the rule, a
+`SecRuleUpdateTarget...` or both wrote it; the plan puts the exclusions of
+a target's collection next to it. Before, a rule's own were filters inside
+each container (`ARGS`, `TX`, `IP`, `ENV`) and an update's another filter
+in the evaluation, and the two did not cover the same targets. What a
+transaction removes (`ctl:ruleRemoveTargetBy...`) is still apart: it is
+known only while the rule runs.
 
 **A `VariableValue` is a plain `Arc` of a struct.** Copies share it and
 the rare changes go through `Arc::make_mut`. The bytes are a `Vec` of

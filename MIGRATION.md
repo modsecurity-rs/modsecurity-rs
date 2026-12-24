@@ -1564,6 +1564,24 @@ code keeps it.
 
 ### Removing and updating rules
 
+- **An exclusion applies to every target of its collection** (detection
+  change). `!ARGS:id` or `!ARGS:/^id_/` leaves those values out of what a
+  rule inspects, wherever it is written: in the rule, in a
+  `SecRuleUpdateTarget...` or in another one, before or after the target.
+  Until 2026-12-24 there were two filters, and an exclusion was ignored
+  when it was
+  - a regular expression in the rule, for a target with a key
+    (`ARGS:id|!ARGS:/^id/`);
+  - in the rule, for a target that an update adds;
+  - in an update, for a persistent collection (`IP`, `IP:/regex/`; only
+    `!IP:name` for the target `IP:name` worked);
+  - a whole target (`!ARGS`) that another update adds, or
+    `ctl:ruleRemoveTargetById=1;ARGS` for a target that an update adds.
+
+  A rule with such an exclusion no longer matches the value it excludes.
+  *Why:* the rule writer asked for it, and the reference manual says so.
+  `&ARGS` still counts every value. Regression test:
+  `engine_tests::rules::exclusions::an_exclusion_applies_to_every_target_of_its_collection`.
 - **`SecRuleUpdateActionById` and `SecRuleUpdateTargetById`: several
   for one rule apply in the order of the configuration.** *C++:* they
   are kept in a hash table that puts a new entry in front of the others

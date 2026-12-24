@@ -10,7 +10,6 @@ use crate::audit_log::{Parts, format};
 use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
 use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
-use modsecurity_collections::KeyExclusions;
 
 /// A call of a transaction that evaluates a phase (`process_uri` comes
 /// with the first that is not the connection's).
@@ -66,7 +65,7 @@ pub(super) struct Seen {
 
 fn tx_of(t: &Transaction<'_>) -> Vec<(String, String)> {
     let mut values = Vec::new();
-    t.collections.tx.resolve_names(None, &mut values, &KeyExclusions::default());
+    t.collections.tx.resolve_names(None, &mut values);
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     values.iter().map(|v| (text(v.key()), text(v.value()))).collect()
 }

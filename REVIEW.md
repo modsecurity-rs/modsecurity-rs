@@ -32,7 +32,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **ACT-4** `expirevar` and `setenv` split the expanded text: a `=` in the macro's value sets no expiry (`actions/expire_var.rs`, `actions/set_env.rs`).
 - **ACT-5** `status` accepts 0..=65535 (`status:0` reaches nginx as `NGX_OK`), `severity` 0..=255 (`actions/status.rs`, `actions/severity.rs`); a load error refuses configurations that load today.
 - **ACT-7** `m.getvar("ARGS:a.b")` is unknown: the first `.` wins over the `:` (`lua/lookup.rs`).
-- **ACT-8** `xmlns` removes the last character of an href that starts with a quote (`actions/xmlns.rs`).
 - **ACT-9** The `SAFETY` comment of `new_state` does not hold: `load_file` loads unverified bytecode (`crates/modsecurity-native/src/lua.rs`).
 - **ACT-10** `ctl:ruleRemoveTargetById=1;ARGS:a;ARGS:b` drops the second target; `1;;ARGS` has the target `""`; `1;ARGZ:x` loads.
 - **ACT-11** The record key goes into the storage key unescaped (`compartment_key`, `crates/modsecurity-collections/src/lib.rs`): with `setsid:%{REQUEST_COOKIES.sid}`, the id `victim::<app>::x` writes entries that a read of the record `victim` lists. To check.
@@ -127,7 +126,7 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **BODY-10** (`PLAN.md`) `chomp` keeps a header value that is only a line break.
 - **K2 1.3** A broken multipart body gives no parts, not the ones read so far.
 - **TX-9** The serial audit log and the index have the umask's mode, not `SecAuditLogFileMode` (`crates/modsecurity/src/audit_log/writer.rs`, `Writer::open`).
-- **VAR-1** A rule's own `!ARGS:x` is ignored by `ARGS:key`, `RULE`, `XML:/xpath` and `&VAR` (`crates/modsecurity/src/variables/variable.rs`).
+- **VAR-1 (rest)** `&ARGS|!ARGS:x` counts the excluded value too (`Target::evaluate`, `crates/modsecurity/src/variables/variable.rs`).
 - **TFN-1** A final `9` empties the output of `t:base64DecodeExt` (`crates/modsecurity-codec/src/base64.rs:130-133`).
 - **TFN-2** `t:utf8toUnicode` drops every NUL byte but a last one (`crates/modsecurity-transformations/src/utf8_to_unicode.rs:57-61`).
 - **ACT-6** A Lua script that fails at request time is "no match", in the debug log only (`crates/modsecurity/src/lua/engine.rs`).
@@ -160,10 +159,6 @@ Each changes what is refused, what a rule sees, a load or the C API.
 ## Design
 
 From reading; check against the code before changing.
-
-### Engine (`crates/modsecurity/src/`)
-
-- **VAR-2** Three exclusion mechanisms; a rule's own `!X` compiled into the filter of `SecRuleUpdateTarget*` would remove VAR-1's cause. Large.
 
 ### Crates
 
