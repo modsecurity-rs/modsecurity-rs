@@ -267,6 +267,35 @@ a rule whose operator matches no value of ASCII letters and digits alone,
 and whose transformations keep such a value as it is, skips such values
 (`Link::skips_plain`).
 
+### Actions
+
+The actions of a rule (`src/actions/mod.rs`) are one enum, `RuleAction`,
+and `RuleAction::run` says what each does to the transaction and to the
+rule's message. What an action says about its rule (`id`, `phase`,
+`chain`, ...) is a field of the `Rule` instead, and `t:` is a
+transformation.
+
+They run at two moments (`rules_set/plan/actions.rs` puts them in order,
+once, when the rules are loaded):
+
+- **On every match of the operator**, whatever becomes of the chain: the
+  actions that name the record of a collection (`initcol`, `setsid`,
+  `setuid`, `setrsc`), then the `setvar`s. For a `multiMatch` rule, what
+  describes the match (`severity`, `logdata`, `msg`, `tag`) too: it has
+  a message for each match.
+- **Once the whole chain matched:** those of `SecDefaultAction` for the
+  phase, the rule's tags, those `SecRuleUpdateActionById` adds, then the
+  rule's other ones in a fixed order (`severity`, `logdata`, `msg`, the
+  rest as written) and last the disruptive action.
+
+A rule has one `severity`, `logdata`, `msg` and disruptive action; a
+later one, or one of `SecRuleUpdateActionById`, replaces it. `block`
+stands for the disruptive action of `SecDefaultAction`. The disruptive
+actions (`deny`, `drop`, `redirect`, `challenge`, `allow`, `pass`) run
+only with `SecRuleEngine On`; one that interrupts writes the
+`Intervention` of the transaction, which the caller reads after the
+phase, and `pass` clears it.
+
 ## What comes out
 
 - **The intervention** (`src/intervention.rs`): a status or a redirect.
@@ -275,11 +304,36 @@ and whose transformations keep such a value as it is, skips such values
   `Transaction::rule_messages` has all of them; the server log callback
   receives the ones that do not interrupt. `text.rs` and `json.rs` render
   a message for the logs.
-- **The audit log** (`src/audit_log/`): written in the logging phase.
-  `format.rs` produces the native and JSON entries; `writer.rs` has the
-  serial, parallel (one file per transaction plus an index) and HTTPS
-  writers.
+- **The audit log** (`src/audit_log/`): see below.
 - **The debug log** (`src/debug_log.rs`): what `ms_dbg!` writes, by level.
+
+### The audit log
+
+The audit log (`src/audit_log/`) writes one entry per relevant
+transaction, in the logging phase:
+
+1. **Whether to write** (`AuditLog::save_if_relevant`): always with
+   `SecAuditEngine On`; with `RelevantOnly`, when the response status
+   matches `SecAuditLogRelevantStatus` or a rule message is to be audit
+   logged. A `ctl:auditEngine` of the transaction overrides the
+   configuration.
+2. **The entry** (`format.rs`): the parts of `SecAuditLogParts` (A, the
+   header, always), in the native format (sections `--boundary-A--` to
+   `Z`) or as JSON. Parts listed in `SecAuditLogEncryptedParts` are left
+   out of the entry in clear; in JSON, the whole entry is sealed with
+   `SecAuditLogEncryptionKey` (`encryption/`) and added as `encrypted`.
+3. **The writer** (`writer.rs`), opened once when the rules are loaded:
+   serial (one file), parallel (a file per entry under
+   `SecAuditLogStorageDir`, and an index line in `SecAuditLog`), or HTTPS
+   (the JSON entry posted to the `SecAuditLog` URL).
+
+The request and response are written as the transaction has them, with
+what the `sanitize*` actions marked hidden (`src/transaction/sanitize.rs`):
+an argument at its origin in the request, a header value whole, a cookie
+at its place in the `Cookie` header; only an XML body's arguments are
+found by their value. Past `SecArgumentsLimit`, what follows the last
+argument taken is hidden whole. The rule messages hide the same values
+wherever they show them.
 
 ## Where the boundaries are
 
