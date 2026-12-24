@@ -2,8 +2,8 @@
 //! and `skip` and `skipAfter`: which rules run, and what the request is
 //! answered with.
 
+use crate::engine_tests::support::{has_log, status_of};
 use crate::engine_tests::{get, tx};
-use crate::test_support::{has_log, status_of};
 
 /// The status and the URL of the intervention of `conf`.
 fn intervention(conf: &str, uri: &str) -> Option<(u16, Option<Vec<u8>>)> {

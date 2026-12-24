@@ -2,8 +2,8 @@
 //! `engine_tests::challenge`.)
 
 use super::*;
+use crate::engine_tests::support::challenge::*;
 use crate::rules_set::RulesBuilder;
-use crate::test_support::challenge::*;
 
 const NOW: i64 = 1_765_700_000;
 

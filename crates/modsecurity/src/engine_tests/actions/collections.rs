@@ -1,7 +1,7 @@
 //! `initcol`, `setsid`, `setuid`, `setrsc`, `expirevar` and `setenv`.
 
 use crate::engine_tests::get;
-use crate::test_support::has_log;
+use crate::engine_tests::support::has_log;
 use modsecurity_seclang::values::Persistent;
 
 #[test]

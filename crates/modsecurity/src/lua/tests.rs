@@ -1,5 +1,5 @@
 use super::Lua;
-use crate::test_support::temp_script;
+use crate::engine_tests::support::temp_script;
 
 #[test]
 fn scripts_that_do_not_load() {
@@ -19,8 +19,8 @@ fn scripts_that_do_not_load() {
 
 mod transformation {
     use super::temp_script;
+    use crate::engine_tests::support::{rules_with_log, status_under as status};
     use crate::rules_set::RulesBuilder;
-    use crate::test_support::{rules_with_log, status_under as status};
 
     fn load_error(conf: &str) -> String {
         RulesBuilder::new().load(conf).unwrap_err().message().to_string()

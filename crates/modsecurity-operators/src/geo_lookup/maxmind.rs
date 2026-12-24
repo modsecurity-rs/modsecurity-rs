@@ -109,7 +109,7 @@ mod tests {
     use super::super::GeoLookup;
     use super::*;
     use crate::Operator;
-    use crate::test_support::TestContext;
+    use crate::tests::TestContext;
 
     const CITY_DB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/GeoIP2-City-Test.mmdb");
 

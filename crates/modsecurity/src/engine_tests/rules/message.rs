@@ -79,7 +79,7 @@ fn the_formats_of_the_server_log() {
 /// relevant).
 fn two_logs(name: &str, actions: &str) -> (Vec<String>, Option<String>, String) {
     let mut ms = ModSecurity::new();
-    let seen = crate::test_support::server_log(&mut ms, ServerLogFormat::Text);
+    let seen = crate::engine_tests::support::server_log(&mut ms, ServerLogFormat::Text);
     let file = std::env::temp_dir().join(format!("modsec-rs-two-logs-{}-{name}.log", std::process::id()));
     let _ = std::fs::remove_file(&file);
     let mut rules = RulesBuilder::new();
@@ -336,7 +336,7 @@ fn no_id_and_no_severity_are_not_zero() {
              SecRule ARGS \"@rx x\" \"id:3,phase:1,deny,status:403,chain\"\n\
              \x20 SecRule ARGS \"@rx never\" \"t:none\"\n"
         );
-        crate::test_support::status_of(&conf, "/?a=x")
+        crate::engine_tests::support::status_of(&conf, "/?a=x")
     };
     assert_eq!(chain("0"), None);
     assert_eq!(chain("0-2"), None);

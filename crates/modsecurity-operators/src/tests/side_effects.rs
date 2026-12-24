@@ -11,7 +11,7 @@
 //! (`@fuzzyHash`), a parsed XML document (`@validateDTD`,
 //! `@validateSchema`).
 
-use crate::test_support::{LocalFiles, TestContext};
+use crate::tests::{LocalFiles, TestContext};
 use crate::{Param, build};
 
 /// What evaluating an operator gave: `match` or `no`, then each offset as

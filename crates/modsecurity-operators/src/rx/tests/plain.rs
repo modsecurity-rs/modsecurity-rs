@@ -2,8 +2,8 @@
 //! letters and digits only (`Operator::never_matches_plain`): a rule is not
 //! given such a value, so a wrong answer is an attack that is not seen.
 
-use super::Rx;
-use crate::test_support::eval;
+use crate::rx::Rx;
+use crate::tests::eval;
 use crate::{Operator, Param};
 
 fn never(pattern: &str) -> bool {

@@ -9,10 +9,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::test_support::{LocalFiles, TestContext};
+use crate::tests::{LocalFiles, TestContext};
 use crate::{Param, build};
 
-#[path = "../../../test/vectors/read.rs"]
+#[path = "../../../../test/vectors/read.rs"]
 mod vectors;
 
 /// Operators that no vector checks here: none upstream, or only ones that

@@ -1,8 +1,8 @@
 //! `multipart/form-data` bodies.
 
+use crate::engine_tests::support::{log, rules as new_rules};
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
-use crate::test_support::{log, rules as new_rules};
 use crate::transaction::Transaction;
 
 fn ct(boundary: &str) -> Vec<u8> {

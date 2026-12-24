@@ -1,10 +1,10 @@
 //! The values of variables in a transaction.
 
 use crate::actions::set_var;
+use crate::engine_tests::support::rules_with_log;
 use crate::instance::ModSecurity;
 use crate::rule::{Rule, RuleKind};
 use crate::rules_set::RulesBuilder;
-use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 use crate::variables::VariableValue;
 use crate::variables::variable::Variable;
@@ -14,7 +14,7 @@ use modsecurity_seclang::values::Persistent;
 
 fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, String)> {
     let mut values: Vec<VariableValue> = Vec::new();
-    v.evaluate(t, rule.unwrap_or(&crate::test_support::rule()), &mut values);
+    v.evaluate(t, rule.unwrap_or(&crate::engine_tests::support::rule()), &mut values);
     values
         .iter()
         .map(|v| {
@@ -27,7 +27,7 @@ fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, 
 }
 
 fn var(token: &str, sel: Selector) -> Variable {
-    crate::test_support::variable(token, sel)
+    crate::engine_tests::support::variable(token, sel)
 }
 
 fn sel_none() -> Selector {
@@ -189,9 +189,9 @@ fn remote_user() {
     let got = eval(&var("REMOTE_USER", sel_none()), &t, None);
     assert_eq!(got, vec![("REMOTE_USER".into(), "Aladdin".into())]);
     let mut values = Vec::new();
-    var("REMOTE_USER", sel_none()).evaluate(&t, &crate::test_support::rule(), &mut values);
+    var("REMOTE_USER", sel_none()).evaluate(&t, &crate::engine_tests::support::rule(), &mut values);
     let mut header = Vec::new();
-    var("REQUEST_HEADERS", sel_key("Authorization")).evaluate(&t, &crate::test_support::rule(), &mut header);
+    var("REQUEST_HEADERS", sel_key("Authorization")).evaluate(&t, &crate::engine_tests::support::rule(), &mut header);
     assert_eq!(values[0].origin(), header[0].origin());
     assert_eq!(computed::remote_user_name(&t), b"Aladdin");
 

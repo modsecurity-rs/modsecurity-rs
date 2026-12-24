@@ -68,7 +68,7 @@ fn an_exclusion_of_a_whole_target() {
              SecRule {target} \"@rx x\" \"id:2,phase:1,deny,status:403\"\n\
              SecRuleUpdateTargetById 2 \"{update}\""
         );
-        crate::test_support::status_of(&conf, "/?a=x")
+        crate::engine_tests::support::status_of(&conf, "/?a=x")
     };
     assert_eq!(status("IP:foo", "!IP:foo"), None);
     assert_eq!(status("IP:foo", "!IP:FOO"), None);
@@ -92,7 +92,7 @@ fn an_exclusion_applies_to_every_target_of_its_collection() {
             "SecAction \"id:1,phase:1,pass,nolog,initcol:ip=%{{REMOTE_ADDR}},setvar:ip.foo=x,setvar:tx.foo=x\"\n\
              SecRule {targets} \"@rx ^x$\" \"id:2,phase:1,deny,status:403\"\n{updates}"
         );
-        crate::test_support::status_of(&conf, "/?foo=x")
+        crate::engine_tests::support::status_of(&conf, "/?foo=x")
     };
     let update = |targets: &str| format!("SecRuleUpdateTargetById 2 \"{targets}\"\n");
     for collection in ["ARGS", "ARGS_GET", "TX", "IP"] {
@@ -119,12 +119,12 @@ fn an_exclusion_applies_to_every_target_of_its_collection() {
     }
     // The number of values is of all of them.
     let count = "SecRule &ARGS|!ARGS:foo \"@eq 1\" \"id:1,phase:1,deny,status:403\"";
-    assert_eq!(crate::test_support::status_of(count, "/?foo=x"), Some(403));
+    assert_eq!(crate::engine_tests::support::status_of(count, "/?foo=x"), Some(403));
     // A target the transaction removes, that an update added.
     let removed = format!(
         "SecAction \"id:1,phase:1,pass,nolog,ctl:ruleRemoveTargetById=2;ARGS\"\n\
          SecRule REQUEST_METHOD \"@rx ^x$\" \"id:2,phase:1,deny,status:403\"\n{}",
         update("ARGS")
     );
-    assert_eq!(crate::test_support::status_of(&removed, "/?foo=x"), None);
+    assert_eq!(crate::engine_tests::support::status_of(&removed, "/?foo=x"), None);
 }

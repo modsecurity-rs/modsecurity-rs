@@ -1,8 +1,8 @@
 //! `ENV`.
 
+use crate::engine_tests::support::{rule, variable};
 use crate::instance::ModSecurity;
 use crate::rules_set::RulesBuilder;
-use crate::test_support::{rule, variable};
 use crate::transaction::Transaction;
 use crate::variables::Selector;
 

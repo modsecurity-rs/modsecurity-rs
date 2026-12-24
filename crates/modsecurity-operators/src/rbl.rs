@@ -331,10 +331,8 @@ mod tests {
     /// `op.query_name(ip)` with `SecHttpBlKey` set to `key` (empty when
     /// there is nothing to query).
     fn map(op: &Rbl, ip: &[u8], key: Option<&str>) -> Vec<u8> {
-        let cx = crate::test_support::TestContext {
-            httpbl_key: key.unwrap_or_default().as_bytes().to_vec(),
-            ..Default::default()
-        };
+        let cx =
+            crate::tests::TestContext { httpbl_key: key.unwrap_or_default().as_bytes().to_vec(), ..Default::default() };
         op.query_name(ip, &cx).unwrap_or_default()
     }
 

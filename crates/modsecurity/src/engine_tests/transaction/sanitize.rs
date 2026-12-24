@@ -1,8 +1,8 @@
 //! What the `sanitize*` actions hide in the logs.
 
 use crate::audit_log::{Parts, format};
+use crate::engine_tests::support::{log, rules as new_rules};
 use crate::instance::{ModSecurity, ServerLogFormat};
-use crate::test_support::{log, rules as new_rules};
 use crate::transaction::Transaction;
 
 /// A request and its response.

@@ -131,7 +131,7 @@ mod tests {
 
     /// Where the number was found, if one was.
     fn found(op: &VerifyNumber, input: &[u8]) -> Option<(usize, usize)> {
-        let mut cx = crate::test_support::TestContext::default();
+        let mut cx = crate::tests::TestContext::default();
         op.evaluate(&mut cx, input).then(|| cx.offsets[0])
     }
 

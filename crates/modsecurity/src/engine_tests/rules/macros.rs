@@ -1,9 +1,9 @@
 //! Macros (`%{...}`) in the strings of a rule.
 
+use crate::engine_tests::support;
 use crate::instance::ModSecurity;
 use crate::rules_set::RulesBuilder;
 use crate::run_time_string::*;
-use crate::test_support;
 use crate::transaction::Transaction;
 use crate::variables::Selector;
 use crate::variables::variable::Variable;
@@ -11,7 +11,7 @@ use modsecurity_seclang::values::Phase;
 use std::borrow::Cow;
 
 fn variable(name: &str, key: &str) -> Variable {
-    test_support::variable(name, Selector::Key(key.into()))
+    support::variable(name, Selector::Key(key.into()))
 }
 
 #[test]
@@ -27,7 +27,7 @@ fn literal_fragments_preserve_bytes_and_can_be_borrowed() {
     let (ms, rules) = (ModSecurity::new(), RulesBuilder::new());
     let rules = rules.build();
     let transaction = Transaction::new(&ms, &rules, None);
-    assert!(matches!(string.expand_in_rule(&transaction, &test_support::rule()), Cow::Borrowed(b"a\0\xffz")));
+    assert!(matches!(string.expand_in_rule(&transaction, &support::rule()), Cow::Borrowed(b"a\0\xffz")));
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn interpolation_keeps_first_value_missing_values_and_literal_order() {
     string.append_bytes(b"\xff");
     assert!(string.contains_macro());
     assert_eq!(*string.text(), *b"[]\xff");
-    assert_eq!(*string.expand_in_rule(&transaction, &test_support::rule()), *b"[second]\xff");
+    assert_eq!(*string.expand_in_rule(&transaction, &support::rule()), *b"[second]\xff");
 
     let mut only_variable = RunTimeString::default();
     only_variable.append_var(variable("ARGS", "missing"));
@@ -76,5 +76,5 @@ fn rule_macros_receive_every_kind_of_rule() {
     let phase = rules.by_phase.for_phase(Phase::RequestHeaders);
     assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"10");
     assert_eq!(*string.expand_in_rule(&transaction, phase[1].as_rule().unwrap()), *b"20");
-    assert_eq!(*string.expand_in_rule(&transaction, &test_support::rule()), *b"");
+    assert_eq!(*string.expand_in_rule(&transaction, &support::rule()), *b"");
 }

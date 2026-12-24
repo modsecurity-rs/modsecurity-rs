@@ -10,8 +10,6 @@
 mod blocklist;
 mod entities;
 mod events;
-#[cfg(test)]
-mod html5_tests;
 mod tokenizer;
 
 use std::fmt;
@@ -269,6 +267,8 @@ impl fmt::Display for Escaped<'_> {
 
 #[cfg(test)]
 mod tests {
+    mod html5;
+
     use super::*;
 
     fn reason(input: &[u8]) -> String {

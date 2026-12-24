@@ -63,6 +63,10 @@ per-thread PCRE2 match scratch.
 with the C++ code. Names that mean something to users stay: SecLang
 directives, actions, operators, variables, `msc_*`.
 
+**A file with only tests is in a `tests` directory** (or is the
+`tests.rs` of a module), so that the other files of a folder are the
+code. The engine's are in `engine_tests`.
+
 **Tests that run a transaction are in one place.** A test inside a source
 file calls the functions of that file with an input and checks what they
 give, as those of `modsecurity-operators` and `modsecurity-transformations`

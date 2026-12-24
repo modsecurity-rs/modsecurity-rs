@@ -1,8 +1,8 @@
 //! `SecRuleUpdate*` and the removals of targets.
 
+use crate::engine_tests::support::status_of;
 use crate::rules_set::plan::*;
 use crate::rules_set::{Rules, RulesBuilder};
-use crate::test_support::status_of;
 use modsecurity_seclang::values::Phase;
 
 fn rules(conf: &str) -> Rules {

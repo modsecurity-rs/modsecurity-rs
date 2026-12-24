@@ -1,7 +1,7 @@
 //! Tokenizer conformance against libinjection's `test-html5-*.txt` suite.
 
-use super::{Context, Reading, Token, Tokenizer};
 use crate::testdata::{cases, trimmed_lines};
+use crate::xss::{Context, Reading, Token, Tokenizer};
 
 fn render(token: Token<'_>) -> String {
     let (kind, text): (&str, &[u8]) = match token {

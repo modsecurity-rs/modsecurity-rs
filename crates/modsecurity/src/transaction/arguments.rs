@@ -139,8 +139,8 @@ pub(crate) fn argument_separator(rules: &Rules) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::ArgumentOrigin;
+    use crate::engine_tests::support::{log, rules as new_rules};
     use crate::instance::ModSecurity;
-    use crate::test_support::{log, rules as new_rules};
     use crate::transaction::Transaction;
     use crate::variables::VariableOrigin;
 

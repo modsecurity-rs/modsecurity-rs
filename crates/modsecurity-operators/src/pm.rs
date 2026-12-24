@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn missing_file() {
         let param = Param::from_text("/nonexistent/x.txt");
-        let e = Pm::from_files(param, "/etc/modsec.conf", &crate::test_support::LocalFiles).unwrap_err();
+        let e = Pm::from_files(param, "/etc/modsec.conf", &crate::tests::LocalFiles).unwrap_err();
         assert!(e.starts_with("Failed to open file: '/nonexistent/x.txt'. Looking at: "), "{}", e);
     }
 }

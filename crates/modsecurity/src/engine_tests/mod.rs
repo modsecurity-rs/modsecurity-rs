@@ -23,16 +23,17 @@ mod lua;
 mod openapi;
 mod plan;
 mod rules;
+pub(crate) mod support;
 mod transaction;
 mod variables;
 
+use crate::engine_tests::support::rules_with_log;
 use crate::instance::ModSecurity;
 use crate::rules_set::Rules;
-use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 
 /// The rules of `conf` with the rule engine on, and a debug log kept in
-/// memory (`test_support::has_log`).
+/// memory (`support::has_log`).
 fn load(conf: &str) -> Rules {
     let mut rules = rules_with_log().0;
     rules.load(&format!("SecRuleEngine On\n{conf}")).unwrap_or_else(|e| panic!("{conf}: {e}"));

@@ -36,11 +36,9 @@ mod pm;
 mod rbl;
 mod rx;
 #[cfg(test)]
-mod side_effects;
+mod tests;
 mod text;
 mod unconditional_match;
-#[cfg(test)]
-mod upstream_vectors;
 mod validate_byte_range;
 mod validate_url_encoding;
 mod validate_utf8_encoding;
@@ -233,95 +231,4 @@ pub fn match_message(name: &str, param: &[u8], param_from_request: bool, key: &[
     ret.extend_from_slice(&escape_quotes(to_hex_limited(100, value, false).as_bytes()));
     ret.extend_from_slice(b"' )");
     ret
-}
-
-/// Evaluating operators in tests, against a context that records nothing.
-#[cfg(test)]
-pub(crate) mod test_support {
-    use super::*;
-
-    /// A context for a rule that captures, without macros or debug log.
-    #[derive(Default)]
-    pub struct TestContext {
-        pub captures: Vec<(usize, Vec<u8>)>,
-        pub offsets: Vec<(usize, usize)>,
-        pub httpbl_key: Vec<u8>,
-        pub geo_db: Option<std::sync::Arc<geo_lookup::GeoDb>>,
-        pub asn_db: Option<std::sync::Arc<geo_lookup::GeoDb>>,
-        /// The `GEO` entries set.
-        pub geo: Vec<(Vec<u8>, Vec<u8>)>,
-    }
-
-    impl DebugSink for TestContext {
-        fn debug_enabled(&self, _level: u8) -> bool {
-            false
-        }
-        fn debug(&self, _level: u8, _message: &str) {}
-    }
-
-    impl Context for TestContext {
-        fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
-            Cow::Borrowed(&param.literal)
-        }
-        fn captures(&self) -> bool {
-            true
-        }
-        fn set_capture(&mut self, group: usize, value: &[u8]) {
-            self.captures.push((group, value.to_vec()));
-        }
-        fn offset(&mut self, offset: usize, len: usize) {
-            self.offsets.push((offset, len));
-        }
-        fn geo_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>> {
-            self.geo_db.clone()
-        }
-        fn asn_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>> {
-            self.asn_db.clone()
-        }
-        fn set_geo(&mut self, name: &[u8], value: &[u8]) {
-            self.geo.push((name.to_vec(), value.to_vec()));
-        }
-        fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
-            None
-        }
-        fn regex_compile_error(&mut self, _pattern: &str) {}
-        fn regex_search_error(
-            &mut self,
-            _pattern: &str,
-            _error: modsecurity_native::regex::MatchError,
-            _op_name: &str,
-        ) {
-        }
-        fn httpbl_key(&self) -> &[u8] {
-            &self.httpbl_key
-        }
-        fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)> {
-            None
-        }
-    }
-
-    /// Resources of the local file system: names as given, then relative to
-    /// the directory of the configuration file. No downloads.
-    pub struct LocalFiles;
-
-    impl Resources for LocalFiles {
-        fn find(&self, resource: &str, config: &str) -> ResourceLookup {
-            let dir = config.rfind('/').map_or("", |i| &config[..i]);
-            let relative = format!("{dir}/{resource}");
-            for candidate in [resource, relative.as_str()] {
-                if std::fs::File::open(candidate).is_ok() {
-                    return ResourceLookup { path: Some(candidate.to_string()), looked_at: String::new() };
-                }
-            }
-            ResourceLookup { path: None, looked_at: format!("Looking at: '{resource}', '{relative}'.") }
-        }
-        fn download(&self, url: &str) -> Result<Vec<u8>, String> {
-            Err(format!("no downloads in tests: {url}"))
-        }
-    }
-
-    /// `op` applied to `input`.
-    pub fn eval(op: &dyn Operator, input: &[u8]) -> bool {
-        op.evaluate(&mut TestContext::default(), input)
-    }
 }

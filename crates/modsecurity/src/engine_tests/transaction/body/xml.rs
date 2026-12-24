@@ -1,13 +1,13 @@
 //! XML bodies.
 
 use crate::actions::RuleAction;
+use crate::engine_tests::support::variable;
+use crate::engine_tests::support::{log, rules as new_rules};
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
 use crate::operators::operator::Operator;
 use crate::rule::{Rule, RuleActions, RuleKind};
 use crate::rules_set::properties::XmlIntoArgs;
-use crate::test_support::variable;
-use crate::test_support::{log, rules as new_rules};
 use crate::transaction::{BodyProcessor, Transaction};
 use crate::variables::Selector;
 use crate::variables::VariableValue;
@@ -54,7 +54,7 @@ fn document_and_xpath() {
 
     // XML (no element) is the whole tree, keyed by its empty name.
     let mut l = Vec::new();
-    variable("XML", Selector::All).evaluate(&t, &crate::test_support::rule(), &mut l);
+    variable("XML", Selector::All).evaluate(&t, &crate::engine_tests::support::rule(), &mut l);
     assert_eq!(l[0].key(), b"");
     assert_eq!(l[0].value(), b"[XML document tree]");
 }

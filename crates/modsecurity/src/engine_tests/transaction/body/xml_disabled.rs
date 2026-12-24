@@ -3,7 +3,7 @@
 #[test]
 fn an_xml_body_without_libxml2() {
     use super::run;
-    use crate::test_support::rules as new_rules;
+    use crate::engine_tests::support::rules as new_rules;
     use crate::transaction::BodyProcessor;
 
     let mut rules = new_rules();

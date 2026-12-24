@@ -1,7 +1,7 @@
 //! `SecAuditLogType Https`.
 
+use crate::engine_tests::support::rules_with_log;
 use crate::instance::ModSecurity;
-use crate::test_support::rules_with_log;
 use crate::transaction::Transaction;
 
 /// An entry that could not be sent is reported in the debug log, as

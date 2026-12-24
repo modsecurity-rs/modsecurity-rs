@@ -93,7 +93,7 @@ fn run_body_limits(engine: &str, request_body: &[u8], response_body: &[u8]) -> (
 /// debug line.
 #[test]
 fn a_tx_var_from_the_connector() {
-    use crate::test_support::{has_log, rules};
+    use crate::engine_tests::support::{has_log, rules};
     let ms = ModSecurity::new();
     let mut rules = rules();
     rules
@@ -120,7 +120,7 @@ fn a_tx_var_from_the_connector() {
 #[test]
 fn a_tx_var_for_the_connector() {
     let ms = ModSecurity::new();
-    let mut rules = crate::test_support::rules();
+    let mut rules = crate::engine_tests::support::rules();
     rules.load("SecRuleEngine On\nSecAction \"id:1,phase:1,pass,nolog,setvar:tx.Bot_Score=+3\"\n").unwrap();
     let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
@@ -136,7 +136,7 @@ fn a_tx_var_for_the_connector() {
 /// Why the response body is not inspected, in words.
 #[test]
 fn response_body_disabled() {
-    use crate::test_support::{has_log, rules};
+    use crate::engine_tests::support::{has_log, rules};
     for (access, said) in
         [("SecResponseBodyAccess Off\n", "SecResponseBodyAccess Off"), ("", "no SecResponseBodyAccess")]
     {

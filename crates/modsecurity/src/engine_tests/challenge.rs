@@ -1,9 +1,9 @@
 //! The challenge of a transaction: the action, its levels and its settings.
 
 use crate::challenge::*;
+use crate::engine_tests::support::challenge::*;
 use crate::instance::ModSecurity;
 use crate::rules_set::{Rules, RulesBuilder};
-use crate::test_support::challenge::*;
 
 /// The rules of a challenge: a request without a solved token is denied,
 /// with a new token in `TX:challenge`. (`!@verifyChallenge` on the cookie
@@ -95,7 +95,7 @@ fn a_merged_rule_set_takes_the_key() {
 
 #[test]
 fn the_debug_log_says_why_a_value_failed() {
-    let (mut rules, _) = crate::test_support::rules_with_log();
+    let (mut rules, _) = crate::engine_tests::support::rules_with_log();
     rules.load(CHALLENGE).unwrap();
     let ms = ModSecurity::new();
     let rules = rules.build();
@@ -105,9 +105,9 @@ fn the_debug_log_says_why_a_value_failed() {
     t.add_request_header(b"Cookie", b"msc_pass=1.2.3");
     t.process_request_headers();
     assert!(
-        crate::test_support::has_log(&t, "VerifyChallenge: not a solved challenge token"),
+        crate::engine_tests::support::has_log(&t, "VerifyChallenge: not a solved challenge token"),
         "{:?}",
-        crate::test_support::logs(&t)
+        crate::engine_tests::support::logs(&t)
     );
 }
 
@@ -334,7 +334,7 @@ fn the_rules_of_the_challenge() {
 /// `TX:challenge_level`, and the lines of the server log.
 fn at_level(rules: &Rules, offered: bool, cookie: Option<&str>) -> (Option<u16>, Option<String>, Vec<String>) {
     let mut ms = ModSecurity::new();
-    let lines = crate::test_support::server_log(&mut ms, crate::instance::ServerLogFormat::Text);
+    let lines = crate::engine_tests::support::server_log(&mut ms, crate::instance::ServerLogFormat::Text);
     let mut t = crate::transaction::Transaction::new(&ms, rules, None);
     if offered {
         t.offer_interactive_challenge();

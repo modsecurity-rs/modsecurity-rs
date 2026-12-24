@@ -29,7 +29,7 @@ enum Sink {
     Custom(Box<dyn DebugLog>),
     /// Kept in memory, for the tests.
     #[cfg(test)]
-    Captured(crate::test_support::Captured),
+    Captured(crate::engine_tests::support::Captured),
 }
 
 /// The debug log of a rule set.
@@ -48,13 +48,13 @@ impl Logger {
 
     /// A debug log of level 9 kept in memory.
     #[cfg(test)]
-    pub fn captured(lines: crate::test_support::Captured) -> Self {
+    pub fn captured(lines: crate::engine_tests::support::Captured) -> Self {
         Logger { sink: Sink::Captured(lines), level: Some(9), ..Logger::default() }
     }
 
     /// The lines of [`Self::captured`].
     #[cfg(test)]
-    pub fn captured_lines(&self) -> Option<&crate::test_support::Captured> {
+    pub fn captured_lines(&self) -> Option<&crate::engine_tests::support::Captured> {
         match &self.sink {
             Sink::Captured(lines) => Some(lines),
             _ => None,

@@ -64,7 +64,7 @@ impl Operator for Compare {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::eval;
+    use crate::tests::eval;
 
     fn compare(comparison: Comparison, param: &str, input: &str) -> bool {
         eval(&Compare::new(comparison, Param::from_text(param)), input.as_bytes())

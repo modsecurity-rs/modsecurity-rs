@@ -89,7 +89,7 @@ impl Operator for IpMatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{TestContext, eval};
+    use crate::tests::{TestContext, eval};
 
     #[test]
     fn ip_match() {
@@ -137,8 +137,7 @@ mod tests {
     /// one, and one that can be opened only (a directory, here).
     #[test]
     fn a_file_that_cannot_be_read() {
-        let error =
-            |name: &str| IpMatch::from_file(Param::from_text(name), "", &crate::test_support::LocalFiles).unwrap_err();
+        let error = |name: &str| IpMatch::from_file(Param::from_text(name), "", &crate::tests::LocalFiles).unwrap_err();
         assert!(error("/nonexistent/ips.txt").starts_with("Looking at: "));
         let directory = std::env::temp_dir().display().to_string();
         assert!(error(&directory).starts_with(&format!("Failed to open file: {directory}: ")));
@@ -147,20 +146,16 @@ mod tests {
     #[test]
     fn from_file() {
         let config = format!("{}/test/test-cases/regression/x.json", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let op = IpMatch::from_file(
-            Param::from_text("../data/ipMatchFromFile.txt"),
-            &config,
-            &crate::test_support::LocalFiles,
-        )
-        .unwrap();
+        let op =
+            IpMatch::from_file(Param::from_text("../data/ipMatchFromFile.txt"), &config, &crate::tests::LocalFiles)
+                .unwrap();
         assert!(eval(&op, b"200.249.12.31"));
         assert!(eval(&op, b"::1"));
         assert!(!eval(&op, b"200.249.12.32"));
 
         // A missing file fails with the places the resources looked at.
         let param = Param::from_text("file-not-found.txt");
-        let error =
-            IpMatch::from_file(param, "operator-ipMatchFromFile.json", &crate::test_support::LocalFiles).unwrap_err();
+        let error = IpMatch::from_file(param, "operator-ipMatchFromFile.json", &crate::tests::LocalFiles).unwrap_err();
         assert!(error.starts_with("Looking at: 'file-not-found.txt'"), "{error}");
     }
 }

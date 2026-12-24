@@ -2,7 +2,7 @@
 //! tokenizer, `test-folding-*` for folding and `test-sqli-*` for the
 //! verdict and fingerprint.
 
-use super::{Dialect, Kind, Quote, Token, Tokenizer, detect_sqli, fold};
+use crate::sqli::{Dialect, Kind, Quote, Token, Tokenizer, detect_sqli, fold};
 use crate::testdata::{Case, cases, trimmed_lines};
 
 fn render(token: &Token) -> String {

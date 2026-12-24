@@ -72,8 +72,6 @@ pub(crate) mod records;
 pub(crate) mod rule;
 pub(crate) mod rules_set;
 pub(crate) mod run_time_string;
-#[cfg(test)]
-pub(crate) mod test_support;
 pub(crate) mod transaction;
 pub(crate) mod utils;
 pub(crate) mod variables;

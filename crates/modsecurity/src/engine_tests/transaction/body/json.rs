@@ -1,8 +1,8 @@
 //! JSON bodies.
 
+use crate::engine_tests::support::{log, rules as new_rules};
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
-use crate::test_support::{log, rules as new_rules};
 use crate::transaction::BodyProcessor;
 
 fn args(body: &[u8], depth: Option<u32>, limit: Option<u32>) -> (Vec<(String, String)>, String) {

@@ -44,7 +44,7 @@ fn a_storage_that_fails_is_in_the_server_log() {
     for format in [ServerLogFormat::Text, ServerLogFormat::RuleMessage] {
         let mut ms = ModSecurity::new();
         ms.collections[Persistent::Ip as usize] = Box::new(Broken);
-        let seen = crate::test_support::server_log(&mut ms, format);
+        let seen = crate::engine_tests::support::server_log(&mut ms, format);
         let mut rules = RulesBuilder::new();
         rules
             .load(
@@ -74,7 +74,7 @@ fn a_storage_that_fails_is_in_the_server_log() {
 #[test]
 fn an_audit_log_that_fails_is_in_the_server_log() {
     let mut ms = ModSecurity::new();
-    let seen = crate::test_support::server_log(&mut ms, ServerLogFormat::Text);
+    let seen = crate::engine_tests::support::server_log(&mut ms, ServerLogFormat::Text);
     let mut rules = RulesBuilder::new();
     rules
         .load(
@@ -129,7 +129,7 @@ fn the_collections_file_is_in_sec_data_dir() {
 fn data_dir_worker() {
     let Ok(dir) = std::env::var("MSRS_DATA_DIR") else { return };
     let mut ms = ModSecurity::new();
-    let seen = crate::test_support::server_log(&mut ms, ServerLogFormat::Text);
+    let seen = crate::engine_tests::support::server_log(&mut ms, ServerLogFormat::Text);
     let mut rules = RulesBuilder::new();
     rules
         .load(&format!(

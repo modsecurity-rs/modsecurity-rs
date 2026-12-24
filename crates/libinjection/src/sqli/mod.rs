@@ -10,8 +10,6 @@
 mod fingerprints;
 mod fold;
 mod keywords;
-#[cfg(test)]
-mod suite_tests;
 mod token;
 mod tokenizer;
 
@@ -234,6 +232,8 @@ fn whitelisted_triple(tokens: &[Token], fp: &[u8], total_tokens: usize) -> bool 
 
 #[cfg(test)]
 mod tests {
+    mod suite;
+
     use super::*;
 
     fn reason(input: &[u8]) -> String {

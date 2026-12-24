@@ -1,7 +1,7 @@
 //! The arguments of the query string.
 
+use crate::engine_tests::support::rules as new_rules;
 use crate::instance::ModSecurity;
-use crate::test_support::rules as new_rules;
 use crate::transaction::Transaction;
 
 /// The variables of the request line, and what a second URI without a

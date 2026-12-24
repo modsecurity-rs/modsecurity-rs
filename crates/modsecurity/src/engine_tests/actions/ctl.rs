@@ -1,9 +1,9 @@
 //! `ctl`: what it changes for the rest of the transaction.
 
 use crate::audit_log::{AuditEngine, Parts, PartsChange};
+use crate::engine_tests::support::has_log;
 use crate::engine_tests::{get, status};
 use crate::rules_set::properties::{RuleEngine, XmlIntoArgs};
-use crate::test_support::has_log;
 use crate::transaction::{BodyProcessor, Transaction};
 
 /// What `look` sees after a rule with these `ctl` actions.

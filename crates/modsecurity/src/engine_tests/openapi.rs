@@ -9,7 +9,7 @@ use crate::transaction::Transaction;
 const PETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/openapi-pets.yaml");
 
 fn rules(conf: &str) -> Rules {
-    let mut rules = crate::test_support::rules();
+    let mut rules = crate::engine_tests::support::rules();
     let conf = format!("SecRuleEngine On\nSecRequestBodyAccess On\nSecOpenApiSpec {PETS}\n{conf}");
     rules.load(&conf).unwrap_or_else(|e| panic!("{conf}: {e}"));
     rules.build()
@@ -162,7 +162,7 @@ fn the_body_is_not_validated_when_the_rules_do_not_see_it() {
 #[test]
 fn without_a_document_the_variables_are_empty() {
     let ms = ModSecurity::new();
-    let mut rules = crate::test_support::rules();
+    let mut rules = crate::engine_tests::support::rules();
     rules.load("SecRuleEngine On\nSecRequestBodyAccess On").unwrap();
     let rules = rules.build();
     let t = run(&ms, &rules, "GET", "/pets?limit=x", &[], b"");

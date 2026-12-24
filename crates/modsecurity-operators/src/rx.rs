@@ -2,10 +2,6 @@
 //! the same, but with `capture` it stores the groups of every match,
 //! numbered consecutively in `TX`.
 
-// Only PCRE2 tells what an expression needs.
-#[cfg(all(test, feature = "pcre2"))]
-mod plain_tests;
-
 use crate::{Context, Operator, Param};
 use modsecurity_native::regex::{Capture, Case, Lines, Regex};
 
@@ -136,8 +132,12 @@ impl Operator for Rx {
 
 #[cfg(test)]
 mod tests {
+    // Only PCRE2 tells what an expression needs.
+    #[cfg(feature = "pcre2")]
+    mod plain;
+
     use super::*;
-    use crate::test_support::{TestContext, eval};
+    use crate::tests::{TestContext, eval};
 
     /// With a macro nothing is compiled when the operator is built, and an
     /// expression that does not compile at evaluation matches nothing,

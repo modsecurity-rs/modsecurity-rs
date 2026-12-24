@@ -1,5 +1,5 @@
 //! What `detect_sqli` does with inputs that were once read wrongly or
-//! slowly. (libinjection's own suites are unit tests: `sqli::suite_tests`.)
+//! slowly. (libinjection's own suites are unit tests: `sqli::tests::suite`.)
 
 /// A word that is a keyword at every fourth byte is read in the time its
 /// length takes. (Each keyword read to the end of the word first: 128 KB

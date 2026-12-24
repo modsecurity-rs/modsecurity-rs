@@ -72,7 +72,7 @@ impl Operator for ValidateByteRange {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::eval;
+    use crate::tests::eval;
 
     fn op(p: &str) -> Result<ValidateByteRange, String> {
         ValidateByteRange::new(Param::from_text(p))

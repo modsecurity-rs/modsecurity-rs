@@ -72,7 +72,7 @@ impl Operator for FuzzyHash {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{LocalFiles, eval};
+    use crate::tests::{LocalFiles, eval};
 
     #[test]
     fn param_errors() {

@@ -72,7 +72,7 @@ pub type XssDetector = for<'a> fn(&'a [u8]) -> Detection<xss::Finding<'a>>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::eval;
+    use crate::tests::eval;
     use crate::{detect_sqli::DetectSQLi, detect_xss::DetectXSS};
 
     #[test]

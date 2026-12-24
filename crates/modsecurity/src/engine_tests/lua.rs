@@ -1,8 +1,8 @@
 //! Lua scripts run by rules.
 
+use crate::engine_tests::support::{rules_with_log, temp_script};
 use crate::instance::ModSecurity;
 use crate::lua::Lua;
-use crate::test_support::{rules_with_log, temp_script};
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Persistent;
 

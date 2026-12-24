@@ -13,7 +13,7 @@ pub fn is_valid(number: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::eval;
+    use crate::tests::eval;
     use crate::verify_number::{Kind, VerifyNumber};
     use crate::{Operator, Param};
 
@@ -31,7 +31,7 @@ mod tests {
         let op = VerifyNumber::new(Kind::Cc, Param::from_text("\\d{13,16}")).unwrap();
         assert!(eval(&op, b"cc: 4111111111111111 x"));
         // Where the number is, as the other `@verify*` operators say.
-        let mut cx = crate::test_support::TestContext::default();
+        let mut cx = crate::tests::TestContext::default();
         assert!(op.evaluate(&mut cx, b"cc: 4111111111111111 x"));
         assert_eq!(cx.offsets, [(4, 16)]);
         assert!(!eval(&op, b"cc: 4111111111112 x"));

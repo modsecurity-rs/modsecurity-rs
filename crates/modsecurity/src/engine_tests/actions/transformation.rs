@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use crate::actions::transformation::Transformation;
+use crate::engine_tests::support::status_of;
 use crate::instance::ModSecurity;
 use crate::rules_set::RulesBuilder;
 use crate::rules_set::properties::{ConfigUnicodeMap, UnicodeMap};
-use crate::test_support::status_of;
 use crate::transaction::Transaction;
 
 /// `t:sha256` (not in the original ModSecurity) in a rule: the value
@@ -72,11 +72,11 @@ fn multi_match_inspects_every_value_that_differs() {
 /// inspected: after the transformation that gave it.
 #[test]
 fn the_debug_log_follows_multi_match() {
-    let (mut rules, captured) = crate::test_support::rules_with_log();
+    let (mut rules, captured) = crate::engine_tests::support::rules_with_log();
     let rule = "SecRule ARGS:p \"@streq no\" \"id:1,phase:1,pass,multiMatch,t:none,t:lowercase,t:trim,t:length\"";
     rules.load(&format!("SecDebugLogLevel 9\nSecRuleEngine On\n{rule}")).unwrap();
     let rules = rules.build();
-    crate::test_support::status_under(&rules, "/?p=ABC");
+    crate::engine_tests::support::status_under(&rules, "/?p=ABC");
     let text = captured.text();
     let lines: Vec<&str> = text
         .lines()

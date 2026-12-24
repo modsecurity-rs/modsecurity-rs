@@ -4,9 +4,9 @@
 //! are the tests of the ModSecurity fork that has them; these are the rest.)
 
 use crate::audit_log::{Parts, format};
+use crate::engine_tests::support::{status_of, status_under};
 use crate::instance::ModSecurity;
 use crate::rules_set::RulesBuilder;
-use crate::test_support::{status_of, status_under};
 use crate::transaction::Transaction;
 
 /// Rules 10 to 13 match any argument and add to `tx.anomaly_score`;
@@ -131,7 +131,7 @@ fn chains_defaults_updates_and_the_audit_log() {
 /// The debug log says which `setvar` did not run.
 #[test]
 fn the_debug_log_names_the_score() {
-    let (mut rules, captured) = crate::test_support::rules_with_log();
+    let (mut rules, captured) = crate::engine_tests::support::rules_with_log();
     rules.load(&format!("SecDebugLogLevel 9\nSecRuleEngine On\nSecRemoveScoreById 13\n{RULES}")).unwrap();
     let rules = rules.build();
     status_under(&rules, "/?a=1");
