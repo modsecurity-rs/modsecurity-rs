@@ -1811,7 +1811,6 @@ name = "modsecurity-variables"
 version = "3.0.19"
 dependencies = [
  "modsecurity-native",
- "modsecurity-seclang",
  "modsecurity-types",
 ]
 

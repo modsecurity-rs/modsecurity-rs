@@ -3,54 +3,46 @@
 //! constructor, and the rows the two lookups by name read: the targets of
 //! SecLang rules and the Lua engine's `m.getvar`.
 //!
-//! The two lookups reach different subsets: Lua does not know six of the
-//! `MULTIPART_*` flags nor `STATUS`, and its `RESOURCE` is the single
-//! variable set by `setrsc` where SecLang's is the persistent collection.
+//! A variable is named as SecLang names it (`ARGS`); which language names
+//! reach which variable is for the engine to say.
 
 use crate::matches::Matches;
 use crate::multi::MultiVariable;
 use crate::single::SingleVariable;
-use modsecurity_seclang::VariableName;
-
-use VariableName as V;
-
 type Vars = TransactionVariables;
 
 /// How a single valued variable is found by name.
 pub struct Single {
     /// The key of the variable's value.
-    pub name: VariableName,
+    pub name: &'static str,
     pub get: fn(&Vars) -> &SingleVariable,
-    /// Whether SecLang targets know it.
-    pub seclang: bool,
 }
 
 impl Single {
-    /// Known to both lookups.
-    const fn new(name: VariableName, get: fn(&Vars) -> &SingleVariable) -> Self {
-        Single { name, get, seclang: true }
+    const fn new(name: &'static str, get: fn(&Vars) -> &SingleVariable) -> Self {
+        Single { name, get }
     }
 }
 
 /// How a multi valued variable is found by name.
 pub struct Multi {
     /// The collection of its values.
-    pub name: VariableName,
+    pub name: &'static str,
     pub get: fn(&Vars) -> &MultiVariable,
     /// The variable of its keys (`ARGS_NAMES`), if it has one (see
     /// [`MultiVariable::names`]).
-    pub names: Option<VariableName>,
+    pub names: Option<&'static str>,
 }
 
 impl Multi {
-    const fn new(name: VariableName, get: fn(&Vars) -> &MultiVariable) -> Self {
+    const fn new(name: &'static str, get: fn(&Vars) -> &MultiVariable) -> Self {
         Multi { name, get, names: None }
     }
 
     fn variable(&self) -> MultiVariable {
         match self.names {
-            Some(names) => MultiVariable::with_names(self.name.name(), names.name()),
-            None => MultiVariable::new(self.name.name()),
+            Some(names) => MultiVariable::with_names(self.name, names),
+            None => MultiVariable::new(self.name),
         }
     }
 }
@@ -60,8 +52,8 @@ impl Multi {
 /// defaults. `others` are rows without a field of their own.
 macro_rules! transaction_variables {
     (
-        single { $( $sf:ident : $st:ident $({ $($sk:ident : $sv:expr),* $(,)? })? ),* $(,)? }
-        multi { $( $mf:ident : $mt:ident $({ $($mk:ident : $mv:expr),* $(,)? })? ),* $(,)? }
+        single { $( $sf:ident : $st:literal ),* $(,)? }
+        multi { $( $mf:ident : $mt:literal $({ $($mk:ident : $mv:expr),* $(,)? })? ),* $(,)? }
         others { single { $( $xs:expr ),* $(,)? } multi { $( $xm:expr ),* $(,)? } }
     ) => {
         /// The variables of a transaction that hold what it was given and
@@ -80,9 +72,9 @@ macro_rules! transaction_variables {
         impl TransactionVariables {
             pub fn new() -> Self {
                 TransactionVariables {
-                    $( $sf: SingleVariable::new(V::$st.name()), )*
+                    $( $sf: SingleVariable::new($st), )*
                     $( $mf: {
-                        const ROW: Multi = Multi { $($($mk: $mv,)*)? ..Multi::new(V::$mt, |v| &v.$mf) };
+                        const ROW: Multi = Multi { $($($mk: $mv,)*)? ..Multi::new($mt, |v| &v.$mf) };
                         ROW.variable()
                     }, )*
                     matches: Matches::default(),
@@ -93,13 +85,13 @@ macro_rules! transaction_variables {
 
         /// The single valued variables.
         pub static SINGLE: &[Single] = &[
-            $( Single { $($($sk: $sv,)*)? ..Single::new(V::$st, |v| &v.$sf) }, )*
+            $( Single::new($st, |v| &v.$sf), )*
             $( $xs, )*
         ];
 
         /// The multi valued variables.
         pub static MULTI: &[Multi] = &[
-            $( Multi { $($($mk: $mv,)*)? ..Multi::new(V::$mt, |v| &v.$mf) }, )*
+            $( Multi { $($($mk: $mv,)*)? ..Multi::new($mt, |v| &v.$mf) }, )*
             $( $xm, )*
         ];
     };
@@ -107,105 +99,105 @@ macro_rules! transaction_variables {
 
 transaction_variables! {
     single {
-        args_combined_size: ArgsCombinedSize,
-        auth_type: AuthType,
-        files_combined_size: FilesCombinedSize,
-        full_request: FullRequest,
-        full_request_length: FullRequestLength,
-        inbound_data_error: InboundDataError,
-        msc_pcre_error: MscPcreError,
-        msc_pcre_limits_exceeded: MscPcreLimitsExceeded,
-        multipart_boundary_quoted: MultipartBoundaryQuoted,
-        multipart_boundary_white_space: MultipartBoundaryWhitespace,
-        multipart_crlf_lf_lines: MultipartCrlfLfLines,
-        multipart_data_after: MultipartDataAfter,
-        multipart_data_before: MultipartDataBefore,
-        multipart_duplicate_part_header: MultipartDuplicatePartHeader,
-        multipart_file_limit_exceeded: MultipartFileLimitExceeded,
-        multipart_header_folding: MultipartHeaderFolding,
-        multipart_invalid_header_folding: MultipartInvalidHeaderFolding,
-        multipart_invalid_part: MultipartInvalidPart,
-        multipart_invalid_quoting: MultipartInvalidQuoting,
-        multipart_lf_line: MultipartLfLine,
-        multipart_missing_semicolon: MultipartMissingSemicolon,
-        multipart_strict_error: MultipartStrictError,
-        multipart_unmatched_boundary: MultipartUnmatchedBoundary,
+        args_combined_size: "ARGS_COMBINED_SIZE",
+        auth_type: "AUTH_TYPE",
+        files_combined_size: "FILES_COMBINED_SIZE",
+        full_request: "FULL_REQUEST",
+        full_request_length: "FULL_REQUEST_LENGTH",
+        inbound_data_error: "INBOUND_DATA_ERROR",
+        msc_pcre_error: "MSC_PCRE_ERROR",
+        msc_pcre_limits_exceeded: "MSC_PCRE_LIMITS_EXCEEDED",
+        multipart_boundary_quoted: "MULTIPART_BOUNDARY_QUOTED",
+        multipart_boundary_white_space: "MULTIPART_BOUNDARY_WHITESPACE",
+        multipart_crlf_lf_lines: "MULTIPART_CRLF_LF_LINES",
+        multipart_data_after: "MULTIPART_DATA_AFTER",
+        multipart_data_before: "MULTIPART_DATA_BEFORE",
+        multipart_duplicate_part_header: "MULTIPART_DUPLICATE_PART_HEADER",
+        multipart_file_limit_exceeded: "MULTIPART_FILE_LIMIT_EXCEEDED",
+        multipart_header_folding: "MULTIPART_HEADER_FOLDING",
+        multipart_invalid_header_folding: "MULTIPART_INVALID_HEADER_FOLDING",
+        multipart_invalid_part: "MULTIPART_INVALID_PART",
+        multipart_invalid_quoting: "MULTIPART_INVALID_QUOTING",
+        multipart_lf_line: "MULTIPART_LF_LINE",
+        multipart_missing_semicolon: "MULTIPART_MISSING_SEMICOLON",
+        multipart_strict_error: "MULTIPART_STRICT_ERROR",
+        multipart_unmatched_boundary: "MULTIPART_UNMATCHED_BOUNDARY",
         // The validation of the request against `SecOpenApiSpec` (the
         // `openapi` module).
-        openapi_error: OpenapiError,
-        openapi_error_msg: OpenapiErrorMsg,
-        openapi_operation: OpenapiOperation,
-        openapi_unmatched: OpenapiUnmatched,
-        outbound_data_error: OutboundDataError,
-        path_info: PathInfo,
-        query_string: QueryString,
-        remote_addr: RemoteAddr,
-        remote_host: RemoteHost,
-        remote_port: RemotePort,
-        reqbody_error: ReqbodyError,
-        reqbody_error_msg: ReqbodyErrorMsg,
-        reqbody_processor: ReqbodyProcessor,
-        reqbody_processor_error: ReqbodyProcessorError,
-        reqbody_processor_error_msg: ReqbodyProcessorErrorMsg,
-        request_basename: RequestBasename,
-        request_body: RequestBody,
-        request_body_length: RequestBodyLength,
-        request_filename: RequestFilename,
-        request_line: RequestLine,
-        request_method: RequestMethod,
-        request_protocol: RequestProtocol,
-        request_uri: RequestUri,
-        request_uri_raw: RequestUriRaw,
-        // `setrsc`'s value. In SecLang, `RESOURCE` is the persistent
-        // collection.
-        resource: Resource { seclang: false },
-        response_body: ResponseBody,
-        response_content_length: ResponseContentLength,
-        response_content_type: ResponseContentType,
-        response_protocol: ResponseProtocol,
-        response_status: ResponseStatus,
-        server_addr: ServerAddr,
-        server_name: ServerName,
-        server_port: ServerPort,
-        session_id: SessionId,
-        unique_id: UniqueId,
-        url_encoded_error: UrlencodedError,
-        user_id: UserId,
+        openapi_error: "OPENAPI_ERROR",
+        openapi_error_msg: "OPENAPI_ERROR_MSG",
+        openapi_operation: "OPENAPI_OPERATION",
+        openapi_unmatched: "OPENAPI_UNMATCHED",
+        outbound_data_error: "OUTBOUND_DATA_ERROR",
+        path_info: "PATH_INFO",
+        query_string: "QUERY_STRING",
+        remote_addr: "REMOTE_ADDR",
+        remote_host: "REMOTE_HOST",
+        remote_port: "REMOTE_PORT",
+        reqbody_error: "REQBODY_ERROR",
+        reqbody_error_msg: "REQBODY_ERROR_MSG",
+        reqbody_processor: "REQBODY_PROCESSOR",
+        reqbody_processor_error: "REQBODY_PROCESSOR_ERROR",
+        reqbody_processor_error_msg: "REQBODY_PROCESSOR_ERROR_MSG",
+        request_basename: "REQUEST_BASENAME",
+        request_body: "REQUEST_BODY",
+        request_body_length: "REQUEST_BODY_LENGTH",
+        request_filename: "REQUEST_FILENAME",
+        request_line: "REQUEST_LINE",
+        request_method: "REQUEST_METHOD",
+        request_protocol: "REQUEST_PROTOCOL",
+        request_uri: "REQUEST_URI",
+        request_uri_raw: "REQUEST_URI_RAW",
+        // `setrsc`'s value (which SecLang does not name: there `RESOURCE`
+        // is the persistent collection).
+        resource: "RESOURCE",
+        response_body: "RESPONSE_BODY",
+        response_content_length: "RESPONSE_CONTENT_LENGTH",
+        response_content_type: "RESPONSE_CONTENT_TYPE",
+        response_protocol: "RESPONSE_PROTOCOL",
+        response_status: "RESPONSE_STATUS",
+        server_addr: "SERVER_ADDR",
+        server_name: "SERVER_NAME",
+        server_port: "SERVER_PORT",
+        session_id: "SESSIONID",
+        unique_id: "UNIQUE_ID",
+        url_encoded_error: "URLENCODED_ERROR",
+        user_id: "USERID",
     }
     multi {
-        args: Args { names: Some(V::ArgsNames) },
-        args_get: ArgsGet { names: Some(V::ArgsGetNames) },
-        args_post: ArgsPost { names: Some(V::ArgsPostNames) },
-        files: Files,
-        files_names: FilesNames,
-        files_sizes: FilesSizes,
-        files_tmp_content: FilesTmpContent,
-        files_tmp_names: FilesTmpNames,
-        geo: Geo,
-        multipart_file_name: MultipartFilename,
-        multipart_file_name_charset: MultipartFilenameCharset,
-        multipart_file_name_language: MultipartFilenameLanguage,
-        multipart_name: MultipartName,
-        multipart_part_headers: MultipartPartHeaders,
-        openapi_violations: OpenapiViolations,
-        request_cookies: RequestCookies,
-        request_cookies_names: RequestCookiesNames,
-        request_headers: RequestHeaders,
-        request_headers_names: RequestHeadersNames,
-        response_headers: ResponseHeaders,
-        response_headers_names: ResponseHeadersNames,
+        args: "ARGS" { names: Some("ARGS_NAMES") },
+        args_get: "ARGS_GET" { names: Some("ARGS_GET_NAMES") },
+        args_post: "ARGS_POST" { names: Some("ARGS_POST_NAMES") },
+        files: "FILES",
+        files_names: "FILES_NAMES",
+        files_sizes: "FILES_SIZES",
+        files_tmp_content: "FILES_TMP_CONTENT",
+        files_tmp_names: "FILES_TMPNAMES",
+        geo: "GEO",
+        multipart_file_name: "MULTIPART_FILENAME",
+        multipart_file_name_charset: "MULTIPART_FILENAME_CHARSET",
+        multipart_file_name_language: "MULTIPART_FILENAME_LANGUAGE",
+        multipart_name: "MULTIPART_NAME",
+        multipart_part_headers: "MULTIPART_PART_HEADERS",
+        openapi_violations: "OPENAPI_VIOLATIONS",
+        request_cookies: "REQUEST_COOKIES",
+        request_cookies_names: "REQUEST_COOKIES_NAMES",
+        request_headers: "REQUEST_HEADERS",
+        request_headers_names: "REQUEST_HEADERS_NAMES",
+        response_headers: "RESPONSE_HEADERS",
+        response_headers_names: "RESPONSE_HEADERS_NAMES",
     }
     others {
         single {
             // The value of another.
-            Single::new(V::Status, |v| &v.response_status),
+            Single::new("STATUS", |v| &v.response_status),
             // Built from the matches of the rule when they are read.
-            Single::new(V::MatchedVar, |v| v.matches.var()),
-            Single::new(V::MatchedVarName, |v| v.matches.var_name()),
+            Single::new("MATCHED_VAR", |v| v.matches.var()),
+            Single::new("MATCHED_VAR_NAME", |v| v.matches.var_name()),
         }
         multi {
-            Multi::new(V::MatchedVars, |v| v.matches.vars()),
-            Multi::new(V::MatchedVarsNames, |v| v.matches.vars_names()),
+            Multi::new("MATCHED_VARS", |v| v.matches.vars()),
+            Multi::new("MATCHED_VARS_NAMES", |v| v.matches.vars_names()),
         }
     }
 }
@@ -232,7 +224,7 @@ impl TransactionVariables {
 
 /// The multi valued variable whose names variable (`ARGS_NAMES`, ...) is
 /// the one `matches` accepts.
-pub fn names_of(matches: impl Fn(VariableName) -> bool) -> Option<&'static Multi> {
+pub fn names_of(matches: impl Fn(&str) -> bool) -> Option<&'static Multi> {
     MULTI.iter().find(|m| m.names.is_some_and(&matches))
 }
 

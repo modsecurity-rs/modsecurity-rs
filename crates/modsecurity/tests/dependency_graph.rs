@@ -31,7 +31,7 @@ const GRAPH: &[(&str, &[&str])] = &[
     ),
     ("modsecurity-body", &["modsecurity-codec", "modsecurity-native", "modsecurity-types"]),
     ("modsecurity-collections", &["modsecurity-native", "modsecurity-types"]),
-    ("modsecurity-variables", &["modsecurity-native", "modsecurity-seclang", "modsecurity-types"]),
+    ("modsecurity-variables", &["modsecurity-native", "modsecurity-types"]),
     (
         "modsecurity",
         &[

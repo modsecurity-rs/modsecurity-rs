@@ -31,6 +31,16 @@ on purpose. A crate that grouped code by why it existed ("it reproduces
 a C++ library": `modsecurity-compat`) was split among its users, because
 every crate that needed one helper got all of it.
 
+**A stage's crate does not know the other stages; the engine binds them.**
+The crates of the stages (the language, the body processors, the
+variables, the collections, the operators, the transformations) depend
+only on the crates of common utilities (`native`, `codec`). What connects
+two stages (which variable a SecLang name is, which operator, which
+setting a body processor gets) is the engine's, which depends on all of
+them. `modsecurity-variables` names its variables with strings, as
+SecLang writes them; the engine finds them by `VariableName::name`, and a
+test of the engine checks that every name of the table is one of SecLang.
+
 **Fat LTO with one codegen unit.** Without LTO the first split cost 1-2%
 of throughput (calls into other crates were not inlined), and thin LTO
 left later splits about 1% slower. Whole-program optimization makes crate
@@ -105,9 +115,9 @@ through the C API and the nginx directives too.
 
 **Setting directives are declared once.** The syntax crate's
 `setting::SETTINGS` says how each value is written; the engine's
-`parser/settings.rs` says what it does, with typed helpers (`choice`,
-`on_off`, `limit`, `mode`, ...) so a list of words cannot drift from the
-values it maps to. Tests check that every directive has an effect. The
+`parser/settings.rs` says what it does, in a `match` over the `Setting`
+enum that the same list makes: the compiler checks that every directive
+has an effect. The
 single-valued settings are a `Settings` struct made by the `settings!`
 macro, which generates `merge_unset` from the same list.
 `parser::tests::dump_outcomes` (what every real configuration and many

@@ -19,18 +19,18 @@ fn split(name: &str) -> (&str, Option<&str>) {
 
 /// The multi valued variable `collection`.
 fn multi(collection: &str) -> Option<&'static Multi> {
-    table::MULTI.iter().find(|v| v.name.name().eq_ignore_ascii_case(collection))
+    table::MULTI.iter().find(|v| v.name.eq_ignore_ascii_case(collection))
 }
 
 /// The multi valued variable whose names are the variable `names`
 /// (`ARGS` of `ARGS_NAMES`).
 fn names_of(names: &str) -> Option<&'static Multi> {
-    table::names_of(|n| n.name().eq_ignore_ascii_case(names))
+    table::names_of(|n| n.eq_ignore_ascii_case(names))
 }
 
 /// The single valued variable `name`.
 fn single<'t>(t: &'t Transaction<'_>, name: &str) -> Option<&'t SingleVariable> {
-    let v = table::SINGLE.iter().find(|v| v.name.name().eq_ignore_ascii_case(name))?;
+    let v = table::SINGLE.iter().find(|v| v.name.eq_ignore_ascii_case(name))?;
     Some((v.get)(&t.vars))
 }
 

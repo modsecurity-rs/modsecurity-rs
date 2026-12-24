@@ -35,22 +35,32 @@ pub fn new_variable(name: VariableName, selector: Selector) -> Result<Variable, 
         (V::Env, Selector::Key(key) | Selector::Regex(key)) => Ok(Variable::new(name, Some(&key), Source::Env)),
         (V::Xml, Selector::All) => Ok(Variable::new(name, None, Source::XmlDocument)),
         (V::Xml, Selector::Key(path) | Selector::Regex(path)) => Ok(Variable::new(name, Some(&path), Source::XmlPath)),
-        (name, selector) => {
-            let (key, selector) = variable::Selector::new(selector)?;
-            Ok(Variable::new(name, key.as_deref(), source(name, selector)))
+        (name, Selector::All) => Ok(Variable::new(name, None, source(name, variable::Selector::All))),
+        (name, Selector::Key(key)) => {
+            Ok(Variable::new(name, Some(&key), source(name, variable::Selector::Key(key.clone()))))
+        }
+        // Named after its collection as `ARGS:regex(<expression>)`.
+        (name, Selector::Regex(pattern)) => {
+            let selector = variable::Selector::regex(&pattern)?;
+            Ok(Variable::new(name, Some(&format!("regex({pattern})")), source(name, selector)))
         }
     }
 }
 
 /// Where the values of the variable `name` come from.
 fn source(name: VariableName, selector: variable::Selector) -> Source {
-    if let Some(v) = table::MULTI.iter().find(|v| v.name == name) {
+    let name_of = |table_name: &str| table_name == name.name();
+    if let Some(v) = table::MULTI.iter().find(|v| name_of(v.name)) {
         return Source::Multi(v.get, selector);
     }
-    if let Some(v) = table::names_of(|names| names == name) {
+    if let Some(v) = table::names_of(name_of) {
         return Source::Names(v.get, selector);
     }
-    if let Some(v) = table::SINGLE.iter().find(|v| v.seclang && v.name == name) {
+    // `RESOURCE` is the persistent collection: the single variable of
+    // that name is the value `setrsc` sets, which only Lua reads.
+    if name != VariableName::Resource
+        && let Some(v) = table::SINGLE.iter().find(|v| name_of(v.name))
+    {
         return Source::Single(v.get);
     }
     match name {
@@ -87,6 +97,19 @@ mod tests {
             let v = var(name, Selector::All);
             assert_eq!((v.full_name(), v.collection_name(), v.name()), (name.name(), name.name(), ""));
             v.evaluate(&t, &rule, &mut Vec::new());
+        }
+    }
+
+    /// Every variable of the table is named as a variable of SecLang (the
+    /// crate of the table does not know the language).
+    #[test]
+    fn the_table_names_variables_of_seclang() {
+        let names = table::SINGLE
+            .iter()
+            .map(|v| v.name)
+            .chain(table::MULTI.iter().flat_map(|v| [Some(v.name), v.names]).flatten());
+        for name in names {
+            assert!(VariableName::ALL.iter().any(|v| v.name() == name), "{name}");
         }
     }
 

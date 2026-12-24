@@ -228,6 +228,12 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: `modsecurity-variables` does not depend on
+  `modsecurity-seclang`: the rows of `table` name their variables with
+  strings (`Single::name`, `Multi::name`, `Multi::names`), `table::names_of`
+  takes a `Fn(&str) -> bool`, `Single::seclang` is gone, and
+  `Selector::new` (from the parser's selector) is `Selector::regex` (from
+  a pattern); the engine converts the parser's selector.
 - 2026-12-24: `modsecurity-seclang`: a setting directive is a
   `Setting` (one variant per directive, `Setting::name` for its keyword):
   `Directive::Setting { setting, value }`, and `SETTINGS` pairs each with

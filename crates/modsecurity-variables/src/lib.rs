@@ -30,12 +30,6 @@ use std::sync::Arc;
 
 use modsecurity_native::regex::{Case, Lines, Regex};
 
-/// Compiles the regex of a `COLLECTION:/regex/` selector: case
-/// insensitive, multi-line. The error says the pattern does not compile.
-fn selector_regex(pattern: &str) -> Result<Regex, String> {
-    Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).map_err(|e| e.to_string())
-}
-
 /// Which entries of a variable with keys are selected: `ARGS`, `ARGS:key`
 /// or `ARGS:/regex/` (and the same for `TX`, the persistent collections
 /// and `RULE`).
@@ -47,15 +41,10 @@ pub enum Selector {
 }
 
 impl Selector {
-    /// The selector a rule wrote, and the name it gives the variable after
-    /// its collection: none, the key, or `regex(<expression>)`.
-    pub fn new(selector: modsecurity_seclang::Selector) -> Result<(Option<String>, Selector), String> {
-        Ok(match selector {
-            modsecurity_seclang::Selector::All => (None, Selector::All),
-            modsecurity_seclang::Selector::Key(key) => (Some(key.clone()), Selector::Key(key)),
-            modsecurity_seclang::Selector::Regex(r) => {
-                (Some(format!("regex({r})")), Selector::Regex(Arc::new(selector_regex(&r)?)))
-            }
-        })
+    /// The keys `pattern` matches: case insensitive, multi-line. The error
+    /// says the pattern does not compile.
+    pub fn regex(pattern: &str) -> Result<Selector, String> {
+        let regex = Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).map_err(|e| e.to_string())?;
+        Ok(Selector::Regex(Arc::new(regex)))
     }
 }

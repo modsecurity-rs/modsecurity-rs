@@ -11,5 +11,3 @@ publish = false
 modsecurity-types = { path = "../modsecurity-types" }
 # PCRE2: the regular expression of a `COLLECTION:/regex/` selector.
 modsecurity-native = { path = "../modsecurity-native", default-features = false }
-# The names of the variables and the selector a rule writes.
-modsecurity-seclang = { path = "../modsecurity-seclang" }
