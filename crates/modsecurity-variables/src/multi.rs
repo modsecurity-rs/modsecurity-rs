@@ -18,7 +18,7 @@ use modsecurity_types::{DebugSink, VariableOrigin, VariableValue, ms_dbg};
 
 /// An entry: the value and, for a variable with [`Names`] (`ARGS`,
 /// `ARGS_GET`, `ARGS_POST`), its key as a value of the names variable,
-/// built once here instead of on every resolution of the names.
+/// with the key's own origin.
 #[derive(Debug, Clone)]
 struct Entry {
     value: VariableValue,
@@ -84,16 +84,25 @@ impl MultiVariable {
         self.entries.is_empty()
     }
 
-    fn insert(&mut self, value: VariableValue) {
-        let name = self.names_collection.as_ref().map(|n| translate(n, &value));
-        self.entries.push(Entry { value, name });
+    /// Adds `value` under `key`, which are at `at` and `key_at` in the
+    /// request. Only a variable with names keeps `key_at`: the origin of
+    /// its key in the names variable.
+    pub fn set_at(&mut self, key: &[u8], value: &[u8], at: VariableOrigin, key_at: VariableOrigin) {
+        let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
+        var.add_origin(at);
+        let name = self.names_collection.map(|names| {
+            let mut name = VariableValue::with_collection(names.as_bytes(), key, key);
+            name.add_origin(key_at);
+            name
+        });
+        self.entries.push(Entry { value: var, name });
     }
 
-    /// Adds a value under `key`; its origin is `len` bytes at `offset`.
+    /// Adds a value under `key`; its origin is `len` bytes at `offset`
+    /// (and its key's, in a names variable, the same).
     pub fn set_with_len(&mut self, key: &[u8], value: &[u8], offset: usize, len: usize) {
-        let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
-        var.add_origin(VariableOrigin { offset, length: len });
-        self.insert(var);
+        let at = VariableOrigin { offset, length: len };
+        self.set_at(key, value, at, at);
     }
 
     /// The keys and values in the order they were added.
@@ -205,20 +214,6 @@ impl Names<'_> {
     }
 }
 
-/// The value of the names variable `name` for the value `v`: `v`'s key as
-/// key and value, with the origins moved to point at the key.
-fn translate(name: &str, v: &VariableValue) -> VariableValue {
-    let mut nv = VariableValue::with_collection(name.as_bytes(), v.key(), v.key());
-    nv.reserve_origin(v.origin().len());
-    for o in v.origin() {
-        nv.add_origin(VariableOrigin {
-            offset: o.offset.wrapping_sub(v.key().len()).wrapping_sub(1),
-            length: v.key().len(),
-        });
-    }
-    nv
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,13 +231,14 @@ mod tests {
         fn debug(&self, _level: u8, _message: &str) {}
     }
 
-    /// Each resolution of the names is the variable's resolution with every
-    /// value translated.
+    /// Each resolution of the names selects what the variable's does, and
+    /// gives each key as the value, with the key's origin.
     #[test]
-    fn names_are_the_translated_values() {
+    fn names_are_the_keys_where_they_are() {
         let mut args = MultiVariable::with_names("ARGS", "ARGS_NAMES");
-        for (k, v, off) in [(&b"a"[..], &b"1"[..], 3), (b"b", b"22", 0), (b"a", b"333", 9), (b"", b"x", 1)] {
-            args.set(k, v, off);
+        let origin = |offset, length| VariableOrigin { offset, length };
+        for (k, v, at) in [(&b"a"[..], &b"1"[..], 3), (b"b", b"22", 0), (b"a", b"333", 9), (b"", b"x", 1)] {
+            args.set_at(k, v, origin(at + 100, v.len()), origin(at, k.len()));
         }
         let names = args.names();
         let t = NoDebugLog;
@@ -252,19 +248,26 @@ mod tests {
             f(&mut values);
             values
         };
-        let translated =
-            |values: Vec<VariableValue>| values.iter().map(|v| translate("ARGS_NAMES", v)).collect::<Vec<_>>();
+        // A name as the value of the names variable, from a value of the
+        // variable: where the key was set (100 before the value).
+        let name_of = |v: &VariableValue| {
+            let o = v.origin()[0];
+            let mut name = VariableValue::with_collection(b"ARGS_NAMES", v.key(), v.key());
+            name.add_origin(origin(o.offset - 100, v.key().len()));
+            name
+        };
+        let names_of = |values: Vec<VariableValue>| values.iter().map(name_of).collect::<Vec<_>>();
 
         let all = run(&|values| names.resolve(values));
         assert_eq!(all.len(), 4);
-        assert!(all.iter().all(|v| v.collection() == b"ARGS_NAMES" && v.key() == v.value()));
-        assert_eq!(all, translated(run(&|values| args.resolve(values))));
+        assert_eq!(all[0].origin(), &[origin(3, 1)]);
+        assert_eq!(all, names_of(run(&|values| args.resolve(values))));
         for selector in
             [Selector::All, Selector::Key("a".to_string()), Selector::Regex(Arc::new(Regex::new("^a").unwrap()))]
         {
             assert_eq!(
                 run(&|values| names.select(&selector, &ke, &t, values)),
-                translated(run(&|values| args.select(&selector, &ke, &t, values)))
+                names_of(run(&|values| args.select(&selector, &ke, &t, values)))
             );
         }
     }

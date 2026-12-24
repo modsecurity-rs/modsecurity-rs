@@ -137,11 +137,11 @@ pub trait Context: DebugSink {
     fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>);
 
     /// Adds the form field `name` = `value` to the arguments of the
-    /// request (`ARGS` and `ARGS_POST`); `name_at` and `value_at` are
-    /// where they start in the body. `false` when the argument is not
-    /// taken, because the request has as many as it may have
+    /// request (`ARGS` and `ARGS_POST`); `value_at` is where the value
+    /// starts in the body. `false` when the argument is not taken,
+    /// because the request has as many as it may have
     /// (`SecArgumentsLimit`): the rules do not see the field.
-    fn add_field(&mut self, name: &[u8], value: &[u8], name_at: usize, value_at: usize) -> bool;
+    fn add_field(&mut self, name: &[u8], value: &[u8], value_at: usize) -> bool;
 
     /// Sets `FILES_COMBINED_SIZE` to `size`, the size of the files so far;
     /// the content of the last of them is at `at` in the body.
@@ -859,7 +859,7 @@ impl<'b> Parser<'b> {
             let content = part.content();
             // A file has a `filename`: that is what makes it one.
             let (PartKind::File { tmp_file }, Some(file_name)) = (&part.kind, &part.filename) else {
-                if !cx.add_field(name, &self.body[content.clone()], part_name.at, content.start) {
+                if !cx.add_field(name, &self.body[content.clone()], content.start) {
                     // The part starts with its first header line, which it
                     // has: the one that gave its name.
                     let part_at = part.header_lines.first().map_or(part_name.at, |(at, _)| at.start);
@@ -959,7 +959,7 @@ mod tests {
     impl Context for Sizes {
         fn set(&mut self, _flag: Flag, _value: &[u8]) {}
         fn add(&mut self, _entries: Entries, _key: &[u8], _value: &[u8], _at: Range<usize>) {}
-        fn add_field(&mut self, _name: &[u8], _value: &[u8], _name_at: usize, _value_at: usize) -> bool {
+        fn add_field(&mut self, _name: &[u8], _value: &[u8], _value_at: usize) -> bool {
             true
         }
         fn set_files_combined_size(&mut self, size: usize, _at: Range<usize>) {

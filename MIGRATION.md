@@ -1305,6 +1305,25 @@ code keeps it.
   sees an origin. Regression tests:
   `engine_tests::transaction::body::json::a_value_is_where_it_is_written`,
   `transaction::arguments::tests::a_value_is_where_it_is_written`.
+- **The origin of an argument's name** (`ARGS_NAMES`, `ARGS_GET_NAMES`,
+  `ARGS_POST_NAMES`, and the names in `ARGS_COMBINED_SIZE`) **is given
+  with the argument.** *Before:* it was worked out from the origin of the
+  value, as the bytes before it of the length of the name, as if every
+  argument were `name=value`: right for a plain query string and an XML
+  body, short of an escaped name (`pass%77ord`), and for a JSON argument
+  before the value by the length of its path, which can be longer than
+  all that comes before the value. *Now:* a name of a query string or a
+  URL-encoded body is where it is written, with its escapes; one of a
+  JSON body, which is a path and nowhere in the body, has the place of
+  the value. A name of an XML body is where it was. A name of a
+  multipart body keeps the old place, the one the regression suite of
+  the original ModSecurity reads (`variable-ARGS_POST_NAMES.json`); in
+  `ARGS_COMBINED_SIZE` it moves there from the name in the
+  Content-Disposition header. *Why:* the names are no longer computed
+  from the values (no arithmetic that could go below 0, REVIEW G7). No
+  rule sees an origin. Regression tests:
+  `transaction::arguments::tests::form_decoding_preserves_bytes_offsets_and_limit_logging`,
+  `multi::tests::names_are_the_keys_where_they_are` (`modsecurity-variables`).
 - **A query string, URL-encoded, JSON or multipart body past
   `SecArgumentsLimit` is hidden from the first argument that was not
   taken** (of a multipart body, from the part of the first form field

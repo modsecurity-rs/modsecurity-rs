@@ -31,8 +31,7 @@ pub struct Added {
 pub struct Field {
     pub name: Vec<u8>,
     pub value: Vec<u8>,
-    /// Where in the body the name and the value start.
-    pub name_at: usize,
+    /// Where in the body the value starts.
     pub value_at: usize,
 }
 
@@ -130,9 +129,9 @@ impl multipart::Context for Recorder {
         self.added.push(Added { entries, key: key.to_vec(), value: value.to_vec(), at });
     }
 
-    fn add_field(&mut self, name: &[u8], value: &[u8], name_at: usize, value_at: usize) -> bool {
-        self.push(format!("field {} @{name_at} = {} @{value_at}", show(name), show(value)));
-        self.fields.push(Field { name: name.to_vec(), value: value.to_vec(), name_at, value_at });
+    fn add_field(&mut self, name: &[u8], value: &[u8], value_at: usize) -> bool {
+        self.push(format!("field {} = {} @{value_at}", show(name), show(value)));
+        self.fields.push(Field { name: name.to_vec(), value: value.to_vec(), value_at });
         true
     }
 

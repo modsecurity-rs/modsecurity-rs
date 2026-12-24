@@ -121,7 +121,7 @@ impl Transaction<'_> {
             json::parse(body, max_depth, |key, value, at| {
                 let text = if body[at.clone()].starts_with(b"\"") { at.start + 1..at.end - 1 } else { at.clone() };
                 let value_at = base + text.start..base + text.end;
-                let added = t.add_argument_at(ArgumentOrigin::Json, key, value, value_at.start, value_at);
+                let added = t.add_argument_at(ArgumentOrigin::Json, key, value, value_at.clone(), value_at);
                 if !added {
                     unread_from = Some(at.start);
                 }
@@ -270,12 +270,25 @@ impl multipart::Context for Transaction<'_> {
         self.entries(entries).set_with_len(key, value, origin.offset, origin.length);
     }
 
-    fn add_field(&mut self, name: &[u8], value: &[u8], name_at: usize, value_at: usize) -> bool {
+    fn add_field(&mut self, name: &[u8], value: &[u8], value_at: usize) -> bool {
         // As an argument like those of the other bodies, so the limit of
         // arguments and `ARGS_COMBINED_SIZE` count it.
         let base = self.request_body_offset();
         let value_at = base + value_at;
-        self.add_argument_at(ArgumentOrigin::Multipart, name, value, base + name_at, value_at..value_at + value.len())
+        // The origin of the name is not where the name is, in the
+        // Content-Disposition header: it is as long as the name and ends
+        // before the value, as if the part were `name=value`. That is
+        // where C++ puts it, and where the regression suite of the
+        // original ModSecurity reads it (`variable-ARGS_POST_NAMES.json`:
+        // `ARGS_POST_NAMES` at `v206,5`).
+        let name_at = value_at.saturating_sub(name.len() + 1);
+        self.add_argument_at(
+            ArgumentOrigin::Multipart,
+            name,
+            value,
+            name_at..name_at + name.len(),
+            value_at..value_at + value.len(),
+        )
     }
 
     fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {

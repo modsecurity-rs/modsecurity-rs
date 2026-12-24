@@ -47,19 +47,19 @@ impl Transaction<'_> {
     pub(crate) fn add_argument(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
         // The value follows the key and its `=`.
         let value_at = offset + key.len() + 1;
-        self.add_argument_at(origin, key, value, offset, value_at..value_at + value.len())
+        self.add_argument_at(origin, key, value, offset..offset + key.len(), value_at..value_at + value.len())
     }
 
-    /// Adds the argument `key` = `value`, which are at `key_offset` and
-    /// at `value_at` in the request (as written there: `value_at` may be
-    /// longer than `value`). `false` when the arguments limit
+    /// Adds the argument `key` = `value`, which are at `key_at` and
+    /// `value_at` in the request (as written there, so they may be longer
+    /// than `key` and `value`). `false` when the arguments limit
     /// (`SecArgumentsLimit`) was reached.
     pub(crate) fn add_argument_at(
         &mut self,
         origin: ArgumentOrigin,
         key: &[u8],
         value: &[u8],
-        key_offset: usize,
+        key_at: Range<usize>,
         value_at: Range<usize>,
     ) -> bool {
         crate::ms_dbg!(
@@ -76,13 +76,12 @@ impl Transaction<'_> {
             crate::ms_dbg!(self, 4, "Skipping request argument, over limit ({})", limit);
             return false;
         }
-        let (offset, length) = (value_at.start, value_at.len());
-        self.vars.args.set_with_len(key, value, offset, length);
+        let at = VariableOrigin { offset: value_at.start, length: value_at.len() };
+        let key_at = VariableOrigin { offset: key_at.start, length: key_at.len() };
+        self.vars.args.set_at(key, value, at, key_at);
         match origin {
-            ArgumentOrigin::Get => self.vars.args_get.set_with_len(key, value, offset, length),
-            ArgumentOrigin::Post | ArgumentOrigin::Multipart => {
-                self.vars.args_post.set_with_len(key, value, offset, length)
-            }
+            ArgumentOrigin::Get => self.vars.args_get.set_at(key, value, at, key_at),
+            ArgumentOrigin::Post | ArgumentOrigin::Multipart => self.vars.args_post.set_at(key, value, at, key_at),
             ArgumentOrigin::Json | ArgumentOrigin::Xml => {}
         }
         self.http.args_combined_size += key.len() + value.len();
@@ -90,8 +89,7 @@ impl Transaction<'_> {
         let size = size.format(self.http.args_combined_size);
         // The size comes from every argument: each adds its name and value
         // to the origins.
-        let origins = [VariableOrigin { offset: key_offset, length: key.len() }, VariableOrigin { offset, length }];
-        self.vars.args_combined_size.set_adding_origins(size.as_bytes(), origins);
+        self.vars.args_combined_size.set_adding_origins(size.as_bytes(), [key_at, at]);
         true
     }
 
@@ -122,7 +120,7 @@ impl Transaction<'_> {
             // so a later invalid escape still sets URLENCODED_ERROR.
             let eq = part.iter().position(|&c| c == b'=').unwrap_or(part.len());
             let value_at = offset + eq + 1..(offset + part.len()).max(offset + eq + 1);
-            if !self.add_argument_at(origin, &key, &value, offset, value_at) && refused.is_none() {
+            if !self.add_argument_at(origin, &key, &value, offset..offset + eq, value_at) && refused.is_none() {
                 refused = Some(offset);
             }
             offset = offset + part.len() + 1;
@@ -168,8 +166,8 @@ mod tests {
         assert_eq!(
             values[0].origin(),
             &[
-                VariableOrigin { offset: 10, length: 2 },
-                // The value as written, `%ff+` after `a%00=`.
+                // The name and the value as written: `a%00`, then `%ff+`.
+                VariableOrigin { offset: 10, length: 4 },
                 VariableOrigin { offset: 15, length: 4 },
                 VariableOrigin { offset: 20, length: 4 },
                 VariableOrigin { offset: 25, length: 0 },

@@ -78,11 +78,10 @@ fn an_origin_is_where_the_value_is() {
     let at = |entries, key| origins(&cx.added, body, entries, key);
 
     // A value of two lines, and one longer than the parser's buffer.
-    // Each is given with where its name and its value start.
+    // Each is given with where its value starts.
     for (name, value) in [("quoted", "one\r\ntwo"), ("bare", &long[..])] {
         let field = cx.fields.iter().find(|field| field.name == name.as_bytes()).expect("the field");
         assert_eq!(field.value, value.as_bytes(), "{name}");
-        assert!(body[field.name_at..].starts_with(name.as_bytes()), "{name}");
         assert!(body[field.value_at..].starts_with(value.as_bytes()), "{name}");
     }
 
