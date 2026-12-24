@@ -251,8 +251,8 @@ fn directive(statements: &[Statement<'_>]) -> Option<(Value, usize)> {
         Directive::UpdateAction { id, actions: list } => {
             one("SecRuleUpdateActionById", json!({"value": id, "actions": actions(list)?}))
         }
-        Directive::Setting { name, value } if value.is_empty() => one(name, json!({})),
-        Directive::Setting { name, value } => one(name, json!({"value": value})),
+        Directive::Setting { setting, value } if value.is_empty() => one(setting.name(), json!({})),
+        Directive::Setting { setting, value } => one(setting.name(), json!({"value": value})),
     }
 }
 

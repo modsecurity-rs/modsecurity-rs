@@ -105,7 +105,7 @@ fn statement(config: &[u8], s: &Statement<'_>) -> String {
             r.line(format_args!("{o} UpdateAction {id}"));
             r.actions(list);
         }
-        Directive::Setting { name, value } => r.line(format_args!("{o} Setting {name} {value:?}")),
+        Directive::Setting { setting, value } => r.line(format_args!("{o} Setting {setting} {value:?}")),
     }
     let keyword = &config[s.span.start..s.span.end];
     assert!(keyword.first().is_some_and(u8::is_ascii_alphabetic), "a statement starts with {keyword:?}");

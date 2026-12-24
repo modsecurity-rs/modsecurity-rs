@@ -43,124 +43,152 @@ const WORD: Form = Form::Value(&[(SepQuoted(Word), DoubleAndSingle), (Sep(Word),
 const ID_LIST: Form = Form::Value(&[(Sep(FreeTextNewLine), DoubleAndSingle)]);
 const BODY_LIMIT_ACTIONS: Form = Form::Words(&["ProcessPartial", "Reject"]);
 
-/// Every setting directive, and how its value is written. What a value
-/// means (and which directives do nothing) is for the reader of the tree
-/// to say: the ModSecurity engine does in its `parser/settings.rs`.
-pub const SETTINGS: &[(&str, Form)] = &[
+/// Every setting directive ([`Setting`], one variant per directive,
+/// named as the directive is written), and how its value is written. What
+/// a value means (and which directives do nothing) is for the reader of
+/// the tree to say: the ModSecurity engine does in its
+/// `parser/settings.rs`.
+macro_rules! settings {
+    ($($name:ident => $form:expr,)*) => {
+        /// A setting directive.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Setting {
+            $($name,)*
+        }
+
+        /// Every setting directive, and how its value is written.
+        pub const SETTINGS: &[(Setting, Form)] = &[$((Setting::$name, $form),)*];
+
+        impl Setting {
+            /// The directive as it is written (`SecRuleEngine`).
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Setting::$name => stringify!($name),)*
+                }
+            }
+        }
+
+        impl std::fmt::Display for Setting {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.name())
+            }
+        }
+    };
+}
+
+settings! {
     // The audit log.
-    ("SecAuditEngine", Form::Words(&["RelevantOnly", "Off", "On"])),
-    ("SecAuditLog", PATH),
-    ("SecAuditLog2", Form::Value(&[(Sep(Path), Double)])),
-    ("SecAuditLogDirMode", Form::Value(&[(Sep(Number), Double), (SepQuoted(Number), Double)])),
-    ("SecAuditLogEncryptedParts", AUDIT_PARTS),
-    ("SecAuditLogEncryptionCipher", Form::Words(&["AES-128-GCM", "AES-256-GCM", "ChaCha20-Poly1305"])),
-    ("SecAuditLogEncryptionKey", PATH),
-    ("SecAuditLogFileMode", NUMBER),
-    ("SecAuditLogFormat", Form::Words(&["JSON", "Native"])),
-    ("SecAuditLogParts", AUDIT_PARTS),
-    ("SecAuditLogPrefix", CLEAN_TEXT),
-    (
-        "SecAuditLogRelevantStatus",
-        Form::Value(&[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(Word), DoubleAndSingle)]),
-    ),
-    ("SecAuditLogStorageDir", PATH),
-    ("SecAuditLogType", Form::Words(&["Serial", "Parallel", "Concurrent", "https"])),
+    SecAuditEngine => Form::Words(&["RelevantOnly", "Off", "On"]),
+    SecAuditLog => PATH,
+    SecAuditLog2 => Form::Value(&[(Sep(Path), Double)]),
+    SecAuditLogDirMode => Form::Value(&[(Sep(Number), Double), (SepQuoted(Number), Double)]),
+    SecAuditLogEncryptedParts => AUDIT_PARTS,
+    SecAuditLogEncryptionCipher => Form::Words(&["AES-128-GCM", "AES-256-GCM", "ChaCha20-Poly1305"]),
+    SecAuditLogEncryptionKey => PATH,
+    SecAuditLogFileMode => NUMBER,
+    SecAuditLogFormat => Form::Words(&["JSON", "Native"]),
+    SecAuditLogParts => AUDIT_PARTS,
+    SecAuditLogPrefix => CLEAN_TEXT,
+    SecAuditLogRelevantStatus => Form::Value(&[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(Word), DoubleAndSingle)]),
+    SecAuditLogStorageDir => PATH,
+    SecAuditLogType => Form::Words(&["Serial", "Parallel", "Concurrent", "https"]),
     // The debug log.
-    ("SecDebugLog", PATH),
-    ("SecDebugLogLevel", NUMBER),
+    SecDebugLog => PATH,
+    SecDebugLogLevel => NUMBER,
     // The engine, and what it inspects.
-    ("SecRuleEngine", Form::Words(&["Off", "On", "DetectionOnly"])),
-    ("SecRequestBodyAccess", ON_OFF),
-    ("SecResponseBodyAccess", ON_OFF),
-    ("SecResponseBodyMimeType", FREE_TEXT_LINE),
-    ("SecResponseBodyMimeTypesClear", NOTHING),
-    ("SecXmlExternalEntity", ON_OFF),
-    ("SecParseXmlIntoArgs", Form::Words(&["OnlyArgs", "Off", "On"])),
+    SecRuleEngine => Form::Words(&["Off", "On", "DetectionOnly"]),
+    SecRequestBodyAccess => ON_OFF,
+    SecResponseBodyAccess => ON_OFF,
+    SecResponseBodyMimeType => FREE_TEXT_LINE,
+    SecResponseBodyMimeTypesClear => NOTHING,
+    SecXmlExternalEntity => ON_OFF,
+    SecParseXmlIntoArgs => Form::Words(&["OnlyArgs", "Off", "On"]),
     // The whole line is the value, so that text after the separator is
     // seen (and refused: the separator is one character).
-    ("SecArgumentSeparator", CLEAN_TEXT),
-    ("SecCookieFormat", NUMBER),
-    ("SecUnicodeMapFile", Form::Value(&[(UnicodeMap, Double)])),
-    ("SecGeoLookupDb", FREE_TEXT_LINE),
-    ("SecAsnLookupDb", PATH),
-    ("SecOpenApiSpec", PATH),
-    ("SecChallengeKey", PATH),
-    ("SecChallengeLifetime", NUMBER),
-    ("SecChallengeDifficulty", NUMBER),
-    ("SecHttpBlKey", FREE_TEXT_LINE),
-    ("SecCollectionTimeout", NUMBER),
-    ("SecWebAppId", Form::Value(&[(SepQuoted(FreeText), DoubleAndSingle), (Sep(FreeTextNewLine), DoubleAndSingle)])),
-    ("SecComponentSignature", QUOTED_TEXT),
+    SecArgumentSeparator => CLEAN_TEXT,
+    SecCookieFormat => NUMBER,
+    SecUnicodeMapFile => Form::Value(&[(UnicodeMap, Double)]),
+    SecGeoLookupDb => FREE_TEXT_LINE,
+    SecAsnLookupDb => PATH,
+    SecOpenApiSpec => PATH,
+    SecChallengeKey => PATH,
+    SecChallengeLifetime => NUMBER,
+    SecChallengeDifficulty => NUMBER,
+    SecHttpBlKey => FREE_TEXT_LINE,
+    SecCollectionTimeout => NUMBER,
+    SecWebAppId => Form::Value(&[(SepQuoted(FreeText), DoubleAndSingle), (Sep(FreeTextNewLine), DoubleAndSingle)]),
+    SecComponentSignature => QUOTED_TEXT,
     // Limits.
-    ("SecArgumentsLimit", NUMBER),
-    ("SecRequestBodyJsonDepthLimit", NUMBER),
-    ("SecRequestBodyLimit", NUMBER),
-    ("SecRequestBodyNoFilesLimit", NUMBER),
-    ("SecResponseBodyLimit", NUMBER),
-    ("SecPcreMatchLimit", NUMBER),
-    ("SecRequestBodyLimitAction", BODY_LIMIT_ACTIONS),
-    ("SecResponseBodyLimitAction", BODY_LIMIT_ACTIONS),
+    SecArgumentsLimit => NUMBER,
+    SecRequestBodyJsonDepthLimit => NUMBER,
+    SecRequestBodyLimit => NUMBER,
+    SecRequestBodyNoFilesLimit => NUMBER,
+    SecResponseBodyLimit => NUMBER,
+    SecPcreMatchLimit => NUMBER,
+    SecRequestBodyLimitAction => BODY_LIMIT_ACTIONS,
+    SecResponseBodyLimitAction => BODY_LIMIT_ACTIONS,
     // Uploads.
-    ("SecUploadDir", PATH),
-    ("SecUploadFileLimit", NUMBER),
-    ("SecUploadFileMode", NUMBER),
-    ("SecUploadKeepFiles", Form::Words(&["On", "Off", "RelevantOnly"])),
-    ("SecTmpSaveUploadedFiles", ON_OFF),
+    SecUploadDir => PATH,
+    SecUploadFileLimit => NUMBER,
+    SecUploadFileMode => NUMBER,
+    SecUploadKeepFiles => Form::Words(&["On", "Off", "RelevantOnly"]),
+    SecTmpSaveUploadedFiles => ON_OFF,
     // Rules.
-    ("SecMarker", WORD),
-    ("SecRuleRemoveById", ID_LIST),
-    ("SecRuleRemoveByMsg", CLEAN_TEXT),
-    ("SecRuleRemoveByTag", CLEAN_TEXT),
-    ("SecRemoveScoreById", ID_LIST),
-    ("SecRemoveScoreByTag", CLEAN_TEXT),
-    ("Include", PATH),
-    ("SecRemoteRules", Form::Value(&[(Remote, Double)])),
-    ("SecRemoteRulesFailAction", Form::Words(&["Abort", "Warn"])),
-    ("SecDataDir", PATH),
-    ("SecPcreMatchLimitRecursion", NUMBER),
-    ("SecTmpDir", PATH),
-    ("SecStatusEngine", FREE_TEXT_LINE),
+    SecMarker => WORD,
+    SecRuleRemoveById => ID_LIST,
+    SecRuleRemoveByMsg => CLEAN_TEXT,
+    SecRuleRemoveByTag => CLEAN_TEXT,
+    SecRemoveScoreById => ID_LIST,
+    SecRemoveScoreByTag => CLEAN_TEXT,
+    Include => PATH,
+    SecRemoteRules => Form::Value(&[(Remote, Double)]),
+    SecRemoteRulesFailAction => Form::Words(&["Abort", "Warn"]),
+    SecDataDir => PATH,
+    SecPcreMatchLimitRecursion => NUMBER,
+    SecTmpDir => PATH,
+    SecStatusEngine => FREE_TEXT_LINE,
     // Switches.
-    ("SecConnEngine", ON_OFF),
-    ("SecContentInjection", ON_OFF),
-    ("SecDisableBackendCompression", ON_OFF),
-    ("SecHashEngine", ON_OFF),
-    ("SecInterceptOnError", ON_OFF),
-    ("SecRuleInheritance", ON_OFF),
+    SecConnEngine => ON_OFF,
+    SecContentInjection => ON_OFF,
+    SecDisableBackendCompression => ON_OFF,
+    SecHashEngine => ON_OFF,
+    SecInterceptOnError => ON_OFF,
+    SecRuleInheritance => ON_OFF,
     // Directives of ModSecurity 2 (most of which ModSecurity 3 refuses).
-    ("SecCacheTransformations", DIRECT),
-    ("SecChrootDir", PATH),
-    ("SecConnReadStateLimit", DIRECT),
-    ("SecConnWriteStateLimit", DIRECT),
-    ("SecCookieV0Separator", WORD),
-    ("SecGsbLookupDb", PATH),
-    ("SecGuardianLog", NOTHING),
-    ("SecHashKey", NOTHING),
-    ("SecHashMethodPm", NOTHING),
-    ("SecHashMethodRx", NOTHING),
-    ("SecHashParam", NOTHING),
-    ("SecRequestBodyInMemoryLimit", NUMBER),
-    ("SecRulePerfTime", NUMBER),
-    ("SecSensorId", DIRECT),
-    ("SecServerSignature", QUOTED_TEXT),
-    ("SecStreamInBodyInspection", NOTHING),
-    ("SecStreamOutBodyInspection", NOTHING),
-];
+    SecCacheTransformations => DIRECT,
+    SecChrootDir => PATH,
+    SecConnReadStateLimit => DIRECT,
+    SecConnWriteStateLimit => DIRECT,
+    SecCookieV0Separator => WORD,
+    SecGsbLookupDb => PATH,
+    SecGuardianLog => NOTHING,
+    SecHashKey => NOTHING,
+    SecHashMethodPm => NOTHING,
+    SecHashMethodRx => NOTHING,
+    SecHashParam => NOTHING,
+    SecRequestBodyInMemoryLimit => NUMBER,
+    SecRulePerfTime => NUMBER,
+    SecSensorId => DIRECT,
+    SecServerSignature => QUOTED_TEXT,
+    SecStreamInBodyInspection => NOTHING,
+    SecStreamOutBodyInspection => NOTHING,
 
-/// The setting directive `keyword` (in any case): its name, and how its
-/// value is written.
-pub(crate) fn find(keyword: &str) -> Option<(&'static str, Form)> {
-    SETTINGS.iter().find(|(name, _)| name.eq_ignore_ascii_case(keyword)).copied()
+}
+
+/// The setting directive `keyword` (in any case), and how its value is
+/// written.
+pub(crate) fn find(keyword: &str) -> Option<(Setting, Form)> {
+    SETTINGS.iter().find(|(setting, _)| setting.name().eq_ignore_ascii_case(keyword)).copied()
 }
 
 /// The name and the value of the setting directive `keyword`, from the
 /// `rest` of its line, or the message of the error.
-pub(crate) fn read_line(keyword: &str, rest: Text<'_>) -> Result<(&'static str, String), String> {
+pub(crate) fn read_line(keyword: &str, rest: Text<'_>) -> Result<(Setting, String), String> {
     // The text is one `char` per byte of the file, and what tells the
     // parts of a value apart is ASCII: the byte offsets below are those of
     // the text, at the boundaries of its chars.
     let text = |r: std::ops::Range<usize>| Text(&rest.0[r]).to_string_lossy();
-    let Some((name, form)) = find(keyword) else {
+    let Some((setting, form)) = find(keyword) else {
         return Err(format!("Invalid input: {keyword}{}", rest.to_string_lossy()));
     };
     let value = match form {
@@ -168,7 +196,7 @@ pub(crate) fn read_line(keyword: &str, rest: Text<'_>) -> Result<(&'static str, 
         Form::Words(words) => word(rest.0.as_bytes(), words).map(str::to_string),
     };
     match value {
-        Ok(value) => Ok((name, value)),
+        Ok(value) => Ok((setting, value)),
         Err(RefusedAt::NotAValue(r)) => Err(format!("Invalid value for {keyword}: {}", text(r))),
         Err(RefusedAt::Trailing(r)) => Err(format!("Invalid input: {}", text(r))),
     }
@@ -440,7 +468,7 @@ mod tests {
                         RefusedAt::NotAValue(r) => format!("Invalid value for {keyword}: {}", lossy(&rest[r])),
                         RefusedAt::Trailing(r) => format!("Invalid input: {}", lossy(&rest[r])),
                     });
-                    let from_text = read_line(keyword, Text(&text)).map(|(_, value)| value);
+                    let from_text = read_line(keyword.name(), Text(&text)).map(|(_, value)| value);
                     assert_eq!(from_text, from_bytes, "{keyword} {rest:x?}");
                 }
             }

@@ -304,8 +304,8 @@ fn statements(mut entry: Entry, span: Span, place: &str) -> Read<Vec<Statement<'
         _ => {
             entry.only(&name, &["value"])?;
             let value = plain(entry.value)?;
-            let (known, form) = setting::find(&name).ok_or_else(|| format!("Unknown directive: {name}"))?;
-            Directive::Setting { name: known, value: setting_value(&name, form, value)? }
+            let (setting, form) = setting::find(&name).ok_or_else(|| format!("Unknown directive: {name}"))?;
+            Directive::Setting { setting, value: setting_value(&name, form, value)? }
         }
     };
     Ok(vec![Statement { directive, span, place: place.to_string() }])

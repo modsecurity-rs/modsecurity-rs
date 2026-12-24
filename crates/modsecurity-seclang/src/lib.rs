@@ -51,6 +51,7 @@ pub mod variable;
 
 pub use action::{ActionKind, Ctl, MacroString, SetVar};
 pub use operator::OperatorName;
+pub use setting::Setting;
 pub use variable::{Selector, VariableName};
 
 use std::borrow::Cow;
@@ -173,10 +174,10 @@ pub enum Directive<'a> {
     UpdateTarget { rules: Rules, variables: Vec<Target> },
     /// `SecRuleUpdateActionById ID ACTIONS`: none of them is a property.
     UpdateAction { id: Id, actions: Vec<Action<'a>> },
-    /// Every other directive, a keyword and a value: its name as
-    /// [`setting::SETTINGS`] writes it, and the value (for a choice of
-    /// words, the word as it is there; empty for a directive without one).
-    Setting { name: &'static str, value: String },
+    /// Every other directive, a keyword and a value: which one it is, and
+    /// the value (for a choice of words, the word as [`setting::SETTINGS`]
+    /// writes it; empty for a directive without one).
+    Setting { setting: Setting, value: String },
 }
 
 /// The rules a `SecRuleUpdateTargetBy...` updates: the ones with this id,
@@ -442,8 +443,8 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Directive<'s>> {
         Rule::setting => {
             let keyword = inner.next().expect("keyword").as_str();
             let rest = Text(inner.next().map_or("", |r| r.as_str()));
-            let (name, value) = setting::read_line(keyword, rest).map_err(|message| refused(span, message))?;
-            Directive::Setting { name, value }
+            let (setting, value) = setting::read_line(keyword, rest).map_err(|message| refused(span, message))?;
+            Directive::Setting { setting, value }
         }
         r => unreachable!("not a directive: {r:?}"),
     })

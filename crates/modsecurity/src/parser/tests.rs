@@ -614,7 +614,7 @@ fn collection_timeout() {
 /// a file outside `tmp` or downloads anything.
 fn generated_lines(tmp: &str) -> Vec<String> {
     // Every setting directive, an unknown one, and two in other cases.
-    let settings = crate::parser::syntax::setting::SETTINGS.iter().map(|&(keyword, _)| keyword);
+    let settings = crate::parser::syntax::setting::SETTINGS.iter().map(|(setting, _)| setting.name());
     let settings: Vec<&str> = settings.chain(["SecNoSuchDirective", "secruleengine", "SECAUDITLOGPARTS"]).collect();
     // The directives that open the file their value names: they only get
     // names in `tmp`.

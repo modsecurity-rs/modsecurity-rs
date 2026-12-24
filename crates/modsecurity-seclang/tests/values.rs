@@ -4,7 +4,7 @@
 //! and for the directives with a grammar of their own (`SecRuleUpdate...`,
 //! `SecRuleScript`).
 
-use modsecurity_seclang::{Directive, Rules, Source, SyntaxErrorKind, statements};
+use modsecurity_seclang::{Directive, Rules, Setting, Source, SyntaxErrorKind, statements};
 
 /// Directives whose values are written in each of the forms of the
 /// setting directives the tests read.
@@ -314,7 +314,7 @@ fn crlf_line_ends() {
     // The carriage return of a CRLF line end is not part of the rest of a
     // setting's line.
     let value = |text: &str| match statements(&Source::new(text.as_bytes())).next().unwrap().unwrap().directive {
-        Directive::Setting { name: "SecRuleRemoveByTag", value } => value,
+        Directive::Setting { setting: Setting::SecRuleRemoveByTag, value } => value,
         d => panic!("another directive: {d:?}"),
     };
     for text in ["SecRuleRemoveByTag a b\r\n", "SecRuleRemoveByTag a b\r", "SecRuleRemoveByTag a b\r\r\n"] {

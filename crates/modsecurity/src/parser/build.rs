@@ -178,7 +178,7 @@ impl Builder<'_> {
                 self.driver.rules.properties.exceptions.update_actions_by_id(id, actions, transformations);
                 Ok(())
             }
-            Directive::Setting { name, value } => self.setting(name, &value),
+            Directive::Setting { setting, value } => self.setting(setting, &value),
         }
     }
 

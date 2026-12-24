@@ -228,6 +228,11 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: `modsecurity-seclang`: a setting directive is a
+  `Setting` (one variant per directive, `Setting::name` for its keyword):
+  `Directive::Setting { setting, value }`, and `SETTINGS` pairs each with
+  its form. The hidden `statements_one_by_one` and `Statements::at_once`
+  are gone: `statements` reads one statement at a time.
 - 2026-12-24: `RulesBuilder::add_file`: a file in memory, which `Include`,
   `@pmFromFile` and the like find as one on the disk.
 - 2026-12-24: the feature `pcre2`, on by default. A build with

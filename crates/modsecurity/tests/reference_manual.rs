@@ -52,12 +52,12 @@ fn links_lead_to_a_heading() {
 #[test]
 fn every_directive_has_an_entry() {
     let entries = entries("Configuration directives");
-    for (keyword, _) in SETTINGS {
-        assert!(entries.contains(keyword), "{keyword} has no entry");
+    for (setting, _) in SETTINGS {
+        assert!(entries.contains(&setting.name()), "{setting} has no entry");
     }
     // The ones the grammar reads, not the table of settings.
     for entry in &entries {
-        let loads_or_is_refused = SETTINGS.iter().any(|(keyword, _)| keyword == entry)
+        let loads_or_is_refused = SETTINGS.iter().any(|(setting, _)| setting.name() == *entry)
             || RulesBuilder::new().load(&format!("{entry}\n")).unwrap_err().to_string().contains("Line: 1");
         assert!(loads_or_is_refused, "{entry}");
     }
