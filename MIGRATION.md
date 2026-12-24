@@ -1299,24 +1299,25 @@ code keeps it.
   `pass%77ord=s%65cret` led to the wrong bytes. *Now:* the origin is the
   value in the request as written: with its escapes (`s%65cret` is 8 bytes
   long), inside the quotes of a JSON string (`"x\"y"` is 4), and `null`, a
-  number or a boolean as it is. *Why:* the audit log hides an argument of
-  a URL-encoded or JSON body at its origin instead of reading the body a
-  second time (below), and a reference should lead to the value. No rule
+  number or a boolean as it is. *Why:* the audit log hides an argument at
+  its origin instead of reading the query string or the body a second
+  time (below), and a reference should lead to the value. No rule
   sees an origin. Regression tests:
   `engine_tests::transaction::body::json::a_value_is_where_it_is_written`,
   `transaction::arguments::tests::a_value_is_where_it_is_written`.
-- **A URL-encoded or JSON body past `SecArgumentsLimit` is hidden from the
-  first argument that was not taken**, when a `sanitizeArg` names an
-  argument (and only then). *Before:* the audit log split or parsed the
-  body again, to its end, and hid the values of the hidden arguments,
-  those past the limit too. *Now:* it hides the values of the arguments
-  at their origin, and everything from the first argument over the limit
-  to the end of the body: what follows may have an argument to hide, and
+- **A query string, URL-encoded or JSON body past `SecArgumentsLimit` is
+  hidden from the first argument that was not taken**, when a
+  `sanitizeArg` names an argument (and only then). *Before:* the audit log
+  split or parsed the query string or the body again, to its end, and hid
+  the values of the hidden arguments, those past the limit too. *Now:* it
+  hides the values of the arguments at their origin, and everything from
+  the first argument over the limit to the end of the URI or the body: what follows may have an argument to hide, and
   holds no argument the rules saw. The log never shows more than before;
-  it may hide more of a body over the limit (a JSON body over it has
-  `REQBODY_ERROR` set, a URL-encoded one does not). *Why:* the audit log
-  no longer reads the request body again; approved by the owner.
-  Regression tests:
+  it may hide more of a request over the limit (a JSON body over it has
+  `REQBODY_ERROR` set, a query string or a URL-encoded body does not), a
+  fragment of the URI too. *Why:* the audit log no longer reads the
+  request again; approved by the owner. Regression tests:
+  `engine_tests::transaction::sanitize::a_query_string_past_the_arguments_limit`,
   `engine_tests::transaction::sanitize::a_json_body_read_up_to_the_arguments_limit`,
   `engine_tests::transaction::sanitize::a_form_body_past_the_arguments_limit`.
 - **`FILES_TMP_CONTENT` keeps the file's line breaks.** *C++:* the

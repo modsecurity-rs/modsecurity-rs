@@ -83,6 +83,9 @@ pub(crate) struct HttpData {
     pub(crate) http_version: String,
     /// The raw URI that was requested.
     pub(crate) uri: Vec<u8>,
+    /// Where the first argument of the query string over
+    /// `SecArgumentsLimit` starts in the request, if one is.
+    pub(crate) query_refused_at: Option<usize>,
     pub(crate) request_body: Vec<u8>,
     pub(crate) response_body: Vec<u8>,
     /// Combined size of all arguments (`ARGS_COMBINED_SIZE`).

@@ -22,9 +22,7 @@ use std::ops::Range;
 
 use modsecurity_codec::chars::find_from;
 use modsecurity_codec::hex;
-use modsecurity_codec::url::decode_form;
 
-use super::arguments::argument_separator;
 use super::request::cookies;
 use super::{Given, Transaction};
 use crate::variables::variable_value::VariableValue;
@@ -154,22 +152,6 @@ impl Sanitize {
         }
     }
 
-    /// Hides the values of the arguments of `form` (a query string or a
-    /// URL-encoded body) whose name is marked, its pairs separated by
-    /// `separator` as [`Transaction::extract_arguments`] reads them.
-    fn apply_to_form(&self, form: &mut [u8], separator: u8) {
-        let mut start = 0;
-        while start < form.len() {
-            let end = form[start..].iter().position(|&c| c == separator).map_or(form.len(), |p| start + p);
-            if let Some(eq) = form[start..end].iter().position(|&c| c == b'=') {
-                let mut name = form[start..start + eq].to_vec();
-                decode_form(&mut name);
-                self.apply(Place::Argument, &name, &mut form[start + eq + 1..end]);
-            }
-            start = end + 1;
-        }
-    }
-
     /// Hides the values of the cookies of a `Cookie` header whose name
     /// is marked.
     fn apply_to_cookies(&self, header: &mut [u8]) {
@@ -248,16 +230,34 @@ pub(crate) enum ParsedBody {
 
 /// The request and response as the audit log writes them.
 impl Transaction<'_> {
-    /// The URI, the values of its query string's hidden arguments hidden.
+    /// The URI, the values of its query string's hidden arguments hidden
+    /// at their origin; past the arguments limit, all that follows the
+    /// last argument taken.
     pub(crate) fn logged_uri(&self) -> Cow<'_, [u8]> {
         let uri = &self.http.uri;
-        let sanitize = &self.outcome.sanitize;
-        let Some(query) = uri.iter().position(|&c| c == b'?').filter(|_| sanitize.hides_at(Place::Argument)) else {
+        if !self.outcome.sanitize.hides_at(Place::Argument) {
             return Cow::Borrowed(uri);
-        };
+        }
+        // The URI follows the method and a space in the request line.
+        let base = self.vars.request_uri_raw.offset();
         let mut logged = uri.clone();
-        sanitize.apply_to_form(&mut logged[query + 1..], argument_separator(self.rules));
+        self.hide_arguments(&mut logged, base, self.http.query_refused_at.and_then(|at| at.checked_sub(base)));
         Cow::Owned(logged)
+    }
+
+    /// Hides in `text`, which is at `base` in the request, the values of
+    /// the hidden arguments it has (at their origin), and all of it from
+    /// `refused_at` on: what follows may have arguments to hide.
+    fn hide_arguments(&self, text: &mut [u8], base: usize, refused_at: Option<usize>) {
+        for v in self.hidden_arguments(&self.vars.args) {
+            let at = v.origin().first().and_then(|o| Some(o.offset.checked_sub(base)?..o.offset - base + o.length));
+            if let Some(value) = at.and_then(|at| text.get_mut(at)) {
+                self.outcome.sanitize.apply(Place::Argument, v.key(), value);
+            }
+        }
+        if let Some(rest) = refused_at.and_then(|at| text.get_mut(at..)) {
+            rest.fill(b'*');
+        }
     }
 
     /// The value of the request header `name`, hidden when it is, and
@@ -325,19 +325,7 @@ impl Transaction<'_> {
                     }
                 }
             }
-            ParsedBody::Located { base, unread_from } => {
-                // `ARGS` has those of the query string too, before the body.
-                for v in self.hidden_arguments(&self.vars.args) {
-                    let at =
-                        v.origin().first().and_then(|o| Some(o.offset.checked_sub(base)?..o.offset - base + o.length));
-                    if let Some(value) = at.and_then(|at| logged.get_mut(at)) {
-                        sanitize.apply(Place::Argument, v.key(), value);
-                    }
-                }
-                if let Some(from) = unread_from {
-                    logged[from..].fill(b'*');
-                }
-            }
+            ParsedBody::Located { base, unread_from } => self.hide_arguments(&mut logged, base, unread_from),
             ParsedBody::Xml => {
                 for v in self.hidden_arguments(&self.vars.args) {
                     sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());

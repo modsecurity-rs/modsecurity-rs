@@ -269,6 +269,16 @@ fn a_form_body_past_the_arguments_limit() {
     assert!(l.native.contains("pin=****&x=1&pin=****&y=2"), "{}", l.native);
 }
 
+/// So is a query string, in the URI the logs write.
+#[test]
+fn a_query_string_past_the_arguments_limit() {
+    let conf = "SecArgumentsLimit 2\nSecAction \"id:1,phase:1,pass,nolog,sanitizeArg:pin\"";
+    let l = logged(conf, &Exchange { uri: "/a?pin=1234&x=1&pin=5678&y=2#f", ..Default::default() });
+    assert!(l.json.contains(r#""uri":"/a?pin=****&x=1&**************""#), "{}", l.json);
+    let l = logged(&conf.replace('2', "4"), &Exchange { uri: "/a?pin=1234&x=1&pin=5678&y=2#f", ..Default::default() });
+    assert!(l.json.contains(r#""uri":"/a?pin=****&x=1&pin=****&y=2#f""#), "{}", l.json);
+}
+
 /// A JSON body that was not read to its end, at the arguments limit, is
 /// hidden from where the parser stopped: what follows was not read, and
 /// may have arguments to hide. (The audit log used to parse the body

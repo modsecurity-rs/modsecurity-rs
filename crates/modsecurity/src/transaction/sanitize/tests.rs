@@ -59,56 +59,6 @@ fn cookies_as_the_engine_reads_them() {
     assert_eq!(checked, 4000);
 }
 
-/// The arguments the audit log finds in a form are the ones the engine
-/// reads (`ARGS`): hiding one of them hides the bytes of its values as
-/// written, and nothing else.
-#[test]
-fn forms_as_the_engine_reads_them() {
-    let pieces = ["", "a=1", "a", "=2", "%61=3", "b=%zz", "a=x=y", "+a=4", "c=%2526", "A=5"];
-    let ms = ModSecurity::new();
-    let rules = crate::rules_set::RulesBuilder::new().build();
-    let mut checked = 0;
-    for &x in &pieces {
-        for &y in &pieces {
-            for &z in &pieces {
-                let form = format!("{x}&{y}&{z}");
-                let mut t = Transaction::new(&ms, &rules, None);
-                t.extract_arguments(crate::transaction::arguments::ArgumentOrigin::Get, form.as_bytes(), 0);
-                let mut l = Vec::new();
-                t.vars.args.resolve(&mut l);
-                for v in &l {
-                    let mut sanitize = Sanitize::default();
-                    sanitize.hide(Place::Argument, v.key(), Extent::Whole);
-                    let mut logged = form.clone().into_bytes();
-                    sanitize.apply_to_form(&mut logged, b'&');
-                    // The values as written of the pairs with that name.
-                    let mut expected = String::new();
-                    for (i, pair) in form.split('&').enumerate() {
-                        if i > 0 {
-                            expected.push('&');
-                        }
-                        match pair.split_once('=') {
-                            Some((n, value))
-                                if {
-                                    let mut n = n.as_bytes().to_vec();
-                                    decode_form(&mut n);
-                                    n.eq_ignore_ascii_case(v.key())
-                                } =>
-                            {
-                                expected.push_str(&format!("{n}={}", "*".repeat(value.len())))
-                            }
-                            _ => expected.push_str(pair),
-                        }
-                    }
-                    assert_eq!(String::from_utf8(logged).unwrap(), expected, "{form:?} {v:?}");
-                    checked += 1;
-                }
-            }
-        }
-    }
-    assert!(checked > 1000, "{checked}");
-}
-
 /// How much of a value an extent hides.
 #[test]
 fn extents() {
