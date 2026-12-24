@@ -75,7 +75,7 @@ file calls the functions of that file with an input and checks what they
 give, as those of `modsecurity-operators` and `modsecurity-transformations`
 do. A test of what a rule, a variable or a body does to a transaction takes
 the parser, the plan and the evaluation together: it is in
-`crates/modsecurity/src/engine_tests`, by subject, written as a
+`crates/modsecurity/engine_tests`, by subject, written as a
 configuration and a request where that can say it. They are in the crate and
 not in `tests/` because many look at the state of the transaction, which is
 not public.

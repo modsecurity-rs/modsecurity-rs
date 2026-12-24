@@ -53,7 +53,10 @@ pub(crate) mod audit_log;
 pub mod challenge;
 /// The collections (the `modsecurity-collections` crate).
 pub(crate) use modsecurity_collections as collection;
+// Beside `src`, which has only the program. Not in `tests/`: they look at
+// what is not public.
 #[cfg(test)]
+#[path = "../engine_tests/mod.rs"]
 mod engine_tests;
 pub(crate) mod eval;
 #[cfg(feature = "http")]
