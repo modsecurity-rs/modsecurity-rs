@@ -221,11 +221,12 @@ pub(crate) enum ParsedBody {
         base: usize,
         unread_from: Option<usize>,
     },
-    /// A multipart body: as `Located`, and every field was read (one
-    /// over the limit is an error of the body). The audit log writes its
-    /// compact form without the files.
+    /// A multipart body: as `Located` (`unread_from`: where the part of
+    /// the first form field over the limit starts). The audit log writes
+    /// its compact form without the files.
     Multipart {
         base: usize,
+        unread_from: Option<usize>,
     },
     Xml,
 }
@@ -291,10 +292,10 @@ impl Transaction<'_> {
 
     /// The request body, the values of its hidden arguments hidden: at the
     /// place the processor reported (URL-encoded, JSON, multipart), or
-    /// wherever their value is (XML). Of a URL-encoded or JSON body that went past the arguments
-    /// limit, what follows the last argument taken is hidden whole: it may
-    /// have arguments to hide. Nothing when the
-    /// rules were not given the body; and for a request that ended before
+    /// wherever their value is (XML). Of a URL-encoded, JSON or multipart
+    /// body that went past the arguments limit, what follows the last
+    /// argument taken is hidden whole: it may have arguments to hide.
+    /// Nothing when the rules were not given the body; and for a request that ended before
     /// its body phase, nothing when the phase would not have been given
     /// it, or when an argument is hidden: the body was not parsed, so
     /// where its arguments are is not known.
@@ -314,8 +315,9 @@ impl Transaction<'_> {
         };
         let mut logged = body.clone();
         match parsed {
-            ParsedBody::Located { base, unread_from } => self.hide_arguments(&mut logged, base, unread_from),
-            ParsedBody::Multipart { base } => self.hide_arguments(&mut logged, base, None),
+            ParsedBody::Located { base, unread_from } | ParsedBody::Multipart { base, unread_from } => {
+                self.hide_arguments(&mut logged, base, unread_from)
+            }
             ParsedBody::Xml => {
                 for v in self.hidden_arguments(&self.vars.args) {
                     sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());

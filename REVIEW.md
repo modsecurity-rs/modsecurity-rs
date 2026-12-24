@@ -21,7 +21,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **TX-11** A step called twice (`process_uri` with a query string, `process_request_body`, `process_logging`) adds its data twice.
 - **K4 (log time)** Quadratic at log time: a hidden argument of an XML body scans the body once per occurrence (`transaction/sanitize.rs`); `json_headers` and `Sanitize::hide` search linearly.
 - **REQ-1** The offsets of the variables come from a running cursor (`vars.offset`) that each step moves by hand: `REQUEST_BODY`, `FULL_REQUEST` and `REQBODY_ERROR` are one byte before the body for a JSON, XML or multipart body, and at it for a URL-encoded one (the `+= 1` in `transaction/body.rs`; no test depends on it). Recording where the body starts once would remove the arithmetic; it changes `o<offset>` references in the logs only.
-- **REQ-2** A multipart body with fields past `SecArgumentsLimit`: the audit log hides the hidden fields it has, and not everything after the first refused one, as it does for a URL-encoded or JSON body (`transaction/sanitize.rs`, `ParsedBody::Multipart`). Same rule as the owner chose for those (2026-12-24)?
 - **#2684 / #3109** Audit log parts J and K are a header and nothing (`audit_log/format.rs:186-196`); the doc of part I still says "not implemented" (`audit_log/mod.rs:128-136`).
 - **#3204 / #2512** Only the last matching target of a rule is logged, while scores add per target (`eval/sec_rule.rs`).
 - **VAR-4** The middleware holds the whole request body when no rule will see it (`middleware.rs:244-263`).

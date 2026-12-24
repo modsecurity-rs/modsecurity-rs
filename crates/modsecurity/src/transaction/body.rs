@@ -160,7 +160,8 @@ impl Transaction<'_> {
             self.collections.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
             crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
         }
-        self.body.parsed = Some(ParsedBody::Multipart { base: self.request_body_offset() });
+        let base = self.request_body_offset();
+        self.body.parsed = Some(ParsedBody::Multipart { base, unread_from: parsed.first_refused_field });
 
         match (parsed.error, no_files_limit) {
             (Some(error), _) => self.set_reqbody_result("Multipart parsing error: ", Err(error)),
@@ -174,7 +175,7 @@ impl Transaction<'_> {
             // Form fields that are in no `ARGS`: the rules did not see
             // them, so the body is in error, for a rule on
             // `REQBODY_ERROR` to refuse the request.
-            (None, _) if parsed.fields_refused => {
+            (None, _) if parsed.first_refused_field.is_some() => {
                 let limit = self.rules.properties.settings.arguments_limit.unwrap_or_default();
                 let error = "SecArgumentsLimit exceeded";
                 crate::ms_dbg!(

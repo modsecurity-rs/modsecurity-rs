@@ -255,8 +255,9 @@ pub struct Parsed {
     /// it there.
     pub file_names_differ: bool,
     /// A form field was not taken as an argument
-    /// ([`Context::add_field`]).
-    pub fields_refused: bool,
+    /// ([`Context::add_field`]): where the first such part starts in the
+    /// body (its first header line). The fields after it are refused too.
+    pub first_refused_field: Option<usize>,
     /// The configuration has no `SecRequestBodyNoFilesLimit`, and the
     /// names of the parts in `MULTIPART_PART_HEADERS` went over
     /// [`PART_HEADER_NAMES_LIMIT`]: the variable does not have every
@@ -375,8 +376,9 @@ struct Parser<'b> {
     flags: Flags,
     /// A part has a `filename` and a `filename*` that are not the same.
     file_names_differ: bool,
-    /// A form field was not taken as an argument.
-    fields_refused: bool,
+    /// Where the first form field that was not taken as an argument
+    /// starts.
+    first_refused_field: Option<usize>,
 }
 
 impl<'b> Parser<'b> {
@@ -714,7 +716,7 @@ impl<'b> Parser<'b> {
         self.report_flags(cx);
         match not_whole {
             Some(message) => self.fail_at_end(cx, message),
-            None => self.fields_refused = !self.report_parts(cx),
+            None => self.first_refused_field = self.report_parts(cx),
         }
     }
 
@@ -845,11 +847,11 @@ impl<'b> Parser<'b> {
     }
 
     /// Adds the parts to the variables: form fields to the arguments,
-    /// files to the `FILES*` ones. `false` when a form field was not
-    /// taken; the ones after it are still given, each to be refused or
-    /// not.
-    fn report_parts(&self, cx: &mut dyn Context) -> bool {
-        let mut every_field_taken = true;
+    /// files to the `FILES*` ones. Gives where the first part of a form
+    /// field that was not taken starts; the fields after it are still
+    /// given, each to be refused or not.
+    fn report_parts(&self, cx: &mut dyn Context) -> Option<usize> {
+        let mut first_refused = None;
         let mut files_combined_size: usize = 0;
         for part in &self.parts {
             let Some(part_name) = &part.name else { continue };
@@ -857,7 +859,12 @@ impl<'b> Parser<'b> {
             let content = part.content();
             // A file has a `filename`: that is what makes it one.
             let (PartKind::File { tmp_file }, Some(file_name)) = (&part.kind, &part.filename) else {
-                every_field_taken &= cx.add_field(name, &self.body[content.clone()], part_name.at, content.start);
+                if !cx.add_field(name, &self.body[content.clone()], part_name.at, content.start) {
+                    // The part starts with its first header line, which it
+                    // has: the one that gave its name.
+                    let part_at = part.header_lines.first().map_or(part_name.at, |(at, _)| at.start);
+                    first_refused.get_or_insert(part_at);
+                }
                 continue;
             };
 
@@ -880,7 +887,7 @@ impl<'b> Parser<'b> {
             files_combined_size += content.len();
             cx.set_files_combined_size(files_combined_size, content);
         }
-        every_field_taken
+        first_refused
     }
 
     /// Hands over what the parsing gave. The temporary files of the parts
@@ -927,7 +934,7 @@ impl<'b> Parser<'b> {
             no_files_length,
             tmp_files,
             file_names_differ: self.file_names_differ,
-            fields_refused: self.fields_refused,
+            first_refused_field: self.first_refused_field,
             part_header_names_over_limit: self.part_header_names_over_limit,
         }
     }
@@ -978,7 +985,7 @@ mod tests {
             parser.parts.push(part);
         }
         let mut cx = Sizes::default();
-        assert!(parser.report_parts(&mut cx));
+        assert_eq!(parser.report_parts(&mut cx), None);
         assert_eq!(cx.0, [2_000_000_000, 4_000_000_000]);
     }
 }

@@ -1305,21 +1305,27 @@ code keeps it.
   sees an origin. Regression tests:
   `engine_tests::transaction::body::json::a_value_is_where_it_is_written`,
   `transaction::arguments::tests::a_value_is_where_it_is_written`.
-- **A query string, URL-encoded or JSON body past `SecArgumentsLimit` is
-  hidden from the first argument that was not taken**, when a
+- **A query string, URL-encoded, JSON or multipart body past
+  `SecArgumentsLimit` is hidden from the first argument that was not
+  taken** (of a multipart body, from the part of the first form field
+  that was not), when a
   `sanitizeArg` names an argument (and only then). *Before:* the audit log
   split or parsed the query string or the body again, to its end, and hid
-  the values of the hidden arguments, those past the limit too. *Now:* it
+  the values of the hidden arguments, those past the limit too (of a
+  multipart body, only of the fields taken: a refused field showed
+  whatever its name). *Now:* it
   hides the values of the arguments at their origin, and everything from
   the first argument over the limit to the end of the URI or the body: what follows may have an argument to hide, and
   holds no argument the rules saw. The log never shows more than before;
   it may hide more of a request over the limit (a JSON body over it has
-  `REQBODY_ERROR` set, a query string or a URL-encoded body does not), a
+  `REQBODY_ERROR` set, and so does a multipart one; a query string or a
+  URL-encoded body does not), a
   fragment of the URI too. *Why:* the audit log no longer reads the
   request again; approved by the owner. Regression tests:
   `engine_tests::transaction::sanitize::a_query_string_past_the_arguments_limit`,
   `engine_tests::transaction::sanitize::a_json_body_read_up_to_the_arguments_limit`,
-  `engine_tests::transaction::sanitize::a_form_body_past_the_arguments_limit`.
+  `engine_tests::transaction::sanitize::a_form_body_past_the_arguments_limit`,
+  `engine_tests::transaction::sanitize::a_multipart_body_past_the_arguments_limit`.
 - **`FILES_TMP_CONTENT` keeps the file's line breaks.** *C++:* the
   multipart parser holds back the line break at the end of each line of a
   part, in case the boundary follows, and adds it before the next data:

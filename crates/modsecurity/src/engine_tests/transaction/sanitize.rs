@@ -298,6 +298,37 @@ fn a_json_body_read_up_to_the_arguments_limit() {
     assert!(l.native.contains(std::str::from_utf8(body).unwrap()), "{}", l.native);
 }
 
+/// So is a multipart body, from the part of the first form field over
+/// the limit. (Only the hidden fields were hidden: a refused field with
+/// a hidden name showed.)
+#[test]
+fn a_multipart_body_past_the_arguments_limit() {
+    let conf = "SecRequestBodyAccess On\nSecArgumentsLimit 2\nSecAction \"id:1,phase:1,pass,nolog,sanitizeArg:pin\"";
+    let body = b"--0000\r\n\
+        Content-Disposition: form-data; name=\"pin\"\r\n\r\n\
+        1234\r\n\
+        --0000\r\n\
+        Content-Disposition: form-data; name=\"x\"\r\n\r\n\
+        1\r\n\
+        --0000\r\n\
+        Content-Disposition: form-data; name=\"pin\"\r\n\r\n\
+        5678\r\n\
+        --0000--\r\n";
+    let exchange = Exchange {
+        uri: "/",
+        headers: &[("Content-Type", "multipart/form-data; boundary=0000")],
+        body,
+        ..Default::default()
+    };
+    // (The lines of the entry, without their `\r`.)
+    let l = logged(conf, &exchange);
+    assert!(l.native.contains("name=\"pin\"\n****\n--0000\n"), "{}", l.native);
+    assert!(l.native.contains("name=\"x\"\n1\n--0000\n*****"), "{}", l.native);
+    assert!(!l.native.contains("5678") && !l.native.contains("--0000--"), "{}", l.native);
+    let l = logged(&conf.replace('2', "3"), &exchange);
+    assert!(l.native.contains("name=\"pin\"\n****\n--0000--"), "{}", l.native);
+}
+
 /// An argument of an XML body is hidden wherever its value is in the
 /// body (the parser does not say where it found it).
 #[cfg(feature = "libxml2")]
