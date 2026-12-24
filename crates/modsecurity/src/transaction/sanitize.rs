@@ -27,7 +27,6 @@ use modsecurity_codec::hex;
 use super::request::cookies;
 use super::{Given, Transaction};
 use crate::variables::variable_value::VariableValue;
-use modsecurity_variables::MultiVariable;
 
 /// Where a value to hide is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,7 +251,7 @@ impl Transaction<'_> {
     /// the hidden arguments it has (at their origin), and all of it from
     /// `refused_at` on: what follows may have arguments to hide.
     fn hide_arguments(&self, text: &mut [u8], base: usize, refused_at: Option<usize>) {
-        for v in self.hidden_arguments(&self.vars.args) {
+        for v in self.hidden_arguments() {
             let at = v.origin().first().and_then(|o| Some(o.offset.checked_sub(base)?..o.offset - base + o.length));
             if let Some(value) = at.and_then(|at| text.get_mut(at)) {
                 self.outcome.sanitize.apply(Place::Argument, v.key(), value);
@@ -319,7 +318,7 @@ impl Transaction<'_> {
                 self.hide_arguments(&mut logged, base, unread_from)
             }
             ParsedBody::Xml => {
-                for v in self.hidden_arguments(&self.vars.args) {
+                for v in self.hidden_arguments() {
                     sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());
                 }
             }
@@ -401,10 +400,10 @@ impl Transaction<'_> {
         Cow::Owned(form)
     }
 
-    /// The arguments of `variable` whose name is hidden.
-    fn hidden_arguments(&self, variable: &MultiVariable) -> Vec<VariableValue> {
+    /// The arguments (`ARGS`) whose name is hidden.
+    fn hidden_arguments(&self) -> Vec<VariableValue> {
         let mut l = Vec::new();
-        variable.resolve(&mut l);
+        self.vars.args.resolve(&mut l);
         l.retain(|v| self.outcome.sanitize.hides(Place::Argument, v.key()));
         l
     }
