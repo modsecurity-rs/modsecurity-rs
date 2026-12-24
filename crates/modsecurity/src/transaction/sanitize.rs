@@ -4,9 +4,10 @@
 //!
 //! Nothing is changed in the transaction: rules see every value as it was
 //! sent. A value is hidden where the audit log writes it, when the entry
-//! is written: the text the log writes (the query string of the URI, a
-//! header, the request body) is read again as the engine read it when it
-//! made the variable, and each byte to hide is written `*`. A name marked
+//! is written, and each byte to hide is written `*`: an argument at its
+//! origin (its place in the request), a header value whole, a cookie at
+//! its place in the `Cookie` header. Only the arguments of an XML body,
+//! whose places are not known, are found by their value. A name marked
 //! in phase 1 also hides an argument of the body, parsed later.
 //!
 //! The rule messages the logs write (the audit log's, the error log's,
