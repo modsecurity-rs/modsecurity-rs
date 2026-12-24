@@ -16,9 +16,10 @@
 
 pub mod backend;
 pub mod collections;
+mod persistent;
 pub mod tx;
 
-pub use modsecurity_types::Persistent;
+pub use persistent::Persistent;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

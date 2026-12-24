@@ -2,7 +2,7 @@
 name = "modsecurity-types"
 version.workspace = true
 edition.workspace = true
-description = "The values ModSecurity resolves variables to (VariableValue, VariableOrigin) and the values of the configuration that the language and the engine's crates both name"
+description = "The values ModSecurity resolves variables to (VariableValue, VariableOrigin) and the debug log interface (DebugSink, ms_dbg)"
 license.workspace = true
 publish = false
 

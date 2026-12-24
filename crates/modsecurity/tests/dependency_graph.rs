@@ -20,7 +20,7 @@ const GRAPH: &[(&str, &[&str])] = &[
     ("modsecurity-native", &[]),
     ("modsecurity-codec", &[]),
     ("modsecurity-types", &[]),
-    ("modsecurity-seclang", &["modsecurity-transformations", "modsecurity-types"]),
+    ("modsecurity-seclang", &["modsecurity-transformations"]),
     ("modsecurity-openapi", &[]),
     ("libinjection", &[]),
     ("client-fingerprint", &[]),

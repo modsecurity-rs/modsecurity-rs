@@ -3,8 +3,6 @@
 
 use std::ops::RangeInclusive;
 
-pub use modsecurity_types::{Persistent, XmlIntoArgs};
-
 /// The number `text` writes: decimal digits only, which fit `T`.
 pub fn number<T: std::str::FromStr>(text: &str) -> Option<T> {
     let digits = !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
@@ -128,6 +126,57 @@ pub(crate) fn severity(text: &str) -> Option<u8> {
     const NAMES: [&str; 8] = ["emergency", "alert", "critical", "error", "warning", "notice", "info", "debug"];
     let named = NAMES.iter().zip(0..).find(|(name, _)| name.eq_ignore_ascii_case(text));
     named.map(|(_, severity)| severity).or_else(|| number(text))
+}
+
+/// One of the persistent collections, as rules name them (`setvar:ip.x`,
+/// `initcol:global=...`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Persistent {
+    Global,
+    Ip,
+    Resource,
+    Session,
+    User,
+}
+
+impl Persistent {
+    /// The collection name (`IP`, ...).
+    pub fn name(self) -> &'static str {
+        match self {
+            Persistent::Global => "GLOBAL",
+            Persistent::Ip => "IP",
+            Persistent::Resource => "RESOURCE",
+            Persistent::Session => "SESSION",
+            Persistent::User => "USER",
+        }
+    }
+}
+
+/// `SecParseXmlIntoArgs` and `ctl:parseXmlIntoArgs`: whether the text and
+/// the attributes of an XML body become arguments, and whether the
+/// document is still built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XmlIntoArgs {
+    On,
+    Off,
+    /// The arguments without the document.
+    OnlyArgs,
+}
+
+impl XmlIntoArgs {
+    /// The setting written `name` (`On`, `Off`, `OnlyArgs`, in any case).
+    pub fn from_name(name: &str) -> Option<Self> {
+        choice(name, &[("On", Self::On), ("Off", Self::Off), ("OnlyArgs", Self::OnlyArgs)])
+    }
+
+    /// The setting as the debug log shows it.
+    pub fn name(self) -> &'static str {
+        match self {
+            XmlIntoArgs::On => "True",
+            XmlIntoArgs::Off => "False",
+            XmlIntoArgs::OnlyArgs => "OnlyArgs",
+        }
+    }
 }
 
 /// A collection whose variables rules set (`setvar`).

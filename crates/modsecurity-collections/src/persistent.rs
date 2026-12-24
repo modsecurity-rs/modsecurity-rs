@@ -1,5 +1,4 @@
-//! Values of the configuration that more than one crate reads: the
-//! persistent collections, and what `SecParseXmlIntoArgs` says.
+//! The persistent collections, one storage each.
 
 /// One of the persistent collections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,36 +29,6 @@ impl Persistent {
     /// The collection named `name`, ignoring case (`ip`, `IP`, `Ip`, ...).
     pub fn parse(name: &[u8]) -> Option<Self> {
         Self::ALL.into_iter().find(|c| name.eq_ignore_ascii_case(c.name().as_bytes()))
-    }
-}
-
-/// `SecParseXmlIntoArgs` and `ctl:parseXmlIntoArgs`: whether the text and
-/// the attributes of an XML body become arguments, and whether the
-/// document is still built.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum XmlIntoArgs {
-    On,
-    Off,
-    /// The arguments without the document.
-    OnlyArgs,
-}
-
-impl XmlIntoArgs {
-    /// The setting written `name` (`On`, `Off`, `OnlyArgs`, in any case).
-    pub fn from_name(name: &str) -> Option<Self> {
-        [("On", Self::On), ("Off", Self::Off), ("OnlyArgs", Self::OnlyArgs)]
-            .into_iter()
-            .find(|(word, _)| word.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value)
-    }
-
-    /// The setting as the debug log shows it.
-    pub fn name(self) -> &'static str {
-        match self {
-            XmlIntoArgs::On => "True",
-            XmlIntoArgs::Off => "False",
-            XmlIntoArgs::OnlyArgs => "OnlyArgs",
-        }
     }
 }
 

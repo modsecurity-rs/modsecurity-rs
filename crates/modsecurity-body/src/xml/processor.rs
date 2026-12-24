@@ -4,7 +4,7 @@ use modsecurity_codec::chars::to_hex_if_needed;
 use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
 use modsecurity_types::ms_dbg;
 
-use super::{Context, Settings, XmlIntoArgs, encoding};
+use super::{Context, Settings, encoding};
 use crate::budget::ArgumentBudget;
 
 /// The error of a body whose document type declaration has an internal
@@ -198,9 +198,8 @@ impl Xml {
     }
 
     /// Parses `body`: builds the document (`XML`, `@validateDTD` and
-    /// `@validateSchema` need it) unless `SecParseXmlIntoArgs` is
-    /// `OnlyArgs`, and gives its text and attributes to `cx` as arguments
-    /// when it is `On` or `OnlyArgs`. A document that is not well formed
+    /// `@validateSchema` need it) when `settings` say so, and gives its
+    /// text and attributes to `cx` as arguments when they say so. A document that is not well formed
     /// is kept, as far as it was read.
     pub fn parse(cx: &mut dyn Context, settings: Settings, body: &[u8]) -> (Self, Result<(), String>) {
         let mut xml = Xml::default();
@@ -219,15 +218,11 @@ impl Xml {
 
     fn read(&mut self, cx: &mut dyn Context, settings: Settings, body: &[u8]) -> Result<(), String> {
         libxml2::allow_external_entities(settings.external_entities);
-        let mode = settings.into_args;
-        let into_args = matches!(mode, XmlIntoArgs::On | XmlIntoArgs::OnlyArgs);
-        if into_args {
-            ms_dbg!(cx, 9, "XML: SecParseXmlIntoArgs is set to {}", mode.name());
-        }
+        let into_args = settings.arguments;
         ms_dbg!(cx, 4, "XML: Initialising parser.");
 
         // The SAX parser builds no document: a push parser builds it.
-        if mode != XmlIntoArgs::OnlyArgs {
+        if settings.document {
             let Some(parser) = PushParser::new(body) else {
                 return fail(cx, "XML: Failed to create parsing context.");
             };
@@ -310,6 +305,24 @@ mod tests {
         }
     }
 
+    /// The settings as `SecParseXmlIntoArgs` gives them.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum XmlIntoArgs {
+        Off,
+        On,
+        OnlyArgs,
+    }
+
+    impl XmlIntoArgs {
+        fn settings(self) -> Settings {
+            Settings {
+                external_entities: false,
+                arguments: self != XmlIntoArgs::Off,
+                document: self != XmlIntoArgs::OnlyArgs,
+            }
+        }
+    }
+
     const MODES: [XmlIntoArgs; 3] = [XmlIntoArgs::Off, XmlIntoArgs::On, XmlIntoArgs::OnlyArgs];
     const INTO_ARGS: [XmlIntoArgs; 2] = [XmlIntoArgs::On, XmlIntoArgs::OnlyArgs];
 
@@ -318,7 +331,7 @@ mod tests {
     fn parse(mode: XmlIntoArgs, body: &[u8]) -> (Vec<(String, String)>, Xml, Result<(), String>) {
         libxml2::init_parser();
         let mut cx = Arguments::default();
-        let settings = Settings { external_entities: false, into_args: mode };
+        let settings = mode.settings();
         let (xml, result) = Xml::parse(&mut cx, settings, body);
         (cx.0, xml, result)
     }
@@ -714,7 +727,7 @@ mod tests {
             }
         }
         libxml2::init_parser();
-        let settings = Settings { external_entities: false, into_args: XmlIntoArgs::OnlyArgs };
+        let settings = XmlIntoArgs::OnlyArgs.settings();
         let cases = [
             (r#"<r a="1" b="2" c="3"><d/></r>"#, 2, vec!["xml.r.@a", "xml.r.@b"]),
             (r#"<r xmlns:a="u" xmlns:b="v" c="3"/>"#, 1, vec!["xml.r.@xmlns:a"]),

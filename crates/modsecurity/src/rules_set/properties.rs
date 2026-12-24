@@ -20,7 +20,7 @@ use modsecurity_operators::Resources;
 use modsecurity_operators::geo_lookup::GeoDb;
 use modsecurity_seclang::values::Phase;
 pub use modsecurity_seclang::values::RuleEngine;
-pub use modsecurity_types::XmlIntoArgs;
+pub use modsecurity_seclang::values::XmlIntoArgs;
 
 /// The content types of `SecResponseBodyMimeType`, in lower case.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

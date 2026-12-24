@@ -1,8 +1,9 @@
 //! The XML request body processor. The body is parsed with libxml2's push
 //! parser into a document, which the `XML` variable (XPath) and the
 //! `@validateDTD` / `@validateSchema` operators work on.
-//! With `SecParseXmlIntoArgs` set to `On` or `OnlyArgs` a second, SAX
-//! based, parser turns the document into `ARGS` named after the path of
+//! With [`Settings::arguments`] (`SecParseXmlIntoArgs` set to `On` or
+//! `OnlyArgs`) a second, SAX based, parser turns the body into `ARGS`
+//! named after the path of
 //! their element: the text of each element without a child element
 //! (`xml.root.child`), the text an element has next to its child elements,
 //! and the value of each attribute (`xml.root.child.@name`) and namespace
@@ -32,8 +33,6 @@ pub use self::disabled::Xml;
 #[cfg(feature = "libxml2")]
 pub use self::processor::Xml;
 
-pub use modsecurity_types::XmlIntoArgs;
-
 /// The XML settings of the configuration.
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
@@ -41,8 +40,11 @@ pub struct Settings {
     /// none to load (its external subset is never loaded, and it can
     /// declare no entity); `@validateDTD` and `@validateSchema` have theirs.
     pub external_entities: bool,
-    /// `SecParseXmlIntoArgs`.
-    pub into_args: XmlIntoArgs,
+    /// Whether the text and the attributes become arguments.
+    pub arguments: bool,
+    /// Whether the document is built (`SecParseXmlIntoArgs` builds none
+    /// with `OnlyArgs`).
+    pub document: bool,
 }
 
 /// What the XML processor needs from the transaction it parses for:

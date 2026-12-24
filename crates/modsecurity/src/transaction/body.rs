@@ -97,12 +97,18 @@ impl Transaction<'_> {
     }
 
     fn parse_xml_body(&mut self) -> Result<(), String> {
-        use modsecurity_body::xml::{Settings, Xml, XmlIntoArgs};
+        use crate::rules_set::properties::XmlIntoArgs;
+        use modsecurity_body::xml::{Settings, Xml};
+        let into_args = (self.ctl.parse_xml_into_args)
+            .or(self.rules.properties.settings.parse_xml_into_args)
+            .unwrap_or(XmlIntoArgs::Off);
+        if into_args != XmlIntoArgs::Off {
+            crate::ms_dbg!(self, 9, "XML: SecParseXmlIntoArgs is set to {}", into_args.name());
+        }
         let settings = Settings {
             external_entities: self.rules.properties.settings.xml_external_entity == Some(true),
-            into_args: (self.ctl.parse_xml_into_args)
-                .or(self.rules.properties.settings.parse_xml_into_args)
-                .unwrap_or(XmlIntoArgs::Off),
+            arguments: into_args != XmlIntoArgs::Off,
+            document: into_args != XmlIntoArgs::OnlyArgs,
         };
         let (xml, result) = self.read_request_body(|t, body| Xml::parse(t, settings, body));
         self.body.xml = Some(xml);

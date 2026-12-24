@@ -228,6 +228,12 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-24: `modsecurity-types` has no `config` module: the persistent
+  collections are `modsecurity_seclang::values::Persistent` (as rules name
+  them) and `modsecurity_collections::Persistent` (the storages),
+  `SecParseXmlIntoArgs` is `modsecurity_seclang::values::XmlIntoArgs`, and
+  `modsecurity_body::xml::Settings` has `arguments` and `document` in
+  place of `into_args`.
 - 2026-12-24: `modsecurity-variables` does not depend on
   `modsecurity-seclang`: the rows of `table` name their variables with
   strings (`Single::name`, `Multi::name`, `Multi::names`), `table::names_of`
