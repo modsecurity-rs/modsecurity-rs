@@ -1,28 +1,49 @@
-//! The loop of the decoders whose escapes each decode to at most one byte.
+//! The loop of the decoders whose escapes are never shorter than what
+//! they decode to.
 
 use crate::find::first_of;
 
+/// What an escape decodes to.
+pub trait Decoded {
+    /// Writes it at the start of `out`, and returns its length.
+    fn write_to(self, out: &mut [u8]) -> usize;
+}
+
+/// One byte.
+impl Decoded for u8 {
+    #[inline]
+    fn write_to(self, out: &mut [u8]) -> usize {
+        out[0] = self;
+        1
+    }
+}
+
+/// One byte, or nothing (`None`: the escape is dropped).
+impl Decoded for Option<u8> {
+    #[inline]
+    fn write_to(self, out: &mut [u8]) -> usize {
+        self.map_or(0, |byte| byte.write_to(out))
+    }
+}
+
+/// A character, in UTF-8.
+impl Decoded for char {
+    #[inline]
+    fn write_to(self, out: &mut [u8]) -> usize {
+        self.encode_utf8(out).len()
+    }
+}
+
 /// Decodes `value` in place. An escape can only start at a byte of
-/// `starts`; there, `escape` reads the input: `Some((byte, len))`
-/// when an escape of `len` bytes starts there and decodes to `byte`, `None`
-/// to keep the byte as it is. The bytes in between are kept as they are,
-/// moved in blocks (found with [`first_of`]).
+/// `starts`; there, `escape` reads the input: `Some((decoded, len))`
+/// when an escape of `len` bytes starts there and decodes to `decoded`,
+/// `None` to keep the byte as it is. The bytes in between are kept as they
+/// are, moved in blocks (found with [`first_of`]).
 ///
 /// An escape is never shorter than what it decodes to, so the output
 /// (`value[..write]`) never catches up with the input (`value[read..]`).
 #[inline]
-pub fn decode(value: &mut Vec<u8>, starts: &[u8], mut escape: impl FnMut(&[u8]) -> Option<(u8, usize)>) {
-    decode_or_drop(value, starts, |s| escape(s).map(|(byte, len)| (Some(byte), len)));
-}
-
-/// [`decode`] for escapes that may decode to nothing: `Some((None, len))`
-/// drops the `len` bytes at the position.
-#[inline]
-pub fn decode_or_drop(
-    value: &mut Vec<u8>,
-    starts: &[u8],
-    mut escape: impl FnMut(&[u8]) -> Option<(Option<u8>, usize)>,
-) {
+pub fn decode<D: Decoded>(value: &mut Vec<u8>, starts: &[u8], mut escape: impl FnMut(&[u8]) -> Option<(D, usize)>) {
     let mut read = 0;
     let mut write = 0;
     while let Some(plain) = first_of(starts, &value[read..]) {
@@ -31,12 +52,18 @@ pub fn decode_or_drop(
             value.copy_within(read..at, write);
         }
         write += plain;
-        let (byte, len) = escape(&value[at..]).unwrap_or((Some(value[at]), 1));
-        if let Some(byte) = byte {
-            value[write] = byte;
-            write += 1;
+        match escape(&value[at..]) {
+            Some((decoded, len)) => {
+                debug_assert!(len > 0);
+                write += decoded.write_to(&mut value[write..]);
+                read = at + len;
+            }
+            None => {
+                value[write] = value[at];
+                write += 1;
+                read = at + 1;
+            }
         }
-        read = at + len;
     }
     let len = value.len();
     if write != read {
@@ -61,7 +88,7 @@ mod tests {
 
     fn decoded(input: &[u8]) -> Vec<u8> {
         let mut value = input.to_vec();
-        decode_or_drop(&mut value, b"%\\+", escape);
+        decode(&mut value, b"%\\+", escape);
         value
     }
 
@@ -99,7 +126,7 @@ mod tests {
     fn an_escape_starts_at_a_byte_of_starts() {
         let mut asked = Vec::new();
         let mut value = b"a%41\\x+%42".to_vec();
-        decode_or_drop(&mut value, b"%", |s| {
+        decode(&mut value, b"%", |s| {
             asked.push(s.to_vec());
             escape(s)
         });

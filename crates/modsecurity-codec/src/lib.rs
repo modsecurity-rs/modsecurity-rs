@@ -5,8 +5,9 @@
 //! - [`url`]: `%XX` (and `+`) decoding, in place;
 //! - [`base64`]: encoding, and strict and forgiving decoding;
 //! - [`find`]: the search for the next byte of a small set;
-//! - [`in_place`]: the loop of the decoders whose escapes decode to at
-//!   most one byte, which these and the transformations' decoders share;
+//! - [`in_place`]: the loop of the decoders whose escapes are never
+//!   shorter than what they decode to, which these and the
+//!   transformations' decoders share;
 //! - [`chars`]: byte classes, searching and splitting, and the escapes of
 //!   values in logs, with the corner cases of their C and C++
 //!   counterparts;
