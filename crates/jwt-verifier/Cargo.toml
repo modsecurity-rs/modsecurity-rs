@@ -1,0 +1,19 @@
+[package]
+name = "jwt-verifier"
+version = "0.1.0"
+edition.workspace = true
+description = "Verification of JSON Web Tokens against the keys of a JWK set"
+license.workspace = true
+publish = false
+
+[dependencies]
+# The signatures (RSA, ECDSA, Ed25519) and the HMACs. Already in the tree of
+# the engine through rustls. The crate `jsonwebtoken` is not used: it would
+# bring a second implementation of the same algorithms (aws-lc or
+# RustCrypto), and what is left without them is what this crate decides for
+# itself: which key a token may use, and why a token is refused.
+ring = "0.17"
+# The parts of a token and the numbers of a key: base64url without padding.
+base64 = "0.23"
+# The key set, the header and the claims.
+serde_json = "1"
