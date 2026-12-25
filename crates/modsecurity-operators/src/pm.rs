@@ -176,7 +176,7 @@ impl Operator for Pm {
         cx.record_match(start, phrase.len());
         if cx.wants_captures() {
             cx.set_capture(0, phrase);
-            crate::ms_dbg!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(phrase));
+            crate::debug_log!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(phrase));
         }
         true
     }

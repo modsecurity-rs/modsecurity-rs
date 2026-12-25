@@ -220,7 +220,7 @@ impl Target {
             let key = self.variable.key_of(v, t);
             let excluded = self.excluded.iter().any(|e| e.excludes_key(key));
             if excluded {
-                crate::ms_dbg!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(key));
+                crate::debug_log!(t, 7, "Excluding key: {} from target value.", String::from_utf8_lossy(key));
             }
             !excluded
         });

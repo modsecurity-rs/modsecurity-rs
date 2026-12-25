@@ -51,7 +51,7 @@ impl Operator for DetectSQLi {
 
         match detection {
             Detection::Attack(fingerprint) => {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     cx,
                     4,
                     "detected SQLi using libinjection with fingerprint '{}' at: '{}'",
@@ -61,11 +61,11 @@ impl Operator for DetectSQLi {
 
                 if cx.wants_captures() {
                     cx.set_capture(0, fingerprint.as_bytes());
-                    crate::ms_dbg!(cx, 7, "Added DetectSQLi match TX.0: {}", fingerprint);
+                    crate::debug_log!(cx, 7, "Added DetectSQLi match TX.0: {}", fingerprint);
                 }
             }
             Detection::ParserError => {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     cx,
                     4,
                     "libinjection parser error during SQLi analysis ({}); treating as match (fail-safe). Input: '{}'",
@@ -75,14 +75,14 @@ impl Operator for DetectSQLi {
 
                 if cx.wants_captures() {
                     cx.set_capture(0, input);
-                    crate::ms_dbg!(cx, 7, "Added DetectSQLi error input TX.0: {}", String::from_utf8_lossy(input));
+                    crate::debug_log!(cx, 7, "Added DetectSQLi error input TX.0: {}", String::from_utf8_lossy(input));
                 }
 
                 // A parser error has no fingerprint: nothing is recorded as
                 // matched.
             }
             Detection::Clean => {
-                crate::ms_dbg!(cx, 9, "libinjection was not able to find any SQLi in: {}", loggable_input(input));
+                crate::debug_log!(cx, 9, "libinjection was not able to find any SQLi in: {}", loggable_input(input));
             }
         }
 

@@ -8,7 +8,7 @@
 //! when the `maxmind` feature is enabled; without it no database can be
 //! opened and the operator never matches.
 
-use crate::{Context, Operator, ms_dbg};
+use crate::{Context, Operator, debug_log};
 
 #[cfg(not(feature = "maxmind"))]
 mod disabled;
@@ -41,7 +41,7 @@ impl Operator for GeoLookup {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let (geo, asn) = (cx.geo_db(), cx.asn_db());
         if geo.is_none() && asn.is_none() {
-            ms_dbg!(cx, 4, "Database is not open. Use: SecGeoLookupDb directive.");
+            debug_log!(cx, 4, "Database is not open. Use: SecGeoLookupDb directive.");
             return false;
         }
         // Both are looked up: each fills what it knows.

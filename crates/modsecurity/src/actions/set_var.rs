@@ -116,7 +116,7 @@ impl SetVar {
     }
 
     fn log_saved(&self, t: &Transaction<'_>, key: &[u8], value: &[u8]) {
-        crate::ms_dbg!(
+        crate::debug_log!(
             t,
             8,
             "Saving variable: {}:{} with value: {}",

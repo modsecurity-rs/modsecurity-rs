@@ -186,7 +186,7 @@ impl RuleAction {
             RuleAction::Block | RuleAction::XmlNs { .. } => {}
 
             RuleAction::Allow(allow) => {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     t,
                     4,
                     "Dropping the evaluation of upcoming rules in favor of an `allow' action of type: {:?}",
@@ -195,21 +195,21 @@ impl RuleAction {
                 t.eval.allow_type = Some(*allow);
             }
             RuleAction::Challenge(level) => {
-                crate::ms_dbg!(t, 8, "Running action challenge");
+                crate::debug_log!(t, 8, "Running action challenge");
                 run_challenge(*level, t, rule, rm);
             }
             RuleAction::Deny => {
-                crate::ms_dbg!(t, 8, "Running action deny");
+                crate::debug_log!(t, 8, "Running action deny");
                 deny(t, rm);
             }
             RuleAction::Drop => {
-                crate::ms_dbg!(t, 8, "Running action drop [executing deny instead of drop.]");
+                crate::debug_log!(t, 8, "Running action drop [executing deny instead of drop.]");
                 deny(t, rm);
             }
             RuleAction::Pass => {
                 // The status, the URL and the log set so far go too.
                 t.outcome.intervention.reset();
-                crate::ms_dbg!(t, 8, "Running action pass");
+                crate::debug_log!(t, 8, "Running action pass");
             }
             RuleAction::Redirect(url) => {
                 let url = url.expand_in_rule(t, rule).into_owned();
@@ -222,7 +222,7 @@ impl RuleAction {
             RuleAction::Logging(logging) => {
                 let audit_log = matches!(logging, Logging::Log | Logging::AuditLog);
                 if audit_log {
-                    crate::ms_dbg!(t, 9, "Saving transaction to logs");
+                    crate::debug_log!(t, 9, "Saving transaction to logs");
                 }
                 // `log` and `nolog` imply `auditlog` and `noauditlog`.
                 match logging {
@@ -237,7 +237,7 @@ impl RuleAction {
                 // Where in the message the values of its macros are.
                 let mut expanded = Vec::new();
                 let msg = msg.expand_marked(t, rule, &mut expanded);
-                crate::ms_dbg!(t, 9, "Saving msg: {}", String::from_utf8_lossy(&msg));
+                crate::debug_log!(t, 9, "Saving msg: {}", String::from_utf8_lossy(&msg));
                 rm.message = msg;
                 rm.message_expanded = expanded;
             }
@@ -245,33 +245,33 @@ impl RuleAction {
                 // `HIGHEST_SEVERITY`: the lowest number so far.
                 let so_far = t.outcome.highest_severity;
                 t.outcome.highest_severity = so_far.min(*severity);
-                crate::ms_dbg!(t, 9, "This rule severity is: {} current transaction is: {}", severity, so_far);
+                crate::debug_log!(t, 9, "This rule severity is: {} current transaction is: {}", severity, so_far);
                 rm.severity = Some(*severity);
             }
             RuleAction::Tag(tag) => {
                 let tag = tag.expand_in_rule(t, rule).into_owned();
-                crate::ms_dbg!(t, 9, "Rule tag: {}", String::from_utf8_lossy(&tag));
+                crate::debug_log!(t, 9, "Rule tag: {}", String::from_utf8_lossy(&tag));
                 rm.tags.push(tag);
             }
 
             RuleAction::Skip(rules) => {
-                crate::ms_dbg!(t, 5, "Skipping the next {} rules.", rules);
+                crate::debug_log!(t, 5, "Skipping the next {} rules.", rules);
                 t.eval.skip_next = *rules;
             }
             RuleAction::SkipAfter(marker) => {
-                crate::ms_dbg!(t, 5, "Setting skipAfter for: {}", marker);
+                crate::debug_log!(t, 5, "Setting skipAfter for: {}", marker);
                 t.eval.marker = Some(Arc::clone(marker));
             }
             RuleAction::Ctl(change) => t.change(change),
             RuleAction::Exec(script) => {
-                crate::ms_dbg!(t, 8, "Running script... {}", script.name());
+                crate::debug_log!(t, 8, "Running script... {}", script.name());
                 script.run(t, None);
             }
 
             RuleAction::InitCol(collection, key) => {
                 let key = key.expand_in_rule(t, rule).into_owned();
                 t.records[*collection].set_key(key);
-                crate::ms_dbg!(
+                crate::debug_log!(
                     t,
                     5,
                     "Collection `{}' initialized with value: {}",
@@ -288,7 +288,7 @@ impl RuleAction {
                     Identifier::Resource => ("RESOURCE", &mut vars.resource, Persistent::Resource),
                 };
                 variable.set(&key, vars.offset);
-                crate::ms_dbg!(t, 8, "{} initiated with value: '{}'.", what, String::from_utf8_lossy(&key));
+                crate::debug_log!(t, 8, "{} initiated with value: '{}'.", what, String::from_utf8_lossy(&key));
                 t.records[collection].set_key(key);
             }
             RuleAction::SetVar(set_var) => set_var.run(t, rule),
@@ -296,7 +296,7 @@ impl RuleAction {
             RuleAction::SetEnv(assignment) => {
                 let assignment = assignment.expand_in_rule(t, rule);
                 let (name, value) = split_at_first(&assignment, b'=');
-                crate::ms_dbg!(
+                crate::debug_log!(
                     t,
                     8,
                     "Setting environment variable: {} to {}",
@@ -348,7 +348,7 @@ fn not_logged(rm: &mut RuleMessage<'_>) {
 /// can be shown: denied.
 fn run_challenge(level: Option<Level>, t: &mut Transaction<'_>, rule: &Rule, rm: &mut RuleMessage<'_>) {
     if rule.phase > Phase::RequestBody {
-        crate::ms_dbg!(t, 4, "Challenge: not in phase 1 or 2, where a page can answer the request: denied");
+        crate::debug_log!(t, 4, "Challenge: not in phase 1 or 2, where a page can answer the request: denied");
         return deny(t, rm);
     }
     match challenge::challenge(t, level) {

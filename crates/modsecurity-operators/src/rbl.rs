@@ -78,7 +78,7 @@ impl Rbl {
         let zone = &self.param.literal;
 
         let Some(ip) = ip_address(input) else {
-            crate::ms_dbg!(
+            crate::debug_log!(
                 cx,
                 0,
                 "Failed to understand `{}' as a valid IP address, assuming domain format input",
@@ -93,7 +93,7 @@ impl Rbl {
         let key = cx.httpbl_key();
         let needs_key = self.provider == RblProvider::Httpbl;
         if needs_key && key.is_empty() {
-            crate::ms_dbg!(
+            crate::debug_log!(
                 cx,
                 0,
                 "Missing RBL key, cannot continue with the operator execution, please set the key using: SecHttpBlKey"
@@ -107,7 +107,7 @@ impl Rbl {
                 format!("{h3}.{h2}.{h1}.{h0}.").into_bytes()
             }
             IpAddr::V6(_) if self.provider == RblProvider::Httpbl => {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     cx,
                     4,
                     "RBL lookup of {} skipped: httpbl.org lists IPv4 addresses only.",
@@ -226,17 +226,17 @@ impl Operator for Rbl {
 
         match resolve(&host) {
             Resolved::Failed => {
-                crate::ms_dbg!(cx, 5, "RBL lookup of {} failed.", shown);
+                crate::debug_log!(cx, 5, "RBL lookup of {} failed.", shown);
                 return false;
             }
             Resolved::OtherFamily(family) => {
-                crate::ms_dbg!(cx, 7, "Unsupported address family: {}", family);
+                crate::debug_log!(cx, 7, "Unsupported address family: {}", family);
                 return false;
             }
             Resolved::V4(answer) => match read_answer(self.provider, answer) {
-                Ok((level, info)) => crate::ms_dbg!(cx, level, "RBL lookup of {} succeeded{}", shown, info),
+                Ok((level, info)) => crate::debug_log!(cx, level, "RBL lookup of {} succeeded{}", shown, info),
                 Err(why) => {
-                    crate::ms_dbg!(cx, 4, "RBL lookup of {} failed: {}.", shown, why);
+                    crate::debug_log!(cx, 4, "RBL lookup of {} failed: {}.", shown, why);
                     return false;
                 }
             },
@@ -244,7 +244,7 @@ impl Operator for Rbl {
 
         if cx.wants_captures() {
             cx.set_capture(0, input);
-            crate::ms_dbg!(cx, 7, "Added RBL match TX.0: {}", shown);
+            crate::debug_log!(cx, 7, "Added RBL match TX.0: {}", shown);
         }
 
         true

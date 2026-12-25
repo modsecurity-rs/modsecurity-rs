@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io::Write;
 
-use modsecurity_log::{DebugSink, ms_dbg};
+use modsecurity_log::{DebugSink, debug_log};
 
 /// A temporary file with the content of an uploaded file part.
 ///
@@ -96,14 +96,14 @@ impl TmpFile {
         let removed = std::fs::remove_file(&self.path);
         let Some(debug) = debug else { return };
         match removed {
-            Err(e) => ms_dbg!(
+            Err(e) => debug_log!(
                 debug,
                 1,
                 "Multipart: Failed to delete file (part) \"{}\": {}",
                 self.path,
                 modsecurity_codec::io_error::io_reason(&e)
             ),
-            Ok(()) => ms_dbg!(debug, 4, "Multipart: file deleted successfully (part) \"{}\"", self.path),
+            Ok(()) => debug_log!(debug, 4, "Multipart: file deleted successfully (part) \"{}\"", self.path),
         }
     }
 }

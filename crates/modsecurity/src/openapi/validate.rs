@@ -91,17 +91,17 @@ impl<'a> Transaction<'a> {
                     Unmatched::Path => "path",
                     Unmatched::Method { .. } => "method",
                 };
-                crate::ms_dbg!(self, 4, "OpenAPI: no operation for the request ({what})");
+                crate::debug_log!(self, 4, "OpenAPI: no operation for the request ({what})");
                 self.vars.openapi_unmatched.set(what.as_bytes(), 0);
                 return;
             }
             Match::Refused(violation) => {
-                crate::ms_dbg!(self, 4, "OpenAPI: the request path is refused: {}", violation.message);
+                crate::debug_log!(self, 4, "OpenAPI: the request path is refused: {}", violation.message);
                 self.record_openapi_violations(&[violation]);
                 return;
             }
         };
-        crate::ms_dbg!(self, 4, "OpenAPI: the request is the operation {}", operation.template);
+        crate::debug_log!(self, 4, "OpenAPI: the request is the operation {}", operation.template);
         self.vars.openapi_operation.set(operation.template.as_bytes(), 0);
         let (_, query) = path_and_query(&self.http.uri);
         let query = query.map(lossy);
@@ -146,7 +146,7 @@ impl<'a> Transaction<'a> {
                 Some(detail) => format!("{}:{detail}", v.class.as_str()),
                 None => v.class.as_str().to_string(),
             };
-            crate::ms_dbg!(self, 4, "OpenAPI: {key}: {value}: {}", v.message);
+            crate::debug_log!(self, 4, "OpenAPI: {key}: {value}: {}", v.message);
             self.vars.openapi_violations.add(key.as_bytes(), value.as_bytes(), 0);
         }
         let mut messages = self.vars.openapi_error_msg.value().to_vec();

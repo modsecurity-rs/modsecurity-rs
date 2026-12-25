@@ -4,7 +4,7 @@
 //! an `https://` resource.
 
 use crate::ip_set::IpSet;
-use crate::{Context, Operator, Param, Resources, ms_dbg};
+use crate::{Context, Operator, Param, Resources, debug_log};
 use modsecurity_codec::io_error::io_reason;
 
 #[derive(Debug)]
@@ -62,7 +62,7 @@ impl Operator for IpMatch {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         match input.iter().position(|&byte| byte == 0) {
             Some(nul) => {
-                ms_dbg!(
+                debug_log!(
                     cx,
                     1,
                     "{}: value with a NUL byte is not an address; looking up the part before the NUL",
@@ -79,7 +79,7 @@ impl Operator for IpMatch {
     /// value is not an address, so it is not one of those allowed.
     fn evaluate_negatable(&self, negated: bool, cx: &mut dyn Context, input: &[u8]) -> bool {
         if negated && input.contains(&0) {
-            ms_dbg!(cx, 1, "{}: value with a NUL byte is not an address; the negated rule matches", self.name);
+            debug_log!(cx, 1, "{}: value with a NUL byte is not an address; the negated rule matches", self.name);
             return true;
         }
         self.evaluate(cx, input) != negated

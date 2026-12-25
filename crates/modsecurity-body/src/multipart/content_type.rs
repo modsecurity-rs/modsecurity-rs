@@ -1,7 +1,7 @@
 //! The boundary, from the Content-Type header of the request.
 
 use modsecurity_codec::ascii::is_space;
-use modsecurity_log::ms_dbg;
+use modsecurity_log::debug_log;
 
 use super::{Context, Parser, find};
 
@@ -136,7 +136,7 @@ impl Parser<'_> {
         if !boundary_characters_valid(&self.boundary)
             && let Some(semicolon_after_boundary) = self.boundary.iter().position(|&c| c == b';')
         {
-            ms_dbg!(cx, 3, "Multipart: Invalid parameter after boundary in C-T (tolerated).");
+            debug_log!(cx, 3, "Multipart: Invalid parameter after boundary in C-T (tolerated).");
             self.boundary.truncate(semicolon_after_boundary);
         }
         // Validate the characters used in the boundary.
@@ -152,10 +152,10 @@ impl Parser<'_> {
         // boundary, and other parts.
         if !self.anomalies.boundary_quoted && !self.boundary.iter().all(|&c| is_plain_boundary_character(c)) {
             self.anomalies.invalid_quoting = true;
-            ms_dbg!(cx, 4, "Multipart: Invalid boundary in C-T (character that needs quoting).");
+            debug_log!(cx, 4, "Multipart: Invalid boundary in C-T (character that needs quoting).");
         }
 
-        ms_dbg!(
+        debug_log!(
             cx,
             9,
             "Multipart: Boundary{}: {}",

@@ -58,7 +58,7 @@ impl Operator for FuzzyHash {
         for listed in &self.hashes {
             let score = ssdeep::compare(listed, &hash);
             if score >= self.threshold {
-                crate::ms_dbg!(cx, 4, "Fuzzy hash: matched with score: {}.", score);
+                crate::debug_log!(cx, 4, "Fuzzy hash: matched with score: {}.", score);
                 return true;
             }
         }

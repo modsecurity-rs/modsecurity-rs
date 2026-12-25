@@ -36,7 +36,7 @@
 // The calls into C libraries are in the `modsecurity-native` crate.
 #![forbid(unsafe_code)]
 
-pub(crate) use modsecurity_log::{DebugSink, ms_dbg};
+pub(crate) use modsecurity_log::{DebugSink, debug_log};
 
 pub use crate::instance::{
     MODSECURITY_MAJOR, MODSECURITY_MINOR, MODSECURITY_PATCHLEVEL, MODSECURITY_VERSION, ModSecLogCb, ModSecurity,

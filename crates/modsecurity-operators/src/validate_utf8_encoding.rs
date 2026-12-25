@@ -72,7 +72,7 @@ impl Operator for ValidateUtf8Encoding {
             };
             let msg = match error {
                 Utf8Error::Truncated => {
-                    crate::ms_dbg!(
+                    crate::debug_log!(
                         cx,
                         8,
                         "Invalid UTF-8 encoding: not enough bytes in character at {}. [offset \"{}\"]",
@@ -85,7 +85,7 @@ impl Operator for ValidateUtf8Encoding {
                 Utf8Error::Overlong => "Invalid UTF-8 encoding: overlong character detected at ",
                 Utf8Error::Restricted => "Invalid UTF-8 encoding: use of restricted character at ",
             };
-            crate::ms_dbg!(cx, 8, "{}{}. [offset \"{}\"]", msg, String::from_utf8_lossy(input), i);
+            crate::debug_log!(cx, 8, "{}{}. [offset \"{}\"]", msg, String::from_utf8_lossy(input), i);
             cx.record_match(i, input.len());
             return true;
         }

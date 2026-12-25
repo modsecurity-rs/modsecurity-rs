@@ -1,7 +1,7 @@
 //! The databases, read with the `maxminddb` crate.
 
 use crate::ip_set::parse_address;
-use crate::{Context, ms_dbg};
+use crate::{Context, debug_log};
 
 /// An open geolocation database.
 #[derive(Debug)]
@@ -42,12 +42,12 @@ impl GeoDb {
         let reader = &self.reader;
 
         let Some(ip) = parse_address(target) else {
-            ms_dbg!(cx, 4, "MaxMind: not an IP address: {}", String::from_utf8_lossy(target));
+            debug_log!(cx, 4, "MaxMind: not an IP address: {}", String::from_utf8_lossy(target));
             return false;
         };
 
         if ip.is_ipv6() && reader.metadata().ip_version == 4 {
-            ms_dbg!(
+            debug_log!(
                 cx,
                 4,
                 "MaxMind: Got an error from libmaxminddb: You attempted to look up an IPv6 address in an IPv4-only database"
@@ -58,7 +58,11 @@ impl GeoDb {
         let r = match reader.lookup(ip) {
             Ok(r) => r,
             Err(_) => {
-                ms_dbg!(cx, 4, "MaxMind: Got an error from libmaxminddb: The MaxMind DB file's search tree is corrupt");
+                debug_log!(
+                    cx,
+                    4,
+                    "MaxMind: Got an error from libmaxminddb: The MaxMind DB file's search tree is corrupt"
+                );
                 return false;
             }
         };

@@ -51,14 +51,14 @@ impl Operator for DetectXSS {
 
         match detection {
             Detection::Attack(found) => {
-                crate::ms_dbg!(cx, 5, "detected XSS using libinjection: {}.", found);
+                crate::debug_log!(cx, 5, "detected XSS using libinjection: {}.", found);
                 if cx.wants_captures() {
                     cx.set_capture(0, input);
-                    crate::ms_dbg!(cx, 7, "Added DetectXSS match TX.0: {}", String::from_utf8_lossy(input));
+                    crate::debug_log!(cx, 7, "Added DetectXSS match TX.0: {}", String::from_utf8_lossy(input));
                 }
             }
             Detection::ParserError => {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     cx,
                     4,
                     "libinjection parser error during XSS analysis ({}); treating as match (fail-safe). Input: {}",
@@ -67,11 +67,11 @@ impl Operator for DetectXSS {
                 );
                 if cx.wants_captures() {
                     cx.set_capture(0, input);
-                    crate::ms_dbg!(cx, 7, "Added DetectXSS error input TX.0: {}", String::from_utf8_lossy(input));
+                    crate::debug_log!(cx, 7, "Added DetectXSS error input TX.0: {}", String::from_utf8_lossy(input));
                 }
             }
             Detection::Clean => {
-                crate::ms_dbg!(cx, 9, "libinjection was not able to find any XSS in: {}", loggable_input(input));
+                crate::debug_log!(cx, 9, "libinjection was not able to find any XSS in: {}", loggable_input(input));
             }
         }
 

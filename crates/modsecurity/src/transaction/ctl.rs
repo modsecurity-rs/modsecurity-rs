@@ -76,17 +76,21 @@ impl Transaction<'_> {
             Ctl::RuleEngine(state) => {
                 let state = Some(*state);
                 let name = rule_engine_state_string(state);
-                crate::ms_dbg!(self, 8, "Setting SecRuleEngine to {name} as requested by a ctl:ruleEngine action");
+                crate::debug_log!(self, 8, "Setting SecRuleEngine to {name} as requested by a ctl:ruleEngine action");
                 self.ctl.rule_engine = state;
             }
             Ctl::AuditEngine(status) => {
                 let number = *status as i32;
-                crate::ms_dbg!(self, 8, "Setting SecAuditEngine to {number} as requested by a ctl:auditEngine action");
+                crate::debug_log!(
+                    self,
+                    8,
+                    "Setting SecAuditEngine to {number} as requested by a ctl:auditEngine action"
+                );
                 self.ctl.audit_engine = Some(*status);
             }
             Ctl::ParseXmlIntoArgs(value) => {
                 let name = value.in_debug_log();
-                crate::ms_dbg!(
+                crate::debug_log!(
                     self,
                     8,
                     "Setting SecParseXmlIntoArgs to {name} as requested by a ctl:parseXmlIntoArgs action"

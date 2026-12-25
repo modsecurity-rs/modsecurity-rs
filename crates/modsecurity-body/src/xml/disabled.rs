@@ -1,6 +1,6 @@
 //! The processor of a build without the `libxml2` feature.
 
-use modsecurity_log::ms_dbg;
+use modsecurity_log::debug_log;
 use modsecurity_native::libxml2::Document;
 
 use super::{Context, Settings};
@@ -25,7 +25,7 @@ impl Xml {
     /// too, which libxml2 refuses as a document).
     pub fn parse(cx: &mut dyn Context, _settings: Settings, _body: &[u8]) -> (Self, Result<(), String>) {
         let reason = "XML support was not enabled";
-        ms_dbg!(cx, 2, "XML parsing error: {}, the request body was not parsed", reason);
+        debug_log!(cx, 2, "XML parsing error: {}, the request body was not parsed", reason);
         (Xml, Err(reason.to_string()))
     }
 }

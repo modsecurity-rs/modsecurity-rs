@@ -1,7 +1,7 @@
 //! The processor, with libxml2.
 
 use modsecurity_codec::log_text::printable;
-use modsecurity_log::ms_dbg;
+use modsecurity_log::debug_log;
 use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
 
 use super::{Context, Settings, encoding};
@@ -30,7 +30,7 @@ fn version_is_supported(outcome: &Outcome) -> bool {
 
 /// The error `message` of a body, which the debug log has too.
 fn fail(cx: &dyn Context, message: &str) -> Result<(), String> {
-    ms_dbg!(cx, 4, "{}", message);
+    debug_log!(cx, 4, "{}", message);
     Err(message.to_string())
 }
 
@@ -218,7 +218,7 @@ impl Xml {
 
     fn read(&mut self, cx: &mut dyn Context, settings: Settings, body: &[u8]) -> Result<(), String> {
         libxml2::allow_external_entities(settings.external_entities);
-        ms_dbg!(cx, 4, "XML: Initialising parser.");
+        debug_log!(cx, 4, "XML: Initialising parser.");
 
         // The SAX parser builds no document: a push parser builds it.
         if settings.document {
@@ -228,7 +228,7 @@ impl Xml {
             let (outcome, doc) = parser.finish();
             self.doc = doc;
             self.well_formed = outcome.well_formed && !outcome.internal_subset;
-            ms_dbg!(cx, 4, "XML: Parsing complete (well_formed {}).", u8::from(self.well_formed));
+            debug_log!(cx, 4, "XML: Parsing complete (well_formed {}).", u8::from(self.well_formed));
             if outcome.internal_subset {
                 return fail(cx, INTERNAL_SUBSET);
             }

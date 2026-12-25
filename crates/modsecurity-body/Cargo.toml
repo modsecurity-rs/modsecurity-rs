@@ -11,7 +11,7 @@ publish = false
 libxml2 = ["modsecurity-native/libxml2"]
 
 [dependencies]
-# The debug log interface (DebugSink, ms_dbg).
+# The debug log interface (DebugSink, debug_log).
 modsecurity-log = { path = "../modsecurity-log" }
 # libxml2 (the XML processor).
 modsecurity-native = { path = "../modsecurity-native", default-features = false }

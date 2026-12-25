@@ -18,7 +18,7 @@
 use std::borrow::Cow;
 
 pub use modsecurity_log::DebugSink;
-pub(crate) use modsecurity_log::ms_dbg;
+pub(crate) use modsecurity_log::debug_log;
 
 mod compare;
 mod detect_sqli;

@@ -34,7 +34,7 @@ impl<'a> ChainRun<'_, 'a> {
         }
 
         self.t.eval.match_ranges = None;
-        crate::ms_dbg!(self.t, 4, "Rule returned {}.", u8::from(matched));
+        crate::debug_log!(self.t, 4, "Rule returned {}.", u8::from(matched));
         matched
     }
 
@@ -79,7 +79,7 @@ impl<'a> ChainRun<'_, 'a> {
                 changed = before.is_some_and(|before| before != *value);
                 changes += usize::from(changed);
             }
-            crate::ms_dbg!(
+            crate::debug_log!(
                 self.t,
                 9,
                 " T ({}) {}: \"{}\"",
@@ -119,7 +119,7 @@ impl<'a> ChainRun<'_, 'a> {
     /// match of the rule.
     fn test(&mut self, link: &'a Link, sec_rule: &'a SecRule, v: &VariableValue, value: &[u8], path: &str) -> bool {
         let key = v.full_name();
-        crate::ms_dbg!(
+        crate::debug_log!(
             self.t,
             9,
             "Target value: \"{}\" (Variable: {})",
@@ -133,7 +133,7 @@ impl<'a> ChainRun<'_, 'a> {
             return false;
         }
         self.describe_match(link, sec_rule, v, path);
-        crate::ms_dbg!(self.t, 9, "Matched vars updated.");
+        crate::debug_log!(self.t, 9, "Matched vars updated.");
         self.t.vars.record_match(key, value);
         self.keep_matched_bytes(key, value);
         self.run_actions_on_match(link);
@@ -180,7 +180,7 @@ impl<'a> ChainRun<'_, 'a> {
                     eparam.extend_from_slice(&s.text());
                     eparam.push(b'"');
                 }
-                crate::ms_dbg!(
+                crate::debug_log!(
                     t,
                     4,
                     "(Rule: {}) Executing operator \"{}\" with param {} against {}.",
@@ -191,7 +191,7 @@ impl<'a> ChainRun<'_, 'a> {
                 );
             }
         } else {
-            crate::ms_dbg!(
+            crate::debug_log!(
                 t,
                 4,
                 "(Rule: {}) Executing operator \"{} against {}.",

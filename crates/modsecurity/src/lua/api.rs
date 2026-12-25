@@ -16,7 +16,7 @@ pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiVal
     // A level out of the range of a `u8` is the nearest bound.
     let level = check_number(lua, args.front(), 1)? as u8;
     let text = check_string(lua, args.get(1), 2)?;
-    crate::ms_dbg!(t, level, "{}", lossy(&text));
+    crate::debug_log!(t, level, "{}", lossy(&text));
     Ok(())
 }
 
@@ -26,7 +26,7 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     let varname = check_string(lua, args.front(), 1)?;
 
     let Some(mut var) = lookup::first_value(&t.borrow(), &lossy(&varname)) else {
-        crate::ms_dbg!(t, 2, "Lua: m.getvar(): unknown variable: {}.", printable(&varname));
+        crate::debug_log!(t, 2, "Lua: m.getvar(): unknown variable: {}.", printable(&varname));
         return Ok(MultiValue::from_iter([Value::Nil]));
     };
     for transformation in transformations(lua, t, "m.getvar", args.get(1))? {
@@ -49,7 +49,7 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
     let varname = check_string(lua, args.front(), 1)?;
 
     let Some(l) = lookup::values(&t.borrow(), &lossy(&varname)) else {
-        crate::ms_dbg!(t, 2, "Lua: m.getvars(): unknown variable: {}.", printable(&varname));
+        crate::debug_log!(t, 2, "Lua: m.getvars(): unknown variable: {}.", printable(&varname));
         return lua.create_table();
     };
 
@@ -73,7 +73,7 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
 /// collection variable.
 pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<()> {
     if args.len() != 2 {
-        crate::ms_dbg!(t, 8, "m.setvar: Failed m.setvar function must have 2 arguments");
+        crate::debug_log!(t, 8, "m.setvar: Failed m.setvar function must have 2 arguments");
         // Logged, and the script gets no value and no error.
         return Ok(());
     }
@@ -82,17 +82,21 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     // not raised as a Lua error, as the other mistakes of a call are.
     let (Ok(var_value), Ok(var_name)) = (check_lstring(lua, args.get(1), 2), check_lstring(lua, args.front(), 1))
     else {
-        crate::ms_dbg!(t, 8, "m.setvar: Failed m.setvar arguments must be strings");
+        crate::debug_log!(t, 8, "m.setvar: Failed m.setvar arguments must be strings");
         return Ok(());
     };
     // Not stored under the name that ends at the NUL byte.
     if var_name.contains(&0) {
-        crate::ms_dbg!(t, 8, "m.setvar: The variable name contains a NUL byte: {}.", printable(&var_name));
+        crate::debug_log!(t, 8, "m.setvar: The variable name contains a NUL byte: {}.", printable(&var_name));
         return Ok(());
     }
 
     let Some(pos) = var_name.iter().position(|&c| c == b'.') else {
-        crate::ms_dbg!(t, 8, "m.setvar: Must specify a collection using dot character - ie m.setvar(tx.myvar,mydata)");
+        crate::debug_log!(
+            t,
+            8,
+            "m.setvar: Must specify a collection using dot character - ie m.setvar(tx.myvar,mydata)"
+        );
         return Ok(());
     };
     let collection = &var_name[..pos];
@@ -101,7 +105,7 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     let mut t = t.borrow_mut();
     match std::str::from_utf8(collection).ok().and_then(Collection::from_name) {
         Some(collection) => set_var::store(collection, &mut t, variable_name, &var_value),
-        None => crate::ms_dbg!(&*t, 8, "m.setvar: Unknown collection: {}.", printable(collection)),
+        None => crate::debug_log!(&*t, 8, "m.setvar: Unknown collection: {}.", printable(collection)),
     }
     Ok(())
 }
@@ -134,7 +138,7 @@ fn transformations(
             // Sic: the message always names the type "userdata" (the
             // name of Lua type 2), whatever was found; the number is
             // the real type.
-            crate::ms_dbg!(
+            crate::debug_log!(
                 t,
                 8,
                 "SecRuleScript: Transformation parameter must be a transformation name or array of \
@@ -151,7 +155,7 @@ fn transformations(
             Some(none) if none.is_none() => list.clear(),
             Some(transformation) => list.push(transformation),
             None => {
-                crate::ms_dbg!(t, 2, "Lua: {}(): unknown transformation: {}.", function, printable(&name));
+                crate::debug_log!(t, 2, "Lua: {}(): unknown transformation: {}.", function, printable(&name));
             }
         }
     }

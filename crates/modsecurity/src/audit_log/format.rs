@@ -36,7 +36,7 @@ pub(crate) fn entry(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
             // is to be encrypted is left out.
             let encrypted = audit.encrypted_parts() & parts;
             if !encrypted.is_empty() {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     t,
                     1,
                     "Audit log parts {} are left out: SecAuditLogEncryptedParts needs SecAuditLogFormat JSON.",
@@ -273,12 +273,12 @@ pub(crate) fn json(t: &Transaction<'_>, parts: Parts) -> Vec<u8> {
             Ok(sealed) => json_entry(t, parts, hidden, Some(&sealed)),
             // An entry that cannot be sealed is not written in clear.
             Err(error) => {
-                crate::ms_dbg!(t, 1, "Cannot encrypt the audit log entry: {}", error);
+                crate::debug_log!(t, 1, "Cannot encrypt the audit log entry: {}", error);
                 Vec::new()
             }
         };
     }
-    crate::ms_dbg!(
+    crate::debug_log!(
         t,
         1,
         "Audit log parts {} are left out: SecAuditLogEncryptedParts without SecAuditLogEncryptionKey.",

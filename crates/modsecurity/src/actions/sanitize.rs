@@ -67,7 +67,7 @@ impl Sanitize {
             let (collection, name) = key.split_at(key.iter().position(|&c| c == b':').unwrap_or(key.len()));
             let name = name.get(1..).unwrap_or_default();
             let Some(place) = Place::of_collection(collection) else {
-                crate::ms_dbg!(t, 4, "{}: the audit log cannot hide {}", self.name(), String::from_utf8_lossy(&key));
+                crate::debug_log!(t, 4, "{}: the audit log cannot hide {}", self.name(), String::from_utf8_lossy(&key));
                 continue;
             };
             let &Sanitize::MatchedBytes { keep_start, keep_end } = self else {
@@ -92,6 +92,6 @@ impl Sanitize {
 
 /// The audit log hides `extent` of the values named `name` at `place`.
 fn hide(t: &mut Transaction<'_>, place: Place, name: &[u8], extent: Extent) {
-    crate::ms_dbg!(t, 9, "The audit log hides the {} {}", place.describe(), String::from_utf8_lossy(name));
+    crate::debug_log!(t, 9, "The audit log hides the {} {}", place.describe(), String::from_utf8_lossy(name));
     t.outcome.sanitize.hide(place, name, extent);
 }

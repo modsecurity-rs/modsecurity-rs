@@ -9,7 +9,7 @@ impl Transaction<'_> {
     /// Phase 3: records the response status and protocol and runs the
     /// response headers rules.
     pub fn process_response_headers(&mut self, code: u16, proto: &str) {
-        crate::ms_dbg!(self, 4, "Starting phase RESPONSE_HEADERS. (SecRules 3)");
+        crate::debug_log!(self, 4, "Starting phase RESPONSE_HEADERS. (SecRules 3)");
         self.update_status_code(code);
         self.vars.response_protocol.set(proto.as_bytes(), self.vars.offset);
 
@@ -64,7 +64,7 @@ impl Transaction<'_> {
     /// it is inspected (`SecResponseBodyAccess On` and a content type of
     /// `SecResponseBodyMimeType`). The rules run without it otherwise.
     pub fn process_response_body(&mut self) {
-        crate::ms_dbg!(self, 4, "Starting phase RESPONSE_BODY. (SecRules 4)");
+        crate::debug_log!(self, 4, "Starting phase RESPONSE_BODY. (SecRules 4)");
 
         if !self.phase_runs() {
             return;
@@ -91,17 +91,17 @@ impl Transaction<'_> {
                 Some(_) => "SecResponseBodyAccess Off",
                 None => "no SecResponseBodyAccess",
             };
-            crate::ms_dbg!(self, 4, "Response body is disabled ({}): not inspected", setting);
+            crate::debug_log!(self, 4, "Response body is disabled ({}): not inspected", setting);
             return;
         }
-        crate::ms_dbg!(
+        crate::debug_log!(
             self,
             5,
             "Response Content-Type is {}. It is not marked to be inspected.",
             String::from_utf8_lossy(self.vars.response_content_type.value())
         );
         let listed = props.response_body_mime_types.iter().flat_map(|listed| &listed.types);
-        crate::ms_dbg!(
+        crate::debug_log!(
             self,
             8,
             "Content-Type(s) marked to be inspected: {}",
@@ -120,15 +120,15 @@ impl Transaction<'_> {
     /// not inspected.
     pub fn append_response_body(&mut self, buf: &[u8]) -> bool {
         if !self.rules_run() {
-            crate::ms_dbg!(self, 4, "Not appending response body. Rule engine disabled.");
+            crate::debug_log!(self, 4, "Not appending response body. Rule engine disabled.");
             return true;
         }
         if !self.response_body_access() {
-            crate::ms_dbg!(self, 4, "Not appending response body. Response body access is disabled.");
+            crate::debug_log!(self, 4, "Not appending response body. Response body access is disabled.");
             return true;
         }
         if !self.response_type_is_listed() {
-            crate::ms_dbg!(
+            crate::debug_log!(
                 self,
                 4,
                 "Not appending response body. Response Content-Type is {}. It is not marked to be inspected.",
@@ -137,7 +137,7 @@ impl Transaction<'_> {
             return true;
         }
 
-        crate::ms_dbg!(
+        crate::debug_log!(
             self,
             9,
             "Appending response body: {} bytes. Limit set to: {}",

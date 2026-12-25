@@ -42,14 +42,14 @@ impl<'a> ChainRun<'_, 'a> {
         let links = &self.chain.links;
         for (i, link) in links.iter().enumerate() {
             if i > 0 {
-                crate::ms_dbg!(self.t, 4, "Executing chained rule.");
+                crate::debug_log!(self.t, 4, "Executing chained rule.");
             }
             if !self.rule_matches(link) {
                 return false;
             }
         }
         if links.last().is_some_and(|link| link.rule.is_continued) {
-            crate::ms_dbg!(self.t, 4, "Rule is marked as chained but there isn't a subsequent rule.");
+            crate::debug_log!(self.t, 4, "Rule is marked as chained but there isn't a subsequent rule.");
             return false;
         }
         true
@@ -60,7 +60,7 @@ impl<'a> ChainRun<'_, 'a> {
         match &link.rule.kind {
             RuleKind::SecRule(rule) => self.sec_rule(link, rule),
             RuleKind::SecAction => {
-                crate::ms_dbg!(self.t, 4, "(Rule: {}) Executing unconditional rule...", link.rule.logged_id());
+                crate::debug_log!(self.t, 4, "(Rule: {}) Executing unconditional rule...", link.rule.logged_id());
                 self.run_actions_on_match(link);
                 true
             }
@@ -68,7 +68,7 @@ impl<'a> ChainRun<'_, 'a> {
             // not empty (or a number). It keeps the matched values of the
             // rule before it.
             RuleKind::SecRuleScript(script) => {
-                crate::ms_dbg!(self.t, 4, " Executing script: {}.", script.name());
+                crate::debug_log!(self.t, 4, " Executing script: {}.", script.name());
                 let matched = script.run(self.t, None);
                 if matched {
                     self.run_actions_on_match(link);

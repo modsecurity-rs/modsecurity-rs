@@ -273,7 +273,7 @@ impl<'a> Transaction<'a> {
         t.vars.url_encoded_error.set_flag(false, 0);
         t.vars.msc_pcre_error.set_flag(false, 0);
         t.vars.msc_pcre_limits_exceeded.set_flag(false, 0);
-        crate::ms_dbg!(&t, 4, "Initializing transaction");
+        crate::debug_log!(&t, 4, "Initializing transaction");
         t
     }
 
@@ -343,7 +343,7 @@ impl<'a> Transaction<'a> {
         }
 
         self.set_body_over_limit(direction);
-        crate::ms_dbg!(self, 5, "{} body is bigger than the maximum expected.", kind);
+        crate::debug_log!(self, 5, "{} body is bigger than the maximum expected.", kind);
         let keep_up_to_limit = |t: &mut Self| {
             let n = limit.saturating_sub(current_size).min(buf.len());
             t.body_mut(direction).extend_from_slice(&buf[..n]);
@@ -351,11 +351,11 @@ impl<'a> Transaction<'a> {
         match action.unwrap_or(BodyLimitAction::Reject) {
             BodyLimitAction::ProcessPartial => {
                 keep_up_to_limit(self);
-                crate::ms_dbg!(self, 5, "{} body limit is marked to process partial", kind);
+                crate::debug_log!(self, 5, "{} body limit is marked to process partial", kind);
                 false
             }
             BodyLimitAction::Reject => {
-                crate::ms_dbg!(self, 5, "{} body limit is marked to reject the request", kind);
+                crate::debug_log!(self, 5, "{} body limit is marked to reject the request", kind);
                 if self.rule_engine() == RuleEngine::Enabled {
                     let log = match direction {
                         BodyDirection::Request => "Request body limit is marked to reject the request",
@@ -363,7 +363,7 @@ impl<'a> Transaction<'a> {
                     };
                     self.outcome.intervention.disrupt(403, None, InterventionLog::Text(log));
                 } else {
-                    crate::ms_dbg!(self, 5, "Not rejecting the request as the engine is not Enabled");
+                    crate::debug_log!(self, 5, "Not rejecting the request as the engine is not Enabled");
                     keep_up_to_limit(self);
                 }
                 true
@@ -379,7 +379,7 @@ impl<'a> Transaction<'a> {
     /// Phase 5: runs the logging rules, then writes the audit log entry
     /// if the transaction is relevant.
     pub fn process_logging(&mut self) {
-        crate::ms_dbg!(self, 4, "Starting phase LOGGING. (SecRules 5)");
+        crate::debug_log!(self, 4, "Starting phase LOGGING. (SecRules 5)");
 
         if !self.phase_runs() {
             return;
@@ -389,19 +389,19 @@ impl<'a> Transaction<'a> {
 
         let audit = &self.rules.properties.audit_log;
         let mut parts = audit.parts();
-        crate::ms_dbg!(self, 8, "Checking if this request is suitable to be saved as an audit log.");
+        crate::debug_log!(self, 8, "Checking if this request is suitable to be saved as an audit log.");
 
         if !self.ctl.audit_log_modifier.is_empty() {
-            crate::ms_dbg!(self, 4, "There was an audit log modifier for this transaction.");
-            crate::ms_dbg!(self, 7, "AuditLog parts before modification(s): {}.", parts.bits());
+            crate::debug_log!(self, 4, "There was an audit log modifier for this transaction.");
+            crate::debug_log!(self, 7, "AuditLog parts before modification(s): {}.", parts.bits());
             for (op, p) in &self.ctl.audit_log_modifier {
                 parts = op.apply(parts, *p);
             }
         }
-        crate::ms_dbg!(self, 8, "Checking if this request is relevant to be part of the audit logs.");
+        crate::debug_log!(self, 8, "Checking if this request is relevant to be part of the audit logs.");
         let saved = audit.save_if_relevant(self, parts);
         if saved {
-            crate::ms_dbg!(self, 8, "Request was relevant to be saved. Parts: {}", parts.bits());
+            crate::debug_log!(self, 8, "Request was relevant to be saved. Parts: {}", parts.bits());
         }
     }
 
@@ -420,7 +420,7 @@ impl<'a> Transaction<'a> {
     /// empty one: nothing found, nothing stored.
     pub(crate) fn stored<T: Default>(&self, answer: Result<T, crate::collection::StorageError>) -> T {
         answer.unwrap_or_else(|error| {
-            crate::ms_dbg!(self, 1, "Persistent collection: {}", error);
+            crate::debug_log!(self, 1, "Persistent collection: {}", error);
             self.ms.report_storage_failure(self.log_cb_data.as_deref(), &error);
             T::default()
         })
@@ -448,7 +448,7 @@ impl<'a> Transaction<'a> {
     fn phase_runs(&self) -> bool {
         let runs = self.rules_run();
         if !runs {
-            crate::ms_dbg!(self, 4, "Rule engine disabled, returning...");
+            crate::debug_log!(self, 4, "Rule engine disabled, returning...");
         }
         runs
     }

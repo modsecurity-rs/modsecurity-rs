@@ -21,7 +21,7 @@ impl<'a> ChainRun<'_, 'a> {
                 && set_var.sets_a_score()
                 && self.removes_scores()
             {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     self.t,
                     9,
                     "Skipping score setvar `{}' due to SecRemoveScore directive.",
@@ -31,7 +31,7 @@ impl<'a> ChainRun<'_, 'a> {
                 continue;
             }
             if stage(a) < Stage::Tag {
-                crate::ms_dbg!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
+                crate::debug_log!(self.t, 4, "Running [independent] (non-disruptive) action: {}", a.name());
             }
             a.run(self.t, &link.rule, &mut self.rm);
         }
@@ -60,7 +60,7 @@ impl<'a> ChainRun<'_, 'a> {
         };
         if a.is_disruptive_or_block() {
             if self.t.rule_engine() != RuleEngine::Enabled {
-                crate::ms_dbg!(
+                crate::debug_log!(
                     self.t,
                     4,
                     "Not running any disruptive action (or block): {}. SecRuleEngine is not On.",
@@ -75,15 +75,15 @@ impl<'a> ChainRun<'_, 'a> {
                 }
                 return;
             }
-            crate::ms_dbg!(self.t, 4, "Running (disruptive)     action: {}.", a.name());
+            crate::debug_log!(self.t, 4, "Running (disruptive)     action: {}.", a.name());
             if matches!(**a, RuleAction::Block) {
-                crate::ms_dbg!(self.t, 8, "Marking request as disruptive.");
+                crate::debug_log!(self.t, 8, "Marking request as disruptive.");
             }
         } else {
             match stage(a) {
-                Stage::Tag => crate::ms_dbg!(self.t, 4, "Running (non-disruptive) action: {}", a.name()),
+                Stage::Tag => crate::debug_log!(self.t, 4, "Running (non-disruptive) action: {}", a.name()),
                 Stage::Severity | Stage::LogData | Stage::Msg => {}
-                _ => crate::ms_dbg!(self.t, 9, "Running action: {}", a.name()),
+                _ => crate::debug_log!(self.t, 9, "Running action: {}", a.name()),
             }
         }
         for a in stands_for {

@@ -12,7 +12,7 @@ this file has only what it does otherwise.
 without the `m_` prefixes (`m_ruleId` is `rule_id`); the C API keeps the
 C names. The C++ `RulesSet` is `RulesBuilder` (it loads and merges) and
 `Rules` (what it builds, which a `Transaction` borrows with its
-`ModSecurity`); `ms_dbg_a` is `ms_dbg!`. Not ported: the C++-only API (see
+`ModSecurity`); `ms_dbg_a` is `debug_log!`. Not ported: the C++-only API (see
 "Known gaps"), the `examples/` programs, the benchmark, fuzzer and
 valgrind tooling under `test/`, and `tools/gen-html-entities.py` (the
 table of `html_entity_decode.rs` was translated from its output).

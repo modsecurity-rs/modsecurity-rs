@@ -5,7 +5,7 @@ use crate::{Context, Operator, Param, Resources};
 
 /// Matches, and says why.
 fn not_validated(cx: &dyn Context, name: &str) -> bool {
-    crate::ms_dbg!(cx, 2, "Operator: {} is not implemented or malfunctioning.", name);
+    crate::debug_log!(cx, 2, "Operator: {} is not implemented or malfunctioning.", name);
     true
 }
 

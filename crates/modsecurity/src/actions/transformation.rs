@@ -80,7 +80,7 @@ impl Transformation {
             }
             Kind::Lua(lua) => {
                 if let Err(error) = lua.apply(value) {
-                    crate::ms_dbg!(t, 2, "Failed to execute lua script: {}", error);
+                    crate::debug_log!(t, 2, "Failed to execute lua script: {}", error);
                 }
             }
         }

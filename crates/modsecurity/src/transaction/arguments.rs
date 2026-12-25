@@ -62,7 +62,7 @@ impl Transaction<'_> {
         key_at: Range<usize>,
         value_at: Range<usize>,
     ) -> bool {
-        crate::ms_dbg!(
+        crate::debug_log!(
             self,
             4,
             "Adding request argument ({}): name \"{}\", value \"{}\"",
@@ -73,7 +73,7 @@ impl Transaction<'_> {
         if let Some(limit) = self.rules.properties.settings.arguments_limit
             && self.vars.args.len() >= limit as usize
         {
-            crate::ms_dbg!(self, 4, "Skipping request argument, over limit ({})", limit);
+            crate::debug_log!(self, 4, "Skipping request argument, over limit ({})", limit);
             return false;
         }
         let at = VariableOrigin { offset: value_at.start, length: value_at.len() };

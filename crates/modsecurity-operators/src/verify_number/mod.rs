@@ -96,7 +96,7 @@ impl VerifyNumber {
         };
         cx.record_match(offset, number.len());
         if cx.wants_captures() {
-            crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
+            crate::debug_log!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
             cx.set_capture(0, number);
         }
         Some(true)

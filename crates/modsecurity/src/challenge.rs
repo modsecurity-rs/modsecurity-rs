@@ -386,7 +386,7 @@ pub(crate) fn challenge(t: &mut Transaction<'_>, asked: Option<Level>) -> Challe
     if lets_through(t, level) {
         Challenged::Passed
     } else if is_page_load(t) {
-        crate::ms_dbg!(
+        crate::debug_log!(
             *t,
             4,
             "Challenge: a page load without a challenge passed: the challenge page ({})",
@@ -394,7 +394,7 @@ pub(crate) fn challenge(t: &mut Transaction<'_>, asked: Option<Level>) -> Challe
         );
         Challenged::Page(token_for(t), level)
     } else {
-        crate::ms_dbg!(*t, 4, "Challenge: not a page load, without a challenge passed: denied");
+        crate::debug_log!(*t, 4, "Challenge: not a page load, without a challenge passed: denied");
         Challenged::Denied
     }
 }
@@ -407,7 +407,7 @@ pub(crate) fn level_of(t: &Transaction<'_>, asked: Option<Level>) -> Level {
     let offered = if t.challenge.interactive_offered { Level::Interactive } else { Level::ProofOfWork };
     let level = asked.unwrap_or(offered);
     if level > offered {
-        crate::ms_dbg!(*t, 1, "Challenge: an interactive challenge, and the connector offers none");
+        crate::debug_log!(*t, 1, "Challenge: an interactive challenge, and the connector offers none");
         t.ms.report_challenge_not_offered(t.log_cb_data.as_deref());
     }
     level
@@ -419,10 +419,10 @@ pub(crate) fn level_of(t: &Transaction<'_>, asked: Option<Level>) -> Level {
 pub(crate) fn lets_through(t: &mut Transaction<'_>, level: Level) -> bool {
     match passed(t) {
         Some(passed) if passed >= level => {
-            crate::ms_dbg!(*t, 4, "Challenge: the client passed a challenge ({})", passed.name());
+            crate::debug_log!(*t, 4, "Challenge: the client passed a challenge ({})", passed.name());
             return true;
         }
-        Some(passed) => crate::ms_dbg!(
+        Some(passed) => crate::debug_log!(
             *t,
             4,
             "Challenge: the client passed a challenge ({}), and this one asks for more ({})",
@@ -432,7 +432,7 @@ pub(crate) fn lets_through(t: &mut Transaction<'_>, level: Level) -> bool {
         None => {}
     }
     if !is_page_load(t) && t.tx.get(b"challenge_other_requests").is_some_and(|v| v == b"pass") {
-        crate::ms_dbg!(*t, 4, "Challenge: not a page load, and TX:challenge_other_requests is pass");
+        crate::debug_log!(*t, 4, "Challenge: not a page load, and TX:challenge_other_requests is pass");
         return true;
     }
     false
@@ -450,7 +450,7 @@ fn passed(t: &mut Transaction<'_>) -> Option<Level> {
         .filter_map(|cookie| match verify_for(t, cookie.value()) {
             Ok(level) => Some(level),
             Err(rejected) => {
-                crate::ms_dbg!(*t, 4, "Challenge: the cookie msc_pass does not verify: {}", rejected.reason());
+                crate::debug_log!(*t, 4, "Challenge: the cookie msc_pass does not verify: {}", rejected.reason());
                 None
             }
         })

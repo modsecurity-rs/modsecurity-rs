@@ -216,7 +216,7 @@ impl AuditLog {
         let transaction_audit_log_status = match status {
             Some(s @ (AuditEngine::On | AuditEngine::RelevantOnly)) => s,
             None | Some(AuditEngine::Off) => {
-                crate::ms_dbg!(t, 5, "Audit log engine was not set.");
+                crate::debug_log!(t, 5, "Audit log engine was not set.");
                 // `true`: the caller then logs "Request was relevant to be
                 // saved", which the regression test "SecDefaultAction:
                 // status + redirect" (config-secdefaultaction.json) expects
@@ -231,7 +231,7 @@ impl AuditLog {
             && !self.is_relevant(t.http.http_code_returned)
             && !save_anyway
         {
-            crate::ms_dbg!(
+            crate::debug_log!(
                 t,
                 9,
                 "Return code `{}' is not interesting to audit logs, relevant code(s): `{}'.",
@@ -241,14 +241,14 @@ impl AuditLog {
             return false;
         }
 
-        crate::ms_dbg!(t, 5, "Saving this request as part of the audit logs.");
+        crate::debug_log!(t, 5, "Saving this request as part of the audit logs.");
         match &self.writer {
             None => {
-                crate::ms_dbg!(t, 1, "Internal error, audit log writer is null");
+                crate::debug_log!(t, 1, "Internal error, audit log writer is null");
             }
             Some(w) => {
                 if let Err(error) = w.write(t, parts) {
-                    crate::ms_dbg!(t, 1, "Cannot save the audit log: {}", error);
+                    crate::debug_log!(t, 1, "Cannot save the audit log: {}", error);
                     t.ms.report_audit_log_failure(t.log_cb_data.as_deref(), &error);
                     return false;
                 }

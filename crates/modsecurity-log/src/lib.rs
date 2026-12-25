@@ -1,7 +1,7 @@
 //! Logs: a debug log with levels, and the files logs are written to.
 //!
 //! - [`DebugSink`]: the debug log as the code that writes to it sees it,
-//!   and the [`ms_dbg`] macro, which formats a message only when its level
+//!   and the [`debug_log`] macro, which formats a message only when its level
 //!   is logged;
 //! - `DebugLog` (feature `file`): a debug log, which writes to a file or to
 //!   a `DebugLogOutput` of the program;
@@ -54,7 +54,7 @@ impl<T: DebugSink + ?Sized> DebugSink for &mut T {
 /// reference): the message is only formatted when the debug level is high
 /// enough.
 #[macro_export]
-macro_rules! ms_dbg {
+macro_rules! debug_log {
     ($sink:expr, $lvl:expr, $($arg:tt)*) => {{
         if $crate::DebugSink::debug_enabled(&$sink, $lvl) {
             $crate::DebugSink::debug(&$sink, $lvl, &format!($($arg)*));
@@ -95,11 +95,11 @@ mod tests {
             *formatted.borrow_mut() += 1;
             s.to_string()
         };
-        crate::ms_dbg!(sink, 4, "by value {}", text("a"));
-        crate::ms_dbg!(sink, 5, "too detailed {}", text("b"));
+        crate::debug_log!(sink, 4, "by value {}", text("a"));
+        crate::debug_log!(sink, 5, "too detailed {}", text("b"));
         {
             let by_ref: &mut dyn Context = &mut sink;
-            crate::ms_dbg!(by_ref, 1, "through a context {}", text("c"));
+            crate::debug_log!(by_ref, 1, "through a context {}", text("c"));
         }
         assert_eq!(*sink.lines.borrow(), ["[4] by value a", "[1] through a context c"]);
         assert_eq!(*formatted.borrow(), 2);

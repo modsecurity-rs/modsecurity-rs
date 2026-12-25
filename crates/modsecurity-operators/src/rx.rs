@@ -87,7 +87,7 @@ impl Rx {
             for capture in &captures {
                 let captured = &input[capture.offset..capture.offset + capture.length];
                 cx.set_capture(capture.group, captured);
-                crate::ms_dbg!(
+                crate::debug_log!(
                     cx,
                     7,
                     "Added regex subexpression TX.{}: {}",

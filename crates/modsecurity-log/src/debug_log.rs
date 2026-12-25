@@ -67,7 +67,7 @@ impl DebugLog {
         Ok(())
     }
 
-    /// Whether messages of `level` are logged (what `ms_dbg!`
+    /// Whether messages of `level` are logged (what `debug_log!`
     /// checks before formatting a message): never without a place to write
     /// them to.
     pub fn enabled(&self, level: u8) -> bool {

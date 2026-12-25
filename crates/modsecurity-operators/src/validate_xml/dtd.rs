@@ -47,7 +47,7 @@ impl Operator for ValidateDTD {
             dtd
         } else {
             let Some(dtd) = Dtd::load(&self.path) else {
-                crate::ms_dbg!(cx, 4, "XML: Failed to load DTD: {}", self.path);
+                crate::debug_log!(cx, 4, "XML: Failed to load DTD: {}", self.path);
                 return true;
             };
             if libxml2::external_entities_allowed() {
@@ -59,31 +59,31 @@ impl Operator for ValidateDTD {
         };
 
         let Some((doc, well_formed)) = cx.xml_document() else {
-            crate::ms_dbg!(cx, 4, "XML document tree could not be found for DTD validation.");
+            crate::debug_log!(cx, 4, "XML document tree could not be found for DTD validation.");
             return true;
         };
 
         if !well_formed {
-            crate::ms_dbg!(cx, 4, "XML: DTD validation failed because content is not well formed.");
+            crate::debug_log!(cx, 4, "XML: DTD validation failed because content is not well formed.");
             return true;
         }
 
         // Validator errors/warnings go to the debug log.
         let Some(valid) = doc.validate_dtd(dtd, &mut |m| {
             if let Some(msg) = message(m) {
-                crate::ms_dbg!(cx, 4, "{}", msg);
+                crate::debug_log!(cx, 4, "{}", msg);
             }
         }) else {
-            crate::ms_dbg!(cx, 4, "XML: Failed to create a validation context.");
+            crate::debug_log!(cx, 4, "XML: Failed to create a validation context.");
             return true;
         };
 
         if !valid {
-            crate::ms_dbg!(cx, 4, "XML: DTD validation failed.");
+            crate::debug_log!(cx, 4, "XML: DTD validation failed.");
             return true;
         }
 
-        crate::ms_dbg!(cx, 4, "XML: Successfully validated payload against DTD: {}", self.path);
+        crate::debug_log!(cx, 4, "XML: Successfully validated payload against DTD: {}", self.path);
 
         false
     }

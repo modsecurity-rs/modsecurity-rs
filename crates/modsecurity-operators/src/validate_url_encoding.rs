@@ -43,13 +43,13 @@ impl Operator for ValidateUrlEncoding {
         }
         let (what, offset) = match check(input) {
             Ok(()) => {
-                crate::ms_dbg!(cx, 7, "Valid URL Encoding at '{}'", String::from_utf8_lossy(input));
+                crate::debug_log!(cx, 7, "Valid URL Encoding at '{}'", String::from_utf8_lossy(input));
                 return false;
             }
             Err(UrlEncodingError::NotHex(offset)) => ("Non-hexadecimal digits used", offset),
             Err(UrlEncodingError::Truncated(offset)) => ("Not enough characters at the end of input", offset),
         };
-        crate::ms_dbg!(cx, 7, "Invalid URL Encoding: {} at '{}'", what, String::from_utf8_lossy(input));
+        crate::debug_log!(cx, 7, "Invalid URL Encoding: {} at '{}'", what, String::from_utf8_lossy(input));
         cx.record_match(offset, input.len());
         true
     }

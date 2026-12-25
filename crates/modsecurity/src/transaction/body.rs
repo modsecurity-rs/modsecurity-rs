@@ -74,7 +74,12 @@ impl Transaction<'_> {
         self.vars.reqbody_error.set_flag(true, 0);
         self.vars.reqbody_error_msg.set(b"Request body excluding files is bigger than the maximum expected.", 0);
         self.set_body_over_limit(BodyDirection::Request);
-        crate::ms_dbg!(self, 5, "Request body excluding files is bigger than the maximum expected. Limit: {}", limit);
+        crate::debug_log!(
+            self,
+            5,
+            "Request body excluding files is bigger than the maximum expected. Limit: {}",
+            limit
+        );
     }
 
     /// Sets `REQBODY_ERROR` and `REQBODY_PROCESSOR_ERROR` from the result
@@ -103,7 +108,7 @@ impl Transaction<'_> {
             .or(self.rules.properties.settings.parse_xml_into_args)
             .unwrap_or(XmlIntoArgs::Off);
         if into_args != XmlIntoArgs::Off {
-            crate::ms_dbg!(self, 9, "XML: SecParseXmlIntoArgs is set to {}", into_args.in_debug_log());
+            crate::debug_log!(self, 9, "XML: SecParseXmlIntoArgs is set to {}", into_args.in_debug_log());
         }
         let settings = Settings {
             external_entities: self.rules.properties.settings.xml_external_entity == Some(true),
@@ -165,7 +170,7 @@ impl Transaction<'_> {
         self.set_multipart_flags(&parsed.anomalies);
         if parsed.file_names_differ {
             self.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
-            crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
+            crate::debug_log!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
         }
         let base = self.request_body_offset();
         self.body.parsed = Some(ParsedBody::Multipart { base, unread_from: parsed.first_refused_field });
@@ -185,7 +190,7 @@ impl Transaction<'_> {
             (None, _) if parsed.first_refused_field.is_some() => {
                 let limit = self.rules.properties.settings.arguments_limit.unwrap_or_default();
                 let error = "SecArgumentsLimit exceeded";
-                crate::ms_dbg!(
+                crate::debug_log!(
                     self,
                     4,
                     "Request body error: {} ({}), multipart form fields were skipped",
@@ -222,7 +227,7 @@ impl Transaction<'_> {
             (false, false) => "enabled, but disabled to this transaction due to ctl:requestBodyAccess action",
             (false, true) => return true,
         };
-        crate::ms_dbg!(self, 4, "Request body processing is {said}");
+        crate::debug_log!(self, 4, "Request body processing is {said}");
         access
     }
 

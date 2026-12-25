@@ -60,7 +60,7 @@ impl Writer {
             // As JSON, with the connections of the agent (kept open from
             // one entry to the next).
             Writer::Https { agent } => {
-                crate::ms_dbg!(transaction, 7, "Sending logs to: {}", audit.log());
+                crate::debug_log!(transaction, 7, "Sending logs to: {}", audit.log());
                 let entry = format::json(transaction, parts);
                 agent.fetch(audit.log(), Request { key: None, body: Some((&entry, "application/json")) }).map(drop)
             }

@@ -61,7 +61,7 @@ impl InspectFile {
                 // A program argument ends at its first NUL byte: the
                 // approver would judge only the part before it.
                 if input.contains(&0) {
-                    crate::ms_dbg!(
+                    crate::debug_log!(
                         t,
                         4,
                         "InspectFile: the value contains a NUL byte and cannot be passed whole to the approver; \
@@ -76,7 +76,7 @@ impl InspectFile {
                     },
                     Err(e) => e.to_string(),
                 };
-                crate::ms_dbg!(
+                crate::debug_log!(
                     t,
                     4,
                     "InspectFile: the approver gave no verdict ({}); treating the value as rejected.",

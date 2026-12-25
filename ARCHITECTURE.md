@@ -18,7 +18,7 @@ it, `CLAUDE.md`.
 | `modsecurity-body` | `crates/modsecurity-body` | The request body processors: multipart, JSON, XML. Each is written against its own `Context` trait. The JSON reader (`json::reader`: gives the parts of a document one by one; accepts what yajl does and words its errors the same) is here, and small documents as a value (`json::value`). |
 | `modsecurity-collections` | `crates/modsecurity-collections` | Values that expire, shared by threads or processes: a `Storage` of them (in memory, or in an LMDB or redb file), and the `Record` of one address, session, ... in it. The persistent collections (`IP`, `SESSION`, ...) are made of them. Which collections there are is the language's (`values::Persistent`); the engine has one storage for each, and makes the variables rules see of them (`src/variables/persistent.rs`). |
 | `modsecurity-variables` | `crates/modsecurity-variables` | Variables that rules can match, for any program that has some: one value (`SingleVariable`), values under keys (`MultiVariable`), variables set by name (`NamedVariables`), a value of them (`VariableValue`, with its name and its `VariableOrigin`s) and which values are meant (`Selector`). It does not know which variables there are: the engine names them (`src/variables/table.rs`). |
-| `modsecurity-log` | `crates/modsecurity-log` | The debug log as the crates write to it: the `DebugSink` trait and `ms_dbg!`, without any dependency. With the feature `file`, which the engine turns on, also the log itself (`DebugLog`) and the files of the logs (`SharedFile`: whole records from threads and processes, and it follows a rotation). |
+| `modsecurity-log` | `crates/modsecurity-log` | The debug log as the crates write to it: the `DebugSink` trait and `debug_log!`, without any dependency. With the feature `file`, which the engine turns on, also the log itself (`DebugLog`) and the files of the logs (`SharedFile`: whole records from threads and processes, and it follows a rotation). |
 | `modsecurity-native` | `crates/modsecurity-native` | Safe wrappers of the C libraries: PCRE2 (or, without the feature `pcre2`, the Rust crate fancy-regex), libxml2, LMDB, Lua helpers, libc. Its `testing` module has the C functions the tests compare with (libfuzzy too, with its `libfuzzy` feature). With `modsecurity-capi` and the nginx modules, the only places with `unsafe`. |
 | `modsecurity-capi` | `crates/modsecurity-capi` | The C API (`msc_*`) over the engine: builds `libmodsecurity.so.3`. |
 | `modsecurity-nginx` | `connectors/nginx` | The nginx module. It uses the engine's Rust API directly, not the C API. |
@@ -320,7 +320,7 @@ phase, and `pass` clears it.
   receives the ones that do not interrupt. `text.rs` and `json.rs` render
   a message for the logs.
 - **The audit log** (`src/audit_log/`): see below.
-- **The debug log** (`DebugLog` of `modsecurity-log`): what `ms_dbg!` writes, by level.
+- **The debug log** (`DebugLog` of `modsecurity-log`): what `debug_log!` writes, by level.
 
 ### The audit log
 

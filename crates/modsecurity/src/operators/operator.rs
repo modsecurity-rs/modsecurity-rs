@@ -97,7 +97,7 @@ impl Operator {
             Operator::VerifyChallenge => match crate::challenge::verify_for(t, input) {
                 Ok(_) => true,
                 Err(rejected) => {
-                    crate::ms_dbg!(t, 4, "VerifyChallenge: {}", rejected.reason());
+                    crate::debug_log!(t, 4, "VerifyChallenge: {}", rejected.reason());
                     false
                 }
             },
@@ -267,7 +267,7 @@ impl MatchContext<'_, '_, '_> {
         let off = t.vars.offset;
         t.vars.msc_pcre_error.set_flag(true, off);
         t.tx.set(b"MSC_PCRE_ERROR", b"1");
-        crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
+        crate::debug_log!(t, 7, "Set TX.MSC_PCRE_ERROR to 1");
     }
 }
 
@@ -321,7 +321,7 @@ impl Context for MatchContext<'_, '_, '_> {
     /// Reports a regular expression that failed to compile: logs it and
     /// sets `MSC_PCRE_ERROR` and `TX.MSC_PCRE_ERROR`.
     fn report_invalid_regex(&mut self, pattern: &str) {
-        crate::ms_dbg!(self.t, 1, "Error with regular expression: \"{}\"", pattern);
+        crate::debug_log!(self.t, 1, "Error with regular expression: \"{}\"", pattern);
         self.set_pcre_error();
     }
 
@@ -336,9 +336,9 @@ impl Context for MatchContext<'_, '_, '_> {
         if match_limit {
             t.vars.msc_pcre_limits_exceeded.set_flag(true, off);
             t.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1");
-            crate::ms_dbg!(t, 7, "Set TX.MSC_PCRE_LIMITS_EXCEEDED to 1");
+            crate::debug_log!(t, 7, "Set TX.MSC_PCRE_LIMITS_EXCEEDED to 1");
         }
-        crate::ms_dbg!(
+        crate::debug_log!(
             t,
             1,
             "{}: regex error '{}' for pattern '{}'",

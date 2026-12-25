@@ -88,7 +88,7 @@ impl Lua {
             Ok(ret) => ret,
             Err(e) => {
                 // Failures of the Lua API itself (e.g. out of memory).
-                crate::ms_dbg!(t, 2, "Failed to execute lua script: {} - {}", self.script_name, mlua_error_text(&e));
+                crate::debug_log!(t, 2, "Failed to execute lua script: {} - {}", self.script_name, mlua_error_text(&e));
                 false
             }
         }
@@ -126,7 +126,7 @@ impl Lua {
             let chunk = match self.load(lua) {
                 Ok(chunk) => chunk,
                 Err(message) => {
-                    crate::ms_dbg!(t, 2, "{}", message);
+                    crate::debug_log!(t, 2, "{}", message);
                     return Ok(false);
                 }
             };
@@ -140,7 +140,7 @@ impl Lua {
                     e.push_str(" - ");
                     e.push_str(&lossy(&luaerr));
                 }
-                crate::ms_dbg!(t, 2, "{}", e);
+                crate::debug_log!(t, 2, "{}", e);
             };
 
             let mut res = pcall.call::<MultiValue>(chunk)?.into_iter();
@@ -155,7 +155,7 @@ impl Lua {
 
             let main: Value = globals.get("main")?;
 
-            crate::ms_dbg!(t, 9, "{}", lossy(argument.unwrap_or_default()));
+            crate::debug_log!(t, 9, "{}", lossy(argument.unwrap_or_default()));
 
             let mut args = MultiValue::new();
             args.push_back(main);
@@ -172,7 +172,7 @@ impl Lua {
             // length: a string that starts with a NUL byte is not empty.
             let lua_ret = lua_tolstring(lua, res.next().unwrap_or(Value::Nil)).unwrap_or_default();
 
-            crate::ms_dbg!(t, 9, "Returning from lua script: {}", printable(&lua_ret));
+            crate::debug_log!(t, 9, "Returning from lua script: {}", printable(&lua_ret));
 
             Ok(!lua_ret.is_empty())
         })

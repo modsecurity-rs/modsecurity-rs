@@ -30,8 +30,8 @@ impl Transaction<'_> {
         }
         self.http.client_port = c_port;
         self.http.server_port = s_port;
-        crate::ms_dbg!(self, 4, "Transaction context created.");
-        crate::ms_dbg!(self, 4, "Starting phase CONNECTION. (SecRules 0)");
+        crate::debug_log!(self, 4, "Transaction context created.");
+        crate::debug_log!(self, 4, "Starting phase CONNECTION. (SecRules 0)");
 
         let off = self.vars.offset;
         self.vars.remote_host.set(self.http.client_ip_address.as_bytes(), off);
@@ -49,7 +49,7 @@ impl Transaction<'_> {
     /// Records the request line (URI, method, HTTP version) and fills the
     /// URI variables and the query string arguments. No rules run here.
     pub fn process_uri(&mut self, uri: &[u8], method: &[u8], http_version: &[u8]) {
-        crate::ms_dbg!(self, 4, "Starting phase URI. (SecRules 0 + 1/2)");
+        crate::debug_log!(self, 4, "Starting phase URI. (SecRules 0 + 1/2)");
         self.http.http_version = String::from_utf8_lossy(http_version).into_owned();
         self.http.uri = uri.to_vec();
 
@@ -104,7 +104,7 @@ impl Transaction<'_> {
 
     /// Phase 1: runs the request headers rules.
     pub fn process_request_headers(&mut self) {
-        crate::ms_dbg!(self, 4, "Starting phase REQUEST_HEADERS.  (SecRules 1)");
+        crate::debug_log!(self, 4, "Starting phase REQUEST_HEADERS.  (SecRules 1)");
         if !self.phase_runs() {
             return;
         }
@@ -174,7 +174,7 @@ impl Transaction<'_> {
     /// everything but the body: it is not parsed, and the audit log does
     /// not write it.
     pub fn process_request_body(&mut self) {
-        crate::ms_dbg!(self, 4, "Starting phase REQUEST_BODY. (SecRules 2)");
+        crate::debug_log!(self, 4, "Starting phase REQUEST_BODY. (SecRules 2)");
 
         if !self.phase_runs() {
             return;
@@ -211,7 +211,7 @@ impl Transaction<'_> {
     pub fn request_body_from_file(&mut self, path: &str) -> std::io::Result<bool> {
         use std::io::Read;
         if !self.request_body_is_inspected() {
-            crate::ms_dbg!(
+            crate::debug_log!(
                 self,
                 4,
                 "Not loading request body from file. Rule engine or request body access is disabled."
@@ -228,9 +228,9 @@ impl Transaction<'_> {
             Ok((size, s))
         };
         let (size, s) = read().inspect_err(|_| {
-            crate::ms_dbg!(self, 3, "Failed to open request body at: {}", path);
+            crate::debug_log!(self, 3, "Failed to open request body at: {}", path);
         })?;
-        crate::ms_dbg!(self, 9, "Adding request body: {} bytes. Limit set to: {}", size, limit);
+        crate::debug_log!(self, 9, "Adding request body: {} bytes. Limit set to: {}", size, limit);
         Ok(self.append_request_body(&s))
     }
 
@@ -244,14 +244,14 @@ impl Transaction<'_> {
     /// (`SecRequestBodyAccess Off`, `ctl:requestBodyAccess=Off`).
     pub fn append_request_body(&mut self, buf: &[u8]) -> bool {
         if !self.rules_run() {
-            crate::ms_dbg!(self, 4, "Not appending request body. Rule engine disabled.");
+            crate::debug_log!(self, 4, "Not appending request body. Rule engine disabled.");
             return true;
         }
         if !self.has_request_body_access() {
-            crate::ms_dbg!(self, 4, "Not appending request body. Request body access is disabled.");
+            crate::debug_log!(self, 4, "Not appending request body. Request body access is disabled.");
             return true;
         }
-        crate::ms_dbg!(
+        crate::debug_log!(
             self,
             9,
             "Appending request body: {} bytes. Limit set to: {}",
@@ -286,7 +286,7 @@ impl Transaction<'_> {
     /// [`Self::process_request_headers`], the value is there for the rules
     /// of every phase.
     pub fn set_tx_var(&mut self, key: &[u8], value: &[u8]) {
-        crate::ms_dbg!(
+        crate::debug_log!(
             self,
             8,
             "Saving variable: TX:{} with value: {}",

@@ -27,7 +27,7 @@ use std::ops::Range;
 use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::io_error::io_reason;
 use modsecurity_codec::search::{find, find_from};
-use modsecurity_log::{DebugSink, ms_dbg};
+use modsecurity_log::{DebugSink, debug_log};
 
 mod anomalies;
 mod content_disposition;
@@ -305,7 +305,7 @@ impl<'b> Parser<'b> {
     /// Records `message` as the error of the body, and logs it at `level`.
     fn fail(&mut self, cx: &dyn Context, level: u8, message: impl Into<String>) {
         let message = message.into();
-        ms_dbg!(cx, level, "{}", message);
+        debug_log!(cx, level, "{}", message);
         self.error = Some(message);
     }
 
@@ -327,7 +327,7 @@ impl<'b> Parser<'b> {
     /// with its own: that one says more. (A message that is not a failure,
     /// as the one of the upload file limit, is replaced.)
     fn fail_at_end(&mut self, cx: &dyn Context, message: &str) {
-        ms_dbg!(cx, 1, "{}", message);
+        debug_log!(cx, 1, "{}", message);
         if !self.anomalies.refused {
             self.error = Some(message.to_string());
         }
@@ -380,7 +380,7 @@ impl<'b> Parser<'b> {
 
             if self.is_complete && at < body.len() {
                 self.anomalies.data_after = true;
-                ms_dbg!(cx, 4, "Multipart: Ignoring data after last boundary ({}bytes left)", body.len() - at);
+                debug_log!(cx, 4, "Multipart: Ignoring data after last boundary ({}bytes left)", body.len() - at);
                 return b"";
             }
         }
@@ -424,12 +424,12 @@ impl<'b> Parser<'b> {
         if delimiter_inside_line {
             self.unmatched_boundary_seen();
             self.anomalies.invalid_part = true;
-            ms_dbg!(cx, 3, "Multipart: Invalid part (boundary inside a line).");
+            debug_log!(cx, 3, "Multipart: Invalid part (boundary inside a line).");
         }
 
         let Some(mut part) = self.part.take() else {
             self.anomalies.data_before = true;
-            ms_dbg!(cx, 4, "Multipart: Ignoring data before first boundary.");
+            debug_log!(cx, 4, "Multipart: Ignoring data before first boundary.");
             return Ok(());
         };
         let handled = match self.part_state {
@@ -480,7 +480,7 @@ impl<'b> Parser<'b> {
             // string matches our boundary, but it's where part data should
             // begin
             self.anomalies.invalid_part = true;
-            ms_dbg!(cx, 3, "Multipart: Invalid part (data contains boundary)");
+            debug_log!(cx, 3, "Multipart: Invalid part (data contains boundary)");
             return Ok(false);
         }
 
@@ -572,7 +572,7 @@ impl<'b> Parser<'b> {
         // the final boundary of a body that ends without a line break.
         if part.name().is_empty() {
             self.anomalies.invalid_part = true;
-            ms_dbg!(
+            debug_log!(
                 cx,
                 3,
                 "Multipart: Skipping invalid part (part name missing): (offset {}, length {})",
@@ -582,7 +582,7 @@ impl<'b> Parser<'b> {
             return Ok(());
         }
         match &part.kind {
-            PartKind::File { .. } => ms_dbg!(
+            PartKind::File { .. } => debug_log!(
                 cx,
                 9,
                 "Multipart: Added file part to the list: name \"{}\" file name \"{}\" (offset {}, length {})",
@@ -591,7 +591,7 @@ impl<'b> Parser<'b> {
                 content.start,
                 content.len()
             ),
-            PartKind::Field => ms_dbg!(
+            PartKind::Field => debug_log!(
                 cx,
                 9,
                 "Multipart: Added part to the list: name \"{}\" (offset {}, length {})",
@@ -652,7 +652,7 @@ impl<'b> Parser<'b> {
             if *counted > limit {
                 let default = if self.no_files_limit.is_none() { "the default " } else { "" };
                 self.part_header_names_over_limit = self.no_files_limit.is_none();
-                ms_dbg!(
+                debug_log!(
                     cx,
                     4,
                     "Multipart: MULTIPART_PART_HEADERS reached {}SecRequestBodyNoFilesLimit ({}), \
@@ -663,7 +663,7 @@ impl<'b> Parser<'b> {
                 return;
             }
             cx.add_header_text(HeaderText::Line, name, line, at.clone());
-            ms_dbg!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
+            debug_log!(cx, 9, "Multipart: Added part header line:{}", String::from_utf8_lossy(line));
         }
     }
 
@@ -690,7 +690,7 @@ impl<'b> Parser<'b> {
             (found.nested_multipart, "nested multipart part not inspected."),
         ] {
             if is_found {
-                ms_dbg!(cx, 4, "Multipart: Warning: {}", warning);
+                debug_log!(cx, 4, "Multipart: Warning: {}", warning);
             }
         }
     }
@@ -713,7 +713,7 @@ impl<'b> Parser<'b> {
             // it looks like the final boundary, but it's where part data
             // should begin
             self.anomalies.invalid_part = true;
-            ms_dbg!(cx, 3, "Multipart: Invalid part (data contains final boundary)");
+            debug_log!(cx, 3, "Multipart: Invalid part (data contains final boundary)");
         }
 
         self.anomalies.unmatched_boundary.boundary_follows();
@@ -764,7 +764,7 @@ impl<'b> Parser<'b> {
     /// never finished is always deleted.
     fn finish(self, cx: &dyn Context) -> Parsed {
         let keep_files = self.uploads.keep_files;
-        ms_dbg!(
+        debug_log!(
             cx,
             4,
             "Multipart: Cleanup started (keep files set to {})",
@@ -790,7 +790,7 @@ impl<'b> Parser<'b> {
                     } else {
                         // The file stays on disk as long as its value is
                         // there.
-                        ms_dbg!(cx, 9, "Multipart: Marking temporary file for deletion: {}", tmp.path());
+                        debug_log!(cx, 9, "Multipart: Marking temporary file for deletion: {}", tmp.path());
                     }
                     tmp_files.push(tmp);
                 }

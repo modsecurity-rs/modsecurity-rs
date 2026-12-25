@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::log_text::printable_in_quotes;
-use modsecurity_log::ms_dbg;
+use modsecurity_log::debug_log;
 
 use super::{Context, LONGEST_PIECE, Parser, Refused, TmpFile, is_blank, without_line_break};
 
@@ -172,7 +172,7 @@ impl Parser<'_> {
         // a header line at a CR alone reads other headers from the part.
         if without_line_break(line).contains(&b'\r') {
             self.anomalies.invalid_part = true;
-            ms_dbg!(cx, 4, "Multipart: Warning: CR not followed by LF in a part header line.");
+            debug_log!(cx, 4, "Multipart: Warning: CR not followed by LF in a part header line.");
         }
 
         if line == b"\r\n" || line == b"\n" {
@@ -243,7 +243,7 @@ impl Parser<'_> {
             // The first one says why the body is refused; a body can have
             // thousands.
             let level = if self.anomalies.nested_multipart { 4 } else { 3 };
-            ms_dbg!(
+            debug_log!(
                 cx,
                 level,
                 "Multipart: Invalid part (nested multipart body is not inspected): name \"{}\", Content-Type: {}",
@@ -290,7 +290,7 @@ impl Parser<'_> {
         header.value.push(b' ');
         header.value.extend_from_slice(&continuation);
 
-        ms_dbg!(
+        debug_log!(
             cx,
             9,
             "Multipart: Continued folder header \"{}\" with \"{}\"",
@@ -359,7 +359,7 @@ impl Parser<'_> {
 
         part.last_header_name.clone_from(&key);
 
-        ms_dbg!(
+        debug_log!(
             cx,
             9,
             "Multipart: Added part header \"{}\" \"{}\".",
@@ -391,7 +391,7 @@ impl Parser<'_> {
             return match &mut part.kind {
                 PartKind::File { tmp_file } => self.start_file(cx, tmp_file),
                 PartKind::Field => {
-                    ms_dbg!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(data));
+                    debug_log!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(data));
                     Ok(())
                 }
             };
@@ -399,7 +399,7 @@ impl Parser<'_> {
         if matches!(part.kind, PartKind::Field) {
             // With the line break before it, which is data now.
             let added = &self.body[content.end..end];
-            ms_dbg!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(added));
+            debug_log!(cx, 9, "Multipart: Added data to variable: {}", String::from_utf8_lossy(added));
         }
         content.end = end;
         Ok(())
@@ -434,7 +434,7 @@ impl Parser<'_> {
         match TmpFile::create(&cx.upload_file_prefix(), mode) {
             Ok(tmp) => {
                 self.files_made += 1;
-                ms_dbg!(
+                debug_log!(
                     cx,
                     4,
                     "Multipart: Created temporary file {} (mode 0{:o}): {}",

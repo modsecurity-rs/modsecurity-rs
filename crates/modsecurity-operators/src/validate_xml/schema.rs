@@ -71,12 +71,12 @@ impl Operator for ValidateSchema {
         use modsecurity_native::libxml2;
 
         let Some((doc, well_formed)) = cx.xml_document() else {
-            crate::ms_dbg!(cx, 4, "XML document tree could not be found for schema validation.");
+            crate::debug_log!(cx, 4, "XML document tree could not be found for schema validation.");
             return true;
         };
 
         if !well_formed {
-            crate::ms_dbg!(cx, 4, "XML: Schema validation failed because content is not well formed.");
+            crate::debug_log!(cx, 4, "XML: Schema validation failed because content is not well formed.");
             return true;
         }
 
@@ -92,7 +92,7 @@ impl Operator for ValidateSchema {
             let schema = match self.load(&mut load_errors) {
                 Ok(schema) => LoadedSchema { schema, load_errors },
                 Err(err) => {
-                    crate::ms_dbg!(cx, 4, "{}", err);
+                    crate::debug_log!(cx, 4, "{}", err);
                     return true;
                 }
             };
@@ -107,20 +107,20 @@ impl Operator for ValidateSchema {
         // Validator errors/warnings go to the debug log.
         let result = doc.validate_schema(&loaded.schema, &mut |m| {
             if let Some(msg) = message(m) {
-                crate::ms_dbg!(cx, 4, "{}", msg);
+                crate::debug_log!(cx, 4, "{}", msg);
             }
         });
         match result {
             None => {
-                crate::ms_dbg!(cx, 4, "{}", context_failure(&loaded.load_errors));
+                crate::debug_log!(cx, 4, "{}", context_failure(&loaded.load_errors));
                 true
             }
             Some(false) => {
-                crate::ms_dbg!(cx, 4, "XML: Schema validation failed.");
+                crate::debug_log!(cx, 4, "XML: Schema validation failed.");
                 true
             }
             Some(true) => {
-                crate::ms_dbg!(cx, 4, "XML: Successfully validated payload against Schema: {}", self.path);
+                crate::debug_log!(cx, 4, "XML: Successfully validated payload against Schema: {}", self.path);
                 false
             }
         }

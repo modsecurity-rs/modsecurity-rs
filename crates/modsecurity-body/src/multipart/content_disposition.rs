@@ -1,7 +1,7 @@
 //! The Content-Disposition header of a part: `form-data; name="a";
 //! filename="b"; filename*=UTF-8'en'c`.
 
-use modsecurity_log::ms_dbg;
+use modsecurity_log::debug_log;
 
 use super::part::{Located, Part};
 use super::{Context, HeaderText, Parser, is_blank};
@@ -193,7 +193,7 @@ impl Parser<'_> {
     /// Records invalid quoting, and says in the debug log what
     /// was found.
     fn invalid_quoting(&mut self, cx: &dyn Context, found: std::fmt::Arguments<'_>) {
-        ms_dbg!(cx, 9, "Multipart: Invalid quoting detected: {}", found);
+        debug_log!(cx, 9, "Multipart: Invalid quoting detected: {}", found);
         self.anomalies.invalid_quoting = true;
     }
 
@@ -408,7 +408,7 @@ impl Parser<'_> {
         // and may have line breaks in it.
         if part.filename_star.is_some() && !part.has_file_name() {
             self.anomalies.invalid_part = true;
-            ms_dbg!(
+            debug_log!(
                 cx,
                 4,
                 "Multipart: Warning: filename* without a non-empty filename in Content-Disposition, part \"{}\".",
@@ -423,7 +423,7 @@ impl Parser<'_> {
             && plain.value != star.value
         {
             self.file_names_differ = true;
-            ms_dbg!(
+            debug_log!(
                 cx,
                 4,
                 "Multipart: Warning: filename and filename* differ in part \"{}\".",
@@ -439,7 +439,7 @@ impl Parser<'_> {
         let star_is_empty = part.filename_star.as_ref().is_some_and(|star| star.value.is_empty());
         if (star_is_empty && part.has_file_name()) || has_control(&part.filename) || has_control(&part.filename_star) {
             self.anomalies.invalid_part = true;
-            ms_dbg!(
+            debug_log!(
                 cx,
                 4,
                 "Multipart: Warning: empty filename* or control byte in filename/filename* of part \"{}\".",
@@ -471,7 +471,7 @@ impl Parser<'_> {
             return Err(Invalid::NoCharset);
         }
         part.filename_charset = Located { value: charset.to_vec(), at: at + c.pos - charset.len() };
-        ms_dbg!(
+        debug_log!(
             cx,
             4,
             "Multipart: Content-Disposition filename* charset: {}.",
@@ -489,7 +489,7 @@ impl Parser<'_> {
             return Err(Invalid::BadLanguage);
         }
         part.filename_language = Located { value: language.to_vec(), at: at + c.pos - language.len() };
-        ms_dbg!(
+        debug_log!(
             cx,
             4,
             "Multipart: Content-Disposition filename* language: {}.",
@@ -585,7 +585,7 @@ impl Parser<'_> {
                 // the `=` or the `?`, and the header is refused.)
                 if quote.is_some() && has_encoded_word(&value.value) {
                     self.anomalies.invalid_quoting = true;
-                    ms_dbg!(
+                    debug_log!(
                         cx,
                         4,
                         "Multipart: Warning: RFC 2047 encoded-word in a quoted Content-Disposition name: {}.",
@@ -597,7 +597,7 @@ impl Parser<'_> {
                 // the body.
                 if let Some(previous) = &part.name {
                     self.anomalies.duplicate_part_header = true;
-                    ms_dbg!(
+                    debug_log!(
                         cx,
                         4,
                         "Multipart: Warning: Duplicate Content-Disposition name: {}. Previously: {}",
@@ -607,14 +607,14 @@ impl Parser<'_> {
                     return Err(Invalid::DuplicateName);
                 }
                 cx.add_header_text(HeaderText::Name, &value.value, &value.value, value.origin());
-                ms_dbg!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value.value));
+                debug_log!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value.value));
                 part.name = Some(value);
             }
             b"filename" => {
                 // A second `filename` is refused (`filename*` is counted apart).
                 if part.filename.is_some() {
                     self.anomalies.duplicate_part_header = true;
-                    ms_dbg!(
+                    debug_log!(
                         cx,
                         4,
                         "Multipart: Warning: Duplicate Content-Disposition filename: {}.",
@@ -623,14 +623,19 @@ impl Parser<'_> {
                     return Err(Invalid::DuplicateFilename);
                 }
                 self.validate_quotes(cx, name, &value.value, quote);
-                ms_dbg!(cx, 9, "Multipart: Content-Disposition filename: {}.", String::from_utf8_lossy(&value.value));
+                debug_log!(
+                    cx,
+                    9,
+                    "Multipart: Content-Disposition filename: {}.",
+                    String::from_utf8_lossy(&value.value)
+                );
                 part.filename = Some(value);
             }
             b"filename*" => {
                 // A second `filename*` is refused (`filename` is counted apart).
                 if part.filename_star.is_some() {
                     self.anomalies.duplicate_part_header = true;
-                    ms_dbg!(
+                    debug_log!(
                         cx,
                         4,
                         "Multipart: Warning: Duplicate Content-Disposition filename*: {}.",
@@ -648,14 +653,19 @@ impl Parser<'_> {
                     let charset = String::from_utf8_lossy(&part.filename_charset.value);
                     match wrong {
                         NotInCharset::Charset => {
-                            ms_dbg!(cx, 4, "Multipart: Warning: filename* charset not allowed: {}.", charset)
+                            debug_log!(cx, 4, "Multipart: Warning: filename* charset not allowed: {}.", charset)
                         }
                         NotInCharset::Byte => {
-                            ms_dbg!(cx, 4, "Multipart: Warning: filename* byte not allowed under charset {}.", charset)
+                            debug_log!(
+                                cx,
+                                4,
+                                "Multipart: Warning: filename* byte not allowed under charset {}.",
+                                charset
+                            )
                         }
                     }
                 }
-                ms_dbg!(
+                debug_log!(
                     cx,
                     9,
                     "Multipart: Content-Disposition filename*: {}.",
