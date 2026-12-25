@@ -1,7 +1,7 @@
 //! Failures reported in the server log.
 
 use crate::RulesBuilder;
-use crate::collection::{Collection, StorageError};
+use crate::collection::{Storage, StorageError};
 use crate::instance::*;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Persistent;
@@ -10,7 +10,7 @@ use std::time::Duration;
 /// A storage that fails whatever is asked of it.
 struct Broken;
 
-impl Collection for Broken {
+impl Storage for Broken {
     fn set(&self, _: &[u8], _: &[u8], _: Option<Duration>) -> Result<(), StorageError> {
         Err(StorageError::new("put", "the disk is full"))
     }
@@ -25,7 +25,7 @@ impl Collection for Broken {
     fn remove(&self, _: &[u8]) -> Result<(), StorageError> {
         Err(StorageError::new("del", "the disk is full"))
     }
-    fn set_expiry(&self, _: &[u8], _: u64, _: Option<Duration>) -> Result<(), StorageError> {
+    fn set_expiry(&self, _: &[u8], _: Duration, _: Option<Duration>) -> Result<(), StorageError> {
         Err(StorageError::new("put", "the disk is full"))
     }
     fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {

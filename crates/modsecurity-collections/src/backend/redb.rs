@@ -1,15 +1,9 @@
-//! The redb collection backend.
+//! A storage in a redb file shared by processes.
 //!
-//! Persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`)
-//! stored in a redb file shared by every process using the library:
-//! `modsec-shared-collections.redb` in the directory of `SecDataDir`, else
-//! in the working directory (see [`crate::use_data_dir`]). The file is opened in redb's multi-writer mode: any number
-//! of processes (nginx workers) read and write it, one write transaction
-//! at a time. Values are stored as `CollectionData::serialize` (value +
-//! expiry), as with LMDB, in one table of byte keys; the collection logic
-//! is [`Stored`].
-//!
-//! The database is opened on first use and kept for the whole process.
+//! The file is `modsec-shared-collections.redb` in the directory of
+//! [`crate::set_data_dir_once`]. It is opened on first use, in redb's
+//! multi-writer mode (any number of processes read and write it, one write
+//! transaction at a time), and kept for the whole process.
 #![cfg(feature = "redb")]
 
 use std::path::PathBuf;
@@ -20,12 +14,12 @@ use redb::{
 };
 
 use crate::StorageError;
-use crate::backend::stored::{Store, Stored, Sweeps, key_after};
+use crate::backend::sorted_file::{FileStorage, SortedFile, Sweeps, key_after};
 
-/// The name of the shared collections file.
+/// The name of the file.
 const FILE_NAME: &str = "modsec-shared-collections.redb";
 
-/// The one table: key -> `CollectionData::serialize`.
+/// The one table: the data under each key.
 const TABLE: TableDefinition<&[u8], &[u8]> = TableDefinition::new("collections");
 
 static SHARED: OnceLock<Result<Database, String>> = OnceLock::new();
@@ -41,12 +35,12 @@ fn shared(path: impl FnOnce() -> PathBuf) -> Result<&'static Database, StorageEr
     opened.as_ref().map_err(|e| StorageError::new("open", e.clone()))
 }
 
-/// A collection stored in the shared redb database.
-pub type Redb = Stored<RedbStore>;
+/// A storage in the redb file of the process.
+pub type Redb = FileStorage<RedbFile>;
 
-/// The shared redb database, as a [`Store`].
+/// The redb file of the process.
 #[derive(Default)]
-pub struct RedbStore;
+pub struct RedbFile;
 
 fn database() -> Result<&'static Database, StorageError> {
     shared(|| crate::data_file(FILE_NAME))
@@ -77,7 +71,7 @@ fn failed<E: std::fmt::Display>(operation: &'static str) -> impl Fn(E) -> Storag
 /// Where the sweep of this process is.
 static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
-impl Store for RedbStore {
+impl SortedFile for RedbFile {
     fn get<T>(&self, key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StorageError> {
         let txn = database()?.begin_read().map_err(failed("begin"))?;
         let table = match txn.open_table(TABLE) {
@@ -194,25 +188,25 @@ pub(crate) mod tests {
     }
 
     /// Opens the database of the tests of this process (if none is open).
-    pub(in crate::backend) fn database_in_temp_dir() {
+    pub(crate) fn database_in_temp_dir() {
         shared(|| temp_path().into()).unwrap();
     }
 
     /// Opens the database of this process at `path` (if none is open).
-    pub(in crate::backend) fn open_at(path: &str) {
+    pub(crate) fn open_at(path: &str) {
         shared(|| path.into()).unwrap();
     }
 
     #[test]
     fn delete_among() {
         database_in_temp_dir();
-        crate::backend::stored::tests::check_delete_among(&RedbStore, &format!("da{}-", std::process::id()));
+        crate::backend::sorted_file::tests::check_delete_among(&RedbFile, &format!("da{}-", std::process::id()));
     }
 
     #[test]
     fn delete_where() {
         database_in_temp_dir();
-        crate::backend::stored::tests::check_delete_where(&RedbStore, &format!("dw{}-", std::process::id()));
+        crate::backend::sorted_file::tests::check_delete_where(&RedbFile, &format!("dw{}-", std::process::id()));
     }
 
     /// The keys that start with a prefix end before this one.

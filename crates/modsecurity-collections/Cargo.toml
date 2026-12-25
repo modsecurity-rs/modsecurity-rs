@@ -2,20 +2,20 @@
 name = "modsecurity-collections"
 version.workspace = true
 edition.workspace = true
-description = "Collections of records whose values expire, shared by threads and processes, and their storages: in memory, LMDB and redb"
+description = "Values that expire, shared by the threads of a process or by processes: in memory, or in an LMDB or redb file"
 license.workspace = true
 publish = false
 
 [features]
-# The LMDB backend (the engine's feature of the same name).
+# The storage in an LMDB file.
 lmdb = ["dep:modsecurity-native", "modsecurity-native/lmdb"]
-# The redb backend (the engine's feature of the same name).
+# The storage in a redb file.
 redb = ["dep:redb"]
 
 [dependencies]
 # LMDB.
 modsecurity-native = { path = "../modsecurity-native", default-features = false, optional = true }
 # A pure Rust store whose files several processes can open at once
-# (multi-writer mode, redb 4.5 and later): the shared collections without
-# LMDB's C code.
+# (multi-writer mode, redb 4.5 and later): a shared file without LMDB's C
+# code.
 redb = { version = "5", optional = true }

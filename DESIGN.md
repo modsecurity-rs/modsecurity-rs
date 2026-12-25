@@ -268,7 +268,7 @@ as the transaction, for no caller but one.
 **Containers without libstdc++ semantics.** `NamedVariables` (`TX`) is a
 `BTreeMap` by lowercased name and `MultiVariable` (`ARGS`, headers, ...) a
 vector in request order. The in-memory persistent collections are a
-`BTreeMap` with exact keys (case is `compartment_key`'s rule), swept when
+`BTreeMap` with exact keys (case is `Record`'s rule), swept when
 an insert doubles what the last sweep left.
 
 **`TX` is a variable; a persistent collection is a storage.** Rules read
@@ -311,9 +311,9 @@ their own: a value in one allocation (`triomphe::ThinArc`) saved about
 2.6% of the instructions at CRS PL1 with glibc's malloc and nothing with
 mimalloc, which the nginx module uses, for much more code.
 
-**One `Collection` over LMDB or redb.** A `Store` trait has what differs
-(`get`, `replace`, `delete`, `walk`, `delete_among`), and `Stored<S>`
-implements `Collection` once. redb (multi-writer mode) is opt-in; LMDB
+**One `Storage` over LMDB or redb.** The trait `SortedFile` has what
+differs (`get`, `replace`, `delete`, `walk`, `delete_among`), and
+`FileStorage` implements `Storage` once. redb (multi-writer mode) is opt-in; LMDB
 stays the default until the two are compared in production-like use.
 With both features on, redb is used.
 
@@ -328,7 +328,7 @@ a 64th of the map free.
 **A collection timeout is part of the record.** `SecCollectionTimeout`
 is stored with each record, beside `expirevar`'s expiry, so readers and
 sweeps only ask `is_expired`. The storage is shared by rule sets and the
-timeout belongs to one, so `Collection::set`, `update` and `set_expiry`
+timeout belongs to one, so `Storage::set`, `update` and `set_expiry`
 take it, and a `Record` holds its rule set's.
 
 ## Operators and transformations

@@ -1,18 +1,17 @@
-//! Collections of records whose values expire (what is known of an address,
-//! of a session, ...).
+//! Values that expire, shared by the threads of a process or by processes.
 //!
-//! A collection is shared by every transaction, thread and, in a file,
-//! process: it is a storage (a [`Collection`], with its own locks,
-//! which may fail and gives copies) of which a transaction uses one record
-//! ([`Record`]), and its values
-//! expire. This crate knows keys and values; which collections there are,
-//! and what is read of them, is for who uses it.
+//! A [`Storage`] keeps values under keys: in memory, or in an LMDB or redb
+//! file (see [`backend`]). It has its own locks, gives copies, and may
+//! fail. A [`Record`] is the values of one thing in a storage (of an
+//! address, of a session, ...), read and written by their names.
 
 // LMDB is called through the `modsecurity-native` crate.
 #![forbid(unsafe_code)]
 
 pub mod backend;
 mod record;
+#[cfg(test)]
+mod tests;
 
 pub use record::Record;
 
@@ -20,49 +19,32 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-/// The directory of the file of the stored collections, once one is given.
+/// The directory of the files of the storages, once one is given.
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Makes `dir` (`SecDataDir`) the directory of the file the stored
-/// collections (LMDB, redb) share in this process, unless one was given
-/// already: the file is opened once per process, on first use, so the
-/// first directory given is the one. Without one the file is in the
-/// working directory. A process with rule sets that name different
-/// directories uses one of them.
-pub fn use_data_dir(dir: &str) {
+/// Makes `dir` the directory of the file that the storages of this process
+/// share, unless one was given before: a process opens its file once, so
+/// only the first directory counts. Without one the file is in the working
+/// directory.
+pub fn set_data_dir_once(dir: &str) {
     if DATA_DIR.get().is_none() {
         let _ = DATA_DIR.set(PathBuf::from(dir));
     }
 }
 
-/// Where the file `name` of the stored collections is: in the directory
-/// given to [`use_data_dir`], else in the working directory.
+/// The path of the file `name`: in the directory of
+/// [`set_data_dir_once`], else in the working directory.
 #[cfg_attr(not(any(feature = "lmdb", feature = "redb")), allow(dead_code))] // Used by the file backends.
 pub(crate) fn data_file(name: &str) -> PathBuf {
     DATA_DIR.get().map_or_else(|| PathBuf::from("."), Clone::clone).join(name)
 }
 
-/// Builds the key of a value stored in one or two compartments:
-/// `compartment::key` or `compartment::compartment2::key`.
-///
-/// The name of a variable ignores case, as in ModSecurity v2
-/// (`setvar:ip.Score` is `IP:score`): it is stored in lower case. The
-/// compartments (the record, `initcol:ip=...`, and the `SecWebAppId`) are
-/// kept as they are: two session ids that differ in case are two
-/// sessions. Every backend compares keys exactly.
-pub fn compartment_key(key: &[u8], compartment: &[u8], app: &[u8]) -> Vec<u8> {
-    let mut nkey = [compartment, b"::", app, b"::"].concat();
-    nkey.extend(key.iter().map(u8::to_ascii_lowercase));
-    nkey
-}
-
-/// The storage behind a persistent collection failed: the operation that
-/// did, and what the storage said.
+/// A storage failed: the operation that did, and what the storage said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorageError {
     pub operation: &'static str,
     pub cause: String,
-    /// The storage is full: deleting records may make room.
+    /// The storage is full: deleting entries may make room.
     pub full: bool,
 }
 
@@ -85,14 +67,16 @@ impl std::fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
-/// The storage of a persistent collection. A key that is not there is not
-/// an error; a storage that cannot be read or written is.
+/// Values under keys, which may expire.
 ///
-/// A write gives the entry a `timeout` (`SecCollectionTimeout`): the
-/// entry is gone when it has not been written again for that long, as it
-/// is when the time `expirevar` gave it comes. Without one, the entry
-/// stays until then or until it is removed.
-pub trait Collection: Send + Sync {
+/// Keys are compared exactly. A key that is not there is not an error; a
+/// storage that cannot be read or written is.
+///
+/// An entry can end at two times, and is gone at the first of them: the one
+/// that [`set_expiry`](Self::set_expiry) gave it, and `timeout` after its
+/// last write. Every write takes a `timeout`, which replaces the one before
+/// it (`None`: no such end).
+pub trait Storage: Send + Sync {
     /// Sets the value of `key`, keeping its expiry.
     fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError>;
 
@@ -111,14 +95,13 @@ pub trait Collection: Send + Sync {
 
     fn remove(&self, key: &[u8]) -> Result<(), StorageError>;
 
-    /// Makes `key` expire in `expiry_seconds` (`expirevar`).
-    fn set_expiry(&self, key: &[u8], expiry_seconds: u64, timeout: Option<Duration>) -> Result<(), StorageError>;
+    /// Makes `key` expire `after` this long, whether it has a value or not.
+    fn set_expiry(&self, key: &[u8], after: Duration, timeout: Option<Duration>) -> Result<(), StorageError>;
 
     /// The live value of `key`.
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
 
     /// Calls `visit(key, value)` for the live values whose key starts with
-    /// `prefix` (a compartment, see [`compartment_key`]), in the order of
-    /// the keys. `visit` must not use the collection.
+    /// `prefix`, in the order of the keys. `visit` must not use the storage.
     fn walk(&self, prefix: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError>;
 }

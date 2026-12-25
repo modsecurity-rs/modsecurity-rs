@@ -3,6 +3,7 @@
 
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Persistent;
+use std::time::Duration;
 
 /// What an `expirevar` expression says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +56,7 @@ pub(crate) fn run(expression: &[u8], t: &mut Transaction<'_>) {
             return;
         }
         Expiry::Parsed { collection: Some(collection), variable, seconds } => {
-            t.stored(t.records[*collection].set_expiry(variable, *seconds));
+            t.stored(t.records[*collection].set_expiry(variable, Duration::from_secs(*seconds)));
             (variable, *seconds)
         }
         Expiry::Parsed { collection: None, variable, seconds } => {

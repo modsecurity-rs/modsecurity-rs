@@ -1,33 +1,28 @@
-//! The in-memory collection backend, local to the process.
+//! A storage in memory, shared by the threads of the process.
 //!
-//! The entries are kept sorted by key, as in the LMDB and redb files, so
-//! every backend gives the values of a compartment in the same order. An
-//! expired entry is invisible to readers. The reader that meets one
-//! deletes it; keys nobody reads again (a client seen once, under
-//! `initcol:ip=%{REMOTE_ADDR}` with `expirevar`) are deleted by a sweep
-//! of the whole map, which a write that adds an entry runs once the map
-//! has grown to twice what the last sweep left (and at least
-//! `FIRST_SWEEP` entries): its cost is spread over the writes that
+//! An expired entry is invisible to readers. The reader that meets one
+//! deletes it; those nobody reads again (of a client seen once) are
+//! deleted by a sweep of the whole map, which a write that adds an entry
+//! runs once the map has grown to twice what the last sweep left (and at
+//! least `FIRST_SWEEP` entries): its cost is spread over the writes that
 //! filled the map, a constant per write.
 
 use std::collections::BTreeMap;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, SystemTime};
 
-use crate::backend::collection_data::CollectionData;
-use crate::{Collection, StorageError};
+use crate::backend::entry::Entry;
+use crate::{Storage, StorageError};
 
 /// The number of entries at which the first sweep runs.
 const FIRST_SWEEP: usize = 1024;
 
-/// Process local collection: a sorted map guarded by a reader/writer lock.
-/// Keys are bytes, compared exactly (see `compartment_key` for the case
-/// of names).
+/// A storage in memory: a sorted map behind a lock.
 #[derive(Default)]
-pub struct InMemoryPerProcess(RwLock<Entries>);
+pub struct InMemory(RwLock<Entries>);
 
 struct Entries {
-    map: BTreeMap<Vec<u8>, CollectionData>,
+    map: BTreeMap<Vec<u8>, Entry>,
     /// The number of entries at which the next sweep runs.
     next_sweep: usize,
 }
@@ -41,7 +36,7 @@ impl Default for Entries {
 impl Entries {
     /// The entry of `key`, added (without a value) if there is none; the map
     /// is swept first when it is time to.
-    fn entry(&mut self, key: &[u8]) -> &mut CollectionData {
+    fn entry(&mut self, key: &[u8]) -> &mut Entry {
         if !self.map.contains_key(key) && self.map.len() + 1 >= self.next_sweep {
             let now = SystemTime::now();
             self.map.retain(|_, d| !d.is_expired_at(now));
@@ -51,7 +46,7 @@ impl Entries {
     }
 }
 
-impl InMemoryPerProcess {
+impl InMemory {
     #[cfg(test)]
     /// The number of entries stored, live or expired.
     fn len(&self) -> usize {
@@ -74,14 +69,14 @@ impl InMemoryPerProcess {
         }
         let map = &mut self.write().map;
         for key in expired {
-            if map.get(key).is_some_and(CollectionData::is_expired) {
+            if map.get(key).is_some_and(Entry::is_expired) {
                 map.remove(key);
             }
         }
     }
 }
 
-impl Collection for InMemoryPerProcess {
+impl Storage for InMemory {
     fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
         self.write().entry(key).set_value(value, timeout);
         Ok(())
@@ -102,9 +97,9 @@ impl Collection for InMemoryPerProcess {
         Ok(())
     }
 
-    fn set_expiry(&self, key: &[u8], expiry_seconds: u64, timeout: Option<Duration>) -> Result<(), StorageError> {
+    fn set_expiry(&self, key: &[u8], after: Duration, timeout: Option<Duration>) -> Result<(), StorageError> {
         // An expiry may be set for a key that has no value (yet).
-        self.write().entry(key).set_expiry(expiry_seconds, timeout);
+        self.write().entry(key).set_expiry(after, timeout);
         Ok(())
     }
 
@@ -139,13 +134,13 @@ mod tests {
 
     #[test]
     fn expiry_only_and_empty_values_remain_distinct() {
-        let collection = InMemoryPerProcess::default();
-        collection.set_expiry(b"key", 100, None).unwrap();
-        assert_eq!(collection.get(b"key").unwrap(), None);
-        collection.set(b"key", b"", None).unwrap();
-        assert_eq!(collection.get(b"key").unwrap(), Some(Vec::new()));
-        collection.set_expiry(b"key", 0, None).unwrap();
-        assert_eq!(collection.get(b"key").unwrap(), None);
+        let storage = InMemory::default();
+        storage.set_expiry(b"key", Duration::from_secs(100), None).unwrap();
+        assert_eq!(storage.get(b"key").unwrap(), None);
+        storage.set(b"key", b"", None).unwrap();
+        assert_eq!(storage.get(b"key").unwrap(), Some(Vec::new()));
+        storage.set_expiry(b"key", Duration::ZERO, None).unwrap();
+        assert_eq!(storage.get(b"key").unwrap(), None);
     }
 
     /// Keys that expire and are never read again are deleted by the writes
@@ -153,30 +148,30 @@ mod tests {
     /// twice its live entries (or the first sweep's size).
     #[test]
     fn expired_keys_nobody_reads_are_swept() {
-        let collection = InMemoryPerProcess::default();
+        let storage = InMemory::default();
         let key = |n: usize| format!("client-{n}::timeout").into_bytes();
         for n in 0..10 * FIRST_SWEEP {
-            collection.set(&key(n), b"1", None).unwrap();
+            storage.set(&key(n), b"1", None).unwrap();
             // Expired at once: a time that has passed when it is read.
-            collection.set_expiry(&key(n), 0, None).unwrap();
-            assert!(collection.len() <= FIRST_SWEEP, "{n}: {}", collection.len());
+            storage.set_expiry(&key(n), Duration::ZERO, None).unwrap();
+            assert!(storage.len() <= FIRST_SWEEP, "{n}: {}", storage.len());
         }
 
         // With live keys among them: the live ones stay, the map stays
         // within twice what is live (plus one sweep's worth of writes).
         let live = |n: usize| format!("live-{n}").into_bytes();
         for n in 0..3 * FIRST_SWEEP {
-            collection.set(&live(n), b"live", None).unwrap();
-            collection.set_expiry(&live(n), 1000, None).unwrap();
-            collection.set(&key(n), b"1", None).unwrap();
-            collection.set_expiry(&key(n), 0, None).unwrap();
+            storage.set(&live(n), b"live", None).unwrap();
+            storage.set_expiry(&live(n), Duration::from_secs(1000), None).unwrap();
+            storage.set(&key(n), b"1", None).unwrap();
+            storage.set_expiry(&key(n), Duration::ZERO, None).unwrap();
         }
-        assert!(collection.len() <= 2 * 3 * FIRST_SWEEP, "{}", collection.len());
+        assert!(storage.len() <= 2 * 3 * FIRST_SWEEP, "{}", storage.len());
         for n in 0..3 * FIRST_SWEEP {
-            assert_eq!(collection.get(&live(n)).unwrap(), Some(b"live".to_vec()));
-            assert_eq!(collection.get(&key(n)).unwrap(), None);
+            assert_eq!(storage.get(&live(n)).unwrap(), Some(b"live".to_vec()));
+            assert_eq!(storage.get(&key(n)).unwrap(), None);
         }
         // The reads deleted the expired keys the sweeps had not reached.
-        assert_eq!(collection.len(), 3 * FIRST_SWEEP);
+        assert_eq!(storage.len(), 3 * FIRST_SWEEP);
     }
 }

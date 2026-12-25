@@ -1,47 +1,49 @@
-//! The record of a transaction in a persistent collection.
+//! The values of one thing in a storage.
 
-use crate::{Collection, StorageError, compartment_key};
+use crate::{Storage, StorageError};
 use std::time::Duration;
 
-/// The record of a transaction in a persistent collection: the storage, which
-/// the engine owns, and what the keys of the record start with there.
+/// The values of one thing (an address, a session, ...) in a storage, by
+/// their names. The names ignore case.
+///
+/// The key of a value in the storage is `record::application::name`, with
+/// the name in lower case. The record and the application are kept as they
+/// are: two session ids that differ in case are two sessions.
 pub struct Record<'a> {
-    storage: &'a dyn Collection,
-    /// `SecCollectionTimeout`: what the transaction writes is gone when it
-    /// has not been written again for this long.
+    storage: &'a dyn Storage,
+    /// The timeout of what is written (see [`Storage`]).
     timeout: Option<Duration>,
-    /// `SecWebAppId`: applications do not see each other's values.
+    /// Applications that share a storage do not see each other's values.
     app: &'a [u8],
-    /// The record: what `initcol`, `setsid`, `setuid` or `setrsc` named
-    /// (empty until then).
+    /// Which record it is (empty until it is said).
     key: Vec<u8>,
 }
 
 impl<'a> Record<'a> {
-    /// The record of a transaction of the application `app` in `storage`, not
-    /// named yet; `timeout` is the one of what it writes there (see
-    /// [`Collection`]).
-    pub fn new(storage: &'a dyn Collection, app: &'a [u8], timeout: Option<Duration>) -> Self {
+    /// A record of the application `app` in `storage`, whose key is not
+    /// known yet ([`Self::set_key`]). What is written to it has `timeout`
+    /// (see [`Storage`]).
+    pub fn new(storage: &'a dyn Storage, app: &'a [u8], timeout: Option<Duration>) -> Self {
         Record { storage, timeout, app, key: Vec::new() }
     }
 
-    /// What names the record.
+    /// Which record it is: the address, the id of the session, ...
     pub fn key(&self) -> &[u8] {
         &self.key
     }
 
-    /// Names the record.
     pub fn set_key(&mut self, key: Vec<u8>) {
         self.key = key;
     }
 
-    /// The key of `name` in the storage.
+    /// The key of the value `name` in the storage.
     pub fn key_of(&self, name: &[u8]) -> Vec<u8> {
-        compartment_key(name, &self.key, self.app)
+        let mut key = [&self.key, &b"::"[..], self.app, b"::"].concat();
+        key.extend(name.iter().map(u8::to_ascii_lowercase));
+        key
     }
 
-    /// The name in `key`, the key in the storage of a value of this record
-    /// (what [`Self::key_of`] made it of).
+    /// The name in `key`, which [`Self::key_of`] made.
     pub fn name_of<'k>(&self, key: &'k [u8]) -> &'k [u8] {
         &key[self.key.len() + self.app.len() + 2 * b"::".len()..]
     }
@@ -55,7 +57,7 @@ impl<'a> Record<'a> {
     }
 
     /// Sets the value of `name` to what `compute` makes of the current one,
-    /// in one step of the storage (see [`Collection::update`]).
+    /// in one step of the storage (see [`Storage::update`]).
     pub fn update(
         &self,
         name: &[u8],
@@ -68,29 +70,29 @@ impl<'a> Record<'a> {
         self.storage.remove(&self.key_of(name))
     }
 
-    pub fn set_expiry(&self, name: &[u8], seconds: u64) -> Result<(), StorageError> {
-        self.storage.set_expiry(&self.key_of(name), seconds, self.timeout)
+    /// Makes the value of `name` expire `after` this long.
+    pub fn set_expiry(&self, name: &[u8], after: Duration) -> Result<(), StorageError> {
+        self.storage.set_expiry(&self.key_of(name), after, self.timeout)
     }
 
-    /// Calls `visit(key, value)` for the values of the record, in the order
-    /// of their names ([`Self::name_of`] the key in the storage). `visit`
-    /// must not use the collection.
+    /// Calls `visit(name, value)` for the values of the record, in the order
+    /// of their names. `visit` must not use the storage.
     pub fn walk(&self, visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
-        self.storage.walk(&self.key_of(b""), visit)
+        self.storage.walk(&self.key_of(b""), &mut |key, value| visit(self.name_of(key), value))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::in_memory_per_process::InMemoryPerProcess;
+    use crate::backend::in_memory::InMemory;
     use std::sync::Mutex;
 
     /// A storage that keeps the timeout of each write it is asked for.
     #[derive(Default)]
     struct Timeouts(Mutex<Vec<Option<Duration>>>);
 
-    impl Collection for Timeouts {
+    impl Storage for Timeouts {
         fn set(&self, _: &[u8], _: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
             self.0.lock().unwrap().push(timeout);
             Ok(())
@@ -107,7 +109,7 @@ mod tests {
         fn remove(&self, _: &[u8]) -> Result<(), StorageError> {
             Ok(())
         }
-        fn set_expiry(&self, _: &[u8], _: u64, timeout: Option<Duration>) -> Result<(), StorageError> {
+        fn set_expiry(&self, _: &[u8], _: Duration, timeout: Option<Duration>) -> Result<(), StorageError> {
             self.0.lock().unwrap().push(timeout);
             Ok(())
         }
@@ -119,24 +121,24 @@ mod tests {
         }
     }
 
-    /// Every write of a transaction is made with its timeout.
+    /// Every write is made with the timeout of the record.
     #[test]
-    fn writes_are_made_with_the_timeout_of_the_transaction() {
+    fn writes_are_made_with_the_timeout_of_the_record() {
         for timeout in [None, Some(Duration::from_secs(600))] {
             let storage = Timeouts::default();
             let record = Record::new(&storage, b"", timeout);
             record.set(b"a", b"1").unwrap();
             record.update(b"a", &mut |_| Vec::new()).unwrap();
-            record.set_expiry(b"a", 5).unwrap();
+            record.set_expiry(b"a", Duration::from_secs(5)).unwrap();
             assert_eq!(*storage.0.lock().unwrap(), [timeout; 3]);
         }
     }
 
-    /// A transaction reads the values of its record and its application
-    /// only: one by its name (in any case), or all of them.
+    /// A record has the values of its key and its application only: one by
+    /// its name (in any case), or all of them.
     #[test]
     fn a_record_is_read_by_name_or_whole() {
-        let storage = InMemoryPerProcess::default();
+        let storage = InMemory::default();
         let of = |app: &'static [u8], record: &[u8]| {
             let mut of = Record::new(&storage, app, None);
             of.set_key(record.to_vec());
@@ -148,13 +150,13 @@ mod tests {
             other_record.set(name.as_bytes(), b"other").unwrap();
             other_app.set(name.as_bytes(), b"other").unwrap();
         }
-        let entry = |name: &str, value: &str| (format!("1.1.1.1::app::{name}").into_bytes(), value.as_bytes().to_vec());
+        let entry = |name: &str, value: &str| (name.as_bytes().to_vec(), value.as_bytes().to_vec());
 
         assert_eq!(ip.key_of(b"SCORE"), b"1.1.1.1::app::score");
         assert_eq!(ip.get(b"SCORE").unwrap().as_deref(), Some(&b"1"[..]));
         assert_eq!(ip.get(b"scor").unwrap(), None);
         let mut all = Vec::new();
-        ip.walk(&mut |key, value| all.push((key.to_vec(), value.to_vec()))).unwrap();
+        ip.walk(&mut |name, value| all.push((name.to_vec(), value.to_vec()))).unwrap();
         assert_eq!(all, [entry("hits", "3"), entry("scan", "2"), entry("score", "1")]);
         assert_eq!(ip.name_of(b"1.1.1.1::app::a::b"), b"a::b");
     }

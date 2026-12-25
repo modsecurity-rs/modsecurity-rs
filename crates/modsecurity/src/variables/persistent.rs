@@ -17,17 +17,19 @@ pub(super) fn select(
     values: &mut Vec<VariableValue>,
 ) -> Result<(), StorageError> {
     let record = &t.records[collection];
-    let variable = |key: &[u8], value: &[u8]| VariableValue::with_collection(collection.name().as_bytes(), key, value);
+    let variable = |name: &[u8], value: &[u8]| {
+        VariableValue::with_collection(collection.name().as_bytes(), &record.key_of(name), value)
+    };
     match selector {
-        Selector::All => record.walk(&mut |key, value| values.push(variable(key, value))),
+        Selector::All => record.walk(&mut |name, value| values.push(variable(name, value))),
         Selector::Key(name) => {
             let name = name.as_bytes();
-            values.extend(record.get(name)?.map(|value| variable(&record.key_of(name), &value)));
+            values.extend(record.get(name)?.map(|value| variable(name, &value)));
             Ok(())
         }
-        Selector::Regex(regex) => record.walk(&mut |key, value| {
-            if regex.is_match(record.name_of(key)) {
-                values.push(variable(key, value));
+        Selector::Regex(regex) => record.walk(&mut |name, value| {
+            if regex.is_match(name) {
+                values.push(variable(name, value));
             }
         }),
     }

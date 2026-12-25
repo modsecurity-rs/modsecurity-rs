@@ -34,7 +34,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **ACT-7** `m.getvar("ARGS:a.b")` is unknown: the first `.` wins over the `:` (`lua/lookup.rs`).
 - **ACT-9** The `SAFETY` comment of `new_state` does not hold: `load_file` loads unverified bytecode (`crates/modsecurity-native/src/lua.rs`).
 - **ACT-10** `ctl:ruleRemoveTargetById=1;ARGS:a;ARGS:b` drops the second target; `1;;ARGS` has the target `""`; `1;ARGZ:x` loads.
-- **ACT-11** The record key goes into the storage key unescaped (`compartment_key`, `crates/modsecurity-collections/src/lib.rs`): with `setsid:%{REQUEST_COOKIES.sid}`, the id `victim::<app>::x` writes entries that a read of the record `victim` lists. To check.
+- **ACT-11** The record key goes into the storage key unescaped (`Record::key_of`, `crates/modsecurity-collections/src/record.rs`): with `setsid:%{REQUEST_COOKIES.sid}`, the id `victim::<app>::x` writes entries that a read of the record `victim` lists. To check.
 - **PAR-2** A failed `SecRemoteRules` download is ignored unless `SecRemoteRulesFailAction Abort` (`parser/settings.rs:552-560`); the manual's default is Abort.
 - **PAR-5** An unfinished chain loads without a word and is continued by the next `SecRule`, also of the next file (`parser/driver.rs`); `SecAction "...,chain"` is accepted.
 - **PAR-6** "Rule id: N is duplicated" and "Disruptive actions can only be specified by chain starter rules" have no file and line (`parser/driver.rs:152-166`, `rules_set/phases.rs:30`).
@@ -91,7 +91,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 
 ### Collections (`crates/modsecurity-collections/src/`)
 
-- **COL-1** A plain write to an expired, unread record keeps its stale state; a lone `expirevar` brings the old value back (`backend/stored.rs`, `backend/in_memory_per_process.rs`).
+- **COL-1** A plain write to an expired, unread record keeps its stale state; a lone `expirevar` brings the old value back (`backend/sorted_file.rs`, `backend/in_memory.rs`).
 - **COL-2** A read error in a walk ends the data without an error (`backend/lmdb.rs`, `backend/redb.rs`).
 - **COL-5** Without `initcol`, `setvar:ip.x=1` is stored under the key `""` for every client (`collections.rs:24`).
 - **S4 (redb)** Every write to a redb collection waits for the disk (`backend/redb.rs`): 144 requests a second against 33,000 for LMDB.

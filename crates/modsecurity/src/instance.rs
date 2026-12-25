@@ -6,7 +6,7 @@ use std::ffi::{CStr, CString};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::collection::{Collection, StorageError};
+use crate::collection::{Storage, StorageError};
 use crate::rule_message::RuleMessage;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Persistent;
@@ -45,7 +45,7 @@ pub type ModSecLogCb = Box<dyn Fn(Option<&(dyn Any + Send)>, ServerLogEntry<'_, 
 /// the server log callback. Shared (read-only) by all transactions.
 pub struct ModSecurity {
     /// The storage of each persistent collection, by [`Persistent`].
-    pub(crate) collections: [Box<dyn Collection>; Persistent::ALL.len()],
+    pub(crate) collections: [Box<dyn Storage>; Persistent::ALL.len()],
     connector: String,
     /// The library version and platform, NUL terminated for
     /// `msc_who_am_i`.
@@ -90,7 +90,7 @@ impl Default for ModSecurity {
 /// A persistent collection, in the backend the build chose: redb, else
 /// LMDB, else the memory of the process.
 #[cfg_attr(not(any(feature = "lmdb", feature = "redb")), allow(unused_variables))] // Its name in the file.
-fn new_collection(collection: Persistent) -> Box<dyn Collection> {
+fn new_collection(collection: Persistent) -> Box<dyn Storage> {
     #[cfg(feature = "redb")]
     {
         Box::new(crate::collection::backend::redb::Redb::new(collection.name()))
@@ -101,7 +101,7 @@ fn new_collection(collection: Persistent) -> Box<dyn Collection> {
     }
     #[cfg(not(any(feature = "lmdb", feature = "redb")))]
     {
-        Box::new(crate::collection::backend::in_memory_per_process::InMemoryPerProcess::default())
+        Box::new(crate::collection::backend::in_memory::InMemory::default())
     }
 }
 
@@ -148,7 +148,7 @@ impl ModSecurity {
     }
 
     /// The storage of a persistent collection.
-    pub(crate) fn collection(&self, collection: Persistent) -> &dyn Collection {
+    pub(crate) fn collection(&self, collection: Persistent) -> &dyn Storage {
         self.collections[collection as usize].as_ref()
     }
 

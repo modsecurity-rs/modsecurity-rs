@@ -247,7 +247,7 @@ impl<'a> Transaction<'a> {
     ) -> Self {
         let timestamp = crate::utils::system::now();
         if let Some(dir) = &rules.properties.settings.data_directory {
-            crate::collection::use_data_dir(dir);
+            crate::collection::set_data_dir_once(dir);
         }
         let mut t = Transaction {
             ms,

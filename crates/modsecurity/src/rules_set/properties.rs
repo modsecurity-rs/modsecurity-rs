@@ -176,7 +176,7 @@ settings! {
     /// `SecUploadDir`.
     upload_directory: String,
     /// `SecDataDir`: the directory of the file of the persistent
-    /// collections (see `modsecurity_collections::use_data_dir`).
+    /// collections (see `modsecurity_collections::set_data_dir_once`).
     data_directory: String,
     /// `SecArgumentSeparator`.
     argument_separator: String,

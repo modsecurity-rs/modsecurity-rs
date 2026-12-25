@@ -228,6 +228,13 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-26: `modsecurity-collections`: `Collection` is `Storage`, and its
+  `set_expiry` (as `Record`'s) takes a `Duration`. `Record::walk` gives the
+  names of the values, not their keys in the storage. `use_data_dir` is
+  `set_data_dir_once`; `compartment_key` is gone (`Record::key_of`). In
+  `backend`: `in_memory::InMemory` (was `InMemoryPerProcess`), and
+  `sorted_file` with `FileStorage` and `SortedFile` (was `stored`, with
+  `Stored` and `Store`).
 - 2026-12-24: `modsecurity-collections` does not name the collections:
   `Persistent` and `Collections` are gone, and `CollectionBinding` is
   `Record`, made with `Record::new` for any storage. The list of them is

@@ -1,25 +1,18 @@
-//! The LMDB collection backend.
+//! A storage in an LMDB file shared by processes.
 //!
-//! Persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`, `RESOURCE`)
-//! stored in an LMDB file shared by every process using the library:
-//! `modsec-shared-collections` in the directory of `SecDataDir`, else in
-//! the working directory (see [`crate::use_data_dir`]).
-//! Values are stored as `CollectionData::serialize` (value + expiry); the
-//! collection logic is [`Stored`].
-//!
-//! The LMDB calls go through `modsecurity_native::lmdb`; the environment
-//! and its database live for the whole process.
+//! The file is `modsec-shared-collections` in the directory of
+//! [`crate::set_data_dir_once`]. It is opened on first use and kept for the
+//! whole process.
 //!
 //! # The file is good for one boot of the system
 //!
 //! A commit that waits for the disk takes milliseconds, in the thread
-//! that serves the request: a rule that counts requests per client
-//! (`setvar:ip.hits=+1`) would hold a server to a few hundred requests a
-//! second. So the file is opened without that wait ([`Flush`]) where the
-//! system says which boot this is (Linux). What is written is then in
-//! the system's cache: a process that dies loses nothing, and only a
-//! system that dies (power, a kernel crash) can leave a file that LMDB
-//! cannot use. LMDB cannot tell such a file from a good one, so the file
+//! that serves the request: a server that counts requests per client would
+//! be held to a few hundred requests a second. So the file is opened
+//! without that wait ([`Flush`]) where the system says which boot this is
+//! (Linux). What is written is then in the system's cache: a process that
+//! dies loses nothing, and only a system that dies (power, a kernel crash)
+//! can leave a file that LMDB cannot use. LMDB cannot tell such a file from a good one, so the file
 //! is not trusted across boots: next to it, `modsec-shared-collections-boot`
 //! names the boot it was written in, and the first process to open the
 //! file in another boot deletes it and starts an empty one ([`for_boot`]).
@@ -38,17 +31,17 @@ use modsecurity_native::lmdb::{
 };
 
 use crate::StorageError;
-use crate::backend::stored::{Store, Stored, Sweeps, key_after};
+use crate::backend::sorted_file::{FileStorage, SortedFile, Sweeps, key_after};
 
-/// The name of the shared collections file.
+/// The name of the file.
 const FILE_NAME: &str = "modsec-shared-collections";
 
-/// A collection stored in the shared LMDB database.
-pub type Lmdb = Stored<LmdbStore>;
+/// A storage in the LMDB file of the process.
+pub type Lmdb = FileStorage<LmdbFile>;
 
-/// The shared LMDB database, as a [`Store`].
+/// The LMDB file of the process.
 #[derive(Default)]
-pub struct LmdbStore;
+pub struct LmdbFile;
 
 /// Where the file is, decided when it is first opened.
 static PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -176,7 +169,7 @@ fn delete_pairs(mut txn: Txn<'_>, pairs: &[(Vec<u8>, Vec<u8>)]) -> Result<usize,
 /// Where the sweep of this process is.
 static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
-impl Store for LmdbStore {
+impl SortedFile for LmdbFile {
     fn get<T>(&self, key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StorageError> {
         let txn = txn_begin(true)?;
         found(txn.get(key).map(read))
@@ -190,22 +183,22 @@ impl Store for LmdbStore {
             // Deletes the pair just read.
             txn.del(key, previous).map_err(failed("del"))?;
         }
-        let record = build(previous.as_deref());
-        txn.put(key, &record).map_err(|code| match code {
+        let data = build(previous.as_deref());
+        txn.put(key, &data).map_err(|code| match code {
             // The file is opened `MDB_DUPSORT`, as libmodsecurity opens it,
-            // which limits a record to the size of a key.
+            // which limits the data to the size of a key.
             MDB_BAD_VALSIZE => StorageError::new(
                 "put",
                 format!(
                     "a record of {} bytes for a key of {}: longer than the {} bytes LMDB takes",
-                    record.len(),
+                    data.len(),
                     key.len(),
                     environment().map_or(0, Environment::max_key_size)
                 ),
             ),
             code => failed("put")(code),
         })?;
-        // A new record is not added to a map that would be left without
+        // A new entry is not added to a map that would be left without
         // its reserve: the sweep needs it to delete the expired ones.
         if previous.is_none() && !txn.leaves_room().map_err(failed("put"))? {
             return Err(failed("put")(MDB_MAP_FULL));
@@ -279,7 +272,7 @@ impl Store for LmdbStore {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::Collection;
+    use crate::Storage;
 
     /// The file is kept while the boot is the one it was written in, and
     /// deleted, with LMDB's lock file, in another boot or when nothing
@@ -329,7 +322,7 @@ pub(crate) mod tests {
         assert_eq!(boot_id().unwrap(), id);
     }
 
-    pub(in crate::backend) fn provider_in_temp_dir() {
+    pub(crate) fn provider_in_temp_dir() {
         let dir = std::env::temp_dir().join(format!("msrs-lmdb-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = std::ffi::CString::new(dir.join("modsec-shared-collections").to_str().unwrap()).unwrap();
@@ -339,7 +332,7 @@ pub(crate) mod tests {
     }
 
     /// Opens the environment of this process at `path` (if none is open).
-    pub(in crate::backend) fn open_at(path: &str) {
+    pub(crate) fn open_at(path: &str) {
         assert!(Environment::shared(|| Ok((std::ffi::CString::new(path).unwrap(), Flush::LeftToTheSystem))).is_ok());
     }
 
@@ -357,13 +350,13 @@ pub(crate) mod tests {
     #[test]
     fn delete_among() {
         provider_in_temp_dir();
-        crate::backend::stored::tests::check_delete_among(&LmdbStore, &format!("da{}-", std::process::id()));
+        crate::backend::sorted_file::tests::check_delete_among(&LmdbFile, &format!("da{}-", std::process::id()));
     }
 
     #[test]
     fn delete_where() {
         provider_in_temp_dir();
-        crate::backend::stored::tests::check_delete_where(&LmdbStore, &format!("dw{}-", std::process::id()));
+        crate::backend::sorted_file::tests::check_delete_where(&LmdbFile, &format!("dw{}-", std::process::id()));
     }
 
     /// LMDB takes no value longer than 511 bytes in this file; the key is left
@@ -371,7 +364,7 @@ pub(crate) mod tests {
     #[test]
     fn a_record_that_is_too_long_is_refused() {
         provider_in_temp_dir();
-        let c = Lmdb::new("IP");
+        let c = Lmdb::new("visitors");
         let key = format!("long{}::a", std::process::id()).into_bytes();
         c.set(&key, b"3", None).unwrap();
         let error = c.set(&key, &[b'x'; 600], None).unwrap_err();
@@ -379,7 +372,7 @@ pub(crate) mod tests {
         let record = 600 + br#"{"__value_":""}"#.len();
         let expected = format!(
             "a record of {record} bytes for a key of {}: longer than the 511 bytes LMDB takes",
-            "IP::".len() + key.len()
+            "visitors::".len() + key.len()
         );
         assert_eq!(error.cause, expected);
         assert_eq!(c.get(&key).unwrap(), Some(b"3".to_vec()));

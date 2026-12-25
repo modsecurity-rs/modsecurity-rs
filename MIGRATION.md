@@ -1004,7 +1004,7 @@ code keeps it.
   the compartment it asks for. Names ignore case in every backend (see
   "Persistent collections: names ignore case, records do not, in every
   backend"). Regression test:
-  `backend::contract` in `modsecurity-collections`, the same assertions
+  `tests::contract` in `modsecurity-collections`, the same assertions
   for both backends.
 - **Persistent collections: names ignore case, records do not, in every
   backend.** *C++:* the in-memory backend compared whole keys ignoring
@@ -1031,7 +1031,7 @@ code keeps it.
   the file does not find what this library stores, nor this library what
   it stores. *Why:* approved by the owner. Regression tests:
   `engine_tests::variables::persistent::collections_do_not_share_records`,
-  `backend::contract` (modsecurity-collections).
+  `tests::contract` (modsecurity-collections).
 - **An exclusion from a persistent collection takes effect.** *C++:* an
   exclusion such as `IP:/^score/|!IP:score_x` or `IP|!IP:a` was compared
   with the stored key (`<record>::<SecWebAppId>::a`), which no excluded
@@ -1098,8 +1098,8 @@ code keeps it.
   (the failure is). *Why:* counters in persistent collections exist to
   count across requests. Regression tests:
   `engine_tests::actions::set_var::concurrent_additions_to_a_persistent_collection_are_all_counted`,
-  `backend::contract::lmdb_processes_share`,
-  `backend::contract::redb_processes_share`.
+  `tests::contract::lmdb_processes_share`,
+  `tests::contract::redb_processes_share`.
 - **`initcol`, `setsid`, `setuid` and `setrsc` run before the `setvar`s
   of their rule, on every match of it.** *C++:* the `setvar`s of a rule
   run on every match of its operator and its other actions once the
@@ -1230,9 +1230,9 @@ code keeps it.
   nginx with LMDB, a counter for each of 31,000 new clients a second and
   no `expirevar`: the file stays at 23 MB with a timeout of 3 seconds,
   and reaches 173 MB in 45 seconds without one. Regression tests:
-  `backend::collection_data::tests::a_record_times_out_after_its_last_write`,
-  `backend::contract` (each backend),
-  `collections::tests::writes_are_made_with_the_timeout_of_the_transaction`
+  `backend::entry::tests::an_entry_times_out_after_its_last_write`,
+  `tests::contract` (each backend),
+  `record::tests::writes_are_made_with_the_timeout_of_the_record`
   (modsecurity-collections), `parser::tests::collection_timeout`,
   `rules_set::properties::tests::merge_keeps_values_set_in_to`.
 
