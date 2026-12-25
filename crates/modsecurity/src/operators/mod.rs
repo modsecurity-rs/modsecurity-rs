@@ -85,26 +85,8 @@ impl Operator {
     pub fn evaluate(&self, cx: &mut MatchContext<'_, '_, '_>, input: &[u8]) -> bool {
         match self {
             Operator::Matcher(op) => op.evaluate(cx, input),
-            _ => self.evaluate_in_engine(cx.t, input),
-        }
-    }
-
-    /// [`Operator::evaluate`] for the operators of the engine. Not
-    /// inlined: the rule loop, where `evaluate` is, then compiles as it
-    /// does for the matchers alone (with these inlined, every request of
-    /// the CRS ran about 0.6% more instructions).
-    #[inline(never)]
-    fn evaluate_in_engine(&self, t: &mut Transaction<'_>, input: &[u8]) -> bool {
-        match self {
-            Operator::Matcher(_) => unreachable!("a matcher is evaluated by `evaluate`"),
-            Operator::InspectFile(op) => op.evaluate(t, input),
-            Operator::VerifyChallenge => match crate::challenge::verify_for(t, input) {
-                Ok(_) => true,
-                Err(rejected) => {
-                    crate::debug_log!(t, 4, "VerifyChallenge: {}", rejected.reason());
-                    false
-                }
-            },
+            Operator::InspectFile(op) => op.evaluate(cx.t, input),
+            Operator::VerifyChallenge => verify_challenge(cx.t, input),
         }
     }
 
@@ -135,6 +117,24 @@ impl Operator {
             // The parameter of an operator of the engine is the rule's own
             // text.
             _ => usual_match_message(self.name(), param, false, key, value),
+        }
+    }
+}
+
+/// `@verifyChallenge`: whether `token` is one the client of the transaction
+/// solved.
+///
+/// Not inlined, as `InspectFile::evaluate` is not: the rule loop, where
+/// `Operator::evaluate` is, then compiles as it does for the matchers alone
+/// (with these inlined, every request of the CRS ran about 0.6% more
+/// instructions).
+#[inline(never)]
+fn verify_challenge(t: &mut Transaction<'_>, token: &[u8]) -> bool {
+    match crate::challenge::verify_for(t, token) {
+        Ok(_) => true,
+        Err(rejected) => {
+            crate::debug_log!(t, 4, "VerifyChallenge: {}", rejected.reason());
+            false
         }
     }
 }

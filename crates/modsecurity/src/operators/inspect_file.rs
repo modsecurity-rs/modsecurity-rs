@@ -54,6 +54,7 @@ impl InspectFile {
 
     /// Whether the script or program reports a match for `input` (a file
     /// name).
+    #[inline(never)] // See `verify_challenge`.
     pub fn evaluate(&self, t: &mut Transaction<'_>, input: &[u8]) -> bool {
         match &self.check {
             // An empty value is no argument for `main`.

@@ -133,7 +133,6 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **RS-7** Removal names a chain by its first rule, updates by each rule's own id and tags, so tag-based target updates never reach a chained CRS rule (`crates/modsecurity/src/rule_set/plan.rs`).
 - **RS-8** Tags: the directives compare them as written, `ctl` expanded; `msg_is` reads a `msg` that `SecRuleUpdateActionById` replaced.
 - **R2 (OpenAPI)** The crate's supported API (several items used by its tests only); version 3.2 loads; the violation names `percent_encoding` and `expected:(integer, null)` that rules match.
-- **R2 (Lua `modsec`)** The registry table published as the global `modsec` (`crates/modsecurity/src/lua/script.rs:155-157`).
 - **R2 (features)** The connector's `sanity-checks` and `ddebug` features: no test builds them (`connectors/nginx/Cargo.toml`).
 - **R2 (removeWhitespace)** `t:removeWhitespace` deletes every 0xC2 byte (`crates/modsecurity-transformations/src/remove_whitespace.rs`).
 - **INJ-7** The detections narrowed when the libinjection crate was written (listed in `MIGRATION.md`): not approved.
@@ -165,7 +164,7 @@ From reading; check against the code before changing.
 - **C10** libxml2 structs transcribed by hand (`crates/modsecurity-native/src/libxml2/ffi.rs`); CI does not pin the libxml2 version.
 - **K6** `SchemaError::Load` comes out as `Parse`; libxml2 linked twice; public items unused outside.
 - **K7** `allow(dead_code)` on the record codec; the boot marker's failure names the data file.
-- **K8 / S2 (second pass)** A hand-written UTF-8 check; `Operator::Matcher` is `unreachable!` in `Operator::evaluate_in_engine` (`crates/modsecurity/src/operators/mod.rs`); C-shaped number checks.
+- **K8 / S2 (second pass)** A hand-written UTF-8 check; C-shaped number checks.
 - **K8 (second pass)** `Context` mixes settings with what a match records.
 
 ### Performance
