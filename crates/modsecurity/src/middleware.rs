@@ -60,7 +60,7 @@ use tower_service::Service;
 
 use crate::inspection::{Blocked, Inspection, RequestBody, ResponseBody as InspectedResponseBody};
 use crate::instance::ModSecurity;
-use crate::rules_set::Rules;
+use crate::rule_set::Rules;
 
 /// The response body: the middleware's own responses, or the inner
 /// service's body.

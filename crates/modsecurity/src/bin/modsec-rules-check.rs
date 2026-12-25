@@ -9,7 +9,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 
 use modsecurity::RulesBuilder;
-use modsecurity::internal::take_parser_error;
+use modsecurity::internal::take_errors;
 
 fn print_help(name: &str) {
     println!("Use: {} [<filename>|SecLangCommand]", name);
@@ -48,7 +48,7 @@ fn main() {
                 // As the original tool reports a failure.
                 println!("Loaded -1 rules.");
                 // The errors are reported (and forgotten) per argument.
-                eprintln!("    {}", take_parser_error(&mut rules));
+                eprintln!("    {}", take_errors(&mut rules));
                 failed = true;
             }
         }

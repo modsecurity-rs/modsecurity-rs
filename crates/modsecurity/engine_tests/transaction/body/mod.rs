@@ -9,7 +9,7 @@ mod xml;
 mod xml_disabled;
 
 use crate::instance::ModSecurity;
-use crate::rules_set::Rules;
+use crate::rule_set::Rules;
 use crate::transaction::{BodyProcessor, Transaction};
 
 /// Runs a request with `headers` and `body` up to (and including) the

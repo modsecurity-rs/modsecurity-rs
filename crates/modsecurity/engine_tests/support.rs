@@ -2,8 +2,8 @@
 //! memory, rule sets that write to one, and variables built in code.
 
 use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
-use crate::rule::{Rule, RuleActions, RuleKind};
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule::{Rule, RuleKind, WrittenActions};
+use crate::rule_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 use crate::variables::variable::Variable;
 use crate::variables::{Selector, VariableName, new_variable};
@@ -80,7 +80,7 @@ pub fn server_log(ms: &mut ModSecurity, format: ServerLogFormat) -> Arc<Mutex<Ve
 
 /// A rule with nothing in it, for what is evaluated in a rule.
 pub fn rule() -> Rule {
-    Rule::new(RuleActions::default(), "test.conf", 1, RuleKind::SecAction)
+    Rule::new(WrittenActions::default(), "test.conf", 1, RuleKind::SecAction)
 }
 
 /// The status a `GET` of `uri` is answered with under `rules`, once the

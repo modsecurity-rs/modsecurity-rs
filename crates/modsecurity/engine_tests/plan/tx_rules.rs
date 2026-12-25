@@ -3,7 +3,7 @@
 
 use super::scenarios::{Call, Scenario, see};
 use crate::instance::ModSecurity;
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 fn load(conf: &str) -> Rules {

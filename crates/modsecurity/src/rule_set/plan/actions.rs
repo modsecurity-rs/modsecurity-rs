@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::actions::{RuleAction, sanitize::Sanitize};
 use crate::rule::{Rule, Stage, stage};
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 
 /// The actions of a rule in its rule set (`crate::eval` runs them).
 #[derive(Debug)]
@@ -86,7 +86,7 @@ impl MatchActions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules_set::plan::Step;
+    use crate::rule_set::plan::Step;
     use modsecurity_seclang::values::Phase;
 
     /// The names of the three lists, for the first rule of `phase`.

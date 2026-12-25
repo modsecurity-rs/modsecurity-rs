@@ -63,7 +63,7 @@ fn lossy(bytes: &[u8]) -> Cow<'_, str> {
 impl<'a> Transaction<'a> {
     /// The document of the rules, when they have one.
     fn openapi_spec(&self) -> Option<&'a CompiledSpec> {
-        let rules: &'a crate::rules_set::Rules = self.rules;
+        let rules: &'a crate::rule_set::Rules = self.rules;
         rules.properties.settings.openapi_spec.as_deref().map(|spec| &spec.compiled)
     }
 

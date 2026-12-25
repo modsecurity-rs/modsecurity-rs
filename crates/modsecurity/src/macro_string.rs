@@ -18,11 +18,11 @@ enum Element {
 /// The pieces in order. Two texts are never neighbours, so a string
 /// without a macro is no piece, or one text.
 #[derive(Debug, Default)]
-pub struct RunTimeString {
+pub struct MacroString {
     elements: Vec<Element>,
 }
 
-impl RunTimeString {
+impl MacroString {
     /// A string made of a single literal.
     pub fn from_text(text: &str) -> Self {
         let mut r = Self::default();

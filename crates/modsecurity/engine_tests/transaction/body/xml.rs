@@ -6,15 +6,15 @@ use crate::engine_tests::support::{log, rules as new_rules};
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
 use crate::operators::operator::Operator;
-use crate::rule::{Rule, RuleActions, RuleKind};
-use crate::rules_set::properties::XmlIntoArgs;
+use crate::rule::{Rule, RuleKind, WrittenActions};
+use crate::rule_set::properties::XmlIntoArgs;
 use crate::transaction::{BodyProcessor, Transaction};
 use crate::variables::Selector;
 use crate::variables::VariableValue;
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/");
 
-fn xml<'a>(ms: &'a ModSecurity, rules: &'a crate::rules_set::Rules, body: &[u8]) -> Transaction<'a> {
+fn xml<'a>(ms: &'a ModSecurity, rules: &'a crate::rule_set::Rules, body: &[u8]) -> Transaction<'a> {
     run(ms, rules, &[(b"Content-Type", b"text/xml")], body, Some(BodyProcessor::Xml))
 }
 
@@ -23,7 +23,7 @@ fn xpath(t: &Transaction<'_>, expr: &str, ns: Option<(&str, &str)>) -> Vec<Strin
     if let Some((scope, href)) = ns {
         actions.push(RuleAction::XmlNs { prefix: scope.to_string(), uri: href.to_string() });
     }
-    let rule = Rule::new(RuleActions { actions, ..Default::default() }, "test.conf", 1, RuleKind::SecAction);
+    let rule = Rule::new(WrittenActions { actions, ..Default::default() }, "test.conf", 1, RuleKind::SecAction);
     let v = variable("XML", Selector::Key(expr.to_string()));
     let mut l: Vec<VariableValue> = Vec::new();
     v.evaluate(t, &rule, &mut l);

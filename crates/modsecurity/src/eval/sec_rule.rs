@@ -8,7 +8,7 @@ use crate::DebugSink;
 use crate::actions::transformation::Transformation;
 use crate::rule::SecRule;
 use crate::rule_message::Matched;
-use crate::rules_set::plan::Link;
+use crate::rule_set::plan::Link;
 use crate::variables::VariableValue;
 use crate::variables::variable::Target;
 use modsecurity_codec::classes::Classes;

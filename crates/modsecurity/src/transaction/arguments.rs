@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use super::Transaction;
-use crate::rules_set::Rules;
+use crate::rule_set::Rules;
 use crate::variables::VariableOrigin;
 use modsecurity_codec::split::split_at_first;
 use modsecurity_codec::url::decode_form;

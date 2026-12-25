@@ -5,7 +5,7 @@
 #[test]
 fn matched_var_has_the_origin_of_its_value() {
     use crate::instance::ModSecurity;
-    use crate::rules_set::RulesBuilder;
+    use crate::rule_set::RulesBuilder;
     use crate::transaction::Transaction;
     let ms = ModSecurity::new();
     let mut rules = RulesBuilder::new();

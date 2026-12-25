@@ -133,7 +133,7 @@ code keeps it.
   `OWASP_CRS/4.8.0`. *Why:* the kept quote was an accident of where the
   scanner cut the token, and the web application id names the persistent
   collections. Regression test:
-  `parser::tests::values_without_what_surrounds_them`.
+  `loader::tests::values_without_what_surrounds_them`.
 - **White space around a directive's value is not part of it.** *C++:*
   SecMarker, the number directives, the plain paths of
   SecAuditLog/SecAuditLog2/SecDebugLog and the free text of
@@ -151,7 +151,7 @@ code keeps it.
   turns `SecArgumentSeparator & ` into the ignored free-text form. *Why:*
   the kept white space was an accident of the scanner's token boundaries
   and changed what a marker, tag or path names. Regression tests:
-  `parser::tests::values_without_what_surrounds_them`,
+  `loader::tests::values_without_what_surrounds_them`,
   `crates/modsecurity-seclang/tests/values.rs`.
 - **A path may have an `@`** (2026-12-24). *C++:* `Include
   /etc/waf@2/a.conf` was a syntax error, as for every directive with a
@@ -170,13 +170,13 @@ code keeps it.
   quotes, is still text: `"@streq 22\r\n2"` keeps it, and the regression
   test request-body-parser-multipart-crlf.json relies on that. *Why:* a
   configuration edited on Windows must build what it builds with LF line
-  ends. Regression test: `parser::tests::crlf_line_ends`.
+  ends. Regression test: `loader::tests::crlf_line_ends`.
 - **The `SecRequestBodyNoFilesLimit` error names the directive.** *C++:*
   a value that does not parse gave "Failed to parse
   SecRequestsBodyNoFilesLimit: ..." (an extra `s`). *Here:* "Failed to
   parse SecRequestBodyNoFilesLimit: ...". *Why:* the message names a
   directive that does not exist. Regression test:
-  `parser::tests::setting_helpers`.
+  `loader::tests::setting_helpers`.
 - **The column of a configuration error counts bytes** (2026-12-15).
   *Before:* the column in "Rules error. File: F. Line: L. Column: C."
   was counted in the text the grammar reads, where each byte of the file
@@ -187,7 +187,7 @@ code keeps it.
   from 1. Lines are unchanged, and so is every column on an ASCII line.
   *Why:* the syntax tree's offsets are offsets in the file now, so that
   no reader can count them in the wrong text. Regression test:
-  `parser::tests::the_column_of_an_error_counts_bytes`.
+  `loader::tests::the_column_of_an_error_counts_bytes`.
 - **A syntax error quotes the configuration's text** (2026-12-15).
   *Before:* the text after "Invalid input:" in a syntax error had one
   character per byte of the file: `é` written in UTF-8 showed as `Ã©`,
@@ -196,7 +196,7 @@ code keeps it.
   message about the configuration (an unknown directive, an invalid
   value, an unknown operator). *Why:* the message is meant to show the
   configuration as it is written. Regression test:
-  `parser::tests::a_syntax_error_quotes_the_text_of_the_file`.
+  `loader::tests::a_syntax_error_quotes_the_text_of_the_file`.
 - **`Include` of a file whose name a shell would split or refuse loads
   the file.** *C++, and here until 2026-12-13:* the name is looked for as
   a file, then expanded with `wordexp(3)`, and each word that opens is
@@ -209,7 +209,7 @@ code keeps it.
   expansion that names no file is the "Not able to open file" error.
   *Why:* a rule file that silently does not load is protection that
   silently is not there. Regression test:
-  `parser::tests::include_of_a_name_with_a_space_or_a_parenthesis`.
+  `loader::tests::include_of_a_name_with_a_space_or_a_parenthesis`.
 - **A rules file that includes itself is an error of the load**
   (2026-12-14). *C++ and before:* `Include /etc/modsecurity/*.conf`
   written in `/etc/modsecurity/main.conf`, or two files that include
@@ -218,14 +218,14 @@ code keeps it.
   *Now:* the load fails with "Rules error. File: ... Line: ... <file>:
   the file includes itself". A file included twice, one after the
   other, is loaded twice as before. Regression test:
-  `parser::tests::include_of_a_file_that_includes_itself`.
+  `loader::tests::include_of_a_file_that_includes_itself`.
 - **A rules file is whatever can be read** (2026-12-17). *C++ and before:*
   the file given to the engine (`modsecurity_rules_file`) had to be a
   regular file, an `Include`d one did not. *Now:* both are read the same
   way, so a pipe or `/dev/null` is a file of rules; and a file at a path
   that is not UTF-8 (the Rust API) that includes itself is found to do so.
   Regression test:
-  `rules_set::tests::a_rules_file_that_is_not_a_regular_file`.
+  `rule_set::tests::a_rules_file_that_is_not_a_regular_file`.
 - **SecDefaultAction of merged configurations.** *C++:* merging appends
   the parent's default actions to the child's for each phase, so a child
   with `phase:2,deny` merged with a parent `phase:2,pass` runs both, and
@@ -251,7 +251,7 @@ code keeps it.
   other is ignored. All 6,522 entries of the shipped `unicode.mapping`
   are of that form. Regression tests: `unicode_map::tests::entries` and
   `pages` (modsecurity-transformations),
-  `rules_set::properties::tests::unicode_map_file`.
+  `rule_set::properties::tests::unicode_map_file`.
 - **A target key that is not UTF-8 is a load error** (2026-12-17). *C++
   and before:* in a rules file that is not UTF-8 (`ARGS:caf\xe9` in
   Latin-1), each byte of the key or the regular expression of a target
@@ -261,7 +261,7 @@ code keeps it.
   the same in `!ARGS:...`, `ARGS:/regex/` and a macro (`%{ARGS.key}`).
   *Why:* the owner chose an error over a rule that silently never
   matches; keys are text all through the engine. Regression test:
-  `parser::tests::a_target_key_that_is_not_utf8_is_refused`.
+  `loader::tests::a_target_key_that_is_not_utf8_is_refused`.
 - **The spaces before the code page of `SecUnicodeMapFile` are not
   part of the file name** (2026-12-17). *C++ and before:* the value was
   split at each space and the file name put back together without the
@@ -270,7 +270,7 @@ code keeps it.
   is the last word, and the spaces before it end the file name. A space
   inside the file name is kept. *Why:* the grammar takes any number of
   spaces there. Regression test:
-  `parser::settings::unicode_map_tests::code_page`.
+  `loader::settings::tests::code_page`.
 - **A `SecUnicodeMapFile` that fails to load sets nothing**: the load
   reports its error as before. Before, and in C++, the rule set was left
   with the code page and a map of the four full stops only, which a
@@ -315,8 +315,8 @@ code keeps it.
   configuration error. *Why:* approved by the owner; an id is an integer,
   and a typo in one is better reported than guessed. No test of the
   original ModSecurity depends on it. Regression tests:
-  `modsecurity_seclang::values::tests::an_id`, `parser::tests::numbers_beyond_the_int_range`,
-  `parser::settings::unicode_map_tests::code_page`.
+  `modsecurity_seclang::values::tests::an_id`, `loader::tests::numbers_beyond_the_int_range`,
+  `loader::settings::tests::code_page`.
 - **An unknown phase is a configuration error.** *C++:* `phase:` takes a
   number or one of `request`, `response`, `logging`; any other word
   (`phase:reqeust`) is accepted without a message, and the rule is then
@@ -334,7 +334,7 @@ code keeps it.
   it is refused: `skip:18446744073709551617` "is not a number"). *Here:* decimal
   digits only, and the value has to fit its type: `status` up to 65535,
   `severity`, `accuracy` and `maturity` up to 255. Regression tests:
-  `modsecurity_seclang::action::tests::values_an_action_takes` and `parser::tests::numbers_beyond_the_int_range`.
+  `modsecurity_seclang::action::tests::values_an_action_takes` and `loader::tests::numbers_beyond_the_int_range`.
 - **`ctl:ruleRemoveById` and `ctl:ruleRemoveTargetById` take ids as
   rules have them.** *C++:* these two actions keep 32 bit ids, read as
   far as the digits go: `ctl:ruleRemoveById=12abc` is rule 12, and a
@@ -342,7 +342,7 @@ code keeps it.
   by a `ctl:` action. *Here:* an id is a decimal integer as in the `id`
   action, and the list of `ctl:ruleRemoveById` is read by the code that
   reads `SecRuleRemoveById`'s. Regression tests:
-  `modsecurity_seclang::values::tests::lists_of_ids`, `parser::tests::numbers_beyond_the_int_range`.
+  `modsecurity_seclang::values::tests::lists_of_ids`, `loader::tests::numbers_beyond_the_int_range`.
 - **`SecRuleRemoveById` reads ids and ranges as numbers.** *C++:*
   - the bounds of a range are compared as text, so `SecRuleRemoveById
     5-10` is refused ("Invalid range") and `10-5` is accepted (and
@@ -355,7 +355,7 @@ code keeps it.
   needs `first <= last`; a rule is removed by its own id only. A list
   with an invalid item is refused as a whole. The tests of the original
   ModSecurity pass. Regression tests:
-  `rules_set::exceptions::tests::removed_ids`,
+  `rule_set::exceptions::tests::removed_ids`,
   `modsecurity_seclang::values::tests::lists_of_ids`.
 - **More numbers of a configuration read as digits.** *C++* reads these
   with C functions that stop at the first character that is not a digit
@@ -377,7 +377,7 @@ code keeps it.
     this engine until now) or into -1. The modes (`SecUploadFileMode`,
     `SecAuditLogFileMode`, `SecAuditLogDirMode`) are read by one function
     too: octal digits.
-  Regression tests: `parser::tests::file_modes`, the tests of
+  Regression tests: `loader::tests::file_modes`, the tests of
   `validate_byte_range`.
 - **`@eq` compares 64 bit integers.** *C++:* `@eq` reads both sides
   with `std::stoi` (the other comparisons, `@gt`, `@ge`, `@lt`, `@le`,
@@ -1233,8 +1233,8 @@ code keeps it.
   `backend::entry::tests::an_entry_times_out_after_its_last_write`,
   `tests::contract` (each backend),
   `record::tests::writes_are_made_with_the_timeout_of_the_record`
-  (modsecurity-collections), `parser::tests::collection_timeout`,
-  `rules_set::properties::tests::merge_keeps_values_set_in_to`.
+  (modsecurity-collections), `loader::tests::collection_timeout`,
+  `rule_set::properties::tests::merge_keeps_values_set_in_to`.
 
 ### Request and response bodies
 
@@ -1615,7 +1615,7 @@ code keeps it.
   which its added targets are inspected, depends on how many times the
   configuration was merged. *Here:* always the order in which they are
   written. Regression test:
-  `rules_set::exceptions::tests::updates_are_in_the_order_of_the_configuration`.
+  `rule_set::exceptions::tests::updates_are_in_the_order_of_the_configuration`.
 - **`SecRuleUpdateActionById` with an action that is not disruptive
   keeps the rule's disruptive action.** *C++:* any action the directive
   adds to a rule switches off the rule's own disruptive action (and its
@@ -1652,7 +1652,7 @@ code keeps it.
   with have no macros. `ctl:ruleRemoveByTag` and
   `ctl:ruleRemoveTargetByTag`, which act during a transaction, still
   expand them. Regression test:
-  `rules_set::plan::tests::tags_and_messages_are_matched_as_written`.
+  `rule_set::plan::tests::tags_and_messages_are_matched_as_written`.
 - **Target removal by name ignores case.** *C++:* `SecRule
   ARGS|!ARGS:password` ignores case, but `SecRuleUpdateTargetBy*
   "!ARGS:password"` and `ctl:ruleRemoveTargetById/ByTag=...;ARGS:password`
@@ -2114,7 +2114,7 @@ code keeps it.
   - A transformation among the actions of a rule built in code:
     "General failure". *Here:* it is one of the rule's transformations.
   Regression test:
-  `parser::tests::rule_properties_outside_of_a_rule`.
+  `loader::tests::rule_properties_outside_of_a_rule`.
 - **A panic does not take the process down.** *C++:* an exception escaping
   the C API is undefined; in the Rust port a panic unwinding out of an
   `extern "C"` function aborted the nginx worker or the C caller's
@@ -2144,13 +2144,13 @@ code keeps it.
   *Why:* the engine had two lists of the phases, the parser's six and
   its own seven, and a function between them, for a phase without
   rules. Nothing else changes: which rules run, when, and what is
-  logged. Regression test: `rules_set::tests::a_marker_is_in_every_phase`.
+  logged. Regression test: `rule_set::tests::a_marker_is_in_every_phase`.
 - **`msc_rules_dump` names a `SecMarker` by its name**
   (`Rule ID: SecMarker END_HOST_CHECK`); C++ prints the file and line of
   the directive, as it does for a `SecAction`. *Why:* a marker is its
   name: the engine keeps nothing else of it, and the name is what a
   `skipAfter` looks for. Regression test:
-  `parser::tests::values_without_what_surrounds_them`.
+  `loader::tests::values_without_what_surrounds_them`.
 - **Ports and status codes from a C caller.** The C API takes them as
   `int`. A value that is not a port (negative, above 65535) is recorded
   as port 0, and one that is not a status code as status 0; C++ keeps
@@ -2231,8 +2231,8 @@ Directives, variables, operators and transformations that the C++ library does n
   `docs/audit-log-encryption.md`. Regression tests:
   `engine_tests::audit_log::encryption`, `audit_log::encryption::tests`,
   `tests/audit_log_decrypt.rs`,
-  `parser::tests::audit_log_encryption_without_the_feature`,
-  `parser::tests::an_unknown_cipher_is_an_invalid_value`.
+  `loader::tests::audit_log_encryption_without_the_feature`,
+  `loader::tests::an_unknown_cipher_is_an_invalid_value`.
 - **Scores can be removed: `SecRemoveScoreById`, `SecRemoveScoreByTag`,
   `ctl:removeScoreById`** (new, not in C++; as in the ModSecurity fork
   `secunity/ModSecurity`, branch `FlowSec/master`, whose regression tests
@@ -2269,7 +2269,7 @@ Directives, variables, operators and transformations that the C++ library does n
   `openapi` feature (on by default) the directive is refused. See
   `docs/openapi.md`. Regression tests: `engine_tests::openapi`,
   `regression/config-openapi.json`,
-  `parser::tests::openapi_spec_without_the_feature`.
+  `loader::tests::openapi_spec_without_the_feature`.
 - **`@geoLookup` also reads a database of autonomous systems:
   `SecAsnLookupDb <file>`** (new, not in C++). The directive opens a
   MaxMind database of autonomous systems (GeoLite2-ASN, GeoIP2-ISP, or one
@@ -2284,7 +2284,7 @@ Directives, variables, operators and transformations that the C++ library does n
   `maxmind` feature the directive is refused. *Why:* the autonomous system
   tells a datacenter or a hosting provider from a home or mobile network,
   which bot defense needs; the GeoIP databases do not have it. Regression
-  tests: `parser::settings::asn_lookup_db_tests`,
+  tests: `loader::settings::tests`,
   `geo_lookup::tests::the_asn_database` (modsecurity-operators), with
   MaxMind's test database `test/test-cases/data/GeoLite2-ASN-Test.mmdb`
   (Apache-2.0 or MIT, from github.com/maxmind/MaxMind-DB).

@@ -3,7 +3,7 @@
 use crate::challenge::*;
 use crate::engine_tests::support::challenge::*;
 use crate::instance::ModSecurity;
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule_set::{Rules, RulesBuilder};
 
 /// The rules of a challenge: a request without a solved token is denied,
 /// with a new token in `TX:challenge`. (`!@verifyChallenge` on the cookie

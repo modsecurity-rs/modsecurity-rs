@@ -2,8 +2,8 @@
 
 use crate::engine_tests::support;
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
-use crate::run_time_string::*;
+use crate::macro_string::*;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 use crate::variables::Selector;
 use crate::variables::variable::Variable;
@@ -16,7 +16,7 @@ fn variable(name: &str, key: &str) -> Variable {
 
 #[test]
 fn literal_fragments_preserve_bytes_and_can_be_borrowed() {
-    let mut string = RunTimeString::default();
+    let mut string = MacroString::default();
     assert_eq!(*string.text(), *b"");
     string.append_bytes(b"a");
     string.append_bytes(b"\0\xff");
@@ -39,7 +39,7 @@ fn interpolation_keeps_first_value_missing_values_and_literal_order() {
     transaction.vars.args.add(b"key", b"first", 0);
     transaction.vars.args.add(b"key", b"second", 0);
 
-    let mut string = RunTimeString::from_text("[");
+    let mut string = MacroString::from_text("[");
     string.append_var(variable("ARGS", "key"));
     string.append_var(variable("ARGS", "missing"));
     string.append_bytes(b"]");
@@ -48,7 +48,7 @@ fn interpolation_keeps_first_value_missing_values_and_literal_order() {
     assert_eq!(*string.text(), *b"[]\xff");
     assert_eq!(*string.expand_in_rule(&transaction, &support::rule()), *b"[second]\xff");
 
-    let mut only_variable = RunTimeString::default();
+    let mut only_variable = MacroString::default();
     only_variable.append_var(variable("ARGS", "missing"));
     assert!(only_variable.contains_macro());
     assert_eq!(*only_variable.text(), *b"");
@@ -71,7 +71,7 @@ fn rule_macros_receive_every_kind_of_rule() {
         .unwrap();
     let rules = rules.build();
     let transaction = Transaction::new(&ms, &rules, None);
-    let mut string = RunTimeString::default();
+    let mut string = MacroString::default();
     string.append_var(variable("RULE", "id"));
     let phase = rules.by_phase.for_phase(Phase::RequestHeaders);
     assert_eq!(*string.expand_in_rule(&transaction, phase[0].as_rule().unwrap()), *b"10");

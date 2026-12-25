@@ -7,7 +7,7 @@ use crate::instance::ModSecurity;
 fn cookies_as_the_engine_reads_them() {
     let pieces = ["", " ", "a=1", " b=2 ", "=3", "c", "d=", "e==4", "\tf=5\t", "a=6"];
     let ms = ModSecurity::new();
-    let rules = crate::rules_set::RulesBuilder::new().build();
+    let rules = crate::rule_set::RulesBuilder::new().build();
     let mut checked = 0;
     for &x in &pieces {
         for &y in &pieces {
@@ -70,7 +70,7 @@ fn extents() {
 #[test]
 fn parsing() {
     let loads = |actions: &str| {
-        let mut rules = crate::rules_set::RulesBuilder::new();
+        let mut rules = crate::rule_set::RulesBuilder::new();
         rules
             .load(&format!("SecAction \"id:1,phase:1,pass,{actions}\""))
             .map(|_| ())

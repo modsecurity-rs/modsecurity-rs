@@ -1,7 +1,7 @@
 //! Requests and responses of the `http` crate.
 
 use crate::instance::ModSecurity;
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 use http::{Request, Response, Version};
 

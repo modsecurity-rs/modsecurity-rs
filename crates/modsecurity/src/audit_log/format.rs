@@ -3,7 +3,7 @@
 //! logs, and the JSON format.
 
 use crate::audit_log::{AuditLogFormat, Parts};
-use crate::rules_set::properties::rule_engine_state_string;
+use crate::rule_set::properties::rule_engine_name;
 use crate::transaction::Transaction;
 use crate::utils::system::{iso8601_utc, strftime_local};
 use crate::variables::VariableValue;
@@ -362,7 +362,7 @@ fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Optio
         g.open_object();
         g.string_member("modsecurity", t.ms.who_am_i().as_bytes());
         g.string_member("connector", t.ms.connector_information().as_bytes());
-        g.string_member("secrules_engine", rule_engine_state_string(t.rule_engine_state()).as_bytes());
+        g.string_member("secrules_engine", rule_engine_name(t.rule_engine_state()).as_bytes());
         g.string(b"components");
         g.open_array();
         for a in &t.rules.properties.components {

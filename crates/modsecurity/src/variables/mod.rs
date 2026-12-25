@@ -70,7 +70,7 @@ fn source(name: VariableName, selector: variable::Selector) -> Source {
 mod tests {
     use super::*;
 
-    use crate::rules_set::RulesBuilder;
+    use crate::rule_set::RulesBuilder;
 
     fn var(name: VariableName, selector: Selector) -> Variable {
         new_variable(name, selector).unwrap()

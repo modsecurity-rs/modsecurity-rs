@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use crate::actions::transformation::Transformation;
 use crate::rule::{Chain, Rule};
-use crate::rules_set::RulesBuilder;
-use crate::rules_set::entry::Entry;
+use crate::rule_set::RulesBuilder;
+use crate::rule_set::entry::Entry;
 use crate::variables::variable::Target;
 use modsecurity_seclang::values::Phase;
 
@@ -202,7 +202,7 @@ impl Link {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules_set::Rules;
+    use crate::rule_set::Rules;
 
     fn rules(conf: &str) -> Rules {
         let mut rules = RulesBuilder::new();

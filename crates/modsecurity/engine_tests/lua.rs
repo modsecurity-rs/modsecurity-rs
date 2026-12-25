@@ -235,7 +235,7 @@ end
 #[test]
 fn a_matching_script_rule_writes_its_message() {
     let ms = ModSecurity::new();
-    let mut rules = crate::rules_set::RulesBuilder::new();
+    let mut rules = crate::rule_set::RulesBuilder::new();
     let no_match = temp_script("no-match.lua", "function main()\n    return nil\nend\n");
     rules
         .load(&format!(
@@ -258,7 +258,7 @@ fn a_matching_script_rule_writes_its_message() {
 #[test]
 fn rule_macros_in_a_script_rule() {
     let ms = ModSecurity::new();
-    let mut rules = crate::rules_set::RulesBuilder::new();
+    let mut rules = crate::rule_set::RulesBuilder::new();
     rules
         .load(&format!(
             "SecRuleEngine On\n\

@@ -69,16 +69,17 @@ for operators, for instance). That is what lets them be tested alone.
    directive. A file named `*.json` holds a configuration written in JSON
    (`docs/json-configuration.md`); the crate's `json` module reads it into
    the same statements.
-2. **Building.** `src/parser/build.rs` applies each statement: it makes
+2. **Building.** `src/loader/statements.rs` applies each statement: it makes
    the engine's variables (`src/variables/`), operator (`src/operators/`)
    and actions (`src/actions/`), and reports what only building them
    shows (a regular expression that does not compile, a missing file).
-   `src/parser/settings.rs` has what each setting directive sets: a
-   `match` over `Setting`, which the compiler checks covers them all. One load is a `Driver` (`src/parser/driver.rs`): it
-   builds a `RulesBuilder` of its own (the rules of each phase and the
-   properties) and keeps what only parsing needs (the file names, the
+   `src/loader/settings.rs` has what each setting directive sets: a
+   `match` over `Setting`, which the compiler checks covers them all.
+   One load is a `Loader` (`src/loader/mod.rs`): it builds a
+   `RulesBuilder` of its own (the rules of each phase and the
+   properties) and keeps what only loading needs (the file names, the
    chain the next rule continues).
-3. **The rule set.** A `RulesBuilder` (`src/rules_set/`) appends what
+3. **The rule set.** A `RulesBuilder` (`src/rule_set/`) appends what
    each load that succeeded parsed, and merges `Rules` built elsewhere
    (`RulesBuilder::merge`, a parent level of a connector's
    configuration); `RulesBuilder::build` makes the `Rules` transactions
@@ -109,7 +110,7 @@ about the rule (`id`, `phase`, `rev`, `ver`, `accuracy`, `maturity`,
 `chain`, `capture`, `multiMatch`) are fields of the `Rule`; the ones that
 do something are a `rule::Actions` (`src/rule/actions.rs`), kept in the
 order they run. A text with macros
-(`msg`, `logdata`, a `setvar` value, ...) is a `RunTimeString`, its
+(`msg`, `logdata`, a `setvar` value, ...) is a `MacroString`, its
 pieces of text and variables, expanded for the rule being evaluated (the
 macros of `RULE` give its properties).
 
@@ -290,7 +291,7 @@ rule's message. What an action says about its rule (`id`, `phase`,
 `chain`, ...) is a field of the `Rule` instead, and `t:` is a
 transformation.
 
-They run at two moments (`rules_set/plan/actions.rs` puts them in order,
+They run at two moments (`rule_set/plan/actions.rs` puts them in order,
 once, when the rules are loaded):
 
 - **On every match of the operator**, whatever becomes of the chain: the
@@ -385,12 +386,12 @@ wherever they show them.
 
 | To change | Start at |
 |---|---|
-| A directive | `crates/modsecurity-seclang/src/` (the grammar, `setting.rs` for a keyword and a value), `src/parser/settings.rs` (what a setting does) |
+| A directive | `crates/modsecurity-seclang/src/` (the grammar, `setting.rs` for a keyword and a value), `src/loader/settings.rs` (what a setting does) |
 | An operator | its name in `crates/modsecurity-seclang/src/operator.rs`; `crates/modsecurity-operators/src/<name>.rs`; how it is built in `src/operators/operator.rs` (`build`) |
 | A transformation | its name in `crates/modsecurity-seclang/src/transformation.rs`; `crates/modsecurity-transformations/src/<name>.rs`; which is which in `src/actions/transformation.rs` |
-| An action | its name and value in `crates/modsecurity-seclang/src/action.rs`; `src/actions/mod.rs` (the variant of `RuleAction` and what `run` does for it), made in `src/parser/build.rs` |
+| An action | its name and value in `crates/modsecurity-seclang/src/action.rs`; `src/actions/mod.rs` (the variant of `RuleAction` and what `run` does for it), made in `src/loader/statements.rs` |
 | A variable | its name in `crates/modsecurity-seclang/src/variable.rs`; its values in `src/variables/` (`table.rs` declares the ones a transaction holds) |
-| How rules of a phase are walked | `src/eval/phase.rs`, `src/rules_set/plan.rs` |
+| How rules of a phase are walked | `src/eval/phase.rs`, `src/rule_set/plan.rs` |
 | How a chain and its rules are evaluated | `src/eval/chain.rs`, `src/eval/sec_rule.rs`, `src/eval/actions.rs` |
 | Body parsing | `crates/modsecurity-body/src/`, `src/transaction/body.rs` (`crates/modsecurity-body/tests/data/multipart.trace` is the golden trace of everything the multipart parser reports) |
 | Log output | `src/rule_message/`, `src/audit_log/` |

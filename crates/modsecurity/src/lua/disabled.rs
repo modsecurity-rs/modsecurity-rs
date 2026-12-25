@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn a_lua_transformation_is_refused() {
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data/match.lua");
-        let mut rules = crate::rules_set::RulesBuilder::new();
+        let mut rules = crate::rule_set::RulesBuilder::new();
         let error = rules.load(&format!("SecRule ARGS \"@rx a\" \"id:1,t:lua:{script}\"")).unwrap_err();
         assert!(error.message().contains("t:lua: Lua support was not enabled."), "{}", error.message());
     }

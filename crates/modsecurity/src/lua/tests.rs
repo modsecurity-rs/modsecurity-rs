@@ -20,7 +20,7 @@ fn scripts_that_do_not_load() {
 mod transformation {
     use super::temp_script;
     use crate::engine_tests::support::{rules_with_log, status_under as status};
-    use crate::rules_set::RulesBuilder;
+    use crate::rule_set::RulesBuilder;
 
     fn load_error(conf: &str) -> String {
         RulesBuilder::new().load(conf).unwrap_err().message().to_string()

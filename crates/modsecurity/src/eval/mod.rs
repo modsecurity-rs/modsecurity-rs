@@ -1,5 +1,5 @@
 //! Rule evaluation: running the rules of a rule set against a
-//! transaction. The rules (`crate::rule`, `crate::rules_set`) are what a
+//! transaction. The rules (`crate::rule`, `crate::rule_set`) are what a
 //! configuration says, built when it is loaded; this module runs them and
 //! keeps where the run is in the transaction ([`EvalState`]).
 
@@ -10,7 +10,7 @@ mod sec_rule;
 
 use std::sync::Arc;
 
-use crate::rules_set::plan::Link;
+use crate::rule_set::plan::Link;
 use crate::variables::VariableValue;
 use modsecurity_transformations::Scratch;
 

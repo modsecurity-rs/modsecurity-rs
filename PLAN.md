@@ -49,7 +49,7 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
 - **Actions in a crate.** The actions could move to a crate, as the
   operators did. What it would take: a context trait with an operation
   for everything an action does to the transaction and to the rule's
-  message, the macro strings of 11 actions (`RunTimeString`, which
+  message, the macro strings of 11 actions (`MacroString`, which
   resolves engine variables) behind an opaque type the context expands,
   and the engine enums they use (`Phase`, `Persistent`, `AuditEngine`,
   ...) in a crate of their own. `setvar` and `exec` would stay in the

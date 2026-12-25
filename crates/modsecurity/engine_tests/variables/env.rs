@@ -2,7 +2,7 @@
 
 use crate::engine_tests::support::{rule, variable};
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 use crate::variables::Selector;
 

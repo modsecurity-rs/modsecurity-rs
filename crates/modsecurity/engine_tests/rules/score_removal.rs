@@ -6,7 +6,7 @@
 use crate::audit_log::{Parts, format};
 use crate::engine_tests::support::{status_of, status_under};
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 
 /// Rules 10 to 13 match any argument and add to `tx.anomaly_score`;
@@ -60,7 +60,7 @@ fn errors() {
     let error = |conf: &str| {
         let mut rules = RulesBuilder::new();
         rules.load(conf).unwrap_err();
-        rules.parser_error()
+        rules.errors()
     };
     let e = error("SecRemoveScoreById 10 x");
     assert!(e.contains("SecRemoveScoreById: failed to load:10 x. Not a number or range: x"), "{e}");

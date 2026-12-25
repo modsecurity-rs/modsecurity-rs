@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::audit_log::{Parts, format};
 use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 /// A call of a transaction that evaluates a phase (`process_uri` comes

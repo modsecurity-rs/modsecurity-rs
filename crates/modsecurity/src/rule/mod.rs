@@ -31,7 +31,7 @@ pub(crate) fn id_in(id: Option<Id>, ranges: &[std::ops::RangeInclusive<Id>]) -> 
 #[derive(Debug)]
 pub struct SecRule {
     /// As the rule is written: what it inspects in its rule set is in its
-    /// plan ([`Link::targets`](crate::rules_set::plan::Link)).
+    /// plan ([`Link::targets`](crate::rule_set::plan::Link)).
     pub targets: Targets,
     pub operator: RuleOperator,
 }
@@ -64,7 +64,7 @@ pub struct Metadata {
 /// The actions of a rule: what they say of the rule, what runs when it
 /// matches, and its transformations.
 #[derive(Debug, Default)]
-pub struct RuleActions {
+pub struct WrittenActions {
     pub id: Option<Id>,
     pub phase: Option<Phase>,
     pub metadata: Metadata,
@@ -77,7 +77,7 @@ pub struct RuleActions {
     pub transformations: Vec<Transformation>,
 }
 
-impl RuleActions {
+impl WrittenActions {
     /// Adds an action that runs when the rule matches.
     pub(crate) fn add(&mut self, action: RuleAction) {
         self.actions.push(action);
@@ -142,7 +142,7 @@ impl Rule {
     /// Builds a rule from its actions and its kind specific part. Without
     /// a `phase`, a rule is in the phase of the request headers. A
     /// `SecAction` is a rule alone, whatever its actions say.
-    pub fn new(said: RuleActions, file_name: &str, line_number: usize, kind: RuleKind) -> Self {
+    pub fn new(said: WrittenActions, file_name: &str, line_number: usize, kind: RuleKind) -> Self {
         Rule {
             file_name: file_name.to_string(),
             line_number,

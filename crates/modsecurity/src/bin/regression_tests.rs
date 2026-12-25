@@ -10,7 +10,7 @@
 //! The tests log at level 9, where every rule is evaluated in full. With
 //! `REGRESSION_QUIET` set in the environment they log at level 3, as a
 //! server in production does at most: the evaluation then leaves out what
-//! no one can see (`rules_set::plan`), and all a test expects but the
+//! no one can see (`rule_set::plan`), and all a test expects but the
 //! debug log must still be as expected.
 
 mod common;

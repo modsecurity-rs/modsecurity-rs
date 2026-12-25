@@ -7,7 +7,7 @@
 fn a_negation_and_nothing_to_negate() {
     for operator in ["!", "!  ! a"] {
         let rules = format!("SecRule ARGS \"{operator}\" \"id:1,phase:2,pass\"\n");
-        assert!(crate::rules_set::RulesBuilder::new().load(&rules).is_err(), "{operator:?}");
+        assert!(crate::rule_set::RulesBuilder::new().load(&rules).is_err(), "{operator:?}");
     }
     // Without blanks between them, the second `!` is the expression's.
     let denied =
@@ -20,7 +20,7 @@ fn a_negation_and_nothing_to_negate() {
 /// `rules`, in phase 1; `None` when nothing intervened.
 fn status_of(rules: &str, uri: &str) -> Option<u16> {
     let ms = crate::instance::ModSecurity::new();
-    let mut set = crate::rules_set::RulesBuilder::new();
+    let mut set = crate::rule_set::RulesBuilder::new();
     set.load(&format!("SecRuleEngine On\n{rules}\n")).unwrap_or_else(|e| panic!("{rules}: {e}"));
     let set = set.build();
     let mut t = crate::transaction::Transaction::new(&ms, &set, None);
@@ -58,7 +58,7 @@ fn a_key_in_single_quotes_is_inside_them() {
 
     // A regular expression may not hold a space, quoted or not.
     assert!(
-        crate::rules_set::RulesBuilder::new()
+        crate::rule_set::RulesBuilder::new()
             .load(&format!("SecRule ARGS:'/^a b$/' \"@rx .\" \"id:1,{deny}\""))
             .is_err()
     );
@@ -66,7 +66,7 @@ fn a_key_in_single_quotes_is_inside_them() {
     // A quote opens a quoted key or regular expression: anything else
     // after it is refused, and is not a key with quotes in it.
     for malformed in ["ARGS:'foo", "ARGS:'foo'bar", "ARGS:'/a'", "ARGS:'//'", "ARGS:'/a'|ARGS:'/b/'"] {
-        let error = crate::rules_set::RulesBuilder::new()
+        let error = crate::rule_set::RulesBuilder::new()
             .load(&format!("SecRule {malformed} \"@rx .\" \"id:1,{deny}\""))
             .err()
             .unwrap_or_else(|| panic!("{malformed} loaded"))

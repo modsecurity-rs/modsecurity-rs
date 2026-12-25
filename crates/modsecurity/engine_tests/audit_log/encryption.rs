@@ -5,7 +5,7 @@
 use crate::audit_log::encryption::{PrivateKey, decrypt_entry};
 use crate::audit_log::{Parts, format};
 use crate::instance::ModSecurity;
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/audit-log-encryption/");
@@ -318,7 +318,7 @@ fn configuration_errors() {
     let error = |conf: &str| {
         let mut rules = RulesBuilder::new();
         rules.load(&conf.replace("KEYS/", DATA)).unwrap_err();
-        rules.parser_error()
+        rules.errors()
     };
     assert!(error("SecAuditLogEncryptedParts ABC").contains("parts A and Z cannot be encrypted"));
     assert!(error("SecAuditLogEncryptedParts \"BCZ\"").contains("parts A and Z cannot be encrypted"));

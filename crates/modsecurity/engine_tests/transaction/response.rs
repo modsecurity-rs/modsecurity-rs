@@ -1,7 +1,7 @@
 //! The response, and which bodies are inspected.
 
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 
 /// Whether a `text/plain` response body is inspected under `types`, the

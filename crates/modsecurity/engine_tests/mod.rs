@@ -29,7 +29,7 @@ mod variables;
 
 use crate::engine_tests::support::rules_with_log;
 use crate::instance::ModSecurity;
-use crate::rules_set::Rules;
+use crate::rule_set::Rules;
 use crate::transaction::Transaction;
 
 /// The rules of `conf` with the rule engine on, and a debug log kept in

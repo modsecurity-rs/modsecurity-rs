@@ -2,7 +2,7 @@
 
 use crate::instance::{ModSecurity, ServerLogEntry, ServerLogFormat};
 use crate::rule_message::*;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 use std::sync::{Arc, Mutex};
 

@@ -300,8 +300,8 @@ mod tests {
     use super::*;
     use crate::instance::ModSecurity;
 
-    use crate::rules_set::properties::RuleEngine;
-    use crate::rules_set::{Rules, RulesBuilder};
+    use crate::rule_set::properties::RuleEngine;
+    use crate::rule_set::{Rules, RulesBuilder};
 
     use std::path::{Path, PathBuf};
 

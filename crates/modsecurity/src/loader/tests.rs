@@ -9,18 +9,18 @@
 //! configurations builds to a file, to compare before and after a change
 //! of the front end.
 
-use crate::parser::driver::Driver;
+use crate::loader::Loader;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// What a parser built from a configuration.
+/// What a loader built from a configuration.
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {
     Accepted(String),
     Rejected(String),
 }
 
-fn dump(d: &Driver) -> String {
+fn dump(d: &Loader) -> String {
     let p = &d.rules.properties;
     let mut s = String::new();
     let _ = writeln!(s, "rules: {:#?}", d.rules.by_phase);
@@ -80,8 +80,8 @@ fn without_addresses(s: &str) -> String {
 }
 
 fn run(data: &[u8], reference: &str) -> Outcome {
-    let mut d = Driver::new();
-    match d.parse_bytes(data, reference) {
+    let mut d = Loader::new();
+    match d.load(data, reference) {
         Ok(()) => Outcome::Accepted(without_addresses(&dump(&d))),
         Err(failed) => Outcome::Rejected(failed.0),
     }
@@ -271,8 +271,8 @@ fn values_without_what_surrounds_them() {
         "SecRuleUpdateTargetByMsg \t'm' ARGS:z\n",
         "SecDebugLogLevel  3\n",
     );
-    let mut d = Driver::new();
-    d.parse(conf, "t").unwrap();
+    let mut d = Loader::new();
+    d.load_text(conf, "t").unwrap();
     let markers: Vec<&str> =
         d.rules.by_phase.for_phase(Phase::RequestHeaders).iter().filter_map(|e| e.as_marker()).collect();
     assert_eq!(markers, ["END", "QUOTED", "SINGLE", "BOTH", "SPACED"]);
@@ -301,22 +301,22 @@ fn values_without_what_surrounds_them() {
 
 /// The C API view of a load: the number of rules or -1, and the errors.
 fn load(rules: &str, reference: &str) -> (i32, String) {
-    let mut r = crate::rules_set::RulesBuilder::new();
+    let mut r = crate::rule_set::RulesBuilder::new();
     let n = r.load_bytes(rules.as_bytes(), reference).map_or(-1, |n| n as i32);
-    (n, r.parser_error())
+    (n, r.errors())
 }
 
 /// The modes of the audit log files are octal numbers. (C read them as
 /// far as the octal digits go: `0789` was mode 7.)
 #[test]
 fn file_modes() {
-    let mut d = Driver::new();
-    d.parse("SecAuditLogFileMode 0640\nSecAuditLogDirMode 0750\n", "t").unwrap();
+    let mut d = Loader::new();
+    d.load_text("SecAuditLogFileMode 0640\nSecAuditLogDirMode 0750\n", "t").unwrap();
     let dump = format!("{:?}", d.rules.properties.audit_log);
     assert!(dump.contains(&format!("file_permission: Some({})", 0o640)), "{dump}");
     assert!(dump.contains(&format!("directory_permission: Some({})", 0o750)), "{dump}");
-    let mut d = Driver::new();
-    let refused = d.parse("SecAuditLogFileMode 0789\n", "t").unwrap_err();
+    let mut d = Loader::new();
+    let refused = d.load_text("SecAuditLogFileMode 0789\n", "t").unwrap_err();
     assert!(refused.contains("Failed to parse SecAuditLogFileMode: Invalid octal number"), "{refused}");
 }
 
@@ -328,10 +328,10 @@ fn the_column_of_an_error_counts_bytes() {
     // `é` is two bytes: `x` is the 30th byte of line 2, and `foo` starts at
     // the 29th of line 3 (they were columns 32 and 31).
     let config = "SecAction \"id:1\"\nSecRule ARGS \"@rx \u{e9}\" \"id:2\" x\n";
-    let error = Driver::new().parse_bytes(config.as_bytes(), "t").unwrap_err().0;
+    let error = Loader::new().load(config.as_bytes(), "t").unwrap_err().0;
     assert!(error.contains("Line: 2. Column: 30. Invalid input: x"), "{error}");
     let config = "SecAction \"id:1\"\n\nSecRule ARGS \"@rx \u{e9}\" \"id:2,foo\"\n";
-    let error = Driver::new().parse_bytes(config.as_bytes(), "t").unwrap_err().0;
+    let error = Loader::new().load(config.as_bytes(), "t").unwrap_err().0;
     assert!(error.contains("Line: 3. Column: 29. Expecting an action, got: foo"), "{error}");
 }
 
@@ -341,14 +341,14 @@ fn the_column_of_an_error_counts_bytes() {
 #[test]
 fn a_syntax_error_quotes_the_text_of_the_file() {
     let config = b"SecRule ARGS \"@rx a\" \"id:1\" \xc3\xa9\xff\n";
-    let error = Driver::new().parse_bytes(config, "t").unwrap_err().0;
+    let error = Loader::new().load(config, "t").unwrap_err().0;
     assert!(error.contains("Line: 1. Column: 29. Invalid input: \u{e9}\u{fffd}"), "{error}");
 }
 
 /// The line numbers of the rules of `rules` (sorted by id).
 fn rule_lines(rules: &str) -> Vec<(u64, usize)> {
-    let mut d = Driver::new();
-    d.parse(rules, "t").unwrap();
+    let mut d = Loader::new();
+    d.load_text(rules, "t").unwrap();
     let mut out: Vec<(u64, usize)> = modsecurity_seclang::values::Phase::ALL
         .iter()
         .flat_map(|&p| d.rules.by_phase.for_phase(p).iter())
@@ -406,8 +406,8 @@ fn include_of_a_file_that_includes_itself() {
     std::fs::write(dir.join("rules/a.conf"), format!("Include {}\n", at("rules/b.conf"))).unwrap();
     std::fs::write(dir.join("rules/b.conf"), format!("Include {}\n", at("rules/../rules/a.conf"))).unwrap();
     std::fs::write(dir.join("rules/twice.conf"), "SecMarker TWICE\n").unwrap();
-    let load_file = |name: &str| Driver::new().parse_file(&dir.join(name)).map_err(|failed| failed.0);
-    let load_text = |name: &str| Driver::new().parse(&format!("Include {}\n", at(name)), "text");
+    let load_file = |name: &str| Loader::new().load_file(&dir.join(name)).map_err(|refused| refused.0);
+    let load_text = |name: &str| Loader::new().load_text(&format!("Include {}\n", at(name)), "text");
     for (name, includes_itself) in [("main.conf", "main.conf"), ("rules/a.conf", "rules/../rules/a.conf")] {
         for loaded in [load_file(name), load_text(name)] {
             let error = loaded.expect_err(name);
@@ -415,7 +415,7 @@ fn include_of_a_file_that_includes_itself() {
         }
     }
     let twice = format!("Include {0}\nInclude {0}\n", at("rules/twice.conf"));
-    assert_eq!(Driver::new().parse(&twice, "text"), Ok(()));
+    assert_eq!(Loader::new().load_text(&twice, "text"), Ok(()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -453,9 +453,9 @@ fn directive_after_rule_without_actions() {
 /// C++ grammar read what follows as the collection's key).
 #[test]
 fn whole_collection_followed_by_text() {
-    let mut d = Driver::new();
+    let mut d = Loader::new();
     let rules = "SecRule TX \"foo\" \"id:1,phase:2,pass,msg:'%{tx}x'\"\n";
-    d.parse(rules, "t").unwrap();
+    d.load_text(rules, "t").unwrap();
     let dump = format!("{:#?}", d.rules.by_phase);
     assert!(dump.contains("Rx {"), "{dump}");
     assert!(!dump.contains("dynamic"), "{dump}");
@@ -467,10 +467,10 @@ fn whole_collection_followed_by_text() {
 /// character with it (`"@contains 5%"` did not end at its quote).
 #[test]
 fn percent_is_text() {
-    let mut d = Driver::new();
+    let mut d = Loader::new();
     let rules = "SecRule ARGS \"@contains 5%\" \"id:1,phase:2,pass,msg:'100%',tag:a%,setvar:tx.a=5%\"\n\
                  SecRule ARGS @contains b% \"id:2,phase:2,pass,msg:'%{tx.a}%'\"\n";
-    d.parse(rules, "t").unwrap();
+    d.load_text(rules, "t").unwrap();
     // Literals are printed as byte lists.
     let dump = format!("{:?}", d.rules.by_phase);
     let bytes = |s: &str| format!("{:?}", s.as_bytes().to_vec());
@@ -524,8 +524,8 @@ fn unknown_operators() {
 #[test]
 fn quoted_phase_name() {
     use modsecurity_seclang::values::Phase;
-    let mut d = Driver::new();
-    d.parse("SecAction \"id:1,phase:'request',pass\"\n", "t").unwrap();
+    let mut d = Loader::new();
+    d.load_text("SecAction \"id:1,phase:'request',pass\"\n", "t").unwrap();
     let rule = d.rules.by_phase.for_phase(Phase::RequestBody)[0].as_rule().unwrap();
     assert_eq!(rule.phase, Phase::RequestBody);
     assert!(!format!("{rule:?}").contains("Allow"), "{rule:?}");
@@ -566,15 +566,15 @@ fn numbers_beyond_the_int_range() {
         ("SecAction \"id:1,phase:1,pass,ctl:ruleRemoveTargetById=1.0;ARGS\"".to_string(), "Not able to convert '1.0'"),
     ];
     for (rule, error) in rejected {
-        let mut d = Driver::new();
-        let refused = d.parse(&format!("{rule}\n"), "t").expect_err(&rule);
+        let mut d = Loader::new();
+        let refused = d.load_text(&format!("{rule}\n"), "t").expect_err(&rule);
         assert!(refused.contains(error), "{rule}: {refused}");
     }
 
     // Beyond `int` but within 64 bits: an id like another for
     // `SecRuleRemoveById`.
-    let mut d = Driver::new();
-    d.parse("SecRuleRemoveById 3000000000 1-3000000000\n", "t").unwrap();
+    let mut d = Loader::new();
+    d.load_text("SecRuleRemoveById 3000000000 1-3000000000\n", "t").unwrap();
 
     // A limit too large for its directive is an error, as for every
     // numeric directive. (These two used to read it as the largest limit.)
@@ -585,8 +585,8 @@ fn numbers_beyond_the_int_range() {
         "SecPcreMatchLimit",
         "SecRequestBodyLimit",
     ] {
-        let mut d = Driver::new();
-        let refused = d.parse(&format!("{directive} {TWO_64_PLUS_1}\n"), "t").expect_err(directive);
+        let mut d = Loader::new();
+        let refused = d.load_text(&format!("{directive} {TWO_64_PLUS_1}\n"), "t").expect_err(directive);
         assert!(refused.contains(&format!("Failed to parse {directive}: Value is too big.")), "{refused}");
     }
 }
@@ -596,17 +596,17 @@ fn numbers_beyond_the_int_range() {
 #[test]
 fn collection_timeout() {
     for (value, seconds) in [("0", 0), ("1", 1), ("600", 600), ("2592000", 2_592_000)] {
-        let mut d = Driver::new();
-        d.parse(&format!("SecCollectionTimeout {value}\n"), "t").expect(value);
+        let mut d = Loader::new();
+        d.load_text(&format!("SecCollectionTimeout {value}\n"), "t").expect(value);
         assert_eq!(d.rules.properties.settings.collection_timeout, Some(seconds), "{value}");
     }
     for value in ["2592001", "4294967296", "99999999999999999999", "-1", "x"] {
-        let mut d = Driver::new();
-        let refused = d.parse(&format!("SecCollectionTimeout {value}\n"), "t").expect_err(value);
+        let mut d = Loader::new();
+        let refused = d.load_text(&format!("SecCollectionTimeout {value}\n"), "t").expect_err(value);
         assert!(refused.contains(&format!("Invalid value for SecCollectionTimeout: {value} ")), "{refused}");
         assert_eq!(d.rules.properties.settings.collection_timeout, None);
     }
-    assert!(Driver::new().parse("SecCollectionTimeout 1h\n", "t").is_err());
+    assert!(Loader::new().load_text("SecCollectionTimeout 1h\n", "t").is_err());
 }
 
 /// One-line configurations around every setting directive and every
@@ -614,7 +614,7 @@ fn collection_timeout() {
 /// a file outside `tmp` or downloads anything.
 fn generated_lines(tmp: &str) -> Vec<String> {
     // Every setting directive, an unknown one, and two in other cases.
-    let settings = crate::parser::syntax::setting::SETTINGS.iter().map(|(setting, _)| setting.name());
+    let settings = modsecurity_seclang::setting::SETTINGS.iter().map(|(setting, _)| setting.name());
     let settings: Vec<&str> = settings.chain(["SecNoSuchDirective", "secruleengine", "SECAUDITLOGPARTS"]).collect();
     // The directives that open the file their value names: they only get
     // names in `tmp`.
@@ -933,7 +933,7 @@ fn generated_lines(tmp: &str) -> Vec<String> {
 /// change to it:
 ///
 /// ```text
-/// DUMP_TO=$PWD/target/before.txt cargo test --lib parser::tests::dump_outcomes -- --ignored
+/// DUMP_TO=$PWD/target/before.txt cargo test --lib loader::tests::dump_outcomes -- --ignored
 /// ```
 #[test]
 #[ignore]
@@ -996,8 +996,8 @@ fn rule_properties_outside_of_a_rule() {
         );
     }
     // `phase` says which phase the default actions are for.
-    let mut d = Driver::new();
-    d.parse("SecDefaultAction \"phase:3,log,deny,status:403\"\n", "t").unwrap();
+    let mut d = Loader::new();
+    d.load_text("SecDefaultAction \"phase:3,log,deny,status:403\"\n", "t").unwrap();
     assert_eq!(
         d.rules.properties.default_actions[modsecurity_seclang::values::Phase::ResponseHeaders.index()].actions.len(),
         3
@@ -1009,10 +1009,10 @@ fn rule_properties_outside_of_a_rule() {
 #[test]
 fn setting_helpers() {
     use crate::audit_log::AuditLogType;
-    use crate::rules_set::properties::RuleEngine;
+    use crate::rule_set::properties::RuleEngine;
     let parsed = |text: &str| {
-        let mut d = Driver::new();
-        d.parse(text, "t").map(|()| d.rules.properties)
+        let mut d = Loader::new();
+        d.load_text(text, "t").map(|()| d.rules.properties)
     };
     let error = |text: &str| parsed(text).err().unwrap();
     // A word in any case gives its value; two words can give the same one.
@@ -1077,7 +1077,7 @@ fn audit_log_encryption_without_the_feature() {
 #[test]
 fn a_target_key_that_is_not_utf8_is_refused() {
     let load = |rules: &[u8]| {
-        let mut b = crate::rules_set::RulesBuilder::new();
+        let mut b = crate::rule_set::RulesBuilder::new();
         b.load_bytes(rules, "test").map(|_| ()).map_err(|e| e.to_string())
     };
     assert_eq!(load(b"SecRule ARGS:caf\xc3\xa9 \"@rx x\" \"id:1,phase:1,pass\"\n"), Ok(()));

@@ -5,8 +5,8 @@
 use modsecurity_seclang::values::Collection;
 use std::borrow::Cow;
 
+use crate::macro_string::MacroString;
 use crate::rule::Rule;
-use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use modsecurity_codec::integer::leading_integer;
 
@@ -14,9 +14,9 @@ use modsecurity_codec::integer::leading_integer;
 /// `=value`, `=+N`, `=-N`, the name alone (sets 1), and `!` (removes).
 #[derive(Debug)]
 pub enum SetVarOperation {
-    Set(RunTimeString),
-    Add(RunTimeString),
-    Subtract(RunTimeString),
+    Set(MacroString),
+    Add(MacroString),
+    Subtract(MacroString),
     SetToOne,
     Unset,
 }
@@ -46,14 +46,14 @@ pub(crate) fn remove(collection: Collection, t: &mut Transaction<'_>, key: &[u8]
 #[derive(Debug)]
 pub struct SetVar {
     collection: Collection,
-    key: RunTimeString,
+    key: MacroString,
     operation: SetVarOperation,
     /// Whether it sets a score (see [`SetVar::sets_a_score`]).
     score: bool,
 }
 
 impl SetVar {
-    pub fn new(collection: Collection, key: RunTimeString, operation: SetVarOperation) -> Self {
+    pub fn new(collection: Collection, key: MacroString, operation: SetVarOperation) -> Self {
         let score = key.text().to_ascii_lowercase().windows(5).any(|w| w == b"score");
         Self { collection, key, operation, score }
     }
@@ -67,7 +67,7 @@ impl SetVar {
     }
 
     /// The key it writes, as written (it may hold macros).
-    pub(crate) fn key(&self) -> &RunTimeString {
+    pub(crate) fn key(&self) -> &MacroString {
         &self.key
     }
 
@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn scores() {
         let sets_a_score =
-            |key| SetVar::new(Collection::Tx, RunTimeString::from_text(key), SetVarOperation::SetToOne).sets_a_score();
+            |key| SetVar::new(Collection::Tx, MacroString::from_text(key), SetVarOperation::SetToOne).sets_a_score();
         assert!(sets_a_score("inbound_anomaly_score_pl1"));
         assert!(sets_a_score("XSS_Score"));
         assert!(!sets_a_score("blocking_paranoia_level"));

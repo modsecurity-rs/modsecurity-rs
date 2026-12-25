@@ -3,19 +3,17 @@
 //! rules/*.conf`).
 //!
 //! The parser has them all, with how the value of each is written
-//! (`modsecurity-seclang`, its `setting` module); [`Builder::setting`]
+//! (`modsecurity-seclang`, its `setting` module); [`Applier::setting`]
 //! has what each does with its value.
 
 use crate::audit_log::{AuditLogFormat, AuditLogType, Parts, encryption};
-use crate::parser::build::{Builder, load};
-use crate::parser::driver::{FileError, INCLUDES_ITSELF, Res, download_rules};
-use crate::parser::syntax::{Setting, values};
+use crate::loader::statements::{Applier, load};
+use crate::loader::{FileError, INCLUDES_ITSELF, Refused, download_rules};
 use crate::rule::Id;
-use crate::rules_set::properties::{
-    BodyLimitAction, ConfigUnicodeMap, MAX_COLLECTION_TIMEOUT, MimeTypes, RulesSetProperties,
-};
+use crate::rule_set::properties::{BodyLimitAction, CodePageMap, MAX_COLLECTION_TIMEOUT, MimeTypes, Properties};
 use crate::utils::system::{find_resource, io_reason};
 use modsecurity_operators::{Resources, geo_lookup};
+use modsecurity_seclang::{Setting, values};
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -31,10 +29,10 @@ fn word<T: Copy>(choices: &[(&str, T)], v: &str) -> T {
     choices.iter().find(|(word, _)| *word == v).expect(KNOWN_WORD).1
 }
 
-impl Builder<'_> {
+impl Applier<'_> {
     /// Applies the setting directive `name` with its value `v`, which is
     /// in the form the parser's `setting::SETTINGS` gives the directive.
-    pub(super) fn setting(&mut self, setting: Setting, v: &str) -> Res<()> {
+    pub(super) fn setting(&mut self, setting: Setting, v: &str) -> Result<(), Refused> {
         let name = setting.name();
         match setting {
             // --- Audit log -----------------------------------------------
@@ -199,7 +197,7 @@ impl Builder<'_> {
             Setting::SecTmpSaveUploadedFiles => self.props().settings.tmp_save_uploaded_files = Some(v == "On"),
 
             // --- Rules ---------------------------------------------------
-            Setting::SecMarker => self.driver.add_sec_marker(v),
+            Setting::SecMarker => self.loader.add_marker(v),
             Setting::SecRuleRemoveById => {
                 let ids = self.ids(name, v)?;
                 self.props().exceptions.removed_ids.extend(ids)
@@ -269,27 +267,27 @@ impl Builder<'_> {
     }
 
     /// The properties the setting directives set.
-    fn props(&mut self) -> &mut RulesSetProperties {
-        &mut self.driver.rules.properties
+    fn props(&mut self) -> &mut Properties {
+        &mut self.loader.rules.properties
     }
 
     /// The number of the directive `name`, at most the largest `T`.
-    fn number<T: std::str::FromStr>(&mut self, name: &str, v: &str) -> Res<T> {
+    fn number<T: std::str::FromStr>(&mut self, name: &str, v: &str) -> Result<T, Refused> {
         parse_config_number(v).or_else(|e| self.fail(&format!("Failed to parse {}: {}", name, e)))
     }
 
     /// The octal file mode of the directive `name`.
-    fn mode(&mut self, name: &str, v: &str) -> Res<u32> {
+    fn mode(&mut self, name: &str, v: &str) -> Result<u32, Refused> {
         parse_octal_mode(v).or_else(|e| self.fail(&format!("Failed to parse {}: {}", name, e)))
     }
 
     /// The list of ids of rules of the directive `name`.
-    fn ids(&mut self, name: &str, v: &str) -> Res<Vec<RangeInclusive<Id>>> {
+    fn ids(&mut self, name: &str, v: &str) -> Result<Vec<RangeInclusive<Id>>, Refused> {
         values::ids(v).or_else(|error| self.fail(&format!("{name}: failed to load:{v}. {error}")))
     }
 
     /// `SecGeoLookupDb <file>`
-    fn geo_lookup_db(&mut self, v: &str) -> Res<()> {
+    fn geo_lookup_db(&mut self, v: &str) -> Result<(), Refused> {
         if let Some(error) = geo_lookup::UNAVAILABLE {
             return self.fail(error);
         }
@@ -298,9 +296,9 @@ impl Builder<'_> {
             return self.fail(&format!("Failed to load locate the GeoDB file from: {} {}", v, lookup.looked_at));
         };
         match geo_lookup::GeoDb::open(&file) {
-            Ok(db) => self.driver.rules.properties.settings.geo_db = Some(std::sync::Arc::new(db)),
+            Ok(db) => self.loader.rules.properties.settings.geo_db = Some(std::sync::Arc::new(db)),
             // A database opened before stays in use.
-            Err(_) if self.driver.rules.properties.settings.geo_db.is_some() => {}
+            Err(_) if self.loader.rules.properties.settings.geo_db.is_some() => {}
             Err(err) => return self.fail(&format!("Failed to load the GeoDB from: {}. {}", file, err)),
         }
         Ok(())
@@ -308,7 +306,7 @@ impl Builder<'_> {
 
     /// The file `name` of the directive, looked for as the ones of the
     /// configuration are; fails when it is not found.
-    fn resource(&mut self, name: &str) -> Res<String> {
+    fn resource(&mut self, name: &str) -> Result<String, Refused> {
         let lookup = find_resource(name, self.file);
         match lookup.path {
             Some(file) => Ok(file),
@@ -321,14 +319,14 @@ impl Builder<'_> {
     /// `@geoLookup` reads besides the one of `SecGeoLookupDb`. Unlike
     /// `SecGeoLookupDb`, a file that does not open is an error even when
     /// another one was opened before.
-    fn asn_lookup_db(&mut self, v: &str) -> Res<()> {
+    fn asn_lookup_db(&mut self, v: &str) -> Result<(), Refused> {
         if let Some(error) = geo_lookup::UNAVAILABLE {
             return self.fail(error);
         }
         let file = self.resource(v)?;
         match geo_lookup::GeoDb::open(&file) {
             Ok(db) => {
-                self.driver.rules.properties.settings.asn_db = Some(std::sync::Arc::new(db));
+                self.loader.rules.properties.settings.asn_db = Some(std::sync::Arc::new(db));
                 Ok(())
             }
             Err(err) => self.fail(&format!("Failed to load the ASN database from: {}. {}", file, err)),
@@ -337,14 +335,14 @@ impl Builder<'_> {
 
     /// `SecOpenApiSpec <file>`: the OpenAPI document (YAML, or JSON for a
     /// `.json` file) the requests are validated against, compiled now.
-    fn openapi_spec(&mut self, v: &str) -> Res<()> {
+    fn openapi_spec(&mut self, v: &str) -> Result<(), Refused> {
         if let Some(error) = crate::openapi::UNAVAILABLE {
             return self.fail(error);
         }
         let file = self.resource(v)?;
         match crate::openapi::OpenApiSpec::load(&file) {
             Ok(spec) => {
-                self.driver.rules.properties.settings.openapi_spec = Some(std::sync::Arc::new(spec));
+                self.loader.rules.properties.settings.openapi_spec = Some(std::sync::Arc::new(spec));
                 Ok(())
             }
             Err(error) => self.fail(&format!("Failed to load the OpenAPI document {file}: {error}")),
@@ -354,11 +352,11 @@ impl Builder<'_> {
     /// `SecChallengeKey <file>`: a key of the challenge tokens. The first
     /// one given signs; each one given verifies, so that a key can be
     /// replaced without failing the tokens it signed.
-    fn challenge_key(&mut self, v: &str) -> Res<()> {
+    fn challenge_key(&mut self, v: &str) -> Result<(), Refused> {
         let file = self.resource(v)?;
         match crate::challenge::read_key(&file) {
             Ok(key) => {
-                let settings = &mut self.driver.rules.properties.settings;
+                let settings = &mut self.loader.rules.properties.settings;
                 let keys = crate::challenge::ChallengeKeys::with(settings.challenge_keys.as_deref(), key);
                 settings.challenge_keys = Some(std::sync::Arc::new(keys));
                 Ok(())
@@ -369,7 +367,7 @@ impl Builder<'_> {
 
     /// `SecAuditLogEncryptionKey <file>`: the public key (PEM) the
     /// encrypted parts of the audit log are encrypted to.
-    fn audit_log_encryption_key(&mut self, v: &str) -> Res<()> {
+    fn audit_log_encryption_key(&mut self, v: &str) -> Result<(), Refused> {
         if let Some(error) = encryption::UNAVAILABLE {
             return self.fail(error);
         }
@@ -377,7 +375,7 @@ impl Builder<'_> {
         let key = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|pem| encryption::PublicKey::from_pem(&pem));
         match key {
             Ok(key) => {
-                self.driver.rules.properties.audit_log.set_encryption_key(key);
+                self.loader.rules.properties.audit_log.set_encryption_key(key);
                 Ok(())
             }
             Err(error) => self.fail(&format!("Failed to load the audit log encryption key {file}: {error}")),
@@ -386,7 +384,7 @@ impl Builder<'_> {
 
     /// `SecUnicodeMapFile <file> <code page>`: the code page is the last
     /// word, and the spaces before it are not part of the file name.
-    fn unicode_map_file(&mut self, v: &str) -> Res<()> {
+    fn unicode_map_file(&mut self, v: &str) -> Result<(), Refused> {
         let Some((f, last)) = v.trim_end_matches(' ').rsplit_once(' ') else {
             return self.fail(&format!("Failed to process unicode map, missing parameter: {} ", v));
         };
@@ -395,14 +393,14 @@ impl Builder<'_> {
             return self
                 .fail(&format!("Failed to process unicode map, last parameter is expected to be a number: {} ", last));
         };
-        let files = &self.driver.rules.files;
+        let files = &self.loader.rules.files;
         let lookup = files.find(f, self.file);
         let Some(file) = lookup.path else {
             return self.fail(&format!("Failed to locate the unicode map file from: {} {}", f, lookup.looked_at));
         };
-        match ConfigUnicodeMap::load(files, &file, num) {
+        match CodePageMap::load(files, &file, num) {
             Ok(map) => {
-                self.driver.rules.properties.unicode_map = Some(map);
+                self.loader.rules.properties.unicode_map = Some(map);
                 Ok(())
             }
             Err(error) => self.fail(&error),
@@ -410,39 +408,39 @@ impl Builder<'_> {
     }
 
     /// `Include <path>`: loads each file the (glob) path names, in place.
-    fn include(&mut self, file: &str) -> Res<()> {
-        let lookup = self.driver.rules.files.find(file, self.file);
+    fn include(&mut self, file: &str) -> Result<(), Refused> {
+        let lookup = self.loader.rules.files.find(file, self.file);
         let Some(fi) = lookup.path else {
             return self.fail_to_open(file, &lookup.looked_at);
         };
-        let files = self.driver.rules.files.expand(&fi);
+        let files = self.loader.rules.files.expand(&fi);
         if files.is_empty() {
             return self.fail_to_open(file, &lookup.looked_at);
         }
         for f in files {
-            match self.driver.load_file(Path::new(&f)) {
+            match self.loader.include(Path::new(&f)) {
                 Ok(()) => {}
                 Err(FileError::Unreadable(e)) => return self.fail_to_open(&f, &io_reason(&e)),
                 Err(FileError::IncludesItself) => return self.fail(&format!("{f}: {INCLUDES_ITSELF}")),
-                Err(FileError::Refused(failed)) => return Err(failed),
+                Err(FileError::Refused(refused)) => return Err(refused),
             }
         }
         Ok(())
     }
 
     /// `SecRemoteRules <key> <url>`: downloads the rules and loads them.
-    fn remote_rules(&mut self, v: &str) -> Res<()> {
+    fn remote_rules(&mut self, v: &str) -> Result<(), Refused> {
         let Some((key, url)) = v.split_once(' ') else {
             return self.fail("SecRemoteRules demands a key and a URI");
         };
         let rules = match download_rules(key, url) {
             Ok(rules) => rules,
-            Err(error) if self.driver.rules.properties.abort_on_failed_remote_rules => return self.fail(&error),
+            Err(error) if self.loader.rules.properties.abort_on_failed_remote_rules => return self.fail(&error),
             // Known limitation: the failed download is not reported in the
             // server log.
             Err(_) => return Ok(()),
         };
-        load(self.driver, &rules, url)
+        load(self.loader, &rules, url)
     }
 }
 
@@ -464,11 +462,14 @@ fn parse_octal_mode(a: &str) -> Result<u32, String> {
 }
 
 #[cfg(test)]
-mod number_tests {
+mod tests {
     use super::*;
+    use crate::loader::Loader;
+    use crate::rule_set::RulesBuilder;
+    use modsecurity_seclang::setting::{Form, SETTINGS};
 
     #[test]
-    fn config_value_parse() {
+    fn numbers_and_modes() {
         assert_eq!(parse_config_number::<u32>("10"), Ok(10));
         assert_eq!(parse_config_number::<u32>("99999999999").unwrap_err(), "Value is too big.");
         assert_eq!(parse_config_number::<u32>("x").unwrap_err(), "Invalid number format (not numeric)");
@@ -481,12 +482,6 @@ mod number_tests {
         assert_eq!(parse_octal_mode("08").unwrap_err(), "Invalid octal number");
         assert_eq!(parse_octal_mode("777777777777").unwrap_err(), "Value is too big.");
     }
-}
-
-#[cfg(test)]
-mod table_tests {
-    use crate::parser::driver::Driver;
-    use crate::parser::syntax::setting::{Form, SETTINGS};
 
     /// Every word of a directive with a choice of words is understood
     /// (`word` and `from_name` panic on a word they do not know).
@@ -495,18 +490,13 @@ mod table_tests {
         for (keyword, form) in SETTINGS {
             if let Form::Words(words) = form {
                 for word in *words {
-                    let _ = Driver::new().parse(&format!("{keyword} {word}\n"), "t");
+                    let _ = Loader::new().load_text(&format!("{keyword} {word}\n"), "t");
                 }
             }
         }
     }
-}
 
-/// `SecUnicodeMapFile`: the code page is a decimal integer.
-#[cfg(test)]
-mod unicode_map_tests {
-    use crate::rules_set::RulesBuilder;
-
+    /// `SecUnicodeMapFile`: the code page is a decimal integer.
     #[test]
     fn code_page() {
         let load = |code_page: &str| {
@@ -518,25 +508,17 @@ mod unicode_map_tests {
         };
         assert_eq!(load("20127").ok(), Some(20127));
         // Spaces between the file and the code page are not part of the
-        // file name; before, `a.map  20127` looked for `a.map `.
+        // file name.
         assert_eq!(load(" 20127").ok(), Some(20127));
         assert_eq!(load("   20127").ok(), Some(20127));
-        // C++ reads the longest floating point prefix of each of these.
         for code_page in ["20127x", "20127.0", "2.0127e4", "+20127", "-1", "0x4e9f", "4294967296"] {
             assert!(load(code_page).is_err(), "{code_page}");
         }
     }
-}
-
-/// `SecAsnLookupDb`: a database of autonomous systems for `@geoLookup`,
-/// alone or with the one of `SecGeoLookupDb`.
-#[cfg(all(test, feature = "maxmind"))]
-mod asn_lookup_db_tests {
-
-    use crate::rules_set::RulesBuilder;
 
     #[test]
-    fn a_file_that_does_not_open() {
+    #[cfg(feature = "maxmind")]
+    fn an_asn_database_that_does_not_open() {
         let bad = format!("{}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
         for (conf, error) in [
             (format!("SecAsnLookupDb {bad}\n"), format!("Failed to load the ASN database from: {bad}. Can't open: ")),
@@ -547,13 +529,11 @@ mod asn_lookup_db_tests {
             assert!(err.message().contains(&error), "{err}");
         }
     }
-}
 
-/// Without the `maxmind` feature, `SecAsnLookupDb` is refused.
-#[cfg(all(test, not(feature = "maxmind")))]
-#[test]
-fn asn_lookup_db_without_maxmind() {
-    let mut rules = crate::rules_set::RulesBuilder::new();
-    let err = rules.load("SecAsnLookupDb /etc/asn.mmdb\n").unwrap_err();
-    assert!(err.message().contains("not compiled with GeoIP or MaxMind support"), "{err}");
+    #[test]
+    #[cfg(not(feature = "maxmind"))]
+    fn an_asn_database_without_maxmind() {
+        let err = RulesBuilder::new().load("SecAsnLookupDb /etc/asn.mmdb\n").unwrap_err();
+        assert!(err.message().contains("not compiled with GeoIP or MaxMind support"), "{err}");
+    }
 }

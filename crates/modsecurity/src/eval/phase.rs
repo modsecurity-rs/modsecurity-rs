@@ -1,7 +1,7 @@
 //! The rules of one phase: which run, and what stops them.
 
 use crate::rule::Rule;
-use crate::rules_set::plan::Step;
+use crate::rule_set::plan::Step;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Allow;
 use modsecurity_seclang::values::Phase;

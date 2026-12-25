@@ -45,7 +45,7 @@ use std::net::SocketAddr;
 
 use crate::instance::ModSecurity;
 use crate::intervention::Intervention;
-use crate::rules_set::Rules;
+use crate::rule_set::Rules;
 use crate::transaction::Transaction;
 
 /// The transaction of an exchange; its logging phase runs when it is

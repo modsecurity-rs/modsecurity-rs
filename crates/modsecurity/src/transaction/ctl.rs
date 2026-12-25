@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use super::{BodyProcessor, Transaction};
 use crate::audit_log::{AuditEngine, Parts, PartsChange};
 use crate::rule::{Id, Rule};
-use crate::rules_set::properties::{RuleEngine, XmlIntoArgs, rule_engine_state_string};
+use crate::rule_set::properties::{RuleEngine, XmlIntoArgs, rule_engine_name};
 use crate::variables::variable::same_name;
 use modsecurity_seclang::Ctl;
 
@@ -75,7 +75,7 @@ impl Transaction<'_> {
         match change {
             Ctl::RuleEngine(state) => {
                 let state = Some(*state);
-                let name = rule_engine_state_string(state);
+                let name = rule_engine_name(state);
                 crate::debug_log!(self, 8, "Setting SecRuleEngine to {name} as requested by a ctl:ruleEngine action");
                 self.ctl.rule_engine = state;
             }

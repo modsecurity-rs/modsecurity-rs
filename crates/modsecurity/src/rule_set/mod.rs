@@ -8,11 +8,11 @@ pub mod phases;
 pub mod plan;
 pub mod properties;
 
-use crate::parser::driver::{Driver, Res, download_rules};
-use crate::rules_set::files::Files;
-use crate::rules_set::phases::RulesByPhase;
-use crate::rules_set::plan::Plan;
-use crate::rules_set::properties::RulesSetProperties;
+use crate::loader::{Loader, Refused, download_rules};
+use crate::rule_set::files::Files;
+use crate::rule_set::phases::RulesByPhase;
+use crate::rule_set::plan::Plan;
+use crate::rule_set::properties::Properties;
 use modsecurity_log::{DebugLog, DebugLogOutput};
 use std::borrow::Cow;
 use std::path::Path;
@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 /// Rules that could not be loaded or merged.
 ///
-/// The message holds every parser error the builder has collected so far,
+/// The message holds every error the builder has collected so far,
 /// as the C API reports them (`msc_rules_add*`): loading more rules after
 /// an error reports the earlier errors again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub struct LoadError {
 }
 
 impl LoadError {
-    /// The parser errors.
+    /// The errors.
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -46,7 +46,7 @@ impl std::error::Error for LoadError {}
 /// A configuration being loaded: rules and settings are added to it, and
 /// [`RulesBuilder::build`] makes the [`Rules`] that transactions run.
 pub struct RulesBuilder {
-    pub(crate) properties: RulesSetProperties,
+    pub(crate) properties: Properties,
     pub(crate) by_phase: RulesByPhase,
     /// The errors of the loads and merges that failed, one after the
     /// other (what the C API reports).
@@ -60,7 +60,7 @@ pub struct RulesBuilder {
 /// evaluated by ([`plan`]). It does not change: to add rules, make a
 /// builder of it again ([`Rules::into_builder`]).
 pub struct Rules {
-    pub(crate) properties: RulesSetProperties,
+    pub(crate) properties: Properties,
     pub(crate) by_phase: RulesByPhase,
     /// The errors of the builder, kept for [`Rules::into_builder`].
     errors: String,
@@ -78,7 +78,7 @@ impl RulesBuilder {
         // Before the server forks: its processes share the key.
         crate::challenge::make_process_key();
         RulesBuilder {
-            properties: RulesSetProperties::default(),
+            properties: Properties::default(),
             by_phase: RulesByPhase::default(),
             errors: String::new(),
             files: Arc::default(),
@@ -93,7 +93,7 @@ impl RulesBuilder {
     }
 
     /// The error of a failed load or merge: all the errors collected so
-    /// far (as the C API reports them, see [`RulesBuilder::parser_error`]).
+    /// far (as the C API reports them, see [`RulesBuilder::errors`]).
     fn failed<T>(&self) -> Result<T, LoadError> {
         Err(LoadError { message: self.errors.clone() })
     }
@@ -104,24 +104,24 @@ impl RulesBuilder {
         self.failed()
     }
 
-    /// The parser errors collected so far (empty without errors).
-    pub fn parser_error(&self) -> String {
+    /// The errors of the loads and merges so far (empty without errors).
+    pub fn errors(&self) -> String {
         self.errors.clone()
     }
 
-    /// Takes the parser errors collected so far.
-    pub(crate) fn take_parser_error(&mut self) -> String {
+    /// Takes the errors collected so far.
+    pub(crate) fn take_errors(&mut self) -> String {
         std::mem::take(&mut self.errors)
     }
 
-    /// Adds what `parse` loads, when nothing of it is refused.
-    fn add(&mut self, parse: impl FnOnce(&mut Driver) -> Res<()>) -> Result<usize, LoadError> {
-        let mut driver = Driver::new();
-        driver.rules.files = self.files.clone();
-        driver.default_actions_taken = self.properties.default_actions.each_ref().map(|list| !list.is_empty());
-        match parse(&mut driver) {
-            Ok(()) => self.append(driver.rules),
-            Err(failed) => self.fail(&failed.0),
+    /// Adds what `load` loads, when nothing of it is refused.
+    fn add(&mut self, load: impl FnOnce(&mut Loader) -> Result<(), Refused>) -> Result<usize, LoadError> {
+        let mut loader = Loader::new();
+        loader.rules.files = self.files.clone();
+        loader.default_actions_taken = self.properties.default_actions.each_ref().map(|list| !list.is_empty());
+        match load(&mut loader) {
+            Ok(()) => self.append(loader.rules),
+            Err(refused) => self.fail(&refused.0),
         }
     }
 
@@ -151,7 +151,7 @@ impl RulesBuilder {
     /// messages show it with its invalid bytes replaced). Returns the number
     /// of rules loaded.
     pub fn load_file(&mut self, path: &Path) -> Result<usize, LoadError> {
-        self.add(|driver| driver.parse_file(path))
+        self.add(|loader| loader.load_file(path))
     }
 
     /// Loads rules from bytes, which need not be UTF-8: a rule can match
@@ -159,7 +159,7 @@ impl RulesBuilder {
     /// names their origin in messages (a file name or URL). Returns the
     /// number of rules loaded.
     pub fn load_bytes(&mut self, rules: &[u8], reference: &str) -> Result<usize, LoadError> {
-        self.add(|driver| driver.parse_bytes(rules, reference))
+        self.add(|loader| loader.load(rules, reference))
     }
 
     /// Loads a configuration written in JSON
@@ -167,7 +167,7 @@ impl RulesBuilder {
     /// `reference` names its origin in messages (relative paths in it are
     /// looked for from there). Returns the number of rules loaded.
     pub fn load_json(&mut self, rules: &[u8], reference: &str) -> Result<usize, LoadError> {
-        self.add(|driver| driver.parse_json(rules, reference))
+        self.add(|loader| loader.load_json(rules, reference))
     }
 
     /// Downloads rules from `uri`, sending `key` as `SecRemoteRules` does,
@@ -187,7 +187,7 @@ impl RulesBuilder {
     /// Appends the rules of `from` and merges its settings. Returns the
     /// number of rules appended. The settings are merged even when the
     /// rules could not be (a duplicated id), and a failure to merge them is
-    /// only recorded in the parser errors.
+    /// only recorded in the errors.
     pub fn merge(&mut self, from: &Rules) -> Result<usize, LoadError> {
         let appended = self.by_phase.append(&from.by_phase);
         if let Err(e) = &appended {
@@ -199,7 +199,7 @@ impl RulesBuilder {
         appended.or_else(|_| self.failed())
     }
 
-    /// Appends what a load parsed: a later piece of this configuration.
+    /// Appends what a load gave: a later piece of this configuration.
     /// What it sets replaces what an earlier piece set. A piece whose
     /// rules cannot be appended (a duplicated id) sets nothing.
     fn append(&mut self, loaded: RulesBuilder) -> Result<usize, LoadError> {
@@ -289,7 +289,7 @@ mod tests {
         assert!(first.message().starts_with("Rules error. "), "{first}");
         // Display leaves out the trailing whitespace.
         assert_eq!(first.to_string(), first.message().trim_end());
-        assert_eq!(rules.parser_error(), first.message());
+        assert_eq!(rules.errors(), first.message());
 
         // The errors accumulate, as with msc_rules_add.
         let second = rules.load("SecNoSuchDirective\n").unwrap_err();
@@ -311,7 +311,7 @@ mod tests {
             error.message().len() > "nosuchscheme://localhost/rules.conf - Failed to download: \n".len(),
             "{error}"
         );
-        assert_eq!(rules.parser_error(), error.message());
+        assert_eq!(rules.errors(), error.message());
     }
 
     /// A rules file is whatever can be read: a pipe, a device. (It had to

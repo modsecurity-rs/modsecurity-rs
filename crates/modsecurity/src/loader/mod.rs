@@ -1,33 +1,42 @@
-//! The driver loads configurations, written in SecLang or in JSON, into a rule set of their own: the configuration
-//! properties and the rules of every phase.
+//! Loading a configuration.
+//!
+//! The `modsecurity-seclang` crate reads the text, SecLang or JSON, into
+//! statements, and `statements.rs` applies them to a [`Loader`]
+//! (`settings.rs` has the directives that are a keyword and a value). What
+//! they give is a rule set of its own, merged into the one that is loading
+//! once nothing of it was refused.
+
+mod settings;
+mod statements;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::parser::build::{is_json, load, load_json};
 use crate::rule::{Chain, Id, Rule};
-use crate::rules_set::RulesBuilder;
-use crate::rules_set::entry::Entry;
+use crate::rule_set::RulesBuilder;
+use crate::rule_set::entry::Entry;
 use crate::utils::https_client::{self, Request};
 use crate::utils::system::io_reason;
 use modsecurity_operators::Resources;
 use modsecurity_seclang::values::Phase;
+use statements::{is_json, load, load_json};
 
-/// The load stopped, with this error message.
+/// The configuration was refused, with this error message: its load
+/// stopped there.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Failed(pub(crate) String);
-
-pub(crate) type Res<T> = Result<T, Failed>;
+pub(crate) struct Refused(pub(crate) String);
 
 /// One load of a configuration: the rule set it builds, and what only the
-/// parsing needs.
-pub struct Driver {
+/// load needs.
+pub struct Loader {
     /// The rules and the properties the configuration gives, merged into
     /// the rule set loading them once the whole load succeeded.
     pub(crate) rules: RulesBuilder,
 
     /// The files being loaded, each included by the one before it, by the
-    /// one name each has ([`Driver::load_file`]).
+    /// one name each has ([`Loader::include`]).
     open_files: Vec<PathBuf>,
 
     /// Where the chain is that the next `SecRule` continues: its phase, and
@@ -38,7 +47,7 @@ pub struct Driver {
     /// ([`Entry::unique_id`]).
     ids: HashSet<Id>,
 
-    /// The phases for which the rule set this driver loads into has a
+    /// The phases for which the rule set this one is merged into has a
     /// `SecDefaultAction` already: a second one is refused as within one
     /// load.
     pub(crate) default_actions_taken: [bool; Phase::ALL.len()],
@@ -55,7 +64,7 @@ pub(crate) enum FileError {
     /// through the files it includes, and its load would never end.
     IncludesItself,
     /// A directive of the file was refused.
-    Refused(Failed),
+    Refused(Refused),
 }
 
 /// Downloads the rules `url`, sending `key` as `SecRemoteRules` does (an
@@ -65,9 +74,9 @@ pub(crate) fn download_rules(key: &str, url: &str) -> Result<Vec<u8>, String> {
     https_client::fetch(url, Request { key, body: None }).map_err(|e| format!("{url} - Failed to download: {e}"))
 }
 
-impl Driver {
+impl Loader {
     pub fn new() -> Self {
-        Driver {
+        Loader {
             rules: RulesBuilder::new(),
             open_files: Vec::new(),
             open_chain: None,
@@ -86,7 +95,7 @@ impl Driver {
     /// Loads the rules of the file at `path` in place: after the directives
     /// applied so far. A file named `*.json` holds a configuration written
     /// in JSON, any other one in SecLang.
-    pub(crate) fn load_file(&mut self, path: &Path) -> Result<(), FileError> {
+    pub(crate) fn include(&mut self, path: &Path) -> Result<(), FileError> {
         let data = self.rules.files.read(path).map_err(FileError::Unreadable)?;
         // Two names of one file (a link, `rules/../main.conf`) are one.
         let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -101,15 +110,15 @@ impl Driver {
     }
 
     /// Adds a `SecMarker` to every phase.
-    pub fn add_sec_marker(&mut self, marker: &str) {
+    pub fn add_marker(&mut self, marker: &str) {
         for phase in Phase::ALL {
             self.rules.by_phase.insert(phase, Entry::Marker(marker.to_string()));
         }
     }
 
-    /// Adds a `SecAction` rule (a `SecRule` or `SecRuleScript` is added by
-    /// [`Self::add_sec_rule`], which also chains it).
-    pub fn add_rule(&mut self, rule: Rule) {
+    /// Adds a rule that continues no other: a `SecAction`. (A `SecRule` or
+    /// `SecRuleScript` may: [`Self::add_rule`].)
+    pub fn add_chain_of(&mut self, rule: Rule) {
         self.rules.by_phase.insert(rule.phase, Entry::Chain(Chain::new(rule)));
     }
 
@@ -119,15 +128,9 @@ impl Driver {
         self.open_chain = None;
     }
 
-    /// Loads the configuration of the JSON document `rules`; `reference`
-    /// names its origin in the messages.
-    pub(crate) fn parse_json(&mut self, rules: &[u8], reference: &str) -> Res<()> {
-        load_json(self, rules, reference_name(reference))
-    }
-
     /// Adds a `SecRule` or `SecRuleScript`, or chains it to the previous
     /// one when that one has the `chain` action.
-    pub fn add_sec_rule(&mut self, mut rule: Rule) -> Result<(), String> {
+    pub fn add_rule(&mut self, mut rule: Rule) -> Result<(), String> {
         let is_continued = rule.is_continued;
         if let Some((phase, index)) = self.open_chain
             && let Some(chain) = self.rules.by_phase.chain_mut(phase, index)
@@ -153,33 +156,38 @@ impl Driver {
 
         let phase = rule.phase;
         let index = self.rules.by_phase.for_phase(phase).len();
-        self.add_rule(rule);
+        self.add_chain_of(rule);
         self.open_chain = is_continued.then_some((phase, index));
         Ok(())
     }
 
-    /// Parses the rules in `f`; `reference` names their origin in the
-    /// error messages. The error is the message of the first directive
-    /// that was refused; the load stops there.
-    #[cfg(test)]
-    pub fn parse(&mut self, f: &str, reference: &str) -> Result<(), String> {
-        self.parse_bytes(f.as_bytes(), reference).map_err(|failed| failed.0)
-    }
-
-    pub(crate) fn parse_bytes(&mut self, f: &[u8], reference: &str) -> Res<()> {
+    /// Loads the SecLang text `rules`; `reference` names its origin in the
+    /// messages. The error is the message of the first directive that was
+    /// refused; the load stops there.
+    pub(crate) fn load(&mut self, rules: &[u8], reference: &str) -> Result<(), Refused> {
         self.end_chain();
-        load(self, f, reference_name(reference))
+        load(self, rules, reference_name(reference))
     }
 
-    /// Parses the rules of the file at `path`, which need not be UTF-8 (the
-    /// messages show it with its invalid bytes replaced).
-    pub(crate) fn parse_file(&mut self, path: &Path) -> Res<()> {
-        self.load_file(path).map_err(|error| match error {
+    #[cfg(test)]
+    pub fn load_text(&mut self, rules: &str, reference: &str) -> Result<(), String> {
+        self.load(rules.as_bytes(), reference).map_err(|refused| refused.0)
+    }
+
+    /// [`Self::load`] for a configuration written in JSON.
+    pub(crate) fn load_json(&mut self, rules: &[u8], reference: &str) -> Result<(), Refused> {
+        load_json(self, rules, reference_name(reference))
+    }
+
+    /// [`Self::load`] for the file at `path`, whose name need not be UTF-8
+    /// (the messages show it with its invalid bytes replaced).
+    pub(crate) fn load_file(&mut self, path: &Path) -> Result<(), Refused> {
+        self.include(path).map_err(|error| match error {
             FileError::Unreadable(e) => {
-                Failed(format!("Failed to open the file: {}: {}\n", path.display(), io_reason(&e)))
+                Refused(format!("Failed to open the file: {}: {}\n", path.display(), io_reason(&e)))
             }
-            FileError::IncludesItself => Failed(format!("{}: {INCLUDES_ITSELF}", path.display())),
-            FileError::Refused(failed) => failed,
+            FileError::IncludesItself => Refused(format!("{}: {INCLUDES_ITSELF}", path.display())),
+            FileError::Refused(refused) => refused,
         })
     }
 }

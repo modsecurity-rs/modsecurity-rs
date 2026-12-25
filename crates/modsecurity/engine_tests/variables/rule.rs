@@ -1,7 +1,7 @@
 //! `RULE`.
 
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 
 /// The macros of `RULE` give the rule's properties in every string of

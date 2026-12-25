@@ -1,6 +1,6 @@
 //! Rules loaded, merged, skipped and removed.
 
-use crate::rules_set::*;
+use crate::rule_set::*;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Phase;
 

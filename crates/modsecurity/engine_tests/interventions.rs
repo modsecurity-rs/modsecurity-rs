@@ -1,7 +1,7 @@
 //! The intervention a transaction hands out.
 
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 
 /// An intervention handed out leaves nothing behind: a later one has

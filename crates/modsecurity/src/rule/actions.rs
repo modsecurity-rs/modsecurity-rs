@@ -7,12 +7,12 @@
 //! order: the `tag`s, `severity`, `logdata`, `msg`, the remaining actions as
 //! written, and last the disruptive action. What runs in the end is up to
 //! the rule set too: see
-//! [`MatchActions`](crate::rules_set::plan::MatchActions).
+//! [`MatchActions`](crate::rule_set::plan::MatchActions).
 
 use std::sync::Arc;
 
 use crate::actions::RuleAction;
-use crate::run_time_string::RunTimeString;
+use crate::macro_string::MacroString;
 
 /// The run time actions of a rule, in the order they run (see [`stage`]).
 #[derive(Debug, Default)]
@@ -74,7 +74,7 @@ impl Actions {
         &self.0
     }
 
-    pub fn tags(&self) -> impl Iterator<Item = &RunTimeString> {
+    pub fn tags(&self) -> impl Iterator<Item = &MacroString> {
         self.0.iter().filter_map(|a| match &**a {
             RuleAction::Tag(tag) => Some(tag),
             _ => None,
@@ -88,14 +88,14 @@ impl Actions {
         })
     }
 
-    pub fn log_data(&self) -> Option<&RunTimeString> {
+    pub fn log_data(&self) -> Option<&MacroString> {
         self.0.iter().find_map(|a| match &**a {
             RuleAction::LogData(l) => Some(l),
             _ => None,
         })
     }
 
-    pub fn msg(&self) -> Option<&RunTimeString> {
+    pub fn msg(&self) -> Option<&MacroString> {
         self.0.iter().find_map(|a| match &**a {
             RuleAction::Msg(m) => Some(m),
             _ => None,
@@ -110,7 +110,7 @@ impl Actions {
 
 #[cfg(test)]
 mod tests {
-    use crate::rules_set::RulesBuilder;
+    use crate::rule_set::RulesBuilder;
 
     #[test]
     fn order() {

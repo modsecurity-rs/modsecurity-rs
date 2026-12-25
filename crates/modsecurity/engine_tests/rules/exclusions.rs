@@ -1,7 +1,7 @@
 //! Targets excluded from a rule.
 
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 
 /// The status of a request for `uri` with the cookie `cookie` under

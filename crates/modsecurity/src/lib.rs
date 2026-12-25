@@ -44,7 +44,7 @@ pub use crate::instance::{
 };
 pub use crate::intervention::Intervention;
 pub use crate::rule_message::RuleMessage;
-pub use crate::rules_set::{LoadError, Rules, RulesBuilder};
+pub use crate::rule_set::{LoadError, Rules, RulesBuilder};
 pub use crate::transaction::Transaction;
 pub use modsecurity_log::DebugLogOutput;
 
@@ -64,17 +64,18 @@ mod http_support;
 pub mod inspection;
 pub(crate) mod instance;
 pub(crate) mod intervention;
+pub(crate) mod loader;
 pub(crate) mod lua;
+pub(crate) mod macro_string;
 #[cfg(feature = "tower")]
 pub mod middleware;
 pub(crate) mod openapi;
 pub(crate) mod operators;
-pub(crate) mod parser;
+
 pub(crate) mod records;
 pub(crate) mod rule;
 pub(crate) mod rule_message;
-pub(crate) mod rules_set;
-pub(crate) mod run_time_string;
+pub(crate) mod rule_set;
 pub(crate) mod transaction;
 pub(crate) mod utils;
 pub(crate) mod variables;
@@ -93,7 +94,7 @@ pub mod internal {
         pub use crate::audit_log::encryption::{PrivateKey, decrypt_entry};
     }
 
-    use crate::rule::{Rule, RuleActions, RuleKind};
+    use crate::rule::{Rule, RuleKind, WrittenActions};
     use crate::{RuleMessage, Rules, RulesBuilder, Transaction};
 
     /// `@detectSQLi` and `@detectXSS` with a detector whose parser fails on
@@ -113,7 +114,7 @@ pub mod internal {
     /// Whether `op` matches `input`, evaluated alone in `t` as the
     /// operator of a rule that captures (`TX:0`) when `capture` is set.
     pub fn evaluate_operator(op: &Operator, t: &mut Transaction<'_>, input: &[u8], capture: bool) -> bool {
-        let rule = Rule::new(RuleActions { capture, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
+        let rule = Rule::new(WrittenActions { capture, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
         let mut rm = RuleMessage::new(&rule);
         op.evaluate(&mut crate::operators::operator::MatchContext::new(t, &rule, &mut rm, None), input)
     }
@@ -123,9 +124,9 @@ pub mod internal {
         rules.properties.audit_log.log()
     }
 
-    /// Takes the parser errors collected so far.
-    pub fn take_parser_error(rules: &mut RulesBuilder) -> String {
-        rules.take_parser_error()
+    /// Takes the errors collected so far.
+    pub fn take_errors(rules: &mut RulesBuilder) -> String {
+        rules.take_errors()
     }
 }
 
@@ -138,8 +139,8 @@ fn thread_safety() {
     fn send_sync<T: Send + Sync>() {}
     fn send<T: Send>() {}
     send_sync::<instance::ModSecurity>();
-    send_sync::<rules_set::Rules>();
-    send::<rules_set::RulesBuilder>();
+    send_sync::<rule_set::Rules>();
+    send::<rule_set::RulesBuilder>();
     send::<transaction::Transaction<'static>>();
 }
 

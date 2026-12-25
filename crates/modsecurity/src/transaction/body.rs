@@ -102,7 +102,7 @@ impl Transaction<'_> {
     }
 
     fn parse_xml_body(&mut self) -> Result<(), String> {
-        use crate::rules_set::properties::XmlIntoArgs;
+        use crate::rule_set::properties::XmlIntoArgs;
         use modsecurity_body::xml::{Settings, Xml};
         let into_args = (self.ctl.parse_xml_into_args)
             .or(self.rules.properties.settings.parse_xml_into_args)

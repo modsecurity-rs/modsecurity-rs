@@ -127,12 +127,12 @@ through the C API and the nginx directives too.
 
 **Setting directives are declared once.** The syntax crate's
 `setting::SETTINGS` says how each value is written; the engine's
-`parser/settings.rs` says what it does, in a `match` over the `Setting`
+`loader/settings.rs` says what it does, in a `match` over the `Setting`
 enum that the same list makes: the compiler checks that every directive
 has an effect. The
 single-valued settings are a `Settings` struct made by the `settings!`
 macro, which generates `merge_unset` from the same list.
-`parser::tests::dump_outcomes` (what every real configuration and many
+`loader::tests::dump_outcomes` (what every real configuration and many
 generated lines build) is the check of every parser change.
 
 **A configuration in JSON is a second front end, not a second kind of
@@ -229,7 +229,7 @@ generated values. Transformations that change nearly every value
 
 **Properties, transformations and actions are separate.** `id`, `phase`,
 `rev` and the other properties never run, so they are fields of
-`RuleActions`, which `Rule::new` takes. Transformations are a list of their own,
+`WrittenActions`, which `Rule::new` takes. Transformations are a list of their own,
 including in `SecDefaultAction` (`PhaseDefaults`) and
 `SecRuleUpdateActionById`. `capture` and `multiMatch` stay actions: the
 two directives accept them, and making them properties would refuse

@@ -1,7 +1,7 @@
 //! Phase-indexed rule storage and ordered rule-set merging.
 
 use crate::rule::Chain;
-use crate::rules_set::entry::Entry;
+use crate::rule_set::entry::Entry;
 use modsecurity_seclang::values::Phase;
 
 #[derive(Debug, Default)]
@@ -57,7 +57,7 @@ impl RulesByPhase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::driver::Driver;
+    use crate::loader::Loader;
     use std::sync::Arc;
 
     /// Whether two entries are the same rule (not a copy of it).
@@ -66,9 +66,9 @@ mod tests {
     }
 
     fn parse(text: &str) -> RulesByPhase {
-        let mut driver = Driver::new();
-        driver.parse(text, "merge-test").unwrap();
-        driver.rules.by_phase
+        let mut loader = Loader::new();
+        loader.load_text(text, "merge-test").unwrap();
+        loader.rules.by_phase
     }
 
     fn ids(phases: &RulesByPhase, phase: Phase) -> Vec<u64> {

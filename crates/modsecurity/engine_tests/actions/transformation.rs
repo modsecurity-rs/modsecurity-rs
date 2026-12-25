@@ -5,8 +5,8 @@ use std::sync::Arc;
 use crate::actions::transformation::Transformation;
 use crate::engine_tests::support::status_of;
 use crate::instance::ModSecurity;
-use crate::rules_set::RulesBuilder;
-use crate::rules_set::properties::{ConfigUnicodeMap, UnicodeMap};
+use crate::rule_set::RulesBuilder;
+use crate::rule_set::properties::{CodePageMap, UnicodeMap};
 use crate::transaction::Transaction;
 
 /// `t:sha256` (not in the original ModSecurity) in a rule: the value
@@ -36,7 +36,7 @@ fn url_decode_uni_uses_the_configured_map() {
     let map = Arc::new(table);
     let decoded = |code_page| {
         let mut rules = RulesBuilder::new();
-        rules.properties.unicode_map = Some(ConfigUnicodeMap { code_page, map: map.clone() });
+        rules.properties.unicode_map = Some(CodePageMap { code_page, map: map.clone() });
         let rules = rules.build();
         let t = Transaction::new(&ms, &rules, None);
         let mut value = b"%u0391".to_vec();

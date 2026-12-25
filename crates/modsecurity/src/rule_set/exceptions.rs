@@ -16,17 +16,17 @@ use crate::variables::variable::Targets;
 /// What `SecRuleUpdate...ById` directives give to rules: per rule id, in
 /// the order of the configuration.
 #[derive(Debug)]
-struct IdMultimap<V> {
+struct ById<V> {
     by_id: HashMap<Id, Vec<V>>,
 }
 
-impl<V> Default for IdMultimap<V> {
+impl<V> Default for ById<V> {
     fn default() -> Self {
-        IdMultimap { by_id: HashMap::new() }
+        ById { by_id: HashMap::new() }
     }
 }
 
-impl<V: Clone> IdMultimap<V> {
+impl<V: Clone> ById<V> {
     fn push(&mut self, id: Id, value: V) {
         self.by_id.entry(id).or_default().push(value);
     }
@@ -39,7 +39,7 @@ impl<V: Clone> IdMultimap<V> {
 
     /// Adds the entries of `from` (a configuration loaded later) after
     /// the ones already here.
-    fn merge_from(&mut self, from: &IdMultimap<V>) {
+    fn merge_from(&mut self, from: &ById<V>) {
         for (&key, values) in &from.by_id {
             self.by_id.entry(key).or_default().extend(values.iter().cloned());
         }
@@ -47,17 +47,17 @@ impl<V: Clone> IdMultimap<V> {
 }
 
 #[derive(Debug, Default)]
-pub struct RulesExceptions {
+pub struct Exceptions {
     /// `SecRuleUpdateTargetByTag` and `...ByMsg`: the tag or the message,
     /// and the targets given to its rules.
     pub(crate) target_updates_by_tag: Vec<(String, Arc<Targets>)>,
     pub(crate) target_updates_by_msg: Vec<(String, Arc<Targets>)>,
-    target_updates_by_id: IdMultimap<Arc<Targets>>,
+    target_updates_by_id: ById<Arc<Targets>>,
     /// `SecRuleUpdateActionById`: the transformations it adds to a rule.
-    added_transformations: IdMultimap<Transformation>,
+    added_transformations: ById<Transformation>,
     /// `SecRuleUpdateActionById`: the actions it adds to a rule, run on a
     /// match.
-    added_actions: IdMultimap<Arc<RuleAction>>,
+    added_actions: ById<Arc<RuleAction>>,
     /// `SecRuleRemoveByMsg`: the rules whose `msg` is one of these are
     /// removed.
     pub(crate) removed_msgs: Vec<String>,
@@ -74,7 +74,7 @@ pub struct RulesExceptions {
     pub(crate) score_removed_tags: Vec<String>,
 }
 
-impl RulesExceptions {
+impl Exceptions {
     /// `SecRuleUpdateActionById`: adds the actions and transformations to
     /// the rule `id`.
     pub fn update_actions_by_id(&mut self, id: Id, actions: Vec<RuleAction>, transformations: Vec<Transformation>) {
@@ -134,7 +134,7 @@ impl RulesExceptions {
     }
 
     /// Adds the exceptions of `from` (of a merged rule set) to these.
-    pub fn merge(&mut self, from: &RulesExceptions) {
+    pub fn merge(&mut self, from: &Exceptions) {
         self.removed_ids.extend(from.removed_ids.iter().cloned());
         self.target_updates_by_tag.extend(from.target_updates_by_tag.iter().cloned());
         self.target_updates_by_msg.extend(from.target_updates_by_msg.iter().cloned());
@@ -153,15 +153,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn id_multimap_keeps_the_order() {
-        let mut m = IdMultimap::default();
+    fn by_id_keeps_the_order() {
+        let mut m = ById::default();
         m.push(1, "a");
         m.push(2, "x");
         m.push(1, "b");
         assert_eq!(m.for_rule(Some(1)), ["a", "b"]);
         assert_eq!(m.for_rule(Some(2)), ["x"]);
         assert!(m.for_rule(Some(3)).is_empty());
-        let mut n = IdMultimap::default();
+        let mut n = ById::default();
         n.push(1, "c");
         n.merge_from(&m);
         assert_eq!(n.for_rule(Some(1)), ["c", "a", "b"]);
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn removed_ids() {
-        let mut e = RulesExceptions::default();
+        let mut e = Exceptions::default();
         e.removed_ids.extend([1..=1, 5..=9]);
         e.removed_ids.extend([20..=20, 4294967297..=4294967297]);
         for (id, removed) in [(1, true), (2, false), (5, true), (9, true), (10, false), (20, true), (4294967297, true)]

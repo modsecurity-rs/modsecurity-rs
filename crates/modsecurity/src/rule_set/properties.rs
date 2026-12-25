@@ -1,9 +1,8 @@
 //! The configuration of a rule set: the values set by the SecLang
 //! directives.
 //!
-//! The parser's `Driver` and the [`Rules`](super::Rules) each hold a
-//! [`RulesSetProperties`]; [`RulesSetProperties::merge`] merges
-//! one into the other.
+//! A [`Loader`](crate::loader::Loader) and the [`Rules`](super::Rules) each
+//! hold a [`Properties`]; [`Properties::merge`] merges one into the other.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -12,8 +11,8 @@ use std::time::Duration;
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::audit_log::AuditLog;
-use crate::rules_set::exceptions::RulesExceptions;
-use crate::rules_set::files::Files;
+use crate::rule_set::exceptions::Exceptions;
+use crate::rule_set::files::Files;
 use crate::utils::system::io_reason;
 use modsecurity_log::DebugLog;
 use modsecurity_operators::Resources;
@@ -37,12 +36,12 @@ pub use modsecurity_transformations::UnicodeMap;
 
 /// `SecUnicodeMapFile`: the code page and its map.
 #[derive(Debug, Clone)]
-pub struct ConfigUnicodeMap {
+pub struct CodePageMap {
     pub code_page: u32,
     pub map: Arc<UnicodeMap>,
 }
 
-impl ConfigUnicodeMap {
+impl CodePageMap {
     /// Loads the map of the code page `code_page` from the file `f` of
     /// `files` (`unicode.mapping`; [`UnicodeMap::parse`] reads it). A file that
     /// cannot be read or is empty is an error.
@@ -52,7 +51,7 @@ impl ConfigUnicodeMap {
         if text.is_empty() {
             return Err(fail("the file is empty"));
         }
-        Ok(ConfigUnicodeMap { code_page, map: Arc::new(UnicodeMap::parse(&text, code_page)) })
+        Ok(CodePageMap { code_page, map: Arc::new(UnicodeMap::parse(&text, code_page)) })
     }
 }
 
@@ -68,7 +67,7 @@ pub enum BodyLimitAction {
 
 /// The name of a rule engine state as the logs print it (`None`: no
 /// directive set it).
-pub fn rule_engine_state_string(i: Option<RuleEngine>) -> &'static str {
+pub fn rule_engine_name(i: Option<RuleEngine>) -> &'static str {
     match i {
         Some(RuleEngine::Disabled) => "Disabled",
         Some(RuleEngine::Enabled) => "Enabled",
@@ -85,7 +84,7 @@ const DEFAULT_COLLECTION_TIMEOUT: u32 = 3600;
 pub const MAX_COLLECTION_TIMEOUT: u32 = 2_592_000;
 
 /// Default actions (`SecDefaultAction`) per phase; shared between the
-/// driver and every rule set they are merged into.
+/// loader and every rule set they are merged into.
 pub type DefaultActions = [PhaseDefaults; Phase::ALL.len()];
 
 /// The `SecDefaultAction` of one phase.
@@ -204,7 +203,7 @@ settings! {
 }
 
 #[derive(Default)]
-pub struct RulesSetProperties {
+pub struct Properties {
     /// The single valued settings.
     pub settings: Settings,
     pub audit_log: AuditLog,
@@ -216,17 +215,17 @@ pub struct RulesSetProperties {
     /// download its rules refuses the configuration. With `Warn`, or no
     /// setting, the configuration goes on without those rules.
     pub abort_on_failed_remote_rules: bool,
-    pub exceptions: RulesExceptions,
+    pub exceptions: Exceptions,
     pub components: Vec<String>,
     /// `SecResponseBodyMimeType` and `SecResponseBodyMimeTypesClear`, when
     /// one was given.
     pub response_body_mime_types: Option<MimeTypes>,
     pub default_actions: DefaultActions,
     /// `SecUnicodeMapFile`, when set.
-    pub unicode_map: Option<ConfigUnicodeMap>,
+    pub unicode_map: Option<CodePageMap>,
 }
 
-impl RulesSetProperties {
+impl Properties {
     /// `SecWebAppId` (empty when not set).
     pub fn web_app_id(&self) -> &[u8] {
         self.settings.web_app_id.as_deref().unwrap_or_default().as_bytes()
@@ -249,7 +248,7 @@ impl RulesSetProperties {
     /// phase, `from` otherwise. The audit log and the unicode map of `from`
     /// replace the ones here. A failure (audit log or debug log file) stops the
     /// merge of the remaining logging properties.
-    pub fn merge(&mut self, from: &RulesSetProperties) -> Result<(), String> {
+    pub fn merge(&mut self, from: &Properties) -> Result<(), String> {
         self.settings.merge_unset(&from.settings);
         self.merge_lists_and_audit_log(from)?;
         self.debug_log.merge_unset(&from.debug_log)
@@ -259,14 +258,14 @@ impl RulesSetProperties {
     /// server loads a configuration in pieces: one `modsecurity_rules` or
     /// `modsecurity_rules_file` of an nginx context after the other). Its
     /// settings replace the ones here, as a later line of one file does;
-    /// the rest is put together as [`RulesSetProperties::merge`] does.
-    pub fn extend(&mut self, later: &RulesSetProperties) -> Result<(), String> {
+    /// the rest is put together as [`Properties::merge`] does.
+    pub fn extend(&mut self, later: &Properties) -> Result<(), String> {
         self.settings.replace_set(&later.settings);
         self.merge_lists_and_audit_log(later)?;
         self.debug_log.replace_set(&later.debug_log)
     }
 
-    fn merge_lists_and_audit_log(&mut self, from: &RulesSetProperties) -> Result<(), String> {
+    fn merge_lists_and_audit_log(&mut self, from: &Properties) -> Result<(), String> {
         // The map of `from` replaces the one here.
         if from.unicode_map.is_some() {
             self.unicode_map.clone_from(&from.unicode_map);
@@ -312,7 +311,7 @@ mod tests {
         let file = dir.join("map.txt");
         let path = file.to_str().unwrap();
         std::fs::write(&file, "9999 (test)\n0041:42\n").unwrap();
-        let load = || ConfigUnicodeMap::load(&Files::default(), path, 9999);
+        let load = || CodePageMap::load(&Files::default(), path, 9999);
         let map = load().unwrap();
         assert_eq!((map.code_page, map.map.get(0x41)), (9999, Some(0x42)));
         std::fs::write(&file, "").unwrap();
@@ -324,8 +323,8 @@ mod tests {
 
     #[test]
     fn merge_keeps_values_set_in_to() {
-        let mut from = RulesSetProperties::default();
-        let mut to = RulesSetProperties::default();
+        let mut from = Properties::default();
+        let mut to = Properties::default();
         from.settings.rule_engine = Some(RuleEngine::Enabled);
         from.settings.request_body_limit = Some(10);
         from.settings.web_app_id = Some("a".into());
@@ -334,7 +333,7 @@ mod tests {
         assert_eq!(to.settings.rule_engine, Some(RuleEngine::Enabled));
         assert_eq!(to.settings.request_body_limit, Some(20));
         assert_eq!(to.web_app_id(), b"a");
-        assert_eq!(RulesSetProperties::default().web_app_id(), b"");
+        assert_eq!(Properties::default().web_app_id(), b"");
 
         // `SecCollectionTimeout`: an hour when no configuration sets it,
         // and 0 is no timeout.
@@ -353,8 +352,8 @@ mod tests {
         assert_eq!(all.request_body_limit, Some(10));
         // `SecRemoteRulesFailAction` is not one of them: it is not merged,
         // and the value of `to` stays.
-        let from = RulesSetProperties { abort_on_failed_remote_rules: true, ..Default::default() };
-        let mut to = RulesSetProperties::default();
+        let from = Properties { abort_on_failed_remote_rules: true, ..Default::default() };
+        let mut to = Properties::default();
         to.merge(&from).unwrap();
         assert!(!to.abort_on_failed_remote_rules);
     }

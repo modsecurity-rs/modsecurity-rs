@@ -3,8 +3,8 @@
 //! Inside a chain, a property the rule does not set is looked up in
 //! the rules of the chain before it, the nearest first.
 
+use crate::macro_string::MacroString;
 use crate::rule::Rule;
-use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::variables::VariableOrigin;
 use crate::variables::VariableValue;
@@ -29,7 +29,7 @@ fn find_in_chain<'r, T>(t: &'r Transaction<'_>, rule: &'r Rule, get: impl Fn(&'r
 fn property(name: &str, t: &Transaction<'_>, rule: &Rule) -> Option<Vec<u8>> {
     // The macros of `msg` and `logdata` may name `RULE:msg` and
     // `RULE:logdata`: those are expanded once, and give nothing inside.
-    let expanded = |text: fn(&Rule) -> Option<&RunTimeString>| {
+    let expanded = |text: fn(&Rule) -> Option<&MacroString>| {
         let (r, text) = find_in_chain(t, rule, |r| Some((r, text(r)?)))?;
         if t.eval.expanding_rule_text.replace(true) {
             return None;

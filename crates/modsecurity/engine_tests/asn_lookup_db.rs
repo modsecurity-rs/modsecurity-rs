@@ -1,7 +1,7 @@
 //! `SecAsnLookupDb`.
 
 use crate::instance::ModSecurity;
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 fn data(file: &str) -> String {

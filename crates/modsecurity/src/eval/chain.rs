@@ -4,7 +4,7 @@
 use crate::intervention::InterventionLog;
 use crate::rule::RuleKind;
 use crate::rule_message::RuleMessage;
-use crate::rules_set::plan::{ChainPlan, Link};
+use crate::rule_set::plan::{ChainPlan, Link};
 use crate::transaction::Transaction;
 use std::cmp::Ordering;
 

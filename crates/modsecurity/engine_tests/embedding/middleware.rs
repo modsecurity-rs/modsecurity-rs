@@ -2,7 +2,7 @@
 
 use crate::instance::ModSecurity;
 use crate::middleware::*;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use bytes::Bytes;
 use http::{Request, Response};
 use http_body::{Body, Frame};

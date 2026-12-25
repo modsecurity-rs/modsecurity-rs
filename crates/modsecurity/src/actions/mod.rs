@@ -1,7 +1,7 @@
 //! The SecLang actions that run when a rule matches: [`RuleAction`], the
 //! closed set of them with the value each has, and what each does
 //! ([`RuleAction::run`]). The parser gives an action with its value read
-//! (`modsecurity_seclang::ActionKind`), which `parser/build.rs` makes one of
+//! (`modsecurity_seclang::ActionKind`), which `loader/statements.rs` makes one of
 //! these.
 //!
 //! What an action says about its rule (`id`, `capture` and the like) is a
@@ -19,9 +19,9 @@ use std::sync::Arc;
 use crate::challenge::{self, Challenged, Level};
 use crate::intervention::InterventionLog;
 use crate::lua::Lua;
+use crate::macro_string::MacroString;
 use crate::rule::Rule;
 use crate::rule_message::RuleMessage;
-use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
 use modsecurity_codec::split::split_at_first;
@@ -52,27 +52,27 @@ pub enum RuleAction {
     /// `exec:script.lua`: runs a Lua script.
     Exec(Lua),
     /// `expirevar:collection.variable=seconds`.
-    ExpireVar(RunTimeString),
+    ExpireVar(MacroString),
     /// `initcol:collection=key`: the record of a persistent collection.
-    InitCol(Persistent, RunTimeString),
+    InitCol(Persistent, MacroString),
     /// `logdata:'...'`: the data of the rule's message.
-    LogData(RunTimeString),
+    LogData(MacroString),
     /// `log`, `nolog`, `auditlog`, `noauditlog`.
     Logging(Logging),
     /// `msg:'...'`: the rule's message.
-    Msg(RunTimeString),
+    Msg(MacroString),
     /// `pass`: the rule matches and the transaction goes on.
     Pass,
     /// `redirect:url`: answers with a redirection (302, or the 3xx status
     /// of `status`).
-    Redirect(RunTimeString),
+    Redirect(MacroString),
     /// The `sanitize*` actions: what the audit log hides.
     Sanitize(Sanitize),
     /// `setenv:name=value`: a variable of the transaction's `ENV`.
-    SetEnv(RunTimeString),
+    SetEnv(MacroString),
     /// `setsid`, `setuid`, `setrsc`: the record of `SESSION`, `USER` or
     /// `RESOURCE`, with the variable that names it.
-    SetIdentifier(Identifier, RunTimeString),
+    SetIdentifier(Identifier, MacroString),
     /// `setvar`.
     SetVar(SetVar),
     /// `severity:N`.
@@ -84,7 +84,7 @@ pub enum RuleAction {
     /// `status:N`: the status the disruptive action answers with.
     Status(u16),
     /// `tag:'...'`.
-    Tag(RunTimeString),
+    Tag(MacroString),
     /// `xmlns:prefix=uri`: a namespace for the XPath expressions of the
     /// rule's `XML` targets, which read it from the rule.
     XmlNs { prefix: String, uri: String },

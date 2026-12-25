@@ -1,7 +1,7 @@
 //! What a chain of rules is, and when it matches.
 
 use crate::engine_tests::support::*;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 
 /// A rule with the `chain` action is continued by the next `SecRule` or
 /// `SecRuleScript`, whatever is between them; a `SecAction` neither

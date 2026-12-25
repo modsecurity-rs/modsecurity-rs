@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::engine_tests::support::challenge::*;
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 
 const NOW: i64 = 1_765_700_000;
 

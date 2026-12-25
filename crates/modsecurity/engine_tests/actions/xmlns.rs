@@ -1,6 +1,6 @@
 //! `xmlns`.
 
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 
 /// As written in a rule: the `:` of the URI is not the end of the action's
 /// name.

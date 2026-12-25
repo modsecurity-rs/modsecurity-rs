@@ -2,7 +2,7 @@
 
 use crate::instance::ModSecurity;
 use crate::lua::lookup::{first_value, values};
-use crate::rules_set::RulesBuilder;
+use crate::rule_set::RulesBuilder;
 use crate::transaction::Transaction;
 use crate::variables::VariableName;
 

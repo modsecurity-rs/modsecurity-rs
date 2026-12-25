@@ -34,17 +34,17 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **ACT-7** `m.getvar("ARGS:a.b")` is unknown: the first `.` wins over the `:` (`lua/lookup.rs`).
 - **ACT-10** `ctl:ruleRemoveTargetById=1;ARGS:a;ARGS:b` drops the second target; `1;;ARGS` has the target `""`; `1;ARGZ:x` loads.
 - **ACT-11** The record key goes into the storage key unescaped (`Record::key_of`, `crates/modsecurity-collections/src/record.rs`): with `setsid:%{REQUEST_COOKIES.sid}`, the id `victim::<app>::x` writes entries that a read of the record `victim` lists. To check.
-- **PAR-2** A failed `SecRemoteRules` download is ignored unless `SecRemoteRulesFailAction Abort` (`parser/settings.rs:552-560`); the manual's default is Abort.
-- **PAR-5** An unfinished chain loads without a word and is continued by the next `SecRule`, also of the next file (`parser/driver.rs`); `SecAction "...,chain"` is accepted.
-- **PAR-6** "Rule id: N is duplicated" and "Disruptive actions can only be specified by chain starter rules" have no file and line (`parser/driver.rs:152-166`, `rules_set/phases.rs:30`).
+- **PAR-2** A failed `SecRemoteRules` download is ignored unless `SecRemoteRulesFailAction Abort` (`loader/settings.rs:552-560`); the manual's default is Abort.
+- **PAR-5** An unfinished chain loads without a word and is continued by the next `SecRule`, also of the next file (`loader/mod.rs`); `SecAction "...,chain"` is accepted.
+- **PAR-6** "Rule id: N is duplicated" and "Disruptive actions can only be specified by chain starter rules" have no file and line (`loader/mod.rs:152-166`, `rule_set/phases.rs:30`).
 - **PAR-7** `SecCookieFormat 2` drops its value; an unsupported directive with a value says "Invalid input".
 - **PAR-8** A commented-out `#SecRule ... \` drops the next non-blank line. To check: the grammar changed on 2026-12-15.
 - **RS-4** `SecRemoteRulesFailAction` is of one load: `Abort` does not reach a `SecRemoteRules` of a later load.
 - **RS-9** `Include /etc/rules/*.conf` skips the files it cannot open without an error (`utils/system.rs`, `expand_env`): rules that silently are not there. An error would be a behaviour change of its own.
-- **RS-5** A merge whose settings fail returns `Ok`, and an audit log failure skips the debug log merge (`rules_set/mod.rs:224-239`, `rules_set/properties.rs:344-346`); a behaviour change of its own ("Rules are built once" in `DESIGN.md`).
+- **RS-5** A merge whose settings fail returns `Ok`, and an audit log failure skips the debug log merge (`rule_set/mod.rs:224-239`, `rule_set/properties.rs:344-346`); a behaviour change of its own ("Rules are built once" in `DESIGN.md`).
 - **MAN-1** A `multiMatch` rule that starts a chain writes its log line at each match, also when the chain does not match (`eval/chain.rs`).
 - **MAN-2** After `ctl:ruleEngine=Off` the rules that follow are still evaluated and their other actions run; only the disruptive ones stop. `SecRuleEngine Off` runs no rule.
-- **MAN-3** `block` in a rule that continues a chain loads, where `deny`, `pass` and `allow` are load errors (`parser/driver.rs`).
+- **MAN-3** `block` in a rule that continues a chain loads, where `deny`, `pass` and `allow` are load errors (`loader/mod.rs`).
 - **MAN-4** An action that is not supported says so without a value (`Action: Append is not yet supported.`) and "Expecting an action" with one. `capture` and `multiMatch` in a `SecDefaultAction` load and do nothing.
 - **MAN-5** `ctl:ruleRemoveById` takes one id or range, not a list; the target of a `ctl:ruleRemoveTarget...` cannot have a regex key or a key with a space. (See ACT-10.)
 - **MAN-6** A `SecAction` needs no `id`, and two may have the same one.
@@ -118,7 +118,7 @@ Decided by the owner on 2026-12-16 (operators), each to be its own commit with a
 
 Each changes what is refused, what a rule sees, a load or the C API.
 
-- **E2 / TX-1 / RS-3** Merge precedence: settings, `SecDefaultAction`, debug log: `to` wins; audit log, `SecUnicodeMapFile`: `from` wins (an nginx `location` cannot change its `http` block's audit log); mime types are a union (`crates/modsecurity/src/rules_set/properties.rs:314-347`, `crates/modsecurity/src/audit_log/mod.rs:390-421`).
+- **E2 / TX-1 / RS-3** Merge precedence: settings, `SecDefaultAction`, debug log: `to` wins; audit log, `SecUnicodeMapFile`: `from` wins (an nginx `location` cannot change its `http` block's audit log); mime types are a union, whose order of `Clear` is wrong: a `SecResponseBodyMimeTypesClear` of the outer configuration replaces the list of the inner one, and one of the inner configuration does not keep the types of the outer one out (`crates/modsecurity/src/rule_set/properties.rs:314-347`, `crates/modsecurity/src/audit_log/mod.rs:390-421`).
 - **E3** `ctl:requestBodyProcessor=URLENCODED` does not undo a JSON or XML a rule chose (`Transaction::set_request_body_processor`, `crates/modsecurity/src/transaction/ctl.rs`). Proposed: the last one wins.
 - **BODY-10** (`PLAN.md`) `remove_line_ends` keeps a header value that is only a line break.
 - **K2 1.3** A broken multipart body gives no parts, not the ones read so far.
@@ -130,7 +130,7 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **CAPI-1** `msc_intervention` keeps the caller's `disruptive` and `url` fields where C++ sets them, and `log` is `""` where C++ gives NULL (`crates/modsecurity-capi/src/transaction.rs`).
 - **PAR-3** An action of `SecRuleUpdateActionById` runs before the rule's own, so its disruptive action is not the last (`crates/modsecurity/src/eval/actions.rs`).
 - **PAR-4** (`PLAN.md`) `capture` and `multiMatch` in `SecRuleUpdateActionById` or `SecDefaultAction` do nothing.
-- **RS-7** Removal names a chain by its first rule, updates by each rule's own id and tags, so tag-based target updates never reach a chained CRS rule (`crates/modsecurity/src/rules_set/plan.rs`).
+- **RS-7** Removal names a chain by its first rule, updates by each rule's own id and tags, so tag-based target updates never reach a chained CRS rule (`crates/modsecurity/src/rule_set/plan.rs`).
 - **RS-8** Tags: the directives compare them as written, `ctl` expanded; `msg_is` reads a `msg` that `SecRuleUpdateActionById` replaced.
 - **R2 (OpenAPI)** The crate's supported API (several items used by its tests only); version 3.2 loads; the violation names `percent_encoding` and `expected:(integer, null)` that rules match.
 - **R2 (Lua `modsec`)** The registry table published as the global `modsec` (`crates/modsecurity/src/lua/engine.rs:155-157`).
@@ -138,7 +138,7 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **R2 (removeWhitespace)** `t:removeWhitespace` deletes every 0xC2 byte (`crates/modsecurity-transformations/src/remove_whitespace.rs`).
 - **INJ-7** The detections narrowed when the libinjection crate was written (listed in `MIGRATION.md`): not approved.
 - **INJ-8** The license of the libinjection crate, `Apache-2.0 AND BSD-3-Clause`.
-- **#3766** `SecDefaultAction` applies to earlier rules of its phase (`crates/modsecurity/src/rules_set/plan.rs:399`); a snapshot at load changes behaviour both ways.
+- **#3766** `SecDefaultAction` applies to earlier rules of its phase (`crates/modsecurity/src/rule_set/plan.rs:399`); a snapshot at load changes behaviour both ways.
 - **#2970** `@verifySSN` refuses areas above 740; `test/test-cases/secrules-language-tests/operators/verifyssn.json` pins it.
 - **#3694** The unit of `DURATION` (seconds with six decimals; `test/test-cases/regression/issue-1725.json`).
 - **#2672** `chain` with `multiMatch` logs the matches of a chain that fails; CRS's nginx overrides expect it (942131).

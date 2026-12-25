@@ -12,11 +12,11 @@ use modsecurity_operators::{
 };
 use modsecurity_seclang::OperatorName;
 
+use crate::macro_string::MacroString;
 use crate::operators::inspect_file::InspectFile;
 use crate::rule::Rule;
 use crate::rule_message::RuleMessage;
-use crate::rules_set::files::Files;
-use crate::run_time_string::RunTimeString;
+use crate::rule_set::files::Files;
 use crate::transaction::Transaction;
 
 /// What a matcher may do while it evaluates a value: read its parameter
@@ -29,7 +29,7 @@ pub struct MatchContext<'c, 't, 'm> {
     rule: &'c Rule,
     rm: &'c mut RuleMessage<'m>,
     /// The operator's parameter with its macros, when it has one.
-    param: Option<&'c RunTimeString>,
+    param: Option<&'c MacroString>,
 }
 
 impl<'c, 't, 'm> MatchContext<'c, 't, 'm> {
@@ -38,7 +38,7 @@ impl<'c, 't, 'm> MatchContext<'c, 't, 'm> {
         t: &'c mut Transaction<'t>,
         rule: &'c Rule,
         rm: &'c mut RuleMessage<'m>,
-        param: Option<&'c RunTimeString>,
+        param: Option<&'c MacroString>,
     ) -> Self {
         MatchContext { t, rule, rm, param }
     }
@@ -141,14 +141,14 @@ impl Operator {
 pub struct RuleOperator {
     pub op: Operator,
     /// The parameter as written, for operators that take one.
-    pub param: Option<RunTimeString>,
+    pub param: Option<MacroString>,
     negated: bool,
 }
 
 impl RuleOperator {
     /// The operator `op` of a rule, whose parameter is written `param`;
     /// `negated` for `!@op`.
-    pub fn new(op: Operator, param: RunTimeString, negated: bool) -> Self {
+    pub fn new(op: Operator, param: MacroString, negated: bool) -> Self {
         let param = op.param().is_some().then_some(param);
         RuleOperator { op, param, negated }
     }
@@ -191,7 +191,7 @@ pub fn instantiate(op: &str, param_str: &str, file: &str) -> Option<Result<Opera
         return Some(Ok(NoMatch.into()));
     }
     let op = OperatorName::from_name(op)?;
-    Some(build(op, &RunTimeString::from_text(param_str), file, &Files::default()))
+    Some(build(op, &MacroString::from_text(param_str), file, &Files::default()))
 }
 
 impl<M: Matcher + 'static> From<M> for Operator {
@@ -203,7 +203,7 @@ impl<M: Matcher + 'static> From<M> for Operator {
 /// Builds the operator `op` of a rule of the configuration file `file`
 /// with the parameter `param`, compiling or loading (from `files`) what
 /// the parameter names.
-pub(crate) fn build(op: OperatorName, param: &RunTimeString, file: &str, files: &Files) -> Result<Operator, String> {
+pub(crate) fn build(op: OperatorName, param: &MacroString, file: &str, files: &Files) -> Result<Operator, String> {
     let param = Param::new(param.text().into_owned(), param.contains_macro());
     Ok(match op {
         OperatorName::BeginsWith => Text::new(TextMatch::BeginsWith, param).into(),
@@ -368,7 +368,7 @@ pub(crate) mod test_support {
     use crate::instance::ModSecurity;
     use crate::rule::{Rule, RuleKind};
     use crate::rule_message::RuleMessage;
-    use crate::rules_set::RulesBuilder;
+    use crate::rule_set::RulesBuilder;
     use crate::transaction::Transaction;
 
     /// `op` applied to `input` in a new transaction.

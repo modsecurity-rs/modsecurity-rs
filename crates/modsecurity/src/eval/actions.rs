@@ -1,13 +1,13 @@
 //! Running the actions of a rule, from the lists of its plan
-//! ([`MatchActions`](crate::rules_set::plan::MatchActions)).
+//! ([`MatchActions`](crate::rule_set::plan::MatchActions)).
 
 use std::sync::Arc;
 
 use super::chain::ChainRun;
 use crate::actions::{self, RuleAction};
 use crate::rule::{Stage, stage};
-use crate::rules_set::plan::Link;
-use crate::rules_set::properties::RuleEngine;
+use crate::rule_set::plan::Link;
+use crate::rule_set::properties::RuleEngine;
 
 impl<'a> ChainRun<'_, 'a> {
     /// Runs the actions of a match of the rule, whatever becomes of its

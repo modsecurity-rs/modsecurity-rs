@@ -4,7 +4,7 @@ use crate::RulesBuilder;
 use crate::audit_log::{AuditEngine, AuditLog, AuditLogType};
 use crate::inspection::*;
 use crate::instance::ModSecurity;
-use crate::rules_set::Rules;
+use crate::rule_set::Rules;
 use std::net::SocketAddr;
 
 const ADDRESS: &str = "192.0.2.7:4711";

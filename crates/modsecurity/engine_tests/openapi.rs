@@ -2,7 +2,7 @@
 
 use crate::instance::ModSecurity;
 use crate::intervention::PendingIntervention;
-use crate::rules_set::{Rules, RulesBuilder};
+use crate::rule_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 
 /// The document of the tests (`test/test-cases/data/openapi-pets.yaml`).
