@@ -1,5 +1,6 @@
 //! The challenge of a transaction: the action, its levels and its settings.
 
+use crate::challenge::token::{issue, issue_pass};
 use crate::challenge::*;
 use crate::engine_tests::support::challenge::*;
 use crate::instance::ModSecurity;

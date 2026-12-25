@@ -120,7 +120,7 @@ pub fn temp_script(name: &str, code: &str) -> String {
 /// What the tests of the challenge share: keys, a client, and the work of
 /// the browser.
 pub mod challenge {
-    use crate::challenge::{ChallengeKeys, Client, leading_zero_bits};
+    use crate::challenge::token::{ChallengeKeys, Client, leading_zero_bits};
     use sha2::{Digest, Sha256};
 
     pub fn keys(key: &[u8]) -> ChallengeKeys {

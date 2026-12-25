@@ -1,6 +1,7 @@
 //! The challenge tokens and passes: issue and verify. (On transactions:
 //! `engine_tests::challenge`.)
 
+use super::token::*;
 use super::*;
 use crate::engine_tests::support::challenge::*;
 use crate::rule_set::RulesBuilder;
