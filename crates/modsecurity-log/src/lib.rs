@@ -3,8 +3,8 @@
 //! - [`DebugSink`]: the debug log as the code that writes to it sees it,
 //!   and the [`ms_dbg`] macro, which formats a message only when its level
 //!   is logged;
-//! - `Logger` (feature `file`): a debug log, which writes to a file or to a
-//!   `DebugLog` of the program;
+//! - `DebugLog` (feature `file`): a debug log, which writes to a file or to
+//!   a `DebugLogOutput` of the program;
 //! - `SharedFile` (feature `file`): a file that threads and processes
 //!   append whole records to, and that follows a rotation.
 
@@ -16,7 +16,7 @@ mod debug_log;
 mod shared_file;
 
 #[cfg(feature = "file")]
-pub use debug_log::{DebugLog, Logger};
+pub use debug_log::{DebugLog, DebugLogOutput};
 #[cfg(feature = "file")]
 pub use shared_file::SharedFile;
 

@@ -228,6 +228,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-25: the trait `modsecurity::DebugLog` is `DebugLogOutput`: it is
+  where a debug log writes, not one. In `modsecurity-log`, `DebugLog` is
+  the log (was `Logger`), with `to` (`custom`) and `merge_unset` (`merge`);
+  `SharedFile::append` was `write`.
 - 2026-12-25: `modsecurity-seclang`: what a `setvar` does to its variable is
   a `VariableChange` (was `SetVar`, the name of the action). In `setting`,
   the patterns are `Plain`, `Quoted` and `Unseparated` (`Sep`, `SepQuoted`,

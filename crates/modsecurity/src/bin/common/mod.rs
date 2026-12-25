@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use modsecurity::DebugLog;
+use modsecurity::DebugLogOutput;
 use modsecurity_body::json::value::{JsonValue, parse_tree};
 
 pub const RESET: &str = "\x1B[0m";
@@ -123,7 +123,7 @@ impl CustomDebugLog {
     }
 }
 
-impl DebugLog for CustomDebugLog {
+impl DebugLogOutput for CustomDebugLog {
     fn write(&self, level: u8, id: &str, uri: &str, msg: &str) {
         let mut l = self.log.lock().unwrap();
         l.push_str(&format!("[{}] [{}] [{}] {}\n", id, uri, level, msg));

@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [features]
-# The log itself (`Logger`) and its files (`SharedFile`). Without it there
+# The log itself (`DebugLog`) and its files (`SharedFile`). Without it there
 # is only what writes to a log (`DebugSink`, `ms_dbg!`), without any
 # dependency.
 file = ["dep:modsecurity-codec", "dep:rustix"]

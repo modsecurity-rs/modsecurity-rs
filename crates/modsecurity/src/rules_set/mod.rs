@@ -13,7 +13,7 @@ use crate::rules_set::files::Files;
 use crate::rules_set::phases::RulesByPhase;
 use crate::rules_set::plan::Plan;
 use crate::rules_set::properties::RulesSetProperties;
-use modsecurity_log::{DebugLog, Logger};
+use modsecurity_log::{DebugLog, DebugLogOutput};
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
@@ -85,10 +85,10 @@ impl RulesBuilder {
         }
     }
 
-    /// An empty configuration that writes its debug log to `custom_log`.
-    pub fn with_debug_log(custom_log: Box<dyn DebugLog>) -> Self {
+    /// An empty configuration that writes its debug log to `output`.
+    pub fn with_debug_log(output: Box<dyn DebugLogOutput>) -> Self {
         let mut rules = Self::new();
-        rules.properties.debug_log = Logger::custom(custom_log);
+        rules.properties.debug_log = DebugLog::to(output);
         rules
     }
 

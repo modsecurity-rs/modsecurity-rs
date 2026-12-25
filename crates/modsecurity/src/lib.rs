@@ -46,7 +46,7 @@ pub use crate::intervention::Intervention;
 pub use crate::rule_message::RuleMessage;
 pub use crate::rules_set::{LoadError, Rules, RulesBuilder};
 pub use crate::transaction::Transaction;
-pub use modsecurity_log::DebugLog;
+pub use modsecurity_log::DebugLogOutput;
 
 pub(crate) mod actions;
 pub(crate) mod audit_log;

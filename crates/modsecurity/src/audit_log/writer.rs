@@ -55,7 +55,7 @@ impl Writer {
     pub fn write(&self, transaction: &Transaction<'_>, parts: Parts) -> Result<(), String> {
         let audit = &transaction.rules.properties.audit_log;
         match self {
-            Writer::Serial { log } => log.write(&format::entry(transaction, parts)),
+            Writer::Serial { log } => log.append(&format::entry(transaction, parts)),
             Writer::Parallel { index } => write_parallel(index.as_deref(), transaction, parts),
             // As JSON, with the connections of the agent (kept open from
             // one entry to the next).
@@ -99,7 +99,7 @@ fn write_parallel(index: Option<&SharedFile>, transaction: &Transaction<'_>, par
     drop(file);
 
     if let Some(index) = index {
-        index.write(&format::native_index_line(
+        index.append(&format::native_index_line(
             transaction,
             &file_name,
             log.len(),

@@ -7,7 +7,7 @@ use crate::rules_set::{Rules, RulesBuilder};
 use crate::transaction::Transaction;
 use crate::variables::variable::Variable;
 use crate::variables::{Selector, VariableName, new_variable};
-use modsecurity_log::{DebugLog, Logger};
+use modsecurity_log::{DebugLog, DebugLogOutput};
 use std::sync::{Arc, Mutex};
 
 /// The messages of a debug log kept in memory, with their levels.
@@ -26,7 +26,7 @@ impl Captured {
     }
 }
 
-impl DebugLog for Captured {
+impl DebugLogOutput for Captured {
     fn write(&self, level: u8, _id: &str, _uri: &str, message: &str) {
         self.0.lock().unwrap().push((level, message.to_string()));
     }
@@ -37,7 +37,7 @@ impl DebugLog for Captured {
 pub fn rules_with_log() -> (RulesBuilder, Captured) {
     let captured = Captured::default();
     let mut rules = RulesBuilder::new();
-    let mut log = Logger::custom(Box::new(captured.clone()));
+    let mut log = DebugLog::to(Box::new(captured.clone()));
     log.set_level(9);
     rules.properties.debug_log = log;
     rules.properties.captured_log = Some(captured.clone());

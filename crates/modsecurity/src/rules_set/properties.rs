@@ -15,7 +15,7 @@ use crate::audit_log::AuditLog;
 use crate::rules_set::exceptions::RulesExceptions;
 use crate::rules_set::files::Files;
 use crate::utils::system::io_reason;
-use modsecurity_log::Logger;
+use modsecurity_log::DebugLog;
 use modsecurity_operators::Resources;
 use modsecurity_operators::geo_lookup::GeoDb;
 use modsecurity_seclang::values::Phase;
@@ -208,7 +208,7 @@ pub struct RulesSetProperties {
     /// The single valued settings.
     pub settings: Settings,
     pub audit_log: AuditLog,
-    pub debug_log: Logger,
+    pub debug_log: DebugLog,
     /// The messages of `debug_log`, when a test keeps them in memory.
     #[cfg(test)]
     pub captured_log: Option<crate::engine_tests::support::Captured>,
@@ -252,7 +252,7 @@ impl RulesSetProperties {
     pub fn merge(&mut self, from: &RulesSetProperties) -> Result<(), String> {
         self.settings.merge_unset(&from.settings);
         self.merge_lists_and_audit_log(from)?;
-        self.debug_log.merge(&from.debug_log)
+        self.debug_log.merge_unset(&from.debug_log)
     }
 
     /// Takes what `later`, a later piece of this configuration, sets (a

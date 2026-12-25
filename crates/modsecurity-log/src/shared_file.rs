@@ -85,7 +85,7 @@ pub struct SharedFile {
 
 /// The files open in this process, by path. Entries are weak: a file is
 /// closed with its last handle.
-fn registry() -> MutexGuard<'static, HashMap<String, Weak<SharedFile>>> {
+fn open_files() -> MutexGuard<'static, HashMap<String, Weak<SharedFile>>> {
     static FILES: OnceLock<Mutex<HashMap<String, Weak<SharedFile>>>> = OnceLock::new();
     FILES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -102,7 +102,7 @@ impl SharedFile {
     /// Opens `name` for appending (creating it), or returns the handle the
     /// process already has to it.
     pub fn open(name: &str) -> Result<Arc<SharedFile>, String> {
-        let mut files = registry();
+        let mut files = open_files();
         if let Some(file) = files.get(name).and_then(Weak::upgrade) {
             return Ok(file);
         }
@@ -111,8 +111,9 @@ impl SharedFile {
         Ok(file)
     }
 
-    /// Appends `msg`.
-    pub fn write(&self, msg: &[u8]) -> Result<(), String> {
+    /// Appends `record` whole: what other handles append, here and in other
+    /// processes, is before it or after it.
+    pub fn append(&self, record: &[u8]) -> Result<(), String> {
         // Threads of this process are serialised by the mutex, processes by
         // the fcntl lock.
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
@@ -124,14 +125,12 @@ impl SharedFile {
             }
         }
         let _lock = FileLock::exclusive(&file);
-        let ret = (&*file).write_all(msg).map_err(|e| format!("failed to write: {}: {}", self.name, io_reason(&e)));
-        let _ = (&*file).flush();
-        ret
+        (&*file).write_all(record).map_err(|e| format!("failed to write: {}: {}", self.name, io_reason(&e)))
     }
 
     /// Whether the process has `name` open.
     pub fn is_open(name: &str) -> bool {
-        registry().get(name).is_some_and(|w| w.strong_count() > 0)
+        open_files().get(name).is_some_and(|w| w.strong_count() > 0)
     }
 }
 
@@ -139,7 +138,7 @@ impl Drop for SharedFile {
     fn drop(&mut self) {
         // The last handle: forget the file, unless the path was opened again
         // meanwhile (its entry then refers to the new file).
-        let mut files = registry();
+        let mut files = open_files();
         if files.get(&self.name).is_some_and(|w| std::ptr::eq(w.as_ptr(), self)) {
             files.remove(&self.name);
         }
@@ -160,11 +159,11 @@ mod tests {
         let a = SharedFile::open(name).unwrap();
         let b = SharedFile::open(name).unwrap();
         assert!(Arc::ptr_eq(&a, &b));
-        a.write(b"a").unwrap();
+        a.append(b"a").unwrap();
         drop(a);
         // Still open: one handle left.
         assert!(SharedFile::is_open(name));
-        b.write(b"b").unwrap();
+        b.append(b"b").unwrap();
         drop(b);
         assert!(!SharedFile::is_open(name));
         assert_eq!(std::fs::read(&path).unwrap(), b"ab");
@@ -172,12 +171,12 @@ mod tests {
         // A rotation: the file is renamed, and the next write goes to a new
         // file at the path; then removed, likewise.
         let log = SharedFile::open(name).unwrap();
-        log.write(b"1").unwrap();
+        log.append(b"1").unwrap();
         let rotated = dir.join("log.txt.1");
         std::fs::rename(&path, &rotated).unwrap();
-        log.write(b"2").unwrap();
+        log.append(b"2").unwrap();
         std::fs::remove_file(&path).unwrap();
-        log.write(b"3").unwrap();
+        log.append(b"3").unwrap();
         assert_eq!(std::fs::read(&rotated).unwrap(), b"ab1");
         assert_eq!(std::fs::read(&path).unwrap(), b"3");
         drop(log);
@@ -227,7 +226,7 @@ mod tests {
             let log = log.clone();
             std::thread::spawn(move || {
                 for _ in 0..RECORDS {
-                    log.write(&vec![byte; RECORD]).unwrap();
+                    log.append(&vec![byte; RECORD]).unwrap();
                 }
             })
         });
