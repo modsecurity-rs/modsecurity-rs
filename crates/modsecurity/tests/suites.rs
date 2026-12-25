@@ -15,6 +15,15 @@ fn run(bin: &str, envs: &[(&str, &str)]) -> (i32, String) {
     (out.status.code().unwrap_or(-1), stdout)
 }
 
+/// What `regression_tests` says of each test that failed, on one line: its
+/// file, its name and how the reason starts. The CI shows the first line of
+/// a panic (`.github/workflows/ci.yml`), and its log needs an account.
+fn failed_tests(out: &str) -> String {
+    let lines: Vec<&str> = out.lines().collect();
+    let failed = lines.iter().enumerate().filter(|(_, line)| line.contains("Test failed."));
+    failed.flat_map(|(first, _)| lines[first..].iter().take(5)).copied().collect::<Vec<_>>().join(" ")
+}
+
 /// The regression suite must pass completely (skips are fine: they are the
 /// tests needing optional features that are not compiled in). Then again
 /// without the debug log of the rules, as in production (see
@@ -25,7 +34,7 @@ fn regression_suite() {
     for envs in [&[][..], &[("REGRESSION_QUIET", "1")]] {
         let (code, out) = run(env!("CARGO_BIN_EXE_regression_tests"), envs);
         let summary = out.lines().rev().find(|l| l.contains("Ran a total of")).unwrap_or("").to_string();
-        assert_eq!(code, 0, "regression failures ({:?}): {}\n{}", envs, summary, out);
+        assert_eq!(code, 0, "regression failures ({:?}): {} {}\n{}", envs, summary, failed_tests(&out), out);
     }
 }
 
