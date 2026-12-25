@@ -12,6 +12,7 @@ workspace.
 | `transaction` | a request and response (`arbitrary`) | URI, header and cookie parsing, every transformation and the input-sensitive operators on every request variable, macros and `setvar`, response inspection, logging |
 | `body` | a request body | the URL-encoded, JSON, XML (also parsed into `ARGS`) and multipart body processors, with and without saved uploads (`SecTmpSaveUploadedFiles`, written to `modsecurity-fuzz-uploads` in the temporary directory and deleted with their transaction), with the body appended in pieces |
 | `openapi` | a document (one byte: OpenAPI 3.0 or 3.1) and a request as text | the OpenAPI validator (`SecOpenApiSpec`) on the documents of `openapi/`: path matching, every parameter location and style, JSON, form and XML bodies against their schemas, and the `OPENAPI_*` variables |
+| `jwt` | a key set, a token, or the header and the claims of a token that the target signs | the verifier behind `SecJwt` (`crates/jwt-verifier`): no panic, and a token that is accepted has the issuer, the audience and an expiry the verifier asks for |
 | `libinjection` | a value | the SQLi and XSS detectors alone (`crates/libinjection`), which `transaction` reaches only through two rules: no panic, a finding that can be written, and no finding in a value of letters and digits, on which the engine relies to skip such values |
 | `fingerprint` | what a client sends (after a byte that says in pieces of what size) | the readers behind the nginx fingerprint module (`crates/client-fingerprint`), as a ClientHello and as the opening of an HTTP/2 connection: no panic, a JA4 has its form, and the HTTP/2 fingerprint does not depend on how the bytes are cut |
 | `transformations` | a value | every transformation, with and without a unicode map: no panic, and each keeps what it says of itself (`leaves_unchanged`, `keeps_plain`), on which the engine relies to skip work |
@@ -32,6 +33,7 @@ cargo +nightly fuzz run -O json_config -- -dict=json_config.dict -fork=3 -max_to
 cargo +nightly fuzz run -O transaction -- -dict=transaction.dict -fork=3 -max_total_time=900
 cargo +nightly fuzz run -O body -- -dict=transaction.dict -fork=3 -max_total_time=900
 cargo +nightly fuzz run -O openapi -- -dict=openapi.dict -fork=3 -max_total_time=900
+cargo +nightly fuzz run -O jwt -- -dict=jwt.dict -fork=3 -max_total_time=900
 cargo +nightly fuzz run -O transformations -- -fork=3 -max_total_time=900 -max_len=4096
 cargo +nightly fuzz run -O libinjection -- -dict=transaction.dict -fork=3 -max_total_time=900 -max_len=4096
 cargo +nightly fuzz run -O fingerprint -- -fork=3 -max_total_time=900 -max_len=4096
@@ -48,8 +50,8 @@ replays those of `body`, `seclang` and `json_config`
 `seclang_syntax` (`crates/modsecurity-seclang/tests/fuzz_regressions.rs`),
 of `libinjection` (`crates/libinjection/tests/fuzz_regressions.rs`) and of
 `fingerprint` (`crates/client-fingerprint/tests/fuzz_regressions.rs`);
-the code of these seven targets and of `openapi` is in `src/`. Those of
-`transaction` and `openapi` are replayed by hand:
+the code of these seven targets, of `openapi` and of `jwt` is in `src/`.
+Those of `transaction`, `openapi` and `jwt` are replayed by hand:
 `cargo +nightly fuzz run -O <target> regressions/<target>/*`.
 
 Seeds: the corpus directories (`corpus/<target>/`, not versioned) start

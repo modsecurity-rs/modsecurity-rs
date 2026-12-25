@@ -7,6 +7,7 @@
 pub mod body;
 pub mod fingerprint;
 pub mod json_config;
+pub mod jwt;
 pub mod libinjection;
 pub mod openapi;
 pub mod seclang;

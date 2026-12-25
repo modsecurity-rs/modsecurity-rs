@@ -38,6 +38,16 @@ path = "../crates/modsecurity-transformations"
 [dependencies.libinjection]
 path = "../crates/libinjection"
 
+# The jwt target calls the verifier directly, with tokens it signs itself.
+[dependencies.jwt-verifier]
+path = "../crates/jwt-verifier"
+
+[dependencies.ring]
+version = "0.17"
+
+[dependencies.base64]
+version = "0.23"
+
 # The fingerprint target calls the readers of the nginx module directly.
 [dependencies.client-fingerprint]
 path = "../crates/client-fingerprint"
@@ -80,6 +90,13 @@ bench = false
 [[bin]]
 name = "transaction"
 path = "fuzz_targets/transaction.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jwt"
+path = "fuzz_targets/jwt.rs"
 test = false
 doc = false
 bench = false
