@@ -251,6 +251,8 @@ fn directive(statements: &[Statement<'_>]) -> Option<(Value, usize)> {
         Directive::UpdateAction { id, actions: list } => {
             one("SecRuleUpdateActionById", json!({"value": id, "actions": actions(list)?}))
         }
+        // `tests/jwt.rs` compares the two forms.
+        Directive::Jwt(_) => None,
         Directive::Setting { setting, value } if value.is_empty() => one(setting.name(), json!({})),
         Directive::Setting { setting, value } => one(setting.name(), json!({"value": value})),
     }

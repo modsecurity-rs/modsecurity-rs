@@ -321,7 +321,7 @@ fn errors_say_where() {
             3,
             14,
             &invalid(
-                "unknown field `operators`, expected one of `directive`, `value`, `variables`, `operator`, `actions`, `chain`.",
+                "unknown field `operators`, expected one of `directive`, `value`, `variables`, `operator`, `actions`, `chain`, `options`.",
             ),
         ),
     );

@@ -105,6 +105,7 @@ fn statement(config: &[u8], s: &Statement<'_>) -> String {
             r.line(format_args!("{o} UpdateAction {id}"));
             r.actions(list);
         }
+        Directive::Jwt(check) => r.line(format_args!("{o} Jwt {check:?}")),
         Directive::Setting { setting, value } => r.line(format_args!("{o} Setting {setting} {value:?}")),
     }
     let keyword = &config[s.span.start..s.span.end];

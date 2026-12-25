@@ -59,6 +59,7 @@ directive = _{
   | sec_default_action
   | update_target
   | update_action
+  | sec_jwt
   | setting
 }
 
@@ -94,6 +95,10 @@ update_end       = _{ ws | nl | "\r" | "\"" | "," | EOI }
 single_quoted_word = ${ "'" ~ single_quoted_word_text ~ "'" ~ &update_end }
 single_quoted_word_text = @{ (!("'" ~ update_end) ~ !update_end ~ ANY)* }
 
+// SecJwt api "keys:/etc/keys.json,issuer:'https://login.example.com'"
+sec_jwt     = { ^"SecJwt" ~ gap ~ value ~ gap ~ jwt_options }
+jwt_options = _{ "\"" ~ (ws | cont)* ~ plain_action ~ ((ws | cont)* ~ "," ~ (ws | cont)* ~ plain_action)* ~ (ws | cont)* ~ "\"" }
+
 // ---------------------------------------------------------------------------
 // Other directives: a keyword and the rest of its line, e.g. `SecRuleEngine
 // On`, `SecAuditLogParts ABIJDEFHZ`, `Include rules/*.conf`. Which values a
@@ -106,6 +111,7 @@ setting      = ${ !(structured ~ !(ASCII_ALPHANUMERIC | "_")) ~ keyword ~ settin
 structured   = _{
     ^"SecRuleUpdateTargetById" | ^"SecRuleUpdateTargetByTag" | ^"SecRuleUpdateTargetByMsg"
   | ^"SecRuleUpdateActionById" | ^"SecRuleScript" | ^"SecRule" | ^"SecAction" | ^"SecDefaultAction"
+  | ^"SecJwt"
 }
 keyword      = @{ ASCII_ALPHA ~ (ASCII_ALPHANUMERIC | "_")* }
 // Up to the end of the line: the carriage returns before the line feed

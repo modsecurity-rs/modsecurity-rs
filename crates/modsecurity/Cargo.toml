@@ -9,7 +9,7 @@ license.workspace = true
 # original ModSecurity's test suites and `modsec-rules-check`.
 
 [features]
-default = ["pcre2", "libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption", "openapi"]
+default = ["pcre2", "libxml2", "lua", "maxmind", "lmdb", "ssdeep", "https-client", "audit-log-encryption", "openapi", "jwt"]
 # The regular expressions are PCRE2's. Without it they are those of the
 # crate fancy-regex, which has PCRE's syntax and no C library (see
 # `modsecurity_native::regex`). Not a C++ option.
@@ -44,6 +44,9 @@ audit-log-encryption = ["dep:hpke", "dep:pkcs8", "dep:sec1"]
 # Not a C++ option (on by default): validation of the requests against an
 # OpenAPI document (SecOpenApiSpec, the OPENAPI_* variables).
 openapi = ["dep:modsecurity-openapi"]
+# Not a C++ option (on by default): the checks of JSON Web Tokens (SecJwt, the
+# JWT and JWT_CLAIMS variables).
+jwt = ["dep:jwt-verifier"]
 
 [dependencies]
 # Decimal numbers without a heap string (ARGS_COMBINED_SIZE, once per
@@ -82,6 +85,8 @@ modsecurity-body = { path = "../modsecurity-body" }
 modsecurity-operators = { path = "../modsecurity-operators", default-features = false }
 # The OpenAPI validator (the `openapi` feature).
 modsecurity-openapi = { path = "../modsecurity-openapi", optional = true }
+# The verification of JSON Web Tokens (the `jwt` feature).
+jwt-verifier = { path = "../jwt-verifier", optional = true }
 # SecLang, and its form in JSON: a configuration read into typed statements.
 modsecurity-seclang = { path = "../modsecurity-seclang" }
 # The `http` and `tower` features: the request/response types of the Rust

@@ -44,6 +44,7 @@ verdict, is not on this page:
 
 Features with a page of their own: [the challenge](challenge.md),
 [OpenAPI validation](openapi.md),
+[JSON Web Tokens](jwt.md),
 [the encrypted audit log](audit-log-encryption.md) and
 [transformations written in Lua](lua-transformation.md).
 
@@ -81,7 +82,7 @@ How configurations combine. Within one load (a file with everything it includes,
 | Persistent storage | [SecDataDir](#secdatadir), [SecCollectionTimeout](#seccollectiontimeout), [SecWebAppId](#secwebappid) |
 | Uploads | [SecUploadDir](#secuploaddir), [SecUploadFileLimit](#secuploadfilelimit), [SecUploadFileMode](#secuploadfilemode), [SecUploadKeepFiles](#secuploadkeepfiles), [SecTmpSaveUploadedFiles](#sectmpsaveuploadedfiles) |
 | Limits and regular expressions | [SecArgumentsLimit](#secargumentslimit), [SecPcreMatchLimit](#secpcrematchlimit), and the body limits above |
-| Additions of this engine | [SecAsnLookupDb](#secasnlookupdb), [SecAuditLogEncryptedParts](#secauditlogencryptedparts), [SecAuditLogEncryptionCipher](#secauditlogencryptioncipher), [SecAuditLogEncryptionKey](#secauditlogencryptionkey), [SecChallengeDifficulty](#secchallengedifficulty), [SecChallengeKey](#secchallengekey), [SecChallengeLifetime](#secchallengelifetime), [SecOpenApiSpec](#secopenapispec), [SecRemoveScoreById](#secremovescorebyid), [SecRemoveScoreByTag](#secremovescorebytag) |
+| Additions of this engine | [SecAsnLookupDb](#secasnlookupdb), [SecAuditLogEncryptedParts](#secauditlogencryptedparts), [SecAuditLogEncryptionCipher](#secauditlogencryptioncipher), [SecAuditLogEncryptionKey](#secauditlogencryptionkey), [SecChallengeDifficulty](#secchallengedifficulty), [SecChallengeKey](#secchallengekey), [SecChallengeLifetime](#secchallengelifetime), [SecJwt](#secjwt), [SecOpenApiSpec](#secopenapispec), [SecRemoveScoreById](#secremovescorebyid), [SecRemoveScoreByTag](#secremovescorebytag) |
 | Accepted and ignored | [SecCookieFormat](#seccookieformat), [SecPcreMatchLimitRecursion](#secpcrematchlimitrecursion), [SecStatusEngine](#secstatusengine), [SecTmpDir](#sectmpdir) |
 | Only `Off` is accepted | [SecConnEngine](#secconnengine), [SecContentInjection](#seccontentinjection), [SecDisableBackendCompression](#secdisablebackendcompression), [SecHashEngine](#sechashengine), [SecInterceptOnError](#secinterceptonerror), [SecRuleInheritance](#secruleinheritance) |
 | Refused | [SecCacheTransformations](#seccachetransformations), [SecChrootDir](#secchrootdir), [SecConnReadStateLimit](#secconnreadstatelimit), [SecConnWriteStateLimit](#secconnwritestatelimit), [SecCookieV0Separator](#seccookiev0separator), [SecGsbLookupDb](#secgsblookupdb), [SecGuardianLog](#secguardianlog), [SecHashKey](#sechashkey), [SecHashMethodPm](#sechashmethodpm), [SecHashMethodRx](#sechashmethodrx), [SecHashParam](#sechashparam), [SecRequestBodyInMemoryLimit](#secrequestbodyinmemorylimit), [SecRulePerfTime](#secruleperftime), [SecSensorId](#secsensorid), [SecServerSignature](#secserversignature), [SecStreamInBodyInspection](#secstreaminbodyinspection), [SecStreamOutBodyInspection](#secstreamoutbodyinspection) |
@@ -628,6 +629,29 @@ The key is written without quotes. Without it, `@rbl dnsbl.httpbl.org` looks not
 ### SecInterceptOnError
 
 **Description:** Not supported. `SecInterceptOnError Off` is accepted and does nothing; `On` is a load error (`SecInterceptOnError is not yet supported.`).
+
+### SecJwt
+
+**Description:** A check of the JSON Web Tokens (JWT) of the requests. The engine verifies the signature, the expiry, the issuer and the audience, and reports the result in [JWT](#jwt) and the claims in [JWT_CLAIMS](#jwt_claims); rules decide what to do.
+
+**Syntax:** `SecJwt NAME "OPTIONS"`
+
+**Example:** `SecJwt api "keys:/etc/modsecurity/keys.json,issuer:'https://login.example.com',audience:shop"`
+
+| Option | Effect |
+|---|---|
+| `keys:FILE` | The keys, a JWK set. Required. Read when the configuration is loaded. |
+| `issuer:TEXT` | The `iss` claim must be this. Can be repeated: any of them. |
+| `audience:TEXT` | The `aud` claim must have this. Can be repeated: any of them. |
+| `from:VARIABLE` | Where the token is: `REQUEST_HEADERS:name`, `REQUEST_COOKIES:name` or `ARGS_GET:name`. Can be repeated. `REQUEST_HEADERS:Authorization` when not given. |
+| `leeway:SECONDS` | How far the clocks may be apart. 60 when not given. |
+| `exp:optional` | Accept a token without an expiry. |
+
+The engine blocks nothing by itself: `SecRule JWT:api "!@streq valid"` is the rule that refuses a request without a good token. Of two checks with one name the later one counts; an nginx level adds its checks to its parent's. See [Checking JSON Web Tokens](jwt.md).
+
+Needs the `jwt` feature (on by default); without it the directive is refused.
+
+**Differs from libmodsecurity:** Not in libmodsecurity.
 
 ### SecMarker
 
@@ -1380,7 +1404,7 @@ Values are the bytes the server gave, decoded only where an entry says so. [Tran
 | Rule and match information | [MATCHED_VAR](#matched_var), [MATCHED_VAR_NAME](#matched_var_name), [MATCHED_VARS](#matched_vars), [MATCHED_VARS_NAMES](#matched_vars_names), [RULE](#rule), [HIGHEST_SEVERITY](#highest_severity) |
 | Transaction and persistent collections | [TX](#tx), [IP](#ip), [GLOBAL](#global), [RESOURCE](#resource), [SESSION](#session), [USER](#user), [SESSIONID](#sessionid), [USERID](#userid), [WEBAPPID](#webappid) |
 | Engine and status | [UNIQUE_ID](#unique_id), [MODSEC_BUILD](#modsec_build), [MSC_PCRE_ERROR](#msc_pcre_error), [MSC_PCRE_LIMITS_EXCEEDED](#msc_pcre_limits_exceeded), [WEBSERVER_ERROR_LOG](#webserver_error_log) |
-| Additions of this engine | [OPENAPI_ERROR](#openapi_error), [OPENAPI_ERROR_MSG](#openapi_error_msg), [OPENAPI_OPERATION](#openapi_operation), [OPENAPI_UNMATCHED](#openapi_unmatched), [OPENAPI_VIOLATIONS](#openapi_violations), [CHALLENGE_TOKEN](#challenge_token) |
+| Additions of this engine | [JWT](#jwt), [JWT_CLAIMS](#jwt_claims), [OPENAPI_ERROR](#openapi_error), [OPENAPI_ERROR_MSG](#openapi_error_msg), [OPENAPI_OPERATION](#openapi_operation), [OPENAPI_UNMATCHED](#openapi_unmatched), [OPENAPI_VIOLATIONS](#openapi_violations), [CHALLENGE_TOKEN](#challenge_token) |
 
 A value the server knows and the request does not have, such as a TLS fingerprint of the client (JA3, JA4), has no variable of its own: the connector gives it to the rules as a key of [`TX`](#tx).
 
@@ -1703,6 +1727,34 @@ The persistent collection for a client address, by convention. The record is nam
 SecAction "id:1025,phase:1,pass,nolog,initcol:ip=%{REMOTE_ADDR},setvar:ip.hits=+1,expirevar:ip.hits=60"
 SecRule IP:hits "@gt 100" "id:1026,phase:1,deny,status:429"
 ```
+
+### JWT
+
+The result of each check of [SecJwt](#secjwt), under its name: `valid`, `missing` (the request has no token), or why a token is refused (`malformed`, `unknown_key`, `bad_signature`, `no_expiry`, `expired`, `not_yet_valid`, `wrong_issuer`, `wrong_audience`). `not_configured` when a rule reads `JWT:name` and there is no `SecJwt name`.
+
+**Type:** collection.
+
+**Available from:** phase 1.
+
+**Example:** `SecRule JWT:api "!@streq valid" "id:1300,phase:1,deny,status:401"`
+
+See [Checking JSON Web Tokens](jwt.md).
+
+**Differs from libmodsecurity:** Not in libmodsecurity.
+
+### JWT_CLAIMS
+
+The claims of the tokens that a check of [SecJwt](#secjwt) found valid, as `name.claim`: `JWT_CLAIMS:api.sub`. A claim inside another has the names of both (`api.realm.role`), and a list gives one value for each entry. Empty when the check is not `valid`.
+
+**Type:** collection.
+
+**Available from:** phase 1.
+
+**Example:** `SecRule &JWT_CLAIMS:api.role "@eq 0" "id:1301,phase:1,deny,status:403"`
+
+A claim the token does not have gives no value, and a rule on it does not match: count the values, as in the example, to require one.
+
+**Differs from libmodsecurity:** Not in libmodsecurity.
 
 ### MATCHED_VAR
 

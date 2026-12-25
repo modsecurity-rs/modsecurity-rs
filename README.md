@@ -96,6 +96,7 @@ the three. [How to run it](test/benchmark/run_nginx.sh).
 - **More than the C++ library:**
   - a [JavaScript challenge](docs/challenge.md) that keeps bots out;
   - requests checked against an [OpenAPI document](docs/openapi.md);
+  - [JSON Web Tokens](docs/jwt.md) verified, with their claims for rules;
   - [JA3, JA4 and HTTP/2 fingerprints](connectors/nginx-fingerprint/README.md)
     of clients;
   - the client's autonomous system (`@geoLookup`);

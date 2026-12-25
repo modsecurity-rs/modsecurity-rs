@@ -45,6 +45,7 @@ extern crate alloc;
 pub mod action;
 mod grammar;
 pub mod json;
+pub mod jwt;
 pub mod operator;
 pub mod setting;
 mod source;
@@ -54,6 +55,7 @@ pub mod variable;
 
 pub use action::{ActionKind, Ctl, MacroString, VariableChange};
 pub use grammar::{Statements, statements};
+pub use jwt::JwtCheck;
 pub use operator::OperatorName;
 pub use setting::Setting;
 pub use source::{Position, Source, Span};
@@ -79,6 +81,8 @@ pub enum Directive<'a> {
     UpdateTarget { rules: Rules, variables: Vec<Target> },
     /// `SecRuleUpdateActionById ID ACTIONS`: none of them is a property.
     UpdateAction { id: Id, actions: Vec<Action<'a>> },
+    /// `SecJwt NAME OPTIONS`
+    Jwt(JwtCheck),
     /// Every other directive, a keyword and a value: which one it is, and
     /// the value (for a choice of words, the word as [`setting::SETTINGS`]
     /// writes it; empty for a directive without one).

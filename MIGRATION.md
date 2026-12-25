@@ -2279,6 +2279,14 @@ Directives, variables, operators and transformations that the C++ library does n
   `docs/openapi.md`. Regression tests: `engine_tests::openapi`,
   `regression/config-openapi.json`,
   `loader::tests::openapi_spec_without_the_feature`.
+- **The JSON Web Tokens of requests can be verified: `SecJwt <name>
+  "<options>"`** (new, not in C++). Before phase 1 the engine verifies the
+  signature, the times, the issuer and the audience of the tokens of the
+  request, with the keys of a file; it blocks nothing by itself, and rules
+  decide with the variables `JWT` and `JWT_CLAIMS`. Without the directive
+  and rules that read `JWT` nothing changes; without the `jwt` feature (on
+  by default) the directive is refused. See `docs/jwt.md`. Regression
+  tests: `engine_tests::jwt`.
 - **`@geoLookup` also reads a database of autonomous systems:
   `SecAsnLookupDb <file>`** (new, not in C++). The directive opens a
   MaxMind database of autonomous systems (GeoLite2-ASN, GeoIP2-ISP, or one

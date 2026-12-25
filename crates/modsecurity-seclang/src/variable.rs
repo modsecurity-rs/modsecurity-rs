@@ -52,6 +52,11 @@ variables! {
         Geo "GEO",
         Global "GLOBAL",
         Ip "IP",
+        /// What the check of a token (`SecJwt`) gave: its key is the name
+        /// of the check.
+        Jwt "JWT",
+        /// The claims of the tokens: the key is `check.claim`.
+        JwtClaims "JWT_CLAIMS",
         MatchedVars "MATCHED_VARS",
         MatchedVarsNames "MATCHED_VARS_NAMES",
         MultipartFilename "MULTIPART_FILENAME",

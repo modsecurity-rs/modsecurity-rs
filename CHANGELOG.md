@@ -228,6 +228,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-25: New crate `jwt-verifier`: verifies a JSON Web Token with the
+  keys of a JWK set. `modsecurity-seclang` has `Directive::Jwt` and the
+  variables `Jwt` and `JwtClaims`; `modsecurity` has the feature `jwt` (on by
+  default).
 - 2026-12-25: `RulesBuilder::errors` and `take_errors` were
   `parser_error` and `take_parser_error`: they also hold what merging
   and downloading report.

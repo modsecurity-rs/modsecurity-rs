@@ -17,6 +17,7 @@ mod failures;
 #[cfg(feature = "maxmind")]
 mod geo_lookup_db;
 mod interventions;
+mod jwt;
 #[cfg(feature = "lua")]
 mod lua;
 #[cfg(feature = "openapi")]

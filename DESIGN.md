@@ -538,6 +538,23 @@ the document is compiled at load and shared (`Settings::openapi_spec`);
 results are `OPENAPI_*` variables filled before phases 1 and 2.
 `serde_yaml` is unmaintained and is to be replaced.
 
+**JSON Web Tokens: the engine verifies, the rules decide.** `SecJwt` is
+like `SecOpenApiSpec`: `jwt-verifier` depends on no workspace crate, the
+checks run before phase 1, and their results are the variables `JWT` and
+`JWT_CLAIMS`. An operator (`@verifyJwt`) was turned down: it gives one bit,
+and rules need the reason and the claims. The checks are named, since a
+site can have more than one issuer.
+
+- A rule that reads `JWT:name` without a `SecJwt name` sees
+  `not_configured`, so `!@streq valid` refuses. An error at load was turned
+  down: nginx merges the rules of its levels, and the check may come with
+  another level.
+- `jwt-verifier` uses `ring`, which is in the tree through rustls, and not
+  the crate `jsonwebtoken`, which brings a second implementation of the
+  algorithms.
+- The keys are a file read at load. The engine is synchronous and does
+  not fetch them while it serves requests.
+
 **The JavaScript challenge is stateless** (`docs/challenge.md`). `issue`
 and `verify` take the key, the time and the client as arguments, so tests
 use a fixed time.

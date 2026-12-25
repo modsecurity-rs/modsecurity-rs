@@ -102,7 +102,8 @@ fn every_operator_has_an_entry() {
     feature = "ssdeep",
     feature = "https-client",
     feature = "audit-log-encryption",
-    feature = "openapi"
+    feature = "openapi",
+    feature = "jwt"
 ))]
 #[test]
 fn the_examples_load() {

@@ -223,6 +223,8 @@ pub struct Properties {
     pub default_actions: DefaultActions,
     /// `SecUnicodeMapFile`, when set.
     pub unicode_map: Option<CodePageMap>,
+    /// `SecJwt`: the checks of tokens.
+    pub(crate) jwt_checks: crate::jwt::Checks,
 }
 
 impl Properties {
@@ -250,6 +252,7 @@ impl Properties {
     /// merge of the remaining logging properties.
     pub fn merge(&mut self, from: &Properties) -> Result<(), String> {
         self.settings.merge_unset(&from.settings);
+        self.jwt_checks.merge_unset(&from.jwt_checks);
         self.merge_lists_and_audit_log(from)?;
         self.debug_log.merge_unset(&from.debug_log)
     }
@@ -261,6 +264,7 @@ impl Properties {
     /// the rest is put together as [`Properties::merge`] does.
     pub fn extend(&mut self, later: &Properties) -> Result<(), String> {
         self.settings.replace_set(&later.settings);
+        self.jwt_checks.replace_set(&later.jwt_checks);
         self.merge_lists_and_audit_log(later)?;
         self.debug_log.replace_set(&later.debug_log)
     }

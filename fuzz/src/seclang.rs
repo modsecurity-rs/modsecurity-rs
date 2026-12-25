@@ -16,6 +16,7 @@ pub const OUTSIDE: &[&str] = &[
     "geolookupdb",
     "asnlookupdb",
     "openapispec",
+    "secjwt",
     "challengekey",
     "unicodemapfile",
     "fromfile",

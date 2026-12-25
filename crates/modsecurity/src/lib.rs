@@ -64,6 +64,7 @@ mod http_support;
 pub mod inspection;
 pub(crate) mod instance;
 pub(crate) mod intervention;
+pub(crate) mod jwt;
 pub(crate) mod loader;
 pub(crate) mod lua;
 pub(crate) mod macro_string;

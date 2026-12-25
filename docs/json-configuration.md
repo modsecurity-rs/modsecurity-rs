@@ -97,6 +97,7 @@ directive has:
 | `SecRuleUpdateTargetById`, `SecRuleUpdateTargetByTag`, `SecRuleUpdateTargetByMsg` | `value`: the id, the tag or the message of the rules. `variables`: a list of [variables](#a-variable) to add, or with `exclude` to stop inspecting |
 | `SecRuleUpdateActionById` | `value`: the id of the rule. `actions` |
 | `SecRuleScript` | `value`: the path of the script. `actions` |
+| `SecJwt` | `value`: the name of the check. `options`: an object with its options, see [Checking JSON Web Tokens](jwt.md#the-directive) |
 | Every other directive | `value`: see [A setting](#a-setting) |
 
 ### A setting

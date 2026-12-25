@@ -29,11 +29,12 @@ use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
 use crate::action;
+use crate::jwt::TokenSource;
 use crate::operator;
 use crate::setting::{self, Form};
 use crate::{
-    Action, ActionKind, Directive, MacroString, Modifier, Operator, Piece, Position, Rules, Selector, Source, Span,
-    Statement, SyntaxError, Target, VarRef, VariableChange, VariableName, refused, rule_id,
+    Action, ActionKind, Directive, JwtCheck, MacroString, Modifier, Operator, Piece, Position, Rules, Selector, Source,
+    Span, Statement, SyntaxError, Target, VarRef, VariableChange, VariableName, refused, rule_id,
 };
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,23 @@ struct Entry {
     operator: Option<JsonOperator>,
     actions: Option<Vec<JsonAction>>,
     chain: Option<Box<Entry>>,
+    options: Option<JwtOptions>,
+}
+
+/// The options of a `SecJwt`, by their SecLang names. One that SecLang
+/// takes several times has a list here.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JwtOptions {
+    keys: String,
+    #[serde(default)]
+    issuer: Vec<String>,
+    #[serde(default)]
+    audience: Vec<String>,
+    #[serde(default)]
+    from: Vec<JsonVariable>,
+    leeway: Option<u32>,
+    exp: Option<String>,
 }
 
 /// A variable: `ARGS`, with `key` the argument `ARGS:key`, with `regex`
@@ -248,6 +266,7 @@ impl Entry {
             ("operator", self.operator.is_some()),
             ("actions", self.actions.is_some()),
             ("chain", self.chain.is_some()),
+            ("options", self.options.is_some()),
         ];
         match given.iter().find(|(part, given)| *given && !has.contains(part)) {
             Some((part, _)) => Err(format!("{name} has no `{part}`")),
@@ -301,6 +320,11 @@ fn statements(mut entry: Entry, span: Span, place: &str) -> Read<Vec<Statement<'
             Directive::update_action(rule_id("SecRuleUpdateActionById", &id)?, actions)
                 .map_err(|(_, message)| message)?
         }
+        "secjwt" => {
+            entry.only(&name, &["value", "options"])?;
+            let check = needed(&name, "value", plain(entry.value)?)?;
+            Directive::Jwt(jwt(&check, needed(&name, "options", entry.options)?, span)?)
+        }
         _ => {
             entry.only(&name, &["value"])?;
             let value = plain(entry.value)?;
@@ -309,6 +333,32 @@ fn statements(mut entry: Entry, span: Span, place: &str) -> Read<Vec<Statement<'
         }
     };
     Ok(vec![Statement { directive, span, place: place.to_string() }])
+}
+
+/// The check of a `SecJwt` at `span`, named `name`.
+fn jwt(name: &str, options: JwtOptions, span: Span) -> Read<JwtCheck> {
+    let mut check = JwtCheck::named(name)?;
+    check.set("keys", &options.keys)?;
+    for issuer in &options.issuer {
+        check.set("issuer", issuer)?;
+    }
+    for audience in &options.audience {
+        check.set("audience", audience)?;
+    }
+    for variable in options.from {
+        if variable.exclude || variable.count {
+            return Err("a token is not read from an excluded or counted variable".to_string());
+        }
+        let VarRef { name, selector, .. } = var(variable, span)?;
+        check.from.push(TokenSource::new(name, selector)?);
+    }
+    if let Some(leeway) = options.leeway {
+        check.leeway = Some(leeway);
+    }
+    if let Some(exp) = &options.exp {
+        check.set("exp", exp)?;
+    }
+    check.complete()
 }
 
 /// The value of the setting `name`, of the form `form`: one of its words,

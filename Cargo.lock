@@ -1645,6 +1645,7 @@ dependencies = [
  "http-body-util",
  "itoa",
  "jiff",
+ "jwt-verifier",
  "md-5",
  "mlua",
  "modsecurity-body",

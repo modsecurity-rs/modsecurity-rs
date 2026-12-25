@@ -33,6 +33,7 @@ On by default:
 | `https-client` | `SecRemoteRules`, the HTTPS audit log, remote `@pmFromFile` and `@ipMatchFromFile` lists |
 | `audit-log-encryption` | parts of the JSON audit log encrypted to a public key (`SecAuditLogEncryptedParts`), and `modsec-audit-decrypt` |
 | `openapi` | `SecOpenApiSpec`: requests checked against an OpenAPI document |
+| `jwt` | `SecJwt`: the JSON Web Tokens of requests verified |
 | `pcre2` | the regular expressions are PCRE2's; without it, see [below](#regular-expressions-without-pcre2) |
 
 The first six are the optional dependencies of the C++ build; the last three

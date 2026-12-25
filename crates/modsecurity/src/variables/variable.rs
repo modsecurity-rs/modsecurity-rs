@@ -134,6 +134,16 @@ impl Variable {
         }
     }
 
+    /// The key whose values a rule asks of a multi valued variable
+    /// (`foo` of `ARGS:foo`): `None` when it asks for all of them or for
+    /// those an expression matches, or counts them.
+    pub(crate) fn selected_key(&self) -> Option<&str> {
+        match &self.source {
+            Source::Multi(_, Selector::Key(_)) => Some(self.key()),
+            _ => None,
+        }
+    }
+
     /// The key of `v`, a value of this variable, as a rule names it: a
     /// value of a persistent collection has the key of the storage, with
     /// the record in it.

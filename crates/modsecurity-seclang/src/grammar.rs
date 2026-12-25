@@ -9,9 +9,9 @@ use pest_derive::Parser;
 
 use crate::source::Latin1;
 use crate::{
-    Action, ActionKind, Directive, Modifier, Operator, OperatorName, Piece, Rules, Selector, Source, Span, Statement,
-    SyntaxError, SyntaxErrorKind, Target, VarRef, VariableChange, VariableName, action, operator, refused, rule_id,
-    setting,
+    Action, ActionKind, Directive, JwtCheck, Modifier, Operator, OperatorName, Piece, Rules, Selector, Source, Span,
+    Statement, SyntaxError, SyntaxErrorKind, Target, VarRef, VariableChange, VariableName, action, operator, refused,
+    rule_id, setting,
 };
 
 #[derive(Parser)]
@@ -73,6 +73,7 @@ fn statement_from_pair<'s>(
                 | Rule::sec_default_action
                 | Rule::update_target
                 | Rule::update_action
+                | Rule::sec_jwt
                 | Rule::setting
         )
     });
@@ -165,6 +166,21 @@ fn directive<'s>(pair: Pair<'s, Rule>, at: At<'_, '_>) -> Res<Directive<'s>> {
             let id = rule_id("SecRuleUpdateActionById", &id.text).map_err(|message| refused(id.span, message))?;
             Directive::update_action(id, actions(inner.next().expect("actions"), at)?)
                 .map_err(|(action, message)| refused(action, message))?
+        }
+        Rule::sec_jwt => {
+            let name = value(inner.next().expect("a name"), at);
+            let mut check = JwtCheck::named(&name.text).map_err(|message| refused(name.span, message))?;
+            for option in inner {
+                let span = at.span(&option);
+                let mut parts = option.into_inner();
+                let name = parts.next().expect("an option name").as_str();
+                let value = parts.next().map_or("", |value| value.as_str());
+                // The value is inside its single quotes.
+                let value = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')).unwrap_or(value);
+                let value = Latin1(value).to_string_lossy();
+                check.set(name, &value).map_err(|message| refused(span, message))?;
+            }
+            Directive::Jwt(check.complete().map_err(|message| refused(span, message))?)
         }
         Rule::setting => {
             let keyword = inner.next().expect("keyword").as_str();

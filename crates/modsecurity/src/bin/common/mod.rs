@@ -43,6 +43,9 @@ pub fn resources() -> Vec<&'static str> {
     if cfg!(feature = "openapi") {
         r.push("openapi");
     }
+    if cfg!(feature = "jwt") {
+        r.push("jwt");
+    }
     if cfg!(feature = "regex-dollar-endonly") {
         r.push("regex-dollar-endonly");
     }

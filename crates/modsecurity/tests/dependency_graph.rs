@@ -33,6 +33,7 @@ const GRAPH: &[(&str, &[&str])] = &[
     (
         "modsecurity",
         &[
+            "jwt-verifier",
             "modsecurity-body",
             "modsecurity-codec",
             "modsecurity-collections",

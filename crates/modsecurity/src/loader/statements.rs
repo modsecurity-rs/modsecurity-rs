@@ -177,6 +177,7 @@ impl Applier<'_> {
                 self.loader.rules.properties.exceptions.update_actions_by_id(id, actions, transformations);
                 Ok(())
             }
+            Directive::Jwt(check) => self.jwt(check),
             Directive::Setting { setting, value } => self.setting(setting, &value),
         }
     }

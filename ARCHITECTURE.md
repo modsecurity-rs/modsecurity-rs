@@ -24,6 +24,7 @@ it, `CLAUDE.md`.
 | `modsecurity-nginx` | `connectors/nginx` | The nginx module. It uses the engine's Rust API directly, not the C API. |
 | `libinjection` | `crates/libinjection` | SQL injection and XSS detection, in Rust, used by `@detectSQLi` and `@detectXSS`. |
 | `modsecurity-openapi` | `crates/modsecurity-openapi` | Validation of a request against an OpenAPI 3.0 or 3.1 document, for `SecOpenApiSpec` (the engine's `openapi` feature). Knows nothing of the engine. |
+| `jwt-verifier` | `crates/jwt-verifier` | Verification of a signed JSON Web Token with the keys of a JWK set, for `SecJwt` (the engine's `jwt` feature). Knows nothing of the engine. |
 | `client-fingerprint` | `crates/client-fingerprint` | JA3 and JA4 of a TLS ClientHello, and the fingerprint of how a client opens an HTTP/2 connection, from the bytes it sends. |
 | `nginx-common` | `connectors/nginx-common` | What the two nginx modules share: the log, panics in a function nginx calls, strings, Rust values in an nginx pool. |
 | `nginx-fingerprint` | `connectors/nginx-fingerprint` | An nginx module that gives the fingerprints of `client-fingerprint` as nginx variables, without patches to nginx or OpenSSL. It does not use the engine. |
@@ -31,13 +32,13 @@ it, `CLAUDE.md`.
 
 Dependencies point one way. `native`, `codec` and `log` are at the
 bottom, on nothing (but `log` with its feature `file`, which is on
-`codec`), and so are `openapi`, `libinjection` and
+`codec`), and so are `openapi`, `jwt-verifier`, `libinjection` and
 `client-fingerprint`. The crates of the stages use those only:
 `transformations` is on `codec`; `variables` and `collections` on
 `native`; `body` on the first three; `operators` on the first three and
 `libinjection`; `seclang` on nothing. The engine binds them: it is on all
-of these but `libinjection` and `client-fingerprint` (on `openapi` with
-its `openapi` feature only), and finds what a name of the language
+of these but `libinjection` and `client-fingerprint` (on `openapi` and
+`jwt-verifier` with the features `openapi` and `jwt` only), and finds what a name of the language
 (`OperatorName`, `TransformationName`, `VariableName`) is in the crate
 that has it. `capi`, the nginx connector and the axum example are on the
 engine. `nginx-common` is on nothing; the nginx connector is on it, and

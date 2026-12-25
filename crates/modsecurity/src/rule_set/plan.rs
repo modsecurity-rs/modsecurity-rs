@@ -31,6 +31,8 @@ pub(crate) use actions::MatchActions;
 #[derive(Debug)]
 pub(crate) struct Plan {
     phases: [Vec<Step>; Phase::ALL.len()],
+    /// The names of `JWT:name` that a rule reads and no `SecJwt` has.
+    jwts_not_configured: Vec<String>,
 }
 
 /// An entry of a phase.
@@ -104,9 +106,19 @@ pub(crate) struct Link {
 
 impl Plan {
     pub(crate) fn compile(rules: &RulesBuilder) -> Plan {
-        let phases = Phase::ALL
+        let phases: [Vec<Step>; _] = Phase::ALL
             .map(|phase| rules.by_phase.for_phase(phase).iter().map(|entry| Step::compile(entry, rules)).collect());
-        Plan { phases }
+        let links = phases.iter().flatten().flat_map(|step| match step {
+            Step::Chain(chain) => chain.links.as_slice(),
+            Step::Marker { .. } | Step::Removed { .. } => &[],
+        });
+        let jwts_not_configured = rules.properties.jwt_checks.not_configured(links.flat_map(|link| &link.targets));
+        Plan { phases, jwts_not_configured }
+    }
+
+    /// The names of `JWT:name` that a rule reads and no `SecJwt` has.
+    pub(crate) fn jwts_not_configured(&self) -> &[String] {
+        &self.jwts_not_configured
     }
 
     /// The steps of `phase`.

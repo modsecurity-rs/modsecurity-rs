@@ -151,6 +151,9 @@ transaction_variables! {
         files_tmp_content: FilesTmpContent,
         files_tmp_names: FilesTmpNames,
         geo: Geo,
+        // What the checks of `SecJwt` gave (the `jwt` module).
+        jwt: Jwt,
+        jwt_claims: JwtClaims,
         multipart_file_name: MultipartFilename,
         multipart_file_name_charset: MultipartFilenameCharset,
         multipart_file_name_language: MultipartFilenameLanguage,

@@ -109,6 +109,7 @@ impl Transaction<'_> {
             return;
         }
         self.validate_openapi_parameters();
+        self.check_jwts();
         self.evaluate_phase(Phase::RequestHeaders);
     }
 

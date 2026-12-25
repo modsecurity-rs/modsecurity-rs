@@ -13,7 +13,7 @@ use crate::rule::Id;
 use crate::rule_set::properties::{BodyLimitAction, CodePageMap, MAX_COLLECTION_TIMEOUT, MimeTypes, Properties};
 use crate::utils::system::{find_resource, io_reason};
 use modsecurity_operators::{Resources, geo_lookup};
-use modsecurity_seclang::{Setting, values};
+use modsecurity_seclang::{JwtCheck, Setting, values};
 use std::ops::RangeInclusive;
 use std::path::Path;
 use std::sync::Arc;
@@ -355,6 +355,22 @@ impl Applier<'_> {
                 Ok(())
             }
             Err(error) => self.fail(&format!("Failed to load the OpenAPI document {file}: {error}")),
+        }
+    }
+
+    /// `SecJwt <name> <options>`: a check of the tokens of the requests,
+    /// whose keys are read now.
+    pub(super) fn jwt(&mut self, check: JwtCheck) -> Result<(), Refused> {
+        if let Some(error) = crate::jwt::UNAVAILABLE {
+            return self.fail(error);
+        }
+        let file = self.resource(&check.keys)?;
+        match crate::jwt::Check::load(check, &file) {
+            Ok(check) => {
+                self.props().jwt_checks.set(Arc::new(check));
+                Ok(())
+            }
+            Err(error) => self.fail(&format!("SecJwt: failed to load the keys {file}: {error}")),
         }
     }
 
