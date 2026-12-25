@@ -8,10 +8,7 @@ publish = false
 
 [dependencies]
 # The signatures (RSA, ECDSA, Ed25519) and the HMACs. Already in the tree of
-# the engine through rustls. The crate `jsonwebtoken` is not used: it would
-# bring a second implementation of the same algorithms (aws-lc or
-# RustCrypto), and what is left without them is what this crate decides for
-# itself: which key a token may use, and why a token is refused.
+# the engine through rustls. Why not the crate `jsonwebtoken`: src/lib.rs.
 ring = "0.17"
 # The parts of a token and the numbers of a key: base64url without padding.
 base64 = "0.23"

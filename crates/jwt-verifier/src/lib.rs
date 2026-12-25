@@ -31,6 +31,26 @@
 //! Encrypted tokens (JWE) are not supported: they are
 //! [`Rejected::Malformed`].
 
+// Why this crate and not `jsonwebtoken` (looked at in version 12), which is
+// well maintained and does the decoding, the signature and the checks of the
+// times, the issuer and the audience:
+//
+// - It has no support for `ring`, which verifies the signatures here and is
+//   in the tree of the engine through rustls. It would bring a second
+//   implementation of the algorithms: aws-lc (a C library to build) or
+//   RustCrypto (about a dozen crates).
+// - Its choice between the two is one for the whole process. An application
+//   that embeds the engine and uses `jsonwebtoken` with the other one would
+//   have both features on, and then it panics at the first token, unless the
+//   application installs a provider. An adapter for `ring` would be installed
+//   for the whole process too.
+// - What a key set may have, which key is for which algorithm, the reasons
+//   and the claims as names and texts would still be written here.
+//
+// It is worth another look when it supports `ring`, or takes the provider as
+// an argument. The two were compared on generated tokens: see the commit
+// that added this crate.
+
 #![forbid(unsafe_code)]
 
 mod claims;

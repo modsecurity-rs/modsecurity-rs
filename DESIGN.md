@@ -551,7 +551,9 @@ site can have more than one issuer.
   another level.
 - `jwt-verifier` uses `ring`, which is in the tree through rustls, and not
   the crate `jsonwebtoken`, which brings a second implementation of the
-  algorithms.
+  algorithms and chooses it once for the whole process, also for an
+  application that embeds the engine. The reasons in full are at the top of
+  `crates/jwt-verifier/src/lib.rs`.
 - The keys are a file read at load. The engine is synchronous and does
   not fetch them while it serves requests.
 
