@@ -8,9 +8,9 @@ use modsecurity_log::{DebugSink, ms_dbg};
 /// A temporary file with the content of an uploaded file part.
 ///
 /// The parser makes it and writes it; [`super::Parsed::tmp_files`] hands
-/// it to the transaction, which has it until it is done: the file is
-/// deleted then ([`TmpFile::delete`], or when the value is dropped) unless
-/// it is to be kept (`SecUploadKeepFiles`).
+/// it over. The file is deleted when whoever has it is done
+/// with it ([`TmpFile::delete`], or when the value is dropped) unless
+/// it is to be kept.
 #[derive(Debug)]
 pub struct TmpFile {
     path: String,
@@ -39,7 +39,7 @@ fn set_mode(_file: &File, _mode: u32) -> std::io::Result<()> {
 impl TmpFile {
     /// Makes the file `<prefix>-file-<six random characters>`, readable and
     /// writable by its owner only, or with the permissions `mode` when it
-    /// is not 0 (`SecUploadFileMode`). `Err`: the name of the file that
+    /// is not 0. `Err`: the name of the file that
     /// could not be made, or given its permissions (it is deleted then).
     pub(super) fn create(prefix: &str, mode: u32) -> Result<TmpFile, String> {
         Self::create_with(prefix, |file| if mode == 0 { Ok(()) } else { set_mode(file, mode) })
@@ -171,7 +171,7 @@ mod tests {
     }
 
     /// A file that cannot be made, or that was made and cannot be given
-    /// its permissions (`SecUploadFileMode`), is an error with its name,
+    /// its permissions, is an error with its name,
     /// and nothing is left on disk. (A file without its permissions was
     /// left there.)
     #[test]

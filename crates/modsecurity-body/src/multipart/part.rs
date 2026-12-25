@@ -8,7 +8,7 @@ use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::log_text::printable_in_quotes;
 use modsecurity_log::ms_dbg;
 
-use super::{Context, MULTIPART_BUF_SIZE, Parser, Refused, TmpFile, is_blank, without_line_break};
+use super::{Context, LONGEST_PIECE, Parser, Refused, TmpFile, is_blank, without_line_break};
 
 /// What a part holds: a form field or a file, as its headers say.
 #[derive(Debug, Default)]
@@ -163,15 +163,15 @@ impl Parser<'_> {
         self.no_files_length += line.len();
 
         if line.ends_with(b"\r\n") {
-            self.flags.crlf_line = true;
+            self.anomalies.crlf_line = true;
         } else {
-            self.flags.lf_line = true;
+            self.anomalies.lf_line = true;
         }
 
         // A CR is part of the CRLF that ends the line. A server that ends
         // a header line at a CR alone reads other headers from the part.
         if without_line_break(line).contains(&b'\r') {
-            self.flags.invalid_part = true;
+            self.anomalies.invalid_part = true;
             ms_dbg!(cx, 4, "Multipart: Warning: CR not followed by LF in a part header line.");
         }
 
@@ -233,8 +233,8 @@ impl Parser<'_> {
 
         // A part that is a multipart body itself. It is not parsed: its
         // content is the value of the field or the file, as for any
-        // part, and some servers unpack it, so the files in it are in no
-        // `FILES` variable. Every such part is reported, a file too (a
+        // part, and some servers unpack it, so the files in it are not
+        // reported. Every such part is reported, a file too (a
         // saved web page, `.mht`, is `multipart/related`: a site that
         // takes such uploads needs an exception).
         if let Some(content_type) = part.headers.get(&b"content-type"[..])
@@ -242,7 +242,7 @@ impl Parser<'_> {
         {
             // The first one says why the body is refused; a body can have
             // thousands.
-            let level = if self.flags.nested_multipart { 4 } else { 3 };
+            let level = if self.anomalies.nested_multipart { 4 } else { 3 };
             ms_dbg!(
                 cx,
                 level,
@@ -250,8 +250,8 @@ impl Parser<'_> {
                 printable_in_quotes(part.name()),
                 printable_in_quotes(&content_type.value)
             );
-            self.flags.nested_multipart = true;
-            self.flags.invalid_part = true;
+            self.anomalies.nested_multipart = true;
+            self.anomalies.invalid_part = true;
         }
 
         self.part_state = PartState::Data;
@@ -267,14 +267,14 @@ impl Parser<'_> {
         line: &[u8],
         at: usize,
     ) -> Result<(), Refused> {
-        self.flags.header_folding = true;
+        self.anomalies.header_folding = true;
 
         // Header folding is SP or HTAB (RFC 5322), but PHP and perhaps
         // others take any whitespace: it is accepted, with a flag set (also
         // when the line is then refused).
         let data = line.iter().take_while(|&&c| is_space(c)).count();
         if !line[..data].iter().all(|&c| is_blank(c)) {
-            self.flags.invalid_header_folding = true;
+            self.anomalies.invalid_header_folding = true;
         }
 
         if part.last_header_name.is_empty() {
@@ -283,7 +283,7 @@ impl Parser<'_> {
         }
 
         let mut continuation = line[data..].to_vec();
-        chomp(&mut continuation);
+        remove_line_ends(&mut continuation);
 
         // update the header value in the table
         let header = part.headers.get_mut(&part.last_header_name).expect("header being built");
@@ -300,7 +300,7 @@ impl Parser<'_> {
 
         // A value too long is refused: the folded lines of one header are
         // kept in memory twice.
-        if header.value.len() > MULTIPART_BUF_SIZE {
+        if header.value.len() > LONGEST_PIECE {
             return self.refuse_header(cx, "Multipart: Part header too long.");
         }
 
@@ -347,12 +347,12 @@ impl Parser<'_> {
         // The value, after the colon and blanks.
         let data = colon + 1 + line[colon + 1..].iter().take_while(|&&c| is_blank(c)).count();
         let mut value = line[data..].to_vec();
-        chomp(&mut value);
+        remove_line_ends(&mut value);
 
         // A repeated header is flagged, and refused.
         let key = name.to_ascii_lowercase();
         if part.headers.contains_key(&key) {
-            self.flags.duplicate_part_header = true;
+            self.anomalies.duplicate_part_header = true;
             return self
                 .refuse_header(cx, format!("Multipart: Duplicate part header: {}.", String::from_utf8_lossy(name)));
         }
@@ -415,8 +415,8 @@ impl Parser<'_> {
         // The limit counts the files made, so the last one allowed is
         // written whole. A file over it is counted, and not written.
         let limit = self.uploads.file_limit;
-        if limit != 0 && self.nfiles >= limit {
-            if !self.flags.file_limit_exceeded {
+        if limit != 0 && self.files_made >= limit {
+            if !self.anomalies.file_limit_exceeded {
                 self.fail(
                     cx,
                     1,
@@ -425,7 +425,7 @@ impl Parser<'_> {
                         limit
                     ),
                 );
-                self.flags.file_limit_exceeded = true;
+                self.anomalies.file_limit_exceeded = true;
             }
             return Ok(());
         }
@@ -433,8 +433,15 @@ impl Parser<'_> {
         let mode = self.uploads.file_mode;
         match TmpFile::create(&cx.upload_file_prefix(), mode) {
             Ok(tmp) => {
-                self.nfiles += 1;
-                ms_dbg!(cx, 4, "Multipart: Created temporary file {} (mode 0{:o}): {}", self.nfiles, mode, tmp.path());
+                self.files_made += 1;
+                ms_dbg!(
+                    cx,
+                    4,
+                    "Multipart: Created temporary file {} (mode 0{:o}): {}",
+                    self.files_made,
+                    mode,
+                    tmp.path()
+                );
                 *tmp_file = Some(tmp);
                 Ok(())
             }
@@ -462,7 +469,7 @@ fn is_multipart_media_type(content_type: &[u8]) -> bool {
 /// Removes the trailing `\n` and `\r` characters of a header line. A line
 /// made of only those is left as it is (sic: C++'s `chomp` erases from
 /// `find_last_not_of`, which finds nothing there).
-fn chomp(s: &mut Vec<u8>) {
+fn remove_line_ends(s: &mut Vec<u8>) {
     if let Some(pos) = s.iter().rposition(|&c| c != b'\n' && c != b'\r') {
         s.truncate(pos + 1);
     }
@@ -470,7 +477,7 @@ fn chomp(s: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{chomp, is_multipart_media_type};
+    use super::{is_multipart_media_type, remove_line_ends};
 
     #[test]
     fn multipart_media_types() {
@@ -507,17 +514,17 @@ mod tests {
     }
 
     #[test]
-    fn chomp_removes_line_ends() {
-        let chomped = |s: &[u8]| {
+    fn trailing_line_ends_are_removed() {
+        let without = |s: &[u8]| {
             let mut v = s.to_vec();
-            chomp(&mut v);
+            remove_line_ends(&mut v);
             v
         };
-        assert_eq!(chomped(b"a: b\r\n"), b"a: b");
-        assert_eq!(chomped(b"a\n\r\n\r"), b"a");
-        assert_eq!(chomped(b"a\rb\n"), b"a\rb");
-        assert_eq!(chomped(b"ab"), b"ab");
-        assert_eq!(chomped(b"\r\n"), b"\r\n", "only line ends: unchanged");
-        assert_eq!(chomped(b""), b"");
+        assert_eq!(without(b"a: b\r\n"), b"a: b");
+        assert_eq!(without(b"a\n\r\n\r"), b"a");
+        assert_eq!(without(b"a\rb\n"), b"a\rb");
+        assert_eq!(without(b"ab"), b"ab");
+        assert_eq!(without(b"\r\n"), b"\r\n", "only line ends: unchanged");
+        assert_eq!(without(b""), b"");
     }
 }

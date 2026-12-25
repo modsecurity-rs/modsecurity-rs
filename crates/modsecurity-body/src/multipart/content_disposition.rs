@@ -4,7 +4,10 @@
 use modsecurity_log::ms_dbg;
 
 use super::part::{Located, Part};
-use super::{Context, Entries, Parser, is_blank};
+use super::{Context, HeaderText, Parser, is_blank};
+
+/// The disposition of a part, the only one there is.
+const FORM_DATA: &[u8] = b"form-data";
 
 const MIME_CHARSET_SPECIAL: &[u8] = b"!#$%&+-^_`{}~";
 const ATTR_CHAR_SPECIAL: &[u8] = b"!#$&+-.^_`~";
@@ -131,26 +134,26 @@ impl std::fmt::Display for Invalid {
     }
 }
 
-/// A position in the header value.
+/// A position in the value of the header.
 #[derive(Clone, Copy)]
 struct Cursor<'a> {
-    s: &'a [u8],
-    p: usize,
+    header: &'a [u8],
+    pos: usize,
 }
 
 impl<'a> Cursor<'a> {
     /// The byte at the position, if not at the end.
-    fn at(&self) -> Option<u8> {
+    fn peek(&self) -> Option<u8> {
         self.ahead(0)
     }
 
     /// The byte `n` after the position, if there is one.
     fn ahead(&self, n: usize) -> Option<u8> {
-        self.s.get(self.p + n).copied()
+        self.header.get(self.pos + n).copied()
     }
 
     fn at_end(&self) -> bool {
-        self.at().is_none()
+        self.peek().is_none()
     }
 
     /// Goes over spaces and tabs.
@@ -160,23 +163,41 @@ impl<'a> Cursor<'a> {
 
     /// Goes over the bytes `wanted` accepts, and gives them.
     fn take_while(&mut self, wanted: impl Fn(u8) -> bool) -> &'a [u8] {
-        let start = self.p;
-        while self.at().is_some_and(&wanted) {
-            self.p += 1;
+        let start = self.pos;
+        while self.peek().is_some_and(&wanted) {
+            self.pos += 1;
         }
-        &self.s[start..self.p]
+        &self.header[start..self.pos]
+    }
+}
+
+/// Gives the file names of `part` to `cx`, and the charset and the language
+/// of its `filename*`.
+fn report_file_names(cx: &mut dyn Context, part: &Part) {
+    let name = part.name();
+    for file_name in part.file_names() {
+        cx.add_header_text(HeaderText::FileName, name, &file_name.value, file_name.origin());
+    }
+    if part.filename_star.as_ref().is_some_and(|name| !name.value.is_empty()) {
+        let (charset, language) = (&part.filename_charset, &part.filename_language);
+        if !charset.value.is_empty() {
+            cx.add_header_text(HeaderText::FileNameCharset, name, &charset.value, charset.origin());
+        }
+        if !language.value.is_empty() {
+            cx.add_header_text(HeaderText::FileNameLanguage, name, &language.value, language.origin());
+        }
     }
 }
 
 impl Parser<'_> {
-    /// Sets `MULTIPART_INVALID_QUOTING`, and says in the debug log what
+    /// Records invalid quoting, and says in the debug log what
     /// was found.
     fn invalid_quoting(&mut self, cx: &dyn Context, found: std::fmt::Arguments<'_>) {
         ms_dbg!(cx, 9, "Multipart: Invalid quoting detected: {}", found);
-        self.flags.invalid_quoting = true;
+        self.anomalies.invalid_quoting = true;
     }
 
-    /// Sets `MULTIPART_INVALID_QUOTING` for `value`, the value of the
+    /// Records invalid quoting for `value`, the value of the
     /// parameter `name` or `filename`, when a server may read another
     /// one: a single quote in a value that is not in double quotes, and
     /// in a value without quotes any character that needs them.
@@ -199,10 +220,10 @@ impl Parser<'_> {
 
     /// Looks at what follows the value of the parameter `name` or
     /// `filename`, which is where `after` is and has `quote` around it,
-    /// and sets `MULTIPART_INVALID_QUOTING` when servers do not agree on
+    /// and records invalid quoting when servers do not agree on
     /// where such a value ends.
     fn validate_end_of_value(&mut self, cx: &dyn Context, parameter: &[u8], quote: Option<u8>, mut after: Cursor<'_>) {
-        let (first, second) = (after.at(), after.ahead(1));
+        let (first, second) = (after.peek(), after.ahead(1));
         if first.is_none() {
             return;
         }
@@ -217,8 +238,8 @@ impl Parser<'_> {
         // another parameter after it, and read the part in another way
         // when it has neither (as a form field, for one).
         after.skip_blanks();
-        if after.at() == Some(b';') {
-            after.p += 1;
+        if after.peek() == Some(b';') {
+            after.pos += 1;
             after.skip_blanks();
         }
         if after.at_end() {
@@ -230,8 +251,8 @@ impl Parser<'_> {
         }
     }
 
-    /// Parses the Content-Disposition header of `part`: `c_d_value`
-    /// is the header value, `at` where it starts in the body.
+    /// Parses the Content-Disposition header of `part`: `header`
+    /// is its value, `at` where it starts in the body.
     ///
     /// Gives the parameter that has blanks before or after its `=`
     /// (`filename ="a"`, `name= "a"`), when one has: `filename` (for
@@ -242,10 +263,9 @@ impl Parser<'_> {
         &mut self,
         cx: &mut dyn Context,
         part: &mut Part,
-        c_d_value: &[u8],
+        header: &[u8],
         at: usize,
     ) -> Result<Option<&'static str>, Invalid> {
-        let cd = c_d_value;
         let (mut filename_spaced, mut name_spaced) = (false, false);
 
         // Accept only what we understand. The type, and the names of
@@ -254,20 +274,20 @@ impl Parser<'_> {
         // read any, so `Form-Data` or `Name=` is not ignored but
         // refused, and the body is in error. No browser or HTTP library
         // writes them so.
-        if !cd.starts_with(b"form-data") {
+        if !header.starts_with(FORM_DATA) {
             return Err(Invalid::NotFormData);
         }
 
         // see if there are any other parts to parse
-        let mut c = Cursor { s: cd, p: 9 };
+        let mut c = Cursor { header, pos: FORM_DATA.len() };
         c.skip_blanks();
         if c.at_end() {
             return Ok(None);
         }
-        if c.at() != Some(b';') {
+        if c.peek() != Some(b';') {
             return Err(Invalid::NoSemicolonAfterFormData);
         }
-        c.p += 1;
+        c.pos += 1;
 
         // parse the appended parts
         while !c.at_end() {
@@ -281,16 +301,16 @@ impl Parser<'_> {
                 return Err(Invalid::EndsInName);
             }
 
-            let spaced = c.at() != Some(b'=');
+            let spaced = c.peek() != Some(b'=');
             c.skip_blanks();
             if c.at_end() {
                 return Err(Invalid::EndsAfterName);
             }
-            if c.at() != Some(b'=') {
+            if c.peek() != Some(b'=') {
                 return Err(Invalid::NoEqualsAfterName);
             }
-            c.p += 1;
-            if spaced || c.at().is_some_and(is_blank) {
+            c.pos += 1;
+            if spaced || c.peek().is_some_and(is_blank) {
                 filename_spaced |= matches!(name, b"filename" | b"filename*");
                 name_spaced |= name == b"name";
             }
@@ -300,67 +320,94 @@ impl Parser<'_> {
                 return Err(Invalid::NoValue);
             }
 
-            // The value, and where it starts in the header.
-            let (value, quote, start) = if name == b"filename*" {
-                let value = self.extended_value(cx, part, &mut c, at)?;
-                // Its origin starts at the quote before the name: the
-                // regression suite of the original ModSecurity reads it
-                // there (`offset-variable.json`).
-                let start = c.p - value.len() - 1;
-                (value, None, start)
-            } else if let Some(quote @ (b'"' | b'\'')) = c.at() {
-                let start = c.p + 1;
-                let value = self.quoted_value(&mut c)?;
-                // A backslash in the name of a field: some servers
-                // unescape it, some keep it and some drop it, so each has
-                // a name of its own. A browser writes one only when the
-                // name of the field has one. (In a file name it is
-                // accepted: old browsers send a whole path.)
-                if name == b"name" && cd[start..c.p].contains(&b'\\') {
-                    self.invalid_quoting(cx, format_args!("backslash in a quoted name"));
-                }
-                (value, Some(quote), start)
-            } else {
-                let start = c.p;
-                (c.take_while(is_token_char).to_vec(), None, start)
-            };
+            let (value, quote, start) = self.parameter_value(cx, part, name, &mut c, at)?;
             self.set_parameter(cx, part, name, Located { value, at: at + start }, quote)?;
             if matches!(name, b"name" | b"filename") {
                 self.validate_end_of_value(cx, name, quote, c);
             }
 
-            // After the value: the end, or a semicolon and the next
-            // parameter.
-            if !c.at_end() {
-                c.skip_blanks();
-                if !c.at_end() {
-                    if c.at() != Some(b';') {
-                        c.p -= 1;
-                        // A quote before the character that is not a `;`
-                        // (`name="a"b`), or that character itself
-                        // (`name=a"b"`, `name="a" 'b'`).
-                        let is_quote = |b: Option<u8>| matches!(b, Some(b'\'' | b'"'));
-                        if is_quote(c.at()) || is_quote(c.ahead(1)) {
-                            let rest = &cd[c.p..];
-                            self.invalid_quoting(
-                                cx,
-                                format_args!("{} length {} bytes", String::from_utf8_lossy(rest), rest.len()),
-                            );
-                        }
-                        return Err(Invalid::NoSemicolonAfterValue);
-                    }
-                    c.p += 1; // move over the semi-colon
-                }
-            }
+            self.end_of_parameter(cx, &mut c)?;
         }
+
+        self.check_file_names(cx, part);
+        report_file_names(cx, part);
+
+        Ok(if filename_spaced {
+            Some("filename")
+        } else if name_spaced {
+            Some("name")
+        } else {
+            None
+        })
+    }
+
+    /// Reads the value of the parameter `name` at `c`, also when it is in
+    /// quotes: the value, its quote, and where it starts in the header.
+    fn parameter_value(
+        &mut self,
+        cx: &dyn Context,
+        part: &mut Part,
+        name: &[u8],
+        c: &mut Cursor<'_>,
+        at: usize,
+    ) -> Result<(Vec<u8>, Option<u8>, usize), Invalid> {
+        Ok(if name == b"filename*" {
+            let value = self.extended_value(cx, part, c, at)?;
+            // Its origin starts at the quote before the name: the
+            // regression suite of the original ModSecurity reads it
+            // there (`offset-variable.json`).
+            let start = c.pos - value.len() - 1;
+            (value, None, start)
+        } else if let Some(quote @ (b'"' | b'\'')) = c.peek() {
+            let start = c.pos + 1;
+            let value = self.quoted_value(c)?;
+            // A backslash in the name of a field: some servers
+            // unescape it, some keep it and some drop it, so each has
+            // a name of its own. A browser writes one only when the
+            // name of the field has one. (In a file name it is
+            // accepted: old browsers send a whole path.)
+            if name == b"name" && c.header[start..c.pos].contains(&b'\\') {
+                self.invalid_quoting(cx, format_args!("backslash in a quoted name"));
+            }
+            (value, Some(quote), start)
+        } else {
+            let start = c.pos;
+            (c.take_while(is_token_char).to_vec(), None, start)
+        })
+    }
+
+    /// Moves `c` over what is after a value: nothing, or a semicolon and
+    /// the next parameter.
+    fn end_of_parameter(&mut self, cx: &dyn Context, c: &mut Cursor<'_>) -> Result<(), Invalid> {
+        c.skip_blanks();
+        if c.at_end() {
+            return Ok(());
+        }
+        if c.peek() == Some(b';') {
+            c.pos += 1;
+            return Ok(());
+        }
+        // A quote before the character that is not a `;` (`name="a"b`), or
+        // that character itself (`name=a"b"`, `name="a" 'b'`).
+        c.pos -= 1;
+        let is_quote = |b: Option<u8>| matches!(b, Some(b'\'' | b'"'));
+        if is_quote(c.peek()) || is_quote(c.ahead(1)) {
+            let rest = &c.header[c.pos..];
+            self.invalid_quoting(cx, format_args!("{} length {} bytes", String::from_utf8_lossy(rest), rest.len()));
+        }
+        Err(Invalid::NoSemicolonAfterValue)
+    }
+
+    /// Looks at the file names of `part` together, once its header is read.
+    fn check_file_names(&mut self, cx: &dyn Context, part: &Part) {
+        let name = part.name();
 
         // `filename*` without a `filename` that makes the part a file: the
         // part is a form field here, and not one a client sends. The
         // warning names the part and not the file name, which is decoded
         // and may have line breaks in it.
-        let name = part.name();
         if part.filename_star.is_some() && !part.has_file_name() {
-            self.flags.invalid_part = true;
+            self.anomalies.invalid_part = true;
             ms_dbg!(
                 cx,
                 4,
@@ -391,7 +438,7 @@ impl Parser<'_> {
             |name: &Option<Located>| name.as_ref().is_some_and(|name| name.value.iter().any(u8::is_ascii_control));
         let star_is_empty = part.filename_star.as_ref().is_some_and(|star| star.value.is_empty());
         if (star_is_empty && part.has_file_name()) || has_control(&part.filename) || has_control(&part.filename_star) {
-            self.flags.invalid_part = true;
+            self.anomalies.invalid_part = true;
             ms_dbg!(
                 cx,
                 4,
@@ -399,27 +446,6 @@ impl Parser<'_> {
                 String::from_utf8_lossy(name)
             );
         }
-
-        for file_name in part.file_names() {
-            cx.add(Entries::MultipartFileName, name, &file_name.value, file_name.origin());
-        }
-        if part.filename_star.as_ref().is_some_and(|name| !name.value.is_empty()) {
-            let (charset, language) = (&part.filename_charset, &part.filename_language);
-            if !charset.value.is_empty() {
-                cx.add(Entries::MultipartFileNameCharset, name, &charset.value, charset.origin());
-            }
-            if !language.value.is_empty() {
-                cx.add(Entries::MultipartFileNameLanguage, name, &language.value, language.origin());
-            }
-        }
-
-        Ok(if filename_spaced {
-            Some("filename")
-        } else if name_spaced {
-            Some("name")
-        } else {
-            None
-        })
     }
 
     /// The value of `filename*`: `charset'[language]'percent-encoded name`.
@@ -433,93 +459,92 @@ impl Parser<'_> {
         at: usize,
     ) -> Result<Vec<u8>, Invalid> {
         let charset = c.take_while(|b| b.is_ascii_alphanumeric() || MIME_CHARSET_SPECIAL.contains(&b));
-        if c.at() != Some(b'\'') || charset.is_empty() {
+        if c.peek() != Some(b'\'') || charset.is_empty() {
             // Must be at least one legit char before ' for start of
             // language. A double quote there (`filename*="UTF-8''a"`) is
             // invalid quoting too. A single quote is not counted: it is
             // the end of an empty charset (`filename*=''a`), which cannot
             // be told from a value in single quotes.
-            if c.at() == Some(b'"') {
-                self.flags.invalid_quoting = true;
+            if c.peek() == Some(b'"') {
+                self.anomalies.invalid_quoting = true;
             }
             return Err(Invalid::NoCharset);
         }
-        part.filename_charset = Located { value: charset.to_vec(), at: at + c.p - charset.len() };
+        part.filename_charset = Located { value: charset.to_vec(), at: at + c.pos - charset.len() };
         ms_dbg!(
             cx,
             4,
             "Multipart: Content-Disposition filename* charset: {}.",
             String::from_utf8_lossy(&part.filename_charset.value)
         );
-        c.p += 1;
+        c.pos += 1;
 
         // A language tag (RFC 5646: letters, digits and `-`) or nothing,
         // then the quote. Anything else there (a quote, a backslash, `;`,
         // `=`, a blank) is where a parser that does not know `filename*`
         // would split the header in another way.
         let language = c.take_while(|b| b.is_ascii_alphanumeric() || b == b'-');
-        if c.at() != Some(b'\'') {
-            self.flags.invalid_quoting = true;
+        if c.peek() != Some(b'\'') {
+            self.anomalies.invalid_quoting = true;
             return Err(Invalid::BadLanguage);
         }
-        part.filename_language = Located { value: language.to_vec(), at: at + c.p - language.len() };
+        part.filename_language = Located { value: language.to_vec(), at: at + c.pos - language.len() };
         ms_dbg!(
             cx,
             4,
             "Multipart: Content-Disposition filename* language: {}.",
             String::from_utf8_lossy(&part.filename_language.value)
         );
-        c.p += 1;
+        c.pos += 1;
 
         // Now read what should be the actual filename
-        let start = c.p;
-        while !c.at_end() && c.at() != Some(b';') {
-            if c.at() == Some(b'%') {
+        let start = c.pos;
+        while !c.at_end() && c.peek() != Some(b';') {
+            if c.peek() == Some(b'%') {
                 if !(1..=2).all(|n| c.ahead(n).is_some_and(|b| b.is_ascii_hexdigit())) {
                     return Err(Invalid::BadPercentEncoding);
                 }
-                c.p += 3;
-            } else if c.at().is_some_and(|b| b.is_ascii_alphanumeric() || ATTR_CHAR_SPECIAL.contains(&b)) {
-                c.p += 1;
+                c.pos += 3;
+            } else if c.peek().is_some_and(|b| b.is_ascii_alphanumeric() || ATTR_CHAR_SPECIAL.contains(&b)) {
+                c.pos += 1;
             } else {
                 // A quote in the name: `filename*=UTF-8''"a.txt"`.
-                if matches!(c.at(), Some(b'"' | b'\'')) {
-                    self.flags.invalid_quoting = true;
+                if matches!(c.peek(), Some(b'"' | b'\'')) {
+                    self.anomalies.invalid_quoting = true;
                 }
                 return Err(Invalid::BadFilenameCharacter);
             }
         }
-        Ok(c.s[start..c.p].to_vec())
+        Ok(c.header[start..c.pos].to_vec())
     }
 
     /// A value in double or single quotes, unescaped.
     /// Both quotes are accepted as some backends accept them, but `'` is
-    /// invalid: `MULTIPART_INVALID_QUOTING` is set so that the rules can
-    /// deal with it.
+    /// invalid quoting.
     fn quoted_value(&mut self, c: &mut Cursor<'_>) -> Result<Vec<u8>, Invalid> {
-        let quote = c.at().unwrap_or_default();
+        let quote = c.peek().unwrap_or_default();
         if quote == b'\'' {
-            self.flags.invalid_quoting = true;
+            self.anomalies.invalid_quoting = true;
         }
 
-        c.p += 1;
+        c.pos += 1;
         if c.at_end() {
-            self.flags.invalid_quoting = true;
+            self.anomalies.invalid_quoting = true;
             return Err(Invalid::OnlyAnOpeningQuote);
         }
 
         let mut value = Vec::new();
-        while let Some(mut b) = c.at() {
+        while let Some(mut b) = c.peek() {
             if b == b'\\' {
                 let Some(escaped) = c.ahead(1) else {
-                    self.flags.invalid_quoting = true;
+                    self.anomalies.invalid_quoting = true;
                     return Err(Invalid::EndsWithBackslash);
                 };
                 // Only the quote and \ can be escaped. Anything else is
                 // improper escaping, allowed because IE sends improperly
                 // escaped content and there is nothing we can do about it.
                 if escaped == quote || escaped == b'\\' {
-                    c.p += 1;
+                    c.pos += 1;
                     b = escaped;
                 }
             } else if b == quote {
@@ -527,14 +552,14 @@ impl Parser<'_> {
             }
 
             value.push(b);
-            c.p += 1;
+            c.pos += 1;
         }
 
-        if c.at() != Some(quote) {
-            self.flags.invalid_quoting = true;
+        if c.peek() != Some(quote) {
+            self.anomalies.invalid_quoting = true;
             return Err(Invalid::NoClosingQuote);
         }
-        c.p += 1; // go over the quote at the end
+        c.pos += 1; // go over the quote at the end
         Ok(value)
     }
 
@@ -559,7 +584,7 @@ impl Parser<'_> {
                 // not ASCII that way. (Without quotes the value ends at
                 // the `=` or the `?`, and the header is refused.)
                 if quote.is_some() && has_encoded_word(&value.value) {
-                    self.flags.invalid_quoting = true;
+                    self.anomalies.invalid_quoting = true;
                     ms_dbg!(
                         cx,
                         4,
@@ -569,9 +594,9 @@ impl Parser<'_> {
                 }
 
                 // A second name refuses the header, and is not a name of
-                // the body (`MULTIPART_NAME`).
+                // the body.
                 if let Some(previous) = &part.name {
-                    self.flags.duplicate_part_header = true;
+                    self.anomalies.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
                         4,
@@ -581,14 +606,14 @@ impl Parser<'_> {
                     );
                     return Err(Invalid::DuplicateName);
                 }
-                cx.add(Entries::MultipartName, &value.value, &value.value, value.origin());
+                cx.add_header_text(HeaderText::Name, &value.value, &value.value, value.origin());
                 ms_dbg!(cx, 9, "Multipart: Content-Disposition name: {}.", String::from_utf8_lossy(&value.value));
                 part.name = Some(value);
             }
             b"filename" => {
                 // A second `filename` is refused (`filename*` is counted apart).
                 if part.filename.is_some() {
-                    self.flags.duplicate_part_header = true;
+                    self.anomalies.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
                         4,
@@ -604,7 +629,7 @@ impl Parser<'_> {
             b"filename*" => {
                 // A second `filename*` is refused (`filename` is counted apart).
                 if part.filename_star.is_some() {
-                    self.flags.duplicate_part_header = true;
+                    self.anomalies.duplicate_part_header = true;
                     ms_dbg!(
                         cx,
                         4,
@@ -616,10 +641,10 @@ impl Parser<'_> {
 
                 let mut decoded = value;
                 if modsecurity_codec::url::decode_percent(&mut decoded.value) > 0 {
-                    self.flags.invalid_part = true;
+                    self.anomalies.invalid_part = true;
                 }
                 if let Err(wrong) = check_charset(&part.filename_charset.value, &decoded.value) {
-                    self.flags.invalid_part = true;
+                    self.anomalies.invalid_part = true;
                     let charset = String::from_utf8_lossy(&part.filename_charset.value);
                     match wrong {
                         NotInCharset::Charset => {

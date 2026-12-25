@@ -10,7 +10,7 @@ use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
 use crate::variables::VariableOrigin;
 use modsecurity_body::json;
-use modsecurity_body::multipart::{self, Entries, Flag, Uploads};
+use modsecurity_body::multipart::{self, Anomalies, HeaderText, UnmatchedBoundary, UploadedFile, Uploads};
 
 impl Transaction<'_> {
     /// The processor of the request body: the one a rule chose with
@@ -162,6 +162,7 @@ impl Transaction<'_> {
         };
         let parsed = self.read_request_body(|t, body| multipart::parse(t, settings, &content_type, body));
         self.body.upload_files = parsed.tmp_files;
+        self.set_multipart_flags(&parsed.anomalies);
         if parsed.file_names_differ {
             self.tx.set(b"MSC_MULTIPART_FILENAME_MISMATCH", b"1");
             crate::ms_dbg!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
@@ -264,14 +265,16 @@ impl Transaction<'_> {
 }
 
 impl multipart::Context for Transaction<'_> {
-    fn set(&mut self, flag: Flag, value: &[u8]) {
-        let offset = self.vars.offset;
-        self.flag(flag).set(value, offset);
-    }
-
-    fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>) {
+    fn add_header_text(&mut self, kind: HeaderText, part: &[u8], text: &[u8], at: Range<usize>) {
         let origin = self.multipart_origin(at);
-        self.entries(entries).add_at(key, value, origin, origin);
+        let variable = match kind {
+            HeaderText::Name => &mut self.vars.multipart_name,
+            HeaderText::FileName => &mut self.vars.multipart_file_name,
+            HeaderText::FileNameCharset => &mut self.vars.multipart_file_name_charset,
+            HeaderText::FileNameLanguage => &mut self.vars.multipart_file_name_language,
+            HeaderText::Line => &mut self.vars.multipart_part_headers,
+        };
+        variable.add_at(part, text, origin, origin);
     }
 
     fn add_field(&mut self, name: &[u8], value: &[u8], value_at: usize) -> bool {
@@ -295,10 +298,33 @@ impl multipart::Context for Transaction<'_> {
         )
     }
 
-    fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {
+    /// Sets the `FILES*` variables, all under the name of the part:
+    /// `FILES_TMPNAMES:avatar` is the file of the field `avatar`.
+    fn add_file(&mut self, file: &UploadedFile<'_>) {
+        let origin = |at: &Range<usize>| self.multipart_origin(at.clone());
+        let (part_at, filename_at, content_at) =
+            (origin(&file.part_at), origin(&file.filename_at), origin(&file.content_at));
+        let names: Vec<_> = file.names.iter().map(|(name, at)| (*name, origin(at))).collect();
+        let vars = &mut self.vars;
+        for (name, at) in names {
+            vars.files.add_at(file.part, name, at, at);
+        }
+        vars.files_names.add_at(file.part, file.part, part_at, part_at);
+        let size = file.content_at.len().to_string();
+        vars.files_sizes.add_at(file.part, size.as_bytes(), content_at, content_at);
+        // The content of a file is given when it was written to disk.
+        match &file.saved {
+            Some(saved) => {
+                vars.files_tmp_names.add_at(file.part, saved.path.as_bytes(), filename_at, filename_at);
+                vars.files_tmp_content.add_at(file.part, saved.content, content_at, content_at);
+            }
+            None => {
+                let nothing_at = VariableOrigin { length: 0, ..content_at };
+                vars.files_tmp_content.add_at(file.part, b"", nothing_at, nothing_at);
+            }
+        }
         // The size comes from every file: each adds its origin.
-        let origin = self.multipart_origin(at);
-        self.vars.files_combined_size.set_adding_origins(size.to_string().as_bytes(), [origin]);
+        vars.files_combined_size.set_adding_origins(file.combined_size.to_string().as_bytes(), [content_at]);
     }
 
     fn upload_file_prefix(&self) -> String {
@@ -331,42 +357,46 @@ impl Transaction<'_> {
         VariableOrigin { offset: self.request_body_offset() + at.start, length: at.len() }
     }
 
-    /// The variable of a multipart [`Flag`].
-    fn flag(&mut self, flag: Flag) -> &mut modsecurity_variables::SingleVariable {
+    /// Sets the `MULTIPART_*` variables that say what is unusual about the
+    /// body: `1` or `0`.
+    fn set_multipart_flags(&mut self, found: &Anomalies) {
+        let offset = self.vars.offset;
         let v = &mut self.vars;
-        match flag {
-            Flag::MultipartBoundaryQuoted => &mut v.multipart_boundary_quoted,
-            Flag::MultipartBoundaryWhiteSpace => &mut v.multipart_boundary_white_space,
-            Flag::MultipartCrlfLfLines => &mut v.multipart_crlf_lf_lines,
-            Flag::MultipartDataAfter => &mut v.multipart_data_after,
-            Flag::MultipartDataBefore => &mut v.multipart_data_before,
-            Flag::MultipartDuplicatePartHeader => &mut v.multipart_duplicate_part_header,
-            Flag::MultipartFileLimitExceeded => &mut v.multipart_file_limit_exceeded,
-            Flag::MultipartHeaderFolding => &mut v.multipart_header_folding,
-            Flag::MultipartInvalidHeaderFolding => &mut v.multipart_invalid_header_folding,
-            Flag::MultipartInvalidPart => &mut v.multipart_invalid_part,
-            Flag::MultipartInvalidQuoting => &mut v.multipart_invalid_quoting,
-            Flag::MultipartLfLine => &mut v.multipart_lf_line,
-            Flag::MultipartMissingSemicolon => &mut v.multipart_missing_semicolon,
-            Flag::MultipartStrictError => &mut v.multipart_strict_error,
-            Flag::MultipartUnmatchedBoundary => &mut v.multipart_unmatched_boundary,
+        for (variable, is_found) in [
+            (&mut v.multipart_boundary_quoted, found.boundary_quoted),
+            (&mut v.multipart_boundary_white_space, found.boundary_whitespace),
+            (&mut v.multipart_crlf_lf_lines, found.mixed_line_ends()),
+            (&mut v.multipart_data_after, found.data_after),
+            (&mut v.multipart_data_before, found.data_before),
+            (&mut v.multipart_duplicate_part_header, found.duplicate_part_header),
+            (&mut v.multipart_header_folding, found.header_folding),
+            (&mut v.multipart_invalid_header_folding, found.invalid_header_folding),
+            (&mut v.multipart_invalid_part, found.invalid_part),
+            (&mut v.multipart_invalid_quoting, found.invalid_quoting),
+            (&mut v.multipart_lf_line, found.lf_line),
+            (&mut v.multipart_missing_semicolon, found.missing_semicolon),
+            (&mut v.multipart_strict_error, found.is_strict_error()),
+        ] {
+            variable.set_flag(is_found, offset);
         }
-    }
-
-    /// The variable of multipart [`Entries`].
-    fn entries(&mut self, entries: Entries) -> &mut modsecurity_variables::MultiVariable {
-        let v = &mut self.vars;
-        match entries {
-            Entries::Files => &mut v.files,
-            Entries::FilesNames => &mut v.files_names,
-            Entries::FilesSizes => &mut v.files_sizes,
-            Entries::FilesTmpContent => &mut v.files_tmp_content,
-            Entries::FilesTmpNames => &mut v.files_tmp_names,
-            Entries::MultipartFileName => &mut v.multipart_file_name,
-            Entries::MultipartFileNameCharset => &mut v.multipart_file_name_charset,
-            Entries::MultipartFileNameLanguage => &mut v.multipart_file_name_language,
-            Entries::MultipartName => &mut v.multipart_name,
-            Entries::MultipartPartHeaders => &mut v.multipart_part_headers,
+        // 2 for a line that is likely the data of a part (a PEM file), 1
+        // for one of a broken body. A rule that asks `@eq 1` lets such
+        // files through; `!@eq 0` lets nothing through. (Until 3.0.18 the
+        // value was 2 for every body with two boundaries, so `!@eq 0`
+        // refused them all.)
+        let unmatched: &[u8] = match found.unmatched_boundary {
+            UnmatchedBoundary::None => b"0",
+            UnmatchedBoundary::BeforeTheFirstBoundary | UnmatchedBoundary::InPart => b"1",
+            UnmatchedBoundary::InPartBeforeBoundary => b"2",
+        };
+        v.multipart_unmatched_boundary.set(unmatched, offset);
+        // `MULTIPART_FILE_LIMIT_EXCEEDED` is 1 for a body with more files
+        // than `SecUploadFileLimit`, and not set for any other: the
+        // regression suite of the original ModSecurity, which never set
+        // it, reads `FL %{MULTIPART_FILE_LIMIT_EXCEEDED}` as `FL ` and
+        // nothing.
+        if found.file_limit_exceeded {
+            v.multipart_file_limit_exceeded.set_flag(true, offset);
         }
     }
 }

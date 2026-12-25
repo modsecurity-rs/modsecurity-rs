@@ -46,7 +46,7 @@ struct Open {
     has_child: bool,
 }
 
-/// The SAX handler that turns a document into `ARGS`: an argument for
+/// The SAX handler that turns a document into arguments: one for
 /// each element without a child element (its text), for each element with
 /// text next to its child elements (that text), and for each attribute
 /// and namespace declaration (its value).
@@ -179,7 +179,7 @@ impl SaxHandler for ArgsHandler<'_> {
 }
 
 /// The XML body of a transaction, parsed: the document, unless only
-/// `ARGS` were wanted.
+/// the arguments were wanted.
 #[derive(Debug, Default)]
 pub struct Xml {
     doc: Option<Document>,
@@ -197,10 +197,10 @@ impl Xml {
         self.well_formed
     }
 
-    /// Parses `body`: builds the document (`XML`, `@validateDTD` and
-    /// `@validateSchema` need it) when `settings` say so, and gives its
-    /// text and attributes to `cx` as arguments when they say so. A document that is not well formed
-    /// is kept, as far as it was read.
+    /// Parses `body`: builds the document (XPath and the validation need it)
+    /// and gives its text and attributes to `cx` as arguments, each when
+    /// `settings` say so. A document that is not well formed is kept, as far
+    /// as it was read.
     pub fn parse(cx: &mut dyn Context, settings: Settings, body: &[u8]) -> (Self, Result<(), String>) {
         let mut xml = Xml::default();
         let result = xml.read(cx, settings, body);
@@ -218,7 +218,6 @@ impl Xml {
 
     fn read(&mut self, cx: &mut dyn Context, settings: Settings, body: &[u8]) -> Result<(), String> {
         libxml2::allow_external_entities(settings.external_entities);
-        let into_args = settings.arguments;
         ms_dbg!(cx, 4, "XML: Initialising parser.");
 
         // The SAX parser builds no document: a push parser builds it.
@@ -248,7 +247,7 @@ impl Xml {
                 return fail(cx, UNSUPPORTED_VERSION);
             }
         }
-        if into_args {
+        if settings.arguments {
             let Some(parser) = SaxParser::new(body) else {
                 return fail(cx, "XML: Failed to create parsing context for ARGS.");
             };
@@ -305,7 +304,7 @@ mod tests {
         }
     }
 
-    /// The settings as `SecParseXmlIntoArgs` gives them.
+    /// The settings of each way to parse a body.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum XmlIntoArgs {
         Off,

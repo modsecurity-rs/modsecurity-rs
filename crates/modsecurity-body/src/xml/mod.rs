@@ -1,10 +1,8 @@
 //! The XML request body processor. The body is parsed with libxml2's push
 //! parser into a document, which the `XML` variable (XPath) and the
 //! `@validateDTD` / `@validateSchema` operators work on.
-//! With [`Settings::arguments`] (`SecParseXmlIntoArgs` set to `On` or
-//! `OnlyArgs`) a second, SAX based, parser turns the body into `ARGS`
-//! named after the path of
-//! their element: the text of each element without a child element
+//! With [`Settings::arguments`] a second, SAX based, parser turns the body
+//! into arguments named after the path of their element: the text of each element without a child element
 //! (`xml.root.child`), the text an element has next to its child elements,
 //! and the value of each attribute (`xml.root.child.@name`) and namespace
 //! declaration (`xml.root.@xmlns:prefix`).
@@ -33,17 +31,16 @@ pub use self::disabled::Xml;
 #[cfg(feature = "libxml2")]
 pub use self::processor::Xml;
 
-/// The XML settings of the configuration.
+/// What to do with an XML body.
 #[derive(Debug, Clone, Copy)]
 pub struct Settings {
-    /// `SecXmlExternalEntity`: whether libxml2 may load files. A body has
+    /// Whether libxml2 may load files. A body has
     /// none to load (its external subset is never loaded, and it can
     /// declare no entity); `@validateDTD` and `@validateSchema` have theirs.
     pub external_entities: bool,
     /// Whether the text and the attributes become arguments.
     pub arguments: bool,
-    /// Whether the document is built (`SecParseXmlIntoArgs` builds none
-    /// with `OnlyArgs`).
+    /// Whether the document is built.
     pub document: bool,
 }
 

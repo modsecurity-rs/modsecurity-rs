@@ -1,5 +1,5 @@
 //! A [`Recorder`] to run the multipart parser alone: it is the parser's
-//! context, and keeps everything the parser tells it (variables, debug
+//! context, and keeps everything the parser tells it (texts, files, debug
 //! log lines) as lines of text.
 
 #![allow(dead_code)]
@@ -9,17 +9,32 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use modsecurity_body::multipart::{self, Entries, Flag, Settings, Uploads};
+use modsecurity_body::multipart::{self, Anomalies, HeaderText, Settings, UploadedFile, Uploads};
 use modsecurity_codec::log_text::printable_in_quotes;
 use modsecurity_log::DebugSink;
 
 /// The Content-Type of the bodies: the boundary is `XyZ`.
 pub const CONTENT_TYPE: &[u8] = b"multipart/form-data; boundary=XyZ";
 
-/// An entry the parser added to a variable.
+/// What a reported text is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reported {
+    NameOfFile,
+    FilePart,
+    FileSize,
+    SavedContent,
+    SavedPath,
+    PartFileName,
+    FileNameCharset,
+    FileNameLanguage,
+    PartName,
+    HeaderLine,
+}
+
+/// A text the parser reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Added {
-    pub entries: Entries,
+    pub what: Reported,
     pub key: Vec<u8>,
     pub value: Vec<u8>,
     /// Where in the body the value is from.
@@ -42,8 +57,8 @@ pub struct Recorder {
     pub fields: Vec<Field>,
     /// The size of the body without its files, as the parser gave it.
     pub no_files_length: usize,
-    /// The flags that are set, with their values.
-    pub flags: Vec<(Flag, Vec<u8>)>,
+    /// What is unusual about the body.
+    pub anomalies: Anomalies,
     /// The error of the body.
     pub error: Option<String>,
     /// Where the temporary files go (a directory of this recorder only).
@@ -64,11 +79,16 @@ impl Recorder {
             added: Vec::new(),
             fields: Vec::new(),
             no_files_length: 0,
-            flags: Vec::new(),
+            anomalies: Anomalies::default(),
             error: None,
             dir,
             broken,
         }
+    }
+
+    fn add(&mut self, what: Reported, key: &[u8], value: &[u8], at: Range<usize>) {
+        self.push(format!("add {what:?} {} = {} @{}+{}", show(key), show(value), at.start, at.len()));
+        self.added.push(Added { what, key: key.to_vec(), value: value.to_vec(), at });
     }
 
     fn push(&self, event: String) {
@@ -119,14 +139,15 @@ impl DebugSink for Recorder {
 }
 
 impl multipart::Context for Recorder {
-    fn set(&mut self, flag: Flag, value: &[u8]) {
-        self.push(format!("set {flag:?} = {}", show(value)));
-        self.flags.push((flag, value.to_vec()));
-    }
-
-    fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>) {
-        self.push(format!("add {entries:?} {} = {} @{}+{}", show(key), show(value), at.start, at.len()));
-        self.added.push(Added { entries, key: key.to_vec(), value: value.to_vec(), at });
+    fn add_header_text(&mut self, kind: HeaderText, part: &[u8], text: &[u8], at: Range<usize>) {
+        let what = match kind {
+            HeaderText::Name => Reported::PartName,
+            HeaderText::FileName => Reported::PartFileName,
+            HeaderText::FileNameCharset => Reported::FileNameCharset,
+            HeaderText::FileNameLanguage => Reported::FileNameLanguage,
+            HeaderText::Line => Reported::HeaderLine,
+        };
+        self.add(what, part, text, at);
     }
 
     fn add_field(&mut self, name: &[u8], value: &[u8], value_at: usize) -> bool {
@@ -135,8 +156,24 @@ impl multipart::Context for Recorder {
         true
     }
 
-    fn set_files_combined_size(&mut self, size: usize, at: Range<usize>) {
-        self.push(format!("set FilesCombinedSize = {size} @{}+{}", at.start, at.len()));
+    fn add_file(&mut self, file: &UploadedFile<'_>) {
+        let content_at = file.content_at.clone();
+        if let Some(saved) = &file.saved {
+            self.add(Reported::SavedPath, file.part, saved.path.as_bytes(), file.filename_at.clone());
+        }
+        for (name, at) in &file.names {
+            self.add(Reported::NameOfFile, file.part, name, at.clone());
+        }
+        self.add(Reported::FilePart, file.part, file.part, file.part_at.clone());
+        self.add(Reported::FileSize, file.part, content_at.len().to_string().as_bytes(), content_at.clone());
+        let content = file.saved.as_ref().map_or(&b""[..], |saved| saved.content);
+        self.add(Reported::SavedContent, file.part, content, content_at.start..content_at.start + content.len());
+        self.push(format!(
+            "combined size of files = {} @{}+{}",
+            file.combined_size,
+            content_at.start,
+            content_at.len()
+        ));
     }
 
     fn upload_file_prefix(&self) -> String {
@@ -158,6 +195,29 @@ pub fn parse(header: &[u8], body: &[u8], uploads: Uploads, broken: bool) -> Reco
 pub fn parse_with(header: &[u8], body: &[u8], settings: Settings, broken: bool) -> Recorder {
     let mut cx = Recorder::new(broken);
     let parsed = multipart::parse(&mut cx, settings, header, body);
+    let found = parsed.anomalies;
+    let list = [
+        ("refused", found.refused),
+        ("data_before", found.data_before),
+        ("data_after", found.data_after),
+        ("duplicate_part_header", found.duplicate_part_header),
+        ("header_folding", found.header_folding),
+        ("invalid_header_folding", found.invalid_header_folding),
+        ("boundary_quoted", found.boundary_quoted),
+        ("boundary_whitespace", found.boundary_whitespace),
+        ("missing_semicolon", found.missing_semicolon),
+        ("lf_line", found.lf_line),
+        ("crlf_line", found.crlf_line),
+        ("invalid_quoting", found.invalid_quoting),
+        ("invalid_part", found.invalid_part),
+        ("nested_multipart", found.nested_multipart),
+        ("file_limit_exceeded", found.file_limit_exceeded),
+    ];
+    let list: Vec<&str> = list.iter().filter(|(_, is_found)| *is_found).map(|(name, _)| *name).collect();
+    cx.push(format!("found: {}", list.join(" ")));
+    cx.push(format!("unmatched boundary: {:?}", found.unmatched_boundary));
+    cx.push(format!("strict error: {}", found.is_strict_error()));
+    cx.anomalies = found;
     cx.push(format!("error: {:?}", parsed.error.as_deref()));
     cx.error = parsed.error;
     cx.push(format!("no files length: {}", parsed.no_files_length));

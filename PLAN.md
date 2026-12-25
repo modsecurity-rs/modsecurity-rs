@@ -18,7 +18,7 @@ then a commit of its own with a test and an entry in `MIGRATION.md`.
   anything (add or remove parts), but `crates/modsecurity-seclang/src/action.rs`
   also lets `|` through, and the action treats it as `-`: it removes the
   parts.
-- **Multipart header lines made of line ends.** `chomp` in
+- **Multipart header lines made of line ends.** `remove_line_ends` in
   `crates/modsecurity-body/src/multipart/part.rs` removes the trailing
   `\r` and `\n` of a header line, except when the line has nothing else
   (as C++'s `chomp` does). So a header `Name:\r\n` keeps the `\r\n` in

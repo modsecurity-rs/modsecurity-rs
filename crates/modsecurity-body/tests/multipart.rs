@@ -7,8 +7,8 @@
 
 mod support;
 
-use modsecurity_body::multipart::{Entries, Flag, PART_HEADER_NAMES_LIMIT, Settings, Uploads};
-use support::{Added, CONTENT_TYPE, Recorder, cases, parse, parse_with, trace};
+use modsecurity_body::multipart::{PART_HEADER_NAMES_LIMIT, Settings, UnmatchedBoundary, Uploads};
+use support::{Added, CONTENT_TYPE, Recorder, Reported, cases, parse, parse_with, trace};
 
 /// The cases with a different mistake in the headers of each part. Such
 /// a mistake ends the parsing, so each part is parsed as a body of its
@@ -47,13 +47,13 @@ fn traces() {
     assert_eq!(text.lines().count(), expected.lines().count(), "length of the trace");
 }
 
-/// The entries of `entries` with `key`, as (value, what the body has at
+/// What was reported as `what` with `key`, as (value, what the body has at
 /// their origin).
-fn origins<'a>(added: &'a [Added], body: &'a [u8], entries: Entries, key: &str) -> Vec<(&'a str, &'a str)> {
+fn origins<'a>(added: &'a [Added], body: &'a [u8], what: Reported, key: &str) -> Vec<(&'a str, &'a str)> {
     let text = |bytes: &'a [u8]| std::str::from_utf8(bytes).expect("text");
     added
         .iter()
-        .filter(|a| a.entries == entries && a.key == key.as_bytes())
+        .filter(|a| a.what == what && a.key == key.as_bytes())
         .map(|a| (text(&a.value), text(&body[a.at.clone()])))
         .collect()
 }
@@ -75,9 +75,9 @@ fn an_origin_is_where_the_value_is() {
     let body = body.as_bytes();
     let uploads = Uploads { tmp_save_files: Some(true), ..Uploads::default() };
     let cx = parse(CONTENT_TYPE, body, uploads, false);
-    let at = |entries, key| origins(&cx.added, body, entries, key);
+    let at = |what, key| origins(&cx.added, body, what, key);
 
-    // A value of two lines, and one longer than the parser's buffer.
+    // A value of two lines, and one longer than the longest piece the parser looks at.
     // Each is given with where its value starts.
     for (name, value) in [("quoted", "one\r\ntwo"), ("bare", &long[..])] {
         let field = cx.fields.iter().find(|field| field.name == name.as_bytes()).expect("the field");
@@ -86,22 +86,22 @@ fn an_origin_is_where_the_value_is() {
     }
 
     // A name in quotes and one without.
-    assert_eq!(at(Entries::MultipartName, "quoted"), [("quoted", "quoted")]);
-    assert_eq!(at(Entries::MultipartName, "bare"), [("bare", "bare")]);
+    assert_eq!(at(Reported::PartName, "quoted"), [("quoted", "quoted")]);
+    assert_eq!(at(Reported::PartName, "bare"), [("bare", "bare")]);
 
     // A header line, and one with a line folded into it: the origin is
     // the lines as they are in the body.
     let line = "Content-Disposition: form-data; name=bare";
-    assert_eq!(at(Entries::MultipartPartHeaders, "bare"), [(line, line), ("X-Folded: a b", "X-Folded: a\r\n b")]);
+    assert_eq!(at(Reported::HeaderLine, "bare"), [(line, line), ("X-Folded: a b", "X-Folded: a\r\n b")]);
 
     // A file that is saved.
-    assert_eq!(at(Entries::Files, "up"), [("x.txt", "x.txt")]);
-    assert_eq!(at(Entries::MultipartFileName, "up"), [("x.txt", "x.txt")]);
-    assert_eq!(at(Entries::FilesNames, "up"), [("up", "up")]);
-    assert_eq!(at(Entries::FilesSizes, "up"), [("10", "file\r\nbody")]);
-    assert_eq!(at(Entries::FilesTmpContent, "up"), [("file\r\nbody", "file\r\nbody")]);
+    assert_eq!(at(Reported::NameOfFile, "up"), [("x.txt", "x.txt")]);
+    assert_eq!(at(Reported::PartFileName, "up"), [("x.txt", "x.txt")]);
+    assert_eq!(at(Reported::FilePart, "up"), [("up", "up")]);
+    assert_eq!(at(Reported::FileSize, "up"), [("10", "file\r\nbody")]);
+    assert_eq!(at(Reported::SavedContent, "up"), [("file\r\nbody", "file\r\nbody")]);
     // The file it is saved to, under the name of the part.
-    let [(path, file_name)] = at(Entries::FilesTmpNames, "up")[..] else { panic!("one file is saved for the part") };
+    let [(path, file_name)] = at(Reported::SavedPath, "up")[..] else { panic!("one file is saved for the part") };
     assert!(path.contains("/upload-file-"), "{path}");
     assert_eq!(file_name, "x.txt");
 
@@ -109,9 +109,9 @@ fn an_origin_is_where_the_value_is() {
     // name is not in the body as it is (it is percent-decoded), and its
     // origin starts at the quote before it, as long as the decoded name:
     // what `offset-variable.json` of the regression suite expects.
-    assert_eq!(at(Entries::MultipartFileNameCharset, "star"), [("UTF-8", "UTF-8")]);
-    assert_eq!(at(Entries::MultipartFileNameLanguage, "star"), [("en", "en")]);
-    assert_eq!(at(Entries::Files, "star"), [("Ab", "'%"), ("plain", "plain")]);
+    assert_eq!(at(Reported::FileNameCharset, "star"), [("UTF-8", "UTF-8")]);
+    assert_eq!(at(Reported::FileNameLanguage, "star"), [("en", "en")]);
+    assert_eq!(at(Reported::NameOfFile, "star"), [("Ab", "'%"), ("plain", "plain")]);
 }
 
 /// In every body of the cases: the value of a form field and the content
@@ -128,9 +128,9 @@ fn the_content_of_a_part_is_at_its_origin() {
         }
         for added in &cx.added {
             let there = &body[added.at.clone()];
-            match added.entries {
-                Entries::FilesTmpContent => assert_eq!(added.value, there, "{name}: {added:?}"),
-                Entries::FilesSizes => assert_eq!(added.value, there.len().to_string().as_bytes(), "{name}: {added:?}"),
+            match added.what {
+                Reported::SavedContent => assert_eq!(added.value, there, "{name}: {added:?}"),
+                Reported::FileSize => assert_eq!(added.value, there.len().to_string().as_bytes(), "{name}: {added:?}"),
                 _ => continue,
             }
             checked += 1;
@@ -144,17 +144,6 @@ fn the_content_of_a_part_is_at_its_origin() {
 fn part_with(disposition: &str) -> Recorder {
     let body = format!("--XyZ\r\nContent-Disposition: {disposition}\r\n\r\nx\r\n--XyZ--\r\n");
     parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false)
-}
-
-/// A flag as the value of its variable.
-fn bit(on: bool) -> &'static [u8] {
-    if on { b"1" } else { b"0" }
-}
-
-/// The value of the flag `flag`.
-fn flag(cx: &Recorder, flag: Flag) -> &[u8] {
-    let (_, value) = cx.flags.iter().rfind(|(f, _)| *f == flag).expect("the flag is set");
-    value
 }
 
 /// A parameter given twice is refused, and so it is when the first one
@@ -174,17 +163,17 @@ fn a_parameter_given_twice_is_refused_also_after_an_empty_one() {
         let cx = part_with(disposition);
         let error = cx.error.as_deref().unwrap_or_default();
         assert!(error.contains("Invalid Content-Disposition header"), "{disposition}: {error}");
-        assert_eq!(flag(&cx, Flag::MultipartDuplicatePartHeader), b"1", "{disposition}");
-        assert!(cx.fields.is_empty() && values(&cx, Entries::Files).is_empty(), "{disposition}");
+        assert!(cx.anomalies.duplicate_part_header, "{disposition}");
+        assert!(cx.fields.is_empty() && values(&cx, Reported::NameOfFile).is_empty(), "{disposition}");
     }
 
     // One of each is a part as any other: `filename` and `filename*` are
     // two parameters, and an empty file name is a form field (what a
     // browser sends for a file input nothing was chosen for).
     let cx = part_with("form-data; name=\"a\"; filename=\"x\"; filename*=UTF-8''y");
-    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartDuplicatePartHeader)), (None, &b"0"[..]));
+    assert_eq!((cx.error.as_deref(), cx.anomalies.duplicate_part_header), (None, false));
     let cx = part_with("form-data; name=\"a\"; filename=\"\"");
-    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartDuplicatePartHeader)), (None, &b"0"[..]));
+    assert_eq!((cx.error.as_deref(), cx.anomalies.duplicate_part_header), (None, false));
     assert_eq!(field_values(&cx), ["x"]);
 }
 
@@ -197,8 +186,8 @@ fn the_disposition_and_its_parameters_are_read_in_lower_case() {
         let cx = part_with(disposition);
         let error = cx.error.as_deref().unwrap_or_default();
         assert!(error.contains("Invalid Content-Disposition header"), "{disposition}: {error}");
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{disposition}");
-        assert!(cx.fields.is_empty() && values(&cx, Entries::Files).is_empty(), "{disposition}");
+        assert!(cx.anomalies.is_strict_error(), "{disposition}");
+        assert!(cx.fields.is_empty() && values(&cx, Reported::NameOfFile).is_empty(), "{disposition}");
     }
 }
 
@@ -217,19 +206,19 @@ fn filename_star_alone_does_not_make_a_file() {
     ] {
         let cx = part_with(disposition);
         assert_eq!(cx.error, None, "{disposition}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{disposition}");
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{disposition}");
+        assert!(cx.anomalies.invalid_part, "{disposition}");
+        assert!(cx.anomalies.is_strict_error(), "{disposition}");
         assert_eq!((&cx.fields[0].name[..], &cx.fields[0].value[..]), (&b"a"[..], &b"x"[..]), "{disposition}");
-        assert!(!cx.added.iter().any(|a| a.entries == Entries::Files), "{disposition}");
-        let file_names: Vec<_> = cx.added.iter().filter(|a| a.entries == Entries::MultipartFileName).collect();
+        assert!(!cx.added.iter().any(|a| a.what == Reported::NameOfFile), "{disposition}");
+        let file_names: Vec<_> = cx.added.iter().filter(|a| a.what == Reported::PartFileName).collect();
         assert_eq!(file_names.len(), usize::from(disposition.contains("x.php")), "{disposition}");
         assert!(cx.text().contains("filename* without a non-empty filename in Content-Disposition, part \"a\"."));
     }
 
     // With a `filename`, the part is a file and nothing is wrong with it.
     let cx = part_with("form-data; name=\"a\"; filename=\"x.php\"; filename*=UTF-8''x.php");
-    assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"0");
-    assert!(cx.added.iter().any(|a| a.entries == Entries::Files && a.key == b"a"));
+    assert!(!cx.anomalies.invalid_part);
+    assert!(cx.added.iter().any(|a| a.what == Reported::NameOfFile && a.key == b"a"));
     assert!(cx.fields.is_empty());
 }
 
@@ -238,9 +227,9 @@ fn field_values(cx: &Recorder) -> Vec<String> {
     cx.fields.iter().map(|field| String::from_utf8_lossy(&field.value).into_owned()).collect()
 }
 
-/// The entries of `entries` that `cx` has, as text.
-fn values(cx: &Recorder, entries: Entries) -> Vec<String> {
-    let added = cx.added.iter().filter(|a| a.entries == entries);
+/// The values of what was reported as `what`, as text.
+fn values(cx: &Recorder, what: Reported) -> Vec<String> {
+    let added = cx.added.iter().filter(|a| a.what == what);
     added.map(|a| String::from_utf8_lossy(&a.value).into_owned()).collect()
 }
 
@@ -254,24 +243,24 @@ fn both_file_names_of_a_part_are_reported() {
         "form-data; name=\"a\"; filename*=UTF-8''safe.jpg; filename=\"x.php\"",
     ] {
         let cx = part_with(disposition);
-        assert_eq!(values(&cx, Entries::Files), ["safe.jpg", "x.php"], "{disposition}");
-        assert_eq!(values(&cx, Entries::MultipartFileName), ["safe.jpg", "x.php"], "{disposition}");
-        assert_eq!(values(&cx, Entries::FilesNames), ["a"], "{disposition}");
+        assert_eq!(values(&cx, Reported::NameOfFile), ["safe.jpg", "x.php"], "{disposition}");
+        assert_eq!(values(&cx, Reported::PartFileName), ["safe.jpg", "x.php"], "{disposition}");
+        assert_eq!(values(&cx, Reported::FilePart), ["a"], "{disposition}");
         assert!(cx.text().contains("file names differ"), "{disposition}");
         // Not a strict error: a rule on the difference refuses it.
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0", "{disposition}");
+        assert!(!cx.anomalies.is_strict_error(), "{disposition}");
     }
 
     // The same name twice is one name, and no difference.
     let cx = part_with("form-data; name=\"a\"; filename=\"x.txt\"; filename*=UTF-8''x%2Etxt");
-    assert_eq!(values(&cx, Entries::Files), ["x.txt"]);
-    assert_eq!(values(&cx, Entries::MultipartFileName), ["x.txt"]);
+    assert_eq!(values(&cx, Reported::NameOfFile), ["x.txt"]);
+    assert_eq!(values(&cx, Reported::PartFileName), ["x.txt"]);
     assert!(!cx.text().contains("file names differ"));
 
     // An empty name is not a file name, and differs from one that is not
     // empty.
     let cx = part_with("form-data; name=\"a\"; filename=\"\"; filename*=UTF-8''x.php");
-    assert_eq!(values(&cx, Entries::MultipartFileName), ["x.php"]);
+    assert_eq!(values(&cx, Reported::PartFileName), ["x.php"]);
     assert!(cx.text().contains("file names differ"));
     let cx = part_with("form-data; name=\"a\"; filename=\"\"; filename*=UTF-8''");
     assert!(!cx.text().contains("file names differ"));
@@ -290,13 +279,13 @@ fn file_names_no_client_sends_are_invalid() {
     ] {
         let cx = part_with(disposition);
         assert_eq!(cx.error, None, "{disposition}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{disposition}");
+        assert!(cx.anomalies.invalid_part, "{disposition}");
     }
     let cx = part_with("form-data; name=\"a\"; filename=\"x y.jpg\"; filename*=UTF-8''x%20y.jpg");
-    assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"0");
+    assert!(!cx.anomalies.invalid_part);
     // A name past a NUL byte is a name as it is.
     let cx = part_with("form-data; name=\"a\"; filename=\"x.jpg\"; filename*=UTF-8''x.jpg%00.php");
-    assert_eq!(values(&cx, Entries::Files), ["x.jpg\0.php", "x.jpg"]);
+    assert_eq!(values(&cx, Reported::NameOfFile), ["x.jpg\0.php", "x.jpg"]);
 }
 
 /// The name of `filename*` is accepted under three charsets; another
@@ -315,11 +304,11 @@ fn the_charset_of_filename_star_is_checked() {
     ] {
         let cx = part_with(&format!("form-data; name=\"a\"; filename=\"a.txt\"; filename*={star}"));
         assert_eq!(cx.error, None, "{star}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), bit(warning.is_some()), "{star}");
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), bit(warning.is_some()), "{star}");
+        assert_eq!(cx.anomalies.invalid_part, warning.is_some(), "{star}");
+        assert_eq!(cx.anomalies.is_strict_error(), warning.is_some(), "{star}");
         assert!(warning.is_none_or(|warning| cx.text().contains(warning)), "{star}");
-        assert_eq!(values(&cx, Entries::MultipartFileNameCharset).len(), 1, "{star}");
-        assert!(!values(&cx, Entries::Files).is_empty(), "{star}");
+        assert_eq!(values(&cx, Reported::FileNameCharset).len(), 1, "{star}");
+        assert!(!values(&cx, Reported::NameOfFile).is_empty(), "{star}");
     }
 }
 
@@ -333,17 +322,14 @@ fn the_language_of_filename_star_is_a_language_tag() {
         let cx = part_with(&format!("form-data; name=\"a\"; filename=\"a.txt\"; filename*=UTF-8'{language}'a.txt"));
         let error = cx.error.as_deref().unwrap_or_default();
         assert!(error.contains("(-17): filename*: invalid language or closing quote not found"), "{language}: {error}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{language}");
-        assert!(values(&cx, Entries::Files).is_empty() && cx.fields.is_empty(), "{language}");
+        assert!(cx.anomalies.invalid_quoting, "{language}");
+        assert!(values(&cx, Reported::NameOfFile).is_empty() && cx.fields.is_empty(), "{language}");
     }
     for language in ["", "en", "de-CH-1996", "zh-Hant-TW", "x-1"] {
         let cx = part_with(&format!("form-data; name=\"a\"; filename=\"a.txt\"; filename*=UTF-8'{language}'a.txt"));
         assert_eq!(cx.error, None, "{language}");
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0", "{language}");
-        assert_eq!(
-            values(&cx, Entries::MultipartFileNameLanguage),
-            Vec::from_iter((!language.is_empty()).then_some(language))
-        );
+        assert!(!cx.anomalies.is_strict_error(), "{language}");
+        assert_eq!(values(&cx, Reported::FileNameLanguage), Vec::from_iter((!language.is_empty()).then_some(language)));
     }
 }
 
@@ -367,8 +353,8 @@ fn a_part_that_is_a_multipart_body_is_invalid() {
     ] {
         let cx = parse(CONTENT_TYPE, body(disposition, content_type).as_bytes(), Uploads::default(), false);
         assert_eq!(cx.error, None, "{content_type}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{content_type}");
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{content_type}");
+        assert!(cx.anomalies.invalid_part, "{content_type}");
+        assert!(cx.anomalies.is_strict_error(), "{content_type}");
         let text = cx.text();
         assert!(
             text.contains("debug[3] Multipart: Invalid part (nested multipart body is not inspected): name \"up\","),
@@ -376,12 +362,12 @@ fn a_part_that_is_a_multipart_body_is_invalid() {
         );
         assert!(text.contains("debug[4] Multipart: Warning: nested multipart part not inspected."), "{text}");
         let (files, fields) = if disposition == file { (1, 0) } else { (0, 1) };
-        assert_eq!((values(&cx, Entries::FilesSizes).len(), cx.fields.len()), (files, fields), "{content_type}");
+        assert_eq!((values(&cx, Reported::FileSize).len(), cx.fields.len()), (files, fields), "{content_type}");
     }
 
     for content_type in ["Content-Type: text/plain", "Content-Type: application/x-multipart", "Content-Type:"] {
         let cx = parse(CONTENT_TYPE, body(file, content_type).as_bytes(), Uploads::default(), false);
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0", "{content_type}");
+        assert!(!cx.anomalies.is_strict_error(), "{content_type}");
     }
 }
 
@@ -397,14 +383,14 @@ fn a_boundary_without_quotes_has_plain_characters_only() {
     for boundary in ["ab,cd", "ab'cd", "'abc'", "ab cd", "ab(cd", "ab)cd", "ab/cd", "ab:cd", "ab=cd", "ab?cd", ",b"] {
         let cx = parse_with(&format!("multipart/form-data; boundary={boundary}"), boundary);
         assert_eq!(cx.error, None, "{boundary}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{boundary}");
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{boundary}");
+        assert!(cx.anomalies.invalid_quoting, "{boundary}");
+        assert!(cx.anomalies.is_strict_error(), "{boundary}");
         assert_eq!(field_values(&cx), ["1"], "{boundary}");
         assert!(cx.text().contains("Multipart: Invalid boundary in C-T (character that needs quoting)."));
     }
     // In quotes, they are characters of the boundary.
     let cx = parse_with("multipart/form-data; boundary=\"a,b c\"", "a,b c");
-    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartInvalidQuoting)), (None, &b"0"[..]));
+    assert_eq!((cx.error.as_deref(), cx.anomalies.invalid_quoting), (None, false));
     // The characters that need no quotes, and a parameter after the
     // boundary, which is not part of it.
     for (header, boundary) in [
@@ -412,13 +398,13 @@ fn a_boundary_without_quotes_has_plain_characters_only() {
         ("multipart/form-data; boundary=abc; charset=utf-8", "abc"),
     ] {
         let cx = parse_with(header, boundary);
-        assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartStrictError)), (None, &b"0"[..]), "{header}");
+        assert_eq!((cx.error.as_deref(), cx.anomalies.is_strict_error()), (None, false), "{header}");
     }
 }
 
 /// A line that starts with `--` looks like a boundary however short it
 /// is: `--` alone, which a server that reads any line of two dashes as a
-/// delimiter ends the part at, counts for `MULTIPART_UNMATCHED_BOUNDARY`
+/// delimiter ends the part at, counts as an unmatched boundary
 /// as a longer one does. It is data all the same (an SQL dump, the
 /// separator of a signature), and no strict error.
 #[test]
@@ -426,23 +412,39 @@ fn a_short_line_of_dashes_looks_like_a_boundary() {
     let part = "--XyZ\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x\"\r\n\r\n";
     let unmatched = |body: String| {
         let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
-        (String::from_utf8_lossy(flag(&cx, Flag::MultipartUnmatchedBoundary)).into_owned(), cx.error.clone())
+        (cx.anomalies.unmatched_boundary, cx.error.clone())
     };
     for line in ["--\n", "--\r\n", "-- \n", "--\t\r\n", "--x\n", "--\tx\r\n", "-----BEGIN\r\n"] {
         // In a part, with a boundary after it.
-        assert_eq!(unmatched(format!("{part}data\r\n{line}more\r\n--XyZ--\r\n")), ("2".into(), None), "{line:?}");
-        assert_eq!(unmatched(format!("{part}{line}more\r\n--XyZ--")), ("2".into(), None), "{line:?}");
+        assert_eq!(
+            unmatched(format!("{part}data\r\n{line}more\r\n--XyZ--\r\n")),
+            (UnmatchedBoundary::InPartBeforeBoundary, None),
+            "{line:?}"
+        );
+        assert_eq!(
+            unmatched(format!("{part}{line}more\r\n--XyZ--")),
+            (UnmatchedBoundary::InPartBeforeBoundary, None),
+            "{line:?}"
+        );
         // Before the first boundary.
-        assert_eq!(unmatched(format!("{line}{part}data\r\n--XyZ--\r\n")), ("1".into(), None), "{line:?}");
+        assert_eq!(
+            unmatched(format!("{line}{part}data\r\n--XyZ--\r\n")),
+            (UnmatchedBoundary::BeforeTheFirstBoundary, None),
+            "{line:?}"
+        );
     }
     for line in ["-\n", "-\r\n", "- -\n", "\n"] {
-        assert_eq!(unmatched(format!("{part}data\r\n{line}more\r\n--XyZ--\r\n")), ("0".into(), None), "{line:?}");
+        assert_eq!(
+            unmatched(format!("{part}data\r\n{line}more\r\n--XyZ--\r\n")),
+            (UnmatchedBoundary::None, None),
+            "{line:?}"
+        );
     }
 
     let cx =
         parse(CONTENT_TYPE, format!("{part}data\r\n--\nmore\r\n--XyZ--\r\n").as_bytes(), Uploads::default(), false);
-    assert_eq!(flag(&cx, Flag::MultipartStrictError), b"0");
-    assert_eq!(values(&cx, Entries::FilesSizes), ["13"]);
+    assert!(!cx.anomalies.is_strict_error());
+    assert_eq!(values(&cx, Reported::FileSize), ["13"]);
 }
 
 /// `--` and the boundary inside a line, wherever in the line: a server
@@ -455,12 +457,11 @@ fn the_boundary_inside_a_line_is_an_invalid_part() {
     let hidden = "\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n1\r\n--XyZ--\r\n";
     let flags = |body: &str| {
         let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
-        let text = |flag_: Flag| String::from_utf8_lossy(flag(&cx, flag_)).into_owned();
         let logged = cx.text().contains("debug[3] Multipart: Invalid part (boundary inside a line).");
-        assert_eq!(logged, text(Flag::MultipartInvalidPart) == "1");
-        (text(Flag::MultipartInvalidPart), text(Flag::MultipartUnmatchedBoundary))
+        assert_eq!(logged, cx.anomalies.invalid_part);
+        (cx.anomalies.invalid_part, cx.anomalies.unmatched_boundary)
     };
-    let found_in_a_part = ("1".to_string(), "2".to_string());
+    let found_in_a_part = (true, UnmatchedBoundary::InPartBeforeBoundary);
 
     // After any number of bytes of the line: within the first piece the
     // parser looks at, at the end of it, across two pieces, and further.
@@ -475,11 +476,11 @@ fn the_boundary_inside_a_line_is_an_invalid_part() {
     assert_eq!(flags(&format!("{field}X-Note: a--XyZ\r\n\r\n1\r\n--XyZ--\r\n")), found_in_a_part);
     // Before the first boundary.
     let preamble = format!("{}--XyZ\r\n{field}\r\n1\r\n--XyZ--\r\n", "p".repeat(5000));
-    assert_eq!(flags(&preamble), ("1".to_string(), "1".to_string()));
+    assert_eq!(flags(&preamble), (true, UnmatchedBoundary::BeforeTheFirstBoundary));
 
     // Not the boundary: a part of it, at the end of a long line and at
     // the end of a piece, and another one.
-    let not_found = ("0".to_string(), "0".to_string());
+    let not_found = (false, UnmatchedBoundary::None);
     for line in [format!("{}--Xy", "x".repeat(5000)), format!("{}--Xy", "x".repeat(4092)), "a--XyY".to_string()] {
         assert_eq!(flags(&format!("{file}{line}\r\n--XyZ--\r\n")), not_found, "{}", &line[line.len() - 8..]);
     }
@@ -493,7 +494,7 @@ fn the_boundary_inside_a_line_is_an_invalid_part() {
         Uploads::default(),
         false,
     );
-    assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartStrictError)), (None, &b"0"[..]));
+    assert_eq!((cx.error.as_deref(), cx.anomalies.is_strict_error()), (None, false));
     assert_eq!(field_values(&cx), ["b"]);
 }
 
@@ -522,12 +523,12 @@ fn blanks_around_the_equals_sign_of_a_parameter_refuse_the_header() {
 }
 
 /// The invalid quoting of a Content-Disposition header that is read to
-/// its end: the value of `MULTIPART_INVALID_QUOTING`, and the body is in
+/// its end: whether there is any, and the body is in
 /// no error.
 fn invalid_quoting_of(disposition: &str) -> bool {
     let cx = part_with(disposition);
     assert_eq!(cx.error, None, "{disposition}");
-    flag(&cx, Flag::MultipartInvalidQuoting) == b"1"
+    cx.anomalies.invalid_quoting
 }
 
 #[test]
@@ -536,7 +537,7 @@ fn a_value_without_quotes_has_plain_characters_only() {
         for disposition in [format!("form-data; name={value}"), format!("form-data; name=\"a\"; filename={value}")] {
             let cx = part_with(&disposition);
             assert_eq!(cx.error, None, "{disposition}");
-            assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{disposition}");
+            assert!(cx.anomalies.invalid_quoting, "{disposition}");
             let parameter = if disposition.contains("filename") { "filename" } else { "name" };
             let line = format!("unquoted {parameter} value with a character that needs quoting: {value}\n");
             assert!(cx.text().contains(&line), "{disposition}: {}", cx.text());
@@ -591,7 +592,7 @@ fn what_follows_a_value_is_the_end_or_another_parameter() {
     // announces, as before.
     let cx = part_with("form-data; name=\"a\"; filename=\"a.txt\"; ");
     assert!(cx.error.as_deref().is_some_and(|error| error.contains("(-3): missing parameter after ';'")));
-    assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1");
+    assert!(cx.anomalies.invalid_quoting);
 }
 
 /// An RFC 2047 encoded-word in the name of a part in quotes: a server
@@ -605,10 +606,10 @@ fn an_encoded_word_in_a_quoted_name_is_invalid_quoting() {
     ] {
         let cx = part_with(disposition);
         assert_eq!(cx.error, None, "{disposition}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{disposition}");
+        assert!(cx.anomalies.invalid_quoting, "{disposition}");
         assert!(cx.text().contains("RFC 2047 encoded-word in a quoted Content-Disposition name: "), "{disposition}");
         // The name is the one written.
-        assert!(values(&cx, Entries::MultipartName)[0].contains("=?"), "{disposition}");
+        assert!(values(&cx, Reported::PartName)[0].contains("=?"), "{disposition}");
     }
     // What is not one, and one in a file name (as .NET writes a name
     // that is not ASCII).
@@ -636,10 +637,10 @@ fn a_backslash_in_a_quoted_name_is_invalid_quoting() {
     ] {
         let cx = part_with(disposition);
         assert_eq!(cx.error, None, "{disposition}");
-        assert_eq!(flag(&cx, Flag::MultipartInvalidQuoting), b"1", "{disposition}");
+        assert!(cx.anomalies.invalid_quoting, "{disposition}");
         assert!(cx.text().contains("Multipart: Invalid quoting detected: backslash in a quoted name\n"));
         // The name is read as before.
-        assert_eq!(values(&cx, Entries::MultipartName), [name], "{disposition}");
+        assert_eq!(values(&cx, Reported::PartName), [name], "{disposition}");
     }
     // In a file name it is accepted.
     assert!(!invalid_quoting_of("form-data; name=\"f\"; filename=\"C:\\\\dir\\file.txt\""));
@@ -662,8 +663,8 @@ fn a_cr_alone_in_a_part_header_line_is_an_invalid_part() {
         "Content-Disposition: form-data; name=\"a\"\r\nX\r: y\n",
     ] {
         let cx = parse_headers(headers);
-        assert_eq!(flag(&cx, Flag::MultipartInvalidPart), b"1", "{headers:?}");
-        assert_eq!(flag(&cx, Flag::MultipartStrictError), b"1", "{headers:?}");
+        assert!(cx.anomalies.invalid_part, "{headers:?}");
+        assert!(cx.anomalies.is_strict_error(), "{headers:?}");
         assert!(cx.text().contains("Multipart: Warning: CR not followed by LF in a part header line.\n"));
     }
     // Lines that end with CRLF or with LF have none.
@@ -673,11 +674,11 @@ fn a_cr_alone_in_a_part_header_line_is_an_invalid_part() {
         "Content-Disposition: form-data; name=\"a\"\n",
     ] {
         let cx = parse_headers(headers);
-        assert_eq!((cx.error.as_deref(), flag(&cx, Flag::MultipartInvalidPart)), (None, &b"0"[..]), "{headers:?}");
+        assert_eq!((cx.error.as_deref(), cx.anomalies.invalid_part), (None, false), "{headers:?}");
     }
 }
 
-/// Each entry of `MULTIPART_PART_HEADERS` has the name of its part, so
+/// Each header line is given with the name of its part, so
 /// the names count as the body without its files does: from the line
 /// whose name goes over the limit, no line is added.
 #[test]
@@ -686,7 +687,7 @@ fn the_part_names_of_the_header_lines_count_in_the_body_without_files() {
     let body = format!(
         "--XyZ\r\nContent-Disposition: form-data; name=\"{name}\"\r\nA: 1\r\nB: 2\r\nC: 3\r\n\r\nvalue\r\n--XyZ--\r\n"
     );
-    let header_lines = |cx: &Recorder| values(cx, Entries::MultipartPartHeaders).len();
+    let header_lines = |cx: &Recorder| values(cx, Reported::HeaderLine).len();
     let reached = "Multipart: MULTIPART_PART_HEADERS reached SecRequestBodyNoFilesLimit";
 
     // Without a limit the names are not in the size.
@@ -716,8 +717,8 @@ fn the_part_names_of_the_header_lines_count_in_the_body_without_files() {
     }
 }
 
-/// Without `SecRequestBodyNoFilesLimit` the names of the parts in
-/// `MULTIPART_PART_HEADERS` have 1 MiB, over the parts of the body.
+/// Without a limit for the body without its files, the names of the
+/// parts given with their header lines have 1 MiB, over the parts of the body.
 #[test]
 fn the_part_names_of_the_header_lines_have_a_limit_of_their_own() {
     let name = "n".repeat(4000);
@@ -730,14 +731,14 @@ fn the_part_names_of_the_header_lines_have_a_limit_of_their_own() {
     // Two parts of 131 header lines each.
     let body = format!("{}{}--XyZ--\r\n", part(&lines(0, 130)), part(&lines(0, 130)));
     let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
-    assert_eq!(values(&cx, Entries::MultipartPartHeaders).len(), 262);
+    assert_eq!(values(&cx, Reported::HeaderLine).len(), 262);
     assert!(!cx.text().contains(said));
 
     // One line more, and a third part: the variable stops at 262.
     let body = format!("{}{}{}--XyZ--\r\n", part(&lines(0, 130)), part(&lines(0, 131)), part(""));
     let cx = parse(CONTENT_TYPE, body.as_bytes(), Uploads::default(), false);
     assert_eq!(cx.error, None);
-    assert_eq!(values(&cx, Entries::MultipartPartHeaders).len(), 262);
+    assert_eq!(values(&cx, Reported::HeaderLine).len(), 262);
     assert!(cx.text().contains(said));
     let reached = "debug[4] Multipart: MULTIPART_PART_HEADERS reached the default SecRequestBodyNoFilesLimit \
                    (1048576), remaining part header lines are not stored.\n";

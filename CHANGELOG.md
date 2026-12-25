@@ -228,6 +228,12 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-25: `modsecurity-body`: what is unusual about a multipart body is
+  `Parsed::anomalies` (`multipart::Anomalies`), no longer given flag by
+  flag. `multipart::Context` has `add_header_text` (with a `HeaderText`)
+  and `add_file` (with an `UploadedFile`) for `add`, `set` and
+  `set_files_combined_size`; the enums `Entries` and `Flag`, which listed
+  ModSecurity's variables, are gone.
 - 2026-12-25: `modsecurity-operators`: `Context` has `expand` (was `param`),
   `wants_captures` (`captures`), `record_match` (`offset`),
   `report_invalid_regex` (`regex_compile_error`) and `report_failed_search`

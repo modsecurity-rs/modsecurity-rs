@@ -93,7 +93,7 @@ impl Parser<'_> {
             seen_semicolon = true;
         }
         if !seen_semicolon {
-            self.flags.missing_semicolon = true;
+            self.anomalies.missing_semicolon = true;
         }
 
         let Some(eq) = header[after_name..].iter().position(|&c| c == b'=') else {
@@ -107,7 +107,7 @@ impl Parser<'_> {
             if !is_space(c) {
                 return Err("Multipart: Invalid boundary in C-T (parameter name).");
             }
-            self.flags.boundary_whitespace = true;
+            self.anomalies.boundary_whitespace = true;
         }
 
         let value = &header[eq + 1..];
@@ -115,13 +115,13 @@ impl Parser<'_> {
 
         // Flag for whitespace before parameter value.
         if value.first().is_some_and(|&c| is_space(c)) {
-            self.flags.boundary_whitespace = true;
+            self.anomalies.boundary_whitespace = true;
         }
 
         // Is the boundary quoted?
         if len >= 2 && value[0] == b'"' && value[len - 1] == b'"' {
             self.boundary = value[1..len - 1].to_vec();
-            self.flags.boundary_quoted = true;
+            self.anomalies.boundary_quoted = true;
         } else {
             // Test for partial quoting.
             if value.first() == Some(&b'"') || (len >= 2 && value[len - 1] == b'"') {
@@ -150,8 +150,8 @@ impl Parser<'_> {
         // the quotes: a server that ends a parameter value without quotes
         // at one of them, or that takes single quotes off, has another
         // boundary, and other parts.
-        if !self.flags.boundary_quoted && !self.boundary.iter().all(|&c| is_plain_boundary_character(c)) {
-            self.flags.invalid_quoting = true;
+        if !self.anomalies.boundary_quoted && !self.boundary.iter().all(|&c| is_plain_boundary_character(c)) {
+            self.anomalies.invalid_quoting = true;
             ms_dbg!(cx, 4, "Multipart: Invalid boundary in C-T (character that needs quoting).");
         }
 
@@ -159,7 +159,7 @@ impl Parser<'_> {
             cx,
             9,
             "Multipart: Boundary{}: {}",
-            if self.flags.boundary_quoted { " (quoted)" } else { "" },
+            if self.anomalies.boundary_quoted { " (quoted)" } else { "" },
             String::from_utf8_lossy(&self.boundary)
         );
 

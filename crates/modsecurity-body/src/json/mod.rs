@@ -1,5 +1,5 @@
 //! The JSON request body processor: every scalar of the document becomes an
-//! `ARGS` entry (origin "JSON") named after its path, e.g. `json.a.b` for
+//! argument named after its path, e.g. `json.a.b` for
 //! `{"a":{"b":1}}` and `json.a.array_0` for `{"a":[1]}`.
 //!
 //! The parser reads the whole body and gives each argument to a callback.
@@ -31,26 +31,26 @@ const STOPPED: &str = "parse error: client cancelled parse via callback return v
 #[derive(Debug)]
 enum Container {
     /// An array: where its part of the path starts, where its element
-    /// number starts (after `.array_`), and the number of elements seen.
-    Array { start: usize, number: usize, element_counter: usize },
+    /// number starts (after `.array_`), and the index of the element that is next.
+    Array { start: usize, number: usize, index: usize },
     /// An object: where its part of the path starts.
-    Map { start: usize },
+    Object { start: usize },
 }
 
 impl Container {
     fn start(&self) -> usize {
         match self {
-            Container::Array { start, .. } | Container::Map { start } => *start,
+            Container::Array { start, .. } | Container::Object { start } => *start,
         }
     }
 }
 
-/// Parses `body`, giving each argument (name, value, and where the value is in
-/// `body`: its text as written, a string with its quotes and escapes) to
-/// `on_argument` in document order; `on_argument` returns `false` to stop parsing. Parsing
-/// also stops with an error past `max_depth` open containers
-/// (`SecRequestBodyJsonDepthLimit`; 10000 when not set), and when the
-/// names and values of the arguments of `body` exceed their allowance.
+/// Parses `body`, giving each argument (name, value, and where the value is
+/// in `body`: its text as written, a string with its quotes and escapes) to
+/// `on_argument` in document order; `on_argument` returns `false` to stop
+/// parsing. Parsing also stops with an error past `max_depth` open
+/// containers (10000 when not set), and when the names and values of the
+/// arguments of `body` exceed their allowance.
 pub fn parse(
     body: &[u8],
     max_depth: Option<u32>,
@@ -114,8 +114,8 @@ struct Parser<F> {
 }
 
 impl<F> Parser<F> {
-    /// Whether the innermost container is an array.
-    fn is_previous_array(&self) -> bool {
+    /// Whether what is next is an element of an array.
+    fn is_in_array(&self) -> bool {
         matches!(self.containers.last(), Some(Container::Array { .. }))
     }
 
@@ -126,7 +126,7 @@ impl<F> Parser<F> {
         if self.containers.is_empty() {
             self.path.extend_from_slice(b"json");
         } else if self.current_key.is_empty() {
-            if !self.is_previous_array() {
+            if !self.is_in_array() {
                 self.path.extend_from_slice(b"empty-key");
             }
         } else {
@@ -137,10 +137,10 @@ impl<F> Parser<F> {
     /// Counts an element of the innermost container if it is an array:
     /// the number in the path is the next element's.
     fn count_array_element(&mut self) {
-        if let Some(Container::Array { number, element_counter, .. }) = self.containers.last_mut() {
-            *element_counter += 1;
+        if let Some(Container::Array { number, index, .. }) = self.containers.last_mut() {
+            *index += 1;
             self.path.truncate(*number);
-            write_number(&mut self.path, *element_counter);
+            write_number(&mut self.path, *index);
         }
     }
 
@@ -152,10 +152,10 @@ impl<F> Parser<F> {
             self.path.extend_from_slice(b".array_");
             let number = self.path.len();
             self.path.push(b'0');
-            Container::Array { start, number, element_counter: 0 }
+            Container::Array { start, number, index: 0 }
         } else {
             self.path.push(b'.');
-            Container::Map { start }
+            Container::Object { start }
         });
     }
 
@@ -177,13 +177,13 @@ fn write_number(out: &mut Vec<u8>, n: usize) {
 
 impl<F: FnMut(&[u8], &[u8], Range<usize>) -> bool> Parser<F> {
     /// Gives a scalar, which is `at` in the body, to the caller, named after
-    /// its path; `false` stops the parse (the caller refused it, or it does not fit in what is
-    /// left of the allowance of the arguments).
+    /// its path; `false` stops the parse (the caller refused it, or it does
+    /// not fit in what is left of the allowance of the arguments).
     fn add_argument(&mut self, value: &[u8], at: Range<usize>) -> bool {
         let containers_path = self.path.len();
         // The name of an element of an array is the path of the array,
         // with its number; in an object the key follows the path.
-        let in_array = self.is_previous_array();
+        let in_array = self.is_in_array();
         if !in_array {
             self.push_current_key();
         }

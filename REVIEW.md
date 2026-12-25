@@ -122,7 +122,7 @@ Each changes what is refused, what a rule sees, a load or the C API.
 
 - **E2 / TX-1 / RS-3** Merge precedence: settings, `SecDefaultAction`, debug log: `to` wins; audit log, `SecUnicodeMapFile`: `from` wins (an nginx `location` cannot change its `http` block's audit log); mime types are a union (`crates/modsecurity/src/rules_set/properties.rs:314-347`, `crates/modsecurity/src/audit_log/mod.rs:390-421`).
 - **E3** `ctl:requestBodyProcessor=URLENCODED` does not undo a JSON or XML a rule chose (`Transaction::set_request_body_processor`, `crates/modsecurity/src/transaction/ctl.rs`). Proposed: the last one wins.
-- **BODY-10** (`PLAN.md`) `chomp` keeps a header value that is only a line break.
+- **BODY-10** (`PLAN.md`) `remove_line_ends` keeps a header value that is only a line break.
 - **K2 1.3** A broken multipart body gives no parts, not the ones read so far.
 - **TX-9** The serial audit log and the index have the umask's mode, not `SecAuditLogFileMode` (`crates/modsecurity/src/audit_log/writer.rs`, `Writer::open`).
 - **VAR-1 (rest)** `&ARGS|!ARGS:x` counts the excluded value too (`Target::evaluate`, `crates/modsecurity/src/variables/variable.rs`).
@@ -161,7 +161,6 @@ From reading; check against the code before changing.
 ### Crates
 
 - **NGX-2.3** The connector has no unit tests (`test = false`: a test binary does not link without nginx). What in it does not need nginx is small (`LevelRules`, `next_step`); the rest is tested through nginx (`test/nginx/`).
-- **R3 (body)** `Flag` beside `Flags` (`crates/modsecurity-body/src/multipart/mod.rs:57, 192`); `Parsed` could return parts and anomalies as data; the C++ name `nfiles`.
 - **R3 (JSON) / VAR-9** `JsonValue` is dropped recursively (`crates/modsecurity-body/src/json/value.rs`).
 - **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
 - **R3 (libxml2) / K2 1.5** A push API over whole input with five `unsafe impl Send`; the external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2.rs:294-305`).

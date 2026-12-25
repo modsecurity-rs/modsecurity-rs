@@ -394,7 +394,10 @@ syntax (rare spellings, and never complete).
 **Body processors are functions over the whole body.**
 `modsecurity-body`'s `multipart::parse`, `json::parse` and `Xml::parse`
 take the body and their settings as arguments, and report through a
-context trait (JSON through a closure). There is no streaming parser,
+context trait (JSON through a closure). The traits speak of what is in a
+body (a field, a file, a text of a part header) and what is unusual about
+it is data (`multipart::Anomalies`): which variables that makes is the
+engine's mapping (`src/transaction/body.rs`). There is no streaming parser,
 on purpose: the engine keeps the whole body and the phase 2 rules run
 after it, and refusing a body during the parse is the owner's decision.
 
