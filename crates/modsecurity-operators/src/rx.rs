@@ -69,9 +69,9 @@ impl Rx {
         let mut captures: Vec<Capture> = Vec::new();
         let match_limit = cx.pcre_match_limit();
         let searched = if self.global {
-            re.search_global(input, &mut captures, match_limit)
+            re.search_all(input, &mut captures, match_limit)
         } else {
-            re.search_one_match(input, &mut captures, match_limit)
+            re.search_first(input, &mut captures, match_limit)
         };
         if let Err(e) = searched {
             let op_name = if self.global { "rxGlobal" } else { "rx" };

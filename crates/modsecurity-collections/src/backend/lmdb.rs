@@ -115,9 +115,12 @@ fn environment() -> Result<&'static Environment, StorageError> {
         .map_err(|code| StorageError::new("open", format!("{}: {}", path.display(), error_text(code))))
 }
 
-/// Begins an LMDB transaction.
-fn txn_begin(read_only: bool) -> Result<Txn<'static>, StorageError> {
-    environment()?.begin(read_only).map_err(failed("begin"))
+fn begin_read() -> Result<Txn<'static>, StorageError> {
+    environment()?.begin_read().map_err(failed("begin"))
+}
+
+fn begin_write() -> Result<Txn<'static>, StorageError> {
+    environment()?.begin_write().map_err(failed("begin"))
 }
 
 /// An error of LMDB in `operation`, in LMDB's words.
@@ -158,7 +161,7 @@ fn found<T>(looked_up: Result<T, Code>) -> Result<Option<T>, StorageError> {
 /// commits; how many there were. Nothing is written for none.
 fn delete_pairs(mut txn: Txn<'_>, pairs: &[(Vec<u8>, Vec<u8>)]) -> Result<usize, StorageError> {
     for (key, data) in pairs {
-        txn.del(key, data).map_err(failed("del"))?;
+        txn.delete(key, data).map_err(failed("del"))?;
     }
     if !pairs.is_empty() {
         txn.commit().map_err(failed("commit"))?;
@@ -171,17 +174,17 @@ static SWEEPS: std::sync::Mutex<Sweeps> = std::sync::Mutex::new(Sweeps::new());
 
 impl SortedFile for LmdbFile {
     fn get<T>(&self, key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StorageError> {
-        let txn = txn_begin(true)?;
+        let txn = begin_read()?;
         found(txn.get(key).map(read))
         // The transaction is aborted when it is dropped (mdb_txn_abort).
     }
 
     fn replace(&self, key: &[u8], build: impl FnOnce(Option<&[u8]>) -> Vec<u8>) -> Result<(), StorageError> {
-        let mut txn = txn_begin(false)?;
+        let mut txn = begin_write()?;
         let previous = found(txn.get(key).map(<[u8]>::to_vec))?;
         if let Some(previous) = &previous {
             // Deletes the pair just read.
-            txn.del(key, previous).map_err(failed("del"))?;
+            txn.delete(key, previous).map_err(failed("del"))?;
         }
         let data = build(previous.as_deref());
         txn.put(key, &data).map_err(|code| match code {
@@ -207,13 +210,13 @@ impl SortedFile for LmdbFile {
     }
 
     fn delete(&self, key: &[u8], when: impl FnOnce(&[u8]) -> bool) -> Result<(), StorageError> {
-        let mut txn = txn_begin(false)?;
+        let mut txn = begin_write()?;
         let Some(value) = found(txn.get(key).map(<[u8]>::to_vec))? else {
             return Ok(());
         };
         if when(&value) {
             // Deletes the pair just read.
-            txn.del(key, &value).map_err(failed("del"))?;
+            txn.delete(key, &value).map_err(failed("del"))?;
         }
         txn.commit().map_err(failed("commit"))
     }
@@ -224,7 +227,7 @@ impl SortedFile for LmdbFile {
         limit: usize,
         mut doomed: impl FnMut(&[u8]) -> bool,
     ) -> Result<(usize, Option<Vec<u8>>), StorageError> {
-        let txn = txn_begin(false)?;
+        let txn = begin_write()?;
         // The pairs are read first: a cursor cannot outlive a write.
         let mut pairs = Vec::new();
         let mut last = None;
@@ -253,11 +256,11 @@ impl SortedFile for LmdbFile {
     }
 
     fn walk(&self, prefix: &[u8], f: impl FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
-        each(&txn_begin(true)?, prefix, f)
+        each(&begin_read()?, prefix, f)
     }
 
     fn delete_where(&self, prefix: &[u8], mut doomed: impl FnMut(&[u8]) -> bool) -> Result<usize, StorageError> {
-        let txn = txn_begin(false)?;
+        let txn = begin_write()?;
         // The pairs are read first: a cursor cannot outlive a write.
         let mut pairs = Vec::new();
         each(&txn, prefix, |key, data| {

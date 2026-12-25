@@ -4,8 +4,10 @@
 /// `luaL_openlibs`).
 pub fn new_state() -> mlua::Lua {
     // SAFETY: `unsafe_new` loads every standard library, including `debug`
-    // (as `luaL_openlibs` does), and allows loading binary chunks. The
-    // scripts are part of the trusted configuration, and the engine only
-    // loads binary chunks it produced itself (`lua_dump` of a loaded script).
+    // (as `luaL_openlibs` does), and allows loading binary chunks. Lua
+    // does not verify those: a malformed one is undefined behavior. A
+    // script comes from the configuration, which is trusted as the code of
+    // the server is (a script may load C libraries too); no part of a
+    // request is ever loaded as one.
     unsafe { mlua::Lua::unsafe_new() }
 }

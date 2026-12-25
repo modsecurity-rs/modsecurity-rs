@@ -128,7 +128,7 @@ impl ModSecurity {
         // Computed once per process, here and not by the first transaction.
         crate::utils::server_id::server_id();
         // libxml2 is set up once per process (nothing to do without it).
-        modsecurity_native::libxml2::init_parser();
+        modsecurity_native::libxml2::init();
         ModSecurity {
             collections: Persistent::ALL.map(new_collection),
             connector: String::new(),

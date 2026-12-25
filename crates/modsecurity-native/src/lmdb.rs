@@ -34,6 +34,11 @@ fn reserve(pages: usize) -> usize {
     (pages / 64).max(64)
 }
 
+/// The error of an LMDB call that returned `code`, if it is one.
+fn check(code: Code) -> Result<(), Code> {
+    if code == 0 { Ok(()) } else { Err(code) }
+}
+
 /// What LMDB says of a return code (`mdb_strerror`), e.g.
 /// `MDB_MAP_FULL: Environment mapsize limit reached`.
 pub fn error_text(code: Code) -> String {
@@ -105,10 +110,7 @@ impl Environment {
         let mut dbi: MDB_dbi = 0;
 
         // SAFETY: `env` is a valid out pointer.
-        let rc = unsafe { ffi::mdb_env_create(&mut env) };
-        if rc != 0 {
-            return Err(rc);
-        }
+        check(unsafe { ffi::mdb_env_create(&mut env) })?;
         // SAFETY: `env` was just created and is not open yet, which is
         // when the map size may be set; `path` is NUL terminated.
         let rc = unsafe {
@@ -149,15 +151,21 @@ impl Environment {
         Ok(Environment { env, dbi })
     }
 
-    /// Begins a transaction (`mdb_txn_begin`), read-only or read-write.
-    pub fn begin(&self, read_only: bool) -> Result<Txn<'_>, Code> {
-        let flags: c_uint = if read_only { ffi::MDB_RDONLY } else { 0 };
+    /// Begins a transaction that only reads.
+    pub fn begin_read(&self) -> Result<Txn<'_>, Code> {
+        self.begin(ffi::MDB_RDONLY)
+    }
+
+    /// Begins a transaction that writes: it waits for the one that is
+    /// open, if any.
+    pub fn begin_write(&self) -> Result<Txn<'_>, Code> {
+        self.begin(0)
+    }
+
+    fn begin(&self, flags: c_uint) -> Result<Txn<'_>, Code> {
         let mut txn: *mut MDB_txn = ptr::null_mut();
         // SAFETY: the environment is open; `txn` is a valid out pointer.
-        let rc = unsafe { ffi::mdb_txn_begin(self.env, ptr::null_mut(), flags, &mut txn) };
-        if rc != 0 {
-            return Err(rc);
-        }
+        check(unsafe { ffi::mdb_txn_begin(self.env, ptr::null_mut(), flags, &mut txn) })?;
         Ok(Txn { ptr: txn, dbi: self.dbi, _env: PhantomData })
     }
 }
@@ -200,10 +208,7 @@ impl Txn<'_> {
         let mut v = empty_val();
         // SAFETY: live txn, valid dbi; `k` points at `key`, `v` is an out
         // value.
-        let rc = unsafe { ffi::mdb_get(self.ptr, self.dbi, &mut k, &mut v) };
-        if rc != 0 {
-            return Err(rc);
-        }
+        check(unsafe { ffi::mdb_get(self.ptr, self.dbi, &mut k, &mut v) })?;
         // SAFETY: `v` comes from this transaction, which `&self` keeps open
         // and unwritten (writes take `&mut self`).
         Ok(unsafe { bytes(&v) })
@@ -211,13 +216,10 @@ impl Txn<'_> {
 
     /// Deletes the pair `key` = `value` (`mdb_del`; with `MDB_DUPSORT`, the
     /// duplicate with that content).
-    pub fn del(&mut self, key: &[u8], value: &[u8]) -> Result<(), Code> {
+    pub fn delete(&mut self, key: &[u8], value: &[u8]) -> Result<(), Code> {
         let (mut k, mut v) = (val(key), val(value));
         // SAFETY: live txn and dbi; LMDB only reads `k` and `v`.
-        match unsafe { ffi::mdb_del(self.ptr, self.dbi, &mut k, &mut v) } {
-            0 => Ok(()),
-            rc => Err(rc),
-        }
+        check(unsafe { ffi::mdb_del(self.ptr, self.dbi, &mut k, &mut v) })
     }
 
     /// Stores `value` under `key` (`mdb_put`, no flags).
@@ -225,10 +227,7 @@ impl Txn<'_> {
         let (mut k, mut v) = (val(key), val(value));
         // SAFETY: live txn and dbi; LMDB copies the bytes `k` and `v` point
         // at.
-        match unsafe { ffi::mdb_put(self.ptr, self.dbi, &mut k, &mut v, 0) } {
-            0 => Ok(()),
-            rc => Err(rc),
-        }
+        check(unsafe { ffi::mdb_put(self.ptr, self.dbi, &mut k, &mut v, 0) })
     }
 
     /// Whether the database, as this transaction leaves it, leaves the map
@@ -244,14 +243,8 @@ impl Txn<'_> {
         // two structures are valid out parameters, which LMDB fills when
         // it returns 0 (and they are plain integers, valid when zeroed).
         let (stat, info) = unsafe {
-            match ffi::mdb_stat(self.ptr, self.dbi, stat.as_mut_ptr()) {
-                0 => {}
-                rc => return Err(rc),
-            }
-            match ffi::mdb_env_info(ffi::mdb_txn_env(self.ptr), info.as_mut_ptr()) {
-                0 => {}
-                rc => return Err(rc),
-            }
+            check(ffi::mdb_stat(self.ptr, self.dbi, stat.as_mut_ptr()))?;
+            check(ffi::mdb_env_info(ffi::mdb_txn_env(self.ptr), info.as_mut_ptr()))?;
             (stat.assume_init(), info.assume_init())
         };
         let map = info.me_mapsize / (stat.ms_psize as usize).max(1);
@@ -265,10 +258,7 @@ impl Txn<'_> {
         let p = self.ptr;
         std::mem::forget(self);
         // SAFETY: `p` is a live transaction, not used after this call.
-        match unsafe { ffi::mdb_txn_commit(p) } {
-            0 => Ok(()),
-            rc => Err(rc),
-        }
+        check(unsafe { ffi::mdb_txn_commit(p) })
     }
 
     /// A cursor at the start of the database.
@@ -276,10 +266,7 @@ impl Txn<'_> {
         let mut ptr = ptr::null_mut();
         // SAFETY: live txn and dbi; `ptr` is a valid out pointer. Only a
         // successful open builds a Cursor.
-        let rc = unsafe { ffi::mdb_cursor_open(self.ptr, self.dbi, &mut ptr) };
-        if rc != 0 {
-            return Err(rc);
-        }
+        check(unsafe { ffi::mdb_cursor_open(self.ptr, self.dbi, &mut ptr) })?;
         Ok(Cursor { ptr, _txn: PhantomData })
     }
 }
@@ -319,10 +306,7 @@ impl Cursor<'_> {
         // nothing or at bytes the caller keeps alive for this call (LMDB
         // only reads them), and both values are valid out parameters. On
         // success LMDB makes them point at its own pages.
-        let rc = unsafe { ffi::mdb_cursor_get(self.ptr, &mut key, &mut data, op) };
-        if rc != 0 {
-            return Err(rc);
-        }
+        check(unsafe { ffi::mdb_cursor_get(self.ptr, &mut key, &mut data, op) })?;
         // SAFETY: LMDB returned these values in the borrowed (read-only for
         // as long as the cursor borrows it) transaction; the mutable cursor
         // borrow prevents advancing while they are used.
@@ -347,7 +331,7 @@ mod tests {
     fn fill(env: &Environment, count: usize) -> Result<(), Code> {
         let record = [b'x'; 400];
         for batch in 0..count.div_ceil(1000) {
-            let mut txn = env.begin(false)?;
+            let mut txn = env.begin_write()?;
             for i in 0..1000.min(count - batch * 1000) {
                 txn.put(format!("{batch}-{i}").as_bytes(), &record)?;
             }
@@ -366,7 +350,7 @@ mod tests {
 
         let env = Environment::open(&path("large"), MAP_SIZE, Flush::AtCommit).unwrap();
         assert_eq!(fill(&env, 40_000), Ok(()));
-        assert_eq!(env.begin(true).unwrap().get(b"39-999").unwrap(), &[b'x'; 400][..]);
+        assert_eq!(env.begin_read().unwrap().get(b"39-999").unwrap(), &[b'x'; 400][..]);
 
         let env = Environment::open(&path("default"), 10 << 20, Flush::AtCommit).unwrap();
         assert_eq!(fill(&env, 40_000), Err(MDB_MAP_FULL));
@@ -375,7 +359,7 @@ mod tests {
         // As libmodsecurity opens it (`MDB_DUPSORT`), a value is no longer
         // than a key.
         assert_eq!(env.max_key_size(), 511);
-        let mut txn = env.begin(false).unwrap();
+        let mut txn = env.begin_write().unwrap();
         assert_eq!(txn.put(b"k", &[b'x'; 511]), Ok(()));
         assert_eq!(txn.put(b"l", &[b'x'; 512]), Err(MDB_BAD_VALSIZE));
         drop(txn);
@@ -395,7 +379,7 @@ mod tests {
         let record = [b'x'; 100];
         let key = |n: usize| format!("key-{n:08}").into_bytes();
         let put = |env: &Environment, n: usize, with_reserve: bool| {
-            let mut txn = env.begin(false)?;
+            let mut txn = env.begin_write()?;
             txn.put(&key(n), &record)?;
             if with_reserve && !txn.leaves_room()? {
                 return Err(MDB_MAP_FULL);
@@ -403,8 +387,8 @@ mod tests {
             txn.commit()
         };
         let delete = |env: &Environment, keys: std::ops::Range<usize>| {
-            let mut txn = env.begin(false)?;
-            keys.into_iter().try_for_each(|n| txn.del(&key(n), &record))?;
+            let mut txn = env.begin_write()?;
+            keys.into_iter().try_for_each(|n| txn.delete(&key(n), &record))?;
             txn.commit()
         };
 

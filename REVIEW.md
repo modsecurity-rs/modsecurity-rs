@@ -32,7 +32,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **ACT-4** `expirevar` and `setenv` split the expanded text: a `=` in the macro's value sets no expiry (`actions/expire_var.rs`, `actions/set_env.rs`).
 - **ACT-5** `status` accepts 0..=65535 (`status:0` reaches nginx as `NGX_OK`), `severity` 0..=255 (`actions/status.rs`, `actions/severity.rs`); a load error refuses configurations that load today.
 - **ACT-7** `m.getvar("ARGS:a.b")` is unknown: the first `.` wins over the `:` (`lua/lookup.rs`).
-- **ACT-9** The `SAFETY` comment of `new_state` does not hold: `load_file` loads unverified bytecode (`crates/modsecurity-native/src/lua.rs`).
 - **ACT-10** `ctl:ruleRemoveTargetById=1;ARGS:a;ARGS:b` drops the second target; `1;;ARGS` has the target `""`; `1;ARGZ:x` loads.
 - **ACT-11** The record key goes into the storage key unescaped (`Record::key_of`, `crates/modsecurity-collections/src/record.rs`): with `setsid:%{REQUEST_COOKIES.sid}`, the id `victim::<app>::x` writes entries that a read of the record `victim` lists. To check.
 - **PAR-2** A failed `SecRemoteRules` download is ignored unless `SecRemoteRulesFailAction Abort` (`parser/settings.rs:552-560`); the manual's default is Abort.
@@ -82,11 +81,10 @@ heading's directory unless they start with `crates/`, `connectors/` or
 
 ### Native libraries (`crates/modsecurity-native/src/`)
 
-- **R1 (libxml2 panic)** A panic in a libxml2 callback aborts the process (`libxml2.rs`, `deliver` and the SAX trampolines): `catch_unwind` there. None is reachable today.
+- **R1 (libxml2 panic)** A panic in a libxml2 callback aborts the process (`libxml2/`: `deliver` and the callbacks of `elements.rs`): `catch_unwind` there. None is reachable today.
 - **NAT-3** LMDB's reader table keeps its default of 126 slots; `MDB_READERS_FULL` is handled nowhere (`lmdb.rs`).
 - **NAT-4** A failed first open of the store is kept for the life of the process (`lmdb.rs:73-80`, `crates/modsecurity-collections/src/backend/redb.rs:31-35`).
 - **NAT-5** `CompileError` drops PCRE2's reason and offset (`regex.rs:27-30`).
-- **K6 (PCRE2)** Allocation failures of PCRE2 objects are not checked on the fallback path (`regex.rs`).
 
 ### Collections (`crates/modsecurity-collections/src/`)
 
@@ -163,9 +161,9 @@ From reading; check against the code before changing.
 - **NGX-2.3** The connector has no unit tests (`test = false`: a test binary does not link without nginx). What in it does not need nginx is small (`LevelRules`, `next_step`); the rest is tested through nginx (`test/nginx/`).
 - **R3 (JSON) / VAR-9** `JsonValue` is dropped recursively (`crates/modsecurity-body/src/json/value.rs`).
 - **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
-- **R3 (libxml2) / K2 1.5** A push API over whole input with five `unsafe impl Send`; the external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2.rs:294-305`).
-- **C10** libxml2 structs transcribed by hand (`crates/modsecurity-native/src/libxml2.rs`); CI does not pin the libxml2 version.
-- **K6** `SaxParser` keeps a table libxml2 copies; a `SAFETY` comment says "only read"; `SchemaError::Load` comes out as `Parse`; libxml2 linked twice; public items unused outside.
+- **R3 (libxml2) / K2 1.5** The external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2/mod.rs`).
+- **C10** libxml2 structs transcribed by hand (`crates/modsecurity-native/src/libxml2/ffi.rs`); CI does not pin the libxml2 version.
+- **K6** `SchemaError::Load` comes out as `Parse`; libxml2 linked twice; public items unused outside.
 - **K7** `allow(dead_code)` on the record codec; the boot marker's failure names the data file.
 - **K8 / S2 (second pass)** A hand-written UTF-8 check; `Operator::Matcher` is `unreachable!` in `Operator::evaluate_in_engine` (`crates/modsecurity/src/operators/operator.rs`); C-shaped number checks.
 - **K8 (second pass)** `Context` mixes settings with what a match records.

@@ -54,9 +54,9 @@ fn subjects_at_the_end_of_a_page() {
                 let mut captures = Vec::new();
                 for limit in [None, std::num::NonZeroU32::new(5000)] {
                     captures.clear();
-                    let _ = re.search_one_match(subject, &mut captures, limit);
+                    let _ = re.search_first(subject, &mut captures, limit);
                     captures.clear();
-                    let _ = re.search_global(subject, &mut captures, limit);
+                    let _ = re.search_all(subject, &mut captures, limit);
                 }
                 re.is_match(subject);
             }
@@ -108,9 +108,9 @@ fn the_byte_after_the_subject_is_not_used() {
                         std::slice::from_raw_parts(at, len)
                     };
                     let mut one = Vec::new();
-                    let r1 = re.search_one_match(subject, &mut one, None);
+                    let r1 = re.search_first(subject, &mut one, None);
                     let mut all = Vec::new();
-                    let r2 = re.search_global(subject, &mut all, None);
+                    let r2 = re.search_all(subject, &mut all, None);
                     let groups = |c: &[modsecurity_native::regex::Capture]| {
                         c.iter().map(|c| (c.group, c.offset, c.length)).collect::<Vec<_>>()
                     };

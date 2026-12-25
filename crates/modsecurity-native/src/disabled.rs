@@ -20,5 +20,5 @@ pub mod libxml2 {
         }
     }
 
-    pub fn init_parser() {}
+    pub fn init() {}
 }

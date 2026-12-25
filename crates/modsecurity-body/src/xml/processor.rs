@@ -2,7 +2,7 @@
 
 use modsecurity_codec::log_text::printable;
 use modsecurity_log::debug_log;
-use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
+use modsecurity_native::libxml2::{self, Document, Element, ElementHandler, Outcome};
 
 use super::{Context, Settings, encoding};
 use crate::budget::ArgumentBudget;
@@ -112,7 +112,7 @@ fn is_blank(text: &[u8]) -> bool {
     text.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
 }
 
-impl SaxHandler for ArgsHandler<'_> {
+impl ElementHandler for ArgsHandler<'_> {
     /// Opens the element: appends its name to the path, and gives an
     /// argument for each namespace declaration (`<path>.@xmlns` or
     /// `<path>.@xmlns:<prefix>`) and each attribute (`<path>.@<name>`, or
@@ -220,12 +220,10 @@ impl Xml {
         libxml2::allow_external_entities(settings.external_entities);
         debug_log!(cx, 4, "XML: Initialising parser.");
 
-        // The SAX parser builds no document: a push parser builds it.
         if settings.document {
-            let Some(parser) = PushParser::new(body) else {
+            let Some((outcome, doc)) = libxml2::parse_document(body) else {
                 return fail(cx, "XML: Failed to create parsing context.");
             };
-            let (outcome, doc) = parser.finish();
             self.doc = doc;
             self.well_formed = outcome.well_formed && !outcome.internal_subset;
             debug_log!(cx, 4, "XML: Parsing complete (well_formed {}).", u8::from(self.well_formed));
@@ -248,12 +246,12 @@ impl Xml {
             }
         }
         if settings.arguments {
-            let Some(parser) = SaxParser::new(body) else {
+            let mut handler = ArgsHandler::new(cx, body.len());
+            let outcome = libxml2::parse_elements(body, &mut handler);
+            let ArgsHandler { budget, unresolved_entity, .. } = handler;
+            let Some(outcome) = outcome else {
                 return fail(cx, "XML: Failed to create parsing context for ARGS.");
             };
-            let mut handler = ArgsHandler::new(cx, body.len());
-            let outcome = parser.finish(&mut handler);
-            let ArgsHandler { budget, unresolved_entity, .. } = handler;
             if outcome.internal_subset {
                 return fail(cx, INTERNAL_SUBSET);
             }
@@ -328,7 +326,7 @@ mod tests {
     /// Parses `body` (given whole): the arguments, the document and the
     /// result.
     fn parse(mode: XmlIntoArgs, body: &[u8]) -> (Vec<(String, String)>, Xml, Result<(), String>) {
-        libxml2::init_parser();
+        libxml2::init();
         let mut cx = Arguments::default();
         let settings = mode.settings();
         let (xml, result) = Xml::parse(&mut cx, settings, body);
@@ -725,7 +723,7 @@ mod tests {
                 true
             }
         }
-        libxml2::init_parser();
+        libxml2::init();
         let settings = XmlIntoArgs::OnlyArgs.settings();
         let cases = [
             (r#"<r a="1" b="2" c="3"><d/></r>"#, 2, vec!["xml.r.@a", "xml.r.@b"]),

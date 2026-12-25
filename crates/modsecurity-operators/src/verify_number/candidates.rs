@@ -75,7 +75,7 @@ impl Candidates {
                 continue;
             }
             captures.clear();
-            self.re.captures_at(&subject, from, &mut captures, match_limit)?;
+            self.re.search_from(&subject, from, &mut captures, match_limit)?;
             let Some(whole) = captures.first() else {
                 if self.after_no_match {
                     from += 1;

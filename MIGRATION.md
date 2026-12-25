@@ -759,7 +759,7 @@ code keeps it.
   given type is not a built-in type"; the operator then matches, as for a
   missing schema) or free memory twice (libxml2 2.14: a failed load in 30
   to 40% of processes with 8 threads, double frees in some). *Here:*
-  `modsecurity_native::libxml2::init_parser` sets the types up, once per
+  `modsecurity_native::libxml2::init` sets the types up, once per
   process, before any schema is parsed; `Schema::load` calls it too.
   nginx workers are single threaded and were not affected; multi-threaded
   embeddings (the tower middleware, the Rust API) were. *Why:* a crash

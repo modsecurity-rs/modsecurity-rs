@@ -1,6 +1,6 @@
 //! Threads that load their first XML schemas at the same moment all load
 //! them. libxml2 sets up its built-in schema types on the first schema it
-//! parses, and that is not thread safe; `libxml2::init_parser` does it
+//! parses, and that is not thread safe; `libxml2::init` does it
 //! first. The race is only in a process that has parsed no schema yet, so
 //! each try is a process of its own, and there are enough of them that the
 //! race would show: without the fix, 30 to 40% of such processes failed a

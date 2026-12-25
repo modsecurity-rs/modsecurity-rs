@@ -228,6 +228,13 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-25: `modsecurity-native`: `libxml2::parse_document` and
+  `parse_elements` (with an `ElementHandler`, was `SaxHandler`) are one
+  call each, for `PushParser` and `SaxParser` with their `new` and
+  `finish`; `libxml2::init` was `init_parser`. `Regex` has `search_first`,
+  `search_from` and `search_all` (`search_one_match`, `captures_at`,
+  `search_global`). An LMDB `Environment` has `begin_read` and
+  `begin_write` for `begin(read_only)`, and a `Txn` `delete` (`del`).
 - 2026-12-25: the trait `modsecurity::DebugLog` is `DebugLogOutput`: it is
   where a debug log writes, not one. In `modsecurity-log`, `DebugLog` is
   the log (was `Logger`), with `to` (`custom`) and `merge_unset` (`merge`);

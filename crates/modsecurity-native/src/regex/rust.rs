@@ -82,18 +82,18 @@ impl Regex {
 
     /// Appends the groups of the first match in `s` to `captures` (group 0
     /// is the whole match).
-    pub fn search_one_match(
+    pub fn search_first(
         &self,
         s: &[u8],
         captures: &mut Vec<Capture>,
         match_limit: Option<NonZeroU32>,
     ) -> Result<(), MatchError> {
-        self.captures_at(&Subject::new(s), 0, captures, match_limit)
+        self.search_from(&Subject::new(s), 0, captures, match_limit)
     }
 
     /// Appends the groups of the first match that starts at or after
     /// `offset` to `captures` (none when there is no match).
-    pub fn captures_at(
+    pub fn search_from(
         &self,
         s: &Subject<'_>,
         offset: usize,
@@ -108,7 +108,7 @@ impl Regex {
 
     /// Appends the groups of every match in `s` to `captures`, numbered
     /// across matches.
-    pub fn search_global(
+    pub fn search_all(
         &self,
         s: &[u8],
         captures: &mut Vec<Capture>,
@@ -221,7 +221,7 @@ mod tests {
     fn find(pattern: &str, subject: &[u8]) -> Found {
         let mut captures = Vec::new();
         let re = Regex::new(pattern).unwrap_or_else(|e| panic!("{e}"));
-        re.search_one_match(subject, &mut captures, None).unwrap();
+        re.search_first(subject, &mut captures, None).unwrap();
         captures.first().map(|whole| (whole.offset, whole.length))
     }
 
@@ -277,7 +277,7 @@ mod tests {
     fn the_backtrack_limit() {
         let re = Regex::new(r"^(?:(a|aa)\1?)+$").unwrap();
         let subject = [&[b'a'; 40][..], b"!"].concat();
-        let searched = re.search_one_match(&subject, &mut Vec::new(), None);
+        let searched = re.search_first(&subject, &mut Vec::new(), None);
         assert_eq!(searched, Err(MatchError::MatchLimit));
     }
 }
