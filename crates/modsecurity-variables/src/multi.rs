@@ -1,73 +1,55 @@
 //! A variable with values under keys (the headers of a request, its
-//! arguments), keyed case insensitively.
+//! arguments). Keys compare without case, and a key can have many values.
 //!
-//! The values are kept in the order they were added, and the whole variable
-//! is visited first to last. Under one key the most recent value comes
-//! first: which of two headers of one name counts is not something to
-//! change in passing.
+//! The values are in the order they were added. Those of one key are given
+//! the most recent first: which of two headers of one name counts is not
+//! something to change in passing.
 //!
-//! A key is found by going through the values: there are as many as a
-//! request has arguments or headers, and most readers visit all of them
-//! anyway.
+//! A key is found by going through the values: there are few (as many as a
+//! request has headers), and most readers visit all of them anyway.
 
-use crate::Selector;
-use crate::{VariableOrigin, VariableValue};
+use crate::{Selector, VariableOrigin, VariableValue};
 
-/// An entry: the value and, for a variable with [`Names`], its key as a
-/// value of the names variable, with the key's own origin.
+/// A value and, for a variable [with names](MultiVariable::with_names), its
+/// key as a value of the names, with the key's own origin.
 #[derive(Debug, Clone)]
 struct Entry {
     value: VariableValue,
     name: Option<VariableValue>,
 }
 
-/// Which variable of an [`Entry`] a resolution returns.
-#[derive(Clone, Copy)]
-enum Pick {
-    Value,
-    Name,
-}
-
 impl Entry {
-    /// The key the value was added under.
-    fn key(&self) -> &[u8] {
-        self.value.key()
-    }
-
-    fn get(&self, pick: Pick) -> &VariableValue {
-        match pick {
-            Pick::Value => &self.value,
-            Pick::Name => self.name.as_ref().expect("a variable with names"),
-        }
+    fn name(&self) -> &VariableValue {
+        self.name.as_ref().expect("a variable with names")
     }
 }
 
+/// A variable with values under keys.
 #[derive(Debug, Clone)]
 pub struct MultiVariable {
-    pub name: &'static str,
-    /// The entries, in the order they were added.
+    name: &'static str,
+    /// In the order they were added.
     entries: Vec<Entry>,
     /// The name of the variable of its keys, if it has one.
-    names_collection: Option<&'static str>,
+    names: Option<&'static str>,
 }
 
 impl MultiVariable {
-    /// An empty variable. It allocates nothing until a value is added:
-    /// many are created for each request, which fills a few.
+    /// An empty variable; it allocates nothing until a value is added.
     pub fn new(name: &'static str) -> Self {
-        MultiVariable { name, entries: Vec::new(), names_collection: None }
+        MultiVariable { name, entries: Vec::new(), names: None }
     }
 
     /// The variable, whose keys are also a variable, named `names`: see
     /// [`Self::names`].
     pub fn with_names(self, names: &'static str) -> Self {
-        MultiVariable { names_collection: Some(names), ..self }
+        MultiVariable { names: Some(names), ..self }
     }
 
     /// The keys as a variable of their own. Only a variable made
     /// [`Self::with_names`] has them.
     pub fn names(&self) -> Names<'_> {
-        assert!(self.names_collection.is_some(), "{} has no names variable", self.name);
+        assert!(self.names.is_some(), "{} has no names variable", self.name);
         Names { of: self }
     }
 
@@ -79,179 +61,150 @@ impl MultiVariable {
         self.entries.is_empty()
     }
 
-    /// Adds `value` under `key`, which are at `at` and `key_at` in the
-    /// request. Only a variable with names keeps `key_at`: the origin of
-    /// its key in the names variable.
-    pub fn set_at(&mut self, key: &[u8], value: &[u8], at: VariableOrigin, key_at: VariableOrigin) {
-        let mut var = VariableValue::with_collection(self.name.as_bytes(), key, value);
-        var.add_origin(at);
-        let name = self.names_collection.map(|names| {
+    /// Adds a value under `key`, which is at `offset` of the input as it is.
+    pub fn add(&mut self, key: &[u8], value: &[u8], offset: usize) {
+        let origin = VariableOrigin { offset, length: value.len() };
+        self.add_at(key, value, origin, origin);
+    }
+
+    /// Adds a value under `key`, made of what the input has at `origin`.
+    /// The key is at `key_origin`, which only a variable with names keeps.
+    pub fn add_at(&mut self, key: &[u8], value: &[u8], origin: VariableOrigin, key_origin: VariableOrigin) {
+        let mut value = VariableValue::with_collection(self.name.as_bytes(), key, value);
+        value.add_origin(origin);
+        let name = self.names.map(|names| {
             let mut name = VariableValue::with_collection(names.as_bytes(), key, key);
-            name.add_origin(key_at);
+            name.add_origin(key_origin);
             name
         });
-        self.entries.push(Entry { value: var, name });
+        self.entries.push(Entry { value, name });
     }
 
-    /// Adds a value under `key`; its origin is `len` bytes at `offset`
-    /// (and its key's, in a names variable, the same).
-    pub fn set_with_len(&mut self, key: &[u8], value: &[u8], offset: usize, len: usize) {
-        let at = VariableOrigin { offset, length: len };
-        self.set_at(key, value, at, at);
+    /// The values, in the order they were added.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &VariableValue> {
+        self.entries.iter().map(|entry| &entry.value)
     }
 
-    /// The keys and values in the order they were added.
-    pub fn iter(&self) -> impl Iterator<Item = (&[u8], &VariableValue)> {
-        self.entries.iter().map(|e| (e.key(), &e.value))
+    /// The values under `key`, the most recent first.
+    pub fn get_all(&self, key: &[u8]) -> impl Iterator<Item = &VariableValue> {
+        self.entries_of(key).map(|entry| &entry.value)
     }
 
-    /// Adds a value under `key`; its origin is the whole value at
-    /// `offset`.
-    pub fn set(&mut self, key: &[u8], value: &[u8], offset: usize) {
-        self.set_with_len(key, value, offset, value.len());
+    /// The most recent value under `key`.
+    pub fn last(&self, key: &[u8]) -> Option<&[u8]> {
+        self.get_all(key).next().map(VariableValue::value)
     }
 
-    /// Appends every value to `values`, in the order they were added. A keyed
-    /// resolution ([`Self::resolve_key`]) appends the most recent first.
-    pub fn resolve(&self, values: &mut Vec<VariableValue>) {
-        self.resolve_pick(Pick::Value, values)
-    }
-
-    fn resolve_pick(&self, pick: Pick, values: &mut Vec<VariableValue>) {
-        values.extend(self.entries.iter().map(|e| e.get(pick).clone()));
-    }
-
-    /// Appends the values stored under `key` to `values`, the most recent first.
-    pub fn resolve_key(&self, key: &[u8], values: &mut Vec<VariableValue>) {
-        self.resolve_key_pick(Pick::Value, key, values)
-    }
-
-    fn resolve_key_pick(&self, pick: Pick, key: &[u8], values: &mut Vec<VariableValue>) {
-        for e in self.entries.iter().rev().filter(|e| e.key().eq_ignore_ascii_case(key)) {
-            values.push(e.get(pick).clone());
-        }
-    }
-
-    /// The most recent value stored under `key`, if any.
-    pub fn resolve_first(&self, key: &[u8]) -> Option<Vec<u8>> {
-        self.entries.iter().rev().find(|e| e.key().eq_ignore_ascii_case(key)).map(|e| e.value.value().to_vec())
-    }
-
-    /// Appends what `selector` selects to `values`: every value or the values
+    /// Appends what `selector` selects to `values`: every value, or those
     /// whose key matches the expression, in the order they were added; or
     /// the values under a key, the most recent first.
     pub fn select(&self, selector: &Selector, values: &mut Vec<VariableValue>) {
-        self.select_pick(Pick::Value, selector, values)
+        self.extend_with_selected(values, selector, |entry| &entry.value);
     }
 
-    fn select_pick(&self, pick: Pick, selector: &Selector, values: &mut Vec<VariableValue>) {
+    fn entries_of(&self, key: &[u8]) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().rev().filter(move |entry| entry.value.key().eq_ignore_ascii_case(key))
+    }
+
+    /// Extends `values` with the value or the name (`part`) of the entries
+    /// that `selector` selects. All of them are copied at once, not pushed
+    /// one by one: a rule that reads a variable with many values spends its
+    /// time here.
+    fn extend_with_selected(
+        &self,
+        values: &mut Vec<VariableValue>,
+        selector: &Selector,
+        part: impl Fn(&Entry) -> &VariableValue,
+    ) {
         match selector {
-            Selector::All => self.resolve_pick(pick, values),
-            Selector::Key(key) => self.resolve_key_pick(pick, key.as_bytes(), values),
+            Selector::All => values.extend(self.entries.iter().map(|entry| part(entry).clone())),
+            Selector::Key(key) => values.extend(self.entries_of(key.as_bytes()).map(|entry| part(entry).clone())),
             Selector::Regex(regex) => {
-                let selected = self.entries.iter().filter(|e| regex.is_match(e.key()));
-                values.extend(selected.map(|e| e.get(pick).clone()));
+                let selected = self.entries.iter().filter(|entry| regex.is_match(entry.value.key()));
+                values.extend(selected.map(|entry| part(entry).clone()));
             }
         }
     }
 }
 
-/// The keys of a [`MultiVariable`] as a variable of their own. Each value has the key as its key and value, and
-/// its origin points at the key. The resolutions are the variable's, with
-/// these values.
+/// The keys of a [`MultiVariable`] as a variable of their own: a value for
+/// each value of the variable, with the key as its key and as its value, and
+/// where the key is in the input as its origin.
 #[derive(Clone, Copy)]
 pub struct Names<'v> {
     of: &'v MultiVariable,
 }
 
-impl Names<'_> {
-    pub fn resolve(&self, values: &mut Vec<VariableValue>) {
-        self.of.resolve_pick(Pick::Name, values)
+impl<'v> Names<'v> {
+    /// As [`MultiVariable::iter`].
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &'v VariableValue> {
+        self.of.entries.iter().map(Entry::name)
     }
 
-    pub fn resolve_key(&self, key: &[u8], values: &mut Vec<VariableValue>) {
-        self.of.resolve_key_pick(Pick::Name, key, values)
+    /// As [`MultiVariable::get_all`].
+    pub fn get_all(&self, key: &[u8]) -> impl Iterator<Item = &'v VariableValue> {
+        self.of.entries_of(key).map(Entry::name)
     }
 
-    /// [`MultiVariable::select`], of the names.
+    /// As [`MultiVariable::select`].
     pub fn select(&self, selector: &Selector, values: &mut Vec<VariableValue>) {
-        self.of.select_pick(Pick::Name, selector, values)
+        self.of.extend_with_selected(values, selector, Entry::name);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use modsecurity_native::regex::Regex;
-    use std::sync::Arc;
 
-    /// Each resolution of the names selects what the variable's does, and
-    /// gives each key as the value, with the key's origin.
+    fn selectors() -> [Selector; 3] {
+        [Selector::All, Selector::Key("A".to_string()), Selector::regex("^a").unwrap()]
+    }
+
+    /// The names are given as the values are, each key as the value, with
+    /// the key's origin.
     #[test]
     fn names_are_the_keys_where_they_are() {
         let mut args = MultiVariable::new("ARGS").with_names("ARGS_NAMES");
         let origin = |offset, length| VariableOrigin { offset, length };
         for (k, v, at) in [(&b"a"[..], &b"1"[..], 3), (b"b", b"22", 0), (b"a", b"333", 9), (b"", b"x", 1)] {
-            args.set_at(k, v, origin(at + 100, v.len()), origin(at, k.len()));
+            args.add_at(k, v, origin(at + 100, v.len()), origin(at, k.len()));
         }
         let names = args.names();
-        let run = |f: &dyn Fn(&mut Vec<VariableValue>)| {
-            let mut values = Vec::new();
-            f(&mut values);
-            values
-        };
-        // A name as the value of the names variable, from a value of the
-        // variable: where the key was set (100 before the value).
+        // The name that goes with a value: its key is 100 before it.
         let name_of = |v: &VariableValue| {
-            let o = v.origin()[0];
             let mut name = VariableValue::with_collection(b"ARGS_NAMES", v.key(), v.key());
-            name.add_origin(origin(o.offset - 100, v.key().len()));
+            name.add_origin(origin(v.origins()[0].offset - 100, v.key().len()));
             name
         };
-        let names_of = |values: Vec<VariableValue>| values.iter().map(name_of).collect::<Vec<_>>();
 
-        let all = run(&|values| names.resolve(values));
-        assert_eq!(all.len(), 4);
-        assert_eq!(all[0].origin(), &[origin(3, 1)]);
-        assert_eq!(all, names_of(run(&|values| args.resolve(values))));
-        for selector in
-            [Selector::All, Selector::Key("a".to_string()), Selector::Regex(Arc::new(Regex::new("^a").unwrap()))]
-        {
-            assert_eq!(
-                run(&|values| names.select(&selector, values)),
-                names_of(run(&|values| args.select(&selector, values)))
-            );
+        assert_eq!(names.iter().count(), 4);
+        assert_eq!(names.iter().next().unwrap().origins(), &[origin(3, 1)]);
+        assert!(names.iter().cloned().eq(args.iter().map(name_of)));
+        assert!(names.get_all(b"A").cloned().eq(args.get_all(b"A").map(name_of)));
+        for selector in selectors() {
+            let (mut of_names, mut of_args) = (Vec::new(), Vec::new());
+            names.select(&selector, &mut of_names);
+            args.select(&selector, &mut of_args);
+            assert_eq!(of_names, of_args.iter().map(name_of).collect::<Vec<_>>());
         }
     }
 
-    /// The resolutions append: what `values` held stays first, then the values
-    /// in the order they were added (a keyed resolution: the most recent
-    /// first).
+    /// The values are in the order they were added, those of one key the
+    /// most recent first; a selection is appended to what is there.
     #[test]
-    fn resolutions_append_in_the_order_of_the_request() {
+    fn the_order_of_the_values() {
         let mut args = MultiVariable::new("ARGS");
         for (k, v) in [(&b"a"[..], &b"1"[..]), (b"b", b"2"), (b"a", b"3")] {
-            args.set(k, v, 0);
+            args.add(k, v, 0);
         }
-        let in_order: Vec<_> = args.iter().map(|(_, v)| v.clone()).collect();
-        let values: Vec<_> = in_order.iter().map(|v| v.value().to_vec()).collect();
-        assert_eq!(values, [b"1", b"2", b"3"]);
-        let a_latest_first: Vec<_> = in_order.iter().rev().filter(|v| v.key() == b"a").cloned().collect();
-        let existing = VariableValue::new(b"existing", b"x");
-        let check = |resolve: &dyn Fn(&mut Vec<VariableValue>)| {
-            let mut values = vec![existing.clone()];
-            resolve(&mut values);
-            assert_eq!(values[0], existing);
-            assert!(values[1..].iter().eq(in_order.iter()));
-        };
-        check(&|values| args.resolve(values));
-        check(&|values| args.select(&Selector::All, values));
-        check(&|values| args.select(&Selector::Regex(Arc::new(Regex::new(".").unwrap())), values));
-        let mut values = vec![existing.clone()];
-        args.resolve_key(b"A", &mut values);
-        assert_eq!(values[0], existing);
-        assert_eq!(values[1..], a_latest_first[..]);
-        assert_eq!(a_latest_first.len(), 2);
-        assert_eq!(args.resolve_first(b"A"), Some(b"3".to_vec()));
+        assert!(args.iter().map(VariableValue::value).eq([b"1", b"2", b"3"]));
+        assert!(args.get_all(b"A").map(VariableValue::value).eq([b"3", b"1"]));
+        assert_eq!((args.last(b"A"), args.last(b"c")), (Some(&b"3"[..]), None));
+
+        let mut values = vec![VariableValue::new(b"existing", b"x")];
+        for selector in selectors() {
+            args.select(&selector, &mut values);
+        }
+        assert_eq!(values.iter().flat_map(VariableValue::value).copied().collect::<Vec<_>>(), b"x1233113");
     }
 }

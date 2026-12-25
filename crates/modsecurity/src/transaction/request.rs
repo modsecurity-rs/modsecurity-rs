@@ -9,6 +9,7 @@ use super::{BodyDirection, BodyProcessor, Given, Transaction};
 use modsecurity_codec::chars::{getline_split, is_space, split};
 use modsecurity_codec::url::percent_decoded;
 use modsecurity_seclang::values::Phase;
+use modsecurity_variables::VariableOrigin;
 
 impl Transaction<'_> {
     /// [`Self::process_connection`] with socket addresses. IPv6 addresses
@@ -76,8 +77,9 @@ impl Transaction<'_> {
             Some(implied) => implied.to_vec(),
             None => percent_decoded(&sent[..path_len]),
         };
-        self.vars.path_info.set_with_len(&path, at, path_len);
-        self.vars.request_filename.set_with_len(&path, at, path_len);
+        let path_origin = VariableOrigin { offset: at, length: path_len };
+        self.vars.path_info.set_at(&path, path_origin);
+        self.vars.request_filename.set_at(&path, path_origin);
         if let Some(separator) = path.iter().rposition(|&c| c == b'/' || c == b'\\')
             && path.len() > separator + 1
         {
@@ -86,7 +88,7 @@ impl Transaction<'_> {
 
         let mut decoded = percent_decoded(sent);
         decoded.splice(0..0, origin.implied_path.unwrap_or_default().iter().copied());
-        self.vars.request_uri.set_with_len(&decoded, at, sent.len());
+        self.vars.request_uri.set_at(&decoded, VariableOrigin { offset: at, length: sent.len() });
 
         if let Some(query) = sent.get(path_len + 1..) {
             let query_at = at + path_len + 1;
@@ -122,9 +124,9 @@ impl Transaction<'_> {
         let given = value.len();
         let (blanks, value) = field_value(value);
         let off = self.vars.offset;
-        self.vars.request_headers_names.set(key, key, off);
+        self.vars.request_headers_names.add(key, key, off);
         let off = off + key.len() + 2 + blanks;
-        self.vars.request_headers.set(key, value, off);
+        self.vars.request_headers.add(key, value, off);
 
         let is = |name: &[u8]| key.eq_ignore_ascii_case(name);
         if is(b"authorization") {
@@ -135,8 +137,8 @@ impl Transaction<'_> {
         if is(b"cookie") {
             for (name, val) in cookies(value) {
                 let ckey = &value[name.clone()];
-                self.vars.request_cookies_names.set(ckey, ckey, off + name.start);
-                self.vars.request_cookies.set(ckey, &value[val.clone()], off + val.start);
+                self.vars.request_cookies_names.add(ckey, ckey, off + name.start);
+                self.vars.request_cookies.add(ckey, &value[val.clone()], off + val.start);
             }
         }
 

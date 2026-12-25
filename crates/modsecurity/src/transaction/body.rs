@@ -152,7 +152,7 @@ impl Transaction<'_> {
     /// `SecRequestBodyNoFilesLimit`, or form fields over
     /// `SecArgumentsLimit`.
     fn parse_multipart_body(&mut self) {
-        let Some(content_type) = self.vars.request_headers.resolve_first(b"Content-Type") else {
+        let Some(content_type) = self.vars.request_headers.last(b"Content-Type").map(<[u8]>::to_vec) else {
             return self.set_reqbody_result("", Ok(()));
         };
         let no_files_limit = self.rules.properties.settings.request_body_no_files_limit;
@@ -234,14 +234,14 @@ impl Transaction<'_> {
     pub(super) fn set_full_request(&mut self) {
         let (line, headers, body) =
             (self.vars.request_line.value(), &self.vars.request_headers, &self.http.request_body);
-        let headers_len: usize = headers.iter().map(|(name, value)| name.len() + value.value().len() + 3).sum();
+        let headers_len: usize = headers.iter().map(|header| header.key().len() + header.value().len() + 3).sum();
         let mut full_request = Vec::with_capacity(line.len() + 2 + headers_len + 1 + body.len());
         full_request.extend_from_slice(line);
         full_request.extend_from_slice(b"\n\n");
-        for (name, value) in headers.iter() {
-            full_request.extend_from_slice(name);
+        for header in headers.iter() {
+            full_request.extend_from_slice(header.key());
             full_request.extend_from_slice(b": ");
-            full_request.extend_from_slice(value.value());
+            full_request.extend_from_slice(header.value());
             full_request.push(b'\n');
         }
         full_request.push(b'\n');
@@ -256,11 +256,9 @@ impl Transaction<'_> {
         let off = self.vars.offset;
         if !self.http.request_body.is_empty() {
             self.vars.request_body.set(&self.http.request_body, off);
-            self.vars.request_body_length.set_with_len(
-                self.http.request_body.len().to_string().as_bytes(),
-                off,
-                self.http.request_body.len(),
-            );
+            let length = self.http.request_body.len();
+            let origin = VariableOrigin { offset: off, length };
+            self.vars.request_body_length.set_at(length.to_string().as_bytes(), origin);
         }
     }
 }
@@ -273,7 +271,7 @@ impl multipart::Context for Transaction<'_> {
 
     fn add(&mut self, entries: Entries, key: &[u8], value: &[u8], at: Range<usize>) {
         let origin = self.multipart_origin(at);
-        self.entries(entries).set_with_len(key, value, origin.offset, origin.length);
+        self.entries(entries).add_at(key, value, origin, origin);
     }
 
     fn add_field(&mut self, name: &[u8], value: &[u8], value_at: usize) -> bool {

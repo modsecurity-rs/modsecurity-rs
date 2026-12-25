@@ -32,8 +32,7 @@ pub(crate) fn evaluate(variable: VariableName, var: &Variable, t: &Transaction<'
             // At the place of the header it is decoded from.
             if let Some((header, user)) = remote_user(t) {
                 let mut value = VariableValue::new(name, &user);
-                value.reserve_origin(header.origin().len());
-                for origin in header.origin() {
+                for origin in header.origins() {
                     value.add_origin(*origin);
                 }
                 values.push(value);
@@ -60,10 +59,8 @@ pub(crate) fn evaluate(variable: VariableName, var: &Variable, t: &Transaction<'
 
 /// The `Authorization` header (the last one of a request with several) and
 /// the user name decoded from it (HTTP Basic authentication).
-fn remote_user(t: &Transaction<'_>) -> Option<(VariableValue, Vec<u8>)> {
-    let mut headers = Vec::new();
-    t.vars.request_headers.resolve_key(b"authorization", &mut headers);
-    let header = headers.into_iter().next()?;
+fn remote_user<'t>(t: &'t Transaction<'_>) -> Option<(&'t VariableValue, Vec<u8>)> {
+    let header = t.vars.request_headers.get_all(b"authorization").next()?;
     let value = header.value();
     let base64: &[u8] = if value.starts_with(b"Basic ") { &value[6..] } else { b"" };
     // Read as a C string: up to the first NUL byte.

@@ -15,7 +15,7 @@ fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
     let value = |t: &Transaction<'_>, name: &str| {
         let mut values = Vec::new();
         variable("ENV", Selector::Key(name.into())).evaluate(t, &rule(), &mut values);
-        values.into_iter().map(|v| (v.key_with_collection().to_vec(), v.value().to_vec())).collect::<Vec<_>>()
+        values.into_iter().map(|v| (v.full_name().to_vec(), v.value().to_vec())).collect::<Vec<_>>()
     };
     // PATH is set in the environment of every test run.
     let path = std::env::var("PATH").unwrap().into_bytes();

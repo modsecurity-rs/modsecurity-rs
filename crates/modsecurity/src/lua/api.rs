@@ -58,7 +58,7 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
     let list = lua.create_table()?;
     for (idx, i) in l.iter().enumerate() {
         let entry = lua.create_table()?;
-        entry.set("name", lua.create_string(i.key_with_collection())?)?;
+        entry.set("name", lua.create_string(i.full_name())?)?;
         let mut value = i.value().to_vec();
         for transformation in &transformations {
             transformation.transform(&mut value, &t.borrow());

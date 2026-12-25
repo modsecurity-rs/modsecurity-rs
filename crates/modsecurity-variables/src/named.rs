@@ -1,5 +1,5 @@
 //! Variables that are set by name, one value each. Names compare without
-//! case. Reading them takes no lock, cannot fail, and lends the values.
+//! case.
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::{Selector, VariableValue};
 
-/// Variables of one collection, each under a name.
+/// The variables of a collection, each with a name and one value.
 pub struct NamedVariables {
     /// The name of the collection, which the name of each value starts with
     /// (`collection:name`).
@@ -16,26 +16,26 @@ pub struct NamedVariables {
     variables: BTreeMap<Vec<u8>, Named>,
 }
 
-/// A variable as it is read: `collection:name` and the value. Who reads it
-/// shares it.
+/// A variable, ready to be read: `collection:name` and the value, which
+/// its readers share.
 struct Named {
-    /// With the name as it was first written.
+    /// With the name as it was first set.
     stored: VariableValue,
     /// With the first other spelling it was read by. Readers tend to agree
-    /// on one: OWASP CRS sets `detection_paranoia_level`, and 190 of its
-    /// rules read `DETECTION_PARANOIA_LEVEL`.
+    /// on one: the OWASP Core Rule Set sets `detection_paranoia_level`, and
+    /// 190 of its rules read `DETECTION_PARANOIA_LEVEL`.
     respelled: OnceCell<VariableValue>,
 }
 
 impl Named {
-    /// The variable of `collection` with its name spelled `key`.
-    fn spelled(&self, collection: &str, key: &[u8]) -> VariableValue {
-        let respell = || VariableValue::with_collection(collection.as_bytes(), key, self.stored.value());
-        if self.stored.key() == key {
+    /// The variable, of `collection`, with its name spelled `name`.
+    fn spelled(&self, collection: &str, name: &[u8]) -> VariableValue {
+        let respell = || VariableValue::with_collection(collection.as_bytes(), name, self.stored.value());
+        if self.stored.key() == name {
             return self.stored.clone();
         }
         let respelled = self.respelled.get_or_init(respell);
-        if respelled.key() == key { respelled.clone() } else { respell() }
+        if respelled.key() == name { respelled.clone() } else { respell() }
     }
 }
 
@@ -50,37 +50,37 @@ impl NamedVariables {
         NamedVariables { collection, variables: BTreeMap::new() }
     }
 
-    /// The variable `key`, in any case.
-    fn find(&self, key: &[u8]) -> Option<&Named> {
-        self.variables.get(&*lowercased(key))
+    fn find(&self, name: &[u8]) -> Option<&Named> {
+        self.variables.get(&*lowercased(name))
     }
 
-    pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
-        self.find(key).map(|variable| variable.stored.value())
+    /// The value of the variable `name`.
+    pub fn get(&self, name: &[u8]) -> Option<&[u8]> {
+        self.find(name).map(|variable| variable.stored.value())
     }
 
-    /// Sets the value of `key`, the only one it has. A key that is there
-    /// already, in any case, keeps its spelling.
-    pub fn set(&mut self, key: &[u8], value: &[u8]) {
-        let name = lowercased(key);
-        match self.variables.get_mut(&*name) {
+    /// Sets the value of the variable `name`. One that is there already keeps
+    /// the spelling of its name.
+    pub fn set(&mut self, name: &[u8], value: &[u8]) {
+        let key = lowercased(name);
+        match self.variables.get_mut(&*key) {
             Some(variable) => {
                 variable.stored.set_value(value);
                 variable.respelled.take();
             }
             None => {
-                let stored = VariableValue::with_collection(self.collection.as_bytes(), key, value);
-                self.variables.insert(name.into_owned(), Named { stored, respelled: OnceCell::new() });
+                let stored = VariableValue::with_collection(self.collection.as_bytes(), name, value);
+                self.variables.insert(key.into_owned(), Named { stored, respelled: OnceCell::new() });
             }
         }
     }
 
-    pub fn remove(&mut self, key: &[u8]) {
-        self.variables.remove(&*lowercased(key));
+    pub fn remove(&mut self, name: &[u8]) {
+        self.variables.remove(&*lowercased(name));
     }
 
-    /// Appends what `selector` selects to `values`: the variable of a key,
-    /// spelled as the key is; or every variable, or those whose name matches
+    /// Appends what `selector` selects to `values`: the variable named as the
+    /// key, spelled as the key is; or every variable, or those whose name matches
     /// the expression, in the order of their names and spelled as stored.
     pub fn select(&self, selector: &Selector, values: &mut Vec<VariableValue>) {
         let stored = self.variables.values().map(|variable| &variable.stored);
@@ -110,7 +110,7 @@ mod tests {
         let mut out = Vec::new();
         tx.select(&Selector::All, &mut out);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].key_with_collection(), b"TX:Name");
+        assert_eq!(out[0].full_name(), b"TX:Name");
         tx.remove(b"nAmE");
         assert_eq!(tx.get(b"Name"), None);
         tx.set(b"", b"empty key");
@@ -125,7 +125,7 @@ mod tests {
         let read = |tx: &NamedVariables, key: &[u8]| {
             let mut out = Vec::new();
             tx.select(&Selector::Key(String::from_utf8(key.to_vec()).unwrap()), &mut out);
-            out.iter().map(|v| [v.key_with_collection(), b"=", v.value()].concat()).collect::<Vec<_>>()
+            out.iter().map(|v| [v.full_name(), b"=", v.value()].concat()).collect::<Vec<_>>()
         };
         for value in [&b"1"[..], b"2"] {
             tx.set(b"level", value);
@@ -148,7 +148,7 @@ mod tests {
         }
         tx.remove(b"GAMMA");
         let names = |out: Vec<VariableValue>| {
-            out.iter().map(|v| String::from_utf8_lossy(v.key_with_collection()).into_owned()).collect::<Vec<_>>()
+            out.iter().map(|v| String::from_utf8_lossy(v.full_name()).into_owned()).collect::<Vec<_>>()
         };
         let mut all = Vec::new();
         tx.select(&Selector::All, &mut all);

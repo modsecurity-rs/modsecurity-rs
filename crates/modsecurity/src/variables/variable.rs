@@ -106,7 +106,7 @@ impl Variable {
     /// is the rule being evaluated.
     pub fn evaluate(&self, t: &Transaction<'_>, rule: &Rule, values: &mut Vec<VariableValue>) {
         match &self.source {
-            Source::Single(get) => get(&t.vars).evaluate_into(values),
+            Source::Single(get) => values.push(get(&t.vars).to_value()),
             Source::Multi(get, selector) => get(&t.vars).select(selector, values),
             Source::Names(get, selector) => get(&t.vars).names().select(selector, values),
             Source::Tx(selector) => t.tx.select(selector, values),

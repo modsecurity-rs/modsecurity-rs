@@ -252,7 +252,7 @@ impl Transaction<'_> {
     /// `refused_at` on: what follows may have arguments to hide.
     fn hide_arguments(&self, text: &mut [u8], base: usize, refused_at: Option<usize>) {
         for v in self.hidden_arguments() {
-            let at = v.origin().first().and_then(|o| Some(o.offset.checked_sub(base)?..o.offset - base + o.length));
+            let at = v.origins().first().and_then(|o| Some(o.offset.checked_sub(base)?..o.offset - base + o.length));
             if let Some(value) = at.and_then(|at| text.get_mut(at)) {
                 self.outcome.sanitize.apply(Place::Argument, v.key(), value);
             }
@@ -334,7 +334,6 @@ impl Transaction<'_> {
             return Cow::Borrowed(text);
         }
         let mut parts = Vec::new();
-        let mut values = Vec::new();
         for mark in &sanitize.marks {
             match &mark.extent {
                 Extent::Whole => {
@@ -344,9 +343,7 @@ impl Transaction<'_> {
                         Place::ResponseHeader => &self.vars.response_headers,
                         Place::Cookie => &self.vars.request_cookies,
                     };
-                    values.clear();
-                    variable.resolve(&mut values);
-                    for v in values.iter().filter(|v| v.key().eq_ignore_ascii_case(&mark.name)) {
+                    for v in variable.get_all(&mark.name) {
                         bytes_to_hide(text, v.value(), 0, 0, &mut parts);
                     }
                 }
@@ -381,9 +378,8 @@ impl Transaction<'_> {
         // The fields are the arguments of the body: files are not
         // arguments. The collection has its own order; the origin of a
         // value is where it is in the body.
-        let mut fields = Vec::new();
-        self.vars.args_post.resolve(&mut fields);
-        fields.sort_by_key(|v| v.origin().first().map_or(0, |o| o.offset));
+        let mut fields: Vec<_> = self.vars.args_post.iter().collect();
+        fields.sort_by_key(|v| v.origins().first().map_or(0, |o| o.offset));
         let sanitize = &self.outcome.sanitize;
         let mut form = Vec::new();
         for v in &fields {
@@ -401,11 +397,8 @@ impl Transaction<'_> {
     }
 
     /// The arguments (`ARGS`) whose name is hidden.
-    fn hidden_arguments(&self) -> Vec<VariableValue> {
-        let mut l = Vec::new();
-        self.vars.args.resolve(&mut l);
-        l.retain(|v| self.outcome.sanitize.hides(Place::Argument, v.key()));
-        l
+    fn hidden_arguments(&self) -> impl Iterator<Item = &VariableValue> {
+        self.vars.args.iter().filter(|v| self.outcome.sanitize.hides(Place::Argument, v.key()))
     }
 }
 

@@ -51,14 +51,14 @@ fn bench(c: &mut Criterion) {
         b.iter(|| names.iter().filter(|name| tx.get(black_box(name).as_bytes()).is_some()).count())
     });
     c.bench_function("get_missing", |b| b.iter(|| tx.get(black_box(b"inbound_anomaly_score")).is_some()));
-    c.bench_function("resolve", |b| {
+    c.bench_function("select_one", |b| {
         let (key, mut out) = (Selector::Key("detection_paranoia_level".into()), Vec::new());
         b.iter(|| {
             out.clear();
             tx.select(black_box(&key), &mut out);
         })
     });
-    c.bench_function("resolve_names", |b| {
+    c.bench_function("select_all", |b| {
         let mut out = Vec::new();
         b.iter(|| {
             out.clear();

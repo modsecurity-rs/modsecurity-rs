@@ -19,12 +19,7 @@ fn eval(v: &Variable, t: &Transaction<'_>, rule: Option<&Rule>) -> Vec<(String, 
     v.evaluate(t, rule.unwrap_or(&crate::engine_tests::support::rule()), &mut values);
     values
         .iter()
-        .map(|v| {
-            (
-                String::from_utf8_lossy(v.key_with_collection()).into_owned(),
-                String::from_utf8_lossy(v.value()).into_owned(),
-            )
-        })
+        .map(|v| (String::from_utf8_lossy(v.full_name()).into_owned(), String::from_utf8_lossy(v.value()).into_owned()))
         .collect()
 }
 
@@ -171,7 +166,7 @@ fn rule_variable_walks_the_chain() {
     assert!(eval(&var("RULE", sel_key("id")), &t, None).is_empty());
     let mut values = Vec::new();
     var("RULE", sel_key("id")).evaluate(&t, parent, &mut values);
-    assert_eq!(values[0].origin().len(), 1);
+    assert_eq!(values[0].origins().len(), 1);
 }
 
 #[test]
@@ -190,7 +185,7 @@ fn remote_user() {
     var("REMOTE_USER", sel_none()).evaluate(&t, &crate::engine_tests::support::rule(), &mut values);
     let mut header = Vec::new();
     var("REQUEST_HEADERS", sel_key("Authorization")).evaluate(&t, &crate::engine_tests::support::rule(), &mut header);
-    assert_eq!(values[0].origin(), header[0].origin());
+    assert_eq!(values[0].origins(), header[0].origins());
     assert_eq!(computed::remote_user_name(&t), b"Aladdin");
 
     let mut t = Transaction::new(&ms, &rules, None);

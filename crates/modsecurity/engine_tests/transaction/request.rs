@@ -52,9 +52,8 @@ fn cookies(header: &str) -> Vec<(String, String, usize, usize)> {
     let rules = RulesBuilder::new().build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.add_request_header(b"Cookie", header.as_bytes());
-    let (mut names, mut values) = (Vec::new(), Vec::new());
-    t.vars.request_cookies_names.resolve(&mut names);
-    t.vars.request_cookies.resolve(&mut values);
+    let names: Vec<_> = t.vars.request_cookies_names.iter().collect();
+    let values: Vec<_> = t.vars.request_cookies.iter().collect();
     // The header is the first thing of the request.
     let base = "Cookie: ".len();
     let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
@@ -62,7 +61,7 @@ fn cookies(header: &str) -> Vec<(String, String, usize, usize)> {
         .iter()
         .zip(&values)
         .map(|(n, v)| {
-            let (at_name, at_value) = (n.origin()[0].offset - base, v.origin()[0].offset - base);
+            let (at_name, at_value) = (n.origins()[0].offset - base, v.origins()[0].offset - base);
             assert!(header.as_bytes()[at_name..].starts_with(n.value()), "{header:?}");
             assert!(header.as_bytes()[at_value..].starts_with(v.value()), "{header:?}");
             (text(v.key()), text(v.value()), at_name, at_value)
@@ -109,9 +108,8 @@ fn uri_variables(method: &str, uri: &str) -> Vec<(&'static str, String, usize, u
     ]
     .into_iter()
     .map(|(name, variable)| {
-        let mut values = Vec::new();
-        variable.evaluate_into(&mut values);
-        let origin = values[0].origin().first().copied().unwrap_or_default();
+        let values = [variable.to_value()];
+        let origin = values[0].origins().first().copied().unwrap_or_default();
         (name, String::from_utf8(variable.value().to_vec()).unwrap(), origin.offset, origin.length)
     })
     .collect()
@@ -220,9 +218,8 @@ fn full_request_starts_with_the_request_line() {
 /// The request headers named `name`, as `REQUEST_HEADERS` has them:
 /// (value, where it is in the request).
 fn headers(t: &Transaction<'_>, name: &str) -> Vec<(String, usize)> {
-    let mut found = Vec::new();
-    t.vars.request_headers.resolve_key(name.as_bytes(), &mut found);
-    found.iter().map(|h| (String::from_utf8(h.value().to_vec()).unwrap(), h.origin()[0].offset)).collect()
+    let found: Vec<_> = t.vars.request_headers.get_all(name.as_bytes()).collect();
+    found.iter().map(|h| (String::from_utf8(h.value().to_vec()).unwrap(), h.origins()[0].offset)).collect()
 }
 
 /// The value of a header is without the spaces and tabs around it, and
@@ -255,7 +252,7 @@ fn a_header_value_is_without_the_blanks_around_it() {
     assert_eq!(t.vars.auth_type.value(), b"Basic");
     assert_eq!(crate::variables::computed::remote_user_name(&t), b"Aladdin");
     assert_eq!(t.vars.reqbody_processor.value(), b"URLENCODED");
-    assert_eq!(t.vars.request_cookies.resolve_first(b"b").as_deref(), Some(&b"2"[..]));
+    assert_eq!(t.vars.request_cookies.last(b"b"), Some(&b"2"[..]));
     assert_eq!(t.vars.server_name.value(), b"example.com");
 }
 
@@ -269,7 +266,7 @@ fn the_server_names_the_host_it_serves() {
     let at = t.vars.server_name.offset();
     t.set_server_name(b"Admin.Test:8080");
     assert_eq!((t.vars.server_name.value(), t.vars.server_name.offset()), (&b"admin.test"[..], at));
-    assert_eq!(t.vars.request_headers.resolve_first(b"host").as_deref(), Some(&b"public.test"[..]));
+    assert_eq!(t.vars.request_headers.last(b"host"), Some(&b"public.test"[..]));
 }
 
 /// `SERVER_NAME` is the host as the server reads it: `Admin.Example.COM.`

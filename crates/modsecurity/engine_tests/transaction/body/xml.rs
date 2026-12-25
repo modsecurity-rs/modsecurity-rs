@@ -79,8 +79,7 @@ fn parse_into_args() {
         rules.properties.settings.parse_xml_into_args = mode;
         let rules = rules.build();
         let t = xml(&ms, &rules, body);
-        let mut l = Vec::new();
-        t.vars.args.resolve(&mut l);
+        let l: Vec<_> = t.vars.args.iter().collect();
         let mut a: Vec<(String, String)> = l
             .iter()
             .map(|v| (String::from_utf8_lossy(v.key()).into_owned(), String::from_utf8_lossy(v.value()).into_owned()))

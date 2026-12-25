@@ -50,7 +50,7 @@ impl<'a> ChainRun<'_, 'a> {
             if skips_plain && v.classes().is_plain() {
                 continue;
             }
-            if !self.t.ctl.removes_target(&link.rule, v.key_with_collection(), self.t) {
+            if !self.t.ctl.removes_target(&link.rule, v.full_name(), self.t) {
                 matched |= self.inspect(link, sec_rule, v);
             }
         }
@@ -118,7 +118,7 @@ impl<'a> ChainRun<'_, 'a> {
     /// `path`) to the operator, and on a match runs what runs for each
     /// match of the rule.
     fn test(&mut self, link: &'a Link, sec_rule: &'a SecRule, v: &VariableValue, value: &[u8], path: &str) -> bool {
-        let key = v.key_with_collection();
+        let key = v.full_name();
         crate::ms_dbg!(
             self.t,
             9,
@@ -149,7 +149,7 @@ impl<'a> ChainRun<'_, 'a> {
         let operator = &sec_rule.operator.op;
         let param = sec_rule.operator.message_param(self.t, &link.rule);
         self.rm.matched = Some(Matched { operator, param, value: v.clone() });
-        for &origin in v.origin() {
+        for &origin in v.origins() {
             self.rm.push_origin(origin);
         }
         self.rm.push_reference(path.as_bytes());

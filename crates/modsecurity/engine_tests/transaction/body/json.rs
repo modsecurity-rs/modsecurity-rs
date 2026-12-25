@@ -12,8 +12,7 @@ fn args(body: &[u8], depth: Option<u32>, limit: Option<u32>) -> (Vec<(String, St
     rules.properties.settings.arguments_limit = limit;
     let rules = rules.build();
     let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(BodyProcessor::Json));
-    let mut l = Vec::new();
-    t.vars.args.resolve(&mut l);
+    let l: Vec<_> = t.vars.args.iter().collect();
     let mut v: Vec<(String, String)> = l
         .iter()
         .map(|v| (String::from_utf8_lossy(v.key()).into_owned(), String::from_utf8_lossy(v.value()).into_owned()))
@@ -118,7 +117,7 @@ fn repeated_processing_starts_from_nothing() {
     assert_eq!(error, b"JSON parsing error: parse error: premature EOF");
     t.http.request_body = b"[3]".to_vec();
     t.process_request_body();
-    assert_eq!(t.vars.args.resolve_first(b"json.array_0").unwrap(), b"3");
+    assert_eq!(t.vars.args.last(b"json.array_0").unwrap(), b"3");
     assert_eq!(t.vars.reqbody_error.value(), b"0");
     // Successful processing clears the flags, but retains earlier text.
     assert_eq!(t.vars.reqbody_error_msg.value(), error);
@@ -159,12 +158,11 @@ fn a_value_is_where_it_is_written() {
     let body = br#"{"a":"x\"y","b":[null,-1.5]}"#;
     let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(BodyProcessor::Json));
     let Some(ParsedBody::Located { base, unread_from: None }) = t.body.parsed else { panic!("{:?}", t.body.parsed) };
-    let mut l = Vec::new();
-    t.vars.args.resolve(&mut l);
+    let l: Vec<_> = t.vars.args.iter().collect();
     let written: Vec<_> = l
         .iter()
         .map(|v| {
-            let o = v.origin()[0];
+            let o = v.origins()[0];
             String::from_utf8_lossy(&body[o.offset - base..][..o.length]).into_owned()
         })
         .collect();

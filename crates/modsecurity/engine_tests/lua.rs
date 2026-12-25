@@ -23,7 +23,7 @@ fn finalizers_can_reenter_transaction_callbacks() {
     let mut t = Transaction::new(&ms, &rules, None);
     for i in 0..200 {
         t.tx.set(format!("entry-{i}").as_bytes(), b"value");
-        t.vars.args.set(format!("arg-{i}").as_bytes(), b"value", 0);
+        t.vars.args.add(format!("arg-{i}").as_bytes(), b"value", 0);
     }
     let path = temp_script(
         "reentrant-finalizers.lua",
@@ -376,8 +376,8 @@ fn none_resets_and_getvars_transforms() {
     let rules = rules.build();
     let mut t = Transaction::new(&ms, &rules, None);
     t.tx.set(b"v", b" aB ");
-    t.vars.args.set(b"one", b" aB ", 0);
-    t.vars.args.set(b"two", b"Cd", 0);
+    t.vars.args.add(b"one", b" aB ", 0);
+    t.vars.args.add(b"two", b"Cd", 0);
     let path = temp_script(
         "none-and-getvars.lua",
         r#"

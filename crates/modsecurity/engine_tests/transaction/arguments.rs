@@ -21,7 +21,7 @@ fn request_line_variables_and_a_second_uri() {
     assert_eq!((t.vars.query_string.value(), t.vars.query_string.offset()), (&b"a=1&b=%32"[..], 36));
     assert_eq!(t.vars.request_basename.value(), b"file.php");
     assert_eq!(t.vars.request_uri.value(), b"/dir/file.php?a=1&b=2");
-    assert_eq!(t.vars.args_get.resolve_first(b"b").unwrap(), b"2");
+    assert_eq!(t.vars.args_get.last(b"b").unwrap(), b"2");
     assert_eq!(t.vars.args_get.len(), 2);
 
     t.process_uri(b"/other", b"GET", b"1.1");

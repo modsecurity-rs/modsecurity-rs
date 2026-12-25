@@ -78,10 +78,10 @@ impl Transaction<'_> {
         }
         let at = VariableOrigin { offset: value_at.start, length: value_at.len() };
         let key_at = VariableOrigin { offset: key_at.start, length: key_at.len() };
-        self.vars.args.set_at(key, value, at, key_at);
+        self.vars.args.add_at(key, value, at, key_at);
         match origin {
-            ArgumentOrigin::Get => self.vars.args_get.set_at(key, value, at, key_at),
-            ArgumentOrigin::Post | ArgumentOrigin::Multipart => self.vars.args_post.set_at(key, value, at, key_at),
+            ArgumentOrigin::Get => self.vars.args_get.add_at(key, value, at, key_at),
+            ArgumentOrigin::Post | ArgumentOrigin::Multipart => self.vars.args_post.add_at(key, value, at, key_at),
             ArgumentOrigin::Json | ArgumentOrigin::Xml => {}
         }
         self.http.args_combined_size += key.len() + value.len();
@@ -154,17 +154,16 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         t.vars.offset = 77;
         t.extract_arguments(ArgumentOrigin::Post, b"a%00=%ff+;bare;bad=%Q0;", 10);
-        assert_eq!(t.vars.args_post.resolve_first(b"a\0").unwrap(), b"\xff ");
-        assert_eq!(t.vars.args_post.resolve_first(b"bare").unwrap(), b"");
+        assert_eq!(t.vars.args_post.last(b"a\0").unwrap(), b"\xff ");
+        assert_eq!(t.vars.args_post.last(b"bare").unwrap(), b"");
         assert_eq!(t.vars.args_post.len(), 2);
         assert!(t.vars.args_get.is_empty());
         assert_eq!(t.vars.url_encoded_error.value(), b"1");
         assert_eq!(t.vars.url_encoded_error.offset(), 77);
         assert_eq!(t.vars.args_combined_size.value(), b"8");
-        let mut values = Vec::new();
-        t.vars.args_combined_size.evaluate_into(&mut values);
+        let values = [t.vars.args_combined_size.to_value()];
         assert_eq!(
-            values[0].origin(),
+            values[0].origins(),
             &[
                 // The name and the value as written: `a%00`, then `%ff+`.
                 VariableOrigin { offset: 10, length: 4 },
@@ -189,12 +188,11 @@ mod tests {
         let mut t = Transaction::new(&ms, &rules, None);
         let form = b"pass%77ord=s%65cret&b=%2B";
         assert_eq!(t.extract_arguments(ArgumentOrigin::Post, form, 100), None);
-        let mut values = Vec::new();
-        t.vars.args_post.resolve(&mut values);
+        let values: Vec<_> = t.vars.args_post.iter().collect();
         let written: Vec<_> = values
             .iter()
             .map(|v| {
-                let o = v.origin()[0];
+                let o = v.origins()[0];
                 (v.value().to_vec(), form[o.offset - 100..][..o.length].to_vec())
             })
             .collect();
@@ -231,7 +229,7 @@ mod tests {
         let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.add_argument(ArgumentOrigin::Json, b"a", b"1", 0);
-        assert_eq!(t.vars.args.resolve_first(b"a").unwrap(), b"1");
+        assert_eq!(t.vars.args.last(b"a").unwrap(), b"1");
         assert!(t.vars.args_get.is_empty() && t.vars.args_post.is_empty());
     }
 }

@@ -15,15 +15,14 @@ fn cookies_as_the_engine_reads_them() {
                 for header in [format!("{x};{y};{z}"), format!("{x};{y}"), format!("{x}; {y};"), x.to_string()] {
                     let mut t = Transaction::new(&ms, &rules, None);
                     t.add_request_header(b"Cookie", header.as_bytes());
-                    let mut l = Vec::new();
-                    t.vars.request_cookies.resolve(&mut l);
+                    let l: Vec<_> = t.vars.request_cookies.iter().collect();
                     let mut engine: Vec<(Vec<u8>, Vec<u8>)> =
                         l.iter().map(|v| (v.key().to_vec(), v.value().to_vec())).collect();
                     // The audit log has the header as `REQUEST_HEADERS`
                     // has it: without the blanks around its value.
-                    let h = t.vars.request_headers.resolve_first(b"Cookie").unwrap();
+                    let h = t.vars.request_headers.last(b"Cookie").unwrap();
                     let mut found: Vec<(Vec<u8>, Vec<u8>)> =
-                        cookies(&h).map(|(n, v)| (h[n].to_vec(), h[v].to_vec())).collect();
+                        cookies(h).map(|(n, v)| (h[n].to_vec(), h[v].to_vec())).collect();
                     engine.sort();
                     found.sort();
                     assert_eq!(found, engine, "{header:?}");

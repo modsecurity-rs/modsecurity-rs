@@ -66,7 +66,7 @@ pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize
     let b_encrypted = t.rules.properties.audit_log.encrypted_parts().contains(Parts::B);
     // A request header, or `-`.
     let header = |name: &[u8]| {
-        let value = t.vars.request_headers.resolve_first(name);
+        let value = t.vars.request_headers.last(name);
         let logged = value.as_ref().map(|value| t.logged_request_header(name, value));
         dash_if_empty(logged.as_deref().unwrap_or_default()).to_vec()
     };
@@ -139,9 +139,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         section(&mut a, "B");
         let method = dash_if_empty(t.vars.request_method.value());
         line(&mut a, &[method, b" ", &t.logged_uri(), b" HTTP/", t.http.http_version.as_bytes()]);
-        let mut l = Vec::new();
-        t.vars.request_headers.resolve(&mut l);
-        for h in &l {
+        for h in t.vars.request_headers.iter() {
             line(&mut a, &[h.key(), b": ", &t.logged_request_header(h.key(), h.value())]);
         }
         line(&mut a, &[]);
@@ -171,9 +169,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
     if parts.contains(Parts::F) {
         section(&mut a, "F");
         line(&mut a, &[format!("HTTP/{} {}", t.http.http_version, t.http.http_code_returned).as_bytes()]);
-        let mut l = Vec::new();
-        t.vars.response_headers.resolve(&mut l);
-        for h in &l {
+        for h in t.vars.response_headers.iter() {
             line(&mut a, &[h.key(), b": ", &t.logged_response_header(h.key(), h.value())]);
         }
     }
@@ -339,13 +335,11 @@ fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Optio
         g.add("body", to_hex_if_needed(&t.logged_compact_request_body(), false).as_bytes());
     }
     if shown(Parts::B) {
-        let mut l = Vec::new();
-        t.vars.request_headers.resolve(&mut l);
         let logged = |h: &VariableValue| {
             let value = t.logged_request_header(h.key(), h.value());
             (to_hex_if_needed(h.key(), false).into_bytes(), to_hex_if_needed(&value, false).into_bytes())
         };
-        json_headers(&mut g, l.iter().map(logged).collect());
+        json_headers(&mut g, t.vars.request_headers.iter().map(logged).collect());
     }
     g.map_close();
 
@@ -357,10 +351,8 @@ fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Optio
     }
     g.add_num("http_code", t.http.http_code_returned.into());
     if shown(Parts::F) {
-        let mut l = Vec::new();
-        t.vars.response_headers.resolve(&mut l);
         let logged = |h: &VariableValue| (h.key().to_vec(), t.logged_response_header(h.key(), h.value()).into_owned());
-        json_headers(&mut g, l.iter().map(logged).collect());
+        json_headers(&mut g, t.vars.response_headers.iter().map(logged).collect());
     }
     g.map_close();
 

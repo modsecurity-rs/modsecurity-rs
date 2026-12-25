@@ -44,7 +44,7 @@ fn the_word_boundary_in_a_boundary_is_not_a_second_parameter() {
         let header = String::from_utf8_lossy(header);
         assert_eq!(String::from_utf8_lossy(t.vars.reqbody_error_msg.value()), "", "{header}");
         assert_eq!(t.vars.reqbody_error.value(), b"0", "{header}");
-        assert_eq!(t.vars.args_post.resolve_first(b"name").unwrap(), b"Brian Rectanus", "{header}");
+        assert_eq!(t.vars.args_post.last(b"name").unwrap(), b"Brian Rectanus", "{header}");
     }
 }
 
@@ -103,8 +103,7 @@ fn a_refused_part_header_is_read_once() {
         assert_eq!(t.vars.reqbody_error.value(), b"1", "{header}");
         let refusals = log(&rules).iter().filter(|m| m.contains("Invalid Content-Disposition header")).count();
         assert_eq!(refusals, 1, "{header}");
-        let mut names = Vec::new();
-        t.vars.multipart_name.resolve(&mut names);
+        let names: Vec<_> = t.vars.multipart_name.iter().collect();
         names.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect::<Vec<_>>()
     };
     assert_eq!(names("form-data; name=\"a\"; x", 50_000), ["a"]);
@@ -152,7 +151,7 @@ fn outcome(body: &str) -> (String, String, String, Option<String>) {
         text(t.vars.reqbody_error.value()),
         text(t.vars.multipart_strict_error.value()),
         text(t.vars.multipart_data_after.value()),
-        t.vars.args.resolve_first(b"a").map(|value| text(&value)),
+        t.vars.args.last(b"a").map(text),
     )
 }
 
@@ -232,17 +231,15 @@ y\r\n\
     let rules = rules.build();
     let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
     assert_eq!(t.vars.reqbody_error.value(), b"0", "{:?}", log(&rules));
-    let mut files = Vec::new();
-    t.vars.files.resolve(&mut files);
+    let files: Vec<_> = t.vars.files.iter().collect();
     assert!(files.iter().any(|file| file.key() == b"a" && file.value() == b"na me.txt"));
-    assert_eq!(t.vars.multipart_file_name_charset.resolve_first(b"a").unwrap(), b"utf-8");
-    assert_eq!(t.vars.multipart_file_name_language.resolve_first(b"a").unwrap(), b"en");
+    assert_eq!(t.vars.multipart_file_name_charset.last(b"a").unwrap(), b"utf-8");
+    assert_eq!(t.vars.multipart_file_name_language.last(b"a").unwrap(), b"en");
     assert_eq!(t.vars.multipart_invalid_quoting.value(), b"1");
     assert_eq!(t.vars.multipart_header_folding.value(), b"1");
-    assert_eq!(t.vars.args.resolve_first(b"b\"c").unwrap(), b"y");
+    assert_eq!(t.vars.args.last(b"b\"c").unwrap(), b"y");
     // the part headers, recorded per part name
-    let mut l = Vec::new();
-    t.vars.multipart_part_headers.resolve(&mut l);
+    let l: Vec<_> = t.vars.multipart_part_headers.iter().collect();
     let headers: Vec<_> = l.iter().map(|v| String::from_utf8_lossy(v.value()).into_owned()).collect();
     assert!(headers.contains(&"Content-Disposition: form-data; name=\"b\\\"c\"".to_string()), "{:?}", headers);
 }
@@ -285,7 +282,7 @@ fn with_arguments_limit(
 
 /// The names of the entries of `ARGS_POST`.
 fn args_post(t: &Transaction<'_>) -> Vec<String> {
-    t.vars.args_post.iter().map(|(key, _)| String::from_utf8_lossy(key).into_owned()).collect()
+    t.vars.args_post.iter().map(|v| String::from_utf8_lossy(v.key()).into_owned()).collect()
 }
 
 /// The form fields of a multipart body are arguments like those of
@@ -407,8 +404,8 @@ v\r\n\
     let t = run(&ms, &rules, &[(b"Content-Type", &ct)], body, None);
     let l = log(&rules);
     assert!(l.iter().any(|m| m == "Multipart: Duplicate part header: CONTENT-DISPOSITION."), "{l:?}");
-    assert_eq!(t.vars.args.resolve_first(b"a"), None);
-    assert_eq!(t.vars.args.resolve_first(b"b"), None);
+    assert_eq!(t.vars.args.last(b"a"), None);
+    assert_eq!(t.vars.args.last(b"b"), None);
     assert_eq!(t.vars.reqbody_error.value(), b"1");
     assert_eq!(
         t.vars.reqbody_error_msg.value(),
@@ -430,7 +427,7 @@ fn lf_line_endings_and_unmatched_boundary() {
     assert_eq!(t.vars.multipart_lf_line.value(), b"1");
     assert_eq!(t.vars.multipart_crlf_lf_lines.value(), b"0");
     assert_eq!(t.vars.multipart_unmatched_boundary.value(), b"2");
-    assert_eq!(t.vars.args.resolve_first(b"a").unwrap(), b"b --0000x");
+    assert_eq!(t.vars.args.last(b"a").unwrap(), b"b --0000x");
 }
 
 #[test]
@@ -447,11 +444,11 @@ fn upload_files_are_saved_and_deleted() {
     let name;
     {
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
-        name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"image").unwrap().to_vec()).unwrap();
+        name = String::from_utf8(t.vars.files_tmp_names.last(b"image").unwrap().to_vec()).unwrap();
         assert!(name.starts_with(rules.properties.settings.upload_directory.as_deref().unwrap()), "{}", name);
         assert!(name.contains("-file-"));
         assert_eq!(std::fs::read(&name).unwrap(), b"BINARYDATA");
-        assert_eq!(t.vars.files_tmp_content.resolve_first(b"image").unwrap(), b"BINARYDATA");
+        assert_eq!(t.vars.files_tmp_content.last(b"image").unwrap(), b"BINARYDATA");
         assert_eq!(t.vars.files_combined_size.value(), b"10");
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&name).unwrap().permissions().mode() & 0o777, 0o600);
@@ -469,7 +466,7 @@ fn upload_files_are_saved_and_deleted() {
     let name;
     {
         let t = run(&ms, &rules, &[(b"Content-Type", &ct)], NORMAL, None);
-        name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"image").unwrap().to_vec()).unwrap();
+        name = String::from_utf8(t.vars.files_tmp_names.last(b"image").unwrap().to_vec()).unwrap();
     }
     assert!(std::path::Path::new(&name).exists());
     std::fs::remove_dir_all(&dir).unwrap();
@@ -505,9 +502,9 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
     // Not set, where `0` would be expected: the regression suite of
     // the original ModSecurity reads it so.
     assert_eq!(t.vars.multipart_file_limit_exceeded.value(), b"");
-    let name = String::from_utf8(t.vars.files_tmp_names.resolve_first(b"f1").unwrap().to_vec()).unwrap();
+    let name = String::from_utf8(t.vars.files_tmp_names.last(b"f1").unwrap().to_vec()).unwrap();
     assert_eq!(std::fs::read(&name).unwrap(), b"one\r\nand more");
-    assert_eq!(t.vars.files_tmp_content.resolve_first(b"f1").unwrap(), b"one\r\nand more");
+    assert_eq!(t.vars.files_tmp_content.last(b"f1").unwrap(), b"one\r\nand more");
     drop(t);
 
     // One more: it is counted, not written, and it is an error.
@@ -516,10 +513,10 @@ Content-Disposition: form-data; name=\"f2\"; filename=\"2.txt\"\r\n\r\ntwo!\r\na
         t.vars.reqbody_error_msg.value(),
         b"Multipart parsing error: Multipart: Upload file limit exceeded 1. Use SecUploadFileLimit to change the limit."
     );
-    assert_eq!(t.vars.files_sizes.resolve_first(b"f1").unwrap(), b"13");
-    assert_eq!(t.vars.files_sizes.resolve_first(b"f2").unwrap(), b"11");
+    assert_eq!(t.vars.files_sizes.last(b"f1").unwrap(), b"13");
+    assert_eq!(t.vars.files_sizes.last(b"f2").unwrap(), b"11");
     assert_eq!(t.vars.files_tmp_names.len(), 1);
-    assert_eq!(t.vars.files_tmp_content.resolve_first(b"f1").unwrap(), b"one\r\nand more");
+    assert_eq!(t.vars.files_tmp_content.last(b"f1").unwrap(), b"one\r\nand more");
     assert_eq!(t.vars.multipart_strict_error.value(), b"1");
     // (It was never set: a rule on it could not match.)
     assert_eq!(t.vars.multipart_file_limit_exceeded.value(), b"1");

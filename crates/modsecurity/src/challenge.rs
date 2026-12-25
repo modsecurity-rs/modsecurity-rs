@@ -332,7 +332,7 @@ pub(crate) fn leading_zero_bits(hash: &[u8]) -> u32 {
 /// The client of `t`: `REMOTE_ADDR` and the `User-Agent` header (the last
 /// one of a request with several).
 fn client_of<'t>(t: &'t Transaction<'_>) -> Client<'t> {
-    let user_agent = t.vars.request_headers.resolve_first(b"user-agent").unwrap_or_default();
+    let user_agent = t.vars.request_headers.last(b"user-agent").unwrap_or_default().to_vec();
     Client { address: &t.http.client_ip_address, user_agent }
 }
 
@@ -445,10 +445,8 @@ fn passed(t: &mut Transaction<'_>) -> Option<Level> {
     if let Some(passed) = t.challenge.passed {
         return passed;
     }
-    let mut cookies = Vec::new();
-    t.vars.request_cookies.resolve_key(PASS_COOKIE, &mut cookies);
+    let cookies = t.vars.request_cookies.get_all(PASS_COOKIE);
     let passed = cookies
-        .iter()
         .filter_map(|cookie| match verify_for(t, cookie.value()) {
             Ok(level) => Some(level),
             Err(rejected) => {
@@ -468,14 +466,9 @@ fn is_page_load(t: &Transaction<'_>) -> bool {
     if !matches!(t.vars.request_method.value(), b"GET" | b"HEAD") {
         return false;
     }
-    let mut values = Vec::new();
-    t.vars.request_headers.resolve_key(b"sec-fetch-mode", &mut values);
-    if values.iter().any(|v| v.value() == b"navigate") {
-        return true;
-    }
-    values.clear();
-    t.vars.request_headers.resolve_key(b"accept", &mut values);
-    values.iter().any(|v| v.value().windows(b"text/html".len()).any(|w| w == b"text/html"))
+    let headers = &t.vars.request_headers;
+    headers.get_all(b"sec-fetch-mode").any(|mode| mode.value() == b"navigate")
+        || headers.get_all(b"accept").any(|v| v.value().windows(b"text/html".len()).any(|w| w == b"text/html"))
 }
 
 /// The challenge of a transaction: what the connector offers, and what

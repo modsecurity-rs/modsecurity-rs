@@ -949,7 +949,7 @@ code keeps it.
   the same, the debug log has the same lines in another order, and the
   native and JSON audit logs differ in the place of one request header
   in 7 and 5 entries. Regression tests:
-  `multi::tests::resolutions_append_in_the_order_of_the_request` (modsecurity-variables),
+  `multi::tests::the_order_of_the_values` (modsecurity-variables),
   `engine_tests::audit_log::entries::repeated_headers_are_one_key_of_the_json_entry`.
 - **`setvar:tx.KEY=+N` (and `-N`) reads the key it writes.** *C++:* the
   key written was expanded with the rule (`%{rule.id}` and the other

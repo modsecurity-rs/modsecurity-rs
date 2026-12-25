@@ -174,9 +174,9 @@ impl<'r> RuleMessage<'r> {
     /// The match message: `Matched "Operator ..." against variable ...`;
     /// empty when the operator did not match.
     pub fn match_message(&self) -> Vec<u8> {
-        self.matched.as_ref().map_or_else(Vec::new, |m| {
-            m.operator.resolve_match_message(&m.param, m.value.key_with_collection(), m.value.value())
-        })
+        self.matched
+            .as_ref()
+            .map_or_else(Vec::new, |m| m.operator.resolve_match_message(&m.param, m.value.full_name(), m.value.value()))
     }
 
     /// The request data of the message as a log shows it: with the values
@@ -197,7 +197,7 @@ impl<'r> RuleMessage<'r> {
         // would hide letters of the message's own words.
         let matched = self.matched.as_ref().map_or_else(Vec::new, |m| {
             let param = t.logged_text(&m.param);
-            let key = t.logged_text(m.value.key_with_collection());
+            let key = t.logged_text(m.value.full_name());
             let value = t.logged_text(m.value.value());
             m.operator.resolve_match_message(&param, &key, &value)
         });
@@ -330,7 +330,7 @@ impl<'r> RuleMessage<'r> {
     /// The variable that matched, with its collection
     /// (`ARGS:name`), and its value before the transformations.
     pub fn variable(&self) -> Option<(&[u8], &[u8])> {
-        self.matched.as_ref().map(|m| (m.value.key_with_collection(), m.value.value()))
+        self.matched.as_ref().map(|m| (m.value.full_name(), m.value.value()))
     }
 
     /// Where the match is in the request, as the logs write it

@@ -23,8 +23,8 @@ impl Transaction<'_> {
     /// `RESPONSE_CONTENT_TYPE`).
     pub fn add_response_header(&mut self, key: &[u8], value: &[u8]) {
         let off = self.vars.offset;
-        self.vars.response_headers_names.set(key, key, off);
-        self.vars.response_headers.set(key, value, off);
+        self.vars.response_headers_names.add(key, key, off);
+        self.vars.response_headers.add(key, value, off);
         if key.eq_ignore_ascii_case(b"content-type") {
             // The media type, without its parameters (`; charset=...`) and
             // the white space around it (`text/html ; charset=...`).

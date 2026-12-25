@@ -269,6 +269,14 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   place of `Selector::new` from the parser's selector).
   `TransactionVariables` is `modsecurity::transaction`'s; `Matches` and
   the table of the variables are internal to the engine.
+- 2026-12-26: `modsecurity-variables`: names that say what is done.
+  `MultiVariable` has `add` and `add_at` (were `set`, `set_at`,
+  `set_with_len`), and `iter`, `get_all` and `last`, which lend the values
+  (were `iter` with the keys, `resolve`, `resolve_key`, `resolve_first`),
+  as have its `Names`. `SingleVariable` has `to_value` and
+  `set_at(value, origin)` (were `evaluate_into`, `set_with_len`;
+  `resolve_first` is gone). `VariableValue` has `full_name` and `origins`
+  (were `key_with_collection`, `origin`; `reserve_origin` is gone).
 - 2026-12-24: `modsecurity-seclang`: a setting directive is a
   `Setting` (one variant per directive, `Setting::name` for its keyword):
   `Directive::Setting { setting, value }`, and `SETTINGS` pairs each with

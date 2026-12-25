@@ -76,9 +76,8 @@ impl<'a> Transaction<'a> {
     /// The request headers, in the order of the request, as the
     /// validator takes them.
     fn openapi_headers(&self) -> Vec<(String, String)> {
-        let mut values = Vec::new();
-        self.vars.request_headers.resolve(&mut values);
-        values.iter().map(|v| (lossy(v.key()).into_owned(), lossy(v.value()).into_owned())).collect()
+        let headers = self.vars.request_headers.iter();
+        headers.map(|v| (lossy(v.key()).into_owned(), lossy(v.value()).into_owned())).collect()
     }
 
     /// Before the rules of phase 1: finds the operation and validates
@@ -132,8 +131,8 @@ impl<'a> Transaction<'a> {
     }
 
     fn openapi_body_violations(&self, operation: &MatchedOperation<'_>) -> Vec<Violation> {
-        let content_type = self.vars.request_headers.resolve_first(b"content-type");
-        let content_type = content_type.as_deref().map(lossy);
+        let content_type = self.vars.request_headers.last(b"content-type");
+        let content_type = content_type.map(lossy);
         let body = &self.http.request_body;
         operation.validate_body(content_type.as_deref(), (!body.is_empty()).then_some(body.as_slice()))
     }
@@ -148,7 +147,7 @@ impl<'a> Transaction<'a> {
                 None => v.class.as_str().to_string(),
             };
             crate::ms_dbg!(self, 4, "OpenAPI: {key}: {value}: {}", v.message);
-            self.vars.openapi_violations.set(key.as_bytes(), value.as_bytes(), 0);
+            self.vars.openapi_violations.add(key.as_bytes(), value.as_bytes(), 0);
         }
         let mut messages = self.vars.openapi_error_msg.value().to_vec();
         for v in violations {

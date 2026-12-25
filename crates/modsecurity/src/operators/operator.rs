@@ -310,7 +310,7 @@ impl Context for MatchContext<'_, '_, '_> {
     }
 
     fn set_geo(&mut self, name: &[u8], value: &[u8]) {
-        self.t.vars.geo.set(name, value, 0);
+        self.t.vars.geo.add(name, value, 0);
     }
 
     /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own).

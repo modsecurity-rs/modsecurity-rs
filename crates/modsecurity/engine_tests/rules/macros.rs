@@ -36,8 +36,8 @@ fn interpolation_keeps_first_value_missing_values_and_literal_order() {
     let rules = RulesBuilder::new();
     let rules = rules.build();
     let mut transaction = Transaction::new(&ms, &rules, None);
-    transaction.vars.args.set(b"key", b"first", 0);
-    transaction.vars.args.set(b"key", b"second", 0);
+    transaction.vars.args.add(b"key", b"first", 0);
+    transaction.vars.args.add(b"key", b"second", 0);
 
     let mut string = RunTimeString::from_text("[");
     string.append_var(variable("ARGS", "key"));

@@ -111,7 +111,7 @@ impl Matches {
     fn all(&self, variable: VariableName, pick: Pick) -> MultiVariable {
         let mut multi = MultiVariable::new(variable.name());
         for (name, value, offset) in self.iter() {
-            multi.set(name, pick(name, value), offset);
+            multi.add(name, pick(name, value), offset);
         }
         multi
     }
@@ -122,16 +122,8 @@ mod tests {
     use super::*;
     use crate::variables::{VariableOrigin, VariableValue};
 
-    fn single(v: &SingleVariable) -> VariableValue {
-        let mut values = Vec::new();
-        v.evaluate_into(&mut values);
-        values.remove(0)
-    }
-
     fn multi(v: &MultiVariable) -> Vec<VariableValue> {
-        let mut values = Vec::new();
-        v.resolve(&mut values);
-        values
+        v.iter().cloned().collect()
     }
 
     /// The four variables are what was recorded, with where the value is
@@ -140,25 +132,25 @@ mod tests {
     #[test]
     fn variables_follow_the_matches() {
         let mut matches = Matches::default();
-        assert_eq!((single(matches.var()).value(), single(matches.var()).origin().len()), (&b""[..], 0));
+        assert_eq!((matches.var().value(), matches.var().to_value().origins().len()), (&b""[..], 0));
         assert!(multi(matches.vars()).is_empty());
 
         matches.record(b"ARGS:a", b"one", 5);
-        assert_eq!(single(matches.var()).value(), b"one");
+        assert_eq!(matches.var().value(), b"one");
         matches.record(b"ARGS:b", b"", 9);
         matches.record(b"REQUEST_URI", b"/three", 0);
 
-        let var = single(matches.var());
-        assert_eq!((var.key_with_collection(), var.value()), (&b"MATCHED_VAR"[..], &b"/three"[..]));
-        assert_eq!(var.origin(), &[VariableOrigin { offset: 0, length: 6 }]);
-        let name = single(matches.var_name());
-        assert_eq!((name.key_with_collection(), name.value()), (&b"MATCHED_VAR_NAME"[..], &b"REQUEST_URI"[..]));
-        assert_eq!(name.origin(), &[VariableOrigin { offset: 0, length: 11 }]);
+        let var = matches.var().to_value();
+        assert_eq!((var.full_name(), var.value()), (&b"MATCHED_VAR"[..], &b"/three"[..]));
+        assert_eq!(var.origins(), &[VariableOrigin { offset: 0, length: 6 }]);
+        let name = matches.var_name().to_value();
+        assert_eq!((name.full_name(), name.value()), (&b"MATCHED_VAR_NAME"[..], &b"REQUEST_URI"[..]));
+        assert_eq!(name.origins(), &[VariableOrigin { offset: 0, length: 11 }]);
 
         let vars = multi(matches.vars());
         let seen = |values: &[VariableValue]| -> Vec<(String, String)> {
             let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-            values.iter().map(|v| (text(v.key_with_collection()), text(v.value()))).collect()
+            values.iter().map(|v| (text(v.full_name()), text(v.value()))).collect()
         };
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(
@@ -169,7 +161,7 @@ mod tests {
                 pair("MATCHED_VARS:REQUEST_URI", "/three")
             ]
         );
-        assert_eq!(vars[0].origin(), &[VariableOrigin { offset: 5, length: 3 }]);
+        assert_eq!(vars[0].origins(), &[VariableOrigin { offset: 5, length: 3 }]);
         let names = multi(matches.vars_names());
         assert_eq!(
             seen(&names),
@@ -179,10 +171,10 @@ mod tests {
                 pair("MATCHED_VARS_NAMES:REQUEST_URI", "REQUEST_URI")
             ]
         );
-        assert_eq!(names[1].origin(), &[VariableOrigin { offset: 9, length: 6 }]);
+        assert_eq!(names[1].origins(), &[VariableOrigin { offset: 9, length: 6 }]);
 
         matches.clear();
-        assert_eq!(single(matches.var_name()).value(), b"");
+        assert_eq!(matches.var_name().value(), b"");
         assert!(multi(matches.vars_names()).is_empty());
         assert_eq!(matches.iter().count(), 0);
     }

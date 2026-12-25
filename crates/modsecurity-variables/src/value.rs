@@ -1,43 +1,40 @@
-//! What a variable resolves to: [`VariableValue`], and where in the
-//! request it was found, [`VariableOrigin`].
+//! A value of a variable, [`VariableValue`], and where in the input it was
+//! found, [`VariableOrigin`].
 //!
-//! Keys and values are byte strings: they come straight from the HTTP
-//! request.
+//! Names and values are bytes: they are the input's, which need not be text.
 
 use std::sync::{Arc, OnceLock};
 
 use modsecurity_codec::classes::Classes;
 
-/// Where a value was found in the original request; the logs write it
-/// `v<offset>,<length>`.
+/// Where in the input a value was found.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VariableOrigin {
     pub offset: usize,
     pub length: usize,
 }
 
-/// Where a value came from. Almost every value has one origin, which is
-/// kept inline.
-pub type Origins = smallvec::SmallVec<[VariableOrigin; 1]>;
+/// Almost every value has one origin, which is kept inline.
+type Origins = smallvec::SmallVec<[VariableOrigin; 1]>;
 
-/// A resolved variable: collection name, key and value, plus where the value
-/// came from. Resolution produces owned values in a `Vec`.
+/// A value of a variable: its name (`collection:key`, or a key alone), its
+/// bytes, and where they were found.
 ///
-/// Resolving a variable (once per rule that reads it) copies its values, so the data is shared behind a reference count and a
-/// copy only bumps it; the rare modifications (`set_value`, `add_origin`)
-/// copy on write.
+/// Many readers copy a value and few change one, so the copies share it: a
+/// copy is a reference count, and a change (`set_value`, `add_origin`) copies
+/// the data when it is shared.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariableValue(Arc<Data>);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Data {
-    /// `collection:key` (or just `key`), then the value.
+    /// The full name, then the value.
     bytes: Vec<u8>,
-    /// Length of the `collection:key` / `key` part of `bytes`.
-    kwc_len: usize,
-    /// Length of the collection name (`None`: no collection).
+    /// The length of the full name.
+    full_name_len: usize,
+    /// The length of the name of the collection, if it has one.
     collection_len: Option<usize>,
-    origin: Origins,
+    origins: Origins,
     /// See [`VariableValue::classes`].
     classes: KeptClasses,
 }
@@ -56,70 +53,70 @@ impl PartialEq for KeptClasses {
 impl Eq for KeptClasses {}
 
 impl VariableValue {
-    /// A value with a key but no collection name.
+    /// A value whose name is `key` alone.
     pub fn new(key: &[u8], value: &[u8]) -> Self {
-        VariableValue(Arc::new(Data { bytes: [key, value].concat(), kwc_len: key.len(), ..Data::default() }))
+        VariableValue(Arc::new(Data { bytes: [key, value].concat(), full_name_len: key.len(), ..Data::default() }))
     }
 
-    /// A value of `collection`: its full name is `collection:key`.
+    /// A value named `collection:key`.
     pub fn with_collection(collection: &[u8], key: &[u8], value: &[u8]) -> Self {
         VariableValue(Arc::new(Data {
             bytes: [collection, b":", key, value].concat(),
-            kwc_len: collection.len() + 1 + key.len(),
+            full_name_len: collection.len() + 1 + key.len(),
             collection_len: Some(collection.len()),
             ..Data::default()
         }))
     }
 
+    /// The name without the collection.
     pub fn key(&self) -> &[u8] {
-        let kwc = self.key_with_collection();
+        let full_name = self.full_name();
         match self.0.collection_len {
-            Some(n) => &kwc[n + 1..],
-            None => kwc,
+            Some(n) => &full_name[n + 1..],
+            None => full_name,
         }
     }
 
-    pub fn key_with_collection(&self) -> &[u8] {
-        &self.0.bytes[..self.0.kwc_len]
+    /// The name: `collection:key`, or the key alone.
+    pub fn full_name(&self) -> &[u8] {
+        &self.0.bytes[..self.0.full_name_len]
     }
 
+    /// The name of the collection; empty without one.
     pub fn collection(&self) -> &[u8] {
         &self.0.bytes[..self.0.collection_len.unwrap_or(0)]
     }
 
     pub fn value(&self) -> &[u8] {
-        &self.0.bytes[self.0.kwc_len..]
+        &self.0.bytes[self.0.full_name_len..]
     }
 
     pub fn set_value(&mut self, value: &[u8]) {
         let data = Arc::make_mut(&mut self.0);
-        data.bytes.truncate(data.kwc_len);
+        data.bytes.truncate(data.full_name_len);
         data.bytes.extend_from_slice(value);
         data.classes = KeptClasses::default();
     }
 
     /// The kinds of bytes of the value, read the first time they are asked
-    /// for and kept with the value, for all its copies: hundreds of rules
-    /// ask for those of a value of the request.
+    /// for and kept with the value, for all its copies.
     pub fn classes(&self) -> Classes {
         *self.0.classes.0.get_or_init(|| Classes::of(self.value()))
     }
 
     pub fn add_origin(&mut self, origin: VariableOrigin) {
-        Arc::make_mut(&mut self.0).origin.push(origin);
+        Arc::make_mut(&mut self.0).origins.push(origin);
     }
 
-    /// Removes the origins (for a value that is replaced).
+    /// Forgets where the value was found (for one that is replaced).
     pub fn clear_origins(&mut self) {
-        Arc::make_mut(&mut self.0).origin.clear();
+        Arc::make_mut(&mut self.0).origins.clear();
     }
 
-    pub fn origin(&self) -> &[VariableOrigin] {
-        &self.0.origin
-    }
-
-    pub fn reserve_origin(&mut self, additional: usize) {
-        Arc::make_mut(&mut self.0).origin.reserve(additional);
+    /// Where the value was found: in many places for one computed from them,
+    /// in none for one that is not from the input.
+    pub fn origins(&self) -> &[VariableOrigin] {
+        &self.0.origins
     }
 }
 
@@ -130,17 +127,17 @@ mod tests {
     #[test]
     fn accessors_and_copy_on_write() {
         let v = VariableValue::with_collection(b"ARGS", b"a:b", b"1");
-        assert_eq!((v.collection(), v.key(), v.key_with_collection()), (&b"ARGS"[..], &b"a:b"[..], &b"ARGS:a:b"[..]));
+        assert_eq!((v.collection(), v.key(), v.full_name()), (&b"ARGS"[..], &b"a:b"[..], &b"ARGS:a:b"[..]));
         let e = VariableValue::with_collection(b"", b"", b"");
-        assert_eq!((e.collection(), e.key(), e.key_with_collection()), (&b""[..], &b""[..], &b":"[..]));
+        assert_eq!((e.collection(), e.key(), e.full_name()), (&b""[..], &b""[..], &b":"[..]));
         let n = VariableValue::new(b"k", b"v");
-        assert_eq!((n.collection(), n.key(), n.key_with_collection()), (&b""[..], &b"k"[..], &b"k"[..]));
+        assert_eq!((n.collection(), n.key(), n.full_name()), (&b""[..], &b"k"[..], &b"k"[..]));
 
         let mut c = v.clone();
         c.set_value(b"2");
         c.add_origin(VariableOrigin { offset: 0, length: 1 });
-        assert_eq!((v.value(), v.origin().len()), (&b"1"[..], 0));
-        assert_eq!((c.value(), c.origin().len()), (&b"2"[..], 1));
+        assert_eq!((v.value(), v.origins().len()), (&b"1"[..], 0));
+        assert_eq!((c.value(), c.origins().len()), (&b"2"[..], 1));
     }
 
     /// The classes follow the value when it changes, also once they were

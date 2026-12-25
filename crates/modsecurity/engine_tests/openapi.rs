@@ -46,8 +46,7 @@ fn text(bytes: &[u8]) -> String {
 
 /// `OPENAPI_VIOLATIONS`, as `key=value` in the order they were found.
 fn violations(t: &Transaction<'_>) -> Vec<String> {
-    let mut values = Vec::new();
-    t.vars.openapi_violations.resolve(&mut values);
+    let values: Vec<_> = t.vars.openapi_violations.iter().collect();
     values.iter().map(|v| format!("{}={}", text(v.key()), text(v.value()))).collect()
 }
 

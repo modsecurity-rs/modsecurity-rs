@@ -1,5 +1,5 @@
 //! Variables that rules can match: values that remember their name and
-//! where in the input they were found.
+//! where in the input (an HTTP request, say) they were found.
 //!
 //! - [`VariableValue`]: a value, its name and its [`VariableOrigin`]s;
 //!   copies share it;
@@ -17,12 +17,12 @@
 //! use modsecurity_variables::{MultiVariable, Selector};
 //!
 //! let mut headers = MultiVariable::new("HEADERS");
-//! headers.set(b"Host", b"example.com", 6);
+//! headers.add(b"Host", b"example.com", 6);
 //! let mut values = Vec::new();
 //! headers.select(&Selector::Key("host".into()), &mut values);
-//! assert_eq!(values[0].key_with_collection(), b"HEADERS:Host");
+//! assert_eq!(values[0].full_name(), b"HEADERS:Host");
 //! assert_eq!(values[0].value(), b"example.com");
-//! assert_eq!(values[0].origin()[0].offset, 6);
+//! assert_eq!(values[0].origins()[0].offset, 6);
 //! ```
 
 #![forbid(unsafe_code)]
@@ -41,17 +41,20 @@ use std::sync::Arc;
 
 use modsecurity_native::regex::{Case, Lines, Regex};
 
-/// Which values of a variable with keys are meant.
+/// Which values of a variable are meant, by their keys (the names, for
+/// [`NamedVariables`]).
 #[derive(Debug)]
 pub enum Selector {
     All,
+    /// Those under the key, in any case.
     Key(String),
+    /// Those whose key matches.
     Regex(Arc<Regex>),
 }
 
 impl Selector {
-    /// The keys `pattern` matches: case insensitive, multi-line. The error
-    /// says the pattern does not compile.
+    /// The keys that `pattern` matches, without case; `^` and `$` match at
+    /// lines too. The error says why the pattern does not compile.
     pub fn regex(pattern: &str) -> Result<Selector, String> {
         let regex = Regex::compile(pattern.as_bytes(), Case::Insensitive, Lines::Multi).map_err(|e| e.to_string())?;
         Ok(Selector::Regex(Arc::new(regex)))

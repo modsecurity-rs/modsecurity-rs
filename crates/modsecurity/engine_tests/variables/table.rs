@@ -18,8 +18,8 @@ fn lua_finds_what_seclang_finds() {
     t.vars.multipart_lf_line.set(b"1", 0);
     t.vars.response_status.set(b"403", 0);
     t.vars.unique_id.set(b"uid", 0);
-    t.vars.args.set(b"k", b"v", 0);
-    t.vars.request_headers_names.set(b"k", b"Host", 0);
+    t.vars.args.add(b"k", b"v", 0);
+    t.vars.request_headers_names.add(b"k", b"Host", 0);
 
     let seclang = |n: &str| VariableName::from_name(n).map(VariableName::name);
     // RESOURCE: the persistent collection in SecLang, `setrsc`'s value

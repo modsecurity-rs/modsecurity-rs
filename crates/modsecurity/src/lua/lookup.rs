@@ -52,35 +52,31 @@ pub(crate) fn first_value(t: &Transaction<'_>, name: &str) -> Option<Vec<u8>> {
         // Without a key, RESOURCE is the single variable `setrsc` sets, not
         // the persistent collection.
         None => match single(t, name) {
-            Some(variable) => variable.resolve_first(),
-            None => collection_value(t, name, b"")?,
+            Some(variable) => variable.value().to_vec(),
+            None => collection_value(t, name, b"")?.unwrap_or_default(),
         },
         // With a key, the multi valued variables and the collections.
         Some(key) => match stored(collection) {
-            Some(Stored::Multi(get)) => get(&t.vars).resolve_first(key.as_bytes()),
+            Some(Stored::Multi(get)) => get(&t.vars).last(key.as_bytes()).unwrap_or_default().to_vec(),
             Some(Stored::Names(get)) => {
-                let mut names = Vec::new();
-                get(&t.vars).names().resolve_key(key.as_bytes(), &mut names);
-                names.first().map(|name| name.value().to_vec())
+                get(&t.vars).names().get_all(key.as_bytes()).next().map_or_else(Vec::new, |name| name.value().to_vec())
             }
-            _ => collection_value(t, collection, key.as_bytes())?,
+            _ => collection_value(t, collection, key.as_bytes())?.unwrap_or_default(),
         },
     };
-    Some(value.unwrap_or_default())
+    Some(value)
 }
 
 /// Every value of the variable `name`, for `m.getvars`; `None` when no
 /// variable has that name.
 pub(crate) fn values(t: &Transaction<'_>, name: &str) -> Option<Vec<VariableValue>> {
     let (collection, key) = split(name);
-    let mut values = Vec::new();
-    match (stored(collection), key) {
-        (Some(Stored::Multi(get)), None) => get(&t.vars).resolve(&mut values),
-        (Some(Stored::Multi(get)), Some(key)) => get(&t.vars).resolve_key(key.as_bytes(), &mut values),
-        (Some(Stored::Names(get)), None) => get(&t.vars).names().resolve(&mut values),
-        (Some(Stored::Names(get)), Some(key)) => get(&t.vars).names().resolve_key(key.as_bytes(), &mut values),
-        (_, None) => single(t, name)?.evaluate_into(&mut values),
+    Some(match (stored(collection), key) {
+        (Some(Stored::Multi(get)), None) => get(&t.vars).iter().cloned().collect(),
+        (Some(Stored::Multi(get)), Some(key)) => get(&t.vars).get_all(key.as_bytes()).cloned().collect(),
+        (Some(Stored::Names(get)), None) => get(&t.vars).names().iter().cloned().collect(),
+        (Some(Stored::Names(get)), Some(key)) => get(&t.vars).names().get_all(key.as_bytes()).cloned().collect(),
+        (_, None) => vec![single(t, name)?.to_value()],
         (_, Some(_)) => return None,
-    }
-    Some(values)
+    })
 }
