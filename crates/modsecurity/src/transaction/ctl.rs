@@ -85,7 +85,7 @@ impl Transaction<'_> {
                 self.ctl.audit_engine = Some(*status);
             }
             Ctl::ParseXmlIntoArgs(value) => {
-                let name = value.name();
+                let name = value.in_debug_log();
                 crate::ms_dbg!(
                     self,
                     8,

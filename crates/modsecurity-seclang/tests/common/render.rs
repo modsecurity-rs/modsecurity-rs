@@ -5,8 +5,8 @@
 use std::fmt::Write;
 
 use modsecurity_seclang::{
-    Action, ActionKind, Directive, MacroString, Modifier, Operator, Piece, Selector, SetVar, Source, Span, Statement,
-    Statements, SyntaxError, SyntaxErrorKind, Target, VarRef, statements,
+    Action, ActionKind, Directive, MacroString, Modifier, Operator, Piece, Selector, Source, Span, Statement,
+    Statements, SyntaxError, SyntaxErrorKind, Target, VarRef, VariableChange, statements,
 };
 
 /// The syntax tree of `config`, one statement after the other, and the
@@ -245,11 +245,11 @@ impl Render<'_> {
             ActionKind::SetVar { collection, key, change } => {
                 let target = string(&format!("SetVar {collection:?}"), key);
                 match change {
-                    SetVar::Set(value) => string(&format!("{target} ="), value),
-                    SetVar::Add(value) => string(&format!("{target} +="), value),
-                    SetVar::Subtract(value) => string(&format!("{target} -="), value),
-                    SetVar::One => format!("{target} = 1"),
-                    SetVar::Unset => format!("{target} unset"),
+                    VariableChange::Set(value) => string(&format!("{target} ="), value),
+                    VariableChange::Add(value) => string(&format!("{target} +="), value),
+                    VariableChange::Subtract(value) => string(&format!("{target} -="), value),
+                    VariableChange::One => format!("{target} = 1"),
+                    VariableChange::Unset => format!("{target} unset"),
                 }
             }
             kind => format!("{kind:?}"),

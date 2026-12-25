@@ -10,7 +10,7 @@
 //! are not part of it. The forms of a directive start differently (a quote
 //! or not), so at most one of them matches.
 
-use crate::Text;
+use crate::source::Latin1;
 use crate::values::Parts;
 use Class::*;
 use Pattern::*;
@@ -29,18 +29,17 @@ pub enum Form {
 
 const ON_OFF: Form = Form::Words(&["On", "Off"]);
 const NOTHING: Form = Form::Words(&[]);
-const PATH: Form = Form::Value(&[(Sep(Path), Double), (SepQuoted(Path), Double)]);
-const NUMBER: Form = Form::Value(&[(Sep(Number), Double)]);
-const FREE_TEXT_LINE: Form = Form::Value(&[(Sep(FreeTextNewLine), Double)]);
+const PATH: Form = Form::Value(&[(Plain(Path), Double), (Quoted(Path), Double)]);
+const NUMBER: Form = Form::Value(&[(Plain(Number), Double)]);
+const LINE_TEXT: Form = Form::Value(&[(Plain(LineText), Double)]);
 /// Free text, also in quotes, double or single.
-const CLEAN_TEXT: Form =
-    Form::Value(&[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(FreeTextNewLine), DoubleAndSingle)]);
+const TEXT: Form = Form::Value(&[(Plain(LineText), DoubleAndSingle), (Quoted(LineText), DoubleAndSingle)]);
 /// Text right after the keyword.
-const DIRECT: Form = Form::Value(&[(Direct(FreeTextNewLine), Double)]);
-const QUOTED_TEXT: Form = Form::Value(&[(SepQuoted(FreeText), DoubleAndSingle)]);
-const AUDIT_PARTS: Form = Form::Value(&[(Sep(AuditParts), Double), (SepQuoted(AuditParts), Double)]);
-const WORD: Form = Form::Value(&[(SepQuoted(Word), DoubleAndSingle), (Sep(Word), DoubleAndSingle)]);
-const ID_LIST: Form = Form::Value(&[(Sep(FreeTextNewLine), DoubleAndSingle)]);
+const UNSEPARATED: Form = Form::Value(&[(Unseparated(LineText), Double)]);
+const QUOTED_TEXT: Form = Form::Value(&[(Quoted(QuotedText), DoubleAndSingle)]);
+const AUDIT_PARTS: Form = Form::Value(&[(Plain(AuditParts), Double), (Quoted(AuditParts), Double)]);
+const WORD: Form = Form::Value(&[(Quoted(Word), DoubleAndSingle), (Plain(Word), DoubleAndSingle)]);
+const ID_LIST: Form = Form::Value(&[(Plain(LineText), DoubleAndSingle)]);
 const BODY_LIMIT_ACTIONS: Form = Form::Words(&["ProcessPartial", "Reject"]);
 
 /// Every setting directive ([`Setting`], one variant per directive,
@@ -80,16 +79,16 @@ settings! {
     // The audit log.
     SecAuditEngine => Form::Words(&["RelevantOnly", "Off", "On"]),
     SecAuditLog => PATH,
-    SecAuditLog2 => Form::Value(&[(Sep(Path), Double)]),
-    SecAuditLogDirMode => Form::Value(&[(Sep(Number), Double), (SepQuoted(Number), Double)]),
+    SecAuditLog2 => Form::Value(&[(Plain(Path), Double)]),
+    SecAuditLogDirMode => Form::Value(&[(Plain(Number), Double), (Quoted(Number), Double)]),
     SecAuditLogEncryptedParts => AUDIT_PARTS,
     SecAuditLogEncryptionCipher => Form::Words(&["AES-128-GCM", "AES-256-GCM", "ChaCha20-Poly1305"]),
     SecAuditLogEncryptionKey => PATH,
     SecAuditLogFileMode => NUMBER,
     SecAuditLogFormat => Form::Words(&["JSON", "Native"]),
     SecAuditLogParts => AUDIT_PARTS,
-    SecAuditLogPrefix => CLEAN_TEXT,
-    SecAuditLogRelevantStatus => Form::Value(&[(Sep(FreeTextNewLine), DoubleAndSingle), (SepQuoted(Word), DoubleAndSingle)]),
+    SecAuditLogPrefix => TEXT,
+    SecAuditLogRelevantStatus => Form::Value(&[(Plain(LineText), DoubleAndSingle), (Quoted(Word), DoubleAndSingle)]),
     SecAuditLogStorageDir => PATH,
     SecAuditLogType => Form::Words(&["Serial", "Parallel", "Concurrent", "https"]),
     // The debug log.
@@ -99,24 +98,24 @@ settings! {
     SecRuleEngine => Form::Words(&["Off", "On", "DetectionOnly"]),
     SecRequestBodyAccess => ON_OFF,
     SecResponseBodyAccess => ON_OFF,
-    SecResponseBodyMimeType => FREE_TEXT_LINE,
+    SecResponseBodyMimeType => LINE_TEXT,
     SecResponseBodyMimeTypesClear => NOTHING,
     SecXmlExternalEntity => ON_OFF,
     SecParseXmlIntoArgs => Form::Words(&["OnlyArgs", "Off", "On"]),
     // The whole line is the value, so that text after the separator is
     // seen (and refused: the separator is one character).
-    SecArgumentSeparator => CLEAN_TEXT,
+    SecArgumentSeparator => TEXT,
     SecCookieFormat => NUMBER,
     SecUnicodeMapFile => Form::Value(&[(UnicodeMap, Double)]),
-    SecGeoLookupDb => FREE_TEXT_LINE,
+    SecGeoLookupDb => LINE_TEXT,
     SecAsnLookupDb => PATH,
     SecOpenApiSpec => PATH,
     SecChallengeKey => PATH,
     SecChallengeLifetime => NUMBER,
     SecChallengeDifficulty => NUMBER,
-    SecHttpBlKey => FREE_TEXT_LINE,
+    SecHttpBlKey => LINE_TEXT,
     SecCollectionTimeout => NUMBER,
-    SecWebAppId => Form::Value(&[(SepQuoted(FreeText), DoubleAndSingle), (Sep(FreeTextNewLine), DoubleAndSingle)]),
+    SecWebAppId => Form::Value(&[(Quoted(QuotedText), DoubleAndSingle), (Plain(LineText), DoubleAndSingle)]),
     SecComponentSignature => QUOTED_TEXT,
     // Limits.
     SecArgumentsLimit => NUMBER,
@@ -136,17 +135,17 @@ settings! {
     // Rules.
     SecMarker => WORD,
     SecRuleRemoveById => ID_LIST,
-    SecRuleRemoveByMsg => CLEAN_TEXT,
-    SecRuleRemoveByTag => CLEAN_TEXT,
+    SecRuleRemoveByMsg => TEXT,
+    SecRuleRemoveByTag => TEXT,
     SecRemoveScoreById => ID_LIST,
-    SecRemoveScoreByTag => CLEAN_TEXT,
+    SecRemoveScoreByTag => TEXT,
     Include => PATH,
     SecRemoteRules => Form::Value(&[(Remote, Double)]),
     SecRemoteRulesFailAction => Form::Words(&["Abort", "Warn"]),
     SecDataDir => PATH,
     SecPcreMatchLimitRecursion => NUMBER,
     SecTmpDir => PATH,
-    SecStatusEngine => FREE_TEXT_LINE,
+    SecStatusEngine => LINE_TEXT,
     // Switches.
     SecConnEngine => ON_OFF,
     SecContentInjection => ON_OFF,
@@ -155,10 +154,10 @@ settings! {
     SecInterceptOnError => ON_OFF,
     SecRuleInheritance => ON_OFF,
     // Directives of ModSecurity 2 (most of which ModSecurity 3 refuses).
-    SecCacheTransformations => DIRECT,
+    SecCacheTransformations => UNSEPARATED,
     SecChrootDir => PATH,
-    SecConnReadStateLimit => DIRECT,
-    SecConnWriteStateLimit => DIRECT,
+    SecConnReadStateLimit => UNSEPARATED,
+    SecConnWriteStateLimit => UNSEPARATED,
     SecCookieV0Separator => WORD,
     SecGsbLookupDb => PATH,
     SecGuardianLog => NOTHING,
@@ -168,11 +167,10 @@ settings! {
     SecHashParam => NOTHING,
     SecRequestBodyInMemoryLimit => NUMBER,
     SecRulePerfTime => NUMBER,
-    SecSensorId => DIRECT,
+    SecSensorId => UNSEPARATED,
     SecServerSignature => QUOTED_TEXT,
     SecStreamInBodyInspection => NOTHING,
     SecStreamOutBodyInspection => NOTHING,
-
 }
 
 /// The setting directive `keyword` (in any case), and how its value is
@@ -183,11 +181,11 @@ pub(crate) fn find(keyword: &str) -> Option<(Setting, Form)> {
 
 /// The name and the value of the setting directive `keyword`, from the
 /// `rest` of its line, or the message of the error.
-pub(crate) fn read_line(keyword: &str, rest: Text<'_>) -> Result<(Setting, String), String> {
+pub(crate) fn read_line(keyword: &str, rest: Latin1<'_>) -> Result<(Setting, String), String> {
     // The text is one `char` per byte of the file, and what tells the
     // parts of a value apart is ASCII: the byte offsets below are those of
     // the text, at the boundaries of its chars.
-    let text = |r: std::ops::Range<usize>| Text(&rest.0[r]).to_string_lossy();
+    let text = |r: std::ops::Range<usize>| Latin1(&rest.0[r]).to_string_lossy();
     let Some((setting, form)) = find(keyword) else {
         return Err(format!("Invalid input: {keyword}{}", rest.to_string_lossy()));
     };
@@ -208,7 +206,7 @@ pub(crate) fn is_path(c: u8) -> bool {
     c.is_ascii_alphanumeric() || b"_/.*: \\()-@".contains(&c)
 }
 
-/// A class of characters a value is made of.
+/// What a value is made of.
 #[derive(Debug, Clone, Copy)]
 pub enum Class {
     /// A number: `[0-9]+`.
@@ -216,14 +214,14 @@ pub enum Class {
     /// A path: the bytes [`is_path`] accepts.
     Path,
     /// Text up to a quote, `|` or line feed: `[^"|\n]+`.
-    FreeTextNewLine,
+    LineText,
     /// A word: `[^, \t"\n\r]+`.
     Word,
     /// The letters of parts of the audit log ([`Parts`]).
     AuditParts,
-    /// Any byte but a quote. Between quotes ([`Pattern::SepQuoted`]) it is
+    /// Any byte but a quote. Between quotes ([`Pattern::Quoted`]) it is
     /// `([^"]|([^\\]\\"))+`: a quote after a backslash is part of the text.
-    FreeText,
+    QuotedText,
 }
 
 impl Class {
@@ -231,10 +229,10 @@ impl Class {
         match self {
             Class::Number => c.is_ascii_digit(),
             Class::Path => is_path(c),
-            Class::FreeTextNewLine => !matches!(c, b'"' | b'|' | b'\n'),
+            Class::LineText => !matches!(c, b'"' | b'|' | b'\n'),
             Class::Word => !matches!(c, b',' | b' ' | b'\t' | b'"' | b'\n' | b'\r'),
             Class::AuditParts => Parts::is_letter(c),
-            Class::FreeText => c != b'"',
+            Class::QuotedText => c != b'"',
         }
     }
 
@@ -251,11 +249,11 @@ impl Class {
 #[derive(Debug, Clone, Copy)]
 pub enum Pattern {
     /// `[ \t]+CLASS`
-    Sep(Class),
+    Plain(Class),
     /// `[ \t]+"CLASS"`: the value is between the quotes.
-    SepQuoted(Class),
+    Quoted(Class),
     /// `CLASS`, right after the keyword.
-    Direct(Class),
+    Unseparated(Class),
     /// `[ \t]+[^"|\n]+[ ]+[0-9]+`: a file and a code page
     /// (`SecUnicodeMapFile`).
     UnicodeMap,
@@ -266,7 +264,7 @@ pub enum Pattern {
 /// Which quotes around a value are not part of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quotes {
-    /// Double quotes ([`Pattern::SepQuoted`]): `'a b'` is `'a b'`.
+    /// Double quotes ([`Pattern::Quoted`]): `'a b'` is `'a b'`.
     Double,
     /// Double quotes, and single quotes around the value or just inside
     /// its double quotes: `'a b'` and `"'a b'"` are `a b`.
@@ -288,7 +286,7 @@ enum RefusedAt {
 /// Reads the value of a directive from the `rest` of its line, written in
 /// one of `forms`: where the value is.
 fn read(rest: &[u8], forms: &[(Pattern, Quotes)]) -> Result<std::ops::Range<usize>, RefusedAt> {
-    let Some((m, quotes)) = forms.iter().find_map(|&(p, q)| Some((match_pattern(rest, p)?, q))) else {
+    let Some((m, quotes)) = forms.iter().find_map(|&(p, q)| Some((match_at_start(rest, p)?, q))) else {
         return Err(RefusedAt::NotAValue(blanks_at_start(rest)..rest.len()));
     };
     if !ignorable(&rest[m.end..]) {
@@ -341,25 +339,25 @@ fn without_blanks_at_end(text: &[u8]) -> usize {
 }
 
 /// The match of `p` at the start of `rest`.
-fn match_pattern(rest: &[u8], p: Pattern) -> Option<Match> {
+fn match_at_start(rest: &[u8], p: Pattern) -> Option<Match> {
     let ws = rest.iter().take_while(|&&c| is_blank(c)).count();
     let after = &rest[ws..];
     match p {
-        Pattern::Direct(class) => {
+        Pattern::Unseparated(class) => {
             let n = class.run(rest);
             let value_end = without_blanks_at_end(&rest[..n]);
             (n > 0).then_some(Match { end: n, value: ws.min(value_end)..value_end })
         }
-        Pattern::Sep(class) => {
+        Pattern::Plain(class) => {
             let n = without_blanks_at_end(&after[..class.run(after)]);
             (ws > 0 && n > 0).then_some(Match { end: ws + n, value: ws..ws + n })
         }
-        Pattern::SepQuoted(class) => {
+        Pattern::Quoted(class) => {
             if ws == 0 || after.first() != Some(&b'"') {
                 return None;
             }
             let content = &after[1..];
-            let n = if let Class::FreeText = class {
+            let n = if let Class::QuotedText = class {
                 // `([^"]|([^\\]\\"))+` followed by `"`: the last quote
                 // that closes a valid text.
                 let mut valid = vec![false; content.len() + 1];
@@ -383,7 +381,7 @@ fn match_pattern(rest: &[u8], p: Pattern) -> Option<Match> {
             if ws == 0 {
                 return None;
             }
-            let l = Class::FreeTextNewLine.run(after);
+            let l = Class::LineText.run(after);
             (1..=l).rev().find_map(|e| {
                 if !after[e - 1].is_ascii_digit() {
                     return None;
@@ -468,7 +466,7 @@ mod tests {
                         RefusedAt::NotAValue(r) => format!("Invalid value for {keyword}: {}", lossy(&rest[r])),
                         RefusedAt::Trailing(r) => format!("Invalid input: {}", lossy(&rest[r])),
                     });
-                    let from_text = read_line(keyword.name(), Text(&text)).map(|(_, value)| value);
+                    let from_text = read_line(keyword.name(), Latin1(&text)).map(|(_, value)| value);
                     assert_eq!(from_text, from_bytes, "{keyword} {rest:x?}");
                 }
             }
@@ -477,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_number() {
-        let number = &[(Sep(Number), Double)];
+        let number = &[(Plain(Number), Double)];
         assert_eq!(value(" 12", number), got("12"));
         assert_eq!(value("\t12", number), got("12"));
         assert_eq!(value(" \t 12", number), got("12"));
@@ -492,7 +490,7 @@ mod tests {
 
     #[test]
     fn a_path_plain_or_quoted() {
-        let path = &[(Sep(Path), DoubleAndSingle), (SepQuoted(Path), DoubleAndSingle)];
+        let path = &[(Plain(Path), DoubleAndSingle), (Quoted(Path), DoubleAndSingle)];
         assert_eq!(value(" /var/log/a.log", path), got("/var/log/a.log"));
         assert_eq!(value(" \"/var/log/a.log\"", path), got("/var/log/a.log"));
         // A path may have spaces; the white space around it is not part of
@@ -509,7 +507,7 @@ mod tests {
     #[test]
     fn quoted_text() {
         // The value is between the quotes.
-        let text = &[(SepQuoted(FreeText), DoubleAndSingle)];
+        let text = &[(Quoted(QuotedText), DoubleAndSingle)];
         assert_eq!(value(" \"OWASP_CRS/4.0\"", text), got("OWASP_CRS/4.0"));
         assert_eq!(value(" \" a b \"", text), got(" a b "));
         // An escaped quote stays in the text; a plain one ends it.
@@ -526,7 +524,7 @@ mod tests {
     fn no_two_forms_of_a_directive_match_the_same_text() {
         for (keyword, form) in SETTINGS {
             let Form::Value(forms) = form else { continue };
-            let quoted = forms.iter().filter(|(p, _)| matches!(p, SepQuoted(_))).count();
+            let quoted = forms.iter().filter(|(p, _)| matches!(p, Quoted(_))).count();
             assert!(forms.len() - quoted <= 1 && quoted <= 1, "{keyword}");
         }
     }
@@ -551,7 +549,7 @@ mod tests {
 
     #[test]
     fn text_right_after_the_keyword() {
-        let direct = &[(Direct(FreeTextNewLine), Double)];
+        let direct = &[(Unseparated(LineText), Double)];
         assert_eq!(value(" 10 ", direct), got("10"));
         assert_eq!(value("x 10", direct), got("x 10"));
         assert_eq!(value("  ", direct), got(""));

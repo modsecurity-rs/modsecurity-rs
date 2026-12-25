@@ -28,12 +28,12 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
-use crate::action::{self};
-use crate::operator::{self};
+use crate::action;
+use crate::operator;
 use crate::setting::{self, Form};
 use crate::{
-    Action, ActionKind, Directive, MacroString, Modifier, Operator, Piece, Position, Rules, Selector, SetVar, Source,
-    Span, Statement, SyntaxError, Target, VarRef, VariableName, refused,
+    Action, ActionKind, Directive, MacroString, Modifier, Operator, Piece, Position, Rules, Selector, Source, Span,
+    Statement, SyntaxError, Target, VarRef, VariableChange, VariableName, refused, rule_id,
 };
 
 // ---------------------------------------------------------------------------
@@ -275,7 +275,7 @@ fn statements(mut entry: Entry, span: Span, place: &str) -> Read<Vec<Statement<'
             if lower == "secaction" {
                 Directive::Action(actions)
             } else {
-                crate::default_action(actions).map_err(|(_, message)| message)?
+                Directive::default_action(actions).map_err(|(_, message)| message)?
             }
         }
         "secrulescript" => {
@@ -288,7 +288,7 @@ fn statements(mut entry: Entry, span: Span, place: &str) -> Read<Vec<Statement<'
             let selector = needed(&name, "value", plain(entry.value)?)?;
             let variables = targets(needed(&name, "variables", entry.variables)?, span)?;
             let rules = match &lower["secruleupdatetargetby".len()..] {
-                "id" => Rules::Id(crate::rule_id("SecRuleUpdateTargetById", &selector)?),
+                "id" => Rules::Id(rule_id("SecRuleUpdateTargetById", &selector)?),
                 "tag" => Rules::Tag(selector),
                 _ => Rules::Msg(selector),
             };
@@ -298,7 +298,7 @@ fn statements(mut entry: Entry, span: Span, place: &str) -> Read<Vec<Statement<'
             entry.only(&name, &["value", "actions"])?;
             let id = needed(&name, "value", plain(entry.value)?)?;
             let actions = actions(needed(&name, "actions", entry.actions)?, span)?;
-            crate::update_action(crate::rule_id("SecRuleUpdateActionById", &id)?, actions)
+            Directive::update_action(rule_id("SecRuleUpdateActionById", &id)?, actions)
                 .map_err(|(_, message)| message)?
         }
         _ => {
@@ -376,14 +376,14 @@ fn targets(variables: Vec<JsonVariable>, span: Span) -> Read<Vec<Target>> {
     variables.into_iter().enumerate().map(target).collect()
 }
 
-fn var(v: JsonVariable, span: Span) -> Read<VarRef> {
-    let selector = match (v.key, v.regex) {
+fn var(variable: JsonVariable, span: Span) -> Read<VarRef> {
+    let selector = match (variable.key, variable.regex) {
         (None, None) => Selector::All,
         (Some(key), None) => Selector::Key(key),
         (None, Some(regex)) => Selector::Regex(regex),
         (Some(_), Some(_)) => return Err("a variable has a key or a regex, not both".to_string()),
     };
-    Ok(VarRef { name: VariableName::read(&v.name, &selector)?, selector, span })
+    Ok(VarRef { name: VariableName::read(&variable.name, &selector)?, selector, span })
 }
 
 /// The string of `text`: its texts as they are, and its variables.
@@ -416,9 +416,9 @@ fn plain(text: Option<Text>) -> Read<Option<String>> {
     Ok(Some(value))
 }
 
-fn operator(o: JsonOperator, span: Span) -> Read<Operator<'static>> {
-    let (name, param) = operator::read(&o.name, pieces(o.value, span)?, false)?;
-    Ok(Operator { negated: o.negated, name, param, span })
+fn operator(operator: JsonOperator, span: Span) -> Read<Operator<'static>> {
+    let (name, param) = operator::read(&operator.name, pieces(operator.value, span)?, false)?;
+    Ok(Operator { negated: operator.negated, name, param, span })
 }
 
 /// The actions of a directive.
@@ -430,45 +430,45 @@ fn actions(list: Vec<JsonAction>, span: Span) -> Read<Vec<Action<'static>>> {
     list.into_iter().enumerate().map(action).collect()
 }
 
-fn action(a: JsonAction, span: Span) -> Read<ActionKind<'static>> {
-    let name = a.name.to_ascii_lowercase();
+fn action(given: JsonAction, span: Span) -> Read<ActionKind<'static>> {
+    let name = given.name.to_ascii_lowercase();
     if name == "setvar" {
-        return setvar(a, span);
+        return setvar(given, span);
     }
     // Only `setvar` has a key and an operation.
-    if a.key.is_some() || a.op.is_some() {
-        return Err(format!("the action {} has no `key` and no `op`", a.name));
+    if given.key.is_some() || given.op.is_some() {
+        return Err(format!("the action {} has no `key` and no `op`", given.name));
     }
     if name == "initcol" {
-        let collection = a.collection.ok_or("initcol needs a `collection`")?;
-        return action::initcol(&collection, pieces(a.value, span)?);
+        let collection = given.collection.ok_or("initcol needs a `collection`")?;
+        return action::initcol(&collection, pieces(given.value, span)?);
     }
-    if a.collection.is_some() {
-        return Err(format!("the action {} has no `collection`", a.name));
+    if given.collection.is_some() {
+        return Err(format!("the action {} has no `collection`", given.name));
     }
     if name == "chain" {
         return Err("the rule that continues a rule is its `chain`".to_string());
     }
     match action::with_macros(&name) {
-        Some(new) => Ok(new(pieces(a.value, span)?)),
-        None => action::with_value(&a.name, plain(a.value)?.as_deref()),
+        Some(new) => Ok(new(pieces(given.value, span)?)),
+        None => action::from_value(&given.name, plain(given.value)?.as_deref()),
     }
 }
 
-fn setvar(a: JsonAction, span: Span) -> Read<ActionKind<'static>> {
-    let collection = a.collection.ok_or("setvar needs a `collection`")?;
-    let key = pieces(Some(a.key.ok_or("setvar needs a `key`")?), span)?;
-    let change = match (a.op, a.value) {
-        (None, None) => SetVar::One,
-        (Some(SetVarOp::Unset), None) => SetVar::Unset,
+fn setvar(given: JsonAction, span: Span) -> Read<ActionKind<'static>> {
+    let collection = given.collection.ok_or("setvar needs a `collection`")?;
+    let key = pieces(Some(given.key.ok_or("setvar needs a `key`")?), span)?;
+    let change = match (given.op, given.value) {
+        (None, None) => VariableChange::One,
+        (Some(SetVarOp::Unset), None) => VariableChange::Unset,
         (Some(SetVarOp::Unset), Some(_)) => return Err("setvar with the `op` unset has no `value`".to_string()),
         (Some(_), None) => return Err("setvar with this `op` needs a `value`".to_string()),
         (op, value) => {
             let value = pieces(value, span)?;
             match op {
-                Some(SetVarOp::Add) => SetVar::Add(value),
-                Some(SetVarOp::Subtract) => SetVar::Subtract(value),
-                _ => SetVar::Set(value),
+                Some(SetVarOp::Add) => VariableChange::Add(value),
+                Some(SetVarOp::Subtract) => VariableChange::Subtract(value),
+                _ => VariableChange::Set(value),
             }
         }
     };

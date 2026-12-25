@@ -2,13 +2,12 @@
 //!
 //! The grammar reads the actions whose value may hold macros (`msg`,
 //! `setvar`, ...) into their parts. The value of every other one is a
-//! text, which [`plain`] reads: each action says how its value is written
+//! text, which [`from_seclang`] reads: each action says how its value is written
 //! (in quotes, as a word, as a number) and what it may be.
 
 use std::ops::RangeInclusive;
 
 use crate::TransformationName;
-
 use crate::values::{self, *};
 use crate::{Piece, VariableName};
 
@@ -80,7 +79,7 @@ pub enum ActionKind<'a> {
     SetVar {
         collection: Collection,
         key: MacroString<'a>,
-        change: SetVar<'a>,
+        change: VariableChange<'a>,
     },
 
     // The evaluation.
@@ -100,7 +99,7 @@ pub enum ActionKind<'a> {
 
 /// What `setvar` does to its variable.
 #[derive(Debug)]
-pub enum SetVar<'a> {
+pub enum VariableChange<'a> {
     /// `=value`.
     Set(MacroString<'a>),
     /// `=+value`.
@@ -210,28 +209,28 @@ impl<'a> Value<'a> {
     }
 
     /// The action `kind`, which takes no value.
-    fn none(self, kind: ActionKind<'static>) -> Result<ActionKind<'static>, Refused> {
+    fn without_value(self, kind: ActionKind<'static>) -> Result<ActionKind<'static>, Refused> {
         if self.text.is_none() { Ok(kind) } else { Err(Refused::Unexpected) }
     }
 
     /// The action `name` of ModSecurity 2, which takes no value here and
     /// is not implemented.
     fn unsupported(self, name: &str) -> Result<ActionKind<'static>, Refused> {
-        self.none(ActionKind::Pass)?;
+        self.without_value(ActionKind::Pass)?;
         Err(Refused::Message(format!("Action: {name} is not yet supported.")))
     }
 }
 
 /// The action written `text` (`name` or `name:value`), whose name is
 /// `name`, or the message of the error.
-pub(crate) fn plain(name: &str, text: &str) -> Result<ActionKind<'static>, String> {
+pub(crate) fn from_seclang(name: &str, text: &str) -> Result<ActionKind<'static>, String> {
     let value = Value { text: text.split_once(':').map(|(_, v)| v), written: true };
     read(name, value, text)
 }
 
 /// The action `name` with `value` as it is, without the quotes of SecLang
 /// (`ver` and `OWASP_CRS/4.8`, `status` and `403`, `deny` and no value).
-pub(crate) fn with_value(name: &str, value: Option<&str>) -> Result<ActionKind<'static>, String> {
+pub(crate) fn from_value(name: &str, value: Option<&str>) -> Result<ActionKind<'static>, String> {
     let whole = match value {
         Some(value) => format!("{name}:{value}"),
         None => name.to_string(),
@@ -268,7 +267,11 @@ pub(crate) fn initcol<'a>(collection: &str, key: MacroString<'a>) -> Result<Acti
 }
 
 /// `setvar:collection.key`, with what it does to the variable.
-pub(crate) fn setvar<'a>(collection: &str, key: MacroString<'a>, change: SetVar<'a>) -> Result<ActionKind<'a>, String> {
+pub(crate) fn setvar<'a>(
+    collection: &str,
+    key: MacroString<'a>,
+    change: VariableChange<'a>,
+) -> Result<ActionKind<'a>, String> {
     match Collection::from_name(collection) {
         Some(collection) => Ok(ActionKind::SetVar { collection, key, change }),
         None => Err(format!("Expecting a variable, got: {collection}")),
@@ -277,14 +280,14 @@ pub(crate) fn setvar<'a>(collection: &str, key: MacroString<'a>, change: SetVar<
 
 /// The action `name` with `value`; `whole` is the two of them.
 fn read(name: &str, value: Value<'_>, whole: &str) -> Result<ActionKind<'static>, String> {
-    kind(&name.to_ascii_lowercase(), value, whole).map_err(|refused| match refused {
+    read_lowercase(&name.to_ascii_lowercase(), value, whole).map_err(|refused| match refused {
         Refused::Unexpected => format!("Expecting an action, got: {whole}"),
         Refused::Message(message) => message,
     })
 }
 
 /// [`read`], for a `name` in lower case.
-fn kind(name: &str, value: Value<'_>, whole: &str) -> Result<ActionKind<'static>, Refused> {
+fn read_lowercase(name: &str, value: Value<'_>, whole: &str) -> Result<ActionKind<'static>, Refused> {
     use ActionKind::*;
     let not_a_number = |name: &str, text: &str| format!("{name}: The input \"{text}\" is not a number.");
     Ok(match name {
@@ -299,10 +302,10 @@ fn kind(name: &str, value: Value<'_>, whole: &str) -> Result<ActionKind<'static>
             _ => return Err("Allow: if specified, the parameter must be: phase, request".to_string().into()),
         },
         "append" => value.unsupported("Append")?,
-        "auditlog" => value.none(AuditLog)?,
-        "block" => value.none(Block)?,
-        "capture" => value.none(Capture)?,
-        "chain" => value.none(Chain)?,
+        "auditlog" => value.without_value(AuditLog)?,
+        "block" => value.without_value(Block)?,
+        "capture" => value.without_value(Capture)?,
+        "chain" => value.without_value(Chain)?,
         "challenge" if value.text.is_none() => Challenge(None),
         "challenge" => {
             let name = value.word()?;
@@ -313,23 +316,23 @@ fn kind(name: &str, value: Value<'_>, whole: &str) -> Result<ActionKind<'static>
             ))
         }
         "ctl" => Ctl(ctl(value.text.unwrap_or(""))?),
-        "deny" => value.none(Deny)?,
+        "deny" => value.without_value(Deny)?,
         "deprecatevar" => value.unsupported("DeprecateVar")?,
-        "drop" => value.none(Drop)?,
+        "drop" => value.without_value(Drop)?,
         "exec" => Exec(value.quoted().or_else(|_| value.word())?.to_string()),
         "id" => {
             let text = value.text()?;
             Id(id(text).ok_or_else(|| format!("The input \"{text}\" does not seems to be a valid rule id."))?)
         }
-        "log" => value.none(Log)?,
+        "log" => value.without_value(Log)?,
         "maturity" => {
             let text = value.text()?;
             Maturity(values::number(text).ok_or_else(|| not_a_number("Maturity", text))?)
         }
-        "multimatch" => value.none(MultiMatch)?,
-        "noauditlog" => value.none(NoAuditLog)?,
-        "nolog" => value.none(NoLog)?,
-        "pass" => value.none(Pass)?,
+        "multimatch" => value.without_value(MultiMatch)?,
+        "noauditlog" => value.without_value(NoAuditLog)?,
+        "nolog" => value.without_value(NoLog)?,
+        "pass" => value.without_value(Pass)?,
         "pause" => value.unsupported("Pause")?,
         "phase" => {
             let text = value.text()?;
@@ -343,7 +346,7 @@ fn kind(name: &str, value: Value<'_>, whole: &str) -> Result<ActionKind<'static>
             rev => Rev(rev.to_string()),
         },
         "sanitisearg" | "sanitizearg" => SanitizeArg(value.text()?.to_string()),
-        "sanitisematched" | "sanitizematched" => value.none(SanitizeMatched)?,
+        "sanitisematched" | "sanitizematched" => value.without_value(SanitizeMatched)?,
         "sanitisematchedbytes" | "sanitizematchedbytes" => match value.unquoted() {
             None => SanitizeMatchedBytes { keep_start: 0, keep_end: 0 },
             Some(kept) => {
@@ -496,7 +499,7 @@ mod tests {
     /// The action written `text`, shown; or the message of the error.
     fn action(text: &str) -> Result<String, String> {
         let name = text.split(':').next().unwrap();
-        plain(name, text).map(|kind| format!("{kind:?}"))
+        from_seclang(name, text).map(|kind| format!("{kind:?}"))
     }
 
     fn ok(text: &str) -> Result<String, String> {
@@ -554,7 +557,7 @@ mod tests {
     /// The value as it is, without the quotes of SecLang.
     #[test]
     fn values_that_are_not_written_in_seclang() {
-        let action = |name, value| with_value(name, value).map(|kind| format!("{kind:?}"));
+        let action = |name, value| from_value(name, value).map(|kind| format!("{kind:?}"));
         assert_eq!(action("deny", None), ok("Deny"));
         assert_eq!(action("ver", Some("OWASP_CRS/4.8")), ok("Ver(\"OWASP_CRS/4.8\")"));
         assert_eq!(action("rev", Some("'a', b")), ok("Rev(\"'a', b\")"));
@@ -574,10 +577,10 @@ mod tests {
             assert!(initcol(name, Vec::new()).unwrap_err().contains("collection must be"), "{name}");
         }
         assert!(matches!(
-            setvar("Tx", Vec::new(), SetVar::One),
+            setvar("Tx", Vec::new(), VariableChange::One),
             Ok(ActionKind::SetVar { collection: Collection::Tx, .. })
         ));
-        assert_eq!(setvar("args", Vec::new(), SetVar::One).unwrap_err(), "Expecting a variable, got: args");
+        assert_eq!(setvar("args", Vec::new(), VariableChange::One).unwrap_err(), "Expecting a variable, got: args");
     }
 
     #[test]
@@ -600,7 +603,7 @@ mod tests {
     }
 
     fn change(option: &str) -> Ctl {
-        match plain("ctl", &format!("ctl:{option}")) {
+        match from_seclang("ctl", &format!("ctl:{option}")) {
             Ok(ActionKind::Ctl(change)) => change,
             other => panic!("{option}: {other:?}"),
         }

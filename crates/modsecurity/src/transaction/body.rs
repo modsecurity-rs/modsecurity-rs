@@ -103,7 +103,7 @@ impl Transaction<'_> {
             .or(self.rules.properties.settings.parse_xml_into_args)
             .unwrap_or(XmlIntoArgs::Off);
         if into_args != XmlIntoArgs::Off {
-            crate::ms_dbg!(self, 9, "XML: SecParseXmlIntoArgs is set to {}", into_args.name());
+            crate::ms_dbg!(self, 9, "XML: SecParseXmlIntoArgs is set to {}", into_args.in_debug_log());
         }
         let settings = Settings {
             external_entities: self.rules.properties.settings.xml_external_entity == Some(true),

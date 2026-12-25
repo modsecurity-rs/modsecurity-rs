@@ -178,8 +178,8 @@ impl XmlIntoArgs {
         choice(name, &[("On", Self::On), ("Off", Self::Off), ("OnlyArgs", Self::OnlyArgs)])
     }
 
-    /// The setting as the debug log shows it.
-    pub fn name(self) -> &'static str {
+    /// How the debug log shows the setting.
+    pub fn in_debug_log(self) -> &'static str {
         match self {
             XmlIntoArgs::On => "True",
             XmlIntoArgs::Off => "False",

@@ -13,8 +13,8 @@ use common::{files, regression_configs, repo};
 use modsecurity_seclang::values::{Allow, AuditEngine, Collection, PartsChange, Persistent, Phase};
 use modsecurity_seclang::values::{RuleEngine, XmlIntoArgs};
 use modsecurity_seclang::{
-    ActionKind, Ctl, Directive, MacroString, Modifier, Operator, Piece, Rules, Selector, SetVar, Source, Statement,
-    Target, VarRef, json, statements,
+    ActionKind, Ctl, Directive, MacroString, Modifier, Operator, Piece, Rules, Selector, Source, Statement, Target,
+    VarRef, VariableChange, json, statements,
 };
 use serde_json::{Map, Value, json};
 
@@ -129,11 +129,11 @@ fn action(kind: &ActionKind<'_>) -> Option<Value> {
             };
             let mut json = json!({"name": "setvar", "collection": collection, "key": text(key)?});
             let (op, value) = match change {
-                SetVar::Set(value) => ("set", Some(value)),
-                SetVar::Add(value) => ("add", Some(value)),
-                SetVar::Subtract(value) => ("subtract", Some(value)),
-                SetVar::Unset => ("unset", None),
-                SetVar::One => return Some(json),
+                VariableChange::Set(value) => ("set", Some(value)),
+                VariableChange::Add(value) => ("add", Some(value)),
+                VariableChange::Subtract(value) => ("subtract", Some(value)),
+                VariableChange::Unset => ("unset", None),
+                VariableChange::One => return Some(json),
             };
             json["op"] = op.into();
             if let Some(value) = value {

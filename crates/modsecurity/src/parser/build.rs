@@ -308,11 +308,11 @@ impl Builder<'_> {
             ActionKind::SetVar { collection, key, change } => {
                 let key = self.run_time_string(key)?;
                 let operation = match change {
-                    syntax::SetVar::Set(value) => SetVarOperation::Set(self.run_time_string(value)?),
-                    syntax::SetVar::Add(value) => SetVarOperation::Add(self.run_time_string(value)?),
-                    syntax::SetVar::Subtract(value) => SetVarOperation::Subtract(self.run_time_string(value)?),
-                    syntax::SetVar::One => SetVarOperation::SetToOne,
-                    syntax::SetVar::Unset => SetVarOperation::Unset,
+                    syntax::VariableChange::Set(value) => SetVarOperation::Set(self.run_time_string(value)?),
+                    syntax::VariableChange::Add(value) => SetVarOperation::Add(self.run_time_string(value)?),
+                    syntax::VariableChange::Subtract(value) => SetVarOperation::Subtract(self.run_time_string(value)?),
+                    syntax::VariableChange::One => SetVarOperation::SetToOne,
+                    syntax::VariableChange::Unset => SetVarOperation::Unset,
                 };
                 to.add(RuleAction::SetVar(SetVar::new(collection, key, operation)))
             }

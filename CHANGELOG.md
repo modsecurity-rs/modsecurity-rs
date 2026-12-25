@@ -228,6 +228,12 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-25: `modsecurity-seclang`: what a `setvar` does to its variable is
+  a `VariableChange` (was `SetVar`, the name of the action). In `setting`,
+  the patterns are `Plain`, `Quoted` and `Unseparated` (`Sep`, `SepQuoted`,
+  `Direct`) and the classes `LineText` and `QuotedText` (`FreeTextNewLine`,
+  `FreeText`). `XmlIntoArgs::in_debug_log` was `name`, which
+  `from_name` does not read.
 - 2026-12-25: `modsecurity-body`: what is unusual about a multipart body is
   `Parsed::anomalies` (`multipart::Anomalies`), no longer given flag by
   flag. `multipart::Context` has `add_header_text` (with a `HeaderText`)

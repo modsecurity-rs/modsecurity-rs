@@ -1,10 +1,9 @@
 // SecLang, the ModSecurity configuration language.
 //
-// A configuration is read whole (`file`). After a syntax error, it is read
-// again one `statement` at a time (`statements` in `lib.rs`), and the
-// engine applies each directive before it reads the next one: the
-// directives before the error are applied (an `Include`d file is loaded in
-// place) and may fail first.
+// A configuration is read one `statement` at a time (`grammar.rs`): the
+// engine applies each directive before it asks for the next one, so the
+// directives before a syntax error are applied (an `Include`d file is
+// loaded in place) and may fail first.
 //
 // The grammar describes the shape of directives, variables, operators and
 // actions. Which names there are and the values they take is in
@@ -157,14 +156,14 @@ regex_text_q = @{ (!("/'") ~ !("'" | ws | "\"" | nl) ~ ANY)+ }
 // `"!@pm a b"`, and `"! ^a"` is a negated regular expression `^a`, not one
 // that starts with a blank (and matches nearly every value). A second `!`
 // after them is an error.
-operator        = { "\"" ~ (negation ~ op_raw_q | !"!" ~ op_raw_q) ~ "\"" | negated? ~ op_raw_s }
+operator        = { "\"" ~ (negation ~ operator_in_quotes | !"!" ~ operator_in_quotes) ~ "\"" | negated? ~ operator_alone }
 negation        = _{ negated ~ (gap ~ !"!")? ~ !ws }
 // The operator as written. An `@word` that is not followed
 // by white space, a double quote or the end of the line is not an operator
 // name: it starts a bare parameter (a regular expression), which the engine
 // rejects as an unknown operator.
-op_raw_q        = ${ operator_quoted }
-op_raw_s        = ${ operator_bare }
+operator_in_quotes        = ${ operator_quoted }
+operator_alone        = ${ operator_bare }
 operator_quoted = _{ op_name ~ (" " ~ param_q | " "*) ~ &"\"" | param_q }
 operator_bare   = _{ op_name ~ (" " ~ param_s | &(ws | nl | EOI)) | !"\\" ~ param_s }
 negated         = { "!" }
@@ -178,7 +177,7 @@ param_s = { (macro_ref | text_space)+ }
 // The texts between macros.
 //
 // They follow the C++ scanner classes. Each kind of text ends at its own
-// characters (and at `%` and `\`, which `lit` handles), and keeps some
+// characters (and at `%` and `\`, which `literal` handles), and keeps some
 // escapes: `\"`, `\=`, `\ `, `\%{`, ..., with the backslash staying in the
 // text. Escapes other than quotes need a character before them, so a text
 // cannot start with one: the first part of each rule allows fewer escapes
@@ -192,29 +191,29 @@ param_s = { (macro_ref | text_space)+ }
 // that is the form pest turns into a fast skip to the next stop character.
 // As `(!stop ~ ANY)+`, or as silent rules, parsing CRS takes 60% more
 // instructions.
-lit = _{ "\\\\" | "%" ~ !"{" | "\\" }
+literal = _{ "\\\\" | "%" ~ !"{" | "\\" }
 
 // Up to a double quote: operator parameters and `msg:"..."`.
-text_double = @{ ("\\\"" | lit | run_double) ~ ("\\\"" | "\\%{" | lit | run_double)* }
+text_double = @{ ("\\\"" | literal | run_double) ~ ("\\\"" | "\\%{" | literal | run_double)* }
 run_double  = @{ !("\"" | "%" | "\\") ~ ANY ~ (!("\"" | "%" | "\\") ~ ANY)* }
 // Up to a single quote: `msg:'...'`.
-text_single = @{ ("\\'" | lit | run_single) ~ ("\\'" | "\\%{" | lit | run_single)* }
+text_single = @{ ("\\'" | literal | run_single) ~ ("\\'" | "\\%{" | literal | run_single)* }
 run_single  = @{ !("'" | "%" | "\\") ~ ANY ~ (!("'" | "%" | "\\") ~ ANY)* }
 // Up to a space or the end of the line: an unquoted operator parameter.
-text_space  = @{ (lit | run_space) ~ ("\\ " | "\\%{" | lit | run_space)* }
+text_space  = @{ (literal | run_space) ~ ("\\ " | "\\%{" | literal | run_space)* }
 run_space   = @{ !(" " | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!(" " | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
 // Up to a comma, a quote or the end of the line: `msg:abc`.
-text_unquoted = @{ ("\\\"" | lit | run_unquoted) ~ ("\\\"" | "\\%{" | lit | run_unquoted)* }
+text_unquoted = @{ ("\\\"" | literal | run_unquoted) ~ ("\\\"" | "\\%{" | literal | run_unquoted)* }
 run_unquoted  = @{ !("," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!("," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
 // Up to `=`, a comma, a double quote or the end of the line: a `setvar`
 // key (`tx.a'b` is the key `a'b`, as in C++), and a `setvar` value.
-key_text    = @{ (lit | run_key) ~ ("\\=" | "\\%{" | lit | run_key)* }
+key_text    = @{ (literal | run_key) ~ ("\\=" | "\\%{" | literal | run_key)* }
 run_key     = @{ !("=" | "," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!("=" | "," | "\"" | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
 // The same up to a single quote too: the key of `setvar:'...'`.
-key_text_q  = @{ (lit | run_key_q) ~ ("\\=" | "\\%{" | lit | run_key_q)* }
+key_text_q  = @{ (literal | run_key_q) ~ ("\\=" | "\\%{" | literal | run_key_q)* }
 run_key_q   = @{ !("=" | "," | "\"" | "'" | "\n" | "\r\n" | "%" | "\\") ~ ANY ~ (!("=" | "," | "\"" | "'" | "\n" | "\r\n" | "%" | "\\") ~ ANY)* }
 // Up to a quote, a comma or `=`: the value of `setvar:'...'`.
-text_setvar_q = @{ ("\\'" | lit | run_setvar_q) ~ ("\\=" | "\\%{" | "\\'" | lit | run_setvar_q)* }
+text_setvar_q = @{ ("\\'" | literal | run_setvar_q) ~ ("\\=" | "\\%{" | "\\'" | literal | run_setvar_q)* }
 run_setvar_q  = @{ !("'" | "\"" | "," | "=" | "%" | "\\") ~ ANY ~ (!("'" | "\"" | "," | "=" | "%" | "\\") ~ ANY)* }
 
 // `%{MATCHED_VAR}%` is the variable: a `%` right after a macro is part of
@@ -241,8 +240,8 @@ action = _{ setvar | initcol | macro_action | plain_action }
 
 // setvar:tx.score=+%{tx.critical}, setvar:'!tx.a', setvar:ip.x=1
 setvar        = ${ ^"setvar:" ~ ("'" ~ setvar_body_q ~ "'" | setvar_body) }
-setvar_body   = ${ unset ~ setvar_target | setvar_target ~ (setvar_op ~ rts_setvar)? }
-setvar_body_q = ${ unset ~ setvar_target_q | setvar_target_q ~ (setvar_op ~ rts_setvar_q)? }
+setvar_body   = ${ unset ~ setvar_target | setvar_target ~ (setvar_op ~ value_setvar)? }
+setvar_body_q = ${ unset ~ setvar_target_q | setvar_target_q ~ (setvar_op ~ value_setvar_q)? }
 unset         = { "!" }
 setvar_op     = { "=+" | "=-" | "=" }
 setvar_target = ${ var_name ~ ("." | ":") ~ setvar_key }
@@ -250,22 +249,22 @@ setvar_key    = { (macro_ref | key_text)+ }
 setvar_target_q = ${ var_name ~ ("." | ":") ~ setvar_key_q }
 setvar_key_q    = { (macro_ref | key_text_q)+ }
 // initcol:ip=%{REMOTE_ADDR}
-initcol    = ${ initcol_kw ~ col_name ~ "=" ~ macro_value }
-initcol_kw = @{ ^"initcol:" }
-col_name   = @{ ASCII_ALPHA+ }
+initcol    = ${ initcol_start ~ collection_name ~ "=" ~ macro_value }
+initcol_start = @{ ^"initcol:" }
+collection_name   = @{ ASCII_ALPHA+ }
 
 // Actions whose value is a string with macros.
 macro_action = ${ macro_name ~ ":" ~ macro_value }
 macro_name   = @{
     ^"msg" | ^"logdata" | ^"tag" | ^"setenv" | ^"setrsc" | ^"setsid" | ^"setuid" | ^"expirevar" | ^"redirect"
 }
-macro_value  = _{ "'" ~ rts_single ~ "'" | "\"" ~ rts_double ~ "\"" | !"'" ~ rts_unquoted }
-rts_single   = { (macro_ref | text_single)+ }
-rts_double   = { (macro_ref | text_double)+ }
-rts_unquoted = { (macro_ref | text_unquoted)+ }
+macro_value  = _{ "'" ~ value_single ~ "'" | "\"" ~ value_double ~ "\"" | !"'" ~ value_unquoted }
+value_single   = { (macro_ref | text_single)+ }
+value_double   = { (macro_ref | text_double)+ }
+value_unquoted = { (macro_ref | text_unquoted)+ }
 // The value of a `setvar`, and of a quoted `setvar`.
-rts_setvar   = { (macro_ref | key_text)+ }
-rts_setvar_q = { (macro_ref | text_setvar_q)+ }
+value_setvar   = { (macro_ref | key_text)+ }
+value_setvar_q = { (macro_ref | text_setvar_q)+ }
 // Every other action: a name with an optional plain value. The whole text
 // (`name:value`, quotes included) is what the action is built from.
 plain_action = ${ action_name ~ (":" ~ plain_value)? }
