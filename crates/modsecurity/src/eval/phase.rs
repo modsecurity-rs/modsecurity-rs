@@ -12,7 +12,7 @@ pub(crate) fn run(phase: Phase, t: &mut Transaction<'_>) {
     let steps = t.rules.plan().for_phase(phase);
     crate::debug_log!(t, 9, "This phase consists of {} rule(s).", steps.len());
 
-    let allowed = match t.eval.allow_type {
+    let allowed = match t.eval.allow {
         Some(Allow::FromNowOn) => phase != Phase::Logging,
         Some(Allow::Request) => phase <= Phase::RequestBody,
         Some(Allow::Phase) | None => false,
@@ -25,7 +25,7 @@ pub(crate) fn run(phase: Phase, t: &mut Transaction<'_>) {
         );
         return;
     }
-    t.eval.allow_type = None;
+    t.eval.allow = None;
 
     for step in steps {
         match step {
@@ -99,7 +99,7 @@ fn skips(t: &mut Transaction<'_>, rule: &Rule) -> bool {
             rule.reference(),
             t.eval.skip_next
         );
-    } else if t.eval.allow_type.is_some() {
+    } else if t.eval.allow.is_some() {
         // Sic: "trough". The regression test action-allow.json looks for
         // this text in the debug log.
         crate::debug_log!(

@@ -12,8 +12,8 @@ use crate::variables::variable::Variable;
 /// `ENV` (every variable) or `ENV:<name>`: the process environment plus
 /// what `setenv` set in the transaction.
 pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, values: &mut Vec<VariableValue>) {
-    let collection = var.collection_name().as_bytes();
-    let name = var.name().as_bytes();
+    let collection = var.collection().as_bytes();
+    let name = var.key().as_bytes();
     if !name.is_empty() {
         // One variable: what `setenv` set wins over the process's.
         let value = t.env.get(name).cloned().or_else(|| os::env_var(name));

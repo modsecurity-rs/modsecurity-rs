@@ -192,7 +192,7 @@ impl RuleAction {
                     "Dropping the evaluation of upcoming rules in favor of an `allow' action of type: {:?}",
                     allow
                 );
-                t.eval.allow_type = Some(*allow);
+                t.eval.allow = Some(*allow);
             }
             RuleAction::Challenge(level) => {
                 crate::debug_log!(t, 8, "Running action challenge");

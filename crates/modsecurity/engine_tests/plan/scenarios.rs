@@ -126,7 +126,7 @@ pub(super) fn see(rules: &Rules, scenario: &Scenario) -> Seen {
             "{call:?}: {pending} {taken:?} marker {:?} skip {} allow {:?} records {named:?} TX {:?}",
             t.eval.marker,
             t.eval.skip_next,
-            t.eval.allow_type,
+            t.eval.allow,
             tx_of(&t)
         ));
     }

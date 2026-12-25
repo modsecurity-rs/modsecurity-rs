@@ -22,7 +22,7 @@ mod text;
 use std::borrow::Cow;
 use std::io::Write;
 
-use crate::operators::operator::Operator;
+use crate::operators::Operator;
 use crate::rule::Rule;
 use crate::transaction::Transaction;
 use crate::variables::VariableOrigin;

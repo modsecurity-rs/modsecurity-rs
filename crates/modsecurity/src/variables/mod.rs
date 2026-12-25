@@ -87,7 +87,7 @@ mod tests {
         let rule = crate::rule::Rule::new(Default::default(), "", 0, crate::rule::RuleKind::SecAction);
         for &name in VariableName::ALL {
             let v = var(name, Selector::All);
-            assert_eq!((v.full_name(), v.collection_name(), v.name()), (name.name(), name.name(), ""));
+            assert_eq!((v.full_name(), v.collection(), v.key()), (name.name(), name.name(), ""));
             v.evaluate(&t, &rule, &mut Vec::new());
         }
     }
@@ -97,7 +97,7 @@ mod tests {
         for &name in VariableName::ALL.iter().filter(|name| name.has_keys()) {
             let v = var(name, Selector::Key("foo".into()));
             assert_eq!(v.full_name(), format!("{}:foo", name.name()));
-            assert_eq!((v.collection_name(), v.name()), (name.name(), "foo"));
+            assert_eq!((v.collection(), v.key()), (name.name(), "foo"));
             assert!(v.regex().is_none());
 
             let v = var(name, Selector::Regex("^f".into()));

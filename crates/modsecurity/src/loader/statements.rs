@@ -19,7 +19,7 @@ use crate::audit_log::AuditEngine;
 use crate::loader::{Loader, Refused};
 use crate::lua::Lua;
 use crate::macro_string::MacroString;
-use crate::operators::operator::{self, RuleOperator};
+use crate::operators::{self, RuleOperator};
 use crate::rule::{Rule, RuleKind, SecRule, WrittenActions};
 use crate::rule_set::properties::PhaseDefaults;
 use crate::variables::new_variable;
@@ -226,7 +226,7 @@ impl Applier<'_> {
 
     fn operator(&mut self, o: seclang::Operator<'_>) -> Result<RuleOperator, Refused> {
         let param = self.macro_string(o.param)?;
-        let operator = operator::build(o.name, &param, self.file, &self.loader.rules.files);
+        let operator = operators::build(o.name, &param, self.file, &self.loader.rules.files);
         Ok(RuleOperator::new(self.check(operator)?, param, o.negated))
     }
 

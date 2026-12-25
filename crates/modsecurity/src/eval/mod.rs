@@ -24,7 +24,7 @@ pub(crate) struct EvalState<'a> {
     pub(crate) marker: Option<Arc<str>>,
     /// Set by a matching `allow` action, until the rules it covers are
     /// skipped.
-    pub(crate) allow_type: Option<modsecurity_seclang::values::Allow>,
+    pub(crate) allow: Option<modsecurity_seclang::values::Allow>,
     /// The chain being evaluated: `RULE` looks in the rules before the one
     /// being evaluated for what that one does not say.
     pub(crate) chain: &'a [Link],

@@ -86,7 +86,7 @@ pub(crate) mod variables;
 #[doc(hidden)]
 pub mod internal {
     pub use crate::actions::transformation::Transformation;
-    pub use crate::operators::operator::{Operator, instantiate as instantiate_operator};
+    pub use crate::operators::{Operator, instantiate as instantiate_operator};
     /// Audit log encryption: the private key, and the entries' decryption
     /// (`modsec-audit-decrypt`).
     #[cfg(feature = "audit-log-encryption")]
@@ -116,7 +116,7 @@ pub mod internal {
     pub fn evaluate_operator(op: &Operator, t: &mut Transaction<'_>, input: &[u8], capture: bool) -> bool {
         let rule = Rule::new(WrittenActions { capture, ..Default::default() }, "dummy.conf", 0, RuleKind::SecAction);
         let mut rm = RuleMessage::new(&rule);
-        op.evaluate(&mut crate::operators::operator::MatchContext::new(t, &rule, &mut rm, None), input)
+        op.evaluate(&mut crate::operators::MatchContext::new(t, &rule, &mut rm, None), input)
     }
 
     /// The path of `SecAuditLog`.

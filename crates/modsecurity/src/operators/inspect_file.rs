@@ -91,8 +91,8 @@ impl InspectFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operators::operator::Operator;
-    use crate::operators::operator::test_support::eval;
+    use crate::operators::Operator;
+    use crate::operators::test_support::eval;
 
     /// The operator of the program `file`, without asking the Lua engine
     /// whether the file is a script.

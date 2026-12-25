@@ -5,7 +5,7 @@ use crate::engine_tests::support::variable;
 use crate::engine_tests::support::{log, rules as new_rules};
 use crate::engine_tests::transaction::body::run;
 use crate::instance::ModSecurity;
-use crate::operators::operator::Operator;
+use crate::operators::Operator;
 use crate::rule::{Rule, RuleKind, WrittenActions};
 use crate::rule_set::properties::XmlIntoArgs;
 use crate::transaction::{BodyProcessor, Transaction};
@@ -113,18 +113,18 @@ fn parse_into_args() {
 }
 
 fn validate(op: &Operator, t: &mut Transaction<'_>) -> bool {
-    crate::operators::operator::test_support::eval_in(op, t, b"")
+    crate::operators::test_support::eval_in(op, t, b"")
 }
 
 /// `@validateDTD file`, as the engine builds it for a rule of `x.conf`.
 fn dtd_op(file: &str) -> Result<Operator, String> {
-    crate::operators::operator::instantiate("validateDTD", file, "x.conf").unwrap()
+    crate::operators::instantiate("validateDTD", file, "x.conf").unwrap()
 }
 
 /// `@validateSchema file`, as the engine builds it for a rule of
 /// `x.conf`.
 fn schema_op(file: &str) -> Result<Operator, String> {
-    crate::operators::operator::instantiate("validateSchema", file, "x.conf").unwrap()
+    crate::operators::instantiate("validateSchema", file, "x.conf").unwrap()
 }
 
 #[test]

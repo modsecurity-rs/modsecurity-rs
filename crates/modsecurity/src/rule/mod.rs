@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
 use crate::lua::Lua;
-use crate::operators::operator::RuleOperator;
+use crate::operators::RuleOperator;
 use crate::transaction::Transaction;
 use crate::variables::variable::Targets;
 use modsecurity_seclang::values::Phase;

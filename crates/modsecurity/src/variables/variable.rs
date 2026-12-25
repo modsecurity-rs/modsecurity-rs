@@ -13,10 +13,6 @@ pub(crate) use modsecurity_variables::Selector;
 use modsecurity_variables::{MultiVariable, SingleVariable};
 use std::sync::Arc;
 
-// ---------------------------------------------------------------------------
-// Variable
-// ---------------------------------------------------------------------------
-
 type Vars = TransactionVariables;
 
 /// Where the values of a variable come from.
@@ -88,13 +84,13 @@ impl Variable {
         }
     }
 
-    /// The part after the `:` (`foo` of `ARGS:foo`); empty without one.
-    pub fn name(&self) -> &str {
+    /// The key (`foo` of `ARGS:foo`); empty without one.
+    pub fn key(&self) -> &str {
         self.full_name.get(self.collection_len + 1..).unwrap_or("")
     }
 
     /// The collection (`ARGS` of `ARGS:foo`).
-    pub fn collection_name(&self) -> &str {
+    pub fn collection(&self) -> &str {
         &self.full_name[..self.collection_len]
     }
 
@@ -113,8 +109,8 @@ impl Variable {
             Source::Persistent(collection, selector) => t.stored(persistent::select(t, *collection, selector, values)),
             Source::Rule(selector) => rule::evaluate(selector, t, rule, values),
             Source::Env => env::evaluate(self, t, values),
-            // The key is the variable's (empty) name.
-            Source::XmlDocument => values.push(VariableValue::new(self.name().as_bytes(), b"[XML document tree]")),
+            // The variable has no key: the value is named by an empty one.
+            Source::XmlDocument => values.push(VariableValue::new(self.key().as_bytes(), b"[XML document tree]")),
             Source::XmlPath => xml::evaluate_xpath(self, t, rule, values),
             Source::Computed(name) => computed::evaluate(*name, self, t, values),
             Source::Count(var) => {
@@ -155,7 +151,7 @@ impl Variable {
     fn excludes_key(&self, key: &[u8]) -> bool {
         match self.regex() {
             Some(regex) => regex.is_match(key),
-            None => self.full_name.len() > self.collection_len && same_name(self.name().as_bytes(), key),
+            None => self.full_name.len() > self.collection_len && same_name(self.key().as_bytes(), key),
         }
     }
 
@@ -202,7 +198,7 @@ impl Target {
         inspected
             .filter(|variable| !excluded().any(|e| variable.same_as(e)))
             .map(|variable| {
-                let of_collection = |e: &&Arc<Variable>| e.collection_name() == variable.collection_name();
+                let of_collection = |e: &&Arc<Variable>| e.collection() == variable.collection();
                 Target { variable: Arc::clone(variable), excluded: excluded().filter(of_collection).cloned().collect() }
             })
             .collect()
