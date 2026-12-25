@@ -1,6 +1,6 @@
-//! The unicode map of `t:urlDecodeUni` (`SecUnicodeMapFile`).
+//! The map of characters to bytes that `UrlDecodeUni` may use.
 
-/// A unicode map (`SecUnicodeMapFile`): the byte that each code point of
+/// The byte that each code point of
 /// `%uHHHH` maps to, for the ones that have one.
 #[derive(Debug, Clone)]
 pub struct UnicodeMap {

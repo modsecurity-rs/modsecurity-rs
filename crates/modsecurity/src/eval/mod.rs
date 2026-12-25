@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::rules_set::plan::Link;
 use crate::variables::VariableValue;
-use modsecurity_transformations::Buffers;
+use modsecurity_transformations::Scratch;
 
 /// Where rule evaluation is: skips, markers, `allow`, the chain being
 /// evaluated, and what a chain with `sanitizeMatchedBytes` matched.
@@ -43,5 +43,5 @@ pub(crate) struct EvalState<'a> {
     /// transformed: kept from rule to rule, not allocated again for each.
     values: Vec<VariableValue>,
     value: Vec<u8>,
-    buffers: Buffers,
+    scratch: Scratch,
 }

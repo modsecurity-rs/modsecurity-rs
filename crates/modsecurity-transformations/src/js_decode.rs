@@ -1,14 +1,9 @@
-//! The `t:jsDecode` transformation: decodes JavaScript escape sequences.
+//! The `JsDecode` transformation: decodes JavaScript escape sequences.
 
+use crate::escapes::{byte_of_code_point, control_character, octal};
 use modsecurity_codec::ascii::is_octal_digit;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
-
-/// The byte `\uHHHH` decodes to: the low byte of the code point, plus
-/// 0x20 for the full width forms of ASCII (U+FF01 to U+FF5E).
-pub fn low_byte_of_code_point(high: u8, low: u8) -> u8 {
-    if high == 0xff && (0x01..0x5f).contains(&low) { low + 0x20 } else { low }
-}
 
 /// The escape `s` starts with: the byte it decodes to and its length.
 fn escape(s: &[u8]) -> Option<(u8, usize)> {
@@ -22,7 +17,7 @@ fn escape(s: &[u8]) -> Option<(u8, usize)> {
         && let Some(high) = hex(0)
         && let Some(low) = hex(2)
     {
-        return Some((low_byte_of_code_point(high, low), 6));
+        return Some((byte_of_code_point(high, low), 6));
     }
     if *escape == b'x'
         && let Some(byte) = hex(0)
@@ -33,13 +28,12 @@ fn escape(s: &[u8]) -> Option<(u8, usize)> {
         // \OOO: up to three digits, three only when their value fits a
         // byte (up to `\377`).
         let max = if *escape <= b'3' { 3 } else { 2 };
-        let len = 1 + rest.iter().take(max - 1).take_while(|&&c| is_octal_digit(c)).count();
-        let value = s[1..=len].iter().fold(0u32, |acc, &c| acc * 8 + u32::from(c - b'0'));
-        return Some((value as u8, 1 + len));
+        let (byte, len) = octal(&s[1..], max);
+        return Some((byte, 1 + len));
     }
     // \C. Any other character (`\?`, `\\`, `\'`, `\"`, and `\u` and `\x`
     // without their hex digits) is kept, without its backslash.
-    Some((crate::escape_seq_decode::control_escape(*escape).unwrap_or(*escape), 2))
+    Some((control_character(*escape).unwrap_or(*escape), 2))
 }
 
 /// Transforms `value` in place.

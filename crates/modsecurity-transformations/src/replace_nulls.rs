@@ -1,4 +1,4 @@
-//! The `t:replaceNulls` transformation: replaces NUL bytes with spaces.
+//! The `ReplaceNulls` transformation: replaces NUL bytes with spaces.
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut [u8]) {

@@ -8,10 +8,10 @@
 //! [`Transformation::UrlDecodeUni`]).
 //!
 //! ```
-//! use modsecurity_transformations::{Buffers, Context, Transformation};
+//! use modsecurity_transformations::{Scratch, Context, Transformation};
 //!
 //! let mut value = b"a%20b".to_vec();
-//! Transformation::UrlDecode.apply(&mut value, &mut Buffers::default(), &Context::default());
+//! Transformation::UrlDecode.apply(&mut value, &mut Scratch::default(), &Context::default());
 //! assert_eq!(value, b"a b");
 //! ```
 //!
@@ -22,7 +22,8 @@
 
 // A transformation is the `transform` of the module of its name. Those that
 // are forms of one another share a module, which names each by what sets it
-// apart (`case::lower`, `digest::md5`, `trim::left`). The tests of a module
+// apart (`case::lower`, `digest::md5`, `trim::left`). `escapes` has what
+// several decoders use, and `unchanged` when none need run. The tests of a module
 // call a transformation as a rule does, by its name: `LowerCase.of(b"A")`.
 mod base64_decode;
 mod base64_decode_ext;
@@ -33,6 +34,7 @@ mod compress_whitespace;
 mod css_decode;
 mod digest;
 mod escape_seq_decode;
+mod escapes;
 mod hex_decode;
 mod hex_encode;
 mod html_entity_decode;
@@ -63,11 +65,9 @@ pub use unicode_map::UnicodeMap;
 ///
 /// A transformation that cannot rewrite a value where it is (`HexEncode`
 /// makes it longer) writes the new value here and swaps it with the old
-/// one: both buffers keep their capacity.
+/// one: both keep their capacity.
 #[derive(Debug, Default)]
-pub struct Buffers {
-    scratch: Vec<u8>,
-}
+pub struct Scratch(Vec<u8>);
 
 /// What a transformation may use besides the value.
 #[derive(Debug, Clone, Copy, Default)]
@@ -136,10 +136,9 @@ transformations! {
 use Transformation as T;
 
 impl Transformation {
-    /// Transforms `value`, with the space of `buffers` when it needs more
+    /// Transforms `value`, with the space of `scratch` when it needs more
     /// than the value's own.
-    pub fn apply(self, value: &mut Vec<u8>, buffers: &mut Buffers, context: &Context<'_>) {
-        let scratch = &mut buffers.scratch;
+    pub fn apply(self, value: &mut Vec<u8>, Scratch(scratch): &mut Scratch, context: &Context<'_>) {
         match self {
             T::Base64Decode => base64_decode::transform(value, scratch),
             T::Base64DecodeExt => base64_decode_ext::transform(value, scratch),
@@ -198,7 +197,7 @@ impl Transformation {
 
     fn of_in_context(self, input: &[u8], context: &Context<'_>) -> Vec<u8> {
         let mut value = input.to_vec();
-        self.apply(&mut value, &mut Buffers::default(), context);
+        self.apply(&mut value, &mut Scratch::default(), context);
         value
     }
 }
@@ -248,12 +247,12 @@ mod tests {
         }
         let mut map = UnicodeMap::default();
         map.set(0x0041, b'Z');
-        let mut buffers = Buffers::default();
+        let mut scratch = Scratch::default();
         for &t in Transformation::ALL {
             for input in &inputs {
                 for context in [Context::default(), Context { unicode_map: Some(&map) }] {
                     let mut v = input.clone();
-                    t.apply(&mut v, &mut buffers, &context);
+                    t.apply(&mut v, &mut scratch, &context);
                     if t == T::Length {
                         assert_eq!(v, input.len().to_string().as_bytes());
                     }
@@ -275,16 +274,16 @@ mod tests {
     }
 
     /// What a transformation gives does not depend on what an earlier one
-    /// left in the buffers.
+    /// left in the scratch space.
     #[test]
-    fn used_buffers_give_the_same_value() {
+    fn a_used_scratch_gives_the_same_value() {
         let inputs: [&[u8]; 6] = [b"", b"a", b"Zm9vYmFy", b"\xc3\xa9 %41 &amp;", b"Zm9vY===", b"0x41/*b*/"];
-        let mut used = Buffers::default();
+        let mut used = Scratch::default();
         let long: Vec<u8> = (0..=255).cycle().take(3000).collect();
         for &t in Transformation::ALL {
             for input in inputs {
                 let mut fresh = input.to_vec();
-                t.apply(&mut fresh, &mut Buffers::default(), &Context::default());
+                t.apply(&mut fresh, &mut Scratch::default(), &Context::default());
                 // Leave a long value of another transformation in `used`.
                 T::Base64Encode.apply(&mut long.clone(), &mut used, &Context::default());
                 let mut again = input.to_vec();

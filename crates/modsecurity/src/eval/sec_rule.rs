@@ -109,9 +109,9 @@ impl<'a> ChainRun<'_, 'a> {
             buffer.extend_from_slice(unchanged);
             *value = Cow::Owned(buffer);
         }
-        let mut buffers = std::mem::take(&mut self.t.eval.buffers);
-        transformation.apply(value.to_mut(), &mut buffers, self.t);
-        self.t.eval.buffers = buffers;
+        let mut scratch = std::mem::take(&mut self.t.eval.scratch);
+        transformation.apply(value.to_mut(), &mut scratch, self.t);
+        self.t.eval.scratch = scratch;
     }
 
     /// Gives `value` (of the variable `v`, after the transformations

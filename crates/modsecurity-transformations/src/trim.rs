@@ -1,21 +1,21 @@
-//! The `t:trim`, `t:trimLeft` and `t:trimRight` transformations: remove
+//! The `Trim`, `TrimLeft` and `TrimRight` transformations: remove
 //! whitespace from the ends of the value.
 
 use modsecurity_codec::ascii::is_space;
 
-/// `t:trimLeft`: removes leading whitespace.
+/// `TrimLeft`: removes leading whitespace.
 pub fn left(value: &mut Vec<u8>) {
     let start = value.iter().position(|&c| !is_space(c)).unwrap_or(value.len());
     value.drain(..start);
 }
 
-/// `t:trimRight`: removes trailing whitespace.
+/// `TrimRight`: removes trailing whitespace.
 pub fn right(value: &mut Vec<u8>) {
     let end = value.iter().rposition(|&c| !is_space(c)).map_or(0, |p| p + 1);
     value.truncate(end);
 }
 
-/// `t:trim`: removes leading and trailing whitespace.
+/// `Trim`: removes leading and trailing whitespace.
 pub fn both(value: &mut Vec<u8>) {
     right(value);
     left(value);

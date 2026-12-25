@@ -1,4 +1,4 @@
-//! The `t:sqlHexDecode` transformation: decodes SQL hex literals
+//! The `SqlHexDecode` transformation: decodes SQL hex literals
 //! (`0xHHHH...`).
 
 use modsecurity_codec::hex;
@@ -7,35 +7,33 @@ use modsecurity_codec::hex;
 /// place. A literal with an odd number of digits has an implied leading
 /// zero, as the database reads it: `0x93c` is `0x093c`.
 pub fn transform(value: &mut Vec<u8>) {
-    let mut d = 0usize;
-    let mut data = 0usize;
-
-    while data < value.len() {
-        let digits = match &value[data..] {
+    let mut written = 0;
+    let mut read = 0;
+    while read < value.len() {
+        let digits = match &value[read..] {
             [b'0', b'x' | b'X', digits @ ..] => digits.iter().take_while(|&&c| hex::digit(c).is_some()).count(),
             _ => 0,
         };
         if digits == 0 {
-            value[d] = value[data];
-            d += 1;
-            data += 1;
+            value[written] = value[read];
+            written += 1;
+            read += 1;
             continue;
         }
-        data += 2;
-        let end = data + digits;
+        read += 2;
+        let end = read + digits;
         if digits % 2 == 1 {
-            value[d] = hex::digit(value[data]).unwrap_or(0);
-            d += 1;
-            data += 1;
+            value[written] = hex::digit(value[read]).unwrap_or(0);
+            written += 1;
+            read += 1;
         }
-        while data < end {
-            value[d] = hex::decode_pair(&value[data..]).unwrap_or(0);
-            d += 1;
-            data += 2;
+        while read < end {
+            value[written] = hex::decode_pair(&value[read..]).unwrap_or(0);
+            written += 1;
+            read += 2;
         }
     }
-
-    value.truncate(d);
+    value.truncate(written);
 }
 
 #[cfg(test)]

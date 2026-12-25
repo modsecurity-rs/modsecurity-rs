@@ -5,7 +5,7 @@
 use modsecurity_codec::classes::Classes;
 use modsecurity_seclang::TransformationName;
 pub use modsecurity_transformations::Transformation as TransformationKind;
-use modsecurity_transformations::{Buffers, Context};
+use modsecurity_transformations::{Context, Scratch};
 
 use crate::lua::LuaTransformation;
 use crate::transaction::Transaction;
@@ -69,14 +69,14 @@ impl Transformation {
     }
 
     /// Transforms `value` in the transaction `t`, with the space of
-    /// `buffers`. Of the transaction, `urlDecodeUni` uses the map of
+    /// `scratch`. Of the transaction, `urlDecodeUni` uses the map of
     /// `SecUnicodeMapFile`, when one is set with a code page. A script
     /// that fails leaves the value as it is, and says so in the debug log.
-    pub(crate) fn apply(&self, value: &mut Vec<u8>, buffers: &mut Buffers, t: &Transaction<'_>) {
+    pub(crate) fn apply(&self, value: &mut Vec<u8>, scratch: &mut Scratch, t: &Transaction<'_>) {
         match &self.kind {
             Kind::BuiltIn(kind) => {
                 let config = t.rules.properties.unicode_map.as_ref().filter(|config| config.code_page > 0);
-                kind.apply(value, buffers, &Context { unicode_map: config.map(|config| &*config.map) });
+                kind.apply(value, scratch, &Context { unicode_map: config.map(|config| &*config.map) });
             }
             Kind::Lua(lua) => {
                 if let Err(error) = lua.apply(value) {
@@ -88,7 +88,7 @@ impl Transformation {
 
     /// Transforms `value` in place, in the transaction `t`.
     pub fn transform(&self, value: &mut Vec<u8>, t: &Transaction<'_>) {
-        self.apply(value, &mut Buffers::default(), t);
+        self.apply(value, &mut Scratch::default(), t);
     }
 
     /// The name as written in the rule (`t:lowercase`): what the debug log

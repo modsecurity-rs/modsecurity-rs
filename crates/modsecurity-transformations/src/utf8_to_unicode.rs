@@ -1,22 +1,22 @@
-//! The `t:utf8toUnicode` transformation: replaces each UTF-8 encoded
+//! The `Utf8ToUnicode` transformation: replaces each UTF-8 encoded
 //! non-ASCII character with `%uHHHH`.
 
 use modsecurity_codec::hex;
 
 /// Appends `%u` followed by the code point in lowercase hex, zero padded to
 /// four digits (a code point here has at most 21 bits: six digits).
-fn push_code_point(data: &mut Vec<u8>, d: u32) {
-    let [_, high, middle, low] = d.to_be_bytes();
-    data.extend_from_slice(b"%u");
+fn push_code_point(out: &mut Vec<u8>, code_point: u32) {
+    let [_, high, middle, low] = code_point.to_be_bytes();
+    out.extend_from_slice(b"%u");
     if high != 0 {
         let [first, second] = hex::lower_pair(high);
         if first != b'0' {
-            data.push(first);
+            out.push(first);
         }
-        data.push(second);
+        out.push(second);
     }
-    data.extend_from_slice(&hex::lower_pair(middle));
-    data.extend_from_slice(&hex::lower_pair(low));
+    out.extend_from_slice(&hex::lower_pair(middle));
+    out.extend_from_slice(&hex::lower_pair(low));
 }
 
 /// The code point of the `len` byte UTF-8 sequence (2 to 4 bytes, by its
@@ -26,24 +26,24 @@ fn push_code_point(data: &mut Vec<u8>, d: u32) {
 fn decode_sequence(bytes: &[u8], len: usize) -> Option<u32> {
     let sequence = bytes.get(..len)?;
     let lead_bits = 0x7f >> len;
-    sequence[1..].iter().try_fold(u32::from(sequence[0] & lead_bits), |d, &c| {
-        (c & 0xC0 == 0x80).then_some(d << 6 | u32::from(c & 0x3F))
+    sequence[1..].iter().try_fold(u32::from(sequence[0] & lead_bits), |bits, &c| {
+        (c & 0xC0 == 0x80).then_some(bits << 6 | u32::from(c & 0x3F))
     })
 }
 
-/// Transforms `value`, decoding it into `scratch` (the two are swapped).
+/// Transforms `value`, writing it into `scratch` (the two are swapped).
 pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
-    let (input, data) = (&*value, &mut *scratch);
-    data.clear();
-    data.reserve(input.len());
+    let (input, out) = (&*value, &mut *scratch);
+    out.clear();
+    out.reserve(input.len());
 
-    let mut i = 0usize;
-    while i < input.len() {
+    let mut read = 0;
+    while read < input.len() {
         // A run of ASCII bytes other than NUL is copied as it is.
-        let run = input[i..].iter().position(|&c| c == 0 || !c.is_ascii()).unwrap_or(input.len() - i);
-        data.extend_from_slice(&input[i..i + run]);
-        i += run;
-        let Some(&c) = input.get(i) else { break };
+        let run = input[read..].iter().position(|&c| c == 0 || !c.is_ascii()).unwrap_or(input.len() - read);
+        out.extend_from_slice(&input[read..read + run]);
+        read += run;
+        let Some(&c) = input.get(read) else { break };
         // The length of the sequence by its lead byte (RFC 3629).
         let len = match c {
             0x00..=0x7F => 1,
@@ -57,29 +57,29 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
         if len <= 1 {
             // A byte that is not the lead byte of a sequence is copied.
             // Known quirk: a NUL that is not the last byte is dropped.
-            if !(c == 0 && i + 1 < input.len()) {
-                data.push(c);
+            if !(c == 0 && read + 1 < input.len()) {
+                out.push(c);
             }
-            i += 1;
+            read += 1;
             continue;
         }
-        let Some(d) = decode_sequence(&input[i..], len) else {
+        let Some(code_point) = decode_sequence(&input[read..], len) else {
             // Missing or invalid continuation bytes: the lead byte is
             // dropped, and the bytes after it are read on their own.
-            i += 1;
+            read += 1;
             continue;
         };
         // Beyond U+10FFFF (a lead byte 0xF4 can be): copied as well.
-        if d > 0x10FFFF {
-            data.push(c);
-            i += 1;
+        if code_point > 0x10FFFF {
+            out.push(c);
+            read += 1;
             continue;
         }
         // An overlong form (fewer bytes would do) and a surrogate are
         // written as their code point, as any other sequence: what a
         // lenient decoder of the application reads.
-        push_code_point(data, d);
-        i += len;
+        push_code_point(out, code_point);
+        read += len;
     }
 
     std::mem::swap(value, scratch);

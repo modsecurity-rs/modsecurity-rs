@@ -1,4 +1,4 @@
-//! The `t:htmlEntityDecode` transformation: decodes numeric and named HTML
+//! The `HtmlEntityDecode` transformation: decodes numeric and named HTML
 //! entities.
 
 use modsecurity_codec::in_place;
@@ -7,18 +7,16 @@ use modsecurity_codec::integer::leading_integer_in;
 /// The non-breaking space of ISO 8859-1 (`&nbsp;`).
 const NBSP: u8 = 0xa0;
 
-/// The named entities of `t:htmlEntityDecode`: `(name, character)`.
+/// The named entities of `HtmlEntityDecode`: `(name, character)`.
 ///
 /// A name is compared case-insensitively with the whole name in the input
 /// (the run of letters and digits after the `&`): `&colonx` is not `:`
 /// followed by `x`. The names of [`WITHOUT_SEMICOLON`] are the exception.
 ///
-/// The contents are generated, not hand-curated: a hand-written list drifts
-/// from the specification. They come
-/// from `tools/gen-html-entities.py` of the original ModSecurity
-/// repository, which reads <https://html.spec.whatwg.org/entities.json> and
-/// emits a C++ table, translated to the array below. Regenerate the table
-/// rather than edit it by hand:
+/// The table is generated from the specification
+/// (<https://html.spec.whatwg.org/entities.json>), with
+/// `tools/gen-html-entities.py` of the original ModSecurity repository.
+/// Regenerate it rather than edit it by hand:
 ///
 /// ```text
 /// curl -sSO https://html.spec.whatwg.org/entities.json

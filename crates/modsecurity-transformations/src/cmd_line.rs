@@ -1,43 +1,42 @@
-//! The `t:cmdLine` transformation: normalises a command line (drops
+//! The `CmdLine` transformation: normalises a command line (drops
 //! quotes, backslashes and carets, collapses separators into one space,
 //! removes a space before `/` or `(`, and lowercases).
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    let old_len = value.len();
-    let mut d = 0usize;
-    let mut space = false;
-    for s in 0..old_len {
-        let a = value[s];
-        match a {
+    let mut written = 0;
+    let mut after_space = false;
+    for read in 0..value.len() {
+        let byte = value[read];
+        match byte {
             // Dropped.
             b'"' | b'\'' | b'\\' | b'^' => {}
             // Separators: a run of them becomes one space.
             b' ' | b',' | b';' | b'\t' | b'\r' | b'\n' => {
-                if !space {
-                    value[d] = b' ';
-                    d += 1;
-                    space = true;
+                if !after_space {
+                    value[written] = b' ';
+                    written += 1;
+                    after_space = true;
                 }
             }
             // No space before `/` or `(`.
             b'/' | b'(' => {
-                if space {
-                    d -= 1;
+                if after_space {
+                    written -= 1;
                 }
-                space = false;
-                value[d] = a;
-                d += 1;
+                after_space = false;
+                value[written] = byte;
+                written += 1;
             }
             // Anything else is copied, lowercased.
             _ => {
-                value[d] = a.to_ascii_lowercase();
-                d += 1;
-                space = false;
+                value[written] = byte.to_ascii_lowercase();
+                written += 1;
+                after_space = false;
             }
         }
     }
-    value.truncate(d);
+    value.truncate(written);
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use modsecurity_transformations::{Buffers, Context, Transformation};
+use modsecurity_transformations::{Context, Scratch, Transformation};
 
 #[path = "../../../test/vectors/read.rs"]
 mod vectors;
@@ -44,7 +44,7 @@ fn named(name: &str) -> Option<Transformation> {
 #[test]
 fn upstream_vectors() {
     // Kept from one vector to the next, as the engine keeps it.
-    let mut buffers = Buffers::default();
+    let mut scratch = Scratch::default();
     let mut covered = HashSet::new();
     let mut failures = Vec::new();
     let mut count = 0;
@@ -64,7 +64,7 @@ fn upstream_vectors() {
         let input = vectors::bytes(&vector, "input");
         let expected = vectors::bytes(&vector, "output");
         let mut value = input.clone();
-        t.apply(&mut value, &mut buffers, &Context::default());
+        t.apply(&mut value, &mut scratch, &Context::default());
         if value != expected {
             failures.push(format!(
                 "{file} #{i}: t:{name} of \"{}\"\n  expected \"{}\"\n       got \"{}\"",

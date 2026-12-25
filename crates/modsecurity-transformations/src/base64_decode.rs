@@ -1,4 +1,4 @@
-//! The `t:base64Decode` transformation: decodes the base64 digits of the
+//! The `Base64Decode` transformation: decodes the base64 digits of the
 //! value, of the standard alphabet, and skips every other byte.
 
 use modsecurity_codec::base64::{self, Alphabet};
@@ -34,7 +34,7 @@ mod tests {
         assert_eq!(Base64Decode.of(b"PHNj\0cmlwdD4="), b"<script>");
         assert_eq!(Base64Decode.of(b"Zm9v\0Zm9v"), b"foofoo");
         // The digits of the URL-safe alphabet are not digits here
-        // (`t:base64DecodeExt` reads them).
+        // (`Base64DecodeExt` reads them).
         assert_eq!(Base64Decode.of(b"-PHNjcmlwdD4_"), b"<script>");
     }
 

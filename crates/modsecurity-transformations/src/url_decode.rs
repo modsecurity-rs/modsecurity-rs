@@ -1,4 +1,4 @@
-//! The `t:urlDecode` transformation: decodes the `%XX` escapes, and `+` as
+//! The `UrlDecode` transformation: decodes the `%XX` escapes, and `+` as
 //! a space. An escape that is not two hex digits is kept as it is.
 
 use modsecurity_codec::url;
@@ -16,7 +16,7 @@ mod tests {
     fn invalid_escapes_are_kept() {
         assert_eq!(UrlDecode.of(b"%zz%4"), b"%zz%4");
         assert_eq!(UrlDecode.of(b"%"), b"%");
-        // `%u` is an escape of `t:urlDecodeUni` only.
+        // `%u` is an escape of `UrlDecodeUni` only.
         assert_eq!(UrlDecode.of(b"%u0041"), b"%u0041");
     }
 }

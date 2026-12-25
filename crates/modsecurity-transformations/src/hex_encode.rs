@@ -1,4 +1,4 @@
-//! The `t:hexEncode` transformation: encodes every byte as two lowercase
+//! The `HexEncode` transformation: encodes every byte as two lowercase
 //! hex digits.
 
 use modsecurity_codec::hex;
@@ -17,7 +17,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
 mod tests {
     use crate::Transformation::{HexDecode, HexEncode};
 
-    /// `t:hexDecode` reverses it, for every byte value.
+    /// `HexDecode` reverses it, for every byte value.
     #[test]
     fn round_trips() {
         let all: Vec<u8> = (0..=255).collect();

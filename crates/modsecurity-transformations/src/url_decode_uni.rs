@@ -1,9 +1,9 @@
-//! The `t:urlDecodeUni` transformation: URL decoding that also decodes
-//! IIS-style `%uHHHH` sequences, through the `SecUnicodeMapFile` map when
-//! one is configured.
+//! The `UrlDecodeUni` transformation: URL decoding that also decodes
+//! IIS-style `%uHHHH` sequences, through a [`UnicodeMap`] when there
+//! is one.
 
 use crate::UnicodeMap;
-use crate::js_decode::low_byte_of_code_point;
+use crate::escapes::byte_of_code_point;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
 
@@ -36,13 +36,13 @@ impl in_place::Decoded for Decoded {
 fn code_point(high: u8, low: u8, map: Option<&UnicodeMap>) -> Decoded {
     let code = u16::from_be_bytes([high, low]);
     let Some(map) = map else {
-        return Decoded::Byte(low_byte_of_code_point(high, low));
+        return Decoded::Byte(byte_of_code_point(high, low));
     };
     let full_width_ascii = (0xff01..=0xff5e).contains(&code);
     if let Some(byte) = map.get(code) {
         Decoded::Byte(byte)
     } else if high == 0 || full_width_ascii {
-        Decoded::Byte(low_byte_of_code_point(high, low))
+        Decoded::Byte(byte_of_code_point(high, low))
     } else {
         Decoded::Char(char::from_u32(code.into()).unwrap_or(char::REPLACEMENT_CHARACTER))
     }
@@ -97,7 +97,7 @@ mod tests {
         assert_eq!(decoded(b"%u0027%u00ff%uff07%uff01%uff5e"), b"'\xff'!~");
         // Next to the full width forms, and a surrogate.
         assert_eq!(decoded(b"%uff00%uff5f%ud800"), "\u{ff00}\u{ff5f}\u{fffd}".as_bytes());
-        // `t:utf8toUnicode` writes U+1F600 with five digits, of which four
+        // `Utf8ToUnicode` writes U+1F600 with five digits, of which four
         // are read.
         assert_eq!(decoded(b"%u1f600"), "\u{1f60}0".as_bytes());
     }

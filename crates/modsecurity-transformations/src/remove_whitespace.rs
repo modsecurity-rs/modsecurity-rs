@@ -1,4 +1,4 @@
-//! The `t:removeWhitespace` transformation: removes whitespace and the
+//! The `RemoveWhitespace` transformation: removes whitespace and the
 //! bytes of a non-breaking space, in ISO 8859-1 (0xa0) and in UTF-8 (0xc2
 //! 0xa0).
 

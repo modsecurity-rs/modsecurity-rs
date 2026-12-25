@@ -228,6 +228,8 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-26: `modsecurity-transformations`: `Buffers` is `Scratch` (it is
+  one).
 - 2026-12-26: `modsecurity-codec`: `chars` is four modules: `ascii`
   (`is_space`, `is_octal_digit`), `search` (`find`, `find_from`, and
   `first_of` from `find`), `split` (`split_terminator` was `getline_split`,

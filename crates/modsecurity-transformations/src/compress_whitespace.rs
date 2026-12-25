@@ -1,4 +1,4 @@
-//! The `t:compressWhitespace` transformation: replaces each run of
+//! The `CompressWhitespace` transformation: replaces each run of
 //! whitespace with a single space.
 
 use modsecurity_codec::ascii::is_space;

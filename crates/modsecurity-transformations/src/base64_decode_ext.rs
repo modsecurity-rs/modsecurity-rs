@@ -1,4 +1,4 @@
-//! The `t:base64DecodeExt` transformation: decodes the base64 digits of
+//! The `Base64DecodeExt` transformation: decodes the base64 digits of
 //! the value, of the standard and of the URL-safe alphabet, and skips
 //! every other byte.
 

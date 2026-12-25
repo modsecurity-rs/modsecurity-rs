@@ -1,9 +1,9 @@
-//! The `t:removeCommentsChar` transformation: removes the comment
-//! characters `/*`, `*/`, `<!--`, `-->`, `--` and `#`.
+//! The `RemoveCommentsChar` transformation: removes the comment
+//! marks `/*`, `*/`, `<!--`, `-->`, `--` and `#`.
 
-/// The comment characters `s` starts with, and their length: `/*`, `*/`,
-/// `<!--`, `-->`, `--` and `#`, the longest first.
-fn comment(s: &[u8]) -> Option<(Option<u8>, usize)> {
+/// The comment mark `s` starts with (the longest one): it decodes to
+/// nothing.
+fn mark(s: &[u8]) -> Option<(Option<u8>, usize)> {
     let len = match s {
         [b'/', b'*', ..] | [b'*', b'/', ..] => 2,
         [b'<', b'!', b'-', b'-', ..] => 4,
@@ -17,7 +17,7 @@ fn comment(s: &[u8]) -> Option<(Option<u8>, usize)> {
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {
-    modsecurity_codec::in_place::decode(value, b"/*<-#", comment);
+    modsecurity_codec::in_place::decode(value, b"/*<-#", mark);
 }
 
 #[cfg(test)]

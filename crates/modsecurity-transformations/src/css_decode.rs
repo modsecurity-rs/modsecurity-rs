@@ -1,6 +1,6 @@
-//! The `t:cssDecode` transformation: decodes CSS escape sequences.
+//! The `CssDecode` transformation: decodes CSS escape sequences.
 
-use crate::js_decode::low_byte_of_code_point;
+use crate::escapes::byte_of_code_point;
 use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
@@ -31,8 +31,8 @@ fn escape(s: &[u8]) -> Option<(Option<u8>, usize)> {
     if digits > 0 {
         let code_point = rest[..digits].iter().fold(0u32, |acc, &c| acc << 4 | u32::from(hex::digit(c).unwrap_or(0)));
         let [.., high, low] = code_point.to_be_bytes();
-        let full_width_check = digits == 4 || (digits > 4 && code_point <= 0xffff);
-        let byte = if full_width_check { low_byte_of_code_point(high, low) } else { low };
+        let may_be_full_width = digits >= 4 && code_point <= 0xffff;
+        let byte = if may_be_full_width { byte_of_code_point(high, low) } else { low };
         let space = match &rest[digits..] {
             [b'\r', b'\n', ..] => 2,
             [c, ..] if is_space(*c) => 1,

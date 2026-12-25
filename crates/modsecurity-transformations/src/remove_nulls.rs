@@ -1,4 +1,4 @@
-//! The `t:removeNulls` transformation: removes NUL bytes.
+//! The `RemoveNulls` transformation: removes NUL bytes.
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {

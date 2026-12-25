@@ -1,20 +1,20 @@
-//! The `t:md5`, `t:sha1` and `t:sha256` transformations: the digest of the
-//! value, as its bytes (a rule adds `t:hexEncode` to read it in
+//! The `Md5`, `Sha1` and `Sha256` transformations: the digest of the
+//! value, as its bytes (a rule adds `HexEncode` to read it in
 //! hexadecimal).
 
 use sha1::Digest;
 
-/// `t:md5`.
+/// `Md5`.
 pub fn md5(value: &mut Vec<u8>) {
     replace_with_digest::<md5::Md5>(value);
 }
 
-/// `t:sha1`.
+/// `Sha1`.
 pub fn sha1(value: &mut Vec<u8>) {
     replace_with_digest::<sha1::Sha1>(value);
 }
 
-/// `t:sha256`. Not a transformation of the original ModSecurity.
+/// `Sha256`.
 pub fn sha256(value: &mut Vec<u8>) {
     replace_with_digest::<sha2::Sha256>(value);
 }

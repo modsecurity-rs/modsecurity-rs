@@ -1,4 +1,4 @@
-//! The `t:removeComments` transformation: removes `/* */` and `<!-- -->`
+//! The `RemoveComments` transformation: removes `/* */` and `<!-- -->`
 //! comments, and the `--` and `#` comments, which end at the line feed.
 
 use modsecurity_codec::search::first_of;

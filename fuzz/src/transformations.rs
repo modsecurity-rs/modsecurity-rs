@@ -13,7 +13,7 @@
 
 use std::sync::LazyLock;
 
-use modsecurity_transformations::{Buffers, Classes, Context, Transformation, UnicodeMap};
+use modsecurity_transformations::{Classes, Context, Scratch, Transformation, UnicodeMap};
 
 /// A map with an entry that is in the map file of the regression tests
 /// (`%u0391` is `A`), and one that gives a byte that is not ASCII.
@@ -28,12 +28,12 @@ pub fn run(value: &[u8]) {
     let classes = Classes::of(value);
     let mut transformed = Vec::with_capacity(value.len());
     // Shared by all: what one leaves in it must not change the next one.
-    let mut buffers = Buffers::default();
+    let mut scratch = Scratch::default();
     for &t in Transformation::ALL {
         for context in [Context::default(), Context { unicode_map: Some(&MAP) }] {
             transformed.clear();
             transformed.extend_from_slice(value);
-            t.apply(&mut transformed, &mut buffers, &context);
+            t.apply(&mut transformed, &mut scratch, &context);
             if t.leaves_unchanged(classes) {
                 assert_eq!(transformed, value, "{t:?} changed a value it says it leaves unchanged");
             }

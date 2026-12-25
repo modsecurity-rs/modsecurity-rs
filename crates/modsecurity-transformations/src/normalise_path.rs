@@ -1,18 +1,18 @@
-//! The `t:normalisePath` and `t:normalisePathWin` transformations: remove
+//! The `NormalisePath` and `NormalisePathWin` transformations: remove
 //! self references, back references and repeated slashes from a path.
 
-/// `t:normalisePath`.
+/// `NormalisePath`.
 pub fn transform(value: &mut Vec<u8>) {
-    normalise(value, false);
+    normalise(value, |byte| byte == b'/');
 }
 
-/// `t:normalisePathWin`: a backslash is a separator too.
+/// `NormalisePathWin`: a backslash is a separator too.
 pub fn transform_win(value: &mut Vec<u8>) {
-    normalise(value, true);
+    normalise(value, |byte| matches!(byte, b'/' | b'\\'));
 }
 
-/// Normalises a path in place. The path is its segments, between `/` (and
-/// `\` with `win`):
+/// Normalises a path in place. The path is its segments, between
+/// separators:
 /// - an empty segment (a repeated separator) and `.` are removed;
 /// - `..` removes the segment before it. In an absolute path it does not
 ///   go above the root and is dropped; in a relative path a `..` with
@@ -26,8 +26,7 @@ pub fn transform_win(value: &mut Vec<u8>) {
 ///
 /// `value[..written]` is the result so far and `value[read..]` what is left of
 /// the path; `written <= read`, as nothing is ever added.
-fn normalise(value: &mut Vec<u8>, win: bool) {
-    let is_separator = |byte: u8| byte == b'/' || (win && byte == b'\\');
+fn normalise(value: &mut Vec<u8>, is_separator: impl Fn(u8) -> bool) {
     let (Some(&first), Some(&last)) = (value.first(), value.last()) else {
         return;
     };

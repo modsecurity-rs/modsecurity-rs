@@ -11,7 +11,7 @@
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use modsecurity_transformations::{Buffers, Context, Transformation, UnicodeMap};
+use modsecurity_transformations::{Context, Scratch, Transformation, UnicodeMap};
 
 /// Text with what the transformations look for: escapes, entities,
 /// comments, white space, path segments, UTF-8, upper case, `0x`.
@@ -31,12 +31,12 @@ fn bench(c: &mut Criterion) {
         for input in &inputs {
             group.throughput(Throughput::Bytes(input.len() as u64));
             let mut buffer = Vec::new();
-            let mut buffers = Buffers::default();
+            let mut scratch = Scratch::default();
             group.bench_with_input(BenchmarkId::from_parameter(input.len()), input, |b, input| {
                 b.iter(|| {
                     buffer.clear();
                     buffer.extend_from_slice(black_box(input));
-                    t.apply(&mut buffer, &mut buffers, &context);
+                    t.apply(&mut buffer, &mut scratch, &context);
                     black_box(buffer.len())
                 })
             });

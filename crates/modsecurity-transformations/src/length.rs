@@ -1,4 +1,4 @@
-//! The `t:length` transformation: the length of the value in bytes, in
+//! The `Length` transformation: the length of the value in bytes, in
 //! decimal digits.
 
 use std::io::Write;

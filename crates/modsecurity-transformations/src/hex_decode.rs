@@ -1,6 +1,6 @@
-//! The `t:hexDecode` transformation: decodes a hex-encoded value.
+//! The `HexDecode` transformation: decodes a hex-encoded value.
 
-/// The value `t:hexDecode` gives a byte: its value as a hexadecimal digit,
+/// The value `HexDecode` gives a byte: its value as a hexadecimal digit,
 /// and for any other byte what the same arithmetic gives (`0z` decodes to
 /// `#`: `transformations/hexDecode.json` of the unit suite expects it).
 fn digit_value(c: u8) -> u8 {
@@ -11,8 +11,8 @@ fn digit_value(c: u8) -> u8 {
 /// garbage bytes, and a trailing odd character is dropped).
 pub fn transform(value: &mut Vec<u8>) {
     let len = value.len() / 2;
-    for d in 0..len {
-        value[d] = digit_value(value[2 * d]).wrapping_mul(16).wrapping_add(digit_value(value[2 * d + 1]));
+    for at in 0..len {
+        value[at] = digit_value(value[2 * at]).wrapping_mul(16).wrapping_add(digit_value(value[2 * at + 1]));
     }
     value.truncate(len);
 }

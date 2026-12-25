@@ -1,11 +1,11 @@
-//! The `t:lowercase` and `t:uppercase` transformations.
+//! The `LowerCase` and `UpperCase` transformations.
 
-/// `t:lowercase`: ASCII letters only, other bytes are left as they are.
+/// `LowerCase`: ASCII letters only, other bytes are left as they are.
 pub fn lower(value: &mut [u8]) {
     value.make_ascii_lowercase();
 }
 
-/// `t:uppercase`: ASCII letters only, other bytes are left as they are.
+/// `UpperCase`: ASCII letters only, other bytes are left as they are.
 pub fn upper(value: &mut [u8]) {
     value.make_ascii_uppercase();
 }

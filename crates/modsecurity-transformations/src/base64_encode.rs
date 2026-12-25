@@ -1,4 +1,4 @@
-//! The `t:base64Encode` transformation: encodes the value as base64.
+//! The `Base64Encode` transformation: encodes the value as base64.
 
 use modsecurity_codec::base64;
 
@@ -12,7 +12,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
 mod tests {
     use crate::Transformation::{Base64Decode, Base64Encode};
 
-    /// `t:base64Decode` reverses it, for every byte value.
+    /// `Base64Decode` reverses it, for every byte value.
     #[test]
     fn round_trips() {
         let all: Vec<u8> = (0..=255).collect();

@@ -71,7 +71,7 @@ impl Transformation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Buffers, Context, UnicodeMap};
+    use crate::{Context, Scratch, UnicodeMap};
     use rand::rngs::StdRng;
     use rand::{Rng, SeedableRng};
 
@@ -80,12 +80,12 @@ mod tests {
     fn check(value: &[u8], map: &UnicodeMap, skipped: &mut [u64]) {
         // Shared by every transformation below: none may depend on what
         // the one before it left there.
-        let mut buffers = Buffers::default();
+        let mut scratch = Scratch::default();
         let classes = Classes::of(value);
         for (i, &t) in Transformation::ALL.iter().enumerate() {
             if classes.is_plain() && t.keeps_plain() {
                 let mut transformed = value.to_vec();
-                t.apply(&mut transformed, &mut buffers, &Context { unicode_map: Some(map) });
+                t.apply(&mut transformed, &mut scratch, &Context { unicode_map: Some(map) });
                 assert!(Classes::of(&transformed).is_plain(), "{t:?} of {value:?} is not plain");
             }
             if !t.leaves_unchanged(classes) {
@@ -94,7 +94,7 @@ mod tests {
             skipped[i] += 1;
             for context in [Context::default(), Context { unicode_map: Some(map) }] {
                 let mut transformed = value.to_vec();
-                t.apply(&mut transformed, &mut buffers, &context);
+                t.apply(&mut transformed, &mut scratch, &context);
                 assert_eq!(transformed, value, "{t:?} changes {value:?}");
             }
         }

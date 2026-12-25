@@ -1,4 +1,4 @@
-//! The `t:parityEven7bit`, `t:parityOdd7bit` and `t:parityZero7bit`
+//! The `ParityEven7bit`, `ParityOdd7bit` and `ParityZero7bit`
 //! transformations: set or clear the high bit of every byte.
 
 /// Sets the high bit of every byte so that the byte has even
@@ -10,19 +10,19 @@ fn set_parity(value: &mut [u8], even: bool) {
     }
 }
 
-/// `t:parityEven7bit`: sets the high bit so that every byte has even
+/// `ParityEven7bit`: sets the high bit so that every byte has even
 /// parity.
 pub fn even(value: &mut [u8]) {
     set_parity(value, true);
 }
 
-/// `t:parityOdd7bit`: sets the high bit so that every byte has odd
+/// `ParityOdd7bit`: sets the high bit so that every byte has odd
 /// parity.
 pub fn odd(value: &mut [u8]) {
     set_parity(value, false);
 }
 
-/// `t:parityZero7bit`: clears the high bit of every byte.
+/// `ParityZero7bit`: clears the high bit of every byte.
 pub fn zero(value: &mut [u8]) {
     for c in value.iter_mut() {
         *c &= 0x7f;
