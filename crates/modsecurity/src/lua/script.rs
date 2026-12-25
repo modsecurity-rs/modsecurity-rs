@@ -108,12 +108,6 @@ impl Script {
         lua.scope(|scope| {
             let globals = lua.globals();
 
-            // luaL_newmetatable(L, "luaL_msc"): the metatable stays on
-            // the C stack and later becomes the `modsec` global.
-            let msc: Table = lua.create_table()?;
-            msc.set("__name", "luaL_msc")?;
-            lua.set_named_registry_value("luaL_msc", &msc)?;
-
             globals.set("m", functions(lua, scope, t)?)?;
 
             // Lua's own pcall keeps the error object as is.
@@ -144,10 +138,6 @@ impl Script {
                 failed("before main", res.next());
                 return Ok(false);
             }
-
-            // lua_setglobal(L, "modsec") pops what is left on the stack:
-            // the "luaL_msc" metatable.
-            globals.set("modsec", msc)?;
 
             let main: Value = globals.get("main")?;
 

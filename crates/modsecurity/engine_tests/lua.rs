@@ -114,11 +114,11 @@ fn run_returns_main_result() {
     assert!(log.text().contains(&format!(
         "[2] Failed to execute lua script: {p} (main) - {p}:2: bad argument #1 to 'log' (number expected, got no value)\n"
     )));
-    // `modsec` is the "luaL_msc" metatable.
-    let p = temp_script("modsec.lua", "function main()\n  return getmetatable == nil and '' or modsec.__name\nend\n");
+    // The `m` table is the only global the engine adds.
+    let p = temp_script("modsec.lua", "function main()\n  return type(m) .. ' ' .. type(modsec)\nend\n");
     let l = Script::compile(&p).unwrap();
     assert!(l.run(&mut t, None));
-    assert!(log.text().contains("Returning from lua script: luaL_msc\n"));
+    assert!(log.text().contains("Returning from lua script: table nil\n"));
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn setvar_and_getvar() {
     let l = Script::compile(&p).unwrap();
     l.run(&mut t, None);
     assert!(log.text().contains(
-        "[8] SecRuleScript: Transformation parameter must be a transformation name or array of transformation names, but found userdata (type 1)\n"
+        "[8] SecRuleScript: Transformation parameter must be a transformation name or array of transformation names, but found boolean\n"
     ));
 }
 
@@ -194,7 +194,7 @@ fn callback_errors_match_cpp() {
     let p = temp_script(
         "probe.lua",
         r#"function main()
-  m.log(1, "count=" .. select('#', m.getvar('tx.nothere')) .. " modsec=" .. tostring(modsec.__name))
+  m.log(1, "count=" .. select('#', m.getvar('tx.nothere')))
   m.setvar('x')
   m.setvar('tx.a', {})
   m.setvar('nosuch.a', 'x')
@@ -215,7 +215,7 @@ end
     let got = log.text().clone();
     assert!(ret, "{}", got);
     let expected = format!(
-        "[1] count=1 modsec=luaL_msc
+        "[1] count=1
 [8] m.setvar: Failed m.setvar function must have 2 arguments
 [8] m.setvar: Failed m.setvar arguments must be strings
 [8] m.setvar: Unknown collection: nosuch.

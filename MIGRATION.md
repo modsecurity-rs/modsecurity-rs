@@ -1758,6 +1758,15 @@ code keeps it.
   code, and two flags of the variables' table kept it. Nothing is hidden
   that was seen. Regression test:
   `engine_tests::variables::table::lua_finds_what_seclang_finds`.
+- **Lua: no `modsec` global, and the type that was found.** *C++:* a script
+  finds a global `modsec`, the metatable the library leaves on the stack
+  after it made the `m` table, and a transformation argument of a wrong
+  type is reported as "but found userdata (type N)" whatever it is.
+  *Here:* the engine adds the `m` table only, and the message names the
+  type ("but found boolean"). *Why:* both were accidents of the C code; no
+  documentation mentions the global. Regression tests:
+  `engine_tests::lua::run_returns_main_result`,
+  `engine_tests::lua::setvar_and_getvar`.
 
 ### Logs (audit, error, debug)
 

@@ -5,7 +5,7 @@ use crate::actions::set_var;
 use mlua::{MultiValue, Table, Value};
 use modsecurity_seclang::values::Collection;
 
-use super::lauxlib::{check_lstring, check_number, check_string, lossy, lua_type};
+use super::lauxlib::{check_lstring, check_number, check_string, lossy, type_error_name};
 use super::lookup;
 use super::script::ScriptTransaction;
 use crate::actions::transformation::Transformation;
@@ -135,15 +135,12 @@ fn transformations(
         }
         Some(v @ (Value::String(_) | Value::Integer(_) | Value::Number(_))) => vec![check_string(lua, Some(v), 2)?],
         other => {
-            // Sic: the message always names the type "userdata" (the
-            // name of Lua type 2), whatever was found; the number is
-            // the real type.
             crate::debug_log!(
                 t,
                 8,
                 "SecRuleScript: Transformation parameter must be a transformation name or array of \
-                 transformation names, but found userdata (type {})",
-                lua_type(other)
+                 transformation names, but found {}",
+                type_error_name(other)
             );
             Vec::new()
         }

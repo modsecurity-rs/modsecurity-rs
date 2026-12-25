@@ -1,6 +1,6 @@
 //! What Lua's C API (`lauxlib`) does for the functions it calls, reproduced
 //! for the `m.*` functions: argument checks, the messages of their errors,
-//! `lua_tostring`, `lua_type`.
+//! `lua_tostring`.
 
 use mlua::Value;
 
@@ -31,22 +31,6 @@ pub(super) fn lua_tolstring(lua: &mlua::Lua, v: Value) -> Option<Vec<u8>> {
         Value::Integer(_) | Value::Number(_) => lua.coerce_string(v).ok().flatten().map(|s| s.as_bytes().to_vec()),
         Value::Error(e) => Some(mlua_error_text(&e).into_bytes()),
         _ => None,
-    }
-}
-
-/// The type code `lua_type` returns for `v` (-1 for no value).
-pub(super) fn lua_type(v: Option<&Value>) -> i32 {
-    match v {
-        None => -1,
-        Some(Value::Nil) => 0,
-        Some(Value::Boolean(_)) => 1,
-        Some(Value::LightUserData(_)) => 2,
-        Some(Value::Integer(_)) | Some(Value::Number(_)) => 3,
-        Some(Value::String(_)) => 4,
-        Some(Value::Table(_)) => 5,
-        Some(Value::Function(_)) => 6,
-        Some(Value::Thread(_)) => 8,
-        Some(_) => 7,
     }
 }
 
