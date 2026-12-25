@@ -72,7 +72,7 @@ impl Sanitize {
             };
             let &Sanitize::MatchedBytes { keep_start, keep_end } = self else {
                 hide(t, place, name, Extent::Whole);
-                t.outcome.sanitize.hide_in_messages(&value);
+                t.outcome.hidden.hide_in_messages(&value);
                 continue;
             };
             // What the operators of the chain matched in the variable, when
@@ -81,7 +81,7 @@ impl Sanitize {
             let matched: Vec<_> = t.eval.matched_bytes.iter().filter_map(bytes_of).collect();
             if matched.is_empty() {
                 hide(t, place, name, Extent::Whole);
-                t.outcome.sanitize.hide_in_messages(&value);
+                t.outcome.hidden.hide_in_messages(&value);
             }
             for bytes in matched {
                 hide(t, place, name, Extent::Bytes { bytes, keep_start, keep_end });
@@ -93,5 +93,5 @@ impl Sanitize {
 /// The audit log hides `extent` of the values named `name` at `place`.
 fn hide(t: &mut Transaction<'_>, place: Place, name: &[u8], extent: Extent) {
     crate::debug_log!(t, 9, "The audit log hides the {} {}", place.describe(), String::from_utf8_lossy(name));
-    t.outcome.sanitize.hide(place, name, extent);
+    t.outcome.hidden.hide(place, name, extent);
 }

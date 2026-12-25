@@ -157,7 +157,7 @@ fn a_value_is_where_it_is_written() {
     let rules = new_rules().build();
     let body = br#"{"a":"x\"y","b":[null,-1.5]}"#;
     let t = run(&ms, &rules, &[(b"Content-Type", b"application/json")], body, Some(BodyProcessor::Json));
-    let Some(ParsedBody::Located { base, unread_from: None }) = t.body.parsed else { panic!("{:?}", t.body.parsed) };
+    let Some(ParsedBody::Located { base, refused_at: None }) = t.body.parsed else { panic!("{:?}", t.body.parsed) };
     let l: Vec<_> = t.vars.args.iter().collect();
     let written: Vec<_> = l
         .iter()

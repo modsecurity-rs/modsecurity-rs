@@ -12,7 +12,7 @@
 //!   reported them (addresses, URI, bodies, status);
 //! - `vars` ([`TransactionVariables`]), `tx` (the variables rules set),
 //!   `records` (its records in the
-//!   persistent ones) and `variable_envs`: the variables rules inspect
+//!   persistent ones) and `env`: the variables rules inspect
 //!   (`ARGS` is `t.vars.args`);
 //! - `body` ([`BodyProcessing`]): the request body processors' state;
 //! - `ctl` ([`CtlOverrides`]): the settings rules changed with `ctl:`;
@@ -36,7 +36,7 @@ mod response;
 pub(crate) mod sanitize;
 
 pub(crate) use ctl::CtlOverrides;
-pub(crate) use sanitize::{Extent, Place, Sanitize};
+pub(crate) use sanitize::{Extent, HiddenValues, Place};
 use std::any::Any;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -96,7 +96,7 @@ pub(crate) struct HttpData {
     pub(crate) args_combined_size: usize,
     /// The status of the response: 200 until the response headers (or
     /// `update_status_code`) give it.
-    pub(crate) http_code_returned: u16,
+    pub(crate) response_status: u16,
 }
 
 /// Whether the rules were given the request body.
@@ -151,7 +151,7 @@ pub(crate) struct Outcome<'a> {
     /// every severity (0 to 7), until one did.
     pub(crate) highest_severity: u8,
     /// What the `sanitize*` actions hide in the audit log.
-    pub(crate) sanitize: Sanitize,
+    pub(crate) hidden: HiddenValues,
     /// The ids of the rules whose scores were not set
     /// (`SecRemoveScoreById`, `...ByTag`, `ctl:removeScoreById`): the
     /// `score_removals` of the JSON audit log.
@@ -175,14 +175,14 @@ pub struct Transaction<'a> {
     /// Its records in the persistent collections.
     pub(crate) records: Records<'a>,
     /// Environment variables set by `setenv`.
-    pub(crate) variable_envs: BTreeMap<Vec<u8>, Vec<u8>>,
+    pub(crate) env: BTreeMap<Vec<u8>, Vec<u8>>,
     pub(crate) body: BodyProcessing,
     pub(crate) ctl: CtlOverrides,
     pub(crate) eval: EvalState<'a>,
     pub(crate) outcome: Outcome<'a>,
     /// What the `challenge` action found out about the client.
     pub(crate) challenge: crate::challenge::ChallengeState,
-    pub(crate) log_cb_data: Option<Box<dyn Any + Send>>,
+    pub(crate) log_callback_data: Option<Box<dyn Any + Send>>,
 }
 
 /// The id of a transaction: the one given, or one made of the time in
@@ -203,10 +203,10 @@ fn transaction_id(id: Option<&str>, timestamp: i64) -> String {
 }
 
 impl<'a> Transaction<'a> {
-    /// A transaction with a generated unique id. `log_cb_data` is handed
+    /// A transaction with a generated unique id. `log_callback_data` is handed
     /// to the server log callback.
-    pub fn new(ms: &'a ModSecurity, rules: &'a Rules, log_cb_data: Option<Box<dyn Any + Send>>) -> Self {
-        Self::with_optional_id(ms, rules, None, log_cb_data)
+    pub fn new(ms: &'a ModSecurity, rules: &'a Rules, log_callback_data: Option<Box<dyn Any + Send>>) -> Self {
+        Self::with_optional_id(ms, rules, None, log_callback_data)
     }
 
     /// The id of the transaction as a part of a file name (an entry of the
@@ -235,15 +235,20 @@ impl<'a> Transaction<'a> {
     }
 
     /// A transaction with the unique id `id`.
-    pub fn with_id(ms: &'a ModSecurity, rules: &'a Rules, id: &str, log_cb_data: Option<Box<dyn Any + Send>>) -> Self {
-        Self::with_optional_id(ms, rules, Some(id), log_cb_data)
+    pub fn with_id(
+        ms: &'a ModSecurity,
+        rules: &'a Rules,
+        id: &str,
+        log_callback_data: Option<Box<dyn Any + Send>>,
+    ) -> Self {
+        Self::with_optional_id(ms, rules, Some(id), log_callback_data)
     }
 
     fn with_optional_id(
         ms: &'a ModSecurity,
         rules: &'a Rules,
         id: Option<&str>,
-        log_cb_data: Option<Box<dyn Any + Send>>,
+        log_callback_data: Option<Box<dyn Any + Send>>,
     ) -> Self {
         let timestamp = crate::utils::system::now();
         if let Some(dir) = &rules.properties.settings.data_directory {
@@ -255,20 +260,20 @@ impl<'a> Transaction<'a> {
             id: transaction_id(id, timestamp),
             time_stamp: timestamp,
             created: std::time::Instant::now(),
-            http: HttpData { http_code_returned: 200, ..Default::default() },
+            http: HttpData { response_status: 200, ..Default::default() },
             vars: TransactionVariables::new(),
             tx: NamedVariables::new(VariableName::Tx.name()),
             records: Records::new(|collection| {
                 let properties = &rules.properties;
                 Record::new(ms.collection(collection), properties.web_app_id(), properties.collection_timeout())
             }),
-            variable_envs: BTreeMap::new(),
+            env: BTreeMap::new(),
             body: BodyProcessing::default(),
             ctl: CtlOverrides::default(),
             eval: EvalState::default(),
             challenge: Default::default(),
             outcome: Outcome { highest_severity: u8::MAX, ..Default::default() },
-            log_cb_data,
+            log_callback_data,
         };
         t.vars.url_encoded_error.set_flag(false, 0);
         t.vars.msc_pcre_error.set_flag(false, 0);
@@ -391,10 +396,10 @@ impl<'a> Transaction<'a> {
         let mut parts = audit.parts();
         crate::debug_log!(self, 8, "Checking if this request is suitable to be saved as an audit log.");
 
-        if !self.ctl.audit_log_modifier.is_empty() {
+        if !self.ctl.audit_log_part_changes.is_empty() {
             crate::debug_log!(self, 4, "There was an audit log modifier for this transaction.");
             crate::debug_log!(self, 7, "AuditLog parts before modification(s): {}.", parts.bits());
-            for (op, p) in &self.ctl.audit_log_modifier {
+            for (op, p) in &self.ctl.audit_log_part_changes {
                 parts = op.apply(parts, *p);
             }
         }
@@ -421,7 +426,7 @@ impl<'a> Transaction<'a> {
     pub(crate) fn stored<T: Default>(&self, answer: Result<T, crate::collection::StorageError>) -> T {
         answer.unwrap_or_else(|error| {
             crate::debug_log!(self, 1, "Persistent collection: {}", error);
-            self.ms.report_storage_failure(self.log_cb_data.as_deref(), &error);
+            self.ms.report_storage_failure(self.log_callback_data.as_deref(), &error);
             T::default()
         })
     }

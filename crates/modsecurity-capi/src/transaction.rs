@@ -82,14 +82,14 @@ unsafe fn instance(ms: *mut ModSecurity, rules: *mut RulesSet) -> Option<(&'stat
 pub unsafe extern "C" fn msc_new_transaction(
     ms: *mut ModSecurity,
     rules: *mut RulesSet,
-    log_cb_data: *mut c_void,
+    log_callback_data: *mut c_void,
 ) -> *mut CTransaction {
     catch_panic(ptr::null_mut(), || {
         // SAFETY: see the function contract.
         let Some((ms, rules)) = (unsafe { instance(ms, rules) }) else {
             return ptr::null_mut();
         };
-        CTransaction::new(Transaction::new(ms, rules, Some(Box::new(CLogData(log_cb_data)))))
+        CTransaction::new(Transaction::new(ms, rules, Some(Box::new(CLogData(log_callback_data)))))
     })
 }
 
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn msc_new_transaction_with_id(
     ms: *mut ModSecurity,
     rules: *mut RulesSet,
     id: *const c_char,
-    log_cb_data: *mut c_void,
+    log_callback_data: *mut c_void,
 ) -> *mut CTransaction {
     catch_panic(ptr::null_mut(), || {
         // SAFETY: see the function contract.
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn msc_new_transaction_with_id(
             return ptr::null_mut();
         };
         let id = String::from_utf8_lossy(id);
-        CTransaction::new(Transaction::with_id(ms, rules, &id, Some(Box::new(CLogData(log_cb_data)))))
+        CTransaction::new(Transaction::with_id(ms, rules, &id, Some(Box::new(CLogData(log_callback_data)))))
     })
 }
 
@@ -118,9 +118,9 @@ pub unsafe extern "C" fn msc_new_transaction_with_id(
 pub unsafe extern "C" fn msc_process_connection(
     t: *mut CTransaction,
     client: *const c_char,
-    c_port: c_int,
+    client_port: c_int,
     server: *const c_char,
-    s_port: c_int,
+    server_port: c_int,
 ) -> c_int {
     // SAFETY: the C API contract: null or a live transaction pointer.
     run(unsafe { t.as_mut() }, 0, |t| {
@@ -130,9 +130,9 @@ pub unsafe extern "C" fn msc_process_connection(
         let port = |p: c_int| u16::try_from(p).unwrap_or(0);
         t.process_connection(
             &String::from_utf8_lossy(client),
-            port(c_port),
+            port(client_port),
             &String::from_utf8_lossy(server),
-            port(s_port),
+            port(server_port),
         );
         1
     })

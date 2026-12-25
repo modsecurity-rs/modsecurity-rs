@@ -21,8 +21,8 @@ fn a_named_variable_is_the_one_setenv_set_or_the_process_s() {
     let path = std::env::var("PATH").unwrap().into_bytes();
     assert_eq!(value(&t, "PATH"), [(b"ENV:PATH".to_vec(), path)]);
     assert_eq!(value(&t, "MSRS_NO_SUCH_VARIABLE"), []);
-    t.variable_envs.insert(b"PATH".to_vec(), b"set".to_vec());
-    t.variable_envs.insert(b"MSRS_SET".to_vec(), b"1".to_vec());
+    t.env.insert(b"PATH".to_vec(), b"set".to_vec());
+    t.env.insert(b"MSRS_SET".to_vec(), b"1".to_vec());
     assert_eq!(value(&t, "PATH"), [(b"ENV:PATH".to_vec(), b"set".to_vec())]);
     assert_eq!(value(&t, "MSRS_SET"), [(b"ENV:MSRS_SET".to_vec(), b"1".to_vec())]);
     // A name is spelled as it was set.

@@ -262,7 +262,7 @@ impl RuleAction {
                 crate::debug_log!(t, 5, "Setting skipAfter for: {}", marker);
                 t.eval.marker = Some(Arc::clone(marker));
             }
-            RuleAction::Ctl(change) => t.change(change),
+            RuleAction::Ctl(ctl) => t.run_ctl(ctl),
             RuleAction::Exec(script) => {
                 crate::debug_log!(t, 8, "Running script... {}", script.name());
                 script.run(t, None);
@@ -306,7 +306,7 @@ impl RuleAction {
                 // The transaction's own environment: what the `ENV` variable
                 // shows and what a program run by `@inspectFile` gets. The
                 // environment of the process is not touched.
-                t.variable_envs.insert(name.to_vec(), value.to_vec());
+                t.env.insert(name.to_vec(), value.to_vec());
             }
             RuleAction::Sanitize(sanitize) => sanitize.run(t),
         }

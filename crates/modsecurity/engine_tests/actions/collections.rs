@@ -74,7 +74,7 @@ fn expirevar_of_something_else() {
 fn setenv() {
     let conf = "SecAction \"id:1,phase:1,pass,nolog,setenv:MSRS_ACTIONS_TEST=a=b\"";
     get(conf, "/", |t| {
-        assert_eq!(t.variable_envs.get(b"MSRS_ACTIONS_TEST".as_slice()), Some(&b"a=b".to_vec()));
+        assert_eq!(t.env.get(b"MSRS_ACTIONS_TEST".as_slice()), Some(&b"a=b".to_vec()));
         assert!(has_log(t, "Setting environment variable: MSRS_ACTIONS_TEST to a=b"));
     });
     assert!(std::env::var_os("MSRS_ACTIONS_TEST").is_none());

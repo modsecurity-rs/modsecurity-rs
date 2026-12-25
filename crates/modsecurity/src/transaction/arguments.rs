@@ -14,7 +14,7 @@ use modsecurity_codec::url::decode_form;
 /// the query string are also in `ARGS_GET`, those of a URL-encoded form
 /// body and the form fields of a multipart body in `ARGS_POST`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ArgumentOrigin {
+pub(crate) enum ArgumentSource {
     /// The query string.
     Get,
     /// A URL-encoded form body.
@@ -27,15 +27,15 @@ pub(crate) enum ArgumentOrigin {
     Xml,
 }
 
-impl ArgumentOrigin {
+impl ArgumentSource {
     /// The name the debug log gives it.
     fn name(self) -> &'static str {
         match self {
-            ArgumentOrigin::Get => "GET",
-            ArgumentOrigin::Post => "POST",
-            ArgumentOrigin::Multipart => "BODY",
-            ArgumentOrigin::Json => "JSON",
-            ArgumentOrigin::Xml => "XML",
+            ArgumentSource::Get => "GET",
+            ArgumentSource::Post => "POST",
+            ArgumentSource::Multipart => "BODY",
+            ArgumentSource::Json => "JSON",
+            ArgumentSource::Xml => "XML",
         }
     }
 }
@@ -44,10 +44,10 @@ impl Transaction<'_> {
     /// Adds the argument `key` = `value`; `offset` is where the key is in
     /// the request. `false` when the arguments limit
     /// (`SecArgumentsLimit`) was reached.
-    pub(crate) fn add_argument(&mut self, origin: ArgumentOrigin, key: &[u8], value: &[u8], offset: usize) -> bool {
+    pub(crate) fn add_argument(&mut self, source: ArgumentSource, key: &[u8], value: &[u8], offset: usize) -> bool {
         // The value follows the key and its `=`.
         let value_at = offset + key.len() + 1;
-        self.add_argument_at(origin, key, value, offset..offset + key.len(), value_at..value_at + value.len())
+        self.add_argument_at(source, key, value, offset..offset + key.len(), value_at..value_at + value.len())
     }
 
     /// Adds the argument `key` = `value`, which are at `key_at` and
@@ -56,7 +56,7 @@ impl Transaction<'_> {
     /// (`SecArgumentsLimit`) was reached.
     pub(crate) fn add_argument_at(
         &mut self,
-        origin: ArgumentOrigin,
+        source: ArgumentSource,
         key: &[u8],
         value: &[u8],
         key_at: Range<usize>,
@@ -66,7 +66,7 @@ impl Transaction<'_> {
             self,
             4,
             "Adding request argument ({}): name \"{}\", value \"{}\"",
-            origin.name(),
+            source.name(),
             String::from_utf8_lossy(key),
             String::from_utf8_lossy(value)
         );
@@ -79,10 +79,10 @@ impl Transaction<'_> {
         let at = VariableOrigin { offset: value_at.start, length: value_at.len() };
         let key_at = VariableOrigin { offset: key_at.start, length: key_at.len() };
         self.vars.args.add_at(key, value, at, key_at);
-        match origin {
-            ArgumentOrigin::Get => self.vars.args_get.add_at(key, value, at, key_at),
-            ArgumentOrigin::Post | ArgumentOrigin::Multipart => self.vars.args_post.add_at(key, value, at, key_at),
-            ArgumentOrigin::Json | ArgumentOrigin::Xml => {}
+        match source {
+            ArgumentSource::Get => self.vars.args_get.add_at(key, value, at, key_at),
+            ArgumentSource::Post | ArgumentSource::Multipart => self.vars.args_post.add_at(key, value, at, key_at),
+            ArgumentSource::Json | ArgumentSource::Xml => {}
         }
         self.http.args_combined_size += key.len() + value.len();
         let mut size = itoa::Buffer::new();
@@ -99,7 +99,7 @@ impl Transaction<'_> {
     /// `SecArgumentsLimit` starts, if one is.
     pub(crate) fn extract_arguments(
         &mut self,
-        origin: ArgumentOrigin,
+        source: ArgumentSource,
         body: &[u8],
         mut offset: usize,
     ) -> Option<usize> {
@@ -121,7 +121,7 @@ impl Transaction<'_> {
             // so a later invalid escape still sets URLENCODED_ERROR.
             let eq = part.iter().position(|&c| c == b'=').unwrap_or(part.len());
             let value_at = offset + eq + 1..(offset + part.len()).max(offset + eq + 1);
-            if !self.add_argument_at(origin, &key, &value, offset..offset + eq, value_at) && refused.is_none() {
+            if !self.add_argument_at(source, &key, &value, offset..offset + eq, value_at) && refused.is_none() {
                 refused = Some(offset);
             }
             offset = offset + part.len() + 1;
@@ -139,7 +139,7 @@ pub(crate) fn argument_separator(rules: &Rules) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::ArgumentOrigin;
+    use super::ArgumentSource;
     use crate::engine_tests::support::{log, rules as new_rules};
     use crate::instance::ModSecurity;
     use crate::transaction::Transaction;
@@ -154,7 +154,7 @@ mod tests {
         let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
         t.vars.offset = 77;
-        t.extract_arguments(ArgumentOrigin::Post, b"a%00=%ff+;bare;bad=%Q0;", 10);
+        t.extract_arguments(ArgumentSource::Post, b"a%00=%ff+;bare;bad=%Q0;", 10);
         assert_eq!(t.vars.args_post.last(b"a\0").unwrap(), b"\xff ");
         assert_eq!(t.vars.args_post.last(b"bare").unwrap(), b"");
         assert_eq!(t.vars.args_post.len(), 2);
@@ -188,7 +188,7 @@ mod tests {
         let rules = new_rules().build();
         let mut t = Transaction::new(&ms, &rules, None);
         let form = b"pass%77ord=s%65cret&b=%2B";
-        assert_eq!(t.extract_arguments(ArgumentOrigin::Post, form, 100), None);
+        assert_eq!(t.extract_arguments(ArgumentSource::Post, form, 100), None);
         let values: Vec<_> = t.vars.args_post.iter().collect();
         let written: Vec<_> = values
             .iter()
@@ -209,7 +209,7 @@ mod tests {
             let rules = new_rules();
             let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
-            t.extract_arguments(ArgumentOrigin::Get, body, 0);
+            t.extract_arguments(ArgumentSource::Get, body, 0);
             assert_eq!(t.vars.url_encoded_error.value() == b"1", error, "{body:?}");
         }
     }
@@ -221,7 +221,7 @@ mod tests {
             let rules = new_rules();
             let rules = rules.build();
             let mut t = Transaction::new(&ms, &rules, None);
-            t.extract_arguments(ArgumentOrigin::Get, body, 0);
+            t.extract_arguments(ArgumentSource::Get, body, 0);
             assert_eq!(t.vars.args.len(), count, "{body:?}");
             assert_eq!(t.vars.args_get.len(), count);
         }
@@ -229,7 +229,7 @@ mod tests {
         let rules = new_rules();
         let rules = rules.build();
         let mut t = Transaction::new(&ms, &rules, None);
-        t.add_argument(ArgumentOrigin::Json, b"a", b"1", 0);
+        t.add_argument(ArgumentSource::Json, b"a", b"1", 0);
         assert_eq!(t.vars.args.last(b"a").unwrap(), b"1");
         assert!(t.vars.args_get.is_empty() && t.vars.args_post.is_empty());
     }

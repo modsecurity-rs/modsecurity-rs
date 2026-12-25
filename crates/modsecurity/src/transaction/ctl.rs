@@ -23,56 +23,54 @@ pub(crate) struct CtlOverrides {
     /// `ctl:auditEngine`.
     pub(crate) audit_engine: Option<AuditEngine>,
     /// `ctl:auditLogParts` changes, in rule order.
-    pub(crate) audit_log_modifier: Vec<(PartsChange, Parts)>,
+    pub(crate) audit_log_part_changes: Vec<(PartsChange, Parts)>,
     /// `ctl:ruleRemoveById`: ranges of ids (of one id for a single one).
-    pub(crate) rule_remove_by_id: Vec<RangeInclusive<Id>>,
+    pub(crate) removed_rule_ids: Vec<RangeInclusive<Id>>,
     /// `ctl:ruleRemoveByTag`: the tags.
-    pub(crate) rule_remove_by_tag: Vec<String>,
+    pub(crate) removed_rule_tags: Vec<String>,
     /// `ctl:ruleRemoveTargetByTag`: (tag, target).
-    pub(crate) rule_remove_target_by_tag: Vec<(String, String)>,
+    pub(crate) removed_targets_by_tag: Vec<(String, String)>,
     /// `ctl:ruleRemoveTargetById`: (id, target).
-    pub(crate) rule_remove_target_by_id: Vec<(Id, String)>,
+    pub(crate) removed_targets_by_id: Vec<(Id, String)>,
     /// `ctl:removeScoreById`: ranges of ids (of one id for a single one).
-    pub(crate) score_remove_by_id: Vec<RangeInclusive<Id>>,
+    pub(crate) removed_score_ids: Vec<RangeInclusive<Id>>,
 }
 
 impl CtlOverrides {
     /// Whether `ctl:ruleRemoveById` removed the rule with this id.
     pub(crate) fn removes_rule_id(&self, id: Option<Id>) -> bool {
-        crate::rule::id_in(id, &self.rule_remove_by_id)
+        crate::rule::id_in(id, &self.removed_rule_ids)
     }
 
     /// Whether `ctl:removeScoreById` removed the scores of the chain whose
     /// first rule has this id.
     pub(crate) fn removes_score_of_id(&self, id: Option<Id>) -> bool {
-        crate::rule::id_in(id, &self.score_remove_by_id)
+        crate::rule::id_in(id, &self.removed_score_ids)
     }
 
     /// Whether `ctl:ruleRemoveByTag` removed `rule`: one of its tags
     /// expands, in `t`, to a removed tag.
     pub(crate) fn removes_rule_by_tag(&self, rule: &Rule, t: &Transaction<'_>) -> bool {
-        self.rule_remove_by_tag.iter().any(|tag| rule.has_expanded_tag(tag, t))
+        self.removed_rule_tags.iter().any(|tag| rule.has_expanded_tag(tag, t))
     }
 
     /// Whether `ctl:ruleRemoveTargetById` or `...ByTag` removed the target
     /// `name` (`ARGS:foo`) from `rule`. Names are compared ignoring case
     /// ([`same_name`]).
     pub(crate) fn removes_target(&self, rule: &Rule, name: &[u8], t: &Transaction<'_>) -> bool {
-        self.rule_remove_target_by_id
-            .iter()
-            .any(|(id, target)| rule.id == Some(*id) && same_name(target.as_bytes(), name))
+        self.removed_targets_by_id.iter().any(|(id, target)| rule.id == Some(*id) && same_name(target.as_bytes(), name))
             || self
-                .rule_remove_target_by_tag
+                .removed_targets_by_tag
                 .iter()
                 .any(|(tag, target)| same_name(target.as_bytes(), name) && rule.has_expanded_tag(tag, t))
     }
 }
 
 impl Transaction<'_> {
-    /// Makes the `change` of a `ctl:` action, for the rest of the
+    /// Runs a `ctl:` action: what it changes stays so for the rest of the
     /// transaction.
-    pub(crate) fn change(&mut self, change: &Ctl) {
-        match change {
+    pub(crate) fn run_ctl(&mut self, ctl: &Ctl) {
+        match ctl {
             Ctl::RuleEngine(state) => {
                 let state = Some(*state);
                 let name = rule_engine_name(state);
@@ -97,17 +95,17 @@ impl Transaction<'_> {
                 );
                 self.ctl.parse_xml_into_args = Some(*value);
             }
-            Ctl::AuditLogParts(change, parts) => self.ctl.audit_log_modifier.push((*change, *parts)),
+            Ctl::AuditLogParts(change, parts) => self.ctl.audit_log_part_changes.push((*change, *parts)),
             Ctl::RequestBodyAccess(access) => self.ctl.request_body_access = Some(*access),
             Ctl::RequestBodyProcessor(processor) => self.set_request_body_processor(*processor),
             Ctl::ForceRequestBodyVariable => {}
-            Ctl::RemoveById(ids) => self.ctl.rule_remove_by_id.extend_from_slice(ids),
-            Ctl::RemoveByTag(tag) => self.ctl.rule_remove_by_tag.push(tag.clone()),
-            Ctl::RemoveTargetById(id, target) => self.ctl.rule_remove_target_by_id.push((*id, target.clone())),
+            Ctl::RemoveById(ids) => self.ctl.removed_rule_ids.extend_from_slice(ids),
+            Ctl::RemoveByTag(tag) => self.ctl.removed_rule_tags.push(tag.clone()),
+            Ctl::RemoveTargetById(id, target) => self.ctl.removed_targets_by_id.push((*id, target.clone())),
             Ctl::RemoveTargetByTag(tag, target) => {
-                self.ctl.rule_remove_target_by_tag.push((tag.clone(), target.clone()));
+                self.ctl.removed_targets_by_tag.push((tag.clone(), target.clone()));
             }
-            Ctl::RemoveScoreById(ids) => self.ctl.score_remove_by_id.extend_from_slice(ids),
+            Ctl::RemoveScoreById(ids) => self.ctl.removed_score_ids.extend_from_slice(ids),
         }
     }
 

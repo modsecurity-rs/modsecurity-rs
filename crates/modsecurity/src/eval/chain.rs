@@ -134,7 +134,7 @@ impl<'a> ChainRun<'_, 'a> {
 /// intervention).
 fn keep<'a>(t: &mut Transaction<'a>, message: RuleMessage<'a>) {
     if message.server_logged() && !message.is_disruptive {
-        t.ms.server_log(t.log_cb_data.as_deref(), &message, t);
+        t.ms.server_log(t.log_callback_data.as_deref(), &message, t);
     }
     t.outcome.rule_messages.push(message);
 }

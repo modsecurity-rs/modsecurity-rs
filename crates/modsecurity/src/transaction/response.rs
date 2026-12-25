@@ -168,7 +168,7 @@ impl Transaction<'_> {
 
     /// Sets the response status (`RESPONSE_STATUS`).
     pub fn update_status_code(&mut self, code: u16) {
-        self.http.http_code_returned = code;
+        self.http.response_status = code;
         let off = self.vars.offset;
         self.vars.response_status.set(code.to_string().as_bytes(), off);
     }

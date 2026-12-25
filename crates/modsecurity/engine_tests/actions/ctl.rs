@@ -32,7 +32,7 @@ fn settings() {
     });
     after(&["auditLogParts=+E", "auditLogParts=-HK"], |t| {
         let changes = [(PartsChange::Add, Parts::E), (PartsChange::Remove, Parts::H | Parts::K)];
-        assert_eq!(t.ctl.audit_log_modifier, changes);
+        assert_eq!(t.ctl.audit_log_part_changes, changes);
     });
 }
 

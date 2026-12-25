@@ -408,7 +408,7 @@ pub(crate) fn level_of(t: &Transaction<'_>, asked: Option<Level>) -> Level {
     let level = asked.unwrap_or(offered);
     if level > offered {
         crate::debug_log!(*t, 1, "Challenge: an interactive challenge, and the connector offers none");
-        t.ms.report_challenge_not_offered(t.log_cb_data.as_deref());
+        t.ms.report_challenge_not_offered(t.log_callback_data.as_deref());
     }
     level
 }

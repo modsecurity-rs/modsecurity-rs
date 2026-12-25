@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use super::arguments::ArgumentOrigin;
+use super::arguments::ArgumentSource;
 use super::{BodyDirection, BodyProcessor, Given, Transaction};
 use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::split::{split_at_first, split_terminator};
@@ -22,14 +22,14 @@ impl Transaction<'_> {
 
     /// Records the client and server addresses and ports and runs the
     /// rules of the connection phase.
-    pub fn process_connection(&mut self, client: &str, c_port: u16, server: &str, s_port: u16) {
+    pub fn process_connection(&mut self, client: &str, client_port: u16, server: &str, server_port: u16) {
         self.http.client_ip_address = client.to_string();
         self.http.server_ip_address = server.to_string();
         if self.http.request_host_name.is_empty() {
             self.http.request_host_name = server.to_string();
         }
-        self.http.client_port = c_port;
-        self.http.server_port = s_port;
+        self.http.client_port = client_port;
+        self.http.server_port = server_port;
         crate::debug_log!(self, 4, "Transaction context created.");
         crate::debug_log!(self, 4, "Starting phase CONNECTION. (SecRules 0)");
 
@@ -95,7 +95,7 @@ impl Transaction<'_> {
             let query_at = at + path_len + 1;
             self.vars.query_string.set(query, query_at);
             if !query.is_empty() {
-                self.http.query_refused_at = self.extract_arguments(ArgumentOrigin::Get, query, query_at);
+                self.http.query_refused_at = self.extract_arguments(ArgumentSource::Get, query, query_at);
             }
         }
 
@@ -184,7 +184,8 @@ impl Transaction<'_> {
             self.vars.inbound_data_error.set_flag(false, 0);
         }
 
-        if self.request_body_access() {
+        self.log_request_body_access();
+        if self.has_request_body_access() {
             self.parse_request_body();
             self.set_full_request();
             self.set_request_body_variables();

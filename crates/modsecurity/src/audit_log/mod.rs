@@ -228,14 +228,14 @@ impl AuditLog {
         let save_anyway = t.outcome.rule_messages.iter().any(|m| m.audit_log);
 
         if transaction_audit_log_status == AuditEngine::RelevantOnly
-            && !self.is_relevant(t.http.http_code_returned)
+            && !self.is_relevant(t.http.response_status)
             && !save_anyway
         {
             crate::debug_log!(
                 t,
                 9,
                 "Return code `{}' is not interesting to audit logs, relevant code(s): `{}'.",
-                t.http.http_code_returned,
+                t.http.response_status,
                 self.relevant.as_ref().map_or("", |r| r.pattern())
             );
             return false;
@@ -249,7 +249,7 @@ impl AuditLog {
             Some(w) => {
                 if let Err(error) = w.write(t, parts) {
                     crate::debug_log!(t, 1, "Cannot save the audit log: {}", error);
-                    t.ms.report_audit_log_failure(t.log_cb_data.as_deref(), &error);
+                    t.ms.report_audit_log_failure(t.log_callback_data.as_deref(), &error);
                     return false;
                 }
             }

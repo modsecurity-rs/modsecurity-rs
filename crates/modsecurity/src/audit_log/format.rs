@@ -75,7 +75,7 @@ pub(crate) fn native_index_line(t: &Transaction<'_>, filename: &str, size: usize
     let remote_user = if b_encrypted { Vec::new() } else { crate::variables::computed::remote_user_name(t) };
     let uri = t.logged_uri();
     let uri = if b_encrypted { limit_to_path(&uri) } else { &uri[..] };
-    let status_and_length = format!("{} {}", t.http.http_code_returned, t.http.response_body.len());
+    let status_and_length = format!("{} {}", t.http.response_status, t.http.response_body.len());
     // The referer is written twice, as the C++ library writes it: tools
     // that read the index count its fields.
     [
@@ -168,7 +168,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
     }
     if parts.contains(Parts::F) {
         section(&mut a, "F");
-        line(&mut a, &[format!("HTTP/{} {}", t.http.http_version, t.http.http_code_returned).as_bytes()]);
+        line(&mut a, &[format!("HTTP/{} {}", t.http.http_version, t.http.response_status).as_bytes()]);
         for h in t.vars.response_headers.iter() {
             line(&mut a, &[h.key(), b": ", &t.logged_response_header(h.key(), h.value())]);
         }
@@ -181,7 +181,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
     }
     if parts.contains(Parts::H) {
         section(&mut a, "H");
-        let code = Some(t.http.http_code_returned);
+        let code = Some(t.http.response_status);
         for m in t.outcome.rule_messages.iter().filter(|m| m.audit_log) {
             line(&mut a, &[m.log(t, code).as_bytes()]);
         }
@@ -349,7 +349,7 @@ fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Optio
     if shown(Parts::E) {
         g.string_member("body", &t.http.response_body);
     }
-    g.integer_member("http_code", t.http.http_code_returned.into());
+    g.integer_member("http_code", t.http.response_status.into());
     if shown(Parts::F) {
         let logged = |h: &VariableValue| (h.key().to_vec(), t.logged_response_header(h.key(), h.value()).into_owned());
         json_headers(&mut g, t.vars.response_headers.iter().map(logged).collect());

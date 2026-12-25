@@ -111,11 +111,11 @@ fn relevance() {
     });
     assert!(!std::fs::read_to_string(&log).unwrap().contains("noaudit"));
     // A relevant status code.
-    run(&rules, "status500", |t| t.http.http_code_returned = 500);
+    run(&rules, "status500", |t| t.http.response_status = 500);
     assert!(std::fs::read_to_string(&log).unwrap().contains(" status500 "));
     // ctl:auditEngine=Off wins over the configuration.
     run(&rules, "ctl-off", |t| {
-        t.http.http_code_returned = 500;
+        t.http.response_status = 500;
         t.ctl.audit_engine = Some(AuditEngine::Off);
     });
     assert!(!std::fs::read_to_string(&log).unwrap().contains("ctl-off"));

@@ -1,5 +1,5 @@
 //! The `sanitize*` actions: what they ask the audit log to hide
-//! ([`Sanitize`]), and the request and response as the audit log writes
+//! ([`HiddenValues`]), and the request and response as the audit log writes
 //! them, with that hidden.
 //!
 //! Nothing is changed in the transaction: rules see every value as it was
@@ -92,14 +92,14 @@ struct Mark {
 /// What the `sanitize*` actions of a transaction asked the audit log to
 /// hide.
 #[derive(Debug, Default)]
-pub(crate) struct Sanitize {
+pub(crate) struct HiddenValues {
     marks: Vec<Mark>,
     /// Values the messages hide as well: what the rules that hid what
     /// they matched (`sanitizeMatched`) saw, after their transformations.
     matched_values: Vec<Vec<u8>>,
 }
 
-impl Sanitize {
+impl HiddenValues {
     /// Hides `extent` of the values named `name` at `place`.
     pub(crate) fn hide(&mut self, place: Place, name: &[u8], extent: Extent) {
         let known =
@@ -213,19 +213,19 @@ fn occurrences(haystack: &[u8], needle: &[u8]) -> Vec<Range<usize>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParsedBody {
     /// A URL-encoded or JSON body: the origins of the `ARGS` values of the
-    /// body are their place in it after `base`. `unread_from`: the first
+    /// body are their place in it after `base`. `refused_at`: the first
     /// argument over the arguments limit (`SecArgumentsLimit`) starts
     /// there, and no argument after it was taken.
     Located {
         base: usize,
-        unread_from: Option<usize>,
+        refused_at: Option<usize>,
     },
-    /// A multipart body: as `Located` (`unread_from`: where the part of
+    /// A multipart body: as `Located` (`refused_at`: where the part of
     /// the first form field over the limit starts). The audit log writes
     /// its compact form without the files.
     Multipart {
         base: usize,
-        unread_from: Option<usize>,
+        refused_at: Option<usize>,
     },
     Xml,
 }
@@ -237,7 +237,7 @@ impl Transaction<'_> {
     /// last argument taken.
     pub(crate) fn logged_uri(&self) -> Cow<'_, [u8]> {
         let uri = &self.http.uri;
-        if !self.outcome.sanitize.hides_at(Place::Argument) {
+        if !self.outcome.hidden.hides_at(Place::Argument) {
             return Cow::Borrowed(uri);
         }
         // The URI follows the method and a space in the request line.
@@ -254,7 +254,7 @@ impl Transaction<'_> {
         for v in self.hidden_arguments() {
             let at = v.origins().first().and_then(|o| Some(o.offset.checked_sub(base)?..o.offset - base + o.length));
             if let Some(value) = at.and_then(|at| text.get_mut(at)) {
-                self.outcome.sanitize.apply(Place::Argument, v.key(), value);
+                self.outcome.hidden.apply(Place::Argument, v.key(), value);
             }
         }
         if let Some(rest) = refused_at.and_then(|at| text.get_mut(at..)) {
@@ -266,26 +266,26 @@ impl Transaction<'_> {
     /// for a `Cookie` header with the values of its hidden cookies
     /// hidden.
     pub(crate) fn logged_request_header<'v>(&self, name: &[u8], value: &'v [u8]) -> Cow<'v, [u8]> {
-        let sanitize = &self.outcome.sanitize;
-        if sanitize.marks.is_empty() {
+        let hidden = &self.outcome.hidden;
+        if hidden.marks.is_empty() {
             return Cow::Borrowed(value);
         }
         let mut logged = value.to_vec();
-        sanitize.apply(Place::RequestHeader, name, &mut logged);
-        if name.eq_ignore_ascii_case(b"cookie") && sanitize.hides_at(Place::Cookie) {
-            sanitize.apply_to_cookies(&mut logged);
+        hidden.apply(Place::RequestHeader, name, &mut logged);
+        if name.eq_ignore_ascii_case(b"cookie") && hidden.hides_at(Place::Cookie) {
+            hidden.apply_to_cookies(&mut logged);
         }
         Cow::Owned(logged)
     }
 
     /// The value of the response header `name`, hidden when it is.
     pub(crate) fn logged_response_header<'v>(&self, name: &[u8], value: &'v [u8]) -> Cow<'v, [u8]> {
-        let sanitize = &self.outcome.sanitize;
-        if !sanitize.hides(Place::ResponseHeader, name) {
+        let hidden = &self.outcome.hidden;
+        if !hidden.hides(Place::ResponseHeader, name) {
             return Cow::Borrowed(value);
         }
         let mut logged = value.to_vec();
-        sanitize.apply(Place::ResponseHeader, name, &mut logged);
+        hidden.apply(Place::ResponseHeader, name, &mut logged);
         Cow::Owned(logged)
     }
 
@@ -300,26 +300,26 @@ impl Transaction<'_> {
     /// where its arguments are is not known.
     pub(crate) fn logged_request_body(&self) -> Cow<'_, [u8]> {
         let body = &self.http.request_body;
-        let sanitize = &self.outcome.sanitize;
+        let hidden = &self.outcome.hidden;
         let logged = match self.body.given_to_rules {
             Given::Yes => true,
             Given::No => false,
-            Given::NotYet => self.has_request_body_access() && !sanitize.hides_at(Place::Argument),
+            Given::NotYet => self.has_request_body_access() && !hidden.hides_at(Place::Argument),
         };
         if !logged {
             return Cow::Borrowed(&[]);
         }
-        let Some(parsed) = self.body.parsed.filter(|_| sanitize.hides_at(Place::Argument) && !body.is_empty()) else {
+        let Some(parsed) = self.body.parsed.filter(|_| hidden.hides_at(Place::Argument) && !body.is_empty()) else {
             return Cow::Borrowed(body);
         };
         let mut logged = body.clone();
         match parsed {
-            ParsedBody::Located { base, unread_from } | ParsedBody::Multipart { base, unread_from } => {
-                self.hide_arguments(&mut logged, base, unread_from)
+            ParsedBody::Located { base, refused_at } | ParsedBody::Multipart { base, refused_at } => {
+                self.hide_arguments(&mut logged, base, refused_at)
             }
             ParsedBody::Xml => {
                 for v in self.hidden_arguments() {
-                    sanitize.apply_to_occurrences(&mut logged, v.key(), v.value());
+                    hidden.apply_to_occurrences(&mut logged, v.key(), v.value());
                 }
             }
         }
@@ -329,12 +329,12 @@ impl Transaction<'_> {
     /// `text` (a part of a rule message: `msg`, `logdata`, a tag, the
     /// match) as the logs write it: the hidden values in it hidden.
     pub(crate) fn logged_text<'x>(&self, text: &'x [u8]) -> Cow<'x, [u8]> {
-        let sanitize = &self.outcome.sanitize;
-        if sanitize.marks.is_empty() || text.is_empty() {
+        let hidden = &self.outcome.hidden;
+        if hidden.marks.is_empty() || text.is_empty() {
             return Cow::Borrowed(text);
         }
         let mut parts = Vec::new();
-        for mark in &sanitize.marks {
+        for mark in &hidden.marks {
             match &mark.extent {
                 Extent::Whole => {
                     let variable = match mark.place {
@@ -352,7 +352,7 @@ impl Transaction<'_> {
                 }
             }
         }
-        for value in &sanitize.matched_values {
+        for value in &hidden.matched_values {
             bytes_to_hide(text, value, 0, 0, &mut parts);
         }
         if parts.is_empty() {
@@ -380,7 +380,7 @@ impl Transaction<'_> {
         // value is where it is in the body.
         let mut fields: Vec<_> = self.vars.args_post.iter().collect();
         fields.sort_by_key(|v| v.origins().first().map_or(0, |o| o.offset));
-        let sanitize = &self.outcome.sanitize;
+        let hidden = &self.outcome.hidden;
         let mut form = Vec::new();
         for v in &fields {
             let name = v.key();
@@ -390,7 +390,7 @@ impl Transaction<'_> {
             push_form_encoded(&mut form, name);
             form.push(b'=');
             let mut value = v.value().to_vec();
-            sanitize.apply(Place::Argument, name, &mut value);
+            hidden.apply(Place::Argument, name, &mut value);
             push_form_encoded(&mut form, &value);
         }
         Cow::Owned(form)
@@ -398,7 +398,7 @@ impl Transaction<'_> {
 
     /// The arguments (`ARGS`) whose name is hidden.
     fn hidden_arguments(&self) -> impl Iterator<Item = &VariableValue> {
-        self.vars.args.iter().filter(|v| self.outcome.sanitize.hides(Place::Argument, v.key()))
+        self.vars.args.iter().filter(|v| self.outcome.hidden.hides(Place::Argument, v.key()))
     }
 }
 

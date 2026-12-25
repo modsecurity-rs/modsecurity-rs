@@ -38,7 +38,7 @@ fn cookies_as_the_engine_reads_them() {
 #[test]
 fn extents() {
     let hidden = |extents: &[Extent], value: &str| {
-        let mut s = Sanitize::default();
+        let mut s = HiddenValues::default();
         for e in extents {
             s.hide(Place::Argument, b"a", e.clone());
         }

@@ -1,6 +1,6 @@
 //! The `ENV` variable (`ENV` / `ENV:name`): the process environment plus
 //! the variables set with the `setenv` action
-//! (`Transaction::variable_envs`).
+//! (`Transaction::env`).
 
 use std::collections::BTreeMap;
 
@@ -16,7 +16,7 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, values: &mut Vec<Var
     let name = var.name().as_bytes();
     if !name.is_empty() {
         // One variable: what `setenv` set wins over the process's.
-        let value = t.variable_envs.get(name).cloned().or_else(|| os::env_var(name));
+        let value = t.env.get(name).cloned().or_else(|| os::env_var(name));
         values.extend(value.map(|value| VariableValue::with_collection(collection, name, &value)));
         return;
     }
@@ -26,7 +26,7 @@ pub(crate) fn evaluate(var: &Variable, t: &Transaction<'_>, values: &mut Vec<Var
     // (`std::env::vars_os` splits each entry at the first `=` after the
     // first character, so the name of an entry starting with `=` keeps
     // that `=`.)
-    let mut envs: BTreeMap<Vec<u8>, Vec<u8>> = t.variable_envs.clone();
+    let mut envs: BTreeMap<Vec<u8>, Vec<u8>> = t.env.clone();
     for (k, v) in std::env::vars_os() {
         envs.entry(os::bytes(&k).to_vec()).or_insert_with(|| os::bytes(&v).to_vec());
     }

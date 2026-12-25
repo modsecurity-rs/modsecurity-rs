@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use crate::transaction::arguments::ArgumentOrigin;
+use crate::transaction::arguments::ArgumentSource;
 use crate::transaction::sanitize::ParsedBody;
 use crate::transaction::{BodyDirection, BodyProcessor, Transaction};
 use crate::variables::VariableOrigin;
@@ -48,9 +48,9 @@ impl Transaction<'_> {
                 self.vars.offset += 1;
                 if !over_limit {
                     let refused =
-                        self.read_request_body(|t, body| t.extract_arguments(ArgumentOrigin::Post, body, base));
-                    let unread_from = refused.map(|at| at - base);
-                    self.body.parsed = Some(ParsedBody::Located { base, unread_from });
+                        self.with_request_body(|t, body| t.extract_arguments(ArgumentSource::Post, body, base));
+                    let refused_at = refused.map(|at| at - base);
+                    self.body.parsed = Some(ParsedBody::Located { base, refused_at });
                 }
             }
             None => self.set_reqbody_result("", Ok(())),
@@ -115,7 +115,7 @@ impl Transaction<'_> {
             arguments: into_args != XmlIntoArgs::Off,
             document: into_args != XmlIntoArgs::OnlyArgs,
         };
-        let (xml, result) = self.read_request_body(|t, body| Xml::parse(t, settings, body));
+        let (xml, result) = self.with_request_body(|t, body| Xml::parse(t, settings, body));
         self.body.xml = Some(xml);
         result
     }
@@ -127,25 +127,25 @@ impl Transaction<'_> {
     fn parse_json_body(&mut self) -> Result<(), String> {
         let max_depth = self.rules.properties.settings.request_body_json_depth_limit;
         let base = self.request_body_offset();
-        let mut unread_from = None;
-        let result = self.read_request_body(|t, body| {
+        let mut refused_at = None;
+        let result = self.with_request_body(|t, body| {
             json::parse(body, max_depth, |key, value, at| {
                 let text = if body[at.clone()].starts_with(b"\"") { at.start + 1..at.end - 1 } else { at.clone() };
                 let value_at = base + text.start..base + text.end;
-                let added = t.add_argument_at(ArgumentOrigin::Json, key, value, value_at.clone(), value_at);
+                let added = t.add_argument_at(ArgumentSource::Json, key, value, value_at.clone(), value_at);
                 if !added {
-                    unread_from = Some(at.start);
+                    refused_at = Some(at.start);
                 }
                 added
             })
         });
-        self.body.parsed = Some(ParsedBody::Located { base, unread_from });
+        self.body.parsed = Some(ParsedBody::Located { base, refused_at });
         result
     }
 
     /// Gives the request body to a processor, which writes to the
     /// transaction while it reads it.
-    fn read_request_body<T>(&mut self, read: impl FnOnce(&mut Self, &[u8]) -> T) -> T {
+    fn with_request_body<T>(&mut self, read: impl FnOnce(&mut Self, &[u8]) -> T) -> T {
         let body = std::mem::take(&mut self.http.request_body);
         let result = read(self, &body);
         self.http.request_body = body;
@@ -165,7 +165,7 @@ impl Transaction<'_> {
             uploads: self.uploads(),
             no_files_limit: no_files_limit.map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
         };
-        let parsed = self.read_request_body(|t, body| multipart::parse(t, settings, &content_type, body));
+        let parsed = self.with_request_body(|t, body| multipart::parse(t, settings, &content_type, body));
         self.body.upload_files = parsed.tmp_files;
         self.set_multipart_flags(&parsed.anomalies);
         if parsed.file_names_differ {
@@ -173,7 +173,7 @@ impl Transaction<'_> {
             crate::debug_log!(self, 4, "Set TX.MSC_MULTIPART_FILENAME_MISMATCH to 1");
         }
         let base = self.request_body_offset();
-        self.body.parsed = Some(ParsedBody::Multipart { base, unread_from: parsed.first_refused_field });
+        self.body.parsed = Some(ParsedBody::Multipart { base, refused_at: parsed.first_refused_field });
 
         match (parsed.error, no_files_limit) {
             (Some(error), _) => self.set_reqbody_result("Multipart parsing error: ", Err(error)),
@@ -217,18 +217,17 @@ impl Transaction<'_> {
         self.ctl.request_body_access.or(self.rules.properties.settings.request_body_access) != Some(false)
     }
 
-    /// [`Self::has_request_body_access`], said in the debug log: for the
-    /// request body phase.
-    pub(super) fn request_body_access(&self) -> bool {
-        let access = self.has_request_body_access();
-        let said = match (self.rules.properties.settings.request_body_access == Some(false), access) {
+    /// Says in the debug log that the rules are not given the request body,
+    /// or that a rule changed whether they are.
+    pub(super) fn log_request_body_access(&self) {
+        let off = self.rules.properties.settings.request_body_access == Some(false);
+        let said = match (off, self.has_request_body_access()) {
             (true, false) => "disabled",
             (true, true) => "disabled, but enabled to this transaction due to ctl:requestBodyAccess action",
             (false, false) => "enabled, but disabled to this transaction due to ctl:requestBodyAccess action",
-            (false, true) => return true,
+            (false, true) => return,
         };
         crate::debug_log!(self, 4, "Request body processing is {said}");
-        access
     }
 
     /// Sets `FULL_REQUEST` and its length: the request line, an empty
@@ -295,7 +294,7 @@ impl multipart::Context for Transaction<'_> {
         // `ARGS_POST_NAMES` at `v206,5`).
         let name_at = value_at.saturating_sub(name.len() + 1);
         self.add_argument_at(
-            ArgumentOrigin::Multipart,
+            ArgumentSource::Multipart,
             name,
             value,
             name_at..name_at + name.len(),
@@ -408,6 +407,6 @@ impl Transaction<'_> {
 
 impl modsecurity_body::xml::Context for Transaction<'_> {
     fn add_argument(&mut self, name: &[u8], value: &[u8]) -> bool {
-        Transaction::add_argument(self, ArgumentOrigin::Xml, name, value, 0)
+        Transaction::add_argument(self, ArgumentSource::Xml, name, value, 0)
     }
 }

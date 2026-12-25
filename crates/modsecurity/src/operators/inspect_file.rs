@@ -69,7 +69,7 @@ impl InspectFile {
                     );
                     return true;
                 }
-                let no_verdict = match run_program(program, input, &t.variable_envs) {
+                let no_verdict = match run_program(program, input, &t.env) {
                     Ok(output) => match output.first() {
                         Some(verdict) => return *verdict != b'1',
                         None => "no output".to_string(),
