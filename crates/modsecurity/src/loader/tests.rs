@@ -312,9 +312,8 @@ fn load(rules: &str, reference: &str) -> (i32, String) {
 fn file_modes() {
     let mut d = Loader::new();
     d.load_text("SecAuditLogFileMode 0640\nSecAuditLogDirMode 0750\n", "t").unwrap();
-    let dump = format!("{:?}", d.rules.properties.audit_log);
-    assert!(dump.contains(&format!("file_permission: Some({})", 0o640)), "{dump}");
-    assert!(dump.contains(&format!("directory_permission: Some({})", 0o750)), "{dump}");
+    let audit_log = &d.rules.properties.audit_log;
+    assert_eq!((audit_log.file_mode, audit_log.dir_mode), (Some(0o640), Some(0o750)));
     let mut d = Loader::new();
     let refused = d.load_text("SecAuditLogFileMode 0789\n", "t").unwrap_err();
     assert!(refused.contains("Failed to parse SecAuditLogFileMode: Invalid octal number"), "{refused}");
@@ -1021,7 +1020,7 @@ fn setting_helpers() {
     assert_eq!(properties.settings.request_body_access, Some(true));
     for (word, expected) in [("Serial", AuditLogType::Serial), ("Concurrent", AuditLogType::Parallel)] {
         let properties = parsed(&format!("SecAuditLogType {word}\n")).unwrap();
-        assert!(format!("{:?}", properties.audit_log).contains(&format!("audit_type: Some({expected:?})")));
+        assert_eq!(properties.audit_log.log_type, Some(expected));
     }
     // A word that is not a choice is refused.
     let refused = error("SecRuleEngine Maybe\n");
