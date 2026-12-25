@@ -1,16 +1,16 @@
 //! Parameter decoding and validation.
 //!
 //! Parameters arrive as strings serialized according to their OpenAPI
-//! `style` and `explode`. Each location's validator decodes the raw text into
-//! the JSON value the schema describes (scalar, array or object), coerces
-//! scalars by declared type, then runs the compiled schema validator.
+//! `style` and `explode`. The raw text is decoded into the JSON value the
+//! schema describes (scalar, array or object), whose scalars are read by
+//! their declared type, and the value is checked against the schema.
 
 use serde_json::{Map, Value};
 
-use super::coerce::{self, deref};
-use super::error::{ErrorClass, Location, Violation};
-use super::form;
-use super::spec::{CompiledParam, ParamStyle};
+use super::error::{ErrorClass, Violation};
+use super::schema::Schema;
+use super::spec::{Param, ParamStyle};
+use super::{brackets, content_type};
 
 /// Parse a query string into key-value pairs.
 ///
@@ -18,82 +18,75 @@ use super::spec::{CompiledParam, ParamStyle};
 /// That matches what most OpenAPI tooling and web frameworks do with query
 /// strings, even though RFC 3986 itself gives `+` no special meaning.
 pub fn parse_query_string(query: &str) -> Vec<(String, String)> {
-    form_urlencoded::parse(query.as_bytes()).map(|(k, v)| (k.into_owned(), v.into_owned())).collect()
+    form_urlencoded::parse(query.as_bytes()).into_owned().collect()
 }
 
-/// Validate path parameters captured from the route template.
-pub fn validate_path_params(
-    captured: &[(&str, &str)],
-    compiled_params: &[CompiledParam],
-    root: &Value,
-    errors: &mut Vec<Violation>,
-) {
-    for param in compiled_params {
-        let raw = captured.iter().find(|(name, _)| *name == param.name).map(|(_, v)| *v);
-        match raw {
-            Some(raw) if param.content_type.is_some() => validate_content(raw, param, Location::Path, errors),
-            Some(raw) => validate_value(decode_path(raw, param, root), param, Location::Path, errors),
-            None => report_missing(param, Location::Path, errors),
+/// The cookies of the `Cookie` headers, as name-value pairs (RFC 6265, by
+/// the `cookie` crate). Values containing commas or spaces are commonly
+/// sent in quotes, which are not part of them.
+pub fn cookies(headers: &[(String, String)]) -> Vec<(String, String)> {
+    let unquoted =
+        |value: &str| value.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).unwrap_or(value).to_string();
+    headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("cookie"))
+        .flat_map(|(_, value)| cookie::Cookie::split_parse(value).filter_map(Result::ok))
+        .map(|cookie| (cookie.name().to_string(), unquoted(cookie.value())))
+        .collect()
+}
+
+/// Validate path parameters captured from the path template.
+pub fn validate_path(captured: &[(&str, String)], params: &[Param], document: &Value, violations: &mut Vec<Violation>) {
+    for param in params {
+        match captured.iter().find(|(name, _)| *name == param.name) {
+            Some((_, raw)) if param.content_type.is_some() => validate_content(raw, param, violations),
+            Some((_, raw)) => {
+                let value = decode_path(raw, param, Schema::of(param.schema.as_ref(), document));
+                validate_value(&value, param, violations);
+            }
+            None => report_missing(param, violations),
         }
     }
 }
 
-/// Validate query parameters.
-pub fn validate_query_params(
-    query_pairs: &[(String, String)],
-    compiled_params: &[CompiledParam],
-    root: &Value,
-    errors: &mut Vec<Violation>,
-) {
-    validate_pairs(query_pairs, compiled_params, Location::Query, root, errors);
-}
-
-/// Validate the parameters carried by name-value pairs: the query string
+/// Validate the parameters carried by name-value pairs: the query string,
 /// or the cookies.
-fn validate_pairs(
-    pairs: &[(String, String)],
-    compiled_params: &[CompiledParam],
-    location: Location,
-    root: &Value,
-    errors: &mut Vec<Violation>,
-) {
-    for param in compiled_params {
+///
+/// The style of a cookie is `form`, as for the query string, and so is its
+/// decoding: each cookie of a name is one value of it (an item of an
+/// exploded array), and an exploded object spreads its properties over
+/// cookies of their names.
+pub fn validate_pairs(pairs: &[(String, String)], params: &[Param], document: &Value, violations: &mut Vec<Violation>) {
+    for param in params {
         // OpenAPI 3.0.4, `allowEmptyValue`: clients "MAY pass a
         // zero-length string value in place of parameters that would
         // otherwise be omitted entirely, which the server SHOULD interpret
         // as the parameter being unused."
-        let sent: Vec<(String, String)>;
-        let pairs = if param.allow_empty_value {
-            sent = pairs.iter().filter(|(k, v)| !(*k == param.name && v.is_empty())).cloned().collect();
-            &sent
-        } else {
-            pairs
-        };
+        let unused = |name: &str, value: &str| param.allow_empty_value && name == param.name && value.is_empty();
+        let pairs: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .filter(|(name, value)| !unused(name, value))
+            .collect();
+
         if param.content_type.is_some() {
-            let mut sent = false;
-            for (_, raw) in pairs.iter().filter(|(k, _)| *k == param.name) {
-                sent = true;
-                validate_content(raw, param, location, errors);
+            let values = values_of(&param.name, &pairs);
+            if values.is_empty() {
+                report_missing(param, violations);
             }
-            if !sent {
-                report_missing(param, location, errors);
+            for raw in values {
+                validate_content(raw, param, violations);
             }
             continue;
         }
-        match decode_pairs(pairs, param, root) {
-            Ok(Some(values)) => {
+        match decode_pairs(&pairs, param, Schema::of(param.schema.as_ref(), document)) {
+            Ok(values) if values.is_empty() => report_missing(param, violations),
+            Ok(values) => {
                 for value in values {
-                    validate_value(value, param, location, errors);
+                    validate_value(&value, param, violations);
                 }
             }
-            Ok(None) => report_missing(param, location, errors),
-            Err(message) => errors.push(Violation::new(
-                location,
-                ErrorClass::InvalidEncoding,
-                Some("style"),
-                &param.name,
-                format!("Invalid value for {} parameter '{}': {message}", location.as_str(), param.name),
-            )),
+            Err(why) => violations.push(invalid_value(param, ErrorClass::InvalidEncoding, "style", &why)),
         }
     }
 }
@@ -109,28 +102,28 @@ fn validate_pairs(
 /// alone, so a list with an item on each line was not a list.) The items
 /// of an array or an object are separated by commas with optional
 /// whitespace around them, as in any HTTP list.
-pub fn validate_header_params(
+pub fn validate_headers(
     headers: &[(String, String)],
-    compiled_params: &[CompiledParam],
-    root: &Value,
-    errors: &mut Vec<Violation>,
+    params: &[Param],
+    document: &Value,
+    violations: &mut Vec<Violation>,
 ) {
-    for param in compiled_params {
+    for param in params {
         let lines: Vec<&str> = headers
             .iter()
             .filter(|(k, _)| k.eq_ignore_ascii_case(&param.name))
             .map(|(_, v)| v.trim_matches(OWS))
             .collect();
         if lines.is_empty() {
-            report_missing(param, Location::Header, errors);
+            report_missing(param, violations);
             continue;
         }
         if param.content_type.is_some() {
-            validate_content(&lines.join(", "), param, Location::Header, errors);
+            validate_content(&lines.join(", "), param, violations);
             continue;
         }
-        let schema = param.schema.as_ref();
-        let raw = if coerce::is_array_schema(root, schema) || coerce::is_object_schema(root, schema) {
+        let schema = Schema::of(param.schema.as_ref(), document);
+        let raw = if schema.is_array() || schema.is_object() {
             lines
                 .iter()
                 .flat_map(|line| line.split(','))
@@ -140,63 +133,49 @@ pub fn validate_header_params(
         } else {
             lines.join(", ")
         };
-        let value = decode_delimited(&raw, ',', param.explode, schema, root);
-        validate_value(value, param, Location::Header, errors);
+        validate_value(&decode_delimited(&raw, ',', param.explode, schema), param, violations);
     }
 }
 
 /// Optional whitespace in an HTTP field value (RFC 9110, 5.6.3).
 const OWS: &[char] = &[' ', '\t'];
 
-/// Validate cookie parameters. Their style is `form`, as for the query
-/// string, and so is their decoding: each cookie of a name is one value
-/// of it (an item of an exploded array), and an exploded object spreads
-/// its properties over cookies of their names.
-pub fn validate_cookie_params(
-    cookies: &[(String, String)],
-    compiled_params: &[CompiledParam],
-    root: &Value,
-    errors: &mut Vec<Violation>,
-) {
-    // Cookie values containing commas or spaces are commonly sent quoted
-    // (RFC 6265 cookie-value).
-    let pairs: Vec<(String, String)> = cookies
-        .iter()
-        .map(|(name, raw)| {
-            let value = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(raw);
-            (name.clone(), value.to_string())
-        })
-        .collect();
-    validate_pairs(&pairs, compiled_params, Location::Cookie, root, errors);
-}
-
 /// Whether a query-string key is carried by this parameter, given its style.
 /// Used to decide which keys are "undeclared" in strict mode.
-pub fn query_key_belongs_to(key: &str, param: &CompiledParam, root: &Value) -> bool {
+pub fn query_key_belongs_to(key: &str, param: &Param, document: &Value) -> bool {
     if key == param.name {
         return true;
     }
     match param.style {
-        ParamStyle::DeepObject => key.starts_with(&format!("{}[", param.name)),
+        ParamStyle::DeepObject => is_property_of(key, &param.name),
         ParamStyle::Form if param.explode => {
-            object_properties(param.schema.as_ref(), root).is_some_and(|p| p.contains_key(key))
+            Schema::of(param.schema.as_ref(), document).properties().is_some_and(|p| p.contains_key(key))
         }
         _ => false,
     }
+}
+
+/// Whether `key` is `name[...`, as `deepObject` writes the properties of
+/// the parameter `name`.
+fn is_property_of(key: &str, name: &str) -> bool {
+    key.strip_prefix(name).is_some_and(|rest| rest.starts_with('['))
+}
+
+fn values_of<'p>(name: &str, pairs: &[(&str, &'p str)]) -> Vec<&'p str> {
+    pairs.iter().filter(|(key, _)| *key == name).map(|(_, value)| *value).collect()
 }
 
 // ---------------------------------------------------------------------------
 // Decoding by style
 // ---------------------------------------------------------------------------
 
-fn decode_path(raw: &str, param: &CompiledParam, root: &Value) -> Value {
-    let schema = param.schema.as_ref();
+fn decode_path(raw: &str, param: &Param, schema: Schema<'_>) -> Value {
     match param.style {
         ParamStyle::Label => {
             // `.value`; exploded arrays and objects use `.` between items.
             let body = raw.strip_prefix('.').unwrap_or(raw);
             let delimiter = if param.explode { '.' } else { ',' };
-            decode_delimited(body, delimiter, param.explode, schema, root)
+            decode_delimited(body, delimiter, param.explode, schema)
         }
         ParamStyle::Matrix => {
             // `;name=value`; exploded forms repeat `;name=v` or list `;k=v`.
@@ -204,52 +183,36 @@ fn decode_path(raw: &str, param: &CompiledParam, root: &Value) -> Value {
             if param.explode {
                 let pairs: Vec<(&str, &str)> =
                     body.split(';').filter(|s| !s.is_empty()).map(|s| s.split_once('=').unwrap_or((s, ""))).collect();
-                if coerce::is_object_schema(root, schema) {
-                    object_from_pairs(&pairs, schema, root)
-                } else if coerce::is_array_schema(root, schema) {
-                    let items_schema = coerce::items_schema(root, schema);
-                    Value::Array(
-                        pairs
-                            .iter()
-                            .filter(|(k, _)| *k == param.name)
-                            .map(|(_, v)| coerce::coerce(v, root, items_schema))
-                            .collect(),
-                    )
+                if schema.is_object() {
+                    object_from_pairs(&pairs, schema)
+                } else if schema.is_array() {
+                    let items = schema.items();
+                    values_of(&param.name, &pairs).into_iter().map(|item| items.value_of(item)).collect()
                 } else {
-                    let value = pairs.iter().find(|(k, _)| *k == param.name).map(|(_, v)| *v).unwrap_or(body);
-                    coerce::coerce(value, root, schema)
+                    schema.value_of(values_of(&param.name, &pairs).first().unwrap_or(&body))
                 }
             } else {
                 let value = body.strip_prefix(&format!("{}=", param.name)).unwrap_or(body);
-                decode_delimited(value, ',', false, schema, root)
+                decode_delimited(value, ',', false, schema)
             }
         }
         // `simple`: `a,b,c` for arrays, `k,v,k,v` for objects, or
         // `k=v,k=v` when exploded.
-        _ => decode_delimited(raw, ',', param.explode, schema, root),
+        _ => decode_delimited(raw, ',', param.explode, schema),
     }
 }
 
-/// Decode a query or cookie parameter. `Ok(None)` means no key carries
-/// it; otherwise every value to validate (scalars may repeat). `Err`
-/// reports a value that contradicts the declared serialization style.
-fn decode_pairs(pairs: &[(String, String)], param: &CompiledParam, root: &Value) -> Result<Option<Vec<Value>>, String> {
-    let schema = param.schema.as_ref();
-
+/// Decode a query or cookie parameter: every value to validate (a scalar
+/// may be given more than once), none when no key carries it. `Err` reports
+/// a value that contradicts the declared serialization style.
+fn decode_pairs(pairs: &[(&str, &str)], param: &Param, schema: Schema<'_>) -> Result<Vec<Value>, String> {
     if param.style == ParamStyle::DeepObject {
-        let prefix = format!("{}[", param.name);
         let mut value = Value::Null;
-        let mut found = false;
-        for (key, raw) in pairs {
-            if !key.starts_with(&prefix) {
-                continue;
-            }
-            found = true;
-            let (_, path) = form::split_bracket_path(key)?;
-            let leaf_schema = form::navigate(root, schema, &path);
-            form::insert_path(&mut value, &path, coerce::coerce(raw, root, leaf_schema))?;
+        for (key, raw) in pairs.iter().filter(|(key, _)| is_property_of(key, &param.name)) {
+            let (_, path) = brackets::split(key)?;
+            brackets::insert(&mut value, &path, brackets::schema_at(schema, &path).value_of(raw))?;
         }
-        return Ok(found.then_some(vec![value]));
+        return Ok(if value.is_null() { Vec::new() } else { vec![value] });
     }
 
     let delimiter = match param.style {
@@ -257,183 +220,167 @@ fn decode_pairs(pairs: &[(String, String)], param: &CompiledParam, root: &Value)
         ParamStyle::PipeDelimited => '|',
         _ => ',',
     };
-    let values: Vec<&str> = pairs.iter().filter(|(k, _)| *k == param.name).map(|(_, v)| v.as_str()).collect();
+    let exploded_form = param.style == ParamStyle::Form && param.explode;
+    let values = values_of(&param.name, pairs);
 
-    if coerce::is_object_schema(root, schema) {
-        // Exploded form objects spread their properties as separate keys.
-        if param.style == ParamStyle::Form
-            && param.explode
-            && let Some(properties) = object_properties(schema, root)
-        {
-            let mut object = Map::new();
-            for (key, raw) in pairs {
-                if let Some(prop_schema) = properties.get(key) {
-                    let value = coerce::coerce(raw, root, Some(deref(root, prop_schema)));
-                    if object.insert(key.clone(), value).is_some() {
-                        // One backend keeps the first, another the last.
-                        return Err(format!("the property '{key}' is given twice"));
-                    }
-                }
-            }
+    if schema.is_object() {
+        if exploded_form {
+            let object = spread_object(pairs, schema)?;
             if !object.is_empty() {
-                return Ok(Some(vec![Value::Object(object)]));
+                return Ok(vec![Value::Object(object)]);
             }
         }
         // Each value of the key is an object of its own (the first was
         // validated alone).
-        if values.is_empty() {
-            return Ok(None);
-        }
-        return Ok(Some(values.iter().map(|v| decode_delimited(v, delimiter, false, schema, root)).collect()));
+        return Ok(values.iter().map(|v| decode_delimited(v, delimiter, false, schema)).collect());
     }
 
-    if coerce::is_array_schema(root, schema) {
+    if schema.is_array() {
         if values.is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        // Exploded (the default of `form`), each value is one item. A
-        // comma in one is refused: a client that sends comma lists and
-        // one that sends an item per key cannot be told apart. Otherwise
-        // the style's delimiter separates the items of each value.
-        let split = !(param.style == ParamStyle::Form && param.explode);
-        if !split && let Some(bad) = values.iter().find(|v| v.contains(',')) {
-            return Err(format!("the parameter is exploded (one item per key) but '{bad}' is a comma-separated list"));
-        }
-        let items_schema = coerce::items_schema(root, schema);
-        let items = values
-            .iter()
-            .flat_map(|v| if split { v.split(delimiter).collect::<Vec<_>>() } else { vec![*v] })
-            .map(|item| coerce::coerce(item, root, items_schema))
-            .collect();
-        return Ok(Some(vec![Value::Array(items)]));
+        let items = schema.items();
+        let array = if exploded_form {
+            // Each value is one item. A comma in one is refused: a client
+            // that sends comma lists and one that sends an item per key
+            // cannot be told apart.
+            if let Some(bad) = values.iter().find(|v| v.contains(',')) {
+                return Err(format!(
+                    "the parameter is exploded (one item per key) but '{bad}' is a comma-separated list"
+                ));
+            }
+            values.iter().map(|item| items.value_of(item)).collect()
+        } else {
+            values.iter().flat_map(|v| v.split(delimiter)).map(|item| items.value_of(item)).collect()
+        };
+        return Ok(vec![array]);
     }
 
-    if values.is_empty() {
-        return Ok(None);
+    Ok(values.iter().map(|v| schema.value_of(v)).collect())
+}
+
+/// An exploded form object, whose properties are keys of their own.
+fn spread_object(pairs: &[(&str, &str)], schema: Schema<'_>) -> Result<Map<String, Value>, String> {
+    let mut object = Map::new();
+    for (key, raw) in pairs {
+        if schema.properties().is_some_and(|properties| properties.contains_key(*key))
+            && object.insert(key.to_string(), schema.property(key).value_of(raw)).is_some()
+        {
+            // One backend keeps the first, another the last.
+            return Err(format!("the property '{key}' is given twice"));
+        }
     }
-    Ok(Some(values.iter().map(|v| coerce::coerce(v, root, schema)).collect()))
+    Ok(object)
 }
 
 /// Decode a single delimited value: arrays split on the delimiter, objects
-/// alternate `k,v` pairs (or `k=v` items when `kv_exploded`), scalars coerce.
-fn decode_delimited(raw: &str, delimiter: char, kv_exploded: bool, schema: Option<&Value>, root: &Value) -> Value {
-    if coerce::is_object_schema(root, schema) {
+/// alternate `k,v` pairs (or `k=v` items when `kv_exploded`), and anything
+/// else is a scalar.
+fn decode_delimited(raw: &str, delimiter: char, kv_exploded: bool, schema: Schema<'_>) -> Value {
+    if schema.is_object() {
         let parts: Vec<&str> = raw.split(delimiter).collect();
-        let pairs: Vec<(&str, &str)> = if kv_exploded {
-            if !parts.iter().all(|p| p.contains('=')) {
-                // Not `k=v` items: leave it a string so the type check fails.
-                return Value::String(raw.to_string());
-            }
-            parts.iter().map(|p| p.split_once('=').unwrap_or((p, ""))).collect()
+        let pairs: Option<Vec<(&str, &str)>> = if kv_exploded {
+            parts.iter().map(|part| part.split_once('=')).collect()
         } else {
-            if !parts.len().is_multiple_of(2) {
-                // Alternating `k,v` needs an even count; otherwise this is
-                // not an object serialization.
-                return Value::String(raw.to_string());
-            }
-            parts.chunks(2).map(|c| (c[0], c[1])).collect()
+            parts.len().is_multiple_of(2).then(|| parts.chunks(2).map(|kv| (kv[0], kv[1])).collect())
         };
-        object_from_pairs(&pairs, schema, root)
-    } else if coerce::is_array_schema(root, schema) {
-        let items_schema = coerce::items_schema(root, schema);
-        Value::Array(raw.split(delimiter).map(|item| coerce::coerce(item, root, items_schema)).collect())
+        match pairs {
+            Some(pairs) => object_from_pairs(&pairs, schema),
+            // Not an object serialization: left a string, which the type
+            // check refuses.
+            None => Value::String(raw.to_string()),
+        }
+    } else if schema.is_array() {
+        let items = schema.items();
+        raw.split(delimiter).map(|item| items.value_of(item)).collect()
     } else {
-        coerce::coerce(raw, root, schema)
+        schema.value_of(raw)
     }
 }
 
-fn object_from_pairs(pairs: &[(&str, &str)], schema: Option<&Value>, root: &Value) -> Value {
-    let properties = object_properties(schema, root);
-    let mut object = Map::new();
-    for (key, raw) in pairs {
-        let prop_schema = properties.and_then(|p| p.get(*key)).map(|s| deref(root, s));
-        object.insert(key.to_string(), coerce::coerce(raw, root, prop_schema));
-    }
-    Value::Object(object)
-}
-
-fn object_properties<'a>(schema: Option<&'a Value>, root: &'a Value) -> Option<&'a Map<String, Value>> {
-    schema.map(|s| deref(root, s)).and_then(|s| s.get("properties")).and_then(Value::as_object)
+fn object_from_pairs(pairs: &[(&str, &str)], schema: Schema<'_>) -> Value {
+    pairs.iter().map(|(key, raw)| (key.to_string(), schema.property(key).value_of(raw))).collect()
 }
 
 // ---------------------------------------------------------------------------
 // Reporting
 // ---------------------------------------------------------------------------
 
-fn report_missing(param: &CompiledParam, location: Location, errors: &mut Vec<Violation>) {
+fn report_missing(param: &Param, violations: &mut Vec<Violation>) {
     if param.required {
-        errors.push(Violation::new(
-            location,
+        violations.push(Violation::new(
+            param.location,
             ErrorClass::MissingRequired,
             None,
             &param.name,
-            format!("Required {} parameter '{}' is missing", location.as_str(), param.name),
+            format!("Required {} parameter '{}' is missing", param.location.as_str(), param.name),
         ));
     }
 }
 
+fn invalid_value(param: &Param, class: ErrorClass, detail: &str, why: &str) -> Violation {
+    Violation::new(param.location, class, Some(detail), &param.name, invalid_value_message(param, why))
+}
+
+fn invalid_value_message(param: &Param, why: &str) -> String {
+    format!("Invalid value for {} parameter '{}': {why}", param.location.as_str(), param.name)
+}
+
 /// Validate the value of a parameter with `content`: a JSON document when
 /// its media type is JSON, text otherwise. (Only its presence was checked.)
-fn validate_content(raw: &str, param: &CompiledParam, location: Location, errors: &mut Vec<Violation>) {
-    let json = param.content_type.as_ref().is_some_and(super::content_type::is_json);
-    if !json {
-        return validate_value(Value::String(raw.to_string()), param, location, errors);
+fn validate_content(raw: &str, param: &Param, violations: &mut Vec<Violation>) {
+    if !param.content_type.as_ref().is_some_and(content_type::is_json) {
+        return validate_value(&Value::String(raw.to_string()), param, violations);
     }
     match super::value::from_str(raw) {
-        Ok(value) => validate_value(value, param, location, errors),
-        Err(e) => errors.push(Violation::new(
-            location,
-            ErrorClass::InvalidSyntax,
-            Some("invalid_json"),
-            &param.name,
-            format!("Invalid value for {} parameter '{}': not JSON: {e}", location.as_str(), param.name),
-        )),
+        Ok(value) => validate_value(&value, param, violations),
+        Err(e) => {
+            let why = format!("not JSON: {e}");
+            violations.push(invalid_value(param, ErrorClass::InvalidSyntax, "invalid_json", &why));
+        }
     }
 }
 
-/// Validate an already-decoded value against the parameter's compiled schema.
-fn validate_value(value: Value, param: &CompiledParam, location: Location, errors: &mut Vec<Violation>) {
-    let Some(validator) = &param.schema_validator else {
-        return;
-    };
-    errors.extend(validator.iter_errors(&value).map(|err| {
-        let mut violation = Violation::schema(location, &param.name, &err);
-        violation.message =
-            format!("Invalid value for {} parameter '{}': {}", location.as_str(), param.name, violation.message);
-        violation
+/// Validate an already-decoded value against the schema of the parameter.
+/// The target of a violation is the parameter, whatever is wrong in it.
+fn validate_value(value: &Value, param: &Param, violations: &mut Vec<Violation>) {
+    let Some(schema) = &param.schema else { return };
+    violations.extend(schema.validator.iter_errors(value).map(|error| {
+        let violation = Violation::schema(param.location, &param.name, &error);
+        Violation { message: invalid_value_message(param, &violation.message), ..violation }
     }));
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::spec::ParamLocation;
+    use super::super::error::Location;
+    use super::super::spec::CompiledSchema;
     use super::*;
 
     /// A `form` query parameter `p`; `explode` as the document would
     /// write it (`None`: omitted).
-    fn param(schema: &str, explode: Option<bool>) -> CompiledParam {
+    fn param(schema: &str, explode: Option<bool>) -> Param {
         styled(schema, explode, ParamStyle::Form)
     }
 
-    fn styled(schema: &str, explode: Option<bool>, style: ParamStyle) -> CompiledParam {
+    fn styled(schema: &str, explode: Option<bool>, style: ParamStyle) -> Param {
         let schema: Value = serde_json::from_str(schema).unwrap();
-        CompiledParam {
+        Param {
             name: "p".to_string(),
-            location: ParamLocation::Query,
+            location: Location::Query,
             required: true,
             style,
             explode: explode.unwrap_or(style.default_explode()),
             allow_empty_value: false,
             content_type: None,
-            schema_validator: Some(jsonschema::validator_for(&schema).unwrap()),
-            schema: Some(schema),
+            schema: Some(CompiledSchema { validator: jsonschema::validator_for(&schema).unwrap(), written: schema }),
         }
     }
 
-    fn query_errors(qs: &str, p: &CompiledParam) -> Vec<Violation> {
+    fn query_errors(qs: &str, p: &Param) -> Vec<Violation> {
         let pairs = parse_query_string(qs);
         let mut errors = Vec::new();
-        validate_query_params(&pairs, std::slice::from_ref(p), &Value::Null, &mut errors);
+        validate_pairs(&pairs, std::slice::from_ref(p), &Value::Null, &mut errors);
         errors
     }
 
@@ -446,18 +393,18 @@ mod tests {
         let p = param(r#"{"type": "integer"}"#, None);
         let pair = |value: &str| ("P".to_string(), value.to_string());
         let mut errors = Vec::new();
-        validate_header_params(&[pair("1")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        validate_headers(&[pair("1")], std::slice::from_ref(&p), &Value::Null, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        validate_header_params(&[pair("1"), pair("2")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        validate_headers(&[pair("1"), pair("2")], std::slice::from_ref(&p), &Value::Null, &mut errors);
         assert_eq!(errors.len(), 1, "{errors:?}");
 
         let pair = |value: &str| ("p".to_string(), value.to_string());
         let mut errors = Vec::new();
-        validate_cookie_params(&[pair("1"), pair("x")], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        validate_pairs(&[pair("1"), pair("x")], std::slice::from_ref(&p), &Value::Null, &mut errors);
         assert_eq!(errors.len(), 1, "{errors:?}");
         // None at all is still one "missing".
         let mut errors = Vec::new();
-        validate_cookie_params(&[], std::slice::from_ref(&p), &Value::Null, &mut errors);
+        validate_pairs(&[], std::slice::from_ref(&p), &Value::Null, &mut errors);
         assert_eq!(errors.len(), 1, "{errors:?}");
     }
 
@@ -575,7 +522,7 @@ mod tests {
         assert_eq!(query_errors("other=1", &p)[0].class, ErrorClass::MissingRequired);
         // Sparse indexes and runaway nesting are rejected, not allocated.
         assert_eq!(query_errors("p[9999]=1", &p)[0].class, ErrorClass::InvalidEncoding);
-        let deep = format!("p{}=1", "[x]".repeat(form::MAX_NESTING + 1));
+        let deep = format!("p{}=1", "[x]".repeat(brackets::MAX_NESTING + 1));
         assert_eq!(query_errors(&deep, &p)[0].class, ErrorClass::InvalidEncoding);
         assert!(query_key_belongs_to("p[a]", &p, &Value::Null));
         assert!(!query_key_belongs_to("q", &p, &Value::Null));
@@ -625,9 +572,9 @@ mod tests {
         assert!(!query_errors("p=", &s).is_empty());
     }
 
-    fn path_errors(raw: &str, p: &CompiledParam) -> Vec<Violation> {
+    fn path_errors(raw: &str, p: &Param) -> Vec<Violation> {
         let mut errors = Vec::new();
-        validate_path_params(&[("p", raw)], std::slice::from_ref(p), &Value::Null, &mut errors);
+        validate_path(&[("p", raw.to_string())], std::slice::from_ref(p), &Value::Null, &mut errors);
         errors
     }
 
@@ -668,10 +615,10 @@ mod tests {
     /// items of a list may have whitespace around them.
     #[test]
     fn test_header_lines_are_combined() {
-        let header_errors = |lines: &[&str], p: &CompiledParam| {
+        let header_errors = |lines: &[&str], p: &Param| {
             let headers: Vec<_> = lines.iter().map(|v| ("X-P".to_string(), v.to_string())).collect();
             let mut errors = Vec::new();
-            validate_header_params(&headers, std::slice::from_ref(p), &Value::Null, &mut errors);
+            validate_headers(&headers, std::slice::from_ref(p), &Value::Null, &mut errors);
             errors
         };
         let mut arr =
@@ -695,14 +642,19 @@ mod tests {
         p.name = "X-P".to_string();
         let headers = vec![("x-p".to_string(), "a,1,b,true".to_string())];
         let mut errors = Vec::new();
-        validate_header_params(&headers, std::slice::from_ref(&p), &Value::Null, &mut errors);
+        validate_headers(&headers, std::slice::from_ref(&p), &Value::Null, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
 
         let arr = r#"{"type": "array", "items": {"type": "boolean"}, "minItems": 2}"#;
-        let cookie_errors = |cookies: &[(&str, &str)], p: &CompiledParam| {
-            let cookies: Vec<_> = cookies.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let cookie_errors = |cookies: &[(&str, &str)], p: &Param| {
+            let header = cookies.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ");
             let mut errors = Vec::new();
-            validate_cookie_params(&cookies, std::slice::from_ref(p), &Value::Null, &mut errors);
+            validate_pairs(
+                &super::cookies(&[("Cookie".to_string(), header)]),
+                std::slice::from_ref(p),
+                &Value::Null,
+                &mut errors,
+            );
             errors
         };
         let p = styled(arr, Some(false), ParamStyle::Form);
@@ -715,5 +667,15 @@ mod tests {
         let p = styled(obj, None, ParamStyle::Form);
         assert!(cookie_errors(&[("a", "1"), ("b", "true")], &p).is_empty());
         assert!(!cookie_errors(&[("a", "x"), ("b", "true")], &p).is_empty());
+    }
+
+    #[test]
+    fn cookies_are_parsed_from_the_header() {
+        let headers = [
+            ("Cookie".to_string(), "a=1; b=x=y; c".to_string()),
+            ("cookie".to_string(), "d=\"quoted\"; =nameless".to_string()),
+        ];
+        let pair = |name: &str, value: &str| (name.to_string(), value.to_string());
+        assert_eq!(cookies(&headers), [pair("a", "1"), pair("b", "x=y"), pair("d", "quoted")]);
     }
 }

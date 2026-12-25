@@ -10,14 +10,13 @@
 use roxmltree::{Document, Node};
 use serde_json::{Map, Value};
 
-use super::coerce::{self, deref};
 use super::error::{ErrorClass, Location, Violation};
-use super::spec::CompiledMediaType;
+use super::schema::Schema;
 
 /// Deepest element nesting converted. Bounds recursion in [`convert`].
 const MAX_DEPTH: usize = 64;
 
-pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Result<Value, Vec<Violation>> {
+pub fn decode(raw: &[u8], schema: Schema<'_>) -> Result<Value, Vec<Violation>> {
     let text = std::str::from_utf8(raw).map_err(|_| {
         vec![Violation::new(
             Location::Body,
@@ -47,10 +46,9 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
         }
     };
 
-    let schema = media.and_then(|m| m.schema.as_ref()).map(|s| deref(root, s));
     let element = doc.root_element();
 
-    if let (false, Some(xml)) = (is_fragment, schema.and_then(|s| s.get("xml")))
+    if let (false, Some(xml)) = (is_fragment, schema.keyword("xml"))
         && !namespace_matches(element, xml)
     {
         return Err(vec![namespace_mismatch(
@@ -60,7 +58,7 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
     }
 
     let mut errors = Vec::new();
-    let value = convert(element, schema, root, "", 0, &mut errors);
+    let value = convert(element, schema, "", 0, &mut errors);
     if errors.is_empty() { Ok(value) } else { Err(errors) }
 }
 
@@ -70,24 +68,16 @@ pub fn decode(raw: &[u8], media: Option<&CompiledMediaType>, root: &Value) -> Re
 /// name matches a property but whose namespace or prefix does not are
 /// reported into `errors`, since keeping them under the literal name would
 /// let them satisfy the property they failed to match.
-fn convert(
-    node: Node,
-    schema: Option<&Value>,
-    root: &Value,
-    path: &str,
-    depth: usize,
-    errors: &mut Vec<Violation>,
-) -> Value {
+fn convert(node: Node, schema: Schema<'_>, path: &str, depth: usize, errors: &mut Vec<Violation>) -> Value {
     if depth > MAX_DEPTH {
         errors.push(invalid_xml(path, format!("XML nesting deeper than {MAX_DEPTH} levels")));
         return Value::Null;
     }
-    let schema = schema.map(|s| deref(root, s));
     let has_structure = node.attributes().len() > 0 || node.children().any(|c| c.is_element());
 
-    let types = schema.map(coerce::schema_types).unwrap_or_default();
-    if coerce::is_object_schema(root, schema) || (types.is_empty() && has_structure) {
-        convert_object(node, schema, root, path, depth, errors)
+    let types = schema.types();
+    if schema.is_object() || (types.is_empty() && has_structure) {
+        convert_object(node, schema, path, depth, errors)
     } else if has_structure {
         // The element of a scalar holds text only. OpenAPI's XML Object
         // maps a primitive property to an element's text (or an attribute)
@@ -106,7 +96,7 @@ fn convert(
         ));
         Value::Null
     } else {
-        coerce::coerce(&text_of(node), root, schema)
+        schema.value_of(&text_of(node))
     }
 }
 
@@ -123,53 +113,47 @@ fn refuse_mixed_content(node: Node, path: &str, errors: &mut Vec<Violation>) {
 }
 
 /// How a property is expected to appear in XML.
-struct Mapping<'a> {
-    property: &'a str,
-    element_name: String,
+struct Mapping<'d> {
+    property: &'d str,
+    /// The name of its element or attribute.
+    name: &'d str,
     attribute: bool,
-    schema: &'a Value,
-    xml: Option<&'a Value>,
+    wrapped: bool,
+    schema: Schema<'d>,
+    xml: Option<&'d Value>,
 }
 
-fn mappings<'a>(schema: Option<&'a Value>, root: &'a Value) -> Vec<Mapping<'a>> {
-    let Some(properties) = schema.and_then(|s| s.get("properties")).and_then(Value::as_object) else {
-        return Vec::new();
-    };
+fn mappings(schema: Schema<'_>) -> Vec<Mapping<'_>> {
+    let properties = schema.properties().into_iter().flatten();
     properties
-        .iter()
-        .map(|(name, prop)| {
-            let prop = deref(root, prop);
-            let xml = prop.get("xml");
+        .map(|(property, _)| {
+            let schema = schema.property(property);
+            let xml = schema.keyword("xml");
+            let flag = |key: &str| xml.and_then(|x| x.get(key)).and_then(Value::as_bool).unwrap_or(false);
             Mapping {
-                property: name,
-                element_name: xml.and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or(name).to_string(),
-                attribute: xml.and_then(|x| x.get("attribute")).and_then(Value::as_bool).unwrap_or(false),
-                schema: prop,
+                property,
+                name: xml.and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or(property),
+                attribute: flag("attribute"),
+                wrapped: flag("wrapped"),
+                schema,
                 xml,
             }
         })
         .collect()
 }
 
-fn convert_object(
-    node: Node,
-    schema: Option<&Value>,
-    root: &Value,
-    path: &str,
-    depth: usize,
-    errors: &mut Vec<Violation>,
-) -> Value {
+fn convert_object(node: Node, schema: Schema<'_>, path: &str, depth: usize, errors: &mut Vec<Violation>) -> Value {
     refuse_mixed_content(node, path, errors);
-    let mappings = mappings(schema, root);
+    let mappings = mappings(schema);
     let mut object = Map::new();
 
     for attr in node.attributes() {
         let mapping = mappings.iter().find(|m| {
-            m.attribute && m.element_name == attr.name() && m.xml.is_none_or(|x| attribute_namespace_matches(attr, x))
+            m.attribute && m.name == attr.name() && m.xml.is_none_or(|x| attribute_namespace_matches(attr, x))
         });
         match mapping {
             Some(m) => {
-                object.insert(m.property.to_string(), coerce::coerce(attr.value(), root, Some(m.schema)));
+                object.insert(m.property.to_string(), m.schema.value_of(attr.value()));
             }
             None => {
                 object.insert(attr.name().to_string(), Value::String(attr.value().to_string()));
@@ -179,28 +163,25 @@ fn convert_object(
 
     for child in node.children().filter(|c| c.is_element()) {
         let local_name = child.tag_name().name();
-        let by_name: Vec<&Mapping> = mappings.iter().filter(|m| !m.attribute && m.element_name == local_name).collect();
+        let by_name: Vec<&Mapping> = mappings.iter().filter(|m| !m.attribute && m.name == local_name).collect();
         let mapping = by_name.iter().find(|m| m.xml.is_none_or(|x| namespace_matches(child, x))).copied();
 
         match mapping {
-            Some(m) if coerce::is_array_schema(root, Some(m.schema)) => {
-                let wrapped = m.xml.and_then(|x| x.get("wrapped")).and_then(Value::as_bool).unwrap_or(false);
-                let items_schema = coerce::items_schema(root, Some(m.schema));
+            Some(m) if m.schema.is_array() => {
                 let child_path = format!("{path}/{}", m.property);
-                if wrapped {
-                    let value =
-                        convert_wrapped_array(child, m.property, items_schema, root, &child_path, depth + 1, errors);
+                if m.wrapped {
+                    let value = convert_wrapped_array(child, m, &child_path, depth + 1, errors);
                     object.insert(m.property.to_string(), value);
                 } else {
                     let index = object.get(m.property).and_then(Value::as_array).map_or(0, Vec::len);
                     let item_path = format!("{child_path}/{index}");
-                    let value = convert(child, items_schema, root, &item_path, depth + 1, errors);
+                    let value = convert(child, m.schema.items(), &item_path, depth + 1, errors);
                     push(&mut object, m.property, value, true);
                 }
             }
             Some(m) => {
                 let child_path = format!("{path}/{}", m.property);
-                let value = convert(child, Some(m.schema), root, &child_path, depth + 1, errors);
+                let value = convert(child, m.schema, &child_path, depth + 1, errors);
                 push(&mut object, m.property, value, false);
             }
             None => {
@@ -214,7 +195,7 @@ fn convert_object(
                     ));
                 }
                 let child_path = format!("{path}/{local_name}");
-                let value = convert(child, None, root, &child_path, depth + 1, errors);
+                let value = convert(child, schema.undeclared(), &child_path, depth + 1, errors);
                 push(&mut object, local_name, value, false);
             }
         }
@@ -227,15 +208,14 @@ fn convert_object(
 /// named after the items schema (`xml.name`) or the property.
 fn convert_wrapped_array(
     wrapper: Node,
-    property: &str,
-    items_schema: Option<&Value>,
-    root: &Value,
+    array: &Mapping<'_>,
     path: &str,
     depth: usize,
     errors: &mut Vec<Violation>,
 ) -> Value {
-    let items_xml = items_schema.and_then(|s| s.get("xml"));
-    let item_name = items_xml.and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or(property);
+    let items_schema = array.schema.items();
+    let items_xml = items_schema.keyword("xml");
+    let item_name = items_xml.and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or(array.property);
 
     let children: Vec<Node> = wrapper.children().filter(|c| c.is_element()).collect();
     let all_match =
@@ -244,7 +224,7 @@ fn convert_wrapped_array(
     if !all_match {
         // Mismatched item names: expose the wrapper's real shape so the
         // array type check fails with a clear error.
-        return convert_object(wrapper, None, root, path, depth, errors);
+        return convert_object(wrapper, items_schema.undeclared(), path, depth, errors);
     }
     refuse_mixed_content(wrapper, path, errors);
 
@@ -252,7 +232,7 @@ fn convert_wrapped_array(
         children
             .into_iter()
             .enumerate()
-            .map(|(i, c)| convert(c, items_schema, root, &format!("{path}/{i}"), depth + 1, errors))
+            .map(|(i, c)| convert(c, items_schema, &format!("{path}/{i}"), depth + 1, errors))
             .collect(),
     )
 }
@@ -314,7 +294,7 @@ mod tests {
     fn to_json(xml: &str, schema: Value) -> Value {
         let doc = Document::parse(xml).unwrap();
         let mut errors = Vec::new();
-        let v = convert(doc.root_element(), Some(&schema), &Value::Null, "body", 0, &mut errors);
+        let v = convert(doc.root_element(), Schema::new(&Value::Null, Some(&schema)), "body", 0, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
         v
     }
@@ -323,7 +303,7 @@ mod tests {
     fn excessive_nesting_is_rejected() {
         let depth = MAX_DEPTH + 2;
         let xml = format!("{}x{}", "<a>".repeat(depth), "</a>".repeat(depth));
-        let errors = decode(xml.as_bytes(), None, &Value::Null).unwrap_err();
+        let errors = decode(xml.as_bytes(), Schema::new(&Value::Null, None)).unwrap_err();
         assert_eq!(errors[0].class, ErrorClass::InvalidSyntax);
     }
 
@@ -363,7 +343,7 @@ mod tests {
         let errors = |xml: &str| {
             let doc = Document::parse(xml).unwrap();
             let mut errors = Vec::new();
-            convert(doc.root_element(), Some(&schema), &Value::Null, "", 0, &mut errors);
+            convert(doc.root_element(), Schema::new(&Value::Null, Some(&schema)), "", 0, &mut errors);
             errors
         };
         assert!(errors("<P>\n <name>Tom</name>\n <tags><tag>a</tag> </tags>\n</P>").is_empty());

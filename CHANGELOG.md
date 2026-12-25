@@ -228,6 +228,8 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-25: `modsecurity-openapi`: `SpecError` is at the root of the crate
+  with the other types; the module `error` is private.
 - 2026-12-25: `modsecurity-native`: `libxml2::parse_document` and
   `parse_elements` (with an `ElementHandler`, was `SaxHandler`) are one
   call each, for `PushParser` and `SaxParser` with their `new` and

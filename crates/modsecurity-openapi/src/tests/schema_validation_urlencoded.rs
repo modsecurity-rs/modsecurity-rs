@@ -5,7 +5,7 @@
 use serde_json::json;
 
 use super::common::*;
-use crate::error::ErrorClass;
+use crate::ErrorClass;
 
 const FORM: &str = "application/x-www-form-urlencoded";
 

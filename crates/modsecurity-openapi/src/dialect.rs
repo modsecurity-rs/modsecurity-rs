@@ -9,7 +9,7 @@
 
 use serde_json::{Map, Value};
 
-use super::coerce::deref;
+use super::document::follow_references;
 use super::error::SpecError;
 
 /// Keys whose values are data, not schemas, and must not be rewritten.
@@ -114,7 +114,7 @@ pub fn strip_read_only_required(doc: &mut Value) {
                 let read_only = name
                     .as_str()
                     .and_then(|n| properties.get(n))
-                    .map(|p| deref(&root, p))
+                    .map(|p| follow_references(&root, p))
                     .and_then(|p| p.get("readOnly"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);

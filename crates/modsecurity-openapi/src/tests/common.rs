@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
-use crate::error::{ErrorClass, Location, ValidationResult, Violation};
 use crate::{CompiledSpec, Request, validate_request};
+use crate::{ErrorClass, Location, ValidationResult, Violation};
 
 pub fn document(version: &str, media_type: &str, media: Value, schemas: Value) -> Value {
     json!({

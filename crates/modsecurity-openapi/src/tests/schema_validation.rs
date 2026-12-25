@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::common::*;
 use crate::CompiledSpec;
-use crate::error::{ErrorClass, SpecError};
+use crate::{ErrorClass, SpecError};
 
 fn burger_schema() -> Value {
     json!({"type": "object", "properties": {

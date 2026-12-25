@@ -160,7 +160,7 @@ From reading; check against the code before changing.
 
 - **NGX-2.3** The connector has no unit tests (`test = false`: a test binary does not link without nginx). What in it does not need nginx is small (`LevelRules`, `next_step`); the rest is tested through nginx (`test/nginx/`).
 - **R3 (JSON) / VAR-9** `JsonValue` is dropped recursively (`crates/modsecurity-body/src/json/value.rs`).
-- **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
+- **R3 (OpenAPI)** Violation names as literals in seven files of `crates/modsecurity-openapi/src`; the engine matches the operation twice a request (`crates/modsecurity/src/openapi/validate.rs`).
 - **R3 (libxml2) / K2 1.5** The external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2/mod.rs`).
 - **C10** libxml2 structs transcribed by hand (`crates/modsecurity-native/src/libxml2/ffi.rs`); CI does not pin the libxml2 version.
 - **K6** `SchemaError::Load` comes out as `Parse`; libxml2 linked twice; public items unused outside.

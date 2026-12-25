@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::common::*;
-use crate::error::ErrorClass;
+use crate::ErrorClass;
 
 const XML: &str = "application/xml";
 

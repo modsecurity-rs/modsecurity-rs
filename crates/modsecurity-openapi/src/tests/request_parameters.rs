@@ -14,8 +14,8 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::error::{ErrorClass, Unmatched, ValidationResult};
 use crate::{CompiledSpec, Match, Request, validate_request};
+use crate::{ErrorClass, Unmatched, ValidationResult};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

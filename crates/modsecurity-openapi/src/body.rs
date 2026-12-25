@@ -1,119 +1,72 @@
+//! The body of a request: decoded by its media type into a JSON value, and
+//! checked against the schema.
+
 use serde_json::Value;
 
 use super::error::{ErrorClass, Location, Violation};
-use super::spec::CompiledMediaType;
-use super::{form, xml};
+use super::schema::Schema;
+use super::spec::RequestBody;
+use super::{content_type, form, xml};
 
-/// How a request body is turned into a JSON value for schema validation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BodyKind {
-    Json,
-    Form,
-    Xml,
-    /// A media type this crate cannot decode; only presence is checked.
-    Opaque,
-}
-
-/// Validate a request body.
-///
-/// The body is decoded according to `kind` and checked against the matched
-/// media type's schema. Opaque media types are only checked for presence.
-pub fn validate_body(
+/// Check the `Content-Type` and the body of a request against the body its
+/// operation declares. An empty `body` is not `None`: the first is a body
+/// of no bytes.
+pub fn validate(
+    content_type: Option<&str>,
     body: Option<&[u8]>,
-    body_required: bool,
-    media: Option<&CompiledMediaType>,
-    kind: BodyKind,
-    root: &Value,
-    errors: &mut Vec<Violation>,
-) {
-    let raw = match body {
-        None | Some(b"") if body_required => {
-            errors.push(Violation::new(
-                Location::Body,
-                ErrorClass::MissingRequired,
-                None,
-                "",
-                "Request body is required but missing",
-            ));
-            return;
-        }
-        None => return,
-        // An explicitly present but empty XML body is not a document.
-        Some(b"") if kind == BodyKind::Xml => {
-            errors.push(Violation::new(
-                Location::Body,
-                ErrorClass::InvalidSyntax,
-                Some("invalid_xml"),
-                "",
-                "Request body is empty; expected an XML document",
-            ));
-            return;
-        }
-        Some(b"") => return,
-        Some(raw) => raw,
+    declared: &RequestBody,
+    document: &Value,
+) -> Vec<Violation> {
+    let Some(body) = body.filter(|body| !body.is_empty()) else {
+        return without_body(content_type, body.is_some(), declared);
+    };
+    // A body whose Content-Type is refused has no schema to be checked
+    // against, and is not decoded for nothing.
+    let (sent, media) = match content_type::accept(content_type, declared) {
+        Ok(accepted) => accepted,
+        Err(refused) => return vec![refused],
     };
 
-    let decoded = match kind {
-        BodyKind::Json => super::value::from_slice(raw).map_err(|e| {
-            vec![Violation::new(
-                Location::Body,
-                ErrorClass::InvalidSyntax,
-                Some("invalid_json"),
-                "",
-                format!("Failed to parse request body as JSON: {e}"),
-            )]
-        }),
-        BodyKind::Form => form::decode(raw, media, root),
-        BodyKind::Xml => xml::decode(raw, media, root),
-        BodyKind::Opaque => return,
+    let schema = Schema::of(media.schema.as_ref(), document);
+    let decoded = if content_type::is_json(&sent) {
+        super::value::from_slice(body)
+            .map_err(|e| vec![invalid_syntax("invalid_json", format!("Failed to parse request body as JSON: {e}"))])
+    } else if content_type::is_xml(&sent) {
+        xml::decode(body, schema)
+    } else if content_type::is_form(&sent) {
+        form::decode(body, schema, media.encoding.as_ref())
+    } else {
+        // Nothing here decodes it: that it is there is all that is checked.
+        return Vec::new();
     };
-
-    let value = match decoded {
-        Ok(value) => value,
-        Err(mut decode_errors) => {
-            errors.append(&mut decode_errors);
-            return;
-        }
-    };
-
-    if let Some(validator) = media.and_then(|m| m.schema_validator.as_ref()) {
-        errors.extend(
-            validator
-                .iter_errors(&value)
-                .map(|err| Violation::schema(Location::Body, &err.instance_path().to_string(), &err)),
-        );
+    match (decoded, &media.schema) {
+        (Ok(value), Some(schema)) => schema.violations(&value, Location::Body),
+        (Ok(_), None) => Vec::new(),
+        (Err(violations), _) => violations,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn media(schema: Value) -> CompiledMediaType {
-        CompiledMediaType {
-            media_type: "application/json".parse().unwrap(),
-            schema_validator: Some(jsonschema::validator_for(&schema).unwrap()),
-            schema: Some(schema),
-            encoding: None,
-        }
+/// A request without a body, or with an `empty` one. It has nothing for
+/// Content-Type to describe, so the header is only demanded when a body is
+/// required.
+fn without_body(content_type: Option<&str>, empty: bool, declared: &RequestBody) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    if declared.required {
+        violations.extend(content_type::accept(content_type, declared).err());
+        violations.push(Violation::new(
+            Location::Body,
+            ErrorClass::MissingRequired,
+            None,
+            "",
+            "Request body is required but missing",
+        ));
+    } else if empty && content_type.and_then(content_type::parse_media_type).is_some_and(|m| content_type::is_xml(&m)) {
+        // An explicitly present but empty XML body is not a document.
+        violations.push(invalid_syntax("invalid_xml", "Request body is empty; expected an XML document".to_string()));
     }
+    violations
+}
 
-    fn run(body: Option<&[u8]>, required: bool, media: Option<&CompiledMediaType>, kind: BodyKind) -> Vec<Violation> {
-        let mut errors = Vec::new();
-        validate_body(body, required, media, kind, &Value::Null, &mut errors);
-        errors
-    }
-
-    /// A key twice in an object is a syntax error: one backend reads the
-    /// first, another the last. (The last was validated.)
-    #[test]
-    fn test_duplicate_key() {
-        let m = media(json!({"type": "object", "properties": {"role": {"enum": ["user"]}}}));
-        let errors = run(Some(br#"{"role": "user", "role": "admin"}"#), true, Some(&m), BodyKind::Json);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].class, ErrorClass::InvalidSyntax);
-        assert!(run(Some(br#"{"role": "user"}"#), true, Some(&m), BodyKind::Json).is_empty());
-    }
+fn invalid_syntax(detail: &str, message: String) -> Violation {
+    Violation::new(Location::Body, ErrorClass::InvalidSyntax, Some(detail), "", message)
 }

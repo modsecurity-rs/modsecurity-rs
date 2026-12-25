@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use super::common::{
     assert_error_paths, assert_schema_invalid, assert_valid, compile, compile_media, is_schema_class, validate,
 };
-use crate::error::{ErrorClass, Location, ValidationResult, Violation};
 use crate::{CompiledSpec, Request, validate_request};
+use crate::{ErrorClass, Location, ValidationResult, Violation};
 
 const BURGER_PATH: &str = "/burgers/createBurger";
 const GOOD: &str = r#"{"name":"Big Mac","patties":2,"vegetarian":true}"#;

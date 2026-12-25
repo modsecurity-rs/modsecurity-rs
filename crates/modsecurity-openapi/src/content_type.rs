@@ -1,7 +1,9 @@
+//! The `Content-Type` of a request, and media types.
+
 use mime::Mime;
 
-use super::body::BodyKind;
 use super::error::{ErrorClass, Location, Violation};
+use super::spec::{MediaType, RequestBody};
 
 /// Parse a `Content-Type` header value into a [`Mime`].
 ///
@@ -23,17 +25,9 @@ pub fn is_xml(media_type: &Mime) -> bool {
     media_type.subtype() == mime::XML || media_type.suffix() == Some(mime::XML)
 }
 
-/// How the body of a request with this media type should be decoded.
-pub fn body_kind(media_type: &Mime) -> BodyKind {
-    if is_json(media_type) {
-        BodyKind::Json
-    } else if is_xml(media_type) {
-        BodyKind::Xml
-    } else if media_type.type_() == mime::APPLICATION && media_type.subtype() == mime::WWW_FORM_URLENCODED {
-        BodyKind::Form
-    } else {
-        BodyKind::Opaque
-    }
+/// Whether a media type carries a form in URL encoding.
+pub fn is_form(media_type: &Mime) -> bool {
+    media_type.type_() == mime::APPLICATION && media_type.subtype() == mime::WWW_FORM_URLENCODED
 }
 
 /// Whether a concrete request media type satisfies a media type from the spec.
@@ -50,51 +44,37 @@ pub fn media_type_matches(expected: &Mime, actual: &Mime) -> bool {
     expected.subtype() == mime::STAR || expected.subtype().as_str().eq_ignore_ascii_case(actual.subtype().as_str())
 }
 
-/// Check that the request `Content-Type` matches one of the spec's media types.
-pub fn validate_content_type(
-    request_content_type: Option<&str>,
-    expected_media_types: &[&Mime],
-    errors: &mut Vec<Violation>,
-) {
-    let expected_list = || expected_media_types.iter().map(|m| m.essence_str()).collect::<Vec<_>>().join(", ");
-    let report =
+/// The media type a request has by its `Content-Type`, and the one
+/// `expected` declares for it.
+pub fn accept<'b>(content_type: Option<&str>, expected: &'b RequestBody) -> Result<(Mime, &'b MediaType), Violation> {
+    let refused =
         |class, detail, message| Violation::new(Location::Header, class, Some(detail), "content-type", message);
+    let expected_list = || expected.content.iter().map(|m| m.name.essence_str()).collect::<Vec<_>>().join(", ");
 
-    if expected_media_types.is_empty() {
+    if expected.content.is_empty() {
         // `content: {}`: no media type has a schema for the body. (The
         // body was accepted unchecked.)
-        errors.push(report(
+        return Err(refused(
             ErrorClass::UnsupportedMediaType,
             "unsupported",
             "The request body of the operation declares no media type".to_string(),
         ));
-        return;
     }
-
-    let Some(raw) = request_content_type else {
-        errors.push(report(
-            ErrorClass::InvalidMediaType,
-            "missing",
-            format!("Missing Content-Type header. Expected one of: {}", expected_list()),
-        ));
-        return;
-    };
-
-    let Some(actual) = parse_media_type(raw) else {
-        errors.push(report(
-            ErrorClass::InvalidMediaType,
-            "malformed",
-            format!("Malformed Content-Type '{}'. Expected one of: {}", raw.trim(), expected_list()),
-        ));
-        return;
-    };
-
-    if !expected_media_types.iter().any(|expected| media_type_matches(expected, &actual)) {
-        errors.push(report(
-            ErrorClass::UnsupportedMediaType,
-            "unsupported",
-            format!("Content-Type '{}' is not supported. Expected one of: {}", actual.essence_str(), expected_list()),
-        ));
+    let header = content_type.ok_or_else(|| {
+        let message = format!("Missing Content-Type header. Expected one of: {}", expected_list());
+        refused(ErrorClass::InvalidMediaType, "missing", message)
+    })?;
+    let sent = parse_media_type(header).ok_or_else(|| {
+        let message = format!("Malformed Content-Type '{}'. Expected one of: {}", header.trim(), expected_list());
+        refused(ErrorClass::InvalidMediaType, "malformed", message)
+    })?;
+    match expected.find_media_type(&sent) {
+        Some(declared) => Ok((sent, declared)),
+        None => {
+            let message =
+                format!("Content-Type '{}' is not supported. Expected one of: {}", sent.essence_str(), expected_list());
+            Err(refused(ErrorClass::UnsupportedMediaType, "unsupported", message))
+        }
     }
 }
 
@@ -102,60 +82,50 @@ pub fn validate_content_type(
 mod tests {
     use super::*;
 
-    fn check(request: Option<&str>, expected: &[&str]) -> Vec<Violation> {
-        let parsed: Vec<Mime> = expected.iter().map(|m| m.parse().unwrap()).collect();
-        let refs: Vec<&Mime> = parsed.iter().collect();
-        let mut errors = Vec::new();
-        validate_content_type(request, &refs, &mut errors);
-        errors
+    /// Why a request is refused where the media types `expected` are
+    /// declared.
+    fn refusal(content_type: Option<&str>, expected: &[&str]) -> Option<Violation> {
+        let declared = |name: &&str| MediaType { name: name.parse().unwrap(), schema: None, encoding: None };
+        let body = RequestBody { required: true, content: expected.iter().map(declared).collect() };
+        accept(content_type, &body).err()
     }
 
     #[test]
-    fn test_wildcard_match() {
-        assert!(check(Some("application/json"), &["application/*"]).is_empty());
-        assert!(check(Some("text/plain"), &["*/*"]).is_empty());
-        assert!(!check(Some("text/plain"), &["application/*"]).is_empty());
+    fn a_wildcard_accepts() {
+        assert!(refusal(Some("application/json"), &["application/*"]).is_none());
+        assert!(refusal(Some("text/plain"), &["*/*"]).is_none());
+        assert!(refusal(Some("text/plain"), &["application/*"]).is_some());
     }
 
     #[test]
-    fn test_structured_suffix_is_not_a_match() {
+    fn a_structured_suffix_is_another_type() {
         // OpenAPI media types are matched exactly; +json suffixes are distinct
         // types.
-        assert!(!check(Some("application/vnd.api+json"), &["application/json"]).is_empty());
+        assert!(refusal(Some("application/vnd.api+json"), &["application/json"]).is_some());
     }
 
     #[test]
-    fn test_missing_content_type() {
-        let errors = check(None, &["application/json"]);
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].class, ErrorClass::InvalidMediaType);
+    fn a_missing_or_malformed_content_type() {
+        let missing = refusal(None, &["application/json"]).unwrap();
+        assert_eq!((missing.class, missing.detail.as_deref()), (ErrorClass::InvalidMediaType, Some("missing")));
+        let malformed = refusal(Some("json"), &["application/json"]).unwrap();
+        assert!(malformed.message.starts_with("Malformed Content-Type"));
     }
 
     #[test]
-    fn test_malformed_content_type() {
-        let errors = check(Some("json"), &["application/json"]);
-        assert_eq!(errors.len(), 1);
-        assert!(errors[0].message.starts_with("Malformed Content-Type"));
-    }
-
-    #[test]
-    fn test_is_json() {
-        assert!(is_json(&"application/json".parse().unwrap()));
-        assert!(is_json(&"application/vnd.api+json; charset=utf-8".parse().unwrap()));
-        assert!(!is_json(&"text/plain".parse().unwrap()));
-        assert!(!is_json(&"application/x-www-form-urlencoded".parse().unwrap()));
-    }
-
-    #[test]
-    fn test_body_kind() {
-        let kind = |s: &str| body_kind(&s.parse().unwrap());
-        assert_eq!(kind("application/json"), BodyKind::Json);
-        assert_eq!(kind("application/vnd.api+json"), BodyKind::Json);
-        assert_eq!(kind("application/xml"), BodyKind::Xml);
-        assert_eq!(kind("text/xml"), BodyKind::Xml);
-        assert_eq!(kind("application/soap+xml"), BodyKind::Xml);
-        assert_eq!(kind("application/x-www-form-urlencoded"), BodyKind::Form);
-        assert_eq!(kind("multipart/form-data"), BodyKind::Opaque);
-        assert_eq!(kind("text/plain"), BodyKind::Opaque);
+    fn the_kinds_of_media_types() {
+        for (name, json, xml, form) in [
+            ("application/json", true, false, false),
+            ("application/vnd.api+json; charset=utf-8", true, false, false),
+            ("application/xml", false, true, false),
+            ("text/xml", false, true, false),
+            ("application/soap+xml", false, true, false),
+            ("application/x-www-form-urlencoded", false, false, true),
+            ("multipart/form-data", false, false, false),
+            ("text/plain", false, false, false),
+        ] {
+            let m: Mime = name.parse().unwrap();
+            assert_eq!((is_json(&m), is_xml(&m), is_form(&m)), (json, xml, form), "{name}");
+        }
     }
 }
