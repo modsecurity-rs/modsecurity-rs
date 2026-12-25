@@ -7,7 +7,7 @@
 //! approves the value, and anything else is a match. A value the approver
 //! gave no verdict on is not approved: that is a match too.
 
-use crate::lua::Lua;
+use crate::lua::Script;
 use crate::transaction::Transaction;
 use crate::utils::os::run_program;
 use crate::utils::system::find_resource;
@@ -23,7 +23,7 @@ pub struct InspectFile {
 #[derive(Debug)]
 enum Check {
     /// A Lua script (a `.lua` file).
-    Script(Lua),
+    Script(Script),
     /// The path of a program.
     Program(String),
 }
@@ -43,7 +43,8 @@ impl InspectFile {
         // A `.lua` file is a script: one that does not load (it does not
         // compile, or Lua support is not built in) is an error, not a
         // program to run.
-        let check = if file.ends_with(".lua") { Check::Script(Lua::from_script(&file)?) } else { Check::Program(file) };
+        let check =
+            if file.ends_with(".lua") { Check::Script(Script::from_lua_file(&file)?) } else { Check::Program(file) };
         Ok(InspectFile { param, check })
     }
 

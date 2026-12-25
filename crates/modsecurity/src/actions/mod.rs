@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use crate::challenge::{self, Challenged, Level};
 use crate::intervention::InterventionLog;
-use crate::lua::Lua;
+use crate::lua::Script;
 use crate::macro_string::MacroString;
 use crate::rule::Rule;
 use crate::rule_message::RuleMessage;
@@ -50,7 +50,7 @@ pub enum RuleAction {
     /// `drop`: as `deny`.
     Drop,
     /// `exec:script.lua`: runs a Lua script.
-    Exec(Lua),
+    Exec(Script),
     /// `expirevar:collection.variable=seconds`.
     ExpireVar(MacroString),
     /// `initcol:collection=key`: the record of a persistent collection.
@@ -119,7 +119,7 @@ impl RuleAction {
         let Some(script) = lookup.path else {
             return Err(format!("exec: Script not found: {}", lookup.looked_at));
         };
-        Lua::from_script(&script).map(RuleAction::Exec).map_err(|e| format!("exec: {e}"))
+        Script::from_lua_file(&script).map(RuleAction::Exec).map_err(|e| format!("exec: {e}"))
     }
 
     /// The name of the action, as the reference manual spells it (`deny`,
@@ -264,7 +264,7 @@ impl RuleAction {
             }
             RuleAction::Ctl(ctl) => t.run_ctl(ctl),
             RuleAction::Exec(script) => {
-                crate::debug_log!(t, 8, "Running script... {}", script.name());
+                crate::debug_log!(t, 8, "Running script... {}", script.path());
                 script.run(t, None);
             }
 

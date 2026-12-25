@@ -44,9 +44,10 @@ fn collection_value(t: &Transaction<'_>, collection: &str, key: &[u8]) -> Option
     Some(t.stored(t.records[persistent].get(key)))
 }
 
-/// The first value of the variable `name` (empty when it has none), for
-/// `m.getvar`; `None` when no variable has that name.
-pub(crate) fn first_value(t: &Transaction<'_>, name: &str) -> Option<Vec<u8>> {
+/// The value of the variable `name` (empty when it has none), for
+/// `m.getvar`: the most recent one when a key has several. `None` when no
+/// variable has that name.
+pub(crate) fn value(t: &Transaction<'_>, name: &str) -> Option<Vec<u8>> {
     let (collection, key) = split(name);
     let value = match key {
         // Without a key, RESOURCE is the single variable `setrsc` sets, not

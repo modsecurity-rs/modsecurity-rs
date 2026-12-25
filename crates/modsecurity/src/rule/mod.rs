@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::actions::RuleAction;
 use crate::actions::transformation::Transformation;
-use crate::lua::Lua;
+use crate::lua::Script;
 use crate::operators::RuleOperator;
 use crate::transaction::Transaction;
 use crate::variables::variable::Targets;
@@ -45,7 +45,7 @@ pub enum RuleKind {
     /// A `SecAction`: actions only; it always matches.
     SecAction,
     /// A `SecRuleScript`: its Lua script.
-    SecRuleScript(Lua),
+    SecRuleScript(Script),
 }
 
 /// What a rule says about itself, for the logs.

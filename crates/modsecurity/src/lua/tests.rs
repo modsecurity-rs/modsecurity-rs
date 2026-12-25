@@ -1,18 +1,18 @@
-use super::Lua;
+use super::Script;
 use crate::engine_tests::support::temp_script;
 
 #[test]
 fn scripts_that_do_not_load() {
-    assert_eq!(Lua::from_script("script.txt").unwrap_err(), "Expecting a Lua script: script.txt");
+    assert_eq!(Script::from_lua_file("script.txt").unwrap_err(), "Expecting a Lua script: script.txt");
 
     assert_eq!(
-        Lua::from_script("/nonexistent/x.lua").unwrap_err(),
+        Script::from_lua_file("/nonexistent/x.lua").unwrap_err(),
         "Problems load script: Failed to compile script '/nonexistent/x.lua': cannot open /nonexistent/x.lua: No such file or directory."
     );
 
     let p = temp_script("syntax.lua", "function main()\n  return (\nend\n");
     assert_eq!(
-        Lua::from_script(&p).unwrap_err(),
+        Script::from_lua_file(&p).unwrap_err(),
         format!("Problems load script: Failed to compile script '{p}': {p}:3: unexpected symbol near 'end'.")
     );
 }
@@ -142,22 +142,22 @@ mod transformation {
     /// starts on the thread.
     #[test]
     fn the_state_of_dropped_rules_is_let_go() {
-        use crate::lua::LuaTransformation;
+        use crate::lua::ScriptTransformation;
         let script = temp_script("t-state.lua", "n = 0\nfunction main(value) n = n + 1 return value .. n end");
-        let run = |transformation: &LuaTransformation| {
+        let run = |transformation: &ScriptTransformation| {
             let mut value = b"v".to_vec();
             transformation.apply(&mut value).unwrap();
             String::from_utf8(value).unwrap()
         };
-        let first = LuaTransformation::load(&script).unwrap();
+        let first = ScriptTransformation::load(&script).unwrap();
         assert_eq!([run(&first), run(&first)], ["v1", "v2"]);
         // The same script loaded again is another transformation, with
         // its own state.
-        let second = LuaTransformation::load(&script).unwrap();
+        let second = ScriptTransformation::load(&script).unwrap();
         assert_eq!([run(&second), run(&first.clone())], ["v1", "v3"]);
         drop(first);
         for _ in 0..100 {
-            assert_eq!(run(&LuaTransformation::load(&script).unwrap()), "v1");
+            assert_eq!(run(&ScriptTransformation::load(&script).unwrap()), "v1");
         }
         assert_eq!(run(&second), "v2");
     }

@@ -17,7 +17,7 @@ use crate::actions::transformation::Transformation;
 use crate::actions::{Identifier, Logging, RuleAction, sanitize::Sanitize};
 use crate::audit_log::AuditEngine;
 use crate::loader::{Loader, Refused};
-use crate::lua::Lua;
+use crate::lua::Script;
 use crate::macro_string::MacroString;
 use crate::operators::{self, RuleOperator};
 use crate::rule::{Rule, RuleKind, SecRule, WrittenActions};
@@ -154,7 +154,7 @@ impl Applier<'_> {
                 Ok(())
             }
             Directive::Script { path, actions } => {
-                let script = Lua::compile(&path).map_err(|error| format!("Failed to load script: {error}"));
+                let script = Script::compile(&path).map_err(|error| format!("Failed to load script: {error}"));
                 let script = self.check(script)?;
                 let rule = self.rule(actions, RuleKind::SecRuleScript(script))?;
                 // A rule as a `SecRule` is: it continues an open chain (or

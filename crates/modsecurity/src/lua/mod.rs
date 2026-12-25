@@ -1,6 +1,6 @@
 //! The Lua engine behind `SecRuleScript` and the `exec` action. A script is
-//! compiled once when the rules are loaded ([`Lua::compile`]) and kept as Lua
-//! bytecode (`lua_dump`); every run ([`Lua::run`]) loads that bytecode into
+//! compiled once when the rules are loaded ([`Script::compile`]) and kept as Lua
+//! bytecode (`lua_dump`); every run ([`Script::run`]) loads that bytecode into
 //! a fresh Lua state, runs the chunk and calls its `main` function. Scripts
 //! reach the transaction through the `m` table: `m.log`, `m.getvar`,
 //! `m.getvars` and `m.setvar`.
@@ -13,7 +13,7 @@
 //! Without the `lua` feature no script can be loaded: "Lua support was not
 //! enabled."
 //!
-//! `engine.rs` loads and runs a script; `transformation.rs` runs the script
+//! `script.rs` compiles and runs a script; `transformation.rs` runs the script
 //! of a `t:lua:` transformation; `api.rs` has the `m.*` functions;
 //! `lookup.rs` finds the variable a script names;
 //! `lauxlib.rs` reproduces the argument checks and the messages of Lua's C
@@ -24,33 +24,33 @@ mod api;
 #[cfg(not(feature = "lua"))]
 mod disabled;
 #[cfg(feature = "lua")]
-mod engine;
-#[cfg(feature = "lua")]
 mod lauxlib;
 #[cfg(feature = "lua")]
 pub(crate) mod lookup;
+#[cfg(feature = "lua")]
+mod script;
 #[cfg(all(test, feature = "lua"))]
 mod tests;
 #[cfg(feature = "lua")]
 mod transformation;
 
 #[cfg(not(feature = "lua"))]
-pub use self::disabled::{Lua, LuaTransformation};
+pub use self::disabled::{Script, ScriptTransformation};
 #[cfg(feature = "lua")]
-pub use self::engine::Lua;
+pub use self::script::Script;
 #[cfg(feature = "lua")]
-pub use self::transformation::LuaTransformation;
+pub use self::transformation::ScriptTransformation;
 
-impl Lua {
-    /// The script of an action or an operator, which must be a `.lua`
-    /// file that compiles.
-    pub fn from_script(script: &str) -> Result<Lua, String> {
+impl Script {
+    /// The script of an action or an operator, whose file must be named
+    /// `.lua` and compile.
+    pub fn from_lua_file(path: &str) -> Result<Script, String> {
         if cfg!(not(feature = "lua")) {
             return Err("Lua support was not enabled.".to_string());
         }
-        if !script.ends_with(".lua") {
-            return Err(format!("Expecting a Lua script: {}", script));
+        if !path.ends_with(".lua") {
+            return Err(format!("Expecting a Lua script: {}", path));
         }
-        Lua::compile(script).map_err(|err| format!("Problems load script: {}", err))
+        Script::compile(path).map_err(|err| format!("Problems load script: {}", err))
     }
 }

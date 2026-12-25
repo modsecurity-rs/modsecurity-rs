@@ -22,16 +22,16 @@ use std::sync::{Arc, Weak};
 use mlua::chunk::ChunkMode;
 use mlua::{Function, Value};
 
-use super::Lua;
+use super::Script;
 use super::lauxlib::mlua_error_text;
 
 /// A transformation script, compiled.
 #[derive(Debug, Clone)]
-pub struct LuaTransformation(Arc<Lua>);
+pub struct ScriptTransformation(Arc<Script>);
 
 /// A script in the Lua state of this thread.
 struct Running {
-    script: Weak<Lua>,
+    script: Weak<Script>,
     main: Function,
     // After `main`, which is dropped first.
     lua: mlua::Lua,
@@ -43,13 +43,13 @@ thread_local! {
     static RUNNING: RefCell<Vec<Running>> = const { RefCell::new(Vec::new()) };
 }
 
-impl LuaTransformation {
+impl ScriptTransformation {
     /// Compiles `script`, a `.lua` file, and runs it once to see that it
     /// defines `main`.
     pub fn load(script: &str) -> Result<Self, String> {
-        let script = Lua::from_script(script)?;
+        let script = Script::from_lua_file(script)?;
         start(&script)?;
-        Ok(LuaTransformation(Arc::new(script)))
+        Ok(ScriptTransformation(Arc::new(script)))
     }
 
     /// Gives `value` to `main` and replaces it with what `main` returns.
@@ -82,15 +82,15 @@ impl LuaTransformation {
                 }
                 Ok(())
             })
-            .map_err(|e| format!("{}: {}", self.0.name(), e))
+            .map_err(|e| format!("{}: {}", self.0.path(), e))
     }
 }
 
 /// A Lua state in which `script` ran, and its `main`.
-fn start(script: &Lua) -> Result<(mlua::Lua, Function), String> {
+fn start(script: &Script) -> Result<(mlua::Lua, Function), String> {
     let lua = modsecurity_native::lua::new_state();
     let main = (|| {
-        let chunk = lua.load(script.blob.as_slice()).set_name(script.name()).set_mode(ChunkMode::Binary);
+        let chunk = lua.load(script.bytecode.as_slice()).set_name(script.path()).set_mode(ChunkMode::Binary);
         chunk.exec()?;
         lua.globals().get::<Value>("main")
     })()

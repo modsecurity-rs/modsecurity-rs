@@ -5,9 +5,9 @@ use crate::actions::set_var;
 use mlua::{MultiValue, Table, Value};
 use modsecurity_seclang::values::Collection;
 
-use super::engine::ScriptTransaction;
 use super::lauxlib::{check_lstring, check_number, check_string, lossy, lua_type};
 use super::lookup;
+use super::script::ScriptTransaction;
 use crate::actions::transformation::Transformation;
 use modsecurity_codec::log_text::printable;
 
@@ -20,12 +20,12 @@ pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiVal
     Ok(())
 }
 
-/// `m.getvar(name [, transformations])`: the first value of a
-/// variable, transformed.
+/// `m.getvar(name [, transformations])`: the value of a variable,
+/// transformed.
 pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<MultiValue> {
     let varname = check_string(lua, args.front(), 1)?;
 
-    let Some(mut var) = lookup::first_value(&t.borrow(), &lossy(&varname)) else {
+    let Some(mut var) = lookup::value(&t.borrow(), &lossy(&varname)) else {
         crate::debug_log!(t, 2, "Lua: m.getvar(): unknown variable: {}.", printable(&varname));
         return Ok(MultiValue::from_iter([Value::Nil]));
     };

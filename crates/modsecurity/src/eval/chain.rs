@@ -68,7 +68,7 @@ impl<'a> ChainRun<'_, 'a> {
             // not empty (or a number). It keeps the matched values of the
             // rule before it.
             RuleKind::SecRuleScript(script) => {
-                crate::debug_log!(self.t, 4, " Executing script: {}.", script.name());
+                crate::debug_log!(self.t, 4, " Executing script: {}.", script.path());
                 let matched = script.run(self.t, None);
                 if matched {
                     self.run_actions_on_match(link);

@@ -5,15 +5,15 @@ use crate::transaction::Transaction;
 
 /// A compiled Lua script: there is none in this build.
 #[derive(Debug)]
-pub enum Lua {}
+pub enum Script {}
 
-impl Lua {
+impl Script {
     /// Fails: Lua support is not enabled.
-    pub fn compile(_script: &str) -> Result<Self, String> {
+    pub fn compile(_path: &str) -> Result<Self, String> {
         Err("Lua support was not enabled.".to_string())
     }
 
-    pub fn name(&self) -> &str {
+    pub fn path(&self) -> &str {
         match *self {}
     }
 
@@ -24,12 +24,12 @@ impl Lua {
 
 /// A `t:lua:` transformation: there is none in this build.
 #[derive(Debug, Clone)]
-pub enum LuaTransformation {}
+pub enum ScriptTransformation {}
 
-impl LuaTransformation {
+impl ScriptTransformation {
     /// Fails: Lua support is not enabled.
     pub fn load(script: &str) -> Result<Self, String> {
-        Lua::from_script(script).map(|lua| match lua {})
+        Script::from_lua_file(script).map(|lua| match lua {})
     }
 
     pub fn apply(&self, _value: &mut Vec<u8>) -> Result<(), String> {
@@ -39,13 +39,13 @@ impl LuaTransformation {
 
 #[cfg(test)]
 mod tests {
-    use super::Lua;
+    use super::Script;
 
     #[test]
     fn lua_disabled() {
         let not_enabled = "Lua support was not enabled.";
-        assert_eq!(Lua::from_script("test/test-cases/data/match.lua").unwrap_err(), not_enabled);
-        assert_eq!(Lua::compile("x.lua").unwrap_err(), not_enabled);
+        assert_eq!(Script::from_lua_file("test/test-cases/data/match.lua").unwrap_err(), not_enabled);
+        assert_eq!(Script::compile("x.lua").unwrap_err(), not_enabled);
     }
 
     #[test]

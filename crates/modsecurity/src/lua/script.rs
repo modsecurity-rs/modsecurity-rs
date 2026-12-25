@@ -10,10 +10,9 @@ use crate::transaction::Transaction;
 use crate::utils::system::io_reason;
 use modsecurity_codec::log_text::printable;
 
-// The `m.*` callbacks share the transaction (the `&mut` the engine
-// passed in) through a `RefCell`. Borrow it only for the engine's reads
-// and writes, never across a Lua API call: an allocation can run a
-// finalizer that calls `m.*` again.
+/// The transaction a script runs for, which its `m.*` functions share.
+/// Borrow it only for the engine's reads and writes, never across a Lua API
+/// call: an allocation can run a finalizer that calls `m.*` again.
 pub(super) struct ScriptTransaction<'scope, 'rules>(RefCell<&'scope mut Transaction<'rules>>);
 
 impl<'scope, 'rules> ScriptTransaction<'scope, 'rules> {
@@ -57,26 +56,23 @@ end
 
 /// A compiled Lua script.
 #[derive(Debug)]
-pub struct Lua {
-    /// The script as Lua bytecode.
-    pub(super) blob: Vec<u8>,
-    /// The file of the script.
-    script_name: String,
+pub struct Script {
+    pub(super) bytecode: Vec<u8>,
+    path: String,
 }
 
-impl Lua {
-    /// Compiles the file `script` (`luaL_loadfile`) and keeps its
+impl Script {
+    /// Compiles the file `path` (`luaL_loadfile`) and keeps its
     /// bytecode (`lua_dump`).
-    pub fn compile(script: &str) -> Result<Self, String> {
+    pub fn compile(path: &str) -> Result<Self, String> {
         let lua = modsecurity_native::lua::new_state();
-        let compiled =
-            load_file(&lua, script).map_err(|error| format!("Failed to compile script '{}': {}.", script, error))?;
-        Ok(Lua { blob: compiled.dump(false), script_name: script.to_string() })
+        let compiled = load_file(&lua, path).map_err(|error| format!("Failed to compile script '{path}': {error}."))?;
+        Ok(Script { bytecode: compiled.dump(false), path: path.to_string() })
     }
 
     /// The file of the script.
-    pub fn name(&self) -> &str {
-        &self.script_name
+    pub fn path(&self) -> &str {
+        &self.path
     }
 
     /// Runs the script and calls its `main`, with `argument` when there
@@ -88,7 +84,7 @@ impl Lua {
             Ok(ret) => ret,
             Err(e) => {
                 // Failures of the Lua API itself (e.g. out of memory).
-                crate::debug_log!(t, 2, "Failed to execute lua script: {} - {}", self.script_name, mlua_error_text(&e));
+                crate::debug_log!(t, 2, "Failed to execute lua script: {} - {}", self.path, mlua_error_text(&e));
                 false
             }
         }
@@ -96,12 +92,12 @@ impl Lua {
 
     /// The chunk of the script; the error is what the debug log says.
     fn load(&self, lua: &mlua::Lua) -> Result<Function, String> {
-        let chunk = lua.load(self.blob.as_slice()).set_name(self.script_name.as_str()).set_mode(ChunkMode::Binary);
+        let chunk = lua.load(self.bytecode.as_slice()).set_name(self.path.as_str()).set_mode(ChunkMode::Binary);
         chunk.into_function().map_err(|e| {
             let what = match &e {
                 mlua::Error::SyntaxError { .. } => "Syntax error. ".to_string(),
                 mlua::Error::MemoryError(_) => "Memory error. ".to_string(),
-                _ => format!("Failed to execute lua script: {}. ", self.script_name),
+                _ => format!("Failed to execute lua script: {}. ", self.path),
             };
             what + &mlua_error_text(&e)
         })
@@ -135,7 +131,7 @@ impl Lua {
             let succeeded = |res: &mut dyn Iterator<Item = Value>| matches!(res.next(), Some(Value::Boolean(true)));
             // Logs a failed call of `stage`, with the error `pcall` returned.
             let failed = |stage: &str, error: Option<Value>| {
-                let mut e = format!("Failed to execute lua script: {} ({})", self.script_name, stage);
+                let mut e = format!("Failed to execute lua script: {} ({})", self.path, stage);
                 if let Some(luaerr) = lua_tolstring(lua, error.unwrap_or(Value::Nil)) {
                     e.push_str(" - ");
                     e.push_str(&lossy(&luaerr));

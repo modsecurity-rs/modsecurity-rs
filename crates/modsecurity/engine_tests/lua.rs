@@ -2,16 +2,16 @@
 
 use crate::engine_tests::support::{rules_with_log, temp_script};
 use crate::instance::ModSecurity;
-use crate::lua::Lua;
+use crate::lua::Script;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Persistent;
 
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/test-cases/data");
 
-fn loaded(name: &str) -> Lua {
+fn loaded(name: &str) -> Script {
     let path = format!("{}/{}", DATA, name);
-    let l = Lua::from_script(&path).unwrap();
-    assert_eq!(l.name(), path);
+    let l = Script::from_lua_file(&path).unwrap();
+    assert_eq!(l.path(), path);
     l
 }
 
@@ -60,7 +60,7 @@ fn finalizers_can_reenter_transaction_callbacks() {
         end
     "#,
     );
-    let script = Lua::from_script(&path).unwrap();
+    let script = Script::from_lua_file(&path).unwrap();
     assert!(script.run(&mut t, None), "{}", log.text());
     assert_eq!(t.tx.get(b"finalized"), Some(&b"1000"[..]));
     assert_eq!(t.tx.get(b"after_error"), Some(&b"still usable"[..]));
@@ -88,35 +88,35 @@ fn run_returns_main_result() {
 
     // A shebang line is skipped and the argument reaches main.
     let p = temp_script("arg.lua", "#!/usr/bin/lua\nfunction main(a)\n  return a .. '!'\nend\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     assert!(l.run(&mut t, Some(b"hello")));
     assert!(log.text().contains("[9] hello\n"));
     assert!(log.text().contains("Returning from lua script: hello!"));
 
     // Numbers are returned as their string form.
     let p = temp_script("num.lua", "function main()\n  return 0\nend\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     assert!(l.run(&mut t, None));
     assert!(log.text().contains("Returning from lua script: 0\n"));
 
     // Errors.
     let p = temp_script("err.lua", "function main()\n  error('boom')\nend\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     assert!(!l.run(&mut t, None));
     assert!(log.text().contains(&format!("[2] Failed to execute lua script: {p} (main) - {p}:2: boom\n")));
     let p = temp_script("err2.lua", "error({})\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     assert!(!l.run(&mut t, None));
     assert!(log.text().contains(&format!("[2] Failed to execute lua script: {p} (before main)\n")));
     let p = temp_script("err3.lua", "function main()\n  m.log()\nend\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     assert!(!l.run(&mut t, None));
     assert!(log.text().contains(&format!(
         "[2] Failed to execute lua script: {p} (main) - {p}:2: bad argument #1 to 'log' (number expected, got no value)\n"
     )));
     // `modsec` is the "luaL_msc" metatable.
     let p = temp_script("modsec.lua", "function main()\n  return getmetatable == nil and '' or modsec.__name\nend\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     assert!(l.run(&mut t, None));
     assert!(log.text().contains("Returning from lua script: luaL_msc\n"));
 }
@@ -162,7 +162,7 @@ fn setvar_and_getvar() {
 
     // setvar argument checks.
     let p = temp_script("setvar-args.lua", "function main()\n  m.setvar('x')\n  m.setvar('novalue', 'v')\nend\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     assert!(!l.run(&mut t, None));
     assert!(log.text().contains("[8] m.setvar: Failed m.setvar function must have 2 arguments\n"));
     assert!(
@@ -172,7 +172,7 @@ fn setvar_and_getvar() {
 
     // Bad transformation parameter type.
     let p = temp_script("tfn.lua", "function main()\n  m.getvar('tx.test', true)\nend\n");
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     l.run(&mut t, None);
     assert!(log.text().contains(
         "[8] SecRuleScript: Transformation parameter must be a transformation name or array of transformation names, but found userdata (type 1)\n"
@@ -210,7 +210,7 @@ fn callback_errors_match_cpp() {
 end
 "#,
     );
-    let l = Lua::compile(&p).unwrap();
+    let l = Script::compile(&p).unwrap();
     let ret = l.run(&mut t, None);
     let got = log.text().clone();
     assert!(ret, "{}", got);
@@ -357,7 +357,7 @@ fn transformation_names() {
         end
         "#,
     );
-    Lua::from_script(&path).unwrap().run(&mut t, None);
+    Script::from_lua_file(&path).unwrap().run(&mut t, None);
     assert_eq!(t.tx.get(b"upper"), Some(&b"AB"[..]));
     assert_eq!(t.tx.get(b"longer"), Some(&b"aB"[..]));
     assert_eq!(t.tx.get(b"list"), Some(&b"ab"[..]));
@@ -402,7 +402,7 @@ fn none_resets_and_getvars_transforms() {
         end
         "#,
     );
-    Lua::from_script(&path).unwrap().run(&mut t, None);
+    Script::from_lua_file(&path).unwrap().run(&mut t, None);
     let tx = |name: &[u8]| t.tx.get(name).map(|v| String::from_utf8_lossy(v).into_owned());
     assert_eq!(tx(b"reset").as_deref(), Some("aB"));
     assert_eq!(tx(b"reset_any_case").as_deref(), Some("aB"));

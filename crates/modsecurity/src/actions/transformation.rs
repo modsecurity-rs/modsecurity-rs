@@ -7,7 +7,7 @@ use modsecurity_seclang::TransformationName;
 pub use modsecurity_transformations::Transformation as TransformationKind;
 use modsecurity_transformations::{Context, Scratch};
 
-use crate::lua::LuaTransformation;
+use crate::lua::ScriptTransformation;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
 
@@ -25,7 +25,7 @@ pub struct Transformation {
 enum Kind {
     BuiltIn(TransformationKind),
     /// A script: `main(value)` returns the new value.
-    Lua(LuaTransformation),
+    Lua(ScriptTransformation),
 }
 
 impl Transformation {
@@ -49,7 +49,7 @@ impl Transformation {
         let Some(script) = lookup.path.filter(|_| !script.is_empty()) else {
             return Err(format!("t:lua: Script not found: {}", lookup.looked_at));
         };
-        let lua = LuaTransformation::load(&script).map_err(|e| format!("t:lua: {}", e))?;
+        let lua = ScriptTransformation::load(&script).map_err(|e| format!("t:lua: {}", e))?;
         Ok(Transformation { name: name.into(), kind: Kind::Lua(lua) })
     }
 
