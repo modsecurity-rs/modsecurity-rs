@@ -53,7 +53,7 @@ pub struct Tokenizer<'a> {
     pos: usize,
     quote: Quote,
     dialect: Dialect,
-    /// Tokens produced so far, comments included.
+    /// Tokens produced so far, before folding, comments included.
     pub(super) count: usize,
     /// Whether the input had `--x` or `#`, which MySQL reads differently
     /// from ANSI SQL and so warrants a second pass in that dialect.
@@ -112,11 +112,11 @@ impl<'a> Tokenizer<'a> {
                     self.pos += 1;
                     continue;
                 }
-                b'!' | b'&' | b'*' | b':' | b'<' | b'=' | b'>' | b'|' => self.operator2(),
+                b'!' | b'&' | b'*' | b':' | b'<' | b'=' | b'>' | b'|' => self.operator(),
                 b'"' | b'\'' => self.string(),
                 b'#' => self.hash(),
-                b'$' => self.money(),
-                b'%' | b'^' | b'+' | b'~' => self.operator1(),
+                b'$' => self.dollar(),
+                b'%' | b'^' | b'+' | b'~' => self.one_byte_operator(),
                 b'-' => self.dash(),
                 b'.' | b'0'..=b'9' => match self.number() {
                     Some(token) => token,
@@ -126,14 +126,14 @@ impl<'a> Tokenizer<'a> {
                 b'?' | b']' => self.produce(Kind::Unknown, self.pos, self.pos + 1),
                 b'@' => self.variable(),
                 b'B' | b'b' => self.quoted_literal(|b| matches!(b, b'0' | b'1')),
-                b'E' | b'e' => self.escaped_string(),
+                b'E' | b'e' => self.letter_string(),
                 b'N' | b'n' => self.national_string(),
                 b'Q' | b'q' => self.q_string(0),
                 b'U' | b'u' => self.unicode_string(),
                 b'X' | b'x' => self.quoted_literal(|b| b.is_ascii_hexdigit()),
                 b'[' => self.bracket_word(),
                 b'\\' => self.backslash(),
-                b'`' => self.tick(),
+                b'`' => self.backtick(),
                 _ => match Kind::punctuation(b) {
                     Some(kind) => self.produce(kind, self.pos, self.pos + 1),
                     None => self.word(),
@@ -144,14 +144,16 @@ impl<'a> Tokenizer<'a> {
         None
     }
 
-    fn operator1(&mut self) -> Token {
+    fn one_byte_operator(&mut self) -> Token {
         self.produce(Kind::Operator, self.pos, self.pos + 1)
     }
 
-    fn operator2(&mut self) -> Token {
+    /// The longest operator here: `<=>`, one of two bytes that is in the
+    /// keyword table, or one byte.
+    fn operator(&mut self) -> Token {
         let pos = self.pos;
         let Some(pair) = self.input.get(pos..pos + 2) else {
-            return self.operator1();
+            return self.one_byte_operator();
         };
         if self.input.get(pos..pos + 3) == Some(b"<=>") {
             return self.produce(Kind::Operator, pos, pos + 3);
@@ -162,7 +164,7 @@ impl<'a> Tokenizer<'a> {
         if pair[0] == b':' {
             return self.produce(Kind::Colon, pos, pos + 1);
         }
-        self.operator1()
+        self.one_byte_operator()
     }
 
     fn eol_comment(&mut self) -> Token {
@@ -177,11 +179,12 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
+    /// `#`: a comment in MySQL, an operator elsewhere.
     fn hash(&mut self) -> Token {
         self.mysql_hint = true;
         match self.dialect {
             Dialect::Mysql => self.eol_comment(),
-            Dialect::Ansi => self.operator1(),
+            Dialect::Ansi => self.one_byte_operator(),
         }
     }
 
@@ -198,13 +201,13 @@ impl<'a> Tokenizer<'a> {
                 return self.eol_comment();
             }
         }
-        self.operator1()
+        self.one_byte_operator()
     }
 
     fn slash(&mut self) -> Token {
         let pos = self.pos;
         if self.byte(pos + 1) != Some(b'*') {
-            return self.operator1();
+            return self.one_byte_operator();
         }
         let (end, closed) = match self.find_bytes(b"*/", pos + 2) {
             Some(close) => (close + 2, true),
@@ -264,8 +267,8 @@ impl<'a> Tokenizer<'a> {
         token
     }
 
-    /// PostgreSQL `E'...'` and MySQL `N'...'`.
-    fn escaped_string(&mut self) -> Token {
+    /// A string after one letter: PostgreSQL `E'...'` and MySQL `N'...'`.
+    fn letter_string(&mut self) -> Token {
         let pos = self.pos;
         if pos + 2 >= self.input.len() || self.byte(pos + 1) != Some(b'\'') {
             return self.word();
@@ -317,10 +320,11 @@ impl<'a> Tokenizer<'a> {
         token
     }
 
+    /// `N'...'`, or Oracle's `nq'(...)'`.
     fn national_string(&mut self) -> Token {
         let pos = self.pos;
         if pos + 2 < self.input.len() && self.byte(pos + 1) == Some(b'\'') {
-            self.escaped_string()
+            self.letter_string()
         } else {
             self.q_string(1)
         }
@@ -374,7 +378,7 @@ impl<'a> Tokenizer<'a> {
     }
 
     /// MySQL backtick quoting: a bare word, unless it names a function.
-    fn tick(&mut self) -> Token {
+    fn backtick(&mut self) -> Token {
         let mut token = self.string_body(self.pos, b'`', 1);
         token.kind = match lookup(&token.text) {
             Some(Kind::Function) => Kind::Function,
@@ -388,11 +392,11 @@ impl<'a> Tokenizer<'a> {
         if self.byte(pos) == Some(b'@') {
             pos += 1;
         }
-        let ats = (pos - self.pos) as u8;
+        let at_signs = (pos - self.pos) as u8;
         let mut token = match self.byte(pos) {
             Some(b'`') => {
                 self.pos = pos;
-                self.tick()
+                self.backtick()
             }
             Some(b'\'' | b'"') => {
                 self.pos = pos;
@@ -404,12 +408,12 @@ impl<'a> Tokenizer<'a> {
             }
         };
         token.kind = Kind::Variable;
-        token.ats = ats;
+        token.at_signs = at_signs;
         token
     }
 
     /// `$`: money, a PostgreSQL `$tag$...$tag$` string, or noise.
-    fn money(&mut self) -> Token {
+    fn dollar(&mut self) -> Token {
         let pos = self.pos;
         let len = self.input.len();
         if pos + 1 == len {

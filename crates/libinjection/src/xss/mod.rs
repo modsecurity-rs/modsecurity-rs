@@ -119,6 +119,7 @@ fn scan(input: &[u8], context: Context) -> Option<Reason<'_>> {
 fn first_reason<'a>(tokens: &mut Tokenizer<'a>) -> Option<Reason<'a>> {
     // What a comment holds ran in old browsers only.
     let comments_run = tokens.reading() == Reading::OldBrowsers;
+    // The attribute whose value comes next, when its kind is one to check.
     let mut pending: Option<(&[u8], AttrKind)> = None;
     for token in tokens {
         match token {
@@ -129,23 +130,16 @@ fn first_reason<'a>(tokens: &mut Tokenizer<'a>) -> Option<Reason<'a>> {
             Token::AttrName(name) => {
                 pending = blocklist::classify_attr(name).map(|kind| (name, kind));
             }
-            Token::AttrValue(value) => {
-                if let Some((attribute, kind)) = pending.take()
-                    && let Some(reason) = check_value(attribute, kind, value)
-                {
+            Token::AttrValue(value) | Token::UnclosedAttrValue(value) => {
+                let Some((attribute, kind)) = pending.take() else { continue };
+                if let Some(reason) = check_value(attribute, kind, value) {
                     return Some(reason);
                 }
-            }
-            Token::UnclosedAttrValue(value) => {
-                if let Some((attribute, kind)) = pending.take() {
-                    if let Some(reason) = check_value(attribute, kind, value) {
-                        return Some(reason);
-                    }
-                    if matches!(kind, AttrKind::Url | AttrKind::FormTarget)
-                        && blocklist::is_dangling_exfiltration(value)
-                    {
-                        return Some(Reason::DanglingMarkup { attribute });
-                    }
+                if matches!(token, Token::UnclosedAttrValue(_))
+                    && matches!(kind, AttrKind::Url | AttrKind::FormTarget)
+                    && blocklist::is_dangling_exfiltration(value)
+                {
+                    return Some(Reason::DanglingMarkup { attribute });
                 }
             }
             Token::Comment(body) => {
@@ -159,20 +153,22 @@ fn first_reason<'a>(tokens: &mut Tokenizer<'a>) -> Option<Reason<'a>> {
     None
 }
 
+/// Why the value of an attribute of this kind is dangerous, if it is.
 fn check_value<'a>(attribute: &'a [u8], kind: AttrKind, value: &'a [u8]) -> Option<Reason<'a>> {
     match kind {
-        AttrKind::Script => Some(Reason::Attribute(attribute)),
+        AttrKind::Dangerous => Some(Reason::Attribute(attribute)),
         AttrKind::Url => blocklist::dangerous_scheme(value).map(|scheme| Reason::Url { attribute, scheme }),
         AttrKind::FormTarget => blocklist::dangerous_scheme(value)
             .map(|scheme| Reason::Url { attribute, scheme })
             .or_else(|| blocklist::is_cross_origin(value).then_some(Reason::CrossOriginForm { attribute })),
         AttrKind::Style => blocklist::dangerous_style(value).map(|construct| Reason::Style { attribute, construct }),
-        AttrKind::IndirectName => {
+        AttrKind::AttrName => {
             blocklist::classify_attr(value).map(|_| Reason::IndirectAttribute { attribute, target: value })
         }
     }
 }
 
+/// The kind of a comment that ran in old browsers, if it is one.
 fn comment_kind(body: &[u8]) -> Option<CommentKind> {
     if body.contains(&b'`') {
         return Some(CommentKind::Backtick);

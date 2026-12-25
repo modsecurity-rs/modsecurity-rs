@@ -371,10 +371,11 @@ nothing in `modsecurity-codec` reads a value as a C string.
 Only `t:hexDecode` keeps unchecked hex arithmetic, because the unit
 suite expects it.
 
-**libinjection's API is its detectors.** `detect_sqli` and `detect_xss`
-return a `Detection` (`Clean`, `Attack`, `ParserError`); tokenizers are
-private. Operators hold their detector (`with_detector`), so the unit
-suite's forced errors need no test hook in the detection path.
+**libinjection's API is its detectors.** `detect_sqli` and `detect_xss` give
+a finding, or none; tokenizers are private. The operators turn that into a
+`Detection` (`Clean`, `Attack`, `ParserError`) and hold their detector
+(`with_detector`), so the unit suite's forced errors need no test hook in
+the detection path.
 
 **PCRE2 is a feature, and fancy-regex is what is there without it.** Rules
 are written for PCRE2, so it is the default and what the nginx module and

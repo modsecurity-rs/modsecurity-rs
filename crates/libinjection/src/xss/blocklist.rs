@@ -32,9 +32,9 @@ const TAGS: &[&[u8]] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttrKind {
-    /// The value runs as script, or the attribute is dangerous whatever the
-    /// value.
-    Script,
+    /// The attribute is dangerous whatever its value, which may run as a
+    /// script (an event handler) or not (a namespace declaration).
+    Dangerous,
     /// The value is a URL, dangerous if it has an executable scheme.
     Url,
     /// The value is a form submission URL: dangerous if executable, or if it
@@ -43,17 +43,17 @@ pub enum AttrKind {
     /// The value is CSS, dangerous if it uses executable constructs.
     Style,
     /// The value names another attribute (SVG `attributeName`).
-    IndirectName,
+    AttrName,
 }
 
 const ATTRS: &[(&[u8], AttrKind)] = &[
     (b"action", AttrKind::FormTarget),
-    (b"attributename", AttrKind::IndirectName),
+    (b"attributename", AttrKind::AttrName),
     (b"background", AttrKind::Url),
     (b"by", AttrKind::Url),
     (b"data", AttrKind::Url),
-    (b"dataformatas", AttrKind::Script),
-    (b"datasrc", AttrKind::Script),
+    (b"dataformatas", AttrKind::Dangerous),
+    (b"datasrc", AttrKind::Dangerous),
     (b"dynsrc", AttrKind::Url),
     (b"filter", AttrKind::Style),
     (b"folder", AttrKind::Url),
@@ -64,7 +64,7 @@ const ATTRS: &[(&[u8], AttrKind)] = &[
     (b"lowsrc", AttrKind::Url),
     (b"poster", AttrKind::Url),
     (b"src", AttrKind::Url),
-    (b"srcdoc", AttrKind::Script),
+    (b"srcdoc", AttrKind::Dangerous),
     (b"style", AttrKind::Style),
     (b"to", AttrKind::Url),
     (b"values", AttrKind::Url),
@@ -75,7 +75,7 @@ const SCHEMES: &[&[u8]] = &[b"data", b"javascript", b"vbscript", b"view-source"]
 
 /// Style constructs that ran code in some browser, matched after whitespace
 /// and comments are stripped.
-const STYLE_NEEDLES: &[&[u8]] =
+const STYLE_CONSTRUCTS: &[&[u8]] =
     &[b"@import", b"behavior:", b"behaviour:", b"binding:", b"expression(", b"javascript:", b"vbscript:"];
 
 /// A tag or attribute name as the tables spell it: lower case, without
@@ -127,11 +127,11 @@ pub fn classify_attr(name: &[u8]) -> Option<AttrKind> {
         if let Some(event) = name.strip_prefix(b"on")
             && EVENT_HANDLERS.binary_search_by(|handler| handler.iter().cmp(event)).is_ok()
         {
-            return Some(AttrKind::Script);
+            return Some(AttrKind::Dangerous);
         }
         // Namespace declarations let a payload redefine what any tag means.
         if name.starts_with(b"xmlns") || name.starts_with(b"xlink") {
-            return Some(AttrKind::Script);
+            return Some(AttrKind::Dangerous);
         }
     }
     ATTRS.binary_search_by(|(attr, _)| attr.iter().cmp(name.iter())).ok().map(|i| ATTRS[i].1)
@@ -220,7 +220,7 @@ pub fn dangerous_style(value: &[u8]) -> Option<&'static [u8]> {
             _ => css.push(b'?'),
         }
     }
-    STYLE_NEEDLES.iter().find(|needle| css.windows(needle.len()).any(|w| &w == *needle)).copied()
+    STYLE_CONSTRUCTS.iter().find(|construct| css.windows(construct.len()).any(|w| w == **construct)).copied()
 }
 
 fn skip_css_comment(chars: &mut std::iter::Peekable<impl Iterator<Item = u32>>) {
@@ -283,7 +283,7 @@ mod tests {
         let long = |start: &str| format!("{start}{}", "x".repeat(200)).into_bytes();
         assert!(is_dangerous_tag(&long("svg")));
         assert!(!is_dangerous_tag(&long("script")));
-        assert_eq!(classify_attr(&long("xmlns:")), Some(AttrKind::Script));
+        assert_eq!(classify_attr(&long("xmlns:")), Some(AttrKind::Dangerous));
         assert_eq!(classify_attr(&long("onload")), None);
         assert_eq!(classify_attr(&long("href")), None);
         // The NULs of a name do not count.
@@ -303,16 +303,16 @@ mod tests {
 
     #[test]
     fn attribute_kinds() {
-        assert_eq!(classify_attr(b"onerror"), Some(AttrKind::Script));
-        assert_eq!(classify_attr(b"ONLOAD"), Some(AttrKind::Script));
-        assert_eq!(classify_attr(b"o\0n\0load"), Some(AttrKind::Script));
+        assert_eq!(classify_attr(b"onerror"), Some(AttrKind::Dangerous));
+        assert_eq!(classify_attr(b"ONLOAD"), Some(AttrKind::Dangerous));
+        assert_eq!(classify_attr(b"o\0n\0load"), Some(AttrKind::Dangerous));
         assert_eq!(classify_attr(b"on"), None);
-        assert_eq!(classify_attr(b"onload\0"), Some(AttrKind::Script));
+        assert_eq!(classify_attr(b"onload\0"), Some(AttrKind::Dangerous));
         assert_eq!(classify_attr(b"onion"), None);
         assert_eq!(classify_attr(b"online"), None);
         assert_eq!(classify_attr(b"href"), Some(AttrKind::Url));
         assert_eq!(classify_attr(b"style"), Some(AttrKind::Style));
-        assert_eq!(classify_attr(b"xmlns:xlink"), Some(AttrKind::Script));
+        assert_eq!(classify_attr(b"xmlns:xlink"), Some(AttrKind::Dangerous));
         assert_eq!(classify_attr(b"class"), None);
     }
 

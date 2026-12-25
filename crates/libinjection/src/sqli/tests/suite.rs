@@ -7,7 +7,7 @@ use crate::testdata::{Case, cases, trimmed_lines};
 
 fn render(token: &Token) -> String {
     let mut out = format!("{} ", token.kind.symbol() as char);
-    out.extend(std::iter::repeat_n('@', usize::from(token.ats)));
+    out.extend(std::iter::repeat_n('@', usize::from(token.at_signs)));
     if matches!(token.kind, Kind::String | Kind::Variable) {
         out.extend(token.open.map(char::from));
         out.push_str(&String::from_utf8_lossy(&token.text));

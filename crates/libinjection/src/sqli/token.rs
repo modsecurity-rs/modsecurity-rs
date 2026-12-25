@@ -140,17 +140,19 @@ pub struct Token {
     /// long one.
     pub len: usize,
     pub text: Text,
-    /// The opening delimiter of a string, when one was present.
+    /// The opening delimiter of a string, when one was present: the quote,
+    /// or the letter or `$` of a string that has more than a quote (`u` for
+    /// `U&'`, `q` for `q'(`).
     pub open: Option<u8>,
     /// The closing delimiter of a string, when one was found.
     pub close: Option<u8>,
-    /// How many `@` prefixed a variable.
-    pub ats: u8,
+    /// How many `@` a variable has before its name: two for a system one.
+    pub at_signs: u8,
 }
 
 impl Token {
     pub(crate) fn new(kind: Kind, pos: usize, text: &[u8]) -> Self {
-        Self { kind, pos, len: text.len(), text: Text::new(text), open: None, close: None, ats: 0 }
+        Self { kind, pos, len: text.len(), text: Text::new(text), open: None, close: None, at_signs: 0 }
     }
 
     pub fn is_unary_op(&self) -> bool {
@@ -166,7 +168,8 @@ impl Token {
         self.kind == Kind::Operator && matches!(&*self.text, [b'*' | b'/' | b'-' | b'+' | b'%'])
     }
 
-    pub fn text_is(&self, upper: &[u8]) -> bool {
-        self.text.eq_ignore_ascii_case(upper)
+    /// Whether the text is `word`, in any case.
+    pub fn is_word(&self, word: &[u8]) -> bool {
+        self.text.eq_ignore_ascii_case(word)
     }
 }

@@ -123,7 +123,7 @@ struct Scan {
 fn scan(input: &[u8], quote: Quote, dialect: Dialect) -> Scan {
     let mut tokenizer = Tokenizer::new(input, quote, dialect);
     let (fingerprint, tokens) = fingerprint(&mut tokenizer);
-    let found = fingerprint.is_known_attack() && !whitelisted(input, &tokens, fingerprint, tokenizer.count);
+    let found = fingerprint.is_known_attack() && !is_benign(input, &tokens, fingerprint, tokenizer.count);
     Scan { finding: found.then_some(Finding { fingerprint, quote, dialect }), mysql_hint: tokenizer.mysql_hint }
 }
 
@@ -148,23 +148,24 @@ fn fingerprint(tokenizer: &mut Tokenizer<'_>) -> (Fingerprint, Folded) {
     (Fingerprint::new(&tokens), tokens)
 }
 
-/// Whether a known-attack fingerprint is benign after all. Fingerprints of
-/// two or three tokens are too short to be sure about and are judged again
-/// on the tokens themselves.
-fn whitelisted(input: &[u8], tokens: &[Token], fp: Fingerprint, total_tokens: usize) -> bool {
+/// Whether an input with the fingerprint of an attack is benign after all.
+/// Fingerprints of two or three tokens are too short to be sure about and
+/// are judged again on the tokens themselves. `total_tokens` is how many
+/// there were before folding.
+fn is_benign(input: &[u8], tokens: &[Token], fp: Fingerprint, total_tokens: usize) -> bool {
     let fp = fp.as_bytes();
     // SQL Server's audit log skips anything mentioning sp_password.
     if fp.len() > 1 && tokens[fp.len() - 1].kind == Kind::Comment && input.windows(11).any(|w| w == b"sp_password") {
         return false;
     }
     match fp.len() {
-        2 => whitelisted_pair(input, tokens, total_tokens),
-        3 => whitelisted_triple(tokens, fp, total_tokens),
+        2 => is_benign_pair(input, tokens, total_tokens),
+        3 => is_benign_triple(tokens, fp, total_tokens),
         _ => false,
     }
 }
 
-fn whitelisted_pair(input: &[u8], tokens: &[Token], total_tokens: usize) -> bool {
+fn is_benign_pair(input: &[u8], tokens: &[Token], total_tokens: usize) -> bool {
     let is_alnum = |at: Option<usize>| at.and_then(|i| input.get(i)).is_some_and(u8::is_ascii_alphanumeric);
     let (first, second) = (&tokens[0], &tokens[1]);
     if second.kind == Kind::Union {
@@ -207,7 +208,7 @@ fn whitelisted_pair(input: &[u8], tokens: &[Token], total_tokens: usize) -> bool
     second.text.len() > 2 && second.text[0] == b'-'
 }
 
-fn whitelisted_triple(tokens: &[Token], fp: &[u8], total_tokens: usize) -> bool {
+fn is_benign_triple(tokens: &[Token], fp: &[u8], total_tokens: usize) -> bool {
     match fp {
         b"sos" | b"s&s" => {
             // `foo' + 'bar` with no quote at either end means the input
@@ -218,7 +219,7 @@ fn whitelisted_triple(tokens: &[Token], fp: &[u8], total_tokens: usize) -> bool 
             // WHERE clause through MySQL's implicit conversions, but NOT
             // cannot sit between two values, so `STOCKING "NOT" STUFFER` is
             // prose.
-            !breaks_out || tokens[1].text_is(b"NOT")
+            !breaks_out || tokens[1].is_word(b"NOT")
         }
         // `sexy and 17` is prose, `sexy and 17<18` is not.
         b"s&n" | b"n&1" | b"1&1" | b"1&v" | b"1&s" => total_tokens == 3,
@@ -309,7 +310,7 @@ mod tests {
     /// The fingerprints that can come of it are `1`s, at most one `n`
     /// before them (`0x` or `0b` without digits), and one keyword kind.
     /// The only known one is `1U` (`1union`), and with its two tokens it
-    /// is on the whitelist. The test tries every value of up to three
+    /// is a benign pair. The test tries every value of up to three
     /// characters, and up to two numbers, in every way to write one,
     /// before every keyword of the table and before a word that is none.
     #[test]

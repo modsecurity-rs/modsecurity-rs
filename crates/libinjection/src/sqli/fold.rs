@@ -39,6 +39,10 @@ impl Folded {
         self.len -= 1;
     }
 
+    fn drop_last(&mut self, count: usize) {
+        self.len -= count;
+    }
+
     pub(super) fn truncate(&mut self, len: usize) {
         self.len = self.len.min(len);
     }
@@ -61,16 +65,15 @@ impl DerefMut for Folded {
 /// Folds the rest of `tokenizer`.
 pub fn fold(tokenizer: &mut Tokenizer<'_>) -> Folded {
     let mut tokens = Folded::new();
-    let mut rest = Rest { tokenizer, more: true, last_comment: None };
-
-    let Some(first) = rest
-        .tokenizer
-        .find(|t| !(matches!(t.kind, Kind::Comment | Kind::LeftParens | Kind::SqlType) || t.is_unary_op()))
+    let Some(first) =
+        tokenizer.find(|t| !(matches!(t.kind, Kind::Comment | Kind::LeftParens | Kind::SqlType) || t.is_unary_op()))
     else {
         return tokens;
     };
     tokens.push(first);
 
+    let mut rest = Rest { tokenizer, more: true, last_comment: None };
+    // The rules look at the tokens from here on: the ones before are folded.
     let mut left = 0;
     loop {
         if tokens.len() >= MAX_TOKENS && is_arithmetic_noise(&tokens[..MAX_TOKENS]) {
@@ -91,104 +94,13 @@ pub fn fold(tokenizer: &mut Tokenizer<'_>) -> Folded {
             left = tokens.len();
             continue;
         }
-        let (a, b) = (tokens[left], tokens[left + 1]);
-        let same = |kind: Kind| a.kind == kind && b.kind == kind;
-        if same(Kind::String) || same(Kind::Semicolon) {
-            tokens.pop();
-            continue;
-        } else if matches!(a.kind, Kind::Operator | Kind::LogicOperator) && (b.is_unary_op() || b.kind == Kind::SqlType)
-        {
-            tokens.pop();
-            left = 0;
-            continue;
-        } else if a.kind == Kind::LeftParens && b.is_unary_op() {
-            tokens.pop();
-            left = left.saturating_sub(1);
-            continue;
-        } else if let Some(merged) = merge_phrase(a, b) {
-            tokens[left] = merged;
-            tokens.pop();
-            left = left.saturating_sub(1);
-            continue;
-        } else if a.kind == Kind::Semicolon
-            && b.kind == Kind::Function
-            && b.text.get(..2).is_some_and(|w| w.eq_ignore_ascii_case(b"IF"))
-        {
-            // In Transact-SQL a statement-level IF is control flow, not a
-            // function.
-            tokens[left + 1].kind = Kind::Tsql;
-            continue;
-        } else if matches!(a.kind, Kind::Bareword | Kind::Variable)
-            && b.kind == Kind::LeftParens
-            && FUNCTION_LIKE_WORDS.iter().any(|w| a.text_is(w))
-        {
-            tokens[left].kind = Kind::Function;
-            continue;
-        } else if a.kind == Kind::Keyword && (a.text_is(b"IN") || a.text_is(b"NOT IN")) {
-            tokens[left].kind = if b.kind == Kind::LeftParens { Kind::Operator } else { Kind::Bareword };
-            continue;
-        } else if a.kind == Kind::Operator && (a.text_is(b"LIKE") || a.text_is(b"NOT LIKE")) {
-            let after_value = left > 0
-                && matches!(
-                    tokens[left - 1].kind,
-                    Kind::Number | Kind::String | Kind::Bareword | Kind::Variable | Kind::RightParens
-                );
-            if b.kind == Kind::LeftParens && !after_value {
-                tokens[left].kind = Kind::Function;
+        match fold_two(&mut tokens, left) {
+            Step::Again(from) => {
+                left = from;
+                continue;
             }
-        } else if a.kind == Kind::SqlType
-            && matches!(
-                b.kind,
-                Kind::Bareword
-                    | Kind::Number
-                    | Kind::SqlType
-                    | Kind::LeftParens
-                    | Kind::Function
-                    | Kind::Variable
-                    | Kind::String
-            )
-        {
-            tokens[left] = b;
-            tokens.pop();
-            left = 0;
-            continue;
-        } else if a.kind == Kind::Collate && b.kind == Kind::Bareword {
-            // Collation names all contain an underscore; there are too many to
-            // list.
-            if b.text.contains(&b'_') {
-                tokens[left + 1].kind = Kind::SqlType;
-                left = 0;
-            }
-        } else if a.kind == Kind::Backslash {
-            // Transact-SQL reads `\%1` as `0 % 1` and `\1` as `1`.
-            if b.is_arithmetic_op() {
-                tokens[left].kind = Kind::Number;
-            } else {
-                tokens[left] = b;
-                tokens.pop();
-            }
-            left = 0;
-            continue;
-        } else if same(Kind::LeftParens) || same(Kind::RightParens) {
-            tokens.pop();
-            left = 0;
-            continue;
-        } else if a.kind == Kind::LeftBrace && b.kind == Kind::Bareword {
-            // MySQL accepts `{ ``.``.id }` and nothing else like it; just ban
-            // it.
-            if b.text.is_empty() {
-                tokens[left + 1].kind = Kind::Evil;
-                tokens.truncate(left + 2);
-                return tokens;
-            }
-            // ODBC `{fn expr}` means `expr`.
-            tokens.truncate(tokens.len() - 2);
-            left = 0;
-            continue;
-        } else if b.kind == Kind::RightBrace {
-            tokens.pop();
-            left = 0;
-            continue;
+            Step::Three(from) => left = from,
+            Step::Evil => return tokens,
         }
 
         rest.fetch(&mut tokens, left, 3);
@@ -196,41 +108,7 @@ pub fn fold(tokenizer: &mut Tokenizer<'_>) -> Folded {
             left = tokens.len();
             continue;
         }
-        let (a, b, c) = (tokens[left], tokens[left + 1], tokens[left + 2]);
-        if is_expression(a, b, c) {
-            tokens.truncate(tokens.len() - 2);
-            left = 0;
-        } else if is_unary_after_clause(a, b, c) {
-            tokens[left + 1] = c;
-            tokens.pop();
-            left = 0;
-        } else if a.kind == Kind::Comma && b.is_unary_op() && is_value(c.kind) {
-            // `1,-1` folds to `1`: drop all three and let the previous token
-            // refold.
-            tokens.truncate(tokens.len() - 3);
-            left = 0;
-        } else if a.kind == Kind::Comma && b.is_unary_op() && c.kind == Kind::Function {
-            tokens[left + 1] = c;
-            tokens.pop();
-            left = 0;
-        } else if a.kind == Kind::Bareword && b.kind == Kind::Dot && c.kind == Kind::Bareword {
-            tokens.truncate(tokens.len() - 2);
-            left = 0;
-        } else if a.kind == Kind::Expression && b.kind == Kind::Dot && c.kind == Kind::Bareword {
-            tokens[left + 1] = c;
-            tokens.pop();
-            left = 0;
-        } else {
-            // `USER()` is a function but `USER(x)` is a column.
-            if a.kind == Kind::Function
-                && b.kind == Kind::LeftParens
-                && c.kind != Kind::RightParens
-                && a.text_is(b"USER")
-            {
-                tokens[left].kind = Kind::Bareword;
-            }
-            left += 1;
-        }
+        left = fold_three(&mut tokens, left);
     }
 
     if tokens.len() < MAX_TOKENS
@@ -242,6 +120,133 @@ pub fn fold(tokenizer: &mut Tokenizer<'_>) -> Folded {
     tokens
 }
 
+/// What comes after the rules of two tokens.
+enum Step {
+    /// The same rules, from this token on.
+    Again(usize),
+    /// The rules of three tokens, from this token on.
+    Three(usize),
+    /// Nothing: the last token is [`Kind::Evil`], which is all that counts.
+    Evil,
+}
+
+/// The rules for the two tokens at `left`: the first that applies is
+/// applied.
+///
+/// A rule that drops tokens drops the last ones read. Where `left` went
+/// back, those are not always the ones it looked at; libinjection does the
+/// same, and the fingerprints were learned with it.
+fn fold_two(tokens: &mut Folded, left: usize) -> Step {
+    let (a, b) = (tokens[left], tokens[left + 1]);
+    let same = |kind: Kind| a.kind == kind && b.kind == kind;
+    if same(Kind::String) || same(Kind::Semicolon) {
+        tokens.pop();
+        Step::Again(left)
+    } else if matches!(a.kind, Kind::Operator | Kind::LogicOperator) && (b.is_unary_op() || b.kind == Kind::SqlType) {
+        tokens.pop();
+        Step::Again(0)
+    } else if a.kind == Kind::LeftParens && b.is_unary_op() {
+        tokens.pop();
+        Step::Again(left.saturating_sub(1))
+    } else if let Some(merged) = merge_phrase(a, b) {
+        tokens[left] = merged;
+        tokens.pop();
+        Step::Again(left.saturating_sub(1))
+    } else if a.kind == Kind::Semicolon
+        && b.kind == Kind::Function
+        && b.text.get(..2).is_some_and(|w| w.eq_ignore_ascii_case(b"IF"))
+    {
+        // In Transact-SQL a statement-level IF is control flow, not a
+        // function.
+        tokens[left + 1].kind = Kind::Tsql;
+        Step::Again(left)
+    } else if matches!(a.kind, Kind::Bareword | Kind::Variable)
+        && b.kind == Kind::LeftParens
+        && FUNCTION_LIKE_WORDS.iter().any(|w| a.is_word(w))
+    {
+        tokens[left].kind = Kind::Function;
+        Step::Again(left)
+    } else if a.kind == Kind::Keyword && (a.is_word(b"IN") || a.is_word(b"NOT IN")) {
+        tokens[left].kind = if b.kind == Kind::LeftParens { Kind::Operator } else { Kind::Bareword };
+        Step::Again(left)
+    } else if a.kind == Kind::Operator && (a.is_word(b"LIKE") || a.is_word(b"NOT LIKE")) {
+        let after_value = left > 0 && (is_value(tokens[left - 1].kind) || tokens[left - 1].kind == Kind::RightParens);
+        if b.kind == Kind::LeftParens && !after_value {
+            tokens[left].kind = Kind::Function;
+        }
+        Step::Three(left)
+    } else if a.kind == Kind::SqlType
+        && (is_value(b.kind) || matches!(b.kind, Kind::SqlType | Kind::LeftParens | Kind::Function))
+    {
+        tokens[left] = b;
+        tokens.pop();
+        Step::Again(0)
+    } else if a.kind == Kind::Collate && b.kind == Kind::Bareword && b.text.contains(&b'_') {
+        // Collation names all contain an underscore; there are too many to
+        // list.
+        tokens[left + 1].kind = Kind::SqlType;
+        Step::Three(0)
+    } else if a.kind == Kind::Backslash {
+        // Transact-SQL reads `\%1` as `0 % 1` and `\1` as `1`.
+        if b.is_arithmetic_op() {
+            tokens[left].kind = Kind::Number;
+        } else {
+            tokens[left] = b;
+            tokens.pop();
+        }
+        Step::Again(0)
+    } else if same(Kind::LeftParens) || same(Kind::RightParens) {
+        tokens.pop();
+        Step::Again(0)
+    } else if a.kind == Kind::LeftBrace && b.kind == Kind::Bareword {
+        // MySQL accepts `{ ``.``.id }` and nothing else like it; just ban
+        // it.
+        if b.text.is_empty() {
+            tokens[left + 1].kind = Kind::Evil;
+            tokens.truncate(left + 2);
+            return Step::Evil;
+        }
+        // ODBC `{fn expr}` means `expr`.
+        tokens.drop_last(2);
+        Step::Again(0)
+    } else if b.kind == Kind::RightBrace {
+        tokens.pop();
+        Step::Again(0)
+    } else {
+        Step::Three(left)
+    }
+}
+
+/// The rules for the three tokens at `left`, which drop tokens as
+/// [`fold_two`] does. Gives where the rules of two go on.
+fn fold_three(tokens: &mut Folded, left: usize) -> usize {
+    let (a, b, c) = (tokens[left], tokens[left + 1], tokens[left + 2]);
+    if is_expression(a, b, c) {
+        tokens.drop_last(2);
+    } else if a.kind == Kind::Comma && b.is_unary_op() && is_value(c.kind) {
+        // `1,-1` folds to `1`: drop all three and let the previous token
+        // refold.
+        tokens.drop_last(3);
+    } else if a.kind == Kind::Bareword && b.kind == Kind::Dot && c.kind == Kind::Bareword {
+        tokens.drop_last(2);
+    } else if is_unary_after_clause(a, b, c)
+        || (a.kind == Kind::Comma && b.is_unary_op() && c.kind == Kind::Function)
+        || (a.kind == Kind::Expression && b.kind == Kind::Dot && c.kind == Kind::Bareword)
+    {
+        // The one in the middle adds nothing.
+        tokens[left + 1] = c;
+        tokens.pop();
+    } else {
+        // `USER()` is a function but `USER(x)` is a column.
+        if a.kind == Kind::Function && b.kind == Kind::LeftParens && c.kind != Kind::RightParens && a.is_word(b"USER") {
+            tokens[left].kind = Kind::Bareword;
+        }
+        return left + 1;
+    }
+    0
+}
+
+/// A literal, or the name of something that has a value.
 fn is_value(kind: Kind) -> bool {
     matches!(kind, Kind::Number | Kind::Bareword | Kind::Variable | Kind::String)
 }
@@ -249,16 +254,16 @@ fn is_value(kind: Kind) -> bool {
 /// Three tokens that are an operand, an operator and an operand (or a
 /// list, or a cast), which fold to the first operand.
 fn is_expression(a: Token, b: Token, c: Token) -> bool {
-    let operands = |x: Kind, y: Kind| {
-        (x == Kind::Number && y == Kind::Number)
-            || (x == Kind::Variable && matches!(y, Kind::Variable | Kind::Number | Kind::Bareword))
-            || (matches!(x, Kind::Bareword | Kind::Number) && matches!(y, Kind::Number | Kind::Bareword))
-    };
-    (b.kind == Kind::Operator && operands(a.kind, c.kind))
-        || (a.kind == Kind::Operator && b.kind != Kind::LeftParens && c.kind == Kind::Operator)
-        || (a.kind == Kind::LogicOperator && c.kind == Kind::LogicOperator)
-        || (is_value(a.kind) && b.kind == Kind::Operator && &*b.text == b"::" && c.kind == Kind::SqlType)
-        || (is_value(a.kind) && b.kind == Kind::Comma && is_value(c.kind))
+    use Kind::*;
+    match (a.kind, b.kind, c.kind) {
+        (Number | Bareword, Operator, Number | Bareword)
+        | (Variable, Operator, Variable | Number | Bareword)
+        | (LogicOperator, _, LogicOperator) => true,
+        (Operator, between, Operator) => between != LeftParens,
+        (value, Operator, SqlType) => is_value(value) && &*b.text == b"::",
+        (first, Comma, second) => is_value(first) && is_value(second),
+        _ => false,
+    }
 }
 
 /// `SELECT -1`, `LIMIT +(`: a unary operator after a clause keyword adds
@@ -313,28 +318,16 @@ impl Rest<'_, '_> {
 
 /// Five-token shapes such as `1,(1)` and `n=(n)` that are arithmetic or
 /// list noise, not structure.
-fn is_arithmetic_noise(t: &[Token]) -> bool {
-    let k = |i: usize| t[i].kind;
-    (k(0) == Kind::Number
-        && matches!(k(1), Kind::Operator | Kind::Comma)
-        && k(2) == Kind::LeftParens
-        && k(3) == Kind::Number
-        && k(4) == Kind::RightParens)
-        || (k(0) == Kind::Bareword
-            && k(1) == Kind::Operator
-            && k(2) == Kind::LeftParens
-            && matches!(k(3), Kind::Bareword | Kind::Number)
-            && k(4) == Kind::RightParens)
-        || (k(0) == Kind::Number
-            && k(1) == Kind::RightParens
-            && k(2) == Kind::Comma
-            && k(3) == Kind::LeftParens
-            && k(4) == Kind::Number)
-        || (k(0) == Kind::Bareword
-            && k(1) == Kind::RightParens
-            && k(2) == Kind::Operator
-            && k(3) == Kind::LeftParens
-            && k(4) == Kind::Bareword)
+fn is_arithmetic_noise(tokens: &[Token]) -> bool {
+    use Kind::*;
+    let &[a, b, c, d, e] = tokens else { return false };
+    matches!(
+        [a.kind, b.kind, c.kind, d.kind, e.kind],
+        [Number, Operator | Comma, LeftParens, Number, RightParens]
+            | [Bareword, Operator, LeftParens, Bareword | Number, RightParens]
+            | [Number, RightParens, Comma, LeftParens, Number]
+            | [Bareword, RightParens, Operator, LeftParens, Bareword]
+    )
 }
 
 /// Merges two words into a multi-word phrase such as `UNION ALL` when the
@@ -358,5 +351,13 @@ fn merge_phrase(a: Token, b: Token) -> Option<Token> {
     }
     let text = Text::joined(&a.text, &b.text)?;
     let kind = lookup(&text)?;
-    Some(Token { kind, pos: a.pos, len: b.pos + b.len - a.pos, text, open: a.open, close: a.close, ats: a.ats })
+    Some(Token {
+        kind,
+        pos: a.pos,
+        len: b.pos + b.len - a.pos,
+        text,
+        open: a.open,
+        close: a.close,
+        at_signs: a.at_signs,
+    })
 }
