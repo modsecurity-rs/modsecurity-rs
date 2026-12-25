@@ -1,13 +1,13 @@
-//! The check of `@verifySSN` ([`crate::verify_number`]): plausible US
+//! The check of `@verifySSN`: plausible US
 //! social security numbers.
 
-use crate::verify_number::digits;
+use super::digits;
 
-/// Whether `ssnumber` is a plausible SSN: nine digits, not all
+/// Whether `text` is a plausible SSN: nine digits, not all
 /// sequential or repeated, no zero area, group or serial, and an area
 /// below 740 other than 666.
-pub fn is_valid(ssnumber: &[u8]) -> bool {
-    let Ok(num) = <[u32; 9]>::try_from(digits(ssnumber).collect::<Vec<_>>()) else {
+pub fn is_valid(text: &[u8]) -> bool {
+    let Ok(num) = <[u32; 9]>::try_from(digits(text).collect::<Vec<_>>()) else {
         return false;
     };
     let sequential = num.windows(2).all(|w| w[1] == w[0] + 1);

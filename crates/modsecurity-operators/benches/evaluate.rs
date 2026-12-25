@@ -30,15 +30,15 @@ impl DebugSink for Nothing {
 }
 
 impl Context for Nothing {
-    fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
+    fn expand<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
         Cow::Borrowed(&param.literal)
     }
-    fn captures(&self) -> bool {
+    fn wants_captures(&self) -> bool {
         false
     }
     fn set_capture(&mut self, _: usize, _: &[u8]) {}
-    fn offset(&mut self, offset: usize, len: usize) {
-        black_box((offset, len));
+    fn record_match(&mut self, start: usize, len: usize) {
+        black_box((start, len));
     }
     fn geo_db(&self) -> Option<Arc<GeoDb>> {
         None
@@ -50,8 +50,8 @@ impl Context for Nothing {
     fn pcre_match_limit(&self) -> Option<NonZeroU32> {
         None
     }
-    fn regex_compile_error(&mut self, _: &str) {}
-    fn regex_search_error(&mut self, _: &str, _: MatchError, _: &str) {}
+    fn report_invalid_regex(&mut self, _: &str) {}
+    fn report_failed_search(&mut self, _: &str, _: MatchError, _: &str) {}
     fn httpbl_key(&self) -> &[u8] {
         b""
     }

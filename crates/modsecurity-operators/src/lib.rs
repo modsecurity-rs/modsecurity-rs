@@ -20,15 +20,14 @@ use std::borrow::Cow;
 pub use modsecurity_log::DebugSink;
 pub(crate) use modsecurity_log::ms_dbg;
 
-mod candidates;
 mod compare;
 mod detect_sqli;
 mod detect_xss;
 mod fuzzy_hash;
 pub mod geo_lookup;
+pub mod injection;
 mod ip_match;
 mod ip_set;
-pub mod libinjection_adapter;
 mod no_match;
 mod pm;
 #[cfg(unix)]
@@ -42,11 +41,7 @@ mod validate_byte_range;
 mod validate_url_encoding;
 mod validate_utf8_encoding;
 mod validate_xml;
-mod verify_cc;
-mod verify_cpf;
 mod verify_number;
-mod verify_ssn;
-mod verify_svnr;
 
 pub use compare::{Compare, Comparison};
 pub use detect_sqli::DetectSQLi;
@@ -99,7 +94,7 @@ impl Param {
         Param { expanded_in_message: true, ..self }
     }
 
-    pub fn contains_macro(&self) -> bool {
+    pub fn has_macros(&self) -> bool {
         self.has_macros
     }
 
@@ -117,47 +112,49 @@ impl Param {
 
 /// What an operator may do while it evaluates a value.
 pub trait Context: DebugSink {
-    /// `param` with its macros expanded for this transaction, borrowed
-    /// when it has none.
-    fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]>;
+    /// The text of `param` for the transaction at hand: with its macros
+    /// expanded, or its literal when it has none.
+    fn expand<'p>(&self, param: &'p Param) -> Cow<'p, [u8]>;
 
-    /// Whether the rule has the `capture` action.
-    fn captures(&self) -> bool;
+    /// Whether what matches is to be stored ([`Self::set_capture`]).
+    fn wants_captures(&self) -> bool;
 
-    /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
-    /// rules that capture ([`Self::captures`]).
+    /// Stores what matched: the whole match as group 0, the groups of a
+    /// regular expression after it. Only when it is wanted
+    /// ([`Self::wants_captures`]).
     fn set_capture(&mut self, group: usize, value: &[u8]);
 
-    /// Records the position of a match in the input.
-    fn offset(&mut self, offset: usize, len: usize);
+    /// Records that the `len` bytes of the input from `start` match.
+    fn record_match(&mut self, start: usize, len: usize);
 
-    /// The database of `SecGeoLookupDb`, for `@geoLookup`; `None` when
-    /// there is none.
+    /// The database of places, for [`GeoLookup`].
     fn geo_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>>;
 
-    /// The database of `SecAsnLookupDb`, for `@geoLookup`; `None` when
-    /// there is none.
+    /// The database of autonomous systems, for [`GeoLookup`].
     fn asn_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>>;
 
-    /// Sets `GEO:<name>`, for `@geoLookup`.
+    /// Stores what [`GeoLookup`] found out about an address: `name` is
+    /// `COUNTRY_CODE`, `CITY`, `ASN`, ...
     fn set_geo(&mut self, name: &[u8], value: &[u8]);
 
-    /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own).
+    /// The most work a search with a regular expression may do; `None` for
+    /// PCRE2's own limit.
     fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32>;
 
     /// Reports a regular expression that failed to compile.
-    fn regex_compile_error(&mut self, pattern: &str);
+    fn report_invalid_regex(&mut self, pattern: &str);
 
-    /// Reports a failed regular expression search by `op_name` (`error`:
-    /// the match limit it hit, or what else went wrong).
-    fn regex_search_error(&mut self, pattern: &str, error: modsecurity_native::regex::MatchError, op_name: &str);
+    /// Reports a search with a regular expression that failed: `error` is
+    /// the limit it hit or what else went wrong, `op_name` the operator as
+    /// a rule writes it.
+    fn report_failed_search(&mut self, pattern: &str, error: modsecurity_native::regex::MatchError, op_name: &str);
 
-    /// `SecHttpBlKey` (empty when not set), for `@rbl`.
+    /// The access key for httpbl.org, for [`Rbl`]; empty when there is
+    /// none.
     fn httpbl_key(&self) -> &[u8];
 
-    /// The document the XML request body processor parsed and whether it
-    /// is well formed, for `@validateDTD` and
-    /// `@validateSchema`; `None` without a document.
+    /// The document that [`ValidateDTD`] and [`ValidateSchema`] validate,
+    /// and whether it is well formed; `None` without a document.
     fn xml_document(&self) -> Option<(&modsecurity_native::libxml2::Document, bool)>;
 }
 
@@ -175,8 +172,8 @@ pub struct ResourceLookup {
 /// `@validateSchema`).
 pub trait Resources {
     /// Looks for `resource` as given and relative to the configuration
-    /// file `config`.
-    fn find(&self, resource: &str, config: &str) -> ResourceLookup;
+    /// file `config_file`.
+    fn find(&self, resource: &str, config_file: &str) -> ResourceLookup;
 
     /// The contents of the file at `path`, a path that [`Resources::find`]
     /// gave.
@@ -219,9 +216,9 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
 
     /// The text logged for a match of `value` in the variable `key`;
     /// `param` is the parameter as the message shows it.
-    fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
+    fn match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
         let from_request = self.param().is_some_and(Param::is_expanded_in_message);
-        match_message(self.name(), param, from_request, key, value)
+        usual_match_message(self.name(), param, from_request, key, value)
     }
 }
 
@@ -233,18 +230,19 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
 /// parameter the rule wrote is as written.
 ///
 /// [`escape_quotes`]: modsecurity_codec::log_text::escape_quotes
-pub fn match_message(name: &str, param: &[u8], param_from_request: bool, key: &[u8], value: &[u8]) -> Vec<u8> {
+pub fn usual_match_message(name: &str, param: &[u8], param_from_request: bool, key: &[u8], value: &[u8]) -> Vec<u8> {
     use modsecurity_codec::log_text::{escape_quotes, printable, printable_truncated, truncated};
     let shown = truncated(param, 200);
-    let mut ret = Vec::new();
-    ret.extend_from_slice(b"Matched \"Operator `");
-    ret.extend_from_slice(name.as_bytes());
-    ret.extend_from_slice(b"' with parameter `");
-    ret.extend_from_slice(if param_from_request { escape_quotes(&shown) } else { Cow::Borrowed(&shown[..]) }.as_ref());
-    ret.extend_from_slice(b"' against variable `");
-    ret.extend_from_slice(&escape_quotes(printable(key).as_bytes()));
-    ret.extend_from_slice(b"' (Value: `");
-    ret.extend_from_slice(&escape_quotes(printable_truncated(value, 100).as_bytes()));
-    ret.extend_from_slice(b"' )");
-    ret
+    let mut message = Vec::new();
+    message.extend_from_slice(b"Matched \"Operator `");
+    message.extend_from_slice(name.as_bytes());
+    message.extend_from_slice(b"' with parameter `");
+    message
+        .extend_from_slice(if param_from_request { escape_quotes(&shown) } else { Cow::Borrowed(&shown[..]) }.as_ref());
+    message.extend_from_slice(b"' against variable `");
+    message.extend_from_slice(&escape_quotes(printable(key).as_bytes()));
+    message.extend_from_slice(b"' (Value: `");
+    message.extend_from_slice(&escape_quotes(printable_truncated(value, 100).as_bytes()));
+    message.extend_from_slice(b"' )");
+    message
 }

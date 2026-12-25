@@ -228,9 +228,16 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
-- 2026-12-26: `modsecurity-transformations`: `Buffers` is `Scratch` (it is
+- 2026-12-25: `modsecurity-operators`: `Context` has `expand` (was `param`),
+  `wants_captures` (`captures`), `record_match` (`offset`),
+  `report_invalid_regex` (`regex_compile_error`) and `report_failed_search`
+  (`regex_search_error`). `Operator::match_message` was
+  `resolve_match_message`, and the function of that name is
+  `usual_match_message`; `Param::has_macros` was `contains_macro`. The
+  module `libinjection_adapter` is `injection`.
+- 2026-12-25: `modsecurity-transformations`: `Buffers` is `Scratch` (it is
   one).
-- 2026-12-26: `modsecurity-codec`: `chars` is four modules: `ascii`
+- 2026-12-25: `modsecurity-codec`: `chars` is four modules: `ascii`
   (`is_space`, `is_octal_digit`), `search` (`find`, `find_from`, and
   `first_of` from `find`), `split` (`split_terminator` was `getline_split`,
   `split_at_first` was `ssplit_pair` and lends, `up_to_nul` was `c_str`;
@@ -242,7 +249,7 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   `decode_pair`, `lower_pair` and `upper_pair`; `base64::decode` is
   `decode_strict`; `JsonWriter` has `open_object`, `open_array`,
   `string_member`, `integer_member`, `into_json`.
-- 2026-12-26: `modsecurity-collections`: `Collection` is `Storage`, and its
+- 2026-12-25: `modsecurity-collections`: `Collection` is `Storage`, and its
   `set_expiry` (as `Record`'s) takes a `Duration`. `Record::walk` gives the
   names of the values, not their keys in the storage. `use_data_dir` is
   `set_data_dir_once`; `compartment_key` is gone (`Record::key_of`). In
@@ -290,7 +297,7 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
   place of `Selector::new` from the parser's selector).
   `TransactionVariables` is `modsecurity::transaction`'s; `Matches` and
   the table of the variables are internal to the engine.
-- 2026-12-26: `modsecurity-variables`: names that say what is done.
+- 2026-12-25: `modsecurity-variables`: names that say what is done.
   `MultiVariable` has `add` and `add_at` (were `set`, `set_at`,
   `set_with_len`), and `iter`, `get_all` and `last`, which lend the values
   (were `iter` with the keys, `resolve`, `resolve_key`, `resolve_first`),

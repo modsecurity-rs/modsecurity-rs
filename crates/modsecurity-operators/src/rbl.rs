@@ -68,26 +68,26 @@ impl Rbl {
         Rbl { param, provider }
     }
 
-    /// The DNS name to query for `ip_str`: the reversed address before the
+    /// The DNS name to query for `input`: the reversed address before the
     /// list's name (the four numbers of an IPv4 address, the 32 nibbles of
     /// an IPv6 address), or the value itself when it is not exactly an
     /// address. `None` when there is nothing to query: the list needs
     /// `SecHttpBlKey` and it is not set, or the address is an IPv6 one and
     /// the list is httpbl.org, which has IPv4 addresses only.
-    fn query_name(&self, ip_str: &[u8], cx: &dyn Context) -> Option<Vec<u8>> {
-        let service = &self.param.literal;
+    fn query_name(&self, input: &[u8], cx: &dyn Context) -> Option<Vec<u8>> {
+        let zone = &self.param.literal;
 
-        let Some(ip) = ip_address(ip_str) else {
+        let Some(ip) = ip_address(input) else {
             crate::ms_dbg!(
                 cx,
                 0,
                 "Failed to understand `{}' as a valid IP address, assuming domain format input",
-                String::from_utf8_lossy(ip_str)
+                String::from_utf8_lossy(input)
             );
-            let mut addr = ip_str.to_vec();
-            addr.push(b'.');
-            addr.extend_from_slice(service);
-            return Some(addr);
+            let mut name = input.to_vec();
+            name.push(b'.');
+            name.extend_from_slice(zone);
+            return Some(name);
         };
 
         let key = cx.httpbl_key();
@@ -101,7 +101,7 @@ impl Rbl {
             return None;
         }
 
-        let mut addr = match ip {
+        let mut name = match ip {
             IpAddr::V4(ip) => {
                 let [h0, h1, h2, h3] = ip.octets();
                 format!("{h3}.{h2}.{h1}.{h0}.").into_bytes()
@@ -111,18 +111,18 @@ impl Rbl {
                     cx,
                     4,
                     "RBL lookup of {} skipped: httpbl.org lists IPv4 addresses only.",
-                    String::from_utf8_lossy(ip_str)
+                    String::from_utf8_lossy(input)
                 );
                 return None;
             }
             IpAddr::V6(ip) => reversed_nibbles(ip).into_bytes(),
         };
-        addr.extend_from_slice(service);
+        name.extend_from_slice(zone);
 
         if needs_key {
-            addr = [key, b".", &addr].concat();
+            name = [key, b".", &name].concat();
         }
-        Some(addr)
+        Some(name)
     }
 }
 
@@ -218,15 +218,15 @@ impl Operator for Rbl {
     fn param(&self) -> Option<&Param> {
         Some(&self.param)
     }
-    fn evaluate(&self, cx: &mut dyn Context, ip_str: &[u8]) -> bool {
-        let Some(host) = self.query_name(ip_str, cx) else {
+    fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
+        let Some(host) = self.query_name(input, cx) else {
             return false;
         };
-        let ip_s = String::from_utf8_lossy(ip_str).into_owned();
+        let shown = String::from_utf8_lossy(input).into_owned();
 
         match resolve(&host) {
             Resolved::Failed => {
-                crate::ms_dbg!(cx, 5, "RBL lookup of {} failed.", ip_s);
+                crate::ms_dbg!(cx, 5, "RBL lookup of {} failed.", shown);
                 return false;
             }
             Resolved::OtherFamily(family) => {
@@ -234,17 +234,17 @@ impl Operator for Rbl {
                 return false;
             }
             Resolved::V4(answer) => match read_answer(self.provider, answer) {
-                Ok((level, info)) => crate::ms_dbg!(cx, level, "RBL lookup of {} succeeded{}", ip_s, info),
+                Ok((level, info)) => crate::ms_dbg!(cx, level, "RBL lookup of {} succeeded{}", shown, info),
                 Err(why) => {
-                    crate::ms_dbg!(cx, 4, "RBL lookup of {} failed: {}.", ip_s, why);
+                    crate::ms_dbg!(cx, 4, "RBL lookup of {} failed: {}.", shown, why);
                     return false;
                 }
             },
         }
 
-        if cx.captures() {
-            cx.set_capture(0, ip_str);
-            crate::ms_dbg!(cx, 7, "Added RBL match TX.0: {}", ip_s);
+        if cx.wants_captures() {
+            cx.set_capture(0, input);
+            crate::ms_dbg!(cx, 7, "Added RBL match TX.0: {}", shown);
         }
 
         true

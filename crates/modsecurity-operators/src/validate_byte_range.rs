@@ -61,7 +61,7 @@ impl Operator for ValidateByteRange {
         let mut out_of_range = false;
         for (i, &x) in input.iter().enumerate() {
             if !self.accepted[usize::from(x)] {
-                cx.offset(i, 1);
+                cx.record_match(i, 1);
                 out_of_range = true;
             }
         }

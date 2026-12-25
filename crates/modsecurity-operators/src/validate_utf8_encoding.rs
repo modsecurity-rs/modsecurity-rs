@@ -5,25 +5,25 @@ use crate::{Context, Operator};
 
 /// Why the bytes at a position are not a UTF-8 character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Utf8Error {
+enum Utf8Error {
     /// The value ends before the character does.
-    CharactersMissing,
+    Truncated,
     /// A byte that cannot be where it is.
-    InvalidEncoding,
+    InvalidByte,
     /// A character written with more bytes than it needs.
-    OverlongCharacter,
+    Overlong,
     /// A surrogate, or a code point above U+10FFFF.
-    RestrictedCharacter,
+    Restricted,
 }
 
 #[derive(Debug)]
 pub struct ValidateUtf8Encoding;
 
 /// The length of the UTF-8 character at the start of `s` (RFC 3629).
-pub fn detect_utf8_character(s: &[u8]) -> Result<usize, Utf8Error> {
+fn character_length(s: &[u8]) -> Result<usize, Utf8Error> {
     use Utf8Error::*;
     let Some(&lead) = s.first() else {
-        return Err(CharactersMissing);
+        return Err(Truncated);
     };
     // The length the lead byte announces, its bits of the code point, and
     // the first code point that needs that length.
@@ -33,25 +33,25 @@ pub fn detect_utf8_character(s: &[u8]) -> Result<usize, Utf8Error> {
         0xE0..=0xEF => (3, lead & 0x0F, 0x800),
         0xF0..=0xF4 => (4, lead & 0x07, 0x1_0000),
         // Four bytes that can only be above U+10FFFF.
-        0xF5..=0xF7 => return Err(RestrictedCharacter),
+        0xF5..=0xF7 => return Err(Restricted),
         // A continuation byte, or a lead byte of five bytes and more.
-        _ => return Err(InvalidEncoding),
+        _ => return Err(InvalidByte),
     };
     let Some(continuation) = s.get(1..len) else {
-        return Err(CharactersMissing);
+        return Err(Truncated);
     };
     if continuation.iter().any(|b| b & 0xC0 != 0x80) {
-        return Err(InvalidEncoding);
+        return Err(InvalidByte);
     }
     let code_point = continuation.iter().fold(u32::from(lead_bits), |d, b| d << 6 | u32::from(b & 0x3F));
     // Surrogates are not characters, nor is anything above U+10FFFF: a
     // lead byte F4 followed by 90 to BF.
     if (0xD800..=0xDFFF).contains(&code_point) || code_point > 0x10_FFFF {
-        return Err(RestrictedCharacter);
+        return Err(Restricted);
     }
     if code_point < smallest {
         // It could be written with fewer bytes.
-        return Err(OverlongCharacter);
+        return Err(Overlong);
     }
     Ok(len)
 }
@@ -63,7 +63,7 @@ impl Operator for ValidateUtf8Encoding {
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
         let mut i = 0usize;
         while i < input.len() {
-            let error = match detect_utf8_character(&input[i..]) {
+            let error = match character_length(&input[i..]) {
                 Ok(len) => {
                     i += len;
                     continue;
@@ -71,7 +71,7 @@ impl Operator for ValidateUtf8Encoding {
                 Err(error) => error,
             };
             let msg = match error {
-                Utf8Error::CharactersMissing => {
+                Utf8Error::Truncated => {
                     crate::ms_dbg!(
                         cx,
                         8,
@@ -81,12 +81,12 @@ impl Operator for ValidateUtf8Encoding {
                     );
                     return true;
                 }
-                Utf8Error::InvalidEncoding => "Invalid UTF-8 encoding: invalid byte value in character at ",
-                Utf8Error::OverlongCharacter => "Invalid UTF-8 encoding: overlong character detected at ",
-                Utf8Error::RestrictedCharacter => "Invalid UTF-8 encoding: use of restricted character at ",
+                Utf8Error::InvalidByte => "Invalid UTF-8 encoding: invalid byte value in character at ",
+                Utf8Error::Overlong => "Invalid UTF-8 encoding: overlong character detected at ",
+                Utf8Error::Restricted => "Invalid UTF-8 encoding: use of restricted character at ",
             };
             crate::ms_dbg!(cx, 8, "{}{}. [offset \"{}\"]", msg, String::from_utf8_lossy(input), i);
-            cx.offset(i, input.len());
+            cx.record_match(i, input.len());
             return true;
         }
 
@@ -101,20 +101,20 @@ mod tests {
     #[test]
     fn detect() {
         use Utf8Error::*;
-        let detect = detect_utf8_character;
+        let detect = character_length;
         assert_eq!(detect(b"a"), Ok(1));
         assert_eq!(detect("é".as_bytes()), Ok(2));
         assert_eq!(detect("€".as_bytes()), Ok(3));
         assert_eq!(detect("😀".as_bytes()), Ok(4));
-        assert_eq!(detect(b"\xC3"), Err(CharactersMissing));
-        assert_eq!(detect(b"\xC3\x41"), Err(InvalidEncoding));
-        assert_eq!(detect(b"\xC0\x80"), Err(OverlongCharacter));
-        assert_eq!(detect(b"\xED\xA0\x80"), Err(RestrictedCharacter));
-        assert_eq!(detect(b"\xF5\x80\x80\x80"), Err(RestrictedCharacter));
+        assert_eq!(detect(b"\xC3"), Err(Truncated));
+        assert_eq!(detect(b"\xC3\x41"), Err(InvalidByte));
+        assert_eq!(detect(b"\xC0\x80"), Err(Overlong));
+        assert_eq!(detect(b"\xED\xA0\x80"), Err(Restricted));
+        assert_eq!(detect(b"\xF5\x80\x80\x80"), Err(Restricted));
         assert_eq!(detect(b"\xF4\x8F\xBF\xBF"), Ok(4));
-        assert_eq!(detect(b"\xF4\x90\x80\x80"), Err(RestrictedCharacter));
-        assert_eq!(detect(b"\xFF"), Err(InvalidEncoding));
-        assert_eq!(detect(b""), Err(CharactersMissing));
+        assert_eq!(detect(b"\xF4\x90\x80\x80"), Err(Restricted));
+        assert_eq!(detect(b"\xFF"), Err(InvalidByte));
+        assert_eq!(detect(b""), Err(Truncated));
     }
 
     /// Whether every character of `input` is valid, as the operator walks
@@ -122,7 +122,7 @@ mod tests {
     fn valid(input: &[u8]) -> bool {
         let mut i = 0;
         while i < input.len() {
-            match detect_utf8_character(&input[i..]) {
+            match character_length(&input[i..]) {
                 Ok(len) => i += len,
                 Err(_) => return false,
             }

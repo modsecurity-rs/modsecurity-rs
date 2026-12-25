@@ -8,61 +8,61 @@ use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::hex;
 use modsecurity_codec::split::split_terminator;
 
-/// Strips optional surrounding quotes and decodes the `|hex|` blocks and
-/// the `\:`, `\;`, `\\` and `\"` escapes. On any invalid sequence the
-/// parameter is returned unchanged.
-pub fn parse_pm_content(op_parm: &[u8]) -> Vec<u8> {
-    let Some(mut offset) = op_parm.iter().position(|&c| c != b' ' && c != b'\t') else {
-        return op_parm.to_vec();
+/// The text of a `@pm` parameter: without the quotes around it, and with
+/// its `|hex|` blocks and its `\:`, `\;`, `\\` and `\"` escapes decoded.
+/// One with an invalid sequence is taken as it is written.
+pub fn decode_parameter(written: &[u8]) -> Vec<u8> {
+    let Some(mut offset) = written.iter().position(|&c| c != b' ' && c != b'\t') else {
+        return written.to_vec();
     };
 
-    let mut size = op_parm.len() - offset;
-    if size >= 2 && op_parm[offset] == b'"' && op_parm.last() == Some(&b'"') {
+    let mut size = written.len() - offset;
+    if size >= 2 && written[offset] == b'"' && written.last() == Some(&b'"') {
         offset += 1;
         size -= 2;
     }
 
     if size == 0 {
-        return op_parm.to_vec();
+        return written.to_vec();
     }
 
-    let source = &op_parm[offset..offset + size];
-    let mut parsed: Vec<u8> = Vec::with_capacity(size);
+    let source = &written[offset..offset + size];
+    let mut decoded: Vec<u8> = Vec::with_capacity(size);
 
     // The first digit of a pair in a `|hex|` block, waiting for the second
     // (which may come after the block ends and another starts).
     let mut high: Option<u8> = None;
-    let mut bin = false;
-    let mut esc = false;
+    let mut in_hex = false;
+    let mut escaped = false;
 
     for &s in source {
         if s == b'|' {
-            bin = !bin;
-        } else if !esc && s == b'\\' {
-            esc = true;
-        } else if bin {
+            in_hex = !in_hex;
+        } else if !escaped && s == b'\\' {
+            escaped = true;
+        } else if in_hex {
             let Some(digit) = hex::digit(s) else {
                 // Invalid hex character
-                return op_parm.to_vec();
+                return written.to_vec();
             };
             match high.take() {
-                Some(high) => parsed.push(high << 4 | digit),
+                Some(high) => decoded.push(high << 4 | digit),
                 None => high = Some(digit),
             }
-        } else if esc {
+        } else if escaped {
             if matches!(s, b':' | b';' | b'\\' | b'"') {
-                parsed.push(s);
+                decoded.push(s);
             } else {
                 // Unsupported escape sequence
-                return op_parm.to_vec();
+                return written.to_vec();
             }
-            esc = false;
+            escaped = false;
         } else {
-            parsed.push(s);
+            decoded.push(s);
         }
     }
 
-    parsed
+    decoded
 }
 
 /// The phrase matcher behind `@pm`: an Aho-Corasick automaton (the
@@ -105,42 +105,41 @@ impl Matcher {
 pub struct Pm {
     name: &'static str,
     param: Param,
-    p: Matcher,
+    phrases: Matcher,
 }
 
 impl Pm {
     pub fn new(param: Param) -> Self {
-        let op_parm = parse_pm_content(&param.literal);
-        // The phrases are the white space separated words of the parameter.
-        let p = Matcher::new(op_parm.split(|c| is_space(*c)));
-        Pm { name: "Pm", param, p }
+        // The phrases are the words of the parameter.
+        let phrases = Matcher::new(decode_parameter(&param.literal).split(|c| is_space(*c)));
+        Pm { name: "Pm", param, phrases }
     }
 
     /// `@pmFromFile`: reads the phrases of the files and URLs `param`
-    /// names; `config` is the configuration file of the rule.
-    pub fn from_files(param: Param, config: &str, resources: &dyn Resources) -> Result<Self, String> {
+    /// names; `config_file` is the configuration file of the rule.
+    pub fn from_files(param: Param, config_file: &str, resources: &dyn Resources) -> Result<Self, String> {
         let mut contents: Vec<Vec<u8>> = Vec::new();
 
-        for token in split_terminator(&param.literal, b' ') {
-            if token.is_empty() {
+        for name in split_terminator(&param.literal, b' ') {
+            if name.is_empty() {
                 continue;
             }
-            let token = String::from_utf8_lossy(token).into_owned();
+            let name = String::from_utf8_lossy(name).into_owned();
 
-            if token.starts_with("https://") {
-                contents.push(resources.download(&token)?);
+            if name.starts_with("https://") {
+                contents.push(resources.download(&name)?);
             } else {
-                let lookup = resources.find(&token, config);
+                let lookup = resources.find(&name, config_file);
                 // A file that cannot be read completely is not used at all.
                 let Ok(content) = resources.read(lookup.path.unwrap_or_default().as_ref()) else {
-                    return Err(format!("Failed to open file: '{}'. {}", token, lookup.looked_at));
+                    return Err(format!("Failed to open file: '{}'. {}", name, lookup.looked_at));
                 };
                 contents.push(content);
             }
         }
 
-        let p = Matcher::new(contents.iter().flat_map(|content| phrases(content)));
-        Ok(Pm { name: "PmFromFile", param, p })
+        let phrases = Matcher::new(contents.iter().flat_map(|content| phrases_of_file(content)));
+        Ok(Pm { name: "PmFromFile", param, phrases })
     }
 }
 
@@ -156,9 +155,8 @@ fn is_comment(s: &[u8]) -> bool {
     }
 }
 
-/// The non comment lines of `content` (split at `\n`; a final newline
-/// does not start another line).
-fn phrases(content: &[u8]) -> impl Iterator<Item = &[u8]> {
+/// The phrases of a file: its lines that are not comments.
+fn phrases_of_file(content: &[u8]) -> impl Iterator<Item = &[u8]> {
     split_terminator(content, b'\n').filter(|line| !is_comment(line))
 }
 
@@ -174,9 +172,9 @@ impl Operator for Pm {
     /// Searches `input` for the first phrase; a match is recorded with its
     /// position and, with `capture`, stored in `TX.0`.
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let Some((start, phrase)) = self.p.find(input) else { return false };
-        cx.offset(start, phrase.len());
-        if cx.captures() {
+        let Some((start, phrase)) = self.phrases.find(input) else { return false };
+        cx.record_match(start, phrase.len());
+        if cx.wants_captures() {
             cx.set_capture(0, phrase);
             crate::ms_dbg!(cx, 7, "Added pm match TX.0: {}", String::from_utf8_lossy(phrase));
         }
@@ -184,7 +182,7 @@ impl Operator for Pm {
     }
 
     fn never_matches_plain(&self) -> bool {
-        self.p.never_matches_plain()
+        self.phrases.never_matches_plain()
     }
 }
 
@@ -194,17 +192,17 @@ mod tests {
 
     #[test]
     fn pm_content() {
-        assert_eq!(parse_pm_content(b"abc def"), b"abc def".to_vec());
-        assert_eq!(parse_pm_content(b"  \"abc\""), b"abc".to_vec());
-        assert_eq!(parse_pm_content(b"a|4142|c"), b"aABc".to_vec());
+        assert_eq!(decode_parameter(b"abc def"), b"abc def".to_vec());
+        assert_eq!(decode_parameter(b"  \"abc\""), b"abc".to_vec());
+        assert_eq!(decode_parameter(b"a|4142|c"), b"aABc".to_vec());
         // A pair of digits may be split between two blocks.
-        assert_eq!(parse_pm_content(b"|4|x|1|"), b"xA".to_vec());
-        assert_eq!(parse_pm_content(b"a\\:b\\\\"), b"a:b\\".to_vec());
-        assert_eq!(parse_pm_content(b"a\\nb"), b"a\\nb".to_vec());
-        assert_eq!(parse_pm_content(b"|zz|"), b"|zz|".to_vec());
-        assert_eq!(parse_pm_content(b"a|41 42|c"), b"a|41 42|c".to_vec());
-        assert_eq!(parse_pm_content(b"\"\""), b"\"\"".to_vec());
-        assert_eq!(parse_pm_content(b"   "), b"   ".to_vec());
+        assert_eq!(decode_parameter(b"|4|x|1|"), b"xA".to_vec());
+        assert_eq!(decode_parameter(b"a\\:b\\\\"), b"a:b\\".to_vec());
+        assert_eq!(decode_parameter(b"a\\nb"), b"a\\nb".to_vec());
+        assert_eq!(decode_parameter(b"|zz|"), b"|zz|".to_vec());
+        assert_eq!(decode_parameter(b"a|41 42|c"), b"a|41 42|c".to_vec());
+        assert_eq!(decode_parameter(b"\"\""), b"\"\"".to_vec());
+        assert_eq!(decode_parameter(b"   "), b"   ".to_vec());
     }
 
     fn matcher_of(patterns: &[&[u8]]) -> Matcher {

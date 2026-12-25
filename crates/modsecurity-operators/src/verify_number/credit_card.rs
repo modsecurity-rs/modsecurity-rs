@@ -1,6 +1,6 @@
-//! The numbers of `@verifyCC`: credit card numbers.
+//! The check of `@verifyCC`: credit card numbers.
 
-use crate::verify_number::digits;
+use super::digits;
 
 /// The Luhn (mod 10) check of the digits of `number`: every second one from
 /// the end is doubled (a double over 9 counts as the sum of its digits).

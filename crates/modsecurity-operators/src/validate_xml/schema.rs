@@ -9,7 +9,7 @@ use crate::{Context, Operator, Param, Resources};
 #[derive(Debug)]
 pub struct ValidateSchema {
     param: Param,
-    resource: String,
+    path: String,
     /// The schema, parsed by the first evaluation that could load it. Each
     /// validation holds this lock: libxml2 does not say that a schema can
     /// be used by several validations at once.
@@ -25,18 +25,18 @@ struct LoadedSchema {
 }
 
 impl ValidateSchema {
-    /// Finds the file `param` names; `file` is the configuration file of
+    /// Finds the file `param` names; `config_file` is the configuration file of
     /// the rule.
-    pub fn new(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
-        let resource = super::find_file(&param, file, resources)?;
-        Ok(ValidateSchema { param, resource, schema: Default::default() })
+    pub fn new(param: Param, config_file: &str, resources: &dyn Resources) -> Result<Self, String> {
+        let path = super::find_file(&param, config_file, resources)?;
+        Ok(ValidateSchema { param, path, schema: Default::default() })
     }
 
     /// Parses the schema, keeping the messages of the schema code (not
     /// those of the parser reading the schema document) in `load_errors`.
     fn load(&self, load_errors: &mut String) -> Result<modsecurity_native::libxml2::Schema, String> {
         use modsecurity_native::libxml2::{Schema, SchemaError};
-        let result = Schema::load(&self.resource, &mut |m| {
+        let result = Schema::load(&self.path, &mut |m| {
             if m.from_schema
                 && let Some(msg) = message(m)
             {
@@ -44,9 +44,9 @@ impl ValidateSchema {
             }
         });
         result.map_err(|error| match error {
-            SchemaError::Load => format!("XML: Failed to load Schema from file: {}. {}", self.resource, load_errors),
-            SchemaError::Parse if load_errors.is_empty() => format!("XML: Failed to load Schema: {}.", self.resource),
-            SchemaError::Parse => format!("XML: Failed to load Schema: {}. {}", self.resource, load_errors),
+            SchemaError::Load => format!("XML: Failed to load Schema from file: {}. {}", self.path, load_errors),
+            SchemaError::Parse if load_errors.is_empty() => format!("XML: Failed to load Schema: {}.", self.path),
+            SchemaError::Parse => format!("XML: Failed to load Schema: {}. {}", self.path, load_errors),
         })
     }
 }
@@ -120,7 +120,7 @@ impl Operator for ValidateSchema {
                 true
             }
             Some(true) => {
-                crate::ms_dbg!(cx, 4, "XML: Successfully validated payload against Schema: {}", self.resource);
+                crate::ms_dbg!(cx, 4, "XML: Successfully validated payload against Schema: {}", self.path);
                 false
             }
         }

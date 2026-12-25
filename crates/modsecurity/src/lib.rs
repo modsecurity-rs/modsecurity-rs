@@ -100,7 +100,7 @@ pub mod internal {
     /// every input (the unit suite's `libinjection_override: error`);
     /// `None` for another operator.
     pub fn operator_with_a_failing_detector(name: &str) -> Option<Operator> {
-        use modsecurity_operators::libinjection_adapter::Detection;
+        use modsecurity_operators::injection::Detection;
         use modsecurity_operators::{DetectSQLi, DetectXSS};
         let matcher: Box<dyn modsecurity_operators::Operator> = match name.to_ascii_lowercase().as_str() {
             "detectsqli" => Box::new(DetectSQLi::with_detector(|_| Detection::ParserError)),

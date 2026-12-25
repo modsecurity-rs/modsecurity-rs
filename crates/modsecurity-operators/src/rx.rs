@@ -35,7 +35,7 @@ pub struct Rx {
 impl Rx {
     /// `@rx`, or `@rxGlobal` when `global` is set.
     pub fn new(param: Param, global: bool) -> Result<Self, String> {
-        let pattern = if param.contains_macro() {
+        let pattern = if param.has_macros() {
             Pattern::Expanded
         } else {
             let re = Regex::compile(&param.literal, Case::Sensitive, LINES).map_err(|e| e.to_string())?;
@@ -49,35 +49,33 @@ impl Rx {
     /// (it does not compile, or it hit the match limits), which is neither
     /// a match nor a mismatch.
     fn try_match(&self, cx: &mut dyn Context, input: &[u8]) -> Option<bool> {
-        let re_owned;
+        let compiled;
         let re = match &self.pattern {
             // An empty expression matches everything.
             Pattern::Compiled(_) if self.param.literal.is_empty() => return Some(true),
             Pattern::Compiled(re) => re,
             Pattern::Expanded => {
-                let eparam = cx.param(&self.param);
-                re_owned = Regex::compile(&eparam, Case::Sensitive, LINES);
-                match &re_owned {
+                compiled = Regex::compile(&cx.expand(&self.param), Case::Sensitive, LINES);
+                match &compiled {
                     Ok(re) => re,
                     Err(e) => {
-                        cx.regex_compile_error(&e.pattern);
+                        cx.report_invalid_regex(&e.pattern);
                         return None;
                     }
                 }
             }
         };
 
-        let subject: &[u8] = input;
         let mut captures: Vec<Capture> = Vec::new();
         let match_limit = cx.pcre_match_limit();
         let searched = if self.global {
-            re.search_global(subject, &mut captures, match_limit)
+            re.search_global(input, &mut captures, match_limit)
         } else {
-            re.search_one_match(subject, &mut captures, match_limit)
+            re.search_one_match(input, &mut captures, match_limit)
         };
         if let Err(e) = searched {
             let op_name = if self.global { "rxGlobal" } else { "rx" };
-            cx.regex_search_error(re.pattern(), e, op_name);
+            cx.report_failed_search(re.pattern(), e, op_name);
             return None;
         }
 
@@ -85,22 +83,22 @@ impl Rx {
             return Some(false);
         }
 
-        if cx.captures() {
+        if cx.wants_captures() {
             for capture in &captures {
-                let capture_substring = &input[capture.offset..capture.offset + capture.length];
-                cx.set_capture(capture.group, capture_substring);
+                let captured = &input[capture.offset..capture.offset + capture.length];
+                cx.set_capture(capture.group, captured);
                 crate::ms_dbg!(
                     cx,
                     7,
                     "Added regex subexpression TX.{}: {}",
                     capture.group,
-                    String::from_utf8_lossy(capture_substring)
+                    String::from_utf8_lossy(captured)
                 );
             }
         }
 
         for capture in &captures {
-            cx.offset(capture.offset, capture.length);
+            cx.record_match(capture.offset, capture.length);
         }
 
         Some(true)

@@ -609,7 +609,7 @@ code keeps it.
   3.0.18, which one of its tests reads). *Why:* a rule that can never match
   is a configuration mistake, and an empty message does not say what is
   wrong. Regression tests: `verify_number::tests::invalid_pattern`,
-  `verify_cc::tests::verify_cc`, `ip_match::tests::ip_match`.
+  `verify_number::credit_card::tests::verify_cc`, `ip_match::tests::ip_match`.
 - **`@verifySVNR` known bad numbers, NUL bytes in
   `@verifyCPF`/`@verifySVNR` candidates.** *C++:* `@verifySVNR` compares a
   candidate with only the first 10 of its 12 known bad numbers, so
@@ -618,16 +618,16 @@ code keeps it.
   checked, and a NUL byte is a byte like any other. *Why:* the table lists
   those numbers as invalid (the loop bound was the number length by
   mistake), and NUL does not end a value anywhere else in the engine.
-  Regression tests: `verify_svnr::tests::known_bad_numbers`,
-  `verify_svnr::tests::nul_byte_in_a_candidate`,
-  `verify_cpf::tests::nul_byte_in_a_candidate`.
+  Regression tests: `verify_number::svnr::tests::known_bad_numbers`,
+  `verify_number::svnr::tests::nul_byte_in_a_candidate`,
+  `verify_number::cpf::tests::nul_byte_in_a_candidate`.
 - **`@verifyCC` says where it matched.** *C++:* `@verifyCPF`, `@verifySSN`
   and `@verifySVNR` add the place of the number they matched to the
   reference of the rule message (`o<offset>,<length>`), `@verifyCC` does
   not. *Here:* `@verifyCC` adds it too. *Why:* nothing explains the
   difference, and `sanitizeMatchedBytes` reads what an operator matched
   from that place (a card number is its main use). Regression test:
-  `verify_cc::tests::verify_cc` (modsecurity-operators).
+  `verify_number::credit_card::tests::verify_cc` (modsecurity-operators).
 - **`@verifyCC` searches with `SecPcreMatchLimit`.** *C++:* the search of
   `@verifyCC` (and of `@verifySSN`, `@verifyCPF`, `@verifySVNR`) ignored
   `SecPcreMatchLimit` and used PCRE2's default limit, and a search that
@@ -638,7 +638,7 @@ code keeps it.
   *Why:* the directive bounds the cost of every regular expression a
   request can make run; a configuration that sets it gets it. Regression
   tests: `regression/operator-verify-pcre-limits.json`,
-  `candidates::tests::the_match_limit` (modsecurity-operators).
+  `verify_number::candidates::tests::the_match_limit` (modsecurity-operators).
 - **`@verifySSN`, `@verifyCPF` and `@verifySVNR` search as `@verifyCC`.**
   *C++:* they searched every suffix of the value as a value of its own,
   one search per byte, and verified each capture group of every match of

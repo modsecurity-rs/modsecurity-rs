@@ -26,17 +26,17 @@ impl DebugSink for TestContext {
 }
 
 impl Context for TestContext {
-    fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
+    fn expand<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
         Cow::Borrowed(&param.literal)
     }
-    fn captures(&self) -> bool {
+    fn wants_captures(&self) -> bool {
         true
     }
     fn set_capture(&mut self, group: usize, value: &[u8]) {
         self.captures.push((group, value.to_vec()));
     }
-    fn offset(&mut self, offset: usize, len: usize) {
-        self.offsets.push((offset, len));
+    fn record_match(&mut self, start: usize, len: usize) {
+        self.offsets.push((start, len));
     }
     fn geo_db(&self) -> Option<std::sync::Arc<geo_lookup::GeoDb>> {
         self.geo_db.clone()
@@ -50,8 +50,8 @@ impl Context for TestContext {
     fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
         None
     }
-    fn regex_compile_error(&mut self, _pattern: &str) {}
-    fn regex_search_error(&mut self, _pattern: &str, _error: modsecurity_native::regex::MatchError, _op_name: &str) {}
+    fn report_invalid_regex(&mut self, _pattern: &str) {}
+    fn report_failed_search(&mut self, _pattern: &str, _error: modsecurity_native::regex::MatchError, _op_name: &str) {}
     fn httpbl_key(&self) -> &[u8] {
         &self.httpbl_key
     }

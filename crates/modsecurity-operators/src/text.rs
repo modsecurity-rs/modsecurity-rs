@@ -61,7 +61,7 @@ impl Operator for Text {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let p = cx.param(&self.param);
+        let p = cx.expand(&self.param);
         // Where the match is in the input, when it is recorded.
         let found = match self.kind {
             TextMatch::BeginsWith => input.starts_with(&p).then_some((0, p.len())),
@@ -83,7 +83,7 @@ impl Operator for Text {
             }
         };
         if let Some((at, len)) = found {
-            cx.offset(at, len);
+            cx.record_match(at, len);
         }
         found.is_some()
     }
@@ -113,7 +113,7 @@ struct Needle(Option<Finder<'static>>);
 
 impl Needle {
     fn new(param: &Param) -> Self {
-        Needle((!param.contains_macro()).then(|| Finder::new(&param.literal).into_owned()))
+        Needle((!param.has_macros()).then(|| Finder::new(&param.literal).into_owned()))
     }
 
     /// The position of the first `text` in `input` at or after `from`;

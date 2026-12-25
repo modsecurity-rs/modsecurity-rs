@@ -1,6 +1,6 @@
 //! The `@detectSQLi` operator: detects SQL injection with libinjection.
 
-use crate::libinjection_adapter::{Detection, SqliDetector, detect_sqli, loggable_input};
+use crate::injection::{Detection, SqliDetector, detect_sqli, loggable_input};
 use crate::{Context, Operator};
 
 #[derive(Debug)]
@@ -42,7 +42,7 @@ impl Operator for DetectSQLi {
         self.is_libinjection
     }
 
-    fn resolve_match_message(&self, _param: &[u8], _key: &[u8], _value: &[u8]) -> Vec<u8> {
+    fn match_message(&self, _param: &[u8], _key: &[u8], _value: &[u8]) -> Vec<u8> {
         b"detected SQLi using libinjection.".to_vec()
     }
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
@@ -59,7 +59,7 @@ impl Operator for DetectSQLi {
                     loggable_input(input)
                 );
 
-                if cx.captures() {
+                if cx.wants_captures() {
                     cx.set_capture(0, fingerprint.as_bytes());
                     crate::ms_dbg!(cx, 7, "Added DetectSQLi match TX.0: {}", fingerprint);
                 }
@@ -73,7 +73,7 @@ impl Operator for DetectSQLi {
                     loggable_input(input)
                 );
 
-                if cx.captures() {
+                if cx.wants_captures() {
                     cx.set_capture(0, input);
                     crate::ms_dbg!(cx, 7, "Added DetectSQLi error input TX.0: {}", String::from_utf8_lossy(input));
                 }

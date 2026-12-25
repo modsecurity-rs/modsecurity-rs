@@ -93,9 +93,14 @@ impl Digest {
     }
 }
 
-/// The digests of one block size: `digest1`, `digest2`, and how many
-/// characters of `digest1` came from boundaries (not from the last piece).
-type Digests = (Vec<u8>, Vec<u8>, usize);
+/// The two digests of a hash at one block size.
+struct Digests {
+    first: Vec<u8>,
+    second: Vec<u8>,
+    /// How many characters of `first` came from boundaries (not from the
+    /// last piece).
+    boundaries: usize,
+}
 
 /// The digests of `buf` at the block sizes `3 << (k - 1)` and `3 << k` (`k`
 /// at least 1), in one pass: most inputs need one of the two.
@@ -126,16 +131,19 @@ fn digests(buf: &[u8], k: u32) -> [Digests; 2] {
     for x in [&mut below, &mut at, &mut below2, &mut at2] {
         x.finish(rest);
     }
-    [(below.chars, below2.chars, boundaries.0), (at.chars, at2.chars, boundaries.1)]
+    [
+        Digests { first: below.chars, second: below2.chars, boundaries: boundaries.0 },
+        Digests { first: at.chars, second: at2.chars, boundaries: boundaries.1 },
+    ]
 }
 
 /// The ssdeep hash of `buf` (what libfuzzy's `fuzzy_hash_buf` gives).
 pub(crate) fn hash(buf: &[u8]) -> Vec<u8> {
-    let text = |level: u32, (d1, d2, _): Digests| {
+    let text = |level: u32, digests: Digests| {
         let mut h = format!("{}:", MIN_BLOCK << level).into_bytes();
-        h.extend_from_slice(&d1);
+        h.extend_from_slice(&digests.first);
         h.push(b':');
-        h.extend_from_slice(&d2);
+        h.extend_from_slice(&digests.second);
         h
     };
     let mut k = 0u32;
@@ -147,10 +155,10 @@ pub(crate) fn hash(buf: &[u8]) -> Vec<u8> {
         if k == 0 {
             return text(0, below);
         }
-        if at.2 >= LEN / 2 {
+        if at.boundaries >= LEN / 2 {
             return text(k, at);
         }
-        if k == 1 || below.2 >= LEN / 2 {
+        if k == 1 || below.boundaries >= LEN / 2 {
             return text(k - 1, below);
         }
         k -= 2;

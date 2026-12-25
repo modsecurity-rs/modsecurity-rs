@@ -2,19 +2,25 @@
 //! number the parameter's expression finds whose digits pass the check of
 //! its kind (see [`Candidates`]).
 
-use crate::candidates::{Candidates, Parts};
+mod candidates;
+mod cpf;
+mod credit_card;
+mod ssn;
+mod svnr;
+
+use self::candidates::{Candidates, Parts};
 use crate::{Context, Operator, Param};
 
 /// Which number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Number {
-    /// A credit card number ([`crate::verify_cc`]).
+    /// A credit card number.
     Cc,
-    /// A US social security number ([`crate::verify_ssn`]).
+    /// A US social security number.
     Ssn,
-    /// A Brazilian CPF ([`crate::verify_cpf`]).
+    /// A Brazilian CPF (taxpayer number).
     Cpf,
-    /// An Austrian social security number ([`crate::verify_svnr`]).
+    /// An Austrian social security number.
     Svnr,
 }
 
@@ -42,10 +48,10 @@ impl Number {
     /// Whether the digits of `number` are a number of this kind.
     pub fn is_valid(self, number: &[u8]) -> bool {
         match self {
-            Number::Cc => crate::verify_cc::is_valid(number),
-            Number::Ssn => crate::verify_ssn::is_valid(number),
-            Number::Cpf => crate::verify_cpf::is_valid(number),
-            Number::Svnr => crate::verify_svnr::is_valid(number),
+            Number::Cc => credit_card::is_valid(number),
+            Number::Ssn => ssn::is_valid(number),
+            Number::Cpf => cpf::is_valid(number),
+            Number::Svnr => svnr::is_valid(number),
         }
     }
 }
@@ -84,12 +90,12 @@ impl VerifyNumber {
             Ok(None) => return Some(false),
             Err(e) => {
                 let pattern = String::from_utf8_lossy(&self.param.literal);
-                cx.regex_search_error(&pattern, e, self.kind.operator());
+                cx.report_failed_search(&pattern, e, self.kind.operator());
                 return None;
             }
         };
-        cx.offset(offset, number.len());
-        if cx.captures() {
+        cx.record_match(offset, number.len());
+        if cx.wants_captures() {
             crate::ms_dbg!(cx, 7, "Added {} match TX.0: {}", self.kind.name(), String::from_utf8_lossy(number));
             cx.set_capture(0, number);
         }

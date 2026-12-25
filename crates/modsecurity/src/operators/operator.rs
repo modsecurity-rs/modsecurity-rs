@@ -8,7 +8,7 @@ use modsecurity_native::regex::MatchError;
 use modsecurity_operators::{
     Compare, Comparison, Context, DetectSQLi, DetectXSS, FuzzyHash, GeoLookup, IpMatch, NoMatch, Number,
     Operator as Matcher, Param, Pm, Rx, Text, TextMatch, UnconditionalMatch, ValidateByteRange, ValidateDTD,
-    ValidateSchema, ValidateUrlEncoding, ValidateUtf8Encoding, VerifyNumber, geo_lookup, match_message,
+    ValidateSchema, ValidateUrlEncoding, ValidateUtf8Encoding, VerifyNumber, geo_lookup, usual_match_message,
 };
 use modsecurity_seclang::OperatorName;
 
@@ -125,12 +125,12 @@ impl Operator {
 
     /// The text logged for a match of `value` in the variable `key`;
     /// `param` is `RuleOperator::message_param` at the time of the match.
-    pub fn resolve_match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
+    pub fn match_message(&self, param: &[u8], key: &[u8], value: &[u8]) -> Vec<u8> {
         match self {
-            Operator::Matcher(op) => op.resolve_match_message(param, key, value),
+            Operator::Matcher(op) => op.match_message(param, key, value),
             // The parameter of an operator of the engine is the rule's own
             // text.
-            _ => match_message(self.name(), param, false, key, value),
+            _ => usual_match_message(self.name(), param, false, key, value),
         }
     }
 }
@@ -274,30 +274,30 @@ impl MatchContext<'_, '_, '_> {
 impl Context for MatchContext<'_, '_, '_> {
     /// `param` with its macros expanded for this transaction, borrowed
     /// when it has none.
-    fn param<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
+    fn expand<'p>(&self, param: &'p Param) -> Cow<'p, [u8]> {
         match self.param {
-            Some(string) if param.contains_macro() => Cow::Owned(string.expand_in_rule(self.t, self.rule).into_owned()),
+            Some(string) if param.has_macros() => Cow::Owned(string.expand_in_rule(self.t, self.rule).into_owned()),
             _ => Cow::Borrowed(&param.literal),
         }
     }
 
     /// Whether the rule has the `capture` action.
-    fn captures(&self) -> bool {
+    fn wants_captures(&self) -> bool {
         self.rule.capture
     }
 
     /// Stores a captured value as `TX:<group>` (`TX:0` ... `TX:9`); for
-    /// rules that capture ([`Self::captures`]).
+    /// rules that capture ([`Self::wants_captures`]).
     fn set_capture(&mut self, group: usize, value: &[u8]) {
         self.t.tx.set(group.to_string().as_bytes(), value);
     }
 
-    /// Records the position of a match in the input (`o<offset>,<length>`
+    /// Records the position of a match in the input (`o<start>,<length>`
     /// in the reference of the rule message).
-    fn offset(&mut self, offset: usize, len: usize) {
-        self.rm.push_match_offset(offset, len);
+    fn record_match(&mut self, start: usize, len: usize) {
+        self.rm.push_match_offset(start, len);
         if let Some(ranges) = &mut self.t.eval.match_ranges {
-            ranges.push(offset..offset.saturating_add(len));
+            ranges.push(start..start.saturating_add(len));
         }
     }
 
@@ -320,7 +320,7 @@ impl Context for MatchContext<'_, '_, '_> {
 
     /// Reports a regular expression that failed to compile: logs it and
     /// sets `MSC_PCRE_ERROR` and `TX.MSC_PCRE_ERROR`.
-    fn regex_compile_error(&mut self, pattern: &str) {
+    fn report_invalid_regex(&mut self, pattern: &str) {
         crate::ms_dbg!(self.t, 1, "Error with regular expression: \"{}\"", pattern);
         self.set_pcre_error();
     }
@@ -328,7 +328,7 @@ impl Context for MatchContext<'_, '_, '_> {
     /// Reports a failed regular expression search by `op_name`: sets
     /// `MSC_PCRE_ERROR` (and `MSC_PCRE_LIMITS_EXCEEDED` when the match
     /// limit was hit), in TX too, and logs the error.
-    fn regex_search_error(&mut self, pattern: &str, error: MatchError, op_name: &str) {
+    fn report_failed_search(&mut self, pattern: &str, error: MatchError, op_name: &str) {
         let match_limit = error == MatchError::MatchLimit;
         self.set_pcre_error();
         let t = &mut *self.t;

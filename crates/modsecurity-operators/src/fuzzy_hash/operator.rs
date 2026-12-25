@@ -2,15 +2,14 @@
 
 use super::ssdeep;
 use crate::{Context, Operator, Param, Resources};
-use modsecurity_codec::split::split_terminator;
+use modsecurity_codec::split::{split_terminator, up_to_nul};
 
 #[derive(Debug)]
 pub struct FuzzyHash {
     param: Param,
     threshold: i32,
-    /// The hashes of the file, one per line (each up to its first NUL
-    /// byte, as the C string libfuzzy read).
-    chunks: Vec<Vec<u8>>,
+    /// The hashes of the file.
+    hashes: Vec<Vec<u8>>,
 }
 
 impl FuzzyHash {
@@ -39,10 +38,9 @@ impl FuzzyHash {
 
         // A hash is the line up to its first NUL byte (a C string for
         // libfuzzy, whose answers the Rust ssdeep gives).
-        let chunks =
-            split_terminator(&content, b'\n').map(|line| modsecurity_codec::split::up_to_nul(line).to_vec()).collect();
+        let hashes = split_terminator(&content, b'\n').map(|line| up_to_nul(line).to_vec()).collect();
 
-        Ok(FuzzyHash { param, threshold, chunks })
+        Ok(FuzzyHash { param, threshold, hashes })
     }
 }
 
@@ -56,11 +54,11 @@ impl Operator for FuzzyHash {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        let result = ssdeep::hash(input);
-        for chunk in &self.chunks {
-            let i = ssdeep::compare(chunk, &result);
-            if i >= self.threshold {
-                crate::ms_dbg!(cx, 4, "Fuzzy hash: matched with score: {}.", i);
+        let hash = ssdeep::hash(input);
+        for listed in &self.hashes {
+            let score = ssdeep::compare(listed, &hash);
+            if score >= self.threshold {
+                crate::ms_dbg!(cx, 4, "Fuzzy hash: matched with score: {}.", score);
                 return true;
             }
         }

@@ -9,7 +9,7 @@ use crate::{Context, Operator, Param, Resources};
 #[derive(Debug)]
 pub struct ValidateDTD {
     param: Param,
-    resource: String,
+    path: String,
     /// The DTD, parsed by the first evaluation that could load it. Each
     /// validation holds this lock: validating changes the DTD (it builds
     /// the content models of its element declarations).
@@ -17,11 +17,11 @@ pub struct ValidateDTD {
 }
 
 impl ValidateDTD {
-    /// Finds the file `param` names; `file` is the configuration file of
+    /// Finds the file `param` names; `config_file` is the configuration file of
     /// the rule.
-    pub fn new(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
-        let resource = super::find_file(&param, file, resources)?;
-        Ok(ValidateDTD { param, resource, dtd: Default::default() })
+    pub fn new(param: Param, config_file: &str, resources: &dyn Resources) -> Result<Self, String> {
+        let path = super::find_file(&param, config_file, resources)?;
+        Ok(ValidateDTD { param, path, dtd: Default::default() })
     }
 }
 
@@ -46,8 +46,8 @@ impl Operator for ValidateDTD {
         let dtd = if let Some(dtd) = kept.as_ref().filter(|_| libxml2::external_entities_allowed()) {
             dtd
         } else {
-            let Some(dtd) = Dtd::load(&self.resource) else {
-                crate::ms_dbg!(cx, 4, "XML: Failed to load DTD: {}", self.resource);
+            let Some(dtd) = Dtd::load(&self.path) else {
+                crate::ms_dbg!(cx, 4, "XML: Failed to load DTD: {}", self.path);
                 return true;
             };
             if libxml2::external_entities_allowed() {
@@ -83,7 +83,7 @@ impl Operator for ValidateDTD {
             return true;
         }
 
-        crate::ms_dbg!(cx, 4, "XML: Successfully validated payload against DTD: {}", self.resource);
+        crate::ms_dbg!(cx, 4, "XML: Successfully validated payload against DTD: {}", self.path);
 
         false
     }

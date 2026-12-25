@@ -9,7 +9,7 @@ pub struct ValidateUrlEncoding;
 /// Why a value is not valid URL encoding; each with the position of the
 /// `%` at fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UrlEncodingError {
+enum UrlEncodingError {
     /// A `%` not followed by two hexadecimal digits.
     NotHex(usize),
     /// A `%` too close to the end for two digits.
@@ -17,7 +17,7 @@ pub enum UrlEncodingError {
 }
 
 /// Checks the `%xx` escapes of `input`.
-pub fn validate_url_encoding(input: &[u8]) -> Result<(), UrlEncodingError> {
+fn check(input: &[u8]) -> Result<(), UrlEncodingError> {
     let mut i = 0;
     while i < input.len() {
         if input[i] != b'%' {
@@ -41,7 +41,7 @@ impl Operator for ValidateUrlEncoding {
         if input.is_empty() {
             return false;
         }
-        let (what, offset) = match validate_url_encoding(input) {
+        let (what, offset) = match check(input) {
             Ok(()) => {
                 crate::ms_dbg!(cx, 7, "Valid URL Encoding at '{}'", String::from_utf8_lossy(input));
                 return false;
@@ -50,7 +50,7 @@ impl Operator for ValidateUrlEncoding {
             Err(UrlEncodingError::Truncated(offset)) => ("Not enough characters at the end of input", offset),
         };
         crate::ms_dbg!(cx, 7, "Invalid URL Encoding: {} at '{}'", what, String::from_utf8_lossy(input));
-        cx.offset(offset, input.len());
+        cx.record_match(offset, input.len());
         true
     }
 }
@@ -61,7 +61,6 @@ mod tests {
 
     #[test]
     fn validation() {
-        let check = validate_url_encoding;
         assert_eq!(check(b"a%20b"), Ok(()));
         assert_eq!(check(b""), Ok(()));
         assert_eq!(check(b"ab%2"), Err(UrlEncodingError::Truncated(2)));

@@ -66,13 +66,12 @@ heading's directory unless they start with `crates/`, `connectors/` or
 
 - **OP-4** `@within`, `@validateUrlEncoding` and `@validateUtf8Encoding` record an offset outside the value (`within.rs`); the decision on OP-8 covers it.
 - **OP-6** A schema or DTD is read at the first request that uses it, not at load (`crates/modsecurity-operators/src/validate_xml/`): a bad file matches every XML body. The test "XXE 2" needs the late load.
-- **OP-9** `@verifySSN \d+` on n digits is n searches of the rest; the match limit is per search (`candidates.rs`).
+- **OP-9** `@verifySSN \d+` on n digits is n searches of the rest; the match limit is per search (`verify_number/candidates.rs`).
 - **OP-10** `@rbl` takes the first `getaddrinfo` entry: an AAAA first is no match (`rbl.rs:203`).
 - **OP-13** `@validateDTD` and `@validateSchema` hold a lock for the whole validation (`crates/modsecurity-operators/src/validate_xml/`).
 - **MAN-9** `@pmFromFile`: a phrase file with CR LF line ends. To check: the CR may stay in the phrase.
 - **MAN-10** `@rxGlobal` with `capture` numbers the groups of every match in one sequence; `@fuzzyHash` takes a threshold of 0, which matches everything. To check against what a rule writer expects.
 - **MAN-11** A macro in the parameter of an operator that does not expand macros is dropped from the parameter without a word.
-- **OP-14** `@rbl` finds its provider by a substring of the zone (`rbl.rs:59-63`) and resolves with no timeout.
 
 ### C API (`crates/modsecurity-capi/`)
 
@@ -162,7 +161,7 @@ From reading; check against the code before changing.
 ### Crates
 
 - **NGX-2.3** The connector has no unit tests (`test = false`: a test binary does not link without nginx). What in it does not need nginx is small (`LevelRules`, `next_step`); the rest is tested through nginx (`test/nginx/`).
-- **R3 (body)** `Flag` beside `Flags` (`crates/modsecurity-body/src/multipart/mod.rs:57, 192`); `Parsed` could return parts and anomalies as data; the C++ names `nfiles` and `op_parm` (`crates/modsecurity-operators/src/pm.rs`).
+- **R3 (body)** `Flag` beside `Flags` (`crates/modsecurity-body/src/multipart/mod.rs:57, 192`); `Parsed` could return parts and anomalies as data; the C++ name `nfiles`.
 - **R3 (JSON) / VAR-9** `JsonValue` is dropped recursively (`crates/modsecurity-body/src/json/value.rs`).
 - **R3 (OpenAPI)** `(root, schema)` through about 30 signatures; paired `Option`s; violation names as literals in six files; all of `crates/modsecurity-openapi/src/spec.rs` `pub`; the engine matches the operation twice a request.
 - **R3 (libxml2) / K2 1.5** A push API over whole input with five `unsafe impl Send`; the external-entity policy is thread-local (`crates/modsecurity-native/src/libxml2.rs:294-305`).

@@ -176,7 +176,7 @@ impl<'r> RuleMessage<'r> {
     pub fn match_message(&self) -> Vec<u8> {
         self.matched
             .as_ref()
-            .map_or_else(Vec::new, |m| m.operator.resolve_match_message(&m.param, m.value.full_name(), m.value.value()))
+            .map_or_else(Vec::new, |m| m.operator.match_message(&m.param, m.value.full_name(), m.value.value()))
     }
 
     /// The request data of the message as a log shows it: with the values
@@ -199,7 +199,7 @@ impl<'r> RuleMessage<'r> {
             let param = t.logged_text(&m.param);
             let key = t.logged_text(m.value.full_name());
             let value = t.logged_text(m.value.value());
-            m.operator.resolve_match_message(&param, &key, &value)
+            m.operator.match_message(&param, &key, &value)
         });
         Shown {
             message: t.logged_text(&self.message),

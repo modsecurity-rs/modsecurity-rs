@@ -1,17 +1,17 @@
-//! The check of `@verifySVNR` ([`crate::verify_number`]): Austrian social
+//! The check of `@verifySVNR`: Austrian social
 //! security numbers whose check digit is valid.
 
-use crate::verify_number::digits;
+use super::digits;
 
 /// The weights: 3, 7, 9 for the serial number (the first three digits) and
 /// 5, 8, 4, 2, 1, 6 for the date of birth (the last six); the fourth digit is
 /// the check digit.
 const WEIGHTS: [u32; 10] = [3, 7, 9, 0, 5, 8, 4, 2, 1, 6];
 
-/// Whether `svnrnumber` holds a valid SVNR: 10 digits, not a known bad
+/// Whether `text` holds a valid SVNR: 10 digits, not a known bad
 /// number, and the check digit right.
-pub fn is_valid(svnrnumber: &[u8]) -> bool {
-    let Ok(svnr) = <[u32; 10]>::try_from(digits(svnrnumber).take(10).collect::<Vec<_>>()) else {
+pub fn is_valid(text: &[u8]) -> bool {
+    let Ok(svnr) = <[u32; 10]>::try_from(digits(text).take(10).collect::<Vec<_>>()) else {
         return false;
     };
     // Known bad: one digit repeated, and the digits in order.

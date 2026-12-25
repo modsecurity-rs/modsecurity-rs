@@ -1,7 +1,7 @@
 //! The `@detectXSS` operator: detects cross-site scripting with
 //! libinjection.
 
-use crate::libinjection_adapter::{Detection, XssDetector, detect_xss, loggable_input};
+use crate::injection::{Detection, XssDetector, detect_xss, loggable_input};
 use crate::{Context, Operator};
 
 #[derive(Debug)]
@@ -43,7 +43,7 @@ impl Operator for DetectXSS {
         self.is_libinjection
     }
 
-    fn resolve_match_message(&self, _param: &[u8], _key: &[u8], _value: &[u8]) -> Vec<u8> {
+    fn match_message(&self, _param: &[u8], _key: &[u8], _value: &[u8]) -> Vec<u8> {
         b"detected XSS using libinjection.".to_vec()
     }
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
@@ -52,7 +52,7 @@ impl Operator for DetectXSS {
         match detection {
             Detection::Attack(found) => {
                 crate::ms_dbg!(cx, 5, "detected XSS using libinjection: {}.", found);
-                if cx.captures() {
+                if cx.wants_captures() {
                     cx.set_capture(0, input);
                     crate::ms_dbg!(cx, 7, "Added DetectXSS match TX.0: {}", String::from_utf8_lossy(input));
                 }
@@ -65,7 +65,7 @@ impl Operator for DetectXSS {
                     detection.as_str(),
                     loggable_input(input)
                 );
-                if cx.captures() {
+                if cx.wants_captures() {
                     cx.set_capture(0, input);
                     crate::ms_dbg!(cx, 7, "Added DetectXSS error input TX.0: {}", String::from_utf8_lossy(input));
                 }

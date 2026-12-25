@@ -1,12 +1,12 @@
-//! The check of `@verifyCPF` ([`crate::verify_number`]): Brazilian CPF
+//! The check of `@verifyCPF`: Brazilian CPF
 //! numbers (taxpayer IDs) whose check digits are valid.
 
-use crate::verify_number::digits;
+use super::digits;
 
-/// Whether `cpfnumber` holds a valid CPF: 11 digits, not a known bad
+/// Whether `text` holds a valid CPF: 11 digits, not a known bad
 /// number, and both check digits right.
-pub fn is_valid(cpfnumber: &[u8]) -> bool {
-    let Ok(cpf) = <[u32; 11]>::try_from(digits(cpfnumber).take(11).collect::<Vec<_>>()) else {
+pub fn is_valid(text: &[u8]) -> bool {
+    let Ok(cpf) = <[u32; 11]>::try_from(digits(text).take(11).collect::<Vec<_>>()) else {
         return false;
     };
     // Known bad: one digit repeated, and the digits in order.

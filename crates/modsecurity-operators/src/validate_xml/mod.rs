@@ -14,12 +14,12 @@ pub use self::disabled::{ValidateDTD, ValidateSchema};
 #[cfg(feature = "libxml2")]
 pub use self::{dtd::ValidateDTD, schema::ValidateSchema};
 
-/// The file `param` names, looked for from `file`, the configuration
+/// The file `param` names, looked for from `config_file`, the configuration
 /// file of the rule.
 #[cfg(feature = "libxml2")]
-fn find_file(param: &crate::Param, file: &str, resources: &dyn crate::Resources) -> Result<String, String> {
+fn find_file(param: &crate::Param, config_file: &str, resources: &dyn crate::Resources) -> Result<String, String> {
     let name = param.literal_lossy();
-    let lookup = resources.find(&name, file);
+    let lookup = resources.find(&name, config_file);
     lookup.path.ok_or_else(|| format!("XML: File not found: {}. {}", name, lookup.looked_at))
 }
 

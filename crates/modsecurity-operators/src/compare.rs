@@ -57,7 +57,7 @@ impl Operator for Compare {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        self.comparison.holds(leading_integer(input), leading_integer(&cx.param(&self.param)))
+        self.comparison.holds(leading_integer(input), leading_integer(&cx.expand(&self.param)))
     }
 }
 

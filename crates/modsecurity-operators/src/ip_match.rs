@@ -11,37 +11,37 @@ use modsecurity_codec::io_error::io_reason;
 pub struct IpMatch {
     name: &'static str,
     param: Param,
-    tree: IpSet,
+    addresses: IpSet,
 }
 
 impl IpMatch {
     pub fn new(param: Param) -> Result<Self, String> {
-        let mut tree = IpSet::default();
-        tree.add_from_buffer(&param.literal)?;
-        Ok(IpMatch { name: "IpMatch", param, tree })
+        let mut addresses = IpSet::default();
+        addresses.add_from_buffer(&param.literal)?;
+        Ok(IpMatch { name: "IpMatch", param, addresses })
     }
 
     /// `@ipMatchFromFile`: reads the entries of the file or URL `param`
-    /// names; `file` is the configuration file of the rule.
-    pub fn from_file(param: Param, file: &str, resources: &dyn Resources) -> Result<Self, String> {
+    /// names; `config_file` is the configuration file of the rule.
+    pub fn from_file(param: Param, config_file: &str, resources: &dyn Resources) -> Result<Self, String> {
         let name = param.literal_lossy();
-        let mut tree = IpSet::default();
+        let mut addresses = IpSet::default();
 
         if name.starts_with("https://") {
             let content = resources.download(&name)?;
-            tree.add_from_buffer(&content)?;
+            addresses.add_from_buffer(&content)?;
         } else {
-            let lookup = resources.find(&name, file);
+            let lookup = resources.find(&name, config_file);
             let Some(path) = lookup.path else {
                 return Err(lookup.looked_at);
             };
             // A file that cannot be read completely is not used at all.
             let content =
                 resources.read(path.as_ref()).map_err(|e| format!("Failed to open file: {path}: {}", io_reason(&e)))?;
-            tree.add_from_buffer(&content)?;
+            addresses.add_from_buffer(&content)?;
         }
 
-        Ok(IpMatch { name: "IpMatchFromFile", param, tree })
+        Ok(IpMatch { name: "IpMatchFromFile", param, addresses })
     }
 }
 
@@ -68,9 +68,9 @@ impl Operator for IpMatch {
                     "{}: value with a NUL byte is not an address; looking up the part before the NUL",
                     self.name
                 );
-                self.tree.contains(&input[..nul])
+                self.addresses.contains(&input[..nul])
             }
-            None => self.tree.contains(input),
+            None => self.addresses.contains(input),
         }
     }
 

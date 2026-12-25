@@ -14,7 +14,7 @@ pub struct ValidateDTD(Param);
 
 impl ValidateDTD {
     /// The file is not looked for.
-    pub fn new(param: Param, _file: &str, _resources: &dyn Resources) -> Result<Self, String> {
+    pub fn new(param: Param, _config_file: &str, _resources: &dyn Resources) -> Result<Self, String> {
         Ok(ValidateDTD(param))
     }
 }
@@ -38,7 +38,7 @@ pub struct ValidateSchema(Param);
 
 impl ValidateSchema {
     /// The file is not looked for.
-    pub fn new(param: Param, _file: &str, _resources: &dyn Resources) -> Result<Self, String> {
+    pub fn new(param: Param, _config_file: &str, _resources: &dyn Resources) -> Result<Self, String> {
         Ok(ValidateSchema(param))
     }
 }
