@@ -238,7 +238,22 @@ struct Outcome {
     reason: String,
 }
 
-/// Runs a test; `quiet`, with the debug log at level 3, which is then not
+/// Runs a test, up to three times when it needs a file from the web: the
+/// server the tests of ModSecurity name (raw.githubusercontent.com) answers
+/// 503 now and then.
+fn run(t: &RegressionTest, resources: &[&str], quiet: bool) -> Outcome {
+    let mut outcome = run_one(t, resources, quiet);
+    for _ in 0..2 {
+        if outcome.verdict != Verdict::Failed || !t.rules.contains("https://") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        outcome = run_one(t, resources, quiet);
+    }
+    outcome
+}
+
+/// Runs a test once; `quiet`, with the debug log at level 3, which is then not
 /// looked at.
 fn run_one(t: &RegressionTest, resources: &[&str], quiet: bool) -> Outcome {
     let mut out = Outcome { verdict: Verdict::Failed, reason: String::new() };
@@ -404,7 +419,7 @@ fn main() {
         for node in tests {
             counter += 1;
             let t = RegressionTest::from_json(path, node);
-            let o = run_one(&t, &resources, quiet);
+            let o = run(&t, &resources, quiet);
             let label = match o.verdict {
                 Verdict::Disabled => {
                     disabled += 1;
