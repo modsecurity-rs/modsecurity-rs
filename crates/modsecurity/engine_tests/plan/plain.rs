@@ -132,7 +132,10 @@ fn a_transaction_of_owasp_crs_cannot_tell() {
             }
         }
         println!("OWASP CRS: {skipping} of {links} rules skip plain values");
-        assert!(skipping > 150, "{skipping}");
+        // Only PCRE2 tells what an expression needs; without it the rules
+        // of `@pm`, `@detectSQLi` and `@detectXSS` are left.
+        let at_least = if cfg!(feature = "pcre2") { 150 } else { 15 };
+        assert!(skipping > at_least, "{skipping}");
         for (name, scenario) in crs_scenarios() {
             assert_eq!(see(&gated, &scenario), see(&every, &scenario), "{name}");
         }
