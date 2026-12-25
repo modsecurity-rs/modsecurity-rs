@@ -24,7 +24,7 @@ use crate::rule_message::RuleMessage;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
 use crate::utils::system::find_resource;
-use modsecurity_codec::chars::ssplit_pair;
+use modsecurity_codec::split::split_at_first;
 use modsecurity_seclang::values::Persistent;
 use modsecurity_seclang::values::Phase;
 use modsecurity_seclang::{Ctl, values};
@@ -294,18 +294,19 @@ impl RuleAction {
             RuleAction::SetVar(set_var) => set_var.run(t, rule),
             RuleAction::ExpireVar(expression) => expire_var::run(&expression.expand_in_rule(t, rule), t),
             RuleAction::SetEnv(assignment) => {
-                let (name, value) = ssplit_pair(&assignment.expand_in_rule(t, rule), b'=');
+                let assignment = assignment.expand_in_rule(t, rule);
+                let (name, value) = split_at_first(&assignment, b'=');
                 crate::ms_dbg!(
                     t,
                     8,
                     "Setting environment variable: {} to {}",
-                    String::from_utf8_lossy(&name),
-                    String::from_utf8_lossy(&value)
+                    String::from_utf8_lossy(name),
+                    String::from_utf8_lossy(value)
                 );
                 // The transaction's own environment: what the `ENV` variable
                 // shows and what a program run by `@inspectFile` gets. The
                 // environment of the process is not touched.
-                t.variable_envs.insert(name, value);
+                t.variable_envs.insert(name.to_vec(), value.to_vec());
             }
             RuleAction::Sanitize(sanitize) => sanitize.run(t),
         }

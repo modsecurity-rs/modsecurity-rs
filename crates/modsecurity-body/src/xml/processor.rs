@@ -1,6 +1,6 @@
 //! The processor, with libxml2.
 
-use modsecurity_codec::chars::to_hex_if_needed;
+use modsecurity_codec::log_text::printable;
 use modsecurity_log::ms_dbg;
 use modsecurity_native::libxml2::{self, Document, Element, Outcome, PushParser, SaxHandler, SaxParser};
 
@@ -270,7 +270,7 @@ impl Xml {
             // An application that has the entity (from the external subset,
             // which is not loaded here) reads text that no argument has.
             if let Some(name) = unresolved_entity {
-                let name = to_hex_if_needed(&name, false);
+                let name = printable(&name);
                 return fail(cx, &format!("XML: Unresolved entity reference '{name}' in document for ARGS."));
             }
             if !version_is_supported(&outcome) {

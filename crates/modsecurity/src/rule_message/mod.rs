@@ -27,7 +27,7 @@ use crate::rule::Rule;
 use crate::transaction::Transaction;
 use crate::variables::VariableOrigin;
 use crate::variables::VariableValue;
-use modsecurity_codec::chars::limit_to;
+use modsecurity_codec::log_text::truncated;
 
 /// A match of a rule's operator: what the match message is made of. Most
 /// matches are never logged, so the text is only built on demand.
@@ -205,7 +205,7 @@ impl<'r> RuleMessage<'r> {
             message: t.logged_text(&self.message),
             matched: Cow::Owned(matched),
             reference: Cow::Owned(self.logged_reference(reference_shown)),
-            data: Cow::Owned(limit_to(DATA_SHOWN, &t.logged_text(&self.data))),
+            data: Cow::Owned(truncated(&t.logged_text(&self.data), DATA_SHOWN)),
         }
     }
 
@@ -415,7 +415,7 @@ mod tests {
     use super::*;
 
     /// The reference keeps its first 200 bytes and counts the rest: the
-    /// logs write what they wrote of the whole one (`limit_to(200, ..)`),
+    /// logs write what they wrote of the whole one (`truncated(.., 200)`),
     /// on generated sequences of pieces and match offsets.
     #[test]
     fn the_reference_is_cut_as_the_logs_cut_it() {
@@ -439,7 +439,7 @@ mod tests {
             assert_eq!(rm.reference_len(), whole.len());
             assert_eq!(rm.reference(), &whole[..whole.len().min(REFERENCE_KEPT)]);
             for shown in [REFERENCE_SHOWN, REFERENCE_KEPT] {
-                assert_eq!(rm.logged_reference(shown), modsecurity_codec::chars::limit_to(shown, &whole));
+                assert_eq!(rm.logged_reference(shown), truncated(&whole, shown));
             }
         }
     }

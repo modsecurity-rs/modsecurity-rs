@@ -7,8 +7,8 @@ use crate::rules_set::properties::rule_engine_state_string;
 use crate::transaction::Transaction;
 use crate::utils::system::{iso8601_utc, strftime_local};
 use crate::variables::VariableValue;
-use modsecurity_codec::chars::to_hex_if_needed;
 use modsecurity_codec::json_writer::JsonWriter;
+use modsecurity_codec::log_text::printable;
 
 /// The length of the boundary of an entry.
 const BOUNDARY_LENGTH: usize = 8;
@@ -159,7 +159,7 @@ pub(crate) fn native(t: &Transaction<'_>, parts: Parts, trailer: &str, prefix: &
         // content.
     }
     if parts.contains(Parts::E) && !t.http.response_body.is_empty() {
-        let body = to_hex_if_needed(&t.http.response_body, false);
+        let body = printable(&t.http.response_body);
         section(&mut a, "E");
         if !body.is_empty() {
             line(&mut a, &[body.as_bytes()]);
@@ -235,20 +235,20 @@ fn json_headers(g: &mut JsonWriter, headers: Vec<(Vec<u8>, Vec<u8>)>) {
         }
     }
     g.string(b"headers");
-    g.map_open();
+    g.open_object();
     for (name, values) in &by_name {
         g.string(name);
         if values.len() > 1 && name.eq_ignore_ascii_case(b"Set-Cookie") {
-            g.array_open();
+            g.open_array();
             for value in values {
                 g.string(value);
             }
-            g.array_close();
+            g.close_array();
         } else {
             g.string(&values.join(&b", "[..]));
         }
     }
-    g.map_close();
+    g.close_object();
 }
 
 /// The audit log entry in the JSON format, with the given parts.
@@ -296,108 +296,108 @@ fn json_entry(t: &Transaction<'_>, parts: Parts, hidden: Parts, encrypted: Optio
     let mut g = JsonWriter::default();
     let shown = |part: Parts| parts.contains(part) && !hidden.contains(part);
 
-    g.map_open();
+    g.open_object();
     g.string(b"transaction");
-    g.map_open();
+    g.open_object();
 
     // Part: A (header mandatory)
-    g.add("client_ip", t.http.client_ip_address.as_bytes());
+    g.string_member("client_ip", t.http.client_ip_address.as_bytes());
     // In UTC, in ISO 8601 (C++: `%c`, in local time without the zone).
-    g.add("time_stamp", iso8601_utc(t.time_stamp).as_bytes());
-    g.add("server_id", server_id.as_bytes());
-    g.add_num("client_port", t.http.client_port.into());
-    g.add("host_ip", t.http.server_ip_address.as_bytes());
-    g.add_num("host_port", t.http.server_port.into());
-    g.add("unique_id", t.id.as_bytes());
+    g.string_member("time_stamp", iso8601_utc(t.time_stamp).as_bytes());
+    g.string_member("server_id", server_id.as_bytes());
+    g.integer_member("client_port", t.http.client_port.into());
+    g.string_member("host_ip", t.http.server_ip_address.as_bytes());
+    g.integer_member("host_port", t.http.server_port.into());
+    g.string_member("unique_id", t.id.as_bytes());
     g.string(b"is_interrupted");
     g.bool(t.outcome.is_interrupted);
 
     // request
     g.string(b"request");
-    g.map_open();
-    g.add("method", dash_if_empty(t.vars.request_method.value()));
-    g.add("http_version", t.http.http_version.as_bytes());
-    g.add("hostname", t.http.request_host_name.as_bytes());
+    g.open_object();
+    g.string_member("method", dash_if_empty(t.vars.request_method.value()));
+    g.string_member("http_version", t.http.http_version.as_bytes());
+    g.string_member("hostname", t.http.request_host_name.as_bytes());
     // The query string is request data: with part B encrypted, only in
     // the encrypted entry.
     if hidden.contains(Parts::B) {
-        g.add("uri", limit_to_path(&t.logged_uri()));
+        g.string_member("uri", limit_to_path(&t.logged_uri()));
     } else {
-        g.add("uri", &t.logged_uri());
+        g.string_member("uri", &t.logged_uri());
     }
     // Part I, the body without the content of uploaded files, replaces
     // part C: with both, the body is the whole one.
     if parts.contains(Parts::C) {
         if shown(Parts::C) {
-            g.add("body", to_hex_if_needed(&t.logged_request_body(), false).as_bytes());
+            g.string_member("body", printable(&t.logged_request_body()).as_bytes());
         }
     } else if shown(Parts::I) {
-        g.add("body", to_hex_if_needed(&t.logged_compact_request_body(), false).as_bytes());
+        g.string_member("body", printable(&t.logged_compact_request_body()).as_bytes());
     }
     if shown(Parts::B) {
         let logged = |h: &VariableValue| {
             let value = t.logged_request_header(h.key(), h.value());
-            (to_hex_if_needed(h.key(), false).into_bytes(), to_hex_if_needed(&value, false).into_bytes())
+            (printable(h.key()).into_bytes(), printable(&value).into_bytes())
         };
         json_headers(&mut g, t.vars.request_headers.iter().map(logged).collect());
     }
-    g.map_close();
+    g.close_object();
 
     // response
     g.string(b"response");
-    g.map_open();
+    g.open_object();
     if shown(Parts::E) {
-        g.add("body", &t.http.response_body);
+        g.string_member("body", &t.http.response_body);
     }
-    g.add_num("http_code", t.http.http_code_returned.into());
+    g.integer_member("http_code", t.http.http_code_returned.into());
     if shown(Parts::F) {
         let logged = |h: &VariableValue| (h.key().to_vec(), t.logged_response_header(h.key(), h.value()).into_owned());
         json_headers(&mut g, t.vars.response_headers.iter().map(logged).collect());
     }
-    g.map_close();
+    g.close_object();
 
     // producer
     if parts.contains(Parts::H) {
         g.string(b"producer");
-        g.map_open();
-        g.add("modsecurity", t.ms.who_am_i().as_bytes());
-        g.add("connector", t.ms.connector_information().as_bytes());
-        g.add("secrules_engine", rule_engine_state_string(t.rule_engine_state()).as_bytes());
+        g.open_object();
+        g.string_member("modsecurity", t.ms.who_am_i().as_bytes());
+        g.string_member("connector", t.ms.connector_information().as_bytes());
+        g.string_member("secrules_engine", rule_engine_state_string(t.rule_engine_state()).as_bytes());
         g.string(b"components");
-        g.array_open();
+        g.open_array();
         for a in &t.rules.properties.components {
             g.string(a.as_bytes());
         }
-        g.array_close();
-        g.map_close();
+        g.close_array();
+        g.close_object();
 
         // messages
         g.string(b"messages");
-        g.array_open();
+        g.open_array();
         for message in t.outcome.rule_messages.iter().filter(|m| m.audit_log) {
             message.write_json(t, &mut g, hidden.contains(Parts::H));
         }
-        g.array_close();
+        g.close_array();
 
         // The rules whose scores were removed (`SecRemoveScoreById`, ...),
         // in the order of their ids, as strings; empty when none was. Not
         // in C++: as the ModSecurity fork that has these directives writes
         // it.
         g.string(b"score_removals");
-        g.array_open();
+        g.open_array();
         for id in &t.outcome.removed_scores {
             g.string(id.to_string().as_bytes());
         }
-        g.array_close();
+        g.close_array();
     }
 
     if let Some(sealed) = encrypted {
         g.string(b"encrypted");
         g.raw(sealed);
     }
-    g.map_close();
-    g.map_close();
-    let mut log = g.into_buf();
+    g.close_object();
+    g.close_object();
+    let mut log = g.into_json();
     log.push(b'\n');
     log
 }

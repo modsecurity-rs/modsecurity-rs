@@ -8,7 +8,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
     scratch.clear();
     scratch.reserve(value.len() * 2);
     for &c in value.iter() {
-        scratch.extend_from_slice(&hex::lower(c));
+        scratch.extend_from_slice(&hex::lower_pair(c));
     }
     std::mem::swap(value, scratch);
 }

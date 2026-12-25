@@ -1,15 +1,15 @@
-//! Finding the next byte of a small set, the search the decoders and the
-//! comment transformations spend most of their time in.
+//! Searching byte strings: for another one, and for a byte of a small set.
 
 /// How many bytes are read one at a time before a vector search: the
 /// setup of `memchr` costs more than it saves when the byte is near, as it
 /// is in a value dense with escapes or comments.
 const NEAR: usize = 4;
 
-/// The position of the first byte of `haystack` that is in `set`.
+/// The position of the first byte of `haystack` that is in `set`: what a
+/// decoder spends most of its time in, looking for the next escape.
 ///
-/// For one to three bytes the bytes after the first [`NEAR`] are searched
-/// with `memchr`; a larger set is searched one byte at a time.
+/// A set of one to three bytes is searched with `memchr` after the first few
+/// bytes; a larger one is searched one byte at a time.
 #[inline]
 pub fn first_of(set: &[u8], haystack: &[u8]) -> Option<usize> {
     let near = haystack.len().min(NEAR);
@@ -29,6 +29,17 @@ pub fn first_of(set: &[u8], haystack: &[u8]) -> Option<usize> {
     .map(|at| near + at)
 }
 
+/// The position of the first `needle` in `haystack` at or after `from`; an
+/// empty needle is found at `from`, if that is in the haystack or its end.
+pub fn find_from(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    memchr::memmem::find(haystack.get(from..)?, needle).map(|at| at + from)
+}
+
+/// The position of the first `needle` in `haystack`.
+pub fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    find_from(haystack, needle, 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,7 +47,7 @@ mod tests {
     use rand::{Rng, SeedableRng};
 
     #[test]
-    fn finds_what_a_plain_search_finds() {
+    fn first_of_finds_what_a_plain_search_finds() {
         let mut rng = StdRng::seed_from_u64(1);
         for _ in 0..20_000 {
             let len = rng.random_range(0..80);
@@ -46,5 +57,16 @@ mod tests {
             let expected = haystack.iter().position(|byte| set.contains(byte));
             assert_eq!(first_of(&set, &haystack), expected, "{set:?} in {haystack:?}");
         }
+    }
+
+    #[test]
+    fn find_from_corner_cases() {
+        assert_eq!(find(b"abcabc", b"ca"), Some(2));
+        assert_eq!(find_from(b"abcabc", b"abc", 1), Some(3));
+        assert_eq!(find_from(b"abc", b"", 3), Some(3));
+        assert_eq!(find_from(b"abc", b"", 4), None);
+        assert_eq!(find_from(b"abc", b"c", 3), None);
+        assert_eq!(find(b"", b""), Some(0));
+        assert_eq!(find(b"ab", b"abc"), None);
     }
 }

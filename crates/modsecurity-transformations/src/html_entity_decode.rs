@@ -1,8 +1,8 @@
 //! The `t:htmlEntityDecode` transformation: decodes numeric and named HTML
 //! entities.
 
-use modsecurity_codec::cnum::strtoll;
 use modsecurity_codec::in_place;
+use modsecurity_codec::integer::leading_integer_in;
 
 /// The non-breaking space of ISO 8859-1 (`&nbsp;`).
 const NBSP: u8 = 0xa0;
@@ -131,7 +131,7 @@ fn entity(s: &[u8]) -> Option<(u8, usize)> {
 /// LONG_MAX on overflow.
 fn number(s: &[u8], radix: u32) -> Option<(u8, usize)> {
     let len = s.iter().take_while(|&&c| char::from(c).is_digit(radix)).count();
-    (len > 0).then(|| (strtoll(&s[..len], radix) as u8, len))
+    (len > 0).then(|| (leading_integer_in(&s[..len], radix) as u8, len))
 }
 
 /// Transforms `value` in place.

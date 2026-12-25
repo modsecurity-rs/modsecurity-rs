@@ -365,8 +365,8 @@ is the careful one. Its state is per thread because mlua's state is not
 the CRS command-injection rules it was slower than the regex it replaced
 and lost 7 CRS tests.
 
-**A NUL byte is a byte.** `chars::c_str` cuts at a NUL only where a value
-goes to C or a test of the original suite expects it (`t:base64Decode`);
+**A NUL byte is a byte.** `split::up_to_nul` cuts at a NUL only where a value
+goes to C or a test of the original suite expects it;
 nothing in `modsecurity-codec` reads a value as a C string.
 Only `t:hexDecode` keeps unchecked hex arithmetic, because the unit
 suite expects it.

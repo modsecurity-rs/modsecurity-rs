@@ -1,8 +1,8 @@
-//! The text of error numbers, as the C library gives it.
+//! The reason of an `io::Error`, for a message.
 
-/// `strerror(errno)`: the text of an error number, through std (which
-/// uses the thread safe `strerror_r`), without std's ` (os error N)`.
-pub fn strerror(errnum: i32) -> String {
+/// The text of an error number of the system, as C's `strerror` gives it:
+/// std's (which uses the thread safe `strerror_r`) without ` (os error N)`.
+fn strerror(errnum: i32) -> String {
     let text = std::io::Error::from_raw_os_error(errnum).to_string();
     let suffix = format!(" (os error {errnum})");
     text.strip_suffix(&suffix).map(str::to_owned).unwrap_or(text)

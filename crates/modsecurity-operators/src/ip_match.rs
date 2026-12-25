@@ -5,7 +5,7 @@
 
 use crate::ip_set::IpSet;
 use crate::{Context, Operator, Param, Resources, ms_dbg};
-use modsecurity_codec::errno::io_reason;
+use modsecurity_codec::io_error::io_reason;
 
 #[derive(Debug)]
 pub struct IpMatch {

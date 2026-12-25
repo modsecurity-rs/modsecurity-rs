@@ -1,35 +1,38 @@
-//! Byte encodings shared by the engine, its body processors and the
-//! transformations:
+//! Reading and writing byte strings that need not be text.
 //!
-//! - [`hex`]: hexadecimal digits and pairs;
-//! - [`url`]: `%XX` (and `+`) decoding, in place;
-//! - [`base64`]: encoding, and strict and forgiving decoding;
-//! - [`find`]: the search for the next byte of a small set;
-//! - [`in_place`]: the loop of the decoders whose escapes are never
-//!   shorter than what they decode to, which these and the
-//!   transformations' decoders share;
-//! - [`json_writer`]: JSON of values that may not be UTF-8;
-//! - [`chars`]: byte classes, searching and splitting, and the escapes of
-//!   values in logs, with the corner cases of their C and C++
-//!   counterparts;
-//! - [`classes`]: the kinds of bytes a value has;
-//! - [`cnum`]: the integer a text starts with, as C's `strtoll` and
-//!   `atoll` read it;
-//! - [`errno`]: the text of an error number, as C's `strerror` gives it,
-//!   and of an `io::Error`.
+//! Encodings:
+//! - [`hex`]: hexadecimal digits;
+//! - [`url`]: `%XX` and `+`;
+//! - [`base64`]: encoding, and strict and lenient decoding;
+//! - [`in_place`]: the loop that decoders share whose escapes are never
+//!   shorter than what they decode to;
+//! - [`json_writer`]: JSON of values that may not be UTF-8.
 //!
-//! Nothing here reads a value as a C string: a caller that must stop at a
-//! NUL byte cuts the value first ([`chars::c_str`]).
+//! Looking at bytes:
+//! - [`search`]: for a byte string, or for a byte of a small set;
+//! - [`split`]: the parts of a byte string;
+//! - [`integer`]: the integer a byte string starts with;
+//! - [`ascii`]: kinds of characters;
+//! - [`classes`]: the kinds of bytes a value has.
+//!
+//! Text for messages:
+//! - [`log_text`]: values escaped and cut to a length;
+//! - [`io_error`]: why an operation on a file failed.
+//!
+//! A NUL byte is a byte as any other. A caller for whom it ends the value
+//! cuts it there first ([`split::up_to_nul`]).
 
 #![forbid(unsafe_code)]
 
+pub mod ascii;
 pub mod base64;
-pub mod chars;
 pub mod classes;
-pub mod cnum;
-pub mod errno;
-pub mod find;
 pub mod hex;
 pub mod in_place;
+pub mod integer;
+pub mod io_error;
 pub mod json_writer;
+pub mod log_text;
+pub mod search;
+pub mod split;
 pub mod url;

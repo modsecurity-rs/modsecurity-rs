@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::Transaction;
 use crate::rules_set::Rules;
 use crate::variables::VariableOrigin;
-use modsecurity_codec::chars::ssplit_pair;
+use modsecurity_codec::split::split_at_first;
 use modsecurity_codec::url::decode_form;
 
 /// Where an argument comes from. Every argument is in `ARGS`; those of
@@ -110,7 +110,8 @@ impl Transaction<'_> {
         // value are copied, to be decoded.
         for part in body.split_inclusive(|&byte| byte == separator) {
             let part = part.strip_suffix(&[separator]).unwrap_or(part);
-            let (mut key, mut value) = ssplit_pair(part, b'=');
+            let (key, value) = split_at_first(part, b'=');
+            let (mut key, mut value) = (key.to_vec(), value.to_vec());
             // A bad escape in the name counts as well as one in the value.
             let invalid_count = decode_form(&mut key) + decode_form(&mut value);
             if invalid_count > 0 {

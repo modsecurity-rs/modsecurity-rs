@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use crate::rule::Rule;
 use crate::run_time_string::RunTimeString;
 use crate::transaction::Transaction;
-use modsecurity_codec::cnum::atoll;
+use modsecurity_codec::integer::leading_integer;
 
 /// What a `setvar` does to its variable, with the operand it needs:
 /// `=value`, `=+N`, `=-N`, the name alone (sets 1), and `!` (removes).
@@ -80,11 +80,11 @@ impl SetVar {
             SetVarOperation::Unset => return remove(self.collection, t, &key),
             // The result stops at the ends of the 64 bit range.
             SetVarOperation::Add(amount) => {
-                let amount = atoll(&amount.expand_in_rule(t, rule));
+                let amount = leading_integer(&amount.expand_in_rule(t, rule));
                 return self.update(t, &key, |value| value.saturating_add(amount));
             }
             SetVarOperation::Subtract(amount) => {
-                let amount = atoll(&amount.expand_in_rule(t, rule));
+                let amount = leading_integer(&amount.expand_in_rule(t, rule));
                 return self.update(t, &key, |value| value.saturating_sub(amount));
             }
         };
@@ -95,7 +95,7 @@ impl SetVar {
     /// Sets the variable to what `change` makes of its value, which counts
     /// as the integer it starts with, 0 when it starts with none.
     fn update(&self, t: &mut Transaction<'_>, key: &[u8], change: impl Fn(i64) -> i64) {
-        let changed = |value: Option<&[u8]>| change(value.map_or(0, atoll)).to_string().into_bytes();
+        let changed = |value: Option<&[u8]>| change(value.map_or(0, leading_integer)).to_string().into_bytes();
         match self.collection {
             Collection::Tx => {
                 let value = changed(t.tx.get(key));

@@ -2,16 +2,15 @@
 name = "modsecurity-codec"
 version.workspace = true
 edition.workspace = true
-description = "Byte helpers shared by the engine, its body processors, operators and transformations: hexadecimal, URL (percent) and base64 coding, C's byte classes and number parsing, substring search"
+description = "Reading and writing byte strings that need not be text: hexadecimal, URL and base64 coding, JSON writing, searching, splitting, and escaping for logs"
 license.workspace = true
 publish = false
 
 [dependencies]
-# Base64 encoding (standard alphabet, `=` padding: what mbedtls_base64_encode
-# gives). Decoding is hand-written: mbedtls's acceptance rules differ.
+# Base64 encoding. Decoding is hand-written: see `src/base64.rs`.
 base64 = "0.23"
 # The search for the next escape or mark, and substring search
-# (`chars::find`, in place of a naive byte by byte comparison that is
+# (`search::find`, in place of a naive byte by byte comparison that is
 # quadratic on adversarial input: @contains, @within, @strmatch, the
 # multipart parser).
 memchr = "2"
@@ -21,5 +20,5 @@ memchr = "2"
 serde_json = "1"
 # Seeded generated inputs for the tests (as in the other crates).
 rand = "0.9"
-# C's strtol and strerror, which `cnum` and `errno` are compared with.
+# C's strtol and strerror, which `integer` and `io_error` are compared with.
 modsecurity-native = { path = "../modsecurity-native", default-features = false, features = ["testing"] }

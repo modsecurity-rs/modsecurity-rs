@@ -228,6 +228,18 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-26: `modsecurity-codec`: `chars` is four modules: `ascii`
+  (`is_space`, `is_octal_digit`), `search` (`find`, `find_from`, and
+  `first_of` from `find`), `split` (`split_terminator` was `getline_split`,
+  `split_at_first` was `ssplit_pair` and lends, `up_to_nul` was `c_str`;
+  `split` is gone) and `log_text` (`printable` and `printable_in_quotes`
+  were `to_hex_if_needed`, `printable_truncated` was `to_hex_limited`,
+  `truncated` was `limit_to`, both with the length last). `cnum` is
+  `integer` (`leading_integer` was `atoll`, `leading_integer_in` was
+  `strtoll`), `errno` is `io_error`, without `strerror`. `hex` has
+  `decode_pair`, `lower_pair` and `upper_pair`; `base64::decode` is
+  `decode_strict`; `JsonWriter` has `open_object`, `open_array`,
+  `string_member`, `integer_member`, `into_json`.
 - 2026-12-26: `modsecurity-collections`: `Collection` is `Storage`, and its
   `set_expiry` (as `Record`'s) takes a `Duration`. `Record::walk` gives the
   names of the values, not their keys in the storage. `use_data_dir` is

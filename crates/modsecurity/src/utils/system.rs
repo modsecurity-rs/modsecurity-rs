@@ -5,7 +5,7 @@ use jiff::fmt::strtime;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-pub use modsecurity_codec::errno::io_reason;
+pub use modsecurity_codec::io_error::io_reason;
 
 use crate::utils::os;
 use modsecurity_operators::ResourceLookup;

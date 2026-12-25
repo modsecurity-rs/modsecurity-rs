@@ -17,7 +17,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
-use modsecurity_codec::errno::io_reason;
+use modsecurity_codec::io_error::io_reason;
 
 use system::{FileLock, is_file_at};
 

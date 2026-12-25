@@ -54,11 +54,11 @@ fn code_point(high: u8, low: u8, map: Option<&UnicodeMap>) -> Decoded {
 fn escape(s: &[u8], map: Option<&UnicodeMap>) -> Option<(Decoded, usize)> {
     match s {
         [b'%', b'u' | b'U', digits @ ..] => {
-            let high = hex::pair(digits)?;
-            let low = hex::pair(digits.get(2..)?)?;
+            let high = hex::decode_pair(digits)?;
+            let low = hex::decode_pair(digits.get(2..)?)?;
             Some((code_point(high, low, map), 6))
         }
-        [b'%', digits @ ..] => hex::pair(digits).map(|byte| (Decoded::Byte(byte), 3)),
+        [b'%', digits @ ..] => hex::decode_pair(digits).map(|byte| (Decoded::Byte(byte), 3)),
         [b'+', ..] => Some((Decoded::Byte(b' '), 1)),
         _ => None,
     }

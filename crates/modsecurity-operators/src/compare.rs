@@ -3,7 +3,7 @@
 //! with none).
 
 use crate::{Context, Operator, Param};
-use modsecurity_codec::cnum::atoll;
+use modsecurity_codec::integer::leading_integer;
 
 /// Which comparison.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +57,7 @@ impl Operator for Compare {
     }
 
     fn evaluate(&self, cx: &mut dyn Context, input: &[u8]) -> bool {
-        self.comparison.holds(atoll(input), atoll(&cx.param(&self.param)))
+        self.comparison.holds(leading_integer(input), leading_integer(&cx.param(&self.param)))
     }
 }
 

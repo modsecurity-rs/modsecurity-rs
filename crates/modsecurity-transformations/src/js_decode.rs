@@ -1,6 +1,6 @@
 //! The `t:jsDecode` transformation: decodes JavaScript escape sequences.
 
-use modsecurity_codec::chars::isodigit;
+use modsecurity_codec::ascii::is_octal_digit;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
 
@@ -17,7 +17,7 @@ fn escape(s: &[u8]) -> Option<(u8, usize)> {
         return None;
     };
     // The byte of the two hex digits at `at` in `rest`.
-    let hex = |at: usize| rest.get(at..).and_then(hex::pair);
+    let hex = |at: usize| rest.get(at..).and_then(hex::decode_pair);
     if *escape == b'u'
         && let Some(high) = hex(0)
         && let Some(low) = hex(2)
@@ -29,11 +29,11 @@ fn escape(s: &[u8]) -> Option<(u8, usize)> {
     {
         return Some((byte, 4));
     }
-    if isodigit(*escape) {
+    if is_octal_digit(*escape) {
         // \OOO: up to three digits, three only when their value fits a
         // byte (up to `\377`).
         let max = if *escape <= b'3' { 3 } else { 2 };
-        let len = 1 + rest.iter().take(max - 1).take_while(|&&c| isodigit(c)).count();
+        let len = 1 + rest.iter().take(max - 1).take_while(|&&c| is_octal_digit(c)).count();
         let value = s[1..=len].iter().fold(0u32, |acc, &c| acc * 8 + u32::from(c - b'0'));
         return Some((value as u8, 1 + len));
     }

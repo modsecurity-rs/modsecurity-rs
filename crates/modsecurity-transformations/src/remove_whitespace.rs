@@ -2,7 +2,7 @@
 //! bytes of a non-breaking space, in ISO 8859-1 (0xa0) and in UTF-8 (0xc2
 //! 0xa0).
 
-use modsecurity_codec::chars::is_space;
+use modsecurity_codec::ascii::is_space;
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {

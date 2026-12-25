@@ -232,19 +232,19 @@ pub trait Operator: Send + Sync + std::fmt::Debug {
 /// and a parameter with its macros expanded (`param_from_request`). A
 /// parameter the rule wrote is as written.
 ///
-/// [`escape_quotes`]: modsecurity_codec::chars::escape_quotes
+/// [`escape_quotes`]: modsecurity_codec::log_text::escape_quotes
 pub fn match_message(name: &str, param: &[u8], param_from_request: bool, key: &[u8], value: &[u8]) -> Vec<u8> {
-    use modsecurity_codec::chars::{escape_quotes, limit_to, to_hex_if_needed, to_hex_limited};
-    let shown = limit_to(200, param);
+    use modsecurity_codec::log_text::{escape_quotes, printable, printable_truncated, truncated};
+    let shown = truncated(param, 200);
     let mut ret = Vec::new();
     ret.extend_from_slice(b"Matched \"Operator `");
     ret.extend_from_slice(name.as_bytes());
     ret.extend_from_slice(b"' with parameter `");
     ret.extend_from_slice(if param_from_request { escape_quotes(&shown) } else { Cow::Borrowed(&shown[..]) }.as_ref());
     ret.extend_from_slice(b"' against variable `");
-    ret.extend_from_slice(&escape_quotes(to_hex_if_needed(key, false).as_bytes()));
+    ret.extend_from_slice(&escape_quotes(printable(key).as_bytes()));
     ret.extend_from_slice(b"' (Value: `");
-    ret.extend_from_slice(&escape_quotes(to_hex_limited(100, value, false).as_bytes()));
+    ret.extend_from_slice(&escape_quotes(printable_truncated(value, 100).as_bytes()));
     ret.extend_from_slice(b"' )");
     ret
 }

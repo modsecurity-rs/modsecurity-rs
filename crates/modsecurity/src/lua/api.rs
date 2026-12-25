@@ -9,7 +9,7 @@ use super::engine::ScriptTransaction;
 use super::lauxlib::{check_lstring, check_number, check_string, lossy, lua_type};
 use super::lookup;
 use crate::actions::transformation::Transformation;
-use modsecurity_codec::chars::to_hex_if_needed;
+use modsecurity_codec::log_text::printable;
 
 /// `m.log(level, text)`: writes `text` to the debug log at `level`.
 pub(super) fn log(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: MultiValue) -> mlua::Result<()> {
@@ -26,7 +26,7 @@ pub(super) fn getvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     let varname = check_string(lua, args.front(), 1)?;
 
     let Some(mut var) = lookup::first_value(&t.borrow(), &lossy(&varname)) else {
-        crate::ms_dbg!(t, 2, "Lua: m.getvar(): unknown variable: {}.", to_hex_if_needed(&varname, false));
+        crate::ms_dbg!(t, 2, "Lua: m.getvar(): unknown variable: {}.", printable(&varname));
         return Ok(MultiValue::from_iter([Value::Nil]));
     };
     for transformation in transformations(lua, t, "m.getvar", args.get(1))? {
@@ -49,7 +49,7 @@ pub(super) fn getvars(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Mult
     let varname = check_string(lua, args.front(), 1)?;
 
     let Some(l) = lookup::values(&t.borrow(), &lossy(&varname)) else {
-        crate::ms_dbg!(t, 2, "Lua: m.getvars(): unknown variable: {}.", to_hex_if_needed(&varname, false));
+        crate::ms_dbg!(t, 2, "Lua: m.getvars(): unknown variable: {}.", printable(&varname));
         return lua.create_table();
     };
 
@@ -87,12 +87,7 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     };
     // Not stored under the name that ends at the NUL byte.
     if var_name.contains(&0) {
-        crate::ms_dbg!(
-            t,
-            8,
-            "m.setvar: The variable name contains a NUL byte: {}.",
-            to_hex_if_needed(&var_name, false)
-        );
+        crate::ms_dbg!(t, 8, "m.setvar: The variable name contains a NUL byte: {}.", printable(&var_name));
         return Ok(());
     }
 
@@ -106,7 +101,7 @@ pub(super) fn setvar(lua: &mlua::Lua, t: &ScriptTransaction<'_, '_>, args: Multi
     let mut t = t.borrow_mut();
     match std::str::from_utf8(collection).ok().and_then(Collection::from_name) {
         Some(collection) => set_var::store(collection, &mut t, variable_name, &var_value),
-        None => crate::ms_dbg!(&*t, 8, "m.setvar: Unknown collection: {}.", to_hex_if_needed(collection, false)),
+        None => crate::ms_dbg!(&*t, 8, "m.setvar: Unknown collection: {}.", printable(collection)),
     }
     Ok(())
 }
@@ -156,13 +151,7 @@ fn transformations(
             Some(none) if none.is_none() => list.clear(),
             Some(transformation) => list.push(transformation),
             None => {
-                crate::ms_dbg!(
-                    t,
-                    2,
-                    "Lua: {}(): unknown transformation: {}.",
-                    function,
-                    to_hex_if_needed(&name, false)
-                );
+                crate::ms_dbg!(t, 2, "Lua: {}(): unknown transformation: {}.", function, printable(&name));
             }
         }
     }

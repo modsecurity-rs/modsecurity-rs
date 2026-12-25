@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use modsecurity_body::multipart::{self, Entries, Flag, Settings, Uploads};
-use modsecurity_codec::chars::to_hex_if_needed;
+use modsecurity_codec::log_text::printable_in_quotes;
 use modsecurity_log::DebugSink;
 
 /// The Content-Type of the bodies: the boundary is `XyZ`.
@@ -105,7 +105,7 @@ impl Drop for Recorder {
 }
 
 fn show(bytes: &[u8]) -> String {
-    to_hex_if_needed(bytes, true)
+    printable_in_quotes(bytes)
 }
 
 impl DebugSink for Recorder {

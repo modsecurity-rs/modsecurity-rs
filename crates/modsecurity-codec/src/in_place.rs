@@ -1,7 +1,7 @@
 //! The loop of the decoders whose escapes are never shorter than what
 //! they decode to.
 
-use crate::find::first_of;
+use crate::search::first_of;
 
 /// What an escape decodes to.
 pub trait Decoded {
@@ -80,7 +80,7 @@ mod tests {
     /// `%XX` decodes, `\` and the byte after it are dropped, `+` is kept.
     fn escape(s: &[u8]) -> Option<(Option<u8>, usize)> {
         match s {
-            [b'%', digits @ ..] => crate::hex::pair(digits).map(|byte| (Some(byte), 3)),
+            [b'%', digits @ ..] => crate::hex::decode_pair(digits).map(|byte| (Some(byte), 3)),
             [b'\\', _, ..] => Some((None, 2)),
             _ => None,
         }

@@ -6,97 +6,103 @@
 /// are open.
 #[derive(Debug, Default)]
 pub struct JsonWriter {
-    buf: Vec<u8>,
-    /// Per open container: (is_map, number of items written).
-    stack: Vec<(bool, usize)>,
+    json: Vec<u8>,
+    /// The containers that are open, the innermost last.
+    open: Vec<Container>,
+}
+
+#[derive(Debug)]
+struct Container {
+    is_object: bool,
+    /// The strings and values written in it. In an object keys and values
+    /// alternate, and both count.
+    written: usize,
 }
 
 impl JsonWriter {
-    fn before_value(&mut self) {
-        if let Some((is_map, n)) = self.stack.last_mut() {
-            if *is_map {
-                // keys and values alternate: n counts both
-                if *n % 2 == 0 {
-                    if *n > 0 {
-                        self.buf.push(b',');
-                    }
-                } else {
-                    self.buf.push(b':');
-                }
-            } else if *n > 0 {
-                self.buf.push(b',');
-            }
-            *n += 1;
+    /// Writes what separates the next key or value from the one before.
+    fn separate(&mut self) {
+        let Some(container) = self.open.last_mut() else { return };
+        if container.is_object && container.written % 2 == 1 {
+            self.json.push(b':');
+        } else if container.written > 0 {
+            self.json.push(b',');
         }
+        container.written += 1;
     }
 
-    /// Writes a string (or a map key), escaped.
+    fn open(&mut self, bracket: u8, is_object: bool) {
+        self.separate();
+        self.json.push(bracket);
+        self.open.push(Container { is_object, written: 0 });
+    }
+
+    fn close(&mut self, bracket: u8) {
+        self.open.pop();
+        self.json.push(bracket);
+    }
+
+    /// Writes a string, or the key of a member.
     pub fn string(&mut self, s: &[u8]) {
-        self.before_value();
-        self.buf.push(b'"');
-        escape_into(&mut self.buf, s);
-        self.buf.push(b'"');
+        self.separate();
+        self.json.push(b'"');
+        escape_into(&mut self.json, s);
+        self.json.push(b'"');
     }
 
     /// Writes an integer.
     pub fn integer(&mut self, v: i64) {
-        self.before_value();
-        self.buf.extend_from_slice(v.to_string().as_bytes());
+        self.separate();
+        self.json.extend_from_slice(v.to_string().as_bytes());
     }
 
     /// Writes `true` or `false`.
     pub fn bool(&mut self, v: bool) {
-        self.before_value();
-        self.buf.extend_from_slice(if v { b"true" } else { b"false" });
+        self.separate();
+        self.json.extend_from_slice(if v { b"true" } else { b"false" });
     }
 
     /// Writes a value that is JSON already.
     pub fn raw(&mut self, json: &[u8]) {
-        self.before_value();
-        self.buf.extend_from_slice(json);
+        self.separate();
+        self.json.extend_from_slice(json);
     }
 
     /// Opens an object.
-    pub fn map_open(&mut self) {
-        self.before_value();
-        self.buf.push(b'{');
-        self.stack.push((true, 0));
+    pub fn open_object(&mut self) {
+        self.open(b'{', true);
     }
 
     /// Closes the innermost object.
-    pub fn map_close(&mut self) {
-        self.stack.pop();
-        self.buf.push(b'}');
+    pub fn close_object(&mut self) {
+        self.close(b'}');
     }
 
     /// Opens an array.
-    pub fn array_open(&mut self) {
-        self.before_value();
-        self.buf.push(b'[');
-        self.stack.push((false, 0));
+    pub fn open_array(&mut self) {
+        self.open(b'[', false);
     }
 
     /// Closes the innermost array.
-    pub fn array_close(&mut self) {
-        self.stack.pop();
-        self.buf.push(b']');
+    pub fn close_array(&mut self) {
+        self.close(b']');
     }
 
-    /// Writes the object member `key`: `value` (a string).
-    pub fn add(&mut self, key: &str, value: &[u8]) {
+    /// Writes the member `key` of an object, a string.
+    pub fn string_member(&mut self, key: &str, value: &[u8]) {
         self.string(key.as_bytes());
         self.string(value);
     }
 
-    /// Writes the object member `key`: `value` (an integer).
-    pub fn add_num(&mut self, key: &str, value: i64) {
+    /// Writes the member `key` of an object, an integer.
+    pub fn integer_member(&mut self, key: &str, value: i64) {
         self.string(key.as_bytes());
         self.integer(value);
     }
 
     /// The JSON.
-    pub fn into_buf(self) -> Vec<u8> {
-        self.buf
+    pub fn into_json(self) -> Vec<u8> {
+        self.json
     }
 }
 
@@ -115,14 +121,14 @@ fn escape_into(out: &mut Vec<u8>, s: &[u8]) {
                 b'\t' => out.extend_from_slice(b"\\t"),
                 c if c < 0x20 => {
                     out.extend_from_slice(b"\\u00");
-                    out.extend_from_slice(&crate::hex::upper(c));
+                    out.extend_from_slice(&crate::hex::upper_pair(c));
                 }
                 c => out.push(c),
             }
         }
         for &c in chunk.invalid() {
             out.extend_from_slice(b"\\\\x");
-            out.extend_from_slice(&crate::hex::lower(c));
+            out.extend_from_slice(&crate::hex::lower_pair(c));
         }
     }
 }
@@ -137,7 +143,7 @@ mod tests {
     fn writes_utf8() {
         let mut g = JsonWriter::default();
         g.string("caf\u{e9} \u{5e9} \u{1f600}".as_bytes());
-        assert_eq!(g.into_buf(), "\"caf\u{e9} \u{5e9} \u{1f600}\"".as_bytes());
+        assert_eq!(g.into_json(), "\"caf\u{e9} \u{5e9} \u{1f600}\"".as_bytes());
         // A byte alone, a character cut short, an overlong form, a surrogate.
         for (bytes, written) in [
             (&b"a\xffb"[..], r#""a\\xffb""#),
@@ -149,7 +155,7 @@ mod tests {
         ] {
             let mut g = JsonWriter::default();
             g.string(bytes);
-            let json = g.into_buf();
+            let json = g.into_json();
             assert_eq!(std::str::from_utf8(&json), Ok(written));
             assert!(serde_json::from_slice::<String>(&json).is_ok());
         }
@@ -158,15 +164,15 @@ mod tests {
     #[test]
     fn writes_compact_json() {
         let mut g = JsonWriter::default();
-        g.map_open();
-        g.add("a", b"x\"y\n");
-        g.add_num("n", 5);
+        g.open_object();
+        g.string_member("a", b"x\"y\n");
+        g.integer_member("n", 5);
         g.string(b"arr");
-        g.array_open();
+        g.open_array();
         g.string(b"1");
         g.bool(true);
-        g.array_close();
-        g.map_close();
-        assert_eq!(g.into_buf(), br#"{"a":"x\"y\n","n":5,"arr":["1",true]}"#);
+        g.close_array();
+        g.close_object();
+        assert_eq!(g.into_json(), br#"{"a":"x\"y\n","n":5,"arr":["1",true]}"#);
     }
 }

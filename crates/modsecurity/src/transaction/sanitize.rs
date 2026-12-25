@@ -21,8 +21,8 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use modsecurity_codec::chars::find_from;
 use modsecurity_codec::hex;
+use modsecurity_codec::search::find_from;
 
 use super::request::cookies;
 use super::{Given, Transaction};
@@ -412,7 +412,7 @@ fn push_form_encoded(form: &mut Vec<u8>, text: &[u8]) {
             c if c.is_ascii_alphanumeric() || b"*-._".contains(&c) => form.push(c),
             c => {
                 form.push(b'%');
-                form.extend_from_slice(&hex::upper(c));
+                form.extend_from_slice(&hex::upper_pair(c));
             }
         }
     }

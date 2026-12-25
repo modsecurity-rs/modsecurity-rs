@@ -1,7 +1,7 @@
 //! The `t:compressWhitespace` transformation: replaces each run of
 //! whitespace with a single space.
 
-use modsecurity_codec::chars::is_space;
+use modsecurity_codec::ascii::is_space;
 
 /// Transforms `value` in place.
 pub fn transform(value: &mut Vec<u8>) {

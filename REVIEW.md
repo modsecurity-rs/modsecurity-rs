@@ -127,7 +127,6 @@ Each changes what is refused, what a rule sees, a load or the C API.
 - **K2 1.3** A broken multipart body gives no parts, not the ones read so far.
 - **TX-9** The serial audit log and the index have the umask's mode, not `SecAuditLogFileMode` (`crates/modsecurity/src/audit_log/writer.rs`, `Writer::open`).
 - **VAR-1 (rest)** `&ARGS|!ARGS:x` counts the excluded value too (`Target::evaluate`, `crates/modsecurity/src/variables/variable.rs`).
-- **TFN-1** A final `9` empties the output of `t:base64DecodeExt` (`crates/modsecurity-codec/src/base64.rs:130-133`).
 - **TFN-2** `t:utf8toUnicode` drops every NUL byte but a last one (`crates/modsecurity-transformations/src/utf8_to_unicode.rs:57-61`).
 - **ACT-6** A Lua script that fails at request time is "no match", in the debug log only (`crates/modsecurity/src/lua/engine.rs`).
 - **COL-4** `MDB_DUPSORT`, kept for a file shared with C++: a 511-byte record limit and a read-delete-put per write.

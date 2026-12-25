@@ -1,6 +1,6 @@
 //! The boundary, from the Content-Type header of the request.
 
-use modsecurity_codec::chars::is_space;
+use modsecurity_codec::ascii::is_space;
 use modsecurity_log::ms_dbg;
 
 use super::{Context, Parser, find};

@@ -1,18 +1,14 @@
-//! Base64 encoding and decoding, strict (mbedtls) and lenient.
+//! Base64: encoding, and strict and lenient decoding.
 //!
-//! Encoding is standard base64 with `=` padding: the `base64` crate gives
-//! what `mbedtls_base64_encode` gives. The strict decoder follows
-//! `mbedtls_base64_decode`, which the original ModSecurity calls: its
-//! exact semantics (which whitespace is tolerated, how padding is
-//! validated, ...) are observable through `t:base64Decode`, the tests of
-//! the original ModSecurity depend on them, and the `base64` crate decides
-//! otherwise, so it is written out here (`mbedtls_decode`, after mbedtls
-//! `base64.c`). The lenient decoder ([`decode_lenient`]) skips what
-//! is not a digit.
+//! The strict decoder accepts what `mbedtls_base64_decode` accepts, which
+//! the tests of the original ModSecurity depend on: the `base64` crate
+//! decides otherwise (which white space is allowed, how the padding is
+//! checked), so it is written out here. The lenient one skips what is not a
+//! digit.
 
-/// `mbedtls_ct_base64_dec_value`: the value of a base64 digit.
+/// The value of a digit of the standard alphabet.
 #[inline]
-fn mbedtls_dec_value(c: u8) -> Option<u8> {
+fn standard_digit(c: u8) -> Option<u8> {
     match c {
         b'A'..=b'Z' => Some(c - b'A'),
         b'a'..=b'z' => Some(c - b'a' + 26),
@@ -38,19 +34,18 @@ impl Alphabet {
         match c {
             b'-' if self == Alphabet::WithUrlSafe => Some(62),
             b'_' if self == Alphabet::WithUrlSafe => Some(63),
-            _ => mbedtls_dec_value(c),
+            _ => standard_digit(c),
         }
     }
 }
 
-/// Strict decoding, as `mbedtls_base64_decode` does it: `None` on
-/// `MBEDTLS_ERR_BASE64_INVALID_CHARACTER`.
+/// Strict decoding: `None` for what is not base64.
 ///
 /// What it accepts, line by line (lines end with `\n` or `\r\n`):
 /// digits, then at most two `=` in all, which only line breaks and
 /// spaces may follow; spaces only at the end of a line. The digits and
 /// the `=` together are a multiple of 4.
-pub fn decode(src: &[u8]) -> Option<Vec<u8>> {
+pub fn decode_strict(src: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(src.len() / 4 * 3);
     // The last digits read, 6 bits each; a full group of 4 is written out.
     let mut group: u32 = 0;
@@ -74,7 +69,7 @@ pub fn decode(src: &[u8]) -> Option<Vec<u8>> {
             if padding > 0 {
                 return None;
             }
-            group = group << 6 | u32::from(mbedtls_dec_value(c)?);
+            group = group << 6 | u32::from(standard_digit(c)?);
             digits += 1;
             if digits.is_multiple_of(4) {
                 out.extend_from_slice(&group.to_be_bytes()[1..]);
@@ -94,8 +89,8 @@ pub fn decode(src: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Standard base64 with `=` padding, as `mbedtls_base64_encode`
-/// gives it (the `base64` crate), into `out`, which is cleared first.
+/// Encodes `data` with the standard alphabet and `=` padding into `out`,
+/// which is cleared first.
 pub fn encode_into(data: &[u8], out: &mut Vec<u8>) {
     use base64::Engine;
     let engine = &base64::engine::general_purpose::STANDARD;
@@ -105,8 +100,7 @@ pub fn encode_into(data: &[u8], out: &mut Vec<u8>) {
     out.truncate(written);
 }
 
-/// Lenient decoding (`t:base64Decode` and `t:base64DecodeExt`) into
-/// `out`, which is cleared first: the digits of `data` are decoded as one
+/// Lenient decoding into `out`, which is cleared first: the digits of `data` are decoded as one
 /// stream, and every other byte is skipped wherever it is, `=` too. Two
 /// digits left at the end give one byte, three give two, and one gives
 /// nothing.
@@ -157,24 +151,24 @@ mod tests {
 
     #[test]
     fn strict_decode() {
-        assert_eq!(decode(b"Zm9vYmFy").unwrap(), b"foobar");
-        assert_eq!(decode(b"Zm9vYg==").unwrap(), b"foob");
-        assert_eq!(decode(b"Zm9vYmE=").unwrap(), b"fooba");
+        assert_eq!(decode_strict(b"Zm9vYmFy").unwrap(), b"foobar");
+        assert_eq!(decode_strict(b"Zm9vYg==").unwrap(), b"foob");
+        assert_eq!(decode_strict(b"Zm9vYmE=").unwrap(), b"fooba");
         // line breaks and trailing spaces are accepted
-        assert_eq!(decode(b"Zm9v\r\nYmFy  ").unwrap(), b"foobar");
-        assert_eq!(decode(b"Zm9v  \nYmFy").unwrap(), b"foobar");
+        assert_eq!(decode_strict(b"Zm9v\r\nYmFy  ").unwrap(), b"foobar");
+        assert_eq!(decode_strict(b"Zm9v  \nYmFy").unwrap(), b"foobar");
         // only spaces: empty output
-        assert_eq!(decode(b"   ").unwrap(), b"");
+        assert_eq!(decode_strict(b"   ").unwrap(), b"");
         // a NUL byte is not a digit (a caller that reads a C string cuts
         // the value there first)
-        assert!(decode(b"Zm9v\0garbage").is_none());
+        assert!(decode_strict(b"Zm9v\0garbage").is_none());
         // invalid inputs
-        assert!(decode(b"Zm9").is_none());
-        assert!(decode(b"Zm 9v").is_none());
-        assert!(decode(b"Zm9vY===").is_none());
-        assert!(decode(b"Zm=v").is_none());
-        assert!(decode(b"Zm9v\r").is_none());
-        assert!(decode(b"Zm9-").is_none());
+        assert!(decode_strict(b"Zm9").is_none());
+        assert!(decode_strict(b"Zm 9v").is_none());
+        assert!(decode_strict(b"Zm9vY===").is_none());
+        assert!(decode_strict(b"Zm=v").is_none());
+        assert!(decode_strict(b"Zm9v\r").is_none());
+        assert!(decode_strict(b"Zm9-").is_none());
     }
 
     #[test]

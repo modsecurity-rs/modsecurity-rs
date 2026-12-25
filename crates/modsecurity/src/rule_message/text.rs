@@ -6,7 +6,7 @@
 
 use super::{REFERENCE_SHOWN, RuleMessage, Shown};
 use crate::transaction::Transaction;
-use modsecurity_codec::chars::{escape_quotes, limit_to, to_hex_if_needed};
+use modsecurity_codec::log_text::{escape_quotes, printable, printable_in_quotes, truncated};
 
 impl RuleMessage<'_> {
     /// The log line of the message. `code` is the status code of a
@@ -34,7 +34,7 @@ impl RuleMessage<'_> {
     /// without a status code, and the error log tail (the server address,
     /// the URI and the unique id).
     pub fn error_log(&self, t: &Transaction<'_>) -> String {
-        let tail = to_hex_if_needed(&Self::error_log_tail(t), false);
+        let tail = printable(&Self::error_log_tail(t));
         format!("{}{} {tail}", client(t), self.log(t, None))
     }
 
@@ -51,7 +51,7 @@ impl RuleMessage<'_> {
         let shown = self.shown(t, t.rules.properties.audit_log.masks_message_data(), REFERENCE_SHOWN);
         after.extend_from_slice(&shown.matched);
         after.extend_from_slice(&self.details(t, &shown));
-        (before.to_string(), to_hex_if_needed(&after, false))
+        (before.to_string(), printable(&after))
     }
 
     /// The details of the log line: ` [file "..."] [line "..."] ...`.
@@ -62,19 +62,19 @@ impl RuleMessage<'_> {
         push(format!(" [file \"{}\"]", r.file_name).as_bytes());
         push(format!(" [line \"{}\"]", r.line_number).as_bytes());
         push(format!(" [id \"{}\"]", r.logged_id()).as_bytes());
-        push(format!(" [rev \"{}\"]", to_hex_if_needed(r.metadata.rev.as_bytes(), true)).as_bytes());
+        push(format!(" [rev \"{}\"]", printable_in_quotes(r.metadata.rev.as_bytes())).as_bytes());
         push(b" [msg \"");
         // All of it: the values of its macros come from the request.
         push(&escape_quotes(&shown.message));
         push(b"\"]");
-        push(format!(" [data \"{}\"]", to_hex_if_needed(&shown.data, true)).as_bytes());
+        push(format!(" [data \"{}\"]", printable_in_quotes(&shown.data)).as_bytes());
         // 0 without a severity.
         push(format!(" [severity \"{}\"]", self.severity.unwrap_or(0)).as_bytes());
-        push(format!(" [ver \"{}\"]", to_hex_if_needed(r.metadata.ver.as_bytes(), true)).as_bytes());
+        push(format!(" [ver \"{}\"]", printable_in_quotes(r.metadata.ver.as_bytes())).as_bytes());
         push(format!(" [maturity \"{}\"]", r.metadata.maturity).as_bytes());
         push(format!(" [accuracy \"{}\"]", r.metadata.accuracy).as_bytes());
         for a in &self.tags {
-            push(format!(" [tag \"{}\"]", to_hex_if_needed(&t.logged_text(a), true)).as_bytes());
+            push(format!(" [tag \"{}\"]", printable_in_quotes(&t.logged_text(a))).as_bytes());
         }
         // The host name, the uri and the id can come from the request:
         // their quotes would close the field.
@@ -82,7 +82,7 @@ impl RuleMessage<'_> {
         push(&escape_quotes(t.http.request_host_name.as_bytes()));
         push(b"\"]");
         push(b" [uri \"");
-        push(&escape_quotes(&limit_to(200, t.vars.request_filename.value())));
+        push(&escape_quotes(&truncated(t.vars.request_filename.value(), 200)));
         push(b"\"]");
         push(b" [unique_id \"");
         push(&escape_quotes(t.id.as_bytes()));
@@ -99,7 +99,7 @@ impl RuleMessage<'_> {
         msg.extend_from_slice(b"[hostname \"");
         msg.extend_from_slice(&escape_quotes(t.http.server_ip_address.as_bytes()));
         msg.extend_from_slice(b"\"] [uri \"");
-        msg.extend_from_slice(&escape_quotes(&limit_to(200, t.vars.request_filename.value())));
+        msg.extend_from_slice(&escape_quotes(&truncated(t.vars.request_filename.value(), 200)));
         msg.extend_from_slice(b"\"] [unique_id \"");
         msg.extend_from_slice(&escape_quotes(t.id.as_bytes()));
         msg.extend_from_slice(b"\"]");
@@ -109,5 +109,5 @@ impl RuleMessage<'_> {
 
 /// How a line that names the client starts.
 fn client(t: &Transaction<'_>) -> String {
-    to_hex_if_needed(format!("[client {}] ", t.http.client_ip_address).as_bytes(), false)
+    printable(format!("[client {}] ", t.http.client_ip_address).as_bytes())
 }

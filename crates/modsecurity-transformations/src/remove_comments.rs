@@ -1,7 +1,7 @@
 //! The `t:removeComments` transformation: removes `/* */` and `<!-- -->`
 //! comments, and the `--` and `#` comments, which end at the line feed.
 
-use modsecurity_codec::find::first_of;
+use modsecurity_codec::search::first_of;
 
 /// Transforms `value` in place: the text outside comments is moved down
 /// in blocks, from one mark to the next.

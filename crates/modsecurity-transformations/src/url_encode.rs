@@ -19,7 +19,7 @@ pub fn transform(value: &mut Vec<u8>, scratch: &mut Vec<u8>) {
             ret.push(c);
         } else {
             ret.push(b'%');
-            ret.extend_from_slice(&hex::lower(c));
+            ret.extend_from_slice(&hex::lower_pair(c));
         }
     }
 

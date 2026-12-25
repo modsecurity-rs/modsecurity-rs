@@ -234,16 +234,16 @@ pub(crate) fn sealed_entry(
     let letters = parts.letters();
     let sealed = seal(key, cipher, entry, &entry_aad(unique_id, &letters))?;
     let mut g = JsonWriter::default();
-    g.map_open();
-    g.add_num("version", VERSION);
-    g.add("key", key.id.as_bytes());
-    g.add("kem", key.curve().as_bytes());
-    g.add("cipher", cipher.name().as_bytes());
-    g.add("parts", letters.as_bytes());
-    g.add("enc", BASE64.encode(&sealed.enc).as_bytes());
-    g.add("data", BASE64.encode(&sealed.ciphertext).as_bytes());
-    g.map_close();
-    Ok(g.into_buf())
+    g.open_object();
+    g.integer_member("version", VERSION);
+    g.string_member("key", key.id.as_bytes());
+    g.string_member("kem", key.curve().as_bytes());
+    g.string_member("cipher", cipher.name().as_bytes());
+    g.string_member("parts", letters.as_bytes());
+    g.string_member("enc", BASE64.encode(&sealed.enc).as_bytes());
+    g.string_member("data", BASE64.encode(&sealed.ciphertext).as_bytes());
+    g.close_object();
+    Ok(g.into_json())
 }
 
 /// The entry sealed in the JSON audit log entry `line` (a line of a serial

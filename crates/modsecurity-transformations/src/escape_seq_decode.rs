@@ -1,7 +1,7 @@
 //! The `t:escapeSeqDecode` transformation: decodes ANSI C escape
 //! sequences (`\n`, `\x41`, `\101`, ...).
 
-use modsecurity_codec::chars::isodigit;
+use modsecurity_codec::ascii::is_octal_digit;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
 
@@ -31,10 +31,10 @@ fn decode_escape(seq: &[u8]) -> Option<(u8, usize)> {
     let byte = match first {
         c @ (b'\\' | b'?' | b'\'' | b'"') => c,
         // \xHH
-        b'x' | b'X' => return hex::pair(&seq[1..]).map(|byte| (byte, 3)),
+        b'x' | b'X' => return hex::decode_pair(&seq[1..]).map(|byte| (byte, 3)),
         // \O, \OO or \OOO; a value above 0xff keeps its low byte.
-        c if isodigit(c) => {
-            let digits = seq.iter().take(3).take_while(|&&c| isodigit(c)).count();
+        c if is_octal_digit(c) => {
+            let digits = seq.iter().take(3).take_while(|&&c| is_octal_digit(c)).count();
             let value = seq[..digits].iter().fold(0u32, |acc, &c| acc * 8 + u32::from(c - b'0'));
             return Some((value as u8, digits));
         }

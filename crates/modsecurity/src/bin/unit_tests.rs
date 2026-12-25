@@ -18,7 +18,7 @@ use modsecurity::internal::{
 };
 use modsecurity::{ModSecurity, RulesBuilder, Transaction};
 use modsecurity_body::json::value::JsonValue;
-use modsecurity_codec::chars::to_hex_if_needed;
+use modsecurity_codec::log_text::printable;
 
 const DEFAULT_TEST_PATH: &str = "test-cases/secrules-language-tests/operators";
 
@@ -181,7 +181,7 @@ fn main() {
                         filename,
                         t.name,
                         t.param,
-                        to_hex_if_needed(&t.input, false)
+                        printable(&t.input)
                     ));
                     if matches != t.matches {
                         let (expected, returned) = (u8::from(t.matches), u8::from(matches));
@@ -190,8 +190,8 @@ fn main() {
                     if output != t.output {
                         report.push_str(&format!(
                             "Expecting: \"{}\" - returned: \"{}\"\n",
-                            to_hex_if_needed(&t.output, false),
-                            to_hex_if_needed(&output, false)
+                            printable(&t.output),
+                            printable(&output)
                         ));
                     }
                     report.push('\n');

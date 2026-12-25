@@ -8,7 +8,7 @@ use super::api::{getvar, getvars, log, setvar};
 use super::lauxlib::{lossy, lua_tolstring, mlua_error_text};
 use crate::transaction::Transaction;
 use crate::utils::system::io_reason;
-use modsecurity_codec::chars::to_hex_if_needed;
+use modsecurity_codec::log_text::printable;
 
 // The `m.*` callbacks share the transaction (the `&mut` the engine
 // passed in) through a `RefCell`. Borrow it only for the engine's reads
@@ -172,7 +172,7 @@ impl Lua {
             // length: a string that starts with a NUL byte is not empty.
             let lua_ret = lua_tolstring(lua, res.next().unwrap_or(Value::Nil)).unwrap_or_default();
 
-            crate::ms_dbg!(t, 9, "Returning from lua script: {}", to_hex_if_needed(&lua_ret, false));
+            crate::ms_dbg!(t, 9, "Returning from lua script: {}", printable(&lua_ret));
 
             Ok(!lua_ret.is_empty())
         })

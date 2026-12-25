@@ -9,14 +9,14 @@ fn push_code_point(data: &mut Vec<u8>, d: u32) {
     let [_, high, middle, low] = d.to_be_bytes();
     data.extend_from_slice(b"%u");
     if high != 0 {
-        let [first, second] = hex::lower(high);
+        let [first, second] = hex::lower_pair(high);
         if first != b'0' {
             data.push(first);
         }
         data.push(second);
     }
-    data.extend_from_slice(&hex::lower(middle));
-    data.extend_from_slice(&hex::lower(low));
+    data.extend_from_slice(&hex::lower_pair(middle));
+    data.extend_from_slice(&hex::lower_pair(low));
 }
 
 /// The code point of the `len` byte UTF-8 sequence (2 to 4 bytes, by its

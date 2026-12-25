@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use modsecurity_codec::chars::{is_space, to_hex_if_needed};
+use modsecurity_codec::ascii::is_space;
+use modsecurity_codec::log_text::printable_in_quotes;
 use modsecurity_log::ms_dbg;
 
 use super::{Context, MULTIPART_BUF_SIZE, Parser, Refused, TmpFile, is_blank, without_line_break};
@@ -246,8 +247,8 @@ impl Parser<'_> {
                 cx,
                 level,
                 "Multipart: Invalid part (nested multipart body is not inspected): name \"{}\", Content-Type: {}",
-                to_hex_if_needed(part.name(), true),
-                to_hex_if_needed(&content_type.value, true)
+                printable_in_quotes(part.name()),
+                printable_in_quotes(&content_type.value)
             );
             self.flags.nested_multipart = true;
             self.flags.invalid_part = true;

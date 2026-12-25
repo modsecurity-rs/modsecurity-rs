@@ -29,7 +29,7 @@ pub fn transform(value: &mut Vec<u8>) {
             data += 1;
         }
         while data < end {
-            value[d] = hex::pair(&value[data..]).unwrap_or(0);
+            value[d] = hex::decode_pair(&value[data..]).unwrap_or(0);
             d += 1;
             data += 2;
         }

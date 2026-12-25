@@ -2,7 +2,7 @@
 
 use super::ssdeep;
 use crate::{Context, Operator, Param, Resources};
-use modsecurity_codec::chars::getline_split;
+use modsecurity_codec::split::split_terminator;
 
 #[derive(Debug)]
 pub struct FuzzyHash {
@@ -40,7 +40,7 @@ impl FuzzyHash {
         // A hash is the line up to its first NUL byte (a C string for
         // libfuzzy, whose answers the Rust ssdeep gives).
         let chunks =
-            getline_split(&content, b'\n').map(|line| modsecurity_codec::chars::c_str(line).to_vec()).collect();
+            split_terminator(&content, b'\n').map(|line| modsecurity_codec::split::up_to_nul(line).to_vec()).collect();
 
         Ok(FuzzyHash { param, threshold, chunks })
     }

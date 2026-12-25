@@ -61,7 +61,7 @@ pub fn detect_xss(input: &[u8]) -> Detection<xss::Finding<'_>> {
 /// The input as shown in the libinjection debug messages: hex escaped and
 /// limited to 80 characters. Only built when such a message is logged.
 pub(crate) fn loggable_input(input: &[u8]) -> String {
-    modsecurity_codec::chars::to_hex_limited(80, input, false)
+    modsecurity_codec::log_text::printable_truncated(input, 80)
 }
 
 /// An SQLi detector: what `@detectSQLi` asks.

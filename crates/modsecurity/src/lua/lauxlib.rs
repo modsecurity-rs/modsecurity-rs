@@ -4,7 +4,7 @@
 
 use mlua::Value;
 
-use modsecurity_codec::chars::c_str as cstr;
+use modsecurity_codec::split::up_to_nul;
 
 pub(super) fn lossy(s: &[u8]) -> String {
     String::from_utf8_lossy(s).into_owned()
@@ -144,7 +144,7 @@ pub(super) fn check_lstring(lua: &mlua::Lua, v: Option<&Value>, arg: i32) -> mlu
 /// the C string (up to the first NUL).
 pub(super) fn check_string(lua: &mlua::Lua, v: Option<&Value>, arg: i32) -> mlua::Result<Vec<u8>> {
     let mut text = check_lstring(lua, v, arg)?;
-    text.truncate(cstr(&text).len());
+    text.truncate(up_to_nul(&text).len());
     Ok(text)
 }
 

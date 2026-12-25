@@ -28,8 +28,9 @@
 
 use std::ops::Range;
 
-use modsecurity_codec::chars::{find, find_from, is_space};
-use modsecurity_codec::errno::io_reason;
+use modsecurity_codec::ascii::is_space;
+use modsecurity_codec::io_error::io_reason;
+use modsecurity_codec::search::{find, find_from};
 use modsecurity_log::{DebugSink, ms_dbg};
 
 mod content_disposition;

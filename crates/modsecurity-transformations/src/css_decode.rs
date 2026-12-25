@@ -1,7 +1,7 @@
 //! The `t:cssDecode` transformation: decodes CSS escape sequences.
 
 use crate::js_decode::low_byte_of_code_point;
-use modsecurity_codec::chars::is_space;
+use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::hex;
 use modsecurity_codec::in_place;
 

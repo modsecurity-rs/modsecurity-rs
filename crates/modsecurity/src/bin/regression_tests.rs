@@ -81,7 +81,7 @@ fn object_to_pairs(v: Option<&JsonValue>) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut out = Vec::new();
     if let Some(JsonValue::Object(o)) = v {
         for (k, val) in o {
-            out.push((c_str(k).to_vec(), json_string(Some(val))));
+            out.push((modsecurity_codec::split::up_to_nul(k).to_vec(), json_string(Some(val))));
         }
     }
     out

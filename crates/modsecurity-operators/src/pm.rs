@@ -4,8 +4,9 @@
 //! resources.
 
 use crate::{Context, Operator, Param, Resources};
-use modsecurity_codec::chars::{getline_split, is_space};
+use modsecurity_codec::ascii::is_space;
 use modsecurity_codec::hex;
+use modsecurity_codec::split::split_terminator;
 
 /// Strips optional surrounding quotes and decodes the `|hex|` blocks and
 /// the `\:`, `\;`, `\\` and `\"` escapes. On any invalid sequence the
@@ -120,7 +121,7 @@ impl Pm {
     pub fn from_files(param: Param, config: &str, resources: &dyn Resources) -> Result<Self, String> {
         let mut contents: Vec<Vec<u8>> = Vec::new();
 
-        for token in getline_split(&param.literal, b' ') {
+        for token in split_terminator(&param.literal, b' ') {
             if token.is_empty() {
                 continue;
             }
@@ -158,7 +159,7 @@ fn is_comment(s: &[u8]) -> bool {
 /// The non comment lines of `content` (split at `\n`; a final newline
 /// does not start another line).
 fn phrases(content: &[u8]) -> impl Iterator<Item = &[u8]> {
-    getline_split(content, b'\n').filter(|line| !is_comment(line))
+    split_terminator(content, b'\n').filter(|line| !is_comment(line))
 }
 
 impl Operator for Pm {

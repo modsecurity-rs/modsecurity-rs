@@ -1,7 +1,7 @@
 //! The `t:replaceComments` transformation: replaces each `/* */` comment
 //! (also an unterminated one) with a single space.
 
-use modsecurity_codec::find::first_of;
+use modsecurity_codec::search::first_of;
 
 /// Transforms `value` in place: the text between comments is moved down
 /// in blocks, from one `/*` to the next.

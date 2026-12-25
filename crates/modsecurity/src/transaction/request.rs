@@ -6,7 +6,8 @@ use std::ops::Range;
 
 use super::arguments::ArgumentOrigin;
 use super::{BodyDirection, BodyProcessor, Given, Transaction};
-use modsecurity_codec::chars::{getline_split, is_space, split};
+use modsecurity_codec::ascii::is_space;
+use modsecurity_codec::split::{split_at_first, split_terminator};
 use modsecurity_codec::url::percent_decoded;
 use modsecurity_seclang::values::Phase;
 use modsecurity_variables::VariableOrigin;
@@ -130,7 +131,7 @@ impl Transaction<'_> {
 
         let is = |name: &[u8]| key.eq_ignore_ascii_case(name);
         if is(b"authorization") {
-            let ty = split(value, b' ').next().unwrap_or_default();
+            let ty = split_at_first(value, b' ').0;
             self.vars.auth_type.set(ty, off);
         }
 
@@ -387,7 +388,7 @@ impl<'t> OriginForm<'t> {
 /// `REQUEST_COOKIES` and the audit log's hiding of cookie values read the
 /// header with it.
 pub(super) fn cookies(header: &[u8]) -> impl Iterator<Item = (Range<usize>, Range<usize>)> + '_ {
-    let mut pieces = getline_split(header, b';').peekable();
+    let mut pieces = split_terminator(header, b';').peekable();
     let mut start = 0;
     std::iter::from_fn(move || {
         loop {

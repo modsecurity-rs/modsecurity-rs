@@ -11,8 +11,8 @@ use crate::rule_message::Matched;
 use crate::rules_set::plan::Link;
 use crate::variables::VariableValue;
 use crate::variables::variable::Target;
-use modsecurity_codec::chars::{limit_to, to_hex_limited};
 use modsecurity_codec::classes::Classes;
+use modsecurity_codec::log_text::{printable_truncated, truncated};
 
 impl<'a> ChainRun<'_, 'a> {
     /// Evaluates a `SecRule`: gives the values of its targets to
@@ -85,7 +85,7 @@ impl<'a> ChainRun<'_, 'a> {
                 " T ({}) {}: \"{}\"",
                 changes,
                 transformation.name(),
-                String::from_utf8_lossy(&limit_to(80, &value))
+                String::from_utf8_lossy(&truncated(&value, 80))
             );
             if changed {
                 matched |= self.test(link, sec_rule, v, &value, transformation.name());
@@ -123,7 +123,7 @@ impl<'a> ChainRun<'_, 'a> {
             self.t,
             9,
             "Target value: \"{}\" (Variable: {})",
-            to_hex_limited(80, value, false),
+            printable_truncated(value, 80),
             String::from_utf8_lossy(key)
         );
         if let Some(ranges) = &mut self.t.eval.match_ranges {

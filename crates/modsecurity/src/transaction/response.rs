@@ -2,7 +2,7 @@
 //! the body, each step followed by the rules of its phase.
 
 use super::{BodyDirection, Transaction};
-use modsecurity_codec::chars::split;
+use modsecurity_codec::split::split_at_first;
 use modsecurity_seclang::values::Phase;
 
 impl Transaction<'_> {
@@ -28,9 +28,8 @@ impl Transaction<'_> {
         if key.eq_ignore_ascii_case(b"content-type") {
             // The media type, without its parameters (`; charset=...`) and
             // the white space around it (`text/html ; charset=...`).
-            if let Some(v) = split(value, b';').next() {
-                self.vars.response_content_type.set(v.trim_ascii(), 0);
-            }
+            let (media_type, _) = split_at_first(value, b';');
+            self.vars.response_content_type.set(media_type.trim_ascii(), 0);
         }
     }
 

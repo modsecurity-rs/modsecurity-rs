@@ -18,7 +18,7 @@ fn decode(value: &mut Vec<u8>, plus_to_space: bool) -> usize {
     let mut invalid_count = 0;
     in_place::decode(value, b"%+", |s| match s {
         [b'%', digits @ ..] => {
-            let byte = hex::pair(digits);
+            let byte = hex::decode_pair(digits);
             invalid_count += usize::from(byte.is_none());
             byte.map(|byte| (byte, 3))
         }

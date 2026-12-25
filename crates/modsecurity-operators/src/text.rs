@@ -79,7 +79,7 @@ impl Operator for Text {
                 if input.is_empty() {
                     return true;
                 }
-                modsecurity_codec::chars::find(&p, input).map(|at| (at, input.len()))
+                modsecurity_codec::search::find(&p, input).map(|at| (at, input.len()))
             }
         };
         if let Some((at, len)) = found {
@@ -122,7 +122,7 @@ impl Needle {
     fn find_from(&self, text: &[u8], input: &[u8], from: usize) -> Option<usize> {
         match &self.0 {
             Some(finder) => finder.find(input.get(from..)?).map(|p| p + from),
-            None => modsecurity_codec::chars::find_from(input, text, from),
+            None => modsecurity_codec::search::find_from(input, text, from),
         }
     }
 
