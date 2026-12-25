@@ -1,11 +1,11 @@
 //! JA3 and JA4: fingerprints of a TLS ClientHello.
 
-use std::fmt::{Display, Write};
+use std::{fmt, iter};
 
 use md5::Md5;
 use sha2::{Digest, Sha256};
 
-use crate::is_grease;
+use crate::{is_grease, joined};
 
 /// The types of the extensions a fingerprint reads.
 mod extension {
@@ -42,6 +42,7 @@ pub enum ExtensionOrder {
     /// The order of the ClientHello, as JA3 defines it. Browsers shuffle
     /// their extensions on every connection, so it never repeats for them.
     Wire,
+    /// By their numbers: the same JA3 on every connection of a browser.
     Sorted,
 }
 
@@ -57,8 +58,9 @@ impl ClientHello {
     /// bytes. `None` when it is none. An extension whose content does not
     /// have the form it should counts as one that is empty: the TLS library
     /// decides whether the handshake goes on, and a client must not get rid
-    /// of its fingerprint with one it ignores.
-    pub fn parse<'m>(message: &'m [u8]) -> Option<Self> {
+    /// of its fingerprint with one it ignores. Of two extensions of one type
+    /// the first one is read.
+    pub fn parse(message: &[u8]) -> Option<Self> {
         const CLIENT_HELLO: u8 = 1;
 
         let mut message = Reader(message);
@@ -72,38 +74,31 @@ impl ClientHello {
         let cipher_list = message.list16()?;
         message.list8()?; // The compression methods.
 
-        let mut kinds = Vec::new();
-        let (mut groups, mut formats, mut algorithms, mut protocols, mut versions) = (None, None, None, None, None);
-        let mut extensions = Reader(message.list16().unwrap_or_default());
-        while let Some((kind, content)) = extensions.u16().zip(extensions.list16()) {
-            if !is_grease(kind) {
-                kinds.push(kind);
-            }
-            let content_of = match kind {
-                extension::SUPPORTED_GROUPS => &mut groups,
-                extension::EC_POINT_FORMATS => &mut formats,
-                extension::SIGNATURE_ALGORITHMS => &mut algorithms,
-                extension::ALPN => &mut protocols,
-                extension::SUPPORTED_VERSIONS => &mut versions,
-                _ => continue,
-            };
-            // The first one of a kind counts.
-            content_of.get_or_insert(content);
-        }
+        let mut extension_list = Reader(message.list16().unwrap_or_default());
+        let extensions: Vec<(u16, &[u8])> =
+            iter::from_fn(|| extension_list.u16().zip(extension_list.list16())).collect();
+        let content_of = |wanted: u16| {
+            let found = extensions.iter().find(|(kind, _)| *kind == wanted);
+            Reader(found.map_or(&[], |(_, content)| content))
+        };
+        let versions = content_of(extension::SUPPORTED_VERSIONS).list8().unwrap_or_default();
+        let groups = content_of(extension::SUPPORTED_GROUPS).list16().unwrap_or_default();
+        let point_formats = content_of(extension::EC_POINT_FORMATS).list8().unwrap_or_default();
+        let signature_algorithms = content_of(extension::SIGNATURE_ALGORITHMS).list16().unwrap_or_default();
+        let protocols = content_of(extension::ALPN).list16().unwrap_or_default();
+        let first_protocol = Reader(protocols).list8().unwrap_or_default();
 
-        let list8 = |content: Option<&'m [u8]>| Reader(content?).list8();
-        let list16 = |content: Option<&'m [u8]>| Reader(content?).list16();
-        let ciphers = u16s(cipher_list);
+        let ciphers = numbers_without_grease(cipher_list);
         Some(ClientHello {
             legacy_version,
-            supported_version: u16s(list8(versions).unwrap_or_default()).into_iter().max(),
+            supported_version: numbers_without_grease(versions).into_iter().max(),
             greased: ciphers.len() < cipher_list.len() / 2,
             ciphers,
-            extensions: kinds,
-            groups: u16s(list16(groups).unwrap_or_default()),
-            point_formats: list8(formats).unwrap_or_default().to_vec(),
-            signature_algorithms: u16s(list16(algorithms).unwrap_or_default()),
-            alpn: list8(list16(protocols)).and_then(|first| Some([*first.first()?, *first.last()?])),
+            extensions: extensions.iter().map(|&(kind, _)| kind).filter(|&kind| !is_grease(kind)).collect(),
+            groups: numbers_without_grease(groups),
+            point_formats: point_formats.to_vec(),
+            signature_algorithms: numbers_without_grease(signature_algorithms),
+            alpn: first_protocol.first().zip(first_protocol.last()).map(|(&first, &last)| [first, last]),
         })
     }
 
@@ -123,10 +118,10 @@ impl ClientHello {
         format!(
             "{},{},{},{},{}",
             self.legacy_version,
-            Joined('-', &self.ciphers),
-            Joined('-', &extensions),
-            Joined('-', &self.groups),
-            Joined('-', &self.point_formats)
+            joined(&self.ciphers, '-'),
+            joined(&extensions, '-'),
+            joined(&self.groups, '-'),
+            joined(&self.point_formats, '-')
         )
     }
 
@@ -163,9 +158,9 @@ impl ClientHello {
         let mut extensions = self.extensions.clone();
         extensions.retain(|&kind| kind != extension::SERVER_NAME && kind != extension::ALPN);
         extensions.sort_unstable();
-        let mut hashed_extensions = hex_list(&extensions);
-        if !extensions.is_empty() && !self.signature_algorithms.is_empty() {
-            hashed_extensions = format!("{hashed_extensions}_{}", hex_list(&self.signature_algorithms));
+        let mut extensions = hex_list(&extensions);
+        if !self.signature_algorithms.is_empty() {
+            extensions = format!("{extensions}_{}", hex_list(&self.signature_algorithms));
         }
 
         format!(
@@ -173,7 +168,7 @@ impl ClientHello {
             ciphers.len().min(99),
             self.extensions.len().min(99),
             ja4_hash(&hex_list(&ciphers)),
-            ja4_hash(&hashed_extensions)
+            ja4_hash(&extensions)
         )
     }
 }
@@ -189,38 +184,16 @@ fn ja4_hash(list: &str) -> String {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::with_capacity(2 * bytes.len()), |mut hex, byte| {
-        let _ = write!(hex, "{byte:02x}");
-        hex
-    })
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// `1301,1302`: a list as JA4 hashes it.
 fn hex_list(values: &[u16]) -> String {
-    let mut list = String::with_capacity(5 * values.len());
-    for (i, value) in values.iter().enumerate() {
-        let _ = write!(list, "{}{value:04x}", if i == 0 { "" } else { "," });
-    }
-    list
-}
-
-/// Values with a separator between them.
-struct Joined<'a, T>(char, &'a [T]);
-
-impl<T: Display> Display for Joined<'_, T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (i, value) in self.1.iter().enumerate() {
-            if i > 0 {
-                f.write_char(self.0)?;
-            }
-            value.fmt(f)?;
-        }
-        Ok(())
-    }
+    joined(values.iter().map(|value| fmt::from_fn(move |f| write!(f, "{value:04x}"))), ',')
 }
 
 /// The 16 bit numbers of a list, without the GREASE ones.
-fn u16s(list: &[u8]) -> Vec<u16> {
+fn numbers_without_grease(list: &[u8]) -> Vec<u16> {
     list.as_chunks().0.iter().map(|&number| u16::from_be_bytes(number)).filter(|&value| !is_grease(value)).collect()
 }
 

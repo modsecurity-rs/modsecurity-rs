@@ -13,6 +13,8 @@
 mod http2;
 mod tls;
 
+use std::fmt::{Display, Write};
+
 pub use http2::Http2Opening;
 pub use tls::{ClientHello, ExtensionOrder, Transport, ja3_hash};
 
@@ -20,4 +22,16 @@ pub use tls::{ClientHello, ExtensionOrder, Transport, ja3_hash};
 /// clients mix into their lists at random: no part of a fingerprint.
 fn is_grease(value: u16) -> bool {
     value & 0x0f0f == 0x0a0a && value >> 8 == value & 0xff
+}
+
+/// `values` as text, with `separator` between them.
+fn joined<T: Display>(values: impl IntoIterator<Item = T>, separator: char) -> String {
+    let mut text = String::new();
+    for (i, value) in values.into_iter().enumerate() {
+        if i > 0 {
+            text.push(separator);
+        }
+        let _ = write!(text, "{value}");
+    }
+    text
 }

@@ -1,10 +1,12 @@
 //! The HTTP/2 fingerprint: how a client opens its connection.
 
-use std::fmt::Write;
+mod hpack;
+mod start;
 
-use crate::is_grease;
+use std::fmt;
 
-const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+use crate::{is_grease, joined};
+use start::Start;
 
 /// The settings kept. Clients send about six.
 const MAX_SETTINGS: usize = 32;
@@ -81,6 +83,28 @@ enum Next {
     NotHttp2,
 }
 
+impl Next {
+    /// A piece of the header block, or what comes after an empty one. The
+    /// padding of the last one is not waited for: a server does not either.
+    fn block(left: usize, padding: usize, last: bool) -> Self {
+        match (left, last) {
+            (0, true) => Next::End,
+            (0, false) => Next::skip(padding),
+            _ => Next::Block { left, padding, last },
+        }
+    }
+
+    /// `left` bytes to skip, or the frame after them when there are none.
+    fn skip(left: usize) -> Self {
+        if left == 0 { Next::FrameHeader } else { Next::Skip { left } }
+    }
+
+    /// Whether the client can still send something the fingerprint has.
+    fn is_open(self) -> bool {
+        !matches!(self, Next::End | Next::NotHttp2)
+    }
+}
+
 /// The priority a HEADERS frame gives its stream.
 #[derive(Debug)]
 struct Priority {
@@ -98,16 +122,16 @@ impl Http2Opening {
     /// Whether a connection that starts with `bytes` can be an HTTP/2 one.
     /// A cheap answer, for a server that has other clients too.
     pub fn may_start_with(bytes: &[u8]) -> bool {
-        start(bytes) != Start::NotHttp2
+        Start::of(bytes) != Start::NotHttp2
     }
 
     /// Reads the next bytes the client sent. False when there is nothing
     /// more to learn from the connection.
     pub fn read(&mut self, mut bytes: &[u8]) -> bool {
-        while !bytes.is_empty() && !matches!(self.next, Next::End | Next::NotHttp2) {
+        while !bytes.is_empty() && self.next.is_open() {
             bytes = self.step(bytes);
         }
-        !matches!(self.next, Next::End | Next::NotHttp2)
+        self.next.is_open()
     }
 
     /// Reads what is next from `bytes`, and gives the rest.
@@ -138,12 +162,12 @@ impl Http2Opening {
                 let (piece, rest) = bytes.split_at(left.min(bytes.len()));
                 let room = MAX_BLOCK - self.block.len();
                 self.block.extend_from_slice(&piece[..piece.len().min(room)]);
-                self.next = block(left - piece.len(), padding, last);
+                self.next = Next::block(left - piece.len(), padding, last);
                 rest
             }
             Next::Skip { left } => {
                 let (skipped, rest) = bytes.split_at(left.min(bytes.len()));
-                self.next = skip(left - skipped.len());
+                self.next = Next::skip(left - skipped.len());
                 rest
             }
             Next::End | Next::NotHttp2 => &[],
@@ -167,7 +191,7 @@ impl Http2Opening {
     fn read_preface<'b>(&mut self, bytes: &'b [u8]) -> &'b [u8] {
         let before = self.partial.len();
         self.partial.extend_from_slice(bytes);
-        match start(&self.partial) {
+        match Start::of(&self.partial) {
             Start::Incomplete => &[],
             Start::NotHttp2 => {
                 self.partial = Vec::new();
@@ -191,8 +215,8 @@ impl Http2Opening {
             kind::SETTINGS if flags & flag::ACK == 0 => Next::Settings { left: len },
             kind::WINDOW_UPDATE if stream == 0 && len == 4 => Next::WindowUpdate,
             kind::HEADERS if headers_start_len(flags) > 0 => Next::HeadersStart { stream, flags, len },
-            kind::HEADERS | kind::CONTINUATION => block(len, 0, flags & flag::END_HEADERS != 0),
-            _ => skip(len),
+            kind::HEADERS | kind::CONTINUATION => Next::block(len, 0, flags & flag::END_HEADERS != 0),
+            _ => Next::skip(len),
         };
     }
 
@@ -214,7 +238,7 @@ impl Http2Opening {
             });
         }
         let left = len.saturating_sub(headers_start_len(flags) + padding);
-        self.next = block(left, padding, flags & flag::END_HEADERS != 0);
+        self.next = Next::block(left, padding, flags & flag::END_HEADERS != 0);
     }
 
     /// The fingerprint, in the form Akamai described:
@@ -227,40 +251,17 @@ impl Http2Opening {
         if matches!(self.next, Next::Preface | Next::NotHttp2) {
             return None;
         }
-        let mut text = String::with_capacity(96);
-        for (i, (id, value)) in self.settings.iter().enumerate() {
-            let _ = write!(text, "{}{id}:{value}", if i == 0 { "" } else { ";" });
-        }
-        let _ = write!(text, "|{}|", self.window_update);
-        match &self.priority {
-            None => text.push('0'),
+        let settings =
+            joined(self.settings.iter().map(|(id, value)| fmt::from_fn(move |f| write!(f, "{id}:{value}"))), ';');
+        let priority = match &self.priority {
+            None => "0".to_owned(),
             Some(Priority { stream, exclusive, depends_on, weight }) => {
-                let _ = write!(text, "{stream}:{}:{depends_on}:{}", u8::from(*exclusive), u16::from(*weight) + 1);
+                format!("{stream}:{}:{depends_on}:{}", u8::from(*exclusive), u16::from(*weight) + 1)
             }
-        }
-        text.push('|');
-        for (i, letter) in pseudo_headers(&self.block).into_iter().enumerate() {
-            if i > 0 {
-                text.push(',');
-            }
-            text.push(letter);
-        }
-        Some(text)
+        };
+        let pseudo_headers = joined(hpack::pseudo_headers(&self.block), ',');
+        Some(format!("{settings}|{}|{priority}|{pseudo_headers}", self.window_update))
     }
-}
-
-/// A piece of the header block, or what comes after an empty one. The
-/// padding of the last one is not waited for: a server does not either.
-fn block(left: usize, padding: usize, last: bool) -> Next {
-    match (left, last) {
-        (0, true) => Next::End,
-        (0, false) => skip(padding),
-        _ => Next::Block { left, padding, last },
-    }
-}
-
-fn skip(left: usize) -> Next {
-    if left == 0 { Next::FrameHeader } else { Next::Skip { left } }
 }
 
 /// The bytes a HEADERS frame with these flags has before its header block.
@@ -273,166 +274,9 @@ fn be32(bytes: &[u8]) -> u32 {
     u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
-/// What the first bytes of a connection are.
-#[derive(Debug, PartialEq)]
-enum Start {
-    Incomplete,
-    NotHttp2,
-    /// An HTTP/2 preface, with the frames after it.
-    Http2 {
-        frames_at: usize,
-    },
-}
-
-/// Finds the HTTP/2 preface at the start of a connection, or after the
-/// PROXY protocol header a load balancer put there.
-fn start(bytes: &[u8]) -> Start {
-    let preface_at = match proxy_header(bytes) {
-        Some(len) => len,
-        None => return Start::Incomplete,
-    };
-    let rest = bytes.get(preface_at..).unwrap_or_default();
-    let compared = rest.len().min(PREFACE.len());
-    if rest[..compared] != PREFACE[..compared] {
-        Start::NotHttp2
-    } else if compared < PREFACE.len() {
-        Start::Incomplete
-    } else {
-        Start::Http2 { frames_at: preface_at + PREFACE.len() }
-    }
-}
-
-/// The length of the PROXY protocol header (version 1 or 2) `bytes` start
-/// with, 0 without one; `None` when it is not complete.
-fn proxy_header(bytes: &[u8]) -> Option<usize> {
-    const V1: &[u8] = b"PROXY ";
-    const V1_MAX: usize = 107;
-    const V2: &[u8] = b"\r\n\r\n\0\r\nQUIT\n";
-
-    let starts = |with: &[u8]| !bytes.is_empty() && bytes.iter().zip(with).all(|(a, b)| a == b);
-    if starts(V1) {
-        match bytes.iter().position(|&byte| byte == b'\n') {
-            Some(end) => Some(end + 1),
-            None if bytes.len() < V1_MAX => None,
-            None => Some(0),
-        }
-    } else if starts(V2) {
-        // The signature, the version, the family, and the length of the rest.
-        let len = bytes.get(14..16)?;
-        Some(16 + usize::from(u16::from_be_bytes([len[0], len[1]])))
-    } else {
-        Some(0)
-    }
-}
-
-/// The first letters of the pseudo headers in a header block (HPACK, RFC
-/// 7541), in order; of as much of the block as there is.
-fn pseudo_headers(block: &[u8]) -> Vec<char> {
-    let mut letters = Vec::with_capacity(4);
-    let mut fields = Hpack { block, added: Vec::new() };
-    while letters.len() < 4
-        && let Some(name) = fields.next_name()
-    {
-        letters.extend(name);
-    }
-    letters
-}
-
-/// Reads the names of a header block that is the first one of its
-/// connection.
-struct Hpack<'b> {
-    block: &'b [u8],
-    /// The fields the block added to the dynamic table, oldest first.
-    added: Vec<Option<char>>,
-}
-
-impl<'b> Hpack<'b> {
-    /// The next field: the letter of a pseudo header, or nothing for
-    /// another one. `None` at the end.
-    fn next_name(&mut self) -> Option<Option<char>> {
-        let first = *self.block.first()?;
-        if first & 0x80 != 0 {
-            let index = self.number(7)?;
-            return Some(self.indexed(index));
-        }
-        if first & 0xe0 == 0x20 {
-            self.number(5)?; // The size of the dynamic table.
-            return Some(None);
-        }
-        let add = first & 0x40 != 0;
-        let index = self.number(if add { 6 } else { 4 })?;
-        let name = if index == 0 { self.string().map(pseudo_header)? } else { self.indexed(index) };
-        if add {
-            self.added.push(name);
-        }
-        // The name counts even when the value is not all there.
-        if self.string().is_none() {
-            self.block = &[];
-        }
-        Some(name)
-    }
-
-    /// The name of an entry of the static table (its first seven are the
-    /// pseudo headers of a request) or of the dynamic one.
-    fn indexed(&self, index: usize) -> Option<char> {
-        const STATIC: usize = 61;
-        match index {
-            1 => Some('a'),
-            2 | 3 => Some('m'),
-            4 | 5 => Some('p'),
-            6 | 7 => Some('s'),
-            // The newest entry has the lowest index.
-            _ => *self.added.iter().nth_back(index.checked_sub(STATIC + 1)?)?,
-        }
-    }
-
-    /// A number with a prefix of `bits` bits.
-    fn number(&mut self, bits: u32) -> Option<usize> {
-        let max = (1 << bits) - 1;
-        let mut number = usize::from(self.byte()?) & max;
-        if number == max {
-            for shift in [0, 7, 14, 21] {
-                let byte = self.byte()?;
-                number += usize::from(byte & 0x7f) << shift;
-                if byte & 0x80 == 0 {
-                    return Some(number);
-                }
-            }
-            return None;
-        }
-        Some(number)
-    }
-
-    /// A string, and whether it is Huffman coded.
-    fn string(&mut self) -> Option<(bool, &'b [u8])> {
-        let huffman = self.block.first()? & 0x80 != 0;
-        let len = self.number(7)?;
-        let (string, rest) = self.block.split_at_checked(len)?;
-        self.block = rest;
-        Some((huffman, string))
-    }
-
-    fn byte(&mut self) -> Option<u8> {
-        let (&byte, rest) = self.block.split_first()?;
-        self.block = rest;
-        Some(byte)
-    }
-}
-
-/// The letter of the pseudo header with this name, plain or Huffman coded.
-/// A request has these four; a server refuses one with another.
-fn pseudo_header((huffman, name): (bool, &[u8])) -> Option<char> {
-    const NAMES: [(&[u8], &[u8], char); 4] = [
-        (b":method", b"\xb9\x49\x53\x39\xe4", 'm'),
-        (b":authority", b"\xb8\x3b\x53\x39\xec\x32\x7d\x7f", 'a'),
-        (b":scheme", b"\xb8\x82\x4e\x5a\x4b", 's'),
-        (b":path", b"\xb9\x58\xd3\x3f", 'p'),
-    ];
-    NAMES.iter().find(|(plain, coded, _)| name == if huffman { *coded } else { *plain }).map(|&(_, _, letter)| letter)
-}
-
 #[cfg(test)]
 mod tests {
+    use super::start::PREFACE;
     use super::*;
 
     fn frame(kind: u8, flags: u8, stream: u32, payload: &[u8]) -> Vec<u8> {
@@ -567,25 +411,6 @@ mod tests {
             .concat();
             assert_eq!(fingerprint(&bytes).as_deref(), Some("|0|5:0:3:17|m,a,s,p"), "{cut}");
         }
-    }
-
-    #[test]
-    fn the_names_of_pseudo_headers() {
-        // New names, plain and Huffman coded.
-        assert_eq!(of_block(b"\0\x07:method\x03GET\x10\x05:path\x01/\x40\x07:scheme\x01s\x0f\0"), "|0|0|m,p,s");
-        assert_eq!(
-            of_block(
-                b"\0\x85\xb9\x49\x53\x39\xe4\x03GET\0\x84\xb9\x58\xd3\x3f\x01/\0\x85\xb8\x82\x4e\x5a\x4b\x01s\0\x88\xb8\x3b\x53\x39\xec\x32\x7d\x7f\x01h"
-            ),
-            "|0|0|m,p,s,a"
-        );
-        // By the dynamic table: the newest entry is 62.
-        assert_eq!(of_block(b"\x20\x40\x05:path\x01/\x40\x01x\x01y\xbf\xbe\xc0\x82"), "|0|0|p,p,m");
-        // No pseudo header, and an index of nothing.
-        assert_eq!(of_block(b"\0\x01x\x01y\xff\x80\x80\x80\x80\x80"), "|0|0|");
-        assert_eq!(of_block(b"\x82\x80\xff\xff\xff\xff\x7f\x84"), "|0|0|m,p");
-        // The first four.
-        assert_eq!(of_block(b"\x82\x82\x82\x84\x87"), "|0|0|m,m,m,p");
     }
 
     #[test]
