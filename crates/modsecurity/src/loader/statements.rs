@@ -315,7 +315,7 @@ impl Applier<'_> {
                 // `ctl:auditEngine` needs the audit log set up even when
                 // `SecAuditEngine` is off.
                 if matches!(&change, seclang::Ctl::AuditEngine(status) if *status != AuditEngine::Off) {
-                    self.loader.rules.properties.audit_log.set_ctl_audit_engine_active();
+                    self.loader.rules.properties.audit_log.turned_on_by_ctl = true;
                 }
                 to.add(RuleAction::Ctl(change))
             }

@@ -1,7 +1,7 @@
 //! [`Inspection`](crate::inspection).
 
 use crate::RulesBuilder;
-use crate::audit_log::{AuditEngine, AuditLog, AuditLogType};
+use crate::audit_log::{AuditEngine, AuditLog, AuditLogType, Parts};
 use crate::inspection::*;
 use crate::instance::ModSecurity;
 use crate::rule_set::Rules;
@@ -78,10 +78,10 @@ fn the_exchange_is_logged_where_it_ends() {
         let file = dir.join(name);
         let mut rules = rules(conf);
         let mut audit = AuditLog::default();
-        audit.set_status(AuditEngine::On);
-        audit.set_type(AuditLogType::Serial);
-        audit.set_parts("ABFHZ");
-        audit.set_log(file.to_str().unwrap());
+        audit.engine = Some(AuditEngine::On);
+        audit.log_type = Some(AuditLogType::Serial);
+        audit.parts = Some(Parts::from_letters("ABFHZ"));
+        audit.log = Some(file.to_str().unwrap().into());
         rules.properties.audit_log.merge(&audit).unwrap();
         end(&ModSecurity::new(), &rules);
         let log = std::fs::read_to_string(&file).unwrap();

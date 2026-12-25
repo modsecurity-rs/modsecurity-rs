@@ -6,7 +6,7 @@
 //! (`modsecurity-seclang`, its `setting` module); [`Applier::setting`]
 //! has what each does with its value.
 
-use crate::audit_log::{AuditLogFormat, AuditLogType, Parts, encryption};
+use crate::audit_log::{AuditLog, AuditLogFormat, AuditLogType, Parts, encryption};
 use crate::loader::statements::{Applier, load};
 use crate::loader::{FileError, INCLUDES_ITSELF, Refused, download_rules};
 use crate::rule::Id;
@@ -16,6 +16,7 @@ use modsecurity_operators::{Resources, geo_lookup};
 use modsecurity_seclang::{Setting, values};
 use std::ops::RangeInclusive;
 use std::path::Path;
+use std::sync::Arc;
 
 const BODY_LIMIT_ACTIONS: &[(&str, BodyLimitAction)] =
     &[("ProcessPartial", BodyLimitAction::ProcessPartial), ("Reject", BodyLimitAction::Reject)];
@@ -29,6 +30,12 @@ fn word<T: Copy>(choices: &[(&str, T)], v: &str) -> T {
     choices.iter().find(|(word, _)| *word == v).expect(KNOWN_WORD).1
 }
 
+/// The value of a directive; an empty one is a directive that was not
+/// given.
+fn given(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| value.to_string())
+}
+
 impl Applier<'_> {
     /// Applies the setting directive `name` with its value `v`, which is
     /// in the form the parser's `setting::SETTINGS` gives the directive.
@@ -37,46 +44,44 @@ impl Applier<'_> {
         match setting {
             // --- Audit log -----------------------------------------------
             Setting::SecAuditEngine => {
-                self.props().audit_log.set_status(values::AuditEngine::from_name(v).expect(KNOWN_WORD))
+                self.audit_log().engine = Some(values::AuditEngine::from_name(v).expect(KNOWN_WORD));
             }
-            Setting::SecAuditLog => self.props().audit_log.set_log(v),
-            Setting::SecAuditLog2 => self.props().audit_log.set_log2(v),
+            Setting::SecAuditLog => self.audit_log().log = given(v),
+            Setting::SecAuditLog2 => self.audit_log().log2 = given(v),
             Setting::SecAuditLogEncryptedParts => {
                 // A and Z say which entry it is.
                 if Parts::from_letters(v).intersects(Parts::A | Parts::Z) {
                     return self.fail("SecAuditLogEncryptedParts: parts A and Z cannot be encrypted.");
                 }
-                self.props().audit_log.set_encrypted_parts(v)
+                self.audit_log().encrypted_parts = Some(Parts::from_letters(v));
             }
             Setting::SecAuditLogEncryptionKey => self.audit_log_encryption_key(v)?,
             Setting::SecAuditLogEncryptionCipher => {
                 if let Some(error) = encryption::UNAVAILABLE {
                     return self.fail(error);
                 }
-                self.props().audit_log.set_encryption_cipher(word(&encryption::Cipher::ALL, v))
+                self.audit_log().encryption_cipher = Some(word(&encryption::Cipher::ALL, v));
             }
             Setting::SecAuditLogDirMode => {
-                let mode = self.mode(name, v)?;
-                self.props().audit_log.set_storage_dir_mode(mode)
+                self.audit_log().dir_mode = Some(self.mode(name, v)?);
             }
             Setting::SecAuditLogFileMode => {
-                let mode = self.mode(name, v)?;
-                self.props().audit_log.set_file_mode(mode)
+                self.audit_log().file_mode = Some(self.mode(name, v)?);
             }
             Setting::SecAuditLogFormat => {
                 let format = word(&[("JSON", AuditLogFormat::Json), ("Native", AuditLogFormat::Native)], v);
-                self.props().audit_log.set_format(format)
+                self.audit_log().format = Some(format);
             }
-            Setting::SecAuditLogParts => self.props().audit_log.set_parts(v),
-            Setting::SecAuditLogPrefix => self.props().audit_log.set_prefix(v),
+            Setting::SecAuditLogParts => self.audit_log().parts = Some(Parts::from_letters(v)),
+            Setting::SecAuditLogPrefix => self.audit_log().prefix = given(v),
             Setting::SecAuditLogRelevantStatus => {
-                if let Err(error) = self.props().audit_log.set_relevant_status(v) {
+                if let Err(error) = self.audit_log().set_relevant_status(v) {
                     return self.fail(&error);
                 }
             }
-            Setting::SecAuditLogStorageDir => self.props().audit_log.set_storage_dir(v),
+            Setting::SecAuditLogStorageDir => self.audit_log().storage_dir = given(v),
             Setting::SecAuditLogType => {
-                let kind = word(
+                let log_type = word(
                     &[
                         ("Serial", AuditLogType::Serial),
                         ("Parallel", AuditLogType::Parallel),
@@ -85,7 +90,7 @@ impl Applier<'_> {
                     ],
                     v,
                 );
-                self.props().audit_log.set_type(kind)
+                self.audit_log().log_type = Some(log_type);
             }
 
             // --- Debug log -----------------------------------------------
@@ -271,6 +276,10 @@ impl Applier<'_> {
         &mut self.loader.rules.properties
     }
 
+    fn audit_log(&mut self) -> &mut AuditLog {
+        &mut self.loader.rules.properties.audit_log
+    }
+
     /// The number of the directive `name`, at most the largest `T`.
     fn number<T: std::str::FromStr>(&mut self, name: &str, v: &str) -> Result<T, Refused> {
         parse_config_number(v).or_else(|e| self.fail(&format!("Failed to parse {}: {}", name, e)))
@@ -375,7 +384,7 @@ impl Applier<'_> {
         let key = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|pem| encryption::PublicKey::from_pem(&pem));
         match key {
             Ok(key) => {
-                self.loader.rules.properties.audit_log.set_encryption_key(key);
+                self.audit_log().encryption_key = Some(Arc::new(key));
                 Ok(())
             }
             Err(error) => self.fail(&format!("Failed to load the audit log encryption key {file}: {error}")),

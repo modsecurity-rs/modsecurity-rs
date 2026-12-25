@@ -36,12 +36,12 @@ impl Writer {
     /// Creates the writer of `SecAuditLogType` (serial when not set) and
     /// opens what it needs.
     pub fn open(audit: &AuditLog) -> Result<Self, String> {
-        match audit.audit_type {
+        match audit.log_type {
             Some(AuditLogType::Parallel) => {
                 let index = audit.log2.as_ref().or(audit.log.as_ref());
                 let index = index.map(|path| SharedFile::open(path)).transpose()?;
                 if let Some(dir) = &audit.storage_dir {
-                    create_dir(dir, audit.directory_permission())?;
+                    create_dir(dir, audit.dir_mode())?;
                 }
                 Ok(Writer::Parallel { index })
             }
@@ -85,11 +85,11 @@ fn write_parallel(index: Option<&SharedFile>, transaction: &Transaction<'_>, par
     let file_name = format!("{minute}{}-{}", strftime_local(time, "/%Y%m%d-%H%M%S"), transaction.id_in_file_name());
     let log = format::entry(transaction, parts);
 
-    let dir_mode = audit.directory_permission();
+    let dir_mode = audit.dir_mode();
     create_dir(&day, dir_mode)?;
     create_dir(&minute, dir_mode)?;
 
-    let mut file = os::open_options(audit.file_permission())
+    let mut file = os::open_options(audit.file_mode())
         .create(true)
         .append(true)
         .open(&file_name)

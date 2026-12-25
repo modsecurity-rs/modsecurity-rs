@@ -41,8 +41,8 @@ fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> Rules {
     let mut rules = RulesBuilder::new();
     rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
     let mut from = AuditLog::default();
-    from.set_status(AuditEngine::On);
-    from.set_parts("ABFHZ");
+    from.engine = Some(AuditEngine::On);
+    from.parts = Some(Parts::from_letters("ABFHZ"));
     configure(&mut from);
     rules.properties.audit_log.merge(&from).unwrap();
     rules.build()
@@ -82,19 +82,19 @@ const NATIVE_ENTRY: &str = "---BOUNDARY---A--\n\
 #[test]
 fn relevance() {
     let mut a = AuditLog::default();
-    assert!(!a.is_relevant(500), "no SecAuditLogRelevantStatus");
+    assert!(!a.is_relevant_status(500), "no SecAuditLogRelevantStatus");
     a.set_relevant_status("^(?:5|4(?!04))").unwrap();
-    assert!(a.is_relevant(500));
-    assert!(a.is_relevant(403));
-    assert!(!a.is_relevant(404));
-    assert!(!a.is_relevant(200));
+    assert!(a.is_relevant_status(500));
+    assert!(a.is_relevant_status(403));
+    assert!(!a.is_relevant_status(404));
+    assert!(!a.is_relevant_status(200));
 
     let d = temp_dir("relevant");
     let log = p(&d, "serial.log");
     let rules = rules_with(|a| {
-        a.set_status(AuditEngine::RelevantOnly);
+        a.engine = Some(AuditEngine::RelevantOnly);
         a.set_relevant_status("^5").unwrap();
-        a.set_log(&log);
+        a.log = Some(log.clone());
     });
     // 200: not relevant, nothing written.
     run(&rules, "not-relevant", |_| {});
@@ -130,8 +130,8 @@ fn serial_writer() {
     let native = p(&d, "serial.log");
     let json = p(&d, "serial.json");
     let rules = rules_with(|a| {
-        a.set_type(AuditLogType::Serial);
-        a.set_log(&native);
+        a.log_type = Some(AuditLogType::Serial);
+        a.log = Some(native.clone());
     });
     run(&rules, "id-serial", |_| {});
     let out = std::fs::read_to_string(&native).unwrap();
@@ -141,8 +141,8 @@ fn serial_writer() {
     assert!(std::fs::read_to_string(&native).unwrap().starts_with(&out));
 
     let rules = rules_with(|a| {
-        a.set_format(AuditLogFormat::Json);
-        a.set_log(&json);
+        a.format = Some(AuditLogFormat::Json);
+        a.log = Some(json.clone());
     });
     run(&rules, "id-json", |_| {});
     let out = std::fs::read_to_string(&json).unwrap();
@@ -172,8 +172,8 @@ fn nul_byte_in_a_header() {
     let d = temp_dir("nul");
     let native = p(&d, "nul.log");
     let rules = rules_with(|a| {
-        a.set_type(AuditLogType::Serial);
-        a.set_log(&native);
+        a.log_type = Some(AuditLogType::Serial);
+        a.log = Some(native.clone());
     });
     run(&rules, "id-nul", |t| {
         t.add_request_header(b"X-Request", b"before\0after");
@@ -221,11 +221,11 @@ fn parallel_writer() {
 
     // SecAuditLog only: index into SecAuditLog, custom modes.
     let rules = rules_with(|a| {
-        a.set_type(AuditLogType::Parallel);
-        a.set_storage_dir(storage.to_str().unwrap());
-        a.set_log(&p(&d, "index1.log"));
-        a.set_file_mode(0o600);
-        a.set_storage_dir_mode(0o700);
+        a.log_type = Some(AuditLogType::Parallel);
+        a.storage_dir = Some(storage.to_str().unwrap().into());
+        a.log = Some(p(&d, "index1.log"));
+        a.file_mode = Some(0o600);
+        a.dir_mode = Some(0o700);
     });
     let ms = ModSecurity::new();
     let t = Transaction::with_id(&ms, &rules, "id-par1", None);
@@ -244,10 +244,10 @@ fn parallel_writer() {
     // SecAuditLog and SecAuditLog2: index into SecAuditLog2; the other
     // is not opened.
     let rules = rules_with(|a| {
-        a.set_type(AuditLogType::Parallel);
-        a.set_storage_dir(storage.to_str().unwrap());
-        a.set_log(&p(&d, "index1b.log"));
-        a.set_log2(&p(&d, "index2.log"));
+        a.log_type = Some(AuditLogType::Parallel);
+        a.storage_dir = Some(storage.to_str().unwrap().into());
+        a.log = Some(p(&d, "index1b.log"));
+        a.log2 = Some(p(&d, "index2.log"));
     });
     run(&rules, "id-par2", |t| t.time_stamp = ts);
     let file = check_parallel_entry(&storage, "id-par2", ts, 0o640 & !umask);
@@ -256,9 +256,9 @@ fn parallel_writer() {
 
     // SecAuditLog2 only.
     let rules = rules_with(|a| {
-        a.set_type(AuditLogType::Parallel);
-        a.set_storage_dir(storage.to_str().unwrap());
-        a.set_log2(&p(&d, "index2b.log"));
+        a.log_type = Some(AuditLogType::Parallel);
+        a.storage_dir = Some(storage.to_str().unwrap().into());
+        a.log2 = Some(p(&d, "index2b.log"));
     });
     run(&rules, "id-par3", |t| t.time_stamp = ts);
     let file = check_parallel_entry(&storage, "id-par3", ts, 0o640 & !umask);
@@ -267,9 +267,9 @@ fn parallel_writer() {
     // JSON, no index; default directory mode.
     let storage_json = d.join("parjson");
     let rules = rules_with(|a| {
-        a.set_type(AuditLogType::Parallel);
-        a.set_format(AuditLogFormat::Json);
-        a.set_storage_dir(storage_json.to_str().unwrap());
+        a.log_type = Some(AuditLogType::Parallel);
+        a.format = Some(AuditLogFormat::Json);
+        a.storage_dir = Some(storage_json.to_str().unwrap().into());
     });
     run(&rules, "id-par4", |t| t.time_stamp = ts);
     let day = storage_json.join(crate::utils::system::strftime_local(ts, "%Y%m%d"));
@@ -288,9 +288,9 @@ fn parallel_writer_with_any_transaction_id() {
     let d = temp_dir("parallel-ids");
     let storage = d.join("par");
     let rules = rules_with(|a| {
-        a.set_type(AuditLogType::Parallel);
-        a.set_format(AuditLogFormat::Json);
-        a.set_storage_dir(storage.to_str().unwrap());
+        a.log_type = Some(AuditLogType::Parallel);
+        a.format = Some(AuditLogFormat::Json);
+        a.storage_dir = Some(storage.to_str().unwrap().into());
     });
     let ts = crate::utils::system::now();
     let minute = storage

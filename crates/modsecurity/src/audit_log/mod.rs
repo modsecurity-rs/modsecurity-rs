@@ -25,75 +25,58 @@ pub enum AuditLogFormat {
     Native,
 }
 
-/// The value of a directive; an empty one is a directive that was not
-/// given.
-fn given(value: &str) -> Option<String> {
-    (!value.is_empty()).then(|| value.to_string())
-}
-
 /// The audit log configuration (`SecAuditEngine`, `SecAuditLog*`) and the
-/// writer that saves the relevant transactions.
+/// writer that saves the relevant transactions. A field that is `None` is a
+/// directive that was not given, or was given an empty value.
 #[derive(Debug, Default)]
 pub struct AuditLog {
+    /// `SecAuditEngine` (off when not set).
+    pub(crate) engine: Option<AuditEngine>,
+    /// `SecAuditLogType` (serial when not set).
+    pub(crate) log_type: Option<AuditLogType>,
+    /// `SecAuditLogFormat` (native when not set).
+    pub(crate) format: Option<AuditLogFormat>,
     /// `SecAuditLog`: the file (or the URL) of the log.
-    log: Option<String>,
+    pub(crate) log: Option<String>,
     /// `SecAuditLog2`: the file of the index of a parallel log, in place
     /// of `SecAuditLog`.
-    log2: Option<String>,
+    pub(crate) log2: Option<String>,
     /// `SecAuditLogStorageDir`: where a parallel log has its entries.
-    storage_dir: Option<String>,
+    pub(crate) storage_dir: Option<String>,
     /// `SecAuditLogPrefix`: what the lines of a native entry start with.
-    prefix: Option<String>,
-    /// `SecAuditLogFormat` (native when not set).
-    format: Option<AuditLogFormat>,
-
-    /// `SecAuditLogParts`, when set.
-    parts: Option<Parts>,
-    /// `SecAuditLogFileMode` / `SecAuditLogDirMode`, when set.
-    file_permission: Option<u32>,
-    directory_permission: Option<u32>,
-
-    /// `SecAuditEngine` (off when not set).
-    status: Option<AuditEngine>,
-    /// `SecAuditLogType` (serial when not set).
-    audit_type: Option<AuditLogType>,
-    /// `SecAuditLogRelevantStatus` (`None` when not set or empty).
-    relevant: Option<Arc<Regex>>,
+    pub(crate) prefix: Option<String>,
+    /// `SecAuditLogParts`: see [`Self::parts`].
+    pub(crate) parts: Option<Parts>,
+    /// `SecAuditLogFileMode`: see [`Self::file_mode`].
+    pub(crate) file_mode: Option<u32>,
+    /// `SecAuditLogDirMode`: see [`Self::dir_mode`].
+    pub(crate) dir_mode: Option<u32>,
+    /// `SecAuditLogRelevantStatus`.
+    relevant_status: Option<Arc<Regex>>,
+    /// `SecAuditLogEncryptionKey`.
+    pub(crate) encryption_key: Option<Arc<encryption::PublicKey>>,
+    /// `SecAuditLogEncryptedParts`. A part listed here is never written in
+    /// clear: without a key to encrypt it with (which may come from another
+    /// configuration merged later), or in the native format, which has no
+    /// place for an encrypted entry, the entry leaves it out.
+    pub(crate) encrypted_parts: Option<Parts>,
+    /// `SecAuditLogEncryptionCipher`.
+    pub(crate) encryption_cipher: Option<encryption::Cipher>,
+    /// Whether a rule can turn the audit log on (`ctl:auditEngine=On` or
+    /// `RelevantOnly`), which then needs a writer with `SecAuditEngine Off`
+    /// too.
+    pub(crate) turned_on_by_ctl: bool,
 
     /// The writer, with the files it opened. It has no reference to this
     /// `AuditLog`: a write reads it through the transaction's rules.
     writer: Option<Writer>,
-    /// Rules have at least one `ctl:auditEngine` action On or RelevantOnly.
-    ctl_audit_engine_active: bool,
-
-    /// `SecAuditLogEncryptionKey`, when set.
-    encryption_key: Option<Arc<encryption::PublicKey>>,
-    /// `SecAuditLogEncryptedParts`, when set.
-    encrypted_parts: Option<Parts>,
-    /// `SecAuditLogEncryptionCipher`, when set.
-    encryption_cipher: Option<encryption::Cipher>,
 }
 
 impl AuditLog {
-    const DEFAULT_FILE_PERMISSION: u32 = 0o640;
-    const DEFAULT_DIRECTORY_PERMISSION: u32 = 0o750;
-
-    pub fn set_storage_dir_mode(&mut self, permission: u32) {
-        self.directory_permission = Some(permission);
-    }
-
-    pub fn set_file_mode(&mut self, permission: u32) {
-        self.file_permission = Some(permission);
-    }
-
-    pub fn set_status(&mut self, status: AuditEngine) {
-        self.status = Some(status);
-    }
-
-    /// `SecAuditLogRelevantStatus`: fails when the pattern does not
+    /// Sets `SecAuditLogRelevantStatus`: fails when the pattern does not
     /// compile. An empty pattern matches no status.
     pub fn set_relevant_status(&mut self, pattern: &str) -> Result<(), String> {
-        self.relevant = match pattern {
+        self.relevant_status = match pattern {
             "" => None,
             _ => Some(Arc::new(
                 Regex::compile(pattern.as_bytes(), Case::Sensitive, Lines::Multi).map_err(|e| e.to_string())?,
@@ -102,37 +85,9 @@ impl AuditLog {
         Ok(())
     }
 
-    pub fn set_log(&mut self, path: &str) {
-        self.log = given(path);
-    }
-
-    /// `SecAuditLog` (empty when not set).
+    /// The file or the URL of the log (empty when not set).
     pub fn log(&self) -> &str {
         self.log.as_deref().unwrap_or_default()
-    }
-
-    pub fn set_log2(&mut self, path: &str) {
-        self.log2 = given(path);
-    }
-
-    pub fn set_storage_dir(&mut self, path: &str) {
-        self.storage_dir = given(path);
-    }
-
-    pub fn set_prefix(&mut self, prefix: &str) {
-        self.prefix = given(prefix);
-    }
-
-    pub fn set_format(&mut self, format: AuditLogFormat) {
-        self.format = Some(format);
-    }
-
-    pub fn directory_permission(&self) -> u32 {
-        self.directory_permission.unwrap_or(Self::DEFAULT_DIRECTORY_PERMISSION)
-    }
-
-    pub fn file_permission(&self) -> u32 {
-        self.file_permission.unwrap_or(Self::DEFAULT_FILE_PERMISSION)
     }
 
     /// The parts to log: `SecAuditLogParts` or the default ones.
@@ -140,29 +95,14 @@ impl AuditLog {
         self.parts.unwrap_or(Parts::DEFAULT)
     }
 
-    pub fn set_parts(&mut self, parts: &str) {
-        self.parts = Some(Parts::from_letters(parts));
+    /// The mode of the files a parallel log makes.
+    pub fn file_mode(&self) -> u32 {
+        self.file_mode.unwrap_or(0o640)
     }
 
-    pub fn set_type(&mut self, audit_type: AuditLogType) {
-        self.audit_type = Some(audit_type);
-    }
-
-    pub fn set_encryption_key(&mut self, key: encryption::PublicKey) {
-        self.encryption_key = Some(Arc::new(key));
-    }
-
-    /// `SecAuditLogEncryptedParts`. A part listed here is never written in
-    /// clear: without a key to encrypt it with (`SecAuditLogEncryptionKey`,
-    /// which may come from another configuration merged later), or in the
-    /// native format, which has no place for an encrypted entry, the entry
-    /// leaves it out.
-    pub fn set_encrypted_parts(&mut self, parts: &str) {
-        self.encrypted_parts = Some(Parts::from_letters(parts));
-    }
-
-    pub fn set_encryption_cipher(&mut self, cipher: encryption::Cipher) {
-        self.encryption_cipher = Some(cipher);
+    /// The mode of the directories a parallel log makes.
+    pub fn dir_mode(&self) -> u32 {
+        self.dir_mode.unwrap_or(0o750)
     }
 
     /// The parts written encrypted (`SecAuditLogEncryptedParts`, none when
@@ -190,7 +130,7 @@ impl AuditLog {
     /// (Re)creates the writer for the configured type. The `Err` carries
     /// the error message.
     pub fn init(&mut self) -> Result<(), String> {
-        if matches!(self.status, None | Some(AuditEngine::Off)) && !self.ctl_audit_engine_active {
+        if matches!(self.engine, None | Some(AuditEngine::Off)) && !self.turned_on_by_ctl {
             self.writer = None;
             return Ok(());
         }
@@ -212,9 +152,7 @@ impl AuditLog {
     /// and when there is no writer, which save nothing.
     pub fn save_if_relevant(&self, t: &Transaction<'_>, parts: Parts) -> bool {
         // A `ctl:auditEngine` of the transaction overrides the configuration.
-        let status = t.ctl.audit_engine.or(self.status);
-        let transaction_audit_log_status = match status {
-            Some(s @ (AuditEngine::On | AuditEngine::RelevantOnly)) => s,
+        match t.ctl.audit_engine.or(self.engine) {
             None | Some(AuditEngine::Off) => {
                 crate::debug_log!(t, 5, "Audit log engine was not set.");
                 // `true`: the caller then logs "Request was relevant to be
@@ -223,22 +161,17 @@ impl AuditLog {
                 // of a configuration without an audit engine.
                 return true;
             }
-        };
-
-        let save_anyway = t.outcome.rule_messages.iter().any(|m| m.audit_log);
-
-        if transaction_audit_log_status == AuditEngine::RelevantOnly
-            && !self.is_relevant(t.http.response_status)
-            && !save_anyway
-        {
-            crate::debug_log!(
-                t,
-                9,
-                "Return code `{}' is not interesting to audit logs, relevant code(s): `{}'.",
-                t.http.response_status,
-                self.relevant.as_ref().map_or("", |r| r.pattern())
-            );
-            return false;
+            Some(AuditEngine::RelevantOnly) if !self.is_relevant(t) => {
+                crate::debug_log!(
+                    t,
+                    9,
+                    "Return code `{}' is not interesting to audit logs, relevant code(s): `{}'.",
+                    t.http.response_status,
+                    self.relevant_status.as_ref().map_or("", |r| r.pattern())
+                );
+                return false;
+            }
+            Some(AuditEngine::RelevantOnly | AuditEngine::On) => {}
         }
 
         crate::debug_log!(t, 5, "Saving this request as part of the audit logs.");
@@ -258,12 +191,15 @@ impl AuditLog {
         true
     }
 
-    pub fn is_relevant(&self, status: u16) -> bool {
-        self.relevant.as_ref().is_some_and(|r| r.is_match(status.to_string().as_bytes()))
+    /// Whether the transaction is relevant: its response status is, or a
+    /// rule has a message for the audit log.
+    fn is_relevant(&self, t: &Transaction<'_>) -> bool {
+        self.is_relevant_status(t.http.response_status) || t.outcome.rule_messages.iter().any(|m| m.audit_log)
     }
 
-    pub fn set_ctl_audit_engine_active(&mut self) {
-        self.ctl_audit_engine_active = true;
+    /// Whether `SecAuditLogRelevantStatus` matches `status`.
+    pub(crate) fn is_relevant_status(&self, status: u16) -> bool {
+        self.relevant_status.as_ref().is_some_and(|r| r.is_match(status.to_string().as_bytes()))
     }
 
     /// Overrides this configuration with the values set in `from`, then
@@ -278,18 +214,18 @@ impl AuditLog {
         replace(&mut self.log2, &from.log2);
         replace(&mut self.storage_dir, &from.storage_dir);
         replace(&mut self.prefix, &from.prefix);
-        replace(&mut self.relevant, &from.relevant);
-        replace(&mut self.file_permission, &from.file_permission);
-        replace(&mut self.directory_permission, &from.directory_permission);
-        replace(&mut self.audit_type, &from.audit_type);
-        replace(&mut self.status, &from.status);
+        replace(&mut self.relevant_status, &from.relevant_status);
+        replace(&mut self.file_mode, &from.file_mode);
+        replace(&mut self.dir_mode, &from.dir_mode);
+        replace(&mut self.log_type, &from.log_type);
+        replace(&mut self.engine, &from.engine);
         replace(&mut self.parts, &from.parts);
         replace(&mut self.format, &from.format);
         replace(&mut self.encryption_key, &from.encryption_key);
         replace(&mut self.encryption_cipher, &from.encryption_cipher);
         replace(&mut self.encrypted_parts, &from.encrypted_parts);
 
-        self.ctl_audit_engine_active |= from.ctl_audit_engine_active;
+        self.turned_on_by_ctl |= from.turned_on_by_ctl;
 
         self.init()
     }
@@ -321,9 +257,8 @@ mod tests {
     fn rules_with(configure: impl FnOnce(&mut AuditLog)) -> Rules {
         let mut rules = RulesBuilder::new();
         rules.properties.settings.rule_engine = Some(RuleEngine::Enabled);
-        let mut from = AuditLog::default();
-        from.set_status(AuditEngine::On);
-        from.set_parts("ABFHZ");
+        let mut from =
+            AuditLog { engine: Some(AuditEngine::On), parts: Some(Parts::from_letters("ABFHZ")), ..Default::default() };
         configure(&mut from);
         rules.properties.audit_log.merge(&from).unwrap();
         rules.build()
@@ -332,41 +267,43 @@ mod tests {
     #[test]
     fn permissions_and_merge() {
         let mut a = AuditLog::default();
-        assert_eq!(a.file_permission(), 0o640);
-        assert_eq!(a.directory_permission(), 0o750);
+        assert_eq!(a.file_mode(), 0o640);
+        assert_eq!(a.dir_mode(), 0o750);
 
-        let mut from = AuditLog::default();
-        from.set_log("p1");
-        from.set_prefix("pre");
-        from.set_file_mode(0o600);
+        let mut from = AuditLog {
+            log: Some("p1".into()),
+            prefix: Some("pre".into()),
+            file_mode: Some(0o600),
+            format: Some(AuditLogFormat::Json),
+            ..Default::default()
+        };
         from.set_relevant_status("^5").unwrap();
-        from.set_format(AuditLogFormat::Json);
         // Status not set: the merge succeeds without creating a writer.
-        a.set_log2("keep");
-        a.set_parts("AZ");
+        a.log2 = Some("keep".into());
+        a.parts = Some(Parts::from_letters("AZ"));
         a.merge(&from).unwrap();
         assert_eq!(a.log(), "p1");
         assert_eq!(a.log2.as_deref(), Some("keep"));
         assert_eq!(a.prefix.as_deref(), Some("pre"));
-        assert_eq!(a.file_permission(), 0o600);
-        assert_eq!(a.directory_permission(), 0o750);
+        assert_eq!(a.file_mode(), 0o600);
+        assert_eq!(a.dir_mode(), 0o750);
         assert_eq!(a.parts(), Parts::A | Parts::Z);
         assert_eq!(a.format, Some(AuditLogFormat::Json));
         assert!(a.writer.is_none());
-        assert!(a.is_relevant(500));
-        assert!(!a.is_relevant(404));
+        assert!(a.is_relevant_status(500));
+        assert!(!a.is_relevant_status(404));
 
-        // What is not set, or is empty, does not override.
-        let mut empty = AuditLog::default();
-        empty.set_log("");
-        a.merge(&empty).unwrap();
+        // What is not set does not override.
+        a.merge(&AuditLog::default()).unwrap();
         assert_eq!(a.log(), "p1");
         assert_eq!(a.parts(), Parts::A | Parts::Z);
 
         // A serial writer needs a file it can open.
-        let mut from = AuditLog::default();
-        from.set_status(AuditEngine::On);
-        from.set_log("/nonexistent-dir/x/audit.log");
+        let from = AuditLog {
+            engine: Some(AuditEngine::On),
+            log: Some("/nonexistent-dir/x/audit.log".into()),
+            ..Default::default()
+        };
         assert_eq!(
             a.merge(&from).unwrap_err(),
             "Failed to open file: /nonexistent-dir/x/audit.log: No such file or directory"
@@ -376,9 +313,7 @@ mod tests {
         // ctl:auditEngine alone enables the writer.
         let d = temp_dir("ctl");
         let mut a = AuditLog::default();
-        let mut from = AuditLog::default();
-        from.set_ctl_audit_engine_active();
-        from.set_log(&p(&d, "a.log"));
+        let from = AuditLog { turned_on_by_ctl: true, log: Some(p(&d, "a.log")), ..Default::default() };
         a.merge(&from).unwrap();
         assert!(a.writer.is_some());
     }
@@ -391,9 +326,9 @@ mod tests {
         let d = temp_dir("parfull");
         let (index, storage) = (p(&d, "index.log"), d.join("entries"));
         let rules = rules_with(|a| {
-            a.set_type(AuditLogType::Parallel);
-            a.set_log(&index);
-            a.set_storage_dir(storage.to_str().unwrap());
+            a.log_type = Some(AuditLogType::Parallel);
+            a.log = Some(index.clone());
+            a.storage_dir = Some(storage.to_str().unwrap().into());
         });
         let ms = ModSecurity::new();
         let mut t = Transaction::with_id(&ms, &rules, "id-full", None);
@@ -416,20 +351,22 @@ mod tests {
         // No storage directory.
         let ms = ModSecurity::new();
         let rules = rules_with(|a| {
-            a.set_type(AuditLogType::Parallel);
+            a.log_type = Some(AuditLogType::Parallel);
         });
         let t = Transaction::with_id(&ms, &rules, "x", None);
         let w = Writer::Parallel { index: None };
         assert_eq!(w.write(&t, ABFHZ).unwrap_err(), "Log path is not valid.");
         // Not able to create the storage directory.
-        let mut a = AuditLog::default();
-        a.set_status(AuditEngine::On);
-        a.set_type(AuditLogType::Parallel);
-        a.set_storage_dir("/nonexistent-dir/x");
+        let mut a = AuditLog {
+            engine: Some(AuditEngine::On),
+            log_type: Some(AuditLogType::Parallel),
+            storage_dir: Some("/nonexistent-dir/x".into()),
+            ..Default::default()
+        };
         let e = a.init().unwrap_err();
         assert!(e.starts_with("Not able to create directory: /nonexistent-dir/x: "), "{}", e);
         // A name that cannot be passed to mkdir is an error like another.
-        a.set_storage_dir("/tmp/a\0b");
+        a.storage_dir = Some("/tmp/a\0b".into());
         assert!(a.init().unwrap_err().starts_with("Not able to create directory: /tmp/a\0b: "));
     }
 
@@ -441,11 +378,9 @@ mod tests {
     fn reinit_with_another_file() {
         let d = temp_dir("reinit");
         let (first, second) = (p(&d, "first.log"), p(&d, "second.log"));
-        let mut a = AuditLog::default();
-        a.set_status(AuditEngine::On);
-        a.set_log(&first);
+        let mut a = AuditLog { engine: Some(AuditEngine::On), log: Some(first.clone()), ..Default::default() };
         a.init().unwrap();
-        a.set_log(&second);
+        a.log = Some(second.clone());
         a.init().unwrap();
         use modsecurity_log::SharedFile;
         assert!(SharedFile::is_open(&second));
@@ -458,9 +393,7 @@ mod tests {
     fn writer_keeps_its_files_open() {
         let d = temp_dir("refcount");
         let log = p(&d, "a.log");
-        let mut a = AuditLog::default();
-        a.set_status(AuditEngine::On);
-        a.set_log(&log);
+        let mut a = AuditLog { engine: Some(AuditEngine::On), log: Some(log.clone()), ..Default::default() };
         a.init().unwrap();
         // Re-initialising keeps the file open (new writer opened first).
         a.init().unwrap();
