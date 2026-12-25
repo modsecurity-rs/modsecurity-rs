@@ -379,7 +379,7 @@ wherever they show them.
 | Comparison with the C++ library on CRS traffic (a report, not a gate) | `test/differential/` | `test/differential/run.sh` |
 | OWASP CRS regression suite through nginx | `test/crs/` | `test/crs/run.sh` |
 | Benchmarks | `test/benchmark/` | `run_library.sh`, `run_nginx.sh` |
-| Fuzz targets (`seclang`, `seclang_syntax`, `json_config`, `transaction`, `body`, `openapi`, `libinjection`, `fingerprint`, `transformations`) | `fuzz/` | `cargo +nightly fuzz run` (`fuzz/README.md`) |
+| Fuzz targets (`seclang`, `seclang_syntax`, `json_config`, `transaction`, `body`, `openapi`, `jwt`, `libinjection`, `fingerprint`, `transformations`) | `fuzz/` | `cargo +nightly fuzz run` (`fuzz/README.md`) |
 | A configuration checker | `src/bin/modsec-rules-check.rs` | `modsec-rules-check` |
 | The encrypted parts of a JSON audit log, decrypted | `src/bin/modsec-audit-decrypt.rs` (the `audit-log-encryption` feature) | `modsec-audit-decrypt` |
 

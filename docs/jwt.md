@@ -168,6 +168,11 @@ a script that fetches the file once a day is enough for most.
 - A secret (`oct`) can sign tokens, not only verify them: only the server
   should be able to read its file.
 
+Each token costs its signature: under a microsecond for HS256, about 20
+for RS256 with 2048 bits, 40 to 50 for EdDSA and ES256, and half a
+millisecond for ES384 (measured on one core of an aarch64 machine). Prefer
+ES256 or EdDSA to ES384 where you choose.
+
 ## Several tokens in a request
 
 A request can have a token in a header and another in a cookie, or two
