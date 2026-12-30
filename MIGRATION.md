@@ -1167,6 +1167,27 @@ code keeps it.
   *Why:* a limit that turns itself off is worse than none. Regression
   tests: `lmdb::tests::a_process_that_ended_has_no_slot`
   (modsecurity-native), `test/nginx/faults.sh`.
+- **A damaged LMDB file is replaced.** *C++* (and this engine until
+  2026-12-30): LMDB trusts its file, and a worker that reads a page past
+  the end of one that was cut short is killed (SIGBUS). The worker after it
+  reads the same file: no request was served until somebody deleted it. A
+  file with another error stayed in use, and the collections stopped
+  working. *Here:* a process that opens the file (each worker, once) reads
+  it to its end first. `modsec-shared-collections-boot`, which says that
+  the file is good, is emptied before that and written after it, so that a
+  process that dies of the file leaves it empty; a file nothing vouches
+  for is deleted and an empty one started. An error LMDB finds later
+  empties it too, and the server log says that the next start or reload
+  makes a new file. (Of 1200 files damaged at random: the 600 cut short or
+  with pages of zeros killed one process at most, the 300 with pages in the
+  place of others gave errors to one process, and of the 300 with single
+  bytes changed 6 killed more than one.) The reading takes 2 ms for 100,000
+  records and 25 ms for a million. *What it changes:* the counters of a
+  damaged file are lost, as they were. Where the system does not name its
+  boot (not Linux) the file is vouched for in the same way, so a file of an
+  earlier version is replaced once. *Why:* a server that is down until a
+  file is deleted by hand. Regression tests: `backend::lmdb::tests`
+  (modsecurity-collections), `test/nginx/faults.sh`.
 - **`SecDataDir` is the directory of the persistent collections' file.**
   *C++:* `SecDataDir` was accepted and ignored: the LMDB file was
   `./modsec-shared-collections`, in the working directory, which under
@@ -1212,7 +1233,7 @@ code keeps it.
   greater harm. The redb backend is unchanged: it flushes every commit
   (144 requests a second in the same test), and its mode without a flush
   is not available to a file several processes write. Regression tests:
-  `backend::lmdb::tests::the_file_is_of_one_boot`,
+  `backend::lmdb::tests::a_file_is_good_when_its_marker_says_so`,
   `the_boot_has_an_id` (modsecurity-collections).
 - **`SecCollectionTimeout`: a record of a persistent collection is gone
   when it has not been written for an hour.** *C++:* the directive is

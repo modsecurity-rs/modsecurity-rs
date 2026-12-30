@@ -83,7 +83,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 ### Native libraries (`crates/modsecurity-native/src/`)
 
 - **R1 (libxml2 panic)** A panic in a libxml2 callback aborts the process (`libxml2/`: `deliver` and the callbacks of `elements.rs`): `catch_unwind` there. None is reachable today.
-- **NAT-6** An LMDB file cut short (by hand, or by a copy that did not end) kills each worker that reads it (SIGBUS), also after a restart, until the file is deleted. Its length does not tell: a good file may be shorter than its last page (`mdb_env_copy` in LMDB's `mdb.c` allows for it). A full disk does not do this (tried).
+- **NAT-6** A single changed byte inside the LMDB file can kill each worker that writes to it, until the file is deleted: 6 of 300 files damaged that way at random. The check at the open (`read_through`) reads every page, and does not check what the nodes of a page say of each other. A file cut short, or with whole pages wrong, is replaced.
 - **NAT-4** A failed first open of the store is kept for the life of the process (`lmdb.rs:73-80`, `crates/modsecurity-collections/src/backend/redb.rs:31-35`).
 - **NAT-5** `CompileError` drops PCRE2's reason and offset (`regex.rs:27-30`).
 
@@ -92,7 +92,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **COL-1** A plain write to an expired, unread record keeps its stale state; a lone `expirevar` brings the old value back (`backend/sorted_file.rs`, `backend/in_memory.rs`).
 - **COL-2** A read error in a walk ends the data without an error (`backend/lmdb.rs`, `backend/redb.rs`).
 - **COL-5** Without `initcol`, `setvar:ip.x=1` is stored under the key `""` for every client (`collections.rs:24`).
-- **S4 (redb)** Every write to a redb collection waits for the disk (`backend/redb.rs`): 144 requests a second against 33,000 for LMDB.
+- **S4 (redb)** Every write to a redb collection waits for the disk (`backend/redb.rs`): 144 requests a second against 33,000 for LMDB. A backend without the flush takes the wait away (`DESIGN.md`, "redb is the better file and the slower one").
 
 ### nginx connector (`connectors/nginx/src/`)
 

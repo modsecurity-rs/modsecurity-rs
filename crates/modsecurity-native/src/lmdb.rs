@@ -8,7 +8,7 @@
 //! handles when dropped; values borrowed from a transaction cannot outlive
 //! it or a later write to it (the borrow checker enforces both).
 
-use std::ffi::{CStr, CString, c_int, c_uint};
+use std::ffi::{CStr, c_int, c_uint};
 use std::marker::PhantomData;
 use std::ptr;
 use std::sync::OnceLock;
@@ -21,11 +21,28 @@ pub type Code = c_int;
 
 pub use lmdb_master_sys::{MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND};
 
+/// Whether `code` says that the file is damaged: LMDB's codes for that, and
+/// those for a state it cannot be in with a good file (a page that is full,
+/// a tree too deep), which is how it finds most of the damage.
+pub fn is_damage(code: Code) -> bool {
+    const DAMAGE: [Code; 8] = [
+        ffi::MDB_CORRUPTED,
+        ffi::MDB_PAGE_NOTFOUND,
+        ffi::MDB_PANIC,
+        ffi::MDB_INVALID,
+        ffi::MDB_VERSION_MISMATCH,
+        ffi::MDB_CURSOR_FULL,
+        ffi::MDB_PAGE_FULL,
+        ffi::MDB_INCOMPATIBLE,
+    ];
+    DAMAGE.contains(&code)
+}
+
 /// The size of the memory map, which is the largest the file can grow to:
 /// 1 GiB (256 MiB where addresses have 32 bits). LMDB's default, 10 MiB,
 /// fills up with a few tens of thousands of records. The file is sparse:
 /// only the pages written take disk space.
-const MAP_SIZE: usize = if usize::BITS >= 64 { 1 << 30 } else { 256 << 20 };
+pub const MAP_SIZE: usize = if usize::BITS >= 64 { 1 << 30 } else { 256 << 20 };
 
 /// How many threads, of every process that has the file open, can read it:
 /// each takes a slot of the lock file at its first read and keeps it until
@@ -85,15 +102,10 @@ unsafe impl Sync for Environment {}
 static SHARED: OnceLock<Result<Environment, Code>> = OnceLock::new();
 
 impl Environment {
-    /// The environment of the process, opened on first use at the path,
-    /// and with the flush, that `prepare` gives (later calls get that
-    /// one, and do not call `prepare`); the code of LMDB, or the one
-    /// `prepare` gave, when it could not be opened.
-    pub fn shared(prepare: impl FnOnce() -> Result<(CString, Flush), Code>) -> Result<&'static Environment, Code> {
-        let open = || {
-            let (path, flush) = prepare()?;
-            Environment::open(&path, MAP_SIZE, flush)
-        };
+    /// The environment of the process: the one that `open` gives on first
+    /// use, or the code it failed with (later calls get the same, and do
+    /// not call `open`). It lives as long as the process.
+    pub fn shared(open: impl FnOnce() -> Result<Environment, Code>) -> Result<&'static Environment, Code> {
         SHARED.get_or_init(open).as_ref().map_err(|&code| code)
     }
 
@@ -106,9 +118,8 @@ impl Environment {
 
     /// Opens the environment at `path` (one file, `MDB_NOSUBDIR`) and its
     /// database, with a map of `map_size` bytes (a file already larger
-    /// keeps its size). The environment is never closed: it lives as long
-    /// as the process, and `mdb_env_close` is not called at exit.
-    fn open(path: &CStr, map_size: usize, flush: Flush) -> Result<Environment, Code> {
+    /// keeps its size).
+    pub fn open(path: &CStr, map_size: usize, flush: Flush) -> Result<Environment, Code> {
         let flags = match flush {
             Flush::AtCommit => ffi::MDB_NOSUBDIR,
             Flush::LeftToTheSystem => ffi::MDB_NOSUBDIR | ffi::MDB_NOSYNC,
@@ -132,7 +143,7 @@ impl Environment {
             unsafe { ffi::mdb_env_close(env) };
             return Err(code);
         }
-        // A process that ends leaves its slots taken: the environment is
+        // A process that ends leaves its slots taken: its environment is
         // not closed, and LMDB frees a slot when a thread ends, not when a
         // process does. The slots of the processes that are gone are freed
         // here, or the reloads of a server use them all up. (Not an error
@@ -165,6 +176,28 @@ impl Environment {
         Ok(Environment { env, dbi })
     }
 
+    /// Reads every page the database and LMDB's list of free pages are
+    /// made of. LMDB trusts what it reads: of a file that is damaged this
+    /// gives an error, or the process dies here (a page past the end of the
+    /// file is a SIGBUS), and not at some later request.
+    pub fn read_through(&self) -> Result<(), Code> {
+        /// The list of free pages is a database too, the first.
+        const FREE_PAGES: MDB_dbi = 0;
+        let mut txn = self.begin_read()?;
+        for dbi in [FREE_PAGES, self.dbi] {
+            txn.dbi = dbi;
+            let mut cursor = txn.cursor()?;
+            loop {
+                match cursor.next() {
+                    Ok(_) => {}
+                    Err(MDB_NOTFOUND) => break,
+                    Err(code) => return Err(code),
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Begins a transaction that only reads.
     pub fn begin_read(&self) -> Result<Txn<'_>, Code> {
         self.begin(ffi::MDB_RDONLY)
@@ -181,6 +214,14 @@ impl Environment {
         // SAFETY: the environment is open; `txn` is a valid out pointer.
         check(unsafe { ffi::mdb_txn_begin(self.env, ptr::null_mut(), flags, &mut txn) })?;
         Ok(Txn { ptr: txn, dbi: self.dbi, _env: PhantomData })
+    }
+}
+
+impl Drop for Environment {
+    fn drop(&mut self) {
+        // SAFETY: opened by `open` and closed once; transactions and
+        // cursors borrow the environment, so none is left.
+        unsafe { ffi::mdb_env_close(self.env) };
     }
 }
 
@@ -339,6 +380,7 @@ impl Drop for Cursor<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::CString;
 
     /// Writes `count` records of 400 bytes in transactions of a thousand;
     /// the code of the first failure.

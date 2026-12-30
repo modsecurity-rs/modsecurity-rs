@@ -116,9 +116,9 @@ trap cleanup EXIT
 
 status() { curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$base/$1"; }
 
-# check WHAT [counts]: the server serves and denies, and no worker died of
-# a signal (but the ones killed here, by 9); with `counts`, every worker
-# asked counts the requests of the client.
+# check WHAT [counts [DEATHS]]: the server serves and denies, and no more
+# than DEATHS workers (0) died of a signal (but the ones killed here, by 9);
+# with `counts`, every worker asked counts the requests of the client.
 check() {
     local got
     got="$(status '?q=1') $(status '?attack=1')"
@@ -127,9 +127,8 @@ check() {
         got=$(for _ in $(seq 1 24); do status '?limited=1'; echo; done | sort | uniq -c | tr -s ' \n' ' ')
         if [ "$got" = " 24 429 " ]; then pass "$1: the limit of a client holds"; else fail "$1: 24 requests over the limit got$got"; fi
     fi
-    if grep -aE 'exited on signal' "$work/logs/error.log" | grep -qv 'signal 9'; then
-        fail "$1: $(grep -aE 'exited on signal' "$work/logs/error.log" | grep -v 'signal 9' | head -1)"
-    fi
+    got=$(grep -aE 'exited on signal' "$work/logs/error.log" | grep -vc 'signal 9')
+    if [ "$got" -gt "${3:-0}" ]; then fail "$1: $got workers died"; fi
 }
 memory() { awk '/VmRSS/ { print $2 }' "/proc/$(master)/status"; }
 
@@ -171,10 +170,27 @@ if [ -e /dev/full ]; then
     stop
 fi
 
-# Not the file of LMDB, though the one beside it says it is of this boot.
-head -c 100000 /dev/urandom > "$work/data/modsec-shared-collections"
+# The file of the collections, damaged. LMDB trusts its file: a worker that
+# reads past the end of one cut short is killed (SIGBUS), and before
+# 2026-12-30 so was every one after it, until the file was deleted by hand.
+collections="$work/data/modsec-shared-collections"
+# Enough requests for every worker to read the file.
+use() { curl -s -o /dev/null -Z --parallel-max 48 "$base/?limited=1&n=[1-600]"; sleep 0.3; }
+head -c 100000 /dev/urandom > "$collections"
 start
-check "with a file of the collections that is not one"
+use
+check "with a file of the collections that is not one" counts
+stop
+
+truncate -s 9000 "$collections"
+start
+use
+check "with a file of the collections that was cut while nginx was stopped" counts 1
+truncate -s 9000 "$collections"
+use
+use
+# (Each worker that had it open, one that opens it, and the one before.)
+check "with a file of the collections that was cut while nginx ran" counts $((workers + 2))
 stop
 
 rm -f "$work/data/"*

@@ -317,6 +317,33 @@ differs (`get`, `replace`, `delete`, `walk`, `delete_among`), and
 stays the default until the two are compared in production-like use.
 With both features on, redb is used.
 
+**LMDB stays, and its file is not trusted.** LMDB reads its file through a
+memory map and does not check it (its author has turned consistency checks
+down, for the speed of reads), so a file cut short kills each process that
+reads it. The process that opens the file reads it to its end first, and
+the `-boot` file beside it vouches for the file only after that; what
+nothing vouches for is replaced (`open_good`, `MIGRATION.md`). It is one
+mechanism for a crash of the system, a cut, and an error found later.
+Turned down (2026-12-30): a check of the file's length (a good file may end
+before its last page); libmdbx (a fork with the same memory map); redb by
+default (next paragraph); SQLite in WAL mode without the wait, which gives an error for every damaged
+file and kills nobody, but whose writers wait by sleeping: with four
+processes that write (100,000 updates a second in all, as LMDB) the longest
+wait was 2.2 s, and 0.06 s with LMDB. A worker of nginx serves nobody while
+it waits.
+
+**redb is the better file and the slower one.** It checks its pages: with
+`set_check_integrity_on_open`, none of 600 files damaged at random crashed
+or panicked it (without, 259 of the 600 panicked). It refuses
+`Durability::None` for a file that several processes write, so each commit
+waits for the disk (144 requests a second). A `StorageBackend` of our own
+whose `sync_data` does nothing takes that wait away, and was tried
+(2026-12-30, not built): 14,000 updates a second, with one process or four,
+against 169,000 and 101,000 for LMDB; the longest wait 0.2 to 0.4 s with
+four; 60 writers killed one after the other left the file intact. It would
+need the `-boot` file as LMDB does. That is what to build if redb should
+become more than an option.
+
 **Stored collections are swept a part at a time, and LMDB keeps a
 reserve.** Every `Sweeps::EVERY` writes of a process look at the next
 `Sweeps::LOOKED_AT` records and delete the expired ones. A sweep of the

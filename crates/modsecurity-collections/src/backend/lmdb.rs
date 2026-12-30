@@ -4,20 +4,29 @@
 //! [`crate::set_data_dir_once`]. It is opened on first use and kept for the
 //! whole process.
 //!
-//! # The file is good for one boot of the system
+//! # Whether the file is good
 //!
-//! A commit that waits for the disk takes milliseconds, in the thread
-//! that serves the request: a server that counts requests per client would
-//! be held to a few hundred requests a second. So the file is opened
-//! without that wait ([`Flush`]) where the system says which boot this is
-//! (Linux). What is written is then in the system's cache: a process that
-//! dies loses nothing, and only a system that dies (power, a kernel crash)
-//! can leave a file that LMDB cannot use. LMDB cannot tell such a file from a good one, so the file
-//! is not trusted across boots: next to it, `modsec-shared-collections-boot`
-//! names the boot it was written in, and the first process to open the
-//! file in another boot deletes it and starts an empty one ([`for_boot`]).
+//! LMDB trusts its file: one that is damaged gives errors, wrong records,
+//! or kills the process that reads it, and the ones after it. So a file
+//! next to it, `modsec-shared-collections-boot`, says whether it is good,
+//! and a file that it does not vouch for is deleted, and an empty one
+//! started ([`open_good`]). What is lost are counters and flags with an
+//! expiry.
+//!
+//! It vouches for one boot of the system. A commit that waits for the disk
+//! takes milliseconds, in the thread that serves the request: a server
+//! that counts requests per client would be held to a few hundred requests
+//! a second. So the file is opened without that wait ([`Flush`]) where the
+//! system says which boot this is (Linux). What is written is then in the
+//! system's cache: a process that dies loses nothing, and only a system
+//! that dies (power, a kernel crash) can leave a file that LMDB cannot use.
 //! The counters do not survive a restart of the system; they do survive
 //! a restart or a reload of the server.
+//!
+//! And it vouches for a file that was read to its end: a process that opens
+//! the file takes the word back first, reads all of it, and gives the word
+//! again. A process that dies of the file has left no word, and the next
+//! one starts a new file. An error at a later use takes the word back too.
 #![cfg(feature = "lmdb")]
 
 use std::ffi::CString;
@@ -27,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use modsecurity_native::lmdb::{
-    Code, Environment, Flush, MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND, Txn, error_text,
+    Code, Environment, Flush, MAP_SIZE, MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND, Txn, error_text, is_damage,
 };
 
 use crate::StorageError;
@@ -67,51 +76,84 @@ fn boot_id() -> Option<String> {
     None
 }
 
-/// Makes the file at `path` one of the boot `boot`: when the file beside
-/// it (`-boot`) names another boot, or none, the file and LMDB's lock
-/// file are deleted, and the boot is written down. The processes that
-/// open the file at the same time do this one after the other (a lock on
-/// the `-boot` file), so that none deletes the file another just made.
+/// What the `-boot` file says where the system does not name its boot.
+const ANY_BOOT: &str = "any boot";
+
+/// Opens the file at `path` if it is good, and an empty one in its place if
+/// not (see the module): when the file beside it (`-boot`) names another
+/// boot than `boot` or none, when LMDB finds an error in it, and when
+/// there is no file (LMDB's lock file, which may be left, is of the old
+/// one). The processes that open the file at the same time do this one
+/// after the other (a lock on the `-boot` file), so that none deletes the
+/// file another just made.
 ///
 /// Nothing here has to reach the disk: after a crash of the system the
 /// boot is another one, whatever the `-boot` file then says.
-fn for_boot(path: &Path, boot: &str) -> io::Result<()> {
-    let mut marker =
-        OpenOptions::new().read(true).write(true).create(true).truncate(false).open(beside(path, "-boot"))?;
-    marker.lock()?;
-    let mut written_in = String::new();
-    // A marker that is not text names no boot.
-    if marker.read_to_string(&mut written_in).is_err() || written_in != boot {
-        for file in [path.to_path_buf(), beside(path, "-lock")] {
-            match std::fs::remove_file(file) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
-            }
+fn open_good(path: &Path, boot: &str, map_size: usize, flush: Flush) -> Result<Environment, Code> {
+    let mut marker = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(beside(path, "-boot"))
+        .map_err(code_of)?;
+    marker.lock().map_err(code_of)?;
+    let mut good_in = String::new();
+    // (A marker that is not text names no boot.)
+    let good = marker.read_to_string(&mut good_in).is_ok() && good_in == boot && path.exists();
+    marker.set_len(0).map_err(code_of)?;
+
+    // A path with a NUL byte cannot be opened: the empty one fails too.
+    let name = CString::new(path.as_os_str().as_encoded_bytes()).unwrap_or_default();
+    let open = || {
+        let environment = Environment::open(&name, map_size, flush)?;
+        environment.read_through().map(|()| environment)
+    };
+    let kept = if good { open().ok() } else { None };
+    let environment = match kept {
+        Some(environment) => environment,
+        None => {
+            delete(path).map_err(code_of)?;
+            open()?
         }
-        marker.set_len(0)?;
-        marker.rewind()?;
-        marker.write_all(boot.as_bytes())?;
+    };
+    marker.rewind().and_then(|()| marker.write_all(boot.as_bytes())).map_err(code_of)?;
+    Ok(environment)
+}
+
+/// Takes back the word for the file at `path`: the next process that opens
+/// it starts a new one. (If that cannot be written, the next one finds the
+/// error too.)
+fn not_good(path: &Path) {
+    let _ = std::fs::write(beside(path, "-boot"), "");
+}
+
+/// Deletes the file at `path` and LMDB's lock file, if they are there. (A
+/// process that has them open goes on with them.)
+fn delete(path: &Path) -> io::Result<()> {
+    for file in [path.to_path_buf(), beside(path, "-lock")] {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
     Ok(())
+}
+
+/// The code of an error of the system, as LMDB gives them.
+fn code_of(e: io::Error) -> Code {
+    e.raw_os_error().unwrap_or(EIO)
 }
 
 /// The shared environment, opened on first use: without the wait for the
 /// disk where the file can be kept to one boot (see the module).
 fn environment() -> Result<&'static Environment, StorageError> {
     let path = PATH.get_or_init(|| crate::data_file(FILE_NAME));
-    let prepare = || {
-        let flush = match boot_id() {
-            Some(boot) => {
-                // A file that may be of another boot is not opened.
-                for_boot(path, &boot).map_err(|e| e.raw_os_error().unwrap_or(EIO))?;
-                Flush::LeftToTheSystem
-            }
-            None => Flush::AtCommit,
-        };
-        // A path with a NUL byte cannot be opened: the empty one fails too.
-        Ok((CString::new(path.as_os_str().as_encoded_bytes()).unwrap_or_default(), flush))
+    let open = || match boot_id() {
+        Some(boot) => open_good(path, &boot, MAP_SIZE, Flush::LeftToTheSystem),
+        None => open_good(path, ANY_BOOT, MAP_SIZE, Flush::AtCommit),
     };
-    Environment::shared(prepare)
+    Environment::shared(open)
         .map_err(|code| StorageError::new("open", format!("{}: {}", path.display(), error_text(code))))
 }
 
@@ -127,6 +169,13 @@ fn begin_write() -> Result<Txn<'static>, StorageError> {
 fn failed(operation: &'static str) -> impl Fn(Code) -> StorageError {
     move |code| match code {
         MDB_MAP_FULL => StorageError::full(operation, error_text(code)),
+        code if is_damage(code) => {
+            if let Some(path) = PATH.get() {
+                not_good(path);
+            }
+            let cause = error_text(code);
+            StorageError::new(operation, format!("{cause}; the next start or reload of the server makes a new file"))
+        }
         code => StorageError::new(operation, error_text(code)),
     }
 }
@@ -277,43 +326,130 @@ pub(crate) mod tests {
     use super::*;
     use crate::Storage;
 
-    /// The file is kept while the boot is the one it was written in, and
-    /// deleted, with LMDB's lock file, in another boot or when nothing
-    /// says which boot it is of (a file of an earlier version).
-    #[test]
-    fn the_file_is_of_one_boot() {
-        let dir = std::env::temp_dir().join(format!("msrs-lmdb-boot-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("collections");
-        let (lock, marker) = (beside(&path, "-lock"), beside(&path, "-boot"));
-        let write = |content: &str| {
-            std::fs::write(&path, content).unwrap();
-            std::fs::write(&lock, "lock").unwrap();
-        };
+    /// A directory for the files of one test.
+    struct Files {
+        directory: PathBuf,
+        path: PathBuf,
+    }
 
-        // No file yet: the boot is written down.
-        for_boot(&path, "boot-1").unwrap();
-        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "boot-1");
-        // The same boot, another process: kept.
-        write("data of boot 1");
-        for_boot(&path, "boot-1").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "data of boot 1");
-        assert!(lock.exists());
-        // Another boot (a shorter name, to see the marker is rewritten).
-        for_boot(&path, "b2").unwrap();
-        assert!(!path.exists() && !lock.exists());
-        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "b2");
-        // A file without a marker, and one whose marker is not text.
-        write("data");
-        std::fs::remove_file(&marker).unwrap();
-        for_boot(&path, "b2").unwrap();
-        assert!(!path.exists() && !lock.exists());
-        write("data");
-        std::fs::write(&marker, [0xff, 0xfe]).unwrap();
-        for_boot(&path, "b2").unwrap();
-        assert!(!path.exists());
-        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "b2");
-        std::fs::remove_dir_all(&dir).unwrap();
+    impl Files {
+        fn new(test: &str) -> Files {
+            let directory = std::env::temp_dir().join(format!("msrs-lmdb-{test}-{}", std::process::id()));
+            std::fs::create_dir_all(&directory).unwrap();
+            Files { path: directory.join("collections"), directory }
+        }
+
+        fn open(&self, boot: &str) -> Environment {
+            open_good(&self.path, boot, 16 << 20, Flush::LeftToTheSystem).unwrap()
+        }
+
+        fn marker(&self) -> PathBuf {
+            beside(&self.path, "-boot")
+        }
+
+        /// Whether a process that opens the file finds the record that
+        /// [`Files::fill`] wrote.
+        fn has_records(&self, boot: &str) -> bool {
+            let environment = self.open(boot);
+            assert_eq!(std::fs::read_to_string(self.marker()).unwrap(), boot);
+            environment.begin_read().unwrap().get(b"key 0000").is_ok()
+        }
+
+        /// A file of a thousand records of 400 bytes, good in `boot`.
+        fn fill(&self, boot: &str) {
+            let environment = self.open(boot);
+            let mut txn = environment.begin_write().unwrap();
+            for n in 0..1000 {
+                txn.put(format!("key {n:04}").as_bytes(), &[b'x'; 400]).unwrap();
+            }
+            txn.commit().unwrap();
+        }
+    }
+
+    impl Drop for Files {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    /// The file is kept while the boot is the one it was written in, and
+    /// not in another boot, or when nothing says that it is good (a file
+    /// of an earlier version; one that a process died of).
+    #[test]
+    fn a_file_is_good_when_its_marker_says_so() {
+        let files = Files::new("boot");
+        files.fill("boot-1");
+        assert!(files.has_records("boot-1"));
+        assert!(files.has_records("boot-1"));
+        // (A shorter name, to see the marker is written anew.)
+        assert!(!files.has_records("b2"));
+        for marker in [None, Some(&b""[..]), Some(&[0xff, 0xfe])] {
+            files.fill("b2");
+            match marker {
+                Some(content) => std::fs::write(files.marker(), content).unwrap(),
+                None => std::fs::remove_file(files.marker()).unwrap(),
+            }
+            assert!(!files.has_records("b2"), "{marker:?}");
+        }
+    }
+
+    /// A file LMDB finds an error in is replaced at once, and so is one
+    /// that is gone, with the lock file it left.
+    #[test]
+    fn a_file_with_an_error_is_replaced() {
+        let files = Files::new("error");
+        let damage: [&dyn Fn(); 3] = [
+            &|| std::fs::write(&files.path, [7; 100_000]).unwrap(),
+            &|| std::fs::remove_file(&files.path).unwrap(),
+            // Every page but the first two, which say where the rest is.
+            &|| {
+                let mut content = std::fs::read(&files.path).unwrap();
+                content[8192..].fill(0);
+                std::fs::write(&files.path, content).unwrap();
+            },
+        ];
+        for (n, damage) in damage.iter().enumerate() {
+            files.fill("boot");
+            damage();
+            assert!(!files.has_records("boot"), "{n}");
+            files.fill("boot");
+            assert!(files.has_records("boot"), "{n}");
+        }
+    }
+
+    /// Set for [`opens_the_file`]: the file it opens.
+    const OPENED_BY_CHILD: &str = "MSRS_LMDB_OPENED_BY_CHILD";
+
+    /// Run by [`a_file_that_kills_is_replaced`] in a process of its own.
+    #[test]
+    #[ignore = "a process of another test"]
+    fn opens_the_file() {
+        let Some(path) = std::env::var_os(OPENED_BY_CHILD) else { return };
+        open_good(Path::new(&path), "boot", 16 << 20, Flush::LeftToTheSystem).unwrap();
+    }
+
+    /// A file cut short kills the process that reads it (a page past its
+    /// end), and one process only: the next one starts a new file.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_kills_is_replaced() {
+        use std::os::unix::process::ExitStatusExt;
+        let files = Files::new("cut");
+        let open = || {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "backend::lmdb::tests::opens_the_file", "--ignored", "--quiet"])
+                .env(OPENED_BY_CHILD, &files.path)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap()
+        };
+        files.fill("boot");
+        assert!(open().success());
+        let file = OpenOptions::new().write(true).open(&files.path).unwrap();
+        file.set_len(file.metadata().unwrap().len() / 2).unwrap();
+        assert!(open().signal().is_some());
+        assert!(open().success());
+        assert!(!files.has_records("boot"));
     }
 
     /// Linux says which boot this is, the same to every process.
@@ -331,23 +467,39 @@ pub(crate) mod tests {
         let path = std::ffi::CString::new(dir.join("modsec-shared-collections").to_str().unwrap()).unwrap();
         // If another test already opened the default file, that one is
         // used; the keys below are unique to this test run.
-        assert!(Environment::shared(|| Ok((path, Flush::LeftToTheSystem))).is_ok());
+        assert!(Environment::shared(|| Environment::open(&path, MAP_SIZE, Flush::LeftToTheSystem)).is_ok());
     }
 
     /// Opens the environment of this process at `path` (if none is open).
     pub(crate) fn open_at(path: &str) {
-        assert!(Environment::shared(|| Ok((std::ffi::CString::new(path).unwrap(), Flush::LeftToTheSystem))).is_ok());
+        let path = CString::new(path).unwrap();
+        assert!(Environment::shared(|| Environment::open(&path, MAP_SIZE, Flush::LeftToTheSystem)).is_ok());
     }
 
     /// A key that is not there is nothing found; any other code of LMDB
     /// is a failure, with the operation and the code.
     #[test]
     fn a_missing_key_is_not_a_failure() {
+        const CORRUPTED: &str =
+            "MDB_CORRUPTED: Located page was wrong type; the next start or reload of the server makes a new file";
         assert_eq!(found(Ok(1)), Ok(Some(1)));
         assert_eq!(found::<u8>(Err(MDB_NOTFOUND)), Ok(None));
         let error = found::<u8>(Err(-30796)).unwrap_err();
-        assert_eq!(error, StorageError::new("get", "MDB_CORRUPTED: Located page was wrong type"));
-        assert_eq!(error.to_string(), "get failed (MDB_CORRUPTED: Located page was wrong type)");
+        assert_eq!(error, StorageError::new("get", CORRUPTED));
+        assert_eq!(error.to_string(), format!("get failed ({CORRUPTED})"));
+    }
+
+    /// The error of a damaged file takes its word back: the next process
+    /// starts a new file.
+    #[test]
+    fn a_file_with_an_error_in_use_is_not_good() {
+        let files = Files::new("in-use");
+        files.fill("boot");
+        not_good(&files.path);
+        assert!(!files.has_records("boot"));
+        // MDB_CURSOR_FULL, the one LMDB gives most often for damage.
+        assert!(is_damage(-30787));
+        assert!(!is_damage(MDB_MAP_FULL) && !is_damage(MDB_NOTFOUND) && !is_damage(MDB_BAD_VALSIZE));
     }
 
     #[test]
