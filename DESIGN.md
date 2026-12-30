@@ -326,11 +326,11 @@ nothing vouches for is replaced (`open_good`, `MIGRATION.md`). It is one
 mechanism for a crash of the system, a cut, and an error found later.
 Turned down (2026-12-30): a check of the file's length (a good file may end
 before its last page); libmdbx (a fork with the same memory map); redb by
-default (next paragraph); SQLite in WAL mode without the wait, which gives an error for every damaged
-file and kills nobody, but whose writers wait by sleeping: with four
-processes that write (100,000 updates a second in all, as LMDB) the longest
-wait was 2.2 s, and 0.06 s with LMDB. A worker of nginx serves nobody while
-it waits.
+default (next paragraph); SQLite in WAL mode without the wait, which crashed
+on none of 100 damaged files (85 gave an error), but whose writers wait by
+sleeping: with four processes that write (100,000 updates a second in all,
+as LMDB) the longest wait was 2.2 s, and 0.06 s with LMDB. A worker of nginx
+serves nobody while it waits.
 
 **redb is the better file and the slower one.** It checks its pages: with
 `set_check_integrity_on_open`, none of 600 files damaged at random crashed
