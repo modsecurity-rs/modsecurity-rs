@@ -19,7 +19,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **UP-1** The OpenAPI validator reads an absolute-form request target its own way (`openapi/validate.rs`, `path_and_query`: the path after any `://`), where the rules read it with `OriginForm` (`transaction/request.rs`, since the 3.0.19 check): `http:/admin` is `/admin` for the rules and no path of the document for the validator. It errs on the safe side (an unknown path); it should take the path the transaction has.
 - **R1 (seal)** An audit log entry that cannot be sealed is written empty and reported saved (`audit_log/format.rs:244-268`): return a `Result`.
 - **TX-11** A step called twice (`process_uri` with a query string, `process_request_body`, `process_logging`) adds its data twice.
-- **K4 (log time)** Quadratic at log time: a hidden argument of an XML body scans the body once per occurrence (`transaction/sanitize.rs`); `json_headers` and `Sanitize::hide` search linearly.
+- **K4 (log time)** Quadratic at log time: a hidden argument of an XML body scans the body once per occurrence (`transaction/sanitize.rs`), and each rule message looks for every hidden value (16,000 arguments that match a rule with `sanitizeMatchedBytes`: 29 s; the 1,000 of the recommended `SecArgumentsLimit`: 0.2 s); `json_headers` and `Sanitize::hide` search linearly.
 - **REQ-1** The offsets of the variables come from a running cursor (`vars.offset`) that each step moves by hand: `REQUEST_BODY`, `FULL_REQUEST` and `REQBODY_ERROR` are one byte before the body for a JSON, XML or multipart body, and at it for a URL-encoded one (the `+= 1` in `transaction/body.rs`; no test depends on it). Recording where the body starts once would remove the arithmetic; it changes `o<offset>` references in the logs only.
 - **#2684 / #3109** Audit log parts J and K are a header and nothing (`audit_log/format.rs:186-196`); the doc of part I still says "not implemented" (`audit_log/mod.rs:128-136`).
 - **#3204 / #2512** Only the last matching target of a rule is logged, while scores add per target (`eval/sec_rule.rs`).
@@ -66,6 +66,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **OP-4** `@within`, `@validateUrlEncoding` and `@validateUtf8Encoding` record an offset outside the value (`within.rs`); the decision on OP-8 covers it.
 - **OP-6** A schema or DTD is read at the first request that uses it, not at load (`crates/modsecurity-operators/src/validate_xml/`): a bad file matches every XML body. The test "XXE 2" needs the late load.
 - **OP-9** `@verifySSN \d+` on n digits is n searches of the rest; the match limit is per search (`verify_number/candidates.rs`).
+- **OP-17** Nothing bounds the time of a regular expression search. PCRE2 counts `SecPcreMatchLimit` anew at each offset a match may start at, so a pattern that reads to the end of the value from each of them takes the square of the length. With CRS 4.8.0 at paranoia level 1, 64 KB of `|` in a JSON string take 15 s; with 4.32.0, 64 KB of line ends take 1.7 s (6.5 s at level 4). libmodsecurity takes as long. Tried: a search in windows of offsets (`PCRE2_USE_OFFSET_LIMIT`) that looks at the clock between two of them gives the same answers, costs nothing measurable and stops after 21 to 53 ms with a budget of 20 ms.
 - **OP-10** `@rbl` takes the first `getaddrinfo` entry: an AAAA first is no match (`rbl.rs:203`).
 - **OP-13** `@validateDTD` and `@validateSchema` hold a lock for the whole validation (`crates/modsecurity-operators/src/validate_xml/`).
 - **MAN-9** `@pmFromFile`: a phrase file with CR LF line ends. To check: the CR may stay in the phrase.
@@ -82,7 +83,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 ### Native libraries (`crates/modsecurity-native/src/`)
 
 - **R1 (libxml2 panic)** A panic in a libxml2 callback aborts the process (`libxml2/`: `deliver` and the callbacks of `elements.rs`): `catch_unwind` there. None is reachable today.
-- **NAT-3** LMDB's reader table keeps its default of 126 slots; `MDB_READERS_FULL` is handled nowhere (`lmdb.rs`).
+- **NAT-6** An LMDB file cut short (by hand, or by a copy that did not end) kills each worker that reads it (SIGBUS), also after a restart, until the file is deleted. Its length does not tell: a good file may be shorter than its last page (`mdb_env_copy` in LMDB's `mdb.c` allows for it). A full disk does not do this (tried).
 - **NAT-4** A failed first open of the store is kept for the life of the process (`lmdb.rs:73-80`, `crates/modsecurity-collections/src/backend/redb.rs:31-35`).
 - **NAT-5** `CompileError` drops PCRE2's reason and offset (`regex.rs:27-30`).
 
