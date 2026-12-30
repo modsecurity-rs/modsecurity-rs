@@ -162,3 +162,31 @@ fn data_dir_worker() {
         assert!(logged[0].contains(&expected), "{logged:?}");
     }
 }
+
+/// The collections in a zone are those of every instance that has the zone
+/// (the workers of a server, and its next configuration).
+#[cfg(feature = "shared-memory")]
+#[test]
+fn the_collections_in_a_zone_are_shared() {
+    let memory: Vec<_> = (0..crate::Zone::SMALLEST / 4).map(|_| std::sync::atomic::AtomicU32::new(0)).collect();
+    let zone = crate::Zone::new(memory.leak()).unwrap();
+    let mut rules = crate::RulesBuilder::new();
+    rules
+        .load(
+            "SecRuleEngine On\n\
+             SecAction \"id:1,phase:1,pass,nolog,initcol:ip=a,setvar:ip.hits=+1\"\n\
+             SecRule IP:hits \"@ge 3\" \"id:2,phase:1,deny,status:429\"",
+        )
+        .unwrap();
+    let rules = rules.build();
+    let denied: Vec<bool> = (0..4)
+        .map(|_| {
+            let mut ms = ModSecurity::new();
+            ms.keep_collections_in(zone);
+            let mut t = Transaction::new(&ms, &rules, None);
+            t.process_request_headers();
+            t.intervention().is_some()
+        })
+        .collect();
+    assert_eq!(denied, [false, false, true, true]);
+}

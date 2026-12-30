@@ -1,7 +1,7 @@
 //! Values that expire, shared by the threads of a process or by processes.
 //!
-//! A [`Storage`] keeps values under keys: in memory, or in an LMDB or redb
-//! file (see [`backend`]). It has its own locks, gives copies, and may
+//! A [`Storage`] keeps values under keys: in memory, in memory that
+//! processes share, or in an LMDB or redb file (see [`backend`]). It has its own locks, gives copies, and may
 //! fail. A [`Record`] is the values of one thing in a storage (of an
 //! address, of a session, ...), read and written by their names.
 

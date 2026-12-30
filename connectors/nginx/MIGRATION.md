@@ -175,6 +175,23 @@ its releases is in `CHANGELOG.md`, "Fixes from upstream".
   "host1-...\x00"` in the error log, a raw NUL in the audit log). The id
   is now nginx's value, as the C module's is. Checked by
   `test/nginx/smoke.sh` ("the transaction id is nginx's value").
+- **The persistent collections are in shared memory
+  (`modsecurity_collections_zone <size> | off`, not in the C module).** *C
+  module* (and this one until 2026-12-31): the collections are where the
+  library was built to put them: in the memory of each worker, so that a
+  limit counts per worker, or in an LMDB file, whose writers wait for each
+  other. *Here:* in a shared memory zone of nginx, 32 MB without a
+  directive; `off` is the file as before. Through nginx, a rule that counts
+  each request (`initcol`, `setvar`, `expirevar`; 4 workers, 50,000
+  clients): 35,000 requests a second with the file, 247,000 to 286,000 with
+  the zone, 295,000 to 308,000 without the rule. *What it changes:* a
+  restart of nginx starts the collections anew (a reload keeps them); a
+  zone that is full drops the records used least recently, where the file
+  stored nothing more; two servers do not share a zone; `SecDataDir` is not
+  used. *Why:* approved by the owner (2026-12-31): the file could be
+  damaged, fill a disk or not be writable, for counters that a restart may
+  forget. Regression tests: `backend::shared_memory::tests`
+  (modsecurity-collections), `test/nginx/faults.sh`.
 - **`modsecurity_tx_var <key> <value>` (not in the C module).** It sets
   `TX:<key>` to the value (a complex value: it may hold nginx variables)
   before the rules of phase 1 run, through `Transaction::set_tx_var`, as a

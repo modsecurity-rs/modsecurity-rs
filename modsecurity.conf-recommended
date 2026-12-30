@@ -284,6 +284,8 @@ SecTmpDir /tmp/
 # The location where ModSecurity will keep its persistent data.  This default setting 
 # is chosen due to all systems have /tmp available however, it
 # too should be updated to a place that other users can't access.
+# (nginx keeps this data in shared memory, and uses the directory only with
+# "modsecurity_collections_zone off".)
 #
 SecDataDir /tmp/
 

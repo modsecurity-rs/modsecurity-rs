@@ -17,8 +17,6 @@ pub struct Record<'a> {
     app: &'a [u8],
     /// Which record it is (empty until it is said).
     key: Vec<u8>,
-    /// `key::application::`, the group of its values in the storage.
-    group: Vec<u8>,
 }
 
 impl<'a> Record<'a> {
@@ -26,9 +24,7 @@ impl<'a> Record<'a> {
     /// known yet ([`Self::set_key`]). What is written to it has `timeout`
     /// (see [`Storage`]).
     pub fn new(storage: &'a dyn Storage, app: &'a [u8], timeout: Option<Duration>) -> Self {
-        let mut record = Record { storage, timeout, app, key: Vec::new(), group: Vec::new() };
-        record.set_key(Vec::new());
-        record
+        Record { storage, timeout, app, key: Vec::new() }
     }
 
     /// Which record it is: the address, the id of the session, ...
@@ -37,26 +33,31 @@ impl<'a> Record<'a> {
     }
 
     pub fn set_key(&mut self, key: Vec<u8>) {
-        self.group = [&key, &b"::"[..], self.app, b"::"].concat();
         self.key = key;
     }
 
     /// The key of the value `name` in the storage.
     pub fn key_of(&self, name: &[u8]) -> Vec<u8> {
-        let mut key = Vec::with_capacity(self.group.len() + name.len());
-        key.extend_from_slice(&self.group);
+        let mut key = [&self.key, &b"::"[..], self.app, b"::"].concat();
         key.extend(name.iter().map(u8::to_ascii_lowercase));
         key
     }
 
     /// The name in `key`, which [`Self::key_of`] made.
     pub fn name_of<'k>(&self, key: &'k [u8]) -> &'k [u8] {
-        &key[self.group.len()..]
+        &key[self.group_len()..]
+    }
+
+    /// The length of `key::application::`, the group of the values.
+    fn group_len(&self) -> usize {
+        self.key.len() + self.app.len() + 2 * b"::".len()
     }
 
     /// `with` of the key of `name` in the storage.
     fn at<T>(&self, name: &[u8], with: impl FnOnce(Key<'_>) -> T) -> T {
-        with(Key { group: &self.group, name: &name.to_ascii_lowercase() })
+        let key = self.key_of(name);
+        let (group, name) = key.split_at(self.group_len());
+        with(Key { group, name })
     }
 
     pub fn get(&self, name: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
@@ -89,7 +90,7 @@ impl<'a> Record<'a> {
     /// Calls `visit(name, value)` for the values of the record, in the order
     /// of their names. `visit` must not use the storage.
     pub fn walk(&self, visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
-        self.storage.walk(&self.group, visit)
+        self.storage.walk(&self.key_of(b""), visit)
     }
 }
 

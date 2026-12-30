@@ -28,6 +28,10 @@ https-client = ["dep:ureq"]
 # file (`./modsec-shared-collections.redb`) instead of LMDB's; with both
 # features on, redb is used.
 redb = ["modsecurity-collections/redb"]
+# Not a C++ option (off by default, Unix): the persistent collections can be
+# kept in memory that the processes of a server share, which the server
+# gives (`ModSecurity::keep_collections_in`). The nginx connector does.
+shared-memory = ["modsecurity-collections/shared-memory"]
 # Mirrors the MODSEC_REGEX_DOLLAR_ENDONLY build option.
 regex-dollar-endonly = ["modsecurity-operators/regex-dollar-endonly"]
 # Not a C++ option (off by default): feed `http` crate requests and

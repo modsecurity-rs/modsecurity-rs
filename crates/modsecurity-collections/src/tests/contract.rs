@@ -126,14 +126,23 @@ fn in_memory() {
     check_keyspaces(&InMemory::default(), &InMemory::default(), &run_id());
 }
 
-// The multi-process tests, for the backends whose file processes share.
-#[cfg(any(feature = "lmdb", feature = "redb"))]
+#[cfg(feature = "shared-memory")]
+#[test]
+fn shared_memory() {
+    let zone = crate::backend::shared_memory::tests::zone();
+    check(&zone.storage("visitors"), &run_id());
+    check_keyspaces(&zone.storage("visitors"), &zone.storage("sessions"), &run_id());
+    assert_eq!(zone.check(), 0, "all was removed");
+}
+
+// The multi-process tests, for the backends that processes share.
+#[cfg(any(feature = "lmdb", feature = "redb", feature = "shared-memory"))]
 const WORKER: &str = "MSRS_COLLECTION_WORKER";
-#[cfg(any(feature = "lmdb", feature = "redb"))]
+#[cfg(any(feature = "lmdb", feature = "redb", feature = "shared-memory"))]
 const WRITES_PER_WORKER: usize = 100;
 
 /// The backend `name` with its file at `path`.
-#[cfg(any(feature = "lmdb", feature = "redb"))]
+#[cfg(any(feature = "lmdb", feature = "redb", feature = "shared-memory"))]
 fn backend_at(name: &str, path: &str) -> Box<dyn Storage> {
     match name {
         #[cfg(feature = "lmdb")]
@@ -146,6 +155,11 @@ fn backend_at(name: &str, path: &str) -> Box<dyn Storage> {
             crate::backend::redb::tests::open_at(path);
             Box::new(crate::backend::redb::Redb::new("visitors"))
         }
+        #[cfg(feature = "shared-memory")]
+        "shared-memory" => {
+            let memory = modsecurity_native::testing::shared_words(path.as_ref(), 1 << 20);
+            Box::new(crate::backend::shared_memory::Zone::new(memory).unwrap().storage("visitors"))
+        }
         _ => panic!("no backend {name} in this build"),
     }
 }
@@ -153,7 +167,7 @@ fn backend_at(name: &str, path: &str) -> Box<dyn Storage> {
 /// Run by [`processes_share`] in a process of its own: a writer writes
 /// its keys and adds 1 to the shared counter as many times; the
 /// checker (`me == "check"`) then finds every key and the whole count.
-#[cfg(any(feature = "lmdb", feature = "redb"))]
+#[cfg(any(feature = "lmdb", feature = "redb", feature = "shared-memory"))]
 #[test]
 #[ignore = "a worker process of the multi-process tests"]
 fn worker() {
@@ -177,11 +191,11 @@ fn worker() {
     }
 }
 
-/// Four processes write to one file at the same time; a fifth then
+/// Four processes write to one storage at the same time; a fifth then
 /// finds what each wrote, and no increment of the shared counter is
 /// lost. (Processes of their own: the one of the tests may have opened
 /// another file already.)
-#[cfg(any(feature = "lmdb", feature = "redb"))]
+#[cfg(any(feature = "lmdb", feature = "redb", feature = "shared-memory"))]
 fn processes_share(name: &str) {
     let dir = std::env::temp_dir().join(format!("msrs-{name}-processes-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -206,6 +220,12 @@ fn processes_share(name: &str) {
 #[test]
 fn lmdb_processes_share() {
     processes_share("lmdb");
+}
+
+#[cfg(feature = "shared-memory")]
+#[test]
+fn shared_memory_processes_share() {
+    processes_share("shared-memory");
 }
 
 #[cfg(feature = "redb")]

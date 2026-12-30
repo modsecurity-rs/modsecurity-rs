@@ -5,9 +5,10 @@ use core::ptr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use modsecurity::{LoadError, ModSecurity, Rules, RulesBuilder, Transaction};
+use modsecurity::{LoadError, ModSecurity, Rules, RulesBuilder, Transaction, Zone};
 use nginx_sys::{ngx_flag_t, ngx_http_complex_value_t, ngx_int_t, ngx_uint_t};
 
+use crate::collections::Collections;
 use crate::nginx::Request;
 
 /// The connector this module stands in for, as ModSecurity reports it.
@@ -129,6 +130,12 @@ pub struct MainConf {
     pub rules_inline: ngx_uint_t,
     pub rules_file: ngx_uint_t,
     pub rules_remote: ngx_uint_t,
+    /// `modsecurity_collections_zone`, when it is there.
+    pub collections: Option<Collections>,
+    /// The zone of the collections, once nginx has made it.
+    pub zone: Option<Zone>,
+    /// Some location has `modsecurity on`.
+    pub enabled: bool,
 }
 
 /// `ngx_http_modsecurity_conf_t`: per-location configuration. The flags are

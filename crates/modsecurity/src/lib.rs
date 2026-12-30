@@ -46,6 +46,8 @@ pub use crate::intervention::Intervention;
 pub use crate::rule_message::RuleMessage;
 pub use crate::rule_set::{LoadError, Rules, RulesBuilder};
 pub use crate::transaction::Transaction;
+#[cfg(feature = "shared-memory")]
+pub use modsecurity_collections::backend::shared_memory::Zone;
 pub use modsecurity_log::DebugLogOutput;
 
 pub(crate) mod actions;

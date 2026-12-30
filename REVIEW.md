@@ -83,7 +83,7 @@ heading's directory unless they start with `crates/`, `connectors/` or
 ### Native libraries (`crates/modsecurity-native/src/`)
 
 - **R1 (libxml2 panic)** A panic in a libxml2 callback aborts the process (`libxml2/`: `deliver` and the callbacks of `elements.rs`): `catch_unwind` there. None is reachable today.
-- **NAT-6** A single changed byte inside the LMDB file can kill each worker that writes to it, until the file is deleted: 6 of 300 files damaged that way at random. The check at the open (`read_through`) reads every page, and does not check what the nodes of a page say of each other. A file cut short, or with whole pages wrong, is replaced.
+- **NAT-6** (not in nginx, unless `modsecurity_collections_zone off`) A single changed byte inside the LMDB file can kill each worker that writes to it, until the file is deleted: 6 of 300 files damaged that way at random. The check at the open (`read_through`) reads every page, and does not check what the nodes of a page say of each other. A file cut short, or with whole pages wrong, is replaced.
 - **NAT-4** A failed first open of the store is kept for the life of the process (`lmdb.rs:73-80`, `crates/modsecurity-collections/src/backend/redb.rs:31-35`).
 - **NAT-5** `CompileError` drops PCRE2's reason and offset (`regex.rs:27-30`).
 

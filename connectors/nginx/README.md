@@ -44,8 +44,9 @@ Cargo features: `sanity-checks` (C `MODSECURITY_SANITY_CHECKS`) and `ddebug`
 # Usage
 
 ModSecurity for nginx extends your nginx configuration directives.
-It has seven directives: the six of the C module v1.0.4, and
-`modsecurity_tx_var`.
+It has ten directives: the six of the C module v1.0.4, and
+`modsecurity_tx_var`, `modsecurity_collections_zone`,
+`modsecurity_challenge_provider` and `modsecurity_challenge_verify`.
 
 modsecurity
 -----------
@@ -222,6 +223,51 @@ Notes:
 * As with most nginx array directives, the `modsecurity_tx_var` directives
   of a level (a `location`, say) replace the ones it would inherit; a level
   without any inherits them.
+
+This directive is not in the C module (ModSecurity-nginx).
+
+modsecurity_collections_zone
+----------------------------
+**syntax:** *modsecurity_collections_zone &lt;size&gt; | off*
+
+**context:** *http*
+
+**default:** *32m*
+
+Where the persistent collections (`IP`, `SESSION`, `USER`, `GLOBAL`,
+`RESOURCE`) are: a shared memory zone of this size, which all the workers
+use, or with `off` the file of the engine, in the directory of
+`SecDataDir`. The least size is `1m`.
+
+```nginx
+http {
+    modsecurity_collections_zone 128m;
+}
+```
+
+| | shared memory | `off`: the file |
+|---|---|---|
+| a reload | kept (not when the size changes) | kept |
+| a restart of nginx, an upgrade of its binary | lost | kept |
+| a restart of the machine | lost | lost |
+| two nginx servers on one machine | apart | shared, in the same directory |
+| no room left | the records used least recently are dropped | nothing more is stored, the error log says so |
+| a rule that counts each request, 4 workers | 280,000 requests/s | 35,000 requests/s |
+
+Notes:
+
+* A short record (a counter of an address) takes 128 bytes: 32m has about
+  250,000 of them. The system gives the memory as it is used, so a server
+  whose rules use no collections pays next to nothing.
+* When the zone is full, a client with very many addresses can push out the
+  records of others, as with nginx's `limit_req_zone`. A larger zone holds
+  out longer.
+* The zone has 16 parts, and the variables of one record (one `initcol`
+  key) are all in one of them. A `GLOBAL` record with a variable for each
+  client has the room of one part.
+* The records in the part that a worker was changing when it was killed (a
+  crash, `kill -9`) are lost, a sixteenth of all; the others are kept.
+* A record (its key, its name and its value) can have 4096 bytes.
 
 This directive is not in the C module (ModSecurity-nginx).
 

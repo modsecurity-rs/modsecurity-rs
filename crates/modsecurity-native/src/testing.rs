@@ -92,3 +92,21 @@ pub fn fuzzy_compare(sig1: &[u8], sig2: &[u8]) -> i32 {
     // SAFETY: both arguments are NUL terminated strings.
     unsafe { libfuzzy::fuzzy_compare(sig1.as_ptr(), sig2.as_ptr()) }
 }
+
+/// `words` words of the file `path` (made if it is not there, of zeros),
+/// mapped for as long as the process runs: the processes of a test that
+/// map one file share its memory.
+pub fn shared_words(path: &std::path::Path, words: usize) -> &'static [std::sync::atomic::AtomicU32] {
+    use std::os::fd::AsRawFd;
+    let bytes = words * size_of::<u32>();
+    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path);
+    let file = file.expect("a file to map");
+    file.set_len(bytes as u64).expect("a file of that size");
+    let access = libc::PROT_READ | libc::PROT_WRITE;
+    // SAFETY: a new mapping, of a file of that length.
+    let p = unsafe { libc::mmap(std::ptr::null_mut(), bytes, access, libc::MAP_SHARED, file.as_raw_fd(), 0) };
+    assert_ne!(p, libc::MAP_FAILED, "mmap");
+    // SAFETY: the mapping has that many words, is aligned to a page, is
+    // never unmapped, and is only used as atomics, here and elsewhere.
+    unsafe { std::slice::from_raw_parts(p.cast(), words) }
+}

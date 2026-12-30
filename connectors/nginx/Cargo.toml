@@ -43,4 +43,4 @@ libc = "0.2"
 # What the nginx modules here share.
 nginx-common = { path = "../nginx-common" }
 # The libmodsecurity Rust port, linked in directly.
-modsecurity = { path = "../../crates/modsecurity" }
+modsecurity = { path = "../../crates/modsecurity", features = ["shared-memory"] }

@@ -42,7 +42,7 @@ pub(crate) const NGX_CONF_ERROR: *mut c_char = usize::MAX as *mut c_char;
 ///
 /// # Safety
 /// `cf` must be an HTTP configuration context.
-unsafe fn conf_main_conf(cf: *mut ngx_conf_t, module: *const ngx_module_t) -> *mut c_void {
+pub(crate) unsafe fn conf_main_conf(cf: *mut ngx_conf_t, module: *const ngx_module_t) -> *mut c_void {
     // SAFETY: in the http block cf->ctx is an ngx_http_conf_ctx_t.
     unsafe {
         let ctx = (*cf).ctx as *mut ngx_http_conf_ctx_t;
@@ -275,7 +275,7 @@ const fn command(name: &'static core::ffi::CStr, type_: u32, set: Setter, offset
     }
 }
 
-static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 10] = [
+static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 11] = [
     command(c"modsecurity", ANY_CONF | NGX_CONF_FLAG, ngx_conf_set_flag_slot, offset_of!(LocConf, enable)),
     command(c"modsecurity_rules", ANY_CONF | NGX_CONF_TAKE1, ngx_conf_set_rules, 0),
     command(c"modsecurity_rules_file", ANY_CONF | NGX_CONF_TAKE1, ngx_conf_set_rules_file, 0),
@@ -292,6 +292,12 @@ static mut NGX_HTTP_MODSECURITY_COMMANDS: [ngx_command_t; 10] = [
         c"modsecurity_challenge_verify",
         NGX_HTTP_LOC_CONF | NGX_CONF_NOARGS,
         crate::challenge::ngx_conf_set_challenge_verify,
+        0,
+    ),
+    command(
+        c"modsecurity_collections_zone",
+        NGX_HTTP_MAIN_CONF | NGX_CONF_TAKE1,
+        crate::collections::ngx_conf_set_collections_zone,
         0,
     ),
     command(
@@ -323,6 +329,7 @@ pub static mut ngx_http_modsecurity_module: ngx_module_t = ngx_module_t {
     // SAFETY: the address of a static is taken; nothing is read or written.
     commands: unsafe { &raw mut NGX_HTTP_MODSECURITY_COMMANDS[0] },
     type_: NGX_HTTP_MODULE as ngx_uint_t,
+    init_process: Some(crate::collections::init_process),
     ..ngx_module_t::default()
 };
 
@@ -342,7 +349,8 @@ unsafe extern "C" fn ngx_http_modsecurity_preconfiguration(cf: *mut ngx_conf_t) 
 }
 
 /// `ngx_http_modsecurity_init` (postconfiguration): registers the access and
-/// log phase handlers and the header/body filters.
+/// log phase handlers and the header/body filters, and asks for the zone of
+/// the collections.
 unsafe extern "C" fn ngx_http_modsecurity_init(cf: *mut ngx_conf_t) -> ngx_int_t {
     // SAFETY: called by nginx with the http configuration.
     unsafe { conf_catch_panic(cf, "postconfiguration", nginx_sys::NGX_ERROR as ngx_int_t, || init(cf)) }
@@ -376,6 +384,11 @@ unsafe fn init(cf: *mut ngx_conf_t) -> ngx_int_t {
                 return nginx_sys::NGX_ERROR as ngx_int_t;
             }
             *slot = handler;
+        }
+
+        let main = conf_main_conf(cf, ptr::addr_of!(ngx_http_modsecurity_module)) as *mut MainConf;
+        if !crate::collections::add_zone(cf, main) {
+            return nginx_sys::NGX_ERROR as ngx_int_t;
         }
 
         ngx_http_modsecurity_header_filter_init();
@@ -418,7 +431,15 @@ unsafe fn create_main_conf(cf: *mut ngx_conf_t) -> *mut c_void {
         }
     };
     modsec.set_server_log_cb(ServerLogFormat::RuleMessage, Box::new(log_rule_message));
-    let conf = MainConf { modsec, rules_inline: 0, rules_file: 0, rules_remote: 0 };
+    let conf = MainConf {
+        modsec,
+        rules_inline: 0,
+        rules_file: 0,
+        rules_remote: 0,
+        collections: None,
+        zone: None,
+        enabled: false,
+    };
     // SAFETY: the configuration's pool. Null on failure, as nginx expects.
     unsafe { pool_move(pool, conf) as *mut c_void }
 }
@@ -542,6 +563,8 @@ unsafe fn merge_conf(cf: *mut ngx_conf_t, parent: *mut c_void, child: *mut c_voi
         // request of each worker.
         if c.enable == 1 {
             c.rules.build();
+            let main = conf_main_conf(cf, ptr::addr_of!(ngx_http_modsecurity_module)) as *mut MainConf;
+            (*main).enabled = true;
         }
 
         #[cfg(feature = "ddebug")]

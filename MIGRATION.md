@@ -989,6 +989,10 @@ code keeps it.
 
 ### Persistent collections
 
+In nginx these are in shared memory, and not in the file most entries here
+are about: `connectors/nginx/MIGRATION.md`, "The persistent collections are
+in shared memory".
+
 - **The LMDB backend answers as the in-memory one does.** With
   persistent collections stored in LMDB, *C++* (and this engine until
   now):

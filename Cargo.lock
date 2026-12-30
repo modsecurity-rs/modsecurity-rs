@@ -1716,6 +1716,7 @@ version = "3.0.19"
 dependencies = [
  "modsecurity-native",
  "redb",
+ "rustix",
 ]
 
 [[package]]

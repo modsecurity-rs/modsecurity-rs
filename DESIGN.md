@@ -314,8 +314,24 @@ mimalloc, which the nginx module uses, for much more code.
 **One `Storage` over LMDB or redb.** The trait `SortedFile` has what
 differs (`get`, `replace`, `delete`, `walk`, `delete_among`), and
 `FileStorage` implements `Storage` once. redb (multi-writer mode) is opt-in; LMDB
-stays the default until the two are compared in production-like use.
+stays the default outside nginx until the two are compared in production-like use.
 With both features on, redb is used.
+
+**In nginx the collections are a table in shared memory, of our own.** The
+values are counters and flags that expire, and may be lost when a process
+dies; no library makes use of that. The zone is in 16 parts with a lock
+each, and the part a dead process had locked is emptied, so no write needs
+to be safe to abandon. (1,540 writers killed at random moments, 66 of them
+in a change: the lists of every part were whole each time.) The memory
+is a slice of atomics, which keeps the code safe Rust. Updates of 100,000
+counters (2026-12-31, 7 cores), a second in all, one process and four: the
+table 1,240,000 and 3,900,000; LMDB 147,000 and 83,000; redb 14,000 with
+either, on a backend without the flush, in a file or in shared memory
+(there the commit is the cost, 50 microseconds, and not the system calls).
+Turned down: a list per record across the parts, so that one record could
+have the whole zone (a walk would need every lock); a wait that sleeps
+(with one counter for all processes some waited 0.2 s, and 0.01 s with
+`yield_now`).
 
 **LMDB stays, and its file is not trusted.** LMDB reads its file through a
 memory map and does not check it (its author has turned consistency checks

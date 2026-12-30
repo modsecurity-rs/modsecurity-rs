@@ -14,9 +14,10 @@
 //! `modsecurity_rules_file`, `modsecurity_rules_remote`,
 //! `modsecurity_transaction_id`, `modsecurity_use_error_log`) and their
 //! behaviour are those of the C module (ModSecurity-nginx v1.0.4).
-//! `modsecurity_tx_var`, the directives of a challenge provider
-//! (`modsecurity_challenge_provider`, `modsecurity_challenge_verify`) and
-//! the [`variables`] are this module's own.
+//! `modsecurity_tx_var`, `modsecurity_collections_zone`, the directives of
+//! a challenge provider (`modsecurity_challenge_provider`,
+//! `modsecurity_challenge_verify`) and the [`variables`] are this module's
+//! own.
 //!
 //! | module | what it has |
 //! |---|---|
@@ -28,6 +29,7 @@
 //! | [`intervention`] | applying an intervention of ModSecurity to the request |
 //! | [`variables`] | the nginx variables of the module (`$modsecurity_intervention`, ...) |
 //! | [`challenge`] | a challenge provider (Turnstile, hCaptcha, reCAPTCHA): its directives, variables and `/.msc/verify` |
+//! | [`collections`] | the shared memory zone of the persistent collections |
 //! | [`nginx`] | nginx as the handlers see it: every access to its structures |
 
 /// mimalloc rather than the C library's malloc: see the dependency's note
@@ -38,6 +40,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod access;
 mod body_filter;
 mod challenge;
+mod collections;
 mod context;
 mod header_filter;
 mod intervention;

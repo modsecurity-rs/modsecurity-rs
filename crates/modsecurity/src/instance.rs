@@ -88,7 +88,8 @@ impl Default for ModSecurity {
 }
 
 /// A persistent collection, in the backend the build chose: redb, else
-/// LMDB, else the memory of the process.
+/// LMDB, else the memory of the process
+/// ([`ModSecurity::keep_collections_in`] replaces it).
 #[cfg_attr(not(any(feature = "lmdb", feature = "redb")), allow(unused_variables))] // Its name in the file.
 fn new_collection(collection: Persistent) -> Box<dyn Storage> {
     #[cfg(feature = "redb")]
@@ -145,6 +146,14 @@ impl ModSecurity {
     pub fn who_am_i(&self) -> &str {
         // ASCII: the conversion cannot fail.
         self.who_am_i_c().to_str().unwrap_or_default()
+    }
+
+    /// Keeps the persistent collections in `zone`, memory that the
+    /// processes of the server share, and not in the backend of the build.
+    #[cfg(feature = "shared-memory")]
+    pub fn keep_collections_in(&mut self, zone: crate::Zone) {
+        self.collections =
+            Persistent::ALL.map(|collection| Box::new(zone.storage(collection.name())) as Box<dyn Storage>);
     }
 
     /// The storage of a persistent collection.

@@ -494,6 +494,8 @@ The text must be in double quotes. Each directive adds one entry to `producer.co
 
 **Example:** `SecDataDir /var/lib/modsecurity`
 
+In nginx the collections are in shared memory and the directive is not used, unless the configuration has [`modsecurity_collections_zone off`](../connectors/nginx/README.md#modsecurity_collections_zone).
+
 The file is `modsec-shared-collections` (LMDB, the `lmdb` feature, on by default) or `modsec-shared-collections.redb` (the `redb` feature). A build with neither keeps the collections in the memory of each process and does not use the directory.
 
 The directory is not checked when the configuration is loaded. It must exist and be writable by the processes that serve requests (the nginx workers); when it is not, the server's error log says so with the path and the reason, and the rules go on with nothing stored. Under nginx the working directory is often `/`, so set the directive whenever rules use persistent collections.
@@ -4732,7 +4734,7 @@ SecRule IP:logins "@gt 10" "id:1302,phase:1,deny,status:429,msg:'Too many logins
 
 A variable that is gone reads as absent, and an addition to it starts from 0. The timeout is per variable, not per record.
 
-**Where the data is.** That depends on how the engine was built:
+**Where the data is.** In nginx, in a shared memory zone of all the workers, 32 MB large. It survives a reload and not a restart, and when it is full it drops the variables used least recently; one variable (key and value together) has up to 4096 bytes. [`modsecurity_collections_zone`](../connectors/nginx/README.md#modsecurity_collections_zone) sets the size, or `off`: then, and in every other server, it depends on how the engine was built:
 
 | Build | Storage |
 |---|---|
@@ -4742,6 +4744,6 @@ A variable that is gone reads as absent, and an addition to it starts from 0. Th
 
 The file is in the directory of [`SecDataDir`](#secdatadir), or in the working directory of the server without it. The directory must exist and be writable by the worker processes. The file is opened once per process, by the first request that uses a collection. A file survives a reload and a restart of the server. On Linux the LMDB file is written without waiting for the disk and is good for one boot of the system: after a reboot the first process starts an empty file. The LMDB file holds up to 1 GiB, and one variable (key and value together) up to 511 bytes, which leaves about 470 for the value.
 
-When the storage fails (the directory is not writable, the file is full), the rules go on without it: nothing is stored and nothing is found. The failure is written to the debug log at level 1 and to the error log of the server, at most once a minute.
+When the storage in a file fails (the directory is not writable, the file is full), the rules go on without it: nothing is stored and nothing is found. The failure is written to the debug log at level 1 and to the error log of the server, at most once a minute.
 
 **Differs from libmodsecurity:** `SecCollectionTimeout` and `SecDataDir` take effect (libmodsecurity reads and ignores them). `IP`, `&IP`, `IP:/regex/` and `!IP:name` work on the variables of the transaction's own record. The five collections have separate records in the file, so the file cannot be shared with a C++ libmodsecurity. An addition is one step of the storage, and the record is named before the `setvar` of the same rule runs. `setvar:!session.name` removes the variable. Collection names are read in any case in every action.

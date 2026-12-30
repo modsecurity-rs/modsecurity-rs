@@ -2,7 +2,7 @@
 name = "modsecurity-collections"
 version.workspace = true
 edition.workspace = true
-description = "Values that expire, shared by the threads of a process or by processes: in memory, or in an LMDB or redb file"
+description = "Values that expire, shared by the threads of a process or by processes: in memory, in shared memory, or in an LMDB or redb file"
 license.workspace = true
 publish = false
 
@@ -11,6 +11,8 @@ publish = false
 lmdb = ["dep:modsecurity-native", "modsecurity-native/lmdb"]
 # The storage in a redb file.
 redb = ["dep:redb"]
+# The storage in memory that processes share (Unix).
+shared-memory = ["dep:rustix"]
 
 [dependencies]
 # LMDB.
@@ -19,3 +21,10 @@ modsecurity-native = { path = "../modsecurity-native", default-features = false,
 # (multi-writer mode, redb 4.5 and later): a shared file without LMDB's C
 # code.
 redb = { version = "5", optional = true }
+# Whether the process that holds a lock in shared memory is still there
+# (kill with signal 0), which std does not say.
+rustix = { version = "1.1.6", features = ["process"], optional = true }
+
+[dev-dependencies]
+# Memory that the processes of a test share.
+modsecurity-native = { path = "../modsecurity-native", default-features = false, features = ["testing"] }

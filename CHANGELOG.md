@@ -228,6 +228,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-31: `ModSecurity::keep_collections_in` and `Zone` (feature
+  `shared-memory`, off by default): the persistent collections in memory
+  that the processes of a server share. `modsecurity-collections`: a
+  `Storage` takes a `Key` (a group and a name) and walks a group.
 - 2026-12-25: New crate `jwt-verifier`: verifies a JSON Web Token with the
   keys of a JWK set. `modsecurity-seclang` has `Directive::Jwt` and the
   variables `Jwt` and `JwtClaims`; `modsecurity` has the feature `jwt` (on by
