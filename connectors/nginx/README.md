@@ -511,6 +511,9 @@ Notes:
   break the protocol, and reloads, with a check of the error log and of what
   is left on disk afterwards; under valgrind with `VALGRIND=1`:
   `test/nginx/stress.sh` (see the script header).
+* What goes wrong around nginx: many reloads under traffic, killed
+  workers, a full disk, a damaged or unwritable file of the persistent
+  collections: `test/nginx/faults.sh`.
 * The ways around the module: each way nginx has to route, send or build
   a request or a response, with a request or response the rules deny:
   `test/nginx/bypass.sh` (its cases include those of the C module's own
@@ -523,7 +526,7 @@ Notes:
 * The fingerprint module (`connectors/nginx-fingerprint`):
   `test/nginx/fingerprint.sh`.
 * CI (`.github/workflows/ci.yml`) runs `build.sh`, then the smoke,
-  bypass, challenge, block page, stress, HTTP/3 and fingerprint tests.
+  bypass, challenge, block page, stress, fault, HTTP/3 and fingerprint tests.
 * OWASP CRS regression suite through a real nginx:
   `test/crs/run.sh` (at the repository root) with `MODULE_SO` set to the built
   module (see the script header).

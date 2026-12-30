@@ -130,7 +130,8 @@ jobs:
   # modules for it, test/nginx/smoke.sh checks one request at a time,
   # test/nginx/bypass.sh that a denied request or response does not get
   # through by another directive of nginx, test/nginx/stress.sh concurrent
-  # clients, abuse and reloads, test/nginx/block-page.sh the block page,
+  # clients, abuse and reloads, test/nginx/faults.sh killed workers, a full
+  # disk and a damaged file, test/nginx/block-page.sh the block page,
   # test/nginx/http3.sh HTTP/3, and test/nginx/fingerprint.sh the
   # fingerprint module. The logs of a test that failed are kept with the
   # run.
@@ -172,6 +173,10 @@ jobs:
       # nginx, the backend and the clients.
       - name: stress test
         run: THREADS=8 bash test/nginx/stress.sh
+      # What goes wrong around nginx: reload after reload, killed workers, a
+      # full disk, a damaged file of the collections.
+      - name: fault test
+        run: bash test/nginx/faults.sh
       # HTTP/3, with a client in Python (the runner's curl has none).
       - name: HTTP/3 test
         run: |
@@ -190,6 +195,7 @@ jobs:
             target/nginx-challenge-provider/logs
             target/nginx-block-page/logs
             target/nginx-stress/logs
+            target/nginx-faults/logs
             target/nginx-http3/logs
             target/nginx-fingerprint/logs
           if-no-files-found: ignore
