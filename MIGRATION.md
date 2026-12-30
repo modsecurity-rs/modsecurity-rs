@@ -1153,6 +1153,20 @@ code keeps it.
   opens it, which limits a record to 511 bytes (a value of about 470). *Why:* records are stored that were refused.
   Regression tests: `lmdb::tests::the_file_holds_more_than_lmdbs_default`
   (modsecurity-native), `backend::lmdb::tests` (modsecurity-collections).
+- **The reloads of a server do not use up the readers of LMDB's file.**
+  *C++* (and this engine until 2026-12-30): each process that reads the
+  collections takes one of 126 slots in LMDB's lock file, and one that
+  ends leaves its slot taken, since the environment is not closed. While
+  another process keeps the file open the slots add up: a server with 16
+  workers under steady traffic had none left after 8 reloads. From then
+  on the workers could not read the collections (`MDB_READERS_FULL`), so
+  a rule that counts requests, logins or addresses let everything
+  through, with a warning in the server log. *Here:* a process that opens
+  the file frees the slots of the processes that are gone
+  (`mdb_reader_check`), and there are 1024 (a new lock file is 64 KiB).
+  *Why:* a limit that turns itself off is worse than none. Regression
+  tests: `lmdb::tests::a_process_that_ended_has_no_slot`
+  (modsecurity-native), `test/nginx/faults.sh`.
 - **`SecDataDir` is the directory of the persistent collections' file.**
   *C++:* `SecDataDir` was accepted and ignored: the LMDB file was
   `./modsec-shared-collections`, in the working directory, which under

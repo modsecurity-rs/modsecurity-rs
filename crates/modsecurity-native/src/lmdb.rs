@@ -27,6 +27,13 @@ pub use lmdb_master_sys::{MDB_BAD_VALSIZE, MDB_MAP_FULL, MDB_NOTFOUND};
 /// only the pages written take disk space.
 const MAP_SIZE: usize = if usize::BITS >= 64 { 1 << 30 } else { 256 << 20 };
 
+/// How many threads, of every process that has the file open, can read it:
+/// each takes a slot of the lock file at its first read and keeps it until
+/// it ends. LMDB's default, 126, is less than the workers of a server with
+/// 64 cores that is being reloaded, the old ones and the new. (A lock file
+/// in use keeps the number it was made with.)
+const MAX_READERS: c_uint = 1024;
+
 /// The pages of a map of `pages` that the records may not take: see
 /// [`Txn::leaves_room`]. A 64th of the map (16 MiB of the 1 GiB), which
 /// is also room for the list LMDB keeps of the pages a large sweep frees.
@@ -112,19 +119,26 @@ impl Environment {
         // SAFETY: `env` is a valid out pointer.
         check(unsafe { ffi::mdb_env_create(&mut env) })?;
         // SAFETY: `env` was just created and is not open yet, which is
-        // when the map size may be set; `path` is NUL terminated.
-        let rc = unsafe {
-            match ffi::mdb_env_set_mapsize(env, map_size) {
-                0 => ffi::mdb_env_open(env, path.as_ptr(), flags, 0o664),
-                rc => rc,
-            }
+        // when the map size and the readers may be set; `path` is NUL
+        // terminated.
+        let opened = unsafe {
+            check(ffi::mdb_env_set_mapsize(env, map_size))
+                .and_then(|()| check(ffi::mdb_env_set_maxreaders(env, MAX_READERS)))
+                .and_then(|()| check(ffi::mdb_env_open(env, path.as_ptr(), flags, 0o664)))
         };
-        if rc != 0 {
+        if let Err(code) = opened {
             // A failed open must be discarded with mdb_env_close.
             // SAFETY: `env` was created above and is not used afterwards.
             unsafe { ffi::mdb_env_close(env) };
-            return Err(rc);
+            return Err(code);
         }
+        // A process that ends leaves its slots taken: the environment is
+        // not closed, and LMDB frees a slot when a thread ends, not when a
+        // process does. The slots of the processes that are gone are freed
+        // here, or the reloads of a server use them all up. (Not an error
+        // of the open: a read that then finds no slot says so.)
+        // SAFETY: `env` is open; the count of the freed slots may be null.
+        unsafe { ffi::mdb_reader_check(env, ptr::null_mut()) };
         let mut txn: *mut MDB_txn = ptr::null_mut();
         // The database is opened in a transaction that is committed right
         // away; an environment without its database is not usable.
@@ -363,6 +377,49 @@ mod tests {
         assert_eq!(txn.put(b"k", &[b'x'; 511]), Ok(()));
         assert_eq!(txn.put(b"l", &[b'x'; 512]), Err(MDB_BAD_VALSIZE));
         drop(txn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Set for [`reads_and_ends`]: the file it reads.
+    const READ_BY_CHILD: &str = "MSRS_LMDB_READ_BY_CHILD";
+
+    /// Run by [`a_process_that_ended_has_no_slot`] in a process of its own:
+    /// reads the file, then ends as a worker of a server does, with its
+    /// environment open and its thread not finished.
+    #[test]
+    #[ignore = "a process of another test"]
+    fn reads_and_ends() {
+        let Ok(path) = std::env::var(READ_BY_CHILD) else { return };
+        let env = Environment::open(&CString::new(path).unwrap(), 2 << 20, Flush::LeftToTheSystem).unwrap();
+        assert_eq!(env.begin_read().unwrap().get(b"no such key"), Err(MDB_NOTFOUND));
+        std::process::exit(0);
+    }
+
+    /// The slots of the lock file that processes left when they ended are
+    /// used again, while another process keeps the file open: they do not
+    /// run out, however often a server is reloaded.
+    #[test]
+    fn a_process_that_ended_has_no_slot() {
+        let dir = std::env::temp_dir().join(format!("msrs-lmdb-slots-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("collections").to_str().unwrap().to_string();
+        let env = Environment::open(&CString::new(path.as_str()).unwrap(), 2 << 20, Flush::LeftToTheSystem).unwrap();
+        for _ in 0..4 {
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "lmdb::tests::reads_and_ends", "--ignored", "--quiet"])
+                .env(READ_BY_CHILD, &path)
+                .stdout(std::process::Stdio::null())
+                .status();
+            assert!(child.unwrap().success());
+        }
+        let mut info = std::mem::MaybeUninit::<ffi::MDB_envinfo>::zeroed();
+        // SAFETY: the environment is open; the structure is a valid out
+        // parameter of plain integers.
+        let info = unsafe {
+            assert_eq!(ffi::mdb_env_info(env.env, info.as_mut_ptr()), 0);
+            info.assume_init()
+        };
+        assert_eq!((info.me_numreaders, info.me_maxreaders >= MAX_READERS), (1, true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
