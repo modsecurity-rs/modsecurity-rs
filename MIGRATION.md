@@ -1167,6 +1167,15 @@ code keeps it.
   *Why:* a limit that turns itself off is worse than none. Regression
   tests: `lmdb::tests::a_process_that_ended_has_no_slot`
   (modsecurity-native), `test/nginx/faults.sh`.
+- **A write to a variable that has expired starts it over.** *C++* (and
+  this engine until 2026-12-31): a variable of a persistent collection
+  whose time has passed, and that no rule had read since, still had its
+  value and that time. `setvar:ip.blocked=1` then wrote a value that was
+  gone at once, and an `expirevar` alone gave the old value a new life.
+  *Here:* the write finds no variable, as a rule that reads would
+  (additions already did). *Why:* the first loses a block or a flag the
+  rules just set. Regression test: `tests::contract`
+  (modsecurity-collections).
 - **A damaged LMDB file is replaced.** *C++* (and this engine until
   2026-12-30): LMDB trusts its file, and a worker that reads a page past
   the end of one that was cut short is killed (SIGBUS). The worker after it

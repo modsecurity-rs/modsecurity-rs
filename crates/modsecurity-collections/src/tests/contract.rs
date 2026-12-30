@@ -72,11 +72,21 @@ fn check(c: &dyn Storage, p: &str) {
     assert!(!walked(c, &group).contains(&shown("idle", "8")));
     assert_eq!(c.update(k("one", "idle"), &mut add(1), hour).unwrap(), b"1", "and starts over");
     // Setting the expiry is a write: the entry has the timeout it is made with.
-    // A write without a timeout leaves the entry without one.
-    c.set(k("one", "idle"), b"1", Some(Duration::ZERO)).unwrap();
-    c.set_expiry(k("one", "idle"), Duration::from_secs(1000), None).unwrap();
-    assert_eq!(c.get(k("one", "idle")).unwrap(), Some(b"1".to_vec()));
     c.set_expiry(k("one", "idle"), Duration::from_secs(1000), Some(Duration::ZERO)).unwrap();
+    assert_eq!(c.get(k("one", "idle")).unwrap(), None);
+
+    // A write to an entry that has expired and that nobody read since
+    // starts it over: it does not get the time that has passed, ...
+    let gone = |name| {
+        c.set(k("one", name), b"1", None).unwrap();
+        c.set_expiry(k("one", name), Duration::ZERO, None).unwrap();
+    };
+    gone("idle");
+    c.set(k("one", "idle"), b"2", None).unwrap();
+    assert_eq!(c.get(k("one", "idle")).unwrap(), Some(b"2".to_vec()));
+    // ... and a new expiry does not bring the old value back.
+    gone("idle");
+    c.set_expiry(k("one", "idle"), Duration::from_secs(1000), None).unwrap();
     assert_eq!(c.get(k("one", "idle")).unwrap(), None);
     c.remove(k("one", "idle")).unwrap();
 

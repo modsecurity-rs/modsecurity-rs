@@ -39,23 +39,29 @@ impl Entry {
         Self { value: Some(value.to_vec()), ..Self::default() }
     }
 
+    /// The entry before a write: one that has expired starts over, without
+    /// its value and its times.
+    fn start_over_if_expired(&mut self) {
+        if self.is_expired() {
+            *self = Entry::default();
+        }
+    }
+
     /// Sets the value, in a write with `timeout`.
     pub fn set_value(&mut self, value: &[u8], timeout: Option<Duration>) {
+        self.start_over_if_expired();
         self.value = Some(value.to_vec());
         self.written(SystemTime::now(), timeout);
     }
 
-    /// Sets the value to what `compute` makes of the current one (none
-    /// when the entry has expired, which starts afresh), in a write with
-    /// `timeout`; returns the new value.
+    /// Sets the value to what `compute` makes of the current one, in a
+    /// write with `timeout`; returns the new value.
     pub(super) fn update(
         &mut self,
         compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
         timeout: Option<Duration>,
     ) -> Vec<u8> {
-        if self.is_expired() {
-            *self = Entry::default();
-        }
+        self.start_over_if_expired();
         let value = compute(self.value.as_deref());
         self.set_value(&value, timeout);
         value
@@ -64,6 +70,7 @@ impl Entry {
     /// Makes the entry expire `duration` from now, in a write with
     /// `timeout`.
     pub fn set_expiry(&mut self, duration: Duration, timeout: Option<Duration>) {
+        self.start_over_if_expired();
         self.set_expiry_at(SystemTime::now(), duration, timeout);
     }
 
