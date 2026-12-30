@@ -324,6 +324,7 @@ impl SortedFile for LmdbFile {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::Key;
     use crate::Storage;
 
     /// A directory for the files of one test.
@@ -521,8 +522,8 @@ pub(crate) mod tests {
         provider_in_temp_dir();
         let c = Lmdb::new("visitors");
         let key = format!("long{}::a", std::process::id()).into_bytes();
-        c.set(&key, b"3", None).unwrap();
-        let error = c.set(&key, &[b'x'; 600], None).unwrap_err();
+        c.set(Key::of(&key), b"3", None).unwrap();
+        let error = c.set(Key::of(&key), &[b'x'; 600], None).unwrap_err();
         assert_eq!(error.operation, "put");
         let record = 600 + br#"{"__value_":""}"#.len();
         let expected = format!(
@@ -530,7 +531,7 @@ pub(crate) mod tests {
             "visitors::".len() + key.len()
         );
         assert_eq!(error.cause, expected);
-        assert_eq!(c.get(&key).unwrap(), Some(b"3".to_vec()));
-        c.remove(&key).unwrap();
+        assert_eq!(c.get(Key::of(&key)).unwrap(), Some(b"3".to_vec()));
+        c.remove(Key::of(&key)).unwrap();
     }
 }

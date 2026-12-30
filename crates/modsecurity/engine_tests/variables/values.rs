@@ -112,7 +112,8 @@ fn persistent_collections_are_compartmentalised() {
     }
     // The stored key carries the collection key and the web app id.
     assert_eq!(
-        ms.collection(Persistent::Ip).get(format!("{}::app::key1", ip_key).as_bytes()),
+        ms.collection(Persistent::Ip)
+            .get(crate::collection::Key { group: format!("{ip_key}::app::").as_bytes(), name: b"key1" }),
         Ok(Some(b"v1".to_vec()))
     );
 

@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::backend::entry::Entry;
-use crate::{Storage, StorageError};
+use crate::{Key, Storage, StorageError};
 
 /// A file of data under keys, sorted by key, with transactions.
 pub trait SortedFile: Send + Sync {
@@ -94,8 +94,7 @@ fn expired(data: &[u8]) -> bool {
 /// A storage in the file `F`, which it may share with others.
 pub struct FileStorage<F> {
     /// What the keys of this storage start with in the file: its name and
-    /// `::`. The storages of a file each have a keyspace of their own. The
-    /// keys a storage is given and gives are without it.
+    /// `::`. The storages of a file each have a keyspace of their own.
     space: Vec<u8>,
     file: F,
 }
@@ -109,17 +108,14 @@ impl<F: SortedFile + Default> FileStorage<F> {
 
 impl<F: SortedFile> FileStorage<F> {
     /// The key in the file for `key`.
-    fn in_space(&self, key: &[u8]) -> Vec<u8> {
-        let mut stored = Vec::with_capacity(self.space.len() + key.len());
-        stored.extend_from_slice(&self.space);
-        stored.extend_from_slice(key);
-        stored
+    fn in_space(&self, key: Key<'_>) -> Vec<u8> {
+        [&self.space, key.group, key.name].concat()
     }
 
     /// Makes `change` to the entry of `key` (an empty one if there is none),
     /// after a step of the sweep when one is due. When the file is full,
     /// a sweep that deleted entries makes room for one more try.
-    fn change(&self, key: &[u8], mut change: impl FnMut(&mut Entry)) -> Result<(), StorageError> {
+    fn change(&self, key: Key<'_>, mut change: impl FnMut(&mut Entry)) -> Result<(), StorageError> {
         self.sweep_when_due();
         let key = self.in_space(key);
         let mut write = || {
@@ -167,13 +163,13 @@ impl<F: SortedFile> FileStorage<F> {
 }
 
 impl<F: SortedFile> Storage for FileStorage<F> {
-    fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
+    fn set(&self, key: Key<'_>, value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
         self.change(key, |entry| entry.set_value(value, timeout))
     }
 
     fn update(
         &self,
-        key: &[u8],
+        key: Key<'_>,
         compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
         timeout: Option<Duration>,
     ) -> Result<Vec<u8>, StorageError> {
@@ -183,15 +179,15 @@ impl<F: SortedFile> Storage for FileStorage<F> {
         Ok(stored)
     }
 
-    fn remove(&self, key: &[u8]) -> Result<(), StorageError> {
+    fn remove(&self, key: Key<'_>) -> Result<(), StorageError> {
         self.file.delete(&self.in_space(key), |_| true)
     }
 
-    fn set_expiry(&self, key: &[u8], after: Duration, timeout: Option<Duration>) -> Result<(), StorageError> {
+    fn set_expiry(&self, key: Key<'_>, after: Duration, timeout: Option<Duration>) -> Result<(), StorageError> {
         self.change(key, |entry| entry.set_expiry(after, timeout))
     }
 
-    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+    fn get(&self, key: Key<'_>) -> Result<Option<Vec<u8>>, StorageError> {
         let key = self.in_space(key);
         match self.file.get(&key, Entry::from_bytes)? {
             Some(entry) if entry.is_expired() => {
@@ -204,20 +200,20 @@ impl<F: SortedFile> Storage for FileStorage<F> {
         }
     }
 
-    fn walk(&self, prefix: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
+    fn walk(&self, group: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
         let mut found_expired = false;
-        let prefix = self.in_space(prefix);
-        self.file.walk(&prefix, |key, data| {
+        let group = self.in_space(Key { group, name: b"" });
+        self.file.walk(&group, |key, data| {
             let entry = Entry::from_bytes(data);
             if entry.is_expired() {
                 found_expired = true;
             } else if let Some(value) = &entry.value {
-                visit(&key[self.space.len()..], value);
+                visit(&key[group.len()..], value);
             }
         })?;
         if found_expired {
             // Best effort, as in `get`; in one transaction.
-            let _ = self.file.delete_where(&prefix, expired);
+            let _ = self.file.delete_where(&group, expired);
         }
         Ok(())
     }
@@ -372,26 +368,26 @@ pub(crate) mod tests {
         let add_expired = |n: usize| {
             let mut entry = Entry::with_value(b"v");
             entry.set_expiry(Duration::ZERO, None);
-            c.file.replace(&c.in_space(&key(n)), |_| entry.to_bytes()).unwrap();
+            c.file.replace(&c.in_space(Key::of(&key(n))), |_| entry.to_bytes()).unwrap();
         };
         (0..100).for_each(add_expired);
-        c.set(b"live", b"1", None).unwrap();
+        c.set(Key::of(b"live"), b"1", None).unwrap();
         assert_eq!(c.file.keys().len(), 101, "not yet");
         // The 16th write: the first 64 keys go.
         for _ in 0..15 {
-            c.set(b"live", b"1", None).unwrap();
+            c.set(Key::of(b"live"), b"1", None).unwrap();
         }
         assert_eq!(c.file.keys().len(), 101 - 64);
         assert_eq!(c.file.keys()[0], key(64));
         // The next step reaches the end of the file (36 expired keys and
         // the live one), and the one after it starts again.
         for _ in 0..16 {
-            c.set(b"live", b"1", None).unwrap();
+            c.set(Key::of(b"live"), b"1", None).unwrap();
         }
         assert_eq!(c.file.keys(), [b"live"]);
         add_expired(0);
         for _ in 0..16 {
-            c.set(b"live", b"1", None).unwrap();
+            c.set(Key::of(b"live"), b"1", None).unwrap();
         }
         assert_eq!(c.file.keys(), [b"live"]);
     }
@@ -401,34 +397,34 @@ pub(crate) mod tests {
     #[test]
     fn a_full_file_is_swept_to_make_room() {
         let c = storage(2);
-        c.set(b"a", b"1", None).unwrap();
-        c.set(b"b", b"2", None).unwrap();
-        c.set_expiry(b"b", Duration::ZERO, None).unwrap();
-        c.set(b"c", b"3", None).unwrap();
+        c.set(Key::of(b"a"), b"1", None).unwrap();
+        c.set(Key::of(b"b"), b"2", None).unwrap();
+        c.set_expiry(Key::of(b"b"), Duration::ZERO, None).unwrap();
+        c.set(Key::of(b"c"), b"3", None).unwrap();
         assert_eq!(c.file.keys(), [b"a", b"c"]);
         // Nothing has expired: no room is made, and no second try.
         let writes = c.file.writes();
-        assert!(c.set(b"d", b"4", None).unwrap_err().full);
+        assert!(c.set(Key::of(b"d"), b"4", None).unwrap_err().full);
         assert_eq!(c.file.writes(), writes + 1 + Sweeps::STEPS_WHEN_FULL, "the write and the steps");
         assert_eq!(c.file.keys(), [b"a", b"c"]);
     }
 
-    /// A walk that meets expired entries deletes those of its prefix, in
+    /// A walk that meets expired entries deletes those of its group, in
     /// one write.
     #[test]
     fn a_walk_deletes_the_expired_entries_it_meets() {
         let c = storage(10);
         for key in [&b"p::a"[..], b"p::b", b"p::c", b"q::a"] {
-            c.set(key, b"v", None).unwrap();
-            c.set_expiry(key, Duration::ZERO, None).unwrap();
+            c.set(Key::of(key), b"v", None).unwrap();
+            c.set_expiry(Key::of(key), Duration::ZERO, None).unwrap();
         }
-        c.set(b"p::b", b"live", None).unwrap();
-        c.set_expiry(b"p::b", Duration::from_secs(1000), None).unwrap();
+        c.set(Key::of(b"p::b"), b"live", None).unwrap();
+        c.set_expiry(Key::of(b"p::b"), Duration::from_secs(1000), None).unwrap();
         let writes = c.file.writes();
-        assert_eq!(c.get(b"p::").unwrap(), None, "p:: is a prefix, not a key");
+        assert_eq!(c.get(Key::of(b"p::")).unwrap(), None, "p:: is a group, not a key");
         let mut seen = Vec::new();
-        c.walk(b"p::", &mut |key, value| seen.push((key.to_vec(), value.to_vec()))).unwrap();
-        assert_eq!(seen, [(b"p::b".to_vec(), b"live".to_vec())]);
+        c.walk(b"p::", &mut |name, value| seen.push((name.to_vec(), value.to_vec()))).unwrap();
+        assert_eq!(seen, [(b"b".to_vec(), b"live".to_vec())]);
         assert_eq!(c.file.writes(), writes + 1);
         assert_eq!(c.file.keys(), [&b"p::b"[..], b"q::a"]);
     }

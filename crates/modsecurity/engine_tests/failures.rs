@@ -1,7 +1,7 @@
 //! Failures reported in the server log.
 
 use crate::RulesBuilder;
-use crate::collection::{Storage, StorageError};
+use crate::collection::{Key, Storage, StorageError};
 use crate::instance::*;
 use crate::transaction::Transaction;
 use modsecurity_seclang::values::Persistent;
@@ -11,24 +11,24 @@ use std::time::Duration;
 struct Broken;
 
 impl Storage for Broken {
-    fn set(&self, _: &[u8], _: &[u8], _: Option<Duration>) -> Result<(), StorageError> {
+    fn set(&self, _: Key<'_>, _: &[u8], _: Option<Duration>) -> Result<(), StorageError> {
         Err(StorageError::new("put", "the disk is full"))
     }
     fn update(
         &self,
-        _: &[u8],
+        _: Key<'_>,
         _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
         _: Option<Duration>,
     ) -> Result<Vec<u8>, StorageError> {
         Err(StorageError::new("put", "the disk is full"))
     }
-    fn remove(&self, _: &[u8]) -> Result<(), StorageError> {
+    fn remove(&self, _: Key<'_>) -> Result<(), StorageError> {
         Err(StorageError::new("del", "the disk is full"))
     }
-    fn set_expiry(&self, _: &[u8], _: Duration, _: Option<Duration>) -> Result<(), StorageError> {
+    fn set_expiry(&self, _: Key<'_>, _: Duration, _: Option<Duration>) -> Result<(), StorageError> {
         Err(StorageError::new("put", "the disk is full"))
     }
-    fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+    fn get(&self, _: Key<'_>) -> Result<Option<Vec<u8>>, StorageError> {
         Err(StorageError::new("get", "the disk is full"))
     }
     fn walk(&self, _: &[u8], _: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {

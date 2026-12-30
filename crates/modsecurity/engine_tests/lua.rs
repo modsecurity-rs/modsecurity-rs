@@ -135,7 +135,8 @@ fn setvar_and_getvar() {
     assert!(!loaded("setvar.lua").run(&mut t, None));
     assert_eq!(t.tx.get(b"lua_set_var"), Some(&b"2"[..]));
     assert_eq!(
-        ms.collection(Persistent::Ip).get(format!("{}::app::lua_set_var", ip_key).as_bytes()),
+        ms.collection(Persistent::Ip)
+            .get(crate::collection::Key { group: format!("{ip_key}::app::").as_bytes(), name: b"lua_set_var" }),
         Ok(Some(b"2".to_vec()))
     );
 

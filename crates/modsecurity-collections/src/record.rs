@@ -1,6 +1,6 @@
 //! The values of one thing in a storage.
 
-use crate::{Storage, StorageError};
+use crate::{Key, Storage, StorageError};
 use std::time::Duration;
 
 /// The values of one thing (an address, a session, ...) in a storage, by
@@ -17,6 +17,8 @@ pub struct Record<'a> {
     app: &'a [u8],
     /// Which record it is (empty until it is said).
     key: Vec<u8>,
+    /// `key::application::`, the group of its values in the storage.
+    group: Vec<u8>,
 }
 
 impl<'a> Record<'a> {
@@ -24,7 +26,9 @@ impl<'a> Record<'a> {
     /// known yet ([`Self::set_key`]). What is written to it has `timeout`
     /// (see [`Storage`]).
     pub fn new(storage: &'a dyn Storage, app: &'a [u8], timeout: Option<Duration>) -> Self {
-        Record { storage, timeout, app, key: Vec::new() }
+        let mut record = Record { storage, timeout, app, key: Vec::new(), group: Vec::new() };
+        record.set_key(Vec::new());
+        record
     }
 
     /// Which record it is: the address, the id of the session, ...
@@ -33,27 +37,34 @@ impl<'a> Record<'a> {
     }
 
     pub fn set_key(&mut self, key: Vec<u8>) {
+        self.group = [&key, &b"::"[..], self.app, b"::"].concat();
         self.key = key;
     }
 
     /// The key of the value `name` in the storage.
     pub fn key_of(&self, name: &[u8]) -> Vec<u8> {
-        let mut key = [&self.key, &b"::"[..], self.app, b"::"].concat();
+        let mut key = Vec::with_capacity(self.group.len() + name.len());
+        key.extend_from_slice(&self.group);
         key.extend(name.iter().map(u8::to_ascii_lowercase));
         key
     }
 
     /// The name in `key`, which [`Self::key_of`] made.
     pub fn name_of<'k>(&self, key: &'k [u8]) -> &'k [u8] {
-        &key[self.key.len() + self.app.len() + 2 * b"::".len()..]
+        &key[self.group.len()..]
+    }
+
+    /// `with` of the key of `name` in the storage.
+    fn at<T>(&self, name: &[u8], with: impl FnOnce(Key<'_>) -> T) -> T {
+        with(Key { group: &self.group, name: &name.to_ascii_lowercase() })
     }
 
     pub fn get(&self, name: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
-        self.storage.get(&self.key_of(name))
+        self.at(name, |key| self.storage.get(key))
     }
 
     pub fn set(&self, name: &[u8], value: &[u8]) -> Result<(), StorageError> {
-        self.storage.set(&self.key_of(name), value, self.timeout)
+        self.at(name, |key| self.storage.set(key, value, self.timeout))
     }
 
     /// Sets the value of `name` to what `compute` makes of the current one,
@@ -63,22 +74,22 @@ impl<'a> Record<'a> {
         name: &[u8],
         compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
     ) -> Result<Vec<u8>, StorageError> {
-        self.storage.update(&self.key_of(name), compute, self.timeout)
+        self.at(name, |key| self.storage.update(key, compute, self.timeout))
     }
 
     pub fn remove(&self, name: &[u8]) -> Result<(), StorageError> {
-        self.storage.remove(&self.key_of(name))
+        self.at(name, |key| self.storage.remove(key))
     }
 
     /// Makes the value of `name` expire `after` this long.
     pub fn set_expiry(&self, name: &[u8], after: Duration) -> Result<(), StorageError> {
-        self.storage.set_expiry(&self.key_of(name), after, self.timeout)
+        self.at(name, |key| self.storage.set_expiry(key, after, self.timeout))
     }
 
     /// Calls `visit(name, value)` for the values of the record, in the order
     /// of their names. `visit` must not use the storage.
     pub fn walk(&self, visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {
-        self.storage.walk(&self.key_of(b""), &mut |key, value| visit(self.name_of(key), value))
+        self.storage.walk(&self.group, visit)
     }
 }
 
@@ -93,27 +104,27 @@ mod tests {
     struct Timeouts(Mutex<Vec<Option<Duration>>>);
 
     impl Storage for Timeouts {
-        fn set(&self, _: &[u8], _: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
+        fn set(&self, _: Key<'_>, _: &[u8], timeout: Option<Duration>) -> Result<(), StorageError> {
             self.0.lock().unwrap().push(timeout);
             Ok(())
         }
         fn update(
             &self,
-            _: &[u8],
+            _: Key<'_>,
             _: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
             timeout: Option<Duration>,
         ) -> Result<Vec<u8>, StorageError> {
             self.0.lock().unwrap().push(timeout);
             Ok(Vec::new())
         }
-        fn remove(&self, _: &[u8]) -> Result<(), StorageError> {
+        fn remove(&self, _: Key<'_>) -> Result<(), StorageError> {
             Ok(())
         }
-        fn set_expiry(&self, _: &[u8], _: Duration, timeout: Option<Duration>) -> Result<(), StorageError> {
+        fn set_expiry(&self, _: Key<'_>, _: Duration, timeout: Option<Duration>) -> Result<(), StorageError> {
             self.0.lock().unwrap().push(timeout);
             Ok(())
         }
-        fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
+        fn get(&self, _: Key<'_>) -> Result<Option<Vec<u8>>, StorageError> {
             Ok(None)
         }
         fn walk(&self, _: &[u8], _: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError> {

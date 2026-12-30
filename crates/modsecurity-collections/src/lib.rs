@@ -67,6 +67,30 @@ impl std::fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
+/// The key of a value: its name in a group of values (the group is a
+/// [`Record`], ...), which [`Storage::walk`] visits together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Key<'a> {
+    pub group: &'a [u8],
+    pub name: &'a [u8],
+}
+
+impl Key<'_> {
+    /// The group and the name after it, for a storage sorted by key. A
+    /// group must not be the start of another one there.
+    fn joined(&self) -> Vec<u8> {
+        [self.group, self.name].concat()
+    }
+}
+
+#[cfg(test)]
+impl<'a> Key<'a> {
+    /// The key `name` of the group without a name.
+    fn of(name: &'a [u8]) -> Self {
+        Key { group: b"", name }
+    }
+}
+
 /// Values under keys, which may expire.
 ///
 /// Keys are compared exactly. A key that is not there is not an error; a
@@ -78,7 +102,7 @@ impl std::error::Error for StorageError {}
 /// it (`None`: no such end).
 pub trait Storage: Send + Sync {
     /// Sets the value of `key`, keeping its expiry.
-    fn set(&self, key: &[u8], value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError>;
+    fn set(&self, key: Key<'_>, value: &[u8], timeout: Option<Duration>) -> Result<(), StorageError>;
 
     /// Sets the value of `key` to what `compute` makes of its current
     /// value, in one step that no other writer (thread or process) comes
@@ -88,20 +112,20 @@ pub trait Storage: Send + Sync {
     /// its expiry. Returns the value stored.
     fn update(
         &self,
-        key: &[u8],
+        key: Key<'_>,
         compute: &mut dyn FnMut(Option<&[u8]>) -> Vec<u8>,
         timeout: Option<Duration>,
     ) -> Result<Vec<u8>, StorageError>;
 
-    fn remove(&self, key: &[u8]) -> Result<(), StorageError>;
+    fn remove(&self, key: Key<'_>) -> Result<(), StorageError>;
 
     /// Makes `key` expire `after` this long, whether it has a value or not.
-    fn set_expiry(&self, key: &[u8], after: Duration, timeout: Option<Duration>) -> Result<(), StorageError>;
+    fn set_expiry(&self, key: Key<'_>, after: Duration, timeout: Option<Duration>) -> Result<(), StorageError>;
 
     /// The live value of `key`.
-    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError>;
+    fn get(&self, key: Key<'_>) -> Result<Option<Vec<u8>>, StorageError>;
 
-    /// Calls `visit(key, value)` for the live values whose key starts with
-    /// `prefix`, in the order of the keys. `visit` must not use the storage.
-    fn walk(&self, prefix: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError>;
+    /// Calls `visit(name, value)` for the live values of `group`, in the
+    /// order of their names. `visit` must not use the storage.
+    fn walk(&self, group: &[u8], visit: &mut dyn FnMut(&[u8], &[u8])) -> Result<(), StorageError>;
 }
