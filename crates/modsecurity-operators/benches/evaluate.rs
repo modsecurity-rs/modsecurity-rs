@@ -7,13 +7,15 @@
 
 use std::borrow::Cow;
 use std::hint::black_box;
-use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use modsecurity_log::DebugSink;
-use modsecurity_native::{libxml2::Document, regex::MatchError};
+use modsecurity_native::{
+    libxml2::Document,
+    regex::{Limits, MatchError},
+};
 use modsecurity_operators::{
     Context, DetectSQLi, DetectXSS, IpMatch, Number, Operator, Param, Pm, Rx, Text, TextMatch, ValidateByteRange,
     ValidateUtf8Encoding, VerifyNumber, geo_lookup::GeoDb,
@@ -47,8 +49,8 @@ impl Context for Nothing {
         None
     }
     fn set_geo(&mut self, _: &[u8], _: &[u8]) {}
-    fn pcre_match_limit(&self) -> Option<NonZeroU32> {
-        None
+    fn search_limits(&self) -> Limits<'_> {
+        Limits::default()
     }
     fn report_invalid_regex(&mut self, _: &str) {}
     fn report_failed_search(&mut self, _: &str, _: MatchError, _: &str) {}

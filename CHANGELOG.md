@@ -228,6 +228,11 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-31: `modsecurity-native`: a search of a `Regex` takes `Limits`
+  (the match limit, and a `Budget` of time for a number of searches) in the
+  place of a match limit; `MatchError::TimeLimit` is new.
+  `modsecurity-operators`: `Context::search_limits` replaces
+  `pcre_match_limit`.
 - 2026-12-31: A configuration in JSON may name its schema (`$schema`), and
   has one, `docs/json-configuration.schema.json`. `modsecurity-seclang`:
   `OperatorName::names` and `takes_parameter`, `TransformationName::names`

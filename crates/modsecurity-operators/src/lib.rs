@@ -137,9 +137,8 @@ pub trait Context: DebugSink {
     /// `COUNTRY_CODE`, `CITY`, `ASN`, ...
     fn set_geo(&mut self, name: &[u8], value: &[u8]);
 
-    /// The most work a search with a regular expression may do; `None` for
-    /// PCRE2's own limit.
-    fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32>;
+    /// What bounds a search with a regular expression.
+    fn search_limits(&self) -> modsecurity_native::regex::Limits<'_>;
 
     /// Reports a regular expression that failed to compile.
     fn report_invalid_regex(&mut self, pattern: &str);

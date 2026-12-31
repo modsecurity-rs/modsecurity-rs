@@ -47,8 +47,8 @@ impl Context for TestContext {
     fn set_geo(&mut self, name: &[u8], value: &[u8]) {
         self.geo.push((name.to_vec(), value.to_vec()));
     }
-    fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
-        None
+    fn search_limits(&self) -> modsecurity_native::regex::Limits<'_> {
+        Default::default()
     }
     fn report_invalid_regex(&mut self, _pattern: &str) {}
     fn report_failed_search(&mut self, _pattern: &str, _error: modsecurity_native::regex::MatchError, _op_name: &str) {}

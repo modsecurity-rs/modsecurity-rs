@@ -4,7 +4,7 @@
 //! the wrapper has to give PCRE2 a padded copy. A failure of these tests is
 //! a crash (SIGSEGV) of the test process.
 
-use modsecurity_native::regex::{Case, Lines, Regex};
+use modsecurity_native::regex::{Case, Limits, Lines, Regex};
 
 /// Two pages, the second inaccessible; returns the address of the boundary.
 fn guarded() -> *mut u8 {
@@ -52,11 +52,12 @@ fn subjects_at_the_end_of_a_page() {
                     std::slice::from_raw_parts(at, len)
                 };
                 let mut captures = Vec::new();
-                for limit in [None, std::num::NonZeroU32::new(5000)] {
+                for match_limit in [None, std::num::NonZeroU32::new(5000)] {
+                    let limits = Limits { match_limit, time: None };
                     captures.clear();
-                    let _ = re.search_first(subject, &mut captures, limit);
+                    let _ = re.search_first(subject, &mut captures, limits);
                     captures.clear();
-                    let _ = re.search_all(subject, &mut captures, limit);
+                    let _ = re.search_all(subject, &mut captures, limits);
                 }
                 re.is_match(subject);
             }
@@ -108,9 +109,9 @@ fn the_byte_after_the_subject_is_not_used() {
                         std::slice::from_raw_parts(at, len)
                     };
                     let mut one = Vec::new();
-                    let r1 = re.search_first(subject, &mut one, None);
+                    let r1 = re.search_first(subject, &mut one, Limits::default());
                     let mut all = Vec::new();
-                    let r2 = re.search_all(subject, &mut all, None);
+                    let r2 = re.search_all(subject, &mut all, Limits::default());
                     let groups = |c: &[modsecurity_native::regex::Capture]| {
                         c.iter().map(|c| (c.group, c.offset, c.length)).collect::<Vec<_>>()
                     };

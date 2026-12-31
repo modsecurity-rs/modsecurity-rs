@@ -81,8 +81,8 @@ How configurations combine. Within one load (a file with everything it includes,
 | Rules and exclusions | [SecRule](#secrule), [SecAction](#secaction), [SecRuleScript](#secrulescript), [SecDefaultAction](#secdefaultaction), [SecMarker](#secmarker), [Include](#include), [SecRemoteRules](#secremoterules), [SecRemoteRulesFailAction](#secremoterulesfailaction), [SecRuleRemoveById](#secruleremovebyid), [SecRuleRemoveByMsg](#secruleremovebymsg), [SecRuleRemoveByTag](#secruleremovebytag), [SecRuleUpdateActionById](#secruleupdateactionbyid), [SecRuleUpdateTargetById](#secruleupdatetargetbyid), [SecRuleUpdateTargetByMsg](#secruleupdatetargetbymsg), [SecRuleUpdateTargetByTag](#secruleupdatetargetbytag) |
 | Persistent storage | [SecDataDir](#secdatadir), [SecCollectionTimeout](#seccollectiontimeout), [SecWebAppId](#secwebappid) |
 | Uploads | [SecUploadDir](#secuploaddir), [SecUploadFileLimit](#secuploadfilelimit), [SecUploadFileMode](#secuploadfilemode), [SecUploadKeepFiles](#secuploadkeepfiles), [SecTmpSaveUploadedFiles](#sectmpsaveuploadedfiles) |
-| Limits and regular expressions | [SecArgumentsLimit](#secargumentslimit), [SecPcreMatchLimit](#secpcrematchlimit), and the body limits above |
-| Additions of this engine | [SecAsnLookupDb](#secasnlookupdb), [SecAuditLogEncryptedParts](#secauditlogencryptedparts), [SecAuditLogEncryptionCipher](#secauditlogencryptioncipher), [SecAuditLogEncryptionKey](#secauditlogencryptionkey), [SecChallengeDifficulty](#secchallengedifficulty), [SecChallengeKey](#secchallengekey), [SecChallengeLifetime](#secchallengelifetime), [SecJwt](#secjwt), [SecOpenApiSpec](#secopenapispec), [SecRemoveScoreById](#secremovescorebyid), [SecRemoveScoreByTag](#secremovescorebytag) |
+| Limits and regular expressions | [SecArgumentsLimit](#secargumentslimit), [SecPcreMatchLimit](#secpcrematchlimit), [SecPcreTimeLimit](#secpcretimelimit), and the body limits above |
+| Additions of this engine | [SecAsnLookupDb](#secasnlookupdb), [SecAuditLogEncryptedParts](#secauditlogencryptedparts), [SecAuditLogEncryptionCipher](#secauditlogencryptioncipher), [SecAuditLogEncryptionKey](#secauditlogencryptionkey), [SecChallengeDifficulty](#secchallengedifficulty), [SecChallengeKey](#secchallengekey), [SecChallengeLifetime](#secchallengelifetime), [SecJwt](#secjwt), [SecOpenApiSpec](#secopenapispec), [SecPcreTimeLimit](#secpcretimelimit), [SecRemoveScoreById](#secremovescorebyid), [SecRemoveScoreByTag](#secremovescorebytag) |
 | Accepted and ignored | [SecCookieFormat](#seccookieformat), [SecPcreMatchLimitRecursion](#secpcrematchlimitrecursion), [SecStatusEngine](#secstatusengine), [SecTmpDir](#sectmpdir) |
 | Only `Off` is accepted | [SecConnEngine](#secconnengine), [SecContentInjection](#seccontentinjection), [SecDisableBackendCompression](#secdisablebackendcompression), [SecHashEngine](#sechashengine), [SecInterceptOnError](#secinterceptonerror), [SecRuleInheritance](#secruleinheritance) |
 | Refused | [SecCacheTransformations](#seccachetransformations), [SecChrootDir](#secchrootdir), [SecConnReadStateLimit](#secconnreadstatelimit), [SecConnWriteStateLimit](#secconnwritestatelimit), [SecCookieV0Separator](#seccookiev0separator), [SecGsbLookupDb](#secgsblookupdb), [SecGuardianLog](#secguardianlog), [SecHashKey](#sechashkey), [SecHashMethodPm](#sechashmethodpm), [SecHashMethodRx](#sechashmethodrx), [SecHashParam](#sechashparam), [SecRequestBodyInMemoryLimit](#secrequestbodyinmemorylimit), [SecRulePerfTime](#secruleperftime), [SecSensorId](#secsensorid), [SecServerSignature](#secserversignature), [SecStreamInBodyInspection](#secstreaminbodyinspection), [SecStreamOutBodyInspection](#secstreamoutbodyinspection) |
@@ -743,6 +743,8 @@ The arguments count against [SecArgumentsLimit](#secargumentslimit), and their n
 
 A search that reaches the limit does not match. `MSC_PCRE_LIMITS_EXCEEDED` and `TX:MSC_PCRE_LIMITS_EXCEEDED` are set to 1, and the debug log has a line at level 1. Rule 200005 of `modsecurity.conf-recommended` denies such a request (`SecRule TX:/^MSC_/ "!@streq 0" ...`). A low limit makes long values fail expressions that would match.
 
+The steps are counted anew from every offset of the value a match may start at, so this limit does not bound the time of a search: [SecPcreTimeLimit](#secpcretimelimit) does.
+
 **Differs from libmodsecurity:** The limit also applies to `@verifyCC`, `@verifySSN`, `@verifyCPF` and `@verifySVNR`.
 
 ### SecPcreMatchLimitRecursion
@@ -752,6 +754,27 @@ A search that reaches the limit does not match. `MSC_PCRE_LIMITS_EXCEEDED` and `
 **Syntax:** `SecPcreMatchLimitRecursion NUMBER`
 
 **Example:** `SecPcreMatchLimitRecursion 1000`
+
+### SecPcreTimeLimit
+
+**Description:** The time, in milliseconds, that all the regular expression searches of operators may take together in one transaction. A client can send a value that keeps an expression busy for seconds, by making it read on to the end of the value from every offset; `SecPcreMatchLimit` does not stop that.
+
+**Syntax:** `SecPcreTimeLimit MILLISECONDS`
+
+**Default:** no limit (when the directive is absent, or `0`)
+
+**Example:** `SecPcreTimeLimit 1000`
+
+When the time is used up, the search that runs is given up and the ones after it fail at once: none of them is a match or a mismatch, as with `SecPcreMatchLimit`. `MSC_PCRE_ERROR`, `MSC_PCRE_LIMITS_EXCEEDED` and their `TX` variables are set to 1. The rules can then no longer tell what is in the request, so:
+
+- With `SecRuleEngine On` the transaction is denied with status 403 after the rule that used the time up, and no other rule of the phase runs. The log of the denial names that rule. In phase 5 nothing is denied.
+- With `DetectionOnly` the other rules run, those with a regular expression without a match. The server log gets a warning that names the rule, at most one a minute.
+
+Only the time spent searching counts, not the other work of the rules and not the time a client takes to send its request. With OWASP CRS 4.32, a body of 100 KB took 16 to 31 ms at paranoia level 1 and 27 to 70 ms at level 4, and ten times the size ten times as long. Set a limit well above what the largest legitimate requests need, on a slower and busy machine too; try it with `DetectionOnly` first.
+
+The clock is read between parts of a search: a transaction can take some milliseconds longer than the limit. A search from one offset only (an expression anchored with `\A`, one that starts with `.*`), and one of an expression with `\G` or a verb (`(*SKIP)`), has one part. The searches of values of up to 64 bytes that take few steps do not count. The keys of variables (`ARGS:/^id/`) do not count.
+
+**Differs from libmodsecurity:** It does not have this directive.
 
 ### SecRemoteRules
 
@@ -1839,7 +1862,7 @@ The version of the engine as a number: the major, minor and patch numbers in two
 
 ### MSC_PCRE_ERROR
 
-`1` once a regular expression of `@rx` or `@rxGlobal` failed in the transaction: it hit the match limit of `SecPcreMatchLimit`, another PCRE2 error occurred, or an expression built from a macro did not compile. `0` until then.
+`1` once a regular expression of `@rx` or `@rxGlobal` failed in the transaction: it hit the limit of `SecPcreMatchLimit` or `SecPcreTimeLimit`, another PCRE2 error occurred, or an expression built from a macro did not compile. `0` until then.
 
 **Type:** single value.
 
@@ -1851,7 +1874,7 @@ A value on which the search fails does not match, with a negated operator (`!@rx
 
 ### MSC_PCRE_LIMITS_EXCEEDED
 
-`1` once a regular expression search hit the match limit (`SecPcreMatchLimit`) in the transaction; `0` until then. [MSC_PCRE_ERROR](#msc_pcre_error) is `1` as well.
+`1` once a regular expression search hit the match limit (`SecPcreMatchLimit`) in the transaction, or its searches took longer than `SecPcreTimeLimit`; `0` until then. [MSC_PCRE_ERROR](#msc_pcre_error) is `1` as well.
 
 **Type:** single value.
 
@@ -4488,7 +4511,7 @@ With `capture`, `TX:0` is the text of the first match and `TX:1`, `TX:2`, ... th
 
 An expression that does not compile is an error when the rules are loaded. An expression with a macro is compiled at each evaluation, from the expanded text: the value of the macro is read as an expression, not as plain text, so do not build one from a value the client controls. When that expression does not compile the rule does not match, and `MSC_PCRE_ERROR` and `TX:MSC_PCRE_ERROR` are set to 1.
 
-[SecPcreMatchLimit](#secpcrematchlimit) bounds the work of one search; without it PCRE2's own default applies. A search that hits the limit, or fails otherwise, is not a match and not a mismatch: the rule does not match, also when it is negated (`!@rx`). `MSC_PCRE_ERROR` and `TX:MSC_PCRE_ERROR` are set to 1, with `MSC_PCRE_LIMITS_EXCEEDED` and `TX:MSC_PCRE_LIMITS_EXCEEDED` for the limit, and the debug log has a line at level 1.
+[SecPcreMatchLimit](#secpcrematchlimit) bounds the steps of a search from one offset; without it PCRE2's own default applies. [SecPcreTimeLimit](#secpcretimelimit) bounds the time of all the searches of a transaction. A search that hits a limit, or fails otherwise, is not a match and not a mismatch: the rule does not match, also when it is negated (`!@rx`). `MSC_PCRE_ERROR` and `TX:MSC_PCRE_ERROR` are set to 1, with `MSC_PCRE_LIMITS_EXCEEDED` and `TX:MSC_PCRE_LIMITS_EXCEEDED` for a limit, and the debug log has a line at level 1.
 
 ### rxGlobal
 
@@ -4606,7 +4629,7 @@ What is valid is UTF-8 as RFC 3629 defines it. The operator matches at the first
 
 The expression is searched through the value from one candidate to the next. Only the digits of a candidate count for the check, so the expression may allow spaces or dashes (`(?:\d{4}[ -]?){3}\d{4}`). After a candidate that fails the check, the search goes on one byte after its start, so candidates may overlap. The operator stops at the first number that passes. With `capture`, `TX:0` is that match; its place goes to the rule's message, which `sanitizeMatchedBytes` uses.
 
-An expression that does not compile is an error when the rules are loaded. `SecPcreMatchLimit` applies, and a search that hits it is reported as for `@rx`: the rule does not match, negated (`!@verifyCC`) or not. An expression with `\K`, `\G` or a backtracking verb (`(*COMMIT)`, `(*SKIP)`, `(*PRUNE)`, `(*THEN)`) is searched again from every byte of the value, because one search of it can pass over a number.
+An expression that does not compile is an error when the rules are loaded. `SecPcreMatchLimit` and `SecPcreTimeLimit` apply, and a search that hits one is reported as for `@rx`: the rule does not match, negated (`!@verifyCC`) or not. An expression with `\K`, `\G` or a backtracking verb (`(*COMMIT)`, `(*SKIP)`, `(*PRUNE)`, `(*THEN)`) is searched again from every byte of the value, because one search of it can pass over a number.
 
 **Differs from libmodsecurity:** The place of the match is recorded.
 

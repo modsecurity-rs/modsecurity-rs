@@ -219,10 +219,20 @@ SecRule MULTIPART_UNMATCHED_BOUNDARY "@eq 1" \
 SecPcreMatchLimit 1000
 SecPcreMatchLimitRecursion 1000
 
+# The milliseconds that all the regular expressions of the rules may take in
+# one transaction. The match limit above does not bound the time: a long value
+# can keep an expression busy for seconds without reaching it. A request that
+# takes longer is denied when SecRuleEngine is On. With OWASP CRS a body of
+# 100 KB needs 20 to 70 milliseconds: leave a wide margin above what your
+# largest requests need. libmodsecurity does not have this directive.
+#
+#SecPcreTimeLimit 1000
+
 # Some internal errors will set flags in TX and we will need to look for these.
 # All of these are prefixed with "MSC_".  The following flags currently exist:
 #
-# MSC_PCRE_LIMITS_EXCEEDED: PCRE match limits were exceeded.
+# MSC_PCRE_LIMITS_EXCEEDED: PCRE match limits (or SecPcreTimeLimit) were
+#   exceeded.
 # MSC_PCRE_ERROR: a regular expression failed to compile or execute.
 # MSC_MULTIPART_FILENAME_MISMATCH: a multipart part carries both filename and
 #   filename*, and the two values differ. Both values are added to FILES and

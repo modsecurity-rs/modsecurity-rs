@@ -400,6 +400,26 @@ make one, so searches have no invalid case. It keeps PCRE2's minimum
 match length and answers "no match" for a shorter subject without
 calling PCRE2.
 
+**A search is stopped between windows of offsets, and the time is one for
+the request.** PCRE2 has no limit of time and counts its match limit anew at
+each offset a match may start at, so an expression that reads to the end of
+the value from each of them takes the square of the length:
+with CRS 4.32.0 at paranoia level 4, 128 KB of line ends in a JSON string
+took more than 20 s. With `SecPcreTimeLimit` a search asks PCRE2 for a match
+that starts in the next window of offsets (`PCRE2_USE_OFFSET_LIMIT`; it may
+end anywhere), and looks at the clock after each. Turned down: PCRE2's
+callouts, a function it calls while it matches. On ordinary text a callout at
+every step took 2.5 to 19 times as long, one at each offset up to 12 times;
+windows take 4 to 13% longer from 200 bytes on. A value of up to 64 bytes is
+not timed, as most searches of a request are of such values: with two readings
+of the clock around each, a request took 10 to 13% longer, and it takes 2 to
+6% longer without. An expression that takes many steps on so few bytes is
+searched again, with the clock: some of CRS 4.8.0 take 5 ms on 64 bytes. A
+coarse clock did not help, as any reading holds the processor up. Turned
+down too: a limit for each search, as a request can have hundreds of slow
+ones; and only setting a variable when the time is up, as a request could
+then use it up to hide what comes after. The engine denies it itself.
+
 **libxml2 schemas and DTDs are parsed once, behind a mutex.** libxml2
 promises no concurrent use, and DTD validation writes into the DTD. With
 external entities off the file is loaded again at each evaluation.

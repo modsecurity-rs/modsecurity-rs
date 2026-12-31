@@ -6,6 +6,7 @@
 //! no C library for them (for WebAssembly): `docs/building.md` says what
 //! differs.
 
+mod limits;
 #[cfg(feature = "pcre2")]
 mod pcre2;
 #[cfg(feature = "pcre2")]
@@ -20,11 +21,15 @@ mod rust;
 #[cfg(not(feature = "pcre2"))]
 pub use rust::{Regex, Subject};
 
+pub use limits::{Budget, Limits};
+
 /// Why a search failed (neither a match nor a mismatch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchError {
     /// It hit the match limit (`SecPcreMatchLimit`).
     MatchLimit,
+    /// The time for the searches is used up ([`Limits::time`]).
+    TimeLimit,
     /// Any other PCRE2 error.
     Other,
 }
@@ -91,7 +96,7 @@ mod tests {
     fn global_matches_once() {
         let all = |pattern: &str, subject: &[u8]| {
             let mut found = Vec::new();
-            Regex::new(pattern).unwrap().search_all(subject, &mut found, None).unwrap();
+            Regex::new(pattern).unwrap().search_all(subject, &mut found, Limits::default()).unwrap();
             found.iter().map(|capture| (capture.offset, capture.length)).collect::<Vec<_>>()
         };
         assert_eq!(all("(?=b)", b"aab"), [(2, 0)]);
@@ -114,7 +119,7 @@ mod tests {
             assert!(all(r"(?<=(?&k))(?(DEFINE)(?<k>\Ka))", b"aaa").len() <= 8);
             // The first match of such a pattern is an empty one.
             let mut one = Vec::new();
-            Regex::new(r"(?=(?1))a|(ab\K)").unwrap().search_first(b"abc", &mut one, None).unwrap();
+            Regex::new(r"(?=(?1))a|(ab\K)").unwrap().search_first(b"abc", &mut one, Limits::default()).unwrap();
             assert!(one.first().is_none_or(|whole| whole.length == 0), "{one:?}");
         }
         let start = std::time::Instant::now();
@@ -136,7 +141,7 @@ mod tests {
         assert!(Regex::new("^$").unwrap().is_match(b""));
         assert!(!Regex::new("a").unwrap().is_match(&Vec::new()));
         let mut c = Vec::new();
-        assert_eq!(Regex::new("x*").unwrap().search_all(b"", &mut c, None), Ok(()));
+        assert_eq!(Regex::new("x*").unwrap().search_all(b"", &mut c, Limits::default()), Ok(()));
     }
 
     #[test]

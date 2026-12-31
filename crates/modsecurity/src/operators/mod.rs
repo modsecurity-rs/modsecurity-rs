@@ -10,7 +10,7 @@ pub mod inspect_file;
 
 use std::borrow::Cow;
 
-use modsecurity_native::regex::MatchError;
+use modsecurity_native::regex::{Limits, MatchError};
 use modsecurity_operators::{
     Compare, Comparison, Context, DetectSQLi, DetectXSS, FuzzyHash, GeoLookup, IpMatch, NoMatch, Number,
     Operator as Matcher, Param, Pm, Rx, Text, TextMatch, UnconditionalMatch, ValidateByteRange, ValidateDTD,
@@ -317,9 +317,13 @@ impl Context for MatchContext<'_, '_, '_> {
         self.t.vars.geo.add(name, value, 0);
     }
 
-    /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own).
-    fn pcre_match_limit(&self) -> Option<std::num::NonZeroU32> {
-        self.t.rules.properties.settings.pcre_match_limit.and_then(std::num::NonZeroU32::new)
+    /// `SecPcreMatchLimit` (`None` when not set, or 0: PCRE2's own), and
+    /// what is left of `SecPcreTimeLimit`.
+    fn search_limits(&self) -> Limits<'_> {
+        Limits {
+            match_limit: self.t.rules.properties.settings.pcre_match_limit.and_then(std::num::NonZeroU32::new),
+            time: self.t.eval.regex_time.as_ref(),
+        }
     }
 
     /// Reports a regular expression that failed to compile: logs it and
@@ -330,26 +334,25 @@ impl Context for MatchContext<'_, '_, '_> {
     }
 
     /// Reports a failed regular expression search by `op_name`: sets
-    /// `MSC_PCRE_ERROR` (and `MSC_PCRE_LIMITS_EXCEEDED` when the match
-    /// limit was hit), in TX too, and logs the error.
+    /// `MSC_PCRE_ERROR` (and `MSC_PCRE_LIMITS_EXCEEDED` when a limit was
+    /// hit), in TX too, and logs the error. When the time is used up the
+    /// phase ends the request ([`Transaction::out_of_regex_time`]).
     fn report_failed_search(&mut self, pattern: &str, error: MatchError, op_name: &str) {
-        let match_limit = error == MatchError::MatchLimit;
+        let what = match error {
+            MatchError::MatchLimit => "MATCH_LIMIT",
+            MatchError::TimeLimit => "TIME_LIMIT",
+            MatchError::Other => "OTHER",
+        };
         self.set_pcre_error();
         let t = &mut *self.t;
         let off = t.vars.offset;
-        if match_limit {
+        t.eval.out_of_regex_time |= error == MatchError::TimeLimit;
+        if error != MatchError::Other {
             t.vars.msc_pcre_limits_exceeded.set_flag(true, off);
             t.tx.set(b"MSC_PCRE_LIMITS_EXCEEDED", b"1");
             crate::debug_log!(t, 7, "Set TX.MSC_PCRE_LIMITS_EXCEEDED to 1");
         }
-        crate::debug_log!(
-            t,
-            1,
-            "{}: regex error '{}' for pattern '{}'",
-            op_name,
-            if match_limit { "MATCH_LIMIT" } else { "OTHER" },
-            pattern
-        );
+        crate::debug_log!(t, 1, "{}: regex error '{}' for pattern '{}'", op_name, what, pattern);
     }
 
     /// `SecHttpBlKey` (empty when not set), for `@rbl`.

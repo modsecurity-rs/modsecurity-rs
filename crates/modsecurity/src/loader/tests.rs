@@ -582,6 +582,7 @@ fn numbers_beyond_the_int_range() {
         "SecRequestBodyJsonDepthLimit",
         "SecUploadFileLimit",
         "SecPcreMatchLimit",
+        "SecPcreTimeLimit",
         "SecRequestBodyLimit",
     ] {
         let mut d = Loader::new();

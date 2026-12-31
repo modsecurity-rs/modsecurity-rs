@@ -46,7 +46,7 @@ impl Rx {
     }
 
     /// Whether `input` matches; `None` when the regular expression failed
-    /// (it does not compile, or it hit the match limits), which is neither
+    /// (it does not compile, or it hit a limit), which is neither
     /// a match nor a mismatch.
     fn try_match(&self, cx: &mut dyn Context, input: &[u8]) -> Option<bool> {
         let compiled;
@@ -67,11 +67,11 @@ impl Rx {
         };
 
         let mut captures: Vec<Capture> = Vec::new();
-        let match_limit = cx.pcre_match_limit();
+        let limits = cx.search_limits();
         let searched = if self.global {
-            re.search_all(input, &mut captures, match_limit)
+            re.search_all(input, &mut captures, limits)
         } else {
-            re.search_first(input, &mut captures, match_limit)
+            re.search_first(input, &mut captures, limits)
         };
         if let Err(e) = searched {
             let op_name = if self.global { "rxGlobal" } else { "rx" };

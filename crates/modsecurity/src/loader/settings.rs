@@ -179,6 +179,7 @@ impl Applier<'_> {
                 self.props().settings.request_body_no_files_limit = Some(self.number(name, v)?)
             }
             Setting::SecResponseBodyLimit => self.props().settings.response_body_limit = Some(self.number(name, v)?),
+            Setting::SecPcreTimeLimit => self.props().settings.pcre_time_limit = Some(self.number(name, v)?),
             Setting::SecPcreMatchLimit => self.props().settings.pcre_match_limit = Some(self.number(name, v)?),
             Setting::SecRequestBodyLimitAction => {
                 self.props().settings.request_body_limit_action = Some(word(BODY_LIMIT_ACTIONS, v))

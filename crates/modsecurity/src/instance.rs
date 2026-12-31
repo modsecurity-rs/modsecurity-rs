@@ -54,6 +54,8 @@ pub struct ModSecurity {
     storage_failures: Mutex<FailureReports>,
     audit_log_failures: Mutex<FailureReports>,
     challenges_not_offered: Mutex<FailureReports>,
+    /// Transactions that used up `SecPcreTimeLimit` and were not denied.
+    regex_time_limits: Mutex<FailureReports>,
 }
 
 /// When the failures of one kind (the persistent collections' storage, the
@@ -138,6 +140,7 @@ impl ModSecurity {
             storage_failures: Mutex::default(),
             audit_log_failures: Mutex::default(),
             challenges_not_offered: Mutex::default(),
+            regex_time_limits: Mutex::default(),
         }
     }
 
@@ -217,6 +220,12 @@ impl ModSecurity {
                  provider here (modsecurity_challenge_provider in nginx): no client can pass it"
             ),
         );
+    }
+
+    /// Reports to the server log that `SecPcreTimeLimit` was used up in a
+    /// transaction that is not denied for it.
+    pub(crate) fn report_out_of_regex_time(&self, data: Option<&(dyn Any + Send)>, what: &str) {
+        self.report_failure(&self.regex_time_limits, data, format_args!("{what}: later searches fail"));
     }
 
     /// Writes a warning about a failure to the server log, at most one a

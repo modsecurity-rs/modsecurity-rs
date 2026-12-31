@@ -3,10 +3,8 @@
 //! their regular expression matches, each of which may or may not be a
 //! valid number.
 
-use std::num::NonZeroU32;
-
 use crate::Param;
-use modsecurity_native::regex::{Case, Lines, MatchError, Regex, Subject};
+use modsecurity_native::regex::{Case, Limits, Lines, MatchError, Regex, Subject};
 
 /// Which parts of a match are candidates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,12 +55,12 @@ impl Candidates {
     /// starts. Candidates may overlap: after a match with none accepted,
     /// the search goes on one byte after its start. The whole value is the
     /// subject of every search, so anchors and lookbehinds see where it
-    /// really starts. Each search has `match_limit` (`SecPcreMatchLimit`);
-    /// a search that fails ends the scan with its error.
+    /// really starts. The searches have `limits`;
+    /// one that fails ends the scan with its error.
     pub(crate) fn first_verified<'a>(
         &self,
         input: &'a [u8],
-        match_limit: Option<NonZeroU32>,
+        limits: Limits<'_>,
         verify: impl Fn(&[u8]) -> bool,
     ) -> Result<Option<(usize, &'a [u8])>, MatchError> {
         let subject = Subject::new(input);
@@ -75,7 +73,7 @@ impl Candidates {
                 continue;
             }
             captures.clear();
-            self.re.search_from(&subject, from, &mut captures, match_limit)?;
+            self.re.search_from(&subject, from, &mut captures, limits)?;
             let Some(whole) = captures.first() else {
                 if self.after_no_match {
                     from += 1;
@@ -114,13 +112,13 @@ mod tests {
     fn where_the_candidate_is() {
         let digits = candidates(r"\d{3}", Parts::Match);
         // 123 and 234 are not accepted; 349 overlaps both.
-        assert_eq!(digits.first_verified(b"a12349", None, ends_in_nine), Ok(Some((3, &b"349"[..]))));
-        assert_eq!(digits.first_verified(b"a1234", None, ends_in_nine), Ok(None));
-        assert_eq!(digits.first_verified(b"", None, ends_in_nine), Ok(None));
+        assert_eq!(digits.first_verified(b"a12349", Limits::default(), ends_in_nine), Ok(Some((3, &b"349"[..]))));
+        assert_eq!(digits.first_verified(b"a1234", Limits::default(), ends_in_nine), Ok(None));
+        assert_eq!(digits.first_verified(b"", Limits::default(), ends_in_nine), Ok(None));
         // The whole value is searched: a line start is one of the value.
         let anchored = candidates(r"^\d{3}", Parts::Match);
-        assert_eq!(anchored.first_verified(b"x129", None, ends_in_nine), Ok(None));
-        assert_eq!(anchored.first_verified(b"x\n129", None, ends_in_nine), Ok(Some((2, &b"129"[..]))));
+        assert_eq!(anchored.first_verified(b"x129", Limits::default(), ends_in_nine), Ok(None));
+        assert_eq!(anchored.first_verified(b"x\n129", Limits::default(), ends_in_nine), Ok(Some((2, &b"129"[..]))));
     }
 
     /// The groups of a match are candidates before the match itself, the
@@ -128,12 +126,12 @@ mod tests {
     #[test]
     fn the_groups_of_a_match() {
         let groups = candidates(r"x(\d\d)(\d\d)", Parts::MatchAndGroups);
-        assert_eq!(groups.first_verified(b"x1929", None, ends_in_nine), Ok(Some((3, &b"29"[..]))));
-        assert_eq!(groups.first_verified(b"x1920", None, ends_in_nine), Ok(Some((1, &b"19"[..]))));
-        assert_eq!(groups.first_verified(b"x1020", None, ends_in_nine), Ok(None));
+        assert_eq!(groups.first_verified(b"x1929", Limits::default(), ends_in_nine), Ok(Some((3, &b"29"[..]))));
+        assert_eq!(groups.first_verified(b"x1920", Limits::default(), ends_in_nine), Ok(Some((1, &b"19"[..]))));
+        assert_eq!(groups.first_verified(b"x1020", Limits::default(), ends_in_nine), Ok(None));
         let whole = candidates(r"x(\d\d)(\d\d)", Parts::Match);
-        assert_eq!(whole.first_verified(b"x1929", None, ends_in_nine), Ok(Some((0, &b"x1929"[..]))));
-        assert_eq!(whole.first_verified(b"x1920", None, ends_in_nine), Ok(None));
+        assert_eq!(whole.first_verified(b"x1929", Limits::default(), ends_in_nine), Ok(Some((0, &b"x1929"[..]))));
+        assert_eq!(whole.first_verified(b"x1920", Limits::default(), ends_in_nine), Ok(None));
     }
 
     /// With `\K` a match starts after where it was tried: the next search
@@ -143,7 +141,7 @@ mod tests {
     fn a_match_that_starts_after_where_it_was_tried() {
         let after_a_digit = candidates(r"\d\K\d{3}", Parts::Match);
         // Tried at 0: `123`, not accepted. Tried at 1: `239`.
-        assert_eq!(after_a_digit.first_verified(b"91239", None, ends_in_nine), Ok(Some((2, &b"239"[..]))));
+        assert_eq!(after_a_digit.first_verified(b"91239", Limits::default(), ends_in_nine), Ok(Some((2, &b"239"[..]))));
     }
 
     /// With `\G` or a backtracking verb, a search without a match says
@@ -151,19 +149,19 @@ mod tests {
     #[test]
     fn a_search_without_a_match_is_not_the_end() {
         let at_the_start = candidates(r"\G\d{3}", Parts::Match);
-        assert_eq!(at_the_start.first_verified(b"x129", None, ends_in_nine), Ok(Some((1, &b"129"[..]))));
+        assert_eq!(at_the_start.first_verified(b"x129", Limits::default(), ends_in_nine), Ok(Some((1, &b"129"[..]))));
     }
 
     #[cfg(feature = "pcre2")]
     #[test]
     fn backtracking_verbs() {
         let committed = candidates(r"a(*COMMIT)\d{3}", Parts::Match);
-        assert_eq!(committed.first_verified(b"a1 a129", None, ends_in_nine), Ok(Some((3, &b"a129"[..]))));
+        assert_eq!(committed.first_verified(b"a1 a129", Limits::default(), ends_in_nine), Ok(Some((3, &b"a129"[..]))));
         // A verb can pass over a start that a later search takes: `a1`
         // skips to after it, the match further on is not accepted, and
         // the search started at 1 finds `129`.
         let skipping = candidates(r"a\d(*SKIP)(*F)|\d{3}", Parts::Match);
-        assert_eq!(skipping.first_verified(b"a129 123", None, ends_in_nine), Ok(Some((1, &b"129"[..]))));
+        assert_eq!(skipping.first_verified(b"a129 123", Limits::default(), ends_in_nine), Ok(Some((1, &b"129"[..]))));
     }
 
     /// A search of UTF-8 text starts at a character: after `é123`, at
@@ -172,10 +170,13 @@ mod tests {
     #[test]
     fn utf8_text() {
         let utf = candidates(r"(*UTF).\d{3}", Parts::Match);
-        assert_eq!(utf.first_verified("é123 x129".as_bytes(), None, ends_in_nine), Ok(Some((6, &b"x129"[..]))));
+        assert_eq!(
+            utf.first_verified("é123 x129".as_bytes(), Limits::default(), ends_in_nine),
+            Ok(Some((6, &b"x129"[..])))
+        );
         // Text that only looks like the option is not one.
         let bytes = candidates(r"\(*UTF|[\x80-\xbf]\d{3}", Parts::Match);
-        assert_eq!(bytes.first_verified(b"1\x80129", None, ends_in_nine), Ok(Some((1, &b"\x80129"[..]))));
+        assert_eq!(bytes.first_verified(b"1\x80129", Limits::default(), ends_in_nine), Ok(Some((1, &b"\x80129"[..]))));
     }
 
     /// A search that hits the match limit ends the scan with the error.
@@ -184,7 +185,10 @@ mod tests {
     fn the_match_limit() {
         let nested = candidates(r"(w+)+$", Parts::Match);
         let input = b"wwwwwwwwwwwwwwwwwwwwwowwwwwwwwwww";
-        assert_eq!(nested.first_verified(input, NonZeroU32::new(2), |_| true), Err(MatchError::MatchLimit));
-        assert_eq!(nested.first_verified(input, None, |_| true), Ok(Some((22, &b"wwwwwwwwwww"[..]))));
+        assert_eq!(
+            nested.first_verified(input, Limits { match_limit: std::num::NonZeroU32::new(2), time: None }, |_| true),
+            Err(MatchError::MatchLimit)
+        );
+        assert_eq!(nested.first_verified(input, Limits::default(), |_| true), Ok(Some((22, &b"wwwwwwwwwww"[..]))));
     }
 }

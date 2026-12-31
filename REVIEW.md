@@ -66,7 +66,6 @@ heading's directory unless they start with `crates/`, `connectors/` or
 - **OP-4** `@within`, `@validateUrlEncoding` and `@validateUtf8Encoding` record an offset outside the value (`within.rs`); the decision on OP-8 covers it.
 - **OP-6** A schema or DTD is read at the first request that uses it, not at load (`crates/modsecurity-operators/src/validate_xml/`): a bad file matches every XML body. The test "XXE 2" needs the late load.
 - **OP-9** `@verifySSN \d+` on n digits is n searches of the rest; the match limit is per search (`verify_number/candidates.rs`).
-- **OP-17** Nothing bounds the time of a regular expression search. PCRE2 counts `SecPcreMatchLimit` anew at each offset a match may start at, so a pattern that reads to the end of the value from each of them takes the square of the length. With CRS 4.8.0 at paranoia level 1, 64 KB of `|` in a JSON string take 15 s; with 4.32.0, 64 KB of line ends take 1.7 s (6.5 s at level 4). libmodsecurity takes as long. Tried: a search in windows of offsets (`PCRE2_USE_OFFSET_LIMIT`) that looks at the clock between two of them gives the same answers, costs nothing measurable and stops after 21 to 53 ms with a budget of 20 ms.
 - **OP-10** `@rbl` takes the first `getaddrinfo` entry: an AAAA first is no match (`rbl.rs:203`).
 - **OP-13** `@validateDTD` and `@validateSchema` hold a lock for the whole validation (`crates/modsecurity-operators/src/validate_xml/`).
 - **MAN-9** `@pmFromFile`: a phrase file with CR LF line ends. To check: the CR may stay in the phrase.

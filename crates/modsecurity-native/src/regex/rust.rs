@@ -6,9 +6,8 @@
 //! says what a writer of rules has to know. [`translate`] writes anew only
 //! what OWASP CRS and the test suites need.
 
-use super::{Capture, Case, CompileError, Lines, MatchError};
+use super::{Budget, Capture, Case, CompileError, Limits, Lines, MatchError};
 use fancy_regex::{BytesMode, Error, RuntimeError};
-use std::num::NonZeroU32;
 
 /// How often a search may backtrack before it fails: PCRE2's own default.
 const BACKTRACK_LIMIT: usize = 10_000_000;
@@ -82,13 +81,8 @@ impl Regex {
 
     /// Appends the groups of the first match in `s` to `captures` (group 0
     /// is the whole match).
-    pub fn search_first(
-        &self,
-        s: &[u8],
-        captures: &mut Vec<Capture>,
-        match_limit: Option<NonZeroU32>,
-    ) -> Result<(), MatchError> {
-        self.search_from(&Subject::new(s), 0, captures, match_limit)
+    pub fn search_first(&self, s: &[u8], captures: &mut Vec<Capture>, limits: Limits<'_>) -> Result<(), MatchError> {
+        self.search_from(&Subject::new(s), 0, captures, limits)
     }
 
     /// Appends the groups of the first match that starts at or after
@@ -98,9 +92,9 @@ impl Regex {
         s: &Subject<'_>,
         offset: usize,
         captures: &mut Vec<Capture>,
-        _match_limit: Option<NonZeroU32>,
+        limits: Limits<'_>,
     ) -> Result<(), MatchError> {
-        if let Some(found) = self.re.captures_from_pos(s.0, offset).map_err(search_error)? {
+        if let Some(found) = self.captures(s.0, offset, limits.time)? {
             push_groups(&found, captures);
         }
         Ok(())
@@ -108,15 +102,10 @@ impl Regex {
 
     /// Appends the groups of every match in `s` to `captures`, numbered
     /// across matches.
-    pub fn search_all(
-        &self,
-        s: &[u8],
-        captures: &mut Vec<Capture>,
-        _match_limit: Option<NonZeroU32>,
-    ) -> Result<(), MatchError> {
+    pub fn search_all(&self, s: &[u8], captures: &mut Vec<Capture>, limits: Limits<'_>) -> Result<(), MatchError> {
         let mut from = 0;
         while from <= s.len()
-            && let Some(found) = self.re.captures_from_pos(s, from).map_err(search_error)?
+            && let Some(found) = self.captures(s, from, limits.time)?
         {
             push_groups(&found, captures);
             let (start, end) = found.get(0).map_or((from, from), |whole| (whole.start(), whole.end()));
@@ -124,6 +113,24 @@ impl Regex {
             from = if start < end && end > from { end } else { end.max(from) + 1 };
         }
         Ok(())
+    }
+}
+
+impl Regex {
+    /// The groups of the first match that starts at or after `offset`. The
+    /// crate cannot be stopped: `time` decides whether the search starts.
+    fn captures<'s>(
+        &self,
+        s: &'s [u8],
+        offset: usize,
+        time: Option<&Budget>,
+    ) -> Result<Option<fancy_regex::Captures<'s, [u8]>>, MatchError> {
+        let search = || self.re.captures_from_pos(s, offset);
+        match time {
+            Some(time) => time.run(search)?.0,
+            None => search(),
+        }
+        .map_err(search_error)
     }
 }
 
@@ -221,7 +228,7 @@ mod tests {
     fn find(pattern: &str, subject: &[u8]) -> Found {
         let mut captures = Vec::new();
         let re = Regex::new(pattern).unwrap_or_else(|e| panic!("{e}"));
-        re.search_first(subject, &mut captures, None).unwrap();
+        re.search_first(subject, &mut captures, Limits::default()).unwrap();
         captures.first().map(|whole| (whole.offset, whole.length))
     }
 
@@ -277,7 +284,7 @@ mod tests {
     fn the_backtrack_limit() {
         let re = Regex::new(r"^(?:(a|aa)\1?)+$").unwrap();
         let subject = [&[b'a'; 40][..], b"!"].concat();
-        let searched = re.search_first(&subject, &mut Vec::new(), None);
+        let searched = re.search_first(&subject, &mut Vec::new(), Limits::default());
         assert_eq!(searched, Err(MatchError::MatchLimit));
     }
 }

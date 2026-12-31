@@ -79,6 +79,8 @@ something else:
   a lookaround, a backreference, or a possessive or atomic group does
   backtrack, and fails after 10 million steps as with PCRE2's own limit
   (`MSC_PCRE_LIMITS_EXCEEDED`).
+- `SecPcreTimeLimit` is looked at between two searches: one that runs is
+  not stopped.
 - `@rxGlobal` can give fewer empty matches.
 
 ## WebAssembly

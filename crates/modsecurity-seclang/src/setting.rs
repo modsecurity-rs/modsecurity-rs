@@ -124,6 +124,7 @@ settings! {
     SecRequestBodyNoFilesLimit => NUMBER,
     SecResponseBodyLimit => NUMBER,
     SecPcreMatchLimit => NUMBER,
+    SecPcreTimeLimit => NUMBER,
     SecRequestBodyLimitAction => BODY_LIMIT_ACTIONS,
     SecResponseBodyLimitAction => BODY_LIMIT_ACTIONS,
     // Uploads.

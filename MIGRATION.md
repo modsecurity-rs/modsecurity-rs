@@ -2362,6 +2362,19 @@ Directives, variables, operators and transformations that the C++ library does n
   `geo_lookup::tests::the_asn_database` (modsecurity-operators), with
   MaxMind's test database `test/test-cases/data/GeoLite2-ASN-Test.mmdb`
   (Apache-2.0 or MIT, from github.com/maxmind/MaxMind-DB).
+- **The time of regular expressions can be limited: `SecPcreTimeLimit
+  <milliseconds>`** (new, not in C++; 2026-12-31): the most that all the
+  searches of operators in one transaction may take. *C++:*
+  `SecPcreMatchLimit` is the only bound, which PCRE2 counts anew at each
+  offset of the value: with CRS 4.32.0 at paranoia level 4, 128 KB of line
+  ends in a JSON string kept a worker busy for more than 20 s. *Here:*
+  the same without the directive. With it the search is given up, the
+  later ones fail, `MSC_PCRE_ERROR` and `MSC_PCRE_LIMITS_EXCEEDED` are
+  set, and with the rule engine `On` the transaction is denied with 403,
+  as the rules cannot tell what is in it. Regression tests:
+  `engine_tests::interventions::a_request_past_the_time_limit_of_regular_expressions_is_denied`
+  and the two after it, `regex::pcre2::tests::the_time_limit` and
+  `a_search_in_windows_finds_the_same` (modsecurity-native).
 - **`GEO:TIME_ZONE`** (new, not in C++). `@geoLookup` also sets the time
   zone of the location (`location.time_zone` of a MaxMind City database,
   its IANA name: `Europe/London`) when the record has one. *Why:* asked

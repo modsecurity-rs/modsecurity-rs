@@ -46,6 +46,7 @@ use crate::eval::EvalState;
 use crate::instance::ModSecurity;
 use crate::intervention::{Intervention, InterventionLog, PendingIntervention};
 use crate::records::Records;
+use crate::rule::Rule;
 use crate::rule_message::RuleMessage;
 use crate::rule_set::Rules;
 use crate::rule_set::properties::{BodyLimitAction, RuleEngine};
@@ -270,7 +271,7 @@ impl<'a> Transaction<'a> {
             env: BTreeMap::new(),
             body: BodyProcessing::default(),
             ctl: CtlOverrides::default(),
-            eval: EvalState::default(),
+            eval: EvalState::new(rules.properties.settings.pcre_time_limit.unwrap_or(0)),
             challenge: Default::default(),
             outcome: Outcome { highest_severity: u8::MAX, ..Default::default() },
             log_callback_data,
@@ -285,6 +286,32 @@ impl<'a> Transaction<'a> {
     /// Runs the rules of `phase`.
     fn evaluate_phase(&mut self, phase: Phase) {
         crate::eval::phase::run(phase, self);
+    }
+
+    /// The time of `SecPcreTimeLimit` is used up, and a search of a
+    /// regular expression in `rule` failed: from here on the rules that
+    /// have one do not see what they look for. With the rule engine `On`
+    /// the transaction is interrupted with a 403, or a request could use
+    /// up the time to hide what comes after. Otherwise, and in the logging
+    /// phase, where there is nothing to interrupt any more, the server log
+    /// says so.
+    pub(crate) fn out_of_regex_time(&mut self, phase: Phase, rule: &Rule) {
+        let limit = self.rules.properties.settings.pcre_time_limit.unwrap_or(0);
+        let what = format!(
+            "The regular expressions of the rules took longer than SecPcreTimeLimit ({limit} ms) in one transaction, \
+             the last one in rule {}",
+            rule.reference()
+        );
+        let first = !std::mem::replace(&mut self.eval.regex_time_reported, true);
+        let interrupts = self.rule_engine() == RuleEngine::Enabled && phase != Phase::Logging;
+        if interrupts && !self.outcome.is_interrupted {
+            crate::debug_log!(self, 1, "{}: access denied", what);
+            let log = format!("ModSecurity: Access denied with code 403. {what}");
+            self.outcome.intervention.disrupt(403, None, InterventionLog::Text(log));
+        } else if first {
+            crate::debug_log!(self, 1, "{}: later searches fail", what);
+            self.ms.report_out_of_regex_time(self.log_callback_data.as_deref(), &what);
+        }
     }
 
     /// The body of the request or of the response as kept so far.
@@ -366,7 +393,7 @@ impl<'a> Transaction<'a> {
                         BodyDirection::Request => "Request body limit is marked to reject the request",
                         BodyDirection::Response => "Response body limit is marked to reject the request",
                     };
-                    self.outcome.intervention.disrupt(403, None, InterventionLog::Text(log));
+                    self.outcome.intervention.disrupt(403, None, InterventionLog::Text(log.to_string()));
                 } else {
                     crate::debug_log!(self, 5, "Not rejecting the request as the engine is not Enabled");
                     keep_up_to_limit(self);

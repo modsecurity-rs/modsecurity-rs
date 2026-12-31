@@ -3,7 +3,7 @@
 //! (The C API exchanges it as `capi::intervention::ModSecurityIntervention`.)
 
 /// A disruptive action requested by the rules (`deny`, `drop`, `redirect`,
-/// or a body limit set to `Reject`): the transaction is to be interrupted.
+/// a body limit set to `Reject`, or `SecPcreTimeLimit`): the transaction is to be interrupted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Intervention {
     /// The HTTP status code to answer with.
@@ -22,8 +22,9 @@ pub(crate) enum InterventionLog {
     /// Nothing to write: the rule that interrupts has `nolog`, or its
     /// actions are still running.
     None,
-    /// A fixed message (a body limit that rejects).
-    Text(&'static str),
+    /// A message that is no rule's: a body limit that rejects, or
+    /// `SecPcreTimeLimit`.
+    Text(String),
     /// The log line of the rule message that disrupted, in two parts: the
     /// status code goes between them when the intervention is handed out
     /// (`... Access denied` `with code 403` ` (phase 1). ...`).
@@ -35,7 +36,7 @@ impl InterventionLog {
     pub(crate) fn render(&self, status: u16) -> String {
         match self {
             InterventionLog::None => String::new(),
-            InterventionLog::Text(text) => (*text).to_string(),
+            InterventionLog::Text(text) => text.clone(),
             InterventionLog::RuleMessage { before_code, after_code } => {
                 format!("{before_code} with code {status}{after_code}")
             }
@@ -124,7 +125,7 @@ mod tests {
         p.set_status(404);
         assert_eq!((p.status(), p.take()), (Some(404), None));
         assert_eq!(p, PendingIntervention::Status(404), "a status alone stays pending");
-        p.disrupt(302, Some(b"/a".to_vec()), InterventionLog::Text("x"));
+        p.disrupt(302, Some(b"/a".to_vec()), InterventionLog::Text("x".into()));
         p.set_status(301);
         let it = p.take().unwrap();
         assert_eq!((it.status, it.url.as_deref(), it.log.as_str()), (301, Some(&b"/a"[..]), "x"));

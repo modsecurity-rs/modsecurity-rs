@@ -58,6 +58,7 @@ fn rules(json_audit_log: bool) -> String {
          SecArgumentsLimit 200\n\
          SecRequestBodyJsonDepthLimit 32\n\
          SecPcreMatchLimit 5000\n\
+         SecPcreTimeLimit 3600000\n\
          SecAuditEngine On\n\
          SecAuditLogType Serial\n\
          SecAuditLog /dev/null\n\

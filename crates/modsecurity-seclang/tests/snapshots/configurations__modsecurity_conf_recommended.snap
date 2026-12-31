@@ -104,27 +104,27 @@ expression: "trees([repo().join(\"modsecurity.conf-recommended\").as_path()])"
   @10364..10426 Msg ["Multipart parser detected a possible unmatched boundary."]
 @10497..10519 Setting SecPcreMatchLimit "1000"
 @10520..10551 Setting SecPcreMatchLimitRecursion "1000"
-@11683..11819 Rule
-  @11691..11701 target TX regex "^MSC_"
-  @11702..11713 operator !@streq ["0"]
-  @11721..11732 Id(200005)
-  @11733..11740 Phase(RequestBody)
-  @11741..11747 Transformation(None, "t:none")
-  @11748..11751 Log
-  @11752..11756 Deny
-  @11757..11818 Msg ["ModSecurity internal error flagged: " %{MATCHED_VAR_NAME}@11798..11817]
-@12161..12185 Setting SecResponseBodyAccess "On"
-@12358..12411 Setting SecResponseBodyMimeType "text/plain text/html text/xml"
-@12551..12578 Setting SecResponseBodyLimit "524288"
-@12863..12904 Setting SecResponseBodyLimitAction "ProcessPartial"
-@13316..13331 Setting SecTmpDir "/tmp/"
-@13666..13682 Setting SecDataDir "/tmp/"
-@14999..15026 Setting SecAuditEngine "RelevantOnly"
-@15027..15069 Setting SecAuditLogRelevantStatus "^(?:5|4(?!04))"
-@15117..15143 Setting SecAuditLogParts "ABIJDEFHZ"
-@15277..15299 Setting SecAuditLogType "Serial"
-@15300..15337 Setting SecAuditLog "/var/log/modsec_audit.log"
-@15722..15744 Setting SecArgumentSeparator "&"
-@15957..15974 Setting SecCookieFormat "0"
-@16214..16253 Setting SecUnicodeMapFile "unicode.mapping 20127"
-@16698..16717 Setting SecStatusEngine "Off"
+@12189..12325 Rule
+  @12197..12207 target TX regex "^MSC_"
+  @12208..12219 operator !@streq ["0"]
+  @12227..12238 Id(200005)
+  @12239..12246 Phase(RequestBody)
+  @12247..12253 Transformation(None, "t:none")
+  @12254..12257 Log
+  @12258..12262 Deny
+  @12263..12324 Msg ["ModSecurity internal error flagged: " %{MATCHED_VAR_NAME}@12304..12323]
+@12667..12691 Setting SecResponseBodyAccess "On"
+@12864..12917 Setting SecResponseBodyMimeType "text/plain text/html text/xml"
+@13057..13084 Setting SecResponseBodyLimit "524288"
+@13369..13410 Setting SecResponseBodyLimitAction "ProcessPartial"
+@13822..13837 Setting SecTmpDir "/tmp/"
+@14172..14188 Setting SecDataDir "/tmp/"
+@15505..15532 Setting SecAuditEngine "RelevantOnly"
+@15533..15575 Setting SecAuditLogRelevantStatus "^(?:5|4(?!04))"
+@15623..15649 Setting SecAuditLogParts "ABIJDEFHZ"
+@15783..15805 Setting SecAuditLogType "Serial"
+@15806..15843 Setting SecAuditLog "/var/log/modsec_audit.log"
+@16228..16250 Setting SecArgumentSeparator "&"
+@16463..16480 Setting SecCookieFormat "0"
+@16720..16759 Setting SecUnicodeMapFile "unicode.mapping 20127"
+@17204..17223 Setting SecStatusEngine "Off"

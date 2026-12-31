@@ -55,6 +55,9 @@ pub(crate) fn run(phase: Phase, t: &mut Transaction<'_>) {
                 crate::debug_log!(t, 9, "Matched vars cleaned.");
                 t.vars.clear_matches();
 
+                if t.eval.out_of_regex_time {
+                    t.out_of_regex_time(phase, chain.first());
+                }
                 if t.outcome.intervention.is_disruptive() {
                     crate::debug_log!(t, 8, "Skipping this phase as this request was already intercepted.");
                     break;

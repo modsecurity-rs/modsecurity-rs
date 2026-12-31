@@ -78,13 +78,13 @@ impl VerifyNumber {
     }
 
     /// Whether `input` has a number of the kind; `None` when the search
-    /// failed (it hit the match limit), which is neither a match nor a
+    /// failed (it hit a limit), which is neither a match nor a
     /// mismatch.
     fn try_match(&self, cx: &mut dyn Context, input: &[u8]) -> Option<bool> {
         if self.kind != Number::Cc && self.param.literal.is_empty() {
             return Some(false);
         }
-        let found = self.candidates.first_verified(input, cx.pcre_match_limit(), |m| self.kind.is_valid(m));
+        let found = self.candidates.first_verified(input, cx.search_limits(), |m| self.kind.is_valid(m));
         let (offset, number) = match found {
             Ok(Some(found)) => found,
             Ok(None) => return Some(false),

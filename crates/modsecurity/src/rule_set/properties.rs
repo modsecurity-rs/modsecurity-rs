@@ -168,6 +168,8 @@ settings! {
     response_body_limit_action: BodyLimitAction,
     /// `SecPcreMatchLimit`.
     pcre_match_limit: u32,
+    /// `SecPcreTimeLimit`, in milliseconds (0: no limit).
+    pcre_time_limit: u32,
     /// `SecUploadFileLimit`.
     upload_file_limit: u32,
     /// `SecUploadFileMode` (octal).
