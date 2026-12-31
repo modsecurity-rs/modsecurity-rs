@@ -113,7 +113,14 @@ A path that names no file is a load error (`Not able to open file`). A file that
 
 The action list is written as in [SecRule](#secrule); see [Actions](#actions). Without `phase` the rule runs in phase 1. An `id` is not required, and the ids of `SecAction` rules are not checked for duplicates. The transformations and actions of [SecDefaultAction](#secdefaultaction) apply to it as to a `SecRule`.
 
-A `SecAction` does not take part in chains: it neither starts one nor ends one that a `SecRule` before it left open.
+A `SecAction` does not take part in chains: it neither starts one nor ends one that a `SecRule` before it left open. Written between the rules of a chain it is a rule of its own, which runs on every request whether the chain matches or not. For a `setvar` that depends on the rule before it, use a `SecRule` that always matches:
+
+```
+# At most 5 requests to /login in a row, until a minute passes without one.
+SecRule REQUEST_URI "@beginsWith /login" "id:1000,phase:1,deny,status:429,chain"
+    SecRule REMOTE_ADDR "@unconditionalMatch" "setvar:ip.login=+1,expirevar:ip.login=60,chain"
+        SecRule IP:login "@gt 5" "t:none"
+```
 
 ### SecArgumentSeparator
 
