@@ -145,10 +145,17 @@ impl Zone {
     }
 }
 
-/// Whether there is no process `id`.
+/// Whether there is no process `id`, or only what is left of one until its
+/// parent asks how it ended. (A master of nginx that reads a configuration
+/// does that late.)
 fn is_dead(id: u32) -> bool {
-    let id = i32::try_from(id).ok().and_then(rustix::process::Pid::from_raw);
-    id.is_none_or(|id| rustix::process::test_kill_process(id) == Err(rustix::io::Errno::SRCH))
+    let Some(pid) = i32::try_from(id).ok().and_then(rustix::process::Pid::from_raw) else { return true };
+    if rustix::process::test_kill_process(pid) == Err(rustix::io::Errno::SRCH) {
+        return true;
+    }
+    // Linux: `id (name) state ...`; the name can have any character.
+    let stat = std::fs::read(format!("/proc/{id}/stat")).unwrap_or_default();
+    stat.rsplit(|&b| b == b')').next().is_some_and(|rest| rest.starts_with(b" Z"))
 }
 
 /// One of the parts of a zone.
@@ -722,6 +729,114 @@ pub(crate) mod tests {
         assert!(storage.get(Key { group: &ip(19_999), name: b"requests" }).unwrap().is_some());
     }
 
+    /// A zone with room answers as the storage in memory does, whatever it
+    /// is asked, and in any order.
+    #[test]
+    fn it_answers_as_a_map_does() {
+        use crate::backend::in_memory::InMemory;
+        use rand::{Rng, SeedableRng, rngs::StdRng};
+        let mut rng = StdRng::seed_from_u64(1);
+        let zone = zone();
+        let storages = ["ip", "session"].map(|name| (zone.storage(name), InMemory::default()));
+        for step in 0..100_000 {
+            let (zoned, model) = &storages[rng.random_range(0..2)];
+            // Few keys, of which some are the start of others.
+            let group = "g::".repeat(rng.random_range(0..40)).into_bytes();
+            let name = "n".repeat(rng.random_range(0..4)).into_bytes();
+            let key = Key { group: &group, name: &name };
+            let timeout = [None, None, Some(Duration::from_secs(1000)), Some(Duration::ZERO)][rng.random_range(0..4)];
+            // Every length around the ends of the first cells, and long ones.
+            let len = if rng.random_ratio(1, 50) { rng.random_range(0..3000) } else { rng.random_range(0..180) };
+            let value: Vec<u8> = (0..len).map(|_| rng.random()).collect();
+            match rng.random_range(0..12) {
+                0..3 => {
+                    zoned.set(key, &value, timeout).unwrap();
+                    model.set(key, &value, timeout).unwrap();
+                }
+                3..6 => {
+                    let mut add = |old: Option<&[u8]>| -> Vec<u8> {
+                        let old = old.unwrap_or(b"none");
+                        [&old[..old.len().min(200)], &value[..value.len().min(9)]].concat()
+                    };
+                    assert_eq!(zoned.update(key, &mut add, timeout), model.update(key, &mut add, timeout), "{step}");
+                }
+                6 => {
+                    let after = Duration::from_secs([0, 1000, u64::MAX][rng.random_range(0..3)]);
+                    zoned.set_expiry(key, after, timeout).unwrap();
+                    model.set_expiry(key, after, timeout).unwrap();
+                }
+                7 => {
+                    zoned.remove(key).unwrap();
+                    model.remove(key).unwrap();
+                }
+                8 => {
+                    let walk = |storage: &dyn Storage| {
+                        let mut seen = Vec::new();
+                        // (Of a group that is not the start of another: the
+                        // model is sorted by the joined key.)
+                        storage.walk(b"w::", &mut |n, v| seen.push((n.to_vec(), v.to_vec()))).unwrap();
+                        seen
+                    };
+                    let key = Key { group: b"w::", name: &name };
+                    zoned.set(key, &value, timeout).unwrap();
+                    model.set(key, &value, timeout).unwrap();
+                    assert_eq!(walk(zoned), walk(model), "{step}");
+                }
+                _ => assert_eq!(zoned.get(key), model.get(key), "{step}"),
+            }
+            if step % 1000 == 0 {
+                zone.check();
+            }
+        }
+    }
+
+    /// A process that was killed is there until its parent has asked how it
+    /// ended, which an nginx that reads a long configuration does late. It
+    /// does not come back: nobody waits for that.
+    #[test]
+    fn a_process_that_ended_is_not_waited_for() {
+        let zone = zone();
+        let storage = zone.storage("visitors");
+        let part = storage.place(Key::of(b"a")).unwrap().part;
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        part.words[LOCK].store(child.id(), Ordering::Relaxed);
+        let start = Instant::now();
+        storage.set(Key::of(b"a"), b"1", None).unwrap();
+        assert!(start.elapsed() < Duration::from_millis(100), "{:?}", start.elapsed());
+        child.wait().unwrap();
+    }
+
+    /// Many more writers than processors, all of one counter (`GLOBAL`, or
+    /// the address of an attacker): each write is counted, and none waits
+    /// so long that it fails.
+    #[test]
+    fn a_crowd_at_one_counter() {
+        let zone = zone();
+        let storage = zone.storage("visitors");
+        let (writers, writes) = (64, 5000);
+        let slowest = std::thread::scope(|scope| {
+            let writer = || {
+                let mut slowest = Duration::ZERO;
+                for _ in 0..writes {
+                    let start = Instant::now();
+                    let mut add = |n: Option<&[u8]>| {
+                        let n = n.map_or(0, |n| std::str::from_utf8(n).unwrap().parse::<u64>().unwrap());
+                        (n + 1).to_string().into_bytes()
+                    };
+                    storage.update(Key::of(b"requests"), &mut add, None).unwrap();
+                    slowest = slowest.max(start.elapsed());
+                }
+                slowest
+            };
+            let writers: Vec<_> = (0..writers).map(|_| scope.spawn(writer)).collect();
+            writers.into_iter().map(|writer| writer.join().unwrap()).max()
+        });
+        let count = storage.get(Key::of(b"requests")).unwrap().unwrap();
+        assert_eq!(count, (writers * writes).to_string().into_bytes());
+        println!("the slowest write: {slowest:?}");
+    }
+
     /// Entries that expired go before live ones that are older: the writes
     /// find them.
     #[test]
@@ -886,6 +1001,8 @@ pub(crate) mod tests {
         }
         assert!(zone.check() > 100);
         std::fs::remove_file(&path).unwrap();
-        println!("{kills} killed, {emptied} of them in a change");
+        // (More were: another writer often takes the part over before it is
+        // looked at here.)
+        println!("{kills} killed, {emptied} of them seen in a change");
     }
 }

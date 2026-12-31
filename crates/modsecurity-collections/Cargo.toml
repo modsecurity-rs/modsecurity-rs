@@ -28,3 +28,4 @@ rustix = { version = "1.1.6", features = ["process"], optional = true }
 [dev-dependencies]
 # Memory that the processes of a test share.
 modsecurity-native = { path = "../modsecurity-native", default-features = false, features = ["testing"] }
+rand = "0.9"

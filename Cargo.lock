@@ -1715,6 +1715,7 @@ name = "modsecurity-collections"
 version = "3.0.19"
 dependencies = [
  "modsecurity-native",
+ "rand 0.9.5",
  "redb",
  "rustix",
 ]

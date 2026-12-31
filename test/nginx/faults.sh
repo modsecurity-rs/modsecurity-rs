@@ -83,6 +83,7 @@ SecAction "id:1,phase:1,pass,nolog,initcol:ip=%{REMOTE_ADDR}%{ARGS.client},setva
 SecRule ARGS:attack "@streq 1" "id:2,phase:2,deny,status:403,log,auditlog"
 SecRule ARGS:limited "@streq 1" "id:3,phase:2,deny,status:429,nolog,chain"
     SecRule IP:requests "@gt 3" "t:none"
+SecRule ARGS:is "!@streq %{ip.requests}" "id:4,phase:2,deny,status:409,nolog"
 RULES
     : > "$work/logs/error.log"
     nginx || { fail "nginx did not start"; exit 1; }
@@ -187,6 +188,16 @@ stop
 start
 got=$(status '?limited=1')
 if [ "$got" = 200 ]; then pass "a restart starts them anew"; else fail "after a restart a client got $got"; fi
+
+# Not one request is missed or counted twice: many at once, of one client,
+# with a reload among them.
+curl -s -o /dev/null -Z --parallel-max 48 "$base/?client=counted&n=[1-20000]" &
+requests=$!
+sleep 0.3
+nginx -s reload
+wait "$requests"
+got=$(status '?client=counted&is=20001')
+if [ "$got" = 200 ]; then pass "20000 requests at once over a reload are all counted"; else fail "20000 requests at once over a reload are not 20000 in the collection: $got"; fi
 stop
 
 # More clients than the zone has room for: the ones that come are counted.
