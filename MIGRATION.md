@@ -628,6 +628,15 @@ code keeps it.
   difference, and `sanitizeMatchedBytes` reads what an operator matched
   from that place (a card number is its main use). Regression test:
   `verify_number::credit_card::tests::verify_cc` (modsecurity-operators).
+- **`@rxGlobal` searches a value the JIT code of PCRE2 has no stack for.**
+  *C++:* a group repeated some thousands of times (`^(?:a|b|cd)+$` in a
+  value of 10 KB) used the stack up, and the search failed: `@rxGlobal`
+  did not match and `MSC_PCRE_ERROR` was set. `@rx` searches such a value
+  again without the JIT code, and matches. *Here:* `@rxGlobal` does too.
+  *Why:* one expression gives one answer on one value, with both
+  operators. Regression test:
+  `regex::pcre2::tests::a_search_the_jit_code_has_no_stack_for`
+  (modsecurity-native).
 - **`@verifyCC` searches with `SecPcreMatchLimit`.** *C++:* the search of
   `@verifyCC` (and of `@verifySSN`, `@verifyCPF`, `@verifySVNR`) ignored
   `SecPcreMatchLimit` and used PCRE2's default limit, and a search that

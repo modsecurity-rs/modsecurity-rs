@@ -278,9 +278,10 @@ impl Regex {
         length < self.min_length
     }
 
-    /// Runs one match attempt, JIT first and interpreter on JIT stack
-    /// exhaustion (or when JIT is unavailable). `offset` is within the
-    /// subject or at its end: the JIT code does not check it.
+    /// Runs one search, with the JIT code first and the interpreter when
+    /// that runs out of stack. The interpreter only, without JIT code and
+    /// with `options`, which the JIT code has no way to take. `offset` is
+    /// within the subject or at its end: the JIT code does not check it.
     fn exec(
         &self,
         s: &Subject<'_>,
@@ -291,14 +292,15 @@ impl Regex {
     ) -> i32 {
         let mut rc = 0;
         let code = self.code.as_ptr();
-        if self.jit {
+        let jit = self.jit && options == 0;
+        if jit {
             // SAFETY: code is a valid compiled pattern, `s` is readable for
             // its length and READ_AHEAD bytes more, `offset` is not past
             // its length (the callers pass 0 or check it), md has room for
             // all of this pattern's groups.
-            rc = unsafe { pcre2_jit_match_8(code, s.as_ptr(), s.len, offset, options, md.as_ptr(), ctx) };
+            rc = unsafe { pcre2_jit_match_8(code, s.as_ptr(), s.len, offset, 0, md.as_ptr(), ctx) };
         }
-        if !self.jit || rc == PCRE2_ERROR_JIT_STACKLIMIT {
+        if !jit || rc == PCRE2_ERROR_JIT_STACKLIMIT {
             // SAFETY: as above.
             rc = unsafe { pcre2_match_8(code, s.as_ptr(), s.len, offset, options | PCRE2_NO_JIT, md.as_ptr(), ctx) };
         }
@@ -406,12 +408,7 @@ impl Regex {
         let mut start_offset = 0usize;
         while start_offset <= s.len() {
             let options = if retry_for_non_empty { PCRE2_NOTEMPTY_ATSTART | PCRE2_ANCHORED } else { 0 };
-            // pcre2_match, not `exec`: PCRE2 still uses the JIT code itself
-            // unless the options require the interpreter.
-            // SAFETY: as in `exec`.
-            let rc = unsafe {
-                pcre2_match_8(self.code.as_ptr(), subject.as_ptr(), s.len(), start_offset, options, md.as_ptr(), ctx)
-            };
+            let rc = self.exec(&subject, start_offset, options, md, ctx);
             Self::to_result(rc)?;
             let one_character_on = if rc > 0 {
                 let (start, end) = Self::bounds(md, 0);
@@ -510,9 +507,7 @@ mod tests {
     }
 
     fn searches(re: &Regex, s: &[u8]) -> Found {
-        let (mut one, mut all) = (Vec::new(), Vec::new());
-        re.search_first(s, &mut one, None).unwrap();
-        re.search_all(s, &mut all, None).unwrap();
+        let (one, all) = searches_from_the_start(re, s);
         let subject = Subject::new(s);
         let at_each_offset = (0..=s.len()).map(|offset| find_at(re, &subject, offset).unwrap()).collect();
         Found { one, all, at_each_offset, is_match: re.is_match(s) }
@@ -600,6 +595,26 @@ mod tests {
         }
         assert_eq!(find_at(&Regex::new("x*").unwrap(), &subject, 2), Ok(Some((2, 2))));
         assert!(Regex::new("(*UTF)x").unwrap().is_utf() && !Regex::new(r"\(*UTF").unwrap().is_utf());
+    }
+
+    /// The JIT code runs out of stack in a group repeated often enough: the
+    /// interpreter then searches, for every kind of search. (A search for
+    /// all matches failed.)
+    #[test]
+    fn a_search_the_jit_code_has_no_stack_for() {
+        let re = Regex::new("^(?:a|b|cd)+$").unwrap();
+        let subject = vec![b'a'; 20_000];
+        let whole = vec![Capture::new(0, 0, subject.len())];
+        assert_eq!(searches_from_the_start(&re, &subject), (whole.clone(), whole));
+        assert!(re.is_match(&subject));
+    }
+
+    /// What a search for the first match and one for all give.
+    fn searches_from_the_start(re: &Regex, s: &[u8]) -> (Vec<Capture>, Vec<Capture>) {
+        let (mut one, mut all) = (Vec::new(), Vec::new());
+        re.search_first(s, &mut one, None).unwrap();
+        re.search_all(s, &mut all, None).unwrap();
+        (one, all)
     }
 
     /// The per-thread match data grows for patterns with more groups than
