@@ -253,6 +253,41 @@ place when the rule runs.
 is `msg:'Score %{TX.score} for %{REMOTE_ADDR}'`. In a string, `%{TX.score}`
 is those eleven characters and no variable.
 
+## Checking a document
+
+[json-configuration.schema.json](json-configuration.schema.json) is a JSON
+Schema (draft 7) of the document. With it an editor completes the names and
+marks mistakes while a person types, and a program checks what it wrote
+without loading it. For an editor, a document may name its schema, which
+the engine does not read:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/modsecurity-rs/modsecurity-rs/master/docs/json-configuration.schema.json",
+  "directives": [
+    {"directive": "SecRuleEngine", "value": "DetectionOnly"}
+  ]
+}
+```
+
+A path does too (`"./json-configuration.schema.json"`). On a command line,
+any validator of draft 7 does, such as
+[check-jsonschema](https://github.com/python-jsonschema/check-jsonschema):
+
+```sh
+check-jsonschema --schemafile docs/json-configuration.schema.json custom.json
+```
+
+The schema knows the directives, variables, operators, actions and
+transformations, the fields each has, and the values that are a choice or a
+number. It takes names as this documentation and the
+[reference manual](reference-manual.md) write them, while the engine takes
+them in any case (`secruleengine`).
+
+What it cannot tell is whether the engine loads the document: a regular
+expression that does not compile, a file that is not there, an id that is
+used twice. Loading it does (`nginx -t`), with the errors below.
+
 ## Errors
 
 A document that cannot be loaded is refused as a SecLang configuration

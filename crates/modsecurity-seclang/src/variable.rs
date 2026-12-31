@@ -163,7 +163,7 @@ variables! {
 }
 
 /// Other names of a variable.
-const ALIASES: [(&str, VariableName); 2] =
+pub const ALIASES: [(&str, VariableName); 2] =
     [("MULTIPART_SEMICOLON_MISSING", VariableName::MultipartMissingSemicolon), ("STATUS_LINE", VariableName::Status)];
 
 /// Which values of a variable are meant: `ARGS`, `ARGS:key` or

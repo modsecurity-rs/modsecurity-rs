@@ -1794,6 +1794,7 @@ dependencies = [
  "bitflags",
  "criterion",
  "insta",
+ "jsonschema",
  "memchr",
  "pest",
  "pest_derive",

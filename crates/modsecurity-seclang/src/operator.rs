@@ -34,7 +34,7 @@ macro_rules! operators {
             }
 
             /// Its names: the one of [`Self::name`] first.
-            fn names(self) -> &'static [&'static str] {
+            pub fn names(self) -> &'static [&'static str] {
                 match self { $(OperatorName::$operator => &[$name $(, $alias)*],)* }
             }
 
@@ -87,6 +87,11 @@ operators! {
 const NOT_SUPPORTED: [&str; 3] = ["GsbLookup", "Rsub", "ValidateHash"];
 
 impl OperatorName {
+    /// Whether it takes a parameter, which it then needs.
+    pub fn takes_parameter(self) -> bool {
+        self.takes() != Takes::Nothing
+    }
+
     /// The operator named `name`, in any case and without the `@`.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|op| op.names().iter().any(|n| n.eq_ignore_ascii_case(name)))

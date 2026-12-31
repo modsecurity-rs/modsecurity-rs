@@ -228,6 +228,10 @@ Its 45 advisories. Those this engine did not have are in `UPSTREAM.md`.
 
 ## Rust API
 
+- 2026-12-31: A configuration in JSON may name its schema (`$schema`), and
+  has one, `docs/json-configuration.schema.json`. `modsecurity-seclang`:
+  `OperatorName::names` and `takes_parameter`, `TransformationName::names`
+  and `variable::ALIASES` are public.
 - 2026-12-31: `ModSecurity::keep_collections_in` and `Zone` (feature
   `shared-memory`, off by default): the persistent collections in memory
   that the processes of a server share. `modsecurity-collections`: a

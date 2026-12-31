@@ -307,7 +307,7 @@ fn errors_say_where() {
     let invalid = |message: &str| format!("Invalid JSON configuration: {message}");
     check("{\"directives\": [\n  {\"actions\": [}\n]}", at(2, 16, &invalid("expected value.")));
     check("{\"directives\": {}}", at(1, 15, &invalid("invalid type: map, expected a sequence.")));
-    check("{\"rules\": []}", at(1, 8, &invalid("unknown field `rules`, expected `directives`.")));
+    check("{\"rules\": []}", at(1, 8, &invalid("unknown field `rules`, expected `$schema` or `directives`.")));
     check("\u{feff}{}", at(1, 1, &invalid("expected value.")));
     check("{\"directives\": []} x", at(1, 20, &invalid("trailing characters.")));
 
@@ -502,7 +502,7 @@ fn the_examples_of_the_document() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/json-configuration.md");
     let text = std::fs::read_to_string(path).unwrap();
     let blocks: Vec<&str> = text.split("```json\n").skip(1).map(|rest| rest.split("```").next().unwrap()).collect();
-    let [document, settings, chain, text_action] = blocks[..] else { panic!("{} examples", blocks.len()) };
+    let [document, settings, chain, text_action, with_schema] = blocks[..] else { panic!("{} examples", blocks.len()) };
 
     // The first document.
     let mut builder = RulesBuilder::new();
@@ -551,6 +551,10 @@ fn the_examples_of_the_document() {
     ]});
     let outcome = run(&self::rules(json!([rule])), &Exchange { x: b"1", body: b"" });
     assert_eq!(outcome.messages, ["Score 7 for 203.0.113.5"]);
+
+    // The document that names its schema.
+    let mut builder = RulesBuilder::new();
+    assert_eq!(builder.load_json(with_schema.as_bytes(), "document.json").unwrap(), 0);
 }
 
 /// A directory of this test's own, removed when the test ends.

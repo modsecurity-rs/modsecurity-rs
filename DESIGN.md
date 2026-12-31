@@ -156,7 +156,11 @@ functions that read SecLang's names and values, so the engine does not
 know which of the two it was. A typed field per action or per setting was
 turned down: it would be a second table to keep in step with the first. A file is JSON by its name
 (`*.json`), which makes `Include`, the C API and the nginx directives load
-it with no new directive or function. The check of the front end is
+it with no new directive or function. The JSON Schema of the document, for
+editors and programs (`docs/json-configuration.schema.json`), is made of the
+tables of names by a test (`tests/json_schema.rs`), which fails when the file
+is not up to date. The engine does not use it: its own errors are better.
+The check of the front end is
 `tests/json.rs` of the crate: every directive of CRS and of the regression
 tests, written in JSON from its statement, is read as the same statement.
 

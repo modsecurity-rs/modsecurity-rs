@@ -2,7 +2,8 @@
 //!
 //! Every directive of the configurations in the repository (and of OWASP
 //! CRS, with `CRS_DIR` set) is written in JSON from its statement, and read
-//! again: the statement read is written the same.
+//! again: the statement read is written the same. The schema of these
+//! documents (`tests/json_schema.rs`) takes each.
 //!
 //! With `JSON_SEEDS` set to a directory, the documents are written there:
 //! the seeds of the `json_config` fuzz target (`fuzz/README.md`).
@@ -83,10 +84,9 @@ fn action(kind: &ActionKind<'_>) -> Option<Value> {
         ActionKind::Accuracy(n) => with("accuracy", (*n).into()),
         ActionKind::Maturity(n) => with("maturity", (*n).into()),
         ActionKind::Chain => unreachable!("`chain` is not an action in JSON"),
-        ActionKind::Transformation(_, written) | ActionKind::LuaTransformation(_, written) => {
-            let (name, value) = written.split_once(':').expect("t:name");
-            with(name, value.into())
-        }
+        // (A rule may write it in any case; the schema has this one.)
+        ActionKind::Transformation(transformation, _) => with("t", transformation.name().into()),
+        ActionKind::LuaTransformation(script, _) => with("t", format!("lua:{script}").into()),
         ActionKind::Allow(Allow::FromNowOn) => plain("allow"),
         ActionKind::Allow(Allow::Phase) => with("allow", "phase".into()),
         ActionKind::Allow(Allow::Request) => with("allow", "request".into()),
@@ -297,6 +297,9 @@ fn configurations() -> Vec<(String, Vec<u8>)> {
 #[test]
 fn json_is_what_seclang_is() {
     let seeds = std::env::var_os("JSON_SEEDS").map(std::path::PathBuf::from);
+    let schema = std::fs::read(repo().join("docs/json-configuration.schema.json")).expect("the schema");
+    let schema = serde_json::from_slice(&schema).expect("the schema");
+    let schema = jsonschema::draft7::new(&schema).expect("the schema");
     let (mut compared, mut left) = (0, 0);
     for (n, (name, config)) in configurations().iter().enumerate() {
         let source = Source::new(config);
@@ -315,7 +318,10 @@ fn json_is_what_seclang_is() {
             document.push(json);
             i += used;
         }
-        let text = json!({"directives": document}).to_string();
+        let whole = json!({"directives": document});
+        let errors: Vec<_> = schema.iter_errors(&whole).map(|e| format!("{}: {e}", e.instance_path())).collect();
+        assert!(errors.is_empty(), "{name}: {errors:#?}");
+        let text = whole.to_string();
         let source = Source::new(text.as_bytes());
         let mut read = json::directives(&source);
         for written in document {

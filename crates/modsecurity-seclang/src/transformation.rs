@@ -19,7 +19,7 @@ macro_rules! transformations {
             }
 
             /// The names rules may use, [`Self::name`] first.
-            fn names(self) -> &'static [&'static str] {
+            pub fn names(self) -> &'static [&'static str] {
                 match self { $(TransformationName::$variant => &[$name $(, $alias)*],)* }
             }
         }

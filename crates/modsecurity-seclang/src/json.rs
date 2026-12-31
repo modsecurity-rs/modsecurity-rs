@@ -46,6 +46,10 @@ use crate::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Document<'a> {
+    /// The schema of the document (`docs/json-configuration.schema.json`),
+    /// which editors read.
+    #[serde(rename = "$schema")]
+    _schema: Option<String>,
     #[serde(borrow)]
     directives: Vec<&'a RawValue>,
 }
